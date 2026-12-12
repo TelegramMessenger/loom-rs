@@ -1,0 +1,51 @@
+title "Actions"
+state count = 0
+state flag = false
+state items = [1, 2, 3]
+state person = [name: "Ann", age: 30]
+state people = [[name: "Ann", age: 30], [name: "Bob", age: 40]]
+state table = [a: 1]
+state text = ""
+
+on bump(n) { count += n }
+on flip() { flag.toggle() }
+on push(x) { items.append(x) }
+on drop(i) { items.remove(at: i) }
+on rename(s) { person.name = s }
+on age(i, a) { people[i].age = a }
+on put(i, v) { items[i] = v }
+on key(k, v) { table[k] = v }
+on branch(n) {
+    if n > 10 { text = "big" } else if n > 0 { text = "small" } else { text = "none" }
+}
+on locals(n) {
+    let a = n * 2
+    var b = a + 1
+    b += 3
+    text = "\(a) \(b)"
+}
+on many(n) {
+    count = 0
+    for i in range(n) { count += i }
+}
+on early(n) {
+    text = "start"
+    if n > 0 { return }
+    text = "end"
+}
+on same() { count = count }
+on copy() { person = [name: person.name, age: person.age] }
+on fade() { withAnimation(0.25) { flag.toggle() } }
+on both() {
+    count += 1
+    count += 1
+    text = "\(count)"
+}
+
+VStack {
+    Text("\(count) \(flag) \(text)")
+    Text("\(items)")
+    Text(person.name)
+    for p in people key p.name { Text("\(p.name) \(p.age)") }
+    Text("\(table)")
+}

@@ -1,0 +1,13 @@
+-- load
+state a = 0
+state b = 0
+1 vstack
+  0 text: text="0 0"
+-- time 0.1
+state b = 1
+1 vstack
+  0 text: text="0 1"
+-- time 0.1
+state b = 2
+1 vstack
+  0 text: text="0 2"

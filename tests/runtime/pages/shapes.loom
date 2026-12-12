@@ -1,0 +1,20 @@
+title "Shapes"
+state n = 5
+state none = nil
+state text = "abc"
+state list = [1, 2]
+
+on field() {
+    n.x = 1
+    none.x = 1
+    text.x = 1
+    list.x = 1
+}
+on index() {
+    n[0] = 1
+    none[0] = 1
+    text[0] = "z"
+    list["a"] = 1
+}
+
+VStack { Text("\(n) \(none) \(text) \(list)") }

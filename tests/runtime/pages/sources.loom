@@ -1,0 +1,11 @@
+title "Sources"
+import api
+import time
+state topic = "news"
+state feed = nil from api.feed(topic)
+state ticks = 0 from time.tick(500)
+state changes = []
+
+on change(name) { changes.append(name) }
+
+VStack { Text("\(topic) \(feed) \(ticks) \(changes)") }

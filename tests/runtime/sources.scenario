@@ -1,0 +1,7 @@
+page tests/runtime/pages/sources.loom
+deliver api.feed [1, 2]
+deliver api.feed [1, 2]
+set topic "sport"
+deliver api.feed "goal"
+time 1
+set topic "sport"

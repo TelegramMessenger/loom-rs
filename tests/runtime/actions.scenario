@@ -1,0 +1,25 @@
+page tests/runtime/pages/actions.loom
+send bump [2]
+send bump [2.5]
+send flip
+send push [4]
+send drop [0]
+send drop [10]
+send rename ["Eve"]
+send age [1, 41]
+send age [5, 1]
+send put [0, "x"]
+send put [9, "y"]
+send key ["b", 2]
+send key ["a", null]
+send branch [20]
+send branch [5]
+send branch [0]
+send locals [3]
+send many [5]
+send early [1]
+send early [0]
+send same
+send copy
+send fade
+send both

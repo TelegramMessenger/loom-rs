@@ -1,0 +1,31 @@
+-- load
+subscribe api.feed #1 ["news"]
+state topic = "news"
+state feed = null
+state ticks = 0
+state changes = []
+1 vstack
+  0 text: text="news  0 []"
+-- deliver api.feed [1, 2]
+state feed = [1 2]
+state changes = ["feed"]
+1 vstack
+  0 text: text="news [1, 2] 0 [feed]"
+-- deliver api.feed [1, 2]
+-- set topic "sport"
+unsubscribe api.feed #1
+subscribe api.feed #2 ["sport"]
+state topic = "sport"
+1 vstack
+  0 text: text="sport [1, 2] 0 [feed]"
+-- deliver api.feed "goal"
+state feed = "goal"
+state changes = ["feed" "feed"]
+1 vstack
+  0 text: text="sport goal 0 [feed, feed]"
+-- time 1
+state ticks = 2
+state changes = ["feed" "feed" "ticks" "ticks"]
+1 vstack
+  0 text: text="sport goal 2 [feed, feed, ticks, ticks]"
+-- set topic "sport"

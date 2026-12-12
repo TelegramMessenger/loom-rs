@@ -1,0 +1,26 @@
+title "Emit"
+import api
+state trail = []
+state depth = 0
+
+on first(n) {
+    trail.append("first \(n)")
+    emit("second", n + 1)
+    trail.append("first done")
+}
+on second(n) {
+    trail.append("second \(n)")
+    emit("outside", n)
+}
+on deep(n) {
+    depth = n
+    if n < 20 { emit("deep", n + 1) }
+}
+on pair(a, b) { trail.append([a, b]) }
+on tell() {
+    api.send("hello")
+    send("done", 1, 2)
+    trail.append("told")
+}
+
+VStack { Text("\(trail) \(depth)") }

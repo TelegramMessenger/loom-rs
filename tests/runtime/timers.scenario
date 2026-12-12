@@ -1,0 +1,25 @@
+page tests/runtime/pages/timers.loom
+send start
+time 0.5
+time 0.6
+time 1
+send stop
+time 2
+send type ["a"]
+time 0.1
+send type ["ab"]
+time 0.2
+send type ["abc"]
+time 0.5
+send ping
+send ping
+time 0.5
+send ping
+time 0.6
+send ping
+send later
+time 0
+time 3
+send chain
+time 0.15
+time 0.1

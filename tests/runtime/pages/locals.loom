@@ -1,0 +1,13 @@
+title "Locals"
+state last = 0
+state reached = false
+
+on loop(n) {
+    for i in range(n) {
+        let v = i * 2
+        last = v
+    }
+    reached = true
+}
+
+VStack { Text("\(last) \(reached)") }

@@ -1,0 +1,7 @@
+page tests/runtime/pages/counter.loom
+tap add
+tap add
+send add [5]
+set step 10
+tap add
+send reset

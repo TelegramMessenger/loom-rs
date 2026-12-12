@@ -1,0 +1,11 @@
+{
+    "name": "api",
+    "summary": "An app for the runtime scenarios.",
+    "functions": [
+        { "name": "api.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "A value, later." },
+        { "name": "api.confirm", "parameters": ["title", "text"], "optional": 0, "kind": "async", "access": "app", "summary": "Whether the user agreed." },
+        { "name": "api.send", "parameters": ["name"], "optional": 0, "kind": "action", "access": "app", "summary": "Something for the app to do." },
+        { "name": "api.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "Values about a topic." },
+        { "name": "api.lookup", "parameters": ["key"], "optional": 0, "kind": "pure", "access": "app", "summary": "A value, at once." }
+    ]
+}

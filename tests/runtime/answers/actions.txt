@@ -1,0 +1,253 @@
+-- load
+state count = 0
+state flag = false
+state items = [1 2 3]
+state person = {"age": 30 "name": "Ann"}
+state people = [{"age": 30 "name": "Ann"} {"age": 40 "name": "Bob"}]
+state table = {"a": 1}
+state text = ""
+6 vstack
+  0 text: text="0 false "
+  1 text: text="[1, 2, 3]"
+  2 text: text="Ann"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 40 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 40"
+  5 text: text="{a: 1}"
+-- send bump [2]
+state count = 2
+6 vstack
+  0 text: text="2 false "
+  1 text: text="[1, 2, 3]"
+  2 text: text="Ann"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 40 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 40"
+  5 text: text="{a: 1}"
+-- send bump [2.5]
+state count = d4012000000000000
+6 vstack
+  0 text: text="4.5 false "
+  1 text: text="[1, 2, 3]"
+  2 text: text="Ann"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 40 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 40"
+  5 text: text="{a: 1}"
+-- send flip
+state flag = true
+6 vstack
+  0 text: text="4.5 true "
+  1 text: text="[1, 2, 3]"
+  2 text: text="Ann"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 40 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 40"
+  5 text: text="{a: 1}"
+-- send push [4]
+state items = [1 2 3 4]
+6 vstack
+  0 text: text="4.5 true "
+  1 text: text="[1, 2, 3, 4]"
+  2 text: text="Ann"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 40 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 40"
+  5 text: text="{a: 1}"
+-- send drop [0]
+state items = [2 3 4]
+6 vstack
+  0 text: text="4.5 true "
+  1 text: text="[2, 3, 4]"
+  2 text: text="Ann"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 40 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 40"
+  5 text: text="{a: 1}"
+-- send drop [10]
+-- send rename ["Eve"]
+state person = {"age": 30 "name": "Eve"}
+6 vstack
+  0 text: text="4.5 true "
+  1 text: text="[2, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 40 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 40"
+  5 text: text="{a: 1}"
+-- send age [1, 41]
+state people = [{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}]
+6 vstack
+  0 text: text="4.5 true "
+  1 text: text="[2, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: 1}"
+-- send age [5, 1]
+-- send put [0, "x"]
+state items = ["x" 3 4]
+6 vstack
+  0 text: text="4.5 true "
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: 1}"
+-- send put [9, "y"]
+-- send key ["b", 2]
+state table = {"a": 1 "b": 2}
+6 vstack
+  0 text: text="4.5 true "
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: 1, b: 2}"
+-- send key ["a", null]
+state table = {"a": null "b": 2}
+6 vstack
+  0 text: text="4.5 true "
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send branch [20]
+state text = "big"
+6 vstack
+  0 text: text="4.5 true big"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send branch [5]
+state text = "small"
+6 vstack
+  0 text: text="4.5 true small"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send branch [0]
+state text = "none"
+6 vstack
+  0 text: text="4.5 true none"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send locals [3]
+state text = "6 10"
+6 vstack
+  0 text: text="4.5 true 6 10"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send many [5]
+state count = 10
+6 vstack
+  0 text: text="10 true 6 10"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send early [1]
+state text = "start"
+6 vstack
+  0 text: text="10 true start"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send early [0]
+state text = "end"
+6 vstack
+  0 text: text="10 true end"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send same
+-- send copy
+-- send fade
+state flag = false
+animation d3fd0000000000000
+6 vstack
+  0 text: text="10 false end"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"
+-- send both
+state count = 12
+state text = "12"
+6 vstack
+  0 text: text="12 false 12"
+  1 text: text="[x, 3, 4]"
+  2 text: text="Eve"
+  4 forEach: items=[{"age": 30 "name": "Ann"} {"age": 41 "name": "Bob"}] key=null
+    row key "Ann"
+      3 text: text="Ann 30"
+    row key "Bob"
+      3 text: text="Bob 41"
+  5 text: text="{a: , b: 2}"

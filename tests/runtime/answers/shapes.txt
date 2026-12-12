@@ -1,0 +1,9 @@
+-- load
+state n = 5
+state none = null
+state text = "abc"
+state list = [1 2]
+1 vstack
+  0 text: text="5  abc [1, 2]"
+-- send field
+-- send index

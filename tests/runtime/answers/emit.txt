@@ -1,0 +1,30 @@
+-- load
+state trail = []
+state depth = 0
+1 vstack
+  0 text: text="[] 0"
+-- send first [1]
+emit outside [2]
+state trail = ["first 1" "second 2" "first done"]
+1 vstack
+  0 text: text="[first 1, second 2, first done] 0"
+-- send deep [0]
+emit deep [9]
+state depth = 8
+1 vstack
+  0 text: text="[first 1, second 2, first done] 8"
+-- send pair [1]
+state trail = ["first 1" "second 2" "first done" [1 null]]
+1 vstack
+  0 text: text="[first 1, second 2, first done, [1, ]] 8"
+-- send pair [1, 2, 3]
+state trail = ["first 1" "second 2" "first done" [1 null] [1 2]]
+1 vstack
+  0 text: text="[first 1, second 2, first done, [1, ], [1, 2]] 8"
+-- send nobody [1]
+-- send tell
+call api.send ["hello"]
+emit done [1 2]
+state trail = ["first 1" "second 2" "first done" [1 null] [1 2] "told"]
+1 vstack
+  0 text: text="[first 1, second 2, first done, [1, ], [1, 2], told] 8"

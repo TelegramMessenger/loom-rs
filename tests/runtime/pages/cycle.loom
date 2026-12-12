@@ -1,0 +1,6 @@
+title "Cycle"
+import time
+state a = 0 from time.tick(100, 0, b)
+state b = 0 from time.tick(100, 0, a)
+
+VStack { Text("\(a) \(b)") }

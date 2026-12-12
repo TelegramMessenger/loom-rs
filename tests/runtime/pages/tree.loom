@@ -1,0 +1,21 @@
+title "Tree"
+state mode = 0
+state rows = [[id: 1, name: "a"], [id: 2, name: "b"], [id: 3, name: "c"]]
+state grid = [[1, 2], [3]]
+
+component Badge(label: string, count = 0) {
+    HStack {
+        Text(label)
+        if count > 1 { Text("\(count)") }
+    }
+}
+
+VStack {
+    if mode == 0 { Text("zero") } else if mode == 1 { Text("one") } else { Text("many") }
+    for r in rows key r.id { Badge(label: r.name, count: r.id) }
+    for line, i in grid {
+        HStack { for cell in line { Text("\(i):\(cell)") } }
+    }
+    let total = count(rows)
+    Text("\(total)")
+}

@@ -1,0 +1,2 @@
+page tests/runtime/pages/locals.loom
+send loop [300]

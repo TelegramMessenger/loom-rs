@@ -1,0 +1,34 @@
+title "Timers"
+state ticks = 0
+state log = []
+state handle = nil
+state saved = 0
+state pings = 0
+
+on start() {
+    after(0.5) { log.append("after") }
+    handle = every(1) { ticks += 1 }
+}
+on stop() { handle.cancel() }
+on type(s) {
+    debounce("save", 0.3) {
+        saved += 1
+        log.append(s)
+    }
+}
+on ping() {
+    throttle("ping", 1) { pings += 1 }
+}
+on later() {
+    let t = after(2) { log.append("never") }
+    t.cancel()
+    after(0) { log.append("zero") }
+}
+on chain() {
+    after(0.1) {
+        log.append("one")
+        after(0.1) { log.append("two") }
+    }
+}
+
+VStack { Text("\(ticks) \(saved) \(pings) \(log)") }

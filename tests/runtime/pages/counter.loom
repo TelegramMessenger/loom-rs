@@ -1,0 +1,18 @@
+title "Counter"
+state count = 0
+state step = 1
+state log = []
+
+on add(n) {
+    count += n
+    log.append(count)
+}
+
+on reset() { count = 0 }
+
+VStack(spacing: 4) {
+    Text("\(count)")
+    Button("Add") { count += step }.id("add")
+    if count > 2 { Text("big") }
+    for n, i in log { Text("\(i): \(n)") }
+}

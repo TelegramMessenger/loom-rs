@@ -1,0 +1,61 @@
+-- load
+state count = 0
+state step = 1
+state log = []
+8 vstack: spacing=4
+  0 text: text="0"
+  2 button: onTap=action 0 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" id="add"
+    1 text: text="Add" lineLimit=1
+  5 conditional key false: condition=false
+  7 forEach: items=[] key=null
+-- tap add
+state count = 1
+8 vstack: spacing=4
+  0 text: text="1"
+  2 button: onTap=action 0 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" id="add"
+    1 text: text="Add" lineLimit=1
+  5 conditional key false: condition=false
+  7 forEach: items=[] key=null
+-- tap add
+state count = 2
+8 vstack: spacing=4
+  0 text: text="2"
+  2 button: onTap=action 0 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" id="add"
+    1 text: text="Add" lineLimit=1
+  5 conditional key false: condition=false
+  7 forEach: items=[] key=null
+-- send add [5]
+state count = 7
+state log = [7]
+8 vstack: spacing=4
+  0 text: text="7"
+  2 button: onTap=action 0 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" id="add"
+    1 text: text="Add" lineLimit=1
+  5 conditional key true: condition=true
+    3 text: text="big"
+  7 forEach: items=[7] key=null
+    row key 0
+      6 text: text="0: 7"
+-- set step 10
+state step = 10
+-- tap add
+state count = 17
+8 vstack: spacing=4
+  0 text: text="17"
+  2 button: onTap=action 0 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" id="add"
+    1 text: text="Add" lineLimit=1
+  5 conditional key true: condition=true
+    3 text: text="big"
+  7 forEach: items=[7] key=null
+    row key 0
+      6 text: text="0: 7"
+-- send reset
+state count = 0
+8 vstack: spacing=4
+  0 text: text="0"
+  2 button: onTap=action 0 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" id="add"
+    1 text: text="Add" lineLimit=1
+  5 conditional key false: condition=false
+  7 forEach: items=[7] key=null
+    row key 0
+      6 text: text="0: 7"

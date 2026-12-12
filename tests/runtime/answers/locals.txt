@@ -1,0 +1,10 @@
+-- load
+state last = 0
+state reached = false
+1 vstack
+  0 text: text="0 false"
+-- send loop [300]
+state last = 598
+state reached = true
+1 vstack
+  0 text: text="598 true"

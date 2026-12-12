@@ -1,0 +1,7 @@
+page tests/runtime/pages/tree.loom
+set mode 1
+set mode 2
+set rows [{"id": 3, "name": "c"}, {"id": 2, "name": "b"}, {"id": 1, "name": "a"}]
+set rows [{"id": 3, "name": "c"}, {"id": 4, "name": "d"}, {"id": 1, "name": "A"}]
+set grid [[1], [2, 3], [4]]
+set rows []

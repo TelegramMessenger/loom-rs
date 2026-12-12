@@ -1,0 +1,7 @@
+page tests/runtime/pages/emit.loom
+send first [1]
+send deep [0]
+send pair [1]
+send pair [1, 2, 3]
+send nobody [1]
+send tell

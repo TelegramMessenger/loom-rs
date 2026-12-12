@@ -1,0 +1,61 @@
+-- load
+state ticks = 0
+state log = []
+state handle = null
+state saved = 0
+state pings = 0
+1 vstack
+  0 text: text="0 0 0 []"
+-- send start
+state handle = "loom-timer:1"
+-- time 0.5
+state log = ["after"]
+1 vstack
+  0 text: text="0 0 0 [after]"
+-- time 0.6
+state ticks = 1
+1 vstack
+  0 text: text="1 0 0 [after]"
+-- time 1
+state ticks = 2
+1 vstack
+  0 text: text="2 0 0 [after]"
+-- send stop
+-- time 2
+-- send type ["a"]
+-- time 0.1
+-- send type ["ab"]
+-- time 0.2
+-- send type ["abc"]
+-- time 0.5
+state log = ["after" "abc"]
+state saved = 1
+1 vstack
+  0 text: text="2 1 0 [after, abc]"
+-- send ping
+state pings = 1
+1 vstack
+  0 text: text="2 1 1 [after, abc]"
+-- send ping
+-- time 0.5
+-- send ping
+-- time 0.6
+-- send ping
+state pings = 2
+1 vstack
+  0 text: text="2 1 2 [after, abc]"
+-- send later
+-- time 0
+-- time 3
+state log = ["after" "abc" "zero"]
+1 vstack
+  0 text: text="2 1 2 [after, abc, zero]"
+-- send chain
+-- time 0.15
+state log = ["after" "abc" "zero" "one"]
+1 vstack
+  0 text: text="2 1 2 [after, abc, zero, one]"
+-- time 0.1
+state log = ["after" "abc" "zero" "one" "two"]
+1 vstack
+  0 text: text="2 1 2 [after, abc, zero, one, two]"
