@@ -233,7 +233,7 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
         }
         L10n => {
             let format = a0.text();
-            if args.len() == 1 {
+            if args.len() <= 1 {
                 return string(format);
             }
             let values: Vec<String> = args[1..].iter().map(Value::text).collect();
@@ -295,7 +295,7 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             let Some(l) = a0.as_list() else { return Value::Null };
             let from = a1.as_int().unwrap_or(0).clamp(0, l.len() as i64) as usize;
             let to = if args.len() > 2 {
-                (args[2].as_int().unwrap_or(l.len() as i64).min(l.len() as i64) as usize).max(from)
+                args[2].as_int().unwrap_or(l.len() as i64).min(l.len() as i64).max(from as i64) as usize
             } else {
                 l.len()
             };
