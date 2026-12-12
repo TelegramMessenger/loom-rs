@@ -14,8 +14,6 @@ const REFUSED: [(&str, &str); 6] = [
     ("recipes-profile.recipe", "error 109:36 `aboveNatives` is planned for later and isn't supported yet"),
 ];
 
-const UNFINISHED: [&str; 1] = ["recipes-media.recipe"];
-
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
 }
@@ -100,11 +98,7 @@ fn run() -> Vec<String> {
             let expected = fs::read_to_string(corpus().join("compiled").join(format!("{name}.dump")))
                 .unwrap()
                 .replace("\r\n", "\n");
-            if actual == expected {
-                if UNFINISHED.contains(&name.as_str()) {
-                    failures.push(format!("{name}: matches Swift now; take it off UNFINISHED"));
-                }
-            } else if !UNFINISHED.contains(&name.as_str()) {
+            if actual != expected {
                 let a: Vec<&str> = actual.lines().collect();
                 let e: Vec<&str> = expected.lines().collect();
                 let differing = a.iter().zip(&e).filter(|(x, y)| x != y).count() + a.len().abs_diff(e.len());

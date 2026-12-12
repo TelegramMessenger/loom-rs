@@ -1,5 +1,5 @@
 use crate::vm::{self, COLLECTION_LIMIT, STRING_LIMIT, binary, compare, equal, field, string, to_int};
-use crate::{BinaryOp, Builtin, Value, text};
+use crate::{BinaryOp, Builtin, ColorRef, Value, standard, text};
 
 const REGEX_PATTERN_LIMIT: usize = 128;
 const REGEX_INPUT_LIMIT: usize = 4_096;
@@ -80,7 +80,7 @@ fn list_of<'a>(args: &'a [Value], a0: &'a Value) -> Vec<Value> {
     if args.len() == 1 { a0.as_list().map(<[Value]>::to_vec).unwrap_or_default() } else { args.to_vec() }
 }
 
-fn fill(format: &str, values: &[String]) -> Option<String> {
+pub(crate) fn fill(format: &str, values: &[String]) -> Option<String> {
     if format.len() > STRING_LIMIT {
         return None;
     }
@@ -399,8 +399,32 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             }
             Value::Double(unit)
         }
-        _ => Value::Null,
+        Color => color(args),
+        Hsl => {
+            if args.len() < 3 {
+                return Value::Null;
+            }
+            let n: Vec<f64> = args.iter().map(|v| v.as_double().unwrap_or(0.0)).collect();
+            let alpha = if n.len() > 3 { n[3] } else { 1.0 };
+            Value::string(&ColorRef::Rgba(ColorRef::hsl(n[0], n[1], n[2], alpha)).string())
+        }
+        _ => standard::call(f, args),
     }
+}
+
+fn color(args: &[Value]) -> Value {
+    let Some(mut c) = args.first().and_then(Value::as_str).and_then(ColorRef::parse) else { return Value::Null };
+    let mut rest = &args[1..];
+    if let Some(Value::String(second)) = rest.first() {
+        let Some(dark) = ColorRef::parse(second) else { return Value::Null };
+        c = ColorRef::Themed(Box::new(c), Box::new(dark));
+        rest = &rest[1..];
+    }
+    if let Some(o) = rest.first().and_then(Value::as_double) {
+        c = ColorRef::with_opacity(c, o);
+    }
+    let s = c.string();
+    if s.len() <= ColorRef::MAX_LENGTH { Value::string(&s) } else { Value::Null }
 }
 
 fn sum(args: &[Value], a0: &Value, a1: &Value) -> Value {

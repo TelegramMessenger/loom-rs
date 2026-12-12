@@ -2,6 +2,7 @@
 
 mod builtins;
 mod color;
+pub mod date;
 mod document;
 mod expr;
 pub mod json;
@@ -9,6 +10,8 @@ pub mod limits;
 mod number;
 mod ops;
 mod record;
+pub mod regex;
+mod standard;
 pub mod text;
 mod value;
 pub mod vm;

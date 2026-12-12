@@ -1,0 +1,67 @@
+title "Built-ins"
+root 0
+state[0] "hashes" ["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" "784a2ddf-5d4d-81b6-ae15-7ca800ce8ab7" "3911e195457aec82d836456e6edf000214277c21e5be5ce503a4965a187a5c7d"]
+state[1] "base64s" ["aGVsbG8hPw==" "" "w6k=" "hello!?" null null null]
+state[2] "regexes" [true null true true true]
+state[3] "extracts" ["value" null null "\u{e9}1"]
+state[4] "finds" [["1" "22" "333"] ["aaa" ""] ["b" "b"] ["x"] ["."]]
+state[5] "splits" [["a" "b" "" "c"] null ["one" "two" ""] ["x" "y" ""] ["none"]]
+state[6] "replaces" ["a+b+c" "" "abc" "eee" "x"]
+state[7] "edges" [true true true true true]
+state[8] "indexes" [2 3 -1 3 1 -1]
+state[9] "numbers" [42 7 null 3 null d408f400000000000 d3fe0000000000000 null d3fd0000000000000]
+state[10] "lists" [[1 2 "2"] [[1 "a"] [2 "b"]] [[1 2] [3 4] [5]] null [1 3] [1]]
+state[11] "clamps" [5 0 3 null "b"]
+state[12] "formats" ["a and a" "y x" "100%"]
+state[13] "records" [{"a": 1 "b": 3} {"a": 1 "c": 2} null]
+state[14] "jsons" [{"a": null "b": [1 d4004000000000000 "x/y"]} "{\u{22}a\u{22}:null,\u{22}b\u{22}:[1,2.5,\u{22}x\u{5c}/y\u{22}],\u{22}c\u{22}:true}" "[1,\u{22}two\u{22},false]" "\u{22}line\u{5c}nbreaku{1}\u{22}" [1]]
+state[15] "encodings" ["[0.1,1,1e+20,-0,123456789.123,1e-07,2500000000000000,1e+16,0.3333333333333333]" "{\u{22}a\u{22}:3,\u{22}b9\u{22}:4,\u{22}b09\u{22}:6,\u{22}B9\u{22}:5,\u{22}b10\u{22}:1,\u{22}Z\u{22}:2}" "\u{22}tab\u{5c}therer\u{5c}\u{22}q\u{5c}\u{22} \u{e9}\u{2728}\u{22}" "[[[1]]]"]
+state[16] "dates" [{"seconds": d41d97818ec000000} null {"seconds": d3fe0000000000000} {"seconds": dc206c2a770000000} null {"seconds": dc20b9d8990000000}]
+state[17] "stamps" ["2024-02-29T11:00:00.250Z" "0999-03-01T00:00:00Z" [{"seconds": d41d977f240000000} {"seconds": d41d97846a0000000}]]
+state[18] "colors" ["black@0.5" "#ffffffff|#000000ff" "accent@0.25|secondary@0.25" null "#010101ff" "#01010180"]
+node[0] text locals=0 children=[] text="built-ins"
+meta {}
+half 0: 1:7 unterminated string
+drop 0: ok c88eb23e4df2ebf0
+half 1: 2:36 expected ',' or ']'
+drop 1: ok 182eacc61f187be3
+half 2: 3:75 unterminated string
+drop 2: ok 8e02d3366cd4dfc8
+half 3: 4:92 expected ',' or ']'
+drop 3: ok db6ff8ede9252a03
+half 4: 5:81 expected ',' or ']'
+drop 4: ok 3c1d6c46f4369560
+half 5: 6:89 expected ',' or ']'
+drop 5: ok 8155bcde232867b4
+half 6: 7:63 unterminated string
+drop 6: ok 9e595c0f21e2977a
+half 7: 8:73 expected ',' or ']'
+drop 7: ok 1ddab8eeecb94979
+half 8: 9:67 unterminated string
+drop 8: ok d5d8325e0426345b
+half 9: 10:75 unterminated string
+drop 9: ok a957161f7877442
+half 10: 11:93 unterminated string
+drop 10: ok 2e138595cbd87c63
+half 11: 12:78 expected ',' or ']'
+drop 11: ok 92196551b56600a4
+half 12: 13:52 expected ',' or ']'
+drop 12: ok d7fc880fffc7f82c
+half 13: 14:49 expected an expression
+drop 13: ok cf271a39fe92012d
+half 14: 15:61 expected ',' or ']'
+drop 14: ok 73536f3f37f2e6ec
+half 15: 16:104 expected an expression
+drop 15: ok c634afb87a98ef90
+half 16: 17:146 expected an expression
+drop 16: ok bd5a6f568a07100
+half 17: 18:101 unterminated string
+drop 17: ok 321cb162f8b53887
+half 18: 19:81 expected ',' or ')'
+drop 18: ok e7dcf8824f2cf04
+half 19: 20:77 expected an expression
+drop 19: ok 6800cca975b93d9a
+half 20: 21:6 unterminated string
+drop 20: 0:0 no views
+half 21: ok cfaf1fd6bbb0c961
+drop 21: ok cfaf1fd6bbb0c961

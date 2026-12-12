@@ -294,6 +294,242 @@ fn exact_integer(significand: &[u8], negative: bool, digits: usize, shift: i64) 
     Some(if negative { -value } else { value })
 }
 
+pub fn encode(value: &Value) -> Option<String> {
+    if let Value::List(items) = value
+        && (32..NODE_LIMIT).contains(&items.len())
+        && let Some(size) = flat_scalar_size(items)
+    {
+        if size > BYTE_LIMIT {
+            return None;
+        }
+        let mut out = String::with_capacity(size);
+        write_value(value, &mut out);
+        return Some(out);
+    }
+    let mut remaining = BYTE_LIMIT as isize;
+    let mut nodes = NODE_LIMIT as isize;
+    if !admits(value, DEPTH_LIMIT as isize, true, &mut nodes, &mut remaining) {
+        return None;
+    }
+    let mut out = String::new();
+    write_value(value, &mut out);
+    (out.len() <= BYTE_LIMIT).then_some(out)
+}
+
+fn flat_scalar_size(items: &[Value]) -> Option<usize> {
+    let mut size = items.len() + 1;
+    for item in items {
+        match item {
+            Value::Int(number) => size += number.to_string().len(),
+            Value::Bool(flag) => size += if *flag { 4 } else { 5 },
+            Value::Null => size += 4,
+            Value::String(text) => {
+                if text.len() > BYTE_LIMIT.saturating_sub(size + 2) {
+                    return Some(BYTE_LIMIT + 1);
+                }
+                if !text.bytes().all(|b| (32..=126).contains(&b) && b != b'"' && b != b'/' && b != b'\\') {
+                    return None;
+                }
+                size += text.len() + 2;
+            }
+            _ => return None,
+        }
+    }
+    Some(size)
+}
+
+fn admits(value: &Value, depth: isize, top: bool, nodes: &mut isize, remaining: &mut isize) -> bool {
+    if depth < 0 || *nodes <= 0 || *remaining <= 0 {
+        return false;
+    }
+    *nodes -= 1;
+    *remaining -= 1;
+    match value {
+        Value::Null | Value::Bool(_) | Value::Int(_) => true,
+        Value::Double(d) => d.is_finite(),
+        Value::String(s) => {
+            *remaining -= s.len() as isize;
+            *remaining >= 0
+        }
+        Value::List(items) => {
+            if items.len() as isize > *nodes {
+                return false;
+            }
+            if top && items.len() >= 32 && items.iter().all(|v| v.as_str().is_some()) {
+                for item in items.iter() {
+                    *remaining -= item.as_str().map_or(0, str::len) as isize + 1;
+                    if *remaining < 0 {
+                        return false;
+                    }
+                }
+                *nodes -= items.len() as isize;
+                return true;
+            }
+            items.iter().all(|item| admits(item, depth - 1, false, nodes, remaining))
+        }
+        Value::Record(record) => {
+            if record.len() as isize > *nodes {
+                return false;
+            }
+            record.iter().all(|(key, item)| {
+                *remaining -= key.len() as isize;
+                admits(item, depth - 1, false, nodes, remaining)
+            })
+        }
+    }
+}
+
+fn write_string(text: &str, out: &mut String) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '/' => out.push_str("\\/"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn write_double(d: f64, out: &mut String) {
+    let text = crate::number::description(d);
+    out.push_str(text.strip_suffix(".0").unwrap_or(&text));
+}
+
+fn key_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let (x, y) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0, 0);
+    while i < x.len() && j < y.len() {
+        if x[i].is_ascii_digit() && y[j].is_ascii_digit() {
+            let (si, sj) = (i, j);
+            while i < x.len() && x[i].is_ascii_digit() {
+                i += 1;
+            }
+            while j < y.len() && y[j].is_ascii_digit() {
+                j += 1;
+            }
+            let (p, q) = (a[si..i].trim_start_matches('0'), b[sj..j].trim_start_matches('0'));
+            let order = p.len().cmp(&q.len()).then_with(|| p.cmp(q));
+            if order.is_ne() {
+                return order;
+            }
+            continue;
+        }
+        let order = x[i].to_ascii_lowercase().cmp(&y[j].to_ascii_lowercase());
+        if order.is_ne() {
+            return order;
+        }
+        i += 1;
+        j += 1;
+    }
+    let letters =
+        |t: &str| t.bytes().filter(u8::is_ascii_alphabetic).map(|c| c.is_ascii_uppercase()).collect::<Vec<_>>();
+    (x.len() - i)
+        .cmp(&(y.len() - j))
+        .then_with(|| letters(a).cmp(&letters(b)))
+        .then_with(|| a.len().cmp(&b.len()))
+        .then_with(|| a.encode_utf16().cmp(b.encode_utf16()))
+}
+
+fn write_value(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Int(i) => out.push_str(&i.to_string()),
+        Value::Double(d) => write_double(*d, out),
+        Value::String(s) => write_string(s, out),
+        Value::List(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_value(item, out);
+            }
+            out.push(']');
+        }
+        Value::Record(record) => {
+            let mut fields: Vec<(&Rc<str>, &Value)> = record.iter().collect();
+            fields.sort_by(|a, b| key_order(a.0, b.0));
+            out.push('{');
+            for (index, (key, item)) in fields.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write_string(key, out);
+                out.push(':');
+                write_value(item, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+pub fn matches(value: &Value, schema: &Value, depth: isize) -> bool {
+    if depth < 0 {
+        return false;
+    }
+    if let Some(name) = schema.as_str() {
+        return match (name, value) {
+            ("any" | "value", _)
+            | ("int", Value::Int(_))
+            | ("double" | "number", Value::Int(_) | Value::Double(_))
+            | ("string", Value::String(_))
+            | ("bool", Value::Bool(_))
+            | ("record", Value::Record(_)) => true,
+            ("date", Value::Record(_)) => crate::date::instant(value).is_some(),
+            _ => false,
+        };
+    }
+    let Some(parts) = schema.as_list() else { return false };
+    if parts.len() != 2 {
+        return false;
+    }
+    let Some(kind) = parts[0].as_str() else { return false };
+    let member = &parts[1];
+    match kind {
+        "optional" => value.is_null() || matches(value, member, depth - 1),
+        "list" => value.as_list().is_some_and(|items| items.iter().all(|v| matches(v, member, depth - 1))),
+        "dictionary" => value.as_record().is_some_and(|r| r.values().iter().all(|v| matches(v, member, depth - 1))),
+        "enum" => {
+            let Some(definition) = member.as_record() else { return false };
+            if value.as_str().is_some() {
+                return definition.get("bare").and_then(Value::as_list).is_some_and(|bare| bare.contains(value));
+            }
+            let Some(record) = value.as_record() else { return false };
+            if record.len() != 3 || record.get("$enum") != definition.get("name") {
+                return false;
+            }
+            let (Some(tag), Some(payload)) = (record.get("$case").and_then(Value::as_str), record.get("$payload"))
+            else {
+                return false;
+            };
+            let Some(ty) = definition.get("payloads").and_then(Value::as_record).and_then(|p| p.get(tag)) else {
+                return false;
+            };
+            matches(payload, ty, depth - 1)
+        }
+        "record" => {
+            let (Some(fields), Some(values)) = (member.as_record(), value.as_record()) else { return false };
+            if !values.iter().all(|(k, _)| fields.get(k).is_some()) {
+                return false;
+            }
+            fields.iter().all(|(key, ty)| match values.get(key) {
+                None => ty.as_list().and_then(|l| l.first()).and_then(Value::as_str) == Some("optional"),
+                Some(v) => matches(v, ty, depth - 1),
+            })
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
