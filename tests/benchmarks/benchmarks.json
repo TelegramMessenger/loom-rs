@@ -1,0 +1,9 @@
+[
+    { "name": "contacts rows", "check": "d0935c369df4b32", "page": "contacts.loom", "kind": "rows" },
+    { "name": "chats rows", "check": "26fa4f98b98c3868", "page": "chats.loom", "kind": "rows", "setup": "setup", "parts": 10 },
+    { "name": "chats selection", "check": "5764efd3b098e12f", "page": "chats.loom", "kind": "change", "setup": "setup", "parts": 10, "slot": "selected", "values": [3, 17, 250, 999, 0, 42, 600, 5] },
+    { "name": "search", "check": "7c2cdd5d6f35624c", "page": "search.loom", "kind": "handler", "setup": "setup", "parts": 20, "handler": "step", "runs": 20 },
+    { "name": "game", "check": "f0f6c5dd964622c2", "page": "game.loom", "kind": "handler", "handler": "step", "runs": 1000 },
+    { "name": "functions", "check": "bb5e143d935507a4", "page": "functions.loom", "kind": "handler", "handler": "step", "runs": 300 },
+    { "name": "text", "check": "e365d1e2b4ccc653", "page": "text.loom", "kind": "handler", "handler": "step", "runs": 200 }
+]

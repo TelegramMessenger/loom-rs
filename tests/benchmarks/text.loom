@@ -1,0 +1,11 @@
+title "Text"
+state names = map(range(200), i => (i % 4 == 0 ? "anna" : i % 4 == 1 ? "boris" : i % 4 == 2 ? "carla" : "dmitri") + " " + str(i))
+state out = []
+state line = ""
+
+on step(n) {
+    out = map(names, s => upper(substring(s, 0, 1)) + substring(s, 1, count(s)) + ", " + padStart(str((n + count(s)) % 100), 3, "0") + " " + replace(s, "a", "à"))
+    line = join(map(slice(out, 0, 50), s => trim("  " + s + "  ")), "; ") + format("{0} of {1}", n, count(out))
+}
+
+Text(line)

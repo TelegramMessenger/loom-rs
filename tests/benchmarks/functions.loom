@@ -1,0 +1,29 @@
+title "Functions"
+state out = []
+state total = 0
+
+func sq(x) = x * x
+func hyp(a, b) {
+    let s = sq(a) + sq(b)
+    return sqrt(s)
+}
+func fact(n) = n <= 1 ? 1 : n * fact(n - 1)
+func gcd(a, b) = b == 0 ? a : gcd(b, a % b)
+func pick(e) = e.x > 3 ? [e.x, e.y] : [0, e.y]
+func shaped(e, k) {
+    let q = k > 1 ? [u: e.x, w: k] : [u: 0, w: e.y]
+    return q.u * 2 + q.w
+}
+
+on step(n) {
+    out = [
+        map(range(1, 15), i => fact(i)),
+        map(range(40), i => hyp(i, n % 9)),
+        map(range(40), i => gcd(i * 7 + n, 360)),
+        map(range(40), i => pick([x: i % 6, y: i])),
+        reduce(range(60), [0, 0], (s, i) => [s[0] + i, s[1] + shaped([x: i, y: n], i % 3)])
+    ]
+    total = sum(out[0]) % 1000 + sum(out[2]) + out[4][1]
+}
+
+Text("\(total)")

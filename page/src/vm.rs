@@ -106,9 +106,20 @@ fn fast_path(code: &[Instr]) -> Option<Fast> {
 }
 
 pub fn eval(expr: &Expr, slots: &[Value], program: &[Expr], work: &mut i64) -> Value {
+    eval_in(expr, slots, &[], program, work, &mut Vec::new())
+}
+
+pub fn eval_in(
+    expr: &Expr,
+    slots: &[Value],
+    locals: &[Value],
+    program: &[Expr],
+    work: &mut i64,
+    stack: &mut Vec<Value>,
+) -> Value {
     let mut steps = 0;
-    let mut stack = Vec::new();
-    let value = run(expr, slots, Locals::Entry(&[]), program, 0, &mut steps, &mut stack);
+    stack.clear();
+    let value = run(expr, slots, Locals::Entry(locals), program, 0, &mut steps, stack);
     *work += steps;
     value
 }

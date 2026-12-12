@@ -1,0 +1,22 @@
+title "Search"
+state messages = []
+state query = "bring"
+state found = []
+state shown = 0
+
+on setup(part) {
+    messages = messages + map(range(part * 250, part * 250 + 250), i => [
+        id: i,
+        date: 1765540800 - i * 61,
+        author: i % 3 == 0 ? "Anna" : i % 3 == 1 ? "Boris" : "Carla",
+        text: i % 5 == 0 ? "Photo" : "See you at \(i % 12 + 1), and Bring the \(i % 4 == 0 ? "slides" : "notes") please"
+    ])
+}
+
+on step(n) {
+    query = n % 2 == 0 ? "bring the slides" : "notes"
+    found = slice(sortBy(filter(messages, m => contains(lower(m.text), query)), m => -m.date), 0, 50)
+    shown = count(filter(messages, m => m.author == "Anna" && m.id % 7 == n % 7))
+}
+
+Text("\(shown)")
