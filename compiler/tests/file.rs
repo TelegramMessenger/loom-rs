@@ -2,9 +2,10 @@ use std::fs;
 use std::panic;
 use std::path::{Path, PathBuf};
 
-use loom_compiler::dump::dump;
+use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
+use loom_page::machine::{Machine, Program};
 use loom_page::{file, vm};
 
 fn corpus() -> PathBuf {
@@ -122,16 +123,32 @@ fn survives_broken_files() {
             let result = panic::catch_unwind(|| {
                 file::read(&bytes).map(|d| {
                     let slots: Vec<_> = d.state.iter().map(|s| s.initial.clone()).collect();
-                    for expr in &d.exprs {
+                    let program = Program::prepare(&d.exprs);
+                    let mut machine = Machine::new(&program);
+                    let mut differ = Vec::new();
+                    for (index, expr) in d.exprs.iter().enumerate() {
+                        let mut expected_work = 0;
+                        let expected = vm::eval(expr, &slots, &d.exprs, &mut expected_work);
                         let mut work = 0;
-                        vm::eval(expr, &slots, &d.exprs, &mut work);
+                        let actual = machine.eval(&program, &d.exprs, index, &slots, &[], &mut work);
+                        if value(&expected) != value(&actual) || expected_work != work {
+                            differ.push(index);
+                        }
                     }
-                    file::write(&d)
+                    (file::write(&d), differ)
                 })
             });
             match result {
-                Ok(Ok(written)) => {
+                Ok(Ok((written, differ))) => {
                     loaded += 1;
+                    if !differ.is_empty() {
+                        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("differ-{i}.loomp"));
+                        fs::write(&path, &bytes).unwrap();
+                        panic!(
+                            "{name}: expressions {differ:?} differ between the interpreters; saved as {}",
+                            path.display()
+                        );
+                    }
                     assert!(file::read(&written).is_ok(), "{name}: a loaded page didn't reload");
                 }
                 Ok(Err(_)) => {}
