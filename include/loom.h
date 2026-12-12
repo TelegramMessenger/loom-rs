@@ -634,6 +634,7 @@ typedef struct LoomTheme {
 // A view belongs to the thread that made it.
 typedef struct LoomView LoomView;
 LoomStatus loom_view_create(uint32_t interface_version, LoomPage* page, const LoomApp* app, LoomView** view);
+// Unsubscribes its sources. The calls it waits for are not cancelled one by one.
 void loom_view_free(LoomView* view);
 
 // All of it, whenever a part of it changes.
@@ -650,15 +651,17 @@ LoomStatus loom_view_update(LoomView* view, double now, const LoomUpdate** updat
 
 typedef uint32_t LoomEventKind;
 enum {
-    LOOM_EVENT_CALL,   // the page calls one of the app's functions, and needs no answer
+    LOOM_EVENT_CALL,   // the page calls one of the app's functions; unless `call` is 0, it waits for loom_view_answer
     LOOM_EVENT_NAMED,  // the page reports something
     LOOM_EVENT_SCROLL, // a list should scroll
-    LOOM_EVENT_FOCUS   // one of the app's own controls should have the keyboard, or the app itself when `item` is 0
+    LOOM_EVENT_FOCUS,  // one of the app's own controls should have the keyboard, or the app itself when `item` is 0
+    LOOM_EVENT_CANCEL  // the page stopped waiting for `call`, so the app can stop what it started
 };
 
 typedef struct LoomEvent {
     LoomEventKind kind;
     uint32_t function;
+    uint64_t call;
     LoomString name;
     const LoomValue* arguments;
     size_t argument_count;
@@ -675,6 +678,8 @@ const LoomEvent* loom_view_next_event(LoomView* view);
 
 LoomStatus loom_view_set(LoomView* view, LoomString name, const LoomValue* value);
 LoomStatus loom_view_send(LoomView* view, LoomString event, const LoomValue* arguments, size_t count);
+// The answer to a call the page waits for. One that comes after its LOOM_EVENT_CANCEL is dropped.
+LoomStatus loom_view_answer(LoomView* view, uint64_t call, const LoomValue* value, bool failed);
 // A value for a subscription that has ended is dropped.
 LoomStatus loom_view_deliver(LoomView* view, uint64_t subscription, const LoomValue* value);
 

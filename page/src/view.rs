@@ -3,9 +3,10 @@ use std::mem;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::handlers::{Handlers, Ins, NONE, Target};
+use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
+use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::Host;
-use crate::items::{Cx, Items, Plans, slot_bit};
+use crate::items::{Cx, Items, NO_ITEM, Plans, slot_bit};
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::machine::{Machine, Program};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
@@ -33,6 +34,8 @@ impl Logic {
 pub enum Event {
     Call { function: u32, args: Vec<Value> },
     Named { name: Rc<str>, args: Vec<Value> },
+    Await { call: u64, function: u32, args: Vec<Value> },
+    Cancel { call: u64, function: u32 },
 }
 
 #[derive(Clone, Copy)]
@@ -41,6 +44,7 @@ struct Frame {
     base: u32,
     marks: u32,
     inline: bool,
+    key: Option<Key>,
 }
 
 pub struct View {
@@ -64,6 +68,8 @@ pub struct View {
     before: Vec<u64>,
     reported: f64,
     subscribed: u64,
+    awaits: Awaits,
+    cancelled: Vec<Call>,
 }
 
 impl Drop for View {
@@ -225,6 +231,8 @@ impl View {
             before: vec![0; time::words(document.state.len())],
             reported: f64::INFINITY,
             subscribed: 0,
+            awaits: Awaits::default(),
+            cancelled: Vec::new(),
             logic,
             document,
         };
@@ -258,21 +266,74 @@ impl View {
         self.locals.clear();
         self.locals.extend(args.iter().take(count).cloned());
         self.locals.resize(count, Value::Null);
-        self.run(entry.action);
+        self.run(entry.action, NO_ITEM);
         true
     }
 
-    fn run(&mut self, action: u32) {
-        if let Some(&start) = self.logic.handlers.actions.get(action as usize) {
-            self.run_at(start);
+    fn run(&mut self, action: u32, item: u32) {
+        let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return };
+        let mut key = None;
+        if self.logic.handlers.exclusive[action as usize] {
+            let k = Key { action, item };
+            if self.awaits.is_running(k) {
+                return;
+            }
+            self.awaits.start(k);
+            key = Some(k);
         }
+        self.run_at(start, key);
     }
 
-    pub fn perform(&mut self, action: u32, scope: &[Value], args: &[Value]) {
+    pub fn perform(&mut self, action: u32, item: u32, scope: &[Value], args: &[Value]) {
         self.locals.clear();
         self.locals.extend_from_slice(scope);
         self.locals.extend_from_slice(args);
-        self.run(action);
+        self.run(action, item);
+    }
+
+    pub fn answer(&mut self, call: u64, result: Result<Value, Value>) -> bool {
+        if self.awaits.calls.iter().any(|c| c.id == call && c.sleep) {
+            return false;
+        }
+        self.reply(call, result)
+    }
+
+    fn reply(&mut self, call: u64, result: Result<Value, Value>) -> bool {
+        let Some(c) = self.awaits.take_call(call) else { return false };
+        let Some(w) = self.awaits.waiting.iter_mut().find(|w| w.id == c.waiting) else { return false };
+        let done = match (result, w.group) {
+            (Err(e), _) => Some(Err(e)),
+            (Ok(v), Group::One | Group::Race) => Some(Ok(v)),
+            (Ok(v), Group::All) => {
+                w.results[c.branch] = v;
+                w.remaining -= 1;
+                (w.remaining == 0).then(|| Ok(Value::list(mem::take(&mut w.results))))
+            }
+        };
+        if let Some(result) = done {
+            self.settle(c.waiting, result);
+        }
+        true
+    }
+
+    fn settle(&mut self, waiting: u64, result: Result<Value, Value>) {
+        cancel_calls(&mut self.awaits, &mut self.clock, &mut self.events, waiting, &mut self.cancelled);
+        let Some(mut w) = self.awaits.take_waiting(waiting) else { return };
+        let (action, local, value) = match result {
+            Ok(v) => (w.resume, w.result, v),
+            Err(e) if w.on_error != NONE => (w.on_error, w.catch, e),
+            Err(_) => {
+                self.awaits.release(w.key);
+                return;
+            }
+        };
+        let Some(&start) = self.logic.handlers.actions.get(action as usize) else {
+            self.awaits.release(w.key);
+            return;
+        };
+        set_local(&mut w.locals, local, value);
+        self.locals = w.locals;
+        self.run_at(start, w.key);
     }
 
     pub fn next_event(&mut self) -> Option<Event> {
@@ -317,6 +378,14 @@ impl View {
                     self.refresh();
                 }
                 Due::Source(source) => self.fire_source(source, periods),
+                Due::Sleep(call) => {
+                    self.reply(call, Ok(Value::Bool(true)));
+                    self.refresh();
+                }
+                Due::Timeout(waiting) => {
+                    self.settle(waiting, Err(Value::string("timeout")));
+                    self.refresh();
+                }
             }
         }
         self.clock.now = now;
@@ -353,7 +422,7 @@ impl View {
                 let node = &self.document.nodes[self.items.node(item) as usize];
                 let Some(PropValue::Action(action)) = node.prop(PropKey::OnTap) else { return false };
                 let scope = self.items.scope(item).to_vec();
-                self.perform(*action as u32, &scope, &[]);
+                self.perform(*action as u32, item, &scope, &[]);
                 return true;
             }
             stack.extend(self.items.children(item).iter().rev());
@@ -480,10 +549,10 @@ impl View {
             }
             Target::Discard | Target::State(_) => {}
         }
-        self.run_at(body);
+        self.run_at(body, None);
     }
 
-    fn run_at(&mut self, start: u32) {
+    fn run_at(&mut self, start: u32, mut key: Option<Key>) {
         let View {
             logic,
             document,
@@ -500,6 +569,8 @@ impl View {
             work,
             clock,
             fresh,
+            awaits,
+            cancelled,
             ..
         } = self;
         let handlers = &logic.handlers;
@@ -520,6 +591,19 @@ impl View {
                 if steps > ACTION_STEPS {
                     break;
                 }
+            };
+        }
+        macro_rules! leave {
+            () => {
+                awaits.release(key.take());
+                let Some(frame) = frames.pop() else { break };
+                key = frame.key;
+                depth -= 1;
+                locals.truncate(base);
+                marks.truncate(mark);
+                pc = frame.pc;
+                base = frame.base as usize;
+                mark = frame.marks as usize;
             };
         }
         loop {
@@ -610,7 +694,23 @@ impl View {
                     } else if depth < HANDLER_DEPTH {
                         let entry = handlers.entries[handler as usize];
                         let Some(&to) = handlers.actions.get(entry.action as usize) else { continue };
-                        frames.push(Frame { pc, base: base as u32, marks: mark as u32, inline: false });
+                        let mut own = None;
+                        if handlers.exclusive[entry.action as usize] {
+                            let k = Key { action: entry.action, item: NO_ITEM };
+                            if awaits.is_running(k) {
+                                continue;
+                            }
+                            awaits.start(k);
+                            own = Some(k);
+                        }
+                        frames.push(Frame {
+                            pc,
+                            base: base as u32,
+                            marks: mark as u32,
+                            inline: false,
+                            key: key.take(),
+                        });
+                        key = own;
                         depth += 1;
                         base = locals.len();
                         mark = marks.len();
@@ -627,7 +727,16 @@ impl View {
                     for &a in &handlers.args[args as usize..(args + count) as usize] {
                         values.push(eval!(a));
                     }
-                    events.push_back(Event::Call { function, args: values });
+                    if function == handlers.cancel_awaits {
+                        while let Some(w) = awaits.waiting.first() {
+                            let id = w.id;
+                            cancel_calls(awaits, clock, events, id, cancelled);
+                            let w = awaits.take_waiting(id);
+                            awaits.release(w.and_then(|w| w.key));
+                        }
+                    } else {
+                        events.push_back(Event::Call { function, args: values });
+                    }
                 }
                 Ins::Jump { action } => {
                     step!();
@@ -676,7 +785,7 @@ impl View {
                         Target::Discard => {}
                     }
                     if kind == TimerKind::Throttle && !handle.is_null() {
-                        frames.push(Frame { pc: end, base: base as u32, marks: mark as u32, inline: true });
+                        frames.push(Frame { pc: end, base: base as u32, marks: mark as u32, inline: true, key: None });
                         mark = marks.len();
                     } else {
                         pc = end;
@@ -687,25 +796,110 @@ impl View {
                     let handle = eval!(expr);
                     clock.cancel_value(&handle);
                 }
-                Ins::Await | Ins::End => {
-                    let Some(frame) = frames.pop() else { break };
-                    if frame.inline {
+                Ins::Await { at } => {
+                    step!();
+                    let plan = handlers.awaits[at as usize];
+                    let branches = &handlers.branches[plan.branches as usize..(plan.branches + plan.count) as usize];
+                    let mut arguments = Vec::with_capacity(branches.len());
+                    for b in branches {
+                        let mut values = Vec::with_capacity(b.count as usize);
+                        for &a in &handlers.args[b.args as usize..(b.args + b.count) as usize] {
+                            values.push(eval!(a));
+                        }
+                        arguments.push(values);
+                    }
+                    let seconds = if plan.timeout == NONE {
+                        Some(DEFAULT_TIMEOUT)
+                    } else {
+                        let t = eval!(plan.timeout);
+                        if t.is_null() {
+                            Some(DEFAULT_TIMEOUT)
+                        } else {
+                            t.as_double().filter(|d| d.is_finite() && *d > 0.0).map(|d| d.min(MAX_TIMEOUT))
+                        }
+                    };
+                    let failure = match seconds {
+                        None => Some("timeout"),
+                        Some(_) if branches.is_empty() || awaits.calls.len() + branches.len() > MAX_CALLS => {
+                            Some("limit")
+                        }
+                        Some(_) => None,
+                    };
+                    if let Some(message) = failure {
+                        if plan.on_error == NONE {
+                            leave!();
+                            continue;
+                        }
+                        let mut own = locals.split_off(base);
+                        set_local(&mut own, plan.catch, Value::string(message));
+                        locals.append(&mut own);
+                        step!();
+                        let Some(&to) = handlers.actions.get(plan.on_error as usize) else { break };
+                        marks.truncate(mark);
+                        pc = to;
+                        continue;
+                    }
+                    let count = branches.len();
+                    let id = awaits.wait(Waiting {
+                        id: 0,
+                        locals: locals[base..].to_vec(),
+                        result: plan.result,
+                        resume: plan.resume,
+                        catch: plan.catch,
+                        on_error: plan.on_error,
+                        key: key.take(),
+                        group: plan.group,
+                        results: if plan.group == Group::All { vec![Value::Null; count] } else { Vec::new() },
+                        remaining: count,
+                    });
+                    for (branch, (b, args)) in branches.iter().zip(arguments).enumerate() {
+                        let sleep = b.function == handlers.sleep;
+                        let call = awaits.call(id, branch, b.function, sleep);
+                        if sleep {
+                            let ms = args.first().and_then(Value::as_double).filter(|d| d.is_finite()).unwrap_or(0.0);
+                            clock.add_once(ms.clamp(0.0, MAX_SLEEP_MS) / 1000.0, Due::Sleep(call));
+                        } else {
+                            events.push_back(Event::Await { call, function: b.function, args });
+                        }
+                    }
+                    clock.add_once(seconds.unwrap_or(DEFAULT_TIMEOUT), Due::Timeout(id));
+                    leave!();
+                }
+                Ins::End => {
+                    if let Some(frame) = frames.pop_if(|f| f.inline) {
                         marks.truncate(mark);
                         pc = frame.pc;
                         mark = frame.marks as usize;
                         continue;
                     }
-                    depth -= 1;
-                    locals.truncate(base);
-                    marks.truncate(mark);
-                    pc = frame.pc;
-                    base = frame.base as usize;
-                    mark = frame.marks as usize;
+                    leave!();
                 }
             }
+        }
+        awaits.release(key);
+        for frame in frames.iter() {
+            awaits.release(frame.key);
         }
         locals.clear();
         frames.clear();
         marks.clear();
     }
+}
+
+fn cancel_calls(
+    awaits: &mut Awaits,
+    clock: &mut Clock,
+    events: &mut VecDeque<Event>,
+    waiting: u64,
+    out: &mut Vec<Call>,
+) {
+    awaits.calls_of(waiting, out);
+    for c in out.iter() {
+        if c.sleep {
+            clock.drop_entry(Due::Sleep(c.id));
+        } else {
+            events.push_back(Event::Cancel { call: c.id, function: c.function });
+        }
+    }
+    clock.drop_entry(Due::Timeout(waiting));
 }

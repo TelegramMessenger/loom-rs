@@ -1,5 +1,6 @@
 //! What a compiled page is made of: values, and the page itself.
 
+mod awaits;
 mod builtins;
 mod color;
 pub mod date;

@@ -215,6 +215,7 @@ fn empty_event() -> LoomEvent {
     LoomEvent {
         kind: LOOM_EVENT_NAMED,
         function: 0,
+        call: 0,
         name: LoomString { data: "".as_ptr().cast(), size: 0 },
         arguments: core::ptr::null(),
         argument_count: 0,
@@ -281,6 +282,10 @@ impl Handle {
         &self.update
     }
 
+    pub fn answer(&mut self, call: u64, result: Result<Value, Value>) {
+        self.view.answer(call, result);
+    }
+
     pub fn deliver(&mut self, subscription: u64, value: Value) {
         self.view.deliver(subscription, value);
     }
@@ -313,6 +318,24 @@ impl Handle {
                     out.kind = LOOM_EVENT_NAMED;
                     out.name = self.storage.string(&name);
                     args
+                }
+                Event::Await { call, function, args } => {
+                    let Some(&to) = self.functions.get(function as usize).filter(|&&f| f != NO_FUNCTION) else {
+                        continue;
+                    };
+                    out.kind = LOOM_EVENT_CALL;
+                    out.function = to;
+                    out.call = call;
+                    args
+                }
+                Event::Cancel { call, function } => {
+                    let Some(&to) = self.functions.get(function as usize).filter(|&&f| f != NO_FUNCTION) else {
+                        continue;
+                    };
+                    out.kind = LOOM_EVENT_CANCEL;
+                    out.function = to;
+                    out.call = call;
+                    Vec::new()
                 }
             };
             let items = self.storage.value(&Value::list(args));

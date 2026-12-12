@@ -1,8 +1,34 @@
 use std::collections::HashMap;
 
-use crate::{ActionOp, Document, TimerKind, TimerTarget};
+use crate::{ActionOp, AwaitBranch, AwaitSite, Document, TimerKind, TimerTarget};
 
 pub(crate) const NONE: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Group {
+    One,
+    All,
+    Race,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AwaitPlan {
+    pub group: Group,
+    pub branches: u32,
+    pub count: u32,
+    pub timeout: u32,
+    pub result: u32,
+    pub resume: u32,
+    pub catch: u32,
+    pub on_error: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Branch {
+    pub function: u32,
+    pub args: u32,
+    pub count: u32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -32,7 +58,7 @@ pub(crate) enum Ins {
     Jump { action: u32 },
     Timer { kind: TimerKind, key: u32, delay: u32, target: Target, end: u32 },
     CancelTimer { expr: u32 },
-    Await,
+    Await { at: u32 },
     End,
 }
 
@@ -48,6 +74,11 @@ pub struct Handlers {
     pub(crate) entries: Box<[Entry]>,
     pub(crate) names: Box<[Box<str>]>,
     pub(crate) args: Box<[u32]>,
+    pub(crate) awaits: Box<[AwaitPlan]>,
+    pub(crate) branches: Box<[Branch]>,
+    pub(crate) exclusive: Box<[bool]>,
+    pub(crate) sleep: u32,
+    pub(crate) cancel_awaits: u32,
     by_name: HashMap<Box<str>, u32>,
 }
 
@@ -58,6 +89,8 @@ struct Builder<'a> {
     names: Vec<Box<str>>,
     known: HashMap<Box<str>, u32>,
     args: Vec<u32>,
+    awaits: Vec<AwaitPlan>,
+    branches: Vec<Branch>,
 }
 
 fn index(i: i32) -> u32 {
@@ -79,6 +112,26 @@ impl Builder<'_> {
         let start = self.args.len() as u32;
         self.args.extend(args.iter().map(|&a| index(a)));
         (start, args.len() as u32)
+    }
+
+    fn wait(&mut self, group: Group, branches: &[AwaitBranch], site: &AwaitSite) -> Ins {
+        let first = self.branches.len() as u32;
+        for b in branches {
+            let (args, count) = self.arguments(&b.args);
+            self.branches.push(Branch { function: index(b.function), args, count });
+        }
+        let at = self.awaits.len() as u32;
+        self.awaits.push(AwaitPlan {
+            group,
+            branches: first,
+            count: branches.len() as u32,
+            timeout: index(site.timeout),
+            result: index(site.result_local),
+            resume: index(site.resume),
+            catch: index(site.catch_local),
+            on_error: index(site.on_error),
+        });
+        Ins::Await { at }
     }
 
     fn here(&self) -> u32 {
@@ -134,7 +187,12 @@ impl Builder<'_> {
                     continue;
                 }
                 ActionOp::CancelTimer { expr } => Ins::CancelTimer { expr: index(*expr) },
-                ActionOp::AwaitHost { .. } | ActionOp::AwaitGroup { .. } => Ins::Await,
+                ActionOp::AwaitHost { function, args, site } => {
+                    self.wait(Group::One, &[AwaitBranch { function: *function, args: args.clone() }], site)
+                }
+                ActionOp::AwaitGroup { race, branches, site } => {
+                    self.wait(if *race { Group::Race } else { Group::All }, branches, site)
+                }
                 ActionOp::Animate { duration, ops } => {
                     self.code.push(Ins::Animate { duration: index(*duration) });
                     self.block(ops);
@@ -172,6 +230,8 @@ impl Handlers {
             names: Vec::new(),
             known: HashMap::new(),
             args: Vec::new(),
+            awaits: Vec::new(),
+            branches: Vec::new(),
         };
         let mut actions = Vec::with_capacity(document.actions.len());
         for action in &builder.document.actions {
@@ -184,12 +244,18 @@ impl Handlers {
             .iter()
             .map(|h| Entry { parameters: h.parameters as u32, action: index(h.action) })
             .collect();
+        let function = |name: &str| document.functions.iter().position(|f| &**f == name).map_or(NONE, |i| i as u32);
         Handlers {
             code: builder.code.into(),
             actions: actions.into(),
             entries,
             names: builder.names.into(),
             args: builder.args.into(),
+            awaits: builder.awaits.into(),
+            branches: builder.branches.into(),
+            exclusive: document.actions.iter().map(|a| a.exclusive).collect(),
+            sleep: function("time.sleep"),
+            cancel_awaits: function("time.cancelAwaits"),
             by_name,
         }
     }

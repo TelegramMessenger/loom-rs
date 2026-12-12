@@ -259,6 +259,31 @@ pub unsafe extern "C" fn loom_view_send(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn loom_view_answer(
+    view: *mut LoomView,
+    call: u64,
+    value: *const LoomValue,
+    failed: bool,
+) -> LoomStatus {
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let Some(value) = (unsafe { view::from_app(value) }) else {
+        return fail("the value is too big, too deep or not UTF-8");
+    };
+    let quiet = !handle.needs_update();
+    handle.answer(call, if failed { Err(value) } else { Ok(value) });
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_deliver(
     view: *mut LoomView,
     subscription: u64,

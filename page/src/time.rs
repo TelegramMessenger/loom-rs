@@ -76,6 +76,8 @@ impl SourcePlans {
 pub(crate) enum Due {
     Timer(u64),
     Source(u32),
+    Sleep(u64),
+    Timeout(u64),
 }
 
 #[derive(Clone, Copy)]
@@ -155,7 +157,11 @@ impl Clock {
         self.entries.push(Entry { due: self.now + after, interval, order: self.order, what });
     }
 
-    fn drop_entry(&mut self, what: Due) {
+    pub fn add_once(&mut self, after: f64, what: Due) {
+        self.add(after, 0.0, what);
+    }
+
+    pub fn drop_entry(&mut self, what: Due) {
         if let Some(i) = self.entries.iter().position(|e| e.what == what) {
             self.entries.swap_remove(i);
         }

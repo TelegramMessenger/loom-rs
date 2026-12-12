@@ -9,8 +9,12 @@ use loom_engine::*;
 
 const LIBRARY: &str = r#"{"name": "app", "functions": [
     {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
-    {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"}
+    {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"},
+    {"name": "app.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "x"}
 ]}"#;
+
+const FETCH: &str = "title \"Fetch\"\nimport app\n\
+on first() {\n    let v = await race(app.fetch(1), app.fetch(2))\n    emit(\"got\", v)\n}\nText(\"x\")\n";
 
 const FEED: &str = "title \"Feed\"\nimport app\nstate topic = \"news\"\nstate feed = 0 from app.feed(topic)\n\
 on change(name) { app.ping(feed) }\nText(\"\\(feed)\")\n";
@@ -213,6 +217,40 @@ fn subscribes_to_the_app_s_sources() {
         assert!(loom_view_next_event(view).is_null(), "but it is dropped");
         loom_view_free(view);
         assert_eq!(feeds.log.borrow().last().unwrap(), "unsubscribe 2");
+    }
+}
+
+#[test]
+fn waits_for_the_app_s_answers() {
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(text(FETCH), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let woken = Cell::new(0);
+    let functions = [text("app.fetch")];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_send(view, text("first"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(woken.get(), 1, "the timeout is due");
+        let one = *loom_view_next_event(view);
+        let two = *loom_view_next_event(view);
+        assert!(loom_view_next_event(view).is_null());
+        assert_eq!((one.kind, one.function, (*one.arguments).as_.integer), (LOOM_EVENT_CALL, 0, 1));
+        assert_eq!((two.kind, (*two.arguments).as_.integer), (LOOM_EVENT_CALL, 2));
+        assert!(one.call != 0 && two.call != 0 && one.call != two.call);
+
+        assert_eq!(loom_view_answer(view, two.call, &int(20), false), LOOM_OK, "{}", error());
+        let cancel = &*loom_view_next_event(view);
+        assert_eq!((cancel.kind, cancel.call, cancel.argument_count), (LOOM_EVENT_CANCEL, one.call, 0));
+        let got = &*loom_view_next_event(view);
+        assert_eq!((string(got.name), (*got.arguments).as_.integer), ("got".to_string(), 20));
+
+        assert_eq!(loom_view_answer(view, one.call, &int(10), false), LOOM_OK, "a late answer is no mistake");
+        assert!(loom_view_next_event(view).is_null(), "but it is dropped");
+        let deep = LoomValue { kind: 99, as_: LoomValueAs { integer: 0 } };
+        assert_eq!(loom_view_answer(view, one.call, &deep, true), LOOM_BAD_CALL);
+        loom_view_free(view);
     }
 }
 

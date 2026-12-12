@@ -11,8 +11,9 @@ use loom_page::host::Host;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Value, json};
 
-const RUN: [&str; 15] = [
+const RUN: [&str; 16] = [
     "actions",
+    "await",
     "corpus-recipes-media.recipe",
     "corpus-tabbed_emoji",
     "corpus-tabbed_gifs",
@@ -177,6 +178,8 @@ struct Calls {
     log: Vec<String>,
     subscriptions: Vec<(String, u64, usize)>,
     count: usize,
+    awaits: Vec<(String, u64, usize)>,
+    pending: Vec<(String, u64, usize)>,
 }
 
 struct Recorder {
@@ -226,12 +229,26 @@ impl Run {
     fn drain(&mut self) {
         let mut calls = self.calls.borrow_mut();
         while let Some(event) = self.view.next_event() {
-            calls.log.push(match event {
+            let functions = &self.view.document().functions;
+            let line = match event {
                 Event::Call { function, args } => {
-                    format!("call {} {}", self.view.document().functions[function as usize], value(&Value::list(args)))
+                    format!("call {} {}", functions[function as usize], value(&Value::list(args)))
                 }
                 Event::Named { name, args } => format!("emit {name} {}", value(&Value::list(args))),
-            });
+                Event::Await { call, function, args } => {
+                    let number = calls.awaits.len() + 1;
+                    let name = functions[function as usize].to_string();
+                    calls.awaits.push((name.clone(), call, number));
+                    calls.pending.push((name.clone(), call, number));
+                    format!("await {name} #{number} {}", value(&Value::list(args)))
+                }
+                Event::Cancel { call, .. } => {
+                    let found = calls.awaits.iter().find(|a| a.1 == call).map(|a| (a.0.clone(), a.2));
+                    let (name, number) = found.unwrap_or_else(|| panic!("cancel of an unknown call {call}"));
+                    format!("cancel {name} #{number}")
+                }
+            };
+            calls.log.push(line);
         }
     }
 
@@ -242,7 +259,7 @@ impl Run {
 
     fn play(&mut self, step: &Step) {
         match step.verb.as_str() {
-            "time" => {
+            "time" | "wait" => {
                 let target = self.now + step.name.parse::<f64>().unwrap_or_else(|_| panic!("no time: {}", step.line));
                 while self.view.next() <= target {
                     let next = self.view.next();
@@ -263,6 +280,18 @@ impl Run {
                 let found = self.calls.borrow().subscriptions.iter().rev().find(|s| s.0 == step.name).map(|s| s.1);
                 let subscription = found.unwrap_or_else(|| panic!("no source: {}", step.line));
                 self.view.deliver(subscription, step.value.clone());
+            }
+            "answer" | "fail" => {
+                let (name, number) = match step.name.split_once('#') {
+                    Some((name, number)) => (name, number.parse::<usize>().ok()),
+                    None => (step.name.as_str(), None),
+                };
+                let mut calls = self.calls.borrow_mut();
+                let at = calls.pending.iter().position(|p| p.0 == name && number.is_none_or(|n| p.2 == n));
+                let call = calls.pending.remove(at.unwrap_or_else(|| panic!("no call: {}", step.line))).1;
+                drop(calls);
+                let answer = step.value.clone();
+                self.view.answer(call, if step.verb == "fail" { Err(answer) } else { Ok(answer) });
             }
             verb => panic!("can't {verb} yet: {}", step.line),
         }

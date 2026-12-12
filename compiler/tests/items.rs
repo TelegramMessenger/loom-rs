@@ -8,7 +8,7 @@ use loom_compiler::dump::value as print;
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
-use loom_page::view::{Logic, View};
+use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Record, Value};
 
 struct Random(u64);
@@ -261,7 +261,7 @@ fn check_changes(items: &Items, before: &HashMap<u64, Seen>, after: &HashMap<u64
     Ok(())
 }
 
-fn tappable(view: &View) -> Vec<(u32, Vec<Value>)> {
+fn tappable(view: &View) -> Vec<(u32, u32, Vec<Value>)> {
     let (items, document) = (view.items(), view.document());
     let mut found = Vec::new();
     let mut stack = vec![items.root()];
@@ -269,7 +269,7 @@ fn tappable(view: &View) -> Vec<(u32, Vec<Value>)> {
         if !items.is_row(item) {
             for p in &document.nodes[items.node(item) as usize].props {
                 if let PropValue::Action(a) = p.value {
-                    found.push((a as u32, items.scope(item).to_vec()));
+                    found.push((a as u32, item, items.scope(item).to_vec()));
                 }
             }
         }
@@ -278,11 +278,18 @@ fn tappable(view: &View) -> Vec<(u32, Vec<Value>)> {
     found
 }
 
-fn play(view: &mut View, random: &mut Random, now: &mut f64) -> String {
+fn play(view: &mut View, random: &mut Random, now: &mut f64, calls: &mut Vec<u64>) -> String {
     let document = view.document();
     let slots = document.state.len();
     let handlers: Vec<(String, usize)> = document.handlers.iter().map(|h| (h.name.to_string(), h.parameters)).collect();
-    match random.below(6) {
+    match random.below(7) {
+        6 if !calls.is_empty() => {
+            let call = calls.swap_remove(random.below(calls.len()));
+            let answer = value(random, 2);
+            let text = format!("answer {call} {}", print(&answer));
+            view.answer(call, if random.below(4) == 0 { Err(answer) } else { Ok(answer) });
+            text
+        }
         5 => {
             let subscription = 1 + random.below(4) as u64;
             let next = value(random, 2);
@@ -306,9 +313,9 @@ fn play(view: &mut View, random: &mut Random, now: &mut f64) -> String {
             if actions.is_empty() {
                 return "nothing to tap".into();
             }
-            let (action, scope) = actions[random.below(actions.len())].clone();
+            let (action, item, scope) = actions[random.below(actions.len())].clone();
             let args: Vec<Value> = (0..random.below(3)).map(|_| value(random, 1)).collect();
-            view.perform(action, &scope, &args);
+            view.perform(action, item, &scope, &args);
             format!("perform {action} in {}", print(&Value::list(scope)))
         }
         _ if slots > 0 => {
@@ -336,9 +343,17 @@ fn kept_items_equal_items_built_again() {
             let mut before = snapshot(view.items());
             let mut log = Vec::new();
             let mut now = 1_750_000_000.0;
+            let mut calls = Vec::new();
             for _ in 0..30 {
-                log.push(play(&mut view, &mut random, &mut now));
+                log.push(play(&mut view, &mut random, &mut now, &mut calls));
                 view.update(now);
+                while let Some(event) = view.next_event() {
+                    match event {
+                        Event::Await { call, .. } => calls.push(call),
+                        Event::Cancel { call, .. } => calls.retain(|&c| c != call),
+                        _ => {}
+                    }
+                }
                 assert!(view.next() > now && !view.needs_update(), "{}\nafter {}", path.display(), log.join("\n"));
                 steps += 1;
                 let built = view.build_items();

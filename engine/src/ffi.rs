@@ -700,12 +700,14 @@ pub const LOOM_EVENT_CALL: LoomEventKind = 0;
 pub const LOOM_EVENT_NAMED: LoomEventKind = 1;
 pub const LOOM_EVENT_SCROLL: LoomEventKind = 2;
 pub const LOOM_EVENT_FOCUS: LoomEventKind = 3;
+pub const LOOM_EVENT_CANCEL: LoomEventKind = 4;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LoomEvent {
     pub kind: LoomEventKind,
     pub function: u32,
+    pub call: u64,
     pub name: LoomString,
     pub arguments: *const LoomValue,
     pub argument_count: usize,
