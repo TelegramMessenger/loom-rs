@@ -234,10 +234,10 @@ fn waits_for_the_app_s_answers() {
         assert_eq!(loom_view_send(view, text("first"), ptr::null(), 0), LOOM_OK);
         assert_eq!(woken.get(), 1, "the timeout is due");
         let one = *loom_view_next_event(view);
-        let two = *loom_view_next_event(view);
-        assert!(loom_view_next_event(view).is_null());
         assert_eq!((one.kind, one.function, (*one.arguments).as_.integer), (LOOM_EVENT_CALL, 0, 1));
+        let two = *loom_view_next_event(view);
         assert_eq!((two.kind, (*two.arguments).as_.integer), (LOOM_EVENT_CALL, 2));
+        assert!(loom_view_next_event(view).is_null());
         assert!(one.call != 0 && two.call != 0 && one.call != two.call);
 
         assert_eq!(loom_view_answer(view, two.call, &int(20), false), LOOM_OK, "{}", error());
