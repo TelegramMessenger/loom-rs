@@ -77,7 +77,7 @@ impl Expr {
                         insert(&mut whole, slot);
                     }
                 }
-                Instr::Local(_) => uses_locals = true,
+                Instr::Local(_) | Instr::LocalField(..) | Instr::LocalIndex(..) => uses_locals = true,
                 Instr::Apply(..) | Instr::Each(..) => calls = true,
                 _ => {}
             }
@@ -104,7 +104,7 @@ impl Expr {
     pub fn lowest_local(&self) -> usize {
         let mut low = usize::MAX;
         for i in &self.code {
-            if let Instr::Local(l) = i {
+            if let Instr::Local(l) | Instr::LocalField(l, _) | Instr::LocalIndex(l, _) = i {
                 low = low.min(*l as usize);
             }
         }
