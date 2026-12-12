@@ -1,0 +1,147 @@
+use std::fs;
+use std::panic;
+use std::path::{Path, PathBuf};
+
+use loom_compiler::dump::dump;
+use loom_compiler::libraries::{Libraries, Library};
+use loom_compiler::{Options, Prelude, compile};
+use loom_page::{file, vm};
+
+fn corpus() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
+}
+
+fn compiled_pages() -> Vec<(String, Vec<u8>, String)> {
+    let mut libraries = Libraries::standard();
+    for entry in fs::read_dir(corpus().join("libraries")).unwrap() {
+        let path = entry.unwrap().path();
+        libraries.declare(Library::from_json(&fs::read_to_string(&path).unwrap()).unwrap());
+    }
+    let mut pages = Vec::new();
+    for folder in fs::read_dir(corpus().join("pages")).unwrap() {
+        let folder = folder.unwrap().path();
+        let prelude_path = folder.join("prelude.loom");
+        let prelude =
+            prelude_path.exists().then(|| Prelude::parse(&fs::read_to_string(&prelude_path).unwrap()).unwrap());
+        for entry in fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "loom") || path.ends_with("prelude.loom") {
+                continue;
+            }
+            let options = Options {
+                prelude: prelude.as_ref(),
+                libraries: &libraries,
+                resolver: None,
+                source_id: None,
+                lints: false,
+            };
+            let source = fs::read_to_string(&path).unwrap();
+            let lines: Vec<&str> = source.split('\n').collect();
+            let variants = std::iter::once(source.clone()).chain((0..lines.len()).map(|n| {
+                let mut rest = lines.clone();
+                rest.remove(n);
+                rest.join("\n")
+            }));
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            for (n, variant) in variants.enumerate() {
+                if let Ok(c) = compile(&variant, &options) {
+                    pages.push((format!("{name}#{n}"), file::write(&c.document), dump(&c.document, &[])));
+                }
+            }
+        }
+    }
+    pages.sort();
+    pages
+}
+
+fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new().stack_size(256 << 20).spawn(f).unwrap().join().unwrap()
+}
+
+#[test]
+fn round_trips() {
+    on_big_stack(|| {
+        let pages = compiled_pages();
+        assert!(pages.len() > 500);
+        for (name, bytes, expected) in pages {
+            let document = file::read(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(dump(&document, &[]), expected, "{name}");
+            assert_eq!(file::write(&document), bytes, "{name}");
+        }
+    });
+}
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+}
+
+fn mutate(bytes: &mut Vec<u8>, random: &mut Random) {
+    for _ in 0..1 + random.below(4) {
+        let at = random.below(bytes.len());
+        match random.below(6) {
+            0 => bytes[at] ^= 1 << random.below(8),
+            1 => bytes[at] = random.next() as u8,
+            2 => bytes[at] = [0, 1, 0x7f, 0x80, 0xff][random.below(5)],
+            3 => {
+                bytes.remove(at);
+            }
+            4 => bytes.insert(at, random.next() as u8),
+            _ => {
+                let end = (at + 1 + random.below(16)).min(bytes.len());
+                bytes.drain(at..end);
+            }
+        }
+        if bytes.is_empty() {
+            bytes.push(0);
+        }
+    }
+}
+
+#[test]
+fn survives_broken_files() {
+    let iterations: usize = std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|n| n.parse().ok()).unwrap_or(20_000);
+    on_big_stack(move || {
+        let pages = compiled_pages();
+        let mut random = Random(0x9e37_79b9_7f4a_7c15);
+        let mut loaded = 0;
+        for i in 0..iterations {
+            let (name, original, _) = &pages[i % pages.len()];
+            let mut bytes = original.clone();
+            mutate(&mut bytes, &mut random);
+            let result = panic::catch_unwind(|| {
+                file::read(&bytes).map(|d| {
+                    let slots: Vec<_> = d.state.iter().map(|s| s.initial.clone()).collect();
+                    for expr in &d.exprs {
+                        let mut work = 0;
+                        vm::eval(expr, &slots, &d.exprs, &mut work);
+                    }
+                    file::write(&d)
+                })
+            });
+            match result {
+                Ok(Ok(written)) => {
+                    loaded += 1;
+                    assert!(file::read(&written).is_ok(), "{name}: a loaded page didn't reload");
+                }
+                Ok(Err(_)) => {}
+                Err(_) => {
+                    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("crash-{i}.loomp"));
+                    fs::write(&path, &bytes).unwrap();
+                    panic!("{name}: loading a broken file panicked; saved as {}", path.display());
+                }
+            }
+        }
+        assert!(loaded > 0);
+    });
+}

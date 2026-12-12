@@ -5,6 +5,7 @@ mod color;
 pub mod date;
 mod document;
 mod expr;
+pub mod file;
 pub mod json;
 pub mod limits;
 mod number;
