@@ -6,6 +6,7 @@ pub mod date;
 mod document;
 mod expr;
 pub mod file;
+mod handlers;
 pub mod json;
 pub mod limits;
 pub mod machine;
@@ -16,6 +17,7 @@ pub mod regex;
 mod standard;
 pub mod text;
 mod value;
+pub mod view;
 pub mod vm;
 
 pub use color::ColorRef;

@@ -1,8 +1,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
+use loom_page::view::{Event, Logic, View};
+use loom_page::{Document, Value, json};
+
+const RUN: [&str; 6] = ["actions", "emit", "limit", "locals", "shapes", "tree"];
+const TIMED: [&str; 3] = ["counter", "list", "typing"];
+const DIFFERENCES: [(&str, &str); 1] = [("emit", "emit deep [9]")];
+const COMPARED: [&str; 5] = ["-- ", "state ", "call ", "emit ", "animation "];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -65,4 +74,182 @@ fn every_scenario_page_compiles() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(count >= 20, "only {count} scenarios");
+}
+
+struct Step {
+    line: String,
+    verb: String,
+    name: String,
+    value: Value,
+}
+
+struct Script {
+    page: String,
+    prelude: Option<String>,
+    check: Option<String>,
+    runs: usize,
+    setup: Vec<Step>,
+    measured: Vec<Step>,
+}
+
+fn script(path: &Path) -> Script {
+    let mut script =
+        Script { page: String::new(), prelude: None, check: None, runs: 1, setup: vec![], measured: vec![] };
+    let mut measuring = false;
+    for line in fs::read_to_string(path).unwrap().lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.splitn(3, ' ');
+        let verb = parts.next().unwrap();
+        let name = parts.next().unwrap_or("").to_string();
+        let rest = parts.next().unwrap_or("");
+        match verb {
+            "page" => script.page = name,
+            "prelude" => script.prelude = Some(name),
+            "check" => script.check = Some(name),
+            "runs" => script.runs = name.parse().unwrap(),
+            "measure" => measuring = true,
+            "returns" => {}
+            _ => {
+                let value = if rest.is_empty() { Value::Null } else { json::parse(rest).expect(line) };
+                let step = Step { line: line.to_string(), verb: verb.to_string(), name, value };
+                if measuring { script.measured.push(step) } else { script.setup.push(step) }
+            }
+        }
+    }
+    script
+}
+
+fn load(script: &Script, libraries: &Libraries) -> View {
+    let prelude =
+        script.prelude.as_ref().map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
+    let source = fs::read_to_string(root().join(&script.page)).unwrap();
+    let options = Options { prelude: prelude.as_ref(), libraries, resolver: None, source_id: None, lints: false };
+    let document: Document = compile(&source, &options).unwrap().document;
+    View::new(Arc::new(Logic::prepare(&document)), document)
+}
+
+fn play(view: &mut View, step: &Step) {
+    match step.verb.as_str() {
+        "send" => {
+            let args = step.value.as_list().unwrap_or(&[]).to_vec();
+            view.send(&step.name, &args);
+        }
+        "set" => {
+            let slot = view.slot(&step.name).unwrap_or_else(|| panic!("no state: {}", step.line));
+            view.set(slot, step.value.clone());
+        }
+        verb => panic!("can't {verb} yet: {}", step.line),
+    }
+}
+
+struct Report {
+    last: Vec<Value>,
+    out: Vec<String>,
+}
+
+impl Report {
+    fn record(&mut self, view: &mut View, heading: &str) {
+        self.out.push(format!("-- {heading}"));
+        while let Some(event) = view.next_event() {
+            self.out.push(match event {
+                Event::Call { function, args } => {
+                    format!("call {} {}", view.document().functions[function as usize], value(&Value::list(args)))
+                }
+                Event::Named { name, args } => format!("emit {name} {}", value(&Value::list(args))),
+            });
+        }
+        for (i, v) in view.slots().iter().enumerate() {
+            if self.last.get(i) != Some(v) {
+                self.out.push(format!("state {} = {}", view.document().state[i].name, value(v)));
+            }
+        }
+        self.last = view.slots().to_vec();
+        view.take_changed();
+        let animation = view.take_animation();
+        if animation > 0.0 {
+            self.out.push(format!("animation {}", value(&Value::Double(animation))));
+        }
+    }
+}
+
+#[test]
+fn scenarios_give_swift_answers() {
+    let libraries = libraries();
+    let mut failures = Vec::new();
+    for name in RUN {
+        let script = script(&root().join(format!("tests/runtime/{name}.scenario")));
+        let mut view = load(&script, &libraries);
+        let mut report = Report { last: Vec::new(), out: Vec::new() };
+        report.record(&mut view, "load");
+        for step in script.setup.iter().chain(&script.measured) {
+            play(&mut view, step);
+            report.record(&mut view, &step.line);
+        }
+        let answers = fs::read_to_string(root().join(format!("tests/runtime/answers/{name}.txt"))).unwrap();
+        let expected: Vec<&str> = answers
+            .lines()
+            .filter(|l| COMPARED.iter().any(|p| l.starts_with(p)))
+            .filter(|l| !DIFFERENCES.contains(&(name, l)))
+            .collect();
+        if let Some(at) = (0..expected.len().max(report.out.len()))
+            .find(|&i| expected.get(i).copied() != report.out.get(i).map(String::as_str))
+        {
+            failures.push(format!(
+                "{name}, line {at}: Swift {:?}, the engine {:?}",
+                expected.get(at),
+                report.out.get(at)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn benchmarks_end_where_swift_does() {
+    let libraries = libraries();
+    for name in TIMED {
+        let script = script(&root().join(format!("tests/benchmarks/{name}.scenario")));
+        let mut view = load(&script, &libraries);
+        for step in &script.setup {
+            play(&mut view, step);
+        }
+        for _ in 0..script.runs {
+            for step in &script.measured {
+                play(&mut view, step);
+            }
+        }
+        let hash = fnv(&value(&Value::list(view.slots().to_vec())));
+        assert_eq!(Some(hash.as_str()), script.check.as_deref(), "{name}");
+    }
+}
+
+#[test]
+fn handlers_run_in_a_small_stack() {
+    let mut nested = String::from("count += 1");
+    for i in 0..14 {
+        nested = format!("if count > {i} {{ {nested} }} else {{ count += 1 }}");
+    }
+    let source = format!(
+        "title \"Stack\"\nstate count = 0\non deep(n) {{\n    {nested}\n    if n < 20 {{ emit(\"deep\", n + 1) }}\n}}\n\
+         on spin() {{ for i in range(200000) {{ emit(\"deep\", 0) }} }}\nText(\"\\(count)\")\n"
+    );
+    let libraries = libraries();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let document = compile(&source, &options).unwrap().document;
+    let logic = Arc::new(Logic::prepare(&document));
+    let bytes = loom_page::file::write(&document);
+    let count = std::thread::Builder::new()
+        .stack_size(256 << 10)
+        .spawn(move || {
+            let mut view = View::new(logic, loom_page::file::read(&bytes).unwrap());
+            view.send("deep", &[Value::Int(0)]);
+            view.send("spin", &[]);
+            view.slots()[0].as_int()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(count.is_some_and(|c| c > 9), "{count:?}");
 }

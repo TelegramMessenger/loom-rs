@@ -1,0 +1,46 @@
+-- load
+state count = 0
+state other = 0
+state text = ""
+1 vstack
+  0 text: text="0 0 "
+-- send spin [10]
+state count = 10
+state text = "spun"
+1 vstack
+  0 text: text="10 0 spun"
+-- send spin [100000]
+state count = 12500
+1 vstack
+  0 text: text="12500 0 spun"
+-- send branchy [100000]
+state count = 5556
+state other = 5555
+1 vstack
+  0 text: text="5556 5555 spun"
+-- send calls [100000]
+state count = 9091
+state other = 9090
+1 vstack
+  0 text: text="9091 9090 spun"
+-- send fade [100000]
+state count = 11111
+animation d3fb999999999999a
+1 vstack
+  0 text: text="11111 9090 spun"
+-- send heavy
+state other = 499500000
+1 vstack
+  0 text: text="11111 499500000 spun"
+-- send heavier
+state other = 1498500000
+1 vstack
+  0 text: text="11111 1498500000 spun"
+-- send heaviest
+state other = 2997000000
+1 vstack
+  0 text: text="11111 2997000000 spun"
+-- send endless
+state other = null
+1 vstack
+  0 text: text="11111  spun"

@@ -1,0 +1,10 @@
+page tests/runtime/pages/limit.loom
+send spin [10]
+send spin [100000]
+send branchy [100000]
+send calls [100000]
+send fade [100000]
+send heavy
+send heavier
+send heaviest
+send endless

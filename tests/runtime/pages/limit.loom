@@ -1,0 +1,37 @@
+title "Limit"
+state count = 0
+state other = 0
+state text = ""
+
+on spin(n) {
+    count = 0
+    for i in range(n) { count += 1 }
+    text = "spun"
+}
+on branchy(n) {
+    count = 0
+    for i in range(n) {
+        if i % 2 == 0 { count += 1 } else { other += 1 }
+    }
+}
+on calls(n) {
+    count = 0
+    for i in range(n) { emit("one") }
+}
+on one() {
+    count += 1
+    let a = count
+    other = a
+}
+on fade(n) {
+    count = 0
+    for i in range(n) {
+        withAnimation(0.1) { count += 1 }
+    }
+}
+on heavy() { other = sum(map(range(1000), i => sum(range(1000)))) }
+on heavier() { other = sum(map(range(3000), i => sum(range(1000)))) }
+on heaviest() { other = sum(map(range(6000), i => sum(range(1000)))) }
+on endless() { other = sum(map(range(100000), i => sum(range(1000)))) }
+
+VStack { Text("\(count) \(other) \(text)") }
