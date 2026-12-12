@@ -1,0 +1,794 @@
+// The interface between the engine and an app. INTERFACE.md explains it.
+//
+// Lengths are in points, angles in degrees, times in seconds, colors 0xAARRGGBB in sRGB, not premultiplied. x grows to
+// the right and y grows down. Text is UTF-8, with its length and no closing zero.
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
+#define LOOM_INTERFACE 1
+
+// Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
+typedef uint64_t LoomId;
+
+#define LOOM_NO_INDEX UINT32_MAX
+
+typedef uint32_t LoomColor;
+
+typedef struct LoomString {
+    const char* data;
+    size_t size;
+} LoomString;
+
+typedef struct LoomPoint {
+    double x, y;
+} LoomPoint;
+
+typedef struct LoomRect {
+    double x, y, width, height;
+} LoomRect;
+
+// -------------------------------------------------------------------------------------------------------------------
+// Values: what a page and an app say to each other.
+// -------------------------------------------------------------------------------------------------------------------
+
+typedef uint32_t LoomValueKind;
+enum {
+    LOOM_VALUE_NONE,
+    LOOM_VALUE_BOOL,
+    LOOM_VALUE_INT,
+    LOOM_VALUE_NUMBER,
+    LOOM_VALUE_STRING,
+    LOOM_VALUE_ITEMS,
+    LOOM_VALUE_RECORD,
+    // A list the engine reads a piece at a time, with read_rows. A page can loop over it and count it, nothing else.
+    LOOM_VALUE_LONG_LIST
+};
+
+typedef struct LoomValue LoomValue;
+typedef struct LoomField LoomField;
+
+struct LoomValue {
+    LoomValueKind kind;
+    union {
+        bool boolean;
+        int64_t integer;
+        double number;
+        LoomString string;
+        struct {
+            const LoomValue* data;
+            size_t size;
+        } items;
+        struct {
+            const LoomField* data;
+            size_t size;
+        } record;
+        struct {
+            uint64_t id; // chosen by the app
+            uint64_t size;
+        } long_list;
+    } as;
+};
+
+struct LoomField {
+    LoomString name;
+    LoomValue value;
+};
+
+// -------------------------------------------------------------------------------------------------------------------
+// Animations. One per item and property at most. Until it starts the first key shows, and once it ends the item's own
+// value does.
+// -------------------------------------------------------------------------------------------------------------------
+
+typedef uint32_t LoomProperty;
+enum {
+    LOOM_PROPERTY_FRAME,         // x, y, width, height
+    LOOM_PROPERTY_OPACITY,
+    LOOM_PROPERTY_OFFSET,        // x, y
+    LOOM_PROPERTY_SCALE,         // x, y
+    LOOM_PROPERTY_ROTATION,      // around z
+    LOOM_PROPERTY_TILT,          // around x, y
+    LOOM_PROPERTY_FADE,
+    LOOM_PROPERTY_SHIFT,         // x, y
+    LOOM_PROPERTY_GROW,          // x, y
+    LOOM_PROPERTY_CORNERS,       // top left, top right, bottom right, bottom left
+    LOOM_PROPERTY_BACKGROUND,    // alpha, red, green, blue, 0 to 1
+    LOOM_PROPERTY_FOREGROUND,    // the same
+    LOOM_PROPERTY_BORDER_COLOR,  // the same
+    LOOM_PROPERTY_BORDER_WIDTH,
+    LOOM_PROPERTY_SHADOW,        // opacity, radius, x, y
+    LOOM_PROPERTY_BLUR,
+    LOOM_PROPERTY_STROKE,        // where the line starts and ends, 0 to 1
+    LOOM_PROPERTY_VALUE,         // of a control
+    LOOM_PROPERTY_MODEL_POSITION, // x, y, z
+    LOOM_PROPERTY_MODEL_ROTATION, // x, y, z
+    LOOM_PROPERTY_MODEL_SCALE    // x, y, z
+};
+
+typedef uint32_t LoomCurveKind;
+enum {
+    LOOM_CURVE_LINEAR,
+    LOOM_CURVE_BEZIER, // x1, y1, x2, y2
+    LOOM_CURVE_SPRING, // mass, stiffness, damping, and how many seconds of the spring play between the two keys
+    LOOM_CURVE_HOLD    // the first value, until the next key
+};
+
+typedef struct LoomCurve {
+    LoomCurveKind kind;
+    double values[4];
+} LoomCurve;
+
+typedef struct LoomKeyFrame {
+    double at; // 0 to 1
+    double value[4];
+    LoomCurve curve; // to the next key
+} LoomKeyFrame;
+
+typedef struct LoomAnimation {
+    uint64_t id;
+    LoomProperty property;
+    bool reverses; // every second time plays backwards
+    double start;
+    double duration; // of one time
+    double times; // INFINITY for ever
+    const LoomKeyFrame* keys;
+    size_t key_count;
+} LoomAnimation;
+
+// -------------------------------------------------------------------------------------------------------------------
+// What an item looks like.
+// -------------------------------------------------------------------------------------------------------------------
+
+typedef uint32_t LoomGradientKind;
+enum { LOOM_GRADIENT_LINEAR, LOOM_GRADIENT_RADIAL, LOOM_GRADIENT_CONIC };
+
+typedef struct LoomStop {
+    double at;
+    LoomColor color;
+} LoomStop;
+
+// Points are fractions of the frame.
+typedef struct LoomGradient {
+    LoomGradientKind kind;
+    LoomPoint start; // the center, unless it is linear
+    LoomPoint end;
+    const LoomStop* stops;
+    size_t stop_count;
+} LoomGradient;
+
+typedef struct LoomShadow {
+    LoomColor color;
+    double opacity, radius, x, y;
+} LoomShadow;
+
+typedef struct LoomBorder {
+    LoomColor color;
+    double left, top, right, bottom; // inside the frame
+    double dash, gap;
+} LoomBorder;
+
+// A point of the item, measured from its anchor, goes through these in order: `matrix`, `tilt`, `perspective`,
+// `rotation`, `scale` times `grow`, then `offset` plus `shift`. `fade`, `grow` and `shift` are the engine's, for items
+// that appear, leave or are pressed, so that they never meet the page's own.
+typedef struct LoomStyle {
+    double opacity; // times fade, of the item and everything in it as one picture
+    double fade;
+    LoomPoint anchor; // a fraction of the frame
+    LoomPoint offset, shift;
+    LoomPoint scale, grow;
+    LoomPoint tilt;
+    double rotation;
+    double perspective; // how far the eye is; 0 for none
+    const double* matrix; // 16, row by row, a point being a row; null for none
+
+    LoomColor background;
+    const LoomGradient* gradient; // over the background
+    LoomString material; // a background the app knows by name, such as acrylic
+    const LoomBorder* border;
+    const LoomShadow* shadow;
+    double corners[4]; // top left, top right, bottom right, bottom left
+    bool smooth_corners;
+    bool clips; // what is inside, to the frame and its corners
+    bool hides_back; // when turned away
+    double blur; // of the item itself
+} LoomStyle;
+
+// -------------------------------------------------------------------------------------------------------------------
+// What an item holds.
+// -------------------------------------------------------------------------------------------------------------------
+
+typedef uint32_t LoomItemKind;
+enum {
+    LOOM_ITEM_GROUP, // only holds others
+    LOOM_ITEM_TEXT,
+    LOOM_ITEM_IMAGE,
+    LOOM_ITEM_PATH,
+    LOOM_ITEM_CONTROL, // the engine keeps its value, the app draws it
+    LOOM_ITEM_FIELD,   // the app's own text field
+    LOOM_ITEM_CONTENT, // anything else the app draws or puts there
+    LOOM_ITEM_SCROLL,
+    LOOM_ITEM_SCENE
+};
+
+typedef uint32_t LoomFontFlags;
+enum { LOOM_FONT_ITALIC = 1, LOOM_FONT_MONOSPACED = 2, LOOM_FONT_EVEN_DIGITS = 4 };
+
+typedef struct LoomFont {
+    LoomString family; // empty for the app's own
+    double size;
+    uint32_t weight; // 100 to 900
+    LoomFontFlags flags;
+} LoomFont;
+
+typedef uint32_t LoomRunFlags;
+enum { LOOM_RUN_UNDERLINE = 1, LOOM_RUN_STRIKETHROUGH = 2, LOOM_RUN_LINK = 4 };
+
+// Text in one style, or an image in the line.
+typedef struct LoomRun {
+    LoomString text;
+    LoomString image;
+    LoomPoint image_size;
+    LoomFont font;
+    LoomColor color;
+    LoomRunFlags flags;
+} LoomRun;
+
+typedef uint32_t LoomAlign;
+enum { LOOM_ALIGN_START, LOOM_ALIGN_CENTER, LOOM_ALIGN_END };
+
+typedef uint32_t LoomTruncation;
+enum { LOOM_TRUNCATE_END, LOOM_TRUNCATE_MIDDLE, LOOM_TRUNCATE_START };
+
+typedef struct LoomText {
+    // Stays the same until something that affects the size changes, so not for a color. The app can keep what it made to
+    // measure a text under its `layout` and `max_width`, and draw with it.
+    uint64_t layout;
+    double max_width; // what it was last measured with; INFINITY for one line
+    const LoomRun* runs;
+    size_t run_count;
+    LoomAlign align;
+    LoomTruncation truncation;
+    uint32_t max_lines; // 0 for any number
+    double line_height; // 0 for the font's own
+} LoomText;
+
+typedef uint32_t LoomFit;
+enum { LOOM_FIT_STRETCH, LOOM_FIT_INSIDE, LOOM_FIT_FILL, LOOM_FIT_CENTER };
+
+typedef struct LoomImage {
+    LoomString name;
+    LoomFit fit;
+    LoomColor tint; // for an image that takes a color
+} LoomImage;
+
+typedef uint8_t LoomPathStep;
+enum { LOOM_PATH_MOVE, LOOM_PATH_LINE, LOOM_PATH_CURVE, LOOM_PATH_CLOSE }; // 1, 1, 3 and 0 points
+
+typedef uint32_t LoomLineEnd;
+enum { LOOM_LINE_END_FLAT, LOOM_LINE_END_ROUND, LOOM_LINE_END_SQUARE };
+
+typedef uint32_t LoomLineJoin;
+enum { LOOM_LINE_JOIN_SHARP, LOOM_LINE_JOIN_ROUND, LOOM_LINE_JOIN_FLAT };
+
+// In the item's frame.
+typedef struct LoomPath {
+    const LoomPathStep* steps;
+    size_t step_count;
+    const LoomPoint* points;
+    size_t point_count;
+    bool even_odd;
+    LoomColor fill;
+    LoomColor line;
+    double line_width;
+    LoomLineEnd line_end;
+    LoomLineJoin line_join;
+    double line_from, line_to; // the part that is drawn, 0 to 1
+    double dash, gap, dash_start;
+} LoomPath;
+
+typedef uint32_t LoomControlKind;
+enum { LOOM_CONTROL_SWITCH, LOOM_CONTROL_SLIDER, LOOM_CONTROL_PROGRESS, LOOM_CONTROL_SPINNER, LOOM_CONTROL_SEGMENTS };
+
+typedef struct LoomControl {
+    LoomControlKind kind;
+    LoomString look; // a variant the app knows by name, such as a check box; empty for the usual one
+    double value; // of segments, the chosen one, with a fraction while it moves
+    double min, max, step;
+    const LoomString* titles; // of segments
+    size_t title_count;
+    LoomColor tint;
+} LoomControl;
+
+typedef struct LoomFieldItem {
+    LoomString text;
+    LoomString placeholder;
+    LoomString look;
+    LoomFont font;
+    LoomColor color;
+    uint32_t max_lines;
+    uint32_t max_length; // 0 for any
+    bool secret;
+} LoomFieldItem;
+
+typedef struct LoomContent {
+    LoomString name;
+    LoomColor tint;
+} LoomContent;
+
+typedef uint32_t LoomScrollFlags;
+enum {
+    LOOM_SCROLL_ACROSS = 1, // instead of down
+    LOOM_SCROLL_HIDES_BAR = 2,
+    LOOM_SCROLL_BOUNCES_START = 4,
+    LOOM_SCROLL_BOUNCES_END = 8,
+    LOOM_SCROLL_PAGES = 16 // rests on multiples of the frame
+};
+
+// What is inside is placed as if it were scrolled to 0. When content grows before what is on screen, `min` moves and what
+// is on screen doesn't.
+typedef struct LoomScroll {
+    LoomScrollFlags flags;
+    double min, max; // how far it goes
+    double ready_from, ready_to; // the rows that are prepared cover this
+    double bar_start, bar_end; // how much shorter the bar is at each end
+    LoomString look;
+} LoomScroll;
+
+// Keeps an item in sight while a list scrolls. Along the list, it is at its frame, pushed to the list's edge plus `inset`,
+// but never past `limit`.
+typedef struct LoomSticky {
+    LoomId scroll;
+    double inset;
+    double limit;
+} LoomSticky;
+
+typedef struct LoomVector {
+    double x, y, z;
+} LoomVector;
+
+typedef uint32_t LoomModelKind;
+enum { LOOM_MODEL_GROUP, LOOM_MODEL_FILE, LOOM_MODEL_BOX, LOOM_MODEL_SPHERE, LOOM_MODEL_PLANE, LOOM_MODEL_PAGE };
+
+typedef struct LoomModel {
+    LoomId id;
+    uint32_t parent; // its index, before this one; LOOM_NO_INDEX for none
+    LoomModelKind kind;
+    LoomString file; // a model the app knows by name
+    LoomString material; // and a look
+    LoomColor color;
+    LoomVector position, rotation, scale;
+    LoomString clip; // the model's own animation, if it plays one
+    double clip_start, clip_speed;
+    LoomId page; // of a page on the model: the item inside the scene that is drawn on it
+    const LoomAnimation* animations;
+    size_t animation_count;
+} LoomModel;
+
+typedef uint32_t LoomLightKind;
+enum { LOOM_LIGHT_AMBIENT, LOOM_LIGHT_DISTANT, LOOM_LIGHT_POINT };
+
+typedef struct LoomLight {
+    LoomLightKind kind;
+    LoomColor color;
+    double intensity;
+    double range;
+    LoomVector position; // or direction, of a distant one
+} LoomLight;
+
+typedef struct LoomCamera {
+    LoomVector position, target;
+    double angle; // of view, from top to bottom; 0 for none, and then `height` is
+    double height;
+} LoomCamera;
+
+// y grows up and the camera looks along -z.
+typedef struct LoomScene {
+    LoomCamera camera;
+    const LoomLight* lights;
+    size_t light_count;
+    const LoomModel* models;
+    size_t model_count;
+    bool paused;
+} LoomScene;
+
+// -------------------------------------------------------------------------------------------------------------------
+// The page.
+// -------------------------------------------------------------------------------------------------------------------
+
+typedef uint32_t LoomItemFlags;
+enum {
+    LOOM_IS_LEAVING = 1, // not on the page any more, but its closing animation is
+    LOOM_IS_DISABLED = 2,
+    LOOM_IS_HOVERED = 4,
+    LOOM_IS_PRESSED = 8,
+    LOOM_IS_FOCUSED = 16,
+    LOOM_TAKES_FOCUS = 32,
+    LOOM_IS_ON_MODEL = 64 // drawn on a 3D model, with everything in it, and nowhere else
+};
+
+typedef struct LoomItem {
+    LoomId id;
+    uint32_t parent; // its index; LOOM_NO_INDEX for the first item
+    uint32_t end; // the index after the last item inside this one
+    LoomItemKind kind;
+    LoomItemFlags flags;
+    LoomRect frame; // in its parent
+    LoomString name; // the id the page gives it; empty for none
+    const LoomStyle* style; // null when there is nothing to it
+    const LoomSticky* sticky;
+    const LoomAnimation* animations;
+    size_t animation_count;
+    union { // by kind
+        const LoomText* text;
+        const LoomImage* image;
+        const LoomPath* path;
+        const LoomControl* control;
+        const LoomFieldItem* field;
+        const LoomContent* content;
+        const LoomScroll* scroll;
+        const LoomScene* scene;
+    } as;
+} LoomItem;
+
+typedef uint32_t LoomChangeFlags;
+enum {
+    LOOM_CHANGE_ADDED = 1, // everything about it
+    LOOM_CHANGE_FRAME = 2,
+    LOOM_CHANGE_STYLE = 4, // and `sticky`
+    LOOM_CHANGE_CONTENT = 8, // `as` and `flags`
+    LOOM_CHANGE_ANIMATIONS = 16,
+    LOOM_CHANGE_CHILDREN = 32 // which items are directly inside it, or their order
+};
+
+typedef struct LoomChange {
+    uint32_t index;
+    LoomChangeFlags what;
+} LoomChange;
+
+typedef uint32_t LoomCursor;
+enum { LOOM_CURSOR_ARROW, LOOM_CURSOR_HAND, LOOM_CURSOR_TEXT, LOOM_CURSOR_RESIZE_X, LOOM_CURSOR_RESIZE_Y };
+
+typedef uint32_t LoomRole;
+enum {
+    LOOM_ROLE_GROUP,
+    LOOM_ROLE_TEXT,
+    LOOM_ROLE_HEADING,
+    LOOM_ROLE_IMAGE,
+    LOOM_ROLE_LINK,
+    LOOM_ROLE_BUTTON,
+    LOOM_ROLE_CHECK_BOX,
+    LOOM_ROLE_RADIO_BUTTON,
+    LOOM_ROLE_SWITCH,
+    LOOM_ROLE_SLIDER,
+    LOOM_ROLE_PROGRESS,
+    LOOM_ROLE_TAB,
+    LOOM_ROLE_LIST,
+    LOOM_ROLE_ROW,
+    LOOM_ROLE_FIELD,
+    LOOM_ROLE_CONTENT // the app describes it
+};
+
+typedef uint32_t LoomSpokenFlags;
+enum {
+    LOOM_SPOKEN_PRESS = 1,
+    LOOM_SPOKEN_MENU = 2,
+    LOOM_SPOKEN_TOGGLE = 4,
+    LOOM_SPOKEN_ON = 8,
+    LOOM_SPOKEN_SELECTABLE = 16,
+    LOOM_SPOKEN_SELECTED = 32,
+    LOOM_SPOKEN_EXPANDABLE = 64,
+    LOOM_SPOKEN_EXPANDED = 128,
+    LOOM_SPOKEN_DISABLED = 256,
+    LOOM_SPOKEN_HAS_VALUE = 512
+};
+
+// What a screen reader says about an item.
+typedef struct LoomSpoken {
+    LoomId item;
+    uint32_t parent; // its index; LOOM_NO_INDEX for none
+    uint32_t end;
+    LoomRole role;
+    LoomSpokenFlags flags;
+    LoomString label, value_text, help;
+    double value, min, max;
+    uint64_t place, places; // which row this is, from 1, and of how many; 0 for none
+    const LoomString* actions; // others it has, by name
+    size_t action_count;
+} LoomSpoken;
+
+// Everything in it can be read until the next update of the view.
+typedef struct LoomUpdate {
+    // The whole page. An item comes before what is inside it, and is drawn under it and under what follows.
+    const LoomItem* items;
+    size_t item_count;
+    // Since the last update, in the order of `items`, each item once.
+    const LoomChange* changes;
+    size_t change_count;
+    // With everything inside them.
+    const LoomId* removed;
+    size_t removed_count;
+
+    // In reading order. Empty unless a screen reader is on.
+    const LoomSpoken* spoken;
+    size_t spoken_count;
+
+    double next; // when the page needs another update, if nothing happens before; INFINITY for never
+    double moving_until; // when the last animation ends; less than now when none runs
+    LoomCursor cursor;
+    LoomId focused;
+    LoomId tooltip_item;
+    LoomString tooltip;
+} LoomUpdate;
+
+// -------------------------------------------------------------------------------------------------------------------
+// What the engine asks the app, always on the view's own thread and inside a call the app made. The app answers at once,
+// and must not call the view, except loom_answer.
+// -------------------------------------------------------------------------------------------------------------------
+
+typedef struct LoomTextSize {
+    double width, height;
+    double baseline; // of the first line, from the top
+    uint32_t lines;
+} LoomTextSize;
+
+// What an item would like to be, of those the app draws.
+typedef struct LoomMeasure {
+    LoomItemKind kind;
+    union {
+        const LoomImage* image;
+        const LoomControl* control;
+        const LoomFieldItem* field;
+        const LoomContent* content;
+    } as;
+    double max_width, max_height; // INFINITY for no limit
+} LoomMeasure;
+
+typedef struct LoomAnswer LoomAnswer;
+
+// Copies the value. Nothing answered is none.
+void loom_answer(LoomAnswer* answer, const LoomValue* value);
+
+typedef struct LoomApp {
+    void* context;
+
+    // Any of these may be called with the same text many times, so it should be quick.
+    void (*measure_text)(void* context, const LoomText* text, LoomTextSize* size);
+    // The run at a point of the text, or LOOM_NO_INDEX.
+    uint32_t (*text_at)(void* context, const LoomText* text, LoomPoint size, LoomPoint point);
+    // No text has this layout any more.
+    void (*forget_text)(void* context, uint64_t layout);
+    // False when the app has no wish.
+    bool (*measure)(void* context, const LoomMeasure* what, LoomPoint* size);
+
+    // `function` is an index into `functions`.
+    void (*call)(void* context, uint32_t function, const LoomValue* arguments, size_t count, LoomAnswer* answer);
+    // The page wants a value and every later one. The app may answer with the first, and delivers the rest.
+    void (*subscribe)(void* context, uint64_t subscription, uint32_t function, const LoomValue* arguments, size_t count, LoomAnswer* answer);
+    void (*unsubscribe)(void* context, uint64_t subscription);
+    // Answered with items, a row each.
+    void (*read_rows)(void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer);
+    // A string of the app's, in the user's language. Asked once for each key and arguments, until loom_view_language.
+    void (*string)(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer);
+
+    // The view needs an update on the next frame.
+    void (*wake)(void* context);
+
+    // What pages can call. A page that uses another doesn't load.
+    const LoomString* functions;
+    size_t function_count;
+} LoomApp;
+
+// -------------------------------------------------------------------------------------------------------------------
+// What the app tells the engine.
+// -------------------------------------------------------------------------------------------------------------------
+
+typedef uint32_t LoomStatus;
+enum {
+    LOOM_OK,
+    LOOM_BAD_CALL,    // a mistake in the app, such as the wrong thread
+    LOOM_BAD_PAGE,    // a mistake in the page; loom_error says where
+    LOOM_PAGE_FAILED  // a limit or a fault in the engine stopped it, for good
+};
+
+// The last error of this thread, until the next call.
+LoomString loom_error(void);
+
+// A page can be used by any number of views, on any thread.
+typedef struct LoomPage LoomPage;
+// From the file the compiler made. The engine copies what it needs, so `data` can be freed after.
+LoomStatus loom_page_load(const void* data, size_t size, LoomPage** page);
+void loom_page_free(LoomPage* page);
+// What the page says about itself, in a `meta` line; false when it doesn't.
+bool loom_page_meta(const LoomPage* page, LoomString name, LoomValue* value);
+
+typedef struct LoomNamedColor {
+    LoomString name;
+    LoomColor color;
+} LoomNamedColor;
+
+typedef struct LoomNamedFont {
+    LoomString name;
+    LoomFont font;
+    double line_height;
+} LoomNamedFont;
+
+typedef struct LoomTheme {
+    const LoomNamedColor* colors;
+    size_t color_count;
+    const LoomNamedFont* fonts;
+    size_t font_count;
+    bool dark;
+    bool right_to_left;
+    bool less_motion;
+    bool screen_reader;
+} LoomTheme;
+
+// A view belongs to the thread that made it.
+typedef struct LoomView LoomView;
+LoomStatus loom_view_create(uint32_t interface_version, LoomPage* page, const LoomApp* app, LoomView** view);
+void loom_view_free(LoomView* view);
+
+// All of it, whenever a part of it changes.
+LoomStatus loom_view_theme(LoomView* view, const LoomTheme* theme);
+// The user chose another language. The engine asks for its strings again.
+LoomStatus loom_view_language(LoomView* view);
+// `scale` is how many pixels a point is.
+LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);
+// Another version of the same page, keeping what it remembers.
+LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
+
+// Runs the page up to `now`, which never goes back, and lays it out.
+LoomStatus loom_view_update(LoomView* view, double now, const LoomUpdate** update);
+
+typedef uint32_t LoomEventKind;
+enum {
+    LOOM_EVENT_CALL,   // the page calls one of the app's functions, and needs no answer
+    LOOM_EVENT_NAMED,  // the page reports something
+    LOOM_EVENT_SCROLL, // a list should scroll
+    LOOM_EVENT_FOCUS   // one of the app's own controls should have the keyboard, or the app itself when `item` is 0
+};
+
+typedef struct LoomEvent {
+    LoomEventKind kind;
+    uint32_t function;
+    LoomString name;
+    const LoomValue* arguments;
+    size_t argument_count;
+    LoomId item; // that it is about
+    double to; // of a scroll
+    double duration; // 0 to jump
+    LoomCurve curve;
+} LoomEvent;
+
+// The next thing the page wants done, or null. It can be read until the next call of this function.
+const LoomEvent* loom_view_next_event(LoomView* view);
+
+// ---- Data ----
+
+LoomStatus loom_view_set(LoomView* view, LoomString name, const LoomValue* value);
+LoomStatus loom_view_send(LoomView* view, LoomString event, const LoomValue* arguments, size_t count);
+LoomStatus loom_view_deliver(LoomView* view, uint64_t subscription, const LoomValue* value);
+
+// `removed` rows at `first` became `added` ones. A row that moved is removed and added, and its key says it is the same.
+typedef struct LoomRowChange {
+    uint64_t first, removed, added;
+} LoomRowChange;
+
+// In order, each on the list the one before it left.
+LoomStatus loom_view_rows_changed(LoomView* view, uint64_t list, const LoomRowChange* changes, size_t count);
+
+// ---- Input. It may run the page, but the page only changes with the next update. ----
+
+typedef uint32_t LoomModifiers;
+enum { LOOM_SHIFT = 1, LOOM_CONTROL = 2, LOOM_ALT = 4, LOOM_COMMAND = 8 };
+
+typedef uint32_t LoomPointerAction;
+enum {
+    LOOM_POINTER_MOVE,
+    LOOM_POINTER_DOWN,
+    LOOM_POINTER_UP,
+    LOOM_POINTER_WHEEL,
+    LOOM_POINTER_LEAVE, // the view
+    LOOM_POINTER_CANCEL // the app took it, such as to scroll
+};
+
+typedef uint32_t LoomPointerKind;
+enum { LOOM_POINTER_MOUSE, LOOM_POINTER_TOUCH, LOOM_POINTER_PEN };
+
+typedef uint32_t LoomButton;
+enum { LOOM_BUTTON_LEFT, LOOM_BUTTON_RIGHT, LOOM_BUTTON_MIDDLE };
+
+typedef struct LoomPointer {
+    LoomPointerAction action;
+    LoomPointerKind kind;
+    uint32_t id;
+    LoomButton button;
+    LoomModifiers modifiers;
+    uint32_t clicks; // 2 for a double click
+    LoomPoint position;
+    LoomPoint wheel; // how far it would scroll
+    double time;
+} LoomPointer;
+
+typedef uint32_t LoomPointerFlags;
+enum {
+    LOOM_POINTER_USED = 1,
+    LOOM_POINTER_KEEPS = 2, // until it is up: the app should not scroll with it
+    LOOM_POINTER_KEEPS_ACROSS = 4, // the same, if it moves sideways
+    LOOM_POINTER_KEEPS_DOWN = 8 // or up and down
+};
+
+typedef struct LoomPointerResult {
+    LoomPointerFlags flags;
+    LoomId item; // the topmost under it
+    LoomId scroll; // what the wheel, or a finger, should scroll
+} LoomPointerResult;
+
+LoomStatus loom_view_pointer(LoomView* view, const LoomPointer* pointer, LoomPointerResult* result);
+
+typedef struct LoomKey {
+    LoomString name; // Loom's, such as "return", "left" or "a"
+    LoomModifiers modifiers;
+    LoomId field; // that has the keyboard; 0 for the page
+    bool down;
+    bool repeats;
+    double time;
+} LoomKey;
+
+typedef uint32_t LoomKeyResult;
+enum {
+    LOOM_KEY_UNUSED,
+    LOOM_KEY_USED,
+    LOOM_KEY_LEAVES_FORWARD, // Tab, at the last item
+    LOOM_KEY_LEAVES_BACK
+};
+
+LoomStatus loom_view_key(LoomView* view, const LoomKey* key, LoomKeyResult* result);
+
+typedef uint32_t LoomFocus;
+enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST };
+
+LoomStatus loom_view_focus(LoomView* view, LoomFocus focus, LoomId item);
+
+// Where the app has a list now, and where it will come to rest.
+LoomStatus loom_view_scrolled(LoomView* view, LoomId scroll, double at, double rest);
+// The user changed a control or a field that the app draws.
+LoomStatus loom_view_changed(LoomView* view, LoomId item, const LoomValue* value, bool done);
+
+typedef uint32_t LoomSpokenAction;
+enum { LOOM_DO_PRESS, LOOM_DO_MENU, LOOM_DO_EXPAND, LOOM_DO_COLLAPSE, LOOM_DO_SHOW, LOOM_DO_OTHER };
+
+// From a screen reader. `index` is the action's, when it is another.
+LoomStatus loom_view_do(LoomView* view, LoomId item, LoomSpokenAction action, uint32_t index);
+
+// ---- Questions, about what is on screen at `now` ----
+
+LoomId loom_view_find(LoomView* view, LoomString name);
+LoomId loom_view_at(LoomView* view, double now, LoomPoint point);
+// The four corners in the view, clockwise from the top left, wherever animations and scrolling put them.
+bool loom_view_corners(LoomView* view, double now, LoomId item, LoomPoint corners[4]);
+
+// -------------------------------------------------------------------------------------------------------------------
+// Only in development and tests.
+// -------------------------------------------------------------------------------------------------------------------
+
+// From source. `library` describes the app's functions.
+LoomStatus loom_page_compile(LoomString source, LoomString library, LoomPage** page);
+
+// A view that plays saved updates instead of running a page. loom_saved_next moves to the next one, false after the last.
+LoomStatus loom_saved_open(uint32_t interface_version, LoomString json, const LoomApp* app, LoomView** view);
+bool loom_saved_next(LoomView* view);
+
+// What the last update said, in the form loom_saved_open reads.
+LoomString loom_view_save(LoomView* view);
+
+#ifdef __cplusplus
+}
+#endif
