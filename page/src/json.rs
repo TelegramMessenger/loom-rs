@@ -399,8 +399,20 @@ fn write_string(text: &str, out: &mut String) {
 }
 
 fn write_double(d: f64, out: &mut String) {
-    let text = crate::number::description(d);
-    out.push_str(text.strip_suffix(".0").unwrap_or(&text));
+    let scientific = format!("{d:.16e}");
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    if (-4..17).contains(&exponent) {
+        let fixed = format!("{d:.0$}", (16 - exponent) as usize);
+        out.push_str(trim_fraction(&fixed));
+    } else {
+        out.push_str(trim_fraction(mantissa));
+        out.push_str(&format!("e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs()));
+    }
+}
+
+fn trim_fraction(text: &str) -> &str {
+    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { text }
 }
 
 fn key_order(a: &str, b: &str) -> std::cmp::Ordering {
@@ -559,5 +571,28 @@ mod tests {
         assert_eq!(read(b"[[1]]", 10, 1, false), None);
         assert!(read(b"[[1]]", 10, 2, false).is_some());
         assert_eq!(read(b"[1,2,3]", 3, 4, false), None);
+    }
+
+    #[test]
+    fn doubles_have_seventeen_digits() {
+        let cases = [
+            (0.1, "0.10000000000000001"),
+            (1e-7, "9.9999999999999995e-08"),
+            (1e16, "10000000000000000"),
+            (1e17, "1e+17"),
+            (5e-324, "4.9406564584124654e-324"),
+            (1e-4, "0.0001"),
+            (1e-5, "1.0000000000000001e-05"),
+            (-0.0, "-0"),
+            (123456789.123, "123456789.123"),
+            (f64::MAX, "1.7976931348623157e+308"),
+            (1.0 / 3.0, "0.33333333333333331"),
+            (9.999999999999998e16, "99999999999999984"),
+        ];
+        for (d, text) in cases {
+            let mut out = String::new();
+            write_double(d, &mut out);
+            assert_eq!(out, text);
+        }
     }
 }
