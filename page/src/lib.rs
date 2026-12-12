@@ -8,6 +8,7 @@ mod expr;
 pub mod file;
 pub mod json;
 pub mod limits;
+pub mod machine;
 mod number;
 mod ops;
 mod record;

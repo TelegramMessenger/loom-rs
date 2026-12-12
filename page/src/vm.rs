@@ -105,6 +105,10 @@ fn fast_path(code: &[Instr]) -> Option<Fast> {
     Some(Fast::Binary(a, b, *op))
 }
 
+pub(crate) fn is_fast(code: &[Instr]) -> bool {
+    fast_path(code).is_some()
+}
+
 pub fn eval(expr: &Expr, slots: &[Value], program: &[Expr], work: &mut i64) -> Value {
     eval_in(expr, slots, &[], program, work, &mut Vec::new())
 }
@@ -142,7 +146,7 @@ pub fn size(v: &Value) -> i64 {
     }) as i64
 }
 
-fn binary_cost(op: BinaryOp, a: &Value, b: &Value) -> i64 {
+pub(crate) fn binary_cost(op: BinaryOp, a: &Value, b: &Value) -> i64 {
     use BinaryOp::*;
     match op {
         And | Or | Coalesce | Sub | Mul | Div | Mod => 0,
@@ -638,9 +642,9 @@ fn fits(value: &Value, budget: &mut isize, depth: usize) -> bool {
     if *budget < 0 {
         return false;
     }
-    let items: Vec<&Value> = match value {
-        Value::List(items) => items.iter().collect(),
-        Value::Record(r) => r.values().iter().collect(),
+    let items: &[Value] = match value {
+        Value::List(items) => items,
+        Value::Record(r) => r.values(),
         _ => return true,
     };
     if items.is_empty() {

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use loom_compiler::dump::{fnv, value as print};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
+use loom_page::machine::{Machine, Program};
 use loom_page::{Expr, Instr, Record, Value, vm};
 
 const LOCALE: [&str; 8] = [
@@ -80,6 +81,8 @@ fn shown(v: &Value) -> String {
 
 struct Answers {
     text: String,
+    machine: String,
+    prepared: usize,
     maths: HashSet<String>,
 }
 
@@ -88,14 +91,19 @@ fn answers(source: &str, prelude: Option<&Prelude>, libraries: &Libraries) -> Op
     let document = compile(source, &options).ok()?.document;
     let initial: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
     let mut out = Vec::new();
+    let mut machine_out = Vec::new();
     let mut maths = HashSet::new();
     let mut stack = Vec::new();
+    let program = Program::prepare(&document.exprs);
+    let mut machine = Machine::new(&program);
+    let prepared = (0..document.exprs.len()).filter(|&i| program.is_prepared(i)).count();
     for (i, expr) in document.exprs.iter().enumerate() {
         if reaches(i, &MATHS, &document.exprs, &mut HashSet::new()) {
             maths.insert(i.to_string());
         }
         if reaches(i, &LOCALE, &document.exprs, &mut HashSet::new()) {
             out.push(format!("{i}: locale"));
+            machine_out.push(format!("{i}: locale"));
             continue;
         }
         for (j, input) in inputs().iter().enumerate() {
@@ -105,10 +113,13 @@ fn answers(source: &str, prelude: Option<&Prelude>, libraries: &Libraries) -> Op
                 let mut work = 0;
                 let value = vm::eval_in(expr, slots, &locals, &document.exprs, &mut work, &mut stack);
                 out.push(format!("{i} {}: {} {work}", j * 2 + k, shown(&value)));
+                let mut work = 0;
+                let value = machine.eval(&program, &document.exprs, i, slots, &locals, &mut work);
+                machine_out.push(format!("{i} {}: {} {work}", j * 2 + k, shown(&value)));
             }
         }
     }
-    Some(Answers { text: out.join("\n") + "\n", maths })
+    Some(Answers { text: out.join("\n") + "\n", machine: machine_out.join("\n") + "\n", prepared, maths })
 }
 
 fn page(folder: &str, name: &str) -> PathBuf {
@@ -119,7 +130,7 @@ fn page(folder: &str, name: &str) -> PathBuf {
     }
 }
 
-fn run() -> Vec<String> {
+fn run() -> (Vec<String>, usize) {
     let mut corpus = Libraries::standard();
     let mut manifests: Vec<PathBuf> = fs::read_dir(root().join("compiler/libraries"))
         .unwrap()
@@ -134,6 +145,7 @@ fn run() -> Vec<String> {
     let written = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("answers");
     let mut failures = Vec::new();
     let mut compared = 0;
+    let mut prepared = 0;
     let mut folders: Vec<PathBuf> =
         fs::read_dir(root().join("interpreter/answers")).unwrap().map(|e| e.unwrap().path()).collect();
     folders.sort();
@@ -158,27 +170,31 @@ fn run() -> Vec<String> {
             fs::create_dir_all(written.join(&folder_name)).unwrap();
             fs::write(written.join(&folder_name).join(format!("{name}.txt")), &actual.text).unwrap();
             let expected = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
-            for (a, e) in actual.text.lines().zip(expected.lines()) {
-                compared += 1;
-                let expr = a.split([' ', ':']).next().unwrap_or("");
-                if a != e
-                    && (cfg!(all(target_vendor = "apple", target_arch = "aarch64")) || !actual.maths.contains(expr))
-                {
-                    failures.push(format!("{folder_name}/{name}: expected `{e}`, got `{a}`"));
+            prepared += actual.prepared;
+            for (engine, text) in [("vm.rs", &actual.text), ("machine", &actual.machine)] {
+                for (a, e) in text.lines().zip(expected.lines()) {
+                    compared += 1;
+                    let expr = a.split([' ', ':']).next().unwrap_or("");
+                    if a != e
+                        && (cfg!(all(target_vendor = "apple", target_arch = "aarch64")) || !actual.maths.contains(expr))
+                    {
+                        failures.push(format!("{folder_name}/{name}, {engine}: expected `{e}`, got `{a}`"));
+                    }
                 }
-            }
-            if actual.text.lines().count() != expected.lines().count() {
-                failures.push(format!("{folder_name}/{name}: a different number of lines"));
+                if text.lines().count() != expected.lines().count() {
+                    failures.push(format!("{folder_name}/{name}, {engine}: a different number of lines"));
+                }
             }
         }
     }
-    assert!(compared > 10_000, "only {compared} answers compared");
-    failures
+    assert!(compared > 20_000, "only {compared} answers compared");
+    (failures, prepared)
 }
 
 #[test]
-fn vm_gives_swifts_answers() {
-    let failures = std::thread::Builder::new().stack_size(256 << 20).spawn(run).unwrap().join().unwrap();
+fn both_interpreters_give_swifts_answers() {
+    let (failures, prepared) = std::thread::Builder::new().stack_size(256 << 20).spawn(run).unwrap().join().unwrap();
+    assert!(prepared > 400, "only {prepared} expressions run on the machine");
     assert!(
         failures.is_empty(),
         "{} differ:\n{}",

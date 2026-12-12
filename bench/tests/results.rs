@@ -1,10 +1,12 @@
-use loom_bench::{StackMachine, folder, load};
+use loom_bench::{Engine, RegisterMachine, StackMachine, folder, load};
 
 #[test]
 fn every_benchmark_gives_swifts_result() {
-    let mut engine = StackMachine::default();
+    let mut engines: [Box<dyn Engine>; 2] = [Box::new(StackMachine::default()), Box::new(RegisterMachine::default())];
     for benchmark in load(&folder()).unwrap() {
-        let outcome = benchmark.run(&mut engine, 0);
-        assert_eq!(Some(&outcome.check), benchmark.check.as_ref(), "{}", benchmark.name);
+        for engine in &mut engines {
+            let outcome = benchmark.run(engine.as_mut(), 0);
+            assert_eq!(Some(&outcome.check), benchmark.check.as_ref(), "{} on {}", benchmark.name, engine.name());
+        }
     }
 }

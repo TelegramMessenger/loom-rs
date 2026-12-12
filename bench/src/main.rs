@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use loom_bench::{Engine, StackMachine, folder, load};
+use loom_bench::{Engine, RegisterMachine, StackMachine, folder, load};
 
 fn main() -> ExitCode {
     let mut rounds = 10;
@@ -26,11 +26,13 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut engine = StackMachine::default();
+    let mut engines: [Box<dyn Engine>; 2] = [Box::new(StackMachine::default()), Box::new(RegisterMachine::default())];
     for benchmark in benchmarks.iter().filter(|b| only.as_deref().is_none_or(|o| o == b.name)) {
-        let outcome = benchmark.run(&mut engine, rounds);
-        let median = outcome.nanoseconds.get(outcome.nanoseconds.len() / 2).copied().unwrap_or(0);
-        println!("{}\t{}\t{}\t{}", benchmark.name, engine.name(), median, outcome.check);
+        for engine in &mut engines {
+            let outcome = benchmark.run(engine.as_mut(), rounds);
+            let median = outcome.nanoseconds.get(outcome.nanoseconds.len() / 2).copied().unwrap_or(0);
+            println!("{}\t{}\t{}\t{}", benchmark.name, engine.name(), median, outcome.check);
+        }
     }
     ExitCode::SUCCESS
 }

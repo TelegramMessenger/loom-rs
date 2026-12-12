@@ -5,6 +5,7 @@ use std::time::Instant;
 use loom_compiler::dump::{fnv, value as print};
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
+use loom_page::machine::{Machine, Program};
 use loom_page::{ActionOp, Document, NodeKind, PropKey, PropValue, Value, json, vm};
 
 pub enum Kind {
@@ -25,6 +26,7 @@ pub struct Benchmark {
 
 pub trait Engine {
     fn name(&self) -> &'static str;
+    fn load(&mut self, _document: &Document) {}
     fn eval(&mut self, document: &Document, expr: usize, slots: &[Value], locals: &[Value]) -> Value;
 }
 
@@ -41,6 +43,29 @@ impl Engine for StackMachine {
     fn eval(&mut self, document: &Document, expr: usize, slots: &[Value], locals: &[Value]) -> Value {
         let mut work = 0;
         vm::eval_in(&document.exprs[expr], slots, locals, &document.exprs, &mut work, &mut self.stack)
+    }
+}
+
+#[derive(Default)]
+pub struct RegisterMachine {
+    loaded: Option<(Program, Machine)>,
+}
+
+impl Engine for RegisterMachine {
+    fn name(&self) -> &'static str {
+        "rust-machine"
+    }
+
+    fn load(&mut self, document: &Document) {
+        let program = Program::prepare(&document.exprs);
+        let machine = Machine::new(&program);
+        self.loaded = Some((program, machine));
+    }
+
+    fn eval(&mut self, document: &Document, expr: usize, slots: &[Value], locals: &[Value]) -> Value {
+        let (program, machine) = self.loaded.as_mut().expect("loaded");
+        let mut work = 0;
+        machine.eval(program, &document.exprs, expr, slots, locals, &mut work)
     }
 }
 
@@ -185,6 +210,7 @@ impl Benchmark {
 
     pub fn run(&self, engine: &mut dyn Engine, rounds: usize) -> Outcome {
         let mut printed = String::new();
+        engine.load(&self.document);
         let (mut slots, items) = self.start(engine);
         self.work(engine, &mut slots, &items, &mut |v| {
             printed.push_str(&print(v));
