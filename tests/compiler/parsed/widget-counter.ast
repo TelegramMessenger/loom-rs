@@ -1,0 +1,63 @@
+span 95 594
+span 142 268
+span 159 187
+span 196 204
+span 213 262
+span 273 319
+span 324 559
+span 353 394
+span 403 443
+span 452 460
+span 469 553
+imports "host"
+constants 
+meta "width" (lit int 320) 2:6@21
+meta "height" (lit int 180) 3:6@38
+title "Counter"
+state "count" (lit int 0) 5:7@69
+state "step" (lit int 1) 6:7@85
+root (view "VStack" 8:1@95 [(arg "spacing" (lit int 12)) (arg "alignment" (case "leading"))] [(view "HStack" 9:5@142 [] [(view "Text" 10:9@159 [(arg - (lit str "Counter"))] - - [(mod "font" 10:25@175 [(arg - (case "title"))] -)]) (view "Spacer" 11:9@196 [] - - []) (view "Text" 12:9@213 [(arg - (interp [(lit str "step ") (id "step" 12:22@226)]))] - - [(mod "color" 12:30@234 [(arg - (case "secondary"))] -) (mod "id" 12:48@252 [(arg - (lit str "step"))] -)])] - []) (view "Text" 14:5@273 [(arg - (interp [(id "count" 14:13@281)]))] - - [(mod "font" 14:22@290 [(arg - (case "largeTitle"))] -) (mod "id" 14:40@308 [(arg - (lit str "value"))] -)]) (view "HStack" 15:5@324 [(arg "spacing" (lit int 8))] [(view "Button" 16:9@353 [(arg - (lit str "\u{2212}"))] - [(compound "count" sub (id "step" 16:32@376) 16:23@367)] [(mod "id" 16:39@383 [(arg - (lit str "minus"))] -)]) (view "Button" 17:9@403 [(arg - (lit str "+"))] - [(compound "count" add (id "step" 17:32@426) 17:23@417)] [(mod "id" 17:39@433 [(arg - (lit str "plus"))] -)]) (view "Spacer" 18:9@452 [] - - []) (view "Button" 19:9@469 [(arg - (lit str "Share"))] - [(host "host.share" 19:27@487 [(interp [(lit str "Counter: ") (id "count" 19:50@510)])])] [(mod "id" 19:61@521 [(arg - (lit str "share"))] -) (mod "disabled" 19:73@533 [(arg - (eq (id "count" 19:82@542) (lit int 0)))] -)])] - [])] - [(mod "padding" 21:3@562 [(arg - (lit int 16))] -) (mod "background" 21:15@574 [(arg - (case "surface"))] -)])
+half 0: 1:7 unterminated string
+drop 0: ok f3e13cf25e83e737
+half 1: ok a5d4230b8500df34
+drop 1: ok 13c1f822d6002c4f
+half 2: ok 24ccb4cab5d3dac9
+drop 2: ok 3d3ee078a83921c0
+half 3: ok 12d84b72a77fbdf5
+drop 3: 18:37 unknown mutation .share(): host takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)
+half 4: 5:8 expected '='
+drop 4: ok 3bb3ad09229d1f3a
+half 5: 6:8 expected '='
+drop 5: ok 9bd3eeab83ff230a
+half 6: ok e5588b4e1ed32be9
+drop 6: ok 8c6cfa27b3f1dc6b
+half 7: 8:22 expected ',' or ')'
+drop 7: 20:1 expected identifier
+half 8: 9:7 unexpected end of file, expected '}'
+drop 8: 20:1 expected identifier
+half 9: 10:14 unterminated string
+drop 9: ok 312c6f907df99cd7
+half 10: 11:9 unexpected end of file, expected '}'
+drop 10: ok 2b95bb7e616525f2
+half 11: 12:29 unexpected end of file, expected '}'
+drop 11: ok 128e0e4498b54e90
+half 12: 13:3 unexpected end of file, expected '}'
+drop 12: 21:1 unexpected end of file, expected '}'
+half 13: 14:26 unexpected end of file, expected '}'
+drop 13: ok ad91b9c95f080a84
+half 14: 15:13 expected ',' or ')'
+drop 14: 20:1 expected identifier
+half 15: 16:25 expected an assignment
+drop 15: ok ba2f698d37274cc8
+half 16: 17:25 expected an assignment
+drop 16: ok 65eabdbaf90ac8c5
+half 17: 18:9 unexpected end of file, expected '}'
+drop 17: ok da8a22b6c04b2e4b
+half 18: 19:38 unterminated string
+drop 18: ok efdae3f516235caa
+half 19: 20:3 unexpected end of file, expected '}'
+drop 19: 21:1 unexpected end of file, expected '}'
+half 20: ok 67899a959979a6dd
+drop 20: 21:1 unexpected end of file, expected '}'
+half 21: ok 6956ad1d5e3303d0
+drop 21: ok 6956ad1d5e3303d0

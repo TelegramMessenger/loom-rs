@@ -27,6 +27,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom-compiler"
+version = "0.1.0"
+dependencies = [
+ "loom-page",
+]
+
+[[package]]
 name = "loom-engine"
 version = "0.1.0"
 

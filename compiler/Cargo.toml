@@ -1,0 +1,11 @@
+[package]
+name = "loom-compiler"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "loom_compiler"
+
+[dependencies]
+loom-page = { path = "../page" }

@@ -1,5 +1,5 @@
 [workspace]
-members = ["engine", "page", "tests/abi", "ci/umbrella"]
+members = ["engine", "page", "compiler", "tests/abi", "ci/umbrella"]
 resolver = "3"
 
 [workspace.package]
