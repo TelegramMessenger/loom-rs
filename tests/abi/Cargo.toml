@@ -1,0 +1,12 @@
+[package]
+name = "loom-abi-test"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+loom-engine = { path = "../../engine" }
+
+[build-dependencies]
+cc = "1"
