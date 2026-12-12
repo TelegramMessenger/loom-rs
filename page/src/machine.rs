@@ -29,20 +29,23 @@ enum Term {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Operand {
-    Slot(u8),
-    Number(f64),
-    Field(u16, u16),
-    Reg(u16),
-    Load(Src),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Fused {
-    op: BinaryOp,
-    a: Operand,
-    b: Operand,
-    exact: bool,
+enum Fast {
+    Number(u8, f64),
+    Field(u8, u16, u16),
+    Reg(u8, u16),
+    Load(u8, Src),
+    Add(u8, u8, u8),
+    Sub(u8, u8, u8),
+    Mul(u8, u8, u8),
+    Lt(u8, u8, u8),
+    Le(u8, u8, u8),
+    Gt(u8, u8, u8),
+    Ge(u8, u8, u8),
+    Eq(u8, u8, u8),
+    Ne(u8, u8, u8),
+    Or(u8, u8, u8),
+    And(u8, u8, u8),
+    Exact(BinaryOp, u8, u8, u8),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -55,9 +58,17 @@ struct Body {
 #[derive(Debug)]
 struct Kernel {
     terms: Box<[Term]>,
-    numeric: Option<Box<[Fused]>>,
+    numeric: Option<Box<[Fast]>>,
+    fixed: u8,
     truth: bool,
     skip: u32,
+}
+
+impl Kernel {
+    fn value(&self, numbers: &[f64; KERNEL_TERMS as usize]) -> Value {
+        let last = numbers[(self.terms.len() - 1) & (KERNEL_TERMS as usize - 1)];
+        if self.truth { Value::Bool(last != 0.0) } else { Value::Double(last) }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -85,6 +96,7 @@ enum Op {
     Neg { dst: u16, src: Src },
     Binary { op: BinaryOp, dst: u16, a: Src, b: Src },
     Kernel { dst: u16, id: u32 },
+    Test { dst: u16, id: u32, to: u32 },
     Add { dst: u16, a: Src, b: Src },
     Sub { dst: u16, a: Src, b: Src },
     Mul { dst: u16, a: Src, b: Src },
@@ -178,7 +190,7 @@ struct CallSite {
 enum Mode {
     Entry,
     Apply(u8),
-    Each(u16),
+    Each(u16, u16),
 }
 
 pub struct Program {
@@ -372,6 +384,7 @@ struct Lowering<'a, 'b> {
     sym: Vec<Src>,
     bottom: u16,
     frame: Option<(u16, u16)>,
+    fixed: u16,
 }
 
 impl Lowering<'_, '_> {
@@ -477,7 +490,14 @@ impl Lowering<'_, '_> {
         }
         let mut terms: Vec<Term> = Vec::new();
         let mut values: Vec<u8> = Vec::new();
-        let intern = |term: Term, terms: &mut Vec<Term>| match terms.iter().position(|t| *t == term) {
+        let names = &self.program.names;
+        let same = |t: Term, term: Term| match (t, term) {
+            (Term::Load(Src::Field(r, s)), Term::Load(Src::Field(q, u))) => {
+                r == q && names[s as usize] == names[u as usize]
+            }
+            (t, term) => t == term,
+        };
+        let intern = |term: Term, terms: &mut Vec<Term>| match terms.iter().position(|t| same(*t, term)) {
             Some(k) => k as u8,
             None => {
                 terms.push(term);
@@ -516,8 +536,9 @@ impl Lowering<'_, '_> {
             self.push(Op::Kernel { dst, id });
             let numeric = self.numeric(&terms);
             self.kernels.push(Kernel {
-                truth: numeric.as_ref().is_some_and(|(_, truth)| *truth),
-                numeric: numeric.map(|(fused, _)| fused.into()),
+                truth: numeric.as_ref().is_some_and(|(_, _, truth)| *truth),
+                fixed: numeric.as_ref().map_or(0, |(_, fixed, _)| *fixed),
+                numeric: numeric.map(|(fast, _, _)| fast.into()),
                 terms: terms.into(),
                 skip: order.len() as u32,
             });
@@ -553,45 +574,58 @@ impl Lowering<'_, '_> {
         self.at = at;
     }
 
-    fn numeric(&self, terms: &[Term]) -> Option<(Vec<Fused>, bool)> {
+    fn numeric(&self, terms: &[Term]) -> Option<(Vec<Fast>, u8, bool)> {
         use BinaryOp::*;
-        let mut fused: Vec<Fused> = Vec::new();
-        let mut kinds: Vec<(Operand, bool, bool)> = Vec::new();
-        for term in terms {
-            let kind = match *term {
+        let mut steps: Vec<(Fast, bool)> = Vec::new();
+        let mut kinds: Vec<(bool, bool, bool)> = Vec::new();
+        for (k, term) in terms.iter().enumerate() {
+            let d = u8::try_from(k).ok().filter(|d| *d < KERNEL_TERMS)?;
+            let (step, truth, int, fixed) = match *term {
                 Term::Load(Src::Const(c)) => match self.program.constants[c as usize] {
-                    Constant::Double(d) => (Operand::Number(d), false, false),
-                    Constant::Int(i) => (Operand::Number(i as f64), false, true),
+                    Constant::Double(x) => (Fast::Number(d, x), false, false, true),
+                    Constant::Int(i) => (Fast::Number(d, i as f64), false, true, true),
                     _ => return None,
                 },
-                Term::Load(Src::Field(r, site)) => (Operand::Field(r, site), false, false),
-                Term::Load(Src::Reg(r)) => (Operand::Reg(r), false, false),
-                Term::Load(src) => (Operand::Load(src), false, false),
+                Term::Load(Src::Field(r, site)) => (Fast::Field(d, r, site), false, false, r < self.fixed),
+                Term::Load(Src::Reg(r)) => (Fast::Reg(d, r), false, false, r < self.fixed),
+                Term::Load(src) => (Fast::Load(d, src), false, false, matches!(src, Src::Slot(_) | Src::Local(_))),
                 Term::Binary(op, a, b) => {
-                    let (a, ta, ia) = kinds[a as usize];
-                    let (b, tb, ib) = kinds[b as usize];
+                    let (ta, ia, fa) = kinds[a as usize];
+                    let (tb, ib, fb) = kinds[b as usize];
                     let truth = match op {
                         Add | Sub | Mul if !ta && !tb => false,
                         Lt | Le | Gt | Ge | Eq | Ne if !ta && !tb => true,
                         Or | And if ta && tb => true,
                         _ => return None,
                     };
-                    let exact = matches!(op, Lt | Le | Gt | Ge) && (ia || ib);
-                    let term = Fused { op, a, b, exact };
-                    let k = match fused.iter().position(|f| *f == term) {
-                        Some(k) => k,
-                        None => {
-                            fused.push(term);
-                            fused.len() - 1
-                        }
+                    let step = match op {
+                        Lt | Le | Gt | Ge if ia || ib => Fast::Exact(op, d, a, b),
+                        Add => Fast::Add(d, a, b),
+                        Sub => Fast::Sub(d, a, b),
+                        Mul => Fast::Mul(d, a, b),
+                        Lt => Fast::Lt(d, a, b),
+                        Le => Fast::Le(d, a, b),
+                        Gt => Fast::Gt(d, a, b),
+                        Ge => Fast::Ge(d, a, b),
+                        Eq => Fast::Eq(d, a, b),
+                        Ne => Fast::Ne(d, a, b),
+                        Or => Fast::Or(d, a, b),
+                        _ => Fast::And(d, a, b),
                     };
-                    (Operand::Slot(u8::try_from(k).ok()?), truth, false)
+                    (step, truth, false, fa && fb)
                 }
             };
-            kinds.push(kind);
+            kinds.push((truth, int, fixed));
+            steps.push((step, fixed));
         }
-        let truth = kinds.last()?.1;
-        (!fused.is_empty()).then_some((fused, truth))
+        if !terms.iter().any(|t| matches!(t, Term::Binary(..))) {
+            return None;
+        }
+        let truth = kinds.last()?.0;
+        let mut fast: Vec<Fast> = steps.iter().filter(|(_, fixed)| *fixed).map(|(s, _)| *s).collect();
+        let fixed = fast.len() as u8;
+        fast.extend(steps.iter().filter(|(_, fixed)| !*fixed).map(|(s, _)| *s));
+        Some((fast, fixed, truth))
     }
 
     fn place(&mut self, src: Src, dst: u16, temps: u16) -> Src {
@@ -847,7 +881,7 @@ impl Lowering<'_, '_> {
                 }
                 let copies: Box<[Src]> = (0..i32::from(*base)).map(|j| self.local(j)).collect::<Option<_>>()?;
                 let view = u16::from(*base) + 2 + u16::from(reduce);
-                let callee = self.callee(*f, Mode::Each(view));
+                let callee = self.callee(*f, Mode::Each(view, u16::from(*base)));
                 self.program.calls.push(CallSite { callee, count: 0, size: view, tail: false, reduce, copies });
                 let site = (self.program.calls.len() - 1) as u32;
                 self.push(Op::Each { op: *op, first, site });
@@ -942,7 +976,7 @@ fn highest(op: &Op, program: &Program) -> usize {
         Op::FrameCopy { base, from, count, size } => (*base as usize + *size as usize).max((from + count) as usize),
         Op::Return { src } => reg(src),
         Op::ReturnTake { reg } => *reg as usize,
-        Op::Kernel { dst, .. } => *dst as usize,
+        Op::Kernel { dst, .. } | Op::Test { dst, .. } => *dst as usize,
         Op::Charge { .. } | Op::Jump { .. } => 0,
     }
 }
@@ -957,7 +991,7 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
             Some(Instr::Frame(s)) => (1, framed(u16::from(count).max(u16::from(*s)))),
             _ => (0, framed(u16::from(count))),
         },
-        Mode::Each(view) => (0, framed(view)),
+        Mode::Each(view, _) => (0, framed(view)),
     };
     let entry = mode == Mode::Entry;
     let states = states(code, start, initial, entry)?;
@@ -990,6 +1024,7 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
         sym: Vec::new(),
         bottom: 0,
         frame: None,
+        fixed: if let Mode::Each(_, base) = mode { base } else { 0 },
     };
     let mut starts = vec![u32::MAX; n];
     let mut patches: Vec<(usize, usize)> = Vec::new();
@@ -1076,6 +1111,15 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
         match &mut ops[at] {
             Op::Jump { to: t } | Op::JumpIfFalse { to: t, .. } => *t = to,
             _ => unreachable!(),
+        }
+    }
+    for k in 0..ops.len() {
+        if let Op::Kernel { dst, id } = ops[k]
+            && let Some(&Op::JumpIfFalse { cond: Src::Reg(cond), to }) =
+                ops.get(k + kernels[id as usize].skip as usize + 1)
+            && cond == dst
+        {
+            ops[k] = Op::Test { dst, id, to };
         }
     }
     let body = match (ops.first(), ops.get(1), ops.last()) {
@@ -1528,12 +1572,26 @@ fn exec(
                 let kernel = &code.kernels[id as usize];
                 let none = (usize::MAX, &cx.constants[0]);
                 let fast = match &kernel.numeric {
-                    Some(fused) => numeric(cx, fused, kernel.truth, regs, none, &caches.fields, &mut caches.numbers),
+                    Some(fast) => numeric(cx, fast, regs, none, &caches.fields, &mut caches.numbers)
+                        .map(|()| kernel.value(&caches.numbers)),
                     None => None,
                 };
                 if let Some(v) = fast.or_else(|| evaluate(cx, kernel, regs, none, &caches.fields, &mut caches.slots)) {
                     put(&mut regs[dst as usize], v);
                     pc += kernel.skip as usize + 1;
+                    continue;
+                }
+            }
+            Op::Test { id, to, .. } => {
+                let kernel = &code.kernels[id as usize];
+                let none = (usize::MAX, &cx.constants[0]);
+                let fast = match &kernel.numeric {
+                    Some(fast) => numeric(cx, fast, regs, none, &caches.fields, &mut caches.numbers)
+                        .map(|()| kernel.value(&caches.numbers)),
+                    None => None,
+                };
+                if let Some(v) = fast.or_else(|| evaluate(cx, kernel, regs, none, &caches.fields, &mut caches.slots)) {
+                    pc = if v.is_truthy() { pc + kernel.skip as usize + 2 } else { to as usize };
                     continue;
                 }
             }
@@ -1975,27 +2033,7 @@ fn at<'a>(regs: &'a [Value], r: u16, item: (usize, &'a Value)) -> &'a Value {
 }
 
 #[inline(always)]
-fn number<'a>(
-    cx: &'a Context,
-    operand: Operand,
-    regs: &'a [Value],
-    item: (usize, &'a Value),
-    fields: &[(u32, u32)],
-    numbers: &[f64],
-) -> Option<f64> {
-    let v = match operand {
-        Operand::Slot(k) => return Some(numbers[k as usize & (KERNEL_TERMS as usize - 1)]),
-        Operand::Number(n) => return Some(n),
-        Operand::Field(r, site) => {
-            let cache = fields[site as usize];
-            match at(regs, r, item) {
-                Value::Record(record) if record.shape().id() == cache.0 => record.values().get(cache.1 as usize)?,
-                _ => return None,
-            }
-        }
-        Operand::Reg(r) => at(regs, r, item),
-        Operand::Load(src) => cx.get(src, regs),
-    };
+fn double(v: &Value) -> Option<f64> {
     match v {
         Value::Double(d) => Some(*d),
         _ => None,
@@ -2005,39 +2043,53 @@ fn number<'a>(
 #[inline]
 fn numeric<'a>(
     cx: &'a Context,
-    fused: &[Fused],
-    truth: bool,
+    fast: &[Fast],
     regs: &'a [Value],
     item: (usize, &'a Value),
     fields: &[(u32, u32)],
-    numbers: &mut [f64; KERNEL_TERMS as usize],
-) -> Option<Value> {
-    use BinaryOp::*;
-    let mut last = 0.0;
-    for (k, f) in fused.iter().enumerate() {
-        let x = number(cx, f.a, regs, item, fields, &numbers[..])?;
-        let y = number(cx, f.b, regs, item, fields, &numbers[..])?;
-        if f.exact && (x.is_nan() || y.is_nan()) {
-            return None;
+    n: &mut [f64; KERNEL_TERMS as usize],
+) -> Option<()> {
+    const M: usize = KERNEL_TERMS as usize - 1;
+    let truth = |b: bool| if b { 1.0 } else { 0.0 };
+    for step in fast {
+        match *step {
+            Fast::Number(d, x) => n[d as usize & M] = x,
+            Fast::Field(d, r, site) => {
+                let cache = fields[site as usize];
+                let v = match at(regs, r, item) {
+                    Value::Record(record) if record.shape().id() == cache.0 => record.values().get(cache.1 as usize)?,
+                    _ => return None,
+                };
+                n[d as usize & M] = double(v)?;
+            }
+            Fast::Reg(d, r) => n[d as usize & M] = double(at(regs, r, item))?,
+            Fast::Load(d, src) => n[d as usize & M] = double(cx.get(src, regs))?,
+            Fast::Add(d, a, b) => n[d as usize & M] = n[a as usize & M] + n[b as usize & M],
+            Fast::Sub(d, a, b) => n[d as usize & M] = n[a as usize & M] - n[b as usize & M],
+            Fast::Mul(d, a, b) => n[d as usize & M] = n[a as usize & M] * n[b as usize & M],
+            Fast::Lt(d, a, b) => n[d as usize & M] = truth(n[a as usize & M] < n[b as usize & M]),
+            Fast::Le(d, a, b) => n[d as usize & M] = truth(at_most(n[a as usize & M], n[b as usize & M])),
+            Fast::Gt(d, a, b) => n[d as usize & M] = truth(n[a as usize & M] > n[b as usize & M]),
+            Fast::Ge(d, a, b) => n[d as usize & M] = truth(at_least(n[a as usize & M], n[b as usize & M])),
+            Fast::Eq(d, a, b) => n[d as usize & M] = truth(n[a as usize & M] == n[b as usize & M]),
+            Fast::Ne(d, a, b) => n[d as usize & M] = truth(n[a as usize & M] != n[b as usize & M]),
+            Fast::Or(d, a, b) => n[d as usize & M] = truth(n[a as usize & M] != 0.0 || n[b as usize & M] != 0.0),
+            Fast::And(d, a, b) => n[d as usize & M] = truth(n[a as usize & M] != 0.0 && n[b as usize & M] != 0.0),
+            Fast::Exact(op, d, a, b) => {
+                let (x, y) = (n[a as usize & M], n[b as usize & M]);
+                if x.is_nan() || y.is_nan() {
+                    return None;
+                }
+                n[d as usize & M] = truth(match op {
+                    BinaryOp::Lt => x < y,
+                    BinaryOp::Le => x <= y,
+                    BinaryOp::Gt => x > y,
+                    _ => x >= y,
+                });
+            }
         }
-        let truth = |b: bool| if b { 1.0 } else { 0.0 };
-        last = match f.op {
-            Add => x + y,
-            Sub => x - y,
-            Mul => x * y,
-            Lt => truth(x < y),
-            Le => truth(at_most(x, y)),
-            Gt => truth(x > y),
-            Ge => truth(at_least(x, y)),
-            Eq => truth(x == y),
-            Ne => truth(x != y),
-            Or => truth(x != 0.0 || y != 0.0),
-            And => truth(x != 0.0 && y != 0.0),
-            _ => return None,
-        };
-        numbers[k & (KERNEL_TERMS as usize - 1)] = last;
     }
-    Some(if truth { Value::Bool(last != 0.0) } else { Value::Double(last) })
+    Some(())
 }
 
 #[inline(always)]
@@ -2098,6 +2150,7 @@ fn repeat(
     caches: &mut Caches,
 ) -> Result<usize, Value> {
     let x = it.x - fp;
+    let mut fixed = None;
     loop {
         put(&mut regs[x + 1], Value::Int(i as i64));
         let resume = match code.body {
@@ -2112,8 +2165,13 @@ fn repeat(
                     let kernel = &code.kernels[body.kernel as usize];
                     let item = (x, &it.items[i]);
                     let fast = match &kernel.numeric {
-                        Some(fused) => {
-                            numeric(cx, fused, kernel.truth, regs, item, &caches.fields, &mut caches.numbers)
+                        Some(fast) => {
+                            let (prefix, rest) = fast.split_at(usize::from(kernel.fixed));
+                            let ready = *fixed.get_or_insert_with(|| {
+                                numeric(cx, prefix, regs, item, &caches.fields, &mut caches.numbers).is_some()
+                            });
+                            (ready && numeric(cx, rest, regs, item, &caches.fields, &mut caches.numbers).is_some())
+                                .then(|| kernel.value(&caches.numbers))
                         }
                         None => None,
                     };
