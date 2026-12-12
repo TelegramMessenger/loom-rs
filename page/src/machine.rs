@@ -1113,6 +1113,13 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
             _ => unreachable!(),
         }
     }
+    for k in 1..ops.len() {
+        if let (Op::Move { dst, src }, Op::ReturnTake { reg }) = (ops[k - 1], ops[k])
+            && dst == reg
+        {
+            ops[k - 1] = Op::Return { src };
+        }
+    }
     for k in 0..ops.len() {
         if let Op::Kernel { dst, id } = ops[k]
             && let Some(&Op::JumpIfFalse { cond: Src::Reg(cond), to }) =
@@ -1705,15 +1712,40 @@ impl Machine {
     }
 
     fn run(&mut self, program: &Program, entry: u32, slots: &[Value], locals: &[Value]) -> (Value, i64) {
+        let code = program.code(entry);
+        let Machine { registers: regs, constants, caches, .. } = self;
+        let size = code.registers;
+        if regs.len() < size {
+            regs.resize(size, Value::Null);
+        }
+        let cx = Context { program, constants, slots, locals };
+        let (mut pc, mut steps, mut limit, mut out) = (0, 0, i64::MAX, Value::Null);
+        match exec(&cx, code, &mut pc, regs, &mut steps, &mut limit, caches, 0, None, &mut out) {
+            Exit::Return => {
+                for r in &mut regs[..size] {
+                    *r = Value::Null;
+                }
+                (out, steps)
+            }
+            Exit::Call => self.drive(program, entry, slots, locals, (pc, steps, limit)),
+        }
+    }
+
+    #[inline(never)]
+    fn drive(
+        &mut self,
+        program: &Program,
+        entry: u32,
+        slots: &[Value],
+        locals: &[Value],
+        (mut pc, mut steps, mut limit): (usize, i64, i64),
+    ) -> (Value, i64) {
         let Machine { registers: regs, constants, caches, callers, .. } = self;
         let cx = Context { program, constants, slots, locals };
         let mut id = entry;
         let mut code = program.code(id);
-        let mut pc = 0usize;
         let mut fp = 0usize;
         let mut depth = 0usize;
-        let mut steps = 0i64;
-        let mut limit = i64::MAX;
         let mut high = 0usize;
         let mut out = Value::Null;
         ensure(regs, code.registers, &mut high);
