@@ -4,18 +4,24 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::handlers::{Handlers, Ins, NONE};
+use crate::items::{Cx, Items, Plans, slot_bit};
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::machine::{Machine, Program};
-use crate::{Document, Record, Value, vm};
+use crate::{Document, PropKey, PropValue, Record, Value, vm};
 
 pub struct Logic {
     pub program: Program,
     pub handlers: Handlers,
+    pub plans: Plans,
 }
 
 impl Logic {
     pub fn prepare(document: &Document) -> Logic {
-        Logic { program: Program::prepare(&document.exprs), handlers: Handlers::prepare(document) }
+        Logic {
+            program: Program::prepare(&document.exprs),
+            handlers: Handlers::prepare(document),
+            plans: Plans::prepare(document),
+        }
     }
 }
 
@@ -46,6 +52,7 @@ pub struct View {
     frames: Vec<Frame>,
     marks: Vec<u32>,
     work: i64,
+    items: Items,
 }
 
 fn same(old: &Value, new: &Value) -> bool {
@@ -176,7 +183,7 @@ impl View {
         let mut machine = Machine::new(&logic.program);
         machine.allow(APP_EXPRESSION_STEPS);
         let names = logic.handlers.names.iter().map(|n| Rc::from(&**n)).collect();
-        View {
+        let mut view = View {
             dirty: vec![false; slots.len()],
             slots,
             changed: Vec::new(),
@@ -188,9 +195,14 @@ impl View {
             frames: Vec::new(),
             marks: Vec::new(),
             work: 0,
+            items: Items::new(),
             logic,
             document,
-        }
+        };
+        let View { logic, document, slots, machine, work, items, .. } = &mut view;
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        items.build(&mut cx);
+        view
     }
 
     pub fn document(&self) -> &Document {
@@ -236,11 +248,44 @@ impl View {
         !self.changed.is_empty()
     }
 
-    pub fn take_changed(&mut self) -> Vec<u32> {
+    pub fn update(&mut self) {
+        let mut mask = 0;
         for &s in &self.changed {
             self.dirty[s as usize] = false;
+            mask |= slot_bit(s as usize);
         }
-        mem::take(&mut self.changed)
+        self.changed.clear();
+        let View { logic, document, slots, machine, work, items, .. } = self;
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        items.update(&mut cx, mask);
+    }
+
+    pub fn items(&self) -> &Items {
+        &self.items
+    }
+
+    pub fn build_items(&mut self) -> Items {
+        let mut fresh = Items::new();
+        let View { logic, document, slots, machine, work, .. } = self;
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        fresh.build(&mut cx);
+        fresh
+    }
+
+    pub fn tap(&mut self, id: &str) -> bool {
+        let mut stack = vec![self.items.root()];
+        while let Some(item) = stack.pop() {
+            let found = self.items.value_of(&self.document, item, PropKey::Id).is_some_and(|v| v.as_str() == Some(id));
+            if found {
+                let node = &self.document.nodes[self.items.node(item) as usize];
+                let Some(PropValue::Action(action)) = node.prop(PropKey::OnTap) else { return false };
+                let scope = self.items.scope(item).to_vec();
+                self.perform(*action as u32, &scope, &[]);
+                return true;
+            }
+            stack.extend(self.items.children(item).iter().rev());
+        }
+        false
     }
 
     pub fn take_animation(&mut self) -> f64 {
@@ -262,6 +307,7 @@ impl View {
             frames,
             marks,
             work,
+            ..
         } = self;
         let handlers = &logic.handlers;
         let Some(&start) = handlers.actions.get(action as usize) else { return };

@@ -6,12 +6,17 @@ use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, Value, json};
+use loom_page::{Document, PropValue, Value, json};
 
-const RUN: [&str; 6] = ["actions", "emit", "limit", "locals", "shapes", "tree"];
+const RUN: [&str; 8] =
+    ["actions", "corpus-recipes-media.recipe", "counter", "emit", "limit", "locals", "shapes", "tree"];
 const TIMED: [&str; 3] = ["counter", "list", "typing"];
 const DIFFERENCES: [(&str, &str); 1] = [("emit", "emit deep [9]")];
 const COMPARED: [&str; 5] = ["-- ", "state ", "call ", "emit ", "animation "];
+
+fn compared(line: &str) -> bool {
+    COMPARED.iter().any(|p| line.starts_with(p)) || line.starts_with(|c: char| c == ' ' || c.is_ascii_digit())
+}
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -140,13 +145,59 @@ fn play(view: &mut View, step: &Step) {
             let slot = view.slot(&step.name).unwrap_or_else(|| panic!("no state: {}", step.line));
             view.set(slot, step.value.clone());
         }
+        "tap" => assert!(view.tap(&step.name), "nothing to tap: {}", step.line),
         verb => panic!("can't {verb} yet: {}", step.line),
     }
 }
 
 struct Report {
     last: Vec<Value>,
+    tree: String,
     out: Vec<String>,
+}
+
+fn tree(view: &View) -> String {
+    let (items, document) = (view.items(), view.document());
+    let mut lines = Vec::new();
+    let mut stack = vec![(items.root(), 0)];
+    while let Some((item, depth)) = stack.pop() {
+        let mut line = "  ".repeat(depth);
+        let node = &document.nodes[items.node(item) as usize];
+        if items.is_row(item) {
+            line.push_str("row");
+        } else {
+            line.push_str(&format!("{} {}", items.node(item), node.kind.name()));
+        }
+        if !items.key(item).is_null() {
+            line.push_str(&format!(" key {}", value(items.key(item))));
+        }
+        if !items.is_row(item) {
+            let mut shown = Vec::new();
+            let mut k = 0;
+            for p in &node.props {
+                let text = match &p.value {
+                    PropValue::Constant(c) => value(c),
+                    PropValue::Expr(_) => {
+                        k += 1;
+                        value(&items.values(item)[k - 1])
+                    }
+                    PropValue::Binding(s) => {
+                        k += 1;
+                        format!("${}", document.state[*s as usize].name)
+                    }
+                    PropValue::Action(a) => format!("action {a}"),
+                };
+                shown.push(format!("{}={text}", p.key.name()));
+            }
+            if !shown.is_empty() {
+                line.push_str(": ");
+                line.push_str(&shown.join(" "));
+            }
+        }
+        lines.push(line);
+        stack.extend(items.children(item).iter().rev().map(|&c| (c, depth + 1)));
+    }
+    lines.join("\n")
 }
 
 impl Report {
@@ -166,10 +217,15 @@ impl Report {
             }
         }
         self.last = view.slots().to_vec();
-        view.take_changed();
+        view.update();
         let animation = view.take_animation();
         if animation > 0.0 {
             self.out.push(format!("animation {}", value(&Value::Double(animation))));
+        }
+        let now = tree(view);
+        if now != self.tree {
+            self.out.extend(now.lines().map(String::from));
+            self.tree = now;
         }
     }
 }
@@ -181,18 +237,15 @@ fn scenarios_give_swift_answers() {
     for name in RUN {
         let script = script(&root().join(format!("tests/runtime/{name}.scenario")));
         let mut view = load(&script, &libraries);
-        let mut report = Report { last: Vec::new(), out: Vec::new() };
+        let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new() };
         report.record(&mut view, "load");
         for step in script.setup.iter().chain(&script.measured) {
             play(&mut view, step);
             report.record(&mut view, &step.line);
         }
         let answers = fs::read_to_string(root().join(format!("tests/runtime/answers/{name}.txt"))).unwrap();
-        let expected: Vec<&str> = answers
-            .lines()
-            .filter(|l| COMPARED.iter().any(|p| l.starts_with(p)))
-            .filter(|l| !DIFFERENCES.contains(&(name, l)))
-            .collect();
+        let expected: Vec<&str> =
+            answers.lines().filter(|l| compared(l)).filter(|l| !DIFFERENCES.contains(&(name, l))).collect();
         if let Some(at) = (0..expected.len().max(report.out.len()))
             .find(|&i| expected.get(i).copied() != report.out.get(i).map(String::as_str))
         {
@@ -214,10 +267,12 @@ fn benchmarks_end_where_swift_does() {
         let mut view = load(&script, &libraries);
         for step in &script.setup {
             play(&mut view, step);
+            view.update();
         }
         for _ in 0..script.runs {
             for step in &script.measured {
                 play(&mut view, step);
+                view.update();
             }
         }
         let hash = fnv(&value(&Value::list(view.slots().to_vec())));
@@ -231,9 +286,18 @@ fn handlers_run_in_a_small_stack() {
     for i in 0..14 {
         nested = format!("if count > {i} {{ {nested} }} else {{ count += 1 }}");
     }
+    let mut tree = String::from("Text(\"\\(count + i + j)\")");
+    for depth in 0..24 {
+        tree = if depth % 2 == 0 {
+            format!("for i in range(count % 3 + 1) {{ VStack {{ {tree} }} }}")
+        } else {
+            format!("if count % 2 == {} {{ let j = count {tree} }} else {{ HStack {{ {tree} }} }}", depth % 4 / 2)
+        };
+    }
+    let tree = format!("VStack {{ let i = 0\n let j = 1\n {tree} }}");
     let source = format!(
         "title \"Stack\"\nstate count = 0\non deep(n) {{\n    {nested}\n    if n < 20 {{ emit(\"deep\", n + 1) }}\n}}\n\
-         on spin() {{ for i in range(200000) {{ emit(\"deep\", 0) }} }}\nText(\"\\(count)\")\n"
+         on spin() {{ for i in range(200000) {{ emit(\"deep\", 0) }} }}\n{tree}\n"
     );
     let libraries = libraries();
     let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
@@ -245,7 +309,10 @@ fn handlers_run_in_a_small_stack() {
         .spawn(move || {
             let mut view = View::new(logic, loom_page::file::read(&bytes).unwrap());
             view.send("deep", &[Value::Int(0)]);
+            view.update();
             view.send("spin", &[]);
+            view.update();
+            assert!(view.items().len() > 50);
             view.slots()[0].as_int()
         })
         .unwrap()

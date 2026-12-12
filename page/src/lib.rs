@@ -7,6 +7,7 @@ mod document;
 mod expr;
 pub mod file;
 mod handlers;
+pub mod items;
 pub mod json;
 pub mod limits;
 pub mod machine;
