@@ -8,14 +8,51 @@ use loom_compiler::{Options, Prelude, compile};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Value, json};
 
-const RUN: [&str; 8] =
-    ["actions", "corpus-recipes-media.recipe", "counter", "emit", "limit", "locals", "shapes", "tree"];
-const TIMED: [&str; 3] = ["counter", "list", "typing"];
+const RUN: [&str; 10] = [
+    "actions",
+    "corpus-recipes-media.recipe",
+    "counter",
+    "cycle",
+    "emit",
+    "limit",
+    "locals",
+    "shapes",
+    "timers",
+    "tree",
+];
+const TIMED: [&str; 5] = ["counter", "debounce", "frames", "list", "typing"];
+const START: f64 = 1_750_000_000.0;
 const DIFFERENCES: [(&str, &str); 1] = [("emit", "emit deep [9]")];
 const COMPARED: [&str; 5] = ["-- ", "state ", "call ", "emit ", "animation "];
 
 fn compared(line: &str) -> bool {
     COMPARED.iter().any(|p| line.starts_with(p)) || line.starts_with(|c: char| c == ' ' || c.is_ascii_digit())
+}
+
+fn number_timers(lines: &mut [String]) {
+    const PREFIX: &str = "loom-timer:";
+    let mut seen: Vec<String> = Vec::new();
+    for line in lines {
+        let mut out = String::new();
+        let mut rest = line.as_str();
+        while let Some(at) = rest.find(PREFIX) {
+            let start = at + PREFIX.len();
+            let end = rest[start..].find(|c: char| !c.is_ascii_digit()).map_or(rest.len(), |e| start + e);
+            let handle = &rest[start..end];
+            let number = match seen.iter().position(|h| h == handle) {
+                Some(i) => i + 1,
+                None => {
+                    seen.push(handle.to_string());
+                    seen.len()
+                }
+            };
+            out.push_str(&rest[..start]);
+            out.push_str(&number.to_string());
+            rest = &rest[end..];
+        }
+        out.push_str(rest);
+        *line = out;
+    }
 }
 
 fn root() -> PathBuf {
@@ -135,8 +172,12 @@ fn load(script: &Script, libraries: &Libraries) -> View {
     View::new(Arc::new(Logic::prepare(&document)), document)
 }
 
-fn play(view: &mut View, step: &Step) {
+fn play(view: &mut View, step: &Step, now: &mut f64) {
     match step.verb.as_str() {
+        "time" => {
+            *now += step.name.parse::<f64>().unwrap_or_else(|_| panic!("no time: {}", step.line));
+            view.update(*now);
+        }
         "send" => {
             let args = step.value.as_list().unwrap_or(&[]).to_vec();
             view.send(&step.name, &args);
@@ -201,7 +242,8 @@ fn tree(view: &View) -> String {
 }
 
 impl Report {
-    fn record(&mut self, view: &mut View, heading: &str) {
+    fn record(&mut self, view: &mut View, heading: &str, now: f64) {
+        view.update(now);
         self.out.push(format!("-- {heading}"));
         while let Some(event) = view.next_event() {
             self.out.push(match event {
@@ -217,7 +259,6 @@ impl Report {
             }
         }
         self.last = view.slots().to_vec();
-        view.update();
         let animation = view.take_animation();
         if animation > 0.0 {
             self.out.push(format!("animation {}", value(&Value::Double(animation))));
@@ -238,11 +279,13 @@ fn scenarios_give_swift_answers() {
         let script = script(&root().join(format!("tests/runtime/{name}.scenario")));
         let mut view = load(&script, &libraries);
         let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new() };
-        report.record(&mut view, "load");
+        let mut now = START;
+        report.record(&mut view, "load", now);
         for step in script.setup.iter().chain(&script.measured) {
-            play(&mut view, step);
-            report.record(&mut view, &step.line);
+            play(&mut view, step, &mut now);
+            report.record(&mut view, &step.line, now);
         }
+        number_timers(&mut report.out);
         let answers = fs::read_to_string(root().join(format!("tests/runtime/answers/{name}.txt"))).unwrap();
         let expected: Vec<&str> =
             answers.lines().filter(|l| compared(l)).filter(|l| !DIFFERENCES.contains(&(name, l))).collect();
@@ -265,14 +308,16 @@ fn benchmarks_end_where_swift_does() {
     for name in TIMED {
         let script = script(&root().join(format!("tests/benchmarks/{name}.scenario")));
         let mut view = load(&script, &libraries);
+        let mut now = START;
+        view.update(now);
         for step in &script.setup {
-            play(&mut view, step);
-            view.update();
+            play(&mut view, step, &mut now);
+            view.update(now);
         }
         for _ in 0..script.runs {
             for step in &script.measured {
-                play(&mut view, step);
-                view.update();
+                play(&mut view, step, &mut now);
+                view.update(now);
             }
         }
         let hash = fnv(&value(&Value::list(view.slots().to_vec())));
@@ -309,9 +354,9 @@ fn handlers_run_in_a_small_stack() {
         .spawn(move || {
             let mut view = View::new(logic, loom_page::file::read(&bytes).unwrap());
             view.send("deep", &[Value::Int(0)]);
-            view.update();
+            view.update(0.0);
             view.send("spin", &[]);
-            view.update();
+            view.update(0.0);
             assert!(view.items().len() > 50);
             view.slots()[0].as_int()
         })

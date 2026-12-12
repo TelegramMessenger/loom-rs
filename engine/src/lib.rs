@@ -204,11 +204,11 @@ pub unsafe extern "C" fn loom_view_set(view: *mut LoomView, name: LoomString, va
     let Some(value) = (unsafe { view::from_app(value) }) else {
         return fail("the value is too big, too deep or not UTF-8");
     };
-    let quiet = !handle.has_changes();
+    let quiet = !handle.needs_update();
     if !handle.set(name, value) {
         return fail("the page has no state of that name");
     }
-    let woken = quiet && handle.has_changes();
+    let woken = quiet && handle.needs_update();
     let app = handle.app();
     if woken {
         wake(app);
@@ -233,9 +233,9 @@ pub unsafe extern "C" fn loom_view_send(
     let Some(args) = (unsafe { view::arguments(arguments, count) }) else {
         return fail("an argument is too big, too deep or not UTF-8");
     };
-    let quiet = !handle.has_changes();
+    let quiet = !handle.needs_update();
     handle.send(name, &args);
-    let woken = quiet && handle.has_changes();
+    let woken = quiet && handle.needs_update();
     let app = handle.app();
     if woken {
         wake(app);

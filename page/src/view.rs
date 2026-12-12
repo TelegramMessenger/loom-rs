@@ -3,16 +3,18 @@ use std::mem;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::handlers::{Handlers, Ins, NONE};
+use crate::handlers::{Handlers, Ins, NONE, Target};
 use crate::items::{Cx, Items, Plans, slot_bit};
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::machine::{Machine, Program};
-use crate::{Document, PropKey, PropValue, Record, Value, vm};
+use crate::time::{self, Clock, Due, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
+use crate::{Document, PropKey, PropValue, Record, TimerKind, Value, vm};
 
 pub struct Logic {
     pub program: Program,
     pub handlers: Handlers,
     pub plans: Plans,
+    sources: SourcePlans,
 }
 
 impl Logic {
@@ -21,6 +23,7 @@ impl Logic {
             program: Program::prepare(&document.exprs),
             handlers: Handlers::prepare(document),
             plans: Plans::prepare(document),
+            sources: SourcePlans::prepare(document),
         }
     }
 }
@@ -36,6 +39,7 @@ struct Frame {
     pc: u32,
     base: u32,
     marks: u32,
+    inline: bool,
 }
 
 pub struct View {
@@ -53,6 +57,11 @@ pub struct View {
     marks: Vec<u32>,
     work: i64,
     items: Items,
+    clock: Clock,
+    subscriptions: Vec<Subscription>,
+    fresh: Vec<u64>,
+    before: Vec<u64>,
+    reported: f64,
 }
 
 fn same(old: &Value, new: &Value) -> bool {
@@ -74,10 +83,12 @@ struct State<'a> {
     slots: &'a mut [Value],
     dirty: &'a mut [bool],
     changed: &'a mut Vec<u32>,
+    fresh: &'a mut [u64],
 }
 
 impl State<'_> {
     fn mark(&mut self, slot: usize) {
+        time::mark(self.fresh, slot);
         if !self.dirty[slot] {
             self.dirty[slot] = true;
             self.changed.push(slot as u32);
@@ -196,6 +207,11 @@ impl View {
             marks: Vec::new(),
             work: 0,
             items: Items::new(),
+            clock: Clock::new(),
+            subscriptions: Vec::new(),
+            fresh: vec![0; time::words(document.state.len())],
+            before: vec![0; time::words(document.state.len())],
+            reported: f64::INFINITY,
             logic,
             document,
         };
@@ -218,8 +234,8 @@ impl View {
     }
 
     pub fn set(&mut self, slot: usize, value: Value) -> bool {
-        let View { slots, dirty, changed, .. } = self;
-        State { slots, dirty, changed }.set(slot, value)
+        let View { slots, dirty, changed, fresh, .. } = self;
+        State { slots, dirty, changed, fresh }.set(slot, value)
     }
 
     pub fn send(&mut self, name: &str, args: &[Value]) -> bool {
@@ -233,6 +249,12 @@ impl View {
         true
     }
 
+    fn run(&mut self, action: u32) {
+        if let Some(&start) = self.logic.handlers.actions.get(action as usize) {
+            self.run_at(start);
+        }
+    }
+
     pub fn perform(&mut self, action: u32, scope: &[Value], args: &[Value]) {
         self.locals.clear();
         self.locals.extend_from_slice(scope);
@@ -244,11 +266,37 @@ impl View {
         self.events.pop_front()
     }
 
-    pub fn has_changes(&self) -> bool {
-        !self.changed.is_empty()
+    pub fn needs_update(&self) -> bool {
+        !self.changed.is_empty() || self.clock.next() < self.reported
     }
 
-    pub fn update(&mut self) {
+    pub fn next(&self) -> f64 {
+        self.clock.next()
+    }
+
+    pub fn update(&mut self, now: f64) {
+        let now = match (self.clock.started, now.is_finite()) {
+            (true, true) => now.max(self.clock.now),
+            (true, false) => self.clock.now,
+            (false, finite) => {
+                self.clock.start(if finite { now } else { 0.0 });
+                self.start_sources();
+                self.clock.now
+            }
+        };
+        self.refresh();
+        while let Some((due, periods)) = self.clock.due(now) {
+            match due {
+                Due::Timer(handle) => {
+                    self.fire_timer(handle);
+                    self.refresh();
+                }
+                Due::Source(source) => self.fire_source(source, periods),
+            }
+        }
+        self.clock.now = now;
+        self.refresh();
+        self.reported = self.clock.next();
         let mut mask = 0;
         for &s in &self.changed {
             self.dirty[s as usize] = false;
@@ -292,7 +340,107 @@ impl View {
         mem::take(&mut self.animation)
     }
 
-    fn run(&mut self, action: u32) {
+    fn deliver(&mut self, slot: usize, value: Value) {
+        if self.set(slot, value) && self.logic.sources.change {
+            let name = Value::String(self.document.state[slot].name.clone());
+            self.send("change", &[name]);
+        }
+    }
+
+    fn start_sources(&mut self) {
+        self.subscriptions.clear();
+        self.subscriptions.resize_with(self.document.sources.len(), Subscription::default);
+        for source in 0..self.document.sources.len() {
+            let args = self.arguments(source);
+            self.subscribe(source, args, None);
+        }
+    }
+
+    fn arguments(&mut self, source: usize) -> Vec<Value> {
+        let View { logic, document, slots, machine, work, .. } = self;
+        document.sources[source]
+            .args
+            .iter()
+            .map(|&a| machine.eval(&logic.program, &document.exprs, a as usize, slots, &[], work))
+            .collect()
+    }
+
+    fn subscribe(&mut self, source: usize, args: Vec<Value>, previous: Option<Vec<Value>>) {
+        let slot = self.document.sources[source].slot as usize;
+        let kind = self.logic.sources.sources[source].kind;
+        let start = self.clock.subscribe(kind, &args, previous.as_deref(), &self.slots[slot]);
+        let sub = &mut self.subscriptions[source];
+        sub.args = args;
+        sub.running = start.running;
+        if let Some(value) = start.emitted {
+            self.deliver(slot, value);
+        }
+        if let Some((after, interval)) = start.every {
+            self.clock.add_source(source as u32, after, interval);
+        }
+    }
+
+    fn refresh(&mut self) {
+        if !self.clock.started {
+            return;
+        }
+        let logic = self.logic.clone();
+        let plans = &logic.sources;
+        self.before.fill(0);
+        let mut pass = 0;
+        while pass < 8 && self.fresh != self.before && time::meets(&self.fresh, &plans.deps) {
+            self.before.copy_from_slice(&self.fresh);
+            for source in 0..plans.sources.len() {
+                if !time::meets(&plans.sources[source].deps, &self.before) {
+                    continue;
+                }
+                let args = self.arguments(source);
+                if args == self.subscriptions[source].args {
+                    continue;
+                }
+                self.clock.unsubscribe(source as u32);
+                let previous = mem::take(&mut self.subscriptions[source].args);
+                self.subscribe(source, args, Some(previous));
+            }
+            pass += 1;
+        }
+        self.fresh.fill(0);
+    }
+
+    fn fire_source(&mut self, source: u32, periods: u32) {
+        let mut running = mem::take(&mut self.subscriptions[source as usize].running);
+        let value = self.clock.fire(source, &mut running, periods);
+        self.subscriptions[source as usize].running = running;
+        if let Some(value) = value {
+            self.deliver(self.document.sources[source as usize].slot as usize, value);
+        }
+    }
+
+    fn fire_timer(&mut self, handle: u64) {
+        let Some(timer) = self.clock.timer(handle) else { return };
+        let (kind, body, target) = (timer.kind, timer.body, timer.target);
+        let locals = match kind {
+            TimerKind::Throttle => {
+                self.clock.cancel(handle);
+                return;
+            }
+            TimerKind::Every => timer.locals.clone(),
+            TimerKind::After | TimerKind::Debounce => self.clock.cancel(handle).map(|t| t.locals).unwrap_or_default(),
+        };
+        self.locals = locals;
+        match target {
+            Target::Bind => self.locals.push(handle_text(handle)),
+            Target::Local(l) => {
+                if let Some(local) = self.locals.get_mut(l as usize) {
+                    *local = handle_text(handle);
+                }
+            }
+            Target::Discard | Target::State(_) => {}
+        }
+        self.run_at(body);
+    }
+
+    fn run_at(&mut self, start: u32) {
         let View {
             logic,
             document,
@@ -307,13 +455,14 @@ impl View {
             frames,
             marks,
             work,
+            clock,
+            fresh,
             ..
         } = self;
         let handlers = &logic.handlers;
-        let Some(&start) = handlers.actions.get(action as usize) else { return };
         let (program, exprs) = (&logic.program, &document.exprs[..]);
-        let mut state = State { slots, dirty, changed };
-        let (mut pc, mut base, mut mark) = (start, 0usize, 0usize);
+        let mut state = State { slots, dirty, changed, fresh };
+        let (mut pc, mut base, mut mark, mut depth) = (start, 0usize, 0usize, 0usize);
         let mut steps = 0i64;
         frames.clear();
         marks.clear();
@@ -415,10 +564,11 @@ impl View {
                     }
                     if handler == NONE {
                         events.push_back(Event::Named { name: names[name as usize].clone(), args: values });
-                    } else if frames.len() < HANDLER_DEPTH {
+                    } else if depth < HANDLER_DEPTH {
                         let entry = handlers.entries[handler as usize];
                         let Some(&to) = handlers.actions.get(entry.action as usize) else { continue };
-                        frames.push(Frame { pc, base: base as u32, marks: mark as u32 });
+                        frames.push(Frame { pc, base: base as u32, marks: mark as u32, inline: false });
+                        depth += 1;
                         base = locals.len();
                         mark = marks.len();
                         let count = entry.parameters as usize;
@@ -443,17 +593,66 @@ impl View {
                     marks.truncate(mark);
                     pc = to;
                 }
-                Ins::Timer { bind } => {
+                Ins::Timer { kind, key, delay, target, end } => {
                     step!();
-                    if bind {
-                        locals.push(Value::Null);
+                    let seconds = eval!(delay).as_double();
+                    let name = if key == NONE { None } else { eval!(key).as_str().map(Rc::<str>::from) };
+                    let named = key == NONE || name.as_ref().is_some_and(|n| n.len() <= MAX_KEY_BYTES);
+                    let scheduled = match seconds {
+                        Some(seconds) if named => clock.schedule(kind, name, seconds),
+                        _ => Scheduled::Rejected,
+                    };
+                    let handle = match scheduled {
+                        Scheduled::Handle(h) => {
+                            if let Some(timer) = clock.timer(h) {
+                                timer.body = pc;
+                                timer.target = target;
+                                timer.locals.extend_from_slice(&locals[base..]);
+                            }
+                            handle_text(h)
+                        }
+                        Scheduled::Rejected => Value::Null,
+                        Scheduled::Suppressed => {
+                            if target == Target::Bind {
+                                locals.push(Value::Null);
+                            }
+                            pc = end;
+                            continue;
+                        }
+                    };
+                    match target {
+                        Target::State(s) => {
+                            state.set(s as usize, handle.clone());
+                        }
+                        Target::Bind => locals.push(handle.clone()),
+                        Target::Local(l) => {
+                            if let Some(local) = locals.get_mut(base + l as usize) {
+                                *local = handle.clone();
+                            }
+                        }
+                        Target::Discard => {}
+                    }
+                    if kind == TimerKind::Throttle && !handle.is_null() {
+                        frames.push(Frame { pc: end, base: base as u32, marks: mark as u32, inline: true });
+                        mark = marks.len();
+                    } else {
+                        pc = end;
                     }
                 }
-                Ins::CancelTimer => {
+                Ins::CancelTimer { expr } => {
                     step!();
+                    let handle = eval!(expr);
+                    clock.cancel_value(&handle);
                 }
                 Ins::Await | Ins::End => {
                     let Some(frame) = frames.pop() else { break };
+                    if frame.inline {
+                        marks.truncate(mark);
+                        pc = frame.pc;
+                        mark = frame.marks as usize;
+                        continue;
+                    }
+                    depth -= 1;
                     locals.truncate(base);
                     marks.truncate(mark);
                     pc = frame.pc;

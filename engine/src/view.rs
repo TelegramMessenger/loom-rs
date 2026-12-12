@@ -158,8 +158,8 @@ impl Handle {
         LoomApp { ..self.app }
     }
 
-    pub fn has_changes(&mut self) -> bool {
-        self.view.has_changes()
+    pub fn needs_update(&self) -> bool {
+        self.view.needs_update()
     }
 
     pub fn send(&mut self, name: &str, args: &[Value]) {

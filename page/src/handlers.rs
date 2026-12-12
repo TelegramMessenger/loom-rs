@@ -1,8 +1,16 @@
 use std::collections::HashMap;
 
-use crate::{ActionOp, Document};
+use crate::{ActionOp, Document, TimerKind, TimerTarget};
 
 pub(crate) const NONE: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Discard,
+    Bind,
+    Local(u32),
+    State(u32),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ins {
@@ -22,8 +30,8 @@ pub(crate) enum Ins {
     Emit { name: u32, handler: u32, args: u32, count: u32 },
     Host { function: u32, args: u32, count: u32 },
     Jump { action: u32 },
-    Timer { bind: bool },
-    CancelTimer,
+    Timer { kind: TimerKind, key: u32, delay: u32, target: Target, end: u32 },
+    CancelTimer { expr: u32 },
     Await,
     End,
 }
@@ -109,8 +117,23 @@ impl Builder<'_> {
                     Ins::Host { function: index(*function), args, count }
                 }
                 ActionOp::Jump { action } => Ins::Jump { action: index(*action) },
-                ActionOp::Timer { target, .. } => Ins::Timer { bind: *target == crate::TimerTarget::Bind },
-                ActionOp::CancelTimer { .. } => Ins::CancelTimer,
+                ActionOp::Timer { kind, key, delay, target, ops } => {
+                    let target = match *target {
+                        TimerTarget::Discard => Target::Discard,
+                        TimerTarget::Bind => Target::Bind,
+                        TimerTarget::Local(l) => Target::Local(index(l)),
+                        TimerTarget::State(s) => Target::State(index(s)),
+                    };
+                    let key = key.map_or(NONE, index);
+                    let at = self.here();
+                    self.code.push(Ins::Timer { kind: *kind, key, delay: index(*delay), target, end: NONE });
+                    self.block(ops);
+                    self.code.push(Ins::End);
+                    let end = self.here();
+                    self.code[at as usize] = Ins::Timer { kind: *kind, key, delay: index(*delay), target, end };
+                    continue;
+                }
+                ActionOp::CancelTimer { expr } => Ins::CancelTimer { expr: index(*expr) },
                 ActionOp::AwaitHost { .. } | ActionOp::AwaitGroup { .. } => Ins::Await,
                 ActionOp::Animate { duration, ops } => {
                     self.code.push(Ins::Animate { duration: index(*duration) });

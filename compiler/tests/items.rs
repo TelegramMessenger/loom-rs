@@ -278,11 +278,16 @@ fn tappable(view: &View) -> Vec<(u32, Vec<Value>)> {
     found
 }
 
-fn play(view: &mut View, random: &mut Random) -> String {
+fn play(view: &mut View, random: &mut Random, now: &mut f64) -> String {
     let document = view.document();
     let slots = document.state.len();
     let handlers: Vec<(String, usize)> = document.handlers.iter().map(|h| (h.name.to_string(), h.parameters)).collect();
-    match random.below(4) {
+    match random.below(5) {
+        4 => {
+            let seconds = [0.001, 0.0166, 0.1, 0.5, 2.0][random.below(5)];
+            *now += seconds;
+            format!("time {seconds}")
+        }
         0 if !handlers.is_empty() => {
             let (name, count) = handlers[random.below(handlers.len())].clone();
             let args: Vec<Value> = (0..count).map(|_| value(random, 2)).collect();
@@ -323,9 +328,11 @@ fn kept_items_equal_items_built_again() {
             let mut view = View::new(Arc::new(Logic::prepare(document)), document.clone());
             let mut before = snapshot(view.items());
             let mut log = Vec::new();
+            let mut now = 1_750_000_000.0;
             for _ in 0..30 {
-                log.push(play(&mut view, &mut random));
-                view.update();
+                log.push(play(&mut view, &mut random, &mut now));
+                view.update(now);
+                assert!(view.next() > now && !view.needs_update(), "{}\nafter {}", path.display(), log.join("\n"));
                 steps += 1;
                 let built = view.build_items();
                 let after = snapshot(view.items());
@@ -337,7 +344,7 @@ fn kept_items_equal_items_built_again() {
                     panic!("{}\nafter {}\n{failure}", path.display(), log.join("\n"));
                 }
                 before = after;
-                view.update();
+                view.update(now);
                 assert!(view.items().changes().next().is_none() && view.items().removed().is_empty());
             }
         }
