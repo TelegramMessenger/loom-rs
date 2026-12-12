@@ -1309,6 +1309,7 @@ pub struct Machine {
     spare: Vec<Box<Iteration>>,
     nothing: Rc<Vec<Value>>,
     stack: Vec<Value>,
+    allowance: i64,
 }
 
 fn ensure(regs: &mut Vec<Value>, size: usize, high: &mut usize) {
@@ -1735,7 +1736,12 @@ impl Machine {
             spare: Vec::new(),
             nothing: Rc::new(Vec::new()),
             stack: Vec::new(),
+            allowance: STEP_LIMIT,
         }
+    }
+
+    pub fn allow(&mut self, steps: i64) {
+        self.allowance = steps.max(STEP_LIMIT);
     }
 
     pub fn eval(
@@ -1749,15 +1755,16 @@ impl Machine {
     ) -> Value {
         match program.entries.get(index) {
             Some(Some(id)) => {
-                let (value, steps) = self.run(program, *id, slots, locals);
-                *work += steps;
+                let start = STEP_LIMIT - self.allowance;
+                let (value, steps) = self.run(program, *id, slots, locals, start);
+                *work += steps - start;
                 value
             }
-            _ => vm::eval_in(&exprs[index], slots, locals, exprs, work, &mut self.stack),
+            _ => vm::eval_allowing(&exprs[index], slots, locals, exprs, work, &mut self.stack, self.allowance),
         }
     }
 
-    fn run(&mut self, program: &Program, entry: u32, slots: &[Value], locals: &[Value]) -> (Value, i64) {
+    fn run(&mut self, program: &Program, entry: u32, slots: &[Value], locals: &[Value], start: i64) -> (Value, i64) {
         let code = program.code(entry);
         let Machine { registers: regs, constants, caches, .. } = self;
         let size = code.registers;
@@ -1765,7 +1772,7 @@ impl Machine {
             regs.resize(size, Value::Null);
         }
         let cx = Context { program, constants, slots, locals };
-        let (mut pc, mut steps, mut limit, mut out) = (0, 0, i64::MAX, Value::Null);
+        let (mut pc, mut steps, mut limit, mut out) = (0, start, i64::MAX, Value::Null);
         match exec(&cx, code, &mut pc, regs, &mut steps, &mut limit, caches, 0, None, &mut out) {
             Exit::Return => {
                 for r in &mut regs[..size] {

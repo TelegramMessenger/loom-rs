@@ -121,10 +121,23 @@ pub fn eval_in(
     work: &mut i64,
     stack: &mut Vec<Value>,
 ) -> Value {
-    let mut steps = 0;
+    eval_allowing(expr, slots, locals, program, work, stack, STEP_LIMIT)
+}
+
+pub fn eval_allowing(
+    expr: &Expr,
+    slots: &[Value],
+    locals: &[Value],
+    program: &[Expr],
+    work: &mut i64,
+    stack: &mut Vec<Value>,
+    allowance: i64,
+) -> Value {
+    let start = STEP_LIMIT - allowance.max(STEP_LIMIT);
+    let mut steps = start;
     stack.clear();
     let value = execute(expr, slots, Locals::Entry(locals), program, &mut steps, stack);
-    *work += steps;
+    *work += steps - start;
     value
 }
 
