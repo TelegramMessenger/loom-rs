@@ -4,6 +4,7 @@
 
 pub mod ffi;
 mod page;
+mod view;
 
 use core::ffi::c_void;
 use core::ptr;
@@ -11,6 +12,7 @@ use std::cell::RefCell;
 
 use ffi::*;
 use page::Page;
+use view::Handle;
 
 thread_local! {
     static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
@@ -98,22 +100,57 @@ pub unsafe extern "C" fn loom_page_meta(page: *const LoomPage, name: LoomString,
     true
 }
 
+const OTHER_THREAD: &str = "a view belongs to the thread that made it";
+
+unsafe fn handle<'a>(view: *mut LoomView) -> Result<&'a mut Handle, LoomStatus> {
+    if view.is_null() {
+        return Err(fail("no view"));
+    }
+    let handle = unsafe { &mut *view.cast::<Handle>() };
+    if !handle.is_home() {
+        return Err(fail(OTHER_THREAD));
+    }
+    Ok(handle)
+}
+
+fn wake(app: LoomApp) {
+    if let Some(wake) = app.wake {
+        unsafe { wake(app.context) };
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_create(
     interface_version: u32,
-    _page: *mut LoomPage,
-    _app: *const LoomApp,
+    page: *mut LoomPage,
+    app: *const LoomApp,
     view: *mut *mut LoomView,
 ) -> LoomStatus {
+    if view.is_null() {
+        return fail("no place for the view");
+    }
     unsafe { clear(view) };
     if interface_version != LOOM_INTERFACE {
         return fail(OTHER_INTERFACE);
     }
-    fail(NOT_YET)
+    if page.is_null() || app.is_null() {
+        return fail("no page or no app");
+    }
+    match unsafe { Handle::create(&*page.cast::<Page>(), &*app) } {
+        Ok(created) => {
+            unsafe { *view = Box::into_raw(Box::new(created)).cast() };
+            report(LOOM_OK, "")
+        }
+        Err((status, error)) => report(status, &error),
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_free(_view: *mut LoomView) {}
+pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
+    if !view.is_null() && unsafe { &*view.cast::<Handle>() }.is_home() {
+        drop(unsafe { Box::from_raw(view.cast::<Handle>()) });
+    }
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_view_theme(_view: *mut LoomView, _theme: *const LoomTheme) -> LoomStatus {
@@ -148,23 +185,62 @@ pub unsafe extern "C" fn loom_view_update(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_next_event(_view: *mut LoomView) -> *const LoomEvent {
-    ptr::null()
+pub unsafe extern "C" fn loom_view_next_event(view: *mut LoomView) -> *const LoomEvent {
+    match unsafe { handle(view) } {
+        Ok(handle) => handle.next_event(),
+        Err(_) => ptr::null(),
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_set(_view: *mut LoomView, _name: LoomString, _value: *const LoomValue) -> LoomStatus {
-    fail(NOT_YET)
+pub unsafe extern "C" fn loom_view_set(view: *mut LoomView, name: LoomString, value: *const LoomValue) -> LoomStatus {
+    let handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let Some(name) = (unsafe { bytes(name) }).and_then(|b| core::str::from_utf8(b).ok()) else {
+        return fail("the name isn't UTF-8");
+    };
+    let Some(value) = (unsafe { view::from_app(value) }) else {
+        return fail("the value is too big, too deep or not UTF-8");
+    };
+    let quiet = !handle.has_changes();
+    if !handle.set(name, value) {
+        return fail("the page has no state of that name");
+    }
+    let woken = quiet && handle.has_changes();
+    let app = handle.app();
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_send(
-    _view: *mut LoomView,
-    _event: LoomString,
-    _arguments: *const LoomValue,
-    _count: usize,
+pub unsafe extern "C" fn loom_view_send(
+    view: *mut LoomView,
+    event: LoomString,
+    arguments: *const LoomValue,
+    count: usize,
 ) -> LoomStatus {
-    fail(NOT_YET)
+    let handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let Some(name) = (unsafe { bytes(event) }).and_then(|b| core::str::from_utf8(b).ok()) else {
+        return fail("the event's name isn't UTF-8");
+    };
+    let Some(args) = (unsafe { view::arguments(arguments, count) }) else {
+        return fail("an argument is too big, too deep or not UTF-8");
+    };
+    let quiet = !handle.has_changes();
+    handle.send(name, &args);
+    let woken = quiet && handle.has_changes();
+    let app = handle.app();
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]

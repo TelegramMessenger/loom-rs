@@ -1,23 +1,32 @@
+use std::sync::Arc;
+
+use loom_page::view::Logic;
 use loom_page::{Value, file};
 
 use crate::ffi::*;
 
 #[derive(Default)]
-struct Storage {
+pub(crate) struct Storage {
     strings: Vec<Box<str>>,
     items: Vec<Box<[LoomValue]>>,
     fields: Vec<Box<[LoomField]>>,
 }
 
 impl Storage {
-    fn string(&mut self, text: &str) -> LoomString {
+    pub(crate) fn clear(&mut self) {
+        self.strings.clear();
+        self.items.clear();
+        self.fields.clear();
+    }
+
+    pub(crate) fn string(&mut self, text: &str) -> LoomString {
         let owned: Box<str> = text.into();
         let string = LoomString { data: owned.as_ptr().cast(), size: owned.len() };
         self.strings.push(owned);
         string
     }
 
-    fn value(&mut self, value: &Value) -> LoomValue {
+    pub(crate) fn value(&mut self, value: &Value) -> LoomValue {
         match value {
             Value::Null => LoomValue { kind: LOOM_VALUE_NONE, as_: LoomValueAs { integer: 0 } },
             Value::Bool(b) => LoomValue { kind: LOOM_VALUE_BOOL, as_: LoomValueAs { boolean: *b } },
@@ -42,8 +51,8 @@ impl Storage {
 }
 
 pub struct Page {
-    #[allow(dead_code, reason = "views read it from E3")]
     bytes: Box<[u8]>,
+    logic: Arc<Logic>,
     meta: Vec<(Box<str>, LoomValue)>,
     _storage: Storage,
 }
@@ -56,7 +65,16 @@ impl Page {
         let document = file::read(bytes).map_err(|e| e.to_string())?;
         let mut storage = Storage::default();
         let meta = document.meta.iter().map(|(k, v)| (Box::from(&**k), storage.value(v))).collect();
-        Ok(Page { bytes: bytes.into(), meta, _storage: storage })
+        let logic = Arc::new(Logic::prepare(&document));
+        Ok(Page { bytes: bytes.into(), logic, meta, _storage: storage })
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn logic(&self) -> Arc<Logic> {
+        self.logic.clone()
     }
 
     pub fn meta(&self, name: &[u8]) -> Option<LoomValue> {
