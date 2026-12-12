@@ -5,6 +5,7 @@ use crate::number::{double_text, parse_double, parse_int};
 use crate::{Record, limits};
 
 #[derive(Clone, Debug, Default)]
+#[repr(u64)]
 pub enum Value {
     #[default]
     Null,
