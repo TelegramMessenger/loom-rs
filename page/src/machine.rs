@@ -1191,12 +1191,21 @@ struct Iteration {
 }
 
 impl Iteration {
-    fn finish(self, regs: &[Value]) -> Value {
+    fn release(&mut self, nothing: &Rc<Vec<Value>>) {
+        self.items = nothing.clone();
+        self.out.clear();
+        self.acc = Value::Null;
+        self.best = Value::Null;
+        self.keyed.clear();
+        self.grouped.clear();
+    }
+
+    fn finish(&mut self, regs: &[Value]) -> Value {
         match self.op {
-            EachOp::Map | EachOp::Filter => Value::list(self.out),
-            EachOp::Sum | EachOp::MinBy | EachOp::MaxBy => self.acc,
+            EachOp::Map | EachOp::Filter => Value::list(mem::take(&mut self.out)),
+            EachOp::Sum | EachOp::MinBy | EachOp::MaxBy => mem::take(&mut self.acc),
             EachOp::SortBy => {
-                let mut keyed = self.keyed;
+                let mut keyed = mem::take(&mut self.keyed);
                 keyed.sort_by(|a, b| {
                     let c = vm::compare(&a.0, &b.0).unwrap_or(0);
                     if c != 0 { c.cmp(&0) } else { a.1.cmp(&b.1) }
@@ -1210,7 +1219,7 @@ impl Iteration {
             EachOp::FindIndex => Value::Int(-1),
             EachOp::Reduce => regs[self.x - 1].clone(),
             EachOp::GroupBy => vm::admitted(Value::Record(Record::from_pairs(
-                self.grouped.into_iter().map(|(k, members)| (k, Value::list(members))),
+                mem::take(&mut self.grouped).into_iter().map(|(k, members)| (k, Value::list(members))),
             ))),
         }
     }
@@ -1276,6 +1285,9 @@ pub struct Machine {
     constants: Vec<Value>,
     caches: Caches,
     callers: Vec<Caller>,
+    #[allow(clippy::vec_box)]
+    spare: Vec<Box<Iteration>>,
+    nothing: Rc<Vec<Value>>,
     stack: Vec<Value>,
 }
 
@@ -1688,6 +1700,8 @@ impl Machine {
                 text: String::new(),
             },
             callers: Vec::new(),
+            spare: Vec::new(),
+            nothing: Rc::new(Vec::new()),
             stack: Vec::new(),
         }
     }
@@ -1740,7 +1754,7 @@ impl Machine {
         locals: &[Value],
         (mut pc, mut steps, mut limit): (usize, i64, i64),
     ) -> (Value, i64) {
-        let Machine { registers: regs, constants, caches, callers, .. } = self;
+        let Machine { registers: regs, constants, caches, callers, spare, nothing, .. } = self;
         let cx = Context { program, constants, slots, locals };
         let mut id = entry;
         let mut code = program.code(id);
@@ -1870,7 +1884,13 @@ impl Machine {
                             after,
                             at,
                             dst,
-                            each: Some(Box::new(iteration)),
+                            each: Some(match spare.pop() {
+                                Some(mut spent) => {
+                                    *spent = iteration;
+                                    spent
+                                }
+                                None => Box::new(iteration),
+                            }),
                         });
                         depth += 1;
                         id = call.callee;
@@ -1986,8 +2006,16 @@ impl Machine {
                     }
                     Step::Done(_) | Step::End => {
                         let result = match (step, caller.each.take()) {
-                            (Step::End, Some(it)) => it.finish(regs),
-                            (Step::Done(result), _) => result,
+                            (Step::Done(result), None) => result,
+                            (step, Some(mut it)) => {
+                                let result = match step {
+                                    Step::Done(result) => result,
+                                    _ => it.finish(regs),
+                                };
+                                it.release(nothing);
+                                spare.push(it);
+                                result
+                            }
                             _ => unreachable!(),
                         };
                         put(&mut regs[caller.dst], result);
