@@ -238,6 +238,11 @@ impl From<&str> for Value {
 mod tests {
     use super::*;
 
+    #[test]
+    fn values_are_three_words() {
+        assert_eq!(std::mem::size_of::<Value>(), 24);
+    }
+
     fn record(pairs: Vec<(&str, Value)>) -> Value {
         Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
     }

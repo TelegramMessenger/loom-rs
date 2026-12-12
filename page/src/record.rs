@@ -96,23 +96,23 @@ impl Shape {
 
 #[derive(Clone, Debug)]
 pub struct Record {
+    inner: Rc<Inner>,
+}
+
+#[derive(Clone, Debug)]
+struct Inner {
     shape: Rc<Shape>,
-    values: Rc<[Value]>,
+    values: Box<[Value]>,
 }
 
 impl Record {
     pub fn new(shape: Rc<Shape>, values: Vec<Value>) -> Self {
         assert_eq!(shape.len(), values.len());
-        Record { shape, values: values.into() }
-    }
-
-    pub fn shared(shape: Rc<Shape>, values: Rc<[Value]>) -> Self {
-        assert_eq!(shape.len(), values.len());
-        Record { shape, values }
+        Record { inner: Rc::new(Inner { shape, values: values.into() }) }
     }
 
     pub fn empty() -> Self {
-        Record { shape: Shape::empty(), values: Rc::new([]) }
+        Record { inner: Rc::new(Inner { shape: Shape::empty(), values: Box::new([]) }) }
     }
 
     pub fn from_pairs(pairs: impl IntoIterator<Item = (Rc<str>, Value)>) -> Self {
@@ -130,51 +130,50 @@ impl Record {
     }
 
     pub fn shape(&self) -> &Rc<Shape> {
-        &self.shape
+        &self.inner.shape
     }
 
     pub fn values(&self) -> &[Value] {
-        &self.values
+        &self.inner.values
     }
 
     pub fn len(&self) -> usize {
-        self.values.len()
+        self.inner.values.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.values.is_empty()
+        self.inner.values.is_empty()
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.shape.index_of(key).map(|i| &self.values[i])
+        self.inner.shape.index_of(key).map(|i| &self.inner.values[i])
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&Rc<str>, &Value)> {
-        self.shape.keys.iter().zip(self.values.iter())
+        self.inner.shape.keys.iter().zip(self.inner.values.iter())
     }
 
     pub fn set(&mut self, key: &str, value: Value) {
-        if let Some(i) = self.shape.index_of(key) {
+        if let Some(i) = self.inner.shape.index_of(key) {
             self.values_mut()[i] = value;
             return;
         }
-        let at = self.shape.keys.partition_point(|k| &**k < key);
-        let mut keys = self.shape.keys.to_vec();
+        let shape = &self.inner.shape;
+        let at = shape.keys.partition_point(|k| &**k < key);
+        let mut keys = shape.keys.to_vec();
         keys.insert(at, key.into());
-        let mut values = self.values.to_vec();
+        let mut values = self.inner.values.to_vec();
         values.insert(at, value);
-        self.shape = Shape::of_sorted(keys);
-        self.values = values.into();
+        *self = Record::new(Shape::of_sorted(keys), values);
     }
 
     pub fn remove(&mut self, key: &str) {
-        if let Some(i) = self.shape.index_of(key) {
-            let mut keys = self.shape.keys.to_vec();
+        if let Some(i) = self.inner.shape.index_of(key) {
+            let mut keys = self.inner.shape.keys.to_vec();
             keys.remove(i);
-            let mut values = self.values.to_vec();
+            let mut values = self.inner.values.to_vec();
             values.remove(i);
-            self.shape = Shape::of_sorted(keys);
-            self.values = values.into();
+            *self = Record::new(Shape::of_sorted(keys), values);
         }
     }
 
@@ -187,26 +186,23 @@ impl Record {
     }
 
     fn values_mut(&mut self) -> &mut [Value] {
-        if Rc::get_mut(&mut self.values).is_none() {
-            self.values = self.values.iter().cloned().collect();
-        }
-        Rc::get_mut(&mut self.values).unwrap()
+        &mut Rc::make_mut(&mut self.inner).values
     }
 }
 
 impl PartialEq for Record {
     fn eq(&self, other: &Self) -> bool {
-        if Rc::ptr_eq(&self.values, &other.values) && Rc::ptr_eq(&self.shape, &other.shape) {
+        if Rc::ptr_eq(&self.inner, &other.inner) {
             return true;
         }
-        Shape::same(&self.shape, &other.shape) && self.values == other.values
+        Shape::same(&self.inner.shape, &other.inner.shape) && self.inner.values == other.inner.values
     }
 }
 
 impl Hash for Record {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.shape.keys.hash(state);
-        self.values.hash(state);
+        self.inner.shape.keys.hash(state);
+        self.inner.values.hash(state);
     }
 }
 

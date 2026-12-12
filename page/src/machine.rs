@@ -1368,8 +1368,8 @@ fn make_list(values: &mut [Value], steps: &mut i64) -> Value {
 fn make_record(record: &RecordSite, shape: &mut Option<Rc<Shape>>, values: &mut [Value], steps: &mut i64) -> Value {
     let shape =
         shape.get_or_insert_with(|| Shape::of_sorted(record.keys.iter().map(|k| Rc::from(&**k)).collect())).clone();
-    let values: Rc<[Value]> = record.order.iter().map(|&o| mem::take(&mut values[o as usize])).collect();
-    let made = Value::Record(Record::shared(shape, values));
+    let values: Vec<Value> = record.order.iter().map(|&o| mem::take(&mut values[o as usize])).collect();
+    let made = Value::Record(Record::new(shape, values));
     let nodes = vm::consumed(&made);
     *steps += (nodes >> 4) as i64;
     if nodes <= limits::VALUE_NODES { made } else { Value::Null }
