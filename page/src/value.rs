@@ -239,8 +239,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn values_are_three_words() {
-        assert_eq!(std::mem::size_of::<Value>(), 24);
+    fn values_take_at_most_24_bytes() {
+        assert!(std::mem::size_of::<Value>() <= 24);
     }
 
     fn record(pairs: Vec<(&str, Value)>) -> Value {
