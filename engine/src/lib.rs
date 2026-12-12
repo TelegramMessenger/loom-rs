@@ -3,27 +3,48 @@
 #![allow(clippy::missing_safety_doc, reason = "loom.h says what each call expects")]
 
 pub mod ffi;
+mod page;
 
 use core::ffi::c_void;
 use core::ptr;
-use std::cell::Cell;
+use std::cell::RefCell;
 
 use ffi::*;
+use page::Page;
 
 thread_local! {
-    static ERROR: Cell<&'static str> = const { Cell::new("") };
+    static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 const NOT_YET: &str = "the engine can't do this yet";
 const OTHER_INTERFACE: &str = "the app and the engine were built with different versions of loom.h";
 
-fn fail(error: &'static str) -> LoomStatus {
-    ERROR.with(|last| last.set(error));
-    LOOM_BAD_CALL
+fn report(status: LoomStatus, error: &str) -> LoomStatus {
+    ERROR.with(|last| {
+        let mut last = last.borrow_mut();
+        last.clear();
+        last.push_str(error);
+    });
+    status
 }
 
-fn string(text: &'static str) -> LoomString {
-    LoomString { data: text.as_ptr().cast(), size: text.len() }
+fn fail(error: &str) -> LoomStatus {
+    report(LOOM_BAD_CALL, error)
+}
+
+unsafe fn bytes<'a>(text: LoomString) -> Option<&'a [u8]> {
+    if text.size == 0 {
+        Some(&[])
+    } else if text.data.is_null() {
+        None
+    } else {
+        Some(unsafe { core::slice::from_raw_parts(text.data.cast(), text.size) })
+    }
+}
+
+fn publish(page: Page, out: *mut *mut LoomPage) -> LoomStatus {
+    unsafe { *out = Box::into_raw(Box::new(page)).cast() };
+    report(LOOM_OK, "")
 }
 
 unsafe fn clear<T>(out: *mut *mut T) {
@@ -37,21 +58,44 @@ pub extern "C" fn loom_answer(_answer: *mut LoomAnswer, _value: *const LoomValue
 
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_error() -> LoomString {
-    string(ERROR.with(Cell::get))
+    ERROR.with(|last| {
+        let last = last.borrow();
+        LoomString { data: last.as_ptr().cast(), size: last.len() }
+    })
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_page_load(_data: *const c_void, _size: usize, page: *mut *mut LoomPage) -> LoomStatus {
+pub unsafe extern "C" fn loom_page_load(data: *const c_void, size: usize, page: *mut *mut LoomPage) -> LoomStatus {
+    if page.is_null() {
+        return fail("no place for the page");
+    }
     unsafe { clear(page) };
-    fail(NOT_YET)
+    if data.is_null() && size > 0 {
+        return fail("no data");
+    }
+    let data: &[u8] = if size == 0 { &[] } else { unsafe { core::slice::from_raw_parts(data.cast(), size) } };
+    match Page::load(data) {
+        Ok(loaded) => publish(loaded, page),
+        Err(error) => report(LOOM_BAD_PAGE, &error),
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_page_free(_page: *mut LoomPage) {}
+pub unsafe extern "C" fn loom_page_free(page: *mut LoomPage) {
+    if !page.is_null() {
+        drop(unsafe { Box::from_raw(page.cast::<Page>()) });
+    }
+}
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_page_meta(_page: *const LoomPage, _name: LoomString, _value: *mut LoomValue) -> bool {
-    false
+pub unsafe extern "C" fn loom_page_meta(page: *const LoomPage, name: LoomString, value: *mut LoomValue) -> bool {
+    if page.is_null() || value.is_null() {
+        return false;
+    }
+    let page = unsafe { &*page.cast::<Page>() };
+    let Some(found) = unsafe { bytes(name) }.and_then(|name| page.meta(name)) else { return false };
+    unsafe { *value = found };
+    true
 }
 
 #[unsafe(no_mangle)]
@@ -199,12 +243,31 @@ pub extern "C" fn loom_view_corners(_view: *mut LoomView, _now: f64, _item: Loom
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_page_compile(
-    _source: LoomString,
-    _library: LoomString,
+    source: LoomString,
+    library: LoomString,
     page: *mut *mut LoomPage,
 ) -> LoomStatus {
+    if page.is_null() {
+        return fail("no place for the page");
+    }
     unsafe { clear(page) };
-    fail(NOT_YET)
+    let (Some(source), Some(library)) = (unsafe { bytes(source) }, unsafe { bytes(library) }) else {
+        return fail("no text");
+    };
+    compile_page(source, library, page)
+}
+
+#[cfg(feature = "compiler")]
+fn compile_page(source: &[u8], library: &[u8], page: *mut *mut LoomPage) -> LoomStatus {
+    match page::compile(source, library).and_then(|bytes| Page::load(&bytes)) {
+        Ok(compiled) => publish(compiled, page),
+        Err(error) => report(LOOM_BAD_PAGE, &error),
+    }
+}
+
+#[cfg(not(feature = "compiler"))]
+fn compile_page(_source: &[u8], _library: &[u8], _page: *mut *mut LoomPage) -> LoomStatus {
+    fail("this engine was built without the compiler")
 }
 
 #[unsafe(no_mangle)]
@@ -228,5 +291,5 @@ pub extern "C" fn loom_saved_next(_view: *mut LoomView) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_view_save(_view: *mut LoomView) -> LoomString {
-    string("")
+    LoomString { data: "".as_ptr().cast(), size: 0 }
 }

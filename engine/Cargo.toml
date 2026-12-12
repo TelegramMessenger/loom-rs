@@ -6,3 +6,10 @@ rust-version.workspace = true
 
 [lib]
 name = "loom_engine"
+
+[dependencies]
+loom-page = { path = "../page" }
+loom-compiler = { path = "../compiler", optional = true }
+
+[features]
+compiler = ["dep:loom-compiler"]

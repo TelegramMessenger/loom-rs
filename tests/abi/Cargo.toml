@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-loom-engine = { path = "../../engine" }
+loom-engine = { path = "../../engine", features = ["compiler"] }
 
 [build-dependencies]
 cc = "1"
