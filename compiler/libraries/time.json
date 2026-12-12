@@ -1,0 +1,83 @@
+{
+  "functions" : [
+    {
+      "access" : "public",
+      "kind" : "source",
+      "name" : "time.tick",
+      "optional" : 3,
+      "parameters" : [
+        "intervalMs",
+        "limit",
+        "restart",
+        "running"
+      ],
+      "summary" : "Counts 0, 1, 2, … every intervalMs (at least 33): state t = 0 from time.tick(500). With limit > 0 it stops after reaching limit, so a finished sequence costs nothing: time.tick(28, 300). A new restart value starts again from 0 (time.tick(33, 125, run) with run += 1 in a Replay button); running false pauses it with no timer, true resumes from the current count."
+    },
+    {
+      "access" : "public",
+      "kind" : "source",
+      "name" : "time.now",
+      "optional" : 2,
+      "parameters" : [
+        "intervalMs",
+        "running"
+      ],
+      "summary" : "The current time in seconds since 1970, updated every intervalMs (default 1000, at least 33) on multiples of the interval, so a clock flips on the second: state now = 0 from time.now(1000). running false stops it."
+    },
+    {
+      "access" : "public",
+      "kind" : "source",
+      "name" : "time.frame",
+      "optional" : 3,
+      "parameters" : [
+        "maxFps",
+        "restart",
+        "running"
+      ],
+      "summary" : "Milliseconds of visible time since it started, once per display frame: state ms = 0 from time.frame(). It runs only while the view is on screen (not hidden, occluded or minimised) and pauses otherwise; maxFps caps the rate (0 = the display's; untrusted documents at most 30). restart and running work as in tick. Prefer keyframes and animation: they cost no main-thread time."
+    },
+    {
+      "access" : "public",
+      "kind" : "async",
+      "name" : "time.sleep",
+      "optional" : 0,
+      "parameters" : [
+        "ms"
+      ],
+      "summary" : "Suspends an action for ms milliseconds (clamped to 0…3600000) and resolves to true. Cancelled immediately when the screen closes or the await times out."
+    },
+    {
+      "access" : "public",
+      "kind" : "action",
+      "name" : "time.cancelAwaits",
+      "optional" : 0,
+      "parameters" : [
+
+      ],
+      "summary" : "Cancels all suspended actions in the current runtime."
+    },
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "time.tzOffset",
+      "optional" : 1,
+      "parameters" : [
+        "timestamp"
+      ],
+      "summary" : "Local time zone offset from UTC in seconds at the given epoch timestamp (default now)."
+    },
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "time.dateParts",
+      "optional" : 1,
+      "parameters" : [
+        "timestamp",
+        "utc"
+      ],
+      "summary" : "Calendar components { year, month, day, hour, minute, second, weekday, tzOffset } in local time or UTC."
+    }
+  ],
+  "name" : "time",
+  "summary" : "A clock for live documents (countdowns, typewriters, tickers) and async delays. Public: tick and now are main-queue timers that fire at most every 33 ms, frame follows the display, and sleep suspends an action; all stop when the screen closes. A source restarts when one of its arguments changes value. Motion belongs in animation and keyframes; use these only for content that changes with time."
+}

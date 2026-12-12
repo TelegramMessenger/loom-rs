@@ -1,0 +1,16 @@
+{
+  "functions" : [
+    {
+      "access" : "public",
+      "kind" : "source",
+      "name" : "motion.reduced",
+      "optional" : 0,
+      "parameters" : [
+
+      ],
+      "summary" : "True while System Settings > Accessibility > Display > Reduce motion is on, updated when it changes: state reduce = false from motion.reduced(). Branch on it where legacy checks accessibilityDisplayShouldReduceMotion (a fade instead of a push or a spring)."
+    }
+  ],
+  "name" : "motion",
+  "summary" : "The system's motion preferences. A source only, public."
+}

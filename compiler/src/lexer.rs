@@ -17,13 +17,13 @@ pub enum TokenKind {
 pub struct Token {
     pub kind: TokenKind,
     pub loc: Location,
-    pub end: u32,
+    pub end: u64,
     pub content_line: u32,
     pub interpolations: Vec<Location>,
 }
 
 impl Token {
-    fn new(kind: TokenKind, loc: Location, end: u32) -> Self {
+    fn new(kind: TokenKind, loc: Location, end: u64) -> Self {
         Token { kind, loc, end, content_line: 0, interpolations: Vec::new() }
     }
 }
@@ -42,7 +42,7 @@ pub struct Lexer<'a> {
     i: usize,
     pub(crate) line: u32,
     pub(crate) col: u32,
-    u16: u32,
+    u16: u64,
 }
 
 enum Region {
@@ -54,7 +54,7 @@ enum Region {
 }
 
 impl<'a> Lexer<'a> {
-    pub fn new(source: &'a str, offset_base: u32, line: u32) -> Self {
+    pub fn new(source: &'a str, offset_base: u64, line: u32) -> Self {
         Lexer { source, chars: clusters(source), i: 0, line, col: 1, u16: offset_base }
     }
 
@@ -109,7 +109,7 @@ impl<'a> Lexer<'a> {
 
     fn advance(&mut self) {
         let c = self.current();
-        self.u16 += c.encode_utf16().count() as u32;
+        self.u16 += c.encode_utf16().count() as u64;
         if Self::is_newline(c) {
             self.line += 1;
             self.col = 1;

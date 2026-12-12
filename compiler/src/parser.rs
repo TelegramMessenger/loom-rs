@@ -37,7 +37,7 @@ pub struct Parser {
     tokens: Vec<Token>,
     p: usize,
     records_view_spans: bool,
-    spans: BTreeMap<u32, u32>,
+    spans: BTreeMap<u64, u64>,
     imports: BTreeSet<String>,
     module_aliases: BTreeSet<String>,
     enum_names: BTreeSet<String>,

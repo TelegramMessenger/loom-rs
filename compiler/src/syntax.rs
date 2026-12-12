@@ -7,7 +7,7 @@ use loom_page::{BinaryOp, TimerKind, UnaryOp, Value};
 pub struct Location {
     pub line: u32,
     pub column: u32,
-    pub offset: u32,
+    pub offset: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -264,7 +264,7 @@ impl TypeDeclaration {
 
 #[derive(Clone, Debug, Default)]
 pub struct FileAst {
-    pub spans: BTreeMap<u32, u32>,
+    pub spans: BTreeMap<u64, u64>,
     pub imports: BTreeSet<String>,
     pub module_imports: Vec<ModuleImport>,
     pub constant_names: BTreeSet<String>,

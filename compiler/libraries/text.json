@@ -1,0 +1,36 @@
+{
+  "functions" : [
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "text.digits",
+      "optional" : 0,
+      "parameters" : [
+        "text"
+      ],
+      "summary" : "Only the digits 0-9 of text: text.digits(\"1,2a3\") is \"123\"."
+    },
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "text.number",
+      "optional" : 0,
+      "parameters" : [
+        "text"
+      ],
+      "summary" : "The integer written by text's digits, or nil when it has none: text.number(\"1,234\") is 1234."
+    },
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "text.withoutEmoji",
+      "optional" : 0,
+      "parameters" : [
+        "text"
+      ],
+      "summary" : "text without the characters that are only emoji, as legacy rank and title fields filter typed text: text.withoutEmoji(\"Bot 🤖\") is \"Bot \"."
+    }
+  ],
+  "name" : "text",
+  "summary" : "Reading text typed by the user. Pure and available to every document."
+}
