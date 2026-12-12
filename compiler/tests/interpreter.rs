@@ -83,6 +83,7 @@ struct Answers {
     text: String,
     machine: String,
     prepared: usize,
+    total: usize,
     maths: HashSet<String>,
 }
 
@@ -119,7 +120,13 @@ fn answers(source: &str, prelude: Option<&Prelude>, libraries: &Libraries) -> Op
             }
         }
     }
-    Some(Answers { text: out.join("\n") + "\n", machine: machine_out.join("\n") + "\n", prepared, maths })
+    Some(Answers {
+        text: out.join("\n") + "\n",
+        machine: machine_out.join("\n") + "\n",
+        prepared,
+        total: document.exprs.len(),
+        maths,
+    })
 }
 
 fn page(folder: &str, name: &str) -> PathBuf {
@@ -130,7 +137,7 @@ fn page(folder: &str, name: &str) -> PathBuf {
     }
 }
 
-fn run() -> (Vec<String>, usize) {
+fn run() -> (Vec<String>, usize, usize) {
     let mut corpus = Libraries::standard();
     let mut manifests: Vec<PathBuf> = fs::read_dir(root().join("compiler/libraries"))
         .unwrap()
@@ -146,6 +153,7 @@ fn run() -> (Vec<String>, usize) {
     let mut failures = Vec::new();
     let mut compared = 0;
     let mut prepared = 0;
+    let mut total = 0;
     let mut folders: Vec<PathBuf> =
         fs::read_dir(root().join("interpreter/answers")).unwrap().map(|e| e.unwrap().path()).collect();
     folders.sort();
@@ -171,6 +179,7 @@ fn run() -> (Vec<String>, usize) {
             fs::write(written.join(&folder_name).join(format!("{name}.txt")), &actual.text).unwrap();
             let expected = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
             prepared += actual.prepared;
+            total += actual.total;
             for (engine, text) in [("vm.rs", &actual.text), ("machine", &actual.machine)] {
                 for (a, e) in text.lines().zip(expected.lines()) {
                     compared += 1;
@@ -188,13 +197,14 @@ fn run() -> (Vec<String>, usize) {
         }
     }
     assert!(compared > 20_000, "only {compared} answers compared");
-    (failures, prepared)
+    (failures, prepared, total)
 }
 
 #[test]
 fn both_interpreters_give_swifts_answers() {
-    let (failures, prepared) = std::thread::Builder::new().stack_size(256 << 20).spawn(run).unwrap().join().unwrap();
-    assert!(prepared > 400, "only {prepared} expressions run on the machine");
+    let (failures, prepared, total) =
+        std::thread::Builder::new().stack_size(256 << 20).spawn(run).unwrap().join().unwrap();
+    assert!(total > 500 && prepared == total, "only {prepared} of {total} expressions run on the machine");
     assert!(
         failures.is_empty(),
         "{} differ:\n{}",

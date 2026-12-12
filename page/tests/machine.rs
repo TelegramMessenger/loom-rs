@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use loom_page::machine::{Machine, Program};
-use loom_page::{BinaryOp, Builtin, Expr, Instr, Record, UnaryOp, Value, vm};
+use loom_page::{BinaryOp, Builtin, EachOp, Expr, Instr, Record, UnaryOp, Value, vm};
 
 struct Random(u64);
 
@@ -39,6 +39,22 @@ const BINARY: [BinaryOp; 14] = [
     BinaryOp::And,
     BinaryOp::Or,
     BinaryOp::Coalesce,
+];
+
+const EACH: [EachOp; 13] = [
+    EachOp::Map,
+    EachOp::Filter,
+    EachOp::Sum,
+    EachOp::SortBy,
+    EachOp::Any,
+    EachOp::All,
+    EachOp::Count,
+    EachOp::Find,
+    EachOp::FindIndex,
+    EachOp::MinBy,
+    EachOp::MaxBy,
+    EachOp::Reduce,
+    EachOp::GroupBy,
 ];
 
 const CALLS: [Builtin; 10] = [
@@ -97,53 +113,77 @@ fn expensive(random: &mut Random, code: &mut Vec<Instr>) {
     }
 }
 
-fn expr(random: &mut Random, code: &mut Vec<Instr>, depth: usize) {
+fn expr(random: &mut Random, code: &mut Vec<Instr>, depth: usize, functions: usize) {
     if depth == 0 {
         return leaf(random, code);
     }
-    match random.below(12) {
+    match random.below(if functions > 0 { 16 } else { 12 }) {
         0 => leaf(random, code),
+        12 | 13 => {
+            let n = random.below(3);
+            for _ in 0..n {
+                expr(random, code, depth - 1, functions);
+            }
+            let f = random.below(functions + 2) as i32;
+            code.push(Instr::Apply(f, (n + usize::from(random.chance(10))) as u8));
+        }
+        14 | 15 => {
+            let op = EACH[random.below(EACH.len())];
+            match random.below(4) {
+                0 => code.push(Instr::Push(record(&[("a", Value::Int(1)), ("b", Value::string("z"))]))),
+                1 => expr(random, code, depth - 1, functions),
+                _ => {
+                    code.push(Instr::Push(Value::Int(random.below(6) as i64)));
+                    code.push(Instr::Call(Builtin::Range, 1));
+                }
+            }
+            if op == EachOp::Reduce {
+                expr(random, code, depth - 1, functions);
+            }
+            let f = random.below(functions + 2) as i32;
+            code.push(Instr::Each(op, f, random.below(4) as u8));
+        }
         1 => expensive(random, code),
         2 => {
-            expr(random, code, depth - 1);
+            expr(random, code, depth - 1, functions);
             code.push(Instr::Unary(if random.chance(50) { UnaryOp::Not } else { UnaryOp::Neg }));
         }
         3 | 4 => {
-            expr(random, code, depth - 1);
-            expr(random, code, depth - 1);
+            expr(random, code, depth - 1, functions);
+            expr(random, code, depth - 1, functions);
             code.push(Instr::Binary(BINARY[random.below(BINARY.len())]));
         }
         5 => {
-            expr(random, code, depth - 1);
+            expr(random, code, depth - 1, functions);
             code.push(Instr::Field(NAMES[random.below(NAMES.len())].into()));
         }
         6 => {
-            expr(random, code, depth - 1);
-            expr(random, code, depth - 1);
+            expr(random, code, depth - 1, functions);
+            expr(random, code, depth - 1, functions);
             code.push(Instr::Index);
         }
         7 => {
-            expr(random, code, depth - 1);
+            expr(random, code, depth - 1, functions);
             let jump = code.len();
             code.push(Instr::JumpIfFalse(0));
-            expr(random, code, depth - 1);
+            expr(random, code, depth - 1, functions);
             let skip = code.len();
             code.push(Instr::Jump(0));
             code[jump] = Instr::JumpIfFalse(code.len() as i32);
-            expr(random, code, depth - 1);
+            expr(random, code, depth - 1, functions);
             code[skip] = Instr::Jump(code.len() as i32);
         }
         8 => {
             let n = random.below(4);
             for _ in 0..n {
-                expr(random, code, depth - 1);
+                expr(random, code, depth - 1, functions);
             }
             code.push(Instr::Call(CALLS[random.below(CALLS.len())], (n + random.below(2)) as u8));
         }
         9 => {
             let n = random.below(4);
             for _ in 0..n {
-                expr(random, code, depth - 1);
+                expr(random, code, depth - 1, functions);
             }
             code.push(match random.below(3) {
                 0 => Instr::Concat(n as u16),
@@ -154,19 +194,33 @@ fn expr(random: &mut Random, code: &mut Vec<Instr>, depth: usize) {
         10 => {
             let n = random.below(3);
             for _ in 0..n {
-                expr(random, code, depth - 1);
+                expr(random, code, depth - 1, functions);
             }
             code.push(Instr::Host(0, n as u8));
         }
         _ => {
-            expr(random, code, depth - 1);
-            expr(random, code, depth - 1);
+            expr(random, code, depth - 1, functions);
+            expr(random, code, depth - 1, functions);
             code.push(Instr::Binary(BinaryOp::Add));
         }
     }
 }
 
-fn program(random: &mut Random) -> Vec<Instr> {
+fn body(random: &mut Random, code: &mut Vec<Instr>, functions: usize) {
+    if random.chance(25) {
+        let size = random.below(5) as u8;
+        code.push(Instr::Frame(size));
+        for _ in 0..random.below(3) {
+            expr(random, code, 2, functions);
+            code.push(Instr::Store(random.below(size as usize + 1) as u8));
+        }
+    }
+    let depth = 1 + random.below(4);
+    expr(random, code, depth, functions);
+}
+
+fn program(random: &mut Random) -> Vec<Vec<Instr>> {
+    let functions = if random.chance(50) { 0 } else { 1 + random.below(3) };
     let mut code = Vec::new();
     if random.chance(40) {
         code.push(Instr::Push(Value::string(&"a".repeat(4_000))));
@@ -176,16 +230,7 @@ fn program(random: &mut Random) -> Vec<Instr> {
         code.push(Instr::Push(Value::string(&"a".repeat(9))));
         code.push(Instr::Call(Builtin::RegexMatches, 2));
     }
-    if random.chance(25) {
-        let size = random.below(4) as u8;
-        code.push(Instr::Frame(size));
-        for _ in 0..random.below(3) {
-            expr(random, &mut code, 2);
-            code.push(Instr::Store(random.below(size as usize + 1) as u8));
-        }
-    }
-    let depth = 1 + random.below(4);
-    expr(random, &mut code, depth);
+    body(random, &mut code, functions);
     if random.chance(10) {
         let at = random.below(code.len() + 1);
         let extra = match random.below(5) {
@@ -197,7 +242,13 @@ fn program(random: &mut Random) -> Vec<Instr> {
         };
         code.insert(at, extra);
     }
-    code
+    let mut exprs = vec![code];
+    for _ in 0..functions {
+        let mut code = Vec::new();
+        body(random, &mut code, functions);
+        exprs.push(code);
+    }
+    exprs
 }
 
 fn same(a: &Value, b: &Value) -> bool {
@@ -215,29 +266,38 @@ fn same(a: &Value, b: &Value) -> bool {
 fn the_machine_matches_the_stack_machine() {
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
     let mut prepared = 0;
+    let mut entries = 0;
     let mut limited = 0;
-    let runs = 4_000;
+    let mut calls = 0;
+    let runs = if cfg!(debug_assertions) { 1_000 } else { 3_000 };
     for run in 0..runs {
-        let code = program(&mut random);
-        let exprs = vec![Expr::new(code.clone())];
+        let codes = program(&mut random);
+        let exprs: Vec<Expr> = codes.iter().cloned().map(Expr::new).collect();
         let compiled = Program::prepare(&exprs);
-        prepared += usize::from(compiled.is_prepared(0));
         let mut machine = Machine::new(&compiled);
         let mut stack = Vec::new();
-        for _ in 0..3 {
-            let slots: Vec<Value> = (0..4).map(|_| value(&mut random)).collect();
-            let locals: Vec<Value> = (0..random.below(6)).map(|_| value(&mut random)).collect();
-            let mut expected_work = 0;
-            let expected = vm::eval_in(&exprs[0], &slots, &locals, &exprs, &mut expected_work, &mut stack);
-            let mut work = 0;
-            let actual = machine.eval(&compiled, &exprs, 0, &slots, &locals, &mut work);
-            limited += usize::from(expected_work > vm::STEP_LIMIT);
-            assert!(
-                same(&expected, &actual) && expected_work == work,
-                "run {run}: {code:?}\nslots {slots:?}\nlocals {locals:?}\nexpected {expected:?} in {expected_work}, got {actual:?} in {work}"
+        for (index, code) in codes.iter().enumerate() {
+            entries += 1;
+            prepared += usize::from(compiled.is_prepared(index));
+            calls += usize::from(
+                compiled.is_prepared(index) && code.iter().any(|i| matches!(i, Instr::Apply(..) | Instr::Each(..))),
             );
+            for _ in 0..2 {
+                let slots: Vec<Value> = (0..4).map(|_| value(&mut random)).collect();
+                let locals: Vec<Value> = (0..random.below(6)).map(|_| value(&mut random)).collect();
+                let mut expected_work = 0;
+                let expected = vm::eval_in(&exprs[index], &slots, &locals, &exprs, &mut expected_work, &mut stack);
+                let mut work = 0;
+                let actual = machine.eval(&compiled, &exprs, index, &slots, &locals, &mut work);
+                limited += usize::from(expected_work > vm::STEP_LIMIT);
+                assert!(
+                    same(&expected, &actual) && expected_work == work,
+                    "run {run}, expression {index}: {codes:?}\nslots {slots:?}\nlocals {locals:?}\nexpected {expected:?} in {expected_work}, got {actual:?} in {work}"
+                );
+            }
         }
     }
-    assert!(prepared > runs * 3 / 4, "only {prepared} of {runs} prepared");
-    assert!(limited > runs / 4, "only {limited} runs reached the step limit");
+    assert!(prepared > entries * 3 / 4, "only {prepared} of {entries} prepared");
+    assert!(calls > entries / 4, "only {calls} of {entries} prepared expressions call");
+    assert!(limited > entries / 5, "only {limited} runs reached the step limit");
 }

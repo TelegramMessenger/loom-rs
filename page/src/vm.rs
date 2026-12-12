@@ -8,7 +8,7 @@ pub const STEP_LIMIT: i64 = 100_000;
 pub const COLLECTION_LIMIT: usize = limits::COLLECTION_ITEMS;
 pub const CALL_DEPTH_LIMIT: usize = crate::CALL_DEPTH_LIMIT;
 pub const TAIL_DEPTH_LIMIT: usize = 96;
-const TAIL_DEPTH_UNIT: usize = 128;
+pub(crate) const TAIL_DEPTH_UNIT: usize = 128;
 pub const STRING_LIMIT: usize = limits::STRING_BYTES;
 
 #[derive(Clone, Copy)]
@@ -459,7 +459,7 @@ fn interpret_from(
     if stack.len() > bottom { stack[stack.len() - 1].clone() } else { Value::Null }
 }
 
-fn entry(key: &Rc<str>, value: &Value) -> Value {
+pub(crate) fn entry(key: &Rc<str>, value: &Value) -> Value {
     Value::Record(Record::new(
         Shape::of(vec![Rc::from("key"), Rc::from("value")]),
         vec![Value::String(key.clone()), value.clone()],
