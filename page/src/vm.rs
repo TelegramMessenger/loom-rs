@@ -123,7 +123,7 @@ pub fn eval_in(
 ) -> Value {
     let mut steps = 0;
     stack.clear();
-    let value = run(expr, slots, Locals::Entry(locals), program, 0, &mut steps, stack);
+    let value = execute(expr, slots, Locals::Entry(locals), program, &mut steps, stack);
     *work += steps;
     value
 }
@@ -183,29 +183,147 @@ fn operand_value(o: &Operand, slots: &[Value], locals: Locals, stack: &[Value], 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run(
-    expr: &Expr,
+enum Started<'a> {
+    Value(Value),
+    Running(Activation<'a>),
+}
+
+struct Activation<'a> {
+    expr: &'a Expr,
+    pc: usize,
+    locals: Locals<'a>,
+    bottom: usize,
+    entry: usize,
+    depth: usize,
+    waiting: Waiting<'a>,
+}
+
+enum Waiting<'a> {
+    Nothing,
+    Apply(usize),
+    Each(Box<Walk<'a>>),
+}
+
+enum Exit<'a> {
+    Return(Value),
+    Apply { callee: &'a Expr, base: usize, n: usize, inner: usize },
+    Each { op: EachOp, source: Value, initial: Value, body: &'a Expr, base: usize },
+}
+
+impl<'a> Activation<'a> {
+    fn new(expr: &'a Expr, pc: usize, locals: Locals<'a>, depth: usize, entry: usize) -> Activation<'a> {
+        Activation { expr, pc, locals, bottom: entry, entry, depth, waiting: Waiting::Nothing }
+    }
+}
+
+fn start<'a>(
+    expr: &'a Expr,
     slots: &[Value],
-    locals: Locals,
-    program: &[Expr],
+    locals: Locals<'a>,
     depth: usize,
     steps: &mut i64,
-    stack: &mut Vec<Value>,
-) -> Value {
+    stack: &[Value],
+) -> Started<'a> {
     match fast_path(&expr.code) {
         Some(Fast::Operand(o)) => {
             *steps += 1;
-            operand_value(&o, slots, locals, stack, steps)
+            Started::Value(operand_value(&o, slots, locals, stack, steps))
         }
         Some(Fast::Binary(a, b, op)) => {
             *steps += 1;
             let x = operand_value(&a, slots, locals, stack, steps);
             let y = operand_value(&b, slots, locals, stack, steps);
             *steps += binary_cost(op, &x, &y);
-            binary(op, &x, &y)
+            Started::Value(binary(op, &x, &y))
         }
-        None => interpret(expr, 0, slots, locals, program, depth, steps, stack),
+        None => Started::Running(Activation::new(expr, 0, locals, depth, stack.len())),
+    }
+}
+
+fn execute<'a>(
+    expr: &'a Expr,
+    slots: &[Value],
+    locals: Locals<'a>,
+    program: &'a [Expr],
+    steps: &mut i64,
+    stack: &mut Vec<Value>,
+) -> Value {
+    let mut callers: Vec<Activation<'a>> = Vec::new();
+    let mut started = start(expr, slots, locals, 0, steps, stack);
+    loop {
+        let mut value = match started {
+            Started::Value(v) => v,
+            Started::Running(mut act) => match advance(&mut act, slots, program, steps, stack) {
+                Exit::Return(v) => {
+                    stack.truncate(act.entry);
+                    v
+                }
+                Exit::Apply { callee, base, n, inner } => {
+                    started = if let Some(Instr::Frame(s)) = callee.code.first() {
+                        let size = n.max(*s as usize);
+                        append_nulls(stack, size as isize - n as isize);
+                        Started::Running(Activation::new(callee, 1, Locals::Frame { base, size }, inner, stack.len()))
+                    } else {
+                        start(callee, slots, Locals::Frame { base, size: n }, inner, steps, stack)
+                    };
+                    act.waiting = Waiting::Apply(base);
+                    callers.push(act);
+                    continue;
+                }
+                Exit::Each { op, source, initial, body, base } => {
+                    let mut walk = Walk::new(op, &source, initial, body, base, act.locals, stack);
+                    if walk.items.is_empty() {
+                        let r = walk.finish(stack);
+                        stack.truncate(walk.frame);
+                        stack.push(r);
+                        started = Started::Running(act);
+                        continue;
+                    }
+                    walk.advance(stack);
+                    started = start(body, slots, walk.view, act.depth + 1, steps, stack);
+                    act.waiting = Waiting::Each(Box::new(walk));
+                    callers.push(act);
+                    continue;
+                }
+            },
+        };
+        loop {
+            let Some(mut act) = callers.pop() else { return value };
+            *steps += 1 + cost(&value);
+            if *steps > STEP_LIMIT {
+                stack.truncate(act.entry);
+                value = Value::Null;
+                continue;
+            }
+            match std::mem::replace(&mut act.waiting, Waiting::Nothing) {
+                Waiting::Apply(base) => {
+                    stack.truncate(base);
+                    stack.push(value);
+                    started = Started::Running(act);
+                    break;
+                }
+                Waiting::Each(mut walk) => match walk.take(value, steps, stack) {
+                    None => {
+                        stack.truncate(act.entry);
+                        value = Value::Null;
+                    }
+                    Some(Some(r)) => {
+                        stack.truncate(walk.frame);
+                        stack.push(r);
+                        started = Started::Running(act);
+                        break;
+                    }
+                    Some(None) => {
+                        walk.advance(stack);
+                        started = start(walk.body, slots, walk.view, act.depth + 1, steps, stack);
+                        act.waiting = Waiting::Each(walk);
+                        callers.push(act);
+                        break;
+                    }
+                },
+                Waiting::Nothing => unreachable!(),
+            }
+        }
     }
 }
 
@@ -219,43 +337,22 @@ fn append_nulls(stack: &mut Vec<Value>, count: isize) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn interpret(
-    expr: &Expr,
-    start: usize,
+fn advance<'a>(
+    act: &mut Activation<'a>,
     slots: &[Value],
-    entry_locals: Locals,
-    program: &[Expr],
-    depth: usize,
+    program: &'a [Expr],
     steps: &mut i64,
     stack: &mut Vec<Value>,
-) -> Value {
-    let entry = stack.len();
-    let value = interpret_from(expr, start, slots, entry_locals, program, depth, steps, stack, entry);
-    stack.truncate(entry);
-    value
-}
-
-#[allow(clippy::too_many_arguments)]
-fn interpret_from(
-    expr: &Expr,
-    start: usize,
-    slots: &[Value],
-    entry_locals: Locals,
-    program: &[Expr],
-    depth: usize,
-    steps: &mut i64,
-    stack: &mut Vec<Value>,
-    entry: usize,
-) -> Value {
-    let mut bottom = entry;
-    let mut locals = entry_locals;
-    let code = &expr.code;
-    let mut pc = start as isize;
+) -> Exit<'a> {
+    let code = &act.expr.code;
+    let depth = act.depth;
+    let mut bottom = act.bottom;
+    let mut locals = act.locals;
+    let mut pc = act.pc as isize;
     while pc >= 0 && (pc as usize) < code.len() {
         *steps += 1;
         if *steps > STEP_LIMIT || stack.len() - bottom > STACK_LIMIT {
-            return Value::Null;
+            return Exit::Return(Value::Null);
         }
         match &code[pc as usize] {
             Instr::Push(v) => stack.push(v.clone()),
@@ -351,22 +448,15 @@ fn interpret_from(
                     stack.truncate(stack.len() - n);
                     stack.push(Value::Null);
                 } else {
-                    let callee = &program[*f as usize];
-                    let base = stack.len() - n;
-                    let inner = depth + if tail { TAIL_DEPTH_UNIT } else { 1 };
-                    let r = if let Some(Instr::Frame(s)) = callee.code.first() {
-                        let size = n.max(*s as usize);
-                        append_nulls(stack, size as isize - n as isize);
-                        interpret(callee, 1, slots, Locals::Frame { base, size }, program, inner, steps, stack)
-                    } else {
-                        run(callee, slots, Locals::Frame { base, size: n }, program, inner, steps, stack)
+                    act.pc = pc as usize + 1;
+                    act.bottom = bottom;
+                    act.locals = locals;
+                    return Exit::Apply {
+                        callee: &program[*f as usize],
+                        base: stack.len() - n,
+                        n,
+                        inner: depth + if tail { TAIL_DEPTH_UNIT } else { 1 },
                     };
-                    stack.truncate(base);
-                    *steps += 1 + cost(&r);
-                    if *steps > STEP_LIMIT {
-                        return Value::Null;
-                    }
-                    stack.push(r);
                 }
             }
             Instr::Each(op, f, frame_base) => {
@@ -375,24 +465,16 @@ fn interpret_from(
                 if depth % TAIL_DEPTH_UNIT >= CALL_DEPTH_LIMIT || *f < 0 || *f as usize >= program.len() {
                     stack.push(Value::Null);
                 } else {
-                    let body = &program[*f as usize];
-                    let r = each(
-                        *op,
-                        &source,
+                    act.pc = pc as usize + 1;
+                    act.bottom = bottom;
+                    act.locals = locals;
+                    return Exit::Each {
+                        op: *op,
+                        source,
                         initial,
-                        body,
-                        *frame_base as usize,
-                        slots,
-                        locals,
-                        program,
-                        depth,
-                        steps,
-                        stack,
-                    );
-                    match r {
-                        Some(r) => stack.push(r),
-                        None => return Value::Null,
-                    }
+                        body: &program[*f as usize],
+                        base: *frame_base as usize,
+                    };
                 }
             }
             Instr::Frame(size) => {
@@ -456,7 +538,161 @@ fn interpret_from(
         }
         pc += 1;
     }
-    if stack.len() > bottom { stack[stack.len() - 1].clone() } else { Value::Null }
+    Exit::Return(if stack.len() > bottom { stack[stack.len() - 1].clone() } else { Value::Null })
+}
+
+struct Walk<'a> {
+    op: EachOp,
+    items: Vec<Value>,
+    next: usize,
+    body: &'a Expr,
+    frame: usize,
+    x: usize,
+    view: Locals<'a>,
+    out: Vec<Value>,
+    acc: Value,
+    best: Value,
+    hits: i64,
+    keyed: Vec<(Value, usize)>,
+    grouped: Vec<(Rc<str>, Vec<Value>)>,
+}
+
+impl<'a> Walk<'a> {
+    fn new(
+        op: EachOp,
+        source: &Value,
+        initial: Value,
+        body: &'a Expr,
+        base: usize,
+        locals: Locals,
+        stack: &mut Vec<Value>,
+    ) -> Walk<'a> {
+        let items: Vec<Value> = match source {
+            Value::List(values) => values.as_ref().clone(),
+            Value::Record(r) => r.iter().map(|(k, v)| entry(k, v)).collect(),
+            _ => Vec::new(),
+        };
+        let frame = stack.len();
+        let kept = base.min(locals.count());
+        for j in 0..kept {
+            let v = locals.at(j, stack).unwrap_or_default();
+            stack.push(v);
+        }
+        append_nulls(stack, base as isize - kept as isize);
+        let reduce = op == EachOp::Reduce;
+        let x = frame + base + usize::from(reduce);
+        if reduce {
+            stack.push(initial);
+        }
+        stack.push(Value::Null);
+        stack.push(Value::Null);
+        Walk {
+            op,
+            items,
+            next: 0,
+            body,
+            frame,
+            x,
+            view: Locals::Frame { base: frame, size: stack.len() - frame },
+            out: Vec::new(),
+            acc: if op == EachOp::Sum { Value::Int(0) } else { Value::Null },
+            best: Value::Null,
+            hits: 0,
+            keyed: Vec::new(),
+            grouped: Vec::new(),
+        }
+    }
+
+    fn advance(&mut self, stack: &mut [Value]) {
+        stack[self.x] = self.items[self.next].clone();
+        stack[self.x + 1] = Value::Int(self.next as i64);
+        self.next += 1;
+    }
+
+    fn take(&mut self, r: Value, steps: &mut i64, stack: &mut [Value]) -> Option<Option<Value>> {
+        let i = self.next - 1;
+        let item = &self.items[i];
+        match self.op {
+            EachOp::Map => self.out.push(r),
+            EachOp::Filter => {
+                if r.is_truthy() {
+                    self.out.push(item.clone());
+                }
+            }
+            EachOp::Sum => self.acc = binary(BinaryOp::Add, &self.acc, &r),
+            EachOp::SortBy => self.keyed.push((r, i)),
+            EachOp::Any => {
+                if r.is_truthy() {
+                    return Some(Some(Value::Bool(true)));
+                }
+            }
+            EachOp::All => {
+                if !r.is_truthy() {
+                    return Some(Some(Value::Bool(false)));
+                }
+            }
+            EachOp::Count => {
+                if r.is_truthy() {
+                    self.hits += 1;
+                }
+            }
+            EachOp::Find => {
+                if r.is_truthy() {
+                    return Some(Some(item.clone()));
+                }
+            }
+            EachOp::FindIndex => {
+                if r.is_truthy() {
+                    return Some(Some(Value::Int(i as i64)));
+                }
+            }
+            EachOp::MinBy | EachOp::MaxBy => {
+                let better = self.best == Value::Null
+                    || compare(&r, &self.best).is_some_and(|c| if self.op == EachOp::MinBy { c < 0 } else { c > 0 });
+                if better {
+                    self.best = r;
+                    self.acc = item.clone();
+                }
+            }
+            EachOp::Reduce => stack[self.x - 1] = r,
+            EachOp::GroupBy => {
+                *steps += cost(item);
+                if *steps > STEP_LIMIT || matches!(r, Value::List(_) | Value::Record(_) | Value::Null) {
+                    return None;
+                }
+                let key: Rc<str> = r.text().into();
+                match self.grouped.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, members)) => members.push(item.clone()),
+                    None => self.grouped.push((key, vec![item.clone()])),
+                }
+            }
+        }
+        Some(if self.next < self.items.len() { None } else { Some(self.finish(stack)) })
+    }
+
+    fn finish(&mut self, stack: &[Value]) -> Value {
+        match self.op {
+            EachOp::Map | EachOp::Filter => Value::list(std::mem::take(&mut self.out)),
+            EachOp::Sum | EachOp::MinBy | EachOp::MaxBy => std::mem::take(&mut self.acc),
+            EachOp::SortBy => {
+                let mut keyed = std::mem::take(&mut self.keyed);
+                keyed.sort_by(|a, b| {
+                    let c = compare(&a.0, &b.0).unwrap_or(0);
+                    if c != 0 { c.cmp(&0) } else { a.1.cmp(&b.1) }
+                });
+                Value::list(keyed.into_iter().map(|(_, i)| self.items[i].clone()).collect())
+            }
+            EachOp::Any => Value::Bool(false),
+            EachOp::All => Value::Bool(true),
+            EachOp::Count => Value::Int(self.hits),
+            EachOp::Find => Value::Null,
+            EachOp::FindIndex => Value::Int(-1),
+            EachOp::Reduce => stack.get(self.x - 1).cloned().unwrap_or_default(),
+            EachOp::GroupBy => admitted(Value::Record(Record::from_pairs(
+                std::mem::take(&mut self.grouped).into_iter().map(|(k, members)| (k, Value::list(members))),
+            ))),
+        }
+    }
 }
 
 pub(crate) fn entry(key: &Rc<str>, value: &Value) -> Value {
@@ -464,152 +700,6 @@ pub(crate) fn entry(key: &Rc<str>, value: &Value) -> Value {
         Shape::of(vec![Rc::from("key"), Rc::from("value")]),
         vec![Value::String(key.clone()), value.clone()],
     ))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn each(
-    op: EachOp,
-    source: &Value,
-    initial: Value,
-    body: &Expr,
-    base: usize,
-    slots: &[Value],
-    locals: Locals,
-    program: &[Expr],
-    depth: usize,
-    steps: &mut i64,
-    stack: &mut Vec<Value>,
-) -> Option<Value> {
-    let items: Vec<Value> = match source {
-        Value::List(values) => values.as_ref().clone(),
-        Value::Record(r) => r.iter().map(|(k, v)| entry(k, v)).collect(),
-        _ => Vec::new(),
-    };
-    let frame = stack.len();
-    let result = each_in_frame(op, &items, initial, body, base, slots, locals, program, depth, steps, stack, frame);
-    stack.truncate(frame);
-    result
-}
-
-#[allow(clippy::too_many_arguments)]
-fn each_in_frame(
-    op: EachOp,
-    items: &[Value],
-    initial: Value,
-    body: &Expr,
-    base: usize,
-    slots: &[Value],
-    locals: Locals,
-    program: &[Expr],
-    depth: usize,
-    steps: &mut i64,
-    stack: &mut Vec<Value>,
-    frame: usize,
-) -> Option<Value> {
-    let kept = base.min(locals.count());
-    for j in 0..kept {
-        let v = locals.at(j, stack).unwrap_or_default();
-        stack.push(v);
-    }
-    append_nulls(stack, base as isize - kept as isize);
-    let reduce = op == EachOp::Reduce;
-    let x = frame + base + usize::from(reduce);
-    if reduce {
-        stack.push(initial);
-    }
-    stack.push(Value::Null);
-    stack.push(Value::Null);
-    let view = Locals::Frame { base: frame, size: stack.len() - frame };
-    let mut out = Vec::new();
-    let mut acc = if op == EachOp::Sum { Value::Int(0) } else { Value::Null };
-    let mut best = Value::Null;
-    let mut hits = 0i64;
-    let mut keyed: Vec<(Value, usize)> = Vec::new();
-    let mut grouped: Vec<(Rc<str>, Vec<Value>)> = Vec::new();
-    for (i, item) in items.iter().enumerate() {
-        stack[x] = item.clone();
-        stack[x + 1] = Value::Int(i as i64);
-        let r = run(body, slots, view, program, depth + 1, steps, stack);
-        *steps += 1 + cost(&r);
-        if *steps > STEP_LIMIT {
-            return None;
-        }
-        match op {
-            EachOp::Map => out.push(r),
-            EachOp::Filter => {
-                if r.is_truthy() {
-                    out.push(item.clone());
-                }
-            }
-            EachOp::Sum => acc = binary(BinaryOp::Add, &acc, &r),
-            EachOp::SortBy => keyed.push((r, i)),
-            EachOp::Any => {
-                if r.is_truthy() {
-                    return Some(Value::Bool(true));
-                }
-            }
-            EachOp::All => {
-                if !r.is_truthy() {
-                    return Some(Value::Bool(false));
-                }
-            }
-            EachOp::Count => {
-                if r.is_truthy() {
-                    hits += 1;
-                }
-            }
-            EachOp::Find => {
-                if r.is_truthy() {
-                    return Some(item.clone());
-                }
-            }
-            EachOp::FindIndex => {
-                if r.is_truthy() {
-                    return Some(Value::Int(i as i64));
-                }
-            }
-            EachOp::MinBy | EachOp::MaxBy => {
-                let better = best == Value::Null
-                    || compare(&r, &best).is_some_and(|c| if op == EachOp::MinBy { c < 0 } else { c > 0 });
-                if better {
-                    best = r;
-                    acc = item.clone();
-                }
-            }
-            EachOp::Reduce => stack[x - 1] = r,
-            EachOp::GroupBy => {
-                *steps += cost(item);
-                if *steps > STEP_LIMIT || matches!(r, Value::List(_) | Value::Record(_) | Value::Null) {
-                    return None;
-                }
-                let key: Rc<str> = r.text().into();
-                match grouped.iter_mut().find(|(k, _)| *k == key) {
-                    Some((_, members)) => members.push(item.clone()),
-                    None => grouped.push((key, vec![item.clone()])),
-                }
-            }
-        }
-    }
-    Some(match op {
-        EachOp::Map | EachOp::Filter => Value::list(out),
-        EachOp::Sum | EachOp::MinBy | EachOp::MaxBy => acc,
-        EachOp::SortBy => {
-            keyed.sort_by(|a, b| {
-                let c = compare(&a.0, &b.0).unwrap_or(0);
-                if c != 0 { c.cmp(&0) } else { a.1.cmp(&b.1) }
-            });
-            Value::list(keyed.into_iter().map(|(_, i)| items[i].clone()).collect())
-        }
-        EachOp::Any => Value::Bool(false),
-        EachOp::All => Value::Bool(true),
-        EachOp::Count => Value::Int(hits),
-        EachOp::Find => Value::Null,
-        EachOp::FindIndex => Value::Int(-1),
-        EachOp::Reduce => stack.get(x - 1).cloned().unwrap_or_default(),
-        EachOp::GroupBy => admitted(Value::Record(Record::from_pairs(
-            grouped.into_iter().map(|(k, members)| (k, Value::list(members))),
-        ))),
-    })
 }
 
 pub fn to_int(d: f64) -> Value {

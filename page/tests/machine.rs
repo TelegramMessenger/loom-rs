@@ -301,3 +301,68 @@ fn the_machine_matches_the_stack_machine() {
     assert!(calls > entries / 4, "only {calls} of {entries} prepared expressions call");
     assert!(limited > entries / 5, "only {limited} runs reached the step limit");
 }
+
+fn deep_calls() -> Vec<Expr> {
+    use Instr::*;
+    let int = |i: i64| Push(Value::Int(i));
+    let alternating = vec![
+        Local(0),
+        int(0),
+        Binary(BinaryOp::Le),
+        JumpIfFalse(6),
+        int(0),
+        Jump(23),
+        Local(0),
+        int(2),
+        Binary(BinaryOp::Mod),
+        int(1),
+        Binary(BinaryOp::Eq),
+        JumpIfFalse(19),
+        int(1),
+        Local(0),
+        int(1),
+        Binary(BinaryOp::Sub),
+        Apply(1, 1),
+        Binary(BinaryOp::Add),
+        Jump(23),
+        Local(0),
+        int(1),
+        Binary(BinaryOp::Sub),
+        Apply(1, 1),
+    ];
+    let lambda = vec![Local(0), int(1), Binary(BinaryOp::Sub), Apply(3, 1), int(0), Binary(BinaryOp::Add)];
+    let nested = vec![
+        Local(0),
+        int(0),
+        Binary(BinaryOp::Le),
+        JumpIfFalse(6),
+        int(1),
+        Jump(9),
+        int(2),
+        Call(Builtin::Range, 1),
+        Each(EachOp::Sum, 2, 1),
+    ];
+    let entry = vec![int(400), Apply(1, 1), int(40), Apply(3, 1), Binary(BinaryOp::Add)];
+    [entry, alternating, lambda, nested].into_iter().map(Expr::new).collect()
+}
+
+#[test]
+fn the_deepest_calls_fit_a_small_thread_stack() {
+    let run = || {
+        let exprs = deep_calls();
+        let compiled = Program::prepare(&exprs);
+        assert!(compiled.is_prepared(0));
+        let mut machine = Machine::new(&compiled);
+        let mut stack = Vec::new();
+        let mut expected_work = 0;
+        let expected = vm::eval_in(&exprs[0], &[], &[], &exprs, &mut expected_work, &mut stack);
+        let mut work = 0;
+        let actual = machine.eval(&compiled, &exprs, 0, &[], &[], &mut work);
+        assert!(
+            same(&expected, &actual) && expected_work == work,
+            "{expected:?} in {expected_work}, {actual:?} in {work}"
+        );
+        assert!(expected_work > vm::STEP_LIMIT);
+    };
+    std::thread::Builder::new().stack_size(64 << 10).spawn(run).unwrap().join().unwrap();
+}
