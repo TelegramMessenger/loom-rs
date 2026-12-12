@@ -1,8 +1,10 @@
 //! What a compiled page is made of: values, and the page itself.
 
 mod builtins;
+mod color;
 mod document;
 mod expr;
+pub mod json;
 pub mod limits;
 mod number;
 mod ops;
@@ -11,6 +13,7 @@ pub mod text;
 mod value;
 pub mod vm;
 
+pub use color::ColorRef;
 pub use document::{
     Action, ActionOp, AwaitBranch, AwaitSite, Document, Handler, Node, NodeKind, Prop, PropKey, PropValue, Source,
     StateSlot, TimerTarget,
