@@ -62,6 +62,7 @@ struct Kernel {
     fixed: u8,
     truth: bool,
     skip: u32,
+    places: Box<[u32]>,
 }
 
 impl Kernel {
@@ -535,12 +536,16 @@ impl Lowering<'_, '_> {
             let id = self.kernels.len() as u32;
             self.push(Op::Kernel { dst, id });
             let numeric = self.numeric(&terms);
+            let mut places: Vec<u32> =
+                order.iter().filter(|(_, hoist)| !hoist).map(|&(n, _)| self.nodes[n as usize].at).collect();
+            places.sort_unstable();
             self.kernels.push(Kernel {
                 truth: numeric.as_ref().is_some_and(|(_, _, truth)| *truth),
                 fixed: numeric.as_ref().map_or(0, |(_, fixed, _)| *fixed),
                 numeric: numeric.map(|(fast, _, _)| fast.into()),
                 terms: terms.into(),
                 skip: order.len() as u32,
+                places: places.into(),
             });
         }
         let at = self.at;
@@ -1148,7 +1153,11 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
     })
 }
 
-fn crossing(code: &Code, mut p: usize, mut steps: i64) -> Option<i64> {
+fn crossing(code: &Code, p: usize, steps: i64) -> Option<i64> {
+    crossing_past(code, p, steps, &[])
+}
+
+fn crossing_past(code: &Code, mut p: usize, mut steps: i64, known: &[u32]) -> Option<i64> {
     loop {
         steps += 1;
         if steps > STEP_LIMIT {
@@ -1156,11 +1165,22 @@ fn crossing(code: &Code, mut p: usize, mut steps: i64) -> Option<i64> {
         }
         let flags = code.flags[p];
         steps += i64::from(flags & !DYNAMIC);
-        if flags & DYNAMIC != 0 || code.after[p] == 0 {
+        let dynamic = flags & DYNAMIC != 0 && !known.contains(&(p as u32));
+        if dynamic || code.after[p] == 0 {
             return None;
         }
         p += 1;
     }
+}
+
+#[cold]
+#[inline(never)]
+fn computed(code: &Code, kernel: &Kernel, steps: i64) -> Option<i64> {
+    let at = *kernel.places.iter().find(|&&p| code.flags[p as usize] & DYNAMIC != 0)? as usize;
+    if code.after[at] == 0 {
+        return None;
+    }
+    crossing_past(code, at + 1, steps - i64::from(code.after[at]), &kernel.places)
 }
 
 #[cold]
@@ -1597,6 +1617,12 @@ fn exec(
                 };
                 if let Some(v) = fast.or_else(|| evaluate(cx, kernel, regs, none, &caches.fields, &mut caches.slots)) {
                     put(&mut regs[dst as usize], v);
+                    if steps > limit
+                        && let Some(s) = computed(code, kernel, steps)
+                    {
+                        steps = s;
+                        leave!(Exit::Return(Value::Null));
+                    }
                     pc += kernel.skip as usize + 1;
                     continue;
                 }
@@ -1610,6 +1636,12 @@ fn exec(
                     None => None,
                 };
                 if let Some(v) = fast.or_else(|| evaluate(cx, kernel, regs, none, &caches.fields, &mut caches.slots)) {
+                    if steps > limit
+                        && let Some(s) = computed(code, kernel, steps)
+                    {
+                        steps = s;
+                        leave!(Exit::Return(Value::Null));
+                    }
                     pc = if v.is_truthy() { pc + kernel.skip as usize + 2 } else { to as usize };
                     continue;
                 }
