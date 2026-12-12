@@ -1292,10 +1292,11 @@ fn concat(values: &[Value], text: &mut String, steps: &mut i64) -> Value {
                 }
             }
             other => {
-                let t = other.text();
-                fits = text.len() + t.len() <= STRING_LIMIT;
-                if fits {
-                    text.push_str(&t);
+                let before = text.len();
+                other.write_text(text);
+                fits = text.len() <= STRING_LIMIT;
+                if !fits {
+                    text.truncate(before);
                 }
             }
         }

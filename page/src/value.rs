@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::fmt::Write;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -84,6 +86,25 @@ impl Value {
         match self {
             Value::Record(r) => Some(r),
             _ => None,
+        }
+    }
+
+    pub fn as_text(&self) -> Cow<'_, str> {
+        match self {
+            Value::String(s) => Cow::Borrowed(s),
+            other => Cow::Owned(other.text()),
+        }
+    }
+
+    pub fn write_text(&self, out: &mut String) {
+        match self {
+            Value::Null => {}
+            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Value::Int(i) => {
+                let _ = write!(out, "{i}");
+            }
+            Value::String(s) => out.push_str(s),
+            other => out.push_str(&other.text()),
         }
     }
 

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use crate::vm::{self, COLLECTION_LIMIT, STRING_LIMIT, binary, compare, equal, field, string, to_int};
 use crate::{BinaryOp, Builtin, ColorRef, Value, standard, text};
 
@@ -184,9 +186,28 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             _ => 0,
         }),
         Utf16 => Value::Int(a0.text().encode_utf16().count() as i64),
-        Str => string(a0.text()),
-        Upper => string(upper(&a0.text())),
-        Lower => string(lower(&a0.text())),
+        Str => match a0 {
+            Value::String(s) if s.len() <= STRING_LIMIT => a0.clone(),
+            Value::String(_) => Value::Null,
+            other => text::scratch(|out| {
+                other.write_text(out);
+                if out.len() <= STRING_LIMIT { Value::string(out) } else { Value::Null }
+            }),
+        },
+        Upper | Lower => {
+            let t = a0.as_text();
+            if t.is_ascii() && t.len() <= STRING_LIMIT {
+                text::scratch(|out| {
+                    let case = if f == Upper { u8::to_ascii_uppercase } else { u8::to_ascii_lowercase };
+                    out.extend(t.bytes().map(|b| case(&b) as char));
+                    Value::string(out)
+                })
+            } else if f == Upper {
+                string(upper(&t))
+            } else {
+                string(lower(&t))
+            }
+        }
         Min => list_of(args, a0)
             .into_iter()
             .reduce(|best, v| if ordered(&v, &best).is_lt() { v } else { best })
@@ -216,20 +237,21 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             _ => false,
         }),
         Join => {
-            let separator = if args.len() > 1 { a1.text() } else { ", ".into() };
-            let mut out = String::new();
-            for (i, v) in a0.as_list().unwrap_or(&[]).iter().enumerate() {
-                let t = v.text();
-                let added = t.len() + if i > 0 { separator.len() } else { 0 };
-                if out.len() + added > STRING_LIMIT {
-                    return Value::Null;
+            let separator = if args.len() > 1 { a1.as_text() } else { Cow::Borrowed(", ") };
+            text::scratch(|out| {
+                for (i, v) in a0.as_list().unwrap_or(&[]).iter().enumerate() {
+                    let t = v.as_text();
+                    let added = t.len() + if i > 0 { separator.len() } else { 0 };
+                    if out.len() + added > STRING_LIMIT {
+                        return Value::Null;
+                    }
+                    if i > 0 {
+                        out.push_str(&separator);
+                    }
+                    out.push_str(&t);
                 }
-                if i > 0 {
-                    out.push_str(&separator);
-                }
-                out.push_str(&t);
-            }
-            Value::string(&out)
+                Value::string(out)
+            })
         }
         L10n => {
             let format = a0.text();
@@ -313,7 +335,17 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             Value::Record(r) => Value::list(r.shape().keys().iter().map(|k| Value::String(k.clone())).collect()),
             _ => Value::list(Vec::new()),
         },
-        Trim => string(a0.text().trim_matches(char::is_whitespace).to_string()),
+        Trim => {
+            let t = a0.as_text();
+            let trimmed = t.trim_matches(char::is_whitespace);
+            if trimmed.len() > STRING_LIMIT {
+                Value::Null
+            } else if trimmed.len() == t.len() && matches!(a0, Value::String(_)) {
+                a0.clone()
+            } else {
+                Value::string(trimmed)
+            }
+        }
         IsEmpty => Value::Bool(!a0.is_truthy()),
         Hex => Value::string(&hex(a0.as_int().unwrap_or(0))),
         Compact => {
@@ -330,9 +362,23 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             }
         }
         Substring => {
-            let text = a0.text();
-            let parts = clusters(&text);
+            let text = a0.as_text();
             let from = a1.as_int().unwrap_or(0).max(0) as usize;
+            if text::simple(&text) {
+                let n = text.len();
+                if from > n {
+                    return Value::string("");
+                }
+                let end = match args.get(2).and_then(Value::as_int) {
+                    Some(to) => (from + (to.max(from as i64) - from as i64) as usize).min(n),
+                    None => n,
+                };
+                if from == 0 && end == n && matches!(a0, Value::String(_)) {
+                    return a0.clone();
+                }
+                return Value::string(&text[from..end]);
+            }
+            let parts = clusters(&text);
             if from > parts.len() {
                 return Value::string("");
             }
@@ -346,22 +392,44 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             Value::string(&parts[from..end].concat())
         }
         PadStart | PadEnd => {
-            let s = a0.text();
-            let pad = if args.len() > 2 { args[2].text() } else { " ".into() };
+            let s = a0.as_text();
+            let pad = if args.len() > 2 { args[2].as_text() } else { Cow::Borrowed(" ") };
             let width = a1.as_int().unwrap_or(0).clamp(0, STRING_LIMIT as i64) as usize;
             let count = text::count(&s);
-            let pad_parts = clusters(&pad);
             if width <= count || pad.is_empty() {
-                return Value::string(&s);
+                return if matches!(a0, Value::String(_)) { a0.clone() } else { Value::string(&s) };
             }
             let missing = width - count;
+            if text::simple(&pad) {
+                let repetitions = missing / pad.len();
+                let tail = &pad[..missing % pad.len()];
+                if repetitions > STRING_LIMIT / pad.len()
+                    || repetitions * pad.len() + tail.len() + s.len() > STRING_LIMIT
+                {
+                    return Value::Null;
+                }
+                return text::scratch(|out| {
+                    if f == PadEnd {
+                        out.push_str(&s);
+                    }
+                    for _ in 0..repetitions {
+                        out.push_str(&pad);
+                    }
+                    out.push_str(tail);
+                    if f == PadStart {
+                        out.push_str(&s);
+                    }
+                    Value::string(out)
+                });
+            }
+            let pad_parts = clusters(&pad);
             let repetitions = missing / pad_parts.len();
             let tail: String = pad_parts[..missing % pad_parts.len()].concat();
             if repetitions > STRING_LIMIT / pad.len() || repetitions * pad.len() + tail.len() + s.len() > STRING_LIMIT {
                 return Value::Null;
             }
             let filler = pad.repeat(repetitions) + &tail;
-            Value::string(&if f == PadStart { filler + &s } else { s + &filler })
+            Value::string(&if f == PadStart { filler + &s } else { s.into_owned() + &filler })
         }
         Sin => a0.as_double().map(|d| Value::Double(d.sin())).unwrap_or_default(),
         Cos => a0.as_double().map(|d| Value::Double(d.cos())).unwrap_or_default(),

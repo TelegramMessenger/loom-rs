@@ -1,6 +1,8 @@
 // Swift Loom walks source by grapheme cluster, and strings count and index by cluster. Without Unicode's
 // segmentation tables this joins the marks most often met in real text; see DIFFERENCES.md.
 
+use std::cell::RefCell;
+
 pub fn clusters(source: &str) -> Vec<(u32, u32)> {
     let mut out: Vec<(u32, u32)> = Vec::with_capacity(source.len());
     let mut previous: Option<char> = None;
@@ -50,8 +52,25 @@ pub fn is_mark(c: char) -> bool {
     extends(c)
 }
 
+pub fn simple(text: &str) -> bool {
+    text.bytes().all(|b| b.is_ascii() && b != b'\r')
+}
+
 pub fn count(text: &str) -> usize {
-    clusters(text).len()
+    if simple(text) { text.len() } else { clusters(text).len() }
+}
+
+pub(crate) fn scratch<R>(build: impl FnOnce(&mut String) -> R) -> R {
+    thread_local! {
+        static SCRATCH: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+    SCRATCH.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut text) => {
+            text.clear();
+            build(&mut text)
+        }
+        Err(_) => build(&mut String::new()),
+    })
 }
 
 #[cfg(test)]

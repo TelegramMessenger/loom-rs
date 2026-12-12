@@ -228,21 +228,22 @@ fn replace(args: &[Value], first: &Value, second: &Value) -> Value {
     if needle.is_empty() || !text.contains(needle) {
         return first.clone();
     }
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find(needle) {
-        if out.len() + at + replacement.len() > STRING_LIMIT {
+    text::scratch(|out| {
+        let mut rest = text;
+        while let Some(at) = rest.find(needle) {
+            if out.len() + at + replacement.len() > STRING_LIMIT {
+                return Value::Null;
+            }
+            out.push_str(&rest[..at]);
+            out.push_str(replacement);
+            rest = &rest[at + needle.len()..];
+        }
+        if out.len() + rest.len() > STRING_LIMIT {
             return Value::Null;
         }
-        out.push_str(&rest[..at]);
-        out.push_str(replacement);
-        rest = &rest[at + needle.len()..];
-    }
-    if out.len() + rest.len() > STRING_LIMIT {
-        return Value::Null;
-    }
-    out.push_str(rest);
-    Value::string(&out)
+        out.push_str(rest);
+        Value::string(out)
+    })
 }
 
 fn boundaries(text: &str) -> Vec<usize> {
