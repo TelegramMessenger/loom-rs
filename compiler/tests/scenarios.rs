@@ -1,29 +1,38 @@
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
+use loom_page::host::Host;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Value, json};
 
-const RUN: [&str; 10] = [
+const RUN: [&str; 15] = [
     "actions",
     "corpus-recipes-media.recipe",
+    "corpus-tabbed_emoji",
+    "corpus-tabbed_gifs",
+    "corpus-tabbed_panel",
+    "corpus-tabbed_stickers",
     "counter",
     "cycle",
     "emit",
     "limit",
     "locals",
     "shapes",
+    "sources",
     "timers",
     "tree",
 ];
 const TIMED: [&str; 5] = ["counter", "debounce", "frames", "list", "typing"];
 const START: f64 = 1_750_000_000.0;
 const DIFFERENCES: [(&str, &str); 1] = [("emit", "emit deep [9]")];
-const COMPARED: [&str; 5] = ["-- ", "state ", "call ", "emit ", "animation "];
+const COMPARED: [&str; 9] =
+    ["-- ", "state ", "call ", "emit ", "animation ", "subscribe ", "unsubscribe ", "await ", "cancel "];
 
 fn compared(line: &str) -> bool {
     COMPARED.iter().any(|p| line.starts_with(p)) || line.starts_with(|c: char| c == ' ' || c.is_ascii_digit())
@@ -163,31 +172,102 @@ fn script(path: &Path) -> Script {
     script
 }
 
-fn load(script: &Script, libraries: &Libraries) -> View {
-    let prelude =
-        script.prelude.as_ref().map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
-    let source = fs::read_to_string(root().join(&script.page)).unwrap();
-    let options = Options { prelude: prelude.as_ref(), libraries, resolver: None, source_id: None, lints: false };
-    let document: Document = compile(&source, &options).unwrap().document;
-    View::new(Arc::new(Logic::prepare(&document)), document)
+#[derive(Default)]
+struct Calls {
+    log: Vec<String>,
+    subscriptions: Vec<(String, u64, usize)>,
+    count: usize,
 }
 
-fn play(view: &mut View, step: &Step, now: &mut f64) {
-    match step.verb.as_str() {
-        "time" => {
-            *now += step.name.parse::<f64>().unwrap_or_else(|_| panic!("no time: {}", step.line));
-            view.update(*now);
+struct Recorder {
+    calls: Rc<RefCell<Calls>>,
+    names: Vec<String>,
+}
+
+impl Host for Recorder {
+    fn subscribe(&mut self, subscription: u64, function: u32, args: &[Value]) -> Option<Value> {
+        let mut calls = self.calls.borrow_mut();
+        calls.count += 1;
+        let (name, number) = (self.names[function as usize].clone(), calls.count);
+        calls.log.push(format!("subscribe {name} #{number} {}", value(&Value::list(args.to_vec()))));
+        calls.subscriptions.push((name, subscription, number));
+        None
+    }
+
+    fn unsubscribe(&mut self, subscription: u64) {
+        let mut calls = self.calls.borrow_mut();
+        if let Some(&(ref name, _, number)) = calls.subscriptions.iter().find(|s| s.1 == subscription) {
+            let line = format!("unsubscribe {name} #{number}");
+            calls.log.push(line);
         }
-        "send" => {
-            let args = step.value.as_list().unwrap_or(&[]).to_vec();
-            view.send(&step.name, &args);
+    }
+}
+
+struct Run {
+    view: View,
+    now: f64,
+    calls: Rc<RefCell<Calls>>,
+}
+
+impl Run {
+    fn load(script: &Script, libraries: &Libraries) -> Run {
+        let prelude =
+            script.prelude.as_ref().map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
+        let source = fs::read_to_string(root().join(&script.page)).unwrap();
+        let options = Options { prelude: prelude.as_ref(), libraries, resolver: None, source_id: None, lints: false };
+        let document: Document = compile(&source, &options).unwrap().document;
+        let names = document.functions.iter().map(|f| f.to_string()).collect();
+        let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+        let calls = Rc::new(RefCell::new(Calls::default()));
+        view.set_host(Box::new(Recorder { calls: calls.clone(), names }));
+        Run { view, now: START, calls }
+    }
+
+    fn drain(&mut self) {
+        let mut calls = self.calls.borrow_mut();
+        while let Some(event) = self.view.next_event() {
+            calls.log.push(match event {
+                Event::Call { function, args } => {
+                    format!("call {} {}", self.view.document().functions[function as usize], value(&Value::list(args)))
+                }
+                Event::Named { name, args } => format!("emit {name} {}", value(&Value::list(args))),
+            });
         }
-        "set" => {
-            let slot = view.slot(&step.name).unwrap_or_else(|| panic!("no state: {}", step.line));
-            view.set(slot, step.value.clone());
+    }
+
+    fn update(&mut self, now: f64) {
+        self.view.update(now);
+        self.drain();
+    }
+
+    fn play(&mut self, step: &Step) {
+        match step.verb.as_str() {
+            "time" => {
+                let target = self.now + step.name.parse::<f64>().unwrap_or_else(|_| panic!("no time: {}", step.line));
+                while self.view.next() <= target {
+                    let next = self.view.next();
+                    self.update(next);
+                }
+                self.now = target;
+            }
+            "send" => {
+                let args = step.value.as_list().unwrap_or(&[]).to_vec();
+                self.view.send(&step.name, &args);
+            }
+            "set" => {
+                let slot = self.view.slot(&step.name).unwrap_or_else(|| panic!("no state: {}", step.line));
+                self.view.set(slot, step.value.clone());
+            }
+            "tap" => assert!(self.view.tap(&step.name), "nothing to tap: {}", step.line),
+            "deliver" => {
+                let found = self.calls.borrow().subscriptions.iter().rev().find(|s| s.0 == step.name).map(|s| s.1);
+                let subscription = found.unwrap_or_else(|| panic!("no source: {}", step.line));
+                self.view.deliver(subscription, step.value.clone());
+            }
+            verb => panic!("can't {verb} yet: {}", step.line),
         }
-        "tap" => assert!(view.tap(&step.name), "nothing to tap: {}", step.line),
-        verb => panic!("can't {verb} yet: {}", step.line),
+        self.drain();
+        self.update(self.now);
     }
 }
 
@@ -242,17 +322,10 @@ fn tree(view: &View) -> String {
 }
 
 impl Report {
-    fn record(&mut self, view: &mut View, heading: &str, now: f64) {
-        view.update(now);
+    fn record(&mut self, run: &mut Run, heading: &str) {
+        let view = &mut run.view;
         self.out.push(format!("-- {heading}"));
-        while let Some(event) = view.next_event() {
-            self.out.push(match event {
-                Event::Call { function, args } => {
-                    format!("call {} {}", view.document().functions[function as usize], value(&Value::list(args)))
-                }
-                Event::Named { name, args } => format!("emit {name} {}", value(&Value::list(args))),
-            });
-        }
+        self.out.append(&mut run.calls.borrow_mut().log);
         for (i, v) in view.slots().iter().enumerate() {
             if self.last.get(i) != Some(v) {
                 self.out.push(format!("state {} = {}", view.document().state[i].name, value(v)));
@@ -277,13 +350,13 @@ fn scenarios_give_swift_answers() {
     let mut failures = Vec::new();
     for name in RUN {
         let script = script(&root().join(format!("tests/runtime/{name}.scenario")));
-        let mut view = load(&script, &libraries);
+        let mut run = Run::load(&script, &libraries);
         let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new() };
-        let mut now = START;
-        report.record(&mut view, "load", now);
+        run.update(START);
+        report.record(&mut run, "load");
         for step in script.setup.iter().chain(&script.measured) {
-            play(&mut view, step, &mut now);
-            report.record(&mut view, &step.line, now);
+            run.play(step);
+            report.record(&mut run, &step.line);
         }
         number_timers(&mut report.out);
         let answers = fs::read_to_string(root().join(format!("tests/runtime/answers/{name}.txt"))).unwrap();
@@ -307,20 +380,17 @@ fn benchmarks_end_where_swift_does() {
     let libraries = libraries();
     for name in TIMED {
         let script = script(&root().join(format!("tests/benchmarks/{name}.scenario")));
-        let mut view = load(&script, &libraries);
-        let mut now = START;
-        view.update(now);
+        let mut run = Run::load(&script, &libraries);
+        run.update(START);
         for step in &script.setup {
-            play(&mut view, step, &mut now);
-            view.update(now);
+            run.play(step);
         }
         for _ in 0..script.runs {
             for step in &script.measured {
-                play(&mut view, step, &mut now);
-                view.update(now);
+                run.play(step);
             }
         }
-        let hash = fnv(&value(&Value::list(view.slots().to_vec())));
+        let hash = fnv(&value(&Value::list(run.view.slots().to_vec())));
         assert_eq!(Some(hash.as_str()), script.check.as_deref(), "{name}");
     }
 }

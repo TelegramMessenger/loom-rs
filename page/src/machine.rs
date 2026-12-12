@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
 
+use crate::host::{Host, NoHost};
 use crate::vm::{self, CALL_DEPTH_LIMIT, STACK_LIMIT, STEP_LIMIT, STRING_LIMIT, TAIL_DEPTH_LIMIT, TAIL_DEPTH_UNIT};
 use crate::{BinaryOp, Builtin, EachOp, Expr, Instr, Record, Shape, UnaryOp, Value, builtins, limits};
 
@@ -1310,6 +1311,7 @@ pub struct Machine {
     nothing: Rc<Vec<Value>>,
     stack: Vec<Value>,
     allowance: i64,
+    host: Box<dyn Host>,
 }
 
 fn ensure(regs: &mut Vec<Value>, size: usize, high: &mut usize) {
@@ -1737,7 +1739,16 @@ impl Machine {
             nothing: Rc::new(Vec::new()),
             stack: Vec::new(),
             allowance: STEP_LIMIT,
+            host: Box::new(NoHost),
         }
+    }
+
+    pub fn set_host(&mut self, host: Box<dyn Host>) {
+        self.host = host;
+    }
+
+    pub(crate) fn host(&mut self) -> &mut dyn Host {
+        &mut *self.host
     }
 
     pub fn allow(&mut self, steps: i64) {

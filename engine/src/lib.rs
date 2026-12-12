@@ -12,7 +12,7 @@ use std::cell::RefCell;
 
 use ffi::*;
 use page::Page;
-use view::Handle;
+use view::{Guard, Handle, Shell};
 
 thread_local! {
     static ERROR: RefCell<String> = const { RefCell::new(String::new()) };
@@ -56,7 +56,13 @@ unsafe fn clear<T>(out: *mut *mut T) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_answer(_answer: *mut LoomAnswer, _value: *const LoomValue) {}
+pub unsafe extern "C" fn loom_answer(answer: *mut LoomAnswer, value: *const LoomValue) {
+    if answer.is_null() {
+        return;
+    }
+    let answer = unsafe { &mut *answer.cast::<view::Answer>() };
+    answer.value = unsafe { view::from_app(value) };
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_error() -> LoomString {
@@ -102,15 +108,17 @@ pub unsafe extern "C" fn loom_page_meta(page: *const LoomPage, name: LoomString,
 
 const OTHER_THREAD: &str = "a view belongs to the thread that made it";
 
-unsafe fn handle<'a>(view: *mut LoomView) -> Result<&'a mut Handle, LoomStatus> {
+const INSIDE: &str = "the app called the view from inside one of its own callbacks";
+
+unsafe fn handle<'a>(view: *mut LoomView) -> Result<Guard<'a>, LoomStatus> {
     if view.is_null() {
         return Err(fail("no view"));
     }
-    let handle = unsafe { &mut *view.cast::<Handle>() };
-    if !handle.is_home() {
+    let shell = unsafe { &*view.cast::<Shell>() };
+    if !shell.is_home() {
         return Err(fail(OTHER_THREAD));
     }
-    Ok(handle)
+    shell.enter().ok_or_else(|| fail(INSIDE))
 }
 
 fn wake(app: LoomApp) {
@@ -138,7 +146,7 @@ pub unsafe extern "C" fn loom_view_create(
     }
     match unsafe { Handle::create(&*page.cast::<Page>(), &*app) } {
         Ok(created) => {
-            unsafe { *view = Box::into_raw(Box::new(created)).cast() };
+            unsafe { *view = Box::into_raw(Box::new(Shell::new(created))).cast() };
             report(LOOM_OK, "")
         }
         Err((status, error)) => report(status, &error),
@@ -147,8 +155,8 @@ pub unsafe extern "C" fn loom_view_create(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
-    if !view.is_null() && unsafe { &*view.cast::<Handle>() }.is_home() {
-        drop(unsafe { Box::from_raw(view.cast::<Handle>()) });
+    if !view.is_null() && unsafe { &*view.cast::<Shell>() }.can_free() {
+        drop(unsafe { Box::from_raw(view.cast::<Shell>()) });
     }
 }
 
@@ -178,7 +186,7 @@ pub unsafe extern "C" fn loom_view_update(view: *mut LoomView, now: f64, update:
         return fail("no place for the update");
     }
     unsafe { *update = ptr::null() };
-    let handle = match unsafe { handle(view) } {
+    let mut handle = match unsafe { handle(view) } {
         Ok(handle) => handle,
         Err(status) => return status,
     };
@@ -192,14 +200,14 @@ pub unsafe extern "C" fn loom_view_update(view: *mut LoomView, now: f64, update:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_next_event(view: *mut LoomView) -> *const LoomEvent {
     match unsafe { handle(view) } {
-        Ok(handle) => handle.next_event(),
+        Ok(mut handle) => handle.next_event(),
         Err(_) => ptr::null(),
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_set(view: *mut LoomView, name: LoomString, value: *const LoomValue) -> LoomStatus {
-    let handle = match unsafe { handle(view) } {
+    let mut handle = match unsafe { handle(view) } {
         Ok(handle) => handle,
         Err(status) => return status,
     };
@@ -215,6 +223,7 @@ pub unsafe extern "C" fn loom_view_set(view: *mut LoomView, name: LoomString, va
     }
     let woken = quiet && handle.needs_update();
     let app = handle.app();
+    drop(handle);
     if woken {
         wake(app);
     }
@@ -228,7 +237,7 @@ pub unsafe extern "C" fn loom_view_send(
     arguments: *const LoomValue,
     count: usize,
 ) -> LoomStatus {
-    let handle = match unsafe { handle(view) } {
+    let mut handle = match unsafe { handle(view) } {
         Ok(handle) => handle,
         Err(status) => return status,
     };
@@ -242,6 +251,7 @@ pub unsafe extern "C" fn loom_view_send(
     handle.send(name, &args);
     let woken = quiet && handle.needs_update();
     let app = handle.app();
+    drop(handle);
     if woken {
         wake(app);
     }
@@ -249,8 +259,27 @@ pub unsafe extern "C" fn loom_view_send(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_deliver(_view: *mut LoomView, _subscription: u64, _value: *const LoomValue) -> LoomStatus {
-    fail(NOT_YET)
+pub unsafe extern "C" fn loom_view_deliver(
+    view: *mut LoomView,
+    subscription: u64,
+    value: *const LoomValue,
+) -> LoomStatus {
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let Some(value) = (unsafe { view::from_app(value) }) else {
+        return fail("the value is too big, too deep or not UTF-8");
+    };
+    let quiet = !handle.needs_update();
+    handle.deliver(subscription, value);
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]

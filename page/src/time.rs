@@ -111,6 +111,7 @@ pub(crate) enum Running {
 
 #[derive(Default)]
 pub(crate) struct Subscription {
+    pub id: u64,
     pub args: Vec<Value>,
     pub running: Running,
 }

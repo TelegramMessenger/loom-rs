@@ -282,7 +282,14 @@ fn play(view: &mut View, random: &mut Random, now: &mut f64) -> String {
     let document = view.document();
     let slots = document.state.len();
     let handlers: Vec<(String, usize)> = document.handlers.iter().map(|h| (h.name.to_string(), h.parameters)).collect();
-    match random.below(5) {
+    match random.below(6) {
+        5 => {
+            let subscription = 1 + random.below(4) as u64;
+            let next = value(random, 2);
+            let text = format!("deliver {subscription} {}", print(&next));
+            view.deliver(subscription, next);
+            text
+        }
         4 => {
             let seconds = [0.001, 0.0166, 0.1, 0.5, 2.0][random.below(5)];
             *now += seconds;

@@ -4,10 +4,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::handlers::{Handlers, Ins, NONE, Target};
+use crate::host::Host;
 use crate::items::{Cx, Items, Plans, slot_bit};
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::machine::{Machine, Program};
-use crate::time::{self, Clock, Due, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
+use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, PropKey, PropValue, Record, TimerKind, Value, vm};
 
 pub struct Logic {
@@ -62,6 +63,17 @@ pub struct View {
     fresh: Vec<u64>,
     before: Vec<u64>,
     reported: f64,
+    subscribed: u64,
+}
+
+impl Drop for View {
+    fn drop(&mut self) {
+        for sub in &self.subscriptions {
+            if sub.id != 0 {
+                self.machine.host().unsubscribe(sub.id);
+            }
+        }
+    }
 }
 
 fn same(old: &Value, new: &Value) -> bool {
@@ -212,6 +224,7 @@ impl View {
             fresh: vec![0; time::words(document.state.len())],
             before: vec![0; time::words(document.state.len())],
             reported: f64::INFINITY,
+            subscribed: 0,
             logic,
             document,
         };
@@ -264,6 +277,18 @@ impl View {
 
     pub fn next_event(&mut self) -> Option<Event> {
         self.events.pop_front()
+    }
+
+    pub fn set_host(&mut self, host: Box<dyn Host>) {
+        self.machine.set_host(host);
+    }
+
+    pub fn deliver(&mut self, subscription: u64, value: Value) -> bool {
+        let Some(source) = self.subscriptions.iter().position(|s| s.id == subscription && subscription != 0) else {
+            return false;
+        };
+        self.deliver_to(self.document.sources[source].slot as usize, value);
+        true
     }
 
     pub fn needs_update(&self) -> bool {
@@ -340,7 +365,7 @@ impl View {
         mem::take(&mut self.animation)
     }
 
-    fn deliver(&mut self, slot: usize, value: Value) {
+    fn deliver_to(&mut self, slot: usize, value: Value) {
         if self.set(slot, value) && self.logic.sources.change {
             let name = Value::String(self.document.state[slot].name.clone());
             self.send("change", &[name]);
@@ -373,7 +398,17 @@ impl View {
         sub.args = args;
         sub.running = start.running;
         if let Some(value) = start.emitted {
-            self.deliver(slot, value);
+            self.deliver_to(slot, value);
+        }
+        if kind == Kind::App {
+            self.subscribed += 1;
+            let id = self.subscribed;
+            self.subscriptions[source].id = id;
+            let function = self.document.sources[source].function as u32;
+            let args = self.subscriptions[source].args.clone();
+            if let Some(value) = self.machine.host().subscribe(id, function, &args) {
+                self.deliver_to(slot, value);
+            }
         }
         if let Some((after, interval)) = start.every {
             self.clock.add_source(source as u32, after, interval);
@@ -398,7 +433,7 @@ impl View {
                 if args == self.subscriptions[source].args {
                     continue;
                 }
-                self.clock.unsubscribe(source as u32);
+                self.unsubscribe(source);
                 let previous = mem::take(&mut self.subscriptions[source].args);
                 self.subscribe(source, args, Some(previous));
             }
@@ -407,12 +442,20 @@ impl View {
         self.fresh.fill(0);
     }
 
+    fn unsubscribe(&mut self, source: usize) {
+        self.clock.unsubscribe(source as u32);
+        let id = mem::take(&mut self.subscriptions[source].id);
+        if id != 0 {
+            self.machine.host().unsubscribe(id);
+        }
+    }
+
     fn fire_source(&mut self, source: u32, periods: u32) {
         let mut running = mem::take(&mut self.subscriptions[source as usize].running);
         let value = self.clock.fire(source, &mut running, periods);
         self.subscriptions[source as usize].running = running;
         if let Some(value) = value {
-            self.deliver(self.document.sources[source as usize].slot as usize, value);
+            self.deliver_to(self.document.sources[source as usize].slot as usize, value);
         }
     }
 

@@ -8,8 +8,42 @@ use loom_engine::ffi::*;
 use loom_engine::*;
 
 const LIBRARY: &str = r#"{"name": "app", "functions": [
-    {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"}
+    {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
+    {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"}
 ]}"#;
+
+const FEED: &str = "title \"Feed\"\nimport app\nstate topic = \"news\"\nstate feed = 0 from app.feed(topic)\n\
+on change(name) { app.ping(feed) }\nText(\"\\(feed)\")\n";
+
+#[derive(Default)]
+struct Feeds {
+    view: Cell<usize>,
+    log: std::cell::RefCell<Vec<String>>,
+    refused: Cell<u32>,
+}
+
+unsafe extern "C" fn subscribe(
+    context: *mut c_void,
+    subscription: u64,
+    function: u32,
+    arguments: *const LoomValue,
+    count: usize,
+    answer: *mut LoomAnswer,
+) {
+    let feeds = unsafe { &*context.cast::<Feeds>() };
+    let topic = unsafe { string(core::slice::from_raw_parts(arguments, count).first().unwrap().as_.string) };
+    feeds.log.borrow_mut().push(format!("subscribe {subscription} {function} {topic}"));
+    let view = feeds.view.get() as *mut LoomView;
+    if unsafe { loom_view_send(view, text("change"), ptr::null(), 0) } == LOOM_BAD_CALL {
+        feeds.refused.set(feeds.refused.get() + 1);
+    }
+    unsafe { loom_answer(answer, &int(topic.len() as i64)) };
+}
+
+unsafe extern "C" fn unsubscribe(context: *mut c_void, subscription: u64) {
+    let feeds = unsafe { &*context.cast::<Feeds>() };
+    feeds.log.borrow_mut().push(format!("unsubscribe {subscription}"));
+}
 
 const PAGE: &str = "title \"View\"\nimport app\nstate count = 0\nstate name = \"\"\n\
 on add(n) {\n    count += n\n    app.ping(count)\n    emit(\"added\", count, \"x\")\n}\n\
@@ -135,6 +169,50 @@ fn runs_timers_when_the_app_says_the_time() {
         assert_eq!(loom_view_update(view, f64::NAN, &mut update), LOOM_BAD_CALL);
         assert!(update.is_null());
         loom_view_free(view);
+    }
+}
+
+#[test]
+fn subscribes_to_the_app_s_sources() {
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(text(FEED), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let feeds = Feeds::default();
+    let functions = [text("app.ping"), text("app.feed")];
+    let woken = Cell::new(0);
+    let app = LoomApp {
+        context: ptr::from_ref(&feeds).cast_mut().cast(),
+        subscribe: Some(subscribe),
+        unsubscribe: Some(unsubscribe),
+        wake: None,
+        ..app(&woken, &functions)
+    };
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        feeds.view.set(view as usize);
+        assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK, "{}", error());
+        assert_eq!(*feeds.log.borrow(), ["subscribe 1 1 news"]);
+        assert_eq!(feeds.refused.get(), 1);
+        assert_eq!((*loom_view_next_event(view)).function, 0, "the first answer runs `on change`");
+        assert!(loom_view_next_event(view).is_null());
+
+        assert_eq!(loom_view_deliver(view, 1, &int(7)), LOOM_OK);
+        assert_eq!((*(*loom_view_next_event(view)).arguments).as_.integer, 7);
+        assert_eq!(loom_view_deliver(view, 1, &int(7)), LOOM_OK);
+        assert!(loom_view_next_event(view).is_null(), "the same value again changes nothing");
+
+        let sport = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("sport") } };
+        assert_eq!(loom_view_set(view, text("topic"), &sport), LOOM_OK);
+        assert_eq!(loom_view_update(view, 2.0, &mut update), LOOM_OK);
+        assert_eq!(*feeds.log.borrow(), ["subscribe 1 1 news", "unsubscribe 1", "subscribe 2 1 sport"]);
+        assert_eq!(loom_view_deliver(view, 1, &int(9)), LOOM_OK, "a late value is no mistake");
+        while !loom_view_next_event(view).is_null() {}
+        assert_eq!(loom_view_deliver(view, 1, &int(9)), LOOM_OK);
+        assert!(loom_view_next_event(view).is_null(), "but it is dropped");
+        loom_view_free(view);
+        assert_eq!(feeds.log.borrow().last().unwrap(), "unsubscribe 2");
     }
 }
 

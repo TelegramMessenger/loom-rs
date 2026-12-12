@@ -555,6 +555,7 @@ typedef struct LoomAnswer LoomAnswer;
 // Copies the value. Nothing answered is none.
 void loom_answer(LoomAnswer* answer, const LoomValue* value);
 
+// None of these may call the view; a call made from inside one fails.
 typedef struct LoomApp {
     void* context;
 
@@ -674,6 +675,7 @@ const LoomEvent* loom_view_next_event(LoomView* view);
 
 LoomStatus loom_view_set(LoomView* view, LoomString name, const LoomValue* value);
 LoomStatus loom_view_send(LoomView* view, LoomString event, const LoomValue* arguments, size_t count);
+// A value for a subscription that has ended is dropped.
 LoomStatus loom_view_deliver(LoomView* view, uint64_t subscription, const LoomValue* value);
 
 // `removed` rows at `first` became `added` ones. A row that moved is removed and added, and its key says it is the same.
