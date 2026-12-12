@@ -1,6 +1,7 @@
 //! Turns Loom source into a compiled page.
 
 mod error;
+pub mod features;
 mod lexer;
 mod parser;
 pub mod syntax;
