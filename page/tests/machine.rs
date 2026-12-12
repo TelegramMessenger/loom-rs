@@ -364,5 +364,6 @@ fn the_deepest_calls_fit_a_small_thread_stack() {
         );
         assert!(expected_work > vm::STEP_LIMIT);
     };
-    std::thread::Builder::new().stack_size(64 << 10).spawn(run).unwrap().join().unwrap();
+    let stack = if cfg!(debug_assertions) { 256 << 10 } else { 64 << 10 };
+    std::thread::Builder::new().stack_size(stack).spawn(run).unwrap().join().unwrap();
 }
