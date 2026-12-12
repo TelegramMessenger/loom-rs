@@ -1,0 +1,58 @@
+title "List"
+state chats = []
+state selected = -1
+state now = 1765540800
+
+func initials(name) {
+    let parts = split(name, " ")
+    return upper(substring(parts[0], 0, 1) + (count(parts) > 1 ? substring(parts[1], 0, 1) : ""))
+}
+
+func stamp(date) {
+    let age = now - date
+    return age < 60 ? "now" : age < 3600 ? "\(age / 60) min" : age < 86400 ? padStart(str(age / 3600 % 24), 2, "0") + ":" + padStart(str(age / 60 % 60), 2, "0") : "\(age / 86400) d"
+}
+
+on setup(part) {
+    chats = chats + map(range(part * 100, part * 100 + 100), i => [
+        id: i,
+        name: (i % 7 == 0 ? "Anna " : i % 7 == 1 ? "Boris " : i % 7 == 2 ? "Carla " : i % 7 == 3 ? "Dmitri " : i % 7 == 4 ? "Elena " : i % 7 == 5 ? "Farid " : "Gita ") + (i % 3 == 0 ? "Ivanova" : i % 3 == 1 ? "Lopez" : "Chen"),
+        text: i % 5 == 0 ? "Photo" : "See you at \(i % 12 + 1) tomorrow, and bring the \(i % 4 == 0 ? "slides" : "notes") please",
+        date: 1765540800 - i * 397,
+        unread: i % 9 == 0 ? 0 : i % 4 * 3,
+        muted: i % 6 == 0,
+        pinned: i < 3,
+        online: i % 2 == 1,
+        draft: i % 11 == 0 ? "half a thought" : ""
+    ])
+}
+
+on select(id) { selected = id }
+
+List {
+    for c in chats key c.id {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().frame(width: 54, height: 54).background(c.id % 7 == 0 ? "red" : c.id % 7 == 1 ? "orange" : c.id % 7 == 2 ? "violet" : c.id % 7 == 3 ? "green" : c.id % 7 == 4 ? "cyan" : c.id % 7 == 5 ? "blue" : "pink")
+                Text(initials(c.name)).fontSize(20).foreground(.white)
+            }
+            VStack(spacing: 2, align: .leading) {
+                HStack {
+                    Text(c.name).font(.headline).lineLimit(1)
+                    Spacer()
+                    Text(stamp(c.date)).foreground(.secondary)
+                }
+                HStack {
+                    Text(c.draft != "" ? "Draft: " + c.draft : count(c.text) > 40 ? substring(c.text, 0, 40) + "…" : c.text).foreground(c.draft != "" ? "red" : .secondary).lineLimit(2)
+                    Spacer()
+                    if c.unread > 0 {
+                        Text(c.unread > 99 ? "99+" : str(c.unread)).fontSize(12).padding(horizontal: 6, vertical: 2).background(c.muted ? .secondary : .accent).cornerRadius(10)
+                    }
+                }
+            }
+        }
+        .padding(horizontal: 10, vertical: 6)
+        .background(selected == c.id ? .accent : c.pinned ? .surface : "clear")
+        .onTap { selected = c.id }
+    }
+}

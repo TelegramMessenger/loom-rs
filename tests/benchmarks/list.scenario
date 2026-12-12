@@ -1,0 +1,22 @@
+page tests/benchmarks/list.loom
+check 235f12f315807a70
+send setup [0]
+send setup [1]
+send setup [2]
+send setup [3]
+send setup [4]
+send setup [5]
+send setup [6]
+send setup [7]
+send setup [8]
+send setup [9]
+runs 25
+measure
+send select [3]
+send select [17]
+send select [250]
+send select [999]
+send select [0]
+send select [42]
+send select [600]
+send select [5]

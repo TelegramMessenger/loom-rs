@@ -1,0 +1,25 @@
+title "Frames"
+import time
+state ms = 0 from time.frame()
+state ents = map(range(50), i => [x: i % 10 * 9.5, y: i / 10 * 11.0, vx: i % 3 - 1.0, vy: i % 5 * 0.5 - 1.0])
+state rocks = map(range(12), i => [x: i * 8.0, y: i % 4 * 13.0])
+state hits = 0
+state energy = 0.0
+
+on change(name) {
+    ents = map(ents, e => [
+        x: e.x + e.vx < 0 || e.x + e.vx > 100 ? e.x - e.vx : e.x + e.vx,
+        y: e.y + e.vy < 0 || e.y + e.vy > 60 ? e.y - e.vy : e.y + e.vy,
+        vx: e.x + e.vx < 0 || e.x + e.vx > 100 ? -e.vx : e.vx,
+        vy: e.y + e.vy < 0 || e.y + e.vy > 60 ? -e.vy : e.vy * 0.999 + 0.01
+    ])
+    hits = count(ents, e => any(rocks, r => (e.x - r.x) * (e.x - r.x) + (e.y - r.y) * (e.y - r.y) < 16))
+    energy = sum(ents, e => e.vx * e.vx + e.vy * e.vy) / 2
+}
+
+ZStack {
+    for e, i in ents {
+        Text("\(i)").frame(width: 4, height: 4).offset(x: e.x, y: e.y)
+    }
+    Text("\(hits) \(energy)")
+}

@@ -1,0 +1,6 @@
+title "Counter"
+state count = 0
+
+on add() { count += 1 }
+
+Text("\(count)")

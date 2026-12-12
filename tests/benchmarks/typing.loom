@@ -1,0 +1,18 @@
+title "Typing"
+state query = ""
+state people = map(range(1000), i => [
+    id: i,
+    name: ["Anna", "Boris", "Carla", "Dmitri", "Elena", "Farid", "Gita"][i % 7] + " " + ["Ivanova", "Lopez", "Chen"][i % 3] + " \(i)",
+    online: i % 2 == 1
+])
+
+VStack {
+    let found = filter(people, p => query == "" || contains(lower(p.name), lower(query)))
+    Text("\(count(found)) found")
+    for p in found key p.id {
+        HStack {
+            Text(p.name)
+            if p.online { Text("online") }
+        }
+    }
+}

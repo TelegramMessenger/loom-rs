@@ -1,0 +1,5 @@
+page tests/benchmarks/frames.loom
+check c4b5c914a95c7082
+runs 1000
+measure
+time 0.016666666666666666

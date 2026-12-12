@@ -1,0 +1,16 @@
+page tests/benchmarks/typing.loom
+check 7c1e9d478a1d034f
+runs 10
+measure
+set query "c"
+set query "ch"
+set query "che"
+set query "chen"
+set query "chen 1"
+set query "chen 12"
+set query "chen 1"
+set query "chen"
+set query "e"
+set query "el"
+set query "ele"
+set query ""

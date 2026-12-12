@@ -1,0 +1,12 @@
+title "Debounce"
+state saved = 0
+state last = -1
+
+on type(k) {
+    debounce("key \(k % 200)", 0.3) {
+        saved += 1
+        last = k
+    }
+}
+
+Text("\(saved) \(last)")

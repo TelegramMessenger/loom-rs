@@ -1,0 +1,13 @@
+title "Feed"
+import api
+state rows = [] from api.feed("chats")
+
+VStack {
+    for r in rows key r.id {
+        HStack {
+            Text(r.title)
+            if r.unread > 0 { Text("\(r.unread)") }
+            Text(r.text)
+        }
+    }
+}
