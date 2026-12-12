@@ -19,6 +19,7 @@ pub struct Handle {
     app: LoomApp,
     functions: Box<[u32]>,
     event: LoomEvent,
+    update: LoomUpdate,
     storage: Storage,
     _logic: Arc<Logic>,
 }
@@ -99,6 +100,25 @@ pub unsafe fn arguments(values: *const LoomValue, count: usize) -> Option<Vec<Va
     values.iter().map(|v| unsafe { value(v, &mut nodes, 1) }).collect()
 }
 
+fn empty_update() -> LoomUpdate {
+    LoomUpdate {
+        items: core::ptr::null(),
+        item_count: 0,
+        changes: core::ptr::null(),
+        change_count: 0,
+        removed: core::ptr::null(),
+        removed_count: 0,
+        spoken: core::ptr::null(),
+        spoken_count: 0,
+        next: f64::INFINITY,
+        moving_until: f64::NEG_INFINITY,
+        cursor: LOOM_CURSOR_ARROW,
+        focused: 0,
+        tooltip_item: 0,
+        tooltip: LoomString { data: "".as_ptr().cast(), size: 0 },
+    }
+}
+
 fn empty_event() -> LoomEvent {
     LoomEvent {
         kind: LOOM_EVENT_NAMED,
@@ -145,6 +165,7 @@ impl Handle {
             app: LoomApp { functions: core::ptr::null(), function_count: 0, ..*app },
             functions: functions.into(),
             event: empty_event(),
+            update: empty_update(),
             storage: Storage::default(),
             _logic: logic,
         })
@@ -160,6 +181,13 @@ impl Handle {
 
     pub fn needs_update(&self) -> bool {
         self.view.needs_update()
+    }
+
+    pub fn update(&mut self, now: f64) -> *const LoomUpdate {
+        self.view.update(now);
+        self.view.take_animation();
+        self.update = LoomUpdate { next: self.view.next(), moving_until: f64::NEG_INFINITY, ..empty_update() };
+        &self.update
     }
 
     pub fn send(&mut self, name: &str, args: &[Value]) {

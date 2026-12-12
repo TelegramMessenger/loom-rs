@@ -13,7 +13,8 @@ const LIBRARY: &str = r#"{"name": "app", "functions": [
 
 const PAGE: &str = "title \"View\"\nimport app\nstate count = 0\nstate name = \"\"\n\
 on add(n) {\n    count += n\n    app.ping(count)\n    emit(\"added\", count, \"x\")\n}\n\
-on quiet() { count = count }\nText(\"\\(count) \\(name)\")\n";
+on quiet() { count = count }\non later() { debounce(\"later\", 0.5) { emit(\"done\", count) } }\n\
+Text(\"\\(count) \\(name)\")\n";
 
 fn text(s: &str) -> LoomString {
     LoomString { data: s.as_ptr().cast(), size: s.len() }
@@ -95,6 +96,44 @@ fn sends_sets_and_queues_events() {
         assert_eq!(loom_view_set(view, text("missing"), &int(3)), LOOM_BAD_CALL);
         let deep = LoomValue { kind: 99, as_: LoomValueAs { integer: 0 } };
         assert_eq!(loom_view_send(view, text("add"), &deep, 1), LOOM_BAD_CALL);
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn runs_timers_when_the_app_says_the_time() {
+    let page = page();
+    let woken = Cell::new(0);
+    let functions = [text("app.ping")];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_update(view, 100.0, &mut update), LOOM_OK, "{}", error());
+        assert_eq!((*update).next, f64::INFINITY);
+
+        assert_eq!(loom_view_send(view, text("later"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(woken.get(), 1, "the page has something to do at 100.5");
+        assert_eq!(loom_view_update(view, 100.25, &mut update), LOOM_OK);
+        assert_eq!((*update).next, 100.5);
+        assert!(loom_view_next_event(view).is_null());
+
+        assert_eq!(loom_view_send(view, text("later"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(woken.get(), 1, "the app updates at 100.5 anyway, and learns the debounce moved");
+        assert_eq!(loom_view_update(view, 100.5, &mut update), LOOM_OK);
+        assert_eq!((*update).next, 100.75);
+        assert!(loom_view_next_event(view).is_null());
+        assert_eq!(loom_view_update(view, 90.0, &mut update), LOOM_OK, "an earlier time is taken as the last one");
+        assert!(loom_view_next_event(view).is_null());
+
+        assert_eq!(loom_view_update(view, 101.0, &mut update), LOOM_OK);
+        assert_eq!((*update).next, f64::INFINITY);
+        let done = &*loom_view_next_event(view);
+        assert_eq!(string(done.name), "done");
+        assert_eq!(loom_view_update(view, f64::NAN, &mut update), LOOM_BAD_CALL);
+        assert!(update.is_null());
         loom_view_free(view);
     }
 }

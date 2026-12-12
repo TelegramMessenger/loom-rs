@@ -644,7 +644,7 @@ LoomStatus loom_view_resize(LoomView* view, double width, double height, double 
 // Another version of the same page, keeping what it remembers.
 LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 
-// Runs the page up to `now`, which never goes back, and lays it out.
+// Runs the page up to `now`, in seconds since 1970 in UTC, which never goes back, and lays it out.
 LoomStatus loom_view_update(LoomView* view, double now, const LoomUpdate** update);
 
 typedef uint32_t LoomEventKind;

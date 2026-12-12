@@ -173,15 +173,20 @@ pub extern "C" fn loom_view_reload(_view: *mut LoomView, _page: *mut LoomPage) -
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_view_update(
-    _view: *mut LoomView,
-    _now: f64,
-    update: *mut *const LoomUpdate,
-) -> LoomStatus {
-    if !update.is_null() {
-        unsafe { *update = ptr::null() };
+pub unsafe extern "C" fn loom_view_update(view: *mut LoomView, now: f64, update: *mut *const LoomUpdate) -> LoomStatus {
+    if update.is_null() {
+        return fail("no place for the update");
     }
-    fail(NOT_YET)
+    unsafe { *update = ptr::null() };
+    let handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    if !now.is_finite() {
+        return fail("now isn't a finite number");
+    }
+    unsafe { *update = handle.update(now) };
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]
