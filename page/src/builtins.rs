@@ -54,11 +54,11 @@ fn clusters(text: &str) -> Vec<&str> {
     text::clusters(text).into_iter().map(|(s, e)| &text[s as usize..e as usize]).collect()
 }
 
-fn upper(text: &str) -> String {
+pub(crate) fn upper(text: &str) -> String {
     text.chars().flat_map(char::to_uppercase).collect()
 }
 
-fn lower(text: &str) -> String {
+pub(crate) fn lower(text: &str) -> String {
     text.chars().flat_map(char::to_lowercase).collect()
 }
 

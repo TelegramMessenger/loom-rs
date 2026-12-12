@@ -672,8 +672,8 @@ pub fn field(base: &Value, name: &str) -> Value {
                 }
             }
             "isEmpty" => Value::Bool(s.is_empty()),
-            "upper" => string(s.to_uppercase()),
-            "lower" => string(s.to_lowercase()),
+            "upper" => string(builtins::upper(s)),
+            "lower" => string(builtins::lower(s)),
             _ => Value::Null,
         },
         _ => Value::Null,
@@ -977,5 +977,11 @@ mod tests {
             Instr::Call(Builtin::Count, 1),
         ]);
         assert_eq!(value, Value::Int(2));
+    }
+
+    #[test]
+    fn members_map_case_per_character() {
+        assert_eq!(field(&Value::string("ΟΔΟΣ ΣΑΣ"), "lower"), Value::string("οδοσ σασ"));
+        assert_eq!(field(&Value::string("straße ﬁ"), "upper"), Value::string("STRASSE FI"));
     }
 }
