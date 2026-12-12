@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -11,9 +12,10 @@ use loom_page::host::Host;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Value, json};
 
-const RUN: [&str; 16] = [
+const RUN: [&str; 17] = [
     "actions",
     "await",
+    "call",
     "corpus-recipes-media.recipe",
     "corpus-tabbed_emoji",
     "corpus-tabbed_gifs",
@@ -140,13 +142,21 @@ struct Script {
     prelude: Option<String>,
     check: Option<String>,
     runs: usize,
+    returns: HashMap<String, Value>,
     setup: Vec<Step>,
     measured: Vec<Step>,
 }
 
 fn script(path: &Path) -> Script {
-    let mut script =
-        Script { page: String::new(), prelude: None, check: None, runs: 1, setup: vec![], measured: vec![] };
+    let mut script = Script {
+        page: String::new(),
+        prelude: None,
+        check: None,
+        runs: 1,
+        returns: HashMap::new(),
+        setup: vec![],
+        measured: vec![],
+    };
     let mut measuring = false;
     for line in fs::read_to_string(path).unwrap().lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
@@ -162,7 +172,7 @@ fn script(path: &Path) -> Script {
             "check" => script.check = Some(name),
             "runs" => script.runs = name.parse().unwrap(),
             "measure" => measuring = true,
-            "returns" => {}
+            "returns" => _ = script.returns.insert(name, json::parse(rest).expect(line)),
             _ => {
                 let value = if rest.is_empty() { Value::Null } else { json::parse(rest).expect(line) };
                 let step = Step { line: line.to_string(), verb: verb.to_string(), name, value };
@@ -185,6 +195,7 @@ struct Calls {
 struct Recorder {
     calls: Rc<RefCell<Calls>>,
     names: Vec<String>,
+    returns: HashMap<String, Value>,
 }
 
 impl Host for Recorder {
@@ -204,6 +215,16 @@ impl Host for Recorder {
             calls.log.push(line);
         }
     }
+
+    fn call(&mut self, function: u32, _: &[Value]) -> Value {
+        self.returns.get(&self.names[function as usize]).cloned().unwrap_or_default()
+    }
+
+    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
+        None
+    }
+
+    fn language(&mut self) {}
 }
 
 struct Run {
@@ -220,9 +241,9 @@ impl Run {
         let options = Options { prelude: prelude.as_ref(), libraries, resolver: None, source_id: None, lints: false };
         let document: Document = compile(&source, &options).unwrap().document;
         let names = document.functions.iter().map(|f| f.to_string()).collect();
-        let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
         let calls = Rc::new(RefCell::new(Calls::default()));
-        view.set_host(Box::new(Recorder { calls: calls.clone(), names }));
+        let recorder = Recorder { calls: calls.clone(), names, returns: script.returns.clone() };
+        let view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(recorder));
         Run { view, now: START, calls }
     }
 

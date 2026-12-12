@@ -10,8 +10,48 @@ use loom_engine::*;
 const LIBRARY: &str = r#"{"name": "app", "functions": [
     {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
     {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"},
-    {"name": "app.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "x"}
+    {"name": "app.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "x"},
+    {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"}
 ]}"#;
+
+const WORDS: &str = "title \"Words\"\nimport app\nstate n = 1\n\
+on look() { emit(\"seen\", app.lookup(n)) }\n\
+VStack {\n    Text(l10n(\"hi %@\", n))\n    Text(\"\\(app.lookup(n))\")\n    Text(l10n(\"hi %@\", n))\n}\n";
+
+#[repr(C)]
+#[derive(Default)]
+struct Words {
+    woken: Cell<u32>,
+    calls: Cell<u32>,
+    strings: std::cell::RefCell<Vec<String>>,
+}
+
+unsafe extern "C" fn lookup(
+    context: *mut c_void,
+    function: u32,
+    arguments: *const LoomValue,
+    count: usize,
+    answer: *mut LoomAnswer,
+) {
+    let words = unsafe { &*context.cast::<Words>() };
+    words.calls.set(words.calls.get() + 1);
+    assert_eq!((function, count), (0, 1));
+    unsafe { loom_answer(answer, &int((*arguments).as_.integer * 10)) };
+}
+
+unsafe extern "C" fn translate(
+    context: *mut c_void,
+    key: LoomString,
+    arguments: *const LoomValue,
+    count: usize,
+    answer: *mut LoomAnswer,
+) {
+    let words = unsafe { &*context.cast::<Words>() };
+    let n = unsafe { core::slice::from_raw_parts(arguments, count)[0].as_.integer };
+    words.strings.borrow_mut().push(format!("{} {n}", unsafe { string(key) }));
+    let hej = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("hej") } };
+    unsafe { loom_answer(answer, &hej) };
+}
 
 const FETCH: &str = "title \"Fetch\"\nimport app\n\
 on first() {\n    let v = await race(app.fetch(1), app.fetch(2))\n    emit(\"got\", v)\n}\nText(\"x\")\n";
@@ -250,6 +290,40 @@ fn waits_for_the_app_s_answers() {
         assert!(loom_view_next_event(view).is_null(), "but it is dropped");
         let deep = LoomValue { kind: 99, as_: LoomValueAs { integer: 0 } };
         assert_eq!(loom_view_answer(view, one.call, &deep, true), LOOM_BAD_CALL);
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn asks_the_app_for_values_and_strings() {
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(text(WORDS), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let words = Words::default();
+    let functions = [text("app.lookup")];
+    let app = LoomApp {
+        context: ptr::from_ref(&words).cast_mut().cast(),
+        call: Some(lookup),
+        string: Some(translate),
+        ..app(&words.woken, &functions)
+    };
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(*words.strings.borrow(), ["hi %@ 1"], "the same key and arguments are asked once");
+        assert_eq!(words.calls.get(), 1);
+
+        assert_eq!(loom_view_send(view, text("look"), ptr::null(), 0), LOOM_OK);
+        let seen = &*loom_view_next_event(view);
+        assert_eq!((string(seen.name), (*seen.arguments).as_.integer), ("seen".to_string(), 10));
+
+        assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK);
+        let woken = words.woken.get();
+        assert_eq!(loom_view_language(view), LOOM_OK, "{}", error());
+        assert_eq!(words.woken.get(), woken + 1);
+        assert_eq!(loom_view_update(view, 2.0, &mut update), LOOM_OK);
+        assert_eq!(*words.strings.borrow(), ["hi %@ 1", "hi %@ 1"]);
         loom_view_free(view);
     }
 }

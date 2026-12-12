@@ -166,8 +166,20 @@ pub extern "C" fn loom_view_theme(_view: *mut LoomView, _theme: *const LoomTheme
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_language(_view: *mut LoomView) -> LoomStatus {
-    fail(NOT_YET)
+pub unsafe extern "C" fn loom_view_language(view: *mut LoomView) -> LoomStatus {
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let quiet = !handle.needs_update();
+    handle.language();
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]

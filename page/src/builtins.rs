@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use crate::host::Host;
 use crate::vm::{self, COLLECTION_LIMIT, STRING_LIMIT, binary, compare, equal, field, string, to_int};
 use crate::{BinaryOp, Builtin, ColorRef, Value, standard, text};
 
@@ -171,6 +172,31 @@ fn precedes_ascii(lhs: &str, rhs: &str, upper_case: bool) -> bool {
 
 fn ordered(a: &Value, b: &Value) -> std::cmp::Ordering {
     compare(a, b).unwrap_or(0).cmp(&0)
+}
+
+pub(crate) fn ask(host: &mut dyn Host, f: Builtin, args: &[Value]) -> Value {
+    let answer = match f {
+        Builtin::L10n => match args.split_first() {
+            Some((key, rest)) => host.string(&key.text(), rest),
+            None => None,
+        },
+        Builtin::L10nPlural => match (args.first().and_then(Value::as_str), args.get(1).and_then(Value::as_int)) {
+            (Some(key), Some(count)) => {
+                let key = if key.ends_with("_other") { Cow::Borrowed(key) } else { Cow::Owned(format!("{key}_other")) };
+                let mut values = Vec::with_capacity(args.len() - 1);
+                values.push(Value::Int(count));
+                values.extend_from_slice(&args[2..]);
+                host.string(&key, &values)
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    match answer {
+        Some(text) if text.len() <= STRING_LIMIT => Value::String(text),
+        Some(_) => Value::Null,
+        None => call(f, args),
+    }
 }
 
 pub fn call(f: Builtin, args: &[Value]) -> Value {

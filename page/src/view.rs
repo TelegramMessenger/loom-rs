@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
-use crate::host::Host;
-use crate::items::{Cx, Items, NO_ITEM, Plans, slot_bit};
+use crate::host::{Host, NoHost};
+use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, slot_bit};
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::machine::{Machine, Program};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
@@ -70,6 +70,7 @@ pub struct View {
     subscribed: u64,
     awaits: Awaits,
     cancelled: Vec<Call>,
+    relabel: bool,
 }
 
 impl Drop for View {
@@ -208,9 +209,14 @@ impl State<'_> {
 
 impl View {
     pub fn new(logic: Arc<Logic>, document: Document) -> View {
+        View::with_host(logic, document, Box::new(NoHost))
+    }
+
+    pub fn with_host(logic: Arc<Logic>, document: Document, host: Box<dyn Host>) -> View {
         let slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
         let mut machine = Machine::new(&logic.program);
         machine.allow(APP_EXPRESSION_STEPS);
+        machine.set_host(host);
         let names = logic.handlers.names.iter().map(|n| Rc::from(&**n)).collect();
         let mut view = View {
             dirty: vec![false; slots.len()],
@@ -233,6 +239,7 @@ impl View {
             subscribed: 0,
             awaits: Awaits::default(),
             cancelled: Vec::new(),
+            relabel: false,
             logic,
             document,
         };
@@ -340,10 +347,6 @@ impl View {
         self.events.pop_front()
     }
 
-    pub fn set_host(&mut self, host: Box<dyn Host>) {
-        self.machine.set_host(host);
-    }
-
     pub fn deliver(&mut self, subscription: u64, value: Value) -> bool {
         let Some(source) = self.subscriptions.iter().position(|s| s.id == subscription && subscription != 0) else {
             return false;
@@ -353,7 +356,12 @@ impl View {
     }
 
     pub fn needs_update(&self) -> bool {
-        !self.changed.is_empty() || self.clock.next() < self.reported
+        !self.changed.is_empty() || self.relabel || self.clock.next() < self.reported
+    }
+
+    pub fn language(&mut self) {
+        self.machine.host().language();
+        self.relabel = true;
     }
 
     pub fn next(&self) -> f64 {
@@ -391,7 +399,7 @@ impl View {
         self.clock.now = now;
         self.refresh();
         self.reported = self.clock.next();
-        let mut mask = 0;
+        let mut mask = if mem::take(&mut self.relabel) { ENVIRONMENT } else { 0 };
         for &s in &self.changed {
             self.dirty[s as usize] = false;
             mask |= slot_bit(s as usize);

@@ -113,6 +113,8 @@ enum Op {
     ReturnIfFalse { cond: Src, src: Src },
     Call1 { f: Builtin, dst: u16, src: Src },
     Call { f: Builtin, first: u16, count: u8 },
+    Ask { f: Builtin, first: u16, count: u8 },
+    Host { function: u32, first: u16, count: u8 },
     Concat { first: u16, count: u16 },
     MakeList { first: u16, count: u16 },
     MakeRecord { first: u16, site: u32 },
@@ -796,6 +798,13 @@ impl Lowering<'_, '_> {
                     self.push_reg(dst);
                 }
             }
+            Instr::Call(f, argc) if f.needs_environment() => {
+                let n = (*argc as usize).min(self.sym.len());
+                let first = self.materialize_top(n);
+                self.sym.truncate(self.sym.len() - n);
+                self.push(Op::Ask { f: *f, first, count: n as u8 });
+                self.push_reg(first);
+            }
             Instr::Call(f, argc) => {
                 let n = (*argc as usize).min(self.sym.len());
                 if n == 1 {
@@ -809,6 +818,13 @@ impl Lowering<'_, '_> {
                     self.push(Op::Call { f: *f, first, count: n as u8 });
                     self.push_reg(first);
                 }
+            }
+            Instr::Host(function, argc) if *function >= 0 => {
+                let n = (*argc as usize).min(self.sym.len());
+                let first = self.materialize_top(n);
+                self.sym.truncate(self.sym.len() - n);
+                self.push(Op::Host { function: *function as u32, first, count: n as u8 });
+                self.push_reg(first);
             }
             Instr::Host(_, argc) => {
                 self.settle();
@@ -973,7 +989,9 @@ fn highest(op: &Op, program: &Program) -> usize {
         | Op::Ne { dst, a, b } => (*dst as usize).max(reg(a)).max(reg(b)),
         Op::JumpIfFalse { cond, .. } => reg(cond),
         Op::ReturnIfFalse { cond, src } => reg(cond).max(reg(src)),
-        Op::Call { first, count, .. } => *first as usize + *count as usize,
+        Op::Call { first, count, .. } | Op::Ask { first, count, .. } | Op::Host { first, count, .. } => {
+            *first as usize + *count as usize
+        }
         Op::Concat { first, count, .. } | Op::MakeList { first, count, .. } => *first as usize + *count as usize,
         Op::MakeRecord { first, site, .. } => *first as usize + program.records[*site as usize].count as usize,
         Op::Apply { first, .. } => *first as usize,
@@ -1423,6 +1441,7 @@ fn exec(
     fp: usize,
     mut each: Option<&mut Iteration>,
     out: &mut Value,
+    host: &mut dyn Host,
 ) -> Exit {
     let ops = &*code.ops;
     let mut pc = *at_pc;
@@ -1676,6 +1695,23 @@ fn exec(
                 put(&mut regs[first], v);
                 check!();
             }
+            Op::Ask { f, first, count } => {
+                let first = first as usize;
+                let args = &regs[first..first + count as usize];
+                steps += builtins::cost(f, args);
+                let v = if steps - i64::from(code.after[code.origin[pc] as usize]) > STEP_LIMIT {
+                    Value::Null
+                } else {
+                    builtins::ask(host, f, args)
+                };
+                put(&mut regs[first], v);
+                check!();
+            }
+            Op::Host { function, first, count } => {
+                let first = first as usize;
+                let v = vm::admitted(host.call(function, &regs[first..first + count as usize]));
+                put(&mut regs[first], v);
+            }
             Op::Concat { first, count } => {
                 let first = first as usize;
                 let v = concat(&regs[first..first + count as usize], &mut caches.text, &mut steps);
@@ -1771,20 +1807,29 @@ impl Machine {
                 *work += steps - start;
                 value
             }
-            _ => vm::eval_allowing(&exprs[index], slots, locals, exprs, work, &mut self.stack, self.allowance),
+            _ => vm::eval_allowing(
+                &exprs[index],
+                slots,
+                locals,
+                exprs,
+                work,
+                &mut self.stack,
+                self.allowance,
+                &mut *self.host,
+            ),
         }
     }
 
     fn run(&mut self, program: &Program, entry: u32, slots: &[Value], locals: &[Value], start: i64) -> (Value, i64) {
         let code = program.code(entry);
-        let Machine { registers: regs, constants, caches, .. } = self;
+        let Machine { registers: regs, constants, caches, host, .. } = self;
         let size = code.registers;
         if regs.len() < size {
             regs.resize(size, Value::Null);
         }
         let cx = Context { program, constants, slots, locals };
         let (mut pc, mut steps, mut limit, mut out) = (0, start, i64::MAX, Value::Null);
-        match exec(&cx, code, &mut pc, regs, &mut steps, &mut limit, caches, 0, None, &mut out) {
+        match exec(&cx, code, &mut pc, regs, &mut steps, &mut limit, caches, 0, None, &mut out, &mut **host) {
             Exit::Return => {
                 for r in &mut regs[..size] {
                     *r = Value::Null;
@@ -1804,7 +1849,7 @@ impl Machine {
         locals: &[Value],
         (mut pc, mut steps, mut limit): (usize, i64, i64),
     ) -> (Value, i64) {
-        let Machine { registers: regs, constants, caches, callers, spare, nothing, .. } = self;
+        let Machine { registers: regs, constants, caches, callers, spare, nothing, host, .. } = self;
         let cx = Context { program, constants, slots, locals };
         let mut id = entry;
         let mut code = program.code(id);
@@ -1826,9 +1871,19 @@ impl Machine {
                     };
                 }
                 let each = callers.last_mut().and_then(|c| c.each.as_deref_mut());
-                if let Exit::Return =
-                    exec(&cx, code, &mut pc, &mut regs[fp..], &mut steps, &mut limit, caches, fp, each, &mut out)
-                {
+                if let Exit::Return = exec(
+                    &cx,
+                    code,
+                    &mut pc,
+                    &mut regs[fp..],
+                    &mut steps,
+                    &mut limit,
+                    caches,
+                    fp,
+                    each,
+                    &mut out,
+                    &mut **host,
+                ) {
                     break 'exec mem::take(&mut out);
                 }
                 match code.ops[pc] {

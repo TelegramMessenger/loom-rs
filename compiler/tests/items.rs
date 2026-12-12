@@ -282,7 +282,11 @@ fn play(view: &mut View, random: &mut Random, now: &mut f64, calls: &mut Vec<u64
     let document = view.document();
     let slots = document.state.len();
     let handlers: Vec<(String, usize)> = document.handlers.iter().map(|h| (h.name.to_string(), h.parameters)).collect();
-    match random.below(7) {
+    match random.below(8) {
+        7 => {
+            view.language();
+            "language".to_string()
+        }
         6 if !calls.is_empty() => {
             let call = calls.swap_remove(random.below(calls.len()));
             let answer = value(random, 2);

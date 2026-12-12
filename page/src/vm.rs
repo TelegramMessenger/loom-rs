@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use crate::builtins;
+use crate::host::{Host, NoHost};
 use crate::{BinaryOp, EachOp, Expr, Instr, Record, Shape, UnaryOp, Value, limits, text};
 
 pub const STACK_LIMIT: usize = 256;
@@ -121,9 +122,10 @@ pub fn eval_in(
     work: &mut i64,
     stack: &mut Vec<Value>,
 ) -> Value {
-    eval_allowing(expr, slots, locals, program, work, stack, STEP_LIMIT)
+    eval_allowing(expr, slots, locals, program, work, stack, STEP_LIMIT, &mut NoHost)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn eval_allowing(
     expr: &Expr,
     slots: &[Value],
@@ -132,11 +134,12 @@ pub fn eval_allowing(
     work: &mut i64,
     stack: &mut Vec<Value>,
     allowance: i64,
+    host: &mut dyn Host,
 ) -> Value {
     let start = STEP_LIMIT - allowance.max(STEP_LIMIT);
     let mut steps = start;
     stack.clear();
-    let value = execute(expr, slots, Locals::Entry(locals), program, &mut steps, stack);
+    let value = execute(expr, slots, Locals::Entry(locals), program, &mut steps, stack, host);
     *work += steps - start;
     value
 }
@@ -260,13 +263,14 @@ fn execute<'a>(
     program: &'a [Expr],
     steps: &mut i64,
     stack: &mut Vec<Value>,
+    host: &mut dyn Host,
 ) -> Value {
     let mut callers: Vec<Activation<'a>> = Vec::new();
     let mut started = start(expr, slots, locals, 0, steps, stack);
     loop {
         let mut value = match started {
             Started::Value(v) => v,
-            Started::Running(mut act) => match advance(&mut act, slots, program, steps, stack) {
+            Started::Running(mut act) => match advance(&mut act, slots, program, steps, stack, host) {
                 Exit::Return(v) => {
                     stack.truncate(act.entry);
                     v
@@ -356,6 +360,7 @@ fn advance<'a>(
     program: &'a [Expr],
     steps: &mut i64,
     stack: &mut Vec<Value>,
+    host: &mut dyn Host,
 ) -> Exit<'a> {
     let code = &act.expr.code;
     let depth = act.depth;
@@ -440,14 +445,22 @@ fn advance<'a>(
                 let n = (*argc as usize).min(stack.len() - bottom);
                 let at = stack.len() - n;
                 *steps += builtins::cost(*f, &stack[at..]);
-                let r = if *steps > STEP_LIMIT { Value::Null } else { builtins::call(*f, &stack[at..]) };
+                let r = if *steps > STEP_LIMIT {
+                    Value::Null
+                } else if f.needs_environment() {
+                    builtins::ask(host, *f, &stack[at..])
+                } else {
+                    builtins::call(*f, &stack[at..])
+                };
                 stack.truncate(at);
                 stack.push(r);
             }
-            Instr::Host(_, argc) => {
+            Instr::Host(f, argc) => {
                 let n = (*argc as usize).min(stack.len() - bottom);
-                stack.truncate(stack.len() - n);
-                stack.push(Value::Null);
+                let at = stack.len() - n;
+                let r = if *f < 0 { Value::Null } else { admitted(host.call(*f as u32, &stack[at..])) };
+                stack.truncate(at);
+                stack.push(r);
             }
             Instr::Apply(f, argc) => {
                 let n = (*argc as usize).min(stack.len() - bottom);

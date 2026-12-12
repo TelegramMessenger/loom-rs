@@ -568,14 +568,15 @@ typedef struct LoomApp {
     // False when the app has no wish.
     bool (*measure)(void* context, const LoomMeasure* what, LoomPoint* size);
 
-    // `function` is an index into `functions`.
+    // `function` is an index into `functions`. Asked whenever the page needs the value, so it should be quick.
     void (*call)(void* context, uint32_t function, const LoomValue* arguments, size_t count, LoomAnswer* answer);
     // The page wants a value and every later one. The app may answer with the first, and delivers the rest.
     void (*subscribe)(void* context, uint64_t subscription, uint32_t function, const LoomValue* arguments, size_t count, LoomAnswer* answer);
     void (*unsubscribe)(void* context, uint64_t subscription);
     // Answered with items, a row each.
     void (*read_rows)(void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer);
-    // A string of the app's, in the user's language. Asked once for each key and arguments, until loom_view_language.
+    // A string of the app's, in the user's language, with the arguments filled in. Asked once for each key and
+    // arguments, until loom_view_language. With no answer, the key is the string, with the arguments put in its %@.
     void (*string)(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer);
 
     // The view needs an update on the next frame.

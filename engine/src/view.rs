@@ -1,5 +1,7 @@
+use core::fmt::Write;
 use core::ptr;
 use std::cell::{Cell, UnsafeCell};
+use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -70,10 +72,41 @@ pub struct Answer {
     pub value: Option<Value>,
 }
 
+const STRINGS: usize = 4096;
+
 struct AppHost {
     app: LoomApp,
     functions: Box<[u32]>,
     storage: Storage,
+    strings: HashMap<Box<str>, Option<Rc<str>>>,
+    key: String,
+}
+
+fn write_key(out: &mut String, v: &Value) {
+    match v {
+        Value::Null => out.push('n'),
+        Value::Bool(b) => out.push(if *b { 't' } else { 'f' }),
+        Value::Int(i) => _ = write!(out, "i{i};"),
+        Value::Double(d) => _ = write!(out, "d{};", d.to_bits()),
+        Value::String(s) => {
+            _ = write!(out, "s{}:", s.len());
+            out.push_str(s);
+        }
+        Value::List(list) => {
+            _ = write!(out, "l{}:", list.len());
+            for x in list.iter() {
+                write_key(out, x);
+            }
+        }
+        Value::Record(record) => {
+            _ = write!(out, "r{}:", record.len());
+            for (k, x) in record.iter() {
+                _ = write!(out, "{}:", k.len());
+                out.push_str(k);
+                write_key(out, x);
+            }
+        }
+    }
 }
 
 impl AppHost {
@@ -103,6 +136,48 @@ impl Host for AppHost {
         if let Some(unsubscribe) = self.app.unsubscribe {
             unsafe { unsubscribe(self.app.context, subscription) };
         }
+    }
+
+    fn call(&mut self, function: u32, args: &[Value]) -> Value {
+        let (Some(to), Some(call)) = (self.function(function), self.app.call) else { return Value::Null };
+        let values = self.arguments(args);
+        let mut answer = Answer { value: None };
+        let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
+        unsafe { call(self.app.context, to, values.as_ptr(), values.len(), out) };
+        self.storage.clear();
+        answer.value.unwrap_or_default()
+    }
+
+    fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>> {
+        let ask = self.app.string?;
+        self.key.clear();
+        _ = write!(self.key, "{}:", key.len());
+        self.key.push_str(key);
+        for a in args {
+            write_key(&mut self.key, a);
+        }
+        if let Some(found) = self.strings.get(self.key.as_str()) {
+            return found.clone();
+        }
+        let values = self.arguments(args);
+        let name = self.storage.string(key);
+        let mut answer = Answer { value: None };
+        let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
+        unsafe { ask(self.app.context, name, values.as_ptr(), values.len(), out) };
+        self.storage.clear();
+        let text = match answer.value {
+            Some(Value::String(s)) => Some(s),
+            _ => None,
+        };
+        if self.strings.len() >= STRINGS {
+            self.strings.clear();
+        }
+        self.strings.insert(self.key.as_str().into(), text.clone());
+        text
+    }
+
+    fn language(&mut self) {
+        self.strings.clear();
     }
 }
 
@@ -254,8 +329,14 @@ impl Handle {
         let logic = page.logic();
         let app = LoomApp { functions: core::ptr::null(), function_count: 0, ..*app };
         let functions: Box<[u32]> = functions.into();
-        let mut view = View::new(logic.clone(), document);
-        view.set_host(Box::new(AppHost { app, functions: functions.clone(), storage: Storage::default() }));
+        let host = AppHost {
+            app,
+            functions: functions.clone(),
+            storage: Storage::default(),
+            strings: HashMap::new(),
+            key: String::new(),
+        };
+        let view = View::with_host(logic.clone(), document, Box::new(host));
         Ok(Handle {
             view,
             app,
@@ -284,6 +365,10 @@ impl Handle {
 
     pub fn answer(&mut self, call: u64, result: Result<Value, Value>) {
         self.view.answer(call, result);
+    }
+
+    pub fn language(&mut self) {
+        self.view.language();
     }
 
     pub fn deliver(&mut self, subscription: u64, value: Value) {

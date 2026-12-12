@@ -3,7 +3,7 @@ use std::mem;
 
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
-use crate::{Document, NodeKind, PropKey, PropValue, Value};
+use crate::{Document, Expr, Instr, NodeKind, PropKey, PropValue, Value};
 
 pub const NO_ITEM: u32 = u32::MAX;
 const NONE: u32 = u32::MAX;
@@ -16,6 +16,41 @@ pub const CHILDREN: u8 = 4;
 
 pub fn slot_bit(slot: usize) -> u64 {
     1 << slot.min(63)
+}
+
+pub const ENVIRONMENT: u64 = 1 << 63;
+
+fn asking(exprs: &[Expr]) -> Vec<bool> {
+    let mut callers = vec![Vec::new(); exprs.len()];
+    for (x, e) in exprs.iter().enumerate() {
+        for i in &e.code {
+            if let Instr::Apply(f, _) | Instr::Each(_, f, _) = i
+                && let Some(f) = usize::try_from(*f).ok().filter(|&f| f < exprs.len())
+            {
+                callers[f].push(x);
+            }
+        }
+    }
+    let mut asks: Vec<bool> = exprs
+        .iter()
+        .map(|e| {
+            e.code.iter().any(|i| match i {
+                Instr::Host(..) => true,
+                Instr::Call(b, _) => b.needs_environment(),
+                _ => false,
+            })
+        })
+        .collect();
+    let mut queue: Vec<usize> = (0..exprs.len()).filter(|&x| asks[x]).collect();
+    while let Some(f) = queue.pop() {
+        for &x in &callers[f] {
+            if !asks[x] {
+                asks[x] = true;
+                queue.push(x);
+            }
+        }
+    }
+    asks
 }
 
 fn same(old: &Value, new: &Value) -> bool {
@@ -65,7 +100,11 @@ pub struct Plans {
 impl Plans {
     pub fn prepare(document: &Document) -> Plans {
         let exprs = &document.exprs;
-        let mask = |x: i32| exprs[x as usize].deps().iter().fold(0, |m, &s| m | slot_bit(s));
+        let asks = asking(exprs);
+        let mask = |x: i32| {
+            let own = if asks[x as usize] { ENVIRONMENT } else { 0 };
+            exprs[x as usize].deps().iter().fold(own, |m, &s| m | slot_bit(s))
+        };
         let mut nodes = vec![Plan::default(); document.nodes.len()];
         let mut props = Vec::new();
         for (n, node) in document.nodes.iter().enumerate() {

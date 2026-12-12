@@ -1,0 +1,6 @@
+page tests/runtime/pages/call.loom
+returns api.lookup {"name": "found", "size": 2}
+send look
+send rename ["b"]
+send many [3]
+send look
