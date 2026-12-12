@@ -36,6 +36,10 @@ func outcome(_ source: String) -> String {
 }
 
 var arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "--standard" {
+    try! ManifestOut.write(LoomLibraries.standard, to: arguments[1])
+    exit(0)
+}
 let folder = arguments.removeFirst()
 while arguments.first == "--library" {
     libraries.declare(try! Manifest.load(arguments[1]))

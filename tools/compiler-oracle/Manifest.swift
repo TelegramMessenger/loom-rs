@@ -45,3 +45,36 @@ struct Manifest: Decodable {
         return LoomLibrary(name: manifest.name, summary: manifest.summary, functions: functions)
     }
 }
+
+struct ManifestOut: Encodable {
+    struct Function: Encodable {
+        let name: String
+        let parameters: [String]
+        let optional: Int
+        let kind: String
+        let access: String
+        let summary: String
+    }
+
+    let name: String
+    let summary: String
+    let functions: [Function]
+
+    static func write(_ libraries: LoomLibraries, to folder: String) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        for library in libraries.libraries.values {
+            let functions = library.functions.map { f -> Function in
+                let kind = switch f.kind {
+                case .pure: "pure"
+                case .action: "action"
+                case .source: "source"
+                case .async: "async"
+                }
+                return Function(name: f.name, parameters: f.parameters, optional: f.optional, kind: kind, access: f.access.name, summary: f.summary)
+            }
+            let data = try encoder.encode(ManifestOut(name: library.name, summary: library.summary, functions: functions))
+            try data.write(to: URL(fileURLWithPath: folder).appendingPathComponent(library.name + ".json"))
+        }
+    }
+}
