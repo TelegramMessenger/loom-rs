@@ -628,6 +628,23 @@ pub struct LoomMeasure {
     pub max_height: f64,
 }
 
+pub type LoomFormat = u32;
+pub const LOOM_FORMAT_NUMBER: LoomFormat = 0;
+pub const LOOM_FORMAT_CURRENCY: LoomFormat = 1;
+pub const LOOM_FORMAT_DATE: LoomFormat = 2;
+pub const LOOM_FORMAT_RELATIVE_DATE: LoomFormat = 3;
+pub const LOOM_FORMAT_FILE_SIZE: LoomFormat = 4;
+pub const LOOM_FORMAT_DURATION: LoomFormat = 5;
+pub const LOOM_FORMAT_UTC_OFFSET: LoomFormat = 6;
+
+pub type LoomDateStyle = u32;
+pub const LOOM_DATE_SHORT: LoomDateStyle = 0;
+pub const LOOM_DATE_MEDIUM: LoomDateStyle = 1;
+pub const LOOM_DATE_LONG: LoomDateStyle = 2;
+pub const LOOM_DATE_TIME: LoomDateStyle = 3;
+pub const LOOM_DATE_DATE_TIME: LoomDateStyle = 4;
+pub const LOOM_DATE_RELATIVE_DATE_TIME: LoomDateStyle = 5;
+
 #[repr(C)]
 pub struct LoomAnswer {
     _private: [u8; 0],
@@ -646,6 +663,7 @@ pub struct LoomApp {
     pub unsubscribe: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     pub read_rows: Option<unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut LoomAnswer)>,
     pub string: Option<unsafe extern "C" fn(*mut c_void, LoomString, *const LoomValue, usize, *mut LoomAnswer)>,
+    pub format: Option<unsafe extern "C" fn(*mut c_void, LoomFormat, *const LoomValue, usize, *mut LoomAnswer)>,
     pub wake: Option<unsafe extern "C" fn(*mut c_void)>,
     pub functions: *const LoomString,
     pub function_count: usize,

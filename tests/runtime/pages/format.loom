@@ -1,0 +1,32 @@
+title "Format"
+import format
+import time
+state numbers = [0, 1, -5, 59.9, 65, 1023, 1024, 1536, 1048576, 1100000, 3599, 3600, 86399, 0.125, 0.005, -0.001, 0.9995, 123456789, 1099511627776, 1000000000000000000000000000000.0]
+state codes = ["USD", "EUR", "eur", "Eur", "JPY", "TON", "XTR", "CHF", "BRL", "XYZ", "usd ", 5]
+state amounts = [0, 5, -199, 123456, 100000000000]
+state sizes = []
+state money = []
+state odd = []
+state parts = []
+
+on go() {
+    for n in numbers {
+        sizes.append([format.bytes(n), format.duration(n), format.percent(n), format.percent(n, 1), format.percent(n, 3), format.percent(n, 9)])
+    }
+    for c in codes {
+        for a in amounts { money.append(format.currency(a, c)) }
+    }
+    odd.append(format.currency(1.5, "USD"))
+    odd.append(format.currency("7", "USD"))
+    odd.append(format.bytes("x"))
+    odd.append(format.duration(nil))
+    odd.append(format.percent(0.5, "2"))
+    parts.append(time.dateParts(1750000000, true))
+    parts.append(time.dateParts(-86401.5, true))
+    parts.append(time.dateParts(951782400, true))
+    parts.append(time.dateParts(999999999999, true))
+    parts.append(time.dateParts(1000000000000, true))
+    parts.append(time.dateParts(nil, true))
+}
+
+Text("\(count(sizes)) \(count(money))")

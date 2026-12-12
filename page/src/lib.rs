@@ -11,6 +11,7 @@ mod handlers;
 pub mod host;
 pub mod items;
 pub mod json;
+mod library;
 pub mod limits;
 pub mod machine;
 mod number;

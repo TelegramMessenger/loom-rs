@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::host::Host;
+use crate::host::{DateStyle, Format, Host};
 use crate::vm::{self, COLLECTION_LIMIT, STRING_LIMIT, binary, compare, equal, field, string, to_int};
 use crate::{BinaryOp, Builtin, ColorRef, Value, standard, text};
 
@@ -190,12 +190,57 @@ pub(crate) fn ask(host: &mut dyn Host, f: Builtin, args: &[Value]) -> Value {
             }
             _ => None,
         },
-        _ => None,
+        _ => return formatted(host, f, args),
     };
     match answer {
         Some(text) if text.len() <= STRING_LIMIT => Value::String(text),
         Some(_) => Value::Null,
         None => call(f, args),
+    }
+}
+
+const LATEST_DATE: f64 = 253_402_300_799.0;
+
+fn formatted(host: &mut dyn Host, f: Builtin, args: &[Value]) -> Value {
+    let Some(value) = args.first().and_then(Value::as_finite_double) else { return Value::Null };
+    let number = match args[0] {
+        Value::Int(i) => Value::Int(i),
+        _ => Value::Double(value),
+    };
+    let option = args.get(1).unwrap_or(&Value::Null);
+    let date = |d: f64| (d.abs() <= LATEST_DATE).then_some(Value::Double(d));
+    let asked = match f {
+        Builtin::FormatNumber => {
+            let digits = option.as_int().map_or(Value::Null, |d| Value::Int(d.clamp(0, 12)));
+            host.format(Format::Number, &[number, digits])
+        }
+        Builtin::FormatCurrency => {
+            let Some(code) = option.as_str().filter(|c| c.len() == 3 && c.bytes().all(|b| b.is_ascii_uppercase()))
+            else {
+                return Value::Null;
+            };
+            host.format(Format::Currency, &[number, Value::string(code)])
+        }
+        Builtin::FormatDate => {
+            let style = option.as_str().map_or(Some(DateStyle::Medium), DateStyle::named);
+            let (Some(at), Some(style)) = (date(value), style) else { return Value::Null };
+            host.format(Format::Date, &[at, Value::Int(style as i64)])
+        }
+        Builtin::RelativeDate => {
+            let reference = option.as_finite_double().and_then(date);
+            let (Some(at), Some(reference)) = (date(value), reference) else { return Value::Null };
+            host.format(Format::RelativeDate, &[at, reference])
+        }
+        Builtin::FormatFileSize if value >= 0.0 => host.format(Format::FileSize, &[number]),
+        Builtin::FormatDuration if value >= 0.0 => match date(value) {
+            Some(seconds) => host.format(Format::Duration, &[seconds]),
+            None => None,
+        },
+        _ => None,
+    };
+    match asked {
+        Some(Value::String(text)) if text.len() <= STRING_LIMIT => Value::String(text),
+        _ => Value::Null,
     }
 }
 

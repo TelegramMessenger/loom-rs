@@ -7,6 +7,7 @@ use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS,
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, slot_bit};
+use crate::library::Environment;
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::machine::{Machine, Program};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
@@ -216,7 +217,7 @@ impl View {
         let slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
         let mut machine = Machine::new(&logic.program);
         machine.allow(APP_EXPRESSION_STEPS);
-        machine.set_host(host);
+        machine.set_host(Box::new(Environment::new(&document.functions, host)));
         let names = logic.handlers.names.iter().map(|n| Rc::from(&**n)).collect();
         let mut view = View {
             dirty: vec![false; slots.len()],

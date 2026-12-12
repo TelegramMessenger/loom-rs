@@ -18,6 +18,28 @@ const WORDS: &str = "title \"Words\"\nimport app\nstate n = 1\n\
 on look() { emit(\"seen\", app.lookup(n)) }\n\
 VStack {\n    Text(l10n(\"hi %@\", n))\n    Text(\"\\(app.lookup(n))\")\n    Text(l10n(\"hi %@\", n))\n}\n";
 
+const FORMATS: &str = "title \"Formats\"\nimport time\nstate n = 1234\n\
+on look() { emit(\"seen\", formatNumber(n), time.tzOffset(5)) }\n\
+VStack {\n    Text(formatNumber(n))\n    Text(formatNumber(n))\n    Text(\"\\(time.tzOffset())\")\n}\n";
+
+unsafe extern "C" fn format(
+    context: *mut c_void,
+    format: LoomFormat,
+    arguments: *const LoomValue,
+    count: usize,
+    answer: *mut LoomAnswer,
+) {
+    let words = unsafe { &*context.cast::<Words>() };
+    let first = unsafe { core::slice::from_raw_parts(arguments, count)[0] };
+    words.strings.borrow_mut().push(format!("{format} {}", first.kind));
+    if format == LOOM_FORMAT_UTC_OFFSET {
+        unsafe { loom_answer(answer, &int(7200)) };
+    } else {
+        let text = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("1,234") } };
+        unsafe { loom_answer(answer, &text) };
+    }
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct Words {
@@ -128,6 +150,7 @@ fn app(context: &Cell<u32>, functions: &[LoomString]) -> LoomApp {
         unsubscribe: None,
         read_rows: None,
         string: None,
+        format: None,
         wake: Some(wake),
         functions: functions.as_ptr(),
         function_count: functions.len(),
@@ -324,6 +347,40 @@ fn asks_the_app_for_values_and_strings() {
         assert_eq!(words.woken.get(), woken + 1);
         assert_eq!(loom_view_update(view, 2.0, &mut update), LOOM_OK);
         assert_eq!(*words.strings.borrow(), ["hi %@ 1", "hi %@ 1"]);
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn asks_the_app_to_format() {
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(text(FORMATS), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let words = Words::default();
+    let app =
+        LoomApp { context: ptr::from_ref(&words).cast_mut().cast(), format: Some(format), ..app(&words.woken, &[]) };
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    let number = format!("{LOOM_FORMAT_NUMBER} {LOOM_VALUE_INT}");
+    let now = format!("{LOOM_FORMAT_UTC_OFFSET} {LOOM_VALUE_NONE}");
+    let at = format!("{LOOM_FORMAT_UTC_OFFSET} {LOOM_VALUE_NUMBER}");
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(*words.strings.borrow(), [number.clone(), now.clone()]);
+
+        assert_eq!(loom_view_send(view, text("look"), ptr::null(), 0), LOOM_OK);
+        let seen = &*loom_view_next_event(view);
+        let args = core::slice::from_raw_parts(seen.arguments, seen.argument_count);
+        assert_eq!((string(args[0].as_.string), args[1].as_.integer), ("1,234".to_string(), 7200));
+        assert_eq!(
+            *words.strings.borrow(),
+            [number.clone(), now.clone(), at.clone()],
+            "the number came from the cache"
+        );
+
+        assert_eq!(loom_view_language(view), LOOM_OK);
+        assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK);
+        assert_eq!(words.strings.borrow()[3..], [number, now]);
         loom_view_free(view);
     }
 }

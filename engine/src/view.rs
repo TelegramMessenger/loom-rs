@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
-use loom_page::host::Host;
+use loom_page::host::{Format, Host};
 use loom_page::limits::{COLLECTION_ITEMS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Record, Value, file};
@@ -79,6 +79,7 @@ struct AppHost {
     functions: Box<[u32]>,
     storage: Storage,
     strings: HashMap<Box<str>, Option<Rc<str>>>,
+    formats: HashMap<Box<str>, Option<Value>>,
     key: String,
 }
 
@@ -176,8 +177,43 @@ impl Host for AppHost {
         text
     }
 
+    fn format(&mut self, format: Format, args: &[Value]) -> Option<Value> {
+        let ask = self.app.format?;
+        let kind = match format {
+            Format::Number => LOOM_FORMAT_NUMBER,
+            Format::Currency => LOOM_FORMAT_CURRENCY,
+            Format::Date => LOOM_FORMAT_DATE,
+            Format::RelativeDate => LOOM_FORMAT_RELATIVE_DATE,
+            Format::FileSize => LOOM_FORMAT_FILE_SIZE,
+            Format::Duration => LOOM_FORMAT_DURATION,
+            Format::UtcOffset => LOOM_FORMAT_UTC_OFFSET,
+        };
+        let now = format == Format::UtcOffset && args.first().is_none_or(Value::is_null);
+        self.key.clear();
+        _ = write!(self.key, "{kind}#");
+        for a in args {
+            write_key(&mut self.key, a);
+        }
+        if !now && let Some(found) = self.formats.get(self.key.as_str()) {
+            return found.clone();
+        }
+        let values = self.arguments(args);
+        let mut answer = Answer { value: None };
+        let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
+        unsafe { ask(self.app.context, kind, values.as_ptr(), values.len(), out) };
+        self.storage.clear();
+        if !now {
+            if self.formats.len() >= STRINGS {
+                self.formats.clear();
+            }
+            self.formats.insert(self.key.as_str().into(), answer.value.clone());
+        }
+        answer.value
+    }
+
     fn language(&mut self) {
         self.strings.clear();
+        self.formats.clear();
     }
 }
 
@@ -334,6 +370,7 @@ impl Handle {
             functions: functions.clone(),
             storage: Storage::default(),
             strings: HashMap::new(),
+            formats: HashMap::new(),
             key: String::new(),
         };
         let view = View::with_host(logic.clone(), document, Box::new(host));

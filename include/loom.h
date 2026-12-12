@@ -550,6 +550,28 @@ typedef struct LoomMeasure {
     double max_width, max_height; // INFINITY for no limit
 } LoomMeasure;
 
+// What `format` is asked for, with its arguments. Each is answered with a string, but LOOM_FORMAT_UTC_OFFSET.
+typedef uint32_t LoomFormat;
+enum {
+    LOOM_FORMAT_NUMBER,        // a number, and the most digits after the point, or none for the language's own
+    LOOM_FORMAT_CURRENCY,      // an amount, and its three-letter ISO 4217 code
+    LOOM_FORMAT_DATE,          // seconds since 1970, and a LoomDateStyle
+    LOOM_FORMAT_RELATIVE_DATE, // seconds since 1970, and the time it is said relative to, such as "in 2 hours"
+    LOOM_FORMAT_FILE_SIZE,     // a number of bytes
+    LOOM_FORMAT_DURATION,      // a number of seconds, as hours, minutes and seconds
+    LOOM_FORMAT_UTC_OFFSET     // seconds since 1970, or none for now; answered with the user's offset from UTC in seconds
+};
+
+typedef uint32_t LoomDateStyle;
+enum {
+    LOOM_DATE_SHORT,
+    LOOM_DATE_MEDIUM,
+    LOOM_DATE_LONG,
+    LOOM_DATE_TIME,              // the time alone, short
+    LOOM_DATE_DATE_TIME,         // a medium date and a short time
+    LOOM_DATE_RELATIVE_DATE_TIME // the same, with "Today" or "Yesterday" for a date that is near
+};
+
 typedef struct LoomAnswer LoomAnswer;
 
 // Copies the value. Nothing answered is none.
@@ -578,6 +600,10 @@ typedef struct LoomApp {
     // A string of the app's, in the user's language, with the arguments filled in. Asked once for each key and
     // arguments, until loom_view_language. With no answer, the key is the string, with the arguments put in its %@.
     void (*string)(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer);
+    // In the user's language, region and time zone. Asked once for each format and arguments, until
+    // loom_view_language, but the offset from UTC now, which is asked each time. With no answer the page gets none,
+    // and an offset of 0.
+    void (*format)(void* context, LoomFormat format, const LoomValue* arguments, size_t count, LoomAnswer* answer);
 
     // The view needs an update on the next frame.
     void (*wake)(void* context);
@@ -640,7 +666,7 @@ void loom_view_free(LoomView* view);
 
 // All of it, whenever a part of it changes.
 LoomStatus loom_view_theme(LoomView* view, const LoomTheme* theme);
-// The user chose another language. The engine asks for its strings again.
+// The user chose another language, region or time zone. The engine asks for its strings and formats again.
 LoomStatus loom_view_language(LoomView* view);
 // `scale` is how many pixels a point is.
 LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);

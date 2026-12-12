@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, compile};
-use loom_page::host::Host;
+use loom_page::host::{Format, Host};
 use loom_page::view::{Logic, View};
 use loom_page::{PropKey, Value};
 
@@ -14,6 +14,7 @@ use loom_page::{PropKey, Value};
 struct Asked {
     calls: Vec<String>,
     strings: Vec<String>,
+    formats: Vec<String>,
     language: u32,
 }
 
@@ -38,6 +39,13 @@ impl Host for App {
         let shown: Vec<String> = args.iter().map(Value::text).collect();
         asked.strings.push(format!("{key} {}", shown.join(" ")));
         (key != "missing %@").then(|| format!("{} {key} {}", asked.language, shown.join(" ")).into())
+    }
+
+    fn format(&mut self, format: Format, args: &[Value]) -> Option<Value> {
+        let shown: Vec<String> = args.iter().map(|a| format!("{a:?}")).collect();
+        let line = format!("{format:?} {}", shown.join(" "));
+        self.0.borrow_mut().formats.push(line.clone());
+        Some(if format == Format::UtcOffset { Value::Int(3600) } else { Value::string(&line) })
     }
 
     fn language(&mut self) {
@@ -95,4 +103,54 @@ fn strings_are_asked_once_until_the_language_changes() {
     view.update(1.0);
     assert_eq!(texts(&view), ["1 hi %@ 1", "missing 1", "1 1 hi %@ 1", "1 apples_other 1"]);
     assert_eq!(asked.borrow().strings.len(), 4, "every text that asks is asked again");
+}
+
+#[test]
+fn formats_reach_the_app_checked() {
+    let (view, asked) = view(
+        "import time\nimport format\nVStack {\n    Text(formatNumber(1234.5, 1))\n    Text(formatNumber(7, 20))\n    \
+         Text(formatCurrency(5, \"usd\"))\n    Text(formatCurrency(5, \"EUR\"))\n    Text(formatDate(0))\n    \
+         Text(formatDate(0, \"bogus\"))\n    Text(formatDate(1000000000000))\n    Text(relativeDate(10, 0))\n    \
+         Text(formatFileSize(-1))\n    Text(formatDuration(90))\n    Text(format.number(1234.6))\n    \
+         Text(format.time(0))\n    Text(format.dateTime(0))\n    Text(\"\\(time.tzOffset())\")\n}",
+    );
+    assert_eq!(
+        asked.borrow().formats,
+        [
+            "Number Double(1234.5) Int(1)",
+            "Number Int(7) Int(12)",
+            "Currency Int(5) String(\"EUR\")",
+            "Date Double(0.0) Int(1)",
+            "RelativeDate Double(10.0) Double(0.0)",
+            "Duration Double(90.0)",
+            "Number Int(1235) Int(0)",
+            "Date Double(0.0) Int(3)",
+            "Date Double(0.0) Int(5)",
+            "UtcOffset Null",
+        ]
+    );
+    let shown = texts(&view);
+    assert_eq!(shown[2], "", "a currency code is three capitals");
+    assert_eq!(shown[5], "", "an unknown date style");
+    assert_eq!(shown[6], "", "past the year 9999");
+    assert_eq!(shown[8], "", "a negative size");
+    assert_eq!(shown[13], "3600");
+}
+
+#[test]
+fn date_parts_use_the_app_s_offset() {
+    let (view, _) = view(
+        "import time\nVStack {\n    Text(\"\\(time.dateParts(1750000000))\")\n    \
+         Text(\"\\(time.dateParts(1750000000, true))\")\n    Text(\"\\(time.dateParts(-0.5, true))\")\n    \
+         Text(\"\\(time.dateParts(951782400, true))\")\n}",
+    );
+    assert_eq!(
+        texts(&view),
+        [
+            "{day: 15, hour: 16, minute: 6, month: 6, second: 40, tzOffset: 3600, weekday: 1, year: 2025}",
+            "{day: 15, hour: 15, minute: 6, month: 6, second: 40, tzOffset: 0, weekday: 1, year: 2025}",
+            "{day: 31, hour: 23, minute: 59, month: 12, second: 59, tzOffset: 0, weekday: 4, year: 1969}",
+            "{day: 29, hour: 0, minute: 0, month: 2, second: 0, tzOffset: 0, weekday: 3, year: 2000}",
+        ]
+    );
 }

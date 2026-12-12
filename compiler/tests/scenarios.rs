@@ -8,11 +8,11 @@ use std::sync::Arc;
 use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
-use loom_page::host::Host;
+use loom_page::host::{Format, Host};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Value, json};
 
-const RUN: [&str; 17] = [
+const RUN: [&str; 18] = [
     "actions",
     "await",
     "call",
@@ -24,6 +24,7 @@ const RUN: [&str; 17] = [
     "counter",
     "cycle",
     "emit",
+    "format",
     "limit",
     "locals",
     "shapes",
@@ -221,6 +222,10 @@ impl Host for Recorder {
     }
 
     fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
+        None
+    }
+
+    fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
         None
     }
 
