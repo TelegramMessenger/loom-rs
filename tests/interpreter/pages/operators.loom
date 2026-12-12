@@ -1,0 +1,16 @@
+title "Operators"
+state out = []
+state xs = [3, 1, 2, 2.5, -1, "a", nil]
+state rec = [x: 1, y: 2.5, name: "Ann"]
+
+on arithmetic(a, b) { out = [a + b, a - b, a * b, a / b, a % b, -a, !a, a == b, a != b, a < b, a <= b, a > b, a >= b] }
+on logic(a, b) { out = [a && b, a || b, a ?? b, a ? b : a, b ?? 5, a == nil, "\(a)-\(b)", [a, b], [k: a, j: b]] }
+on access(a, b) { out = [a[b], a[0], a.k, a.x, a.count, a.first, a.last, a.isEmpty, xs[b], rec.x, a.lower, a.upper] }
+on numbers(a, b) { out = [min(a, b), max(a, b), abs(a), round(a), floor(a), ceil(a), fixed(a, b), sqrt(a), pow(a, b), sin(a), cos(a), tan(a), atan2(a, b), clamp(a, 0, b), hex(a), random(a)] }
+on strings(a, b) { out = [str(a), upper(a), lower(a), trim(a), count(a), utf16(a), contains(a, b), startsWith(a, b), endsWith(a, b), substring(a, b), substring(a, 0, b), padStart(a, b), padEnd(a, b, "*"), split(a, b), replace(a, b, "x"), format(a, b)] }
+on lists(a, b) { out = [range(a), range(a, b), first(a), last(a), sum(a), sort(a), reverse(a), slice(a, b), slice(a, 0, b), unique(a), zip(a, b), chunk(a, b), join(a, b), compact(a), indexOf(a, b), removeAt(a, b), isEmpty(a), keys(a)] }
+on records(a, b) { out = [mergeRecord(a, b), keys(a), jsonEncode(a), jsonParse(a), parseInt(a), parseDouble(a), sha256(a), uuid(a), base64(a), base64Decode(a)] }
+on lambdas(a, b) { out = [map(a, x => x * b), filter(a, x => x != b), sortBy(a, x => x), reduce(a, 0, (s, x) => s + x), any(a, x => x == b), all(a, x => x != nil), count(a, x => x == b), first(a, x => x == b), findIndex(a, x => x == b), minBy(a, x => x), maxBy(a, x => x), sum(a, x => x), groupBy(a, x => x)] }
+on fixed(a, b) { out = [map(xs, x => x + a), sortBy(xs, x => x), filter(xs, x => x == b), map(xs, x => [v: x, w: b]), reduce(xs, "", (s, x) => s + str(x))] }
+
+Text("\(out)")

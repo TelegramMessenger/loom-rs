@@ -1,0 +1,418 @@
+0 0: "[]" 2
+0 1: "2" 2
+0 2: "[]" 2
+0 3: "0.5" 2
+0 4: "[]" 2
+0 5: "9223372036854775807" 2
+0 6: "[]" 2
+0 7: "" 2
+0 8: "[]" 2
+0 9: "4" 2
+0 10: "[]" 2
+0 11: "nan" 2
+0 12: "[]" 2
+0 13: "[1]" 2
+0 14: "[]" 2
+0 15: "-3" 2
+0 16: "[]" 2
+0 17: "0.016666666666666666" 2
+0 18: "[]" 2
+0 19: "{id: 7, name: Ann Lee, text: Hi there, x: 1.5, y: 2}" 3
+0 20: "[]" 2
+0 21: "[a, b, c]" 2
+1 0: [5 -1 6 d3fe5555555555555 2 -2 false false true true true false false] 38
+1 1: [5 -1 6 d3fe5555555555555 2 -2 false false true true true false false] 38
+1 2: [dbfe8000000000000 d3ffc000000000000 dbfe4000000000000 dbfd999999999999a d3fe0000000000000 dbfe0000000000000 false false true false false true true] 38
+1 3: [dbfe8000000000000 d3ffc000000000000 dbfe4000000000000 dbfd999999999999a d3fe0000000000000 dbfe0000000000000 false false true false false true true] 38
+1 4: [d43e0000000000000 9223372036854775805 d43f0000000000000 d43d0000000000000 1 -9223372036854775807 false false true false false true true] 38
+1 5: [d43e0000000000000 9223372036854775805 d43f0000000000000 d43d0000000000000 1 -9223372036854775807 false false true false false true true] 38
+1 6: [null null null null null d8000000000000000 true false true false false false false] 38
+1 7: [null null null null null d8000000000000000 true false true false false false false] 38
+1 8: ["40" d4010000000000000 d0 null null dc010000000000000 false false true false false true true] 38
+1 9: ["40" d4010000000000000 d0 null null dc010000000000000 false false true false false true true] 38
+1 10: [d7ff8000000000000 d7ff8000000000000 d7ff8000000000000 d7ff8000000000000 d7ff8000000000000 dfff8000000000000 false false true false true false true] 38
+1 11: [d7ff8000000000000 d7ff8000000000000 d7ff8000000000000 d7ff8000000000000 d7ff8000000000000 dfff8000000000000 false false true false true false true] 38
+1 12: [null null null null null d8000000000000000 false false true false false false false] 38
+1 13: [null null null null null d8000000000000000 false false true false false false false] 38
+1 14: [d4012000000000000 dc025000000000000 dc036800000000000 dbfd999999999999a dc008000000000000 3 false false true true true false false] 38
+1 15: [d4012000000000000 dc025000000000000 dc036800000000000 dbfd999999999999a dc008000000000000 3 false false true true true false false] 38
+1 16: [d4079004444444444 dc078ffbbbbbbbbbc d401aaaaaaaaaaaab d3f05d867c3ece2a5 d3f91111111111111 dbf91111111111111 false false true true true false false] 38
+1 17: [d4079004444444444 dc078ffbbbbbbbbbc d401aaaaaaaaaaaab d3f05d867c3ece2a5 d3f91111111111111 dbf91111111111111 false false true true true false false] 38
+1 18: [null null null null null d8000000000000000 false false true false false false false] 38
+1 19: [null null null null null d8000000000000000 false false true false false false false] 38
+1 20: ["[a, b, c]b" null null null null d8000000000000000 false false true false false false false] 38
+1 21: ["[a, b, c]b" null null null null d8000000000000000 false false true false false false false] 38
+2 0: [3 2 2 3 3 false "2-3" [2 3] {"j": 3 "k": 2}] 30
+2 1: [3 2 2 3 3 false "2-3" [2 3] {"j": 3 "k": 2}] 30
+2 2: #4b5819aac162e158/195 30
+2 3: #4b5819aac162e158/195 30
+2 4: [2 9223372036854775807 9223372036854775807 2 2 false "9223372036854775807-2" [9223372036854775807 2] {"j": 2 "k": 9223372036854775807}] 30
+2 5: [2 9223372036854775807 9223372036854775807 2 2 false "9223372036854775807-2" [9223372036854775807 2] {"j": 2 "k": 9223372036854775807}] 30
+2 6: [null true true null true true "-true" [null true] {"j": true "k": null}] 29
+2 7: [null true true null true true "-true" [null true] {"j": true "k": null}] 29
+2 8: [0 "4" "4" 0 0 false "4-0" ["4" 0] {"j": 0 "k": "4"}] 30
+2 9: [0 "4" "4" 0 0 false "4-0" ["4" 0] {"j": 0 "k": "4"}] 30
+2 10: [1 d7ff8000000000000 d7ff8000000000000 1 1 false "nan-1" [d7ff8000000000000 1] {"j": 1 "k": d7ff8000000000000}] 30
+2 11: [1 d7ff8000000000000 d7ff8000000000000 1 1 false "nan-1" [d7ff8000000000000 1] {"j": 1 "k": d7ff8000000000000}] 30
+2 12: [{"k": 1} [1] [1] {"k": 1} {"k": 1} false "[1]-{k: 1}" [[1] {"k": 1}] {"j": {"k": 1} "k": [1]}] 31
+2 13: [{"k": 1} [1] [1] {"k": 1} {"k": 1} false "[1]-{k: 1}" [[1] {"k": 1}] {"j": {"k": 1} "k": [1]}] 31
+2 14: [d401e000000000000 -3 -3 d401e000000000000 d401e000000000000 false "-3-7.5" [-3 d401e000000000000] {"j": d401e000000000000 "k": -3}] 30
+2 15: [d401e000000000000 -3 -3 d401e000000000000 d401e000000000000 false "-3-7.5" [-3 d401e000000000000] {"j": d401e000000000000 "k": -3}] 30
+2 16: [400 d3f91111111111111 d3f91111111111111 400 400 false "0.016666666666666666-400" [d3f91111111111111 400] {"j": 400 "k": d3f91111111111111}] 30
+2 17: [400 d3f91111111111111 d3f91111111111111 400 400 false "0.016666666666666666-400" [d3f91111111111111 400] {"j": 400 "k": d3f91111111111111}] 30
+2 18: #970a6f621dbfb183/396 33
+2 19: #970a6f621dbfb183/396 33
+2 20: ["b" ["a" "b" "c"] ["a" "b" "c"] "b" "b" false "[a, b, c]-b" [["a" "b" "c"] "b"] {"j": "b" "k": ["a" "b" "c"]}] 31
+2 21: ["b" ["a" "b" "c"] ["a" "b" "c"] "b" "b" false "[a, b, c]-b" [["a" "b" "c"] "b"] {"j": "b" "k": ["a" "b" "c"]}] 31
+3 0: [null null null null null null null null d4004000000000000 1 null null] 28
+3 1: [null null null null null null null null null null null null] 28
+3 2: [null null null null null null null null null 1 null null] 28
+3 3: [null null null null null null null null null null null null] 28
+3 4: [null null null null null null null null 2 1 null null] 28
+3 5: [null null null null null null null null null null null null] 28
+3 6: [null null null null null null null null 1 1 null null] 28
+3 7: [null null null null null null null null null null null null] 28
+3 8: ["4" "4" null null 1 null null false 3 1 "4" "4"] 28
+3 9: ["4" "4" null null 1 null null false null null "4" "4"] 28
+3 10: [null null null null null null null null 1 1 null null] 28
+3 11: [null null null null null null null null null null null null] 28
+3 12: [null 1 null null 1 1 1 false null 1 null null] 28
+3 13: [null 1 null null 1 1 1 false null null null null] 28
+3 14: [null null null null null null null null null 1 null null] 28
+3 15: [null null null null null null null null null null null null] 28
+3 16: [null null null null null null null null null 1 null null] 28
+3 17: [null null null null null null null null null null null null] 28
+3 18: [null null null d3ff8000000000000 null null null null -1 1 null null] 28
+3 19: [null null null d3ff8000000000000 null null null null null d3ff8000000000000 null null] 28
+3 20: [null "a" null null 3 "a" "c" false null 1 null null] 28
+3 21: [null "a" null null 3 "a" "c" false null null null null] 28
+4 0: [2 3 2 2 2 2 "2.000" d3ff6a09e667f3bcd 8 d3fed18f6ead1b446 dbfdaa22657537205 dc0017af62e0950f8 d3fe2d0ead6066395 2 "2" d3fe2eb06bbc392ea] 41
+4 1: [2 3 2 2 2 2 "2.000" d3ff6a09e667f3bcd 8 d3fed18f6ead1b446 dbfdaa22657537205 dc0017af62e0950f8 d3fe2d0ead6066395 2 "2" d3fe2eb06bbc392ea] 41
+4 2: #3e3a58c574522d10/200 41
+4 3: #3e3a58c574522d10/200 41
+4 4: #c0d70a1b0df4d9c3/269 41
+4 5: #c0d70a1b0df4d9c3/269 41
+4 6: [null null null null null null "0.0" null null null null null null null "0" d3fec4415072f63b9] 41
+4 7: [null null null null null null "0.0" null null null null null null null "0" d3fec4415072f63b9] 41
+4 8: #f8cd81f38a9f770/167 41
+4 9: #f8cd81f38a9f770/167 41
+4 10: #fe000696aa077727/237 41
+4 11: #fe000696aa077727/237 41
+4 12: [[1] [1] null null null null "0" null null null null null null null "0" d3fec4415072f63b9] 41
+4 13: [[1] [1] null null null null "0" null null null null null null null "0" d3fec4415072f63b9] 41
+4 14: [-3 d401e000000000000 3 -3 -3 -3 "-3.0000000" null null dbfc210386db6d55b dbfefae04be85e5d2 d3fc23ef71254b86f dbfd85a376b677dc0 0 "-3" d3feeebe09976b434] 41
+4 15: [-3 d401e000000000000 3 -3 -3 -3 "-3.0000000" null null dbfc210386db6d55b dbfefae04be85e5d2 d3fc23ef71254b86f dbfd85a376b677dc0 0 "-3" d3feeebe09976b434] 41
+4 16: #981092cf7645889d/195 41
+4 17: #981092cf7645889d/195 41
+4 18: #ce448548329eaaf6/241 41
+4 19: #ce448548329eaaf6/241 41
+4 20: [["a" "b" "c"] ["a" "b" "c"] null null null null "0" null null null null null null null "0" d3fec4415072f63b9] 41
+4 21: [["a" "b" "c"] ["a" "b" "c"] null null null null "0" null null null null null null null "0" d3fec4415072f63b9] 41
+5 0: ["2" "2" "2" "2" 0 1 false null null "" "2" "  2" "2**" null null null] 47
+5 1: ["2" "2" "2" "2" 0 1 false null null "" "2" "  2" "2**" null null null] 47
+5 2: ["0.5" "0.5" "0.5" "0.5" 0 3 false null null "0.5" "" "0.5" "0.5" null null null] 47
+5 3: ["0.5" "0.5" "0.5" "0.5" 0 3 false null null "0.5" "" "0.5" "0.5" null null null] 47
+5 4: #2d8779a6a8f0d815/194 47
+5 5: #2d8779a6a8f0d815/194 47
+5 6: ["" "" "" "" 0 0 false null null "" "" " " "*" null null null] 47
+5 7: ["" "" "" "" 0 0 false null null "" "" " " "*" null null null] 47
+5 8: ["4" "4" "4" "4" 1 1 false null null "4" "" "4" "4" null null "4"] 47
+5 9: ["4" "4" "4" "4" 1 1 false null null "4" "" "4" "4" null null "4"] 47
+5 10: ["nan" "NAN" "nan" "nan" 0 3 false null null "an" "n" "nan" "nan" null null null] 47
+5 11: ["nan" "NAN" "nan" "nan" 0 3 false null null "an" "n" "nan" "nan" null null null] 47
+5 12: ["[1]" "[1]" "[1]" "[1]" 1 3 false null null "[1]" "[1]" "[1]" "[1]" null null null] 47
+5 13: ["[1]" "[1]" "[1]" "[1]" 1 3 false null null "[1]" "[1]" "[1]" "[1]" null null null] 47
+5 14: ["-3" "-3" "-3" "-3" 0 2 false null null "" "-3" "     -3" "-3*****" null null null] 47
+5 15: ["-3" "-3" "-3" "-3" 0 2 false null null "" "-3" "     -3" "-3*****" null null null] 47
+5 16: #99ed0ec0ff8d986/961 47
+5 17: #99ed0ec0ff8d986/961 47
+5 18: #1152a65d155f0050/425 47
+5 19: #1152a65d155f0050/425 47
+5 20: ["[a, b, c]" "[A, B, C]" "[a, b, c]" "[a, b, c]" 3 9 true null null "[a, b, c]" "[a, b, c]" "[a, b, c]" "[a, b, c]" null null null] 47
+5 21: ["[a, b, c]" "[A, B, C]" "[a, b, c]" "[a, b, c]" 3 9 true null null "[a, b, c]" "[a, b, c]" "[a, b, c]" "[a, b, c]" null null null] 47
+6 0: [[0 1] [2] null null 0 null [] null null null null null "" "2" null 2 false []] 47
+6 1: [[0 1] [2] null null 0 null [] null null null null null "" "2" null 2 false []] 47
+6 2: [[] [] null null 0 null [] null null null null null "" "0.5" null d3fe0000000000000 false []] 47
+6 3: [[] [] null null 0 null [] null null null null null "" "0.5" null d3fe0000000000000 false []] 47
+6 4: #fa1f953690df424b/588994 12547
+6 5: #fa1f953690df424b/588994 12547
+6 6: [[] [0] null null 0 null [] null null null null null "" "0" null null true []] 47
+6 7: [[] [0] null null 0 null [] null null null null null "" "0" null null true []] 47
+6 8: [[0 1 2 3] [] null null 0 null "4" null null null null null "" "4" null "4" false []] 47
+6 9: [[0 1 2 3] [] null null 0 null "4" null null null null null "" "4" null "4" false []] 47
+6 10: [[] [0] null null 0 null [] null null null null null "" "nan" null d7ff8000000000000 false []] 47
+6 11: [[] [0] null null 0 null [] null null null null null "" "nan" null d7ff8000000000000 false []] 47
+6 12: [[] [] 1 1 1 [1] [1] [1] [1] [1] null null "1" "0" -1 [1] false []] 47
+6 13: [[] [] 1 1 1 [1] [1] [1] [1] [1] null null "1" "0" -1 [1] false []] 47
+6 14: [[] [-3 -2 -1 0 1 2 3 4 5 6] null null 0 null [] null null null null null "" "-3" null -3 false []] 47
+6 15: [[] [-3 -2 -1 0 1 2 3 4 5 6] null null 0 null [] null null null null null "" "-3" null -3 false []] 47
+6 16: #b9099e818b3d1dff/1599 97
+6 17: #b9099e818b3d1dff/1599 97
+6 18: #f16f16eeacc8db85/183 48
+6 19: #f16f16eeacc8db85/183 48
+6 20: [[] [] "a" "c" "0abc" ["a" "b" "c"] ["c" "b" "a"] ["a" "b" "c"] ["a" "b" "c"] ["a" "b" "c"] null null "abbbc" "0" 1 ["a" "b" "c"] false []] 48
+6 21: [[] [] "a" "c" "0abc" ["a" "b" "c"] ["c" "b" "a"] ["a" "b" "c"] ["a" "b" "c"] ["a" "b" "c"] null null "abbbc" "0" 1 ["a" "b" "c"] false []] 48
+7 0: [null [] "2" null 2 d4000000000000000 null null null null] 22
+7 1: [null [] "2" null 2 d4000000000000000 null null null null] 22
+7 2: [null [] "0.5" null 0 d3fe0000000000000 null null null null] 22
+7 3: [null [] "0.5" null 0 d3fe0000000000000 null null null null] 22
+7 4: [null [] "9223372036854775807" null 9223372036854775807 d43e0000000000000 null null null null] 22
+7 5: [null [] "9223372036854775807" null 9223372036854775807 d43e0000000000000 null null null null] 22
+7 6: [null [] "null" null null null null null null null] 22
+7 7: [null [] "null" null null null null null null null] 22
+7 8: #9788126c134acaaa/165 22
+7 9: #9788126c134acaaa/165 22
+7 10: [null [] null null null null null null null null] 22
+7 11: [null [] null null null null null null null null] 22
+7 12: [null [] "[1]" null null null null null null null] 22
+7 13: [null [] "[1]" null null null null null null null] 22
+7 14: [null [] "-3" null -3 dc008000000000000 null null null null] 22
+7 15: [null [] "-3" null -3 dc008000000000000 null null null null] 22
+7 16: [null [] "0.016666666666666666" null 0 d3f91111111111111 null null null null] 22
+7 17: [null [] "0.016666666666666666" null 0 d3f91111111111111 null null null null] 22
+7 18: #5413e2d7795d5864/200 23
+7 19: #5413e2d7795d5864/200 23
+7 20: [null [] "[\u{22}a\u{22},\u{22}b\u{22},\u{22}c\u{22}]" null null null null null null null] 22
+7 21: [null [] "[\u{22}a\u{22},\u{22}b\u{22},\u{22}c\u{22}]" null null null null null null null] 22
+8 0: 6 1
+8 1: 6 1
+8 2: dbfe4000000000000 1
+8 3: dbfe4000000000000 1
+8 4: d43f0000000000000 1
+8 5: d43f0000000000000 1
+8 6: null 1
+8 7: null 1
+8 8: d0 1
+8 9: d0 1
+8 10: d7ff8000000000000 1
+8 11: d7ff8000000000000 1
+8 12: null 1
+8 13: null 1
+8 14: dc036800000000000 1
+8 15: dc036800000000000 1
+8 16: d401aaaaaaaaaaaab 1
+8 17: d401aaaaaaaaaaaab 1
+8 18: null 1
+8 19: null 1
+8 20: null 1
+8 21: null 1
+9 0: true 1
+9 1: true 1
+9 2: true 1
+9 3: true 1
+9 4: true 1
+9 5: true 1
+9 6: true 1
+9 7: true 1
+9 8: true 1
+9 9: true 1
+9 10: true 1
+9 11: true 1
+9 12: true 1
+9 13: true 1
+9 14: true 1
+9 15: true 1
+9 16: true 1
+9 17: true 1
+9 18: true 1
+9 19: true 1
+9 20: true 1
+9 21: true 1
+10 0: 2 1
+10 1: 2 1
+10 2: d3fe0000000000000 1
+10 3: d3fe0000000000000 1
+10 4: 9223372036854775807 1
+10 5: 9223372036854775807 1
+10 6: null 1
+10 7: null 1
+10 8: "4" 1
+10 9: "4" 1
+10 10: d7ff8000000000000 1
+10 11: d7ff8000000000000 1
+10 12: [1] 1
+10 13: [1] 1
+10 14: -3 1
+10 15: -3 1
+10 16: d3f91111111111111 1
+10 17: d3f91111111111111 1
+10 18: {"id": 7 "name": "Ann Lee" "text": "Hi there" "x": d3ff8000000000000 "y": 2} 1
+10 19: {"id": 7 "name": "Ann Lee" "text": "Hi there" "x": d3ff8000000000000 "y": 2} 1
+10 20: ["a" "b" "c"] 1
+10 21: ["a" "b" "c"] 1
+11 0: 5 1
+11 1: 5 1
+11 2: dbfe8000000000000 1
+11 3: dbfe8000000000000 1
+11 4: d43e0000000000000 1
+11 5: d43e0000000000000 1
+11 6: null 1
+11 7: null 1
+11 8: "40" 1
+11 9: "40" 1
+11 10: d7ff8000000000000 1
+11 11: d7ff8000000000000 1
+11 12: null 1
+11 13: null 1
+11 14: d4012000000000000 1
+11 15: d4012000000000000 1
+11 16: d4079004444444444 1
+11 17: d4079004444444444 1
+11 18: null 1
+11 19: null 1
+11 20: "[a, b, c]b" 1
+11 21: "[a, b, c]b" 1
+12 0: false 1
+12 1: false 1
+12 2: false 1
+12 3: false 1
+12 4: false 1
+12 5: false 1
+12 6: false 1
+12 7: false 1
+12 8: false 1
+12 9: false 1
+12 10: false 1
+12 11: false 1
+12 12: false 1
+12 13: false 1
+12 14: false 1
+12 15: false 1
+12 16: false 1
+12 17: false 1
+12 18: false 1
+12 19: false 1
+12 20: false 1
+12 21: false 1
+13 0: true 1
+13 1: true 1
+13 2: true 1
+13 3: true 1
+13 4: true 1
+13 5: true 1
+13 6: false 1
+13 7: false 1
+13 8: true 1
+13 9: true 1
+13 10: true 1
+13 11: true 1
+13 12: true 1
+13 13: true 1
+13 14: true 1
+13 15: true 1
+13 16: true 1
+13 17: true 1
+13 18: true 1
+13 19: true 1
+13 20: true 1
+13 21: true 1
+14 0: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 1: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 2: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 3: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 4: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 5: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 6: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 7: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 8: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 9: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 10: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 11: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 12: [[null] [1] [1] 1 false true 0 null -1 1 1 1 {"1": [1]}] 55
+14 13: [[null] [1] [1] 1 false true 0 null -1 1 1 1 {"1": [1]}] 55
+14 14: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 15: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 16: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 17: [[] [] [] 0 false true 0 null -1 null null 0 {}] 28
+14 18: null 193
+14 19: null 193
+14 20: [[null null null] ["a" "c"] ["a" "b" "c"] "0abc" true true 1 "b" 1 "a" "c" "0abc" {"a": ["a"] "b": ["b"] "c": ["c"]}] 101
+14 21: [[null null null] ["a" "c"] ["a" "b" "c"] "0abc" true true 1 "b" 1 "a" "c" "0abc" {"a": ["a"] "b": ["b"] "c": ["c"]}] 101
+15 0: 4 1
+15 1: 4 1
+15 2: d3ff0000000000000 1
+15 3: d3ff0000000000000 1
+15 4: d43f0000000000000 1
+15 5: d43f0000000000000 1
+15 6: null 1
+15 7: null 1
+15 8: "44" 1
+15 9: "44" 1
+15 10: d7ff8000000000000 1
+15 11: d7ff8000000000000 1
+15 12: [1 1] 1
+15 13: [1 1] 1
+15 14: -6 1
+15 15: -6 1
+15 16: d3fa1111111111111 1
+15 17: d3fa1111111111111 1
+15 18: null 1
+15 19: null 1
+15 20: ["a" "b" "c" "a" "b" "c"] 1
+15 21: ["a" "b" "c" "a" "b" "c"] 1
+16 0: {"v": 2 "w": 3} 3
+16 1: {"v": 2 "w": 3} 3
+16 2: {"v": d3fe0000000000000 "w": dbff4000000000000} 3
+16 3: {"v": d3fe0000000000000 "w": dbff4000000000000} 3
+16 4: {"v": 9223372036854775807 "w": 2} 3
+16 5: {"v": 9223372036854775807 "w": 2} 3
+16 6: {"v": null "w": true} 3
+16 7: {"v": null "w": true} 3
+16 8: {"v": "4" "w": 0} 3
+16 9: {"v": "4" "w": 0} 3
+16 10: {"v": d7ff8000000000000 "w": 1} 3
+16 11: {"v": d7ff8000000000000 "w": 1} 3
+16 12: {"v": [1] "w": {"k": 1}} 3
+16 13: {"v": [1] "w": {"k": 1}} 3
+16 14: {"v": -3 "w": d401e000000000000} 3
+16 15: {"v": -3 "w": d401e000000000000} 3
+16 16: {"v": d3f91111111111111 "w": 400} 3
+16 17: {"v": d3f91111111111111 "w": 400} 3
+16 18: {"v": {"id": 7 "name": "Ann Lee" "text": "Hi there" "x": d3ff8000000000000 "y": 2} "w": 4} 3
+16 19: {"v": {"id": 7 "name": "Ann Lee" "text": "Hi there" "x": d3ff8000000000000 "y": 2} "w": 4} 3
+16 20: {"v": ["a" "b" "c"] "w": "b"} 3
+16 21: {"v": ["a" "b" "c"] "w": "b"} 3
+17 0: "23" 4
+17 1: "23" 4
+17 2: "0.5-1.25" 4
+17 3: "0.5-1.25" 4
+17 4: "92233720368547758072" 4
+17 5: "92233720368547758072" 4
+17 6: "true" 4
+17 7: "true" 4
+17 8: "40" 4
+17 9: "40" 4
+17 10: "nan1" 4
+17 11: "nan1" 4
+17 12: "[1]{k: 1}" 4
+17 13: "[1]{k: 1}" 4
+17 14: "-37.5" 4
+17 15: "-37.5" 4
+17 16: "0.016666666666666666400" 4
+17 17: "0.016666666666666666400" 4
+17 18: "{id: 7, name: Ann Lee, text: Hi there, x: 1.5, y: 2}4" 4
+17 19: "{id: 7, name: Ann Lee, text: Hi there, x: 1.5, y: 2}4" 4
+17 20: "[a, b, c]b" 4
+17 21: "[a, b, c]b" 4
+18 0: #f83264db00d8f0f6/229 133
+18 1: [[] [] [] [] ""] 12
+18 2: #ffc37b0d0c754182/406 133
+18 3: [[] [] [] [] ""] 12
+18 4: #8b283c1b95828fa3/313 133
+18 5: [[] [] [] [] ""] 12
+18 6: #e09f05d5fd652693/247 133
+18 7: [[] [] [] [] ""] 12
+18 8: #30cfd78d39be3026/229 133
+18 9: [[] [] [] [] ""] 12
+18 10: #fb66fcd058949360/295 133
+18 11: [[] [] [] [] ""] 12
+18 12: #8d197d7989ac312/278 134
+18 13: [[null] [{"key": "k" "value": 1}] [] [{"v": {"key": "k" "value": 1} "w": {"k": 1}}] "{key: k, value: 1}"] 32
+18 14: #136437d0d4f566d9/344 133
+18 15: [[] [] [] [] ""] 12
+18 16: #44e6d054de951331/325 133
+18 17: [[] [] [] [] ""] 12
+18 18: #3f3a8cb5a38385f2/278 134
+18 19: [[] [] [] [] ""] 12
+18 20: #e0d59e9de68f6d9f/249 133
+18 21: [[] [] [] [] ""] 12

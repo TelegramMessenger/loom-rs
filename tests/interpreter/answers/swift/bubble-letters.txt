@@ -1,0 +1,220 @@
+0 0: #cd21811ef55c229/384 1
+0 1: 2 1
+0 2: #cd21811ef55c229/384 1
+0 3: d3fe0000000000000 1
+0 4: #cd21811ef55c229/384 1
+0 5: 9223372036854775807 1
+0 6: #cd21811ef55c229/384 1
+0 7: null 1
+0 8: #cd21811ef55c229/384 1
+0 9: "4" 1
+0 10: #cd21811ef55c229/384 1
+0 11: d7ff8000000000000 1
+0 12: #cd21811ef55c229/384 1
+0 13: [1] 1
+0 14: #cd21811ef55c229/384 1
+0 15: -3 1
+0 16: #cd21811ef55c229/384 1
+0 17: d3f91111111111111 1
+0 18: #cd21811ef55c229/384 1
+0 19: {"id": 7 "name": "Ann Lee" "text": "Hi there" "x": d3ff8000000000000 "y": 2} 1
+0 20: #cd21811ef55c229/384 1
+0 21: ["a" "b" "c"] 1
+1 0: null 1
+1 1: null 1
+1 2: null 1
+1 3: null 1
+1 4: null 1
+1 5: null 1
+1 6: null 1
+1 7: null 1
+1 8: null 1
+1 9: null 1
+1 10: null 1
+1 11: null 1
+1 12: null 1
+1 13: null 1
+1 14: null 1
+1 15: null 1
+1 16: null 1
+1 17: null 1
+1 18: 7 1
+1 19: 7 1
+1 20: null 1
+1 21: null 1
+2 0: null 1
+2 1: null 1
+2 2: null 1
+2 3: null 1
+2 4: null 1
+2 5: null 1
+2 6: null 1
+2 7: null 1
+2 8: null 1
+2 9: null 1
+2 10: null 1
+2 11: null 1
+2 12: null 1
+2 13: null 1
+2 14: null 1
+2 15: null 1
+2 16: null 1
+2 17: null 1
+2 18: null 1
+2 19: null 1
+2 20: null 1
+2 21: null 1
+3 0: null 1
+3 1: null 1
+3 2: null 1
+3 3: null 1
+3 4: null 1
+3 5: null 1
+3 6: null 1
+3 7: null 1
+3 8: null 1
+3 9: null 1
+3 10: null 1
+3 11: null 1
+3 12: null 1
+3 13: null 1
+3 14: null 1
+3 15: null 1
+3 16: null 1
+3 17: null 1
+3 18: null 1
+3 19: null 1
+3 20: null 1
+3 21: null 1
+4 0: "#000000" 4
+4 1: "#000000" 4
+4 2: "#000000" 4
+4 3: "#000000" 4
+4 4: "#000000" 4
+4 5: "#000000" 4
+4 6: "#000000" 4
+4 7: "#000000" 4
+4 8: "#000000" 4
+4 9: "#000000" 4
+4 10: "#000000" 4
+4 11: "#000000" 4
+4 12: "#000000" 4
+4 13: "#000000" 4
+4 14: "#000000" 4
+4 15: "#000000" 4
+4 16: "#000000" 4
+4 17: "#000000" 4
+4 18: "#000000" 4
+4 19: "#000000" 4
+4 20: "#000000" 4
+4 21: "#000000" 4
+5 0: "#ffffff" 4
+5 1: "#ffffff" 4
+5 2: "#ffffff" 4
+5 3: "#ffffff" 4
+5 4: "#ffffff" 4
+5 5: "#ffffff" 4
+5 6: "#ffffff" 4
+5 7: "#ffffff" 4
+5 8: "#ffffff" 4
+5 9: "#ffffff" 4
+5 10: "#ffffff" 4
+5 11: "#ffffff" 4
+5 12: "#ffffff" 4
+5 13: "#ffffff" 4
+5 14: "#ffffff" 4
+5 15: "#ffffff" 4
+5 16: "#ffffff" 4
+5 17: "#ffffff" 4
+5 18: "#ffffff" 4
+5 19: "#ffffff" 4
+5 20: "#ffffff" 4
+5 21: "#ffffff" 4
+6 0: 2 1
+6 1: 2 1
+6 2: d3fe0000000000000 1
+6 3: d3fe0000000000000 1
+6 4: 9223372036854775807 1
+6 5: 9223372036854775807 1
+6 6: null 1
+6 7: null 1
+6 8: "4" 1
+6 9: "4" 1
+6 10: d7ff8000000000000 1
+6 11: d7ff8000000000000 1
+6 12: [1] 1
+6 13: [1] 1
+6 14: -3 1
+6 15: -3 1
+6 16: d3f91111111111111 1
+6 17: d3f91111111111111 1
+6 18: {"id": 7 "name": "Ann Lee" "text": "Hi there" "x": d3ff8000000000000 "y": 2} 1
+6 19: {"id": 7 "name": "Ann Lee" "text": "Hi there" "x": d3ff8000000000000 "y": 2} 1
+6 20: ["a" "b" "c"] 1
+6 21: ["a" "b" "c"] 1
+7 0: true 3
+7 1: true 3
+7 2: true 3
+7 3: true 3
+7 4: true 3
+7 5: true 3
+7 6: true 3
+7 7: true 3
+7 8: true 3
+7 9: true 3
+7 10: true 3
+7 11: true 3
+7 12: true 3
+7 13: true 3
+7 14: true 3
+7 15: true 3
+7 16: true 3
+7 17: true 3
+7 18: true 3
+7 19: true 3
+7 20: true 3
+7 21: true 3
+8 0: "settled 0 times" 4
+8 1: "settled 3 times" 4
+8 2: "settled 0 times" 4
+8 3: "settled -1.25 times" 4
+8 4: "settled 0 times" 4
+8 5: "settled 2 times" 4
+8 6: "settled 0 times" 4
+8 7: "settled true times" 4
+8 8: "settled 0 times" 4
+8 9: "settled 0 times" 4
+8 10: "settled 0 times" 4
+8 11: "settled 1 times" 4
+8 12: "settled 0 times" 4
+8 13: "settled {k: 1} times" 4
+8 14: "settled 0 times" 4
+8 15: "settled 7.5 times" 4
+8 16: "settled 0 times" 4
+8 17: "settled 400 times" 4
+8 18: "settled 0 times" 4
+8 19: "settled 4 times" 4
+8 20: "settled 0 times" 4
+8 21: "settled b times" 4
+9 0: 1 1
+9 1: 4 1
+9 2: 1 1
+9 3: dbfd0000000000000 1
+9 4: 1 1
+9 5: 3 1
+9 6: 1 1
+9 7: d4000000000000000 1
+9 8: 1 1
+9 9: 1 1
+9 10: 1 1
+9 11: 2 1
+9 12: 1 1
+9 13: null 1
+9 14: 1 1
+9 15: d4021000000000000 1
+9 16: 1 1
+9 17: 401 1
+9 18: 1 1
+9 19: 5 1
+9 20: 1 1
+9 21: "b1" 1
