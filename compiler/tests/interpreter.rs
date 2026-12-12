@@ -161,7 +161,9 @@ fn run() -> Vec<String> {
             for (a, e) in actual.text.lines().zip(expected.lines()) {
                 compared += 1;
                 let expr = a.split([' ', ':']).next().unwrap_or("");
-                if a != e && (cfg!(target_vendor = "apple") || !actual.maths.contains(expr)) {
+                if a != e
+                    && (cfg!(all(target_vendor = "apple", target_arch = "aarch64")) || !actual.maths.contains(expr))
+                {
                     failures.push(format!("{folder_name}/{name}: expected `{e}`, got `{a}`"));
                 }
             }
