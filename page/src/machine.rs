@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
@@ -17,7 +18,60 @@ enum Src {
     Const(u16),
     Slot(u16),
     Local(u16),
+    Field(u16, u16),
+    Tree(u16),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Term {
+    Load(Src),
+    Binary(BinaryOp, u8, u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Operand {
+    Slot(u8),
+    Number(f64),
+    Field(u16, u16),
+    Reg(u16),
+    Load(Src),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fused {
+    op: BinaryOp,
+    a: Operand,
+    b: Operand,
+    exact: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Body {
+    steps: u32,
+    slack: u32,
+    kernel: u32,
+}
+
+#[derive(Debug)]
+struct Kernel {
+    terms: Box<[Term]>,
+    numeric: Option<Box<[Fused]>>,
+    truth: bool,
+    skip: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Node {
+    op: BinaryOp,
+    a: Src,
+    b: Src,
+    at: u32,
+    terms: u8,
+    high: u16,
+    reg: u16,
+}
+
+const KERNEL_TERMS: u8 = 32;
 
 const NULL: Src = Src::Const(0);
 
@@ -25,21 +79,31 @@ const NULL: Src = Src::Const(0);
 enum Op {
     Charge { steps: u32, at: u32, slack: u32 },
     Move { dst: u16, src: Src },
-    Field { dst: u16, src: Src, site: u32, at: u32 },
-    Index { dst: u16, base: Src, index: Src, at: u32 },
+    Field { dst: u16, src: Src, site: u32 },
+    Index { dst: u16, base: Src, index: Src },
     Not { dst: u16, src: Src },
     Neg { dst: u16, src: Src },
-    Binary { op: BinaryOp, dst: u16, a: Src, b: Src, at: u32 },
+    Binary { op: BinaryOp, dst: u16, a: Src, b: Src },
+    Kernel { dst: u16, id: u32 },
+    Add { dst: u16, a: Src, b: Src },
+    Sub { dst: u16, a: Src, b: Src },
+    Mul { dst: u16, a: Src, b: Src },
+    Lt { dst: u16, a: Src, b: Src },
+    Le { dst: u16, a: Src, b: Src },
+    Gt { dst: u16, a: Src, b: Src },
+    Ge { dst: u16, a: Src, b: Src },
+    Eq { dst: u16, a: Src, b: Src },
+    Ne { dst: u16, a: Src, b: Src },
     Jump { to: u32 },
     JumpIfFalse { cond: Src, to: u32 },
     ReturnIfFalse { cond: Src, src: Src },
-    Call1 { f: Builtin, dst: u16, src: Src, at: u32 },
-    Call { f: Builtin, first: u16, count: u8, at: u32 },
-    Concat { first: u16, count: u16, at: u32 },
-    MakeList { first: u16, count: u16, at: u32 },
-    MakeRecord { first: u16, site: u32, at: u32 },
-    Apply { first: u16, site: u32, at: u32 },
-    Each { op: EachOp, first: u16, site: u32, at: u32 },
+    Call1 { f: Builtin, dst: u16, src: Src },
+    Call { f: Builtin, first: u16, count: u8 },
+    Concat { first: u16, count: u16 },
+    MakeList { first: u16, count: u16 },
+    MakeRecord { first: u16, site: u32 },
+    Apply { first: u16, site: u32 },
+    Each { op: EachOp, first: u16, site: u32 },
     Frame { base: u16, size: u16 },
     FrameCopy { base: u16, from: u16, count: u16, size: u16 },
     Return { src: Src },
@@ -48,6 +112,9 @@ enum Op {
 
 struct Code {
     ops: Box<[Op]>,
+    origin: Box<[u32]>,
+    kernels: Box<[Kernel]>,
+    body: Option<Body>,
     after: Box<[u32]>,
     flags: Box<[u8]>,
     registers: usize,
@@ -119,6 +186,7 @@ pub struct Program {
     entries: Vec<Option<u32>>,
     constants: Vec<Constant>,
     names: Vec<Box<str>>,
+    places: Vec<u32>,
     records: Vec<RecordSite>,
     calls: Vec<CallSite>,
 }
@@ -149,6 +217,7 @@ impl Program {
             entries: Vec::new(),
             constants: vec![Constant::Null],
             names: Vec::new(),
+            places: Vec::new(),
             records: Vec::new(),
             calls: Vec::new(),
         };
@@ -296,12 +365,21 @@ struct Lowering<'a, 'b> {
     length: usize,
     entry: bool,
     ops: Vec<Op>,
+    origin: Vec<u32>,
+    at: u32,
+    nodes: Vec<Node>,
+    kernels: Vec<Kernel>,
     sym: Vec<Src>,
     bottom: u16,
     frame: Option<(u16, u16)>,
 }
 
 impl Lowering<'_, '_> {
+    fn push(&mut self, op: Op) {
+        self.ops.push(op);
+        self.origin.push(self.at);
+    }
+
     fn constant(&mut self, value: &Value) -> Option<Src> {
         if value.is_null() {
             return Some(NULL);
@@ -335,11 +413,208 @@ impl Lowering<'_, '_> {
 
     fn name(&mut self, name: &str) -> u32 {
         self.program.names.push(name.into());
+        self.program.places.push(self.at);
         (self.program.names.len() - 1) as u32
     }
 
+    fn settle(&mut self) {
+        for i in 0..self.sym.len() {
+            if let Src::Field(..) | Src::Tree(_) = self.sym[i] {
+                self.materialize(i);
+            }
+        }
+    }
+
     fn pop(&mut self) -> Src {
+        self.settle();
         self.sym.pop().unwrap_or(NULL)
+    }
+
+    fn operand(&mut self) -> Src {
+        self.sym.pop().unwrap_or(NULL)
+    }
+
+    fn term(&self, src: Src, i: usize) -> Option<(u8, u16)> {
+        let top = self.bottom + i as u16;
+        match src {
+            Src::Tree(n) => {
+                let node = &self.nodes[n as usize];
+                (node.high <= top).then_some((node.terms, node.high))
+            }
+            Src::Reg(r) | Src::Field(r, _) if r <= top => Some((1, r)),
+            Src::Const(c) => match self.program.constants[c as usize] {
+                Constant::Bool(_) | Constant::Double(_) => Some((1, 0)),
+                Constant::Int(i) if i.unsigned_abs() <= 1 << 53 => Some((1, 0)),
+                _ => None,
+            },
+            Src::Slot(_) | Src::Local(_) => Some((1, 0)),
+            _ => None,
+        }
+    }
+
+    fn grow(&mut self, op: BinaryOp, a: Src, b: Src, at: u32) -> Option<Src> {
+        use BinaryOp::*;
+        if !matches!(op, Add | Sub | Mul | Lt | Le | Gt | Ge | Eq | Ne | Or | And) {
+            return None;
+        }
+        let i = self.sym.len();
+        let (ta, ha) = self.term(a, i)?;
+        let (tb, hb) = self.term(b, i)?;
+        let terms = ta.checked_add(tb)?.checked_add(1)?;
+        if terms > KERNEL_TERMS {
+            return None;
+        }
+        let n = u16::try_from(self.nodes.len()).ok()?;
+        self.nodes.push(Node { op, a, b, at, terms, high: ha.max(hb), reg: 0 });
+        Some(Src::Tree(n))
+    }
+
+    fn tree(&mut self, root: u16, dst: u16, temps: u16) {
+        enum Visit {
+            Src(Src),
+            Hoist(u16),
+            Emit(u16),
+        }
+        let mut terms: Vec<Term> = Vec::new();
+        let mut values: Vec<u8> = Vec::new();
+        let intern = |term: Term, terms: &mut Vec<Term>| match terms.iter().position(|t| *t == term) {
+            Some(k) => k as u8,
+            None => {
+                terms.push(term);
+                (terms.len() - 1) as u8
+            }
+        };
+        let mut order = Vec::new();
+        let mut pending = vec![Visit::Src(Src::Tree(root))];
+        while let Some(visit) = pending.pop() {
+            match visit {
+                Visit::Src(Src::Tree(n)) => {
+                    let node = self.nodes[n as usize];
+                    pending.push(Visit::Emit(n));
+                    pending.push(Visit::Src(node.b));
+                    match (node.a, node.b) {
+                        (Src::Field(..), Src::Tree(_)) => pending.push(Visit::Hoist(n)),
+                        (a, _) => pending.push(Visit::Src(a)),
+                    }
+                }
+                Visit::Src(leaf) => values.push(intern(Term::Load(leaf), &mut terms)),
+                Visit::Hoist(n) => {
+                    values.push(intern(Term::Load(self.nodes[n as usize].a), &mut terms));
+                    order.push((n, true));
+                }
+                Visit::Emit(n) => {
+                    let b = values.pop().unwrap_or(0);
+                    let a = values.pop().unwrap_or(0);
+                    values.push(intern(Term::Binary(self.nodes[n as usize].op, a, b), &mut terms));
+                    order.push((n, false));
+                }
+            }
+        }
+        let binaries = order.iter().filter(|(_, hoist)| !hoist).count();
+        if binaries > 1 {
+            let id = self.kernels.len() as u32;
+            self.push(Op::Kernel { dst, id });
+            let numeric = self.numeric(&terms);
+            self.kernels.push(Kernel {
+                truth: numeric.as_ref().is_some_and(|(_, truth)| *truth),
+                numeric: numeric.map(|(fused, _)| fused.into()),
+                terms: terms.into(),
+                skip: order.len() as u32,
+            });
+        }
+        let at = self.at;
+        let mut hoisted = Vec::new();
+        for (k, &(n, hoist)) in order.iter().enumerate() {
+            let reg = if n == root && !hoist { dst } else { temps + k as u16 };
+            let node = self.nodes[n as usize];
+            if hoist {
+                if let Src::Field(r, site) = node.a {
+                    self.at = self.program.places[site as usize];
+                    self.push(Op::Field { dst: reg, src: Src::Reg(r), site: u32::from(site) });
+                }
+                hoisted.push((n, reg));
+                continue;
+            }
+            self.nodes[n as usize].reg = reg;
+            let a = match node.a {
+                Src::Tree(c) => Src::Reg(self.nodes[c as usize].reg),
+                Src::Field(..) if matches!(node.b, Src::Tree(_)) => {
+                    Src::Reg(hoisted.iter().find(|(h, _)| *h == n).map_or(0, |(_, r)| *r))
+                }
+                other => other,
+            };
+            let b = match node.b {
+                Src::Tree(c) => Src::Reg(self.nodes[c as usize].reg),
+                other => other,
+            };
+            self.at = node.at;
+            self.push(binary(node.op, reg, a, b));
+        }
+        self.at = at;
+    }
+
+    fn numeric(&self, terms: &[Term]) -> Option<(Vec<Fused>, bool)> {
+        use BinaryOp::*;
+        let mut fused: Vec<Fused> = Vec::new();
+        let mut kinds: Vec<(Operand, bool, bool)> = Vec::new();
+        for term in terms {
+            let kind = match *term {
+                Term::Load(Src::Const(c)) => match self.program.constants[c as usize] {
+                    Constant::Double(d) => (Operand::Number(d), false, false),
+                    Constant::Int(i) => (Operand::Number(i as f64), false, true),
+                    _ => return None,
+                },
+                Term::Load(Src::Field(r, site)) => (Operand::Field(r, site), false, false),
+                Term::Load(Src::Reg(r)) => (Operand::Reg(r), false, false),
+                Term::Load(src) => (Operand::Load(src), false, false),
+                Term::Binary(op, a, b) => {
+                    let (a, ta, ia) = kinds[a as usize];
+                    let (b, tb, ib) = kinds[b as usize];
+                    let truth = match op {
+                        Add | Sub | Mul if !ta && !tb => false,
+                        Lt | Le | Gt | Ge | Eq | Ne if !ta && !tb => true,
+                        Or | And if ta && tb => true,
+                        _ => return None,
+                    };
+                    let exact = matches!(op, Lt | Le | Gt | Ge) && (ia || ib);
+                    let term = Fused { op, a, b, exact };
+                    let k = match fused.iter().position(|f| *f == term) {
+                        Some(k) => k,
+                        None => {
+                            fused.push(term);
+                            fused.len() - 1
+                        }
+                    };
+                    (Operand::Slot(u8::try_from(k).ok()?), truth, false)
+                }
+            };
+            kinds.push(kind);
+        }
+        let truth = kinds.last()?.1;
+        (!fused.is_empty()).then_some((fused, truth))
+    }
+
+    fn place(&mut self, src: Src, dst: u16, temps: u16) -> Src {
+        match src {
+            Src::Tree(n) => {
+                self.tree(n, dst, temps);
+                Src::Reg(dst)
+            }
+            other => other,
+        }
+    }
+
+    fn field(&mut self, src: Src, name: &str) {
+        let site = self.name(name);
+        match (src, u16::try_from(site)) {
+            (Src::Reg(r), Ok(site)) => self.sym.push(Src::Field(r, site)),
+            _ => {
+                self.settle();
+                let dst = self.top();
+                self.push(Op::Field { dst, src, site });
+                self.push_reg(dst);
+            }
+        }
     }
 
     fn top(&self) -> u16 {
@@ -351,14 +626,19 @@ impl Lowering<'_, '_> {
     }
 
     fn materialize(&mut self, i: usize) {
-        let canonical = Src::Reg(self.bottom + i as u16);
-        if self.sym[i] != canonical {
-            self.ops.push(Op::Move { dst: self.bottom + i as u16, src: self.sym[i] });
-            self.sym[i] = canonical;
+        let dst = self.bottom + i as u16;
+        let canonical = Src::Reg(dst);
+        match self.sym[i] {
+            Src::Field(r, site) => self.push(Op::Field { dst, src: Src::Reg(r), site: u32::from(site) }),
+            Src::Tree(n) => self.tree(n, dst, self.bottom + self.sym.len() as u16),
+            src if src != canonical => self.push(Op::Move { dst, src }),
+            _ => {}
         }
+        self.sym[i] = canonical;
     }
 
     fn materialize_top(&mut self, count: usize) -> u16 {
+        self.settle();
         let from = self.sym.len() - count;
         for i in from..self.sym.len() {
             self.materialize(i);
@@ -367,6 +647,7 @@ impl Lowering<'_, '_> {
     }
 
     fn materialize_all(&mut self) {
+        self.settle();
         for i in 0..self.sym.len() {
             self.materialize(i);
         }
@@ -377,11 +658,12 @@ impl Lowering<'_, '_> {
     }
 
     fn ret(&mut self) {
+        self.settle();
         let op = match self.result() {
             Src::Reg(r) if r >= self.bottom => Op::ReturnTake { reg: r },
             src => Op::Return { src },
         };
-        self.ops.push(op);
+        self.push(op);
     }
 
     fn callee(&mut self, f: i32, mode: Mode) -> u32 {
@@ -405,63 +687,91 @@ impl Lowering<'_, '_> {
             }
             Instr::LocalField(l, name) => {
                 let src = self.local(*l)?;
-                let site = self.name(name);
-                let dst = self.top();
-                self.ops.push(Op::Field { dst, src, site, at });
-                self.push_reg(dst);
+                self.field(src, name);
             }
             Instr::LocalIndex(l, k) => {
+                self.settle();
                 let base = self.local(*l)?;
                 let index = self.constant(&Value::Int(i64::from(*k)))?;
                 let dst = self.top();
-                self.ops.push(Op::Index { dst, base, index, at });
+                self.push(Op::Index { dst, base, index });
                 self.push_reg(dst);
             }
             Instr::Field(name) => {
-                let src = self.pop();
-                let site = self.name(name);
-                let dst = self.top();
-                self.ops.push(Op::Field { dst, src, site, at });
-                self.push_reg(dst);
+                let src = match self.operand() {
+                    src @ (Src::Field(..) | Src::Tree(_)) => {
+                        self.sym.push(src);
+                        self.pop()
+                    }
+                    src => src,
+                };
+                self.field(src, name);
             }
             Instr::Index => {
                 let index = self.pop();
                 let base = self.pop();
                 let dst = self.top();
-                self.ops.push(Op::Index { dst, base, index, at });
+                self.push(Op::Index { dst, base, index });
                 self.push_reg(dst);
             }
             Instr::Unary(op) => {
-                let src = self.pop();
-                let dst = self.top();
-                self.ops.push(match op {
-                    UnaryOp::Not => Op::Not { dst, src },
-                    UnaryOp::Neg => Op::Neg { dst, src },
-                });
-                self.push_reg(dst);
+                let folded = match (op, self.sym.last()) {
+                    (UnaryOp::Neg, Some(&Src::Const(c))) => match self.program.constants[c as usize] {
+                        Constant::Int(i) => Some(Value::Int(0i64.wrapping_sub(i))),
+                        Constant::Double(d) => Some(Value::Double(-d)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(c) = folded.and_then(|v| self.constant(&v)) {
+                    self.sym.pop();
+                    self.sym.push(c);
+                } else {
+                    let src = self.pop();
+                    let dst = self.top();
+                    self.push(match op {
+                        UnaryOp::Not => Op::Not { dst, src },
+                        UnaryOp::Neg => Op::Neg { dst, src },
+                    });
+                    self.push_reg(dst);
+                }
             }
             Instr::Binary(op) => {
-                let b = self.pop();
-                let a = self.pop();
-                let dst = self.top();
-                self.ops.push(Op::Binary { op: *op, dst, a, b, at });
-                self.push_reg(dst);
+                let b = self.operand();
+                let a = self.operand();
+                if let Some(tree) = self.grow(*op, a, b, at) {
+                    self.sym.push(tree);
+                } else {
+                    self.settle();
+                    let dst = self.top();
+                    let a = match (a, b) {
+                        (Src::Field(r, site), Src::Tree(_)) => {
+                            self.push(Op::Field { dst, src: Src::Reg(r), site: u32::from(site) });
+                            Src::Reg(dst)
+                        }
+                        _ => self.place(a, dst, dst + 2),
+                    };
+                    let b = self.place(b, dst + 1, dst + 2);
+                    self.push(binary(*op, dst, a, b));
+                    self.push_reg(dst);
+                }
             }
             Instr::Call(f, argc) => {
                 let n = (*argc as usize).min(self.sym.len());
                 if n == 1 {
                     let src = self.pop();
                     let dst = self.top();
-                    self.ops.push(Op::Call1 { f: *f, dst, src, at });
+                    self.push(Op::Call1 { f: *f, dst, src });
                     self.push_reg(dst);
                 } else {
                     let first = self.materialize_top(n);
                     self.sym.truncate(self.sym.len() - n);
-                    self.ops.push(Op::Call { f: *f, first, count: n as u8, at });
+                    self.push(Op::Call { f: *f, first, count: n as u8 });
                     self.push_reg(first);
                 }
             }
             Instr::Host(_, argc) => {
+                self.settle();
                 let n = (*argc as usize).min(self.sym.len());
                 self.sym.truncate(self.sym.len() - n);
                 self.sym.push(NULL);
@@ -470,14 +780,14 @@ impl Lowering<'_, '_> {
                 let n = (*count as usize).min(self.sym.len());
                 let first = self.materialize_top(n);
                 self.sym.truncate(self.sym.len() - n);
-                self.ops.push(Op::Concat { first, count: n as u16, at });
+                self.push(Op::Concat { first, count: n as u16 });
                 self.push_reg(first);
             }
             Instr::MakeList(count) => {
                 let n = (*count as usize).min(self.sym.len());
                 let first = self.materialize_top(n);
                 self.sym.truncate(self.sym.len() - n);
-                self.ops.push(Op::MakeList { first, count: n as u16, at });
+                self.push(Op::MakeList { first, count: n as u16 });
                 self.push_reg(first);
             }
             Instr::MakeRecord(keys) => {
@@ -500,7 +810,7 @@ impl Lowering<'_, '_> {
                 let site = (self.program.records.len() - 1) as u32;
                 let first = self.materialize_top(n);
                 self.sym.truncate(self.sym.len() - n);
-                self.ops.push(Op::MakeRecord { first, site, at });
+                self.push(Op::MakeRecord { first, site });
                 self.push_reg(first);
             }
             Instr::Apply(f, argc) => {
@@ -521,7 +831,7 @@ impl Lowering<'_, '_> {
                     copies: Box::new([]),
                 });
                 let site = (self.program.calls.len() - 1) as u32;
-                self.ops.push(Op::Apply { first, site, at });
+                self.push(Op::Apply { first, site });
                 self.push_reg(first);
             }
             Instr::Each(op, f, base) => {
@@ -530,17 +840,17 @@ impl Lowering<'_, '_> {
                 let source = self.pop();
                 let first = self.top();
                 if reduce && initial != Src::Reg(first + 1) {
-                    self.ops.push(Op::Move { dst: first + 1, src: initial });
+                    self.push(Op::Move { dst: first + 1, src: initial });
                 }
                 if source != Src::Reg(first) {
-                    self.ops.push(Op::Move { dst: first, src: source });
+                    self.push(Op::Move { dst: first, src: source });
                 }
                 let copies: Box<[Src]> = (0..i32::from(*base)).map(|j| self.local(j)).collect::<Option<_>>()?;
                 let view = u16::from(*base) + 2 + u16::from(reduce);
                 let callee = self.callee(*f, Mode::Each(view));
                 self.program.calls.push(CallSite { callee, count: 0, size: view, tail: false, reduce, copies });
                 let site = (self.program.calls.len() - 1) as u32;
-                self.ops.push(Op::Each { op: *op, first, site, at });
+                self.push(Op::Each { op: *op, first, site });
                 self.push_reg(first);
             }
             Instr::Frame(size) => {
@@ -548,7 +858,7 @@ impl Lowering<'_, '_> {
                 match self.frame {
                     None => {
                         let base = self.top();
-                        self.ops.push(Op::Frame { base, size });
+                        self.push(Op::Frame { base, size });
                         self.frame = Some((base, size));
                         self.bottom = base + size;
                         self.sym.clear();
@@ -556,7 +866,7 @@ impl Lowering<'_, '_> {
                     Some((_, count)) if count >= size => {}
                     Some((from, count)) => {
                         let base = self.top();
-                        self.ops.push(Op::FrameCopy { base, from, count, size });
+                        self.push(Op::FrameCopy { base, from, count, size });
                         self.frame = Some((base, size));
                         self.bottom = base + size;
                         self.sym.clear();
@@ -575,7 +885,7 @@ impl Lowering<'_, '_> {
                         }
                     }
                     if src != Src::Reg(dst) {
-                        self.ops.push(Op::Move { dst, src });
+                        self.push(Op::Move { dst, src });
                     }
                 }
             }
@@ -585,15 +895,42 @@ impl Lowering<'_, '_> {
     }
 }
 
+fn binary(op: BinaryOp, dst: u16, a: Src, b: Src) -> Op {
+    match op {
+        BinaryOp::Add => Op::Add { dst, a, b },
+        BinaryOp::Sub => Op::Sub { dst, a, b },
+        BinaryOp::Mul => Op::Mul { dst, a, b },
+        BinaryOp::Lt => Op::Lt { dst, a, b },
+        BinaryOp::Le => Op::Le { dst, a, b },
+        BinaryOp::Gt => Op::Gt { dst, a, b },
+        BinaryOp::Ge => Op::Ge { dst, a, b },
+        BinaryOp::Eq => Op::Eq { dst, a, b },
+        BinaryOp::Ne => Op::Ne { dst, a, b },
+        _ => Op::Binary { op, dst, a, b },
+    }
+}
+
 fn highest(op: &Op, program: &Program) -> usize {
-    let reg = |src: &Src| if let Src::Reg(r) = src { *r as usize } else { 0 };
+    let reg = |src: &Src| match src {
+        Src::Reg(r) | Src::Field(r, _) => *r as usize,
+        _ => 0,
+    };
     match op {
         Op::Move { dst, src } | Op::Not { dst, src } | Op::Neg { dst, src } | Op::Call1 { dst, src, .. } => {
             (*dst as usize).max(reg(src))
         }
         Op::Field { dst, src, .. } => (*dst as usize).max(reg(src)),
         Op::Index { dst, base, index, .. } => (*dst as usize).max(reg(base)).max(reg(index)),
-        Op::Binary { dst, a, b, .. } => (*dst as usize).max(reg(a)).max(reg(b)),
+        Op::Binary { dst, a, b, .. }
+        | Op::Add { dst, a, b }
+        | Op::Sub { dst, a, b }
+        | Op::Mul { dst, a, b }
+        | Op::Lt { dst, a, b }
+        | Op::Le { dst, a, b }
+        | Op::Gt { dst, a, b }
+        | Op::Ge { dst, a, b }
+        | Op::Eq { dst, a, b }
+        | Op::Ne { dst, a, b } => (*dst as usize).max(reg(a)).max(reg(b)),
         Op::JumpIfFalse { cond, .. } => reg(cond),
         Op::ReturnIfFalse { cond, src } => reg(cond).max(reg(src)),
         Op::Call { first, count, .. } => *first as usize + *count as usize,
@@ -605,6 +942,7 @@ fn highest(op: &Op, program: &Program) -> usize {
         Op::FrameCopy { base, from, count, size } => (*base as usize + *size as usize).max((from + count) as usize),
         Op::Return { src } => reg(src),
         Op::ReturnTake { reg } => *reg as usize,
+        Op::Kernel { dst, .. } => *dst as usize,
         Op::Charge { .. } | Op::Jump { .. } => 0,
     }
 }
@@ -639,8 +977,20 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
     leader[n] = true;
     let flags: Vec<u8> = code.iter().map(flags).collect();
     let mut after = vec![0u32; n];
-    let mut lowering =
-        Lowering { builder, program, length: n, entry, ops: Vec::new(), sym: Vec::new(), bottom: 0, frame: None };
+    let mut lowering = Lowering {
+        builder,
+        program,
+        length: n,
+        entry,
+        ops: Vec::new(),
+        origin: Vec::new(),
+        at: 0,
+        nodes: Vec::new(),
+        kernels: Vec::new(),
+        sym: Vec::new(),
+        bottom: 0,
+        frame: None,
+    };
     let mut starts = vec![u32::MAX; n];
     let mut patches: Vec<(usize, usize)> = Vec::new();
     let mut pc = start;
@@ -659,7 +1009,8 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
             total += 1 + u32::from(flags[p] & !DYNAMIC);
         }
         starts[pc] = lowering.ops.len() as u32;
-        lowering.ops.push(if fast {
+        lowering.at = pc as u32;
+        lowering.push(if fast {
             Op::Charge { steps: 1, at: pc as u32, slack: UNCHECKED }
         } else {
             Op::Charge { steps: total, at: pc as u32, slack: u32::from(flags[end] & !DYNAMIC) }
@@ -672,15 +1023,17 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
             _ => end + 1,
         };
         for (p, instr) in code.iter().enumerate().take(last).skip(pc) {
+            lowering.at = p as u32;
             lowering.instr(instr, p as u32)?;
         }
+        lowering.at = end as u32;
         match &code[end] {
             Instr::Jump(t) => {
                 lowering.materialize_all();
                 if *t >= 0 && (*t as usize) < n {
                     if *t as usize != end + 1 {
                         patches.push((lowering.ops.len(), *t as usize));
-                        lowering.ops.push(Op::Jump { to: 0 });
+                        lowering.push(Op::Jump { to: 0 });
                     }
                 } else {
                     lowering.ret();
@@ -691,10 +1044,10 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
                 lowering.materialize_all();
                 if *t >= 0 && (*t as usize) < n {
                     patches.push((lowering.ops.len(), *t as usize));
-                    lowering.ops.push(Op::JumpIfFalse { cond, to: 0 });
+                    lowering.push(Op::JumpIfFalse { cond, to: 0 });
                 } else {
                     let src = lowering.result();
-                    lowering.ops.push(Op::ReturnIfFalse { cond, src });
+                    lowering.push(Op::ReturnIfFalse { cond, src });
                 }
                 if end + 1 == n {
                     lowering.ret();
@@ -711,11 +1064,13 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
         pc = end + 1;
     }
     if start >= n {
-        lowering.ops.push(Op::Return { src: NULL });
+        lowering.push(Op::Return { src: NULL });
     }
     let registers =
         lowering.ops.iter().map(|op| highest(op, lowering.program) + 1).max().unwrap_or(0).max(initial.bottom as usize);
     let mut ops = lowering.ops;
+    let origin = lowering.origin;
+    let kernels = lowering.kernels;
     for (at, target) in patches {
         let to = starts[target];
         match &mut ops[at] {
@@ -723,7 +1078,23 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
             _ => unreachable!(),
         }
     }
-    Some(Code { ops: ops.into(), after: after.into(), flags: flags.into(), registers })
+    let body = match (ops.first(), ops.get(1), ops.last()) {
+        (Some(Op::Charge { steps, slack, .. }), Some(Op::Kernel { dst, id }), Some(Op::ReturnTake { reg }))
+            if reg == dst && ops.len() == kernels[*id as usize].skip as usize + 3 =>
+        {
+            Some(Body { steps: *steps, slack: *slack, kernel: *id })
+        }
+        _ => None,
+    };
+    Some(Code {
+        ops: ops.into(),
+        origin: origin.into(),
+        kernels: kernels.into(),
+        body,
+        after: after.into(),
+        flags: flags.into(),
+        registers,
+    })
 }
 
 fn crossing(code: &Code, mut p: usize, mut steps: i64) -> Option<i64> {
@@ -741,6 +1112,8 @@ fn crossing(code: &Code, mut p: usize, mut steps: i64) -> Option<i64> {
     }
 }
 
+#[cold]
+#[inline(never)]
 fn resumed(code: &Code, at: u32, steps: i64, limit: i64) -> Option<i64> {
     if steps <= limit {
         return None;
@@ -811,13 +1184,47 @@ enum Step {
     Next,
 }
 
+enum Exit {
+    Return,
+    Call,
+}
+
+struct Context<'a> {
+    program: &'a Program,
+    constants: &'a [Value],
+    slots: &'a [Value],
+    locals: &'a [Value],
+}
+
+impl<'a> Context<'a> {
+    #[inline(always)]
+    fn get<'b>(&self, src: Src, regs: &'b [Value]) -> &'b Value
+    where
+        'a: 'b,
+    {
+        match src {
+            Src::Reg(r) => &regs[r as usize],
+            Src::Const(c) => &self.constants[c as usize],
+            Src::Slot(s) => self.slots.get(s as usize).unwrap_or(&self.constants[0]),
+            Src::Local(l) => self.locals.get(l as usize).unwrap_or(&self.constants[0]),
+            Src::Field(..) | Src::Tree(_) => unreachable!("only arithmetic reads a field operand"),
+        }
+    }
+}
+
+struct Caches {
+    fields: Vec<(u32, u32)>,
+    slots: Box<[Scalar; KERNEL_TERMS as usize]>,
+    numbers: Box<[f64; KERNEL_TERMS as usize]>,
+    shapes: Vec<Option<Rc<Shape>>>,
+    text: String,
+}
+
 pub struct Machine {
     registers: Vec<Value>,
     constants: Vec<Value>,
-    fields: Vec<(u32, u32)>,
-    shapes: Vec<Option<Rc<Shape>>>,
+    caches: Caches,
     callers: Vec<Caller>,
-    text: String,
     stack: Vec<Value>,
 }
 
@@ -828,15 +1235,393 @@ fn ensure(regs: &mut Vec<Value>, size: usize, high: &mut usize) {
     *high = (*high).max(size);
 }
 
+#[cold]
+#[inline(never)]
+fn field_slow(cx: &Context, base: &Value, site: u32, cache: &mut (u32, u32), steps: &mut i64) -> Value {
+    let name = &cx.program.names[site as usize];
+    match base {
+        Value::Record(r) => {
+            let id = r.shape().id();
+            let i = r.shape().index_of(name);
+            if id != DETACHED {
+                *cache = (id, i.map_or(MISSING, |i| i as u32));
+            }
+            i.map(|i| r.values()[i].clone()).unwrap_or_default()
+        }
+        Value::String(s) => {
+            *steps += (s.len() >> 5) as i64;
+            vm::field(base, name)
+        }
+        _ => vm::field(base, name),
+    }
+}
+
+#[inline(never)]
+fn index_slow(b: &Value, i: &Value, steps: &mut i64) -> Value {
+    if let Value::String(s) = b {
+        *steps += (s.len() >> 5) as i64;
+    }
+    vm::subscript(b, i)
+}
+
+#[inline(never)]
+fn binary_slow(op: BinaryOp, x: &Value, y: &Value, steps: &mut i64) -> Value {
+    *steps += vm::binary_cost(op, x, y);
+    vm::binary(op, x, y)
+}
+
+#[inline(never)]
+fn call(f: Builtin, args: &[Value], steps: &mut i64, after: u32) -> Value {
+    *steps += builtins::cost(f, args);
+    if *steps - i64::from(after) > STEP_LIMIT { Value::Null } else { builtins::call(f, args) }
+}
+
+#[inline(never)]
+fn concat(values: &[Value], text: &mut String, steps: &mut i64) -> Value {
+    text.clear();
+    let mut fits = true;
+    for v in values {
+        if !fits {
+            break;
+        }
+        match v {
+            Value::String(s) => {
+                fits = text.len() + s.len() <= STRING_LIMIT;
+                if fits {
+                    text.push_str(s);
+                }
+            }
+            other => {
+                let t = other.text();
+                fits = text.len() + t.len() <= STRING_LIMIT;
+                if fits {
+                    text.push_str(&t);
+                }
+            }
+        }
+    }
+    *steps += (text.len() >> 5) as i64;
+    if fits { Value::string(text) } else { Value::Null }
+}
+
+#[inline(never)]
+fn make_list(values: &mut [Value], steps: &mut i64) -> Value {
+    let made = Value::list(values.iter_mut().map(mem::take).collect());
+    let nodes = vm::consumed(&made);
+    *steps += (nodes >> 4) as i64;
+    if nodes <= limits::VALUE_NODES { made } else { Value::Null }
+}
+
+#[inline(never)]
+fn make_record(record: &RecordSite, shape: &mut Option<Rc<Shape>>, values: &mut [Value], steps: &mut i64) -> Value {
+    let shape =
+        shape.get_or_insert_with(|| Shape::of_sorted(record.keys.iter().map(|k| Rc::from(&**k)).collect())).clone();
+    let values: Rc<[Value]> = record.order.iter().map(|&o| mem::take(&mut values[o as usize])).collect();
+    let made = Value::Record(Record::shared(shape, values));
+    let nodes = vm::consumed(&made);
+    *steps += (nodes >> 4) as i64;
+    if nodes <= limits::VALUE_NODES { made } else { Value::Null }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn exec(
+    cx: &Context,
+    code: &Code,
+    at_pc: &mut usize,
+    regs: &mut [Value],
+    total: &mut i64,
+    at_limit: &mut i64,
+    caches: &mut Caches,
+    fp: usize,
+    mut each: Option<&mut Iteration>,
+    out: &mut Value,
+) -> Exit {
+    let ops = &*code.ops;
+    let mut pc = *at_pc;
+    let mut steps = *total;
+    let mut limit = *at_limit;
+    macro_rules! leave {
+        (Exit::Return($value:expr)) => {{
+            *out = $value;
+            *at_pc = pc;
+            *total = steps;
+            *at_limit = limit;
+            return Exit::Return;
+        }};
+        (Exit::Call) => {{
+            *at_pc = pc;
+            *total = steps;
+            *at_limit = limit;
+            return Exit::Call;
+        }};
+    }
+    macro_rules! give {
+        ($value:expr) => {{
+            let value = $value;
+            match each.as_deref_mut() {
+                Some(it) => match again(it, value, &mut steps) {
+                    Ok(i) => match repeat(cx, code, it, i, regs, fp, &mut steps, &mut limit, caches) {
+                        Ok(resume) => {
+                            pc = resume;
+                            continue;
+                        }
+                        Err(value) => leave!(Exit::Return(value)),
+                    },
+                    Err(value) => leave!(Exit::Return(value)),
+                },
+                None => leave!(Exit::Return(value)),
+            }
+        }};
+    }
+    macro_rules! check {
+        () => {
+            if steps > limit
+                && let Some(s) = resumed(code, code.origin[pc], steps, limit)
+            {
+                steps = s;
+                leave!(Exit::Return(Value::Null));
+            }
+        };
+    }
+    macro_rules! operand {
+        ($src:expr, $tmp:ident) => {
+            match $src {
+                Src::Field(r, site) => {
+                    let cache = caches.fields[site as usize];
+                    match &regs[r as usize] {
+                        Value::Record(record) if record.shape().id() == cache.0 => {
+                            record.values().get(cache.1 as usize).unwrap_or(&cx.constants[0])
+                        }
+                        base => {
+                            $tmp = field_slow(cx, base, u32::from(site), &mut caches.fields[site as usize], &mut steps);
+                            if steps > limit
+                                && let Some(s) = resumed(code, cx.program.places[site as usize], steps, limit)
+                            {
+                                steps = s;
+                                leave!(Exit::Return(Value::Null));
+                            }
+                            &$tmp
+                        }
+                    }
+                }
+                other => cx.get(other, regs),
+            }
+        };
+    }
+    macro_rules! binary {
+        ($op:expr, $dst:expr, $a:expr, $b:expr, $quick:expr) => {{
+            let held_a;
+            let held_b;
+            let v = {
+                let x = operand!($a, held_a);
+                let y = operand!($b, held_b);
+                match $quick(x, y) {
+                    Some(v) => v,
+                    None => binary_slow($op, x, y, &mut steps),
+                }
+            };
+            put(&mut regs[$dst as usize], v);
+            check!();
+        }};
+    }
+    macro_rules! arithmetic {
+        ($op:expr, $dst:expr, $a:expr, $b:expr, $sym:tt, $checked:ident) => {
+            binary!($op, $dst, $a, $b, |x: &Value, y: &Value| match (x, y) {
+                (Value::Double(p), Value::Double(q)) => Some(Value::Double(*p $sym *q)),
+                (Value::Int(p), Value::Int(q)) => p.$checked(*q).map(Value::Int),
+                (Value::Double(p), Value::Int(q)) if exact($op, *p, *q) => Some(Value::Double(*p $sym *q as f64)),
+                (Value::Int(p), Value::Double(q)) if exact($op, *q, *p) => Some(Value::Double(*p as f64 $sym *q)),
+                _ => None,
+            })
+        };
+    }
+    macro_rules! comparison {
+        ($op:expr, $dst:expr, $a:expr, $b:expr, $ints:expr, $doubles:expr) => {
+            binary!($op, $dst, $a, $b, |x: &Value, y: &Value| match (x, y) {
+                (Value::Double(p), Value::Double(q)) => Some(Value::Bool($doubles(*p, *q))),
+                (Value::Int(p), Value::Int(q)) => Some(Value::Bool($ints(*p, *q))),
+                (Value::Double(p), Value::Int(q)) if exact($op, *p, *q) => Some(Value::Bool($doubles(*p, *q as f64))),
+                (Value::Int(p), Value::Double(q)) if exact($op, *q, *p) => Some(Value::Bool($doubles(*p as f64, *q))),
+                _ => None,
+            })
+        };
+    }
+    loop {
+        match ops[pc] {
+            Op::Charge { steps: k, at, slack } => {
+                steps += i64::from(k);
+                limit = if slack == UNCHECKED { i64::MAX } else { STEP_LIMIT + i64::from(slack) };
+                if steps > limit
+                    && let Some(s) = crossing(code, at as usize, steps - i64::from(k))
+                {
+                    steps = s;
+                    leave!(Exit::Return(Value::Null));
+                }
+            }
+            Op::Move { dst, src } => {
+                let v = cx.get(src, regs).clone();
+                put(&mut regs[dst as usize], v);
+            }
+            Op::Field { dst, src, site } => {
+                let v = {
+                    let base = cx.get(src, regs);
+                    let cache = &mut caches.fields[site as usize];
+                    match base {
+                        Value::Record(r) if r.shape().id() == cache.0 => {
+                            r.values().get(cache.1 as usize).cloned().unwrap_or_default()
+                        }
+                        _ => field_slow(cx, base, site, cache, &mut steps),
+                    }
+                };
+                put(&mut regs[dst as usize], v);
+                if steps > limit
+                    && let Some(s) = resumed(code, cx.program.places[site as usize], steps, limit)
+                {
+                    steps = s;
+                    leave!(Exit::Return(Value::Null));
+                }
+            }
+            Op::Index { dst, base, index } => {
+                let v = {
+                    let b = cx.get(base, regs);
+                    let i = cx.get(index, regs);
+                    match (b, i) {
+                        (Value::List(items), Value::Int(k)) => {
+                            usize::try_from(*k).ok().and_then(|k| items.get(k)).cloned().unwrap_or_default()
+                        }
+                        _ => index_slow(b, i, &mut steps),
+                    }
+                };
+                put(&mut regs[dst as usize], v);
+                check!();
+            }
+            Op::Not { dst, src } => {
+                let v = Value::Bool(!cx.get(src, regs).is_truthy());
+                put(&mut regs[dst as usize], v);
+            }
+            Op::Neg { dst, src } => {
+                let v = match cx.get(src, regs) {
+                    Value::Int(i) => Value::Int(0i64.wrapping_sub(*i)),
+                    other => Value::Double(-other.as_double().unwrap_or(0.0)),
+                };
+                put(&mut regs[dst as usize], v);
+            }
+            Op::Binary { op, dst, a, b } => binary!(op, dst, a, b, |x: &Value, y: &Value| match (x, y) {
+                (Value::Int(p), Value::Int(q)) => Some(integers(op, *p, *q)),
+                (Value::Double(p), Value::Double(q)) => Some(doubles(op, *p, *q)),
+                (Value::Double(p), Value::Int(q)) if exact(op, *p, *q) => Some(doubles(op, *p, *q as f64)),
+                (Value::Int(p), Value::Double(q)) if exact(op, *q, *p) => Some(doubles(op, *p as f64, *q)),
+                _ => None,
+            }),
+            Op::Add { dst, a, b } => arithmetic!(BinaryOp::Add, dst, a, b, +, checked_add),
+            Op::Sub { dst, a, b } => arithmetic!(BinaryOp::Sub, dst, a, b, -, checked_sub),
+            Op::Mul { dst, a, b } => arithmetic!(BinaryOp::Mul, dst, a, b, *, checked_mul),
+            Op::Lt { dst, a, b } => comparison!(BinaryOp::Lt, dst, a, b, |p, q| p < q, |p, q| p < q),
+            Op::Le { dst, a, b } => comparison!(BinaryOp::Le, dst, a, b, |p, q| p <= q, at_most),
+            Op::Gt { dst, a, b } => comparison!(BinaryOp::Gt, dst, a, b, |p, q| p > q, |p, q| p > q),
+            Op::Ge { dst, a, b } => comparison!(BinaryOp::Ge, dst, a, b, |p, q| p >= q, at_least),
+            Op::Eq { dst, a, b } => comparison!(BinaryOp::Eq, dst, a, b, |p, q| p == q, |p, q| p == q),
+            Op::Ne { dst, a, b } => comparison!(BinaryOp::Ne, dst, a, b, |p, q| p != q, |p, q| p != q),
+            Op::Kernel { dst, id } => {
+                let kernel = &code.kernels[id as usize];
+                let none = (usize::MAX, &cx.constants[0]);
+                let fast = match &kernel.numeric {
+                    Some(fused) => numeric(cx, fused, kernel.truth, regs, none, &caches.fields, &mut caches.numbers),
+                    None => None,
+                };
+                if let Some(v) = fast.or_else(|| evaluate(cx, kernel, regs, none, &caches.fields, &mut caches.slots)) {
+                    put(&mut regs[dst as usize], v);
+                    pc += kernel.skip as usize + 1;
+                    continue;
+                }
+            }
+            Op::Jump { to } => {
+                pc = to as usize;
+                continue;
+            }
+            Op::JumpIfFalse { cond, to } => {
+                if !cx.get(cond, regs).is_truthy() {
+                    pc = to as usize;
+                    continue;
+                }
+            }
+            Op::ReturnIfFalse { cond, src } => {
+                if !cx.get(cond, regs).is_truthy() {
+                    give!(cx.get(src, regs).clone());
+                }
+            }
+            Op::Call1 { f, dst, src } => {
+                let v =
+                    call(f, std::slice::from_ref(cx.get(src, regs)), &mut steps, code.after[code.origin[pc] as usize]);
+                put(&mut regs[dst as usize], v);
+                check!();
+            }
+            Op::Call { f, first, count } => {
+                let first = first as usize;
+                let v = call(f, &regs[first..first + count as usize], &mut steps, code.after[code.origin[pc] as usize]);
+                put(&mut regs[first], v);
+                check!();
+            }
+            Op::Concat { first, count } => {
+                let first = first as usize;
+                let v = concat(&regs[first..first + count as usize], &mut caches.text, &mut steps);
+                put(&mut regs[first], v);
+                check!();
+            }
+            Op::MakeList { first, count } => {
+                let first = first as usize;
+                let v = make_list(&mut regs[first..first + count as usize], &mut steps);
+                put(&mut regs[first], v);
+                check!();
+            }
+            Op::MakeRecord { first, site } => {
+                let first = first as usize;
+                let v = make_record(
+                    &cx.program.records[site as usize],
+                    &mut caches.shapes[site as usize],
+                    &mut regs[first..],
+                    &mut steps,
+                );
+                put(&mut regs[first], v);
+                check!();
+            }
+            Op::Apply { .. } | Op::Each { .. } => leave!(Exit::Call),
+            Op::Frame { base, size } => {
+                for i in 0..size as usize {
+                    put(&mut regs[base as usize + i], cx.locals.get(i).cloned().unwrap_or_default());
+                }
+            }
+            Op::FrameCopy { base, from, count, size } => {
+                for i in 0..size as usize {
+                    let v = if i < count as usize { regs[from as usize + i].clone() } else { Value::Null };
+                    put(&mut regs[base as usize + i], v);
+                }
+            }
+            Op::Return { src } => {
+                give!(cx.get(src, regs).clone());
+            }
+            Op::ReturnTake { reg } => {
+                give!(mem::take(&mut regs[reg as usize]));
+            }
+        }
+        pc += 1;
+    }
+}
+
 impl Machine {
     pub fn new(program: &Program) -> Machine {
         Machine {
             registers: Vec::new(),
             constants: program.constants.iter().map(Constant::value).collect(),
-            fields: vec![(0, 0); program.names.len()],
-            shapes: vec![None; program.records.len()],
+            caches: Caches {
+                fields: vec![(0, 0); program.names.len()],
+                slots: Box::new([Scalar::Bool(false); KERNEL_TERMS as usize]),
+                numbers: Box::new([0.0; KERNEL_TERMS as usize]),
+                shapes: vec![None; program.records.len()],
+                text: String::new(),
+            },
             callers: Vec::new(),
-            text: String::new(),
             stack: Vec::new(),
         }
     }
@@ -861,7 +1646,8 @@ impl Machine {
     }
 
     fn run(&mut self, program: &Program, entry: u32, slots: &[Value], locals: &[Value]) -> (Value, i64) {
-        let Machine { registers: regs, constants, fields, shapes, callers, text, .. } = self;
+        let Machine { registers: regs, constants, caches, callers, .. } = self;
+        let cx = Context { program, constants, slots, locals };
         let mut id = entry;
         let mut code = program.code(id);
         let mut pc = 0usize;
@@ -870,211 +1656,29 @@ impl Machine {
         let mut steps = 0i64;
         let mut limit = i64::MAX;
         let mut high = 0usize;
+        let mut out = Value::Null;
         ensure(regs, code.registers, &mut high);
-        macro_rules! get {
-            ($src:expr) => {
-                match $src {
-                    Src::Reg(r) => &regs[fp + r as usize],
-                    Src::Const(c) => &constants[c as usize],
-                    Src::Slot(s) => slots.get(s as usize).unwrap_or(&constants[0]),
-                    Src::Local(l) => locals.get(l as usize).unwrap_or(&constants[0]),
-                }
-            };
-        }
         let value = 'run: loop {
             let returned = 'exec: loop {
                 macro_rules! check {
                     ($at:expr) => {
-                        if let Some(s) = resumed(code, $at, steps, limit) {
+                        if steps > limit
+                            && let Some(s) = resumed(code, $at, steps, limit)
+                        {
                             steps = s;
                             break 'exec Value::Null;
                         }
                     };
                 }
+                let each = callers.last_mut().and_then(|c| c.each.as_deref_mut());
+                if let Exit::Return =
+                    exec(&cx, code, &mut pc, &mut regs[fp..], &mut steps, &mut limit, caches, fp, each, &mut out)
+                {
+                    break 'exec mem::take(&mut out);
+                }
                 match code.ops[pc] {
-                    Op::Charge { steps: k, at, slack } => {
-                        steps += i64::from(k);
-                        limit = if slack == UNCHECKED { i64::MAX } else { STEP_LIMIT + i64::from(slack) };
-                        if steps > limit
-                            && let Some(s) = crossing(code, at as usize, steps - i64::from(k))
-                        {
-                            steps = s;
-                            break 'exec Value::Null;
-                        }
-                    }
-                    Op::Move { dst, src } => {
-                        let v = get!(src).clone();
-                        regs[fp + dst as usize] = v;
-                    }
-                    Op::Field { dst, src, site, at } => {
-                        let v = {
-                            let base = get!(src);
-                            match base {
-                                Value::Record(r) => {
-                                    let cache = &mut fields[site as usize];
-                                    let id = r.shape().id();
-                                    if id == cache.0 {
-                                        r.values().get(cache.1 as usize).cloned().unwrap_or_default()
-                                    } else {
-                                        let i = r.shape().index_of(&program.names[site as usize]);
-                                        if id != DETACHED {
-                                            *cache = (id, i.map_or(MISSING, |i| i as u32));
-                                        }
-                                        i.map(|i| r.values()[i].clone()).unwrap_or_default()
-                                    }
-                                }
-                                Value::String(s) => {
-                                    steps += (s.len() >> 5) as i64;
-                                    vm::field(base, &program.names[site as usize])
-                                }
-                                _ => vm::field(base, &program.names[site as usize]),
-                            }
-                        };
-                        regs[fp + dst as usize] = v;
-                        check!(at);
-                    }
-                    Op::Index { dst, base, index, at } => {
-                        let v = {
-                            let b = get!(base);
-                            let i = get!(index);
-                            match (b, i) {
-                                (Value::List(items), Value::Int(k)) => {
-                                    usize::try_from(*k).ok().and_then(|k| items.get(k)).cloned().unwrap_or_default()
-                                }
-                                _ => {
-                                    if let Value::String(s) = b {
-                                        steps += (s.len() >> 5) as i64;
-                                    }
-                                    vm::subscript(b, i)
-                                }
-                            }
-                        };
-                        regs[fp + dst as usize] = v;
-                        check!(at);
-                    }
-                    Op::Not { dst, src } => {
-                        let v = Value::Bool(!get!(src).is_truthy());
-                        regs[fp + dst as usize] = v;
-                    }
-                    Op::Neg { dst, src } => {
-                        let v = match get!(src) {
-                            Value::Int(i) => Value::Int(0i64.wrapping_sub(*i)),
-                            other => Value::Double(-other.as_double().unwrap_or(0.0)),
-                        };
-                        regs[fp + dst as usize] = v;
-                    }
-                    Op::Binary { op, dst, a, b, at } => {
-                        let v = {
-                            let x = get!(a);
-                            let y = get!(b);
-                            match (x, y) {
-                                (Value::Int(p), Value::Int(q)) => integers(op, *p, *q),
-                                (Value::Double(p), Value::Double(q)) => doubles(op, *p, *q),
-                                _ => {
-                                    steps += vm::binary_cost(op, x, y);
-                                    vm::binary(op, x, y)
-                                }
-                            }
-                        };
-                        regs[fp + dst as usize] = v;
-                        check!(at);
-                    }
-                    Op::Jump { to } => {
-                        pc = to as usize;
-                        continue 'exec;
-                    }
-                    Op::JumpIfFalse { cond, to } => {
-                        if !get!(cond).is_truthy() {
-                            pc = to as usize;
-                            continue 'exec;
-                        }
-                    }
-                    Op::ReturnIfFalse { cond, src } => {
-                        if !get!(cond).is_truthy() {
-                            break 'exec get!(src).clone();
-                        }
-                    }
-                    Op::Call1 { f, dst, src, at } => {
-                        let v = {
-                            let args = std::slice::from_ref(get!(src));
-                            steps += builtins::cost(f, args);
-                            if steps - i64::from(code.after[at as usize]) > STEP_LIMIT {
-                                Value::Null
-                            } else {
-                                builtins::call(f, args)
-                            }
-                        };
-                        regs[fp + dst as usize] = v;
-                        check!(at);
-                    }
-                    Op::Call { f, first, count, at } => {
-                        let first = fp + first as usize;
-                        let v = {
-                            let args = &regs[first..first + count as usize];
-                            steps += builtins::cost(f, args);
-                            if steps - i64::from(code.after[at as usize]) > STEP_LIMIT {
-                                Value::Null
-                            } else {
-                                builtins::call(f, args)
-                            }
-                        };
-                        regs[first] = v;
-                        check!(at);
-                    }
-                    Op::Concat { first, count, at } => {
-                        let first = fp + first as usize;
-                        text.clear();
-                        let mut fits = true;
-                        for v in &regs[first..first + count as usize] {
-                            if !fits {
-                                break;
-                            }
-                            match v {
-                                Value::String(s) => {
-                                    fits = text.len() + s.len() <= STRING_LIMIT;
-                                    if fits {
-                                        text.push_str(s);
-                                    }
-                                }
-                                other => {
-                                    let t = other.text();
-                                    fits = text.len() + t.len() <= STRING_LIMIT;
-                                    if fits {
-                                        text.push_str(&t);
-                                    }
-                                }
-                            }
-                        }
-                        steps += (text.len() >> 5) as i64;
-                        regs[first] = if fits { Value::string(text) } else { Value::Null };
-                        check!(at);
-                    }
-                    Op::MakeList { first, count, at } => {
-                        let first = fp + first as usize;
-                        let items: Vec<Value> = regs[first..first + count as usize].iter_mut().map(mem::take).collect();
-                        let made = Value::list(items);
-                        let nodes = vm::consumed(&made);
-                        steps += (nodes >> 4) as i64;
-                        regs[first] = if nodes <= limits::VALUE_NODES { made } else { Value::Null };
-                        check!(at);
-                    }
-                    Op::MakeRecord { first, site, at } => {
-                        let first = fp + first as usize;
-                        let record = &program.records[site as usize];
-                        let shape = shapes[site as usize]
-                            .get_or_insert_with(|| {
-                                Shape::of_sorted(record.keys.iter().map(|k| Rc::from(&**k)).collect())
-                            })
-                            .clone();
-                        let values: Vec<Value> =
-                            record.order.iter().map(|&o| mem::take(&mut regs[first + o as usize])).collect();
-                        let made = Value::Record(Record::new(shape, values));
-                        let nodes = vm::consumed(&made);
-                        steps += (nodes >> 4) as i64;
-                        regs[first] = if nodes <= limits::VALUE_NODES { made } else { Value::Null };
-                        check!(at);
-                    }
-                    Op::Apply { first, site, at } => {
+                    Op::Apply { first, site } => {
+                        let at = code.origin[pc];
                         let call = &program.calls[site as usize];
                         let dst = fp + first as usize;
                         let allowed = if call.tail {
@@ -1083,8 +1687,9 @@ impl Machine {
                             depth % TAIL_DEPTH_UNIT < CALL_DEPTH_LIMIT
                         };
                         if !allowed || call.callee == NONE {
-                            regs[dst] = Value::Null;
+                            put(&mut regs[dst], Value::Null);
                             check!(at);
+                            pc += 1;
                         } else {
                             let callee = program.code(call.callee);
                             ensure(regs, dst + callee.registers, &mut high);
@@ -1109,93 +1714,83 @@ impl Machine {
                             code = callee;
                             fp = dst;
                             pc = 0;
-                            continue 'exec;
                         }
                     }
-                    Op::Each { op, first, site, at } => {
+                    Op::Each { op, first, site } => {
+                        let at = code.origin[pc];
                         let call = &program.calls[site as usize];
                         let dst = fp + first as usize;
                         let source = mem::take(&mut regs[dst]);
                         let initial = if call.reduce { mem::take(&mut regs[dst + 1]) } else { Value::Null };
                         if depth % TAIL_DEPTH_UNIT >= CALL_DEPTH_LIMIT || call.callee == NONE {
-                            regs[dst] = Value::Null;
+                            put(&mut regs[dst], Value::Null);
                             check!(at);
-                        } else {
-                            let items = match source {
-                                Value::List(items) => items,
-                                Value::Record(r) => Rc::new(r.iter().map(|(k, v)| vm::entry(k, v)).collect()),
-                                _ => Rc::new(Vec::new()),
-                            };
-                            let body = program.code(call.callee);
-                            ensure(regs, dst + body.registers, &mut high);
-                            for (j, src) in call.copies.iter().enumerate() {
-                                let v = get!(*src).clone();
-                                regs[dst + j] = v;
-                            }
-                            let x = dst + call.copies.len() + usize::from(call.reduce);
-                            if call.reduce {
-                                regs[x - 1] = initial;
-                            }
-                            regs[x] = Value::Null;
-                            regs[x + 1] = Value::Null;
-                            let mut iteration = Iteration {
-                                op,
-                                items,
-                                next: 0,
-                                x,
-                                body: call.callee,
-                                out: Vec::new(),
-                                acc: if op == EachOp::Sum { Value::Int(0) } else { Value::Null },
-                                best: Value::Null,
-                                hits: 0,
-                                keyed: Vec::new(),
-                                grouped: Vec::new(),
-                            };
-                            if iteration.items.is_empty() {
-                                regs[dst] = iteration.finish(regs);
-                                check!(at);
-                            } else {
-                                regs[x] = iteration.items[0].clone();
-                                regs[x + 1] = Value::Int(0);
-                                iteration.next = 1;
-                                let after = code.after[at as usize];
-                                steps -= i64::from(after);
-                                callers.push(Caller {
-                                    code: id,
-                                    pc: pc as u32 + 1,
-                                    fp,
-                                    depth,
-                                    limit,
-                                    after,
-                                    at,
-                                    dst,
-                                    each: Some(Box::new(iteration)),
-                                });
-                                depth += 1;
-                                id = call.callee;
-                                code = body;
-                                fp = dst;
-                                pc = 0;
-                                continue 'exec;
-                            }
+                            pc += 1;
+                            continue 'exec;
                         }
-                    }
-                    Op::Frame { base, size } => {
-                        for i in 0..size as usize {
-                            regs[fp + base as usize + i] = locals.get(i).cloned().unwrap_or_default();
+                        let items = match source {
+                            Value::List(items) => items,
+                            Value::Record(r) => Rc::new(r.iter().map(|(k, v)| vm::entry(k, v)).collect()),
+                            _ => Rc::new(Vec::new()),
+                        };
+                        let body = program.code(call.callee);
+                        ensure(regs, dst + body.registers, &mut high);
+                        for (j, src) in call.copies.iter().enumerate() {
+                            let v = cx.get(*src, &regs[fp..]).clone();
+                            put(&mut regs[dst + j], v);
                         }
-                    }
-                    Op::FrameCopy { base, from, count, size } => {
-                        for i in 0..size as usize {
-                            let v = if i < count as usize { regs[fp + from as usize + i].clone() } else { Value::Null };
-                            regs[fp + base as usize + i] = v;
+                        let x = dst + call.copies.len() + usize::from(call.reduce);
+                        if call.reduce {
+                            put(&mut regs[x - 1], initial);
                         }
+                        put(&mut regs[x], Value::Null);
+                        put(&mut regs[x + 1], Value::Null);
+                        let mut iteration = Iteration {
+                            op,
+                            items,
+                            next: 0,
+                            x,
+                            body: call.callee,
+                            out: Vec::new(),
+                            acc: if op == EachOp::Sum { Value::Int(0) } else { Value::Null },
+                            best: Value::Null,
+                            hits: 0,
+                            keyed: Vec::new(),
+                            grouped: Vec::new(),
+                        };
+                        if iteration.items.is_empty() {
+                            let v = iteration.finish(regs);
+                            put(&mut regs[dst], v);
+                            check!(at);
+                            pc += 1;
+                            continue 'exec;
+                        }
+                        put(&mut regs[x], iteration.items[0].clone());
+                        put(&mut regs[x + 1], Value::Int(0));
+                        iteration.next = 1;
+                        let after = code.after[at as usize];
+                        steps -= i64::from(after);
+                        callers.push(Caller {
+                            code: id,
+                            pc: pc as u32 + 1,
+                            fp,
+                            depth,
+                            limit,
+                            after,
+                            at,
+                            dst,
+                            each: Some(Box::new(iteration)),
+                        });
+                        depth += 1;
+                        id = call.callee;
+                        code = body;
+                        fp = dst;
+                        pc = 0;
                     }
-                    Op::Return { src } => break 'exec get!(src).clone(),
-                    Op::ReturnTake { reg } => break 'exec mem::take(&mut regs[fp + reg as usize]),
+                    _ => unreachable!(),
                 }
-                pc += 1;
             };
+
             let mut value = returned;
             loop {
                 let Some(mut caller) = callers.pop() else { break 'run value };
@@ -1256,7 +1851,7 @@ impl Machine {
                                     it.acc = item.clone();
                                 }
                             }
-                            EachOp::Reduce => regs[it.x - 1] = r,
+                            EachOp::Reduce => put(&mut regs[it.x - 1], r),
                             EachOp::GroupBy => {
                                 steps += vm::cost(item);
                                 if steps > STEP_LIMIT || matches!(r, Value::List(_) | Value::Record(_) | Value::Null) {
@@ -1285,8 +1880,8 @@ impl Machine {
                     Step::Next => {
                         let it = caller.each.as_deref_mut().expect("iterating");
                         let i = it.next;
-                        regs[it.x] = it.items[i].clone();
-                        regs[it.x + 1] = Value::Int(i as i64);
+                        put(&mut regs[it.x], it.items[i].clone());
+                        put(&mut regs[it.x + 1], Value::Int(i as i64));
                         it.next += 1;
                         let body = it.body;
                         let dst = caller.dst;
@@ -1304,7 +1899,7 @@ impl Machine {
                             (Step::Done(result), _) => result,
                             _ => unreachable!(),
                         };
-                        regs[caller.dst] = result;
+                        put(&mut regs[caller.dst], result);
                         steps += i64::from(caller.after);
                         if let Some(s) = resumed(code, caller.at, steps, limit) {
                             steps = s;
@@ -1322,6 +1917,283 @@ impl Machine {
         }
         (value, steps)
     }
+}
+
+#[derive(Clone, Copy)]
+enum Scalar {
+    Int(i64),
+    Double(f64),
+    Bool(bool),
+}
+
+#[inline]
+fn evaluate<'a>(
+    cx: &'a Context,
+    kernel: &Kernel,
+    regs: &'a [Value],
+    item: (usize, &'a Value),
+    fields: &[(u32, u32)],
+    slots: &mut [Scalar; KERNEL_TERMS as usize],
+) -> Option<Value> {
+    for (k, term) in kernel.terms.iter().enumerate() {
+        slots[k] = match *term {
+            Term::Load(src) => {
+                let v = match src {
+                    Src::Field(r, site) => {
+                        let cache = fields[site as usize];
+                        match at(regs, r, item) {
+                            Value::Record(record) if record.shape().id() == cache.0 => {
+                                record.values().get(cache.1 as usize)?
+                            }
+                            _ => return None,
+                        }
+                    }
+                    Src::Reg(r) => at(regs, r, item),
+                    other => cx.get(other, regs),
+                };
+                match v {
+                    Value::Double(d) => Scalar::Double(*d),
+                    Value::Int(i) => Scalar::Int(*i),
+                    Value::Bool(b) => Scalar::Bool(*b),
+                    _ => return None,
+                }
+            }
+            Term::Binary(op, a, b) => scalar(op, slots[a as usize], slots[b as usize])?,
+        };
+    }
+    Some(match slots[kernel.terms.len() - 1] {
+        Scalar::Double(d) => Value::Double(d),
+        Scalar::Int(i) => Value::Int(i),
+        Scalar::Bool(b) => Value::Bool(b),
+    })
+}
+
+#[inline(always)]
+fn at<'a>(regs: &'a [Value], r: u16, item: (usize, &'a Value)) -> &'a Value {
+    if r as usize == item.0 { item.1 } else { &regs[r as usize] }
+}
+
+#[inline(always)]
+fn number<'a>(
+    cx: &'a Context,
+    operand: Operand,
+    regs: &'a [Value],
+    item: (usize, &'a Value),
+    fields: &[(u32, u32)],
+    numbers: &[f64],
+) -> Option<f64> {
+    let v = match operand {
+        Operand::Slot(k) => return Some(numbers[k as usize & (KERNEL_TERMS as usize - 1)]),
+        Operand::Number(n) => return Some(n),
+        Operand::Field(r, site) => {
+            let cache = fields[site as usize];
+            match at(regs, r, item) {
+                Value::Record(record) if record.shape().id() == cache.0 => record.values().get(cache.1 as usize)?,
+                _ => return None,
+            }
+        }
+        Operand::Reg(r) => at(regs, r, item),
+        Operand::Load(src) => cx.get(src, regs),
+    };
+    match v {
+        Value::Double(d) => Some(*d),
+        _ => None,
+    }
+}
+
+#[inline]
+fn numeric<'a>(
+    cx: &'a Context,
+    fused: &[Fused],
+    truth: bool,
+    regs: &'a [Value],
+    item: (usize, &'a Value),
+    fields: &[(u32, u32)],
+    numbers: &mut [f64; KERNEL_TERMS as usize],
+) -> Option<Value> {
+    use BinaryOp::*;
+    let mut last = 0.0;
+    for (k, f) in fused.iter().enumerate() {
+        let x = number(cx, f.a, regs, item, fields, &numbers[..])?;
+        let y = number(cx, f.b, regs, item, fields, &numbers[..])?;
+        if f.exact && (x.is_nan() || y.is_nan()) {
+            return None;
+        }
+        let truth = |b: bool| if b { 1.0 } else { 0.0 };
+        last = match f.op {
+            Add => x + y,
+            Sub => x - y,
+            Mul => x * y,
+            Lt => truth(x < y),
+            Le => truth(at_most(x, y)),
+            Gt => truth(x > y),
+            Ge => truth(at_least(x, y)),
+            Eq => truth(x == y),
+            Ne => truth(x != y),
+            Or => truth(x != 0.0 || y != 0.0),
+            And => truth(x != 0.0 && y != 0.0),
+            _ => return None,
+        };
+        numbers[k & (KERNEL_TERMS as usize - 1)] = last;
+    }
+    Some(if truth { Value::Bool(last != 0.0) } else { Value::Double(last) })
+}
+
+#[inline(always)]
+fn scalar(op: BinaryOp, x: Scalar, y: Scalar) -> Option<Scalar> {
+    use BinaryOp::*;
+    let (p, q) = match (x, y) {
+        (Scalar::Double(p), Scalar::Double(q)) => (p, q),
+        (Scalar::Int(p), Scalar::Int(q)) => {
+            return match op {
+                Add => p.checked_add(q).map(Scalar::Int),
+                Sub => p.checked_sub(q).map(Scalar::Int),
+                Mul => p.checked_mul(q).map(Scalar::Int),
+                Lt => Some(Scalar::Bool(p < q)),
+                Le => Some(Scalar::Bool(p <= q)),
+                Gt => Some(Scalar::Bool(p > q)),
+                Ge => Some(Scalar::Bool(p >= q)),
+                Eq => Some(Scalar::Bool(p == q)),
+                Ne => Some(Scalar::Bool(p != q)),
+                _ => None,
+            };
+        }
+        (Scalar::Double(p), Scalar::Int(q)) if exact(op, p, q) => (p, q as f64),
+        (Scalar::Int(p), Scalar::Double(q)) if exact(op, q, p) => (p as f64, q),
+        (Scalar::Bool(p), Scalar::Bool(q)) => {
+            return match op {
+                Or => Some(Scalar::Bool(p || q)),
+                And => Some(Scalar::Bool(p && q)),
+                _ => None,
+            };
+        }
+        _ => return None,
+    };
+    Some(match op {
+        Add => Scalar::Double(p + q),
+        Sub => Scalar::Double(p - q),
+        Mul => Scalar::Double(p * q),
+        Lt => Scalar::Bool(p < q),
+        Le => Scalar::Bool(at_most(p, q)),
+        Gt => Scalar::Bool(p > q),
+        Ge => Scalar::Bool(at_least(p, q)),
+        Eq => Scalar::Bool(p == q),
+        Ne => Scalar::Bool(p != q),
+        _ => return None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn repeat(
+    cx: &Context,
+    code: &Code,
+    it: &mut Iteration,
+    mut i: usize,
+    regs: &mut [Value],
+    fp: usize,
+    steps: &mut i64,
+    limit: &mut i64,
+    caches: &mut Caches,
+) -> Result<usize, Value> {
+    let x = it.x - fp;
+    loop {
+        put(&mut regs[x + 1], Value::Int(i as i64));
+        let resume = match code.body {
+            Some(body) => {
+                let next = *steps + i64::from(body.steps);
+                let bound = if body.slack == UNCHECKED { i64::MAX } else { STEP_LIMIT + i64::from(body.slack) };
+                if next > bound {
+                    0
+                } else {
+                    *steps = next;
+                    *limit = bound;
+                    let kernel = &code.kernels[body.kernel as usize];
+                    let item = (x, &it.items[i]);
+                    let fast = match &kernel.numeric {
+                        Some(fused) => {
+                            numeric(cx, fused, kernel.truth, regs, item, &caches.fields, &mut caches.numbers)
+                        }
+                        None => None,
+                    };
+                    match fast.or_else(|| evaluate(cx, kernel, regs, item, &caches.fields, &mut caches.slots)) {
+                        Some(value) => {
+                            i = again(it, value, steps)?;
+                            continue;
+                        }
+                        None => 2,
+                    }
+                }
+            }
+            None => 0,
+        };
+        put(&mut regs[x], it.items[i].clone());
+        return Ok(resume);
+    }
+}
+
+#[inline(always)]
+fn again(it: &mut Iteration, value: Value, steps: &mut i64) -> Result<usize, Value> {
+    let i = it.next;
+    let cost = 1 + vm::cost(&value);
+    if i >= it.items.len() || *steps + cost > STEP_LIMIT {
+        return Err(value);
+    }
+    match it.op {
+        EachOp::Map => it.out.push(value),
+        EachOp::Filter => {
+            if value.is_truthy() {
+                it.out.push(it.items[i - 1].clone());
+            }
+        }
+        EachOp::Count => it.hits += i64::from(value.is_truthy()),
+        EachOp::Sum => {
+            it.acc = match (&it.acc, &value) {
+                (Value::Double(x), Value::Double(y)) => Value::Double(x + y),
+                (acc, value) => vm::binary(BinaryOp::Add, acc, value),
+            }
+        }
+        EachOp::Any | EachOp::Find | EachOp::FindIndex if !value.is_truthy() => {}
+        EachOp::All if value.is_truthy() => {}
+        _ => return Err(value),
+    }
+    *steps += cost;
+    it.next = i + 1;
+    Ok(i)
+}
+
+#[inline(always)]
+fn put(slot: &mut Value, value: Value) {
+    match (slot, value) {
+        (Value::Double(x), Value::Double(y)) => *x = y,
+        (Value::Int(x), Value::Int(y)) => *x = y,
+        (Value::Bool(x), Value::Bool(y)) => *x = y,
+        (slot, value) => replace(slot, value),
+    }
+}
+
+#[inline(always)]
+fn replace(slot: &mut Value, value: Value) {
+    match mem::replace(slot, value) {
+        old @ (Value::Null | Value::Bool(_) | Value::Int(_) | Value::Double(_)) => mem::forget(old),
+        old => drop(old),
+    }
+}
+
+#[inline(always)]
+fn at_most(x: f64, y: f64) -> bool {
+    x.partial_cmp(&y) != Some(Ordering::Greater)
+}
+
+#[inline(always)]
+fn at_least(x: f64, y: f64) -> bool {
+    x.partial_cmp(&y) != Some(Ordering::Less)
+}
+
+#[inline]
+fn exact(op: BinaryOp, number: f64, integer: i64) -> bool {
+    use BinaryOp::*;
+    matches!(op, Add | Sub | Mul | Lt | Le | Gt | Ge | Eq | Ne) && !number.is_nan() && integer.unsigned_abs() <= 1 << 53
 }
 
 #[inline]
@@ -1350,7 +2222,9 @@ fn doubles(op: BinaryOp, x: f64, y: f64) -> Value {
         Sub => Value::Double(x - y),
         Mul => Value::Double(x * y),
         Lt => Value::Bool(x < y),
+        Le => Value::Bool(at_most(x, y)),
         Gt => Value::Bool(x > y),
+        Ge => Value::Bool(at_least(x, y)),
         Eq => Value::Bool(x == y),
         Ne => Value::Bool(x != y),
         _ => vm::binary(op, &Value::Double(x), &Value::Double(y)),

@@ -106,6 +106,11 @@ impl Record {
         Record { shape, values: values.into() }
     }
 
+    pub fn shared(shape: Rc<Shape>, values: Rc<[Value]>) -> Self {
+        assert_eq!(shape.len(), values.len());
+        Record { shape, values }
+    }
+
     pub fn empty() -> Self {
         Record { shape: Shape::empty(), values: Rc::new([]) }
     }
