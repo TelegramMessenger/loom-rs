@@ -1,0 +1,8 @@
+{
+  "name": "inbox",
+  "summary": "Messages the host supplies to the Message Finder demo.",
+  "functions": [
+    {"name": "inbox.messages.recent", "parameters": ["count"], "optional": 1, "kind": "source", "access": "user", "summary": "Recent text messages."},
+    {"name": "inbox.messages.search", "parameters": ["location", "query", "limit"], "optional": 1, "kind": "async", "access": "user", "summary": "Search messages."}
+  ]
+}

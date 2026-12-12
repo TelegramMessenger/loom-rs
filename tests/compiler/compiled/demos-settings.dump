@@ -1,0 +1,277 @@
+title "Settings"
+root 91
+state[0] "notifications" true
+state[1] "sounds" true
+state[2] "preview" false
+state[3] "badge" true
+state[4] "autoNight" false
+state[5] "textSize" 13
+state[6] "theme" "System"
+state[7] "themes" ["Day" "Night" "System"]
+expr[0] deps=[1] fields=[] slot 1; jumpIfFalse 4; push "You will hear a sound for each new message."; jump 5; push "Notifications arrive silently."
+expr[1] deps=[0] fields=[] slot 0
+expr[2] deps=[7] fields=[] slot 7
+expr[3] deps=[] fields=[] local 0
+expr[4] deps=[] fields=[] local 0; push "Night"; eq; jumpIfFalse 6; push "#1c1c1e"; jump 13; local 0; push "Day"; eq; jumpIfFalse 12; push "#ffffff"; jump 13; push "#8e8e93"
+expr[5] deps=[6] fields=[] slot 6; local 0; eq; jumpIfFalse 6; push "accent"; jump 7; push "separator"
+expr[6] deps=[6] fields=[] slot 6; local 0; eq; jumpIfFalse 6; push 2; jump 7; push 1
+expr[7] deps=[6] fields=[] slot 6; local 0; eq; jumpIfFalse 6; push "accent"; jump 7; push "text"
+expr[8] deps=[5] fields=[] slot 5; call round 1; push "pt"; concat 2
+expr[9] deps=[5] fields=[] slot 5
+expr[10] deps=[] fields=[] push "Storage Usage"
+expr[11] deps=[] fields=[] push "Network Usage"
+expr[12] deps=[] fields=[] push "Privacy and Security"
+action[0] [(animate 200 [(set 6 3)])]
+action[1] [(emit "open" [10])]
+action[2] [(emit "open" [11])]
+action[3] [(emit "open" [12])]
+node[0] text locals=0 children=[] text="NOTIFICATIONS" font="caption" foreground="secondary" paddingLeading=14
+node[1] rect locals=0 children=[] width=26 height=26 background="red" cornerRadius=6
+node[2] image locals=0 children=[] image="bell.fill" width=16 height=16 foreground="white"
+node[3] zstack locals=0 children=[1 2] 
+node[4] text locals=0 children=[] text="Show Notifications"
+node[5] spacer locals=0 children=[] 
+node[6] toggle locals=0 children=[] binding=binding 0
+node[7] hstack locals=0 children=[3 4 5 6] spacing=10 paddingH=12 paddingV=8
+node[8] divider locals=0 children=[] paddingLeading=48
+node[9] rect locals=0 children=[] width=26 height=26 background="pink" cornerRadius=6
+node[10] image locals=0 children=[] image="speaker.wave.2.fill" width=16 height=16 foreground="white"
+node[11] zstack locals=0 children=[9 10] 
+node[12] text locals=0 children=[] text="Sounds"
+node[13] spacer locals=0 children=[] 
+node[14] toggle locals=0 children=[] binding=binding 1
+node[15] hstack locals=0 children=[11 12 13 14] spacing=10 paddingH=12 paddingV=8
+node[16] divider locals=0 children=[] paddingLeading=48
+node[17] rect locals=0 children=[] width=26 height=26 background="orange" cornerRadius=6
+node[18] image locals=0 children=[] image="text.bubble.fill" width=16 height=16 foreground="white"
+node[19] zstack locals=0 children=[17 18] 
+node[20] text locals=0 children=[] text="Message Preview"
+node[21] spacer locals=0 children=[] 
+node[22] toggle locals=0 children=[] binding=binding 2
+node[23] hstack locals=0 children=[19 20 21 22] spacing=10 paddingH=12 paddingV=8
+node[24] divider locals=0 children=[] paddingLeading=48
+node[25] rect locals=0 children=[] width=26 height=26 background="blue" cornerRadius=6
+node[26] image locals=0 children=[] image="app.badge.fill" width=16 height=16 foreground="white"
+node[27] zstack locals=0 children=[25 26] 
+node[28] text locals=0 children=[] text="Badge Counter"
+node[29] spacer locals=0 children=[] 
+node[30] toggle locals=0 children=[] binding=binding 3
+node[31] hstack locals=0 children=[27 28 29 30] spacing=10 paddingH=12 paddingV=8
+node[32] vstack locals=0 children=[7 8 15 16 23 24 31] spacing=0 background="card" cornerRadius=10 maxWidth="infinity"
+node[33] vstack locals=0 children=[0 32] spacing=6 align="leading"
+node[34] text locals=0 children=[] text=expr 0 font="caption" foreground="secondary" paddingH=14 transition="fade"
+node[35] group locals=0 children=[34] 
+node[36] conditional locals=0 children=[35] condition=expr 1
+node[37] text locals=0 children=[] text="APPEARANCE" font="caption" foreground="secondary" paddingLeading=14
+node[38] rect locals=0 children=[] height=54 background=expr 4 cornerRadius=8 borderColor=expr 5 borderWidth=expr 6
+node[39] text locals=0 children=[] text=expr 3 font="callout" foreground=expr 7
+node[40] vstack locals=0 children=[38 39] spacing=6 maxWidth="infinity" onTap=action 0
+node[41] forEach locals=0 children=[40] items=expr 2 key=expr 3
+node[42] hstack locals=0 children=[41] spacing=8 padding=12
+node[43] divider locals=0 children=[] 
+node[44] text locals=0 children=[] text="Text Size"
+node[45] spacer locals=0 children=[] 
+node[46] text locals=0 children=[] text=expr 8 foreground="secondary"
+node[47] hstack locals=0 children=[44 45 46] 
+node[48] slider locals=0 children=[] binding=binding 5 minValue=10 maxValue=22
+node[49] text locals=0 children=[] text="The quick brown fox jumps over the lazy dog" fontSize=expr 9
+node[50] vstack locals=0 children=[47 48 49] spacing=8 align="leading" padding=12
+node[51] divider locals=0 children=[] 
+node[52] rect locals=0 children=[] width=26 height=26 background="indigo" cornerRadius=6
+node[53] image locals=0 children=[] image="moon.fill" width=16 height=16 foreground="white"
+node[54] zstack locals=0 children=[52 53] 
+node[55] text locals=0 children=[] text="Auto-Night Mode"
+node[56] spacer locals=0 children=[] 
+node[57] toggle locals=0 children=[] binding=binding 4
+node[58] hstack locals=0 children=[54 55 56 57] spacing=10 paddingH=12 paddingV=8
+node[59] vstack locals=0 children=[42 43 50 51 58] spacing=0 background="card" cornerRadius=10 maxWidth="infinity"
+node[60] vstack locals=0 children=[37 59] spacing=6 align="leading"
+node[61] text locals=0 children=[] text="DATA" font="caption" foreground="secondary" paddingLeading=14
+node[62] rect locals=0 children=[] width=26 height=26 background="green" cornerRadius=6
+node[63] image locals=0 children=[] image="internaldrive.fill" width=16 height=16 foreground="white"
+node[64] zstack locals=0 children=[62 63] 
+node[65] text locals=0 children=[] text="Storage Usage"
+node[66] spacer locals=0 children=[] 
+node[67] text locals=0 children=[] text="1.2 GB" foreground="secondary"
+node[68] image locals=0 children=[] image="chevron.right" width=12 height=12 foreground="secondary"
+node[69] hstack locals=0 children=[64 65 66 67 68] spacing=10 paddingH=12 paddingV=10 onTap=action 1
+node[70] divider locals=0 children=[] paddingLeading=48
+node[71] rect locals=0 children=[] width=26 height=26 background="teal" cornerRadius=6
+node[72] image locals=0 children=[] image="arrow.up.arrow.down" width=16 height=16 foreground="white"
+node[73] zstack locals=0 children=[71 72] 
+node[74] text locals=0 children=[] text="Network Usage"
+node[75] spacer locals=0 children=[] 
+node[76] text locals=0 children=[] text="84 MB" foreground="secondary"
+node[77] image locals=0 children=[] image="chevron.right" width=12 height=12 foreground="secondary"
+node[78] hstack locals=0 children=[73 74 75 76 77] spacing=10 paddingH=12 paddingV=10 onTap=action 2
+node[79] divider locals=0 children=[] paddingLeading=48
+node[80] rect locals=0 children=[] width=26 height=26 background="gray" cornerRadius=6
+node[81] image locals=0 children=[] image="lock.fill" width=16 height=16 foreground="white"
+node[82] zstack locals=0 children=[80 81] 
+node[83] text locals=0 children=[] text="Privacy and Security"
+node[84] spacer locals=0 children=[] 
+node[85] text locals=0 children=[] text="" foreground="secondary"
+node[86] image locals=0 children=[] image="chevron.right" width=12 height=12 foreground="secondary"
+node[87] hstack locals=0 children=[82 83 84 85 86] spacing=10 paddingH=12 paddingV=10 onTap=action 3
+node[88] vstack locals=0 children=[69 70 78 79 87] spacing=0 background="card" cornerRadius=10 maxWidth="infinity"
+node[89] vstack locals=0 children=[61 88] spacing=6 align="leading"
+node[90] vstack locals=0 children=[33 36 60 89] spacing=22 padding=16
+node[91] scroll locals=0 children=[90] background="surface"
+meta {}
+warning 53:17 This for loop builds every row at once and its collection has no compile-time bound. Use a List in a ScrollView (or HList, LazyGrid) for long data, or bound it with slice(themes, 0, 50) using the largest count the design allows, not the length of your mock data
+half 0: 1:7 unterminated string
+drop 0: ok 379bf8c7189c3b3d
+half 1: 2:14 expected '='
+drop 1: 39:98 unknown state notifications: isOn: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value and change it in an action: Toggle(value: item.on).onTap { … }
+half 2: 3:10 expected '='
+drop 2: 41:97 unknown state sounds: isOn: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value and change it in an action: Toggle(value: item.on).onTap { … }
+half 3: 4:11 expected '='
+drop 3: 43:105 unknown state preview: isOn: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value and change it in an action: Toggle(value: item.on).onTap { … }
+half 4: 5:10 expected '='
+drop 4: 45:99 unknown state badge: isOn: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value and change it in an action: Toggle(value: item.on).onTap { … }
+half 5: 6:12 expected '='
+drop 5: 66:98 unknown state autoNight: isOn: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value and change it in an action: Toggle(value: item.on).onTap { … }
+half 6: 7:10 expected '='
+drop 6: 61:69 unknown name textSize
+half 7: 8:12 expected '='
+drop 7: 54:143 unknown name theme
+half 8: 9:17 unterminated string
+drop 8: 52:26 unknown name themes
+half 9: 0:0 no views
+drop 9: ok 3773c5bd952420c2
+half 10: 11:13 expected '{'
+drop 10: 15:1 expected identifier
+half 11: 12:23 expected an expression
+drop 11: 15:1 expected identifier
+half 12: 13:41 expected ',' or ')'
+drop 12: ok f7424821cd67c183
+half 13: 14:43 unexpected end of file, expected '}'
+drop 13: ok ad8984cdaf3d3dd4
+half 14: 15:3 unexpected end of file, expected '}'
+drop 14: 26:44 expected ',' or ')'
+half 15: 16:1 unexpected end of file, expected '}'
+drop 15: 26:44 expected ',' or ')'
+half 16: 0:0 no views
+drop 16: ok 3773c5bd952420c2
+half 17: 18:21 expected identifier
+drop 17: 24:1 expected identifier
+half 18: 19:13 expected ',' or ')'
+drop 18: 23:6 expected identifier
+half 19: 20:69 unexpected end of file, expected '}'
+drop 19: ok 2ddc808e32429e07
+half 20: 21:10 unexpected end of file, expected '}'
+drop 20: ok 885c139998e6f53a
+half 21: 22:9 unexpected end of file, expected '}'
+drop 21: ok 35be09333d7db899
+half 22: 23:8 unexpected end of file, expected '}'
+drop 22: ok 5b85ab36280f1e92
+half 23: 24:14 unexpected end of file, expected '}'
+drop 23: 26:44 expected ',' or ')'
+half 24: 25:1 unexpected end of file, expected '}'
+drop 24: 26:44 expected ',' or ')'
+half 25: 0:0 no views
+drop 25: ok 3773c5bd952420c2
+half 26: 27:26 expected ',' or ')'
+drop 26: 34:1 expected identifier
+half 27: 28:13 expected ',' or ')'
+drop 27: 33:6 expected identifier
+half 28: 29:69 unexpected end of file, expected '}'
+drop 28: ok 588f2bfbee4c1a3
+half 29: 30:10 unexpected end of file, expected '}'
+drop 29: ok 66c6865a919057b2
+half 30: 31:9 unexpected end of file, expected '}'
+drop 30: ok 8bf73a107f2b7981
+half 31: 32:19 expected ',' or ')'
+drop 31: ok 36c78916a76f6d01
+half 32: 33:39 expected ',' or ')'
+drop 32: ok 4b454a447b41b566
+half 33: 34:28 expected identifier
+drop 33: 77:1 unexpected end of file, expected '}'
+half 34: 35:1 unexpected end of file, expected '}'
+drop 34: 77:1 unexpected end of file, expected '}'
+half 35: 0:0 no views
+drop 35: ok 3773c5bd952420c2
+half 36: ok a5c829d17d0d4bca
+drop 36: 76:1 expected identifier
+half 37: 38:13 expected ',' or ')'
+drop 37: 76:1 expected identifier
+half 38: 39:21 expected ',' or ')'
+drop 38: 76:1 expected identifier
+half 39: 40:58 expected ',' or ')'
+drop 39: ok 483d15de06e0c90
+half 40: 41:22 unexpected end of file, expected '}'
+drop 40: ok d2ed0730ec4d6792
+half 41: 42:54 expected ',' or ')'
+drop 41: ok c323498980f2709e
+half 42: 43:22 unexpected end of file, expected '}'
+drop 42: ok e92bc5c09631a57a
+half 43: 44:58 expected ',' or ')'
+drop 43: ok c3fc6e289992ffe3
+half 44: 45:22 unexpected end of file, expected '}'
+drop 44: ok 70c9daf4b1a9ce66
+half 45: 46:54 expected identifier
+drop 45: ok 7d5172b212b0ce7f
+half 46: 47:5 unexpected end of file, expected '}'
+drop 46: 77:1 unexpected end of file, expected '}'
+half 47: 48:14 expected '{'
+drop 47: 76:1 expected identifier
+half 48: 49:75 unterminated string
+drop 48: ok aa43c8eb12f2f99a
+half 49: 50:5 unexpected end of file, expected '}'
+drop 49: 75:6 expected identifier
+half 50: 51:19 expected ',' or ')'
+drop 50: 76:1 expected identifier
+half 51: 52:17 unexpected end of file, expected '}'
+drop 51: 76:1 expected identifier
+half 52: 53:20 expected identifier
+drop 52: 76:1 expected identifier
+half 53: 54:21 unexpected end of file, expected '}'
+drop 53: 76:1 expected identifier
+half 54: 55:96 unterminated string
+drop 54: ok 6f7dd97e8401a834
+half 55: 56:42 expected ',' or ')'
+drop 55: ok 86eea447f3cb06b7
+half 56: 57:39 unexpected end of file, expected '}'
+drop 56: 77:1 unexpected end of file, expected '}'
+half 57: 58:9 unexpected end of file, expected '}'
+drop 57: 77:1 unexpected end of file, expected '}'
+half 58: 59:13 unexpected end of file, expected '}'
+drop 58: 77:1 unexpected end of file, expected '}'
+half 59: 60:11 unexpected end of file, expected '}'
+drop 59: ok 9c730b5da2070e9
+half 60: 61:27 expected ',' or ')'
+drop 60: 76:1 expected identifier
+half 61: 62:52 expected an expression
+drop 61: ok 405e3bacbd423f66
+half 62: 63:30 expected an expression
+drop 62: ok 63a0876d4f191482
+half 63: 64:22 unterminated string
+drop 63: ok 322c18b7ee0612f8
+half 64: 65:13 unexpected end of file, expected '}'
+drop 64: 77:1 unexpected end of file, expected '}'
+half 65: 66:11 unexpected end of file, expected '}'
+drop 65: ok 334f2a8226ae4661
+half 66: 67:56 expected an expression
+drop 66: ok f58943559a9a62ee
+half 67: 68:5 unexpected end of file, expected '}'
+drop 67: 77:1 unexpected end of file, expected '}'
+half 68: 69:16 expected ',' or ')'
+drop 68: 76:1 expected identifier
+half 69: 70:52 expected ',' or ')'
+drop 69: ok a3b49dceecda1050
+half 70: 71:22 unexpected end of file, expected '}'
+drop 70: ok 1d9b3d42d5a8191d
+half 71: 72:51 expected ',' or ')'
+drop 71: ok b3e8271398a9f36d
+half 72: 73:22 unexpected end of file, expected '}'
+drop 72: ok 17aac8e04ccb79ab
+half 73: 74:42 expected ',' or ')'
+drop 73: ok f3bed81837dff2ec
+half 74: 75:5 unexpected end of file, expected '}'
+drop 74: 77:1 unexpected end of file, expected '}'
+half 75: 76:9 unexpected end of file, expected '}'
+drop 75: 77:1 unexpected end of file, expected '}'
+half 76: 77:3 unknown modifier .backgroun
+drop 76: 77:1 unexpected end of file, expected '}'
+half 77: ok 756adfc7f710944f
+drop 77: ok 756adfc7f710944f

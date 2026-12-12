@@ -1,0 +1,102 @@
+title "Contacts"
+root 19
+state[0] "count" 10000
+state[1] "selected" -1
+state[2] "query" ""
+expr[0] deps=[0] fields=[] slot 0; push " people"; concat 2
+expr[1] deps=[0] fields=[] slot 0; call range 1
+expr[2] deps=[] fields=[] local 1
+expr[3] deps=[] fields=[] local 0; push 3; mod; push 0; eq; jumpIfFalse 8; push "accent"; jump 17; local 0; push 3; mod; push 1; eq; jumpIfFalse 16; push "orange"; jump 17; push "green"
+expr[4] deps=[] fields=[] local 0; push 26; mod; push 0; eq; jumpIfFalse 8; push "A"; jump 9; push "U"; concat 1
+expr[5] deps=[] fields=[] push "Contact number "; local 0; concat 2
+expr[6] deps=[] fields=[] local 0; push 2; mod; push 0; eq; jumpIfFalse 8; push "online"; jump 9; push "last seen recently"
+expr[7] deps=[] fields=[] local 0; push 2; mod; push 0; eq; jumpIfFalse 8; push "accent"; jump 9; push "secondary"
+expr[8] deps=[1] fields=[] slot 1; local 0; eq
+expr[9] deps=[] fields=[] local 0
+expr[10] deps=[1] fields=[] slot 1; local 0; eq; jumpIfFalse 6; push "surface"; jump 7; push "clear"
+action[0] [(set 1 9)]
+node[0] text locals=0 children=[] text="Contacts" font="title"
+node[1] spacer locals=0 children=[] 
+node[2] text locals=0 children=[] text=expr 0 foreground="secondary"
+node[3] hstack locals=0 children=[0 1 2] paddingH=16 paddingV=12
+node[4] divider locals=0 children=[] 
+node[5] circle locals=0 children=[] width=36 height=36 background=expr 3
+node[6] text locals=0 children=[] text=expr 4 fontSize=14 fontWeight="semibold" foreground="white"
+node[7] zstack locals=0 children=[5 6] 
+node[8] text locals=0 children=[] text=expr 5 font="headline"
+node[9] text locals=0 children=[] text=expr 6 foreground=expr 7
+node[10] vstack locals=0 children=[8 9] spacing=2 align="leading"
+node[11] spacer locals=0 children=[] 
+node[12] image locals=0 children=[] image="checkmark.circle.fill" width=20 height=20 foreground="accent"
+node[13] group locals=0 children=[12] 
+node[14] conditional locals=0 children=[13] condition=expr 8
+node[15] hstack locals=0 children=[7 10 11 14] spacing=10 paddingH=14 paddingV=7 onTap=action 0 background=expr 10
+node[16] forEach locals=0 children=[15] items=expr 1 key=expr 2
+node[17] list locals=0 children=[16] 
+node[18] scroll locals=0 children=[17] maxHeight="infinity"
+node[19] vstack locals=0 children=[3 4 18] spacing=0
+meta {}
+half 0: 1:7 unterminated string
+drop 0: ok a7ac780c35373659
+half 1: 2:10 expected '='
+drop 1: 9:17 unknown name count
+half 2: 3:10 expected '='
+drop 2: 25:24 unknown name selected
+half 3: 4:9 expected '='
+drop 3: ok 9cd3cfe0d32e8fe1
+half 4: 0:0 no views
+drop 4: ok ab45f512aa16e310
+half 5: 6:11 expected ',' or ')'
+drop 5: 30:1 expected identifier
+half 6: 7:7 unexpected end of file, expected '}'
+drop 6: 30:1 expected identifier
+half 7: 8:14 unterminated string
+drop 7: ok 14e0b94d301ef045
+half 8: 9:9 unexpected end of file, expected '}'
+drop 8: ok 5c8aac9f713dda6b
+half 9: 10:14 unterminated string
+drop 9: ok 4ab3a6642673b3b0
+half 10: 11:14 unexpected end of file, expected '}'
+drop 10: 31:1 unexpected end of file, expected '}'
+half 11: 12:7 unexpected end of file, expected '}'
+drop 11: ok be98a66146e48052
+half 12: 13:9 unexpected end of file, expected '}'
+drop 12: 30:1 expected identifier
+half 13: 14:8 unexpected end of file, expected '}'
+drop 13: 30:1 expected identifier
+half 14: 15:18 expected 'in'
+drop 14: 30:1 expected identifier
+half 15: 16:19 unexpected end of file, expected '}'
+drop 15: 30:1 expected identifier
+half 16: 17:15 unexpected end of file, expected '}'
+drop 16: 30:1 expected identifier
+half 17: 18:62 unexpected end of file, expected '}'
+drop 17: ok 12f07bd6cd27f78b
+half 18: 19:30 unterminated string
+drop 18: ok 43a828f167900b03
+half 19: 20:11 unexpected end of file, expected '}'
+drop 19: 31:1 unexpected end of file, expected '}'
+half 20: 21:31 expected ',' or ')'
+drop 20: 30:1 expected identifier
+half 21: 22:30 unterminated string
+drop 21: ok 143664c31a12a461
+half 22: 23:54 unterminated string
+drop 22: ok ea409149535acbb4
+half 23: 24:11 unexpected end of file, expected '}'
+drop 23: 31:1 unexpected end of file, expected '}'
+half 24: 25:15 unexpected end of file, expected '}'
+drop 24: ok e304d3f6a964aeb
+half 25: 26:46 unterminated string
+drop 25: ok 20c1dad4bf788e16
+half 26: 27:54 expected an assignment
+drop 26: 31:1 unexpected end of file, expected '}'
+half 27: 28:7 unexpected end of file, expected '}'
+drop 27: 31:1 unexpected end of file, expected '}'
+half 28: 29:5 unexpected end of file, expected '}'
+drop 28: 31:1 unexpected end of file, expected '}'
+half 29: 30:10 unexpected end of file, expected '}'
+drop 29: 31:1 unexpected end of file, expected '}'
+half 30: 31:1 unexpected end of file, expected '}'
+drop 30: 31:1 unexpected end of file, expected '}'
+half 31: ok ab45f512aa16e310
+drop 31: ok ab45f512aa16e310

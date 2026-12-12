@@ -1,0 +1,160 @@
+title "Channel Stats"
+root 39
+state[0] "period" "week"
+state[1] "data" [{"day": "Mon" "shares": 310 "views": 12400} {"day": "Tue" "shares": 420 "views": 15800} {"day": "Wed" "shares": 210 "views": 9800} {"day": "Thu" "shares": 560 "views": 18200} {"day": "Fri" "shares": 610 "views": 22100} {"day": "Sat" "shares": 330 "views": 14300} {"day": "Sun" "shares": 280 "views": 11900}]
+expr[0] deps=[] fields=[] local 0
+expr[1] deps=[0] fields=[] slot 0; local 0; eq; jumpIfFalse 6; push "card"; jump 7; push "clear"
+expr[2] deps=[1] fields=[] slot 1; push "views"; call sum 2; push 7; div; call compact 1
+expr[3] deps=[1] fields=[] slot 1; push "shares"; call sum 2; call compact 1
+expr[4] deps=[1] fields=[] slot 1
+expr[5] deps=[] fields=[] local 0; field "day"
+expr[6] deps=[] fields=[] local 0; field "views"; call compact 1
+expr[7] deps=[] fields=[] local 0; field "views"; push 150; div
+expr[8] deps=[] fields=[] local 0; field "views"; push 16000; local 0; field "views"; call max 2; eq; jumpIfFalse 10; push "accent"; jump 11; push "blue"
+expr[9] deps=[] fields=[] local 0; field "views"; push 16000; gt; jumpIfFalse 7; push 1; jump 8; push d3fe199999999999a
+expr[10] deps=[] fields=[] local 0; field "name"
+expr[11] deps=[] fields=[] local 0; field "share"
+expr[12] deps=[] fields=[] local 0; field "share"; push 100; mul; call round 1; push "%"; concat 2
+action[0] [(animate 200 [(set 0 0)])]
+node[0] text locals=0 children=[] text="Statistics" font="largeTitle"
+node[1] spacer locals=0 children=[] 
+node[2] text locals=0 children=[] text=expr 0 font="callout" paddingH=10 paddingV=4 background=expr 1 cornerRadius=6 onTap=action 0
+node[3] forEach locals=0 children=[2] items=["day" "week" "month"] key=expr 0
+node[4] hstack locals=0 children=[3] spacing=2 padding=2 background="surface" cornerRadius=8
+node[5] hstack locals=0 children=[0 1 4] 
+node[6] text locals=0 children=[] text="Followers" font="caption" foreground="secondary"
+node[7] text locals=0 children=[] text="48.2K" font="title"
+node[8] text locals=0 children=[] text="+1.2K" font="callout" foreground="green"
+node[9] vstack locals=0 children=[6 7 8] spacing=4 align="leading" padding=12 background="card" cornerRadius=12 maxWidth="infinity"
+node[10] text locals=0 children=[] text="Views per post" font="caption" foreground="secondary"
+node[11] text locals=0 children=[] text=expr 2 font="title"
+node[12] text locals=0 children=[] text="+8%" font="callout" foreground="green"
+node[13] vstack locals=0 children=[10 11 12] spacing=4 align="leading" padding=12 background="card" cornerRadius=12 maxWidth="infinity"
+node[14] text locals=0 children=[] text="Shares" font="caption" foreground="secondary"
+node[15] text locals=0 children=[] text=expr 3 font="title"
+node[16] text locals=0 children=[] text="-3%" font="callout" foreground="red"
+node[17] vstack locals=0 children=[14 15 16] spacing=4 align="leading" padding=12 background="card" cornerRadius=12 maxWidth="infinity"
+node[18] text locals=0 children=[] text="Notifications on" font="caption" foreground="secondary"
+node[19] text locals=0 children=[] text="62%" font="title"
+node[20] text locals=0 children=[] text="+0.4%" font="callout" foreground="green"
+node[21] vstack locals=0 children=[18 19 20] spacing=4 align="leading" padding=12 background="card" cornerRadius=12 maxWidth="infinity"
+node[22] grid locals=0 children=[9 13 17 21] columns=2 spacing=10
+node[23] text locals=0 children=[] text="Views" font="headline"
+node[24] text locals=0 children=[] text=expr 6 font="footnote" foreground="secondary"
+node[25] rect locals=0 children=[] height=expr 7 background=expr 8 opacity=expr 9 cornerRadius=4 animation=d3fd3333333333333
+node[26] text locals=0 children=[] text=expr 5 font="caption" foreground="secondary"
+node[27] vstack locals=0 children=[24 25 26] spacing=4 maxWidth="infinity"
+node[28] forEach locals=0 children=[27] items=expr 4 key=expr 5
+node[29] hstack locals=0 children=[28] spacing=8 align="bottom" height=190
+node[30] vstack locals=0 children=[23 29] spacing=10 align="leading" padding=14 background="card" cornerRadius=12
+node[31] text locals=0 children=[] text="Top sources" font="headline"
+node[32] text locals=0 children=[] text=expr 10 width=90
+node[33] progress locals=0 children=[] value=expr 11 tint="accent"
+node[34] text locals=0 children=[] text=expr 12 monospaced=true width=40 textAlign="end"
+node[35] hstack locals=0 children=[32 33 34] 
+node[36] forEach locals=0 children=[35] items=[{"name": "Channels" "share": d3fdd70a3d70a3d71} {"name": "Search" "share": d3fd147ae147ae148} {"name": "Groups" "share": d3fc70a3d70a3d70a} {"name": "Other" "share": d3fb70a3d70a3d70a}] key=expr 10
+node[37] vstack locals=0 children=[31 36] spacing=8 align="leading" padding=14 background="card" cornerRadius=12 maxWidth="infinity"
+node[38] vstack locals=0 children=[5 22 30 37] spacing=14 align="leading" padding=16
+node[39] scroll locals=0 children=[38] background="surface"
+meta {}
+warning 33:17 This for loop builds every row at once and its collection has no compile-time bound. Use a List in a ScrollView (or HList, LazyGrid) for long data, or bound it with slice(data, 0, 50) using the largest count the design allows, not the length of your mock data
+half 0: 1:7 unterminated string
+drop 0: ok 267d8bad6f6ffa7c
+half 1: 2:11 expected '='
+drop 1: 19:76 unknown name period
+half 2: 3:170 unterminated string
+drop 2: 25:64 unknown name data
+half 3: 0:0 no views
+drop 3: ok ea20b3bef3dcaf52
+half 4: 5:20 expected ',' or ')'
+drop 4: 10:1 expected identifier
+half 5: 6:23 expected an expression
+drop 5: 9:6 expected identifier
+half 6: 7:27 expected identifier
+drop 6: ok ff0a0f974fc07ea7
+half 7: 8:17 expected ',' or ')'
+drop 7: ok 9909f50f736ce2db
+half 8: 9:40 unexpected end of file, expected '}'
+drop 8: ok 1f26782d85640e44
+half 9: 10:33 expected ',' or ')'
+drop 9: 49:1 unexpected end of file, expected '}'
+half 10: 11:1 unexpected end of file, expected '}'
+drop 10: 49:1 unexpected end of file, expected '}'
+half 11: 0:0 no views
+drop 11: ok ea20b3bef3dcaf52
+half 12: ok add765f653a3ebb0
+drop 12: 48:1 expected identifier
+half 13: 14:24 expected an expression
+drop 13: 48:1 expected identifier
+half 14: 15:9 unexpected end of file, expected '}'
+drop 14: 48:1 expected identifier
+half 15: 16:18 unterminated string
+drop 15: ok 62b59d79115907ea
+half 16: 17:11 unexpected end of file, expected '}'
+drop 16: ok d56ea558fc277abd
+half 17: 18:17 unexpected end of file, expected '}'
+drop 17: 48:1 expected identifier
+half 18: 19:27 unterminated string
+drop 18: 48:1 expected identifier
+half 19: 20:83 expected ',' or ')'
+drop 19: ok 9afbb217504f82b6
+half 20: 21:9 unexpected end of file, expected '}'
+drop 20: 49:1 unexpected end of file, expected '}'
+half 21: 22:31 unexpected end of file, expected '}'
+drop 21: 49:1 unexpected end of file, expected '}'
+half 22: 23:5 unexpected end of file, expected '}'
+drop 22: 49:1 unexpected end of file, expected '}'
+half 23: 24:20 expected ',' or ')'
+drop 23: 48:1 expected identifier
+half 24: 25:27 unterminated string
+drop 24: ok 5bc12ffac4d14ebb
+half 25: 26:49 expected ',' or ')'
+drop 25: ok c2a65bb4a7a5bce9
+half 26: 27:44 expected an expression
+drop 26: ok dc3c63dc7c634fbb
+half 27: 28:27 unterminated string
+drop 27: ok d85fc066b04d8ad0
+half 28: 29:5 unexpected end of file, expected '}'
+drop 28: 49:1 unexpected end of file, expected '}'
+half 29: 30:26 expected ',' or ')'
+drop 29: 48:1 expected identifier
+half 30: 31:18 unterminated string
+drop 30: ok 9f3689e0ecfac188
+half 31: 32:27 expected ',' or ')'
+drop 31: 48:1 expected identifier
+half 32: 33:21 expected identifier
+drop 32: 48:1 expected identifier
+half 33: 34:21 unexpected end of file, expected '}'
+drop 33: 48:1 expected identifier
+half 34: 35:41 expected ',' or ')'
+drop 34: ok 965c0831f57d2cb3
+half 35: 36:91 expected ',' or ')'
+drop 35: ok e6595fa2609b2d5
+half 36: 37:35 expected ',' or ')'
+drop 36: ok b54a296d6877cd25
+half 37: 38:17 unexpected end of file, expected '}'
+drop 37: 49:1 unexpected end of file, expected '}'
+half 38: 39:9 unexpected end of file, expected '}'
+drop 38: 49:1 unexpected end of file, expected '}'
+half 39: 40:17 unexpected end of file, expected '}'
+drop 39: 49:1 unexpected end of file, expected '}'
+half 40: 41:29 unexpected end of file, expected '}'
+drop 40: 49:1 unexpected end of file, expected '}'
+half 41: 42:25 expected an expression
+drop 41: 48:1 expected identifier
+half 42: 43:18 unterminated string
+drop 42: ok b8507b5d0fc39362
+half 43: 44:88 expected an expression
+drop 43: 48:1 expected identifier
+half 44: 45:85 expected ',' or ')'
+drop 44: ok 5ccb8d28720c9415
+half 45: 46:7 unexpected end of file, expected '}'
+drop 45: 49:1 unexpected end of file, expected '}'
+half 46: 47:35 expected identifier
+drop 46: 49:1 unexpected end of file, expected '}'
+half 47: 48:9 unexpected end of file, expected '}'
+drop 47: 49:1 unexpected end of file, expected '}'
+half 48: 49:3 unknown modifier .backgroun
+drop 48: 49:1 unexpected end of file, expected '}'
+half 49: ok d2238e0574467dcb
+drop 49: ok d2238e0574467dcb

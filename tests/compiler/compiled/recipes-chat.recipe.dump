@@ -1,0 +1,408 @@
+title ""
+root 75
+state[0] "messages" []
+state[1] "draft" ""
+state[2] "replyTo" 0
+state[3] "menu" {"id": 0 "x": 0 "y": 0}
+state[4] "thread" {"fromBottom": 0}
+state[5] "screen" {"height": 640 "width": 400}
+state[6] "unread" 0
+state[7] "nextId" 1000
+expr[0] deps=[0] fields=[] slot 0; each filter 1 1; call first 1
+expr[1] deps=[] fields=[] local 1; field "id"; local 0; eq
+expr[2] deps=[0] fields=[] slot 0
+expr[3] deps=[] fields=[] local 0; field "id"
+expr[4] deps=[0] fields=[] local 1; push 0; eq; local 0; field "day"; slot 0; local 1; push 1; sub; index; field "day"; ne; or
+expr[5] deps=[0] fields=[] local 1; slot 0; call count 1; push 1; sub; eq; slot 0; local 1; push 1; add; index; field "sender"; local 0; field "sender"; ne; or; slot 0; local 1; push 1; add; index; field "day"; local 0; field "day"; ne; or
+expr[6] deps=[] fields=[] local 0; field "day"
+expr[7] deps=[] fields=[] local 2
+expr[8] deps=[] fields=[] local 0; field "out"
+expr[9] deps=[] fields=[] local 0; field "sender"; push 0; push 1; call substring 3
+expr[10] deps=[] fields=[] local 0; field "out"; not
+expr[11] deps=[] fields=[] local 0; field "out"; not; local 3; and
+expr[12] deps=[] fields=[] local 0; field "quote"
+expr[13] deps=[] fields=[] local 0; field "out"; jumpIfFalse 5; push "accentText"; jump 6; push "accent"
+expr[14] deps=[] fields=[] push "quote-"; local 0; field "id"; concat 2
+expr[15] deps=[] fields=[] local 0; field "quote"; push ""; ne
+expr[16] deps=[] fields=[] local 0; field "text"
+expr[17] deps=[] fields=[] local 0; field "out"; jumpIfFalse 5; push "accentText"; jump 6; push "text"
+expr[18] deps=[] fields=[] local 0; field "out"; jumpIfFalse 5; push "accent"; jump 6; push "card"
+expr[19] deps=[] fields=[] local 0; field "id"; local 6; local 7; makeRecord ["id" "x" "y"]
+expr[20] deps=[] fields=[] push "bubble-"; local 0; field "id"; concat 2
+expr[21] deps=[] fields=[] local 0; field "reactions"; push 0; push 4; call slice 3
+expr[22] deps=[] fields=[] local 4
+expr[23] deps=[] fields=[] local 0; field "out"; jumpIfFalse 5; push 0; jump 6; push 34
+expr[24] deps=[] fields=[] local 0; field "reactions"; call count 1; push 0; gt
+expr[25] deps=[] fields=[] local 3; jumpIfFalse 4; push 8; jump 5; push 0
+expr[26] deps=[] fields=[] push "m-"; local 0; field "id"; concat 2
+expr[27] deps=[4] fields=[(4 "fromBottom")] slot 4; field "fromBottom"; push 40; le
+expr[28] deps=[] fields=[] push 0
+expr[29] deps=[6] fields=[] slot 6; concat 1
+expr[30] deps=[6] fields=[] slot 6; push 0; gt
+expr[31] deps=[] fields=[] push "thread"
+expr[32] deps=[] fields=[] push "bottom"
+expr[33] deps=[4] fields=[(4 "fromBottom")] slot 4; field "fromBottom"; push 40; gt
+expr[34] deps=[0 2] fields=[] push "Reply to "; slot 2; apply 0 1; field "sender"; concat 2
+expr[35] deps=[0 2] fields=[] slot 2; apply 0 1; field "text"
+expr[36] deps=[2] fields=[] slot 2; push 0; ne
+expr[37] deps=[1] fields=[] slot 1; call trim 1
+expr[38] deps=[0 2] fields=[] slot 2; push 0; eq; jumpIfFalse 6; push ""; jump 9; slot 2; apply 0 1; field "text"
+expr[39] deps=[7] fields=[] slot 7; push "You"; push true; local 0; push "Today"; local 1; makeList 0; makeRecord ["id" "sender" "out" "text" "day" "quote" "reactions"]
+expr[40] deps=[7] fields=[] slot 7; push 1; add
+expr[41] deps=[] fields=[] push ""
+expr[42] deps=[] fields=[] local 0
+expr[43] deps=[] fields=[] local 1
+expr[44] deps=[1] fields=[] slot 1; call trim 1; push ""; ne
+expr[45] deps=[1] fields=[] slot 1; call trim 1; push ""; eq
+expr[46] deps=[] fields=[] push null
+expr[47] deps=[3] fields=[(3 "id")] slot 3; field "id"
+expr[48] deps=[0 3] fields=[(3 "id")] slot 3; field "id"; apply 0 1; field "text"
+expr[49] deps=[3] fields=[(3 "id")] local 0; field "id"; slot 3; field "id"; ne
+expr[50] deps=[0 3] fields=[(3 "id")] slot 0; each filter 49 0
+expr[51] deps=[3 5] fields=[(3 "x") (5 "width")] slot 3; field "x"; push 8; slot 5; field "width"; push 228; sub; call clamp 3
+expr[52] deps=[3 5] fields=[(3 "y") (5 "height")] slot 3; field "y"; push 8; slot 5; field "height"; push 140; sub; call clamp 3
+expr[53] deps=[3] fields=[(3 "id")] slot 3; field "id"; push 0; ne
+expr[54] deps=[6] fields=[] slot 6; push 1; add
+expr[55] deps=[] fields=[] local 0; push "end"; eq
+expr[56] deps=[2] fields=[] local 0; push "escape"; eq; slot 2; push 0; ne; and
+expr[57] deps=[3] fields=[(3 "id")] local 0; push "escape"; eq; slot 3; field "id"; push 0; ne; and
+action[0] [(animate 200 [(set 3 19)])]
+action[1] [(if 27 [(set 6 28)] [])]
+action[2] [(set 6 28) (host 0 [31 32])]
+action[3] [(animate 200 [(set 2 28)])]
+action[4] [(jump 5)]
+action[5] [(if 44 [(setLocal 0 37) (setLocal 1 38) (animate 250 [(append 0 39) (set 7 40) (set 1 41) (set 2 28)]) (host 0 [31 32]) (emit "send" [42 43])] [])]
+action[6] [(jump 7)]
+action[7] [(setLocal 0 37) (setLocal 1 38) (animate 250 [(append 0 39) (set 7 40) (set 1 41) (set 2 28)]) (host 0 [31 32]) (emit "send" [42 43])]
+action[8] [(animate 200 [(setField 3 46 "id" 28)])]
+action[9] [(animate 200 [(set 2 47) (setField 3 46 "id" 28)])]
+action[10] [(emit "copy" [48]) (animate 200 [(setField 3 46 "id" 28)])]
+action[11] [(animate 250 [(set 0 50) (setField 3 46 "id" 28)])]
+action[12] [(animate 250 [(append 0 42)]) (if 33 [(set 6 54)] [])]
+action[13] [(if 57 [(animate 200 [(setField 3 46 "id" 28)])] [(if 56 [(animate 200 [(set 2 28)])] [(if 55 [(set 6 28) (host 0 [31 32])] [])])])]
+node[0] text locals=0 children=[] text=expr 6 font="caption" fontWeight="bold" foreground="secondary" paddingH=10 background="surface" cornerRadius=10 paddingV=6
+node[1] group locals=0 children=[0] 
+node[2] conditional locals=0 children=[1] condition=expr 7
+node[3] spacer locals=0 children=[] 
+node[4] group locals=0 children=[3] 
+node[5] conditional locals=0 children=[4] condition=expr 8
+node[6] circle locals=0 children=[] background="accent@0.2"
+node[7] text locals=0 children=[] text=expr 9 fontWeight="bold" foreground="accent"
+node[8] zstack locals=0 children=[6 7] width=28 height=28
+node[9] group locals=0 children=[8] 
+node[10] spacer locals=0 children=[] width=28 height=1
+node[11] group locals=0 children=[10] 
+node[12] conditional locals=0 children=[11] condition=expr 10
+node[13] group locals=0 children=[12] 
+node[14] conditional locals=0 children=[9 13] condition=expr 11
+node[15] text locals=0 children=[] text=expr 12 font="caption" lineLimit=1 foreground=expr 13 paddingLeading=8 borderSides={"leading": 2} borderColor=expr 13 id=expr 14
+node[16] group locals=0 children=[15] 
+node[17] conditional locals=0 children=[16] condition=expr 15
+node[18] text locals=0 children=[] text=expr 16 foreground=expr 17
+node[19] vstack locals=0 children=[17 18] spacing=4 align="leading" paddingH=12 paddingV=8 maxWidth=280 background=expr 18 cornerRadius=16 onMenu=action 0 menuPoint=true id=expr 20
+node[20] spacer locals=0 children=[] 
+node[21] group locals=0 children=[20] 
+node[22] conditional locals=0 children=[21] condition=expr 10
+node[23] hstack locals=0 children=[5 14 19 22] spacing=6 align="bottom" maxWidth="infinity"
+node[24] spacer locals=0 children=[] 
+node[25] group locals=0 children=[24] 
+node[26] conditional locals=0 children=[25] condition=expr 8
+node[27] text locals=0 children=[] text=expr 22 paddingH=8 paddingV=2 background="card" cornerRadius=10
+node[28] forEach locals=4 children=[27] items=expr 21 key=expr 22
+node[29] spacer locals=0 children=[] 
+node[30] group locals=0 children=[29] 
+node[31] conditional locals=0 children=[30] condition=expr 10
+node[32] hstack locals=0 children=[26 28 31] spacing=4 paddingLeading=expr 23 maxWidth="infinity"
+node[33] group locals=0 children=[32] 
+node[34] conditional locals=0 children=[33] condition=expr 24
+node[35] vstack locals=0 children=[2 23 34] spacing=4 paddingH=10 paddingTop=2 paddingBottom=expr 25 maxWidth="infinity" transition="grow@0.9|shrink@0.9" id=expr 26
+node[36] bind locals=2 children=[35] items=expr 4 items=expr 5
+node[37] forEach locals=0 children=[36] items=expr 2 key=expr 3
+node[38] list locals=0 children=[37] spacing=0
+node[39] scroll locals=0 children=[38] anchor="bottom" geometryBinding=4 onChange=action 1 grow=1 id="thread"
+node[40] circle locals=0 children=[] background="card"
+node[41] image locals=0 children=[] image="chevron.down" width=14 height=14
+node[42] zstack locals=0 children=[40 41] width=36 height=36 marginTop=8 marginTrailing=4
+node[43] text locals=0 children=[] text=expr 29 font="caption" fontWeight="bold" foreground="accentText" paddingH=6 paddingV=1 background="accent" cornerRadius=9 id="unread"
+node[44] group locals=0 children=[43] 
+node[45] conditional locals=0 children=[44] condition=expr 30
+node[46] zstack locals=0 children=[42 45] align="topTrailing"
+node[47] button locals=0 children=[46] onTap=action 2 accessibilityLabel="Jump to bottom" margin=12 transition="fade" id="jump"
+node[48] group locals=0 children=[47] 
+node[49] conditional locals=0 children=[48] condition=expr 33
+node[50] zstack locals=0 children=[39 49] align="bottomTrailing" grow=1
+node[51] text locals=0 children=[] text=expr 34 font="caption" fontWeight="bold" foreground="accent"
+node[52] text locals=0 children=[] text=expr 35 font="caption" lineLimit=1 foreground="secondary"
+node[53] vstack locals=0 children=[51 52] spacing=2 align="leading" paddingLeading=8 borderSides={"leading": 2} borderColor="accent" grow=1
+node[54] image locals=0 children=[] image="xmark"
+node[55] button locals=0 children=[54] onTap=action 3 accessibilityLabel="Cancel reply" id="reply-close"
+node[56] hstack locals=0 children=[53 55] spacing=8 paddingH=12 paddingV=8 background="card" transition="fade" id="reply-bar"
+node[57] group locals=0 children=[56] 
+node[58] conditional locals=0 children=[57] condition=expr 36
+node[59] textField locals=0 children=[] placeholder="Message" binding=binding 1 onTap=action 4 lineLimit=5 paddingH=4 background="surface" cornerRadius=18 grow=1 accessibilityLabel="Message" id="composer"
+node[60] image locals=0 children=[] image="arrow.up" foreground="accentText"
+node[61] button locals=0 children=[60] onTap=action 6 disabled=expr 45 width=36 height=36 background="accent" cornerRadius=18 accessibilityLabel="Send" id="send"
+node[62] hstack locals=0 children=[59 61] spacing=8 align="bottom" padding=10 background="card"
+node[63] vstack locals=0 children=[50 58 62] spacing=0 background="groupedBackground"
+node[64] rect locals=0 children=[] background="overlay" maxWidth="infinity" maxHeight="infinity" onTap=action 8
+node[65] text locals=0 children=[] text="Reply" lineLimit=1
+node[66] button locals=0 children=[65] onTap=action 9 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" maxWidth="infinity" background="clear" foreground="text" id="menu-reply"
+node[67] text locals=0 children=[] text="Copy" lineLimit=1
+node[68] button locals=0 children=[67] onTap=action 10 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" maxWidth="infinity" background="clear" foreground="text" id="menu-copy"
+node[69] text locals=0 children=[] text="Delete" lineLimit=1
+node[70] button locals=0 children=[69] onTap=action 11 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" maxWidth="infinity" background="clear" foreground="red" id="menu-delete"
+node[71] vstack locals=0 children=[66 68 70] spacing=0 align="leading" padding=6 width=220 background="card" cornerRadius=12 offsetX=expr 51 offsetY=expr 52 id="menu"
+node[72] zstack locals=0 children=[64 71] align="topLeading" maxWidth="infinity" maxHeight="infinity" transition="fade" aboveNatives=true
+node[73] group locals=0 children=[72] 
+node[74] conditional locals=0 children=[73] condition=expr 53
+node[75] zstack locals=0 children=[63 74] geometryBinding=5
+function[0] "scroll.to"
+handler "received" 1 12
+handler "key" 1 13
+meta {}
+half 0: 1:7 expected library name or relative module path
+drop 0: 22:14 unknown mutation .to(): scroll takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)
+half 1: 0:0 no views
+drop 1: ok 758daaf1710ad929
+half 2: 3:10 expected '='
+drop 2: 11:33 unknown name messages
+half 3: 4:9 expected '='
+drop 3: 103:40 unknown state draft: text: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; keep the text in a slot of its own and copy it into the item in .onChange { … newValue … }
+half 4: 5:9 expected '='
+drop 4: 96:46 unknown name replyTo
+half 5: 6:20 expected an expression
+drop 5: 70:72 unknown state menu
+half 6: 7:17 expected an expression
+drop 6: 83:28 unknown state thread: binding: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value as a plain argument and change it in .onChange { … newValue … }
+half 7: 8:17 unterminated string
+drop 7: 118:45 unknown name screen
+half 8: 9:9 expected '='
+drop 8: 83:77 unknown state unread
+half 9: 10:10 expected '='
+drop 9: 17:32 unknown name nextId
+half 10: 0:0 no views
+drop 10: ok 758daaf1710ad929
+half 11: 12:30 expected ',' or ')'
+drop 11: 96:38 unknown function message
+half 12: 0:0 no views
+drop 12: ok 758daaf1710ad929
+half 13: 14:1 unknown view func
+drop 13: 18:16 expected identifier
+half 14: 15:9 expected an assignment
+drop 14: 17:78 unknown name text
+half 15: 16:29 unexpected end of file in action
+drop 15: 17:109 unknown name quote
+half 16: 17:13 expected an assignment
+drop 16: 24:1 expected identifier
+half 17: 18:67 expected ',' or ']'
+drop 17: ok e681b0d5fe6f6123
+half 18: 19:10 expected an assignment
+drop 18: ok 3597256a1f8f91c9
+half 19: 20:10 expected an assignment
+drop 19: ok 529c0e8d05e3109b
+half 20: 21:10 expected an assignment
+drop 20: ok 205fb2f5144d858f
+half 21: 22:3 unexpected end of file in action
+drop 21: 26:6 expected an assignment
+half 22: 23:15 unterminated string
+drop 22: ok f61658dca315ed8d
+half 23: 24:10 unterminated string
+drop 23: ok 2488470958c62828
+half 24: 25:1 unexpected end of file in action
+drop 24: 26:6 expected an assignment
+half 25: 0:0 no views
+drop 25: ok 758daaf1710ad929
+half 26: 27:1 unknown view func
+drop 26: 27:12 expected identifier
+half 27: 28:8 expected an assignment
+drop 27: ok 9860aa4a24c156e5
+half 28: 29:15 unterminated string
+drop 28: ok 91caee53afe1bc81
+half 29: 30:1 unexpected end of file in action
+drop 29: 31:6 expected an assignment
+half 30: 0:0 no views
+drop 30: ok 758daaf1710ad929
+half 31: 32:28 expected an assignment
+drop 31: 112:68 unknown function closeMenu
+half 32: 0:0 no views
+drop 32: ok 758daaf1710ad929
+half 33: 34:1 unknown view on
+drop 33: 35:40 expected identifier
+half 34: 35:27 unexpected end of file in action
+drop 34: ok 411e97e1f23e6301
+half 35: 36:23 expected '{'
+drop 35: ok 6c101d5f627323e8
+half 36: 37:1 unexpected end of file in action
+drop 36: 38:4 expected an assignment
+half 37: 0:0 no views
+drop 37: ok 758daaf1710ad929
+half 38: 39:8 expected identifier
+drop 38: 40:77 expected identifier
+half 39: 40:28 expected an expression
+drop 39: 40:10 expected an assignment
+half 40: 41:41 expected '{'
+drop 40: ok 63101c5070bb42c4
+half 41: 42:21 unterminated string
+drop 41: ok 4738566323bde89c
+half 42: 43:1 unexpected end of file in action
+drop 42: 44:8 expected an assignment
+half 43: 0:0 no views
+drop 43: ok 758daaf1710ad929
+half 44: 45:1 unknown view ZSta
+drop 44: 121:1 expected identifier
+half 45: 46:13 expected ',' or ')'
+drop 45: 121:1 expected identifier
+half 46: 47:23 expected ',' or ')'
+drop 46: 121:1 expected identifier
+half 47: 48:23 unexpected end of file, expected '}'
+drop 47: 121:1 expected identifier
+half 48: 49:20 unexpected end of file, expected '}'
+drop 48: 121:1 expected identifier
+half 49: 50:28 expected identifier
+drop 49: 121:1 expected identifier
+half 50: 51:40 unexpected end of file, expected '}'
+drop 50: 53:36 unknown name newDay
+half 51: 52:67 expected an expression
+drop 51: 58:50 unknown name last
+half 52: 53:25 unexpected end of file, expected '}'
+drop 52: 121:1 expected identifier
+half 53: 54:22 unexpected end of file, expected '}'
+drop 53: 121:1 expected identifier
+half 54: 55:81 expected ',' or ')'
+drop 54: ok 4d9cee2f869cf4c9
+half 55: 56:17 unexpected end of file, expected '}'
+drop 55: 80:30 expected identifier
+half 56: 57:37 unexpected end of file, expected '}'
+drop 56: 121:1 expected identifier
+half 57: 58:29 unexpected end of file, expected '}'
+drop 57: ok 51d3d12a86946c69
+half 58: 59:28 unexpected end of file, expected '}'
+drop 58: 121:1 expected identifier
+half 59: 60:86 unexpected end of file, expected '}'
+drop 59: ok f776f7b57d4b3875
+half 60: 61:28 unexpected end of file, expected '}'
+drop 60: ok 28670360326439c4
+half 61: 62:39 unexpected end of file, expected '}'
+drop 61: ok 57dbb77adf73d158
+half 62: 63:19 unexpected end of file, expected '}'
+drop 62: 72:34 expected identifier
+half 63: 64:39 unexpected end of file, expected '}'
+drop 63: 121:1 expected identifier
+half 64: 65:30 unexpected end of file, expected '}'
+drop 64: 121:1 expected identifier
+half 65: 66:62 unexpected end of file, expected '}'
+drop 65: 66:49 expected identifier
+half 66: 67:69 expected identifier
+drop 66: ok da5b18d33058236c
+half 67: 68:21 unexpected end of file, expected '}'
+drop 67: 69:38 expected identifier
+half 68: 69:44 unexpected end of file, expected '}'
+drop 68: ok c6914cb03cd1c106
+half 69: 70:67 expected ',' or ')'
+drop 69: 122:1 unexpected end of file, expected '}'
+half 70: 71:70 expected '{'
+drop 70: ok 261a22438e506c86
+half 71: 72:30 unexpected end of file, expected '}'
+drop 71: ok e374789efecf627d
+half 72: 73:23 unexpected end of file, expected '}'
+drop 72: 122:1 unexpected end of file, expected '}'
+half 73: 74:30 unexpected end of file, expected '}'
+drop 73: 121:1 expected identifier
+half 74: 75:29 unexpected end of file, expected '}'
+drop 74: 78:38 expected identifier
+half 75: 76:31 unexpected end of file, expected '}'
+drop 75: ok 93ee7206327d6a96
+half 76: 77:74 expected '{'
+drop 76: ok bbb1fbe44352466c
+half 77: 78:32 unexpected end of file, expected '}'
+drop 77: ok 235d64337d1a371f
+half 78: 79:42 unexpected end of file, expected '}'
+drop 78: 80:30 expected identifier
+half 79: 80:17 unexpected end of file, expected '}'
+drop 79: 80:30 expected identifier
+half 80: 81:69 expected an expression
+drop 80: 122:1 unexpected end of file, expected '}'
+half 81: 82:13 unexpected end of file, expected '}'
+drop 81: 122:1 unexpected end of file, expected '}'
+half 82: 83:11 unexpected end of file, expected '}'
+drop 82: 122:1 unexpected end of file, expected '}'
+half 83: 84:56 expected '{'
+drop 83: 122:1 unexpected end of file, expected '}'
+half 84: 85:20 expected '{'
+drop 84: 121:1 expected identifier
+half 85: 86:13 unexpected end of file, expected '}'
+drop 85: 90:18 expected identifier
+half 86: 87:27 unexpected end of file, expected '}'
+drop 86: 90:18 expected identifier
+half 87: 88:83 unexpected end of file, expected '}'
+drop 87: ok 7cfc35575c339a54
+half 88: 89:85 unexpected end of file, expected '}'
+drop 88: ok 739dea81a91dde74
+half 89: 90:11 unexpected end of file, expected '}'
+drop 89: 92:10 expected identifier
+half 90: 91:60 unexpected end of file, expected '}'
+drop 90: 92:10 expected identifier
+half 91: 92:7 unexpected end of file, expected '}'
+drop 91: 92:10 expected identifier
+half 92: 93:9 unexpected end of file, expected '}'
+drop 92: 122:1 unexpected end of file, expected '}'
+half 93: 94:13 expected '{'
+drop 93: 121:1 expected identifier
+half 94: 95:17 unexpected end of file, expected '}'
+drop 94: 100:14 expected identifier
+half 95: 96:29 expected ',' or ')'
+drop 95: 100:14 expected identifier
+half 96: 97:26 unterminated string
+drop 96: ok e0611b4ec8fed61f
+half 97: 98:47 expected ',' or ')'
+drop 97: ok db47e119001d27b6
+half 98: 99:37 expected ',' or ')'
+drop 98: 109:6 expected identifier
+half 99: 100:70 expected '{'
+drop 99: ok 446278f243554b29
+half 100: 101:44 unexpected end of file, expected '}'
+drop 100: 109:6 expected identifier
+half 101: 102:5 unexpected end of file, expected '}'
+drop 101: 109:6 expected identifier
+half 102: 103:25 expected an expression
+drop 102: 121:1 expected identifier
+half 103: 104:47 unexpected end of file, expected '}'
+drop 103: 104:17 expected identifier
+half 104: 105:44 expected identifier
+drop 104: ok b2e5281eb8e58004
+half 105: 106:31 unexpected end of file, expected '}'
+drop 105: ok 8a3a9efacb8b642d
+half 106: 107:55 expected ',' or ')'
+drop 106: ok a9603760b7d8b207
+half 107: 108:61 expected ',' or ')'
+drop 107: ok 6d7015874a2f485d
+half 108: 109:20 expected ',' or ')'
+drop 108: 122:1 unexpected end of file, expected '}'
+half 109: 110:19 expected identifier
+drop 109: 122:1 unexpected end of file, expected '}'
+half 110: 111:11 expected '{'
+drop 110: 121:1 expected identifier
+half 111: 112:21 expected ',' or ')'
+drop 111: 119:10 expected identifier
+half 112: 113:41 unexpected end of file, expected '}'
+drop 112: ok e27c1256b873fc95
+half 113: 114:27 expected ',' or ')'
+drop 113: 119:10 expected identifier
+half 114: 115:76 expected an assignment
+drop 114: ok 2a5f101df9fd1d93
+half 115: 116:72 expected an assignment
+drop 115: ok 339cf67a3456496f
+half 116: 117:92 expected ',' or ')'
+drop 116: ok 1e9af08ed8bd7f04
+half 117: 118:39 expected an expression
+drop 117: 121:2 expected identifier
+half 118: 119:59 expected an expression
+drop 118: ok c947c9cbf631a524
+half 119: 120:34 expected an expression
+drop 119: 121:2 expected identifier
+half 120: 121:3 unexpected end of file, expected '}'
+drop 120: 121:2 expected identifier
+half 121: 122:3 unknown modifier .geometr
+drop 121: 122:1 unexpected end of file, expected '}'
+half 122: ok 758daaf1710ad929
+drop 122: ok 758daaf1710ad929

@@ -1,0 +1,121 @@
+error 0:0 no views
+half 0: 1:19 unknown name cubicB
+drop 0: 0:0 no views
+half 1: 2:18 unknown name cubicBe
+drop 1: 0:0 no views
+half 2: 3:20 unknown name cubicB
+drop 2: 0:0 no views
+half 3: 4:10 expected '='
+drop 3: 0:0 no views
+half 4: 5:11 expected '='
+drop 4: 0:0 no views
+half 5: 6:11 expected '='
+drop 5: 0:0 no views
+half 6: 0:0 no views
+drop 6: 0:0 no views
+half 7: 8:18 expected '{'
+drop 7: 22:1 expected identifier
+half 8: 9:19 expected ',' or ')'
+drop 8: 21:6 expected identifier
+half 9: 10:15 unexpected end of file, expected '}'
+drop 9: 21:6 expected identifier
+half 10: 11:19 unterminated string
+drop 10: 0:0 no views
+half 11: 12:47 expected ',' or ')'
+drop 11: 0:0 no views
+half 12: 13:21 unexpected end of file, expected '}'
+drop 12: 0:0 no views
+half 13: 14:31 expected an assignment
+drop 13: 0:0 no views
+half 14: 15:15 expected an expression
+drop 14: 21:6 expected identifier
+half 15: 16:49 unexpected end of file, expected '}'
+drop 15: 16:21 expected identifier
+half 16: 17:19 unexpected end of file, expected '}'
+drop 16: 0:0 no views
+half 17: 18:26 unexpected end of file, expected '}'
+drop 17: 0:0 no views
+half 18: 19:7 unexpected end of file, expected '}'
+drop 18: 19:10 expected identifier
+half 19: 20:45 unexpected end of file, expected '}'
+drop 19: 20:13 expected identifier
+half 20: 21:27 expected ',' or ')'
+drop 20: 0:0 no views
+half 21: 22:27 unexpected end of file, expected '}'
+drop 21: 59:1 unexpected end of file, expected '}'
+half 22: 23:1 unexpected end of file, expected '}'
+drop 22: 59:1 unexpected end of file, expected '}'
+half 23: 0:0 no views
+drop 23: 0:0 no views
+half 24: 25:12 expected '{'
+drop 24: 31:1 expected identifier
+half 25: 26:19 expected ',' or ')'
+drop 25: 30:6 expected identifier
+half 26: 27:33 expected ',' or ')'
+drop 26: 27:13 expected identifier
+half 27: 28:42 expected an expression
+drop 27: 0:0 no views
+half 28: 29:8 unexpected end of file, expected '}'
+drop 28: 0:0 no views
+half 29: 30:38 expected an expression
+drop 29: 0:0 no views
+half 30: 31:30 expected ',' or ')'
+drop 30: 59:1 unexpected end of file, expected '}'
+half 31: 32:1 unexpected end of file, expected '}'
+drop 31: 59:1 unexpected end of file, expected '}'
+half 32: 0:0 no views
+drop 32: 0:0 no views
+half 33: 34:36 duplicate parameter icon
+drop 33: 48:1 expected identifier
+half 34: 35:7 unexpected end of file, expected '}'
+drop 34: 45:6 expected identifier
+half 35: 36:10 unexpected end of file, expected '}'
+drop 35: 45:6 expected identifier
+half 36: 37:48 expected an expression
+drop 36: 37:17 expected identifier
+half 37: 38:26 unexpected end of file, expected '}'
+drop 37: 0:0 no views
+half 38: 39:32 expected ',' or ')'
+drop 38: 0:0 no views
+half 39: 40:5 unexpected end of file, expected '}'
+drop 39: 45:6 expected identifier
+half 40: 41:13 expected '{'
+drop 40: 45:6 expected identifier
+half 41: 42:27 unexpected end of file, expected '}'
+drop 41: 0:0 no views
+half 42: 43:9 unexpected end of file, expected '}'
+drop 42: 0:0 no views
+half 43: 44:23 expected ',' or ')'
+drop 43: 0:0 no views
+half 44: 45:5 unexpected end of file, expected '}'
+drop 44: 45:6 expected identifier
+half 45: 46:36 expected ',' or ')'
+drop 45: 46:9 expected identifier
+half 46: 47:13 unexpected end of file, expected '}'
+drop 46: 0:0 no views
+half 47: 48:21 expected an assignment
+drop 47: 0:0 no views
+half 48: 49:1 unexpected end of file, expected '}'
+drop 48: 59:1 unexpected end of file, expected '}'
+half 49: 0:0 no views
+drop 49: 0:0 no views
+half 50: 51:21 expected '{'
+drop 50: 53:1 expected identifier
+half 51: 52:44 expected ',' or ')'
+drop 51: 52:9 expected identifier
+half 52: 53:32 expected ',' or ')'
+drop 52: 0:0 no views
+half 53: 54:1 unexpected end of file, expected '}'
+drop 53: 59:1 unexpected end of file, expected '}'
+half 54: 0:0 no views
+drop 54: 0:0 no views
+half 55: 56:15 expected '{'
+drop 55: 58:1 expected identifier
+half 56: 57:43 expected ',' or ')'
+drop 56: 57:9 expected identifier
+half 57: 58:27 unexpected end of file, expected '}'
+drop 57: 0:0 no views
+half 58: 59:1 unexpected end of file, expected '}'
+drop 58: 59:1 unexpected end of file, expected '}'
+half 59: 0:0 no views
+drop 59: 0:0 no views

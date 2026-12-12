@@ -1,0 +1,1045 @@
+title "Message Finder"
+root 79
+state[0] "query" ""
+state[1] "phase" "idle"
+state[2] "wanted" -1
+state[3] "target" -1
+state[4] "held" -1
+state[5] "x" 188
+state[6] "y" 239
+state[7] "facing" 1
+state[8] "route" []
+state[9] "waypoint" 0
+state[10] "settled" false
+state[11] "messages" []
+state[12] "liveSearch" false
+state[13] "recent" null
+state[14] "ready" false
+state[15] "revision" 0
+state[16] "searching" false
+state[17] "remoteResult" null
+state[18] "remoteNote" null
+expr[0] deps=[] fields=[] local 0; push 5; div; call floor 1
+expr[1] deps=[] fields=[] local 0; push 5; mod
+expr[2] deps=[] fields=[] local 0; push 5; div; call floor 1; push 2; div; call floor 1
+expr[3] deps=[] fields=[] local 0; push 5; div; call floor 1; push 2; mod; push 0; eq; jumpIfFalse 11; push 22; jump 12; push 230
+expr[4] deps=[11 18] fields=[] local 0; push 40; eq; jumpIfFalse 6; slot 18; jump 9; slot 11; local 0; index
+expr[5] deps=[] fields=[] local 0; field "author"; field "title"; push ""; coalesce; push ""; ne; jumpIfFalse 12; local 0; field "author"; field "title"; jump 17; local 0; field "author"; field "username"; push "Unknown sender"; coalesce
+expr[6] deps=[] fields=[] local 0; push 40; eq; jumpIfFalse 6; push 161; jump 19; local 0; apply 3 1; push 0; push 68; push 20; push 79; push 39; makeList 5; local 0; push 5; mod; index; add
+expr[7] deps=[] fields=[] local 0; push 40; eq; jumpIfFalse 6; push 397; jump 23; push 37; local 0; apply 2 1; push 103; mul; add; push 2; push 0; push 25; push 24; push 49; makeList 5; local 0; push 5; mod; index; add
+expr[8] deps=[] fields=[] local 0; push 40; eq; jumpIfFalse 6; push 445; jump 12; push 136; local 0; apply 2 1; push 103; mul; add
+expr[9] deps=[11 18] fields=[] push 31; push 28; local 0; apply 4 1; field "text"; push ""; coalesce; call count 1; push d3fe4cccccccccccd; mul; call min 2; add
+expr[10] deps=[11 18] fields=[] local 0; apply 6 1; local 0; apply 9 1; push 2; div; add
+expr[11] deps=[] fields=[] push "#b7dbf2"; push "#ffc2a3"; push "#fbdda4"; push "#aeddd1"; push "#e9ccef"; makeList 5; local 0; push 7; mul; local 0; push 5; div; call floor 1; add; push 5; mod; index
+expr[12] deps=[] fields=[] local 0; field "text"; call lower 1; local 1; eq; jumpIfFalse 8; push 0; jump 33; local 0; field "text"; call lower 1; local 1; call startsWith 2; jumpIfFalse 16; push 1; jump 33; local 0; field "text"; call lower 1; local 1; call contains 2; jumpIfFalse 24; push 2; jump 33; local 0; apply 5 1; call lower 1; local 1; call contains 2; jumpIfFalse 32; push 3; jump 33; push 4
+expr[13] deps=[] fields=[] local 0; call count 1; call range 1; each map 17 1
+expr[14] deps=[] fields=[] local 0; call count 1; local 1; call count 1; sub; call abs 1; push 1; gt; jumpIfFalse 11; push false; jump 20; local 2; local 0; call contains 2; local 0; apply 13 1; each find 18 3; push null; ne; or
+expr[15] deps=[] fields=[] local 0; apply 5 1; push " "; add; local 0; field "text"; add; call lower 1; push " "; call split 2; each find 19 3; push null; ne
+expr[16] deps=[] fields=[] local 3; local 1; eq; jumpIfFalse 6; push ""; jump 9; local 0; local 3; index
+expr[17] deps=[] fields=[] local 0; call count 1; call range 1; each map 16 3; push ""; call join 2
+expr[18] deps=[] fields=[] local 3; local 1; eq; local 2; local 3; call contains 2; or
+expr[19] deps=[] fields=[] local 3; push "."; push ""; call replace 3; push ","; push ""; call replace 3; call trim 1; local 1; local 2; apply 14 3
+expr[20] deps=[11 12 13 14] fields=[(13 "status")] slot 12; not; slot 14; or; jumpIfFalse 10; slot 11; call count 1; push " notes"; concat 2; jump 18; slot 13; field "status"; push "suspended"; eq; jumpIfFalse 17; push "Reads paused"; jump 18; push "Loading\u{2026}"
+expr[21] deps=[16] fields=[] slot 16
+expr[22] deps=[] fields=[] local 0
+expr[23] deps=[] fields=[] push 20; local 0; push 59; mul; add
+expr[24] deps=[] fields=[] push 8; local 0; push 72; mul; add
+expr[25] deps=[] fields=[] local 0; push 2; mod; push 0; eq
+expr[26] deps=[] fields=[] local 2; jumpIfFalse 4; push 16; jump 5; push 224
+expr[27] deps=[] fields=[] local 0; push 2; div; call floor 1; push 103; mul; push 29; add
+expr[28] deps=[] fields=[] local 3
+expr[29] deps=[] fields=[] local 4
+expr[30] deps=[] fields=[] local 2; jumpIfFalse 4; push 140; jump 5; push 234
+expr[31] deps=[] fields=[] local 4; push 66; add
+expr[32] deps=[11] fields=[] slot 11; push 0; push 40; call slice 3
+expr[33] deps=[] fields=[] local 1
+expr[34] deps=[11 18] fields=[] local 1; apply 4 1; field "text"
+expr[35] deps=[11 18] fields=[] local 1; apply 9 1
+expr[36] deps=[] fields=[] local 1; apply 11 1
+expr[37] deps=[] fields=[] local 1; apply 6 1
+expr[38] deps=[] fields=[] local 1; apply 7 1
+expr[39] deps=[] fields=[] local 1; push 19; mul; push 15; mod; push 7; sub
+expr[40] deps=[] fields=[] push "dynamic"; push "rounded"; push 6; push 5; local 1; push 3; mod; push 1; sub; push 28; mul; push 21; makeList 2; local 1; push 5; mod; push 2; sub; push 24; mul; push false; makeRecord ["type" "shape" "radius" "angularDamping" "velocity" "spin" "events"]
+expr[41] deps=[] fields=[] push "finder.note."; local 1; concat 2
+expr[42] deps=[1 3 4] fields=[] slot 4; local 1; ne; slot 1; push "pick"; ne; slot 3; local 1; ne; or; and
+expr[43] deps=[11 18] fields=[] push 40; apply 4 1; field "text"
+expr[44] deps=[11 18] fields=[] push 40; apply 9 1
+expr[45] deps=[1 3 4 18] fields=[] slot 18; push null; ne; slot 4; push 40; ne; and; slot 1; push "pick"; ne; slot 3; push 40; ne; or; and
+expr[46] deps=[3] fields=[] slot 3; apply 7 1
+expr[47] deps=[6] fields=[] slot 6; push 36; sub
+expr[48] deps=[3 11 18] fields=[] slot 3; apply 4 1; field "text"
+expr[49] deps=[3 11 18] fields=[] slot 3; apply 9 1
+expr[50] deps=[3] fields=[] slot 3; apply 11 1
+expr[51] deps=[3] fields=[] slot 3; apply 6 1
+expr[52] deps=[1] fields=[] slot 1; push "pick"; eq; jumpIfFalse 10; push 0; local 1; local 0; sub; makeList 2; jump 15; local 1; local 0; sub; push 0; makeList 2; slot 1; push "pick"; eq; jumpIfFalse 24; push 7; neg; push 0; makeList 2; jump 28; push 0; push 7; neg; makeList 2; push d3fd0000000000000; push "easeInOut"; slot 1; makeRecord ["y" "rotation" "duration" "curve" "restart"]
+expr[53] deps=[1] fields=[] slot 1; push "pick"; eq; slot 1; push "drop"; eq; or
+expr[54] deps=[1] fields=[] push 0; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 20; push 6; neg; jump 21; push 0; push 0; push 0; push 0; makeList 5; push 0; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 45; push 6; neg; jump 46; push 0; neg; push 3; div; push 0; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 69; push 6; neg; jump 70; push 0; push 3; div; push 0; makeList 5; push d3fd47ae147ae147b; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 94; push 6; neg; jump 95; push 0; push 0; ne; makeRecord ["y" "x" "duration" "repeat"]
+expr[55] deps=[1] fields=[] push 0; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 19; push 5; jump 20; push 0; push 0; push 0; push 0; makeList 5; push 0; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 43; push 5; jump 44; push 0; neg; push 3; div; push 0; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 66; push 5; jump 67; push 0; push 3; div; push 0; makeList 5; push d3fd47ae147ae147b; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 90; push 5; jump 91; push 0; push 0; ne; makeRecord ["y" "x" "duration" "repeat"]
+expr[56] deps=[1 4] fields=[] slot 4; push 0; ge; slot 1; push "drop"; ne; and; jumpIfFalse 10; push 23; jump 19; slot 1; push "miss"; eq; jumpIfFalse 17; push 47; neg; jump 19; push 12; neg
+expr[57] deps=[1 4] fields=[] slot 4; push 0; ge; slot 1; push "drop"; ne; and; jumpIfFalse 10; push 18; jump 11; push 30
+expr[58] deps=[1 4] fields=[] slot 4; push 0; ge; slot 1; push "drop"; ne; and; jumpIfFalse 11; push 23; neg; jump 18; slot 1; push "miss"; eq; jumpIfFalse 17; push 47; jump 18; push 12
+expr[59] deps=[7] fields=[] push 20; slot 7; push 2; mul; add
+expr[60] deps=[7] fields=[] push 39; slot 7; push 2; mul; add
+expr[61] deps=[7] fields=[] push 30; slot 7; push 2; mul; add
+expr[62] deps=[1 4] fields=[] slot 4; push 0; ge; slot 1; push "drop"; ne; and
+expr[63] deps=[1] fields=[] slot 1; push "miss"; eq
+expr[64] deps=[1] fields=[] slot 1; push "pick"; eq; slot 1; push "drop"; eq; or; jumpIfFalse 10; push 136; jump 11; push 129
+expr[65] deps=[1 7] fields=[] slot 1; push "pick"; eq; slot 1; push "drop"; eq; or; jumpIfFalse 12; slot 7; push 13; mul; jump 13; push 0
+expr[66] deps=[1] fields=[] push 0; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 20; push 4; neg; jump 22; push 2; neg; push 0; makeList 3; slot 1; push "walk"; eq; slot 1; push "return"; eq; or; slot 1; push "drop-walk"; eq; or; slot 1; push "home"; eq; or; jumpIfFalse 42; push d3fd47ae147ae147b; jump 43; push d3ffccccccccccccd; push "easeInOut"; push true; makeRecord ["y" "duration" "curve" "repeat"]
+expr[67] deps=[4 11 18] fields=[] slot 4; push 0; call max 2; apply 4 1; field "author"; field "initials"; slot 4; push 0; call max 2; apply 4 1; apply 5 1; slot 4; push 0; call max 2; apply 4 1; field "author"; field "kind"; push ""; coalesce; host 0 2; coalesce
+expr[68] deps=[4 11 18] fields=[] slot 4; push 0; call max 2; apply 4 1; field "author"; field "id"; slot 4; push 0; call max 2; apply 4 1; field "peerId"; coalesce; push ""; coalesce; host 1 1
+expr[69] deps=[4 11 18] fields=[] slot 4; push 0; call max 2; apply 4 1; apply 5 1
+expr[70] deps=[4 11 18] fields=[] slot 4; push 0; call max 2; apply 4 1; field "text"
+expr[71] deps=[4 11 18] fields=[] slot 4; push 0; call max 2; apply 4 1; field "time"; slot 4; push 0; call max 2; apply 4 1; field "timestamp"; host 2 1; coalesce
+expr[72] deps=[12] fields=[] slot 12; jumpIfFalse 4; push "pointingHand"; jump 5; push ""
+expr[73] deps=[12 14] fields=[] slot 12; slot 14; and
+expr[74] deps=[4 11 18] fields=[] slot 4; push 0; call max 2; apply 4 1; field "id"
+expr[75] deps=[4 11 18] fields=[] slot 4; push 0; call max 2; apply 4 1; field "threadId"
+expr[76] deps=[4 12] fields=[] slot 12; slot 4; push 0; ge; and
+expr[77] deps=[15] fields=[] slot 15; push 1; add
+expr[78] deps=[] fields=[] push null
+expr[79] deps=[] fields=[] local 0; call trim 1
+expr[80] deps=[12 14] fields=[] slot 12; slot 14; and; local 1; push ""; ne; and
+expr[81] deps=[15] fields=[] slot 15
+expr[82] deps=[1 10] fields=[] slot 10; slot 1; push "idle"; eq; slot 1; push "show"; eq; or; slot 1; push "miss"; eq; or; and
+expr[83] deps=[] fields=[] push 250
+expr[84] deps=[] fields=[] push 20
+expr[85] deps=[14 15] fields=[] local 1; slot 15; eq; slot 14; and
+expr[86] deps=[] fields=[] local 3; field "text"; push ""; coalesce; call trim 1; push ""; ne
+expr[87] deps=[] fields=[] local 2; field "messages"; makeList 0; coalesce; each find 86 3
+expr[88] deps=[] fields=[] push false
+expr[89] deps=[] fields=[] local 0; push "recent"; eq
+expr[90] deps=[13] fields=[(13 "status")] slot 13; push null; eq; slot 13; field "status"; push null; ne; or
+expr[91] deps=[] fields=[] push ""
+expr[92] deps=[] fields=[] makeList 0
+expr[93] deps=[] fields=[] push 1; neg
+expr[94] deps=[1 10] fields=[] slot 10; slot 1; push "idle"; ne; and; slot 1; push "miss"; ne; and
+expr[95] deps=[] fields=[] push "reset"
+expr[96] deps=[] fields=[] push "finder"
+expr[97] deps=[] fields=[] push 188
+expr[98] deps=[] fields=[] push 239
+expr[99] deps=[] fields=[] push d3f947ae147ae147b
+expr[100] deps=[] fields=[] push "idle"
+expr[101] deps=[14] fields=[] slot 14; not
+expr[102] deps=[] fields=[] push true
+expr[103] deps=[1] fields=[] slot 1; push "idle"; eq; slot 1; push "miss"; eq; or
+expr[104] deps=[13] fields=[] slot 13
+expr[105] deps=[0] fields=[] slot 0
+expr[106] deps=[1 10] fields=[] slot 10; slot 1; push "idle"; eq; slot 1; push "miss"; eq; or; and
+expr[107] deps=[0] fields=[] slot 0; call trim 1; call lower 1
+expr[108] deps=[11 17] fields=[(17 "id")] slot 11; local 1; index; field "id"; slot 17; field "id"; eq
+expr[109] deps=[11 17] fields=[(17 "id")] slot 11; call count 1; call range 1; each find 108 1; push 40; coalesce
+expr[110] deps=[] fields=[] local 2; push 1; add
+expr[111] deps=[11] fields=[] slot 11; local 4; index; local 0; apply 12 2; local 3; eq
+expr[112] deps=[11] fields=[] slot 11; call count 1; call range 1; each find 111 4
+expr[113] deps=[] fields=[] local 4; push 1; neg; coalesce
+expr[114] deps=[2] fields=[] slot 2; push 1; neg; eq
+expr[115] deps=[] fields=[] local 2; local 1; call count 1; lt
+expr[116] deps=[] fields=[] local 1; local 2; index
+expr[117] deps=[] fields=[] push 4; call range 1
+expr[118] deps=[] fields=[] push 0
+expr[119] deps=[] fields=[] local 0; push ""; ne
+expr[120] deps=[17] fields=[] slot 17; push null; ne
+expr[121] deps=[] fields=[] local 0; apply 13 1
+expr[122] deps=[] fields=[] local 3; push 1; add
+expr[123] deps=[] fields=[] local 5
+expr[124] deps=[2] fields=[] slot 2; push 1; neg; eq; local 4; local 0; local 1; apply 15 3; and
+expr[125] deps=[] fields=[] local 3; local 2; call count 1; lt
+expr[126] deps=[] fields=[] local 2; local 3; index
+expr[127] deps=[11] fields=[] slot 11
+expr[128] deps=[2] fields=[] slot 2; push 1; neg; eq; local 0; call count 1; push 5; ge; and; local 0; call count 1; push 20; le; and; local 0; push " "; call contains 2; not; and
+expr[129] deps=[4] fields=[] slot 4; push 0; ge
+expr[130] deps=[2 4 17 18] fields=[(18 "id") (17 "id")] slot 2; slot 4; ne; slot 4; push 40; eq; slot 18; field "id"; slot 17; field "id"; ne; and; or
+expr[131] deps=[4] fields=[] slot 4
+expr[132] deps=[] fields=[] push "drop-walk"
+expr[133] deps=[4 11 18] fields=[] push 188; slot 4; apply 8 1; makeList 2; slot 4; apply 10 1; slot 4; apply 8 1; makeList 2; makeList 2
+expr[134] deps=[14] fields=[] slot 14
+expr[135] deps=[2 17] fields=[] slot 2; push 40; eq; jumpIfFalse 6; slot 17; jump 7; push null
+expr[136] deps=[2] fields=[] slot 2; push 0; ge
+expr[137] deps=[2] fields=[] slot 2
+expr[138] deps=[] fields=[] push "walk"
+expr[139] deps=[3 6 11 18] fields=[] push 188; slot 6; makeList 2; push 188; slot 3; apply 8 1; makeList 2; slot 3; apply 10 1; slot 3; apply 8 1; makeList 2; makeList 3
+expr[140] deps=[5 6] fields=[] slot 5; push 188; ne; slot 6; push 239; ne; or
+expr[141] deps=[] fields=[] push "home"
+expr[142] deps=[6] fields=[] push 188; slot 6; makeList 2; push 188; push 239; makeList 2; makeList 2
+expr[143] deps=[0 12 14 16] fields=[] slot 0; call trim 1; push ""; eq; slot 16; or; slot 12; slot 14; not; and; or; jumpIfFalse 14; push "idle"; jump 15; push "miss"
+expr[144] deps=[8 9] fields=[] slot 8; slot 9; index
+expr[145] deps=[5] fields=[] local 0; push 0; index; slot 5; sub
+expr[146] deps=[6] fields=[] local 0; push 1; index; slot 6; sub
+expr[147] deps=[] fields=[] local 1; call abs 1; push 1; gt
+expr[148] deps=[] fields=[] local 1; push 0; lt; jumpIfFalse 7; push 1; neg; jump 8; push 1
+expr[149] deps=[] fields=[] local 0; push 0; index
+expr[150] deps=[] fields=[] local 0; push 1; index
+expr[151] deps=[] fields=[] push d3f9999999999999a; local 1; local 1; mul; local 2; local 2; mul; add; call sqrt 1; push 310; div; call max 2
+expr[152] deps=[] fields=[] local 0; push "finder"; eq
+expr[153] deps=[1] fields=[] slot 1; push "reset"; eq
+expr[154] deps=[1] fields=[] slot 1; push "pick"; eq
+expr[155] deps=[3] fields=[] slot 3
+expr[156] deps=[] fields=[] push "return"
+expr[157] deps=[1] fields=[] slot 1; push "drop"; eq
+expr[158] deps=[8 9] fields=[] slot 8; slot 9; index; push 0; index
+expr[159] deps=[8 9] fields=[] slot 8; slot 9; index; push 1; index
+expr[160] deps=[9] fields=[] slot 9; push 1; add
+expr[161] deps=[1 2 3 17 18] fields=[(18 "id") (17 "id")] slot 1; push "walk"; eq; slot 2; slot 3; ne; slot 3; push 40; eq; slot 18; field "id"; slot 17; field "id"; ne; and; or; and
+expr[162] deps=[8 9] fields=[] slot 9; slot 8; call count 1; lt
+expr[163] deps=[1] fields=[] slot 1; push "walk"; eq
+expr[164] deps=[] fields=[] push "pick"
+expr[165] deps=[5] fields=[] slot 5
+expr[166] deps=[6] fields=[] slot 6
+expr[167] deps=[] fields=[] push d3fd0000000000000
+expr[168] deps=[1] fields=[] slot 1; push "drop-walk"; eq
+expr[169] deps=[] fields=[] push "drop"
+expr[170] deps=[1] fields=[] slot 1; push "return"; eq
+expr[171] deps=[] fields=[] push "show"
+expr[172] deps=[10] fields=[] slot 10; not
+expr[173] deps=[] fields=[] local 0; push "escape"; eq
+action[0] [(emit "find" [22])]
+action[1] [(if 73 [(host 3 [74 75])] [])]
+action[2] [(set 15 77) (host 5 []) (set 17 78) (bind 79) (set 16 80) (if 21 [(emit "searchMessages" [33 81])] []) (emit "select" []) (if 82 [(emit "choose" [])] [])]
+action[3] [(awaitHost 6 [83] -1 -1 6 2 5)]
+action[4] [(if 85 [(set 16 88) (emit "select" []) (if 82 [(emit "choose" [])] [])] [])]
+action[5] [(jump 4)]
+action[6] [(if 85 [(awaitHost 7 [78 22 84] -1 2 7 2 5)] [(jump 4)])]
+action[7] [(if 85 [(set 17 87)] []) (jump 4)]
+action[8] [(if 89 [(if 90 [(set 14 88) (set 15 77) (host 5 []) (set 0 91) (set 16 88) (set 11 92) (set 17 78) (set 18 78) (set 2 93) (set 3 93) (set 4 93) (if 94 [(set 1 95) (host 8 [96 97 98 99])] [(set 1 100)])] [(bind 101) (set 14 102) (if 103 [(set 11 104)] []) (if 33 [(emit "find" [105])] [(if 106 [(emit "choose" [])] [])])])] [])]
+action[9] [(setLocal 0 107) (set 2 93) (if 120 [(set 2 109)] [(if 119 [(setLocal 1 117) (setLocal 2 118) (jump 11)] [])])]
+action[10] [(if 128 [(setLocal 1 121) (setLocal 2 127) (setLocal 3 118) (jump 13)] [])]
+action[11] [(if 115 [(setLocal 3 116) (if 114 [(setLocal 4 112) (set 2 113)] []) (jump 12)] [(jump 10)])]
+action[12] [(setLocal 2 110) (jump 11)]
+action[13] [(if 125 [(setLocal 4 126) (setLocal 5 28) (if 124 [(set 2 123)] []) (jump 14)] [])]
+action[14] [(setLocal 3 122) (jump 13)]
+action[15] [(if 129 [(if 130 [(set 3 131) (emit "travel" [132 133])] [])] [(if 134 [(set 11 104)] []) (emit "select" []) (set 18 135) (if 136 [(set 3 137) (emit "travel" [138 139])] [(if 140 [(emit "travel" [141 142])] [(set 1 143)])])])]
+action[16] [(set 1 22) (set 8 33) (set 9 118) (emit "step" [])]
+action[17] [(bind 144) (bind 145) (bind 146) (if 147 [(set 7 148)] []) (host 8 [96 149 150 151])]
+action[18] [(if 152 [(if 153 [(set 5 97) (set 6 98) (emit "choose" [])] [(if 154 [(set 4 155) (emit "travel" [156 142])] [(if 157 [(set 4 93) (emit "choose" [])] [(set 5 158) (set 6 159) (set 9 160) (if 161 [(emit "choose" [])] [(if 162 [(emit "step" [])] [(if 163 [(set 1 164) (host 8 [96 165 166 167])] [(if 168 [(set 1 169) (host 8 [96 165 166 167])] [(if 170 [(set 1 171) (emit "choose" [])] [(emit "choose" [])])])])])])])])])] [])]
+action[19] [(if 172 [(set 10 102) (emit "choose" [])] [])]
+action[20] [(if 173 [(set 0 91) (emit "find" [105])] [])]
+node[0] text locals=0 children=[] text="Message Finder" fontSize=25 fontWeight="bold" fontDesign="rounded" foreground="text"
+node[1] text locals=0 children=[] text="Send a little courier into the message piles." fontSize=11 foreground="secondary"
+node[2] vstack locals=0 children=[0 1] spacing=2 align="leading"
+node[3] spacer locals=0 children=[] 
+node[4] text locals=0 children=[] text=expr 20 fontSize=10 fontWeight="semibold" foreground="#2e635a" paddingH=8 paddingV=5 background="#d7eee5" cornerRadius=8
+node[5] hstack locals=0 children=[2 3 4] spacing=10
+node[6] searchField locals=0 children=[] placeholder="Search messages or senders" binding=binding 0 loading=expr 21 id="finder.search" onChange=action 0
+node[7] rect locals=0 children=[] gradient={"colors": ["#28524f" "#19343e"] "end": [1 1] "start": [0 0] "type": "linear"}
+node[8] rect locals=0 children=[] background="#6caca1" opacity=d3fc3333333333333 width=338 height=1 offsetX=19 offsetY=expr 23
+node[9] forEach locals=0 children=[8] items=[0 1 2 3 4 5 6 7] key=expr 22
+node[10] rect locals=0 children=[] background="#6caca1" opacity=d3fbeb851eb851eb8 width=1 height=438 offsetX=expr 24 offsetY=14
+node[11] forEach locals=0 children=[10] items=[0 1 2 3 4 5] key=expr 22
+node[12] rect locals=0 children=[] background="#83b9a9" opacity=d3fb999999999999a width=57 height=440 cornerRadius=25 offsetX=160 offsetY=13
+node[13] rect locals=0 children=[] background="#8dbfb0" opacity=d3fd3333333333333 width=68 height=46 cornerRadius=20 offsetX=154 offsetY=224
+node[14] rect locals=0 children=[] background="#2c514f" width=64 height=42 cornerRadius=19 offsetX=156 offsetY=226
+node[15] rect locals=0 children=[] background="#112d35" opacity=d3fd3333333333333 width=136 height=78 cornerRadius=12 offsetX=expr 28 offsetY=expr 29
+node[16] rect locals=0 children=[] borderColor="#74a59a" borderWidth=1 opacity=d3fd3333333333333 width=136 height=78 cornerRadius=12 offsetX=expr 28 offsetY=expr 29
+node[17] circle locals=0 children=[] background="#78ac9a" width=3 height=3 offsetX=expr 30 offsetY=expr 31
+node[18] bind locals=2 children=[15 16 17] items=expr 25 items=expr 26 items=expr 27
+node[19] forEach locals=0 children=[18] items=[0 1 2 3 4 5 6 7] key=expr 22
+node[20] text locals=0 children=[] text=expr 34 fontSize=8 fontWeight="medium" lineLimit=1 foreground="#25373c" paddingLeading=7 paddingTrailing=4 width=expr 35 height=17 align="leading" background=expr 36 mask={"assetScale": 4 "image": "demo.message-finder.mask" "slice": "slice 8 10 7 8"} shadowStyle={"color": "#0d242c" "radius": 2 "x": 0 "y": 2} offsetX=expr 37 offsetY=expr 38 rotation=expr 39 body=expr 40 joint=[{"damping": d3fea8f5c28f5c28f "hertz": 3 "kind": "spring" "length": 0}] id=expr 41
+node[21] group locals=0 children=[20] 
+node[22] conditional locals=0 children=[21] condition=expr 42
+node[23] forEach locals=0 children=[22] items=expr 32 key=expr 33
+node[24] text locals=0 children=[] text=expr 43 fontSize=8 fontWeight="medium" lineLimit=1 foreground="#25373c" paddingLeading=7 paddingTrailing=4 width=expr 44 height=17 align="leading" background="#aeddd1" mask={"assetScale": 4 "image": "demo.message-finder.mask" "slice": "slice 8 10 7 8"} shadowStyle={"color": "#0d242c" "radius": 2 "x": 0 "y": 2} offsetX=161 offsetY=397 rotation=3 body={"angularDamping": 5 "events": false "radius": 6 "shape": "rounded" "spin": -48 "type": "dynamic" "velocity": [0 21]} joint=[{"damping": d3fea8f5c28f5c28f "hertz": 3 "kind": "spring" "length": 0}] id="finder.note.40"
+node[25] group locals=0 children=[24] 
+node[26] conditional locals=0 children=[25] condition=expr 45
+node[27] text locals=0 children=[] text=expr 48 fontSize=8 fontWeight="medium" lineLimit=1 foreground="#25373c" paddingLeading=7 paddingTrailing=4 width=expr 49 height=17 align="leading" background=expr 50 mask={"assetScale": 4 "image": "demo.message-finder.mask" "slice": "slice 8 10 7 8"} shadowStyle={"color": "#0d242c" "radius": 2 "x": 0 "y": 2} offsetX=expr 51 offsetY=expr 22 keyframes=expr 52 id="finder.lift"
+node[28] bind locals=0 children=[27] items=expr 46 items=expr 47
+node[29] group locals=0 children=[28] 
+node[30] conditional locals=0 children=[29] condition=expr 53
+node[31] circle locals=0 children=[] background="#0d2026" opacity=d3fdeb851eb851eb8 width=54 height=14 offsetX=86 offsetY=173
+node[32] rect locals=0 children=[] background="#ad5d59" width=13 height=10 cornerRadius=5 offsetX=15 offsetY=43 keyframes=expr 54
+node[33] rect locals=0 children=[] background="#ad5d59" width=13 height=10 cornerRadius=5 offsetX=36 offsetY=43 keyframes=expr 55
+node[34] rect locals=0 children=[] background="#e18768" width=10 height=21 cornerRadius=5 rotation=expr 56 offsetX=8 offsetY=expr 57 animation=d3fc3333333333333
+node[35] rect locals=0 children=[] background="#e18768" width=10 height=21 cornerRadius=5 rotation=expr 58 offsetX=47 offsetY=expr 57 animation=d3fc3333333333333
+node[36] rect locals=0 children=[] background="#f4a580" width=38 height=25 cornerRadius=12 offsetX=13 offsetY=25
+node[37] rect locals=0 children=[] background="#a9524d" width=19 height=8 cornerRadius=4 offsetX=23 offsetY=38
+node[38] circle locals=0 children=[] background="#f7d191" width=5 height=5 offsetX=30 offsetY=39
+node[39] rect locals=0 children=[] background="#ffbe96" width=13 height=20 cornerRadius=6 rotation=-22 offsetX=10 offsetY=0
+node[40] rect locals=0 children=[] background="#ffbe96" width=13 height=20 cornerRadius=6 rotation=22 offsetX=41 offsetY=0
+node[41] rect locals=0 children=[] background="#d97968" width=5 height=11 cornerRadius=2 rotation=-22 offsetX=14 offsetY=3
+node[42] rect locals=0 children=[] background="#d97968" width=5 height=11 cornerRadius=2 rotation=22 offsetX=45 offsetY=3
+node[43] rect locals=0 children=[] background="#ffd4aa" width=48 height=31 cornerRadius=15 offsetX=8 offsetY=11
+node[44] circle locals=0 children=[] background="#f19587" width=8 height=5 offsetX=13 offsetY=28
+node[45] circle locals=0 children=[] background="#f19587" width=8 height=5 offsetX=43 offsetY=28
+node[46] circle locals=0 children=[] background="#2f3638" width=4 height=6 offsetX=expr 59 offsetY=22
+node[47] circle locals=0 children=[] background="#2f3638" width=4 height=6 offsetX=expr 60 offsetY=22
+node[48] circle locals=0 children=[] background="#824e4c" width=4 height=3 offsetX=expr 61 offsetY=30
+node[49] rect locals=0 children=[] background="#8c604e" width=3 height=22 cornerRadius=1 offsetX=11 offsetY=1
+node[50] rect locals=0 children=[] background="#8c604e" width=3 height=22 cornerRadius=1 offsetX=51 offsetY=1
+node[51] circle locals=0 children=[] background="#ffbe96" width=10 height=10 offsetX=8 offsetY=15
+node[52] circle locals=0 children=[] background="#ffbe96" width=10 height=10 offsetX=47 offsetY=15
+node[53] group locals=0 children=[49 50 51 52] 
+node[54] conditional locals=0 children=[53] condition=expr 62
+node[55] text locals=0 children=[] text="?" fontSize=22 fontWeight="bold" foreground="#315649" width=42 height=34 background="#edfff5" mask={"assetScale": 2 "image": "demo.message-finder.mask" "slice": "slice 16 21 15 16"} offsetX=11 offsetY=-36 transition="grow|shrink" id="finder.question"
+node[56] group locals=0 children=[55] 
+node[57] conditional locals=0 children=[56] condition=expr 63
+node[58] zstack locals=0 children=[32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 54 57] align="topLeading" width=64 height=54 offsetX=81 offsetY=expr 64 rotation=expr 65 animation=d3fc47ae147ae147b keyframes=expr 66
+node[59] spacer locals=0 children=[] 
+node[60] text locals=0 children=[] text=expr 67 fontSize=9 fontWeight="semibold" foreground="#ffffff" width=18 height=18 background=expr 68 cornerRadius=9 id="finder.avatar"
+node[61] text locals=0 children=[] text=expr 69 fontSize=11 fontWeight="semibold" lineLimit=1 foreground="#196953" id="finder.sender"
+node[62] hstack locals=0 children=[60 61] spacing=5
+node[63] text locals=0 children=[] text=expr 70 fontSize=13 lineLimit=5 foreground="#192c31" id="finder.message"
+node[64] vstack locals=0 children=[62 63] spacing=3 paddingBottom=16 minWidth=66 maxWidth=196 align="leading"
+node[65] text locals=0 children=[] text=expr 71 fontSize=9 foreground="#506c67" monospaced="digits" id="finder.time"
+node[66] zstack locals=0 children=[64 65] align="bottomTrailing" paddingLeading=17 paddingTop=9 paddingBottom=7 paddingTrailing=12 background="#edfff5" mask={"assetScale": 2 "image": "demo.message-finder.mask" "slice": "slice 16 21 15 16"} cursor=expr 72 onTap=action 1 id="finder.placard"
+node[67] vstack locals=0 children=[59 66] spacing=0 width=226 height=132 keyframes=expr 66
+node[68] group locals=0 children=[67] 
+node[69] conditional locals=0 children=[68] condition=expr 62
+node[70] zstack locals=0 children=[31 58 69] align="topLeading" width=226 height=312 offsetX=75 offsetY=83 body={"collide": false "type": "kinematic"} id="finder"
+node[71] zstack locals=0 children=[7 9 11 12 13 14 19 23 26 30 70] physics={"gravity": [0 0] "hz": 120 "pauseAnimations": true} align="topLeading" width=376 height=461 cornerRadius=19 clip=true id="finder.floor"
+node[72] text locals=0 children=[] text="Click the bubble to open the message" fontSize=11 foreground="secondary"
+node[73] group locals=0 children=[72] 
+node[74] conditional locals=0 children=[73] condition=expr 76
+node[75] spacer locals=0 children=[] 
+node[76] text locals=0 children=[] text="Esc to clear" fontSize=11 fontWeight="medium" foreground="secondary"
+node[77] hstack locals=0 children=[74 75 76] 
+node[78] vstack locals=0 children=[5 6 71 77] spacing=11 align="leading" width=376
+node[79] zstack locals=0 children=[78] align="top" paddingV=16
+function[0] "finder.initials"
+function[1] "finder.avatarColor"
+function[2] "finder.time"
+function[3] "finder.open"
+function[4] "inbox.messages.recent"
+function[5] "time.cancelAwaits"
+function[6] "time.sleep"
+function[7] "inbox.messages.search"
+function[8] "p2d.glide"
+handler "find" 1 2
+handler "searchMessages" 2 3
+handler "change" 1 8
+handler "select" 0 9
+handler "choose" 0 15
+handler "travel" 2 16
+handler "step" 0 17
+handler "arrive" 1 18
+handler "settle" 0 19
+handler "key" 1 20
+source 13 4 []
+meta {"structuralAnimation": 0}
+half 0: 1:7 unterminated string
+drop 0: ok d7a2d7eaed68c8a9
+half 1: 2:1 unknown view meta
+drop 1: ok 84e3ee9c91ec6465
+half 2: 3:1 unknown view impor
+drop 2: 91:26 unknown mutation .glide(): p2d takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)
+half 3: 4:7 expected library name or relative module path
+drop 3: 20:25 expected library.source(…) after from
+half 4: 5:7 expected library name or relative module path
+drop 4: 227:54 unknown mutation .open(): finder takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)
+half 5: 6:1 unknown view impor
+drop 5: 49:22 unknown mutation .cancelAwaits(): time takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)
+half 6: 0:0 no views
+drop 6: ok c137732de454b766
+half 7: 8:9 expected '='
+drop 7: 310:57 unknown state query: text: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; keep the text in a slot of its own and copy it into the item in .onChange { … newValue … }
+half 8: 9:11 expected '='
+drop 8: 333:34 unknown name phase
+half 9: 10:9 expected '='
+drop 9: 86:13 unknown state wanted
+half 10: 11:9 expected '='
+drop 10: 333:53 unknown name target
+half 11: 12:8 expected '='
+drop 11: 333:20 unknown name held
+half 12: 13:7 expected identifier
+drop 12: 139:19 unknown name x
+half 13: 14:7 expected identifier
+drop 13: 342:29 unknown name y
+half 14: 15:9 expected '='
+drop 14: 349:97 unknown name facing
+half 15: 16:9 expected '='
+drop 15: 149:5 unknown state route
+half 16: 17:10 expected '='
+drop 16: 150:5 unknown state waypoint
+half 17: 18:11 expected '='
+drop 17: 55:8 unknown name settled
+half 18: 19:10 expected '='
+drop 18: 32:44 unknown name messages
+half 19: 20:13 expected '='
+drop 19: 306:19 unknown name liveSearch
+half 20: 21:24 expected library.source(…) after from
+drop 20: 306:71 unknown name recent
+half 21: 22:10 expected '='
+drop 21: 306:33 unknown name ready
+half 22: 23:10 expected '='
+drop 22: 48:5 unknown state revision
+half 23: 24:12 expected '='
+drop 23: 310:73 unknown name searching
+half 24: 25:13 expected '='
+drop 24: 50:5 unknown state remoteResult
+half 25: 26:12 expected '='
+drop 25: 32:31 unknown name remoteNote
+half 26: 0:0 no views
+drop 26: ok c137732de454b766
+half 27: 0:0 no views
+drop 27: ok c137732de454b766
+half 28: 29:14 expected '='
+drop 28: 30:22 unknown function pile
+half 29: 30:11 expected identifier
+drop 29: 34:63 unknown function slot
+half 30: 31:16 unknown name f
+drop 30: 35:38 unknown function band
+half 31: 32:22 expected ',' or ')'
+drop 31: 34:33 unknown function zone
+half 32: 0:0 no views
+drop 32: 37:40 unknown function messageAt
+half 33: 34:53 expected ':'
+drop 33: 40:136 unknown function sender
+half 34: 35:33 unknown name zon
+drop 34: 38:22 unknown function cardX
+half 35: 36:38 unknown name ban
+drop 35: 241:37 unknown function cardY
+half 36: 37:26 expected an expression
+drop 36: 130:48 unknown function lane
+half 37: 38:36 expected ',' or ')'
+drop 37: 38:33 unknown function cardWidth
+half 38: 39:22 unknown name car
+drop 38: 130:62 unknown function cardCenter
+half 39: 40:44 unterminated string
+drop 39: 234:21 unknown function cardColor
+half 40: 41:81 expected an expression
+drop 40: 113:62 unknown function matchScore
+half 41: 42:58 expected an expression
+drop 41: 43:36 unknown function omissions
+half 42: 43:42 expected ',' or ')'
+drop 42: 43:5 expected identifier
+half 43: 44:53 expected an expression
+drop 43: 44:41 expected identifier
+half 44: 45:53 expected ',' or ')'
+drop 44: 45:10 expected identifier
+half 45: 46:46 expected ',' or ')'
+drop 45: 47:4 expected ',' or ')'
+half 46: 0:0 no views
+drop 46: ok c137732de454b766
+half 47: 48:9 expected identifier
+drop 47: 48:14 expected identifier
+half 48: 49:9 expected an assignment
+drop 48: ok a3d99429efb02f5d
+half 49: 50:12 expected =, +=, -=, *=, .toggle(), .append(value) or .remove(at: index) after time.ca
+drop 49: ok 94918f2cf8e3b3e4
+half 50: 51:12 expected an assignment
+drop 50: ok 37af8b9df258cf37
+half 51: 52:9 expected an assignment
+drop 51: 52:40 unknown name needle
+half 52: 53:26 unexpected end of file in action
+drop 52: ok c7e6d3094f75ef65
+half 53: 54:25 unterminated string
+drop 53: ok d3533e75f53b6213
+half 54: 55:10 emit needs an event name as a string literal first: emit("name", value, …); the name cannot be a variable
+drop 54: ok 233a07cd0b11084
+half 55: 56:47 expected an expression
+drop 55: ok f828a95acc110043
+half 56: 57:1 unexpected end of file in action
+drop 56: 58:4 expected an assignment
+half 57: 0:0 no views
+drop 57: ok c137732de454b766
+half 58: 59:19 expected identifier
+drop 58: 64:30 expected identifier
+half 59: 60:5 unexpected end of file in action
+drop 59: 69:19 expected identifier
+half 60: 61:15 expected a function call after await
+drop 60: ok 4db3254cb51aa09d
+half 61: 62:20 expected '{'
+drop 61: 67:5 expected 'catch' after try block
+half 62: 63:32 expected a function call after await
+drop 62: 64:38 unknown name result
+half 63: 64:23 expected '{'
+drop 63: 67:5 expected 'catch' after try block
+half 64: 65:46 expected ',' or ')'
+drop 64: ok 250b84ae25573af
+half 65: 66:7 unexpected end of file in action
+drop 65: 67:13 expected an assignment
+half 66: 67:5 unexpected end of file in action
+drop 66: 67:13 expected an assignment
+half 67: 68:7 expected 'catch' after try block
+drop 67: 75:1 expected 'catch' after try block
+half 68: 69:19 expected an expression
+drop 68: 73:1 expected identifier
+half 69: 70:13 expected an assignment
+drop 69: ok ed8346636a20ac59
+half 70: 71:12 expected an assignment
+drop 70: ok 69798fafb9a67670
+half 71: 72:49 expected ')'
+drop 71: ok 348fc51025f96553
+half 72: 73:3 unexpected end of file in action
+drop 72: 75:4 expected an assignment
+half 73: 74:1 unexpected end of file in action
+drop 73: 75:4 expected an assignment
+half 74: 0:0 no views
+drop 74: ok c137732de454b766
+half 75: 76:1 unknown view on
+drop 75: 78:19 expected identifier
+half 76: 77:13 expected '{'
+drop 76: 103:1 expected identifier
+half 77: 78:26 expected '{'
+drop 77: 103:1 expected identifier
+half 78: 79:13 unexpected end of file in action
+drop 78: ok a72f1e76e93d87a0
+half 79: 80:13 unexpected end of file in action
+drop 79: ok f5fcc20129738c6f
+half 80: 81:16 expected an assignment
+drop 80: ok 34c345658f8e7490
+half 81: 82:12 unexpected end of file in action
+drop 81: ok 64ea778891b3155d
+half 82: 83:15 expected an assignment
+drop 82: ok 8f350a293e756ea6
+half 83: 84:13 unexpected end of file in action
+drop 83: ok de68d0a89a579375
+half 84: 85:16 expected an assignment
+drop 84: ok ab5523f193ce4b0c
+half 85: 86:15 expected an assignment
+drop 85: ok b470df119feb6d49
+half 86: 87:12 unexpected end of file in action
+drop 86: ok 5f2f6b890efacbe9
+half 87: 88:12 unexpected end of file in action
+drop 87: ok 93a2c86d3d18db46
+half 88: 89:11 unexpected end of file in action
+drop 88: ok 35554991117a3961
+half 89: 90:32 expected '{'
+drop 89: 103:1 expected identifier
+half 90: 91:16 unexpected end of file in action
+drop 90: ok c7a5b88f6ae1d56d
+half 91: 92:26 expected =, +=, -=, *=, .toggle(), .append(value) or .remove(at: index) after p2d.glide
+drop 91: ok 9a47464eb580f13e
+half 92: 93:11 unexpected end of file in action
+drop 92: ok 973165dd015443fc
+half 93: 94:16 unexpected end of file in action
+drop 93: ok 1c32b8ba40842cb5
+half 94: 95:7 unexpected end of file in action
+drop 94: 95:16 expected an assignment
+half 95: 96:9 unexpected end of file in action
+drop 95: ok 474304328dfb4d70
+half 96: 97:17 expected an assignment
+drop 96: 99:16 unknown name becameReady
+half 97: 98:13 unexpected end of file in action
+drop 97: ok 8bc3a8d9d04006c3
+half 98: 99:36 expected '{'
+drop 98: ok cc3f214bf1108642
+half 99: 100:26 expected '{'
+drop 99: ok 278181c76626f629
+half 100: 101:42 unterminated string
+drop 100: ok fb62cad3b5af8dc
+half 101: 102:5 unexpected end of file in action
+drop 101: 105:4 expected an assignment
+half 102: 103:3 unexpected end of file in action
+drop 102: 105:4 expected an assignment
+half 103: 104:1 unexpected end of file in action
+drop 103: 105:4 expected an assignment
+half 104: 0:0 no views
+drop 104: ok c137732de454b766
+half 105: 106:1 unknown view on
+drop 105: 107:12 expected identifier
+half 106: 107:18 expected an expression
+drop 106: 113:86 unknown name needle
+half 107: 108:8 expected an assignment
+drop 107: ok 15a64756f7fa4643
+half 108: 109:15 expected '{'
+drop 108: 114:24 expected identifier
+half 109: 110:47 expected an expression
+drop 109: ok b941eab3267dd3cc
+half 110: 111:15 expected an expression
+drop 110: ok ab57d7c3bc016394
+half 111: 112:16 expected 'in'
+drop 111: 124:1 expected identifier
+half 112: 113:15 expected an expression
+drop 112: 124:1 expected identifier
+half 113: 114:52 expected ',' or ')'
+drop 113: 114:26 unknown name hit
+half 114: 115:18 expected an assignment
+drop 114: ok ae29f77f29844d8f
+half 115: 116:7 unexpected end of file in action
+drop 115: 126:4 expected an assignment
+half 116: 117:5 unexpected end of file in action
+drop 116: 126:4 expected an assignment
+half 117: 118:49 expected an expression
+drop 117: 124:1 expected identifier
+half 118: 119:17 expected an assignment
+drop 118: 120:65 unknown name keys
+half 119: 120:21 expected 'in'
+drop 119: 124:1 expected identifier
+half 120: 121:43 expected '{'
+drop 120: ok ce8054ac4b3bfa7a
+half 121: 122:7 unexpected end of file in action
+drop 121: 126:4 expected an assignment
+half 122: 123:5 unexpected end of file in action
+drop 122: 126:4 expected an assignment
+half 123: 124:3 unexpected end of file in action
+drop 123: 126:4 expected an assignment
+half 124: 125:1 unexpected end of file in action
+drop 124: 126:4 expected an assignment
+half 125: 0:0 no views
+drop 125: ok c137732de454b766
+half 126: 127:1 unknown view on
+drop 126: 129:20 expected identifier
+half 127: 128:10 expected '{'
+drop 127: 133:29 expected identifier
+half 128: 129:40 expected ')'
+drop 128: 133:29 expected identifier
+half 129: 130:13 unexpected end of file in action
+drop 129: ok 8c1b47a89042c116
+half 130: 131:47 expected an expression
+drop 130: ok 2bd26b00c28a1c64
+half 131: 132:5 unexpected end of file in action
+drop 131: 147:4 expected an assignment
+half 132: 133:7 unexpected end of file in action
+drop 132: ok f4bd6a4c1506e388
+half 133: 134:20 unexpected end of file in action
+drop 133: ok 97ff0d7a64d60b26
+half 134: 135:12 expected an assignment
+drop 134: ok 39dcbd882e5e4b98
+half 135: 136:28 unexpected end of file in action
+drop 135: ok 3b71154514598d72
+half 136: 137:13 expected '{'
+drop 136: 139:16 expected an assignment
+half 137: 138:14 expected an assignment
+drop 137: ok 12687df7a1498162
+half 138: 139:52 expected an expression
+drop 138: ok ffda865a632d825
+half 139: 140:21 expected '{'
+drop 139: ok 3c0fae5ae0de7262
+half 140: 141:28 unterminated string
+drop 140: ok 2c161765a7cad3e9
+half 141: 142:9 unexpected end of file in action
+drop 141: ok 5cfa97191b96bdc4
+half 142: 143:48 unexpected end of file in action
+drop 142: ok 7ed20d73e08f322f
+half 143: 144:5 unexpected end of file in action
+drop 143: 147:4 expected an assignment
+half 144: 145:3 unexpected end of file in action
+drop 144: 147:4 expected an assignment
+half 145: 146:1 unexpected end of file in action
+drop 145: 147:4 expected an assignment
+half 146: 0:0 no views
+drop 146: ok c137732de454b766
+half 147: 148:16 expected ',' or ')'
+drop 147: 148:11 expected identifier
+half 148: 149:11 expected an assignment
+drop 148: ok 31d814398c6fa1c6
+half 149: 150:10 expected an assignment
+drop 149: ok 844730788931f239
+half 150: 151:9 expected an assignment
+drop 150: ok 9a435821551e8af6
+half 151: 152:9 expected '('
+drop 151: ok 3323c5fdc126ee68
+half 152: 153:1 unexpected end of file in action
+drop 152: 154:4 expected an assignment
+half 153: 0:0 no views
+drop 153: ok c137732de454b766
+half 154: 155:1 unknown view on
+drop 154: 158:29 expected identifier
+half 155: 156:16 expected an expression
+drop 155: 156:14 unknown name point
+half 156: 157:13 expected an expression
+drop 156: 158:12 unknown name dx
+half 157: 158:13 expected an expression
+drop 157: 159:71 unknown name dy
+half 158: 159:24 expected an assignment
+drop 158: ok b5e44c31d5384afe
+half 159: 160:44 expected an expression
+drop 159: ok a86a800925d288e9
+half 160: 161:1 unexpected end of file in action
+drop 160: 162:4 expected an assignment
+half 161: 0:0 no views
+drop 161: ok c137732de454b766
+half 162: 163:1 unknown view on
+drop 162: 165:15 expected identifier
+half 163: 164:11 expected '{'
+drop 163: 196:1 expected identifier
+half 164: 165:15 expected '{'
+drop 164: 196:1 expected identifier
+half 165: 166:10 unexpected end of file in action
+drop 165: ok b48896249557ba54
+half 166: 167:10 unexpected end of file in action
+drop 166: ok b8bd51601d31d7f2
+half 167: 168:14 expected an assignment
+drop 167: ok d75397310c2245e5
+half 168: 169:18 expected an expression
+drop 168: ok ee9037d486f391e
+half 169: 170:13 unexpected end of file in action
+drop 169: ok 10546c870909efd8
+half 170: 171:28 unterminated string
+drop 170: ok 1255b2b5efe8f276
+half 171: 172:18 expected an expression
+drop 171: ok d60728a1ccac66e0
+half 172: 173:11 unexpected end of file in action
+drop 172: ok 9301c0c00cf61123
+half 173: 174:14 expected an assignment
+drop 173: ok 27ebae8c74f17fd1
+half 174: 175:9 unexpected end of file in action
+drop 174: ok 754668b2a257f88a
+half 175: 176:18 unexpected end of file in action
+drop 175: ok 688a297858ebe21f
+half 176: 177:18 unexpected end of file in action
+drop 176: ok a0a51476c6f86b63
+half 177: 178:13 unexpected end of file in action
+drop 177: ok c111d374ffd39873
+half 178: 179:55 expected an expression
+drop 178: 180:20 expected an assignment
+half 179: 180:16 unexpected end of file in action
+drop 179: ok 6352498018b19e13
+half 180: 181:24 expected '{'
+drop 180: ok d3932a41ca611356
+half 181: 182:15 unexpected end of file in action
+drop 181: ok c3193c429170d02a
+half 182: 183:20 expected '{'
+drop 182: ok 8290738effc7462a
+half 183: 184:16 unexpected end of file in action
+drop 183: ok 53150eda89fa52da
+half 184: 185:24 expected =, +=, -=, *=, .toggle(), .append(value) or .remove(at: index) after p2d.gli
+drop 184: ok ad31f6c7b919c239
+half 185: 186:23 expected an expression
+drop 185: ok 33657afd36e72989
+half 186: 187:16 unexpected end of file in action
+drop 186: ok 87f790aad198051b
+half 187: 188:24 expected =, +=, -=, *=, .toggle(), .append(value) or .remove(at: index) after p2d.gli
+drop 187: ok 96246e721086add5
+half 188: 189:20 expected '{'
+drop 188: ok 7a30706fcba89bca
+half 189: 190:16 unexpected end of file in action
+drop 189: ok 24e8e075d7bfb6dd
+half 190: 191:16 unexpected end of file in action
+drop 190: ok a3323ddd3fc32453
+half 191: 192:11 unexpected end of file in action
+drop 191: ok 21a50c8de1acd866
+half 192: 193:16 unexpected end of file in action
+drop 192: ok 7ff7c01332f0da8d
+half 193: 194:7 unexpected end of file in action
+drop 193: 198:4 expected an assignment
+half 194: 195:5 unexpected end of file in action
+drop 194: 198:4 expected an assignment
+half 195: 196:3 unexpected end of file in action
+drop 195: 198:4 expected an assignment
+half 196: 197:1 unexpected end of file in action
+drop 196: 198:4 expected an assignment
+half 197: 0:0 no views
+drop 197: ok c137732de454b766
+half 198: 199:1 unknown view on
+drop 198: 200:17 expected identifier
+half 199: 200:9 expected an expression
+drop 199: 203:1 expected identifier
+half 200: 201:12 expected an assignment
+drop 200: ok 36930f8122c39493
+half 201: 202:12 expected an assignment
+drop 201: ok ecd8631edf14400d
+half 202: 203:3 unexpected end of file in action
+drop 202: 205:4 expected an assignment
+half 203: 204:1 unexpected end of file in action
+drop 203: 205:4 expected an assignment
+half 204: 0:0 no views
+drop 204: ok c137732de454b766
+half 205: 206:8 expected identifier
+drop 205: 207:15 expected identifier
+half 206: 207:13 expected '{'
+drop 206: 210:1 expected identifier
+half 207: 208:10 expected an assignment
+drop 207: ok 2483c3fdb295effd
+half 208: 209:14 emit needs an event name as a string literal first: emit("name", value, …); the name cannot be a variable
+drop 208: ok 757608572a35d00f
+half 209: 210:3 unexpected end of file in action
+drop 209: 212:11 expected an assignment
+half 210: 211:1 unexpected end of file in action
+drop 210: 212:11 expected an assignment
+half 211: 0:0 no views
+drop 211: ok c137732de454b766
+half 212: 213:15 expected '{'
+drop 212: 229:1 expected identifier
+half 213: 214:21 expected ',' or ')'
+drop 213: 224:6 expected identifier
+half 214: 215:25 expected an expression
+drop 214: 224:6 expected identifier
+half 215: 216:17 unexpected end of file, expected '}'
+drop 215: 224:6 expected identifier
+half 216: 217:55 expected ',' or ')'
+drop 216: 217:21 expected identifier
+half 217: 218:44 unterminated string
+drop 217: ok e60b68169e558edb
+half 218: 219:66 expected ',' or ')'
+drop 218: ok ea29589581baaffb
+half 219: 220:62 expected an expression
+drop 219: ok 1067fcc067e1361b
+half 220: 221:7 unexpected end of file, expected '}'
+drop 220: 363:1 unexpected end of file, expected '}'
+half 221: 222:49 unexpected end of file, expected '}'
+drop 221: ok 6d0455eb16e497b
+half 222: 223:43 expected ',' or ')'
+drop 222: 363:1 unexpected end of file, expected '}'
+half 223: 224:66 unexpected end of file, expected '}'
+drop 223: ok 125e24adb5a49bba
+half 224: 225:41 expected ',' or ')'
+drop 224: 363:1 unexpected end of file, expected '}'
+half 225: 226:22 unterminated string
+drop 225: ok 9a6e5825b518646a
+half 226: 227:25 expected ',' or ')'
+drop 226: ok 24acc970b03abeee
+half 227: 228:44 expected an assignment
+drop 227: ok f7385cb1c4f651fd
+half 228: 229:13 unterminated string
+drop 228: ok 14491708bad4b0f3
+half 229: 230:1 unexpected end of file, expected '}'
+drop 229: 363:1 unexpected end of file, expected '}'
+half 230: 0:0 no views
+drop 230: ok c137732de454b766
+half 231: 232:12 expected '{'
+drop 231: 237:1 expected identifier
+half 232: 233:47 expected an expression
+drop 232: 233:9 expected identifier
+half 233: 234:53 expected ',' or ')'
+drop 233: ok de221ec023eb6bc
+half 234: 235:19 unexpected end of file, expected '}'
+drop 234: ok 247256eadb417d64
+half 235: 236:22 unterminated string
+drop 235: ok 14939583b356611
+half 236: 237:24 unterminated string
+drop 236: ok 5c9ac01a69df986c
+half 237: 238:1 unexpected end of file, expected '}'
+drop 237: 363:1 unexpected end of file, expected '}'
+half 238: 0:0 no views
+drop 238: ok c137732de454b766
+half 239: 240:15 expected '{'
+drop 239: 245:1 expected identifier
+half 240: 241:12 expected ',' or ')'
+drop 240: 241:9 expected identifier
+half 241: 242:41 expected ',' or ')'
+drop 241: ok 64e0ab50f9a992e0
+half 242: 243:76 expected ',' or ')'
+drop 242: ok b4c163c9d3f7f56e
+half 243: 244:33 expected ',' or ')'
+drop 243: ok 887b0dd61bdcea0
+half 244: 245:13 unterminated string
+drop 244: ok 17bee726aa82b00c
+half 245: 246:1 unexpected end of file, expected '}'
+drop 245: 363:1 unexpected end of file, expected '}'
+half 246: 0:0 no views
+drop 246: ok c137732de454b766
+half 247: 248:14 expected '{'
+drop 247: 250:1 expected identifier
+half 248: 249:46 expected ',' or ')'
+drop 248: 249:9 expected identifier
+half 249: 250:60 expected ',' or ']'
+drop 249: ok e442eaa452140e3d
+half 250: 251:1 unexpected end of file, expected '}'
+drop 250: 363:1 unexpected end of file, expected '}'
+half 251: 0:0 no views
+drop 251: ok c137732de454b766
+half 252: 253:36 expected ',' or ')'
+drop 252: 296:1 expected identifier
+half 253: 254:19 expected ',' or ')'
+drop 253: 295:6 expected identifier
+half 254: 255:49 unexpected end of file, expected '}'
+drop 254: ok 22305ebd9133a348
+half 255: 256:21 expected ',' or ')'
+drop 255: 295:6 expected identifier
+half 256: 257:25 expected an expression
+drop 256: ok 33ed522655c3401b
+half 257: 258:25 expected an expression
+drop 257: ok 1ae472c2f651de9e
+half 258: 259:40 unexpected end of file, expected '}'
+drop 258: ok ec50347b4f8332d3
+half 259: 260:55 expected an expression
+drop 259: ok a35fae06661ab86e
+half 260: 261:40 unexpected end of file, expected '}'
+drop 260: ok d6c16d0d2ff8dd39
+half 261: 262:55 expected an expression
+drop 261: ok 3f7572e52c8e2a81
+half 262: 263:51 expected ',' or ')'
+drop 262: ok 4a594d8f54c663cb
+half 263: 264:50 expected ',' or ')'
+drop 263: ok 8381c63ad3b792f8
+half 264: 265:43 unexpected end of file, expected '}'
+drop 264: ok 4c0e596703e182a8
+half 265: 266:57 expected ',' or ')'
+drop 265: ok 4b602cdfd38ec39e
+half 266: 267:57 expected ',' or ')'
+drop 266: ok 4e05785cc128a263
+half 267: 268:57 expected ',' or ')'
+drop 267: ok a8a0ecdf10eabcb1
+half 268: 269:56 expected ',' or ')'
+drop 268: ok 8c1d952feb0e7a22
+half 269: 270:51 expected ',' or ')'
+drop 269: ok 688cf18f0e9ada13
+half 270: 271:43 unexpected end of file, expected '}'
+drop 270: ok 76611bebae4fefba
+half 271: 272:43 unexpected end of file, expected '}'
+drop 271: ok f0ebbfd860e790a1
+half 272: 273:51 expected an expression
+drop 272: ok 4e84ffb18b6c4c11
+half 273: 274:51 expected an expression
+drop 273: ok 40839bc485278763
+half 274: 275:51 expected an expression
+drop 274: ok 6c4f2d38895e89f0
+half 275: 276:12 unexpected end of file, expected '}'
+drop 275: 295:6 expected identifier
+half 276: 277:52 expected an expression
+drop 276: ok 5db999041d69eff2
+half 277: 278:52 expected an expression
+drop 277: ok d180d07ff4f429d6
+half 278: 279:45 unexpected end of file, expected '}'
+drop 278: ok b85cd06c2fee5361
+half 279: 280:46 unexpected end of file, expected '}'
+drop 279: ok ed67f3e337e01124
+half 280: 281:7 unexpected end of file, expected '}'
+drop 280: 286:10 expected identifier
+half 281: 282:12 unexpected end of file, expected '}'
+drop 281: 295:6 expected identifier
+half 282: 283:50 unterminated string
+drop 282: 283:21 expected identifier
+half 283: 284:56 unterminated string
+drop 283: ok 3b90805c7c7241de
+half 284: 285:46 unexpected end of file, expected '}'
+drop 284: ok 53ca47562409a9bf
+half 285: 286:7 unexpected end of file, expected '}'
+drop 285: 286:10 expected identifier
+half 286: 287:66 expected an expression
+drop 286: 287:13 expected identifier
+half 287: 288:60 expected ',' or ')'
+drop 287: ok 5ec91e6408119dcd
+half 288: 289:10 unexpected end of file, expected '}'
+drop 288: 295:6 expected identifier
+half 289: 290:17 unexpected end of file, expected '}'
+drop 289: 292:14 expected identifier
+half 290: 291:13 unexpected end of file, expected '}'
+drop 290: ok 6e7a3a9d3789d45b
+half 291: 292:21 unexpected end of file, expected '}'
+drop 291: ok 2a2ce15c67633a9c
+half 292: 293:23 expected ',' or ')'
+drop 292: 295:6 expected identifier
+half 293: 294:62 expected ',' or ')'
+drop 293: ok 51103cca064f20f9
+half 294: 295:5 unexpected end of file, expected '}'
+drop 294: 295:6 expected identifier
+half 295: 296:19 expected an expression
+drop 295: 363:1 unexpected end of file, expected '}'
+half 296: 297:1 unexpected end of file, expected '}'
+drop 296: 363:1 unexpected end of file, expected '}'
+half 297: 0:0 no views
+drop 297: ok c137732de454b766
+half 298: 299:13 expected ',' or ')'
+drop 298: 362:1 expected identifier
+half 299: 300:24 expected an expression
+drop 299: 362:1 expected identifier
+half 300: 301:15 unexpected end of file, expected '}'
+drop 300: 362:1 expected identifier
+half 301: 302:27 expected ',' or ')'
+drop 301: 362:1 expected identifier
+half 302: 303:51 expected an expression
+drop 302: ok af9f7f058a957c8a
+half 303: 304:22 unterminated string
+drop 303: ok f41a51dcb87f67ba
+half 304: 305:7 unexpected end of file, expected '}'
+drop 304: 363:1 unexpected end of file, expected '}'
+half 305: 306:11 unexpected end of file, expected '}'
+drop 305: ok 4489ab2c45a86f1b
+half 306: 307:41 unterminated string
+drop 306: ok 689598fb3d4348a
+half 307: 308:35 expected ',' or ')'
+drop 307: ok abee7f662fc74eda
+half 308: 309:37 expected identifier
+drop 308: ok 10e312ad6e15a92a
+half 309: 310:5 unexpected end of file, expected '}'
+drop 309: 363:1 unexpected end of file, expected '}'
+half 310: 311:52 expected ',' or ')'
+drop 310: ok c74100566655cd17
+half 311: 312:25 unexpected end of file in action
+drop 311: ok a77eed758940d580
+half 312: 313:1 unexpected end of file, expected '}'
+drop 312: ok c137732de454b766
+half 313: 314:34 expected an expression
+drop 313: 362:1 expected identifier
+half 314: 315:52 expected an expression
+drop 314: ok 5ef971f79168592e
+half 315: 316:19 expected 'in'
+drop 315: 362:1 expected identifier
+half 316: 317:56 unexpected end of file, expected '}'
+drop 316: ok 5435393f323dfd28
+half 317: 318:7 unexpected end of file, expected '}'
+drop 317: 363:1 unexpected end of file, expected '}'
+half 318: 319:19 expected 'in'
+drop 318: 362:1 expected identifier
+half 319: 320:56 unexpected end of file, expected '}'
+drop 319: ok 72465639d489a246
+half 320: 321:7 unexpected end of file, expected '}'
+drop 320: 363:1 unexpected end of file, expected '}'
+half 321: 322:59 expected ',' or ')'
+drop 321: ok d1a6a2c8a71089d
+half 322: 323:59 expected ',' or ')'
+drop 322: ok b83ad17fd62ef58b
+half 323: 324:52 expected an expression
+drop 323: ok 8d7180f94035813c
+half 324: 325:19 expected 'in'
+drop 324: 362:1 expected identifier
+half 325: 326:19 unexpected end of file, expected '}'
+drop 325: 326:26 unknown name left
+half 326: 327:21 unexpected end of file, expected '}'
+drop 326: 328:111 unknown name tx
+half 327: 328:25 expected an expression
+drop 327: 328:118 unknown name ty
+half 328: 329:61 expected ',' or ')'
+drop 328: ok 89262debc31fb130
+half 329: 330:67 unexpected end of file, expected '}'
+drop 329: ok 883ad9f3e7b7f2e6
+half 330: 331:54 expected an expression
+drop 330: ok 70ed303f25d7db9f
+half 331: 332:7 unexpected end of file, expected '}'
+drop 331: 363:1 unexpected end of file, expected '}'
+half 332: 333:28 expected '{'
+drop 332: 362:1 expected identifier
+half 333: 334:34 expected an expression
+drop 333: 362:1 expected identifier
+half 334: 335:20 unexpected end of file, expected '}'
+drop 334: ok a7db0bd891a3c283
+half 335: 336:9 unexpected end of file, expected '}'
+drop 335: 363:1 unexpected end of file, expected '}'
+half 336: 337:7 unexpected end of file, expected '}'
+drop 336: 363:1 unexpected end of file, expected '}'
+half 337: 338:42 expected '{'
+drop 337: 362:1 expected identifier
+half 338: 339:19 unexpected end of file, expected '}'
+drop 338: ok da3a27bfc6f7f750
+half 339: 340:7 unexpected end of file, expected '}'
+drop 339: 352:10 expected identifier
+half 340: 341:25 unterminated string
+drop 340: 362:1 expected identifier
+half 341: 342:21 unexpected end of file, expected '}'
+drop 341: 343:65 unknown name from
+half 342: 343:18 unexpected end of file, expected '}'
+drop 342: 344:57 unknown name hands
+half 343: 344:35 expected ',' or ')'
+drop 343: 344:31 expected identifier
+half 344: 345:44 unterminated string
+drop 344: 345:33 expected identifier
+half 345: 346:62 expected an expression
+drop 345: 347:13 expected ',' or ')'
+half 346: 347:20 unexpected end of file, expected '}'
+drop 346: ok fc1a4d607621f0b5
+half 347: 348:7 unexpected end of file, expected '}'
+drop 347: 352:10 expected identifier
+half 348: 349:72 expected ',' or ')'
+drop 348: 349:24 expected identifier
+half 349: 350:51 expected ',' or ')'
+drop 349: 349:13 missing argument bending for Finder
+half 350: 351:25 expected an expression
+drop 350: 351:43 expected ',' or ')'
+half 351: 352:42 unexpected end of file, expected '}'
+drop 351: ok 936afce000b34f39
+half 352: 353:41 expected identifier
+drop 352: 363:1 unexpected end of file, expected '}'
+half 353: 354:1 unexpected end of file, expected '}'
+drop 353: ok c137732de454b766
+half 354: 355:9 unexpected end of file, expected '}'
+drop 354: 362:1 expected identifier
+half 355: 356:21 expected '{'
+drop 355: 362:1 expected identifier
+half 356: 357:22 unterminated string
+drop 356: ok 86ec3630a71de52d
+half 357: 358:7 unexpected end of file, expected '}'
+drop 357: 363:1 unexpected end of file, expected '}'
+half 358: 359:11 unexpected end of file, expected '}'
+drop 358: ok 93f40d559d24d5b3
+half 359: 360:42 expected ',' or ')'
+drop 359: ok c45ea9334d1ffdd3
+half 360: 361:5 unexpected end of file, expected '}'
+drop 360: 363:1 unexpected end of file, expected '}'
+half 361: 362:12 unexpected end of file, expected '}'
+drop 361: 363:1 unexpected end of file, expected '}'
+half 362: 363:3 unknown modifier .paddin
+drop 362: 363:1 unexpected end of file, expected '}'
+half 363: ok c137732de454b766
+drop 363: ok c137732de454b766

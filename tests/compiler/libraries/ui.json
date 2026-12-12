@@ -1,0 +1,43 @@
+{
+  "name": "ui",
+  "summary": "Declared from what the prototype's pages call.",
+  "functions": [
+    {
+      "name": "ui.scrollTo",
+      "parameters": [
+        "scroll",
+        "id"
+      ],
+      "optional": 0,
+      "kind": "action",
+      "access": "app",
+      "summary": ""
+    },
+    {
+      "name": "ui.pass",
+      "parameters": [],
+      "optional": 0,
+      "kind": "action",
+      "access": "app",
+      "summary": ""
+    },
+    {
+      "name": "ui.focus",
+      "parameters": [
+        "id"
+      ],
+      "optional": 0,
+      "kind": "action",
+      "access": "app",
+      "summary": ""
+    },
+    {
+      "name": "ui.returnFocus",
+      "parameters": [],
+      "optional": 0,
+      "kind": "action",
+      "access": "app",
+      "summary": ""
+    }
+  ]
+}

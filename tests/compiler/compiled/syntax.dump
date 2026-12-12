@@ -1,0 +1,179 @@
+error 2:8 module imports require a resolver
+half 0: 1:8 expected library name or relative module path
+drop 0: 53:16 unknown mutation .tap(): haptics takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)
+half 1: 2:16 expected library name or relative module path
+drop 1: 15:84 unknown function f
+half 2: 3:7 unterminated string
+drop 2: 2:8 module imports require a resolver
+half 3: 2:8 module imports require a resolver
+drop 3: 2:8 module imports require a resolver
+half 4: 5:19 expected ',' or '}'
+drop 4: 2:8 module imports require a resolver
+half 5: 6:27 expected ')'
+drop 5: 2:8 module imports require a resolver
+half 6: 7:13 expected '='
+drop 6: 2:8 module imports require a resolver
+half 7: 8:9 expected '='
+drop 7: 2:8 module imports require a resolver
+half 8: 9:17 expected ']'
+drop 8: 2:8 module imports require a resolver
+half 9: 10:30 expected an expression
+drop 9: 2:8 module imports require a resolver
+half 10: 11:7 expected '='
+drop 10: 2:8 module imports require a resolver
+half 11: 12:15 expected '='
+drop 11: 2:8 module imports require a resolver
+half 12: 2:8 module imports require a resolver
+drop 12: 2:8 module imports require a resolver
+half 13: 14:8 expected '='
+drop 13: 2:8 module imports require a resolver
+half 14: 15:12 unterminated string
+drop 14: 2:8 module imports require a resolver
+half 15: 16:40 unterminated string
+drop 15: 2:8 module imports require a resolver
+half 16: 17:7 expected '='
+drop 16: 17:7 unexpected character '\'
+half 17: 17:11 unterminated """ string
+drop 17: 2:8 module imports require a resolver
+half 18: 17:11 unterminated """ string
+drop 18: 2:8 module imports require a resolver
+half 19: 17:11 unterminated """ string
+drop 19: 67:3 unterminated """ string
+half 20: 21:45 expected an expression
+drop 20: 2:8 module imports require a resolver
+half 21: 2:8 module imports require a resolver
+drop 21: 2:8 module imports require a resolver
+half 22: 23:41 expected an expression
+drop 22: 2:8 module imports require a resolver
+half 23: 24:14 expected an expression
+drop 23: 2:8 module imports require a resolver
+half 24: 25:24 expected ',' or ']'
+drop 24: 2:8 module imports require a resolver
+half 25: 26:13 expected an expression
+drop 25: 2:8 module imports require a resolver
+half 26: 2:8 module imports require a resolver
+drop 26: 2:8 module imports require a resolver
+half 27: 28:25 unterminated string
+drop 27: 2:8 module imports require a resolver
+half 28: 2:8 module imports require a resolver
+drop 28: 2:8 module imports require a resolver
+half 29: 30:18 expected identifier
+drop 29: 2:8 module imports require a resolver
+half 30: 31:15 expected ',' or ')'
+drop 30: 33:1 expected identifier
+half 31: 32:9 expected an assignment
+drop 31: 2:8 module imports require a resolver
+half 32: 33:9 expected an assignment
+drop 32: 34:1 type parameters need a pure function
+half 33: 34:1 unexpected end of file in action
+drop 33: 34:6 expected an assignment
+half 34: 35:12 expected identifier
+drop 34: 2:8 module imports require a resolver
+half 35: 36:13 expected ',' or ')'
+drop 35: 2:8 module imports require a resolver
+half 36: 2:8 module imports require a resolver
+drop 36: 37:11 expected identifier
+half 37: 38:8 expected an assignment
+drop 37: 2:8 module imports require a resolver
+half 38: 39:10 expected an assignment
+drop 38: 2:8 module imports require a resolver
+half 39: 40:11 expected an expression
+drop 39: 2:8 module imports require a resolver
+half 40: 41:9 expected an assignment
+drop 40: 2:8 module imports require a resolver
+half 41: 42:9 list cannot be extended here: an assignment target is name, name.field, name[i] or name[i].field; to change something deeper, assign the whole item (name[i] = [...name[i], "field": value])
+drop 41: 2:8 module imports require a resolver
+half 42: 43:12 expected =, +=, -=, *=, .toggle(), .append(value) or .remove(at: index) after list.re
+drop 42: 2:8 module imports require a resolver
+half 43: 44:10 panel cannot be extended here: an assignment target is name, name.field, name[i] or name[i].field; to change something deeper, assign the whole item (name[i] = [...name[i], "field": value])
+drop 43: 2:8 module imports require a resolver
+half 44: 45:17 expected ',' or ')'
+drop 44: 2:8 module imports require a resolver
+half 45: 46:16 unexpected end of file in action
+drop 45: 2:8 module imports require a resolver
+half 46: 47:8 expected =, +=, -=, *=, .toggle(), .append(value) or .remove(at: index) after t.c
+drop 46: 2:8 module imports require a resolver
+half 47: 48:12 expected ',' or ')'
+drop 47: 2:8 module imports require a resolver
+half 48: 49:19 unexpected end of file in action
+drop 48: 2:8 module imports require a resolver
+half 49: 50:30 expected a function call after await
+drop 49: 2:8 module imports require a resolver
+half 50: 51:46 expected '{'
+drop 50: 2:8 module imports require a resolver
+half 51: 52:20 expected ')'
+drop 51: 2:8 module imports require a resolver
+half 52: 53:15 unexpected end of file in action
+drop 52: 2:8 module imports require a resolver
+half 53: 54:9 expected an assignment
+drop 53: 2:8 module imports require a resolver
+half 54: 55:10 unterminated string
+drop 54: 2:8 module imports require a resolver
+half 55: 56:7 expected an assignment
+drop 55: 2:8 module imports require a resolver
+half 56: 57:1 unexpected end of file in action
+drop 56: 57:7 expected an assignment
+half 57: 2:8 module imports require a resolver
+drop 57: 59:10 expected identifier
+half 58: 59:20 expected an expression
+drop 58: 2:8 module imports require a resolver
+half 59: 60:7 expected an assignment
+drop 59: 2:8 module imports require a resolver
+half 60: 61:1 unexpected end of file in action
+drop 60: 61:11 expected an assignment
+half 61: 62:22 expected identifier
+drop 61: 2:8 module imports require a resolver
+half 62: 63:12 unexpected end of file in action
+drop 62: 2:8 module imports require a resolver
+half 63: 64:14 expected ',' or ')'
+drop 63: 2:8 module imports require a resolver
+half 64: 2:8 module imports require a resolver
+drop 64: 2:8 module imports require a resolver
+half 65: 2:8 module imports require a resolver
+drop 65: 67:3 unterminated """ string
+half 66: 66:13 unterminated """ string
+drop 66: 2:8 module imports require a resolver
+half 67: 66:13 unterminated """ string
+drop 67: 66:13 unterminated """ string
+half 68: 69:32 expected ',' or ')'
+drop 68: 80:1 expected identifier
+half 69: 70:13 expected ',' or ')'
+drop 69: 79:6 expected identifier
+half 70: 71:18 expected ',' or ')'
+drop 70: 2:8 module imports require a resolver
+half 71: 72:24 expected ',' or ')'
+drop 71: 2:8 module imports require a resolver
+half 72: 73:10 unexpected end of file, expected '}'
+drop 72: 2:8 module imports require a resolver
+half 73: 74:8 unexpected end of file, expected '}'
+drop 73: 2:8 module imports require a resolver
+half 74: 75:15 unexpected end of file, expected '}'
+drop 74: 2:8 module imports require a resolver
+half 75: 76:12 unexpected end of file, expected '}'
+drop 75: 2:8 module imports require a resolver
+half 76: 77:35 expected '{'
+drop 76: 2:8 module imports require a resolver
+half 77: 78:27 expected '{'
+drop 77: 2:8 module imports require a resolver
+half 78: 79:40 expected an expression
+drop 78: 2:8 module imports require a resolver
+half 79: 80:21 expected an expression
+drop 79: 88:1 unexpected end of file, expected '}'
+half 80: 81:1 unexpected end of file, expected '}'
+drop 80: 88:1 unexpected end of file, expected '}'
+half 81: 2:8 module imports require a resolver
+drop 81: 87:1 expected identifier
+half 82: 83:23 expected ',' or ')'
+drop 82: 2:8 module imports require a resolver
+half 83: 84:22 expected an assignment
+drop 83: 2:8 module imports require a resolver
+half 84: 85:19 unterminated string
+drop 84: 2:8 module imports require a resolver
+half 85: 86:11 unexpected end of file, expected '}'
+drop 85: 2:8 module imports require a resolver
+half 86: 87:19 expected ',' or ')'
+drop 86: 2:8 module imports require a resolver
+half 87: 88:1 unexpected end of file, expected '}'
+drop 87: 88:1 unexpected end of file, expected '}'
+half 88: 2:8 module imports require a resolver
+drop 88: 2:8 module imports require a resolver

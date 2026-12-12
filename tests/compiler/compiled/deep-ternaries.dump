@@ -1,0 +1,11 @@
+error 1:11 unknown name a
+half 0: 1:126 expected an expression
+drop 0: 1:11 unknown name a
+half 1: 2:246 expected an expression
+drop 1: 1:11 unknown name a
+half 2: 3:126 expected an expression
+drop 2: 1:11 unknown name a
+half 3: 4:246 expected an expression
+drop 3: 1:11 unknown name a
+half 4: 1:11 unknown name a
+drop 4: 1:11 unknown name a

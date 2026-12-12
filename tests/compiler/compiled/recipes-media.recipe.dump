@@ -1,0 +1,338 @@
+title ""
+root 70
+state[0] "items" []
+state[1] "files" []
+state[2] "tab" 0
+state[3] "selecting" false
+state[4] "selected" []
+state[5] "viewing" 0
+state[6] "size" {"height": 0 "width": 0}
+expr[0] deps=[] fields=[] local 0; push 800; ge; jumpIfFalse 6; push 5; jump 13; local 0; push 500; ge; jumpIfFalse 12; push 4; jump 13; push 3
+expr[1] deps=[3 4] fields=[] slot 3; jumpIfFalse 7; slot 4; call count 1; push " selected"; concat 2; jump 8; push "Shared media"
+expr[2] deps=[0 4] fields=[] slot 4; call count 1; slot 0; call count 1; eq; jumpIfFalse 8; push "Deselect all"; jump 9; push "Select all"
+expr[3] deps=[] fields=[] local 0; field "id"
+expr[4] deps=[0 4] fields=[] slot 4; call count 1; slot 0; call count 1; eq; jumpIfFalse 8; makeList 0; jump 10; slot 0; each map 3 0
+expr[5] deps=[3] fields=[] slot 3
+expr[6] deps=[3] fields=[] slot 3; jumpIfFalse 4; push "Done"; jump 5; push "Select"
+expr[7] deps=[3] fields=[] slot 3; not
+expr[8] deps=[] fields=[] makeList 0
+expr[9] deps=[6] fields=[(6 "width")] slot 6; field "width"; apply 0 1
+expr[10] deps=[0] fields=[] slot 0
+expr[11] deps=[] fields=[] local 0; field "hue"; push 45; push 62; call hsl 3
+expr[12] deps=[] fields=[] push "media-"; local 0; field "id"; concat 2
+expr[13] deps=[5] fields=[] slot 5; local 0; field "id"; ne
+expr[14] deps=[] fields=[] local 0; field "duration"
+expr[15] deps=[] fields=[] local 0; field "video"
+expr[16] deps=[4] fields=[] slot 4; local 0; field "id"; call contains 2; jumpIfFalse 7; push "accent"; jump 10; push "black"; push d3fd0000000000000; call color 2
+expr[17] deps=[4] fields=[] slot 4; local 0; field "id"; call contains 2
+expr[18] deps=[] fields=[] local 3; local 2; ne
+expr[19] deps=[4] fields=[] slot 4; local 2; call contains 2; jumpIfFalse 7; slot 4; each filter 18 3; jump 11; slot 4; local 2; makeList 1; add
+expr[20] deps=[] fields=[] local 2
+expr[21] deps=[] fields=[] local 0; field "video"; jumpIfFalse 8; push "Video "; local 0; field "id"; concat 2; jump 12; push "Photo "; local 0; field "id"; concat 2
+expr[22] deps=[] fields=[] push "tile-"; local 0; field "id"; concat 2
+expr[23] deps=[1] fields=[] slot 1
+expr[24] deps=[] fields=[] local 0; field "name"
+expr[25] deps=[] fields=[] local 0; field "size"
+expr[26] deps=[] fields=[] push "file-"; local 0; field "id"; concat 2
+expr[27] deps=[2] fields=[] slot 2; push 0; eq
+expr[28] deps=[4] fields=[] slot 4
+expr[29] deps=[] fields=[] push false
+expr[30] deps=[3 4] fields=[] slot 3; slot 4; call count 1; push 0; gt; and
+expr[31] deps=[5] fields=[] local 0; field "id"; slot 5; eq
+expr[32] deps=[0 5] fields=[] slot 0; each filter 31 0; call first 1; field "hue"; push 45; push 62; call hsl 3
+expr[33] deps=[5] fields=[] push "media-"; slot 5; concat 2
+expr[34] deps=[] fields=[] push 0
+expr[35] deps=[0 5] fields=[] slot 5; push " of "; slot 0; call count 1; concat 3
+expr[36] deps=[] fields=[] push 1; neg
+expr[37] deps=[0 5] fields=[] slot 5; local 0; add; push 1; slot 0; call count 1; call clamp 3
+expr[38] deps=[] fields=[] push 1
+expr[39] deps=[5] fields=[] slot 5; push 0; ne
+expr[40] deps=[0 5] fields=[] slot 5; local 1; add; push 1; slot 0; call count 1; call clamp 3
+expr[41] deps=[5] fields=[] slot 5; push 0; ne; local 0; push "left"; eq; and
+expr[42] deps=[5] fields=[] slot 5; push 0; ne; local 0; push "right"; eq; and
+expr[43] deps=[5] fields=[] slot 5; push 0; ne; local 0; push "escape"; eq; and
+action[0] [(set 4 4)]
+action[1] [(animate 250 [(set 3 7) (set 4 8)])]
+action[2] [(jump 3)]
+action[3] [(if 5 [(setLocal 2 3) (set 4 19)] [(setLocal 2 3) (animate 300 [(set 5 20)])])]
+action[4] [(emit "forward" [28])]
+action[5] [(emit "delete" [28]) (animate 250 [(set 3 29) (set 4 8)])]
+action[6] [(animate 300 [(set 5 34)])]
+action[7] [(jump 8)]
+action[8] [(setLocal 0 36) (set 5 37)]
+action[9] [(jump 10)]
+action[10] [(setLocal 0 38) (set 5 37)]
+action[11] [(if 41 [(setLocal 1 36) (set 5 40) (jump 12)] [(jump 12)])]
+action[12] [(if 42 [(setLocal 1 38) (set 5 40) (jump 13)] [(jump 13)])]
+action[13] [(if 43 [(animate 300 [(set 5 34)])] [])]
+node[0] text locals=0 children=[] text=expr 1 font="headline" id="title"
+node[1] spacer locals=0 children=[] 
+node[2] text locals=0 children=[] text=expr 2 lineLimit=1
+node[3] button locals=0 children=[2] onTap=action 0 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select-all"
+node[4] group locals=0 children=[3] 
+node[5] conditional locals=0 children=[4] condition=expr 5
+node[6] text locals=0 children=[] text=expr 6 lineLimit=1
+node[7] button locals=0 children=[6] onTap=action 1 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select"
+node[8] hstack locals=0 children=[0 1 5 7] spacing=12 paddingH=16 paddingV=10
+node[9] segments locals=0 children=[] steps=["Media" "Files"] binding=binding 2 paddingBottom=8 id="tabs"
+node[10] rect locals=0 children=[] background=expr 11 width="100%" aspect=1 matchedGeometry=expr 12
+node[11] group locals=0 children=[10] 
+node[12] rect locals=0 children=[] background="surface" width="100%" aspect=1
+node[13] group locals=0 children=[12] 
+node[14] conditional locals=0 children=[11 13] condition=expr 13
+node[15] spacer locals=0 children=[] 
+node[16] text locals=0 children=[] text=expr 14 font="caption" fontWeight="bold" foreground="white" paddingH=5 paddingV=1 background="black@0.5" cornerRadius=6 margin=4
+node[17] vstack locals=0 children=[15 16] maxWidth="infinity" maxHeight="infinity" align="leading"
+node[18] group locals=0 children=[17] 
+node[19] conditional locals=0 children=[18] condition=expr 15
+node[20] circle locals=0 children=[] background=expr 16 borderColor="white" borderWidth=d3ff8000000000000
+node[21] image locals=0 children=[] image="checkmark" foreground="white" width=10 height=10
+node[22] group locals=0 children=[21] 
+node[23] conditional locals=0 children=[22] condition=expr 17
+node[24] zstack locals=0 children=[20 23] width=22 height=22 margin=6
+node[25] group locals=0 children=[24] 
+node[26] conditional locals=0 children=[25] condition=expr 5
+node[27] zstack locals=0 children=[14 19 26] align="topTrailing" onTap=action 2 accessibilityLabel=expr 21 id=expr 22
+node[28] forEach locals=0 children=[27] items=expr 10 key=expr 3
+node[29] list locals=0 children=[28] columns=expr 9 spacing=2 rowSpacing=2 maxWidth="infinity" id="grid"
+node[30] scroll locals=0 children=[29] geometryBinding=6 grow=1 id="media"
+node[31] group locals=0 children=[30] 
+node[32] image locals=0 children=[] image="doc.fill" foreground="accent" width=28 height=28
+node[33] text locals=0 children=[] text=expr 24
+node[34] text locals=0 children=[] text=expr 25 font="caption" foreground="secondary"
+node[35] vstack locals=0 children=[33 34] spacing=2 align="leading"
+node[36] spacer locals=0 children=[] 
+node[37] hstack locals=0 children=[32 35 36] spacing=12 paddingH=16 paddingV=8 maxWidth="infinity" id=expr 26
+node[38] forEach locals=0 children=[37] items=expr 23 key=expr 3
+node[39] list locals=0 children=[38] spacing=0
+node[40] scroll locals=0 children=[39] grow=1 id="files"
+node[41] group locals=0 children=[40] 
+node[42] conditional locals=0 children=[31 41] condition=expr 27
+node[43] text locals=0 children=[] text="Forward" lineLimit=1
+node[44] button locals=0 children=[43] onTap=action 4 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" grow=1 id="forward"
+node[45] text locals=0 children=[] text="Delete" lineLimit=1
+node[46] button locals=0 children=[45] onTap=action 5 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="red" grow=1 id="delete"
+node[47] hstack locals=0 children=[44 46] spacing=12 padding=12 background="card" transition="slide" id="actions"
+node[48] group locals=0 children=[47] 
+node[49] conditional locals=0 children=[48] condition=expr 30
+node[50] vstack locals=0 children=[8 9 42 49] spacing=0 background="groupedBackground"
+node[51] rect locals=0 children=[] background="black" maxWidth="infinity" maxHeight="infinity"
+node[52] rect locals=0 children=[] background=expr 32 width="100%" aspect=1 matchedGeometry=expr 33 id="viewer-media"
+node[53] image locals=0 children=[] image="xmark" foreground="white"
+node[54] button locals=0 children=[53] onTap=action 6 background="clear" accessibilityLabel="Close" id="viewer-close"
+node[55] spacer locals=0 children=[] 
+node[56] text locals=0 children=[] text=expr 35 foreground="white" id="viewer-title"
+node[57] spacer locals=0 children=[] 
+node[58] hstack locals=0 children=[54 55 56 57] padding=12
+node[59] spacer locals=0 children=[] 
+node[60] image locals=0 children=[] image="chevron.left" foreground="white"
+node[61] button locals=0 children=[60] onTap=action 7 background="clear" accessibilityLabel="Previous" id="viewer-previous"
+node[62] spacer locals=0 children=[] 
+node[63] image locals=0 children=[] image="chevron.right" foreground="white"
+node[64] button locals=0 children=[63] onTap=action 9 background="clear" accessibilityLabel="Next" id="viewer-next"
+node[65] hstack locals=0 children=[61 62 64] padding=12
+node[66] vstack locals=0 children=[58 59 65] 
+node[67] zstack locals=0 children=[51 52 66] maxWidth="infinity" maxHeight="infinity" transition="fade" id="viewer"
+node[68] group locals=0 children=[67] 
+node[69] conditional locals=0 children=[68] condition=expr 39
+node[70] zstack locals=0 children=[50 69] 
+handler "key" 1 11
+meta {}
+half 0: 1:9 expected '='
+drop 0: 44:49 unknown name items
+half 1: 2:9 expected '='
+drop 1: 60:30 unknown name files
+half 2: 3:7 expected identifier
+drop 2: 50:55 unknown state tab: binding: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value and change it in an action: Segments(titles: …, selected: item.mode).onChange { … newValue … }
+half 3: 4:12 expected '='
+drop 3: 41:18 unknown name selecting
+half 4: 5:10 expected '='
+drop 4: 41:39 unknown name selected
+half 5: 6:9 expected '='
+drop 5: 21:12 unknown name viewing
+half 6: 7:15 unterminated string
+drop 6: 53:43 unknown name size
+half 7: 0:0 no views
+drop 7: ok a15d88fbf2f72cb8
+half 8: 9:53 unexpected end of file in action
+drop 8: 35:30 unknown function toggle
+half 9: 10:27 expected an assignment
+drop 9: 35:53 unknown function open
+half 10: 11:33 expected an expression
+drop 10: 90:76 unknown function step
+half 11: 12:32 expected an expression
+drop 11: 53:35 unknown function columns
+half 12: 0:0 no views
+drop 12: ok a15d88fbf2f72cb8
+half 13: 14:8 expected identifier
+drop 13: 16:72 expected identifier
+half 14: 15:26 expected '{'
+drop 14: ok c37062061226a6ce
+half 15: 16:26 expected '{'
+drop 15: ok ba99a297922296d1
+half 16: 17:40 expected '{'
+drop 16: ok a877948163d5e8a0
+half 17: 18:1 unexpected end of file in action
+drop 17: 19:11 expected an assignment
+half 18: 0:0 no views
+drop 18: ok a15d88fbf2f72cb8
+half 19: 20:11 expected identifier
+drop 19: 36:1 expected identifier
+half 20: 21:19 expected ',' or ')'
+drop 20: 35:6 expected identifier
+half 21: 22:15 expected '{'
+drop 21: 35:6 expected identifier
+half 22: 23:55 expected ',' or ')'
+drop 22: ok eefbd78887e264b
+half 23: 24:9 unexpected end of file, expected '}'
+drop 23: ok 9e6ac77cad400198
+half 24: 25:33 expected ',' or ')'
+drop 24: ok 3ea1d8777cddce5c
+half 25: 26:5 unexpected end of file, expected '}'
+drop 25: 35:6 expected identifier
+half 26: 27:11 expected an expression
+drop 26: 35:6 expected identifier
+half 27: 28:105 expected identifier
+drop 27: ok 8692386a09cad845
+half 28: 29:5 unexpected end of file, expected '}'
+drop 28: 35:6 expected identifier
+half 29: 30:12 expected an expression
+drop 29: 35:6 expected identifier
+half 30: 31:11 unexpected end of file, expected '}'
+drop 30: 33:14 expected identifier
+half 31: 32:59 expected an expression
+drop 31: ok bbea7b3ba38626e2
+half 32: 33:54 unterminated string
+drop 32: ok 699f840989a01f80
+half 33: 34:27 expected an expression
+drop 33: 35:6 expected identifier
+half 34: 35:5 unexpected end of file, expected '}'
+drop 34: 35:6 expected identifier
+half 35: 36:78 unexpected end of file, expected '}'
+drop 35: 98:1 unexpected end of file, expected '}'
+half 36: 37:1 unexpected end of file, expected '}'
+drop 36: 98:1 unexpected end of file, expected '}'
+half 37: 0:0 no views
+drop 37: ok a15d88fbf2f72cb8
+half 38: 39:1 unknown view ZSta
+drop 38: 97:1 expected identifier
+half 39: 40:13 expected ',' or ')'
+drop 39: 97:1 expected identifier
+half 40: 41:15 unexpected end of file, expected '}'
+drop 40: 97:1 expected identifier
+half 41: 42:30 unterminated string
+drop 41: ok e881748e0c754289
+half 42: 43:11 unexpected end of file, expected '}'
+drop 42: ok 975111b9ccff97c3
+half 43: 44:14 unexpected end of file, expected '}'
+drop 43: 97:1 expected identifier
+half 44: 45:45 expected ',' or ')'
+drop 44: 45:30 expected identifier
+half 45: 46:47 unexpected end of file in action
+drop 45: ok b0a77b32467e7e86
+half 46: 47:35 expected ',' or ')'
+drop 46: 49:10 expected identifier
+half 47: 48:7 unexpected end of file, expected '}'
+drop 47: 49:10 expected identifier
+half 48: 49:82 expected an assignment
+drop 48: ok dc7c6e0c4d193e71
+half 49: 50:16 unexpected end of file, expected '}'
+drop 49: 98:1 unexpected end of file, expected '}'
+half 50: 51:45 expected an expression
+drop 50: ok 530c587fe46bd6e
+half 51: 52:11 expected an expression
+drop 51: 97:1 expected identifier
+half 52: 53:13 unexpected end of file, expected '}'
+drop 52: 56:14 expected identifier
+half 53: 54:42 expected ',' or ')'
+drop 53: 56:14 expected identifier
+half 54: 55:32 expected '{'
+drop 54: ok 3b0dbd42984658bd
+half 55: 56:21 unexpected end of file, expected '}'
+drop 55: 76:6 expected identifier
+half 56: 57:25 expected identifier
+drop 56: 76:6 expected identifier
+half 57: 58:9 unexpected end of file, expected '}'
+drop 57: ok d7780f49fdc14a98
+half 58: 59:13 unexpected end of file, expected '}'
+drop 58: 68:14 expected identifier
+half 59: 60:18 unexpected end of file, expected '}'
+drop 59: 68:14 expected identifier
+half 60: 61:23 unexpected end of file, expected '}'
+drop 60: 68:14 expected identifier
+half 61: 62:23 unexpected end of file, expected '}'
+drop 61: 68:14 expected identifier
+half 62: 63:45 expected ',' or ')'
+drop 62: ok f4d9638251da7a50
+half 63: 64:66 expected ',' or ')'
+drop 63: ok 7bd293620a3778b2
+half 64: 65:19 unexpected end of file, expected '}'
+drop 64: ok 8dcc23aaa8d55f57
+half 65: 66:39 expected ',' or ')'
+drop 65: 76:6 expected identifier
+half 66: 67:11 unexpected end of file, expected '}'
+drop 66: 76:6 expected identifier
+half 67: 68:9 unexpected end of file, expected '}'
+drop 67: 76:6 expected identifier
+half 68: 69:17 unexpected end of file, expected '}'
+drop 68: 76:6 expected identifier
+half 69: 70:5 unexpected end of file, expected '}'
+drop 69: 76:6 expected identifier
+half 70: 71:22 unexpected character '&'
+drop 70: 97:1 expected identifier
+half 71: 72:17 unexpected end of file, expected '}'
+drop 71: 74:14 expected identifier
+half 72: 73:42 unterminated string
+drop 72: ok 3f33de88c5fea641
+half 73: 74:79 expected ')'
+drop 73: ok 9cd617163775c185
+half 74: 75:39 expected identifier
+drop 74: 76:6 expected identifier
+half 75: 76:5 unexpected end of file, expected '}'
+drop 75: 76:6 expected identifier
+half 76: 77:19 expected identifier
+drop 76: 98:1 unexpected end of file, expected '}'
+half 77: 78:11 expected '{'
+drop 77: 97:1 expected identifier
+half 78: 79:9 unexpected end of file, expected '}'
+drop 78: 95:10 expected identifier
+half 79: 80:29 expected ',' or ')'
+drop 79: ok 52ca90654618d482
+half 80: 81:87 unexpected end of file, expected '}'
+drop 80: ok b106543f928e993d
+half 81: 82:11 unexpected end of file, expected '}'
+drop 81: 95:10 expected identifier
+half 82: 83:13 unexpected end of file, expected '}'
+drop 82: 95:10 expected identifier
+half 83: 84:86 expected ')'
+drop 83: ok 72a4a2167b288f71
+half 84: 85:15 unexpected end of file, expected '}'
+drop 84: ok bfe018b891cbe12d
+half 85: 86:26 unterminated string
+drop 85: ok 8df2fce4335bbc4c
+half 86: 87:15 unexpected end of file, expected '}'
+drop 86: ok 618a7afe173150bd
+half 87: 88:15 unexpected end of file, expected '}'
+drop 87: 98:1 unexpected end of file, expected '}'
+half 88: 89:13 unexpected end of file, expected '}'
+drop 88: ok cfde1a332401b6bf
+half 89: 90:13 unexpected end of file, expected '}'
+drop 89: 95:10 expected identifier
+half 90: 91:79 expected an assignment
+drop 90: ok 4bea476afd7ffb1b
+half 91: 92:15 unexpected end of file, expected '}'
+drop 91: ok 9fc256141e5e3723
+half 92: 93:75 unexpected end of file, expected '}'
+drop 92: ok 3b06d2f8b1083508
+half 93: 94:15 unexpected end of file, expected '}'
+drop 93: 98:1 unexpected end of file, expected '}'
+half 94: 95:7 unexpected end of file, expected '}'
+drop 94: 98:1 unexpected end of file, expected '}'
+half 95: 96:33 unexpected end of file, expected '}'
+drop 95: 98:1 unexpected end of file, expected '}'
+half 96: 97:3 unexpected end of file, expected '}'
+drop 96: 98:1 unexpected end of file, expected '}'
+half 97: 98:1 unexpected end of file, expected '}'
+drop 97: 98:1 unexpected end of file, expected '}'
+half 98: ok a15d88fbf2f72cb8
+drop 98: ok a15d88fbf2f72cb8

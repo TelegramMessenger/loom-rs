@@ -1,0 +1,355 @@
+title ""
+root 71
+state[0] "name" "Alex Morgan"
+state[1] "bio" "Product designer. Coffee, cameras and long walks; based in Lisbon and happy to talk about type, motion, tools and the small details that make an interface feel calm."
+state[2] "username" "alexmorgan"
+state[3] "scrollY" 0
+state[4] "bioOpen" false
+state[5] "toast" false
+state[6] "toastJob" null
+state[7] "tab" 0
+state[8] "editing" false
+state[9] "draftName" ""
+state[10] "draftBio" ""
+state[11] "discarding" false
+state[12] "rows" [{"id": 0 "tabs": true} {"id": 1 "tabs": false} {"id": 2 "tabs": false} {"id": 3 "tabs": false} {"id": 4 "tabs": false} {"id": 5 "tabs": false} {"id": 6 "tabs": false} {"id": 7 "tabs": false} {"id": 8 "tabs": false} {"id": 9 "tabs": false} {"id": 10 "tabs": false} {"id": 11 "tabs": false} {"id": 12 "tabs": false} {"id": 13 "tabs": false} {"id": 14 "tabs": false} {"id": 15 "tabs": false} {"id": 16 "tabs": false} {"id": 17 "tabs": false} {"id": 18 "tabs": false} {"id": 19 "tabs": false} {"id": 20 "tabs": false} {"id": 21 "tabs": false} {"id": 22 "tabs": false} {"id": 23 "tabs": false} {"id": 24 "tabs": false} {"id": 25 "tabs": false} {"id": 26 "tabs": false} {"id": 27 "tabs": false} {"id": 28 "tabs": false} {"id": 29 "tabs": false} {"id": 30 "tabs": false} {"id": 31 "tabs": false} {"id": 32 "tabs": false} {"id": 33 "tabs": false} {"id": 34 "tabs": false} {"id": 35 "tabs": false} {"id": 36 "tabs": false} {"id": 37 "tabs": false} {"id": 38 "tabs": false} {"id": 39 "tabs": false} {"id": 40 "tabs": false} {"id": 41 "tabs": false} {"id": 42 "tabs": false} {"id": 43 "tabs": false} {"id": 44 "tabs": false} {"id": 45 "tabs": false} {"id": 46 "tabs": false} {"id": 47 "tabs": false} {"id": 48 "tabs": false} {"id": 49 "tabs": false} {"id": 50 "tabs": false} {"id": 51 "tabs": false} {"id": 52 "tabs": false} {"id": 53 "tabs": false} {"id": 54 "tabs": false} {"id": 55 "tabs": false} {"id": 56 "tabs": false} {"id": 57 "tabs": false} {"id": 58 "tabs": false} {"id": 59 "tabs": false} {"id": 60 "tabs": false}]
+expr[0] deps=[] fields=[] local 0; push 140; div; push 0; push 1; call clamp 3
+expr[1] deps=[] fields=[] local 0; push 1; add; push false; makeRecord ["id" "tabs"]
+expr[2] deps=[0] fields=[] slot 0
+expr[3] deps=[1] fields=[] slot 1
+expr[4] deps=[] fields=[] push true
+expr[5] deps=[3] fields=[] push 88; push 64; slot 3; apply 0 1; mul; sub
+expr[6] deps=[3] fields=[] push 1; slot 3; apply 0 1; sub
+expr[7] deps=[3] fields=[] push 248; push 160; slot 3; apply 0 1; mul; sub
+expr[8] deps=[4] fields=[] slot 4; jumpIfFalse 4; push 0; jump 5; push 2
+expr[9] deps=[4] fields=[] slot 4; not
+expr[10] deps=[2] fields=[] push "@"; slot 2; concat 2
+expr[11] deps=[6] fields=[] slot 6
+expr[12] deps=[] fields=[] push d3ff8000000000000
+expr[13] deps=[] fields=[] push false
+expr[14] deps=[12] fields=[] slot 12
+expr[15] deps=[] fields=[] local 0; field "id"
+expr[16] deps=[] fields=[] local 3
+expr[17] deps=[] fields=[] local 2
+expr[18] deps=[7] fields=[] slot 7; local 3; eq; jumpIfFalse 6; push "accent"; jump 7; push "secondary"
+expr[19] deps=[] fields=[] push "tab-"; local 3; concat 2
+expr[20] deps=[7] fields=[] push "Photo"; push "Link"; push "Voice message"; makeList 3; slot 7; index; push " "; local 0; field "id"; concat 3
+expr[21] deps=[] fields=[] push "row-"; local 0; field "id"; concat 2
+expr[22] deps=[] fields=[] local 0; field "tabs"
+expr[23] deps=[5] fields=[] slot 5
+expr[24] deps=[0 1 9 10] fields=[] slot 9; slot 0; ne; slot 10; slot 1; ne; or
+expr[25] deps=[9] fields=[] slot 9; call trim 1
+expr[26] deps=[10] fields=[] slot 10
+expr[27] deps=[9] fields=[] slot 9; call trim 1; push ""; eq; jumpIfFalse 7; push d3fe0000000000000; jump 8; push 1
+expr[28] deps=[9] fields=[] slot 9; call trim 1; push ""; eq
+expr[29] deps=[8] fields=[] slot 8
+expr[30] deps=[11] fields=[] slot 11
+expr[31] deps=[8] fields=[] local 0; push "escape"; eq; slot 8; and
+expr[32] deps=[11] fields=[] local 0; push "escape"; eq; slot 11; and
+action[0] [(set 9 2) (set 10 3) (animate 250 [(set 8 4)])]
+action[1] [(animate 200 [(set 4 4)])]
+action[2] [(emit "copy" [10]) (animate 200 [(set 5 4)]) (cancelTimer 11) (timer after - 12 (state 6) [(animate 200 [(set 5 13)])])]
+action[3] [(set 7 16)]
+action[4] [(if 24 [(animate 200 [(set 11 4)])] [(animate 250 [(set 8 13)])])]
+action[5] [(set 0 25) (set 1 26) (emit "save" [2 3]) (animate 250 [(set 8 13)])]
+action[6] [(animate 200 [(set 11 13)])]
+action[7] [(animate 200 [(set 11 13) (set 8 13)])]
+action[8] [(if 32 [(animate 200 [(set 11 13)])] [(if 31 [(if 24 [(animate 200 [(set 11 4)])] [(animate 250 [(set 8 13)])])] [])])]
+node[0] spacer locals=0 children=[] 
+node[1] text locals=0 children=[] text="Edit" lineLimit=1
+node[2] button locals=0 children=[1] onTap=action 0 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="edit"
+node[3] hstack locals=0 children=[0 2] height=32
+node[4] circle locals=0 children=[] background="accent@0.25" width=expr 5 height=expr 5 id="avatar"
+node[5] text locals=0 children=[] text=expr 2 font="headline" id="name"
+node[6] text locals=0 children=[] text="online" font="caption" foreground="secondary" opacity=expr 6
+node[7] image locals=0 children=[] image="message" foreground="accent" width=18 height=18
+node[8] text locals=0 children=[] text="Message" font="caption" foreground="accent"
+node[9] vstack locals=0 children=[7 8] spacing=4 paddingV=8 maxWidth="infinity" background="surface" cornerRadius=10
+node[10] image locals=0 children=[] image="bell.slash" foreground="accent" width=18 height=18
+node[11] text locals=0 children=[] text="Mute" font="caption" foreground="accent"
+node[12] vstack locals=0 children=[10 11] spacing=4 paddingV=8 maxWidth="infinity" background="surface" cornerRadius=10
+node[13] image locals=0 children=[] image="phone" foreground="accent" width=18 height=18
+node[14] text locals=0 children=[] text="Call" font="caption" foreground="accent"
+node[15] vstack locals=0 children=[13 14] spacing=4 paddingV=8 maxWidth="infinity" background="surface" cornerRadius=10
+node[16] hstack locals=0 children=[9 12 15] spacing=8 opacity=expr 6 paddingH=16 paddingTop=4
+node[17] spacer locals=0 children=[] 
+node[18] vstack locals=0 children=[3 4 5 6 16 17] spacing=6 height=expr 7 maxWidth="infinity" clip=true background="card" id="header"
+node[19] text locals=0 children=[] text=expr 3 lineLimit=expr 8 id="bio"
+node[20] text locals=0 children=[] text="more" foreground="accent" onTap=action 1 id="bio-more"
+node[21] group locals=0 children=[20] 
+node[22] conditional locals=0 children=[21] condition=expr 9
+node[23] text locals=0 children=[] text="Bio" font="caption" foreground="secondary"
+node[24] vstack locals=0 children=[19 22 23] spacing=2 align="leading" paddingH=16 paddingV=10 maxWidth="infinity"
+node[25] text locals=0 children=[] text=expr 10 foreground="accent"
+node[26] text locals=0 children=[] text="Username" font="caption" foreground="secondary"
+node[27] vstack locals=0 children=[25 26] spacing=2 align="leading" paddingH=16 paddingV=10 maxWidth="infinity" onTap=action 2 id="username"
+node[28] text locals=0 children=[] text=expr 17 fontWeight="bold" foreground=expr 18 textAlign="center" paddingV=10 maxWidth="infinity" onTap=action 3 id=expr 19
+node[29] forEach locals=2 children=[28] items=["Media" "Links" "Voice"] key=expr 16
+node[30] hstack locals=0 children=[29] spacing=0 maxWidth="infinity" background="card" borderSides={"bottom": 1} borderColor="separator" sticky=true id="tabs"
+node[31] group locals=0 children=[30] 
+node[32] text locals=0 children=[] text=expr 20 paddingH=16 paddingV=12 maxWidth="infinity" id=expr 21
+node[33] group locals=0 children=[32] 
+node[34] conditional locals=0 children=[31 33] condition=expr 22
+node[35] forEach locals=0 children=[34] items=expr 14 key=expr 15
+node[36] list locals=0 children=[35] spacing=0
+node[37] vstack locals=0 children=[24 27 36] spacing=0 align="leading"
+node[38] scroll locals=0 children=[37] scrollBinding=3 grow=1 id="scroll"
+node[39] vstack locals=0 children=[18 38] spacing=0 background="groupedBackground"
+node[40] spacer locals=0 children=[] 
+node[41] text locals=0 children=[] text="Username copied" foreground="white" paddingH=14 paddingV=8 background="black@0.75" cornerRadius=16 marginBottom=24
+node[42] vstack locals=0 children=[40 41] maxWidth="infinity" maxHeight="infinity" transition="fade" id="toast"
+node[43] group locals=0 children=[42] 
+node[44] conditional locals=0 children=[43] condition=expr 23
+node[45] rect locals=0 children=[] background="overlay" maxWidth="infinity" maxHeight="infinity"
+node[46] text locals=0 children=[] text="Cancel" lineLimit=1
+node[47] button locals=0 children=[46] onTap=action 4 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="edit-cancel"
+node[48] spacer locals=0 children=[] 
+node[49] text locals=0 children=[] text="Edit profile" font="headline"
+node[50] spacer locals=0 children=[] 
+node[51] text locals=0 children=[] text="Done" lineLimit=1
+node[52] button locals=0 children=[51] onTap=action 5 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" opacity=expr 27 disabled=expr 28 background="clear" foreground="accent" id="edit-done"
+node[53] hstack locals=0 children=[47 48 49 50 52] 
+node[54] textField locals=0 children=[] placeholder="Name" binding=binding 9 accessibilityLabel="Name" paddingH=8 paddingV=6 background="surface" cornerRadius=8 id="edit-name"
+node[55] textField locals=0 children=[] placeholder="Bio" binding=binding 10 accessibilityLabel="Bio" paddingH=8 paddingV=6 background="surface" cornerRadius=8 id="edit-bio"
+node[56] vstack locals=0 children=[53 54 55] spacing=12 align="leading" padding=16 width=340 background="card" cornerRadius=14
+node[57] zstack locals=0 children=[45 56] maxWidth="infinity" maxHeight="infinity" transition="fade" id="sheet"
+node[58] group locals=0 children=[57] 
+node[59] conditional locals=0 children=[58] condition=expr 29
+node[60] rect locals=0 children=[] background="overlay" maxWidth="infinity" maxHeight="infinity"
+node[61] text locals=0 children=[] text="Discard changes?" font="headline"
+node[62] text locals=0 children=[] text="Keep editing" lineLimit=1
+node[63] button locals=0 children=[62] onTap=action 6 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="surface" foreground="text" id="discard-keep"
+node[64] text locals=0 children=[] text="Discard" lineLimit=1
+node[65] button locals=0 children=[64] onTap=action 7 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="red" id="discard-confirm"
+node[66] hstack locals=0 children=[63 65] spacing=12
+node[67] vstack locals=0 children=[61 66] spacing=12 padding=20 background="card" cornerRadius=14
+node[68] zstack locals=0 children=[60 67] maxWidth="infinity" maxHeight="infinity" aboveNatives=true transition="fade" id="discard"
+node[69] group locals=0 children=[68] 
+node[70] conditional locals=0 children=[69] condition=expr 30
+node[71] zstack locals=0 children=[39 44 59 70] 
+handler "key" 1 8
+meta {}
+half 0: 1:14 expected an expression
+drop 0: 16:17 unknown name name
+half 1: 2:13 unterminated string
+drop 1: 17:16 unknown name bio
+half 2: 3:15 expected '='
+drop 2: 53:30 unknown name username
+half 3: 4:9 expected '='
+drop 3: 38:76 unknown name scrollY
+half 4: 5:11 expected '='
+drop 4: 48:41 unknown name bioOpen
+half 5: 6:10 expected '='
+drop 5: 57:42 unknown state toast
+half 6: 7:11 expected '='
+drop 6: 58:21 unknown name toastJob
+half 7: 8:7 expected identifier
+drop 7: 66:66 unknown name tab
+half 8: 9:11 expected '='
+drop 8: 18:27 unknown state editing
+half 9: 10:11 expected '='
+drop 9: 16:5 unknown state draftName
+half 10: 11:10 expected '='
+drop 10: 17:5 unknown state draftBio
+half 11: 12:13 expected '='
+drop 11: 21:68 unknown state discarding
+half 12: 13:46 expected an expression
+drop 12: 62:30 unknown name rows
+half 13: 0:0 no views
+drop 13: ok d6499d10216f3db8
+half 14: 15:13 unknown name clam
+drop 14: 38:74 unknown function p
+half 15: 16:1 unknown view func
+drop 15: 16:15 expected identifier
+half 16: 17:11 expected an assignment
+drop 16: ok 67cd76ae68d703c2
+half 17: 18:10 expected an assignment
+drop 17: ok 8e4d8329e0880f61
+half 18: 19:22 expected ')'
+drop 18: ok e67640e8365a62d6
+half 19: 20:1 unexpected end of file in action
+drop 19: 20:6 expected an assignment
+half 20: 21:1 unknown view func
+drop 20: 21:79 expected identifier
+half 21: 22:69 expected an assignment
+drop 21: ok a12fa06c347828bd
+half 22: 23:1 unexpected end of file in action
+drop 22: 24:4 expected an assignment
+half 23: 0:0 no views
+drop 23: ok d6499d10216f3db8
+half 24: 25:8 expected identifier
+drop 24: 25:73 expected identifier
+half 25: 26:42 expected an assignment
+drop 25: 26:10 expected an assignment
+half 26: 27:21 unterminated string
+drop 26: ok 9c74640a2f43e032
+half 27: 28:1 unexpected end of file in action
+drop 27: 29:11 expected an assignment
+half 28: 0:0 no views
+drop 28: ok d6499d10216f3db8
+half 29: 30:16 expected '{'
+drop 29: 32:1 expected identifier
+half 30: 31:63 expected ',' or ')'
+drop 30: 31:9 expected identifier
+half 31: 32:37 unexpected end of file, expected '}'
+drop 31: ok 8d4d8b63f072d3ec
+half 32: 33:1 unexpected end of file, expected '}'
+drop 32: 111:1 unexpected end of file, expected '}'
+half 33: 0:0 no views
+drop 33: ok d6499d10216f3db8
+half 34: 35:1 unknown view ZSta
+drop 34: 110:1 expected identifier
+half 35: 36:13 expected ',' or ')'
+drop 35: 110:1 expected identifier
+half 36: 37:15 unexpected end of file, expected '}'
+drop 36: 110:1 expected identifier
+half 37: 38:61 unexpected end of file, expected '}'
+drop 37: ok 437e4ee0f44288b0
+half 38: 39:64 expected an expression
+drop 38: ok f3972e84538205a6
+half 39: 40:25 unexpected end of file, expected '}'
+drop 39: ok 24fed44e16c5498
+half 40: 41:42 unexpected end of file, expected '}'
+drop 40: ok b42065dc2090958
+half 41: 42:79 unexpected end of file, expected '}'
+drop 41: ok 9d862a5a147282ed
+half 42: 43:32 expected an expression
+drop 42: ok 99637beffb1e190f
+half 43: 44:11 unexpected end of file, expected '}'
+drop 43: ok 700c60129785804f
+half 44: 45:48 expected identifier
+drop 44: 111:1 unexpected end of file, expected '}'
+half 45: 46:20 expected an expression
+drop 45: 110:1 expected identifier
+half 46: 47:27 expected ',' or ')'
+drop 46: 110:1 expected identifier
+half 47: 48:29 expected ',' or ')'
+drop 47: 110:1 expected identifier
+half 48: 49:34 unexpected end of file, expected '}'
+drop 48: ok f21951dd24be23fd
+half 49: 50:64 unexpected end of file, expected '}'
+drop 49: ok cfc026768a628b6c
+half 50: 51:32 expected identifier
+drop 50: ok 80367c7fd7a6994
+half 51: 52:26 unexpected end of file, expected '}'
+drop 51: 111:1 unexpected end of file, expected '}'
+half 52: 53:29 expected ',' or ')'
+drop 52: 110:1 expected identifier
+half 53: 54:26 unterminated string
+drop 53: ok 5a8d0ad2db124ffa
+half 54: 55:26 unterminated string
+drop 54: ok 3197df64e7a66ba
+half 55: 56:30 expected an expression
+drop 55: 57:48 expected identifier
+half 56: 57:25 expected '('
+drop 56: ok 6dd8273e7e945386
+half 57: 58:28 expected an assignment
+drop 57: ok 68482094110faa60
+half 58: 59:19 unexpected end of file in action
+drop 58: ok da42cd2ea7770c6d
+half 59: 60:42 unexpected end of file in action
+drop 59: ok 766082bfe1a420f1
+half 60: 61:17 unexpected end of file in action
+drop 60: 61:34 expected identifier
+half 61: 62:18 unexpected end of file, expected '}'
+drop 61: 110:1 expected identifier
+half 62: 63:23 unexpected end of file, expected '}'
+drop 62: 110:1 expected identifier
+half 63: 64:18 unexpected end of file, expected '}'
+drop 63: 110:1 expected identifier
+half 64: 65:25 unexpected end of file, expected '}'
+drop 64: 68:30 expected identifier
+half 65: 66:40 expected identifier
+drop 65: 68:30 expected identifier
+half 66: 67:89 expected ',' or ')'
+drop 66: ok 9510d93e71ff3839
+half 67: 68:17 unexpected end of file, expected '}'
+drop 67: 111:1 unexpected end of file, expected '}'
+half 68: 69:55 expected identifier
+drop 68: 111:1 unexpected end of file, expected '}'
+half 69: 70:17 unexpected end of file, expected '}'
+drop 69: ok 99cc132695001e82
+half 70: 71:34 unterminated string
+drop 70: ok 67b3b538c985065f
+half 71: 72:13 unexpected end of file, expected '}'
+drop 71: 111:1 unexpected end of file, expected '}'
+half 72: 73:11 unexpected end of file, expected '}'
+drop 72: 111:1 unexpected end of file, expected '}'
+half 73: 74:9 unexpected end of file, expected '}'
+drop 73: 111:1 unexpected end of file, expected '}'
+half 74: 75:7 unexpected end of file, expected '}'
+drop 74: 111:1 unexpected end of file, expected '}'
+half 75: 76:15 unexpected end of file, expected '}'
+drop 75: 111:1 unexpected end of file, expected '}'
+half 76: 77:19 expected identifier
+drop 76: 111:1 unexpected end of file, expected '}'
+half 77: 78:8 expected an expression
+drop 77: 110:1 expected identifier
+half 78: 79:79 expected ',' or ')'
+drop 78: 79:13 expected identifier
+half 79: 80:34 unexpected end of file, expected '}'
+drop 79: ok c497c3aab48ea518
+half 80: 81:3 unexpected end of file, expected '}'
+drop 80: 111:1 unexpected end of file, expected '}'
+half 81: 82:9 expected '{'
+drop 81: 110:1 expected identifier
+half 82: 83:9 unexpected end of file, expected '}'
+drop 82: 96:10 expected identifier
+half 83: 84:30 expected ',' or ')'
+drop 83: ok d27f557ec742dd9b
+half 84: 85:28 expected an expression
+drop 84: 96:10 expected identifier
+half 85: 86:13 unexpected end of file, expected '}'
+drop 85: 96:10 expected identifier
+half 86: 87:50 expected identifier
+drop 86: ok bafe242beb72294b
+half 87: 88:15 unexpected end of file, expected '}'
+drop 87: ok 40475680bc711717
+half 88: 89:26 unterminated string
+drop 88: ok c91156c00389671b
+half 89: 90:15 unexpected end of file, expected '}'
+drop 89: ok 6fa6cf9165c9d5bf
+half 90: 91:72 unexpected end of file in action
+drop 90: ok 2e75b610c6f661ed
+half 91: 92:54 expected an expression
+drop 91: ok 36307ee1a42216ec
+half 92: 93:9 unexpected end of file, expected '}'
+drop 92: 111:1 unexpected end of file, expected '}'
+half 93: 94:72 unterminated string
+drop 93: ok 9cb25d57bd8e7479
+half 94: 95:70 unterminated string
+drop 94: ok 106a84c31a72a838
+half 95: 96:40 expected an expression
+drop 95: 111:1 unexpected end of file, expected '}'
+half 96: 97:33 unexpected end of file, expected '}'
+drop 96: 111:1 unexpected end of file, expected '}'
+half 97: 98:3 unexpected end of file, expected '}'
+drop 97: 111:1 unexpected end of file, expected '}'
+half 98: 99:10 expected '{'
+drop 98: 110:1 expected identifier
+half 99: 100:9 unexpected end of file, expected '}'
+drop 99: 108:10 expected identifier
+half 100: 101:30 expected ',' or ')'
+drop 100: ok 285ffbec54e43ec9
+half 101: 102:17 unexpected end of file, expected '}'
+drop 101: 108:10 expected identifier
+half 102: 103:22 unterminated string
+drop 102: ok 5b84dc9be9668078
+half 103: 104:19 unexpected end of file, expected '}'
+drop 103: 108:10 expected identifier
+half 104: 105:71 expected an assignment
+drop 104: ok c30851fbf51cb4a2
+half 105: 106:70 expected an assignment
+drop 105: ok e987f224474427f
+half 106: 107:9 unexpected end of file, expected '}'
+drop 106: 111:1 unexpected end of file, expected '}'
+half 107: 108:31 unexpected end of file, expected '}'
+drop 107: 111:1 unexpected end of file, expected '}'
+half 108: 109:41 unexpected end of file, expected '}'
+drop 108: 111:1 unexpected end of file, expected '}'
+half 109: 110:3 unexpected end of file, expected '}'
+drop 109: 111:1 unexpected end of file, expected '}'
+half 110: 111:1 unexpected end of file, expected '}'
+drop 110: 111:1 unexpected end of file, expected '}'
+half 111: ok d6499d10216f3db8
+drop 111: ok d6499d10216f3db8

@@ -1,0 +1,317 @@
+title "Showcase"
+root 77
+state[0] "count" 0
+state[1] "on" true
+state[2] "volume" d3fd999999999999a
+state[3] "name" ""
+state[4] "tags" ["Swift" "Rust" "Loom" "AppKit" "macOS" "Fast"]
+state[5] "picked" "Loom"
+state[6] "showDetails" false
+expr[0] deps=[0] fields=[] slot 0; push 1; sub
+expr[1] deps=[0] fields=[] slot 0; concat 1
+expr[2] deps=[0] fields=[] slot 0; push 1; add
+expr[3] deps=[0] fields=[] slot 0; push "# tap"; push "# taps"; call plural 3
+expr[4] deps=[2] fields=[] slot 2; push 100; mul; call round 1; push "%"; concat 2
+expr[5] deps=[2] fields=[] slot 2
+expr[6] deps=[2] fields=[] slot 2; push d3fe999999999999a; gt; jumpIfFalse 6; push "red"; jump 7; push "green"
+expr[7] deps=[3] fields=[] push "Hello, "; slot 3; push "!"; concat 3
+expr[8] deps=[3] fields=[] slot 3; push ""; ne
+expr[9] deps=[4] fields=[] slot 4
+expr[10] deps=[] fields=[] local 0
+expr[11] deps=[5] fields=[] local 0; slot 5; eq; jumpIfFalse 6; push "accentText"; jump 7; push "text"
+expr[12] deps=[5] fields=[] local 0; slot 5; eq; jumpIfFalse 6; push "accent"; jump 7; push "surface"
+expr[13] deps=[5] fields=[] push "Selected: "; slot 5; concat 2
+expr[14] deps=[] fields=[] local 1
+expr[15] deps=[1] fields=[] slot 1; jumpIfFalse 4; push 0; jump 5; push 45
+expr[16] deps=[1] fields=[] slot 1; jumpIfFalse 4; push 1; jump 5; push d3fe3333333333333
+expr[17] deps=[1] fields=[] slot 1; jumpIfFalse 4; push 1; jump 5; push d3fd3333333333333
+expr[18] deps=[1] fields=[] slot 1; jumpIfFalse 4; push 0; jump 5; push 20
+expr[19] deps=[] fields=[] push "durov"
+expr[20] deps=[6] fields=[] slot 6
+action[0] [(set 0 0)]
+action[1] [(animate 300 [(set 0 2)])]
+action[2] [(set 5 10)]
+action[3] [(animate 250 [(toggle 6)])]
+action[4] [(emit "openChat" [19])]
+node[0] image locals=0 children=[] image="sparkles" width=28 height=28 foreground="accent"
+node[1] text locals=0 children=[] text="Loom" font="largeTitle"
+node[2] text locals=0 children=[] text="Declarative UI compiled to a compact binary" foreground="secondary"
+node[3] vstack locals=0 children=[1 2] spacing=2 align="leading"
+node[4] hstack locals=0 children=[0 3] 
+node[5] text locals=0 children=[] text="TEXT" font="caption" foreground="secondary"
+node[6] text locals=0 children=[] text="Large title" font="largeTitle"
+node[7] text locals=0 children=[] text="Headline with a long line that wraps across several lines when the window is narrow enough to need it" font="headline"
+node[8] text locals=0 children=[] text="Truncated to one line because lineLimit is set to one, so the rest is cut with an ellipsis" lineLimit=1 foreground="secondary"
+node[9] text locals=0 children=[] text="Bold" fontWeight="bold"
+node[10] text locals=0 children=[] text="Strike" strikethrough=true
+node[11] text locals=0 children=[] text="Underline" underline=true
+node[12] text locals=0 children=[] text="Mono 12:30" monospaced=true
+node[13] hstack locals=0 children=[9 10 11 12] spacing=12
+node[14] vstack locals=0 children=[6 7 8 13] spacing=10 align="leading" padding=12 background="card" cornerRadius=12 shadow=3 maxWidth="infinity"
+node[15] vstack locals=0 children=[5 14] spacing=8 align="leading"
+node[16] text locals=0 children=[] text="CONTROLS" font="caption" foreground="secondary"
+node[17] text locals=0 children=[] text="\u{2212}" lineLimit=1
+node[18] button locals=0 children=[17] onTap=action 0 fontSize=13 fontWeight="medium" foreground="accentText" pressScale=d3fef0a3d70a3d70a cursor="pointingHand" paddingH=14 paddingV=6 background="surface" cornerRadius=8
+node[19] text locals=0 children=[] text=expr 1 font="title" monospaced=true width=60 textAlign="center"
+node[20] text locals=0 children=[] text="+" lineLimit=1
+node[21] button locals=0 children=[20] onTap=action 1 fontSize=13 fontWeight="medium" pressScale=d3fef0a3d70a3d70a cursor="pointingHand" paddingH=14 paddingV=6 background="accent" cornerRadius=8 foreground="accentText"
+node[22] spacer locals=0 children=[] 
+node[23] text locals=0 children=[] text=expr 3 foreground="secondary"
+node[24] hstack locals=0 children=[18 19 21 22 23] 
+node[25] divider locals=0 children=[] 
+node[26] text locals=0 children=[] text="Notifications"
+node[27] spacer locals=0 children=[] 
+node[28] toggle locals=0 children=[] binding=binding 1
+node[29] hstack locals=0 children=[26 27 28] 
+node[30] image locals=0 children=[] image="speaker.fill" foreground="secondary"
+node[31] slider locals=0 children=[] binding=binding 2
+node[32] text locals=0 children=[] text=expr 4 monospaced=true width=44 textAlign="end"
+node[33] hstack locals=0 children=[30 31 32] spacing=10
+node[34] progress locals=0 children=[] value=expr 5 tint=expr 6
+node[35] textField locals=0 children=[] placeholder="Your name" binding=binding 3
+node[36] text locals=0 children=[] text=expr 7 transition="slide"
+node[37] group locals=0 children=[36] 
+node[38] conditional locals=0 children=[37] condition=expr 8
+node[39] vstack locals=0 children=[24 25 29 33 34 35 38] spacing=10 align="leading" padding=12 background="card" cornerRadius=12 shadow=3 maxWidth="infinity"
+node[40] vstack locals=0 children=[16 39] spacing=8 align="leading"
+node[41] text locals=0 children=[] text="CHIPS \u{b7} WRAP LAYOUT" font="caption" foreground="secondary"
+node[42] text locals=0 children=[] text=expr 10 font="callout" foreground=expr 11 paddingH=10 paddingV=5 background=expr 12 cornerRadius=13 animation=d3fc999999999999a onTap=action 2
+node[43] forEach locals=0 children=[42] items=expr 9 key=expr 10
+node[44] wrap locals=0 children=[43] spacing=6
+node[45] text locals=0 children=[] text=expr 13 foreground="secondary"
+node[46] vstack locals=0 children=[44 45] spacing=10 align="leading" padding=12 background="card" cornerRadius=12 shadow=3 maxWidth="infinity"
+node[47] vstack locals=0 children=[41 46] spacing=8 align="leading"
+node[48] text locals=0 children=[] text="GRID" font="caption" foreground="secondary"
+node[49] circle locals=0 children=[] width=28 height=28 background=expr 10
+node[50] text locals=0 children=[] text=expr 10 font="caption" foreground="secondary"
+node[51] vstack locals=0 children=[49 50] spacing=4 padding=8 background="surface" cornerRadius=10 maxWidth="infinity"
+node[52] forEach locals=0 children=[51] items=["red" "orange" "yellow" "green" "teal" "blue" "indigo" "purple" "pink"] key=expr 14
+node[53] grid locals=0 children=[52] columns=3 spacing=8
+node[54] vstack locals=0 children=[53] spacing=10 align="leading" padding=12 background="card" cornerRadius=12 shadow=3 maxWidth="infinity"
+node[55] vstack locals=0 children=[48 54] spacing=8 align="leading"
+node[56] text locals=0 children=[] text="SHAPES, TRANSFORMS, ANIMATION" font="caption" foreground="secondary"
+node[57] rect locals=0 children=[] width=44 height=44 background="accent" cornerRadius=10 rotation=expr 15 animation=d3fd999999999999a
+node[58] circle locals=0 children=[] width=44 height=44 background="orange" scale=expr 16 animation=d3fd999999999999a
+node[59] rect locals=0 children=[] width=44 height=44 background="green" cornerRadius=22 opacity=expr 17 animation=d3fd999999999999a
+node[60] spinner locals=0 children=[] 
+node[61] rect locals=0 children=[] width=44 height=44 borderColor="accent" borderWidth=2 cornerRadius=6 offsetX=expr 18 animation=d3fd999999999999a
+node[62] hstack locals=0 children=[57 58 59 60 61] spacing=14
+node[63] text locals=0 children=[] text="Flip the Notifications toggle to animate" font="caption" foreground="secondary"
+node[64] vstack locals=0 children=[62 63] spacing=10 align="leading" padding=12 background="card" cornerRadius=12 shadow=3 maxWidth="infinity"
+node[65] vstack locals=0 children=[56 64] spacing=8 align="leading"
+node[66] text locals=0 children=[] text="EVENTS" font="caption" foreground="secondary"
+node[67] text locals=0 children=[] text="Show details" lineLimit=1
+node[68] button locals=0 children=[67] onTap=action 3 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent"
+node[69] text locals=0 children=[] text="Actions run inside the engine; emit() hands events to the host app." transition="fade"
+node[70] text locals=0 children=[] text="Open chat" lineLimit=1
+node[71] button locals=0 children=[70] onTap=action 4 fontSize=13 fontWeight="medium" pressScale=d3fef0a3d70a3d70a cursor="pointingHand" paddingH=12 paddingV=6 background="accent" foreground="accentText" cornerRadius=8
+node[72] group locals=0 children=[69 71] 
+node[73] conditional locals=0 children=[72] condition=expr 20
+node[74] vstack locals=0 children=[68 73] spacing=10 align="leading" padding=12 background="card" cornerRadius=12 shadow=3 maxWidth="infinity"
+node[75] vstack locals=0 children=[66 74] spacing=8 align="leading"
+node[76] vstack locals=0 children=[4 15 40 47 55 65 75] spacing=18 align="leading" padding=20
+node[77] scroll locals=0 children=[76] 
+meta {}
+warning 65:17 This for loop builds every row at once and its collection has no compile-time bound. Use a List in a ScrollView (or HList, LazyGrid) for long data, or bound it with slice(tags, 0, 50) using the largest count the design allows, not the length of your mock data
+half 0: 1:7 unterminated string
+drop 0: ok f730bd0c91cdac4c
+half 1: 2:8 expected '='
+drop 1: 44:31 unknown state count
+half 2: 3:8 expected '='
+drop 2: 51:68 unknown state on: isOn: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value and change it in an action: Toggle(value: item.on).onTap { … }
+half 3: 4:10 expected '='
+drop 3: 54:31 unknown state volume: value: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; pass the value and change it in an action: Slider(item.level).onChange { … newValue … }
+half 4: 5:8 expected '='
+drop 4: 58:42 unknown state name: text: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; keep the text in a slot of its own and copy it into the item in .onChange { … newValue … }
+half 5: 6:32 unterminated string
+drop 5: 64:26 unknown name tags
+half 6: 7:11 expected '='
+drop 6: 64:67 unknown name picked
+half 7: 8:13 expected '='
+drop 7: 92:54 unknown state showDetails
+half 8: 0:0 no views
+drop 8: ok 2a2d3a628699d889
+half 9: 10:14 expected '{'
+drop 9: 14:1 expected identifier
+half 10: 11:23 expected an expression
+drop 10: 14:1 expected identifier
+half 11: 12:30 unexpected end of file, expected '}'
+drop 11: ok 5ae70dba9639be43
+half 12: 13:65 unexpected end of file, expected '}'
+drop 12: ok b85629a6bd47be7d
+half 13: 14:3 unexpected end of file, expected '}'
+drop 13: 100:1 unexpected end of file, expected '}'
+half 14: 15:1 unexpected end of file, expected '}'
+drop 14: 100:1 unexpected end of file, expected '}'
+half 15: 0:0 no views
+drop 15: ok 2a2d3a628699d889
+half 16: 17:16 expected identifier
+drop 16: 18:1 expected identifier
+half 17: 18:80 expected ',' or ')'
+drop 17: ok 9d6eea971a5b3ab6
+half 18: 19:1 unexpected end of file, expected '}'
+drop 18: 100:1 unexpected end of file, expected '}'
+half 19: 0:0 no views
+drop 19: ok 2a2d3a628699d889
+half 20: ok eac5886be2dee074
+drop 20: 99:1 expected identifier
+half 21: 22:24 expected an expression
+drop 21: 99:1 expected identifier
+half 22: 23:9 unexpected end of file, expected '}'
+drop 22: 99:1 expected identifier
+half 23: 24:37 expected an expression
+drop 23: ok 805a55073ed10e3d
+half 24: 25:27 expected ',' or ')'
+drop 24: 99:1 expected identifier
+half 25: 26:22 unterminated string
+drop 25: ok b96fe9e93392fb73
+half 26: 27:22 unterminated string
+drop 26: ok b5f3baba9ca5d06c
+half 27: 28:7 unexpected end of file, expected '}'
+drop 27: 100:1 unexpected end of file, expected '}'
+half 28: 29:5 unexpected end of file, expected '}'
+drop 28: 100:1 unexpected end of file, expected '}'
+half 29: 30:1 unexpected end of file, expected '}'
+drop 29: ok 2a2d3a628699d889
+half 30: 31:17 expected an expression
+drop 30: 99:1 expected identifier
+half 31: 32:18 unterminated string
+drop 31: ok e7617b94f0524639
+half 32: 33:18 unterminated string
+drop 32: ok e264ef8ace17f156
+half 33: 34:18 unterminated string
+drop 33: ok 4f9ec60c25d31066
+half 34: 35:17 unexpected end of file, expected '}'
+drop 34: 99:1 expected identifier
+half 35: 36:18 unexpected end of file, expected '}'
+drop 35: ok 27abea6656daae7
+half 36: 37:22 unterminated string
+drop 36: ok bd1124f5e18e65dd
+half 37: 38:22 unterminated string
+drop 37: ok 91afedd484a8f158
+half 38: 39:22 unterminated string
+drop 38: ok b7c4009bdb5aec2a
+half 39: 40:7 unexpected end of file, expected '}'
+drop 39: 100:1 unexpected end of file, expected '}'
+half 40: 41:5 unexpected end of file, expected '}'
+drop 40: 100:1 unexpected end of file, expected '}'
+half 41: 42:1 unexpected end of file, expected '}'
+drop 41: ok 2a2d3a628699d889
+half 42: 43:19 expected ',' or ')'
+drop 42: 99:1 expected identifier
+half 43: 44:11 unexpected end of file, expected '}'
+drop 43: 99:1 expected identifier
+half 44: 45:51 unexpected end of file, expected '}'
+drop 44: ok efdce1c3de27c55b
+half 45: 46:48 unexpected end of file, expected '}'
+drop 45: ok b1d810e1293d4b11
+half 46: 47:71 unexpected end of file, expected '}'
+drop 46: ok f955121fc4027f11
+half 47: 48:13 unexpected end of file, expected '}'
+drop 47: ok a0234b19d42e57a
+half 48: 49:36 unterminated string
+drop 48: ok f9150febdba9b13
+half 49: 50:7 unexpected end of file, expected '}'
+drop 49: 100:1 unexpected end of file, expected '}'
+half 50: 51:11 unexpected end of file, expected '}'
+drop 50: ok 34b9c0a950e185cf
+half 51: 52:27 unterminated string
+drop 51: ok 3afc60b2538c33ae
+half 52: 53:17 unexpected end of file, expected '}'
+drop 52: 99:1 expected identifier
+half 53: 54:23 unterminated string
+drop 53: ok 8890bbc3da5ff97f
+half 54: 55:20 unexpected end of file, expected '}'
+drop 54: ok 50d33bcb8d487a38
+half 55: 56:47 expected ',' or ')'
+drop 55: ok e357066f64e5887f
+half 56: 57:7 unexpected end of file, expected '}'
+drop 56: 100:1 unexpected end of file, expected '}'
+half 57: 58:32 unexpected end of file, expected '}'
+drop 57: ok e132aa074d482c2e
+half 58: 59:23 unterminated string
+drop 58: ok fa2a6d95bc6de783
+half 59: 60:34 unterminated string
+drop 59: ok 455960cafa7d72ed
+half 60: 61:5 unexpected end of file, expected '}'
+drop 60: 100:1 unexpected end of file, expected '}'
+half 61: 62:1 unexpected end of file, expected '}'
+drop 61: ok 2a2d3a628699d889
+half 62: 63:24 expected an expression
+drop 62: 99:1 expected identifier
+half 63: 64:16 unexpected end of file, expected '}'
+drop 63: 99:1 expected identifier
+half 64: 65:49 expected ',' or ')'
+drop 64: ok bcec2e8f8a62f192
+half 65: 66:7 unexpected end of file, expected '}'
+drop 65: 100:1 unexpected end of file, expected '}'
+half 66: 67:18 unterminated string
+drop 66: ok 595edc9ab3515abe
+half 67: 68:5 unexpected end of file, expected '}'
+drop 67: 100:1 unexpected end of file, expected '}'
+half 68: 69:1 unexpected end of file, expected '}'
+drop 68: ok a26ebc5977dad0d4
+half 69: 70:17 expected an expression
+drop 69: 99:1 expected identifier
+half 70: 71:22 expected ',' or ')'
+drop 70: 99:1 expected identifier
+half 71: 72:54 expected an expression
+drop 71: 99:1 expected identifier
+half 72: 73:21 unexpected end of file, expected '}'
+drop 72: 99:1 expected identifier
+half 73: 74:35 unexpected end of file, expected '}'
+drop 73: ok 7d2b85cbc6f3c54d
+half 74: 75:32 expected identifier
+drop 74: ok 97ec3e763fbd418c
+half 75: 76:42 unexpected end of file, expected '}'
+drop 75: 100:1 unexpected end of file, expected '}'
+half 76: 77:9 unexpected end of file, expected '}'
+drop 76: 100:1 unexpected end of file, expected '}'
+half 77: 78:7 unexpected end of file, expected '}'
+drop 77: 100:1 unexpected end of file, expected '}'
+half 78: 79:5 unexpected end of file, expected '}'
+drop 78: 100:1 unexpected end of file, expected '}'
+half 79: 80:1 unexpected end of file, expected '}'
+drop 79: ok a26ebc5977dad0d4
+half 80: 81:24 unterminated string
+drop 80: 99:1 expected identifier
+half 81: 82:17 unexpected end of file, expected '}'
+drop 81: 99:1 expected identifier
+half 82: 83:60 expected ',' or ')'
+drop 82: ok 5499fa4475de6c9d
+half 83: 84:52 expected ',' or ')'
+drop 83: ok b489c5eb657d6869
+half 84: 85:60 expected ',' or ')'
+drop 84: ok 18c081c999b830a6
+half 85: 86:13 unexpected end of file, expected '}'
+drop 85: ok 9caa588c59478f6e
+half 86: 87:66 expected ',' or ')'
+drop 86: ok 2c4367404c6aee84
+half 87: 88:7 unexpected end of file, expected '}'
+drop 87: 100:1 unexpected end of file, expected '}'
+half 88: 89:18 unterminated string
+drop 88: ok 4be6f0d001600ca0
+half 89: 90:5 unexpected end of file, expected '}'
+drop 89: 100:1 unexpected end of file, expected '}'
+half 90: 91:1 unexpected end of file, expected '}'
+drop 90: ok a26ebc5977dad0d4
+half 91: 92:18 expected ',' or ')'
+drop 91: 99:1 expected identifier
+half 92: 93:56 expected an assignment
+drop 92: ok 269a6880b0131618
+half 93: 94:15 expected an expression
+drop 93: 99:1 expected identifier
+half 94: 95:22 unterminated string
+drop 94: ok 927148f149b2a7ea
+half 95: 96:71 unexpected end of file, expected '}'
+drop 95: ok a300dcacb6ab3e8f
+half 96: 97:7 unexpected end of file, expected '}'
+drop 96: 100:1 unexpected end of file, expected '}'
+half 97: 98:5 unexpected end of file, expected '}'
+drop 97: 100:1 unexpected end of file, expected '}'
+half 98: 99:9 unexpected end of file, expected '}'
+drop 98: 100:1 unexpected end of file, expected '}'
+half 99: 100:1 unexpected end of file, expected '}'
+drop 99: 100:1 unexpected end of file, expected '}'
+half 100: ok a26ebc5977dad0d4
+drop 100: ok a26ebc5977dad0d4

@@ -1,0 +1,140 @@
+title "Todo"
+root 25
+state[0] "draft" ""
+state[1] "filter" "all"
+state[2] "todos" [{"done": true "id": 1 "text": "Ship Loom prototype"} {"done": true "id": 2 "text": "Benchmark against AppKit views"} {"done": false "id": 3 "text": "Open .loom files from chat"} {"done": false "id": 4 "text": "Move a real screen to Loom"}]
+state[3] "nextId" 5
+expr[0] deps=[2] fields=[] slot 2; push "done"; push false; call filterEq 3; call count 1; push " left"; concat 2
+expr[1] deps=[0] fields=[] slot 0; call trim 1; push ""; ne
+expr[2] deps=[0 3] fields=[] slot 3; slot 0; push false; makeRecord ["id" "text" "done"]
+expr[3] deps=[3] fields=[] slot 3; push 1; add
+expr[4] deps=[] fields=[] push ""
+expr[5] deps=[0] fields=[] slot 0; call trim 1; push ""; eq; jumpIfFalse 7; push "surface"; jump 8; push "accent"
+expr[6] deps=[0] fields=[] slot 0; call trim 1; push ""; eq; jumpIfFalse 7; push "secondary"; jump 8; push "accentText"
+expr[7] deps=[] fields=[] local 0
+expr[8] deps=[1] fields=[] slot 1; local 0; eq; jumpIfFalse 6; push "accent"; jump 7; push "surface"
+expr[9] deps=[1] fields=[] slot 1; local 0; eq; jumpIfFalse 6; push "accentText"; jump 7; push "text"
+expr[10] deps=[2] fields=[] slot 2
+expr[11] deps=[] fields=[] local 0; field "id"
+expr[12] deps=[] fields=[] local 0; field "done"; jumpIfFalse 5; push "green"; jump 6; push "separator"
+expr[13] deps=[] fields=[] local 0; field "done"
+expr[14] deps=[] fields=[] local 1
+expr[15] deps=[] fields=[] local 0; field "done"; not
+expr[16] deps=[] fields=[] local 0; field "text"
+expr[17] deps=[] fields=[] local 0; field "done"; jumpIfFalse 5; push "secondary"; jump 6; push "text"
+expr[18] deps=[1] fields=[] slot 1; push "all"; eq; slot 1; push "done"; eq; local 0; field "done"; eq; or
+action[0] [(if 1 [(append 2 2) (set 3 3) (set 0 4)] [])]
+action[1] [(if 1 [(animate 250 [(append 2 2)]) (set 3 3) (set 0 4)] [])]
+action[2] [(set 1 7)]
+action[3] [(animate 200 [(setField 2 14 "done" 15)])]
+action[4] [(animate 250 [(remove 2 14)])]
+node[0] text locals=0 children=[] text="Todo" font="largeTitle"
+node[1] spacer locals=0 children=[] 
+node[2] text locals=0 children=[] text=expr 0 foreground="secondary"
+node[3] hstack locals=0 children=[0 1 2] 
+node[4] textField locals=0 children=[] placeholder="What needs to be done?" binding=binding 0 onTap=action 0
+node[5] text locals=0 children=[] text="Add" lineLimit=1
+node[6] button locals=0 children=[5] onTap=action 1 fontSize=13 fontWeight="medium" pressScale=d3fef0a3d70a3d70a cursor="pointingHand" paddingH=14 paddingV=6 background=expr 5 foreground=expr 6 cornerRadius=8
+node[7] hstack locals=0 children=[4 6] spacing=8
+node[8] text locals=0 children=[] text=expr 7 paddingH=10 paddingV=4 background=expr 8 foreground=expr 9 cornerRadius=12 onTap=action 2
+node[9] forEach locals=0 children=[8] items=["all" "active" "done"] key=expr 7
+node[10] hstack locals=0 children=[9] spacing=6
+node[11] circle locals=0 children=[] width=22 height=22 borderColor=expr 12 borderWidth=2
+node[12] image locals=0 children=[] image="checkmark" width=12 height=12 foreground="green" transition="pop"
+node[13] group locals=0 children=[12] 
+node[14] conditional locals=0 children=[13] condition=expr 13
+node[15] zstack locals=0 children=[11 14] onTap=action 3
+node[16] text locals=0 children=[] text=expr 16 strikethrough=expr 13 foreground=expr 17
+node[17] spacer locals=0 children=[] 
+node[18] image locals=0 children=[] image="xmark" width=12 height=12 foreground="secondary" onTap=action 4
+node[19] hstack locals=0 children=[15 16 17 18] spacing=10 padding=10 background="card" cornerRadius=10 transition="slide"
+node[20] group locals=0 children=[19] 
+node[21] conditional locals=0 children=[20] condition=expr 18
+node[22] forEach locals=0 children=[21] items=expr 10 key=expr 11
+node[23] vstack locals=0 children=[22] spacing=6
+node[24] scroll locals=0 children=[23] maxHeight="infinity"
+node[25] vstack locals=0 children=[3 7 10 24] spacing=12 align="leading" padding=16 background="surface"
+meta {}
+warning 25:13 This for loop builds every row at once and its collection has no compile-time bound. Use a List in a ScrollView (or HList, LazyGrid) for long data, or bound it with slice(todos, 0, 50) using the largest count the design allows, not the length of your mock data
+half 0: 1:7 expected title string
+drop 0: ok b79a07bee575bee8
+half 1: 2:9 expected '='
+drop 1: 13:51 unknown state draft: text: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound; keep the text in a slot of its own and copy it into the item in .onChange { … newValue … }
+half 2: 3:11 expected '='
+drop 2: 19:53 unknown name filter
+half 3: 4:133 expected ',' or ']'
+drop 3: 10:29 unknown name todos
+half 4: 5:9 expected '='
+drop 4: 13:110 unknown name nextId
+half 5: 0:0 no views
+drop 5: ok d70452ae649d87e8
+half 6: 7:22 expected ',' or ')'
+drop 6: 39:1 expected identifier
+half 7: 8:7 unexpected end of file, expected '}'
+drop 7: 39:1 expected identifier
+half 8: 9:20 expected ',' or ')'
+drop 8: ok 1bd9fb1ceef77cd3
+half 9: 10:9 unexpected end of file, expected '}'
+drop 9: ok ed0bba08a2483bd1
+half 10: 11:14 unterminated string
+drop 10: ok 599848f1c6f2f866
+half 11: 12:3 unexpected end of file, expected '}'
+drop 11: 40:1 unexpected end of file, expected '}'
+half 12: 13:13 expected ',' or ')'
+drop 12: 39:1 expected identifier
+half 13: 14:89 unexpected end of file in action
+drop 13: ok 3eac6080f341a65c
+half 14: 15:77 expected an expression
+drop 14: ok 9e5f99bc1dd057aa
+half 15: 16:77 expected an expression
+drop 15: ok 495ee1e1c50c932f
+half 16: 17:3 unexpected end of file, expected '}'
+drop 16: 40:1 unexpected end of file, expected '}'
+half 17: 18:13 expected ',' or ')'
+drop 17: 39:1 expected identifier
+half 18: 19:26 expected an expression
+drop 18: 39:1 expected identifier
+half 19: 20:83 expected ',' or ')'
+drop 19: ok b268888992abcb2e
+half 20: 21:5 unexpected end of file, expected '}'
+drop 20: 40:1 unexpected end of file, expected '}'
+half 21: 22:3 unexpected end of file, expected '}'
+drop 21: 40:1 unexpected end of file, expected '}'
+half 22: 23:9 unexpected end of file, expected '}'
+drop 22: 39:1 expected identifier
+half 23: 24:15 unexpected end of file, expected '}'
+drop 23: 39:1 expected identifier
+half 24: 25:21 expected 'in'
+drop 24: 39:1 expected identifier
+half 25: 26:35 expected '{'
+drop 25: 39:1 expected identifier
+half 26: 27:21 unexpected end of file, expected '}'
+drop 26: 34:22 expected identifier
+half 27: 28:17 unexpected end of file, expected '}'
+drop 27: 34:22 expected identifier
+half 28: 29:57 expected ',' or ')'
+drop 28: ok fa51ab16ef9e683e
+half 29: 30:61 unexpected end of file, expected '}'
+drop 29: ok 88202a7f74ba7ada
+half 30: 31:42 expected an assignment
+drop 30: 40:1 unexpected end of file, expected '}'
+half 31: 32:47 unexpected end of file, expected '}'
+drop 31: ok 19a8787e5890cc7f
+half 32: 33:17 unexpected end of file, expected '}'
+drop 32: ok 7396e96c695897ae
+half 33: 34:67 expected ',' or ')'
+drop 33: ok 59b74e25d5c1550d
+half 34: 35:44 unexpected end of file, expected '}'
+drop 34: 40:1 unexpected end of file, expected '}'
+half 35: 36:9 unexpected end of file, expected '}'
+drop 35: 40:1 unexpected end of file, expected '}'
+half 36: 37:7 unexpected end of file, expected '}'
+drop 36: 40:1 unexpected end of file, expected '}'
+half 37: 38:5 unexpected end of file, expected '}'
+drop 37: 40:1 unexpected end of file, expected '}'
+half 38: 39:10 unexpected end of file, expected '}'
+drop 38: 40:1 unexpected end of file, expected '}'
+half 39: 40:15 unknown modifier .bac
+drop 39: 40:1 unexpected end of file, expected '}'
+half 40: ok d0c57dcd2402b99f
+drop 40: ok d0c57dcd2402b99f

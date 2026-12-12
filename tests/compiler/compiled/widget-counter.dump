@@ -1,0 +1,74 @@
+title "Counter"
+root 13
+state[0] "count" 0
+state[1] "step" 1
+expr[0] deps=[1] fields=[] push "step "; slot 1; concat 2
+expr[1] deps=[0] fields=[] slot 0; concat 1
+expr[2] deps=[0 1] fields=[] slot 0; slot 1; sub
+expr[3] deps=[0 1] fields=[] slot 0; slot 1; add
+expr[4] deps=[0] fields=[] push "Counter: "; slot 0; concat 2
+expr[5] deps=[0] fields=[] slot 0; push 0; eq; jumpIfFalse 6; push d3fe0000000000000; jump 7; push 1
+expr[6] deps=[0] fields=[] slot 0; push 0; eq
+action[0] [(set 0 2)]
+action[1] [(set 0 3)]
+action[2] [(host 0 [4])]
+node[0] text locals=0 children=[] text="Counter" font="title"
+node[1] spacer locals=0 children=[] 
+node[2] text locals=0 children=[] text=expr 0 foreground="secondary" id="step"
+node[3] hstack locals=0 children=[0 1 2] 
+node[4] text locals=0 children=[] text=expr 1 font="largeTitle" id="value"
+node[5] text locals=0 children=[] text="\u{2212}" lineLimit=1
+node[6] button locals=0 children=[5] onTap=action 0 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" id="minus"
+node[7] text locals=0 children=[] text="+" lineLimit=1
+node[8] button locals=0 children=[7] onTap=action 1 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" id="plus"
+node[9] spacer locals=0 children=[] 
+node[10] text locals=0 children=[] text="Share" lineLimit=1
+node[11] button locals=0 children=[10] onTap=action 2 fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" opacity=expr 5 id="share" disabled=expr 6
+node[12] hstack locals=0 children=[6 8 9 11] spacing=8
+node[13] vstack locals=0 children=[3 4 12] spacing=12 align="leading" padding=16 background="surface"
+function[0] "host.share"
+meta {"height": 180 "width": 320}
+half 0: 1:7 unterminated string
+drop 0: ok b1f9f7bb5918ee83
+half 1: 2:1 unknown view meta
+drop 1: ok e27e543423aeef70
+half 2: 3:1 unknown view meta
+drop 2: ok 11bf537fd7cdceab
+half 3: 4:1 unknown view impor
+drop 3: 18:37 unknown mutation .share(): host takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)
+half 4: 5:8 expected '='
+drop 4: 13:13 unknown name count
+half 5: 6:8 expected '='
+drop 5: 11:22 unknown name step
+half 6: 0:0 no views
+drop 6: ok 36ef29b4ad405cf5
+half 7: 8:22 expected ',' or ')'
+drop 7: 20:1 expected identifier
+half 8: 9:7 unexpected end of file, expected '}'
+drop 8: 20:1 expected identifier
+half 9: 10:14 unterminated string
+drop 9: ok 6899a2ae3b437c8d
+half 10: 11:9 unexpected end of file, expected '}'
+drop 10: ok 463843add891ec02
+half 11: 12:29 unexpected end of file, expected '}'
+drop 11: ok fe3a911b575da92
+half 12: 13:3 unexpected end of file, expected '}'
+drop 12: 21:1 unexpected end of file, expected '}'
+half 13: 14:26 unexpected end of file, expected '}'
+drop 13: ok db98757eef274280
+half 14: 15:13 expected ',' or ')'
+drop 14: 20:1 expected identifier
+half 15: 16:25 expected an assignment
+drop 15: ok 44061ae8b0ede787
+half 16: 17:25 expected an assignment
+drop 16: ok 435f35c22859636f
+half 17: 18:9 unexpected end of file, expected '}'
+drop 17: ok 2cfce18fe92a514a
+half 18: 19:38 unterminated string
+drop 18: ok 4c81584a18c88a07
+half 19: 20:3 unexpected end of file, expected '}'
+drop 19: 21:1 unexpected end of file, expected '}'
+half 20: 21:15 unknown modifier .bac
+drop 20: 21:1 unexpected end of file, expected '}'
+half 21: ok 36ef29b4ad405cf5
+drop 21: ok 36ef29b4ad405cf5

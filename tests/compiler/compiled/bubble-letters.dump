@@ -1,0 +1,94 @@
+title "Bubble letters"
+root 11
+state[0] "messages" [{"id": "m1" "out": false "t": "Hey! Did you see the new Loom letters?"} {"id": "m2" "out": true "t": "Hover a bubble and its letters jump \u{1f389}"} {"id": "m3" "out": false "t": "Kerning, ligatures (fi, ffl), emoji \u{1f44d}\u{1f3fd} and \u{5e9}\u{5dc}\u{5d5}\u{5dd} stay whole"} {"id": "m4" "out": true "t": "They spin, fall back on springs and land exactly where the text was."}]
+state[1] "jumps" 0
+expr[0] deps=[0] fields=[] slot 0
+expr[1] deps=[] fields=[] local 0; field "id"
+expr[2] deps=[] fields=[] local 0; field "out"
+expr[3] deps=[] fields=[] local 0; field "t"
+expr[4] deps=[] fields=[] local 0; field "out"; jumpIfFalse 5; push "#ffffff"; jump 6; push "#000000"
+expr[5] deps=[] fields=[] local 0; field "out"; jumpIfFalse 5; push "#3a8ef6"; jump 6; push "#ffffff"
+expr[6] deps=[] fields=[] local 2
+expr[7] deps=[] fields=[] local 0; field "out"; not
+expr[8] deps=[1] fields=[] push "settled "; slot 1; push " times"; concat 3
+expr[9] deps=[1] fields=[] slot 1; push 1; add
+action[0] [(if 6 [(host 0 [1])] [])]
+action[1] [(set 1 9)]
+node[0] spacer locals=0 children=[] 
+node[1] group locals=0 children=[0] 
+node[2] conditional locals=0 children=[1] condition=expr 2
+node[3] text locals=0 children=[] text=expr 3 fontSize=15 foreground=expr 4 lineLimit=4 paddingH=12 paddingV=8 body={"letters": true "type": "dynamic"} id=expr 1 background=expr 5 cornerRadius=18 maxWidth=260 onHover=action 0
+node[4] spacer locals=0 children=[] 
+node[5] group locals=0 children=[4] 
+node[6] conditional locals=0 children=[5] condition=expr 7
+node[7] hstack locals=0 children=[2 3 6] 
+node[8] forEach locals=0 children=[7] items=expr 0 key=expr 1
+node[9] text locals=0 children=[] text=expr 8 fontSize=11 foreground="#8e8e93" paddingTop=6
+node[10] vstack locals=0 children=[8 9] spacing=8 padding=16
+node[11] zstack locals=0 children=[10] physics={"bounds": false "gravity": [0 1500]} align="topLeading" width=380 height=420 background="#dfe7ee"
+function[0] "p2d.jump"
+handler "settle" 0 1
+meta {}
+warning 11:9 This for loop builds every row at once and its collection has no compile-time bound. Use a List in a ScrollView (or HList, LazyGrid) for long data, or bound it with slice(messages, 0, 50) using the largest count the design allows, not the length of your mock data
+half 0: 1:7 unterminated string
+drop 0: ok df551de1f66cf873
+half 1: 2:1 unknown view impor
+drop 1: 20:54 unknown mutation .jump(): p2d takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)
+half 2: 0:0 no views
+drop 2: ok 2aac3b16d06382e6
+half 3: 4:180 unterminated string
+drop 3: 10:18 unknown name messages
+half 4: 5:8 expected '='
+drop 4: 24:25 unknown name jumps
+half 5: 0:0 no views
+drop 5: ok 2aac3b16d06382e6
+half 6: 7:14 unexpected end of file in action
+drop 6: ok 6ea03538740edaa3
+half 7: 0:0 no views
+drop 7: ok 2aac3b16d06382e6
+half 8: 9:23 expected ',' or ']'
+drop 8: 27:1 expected identifier
+half 9: 10:13 expected ',' or ')'
+drop 9: 27:1 expected identifier
+half 10: 11:19 expected '{'
+drop 10: 27:1 expected identifier
+half 11: 12:11 unexpected end of file, expected '}'
+drop 11: 27:1 expected identifier
+half 12: 13:19 expected an expression
+drop 12: ok 2f326e076fbb48ba
+half 13: 14:46 unexpected end of file, expected '}'
+drop 13: 14:21 expected identifier
+half 14: 15:21 unexpected end of file, expected '}'
+drop 14: ok 45d3489964b94f84
+half 15: 16:16 unexpected end of file, expected '}'
+drop 15: ok 52e6b95972bfa78
+half 16: 17:15 unexpected end of file, expected '}'
+drop 16: ok d3c0e3ab03d29bf1
+half 17: 18:32 unexpected end of file, expected '}'
+drop 17: ok 2237b1876bbe4aa5
+half 18: 19:19 unexpected end of file, expected '}'
+drop 18: ok 8ff7677da44bb05c
+half 19: 20:21 unexpected end of file, expected '}'
+drop 19: ok c8b5c7e1fa9e5c3c
+half 20: 21:32 unexpected end of file in action
+drop 20: ok 5a89f82e9658940c
+half 21: 22:20 expected an expression
+drop 21: ok 84fc562d09c5c350
+half 22: 23:7 unexpected end of file, expected '}'
+drop 22: 30:1 unexpected end of file, expected '}'
+half 23: 24:5 unexpected end of file, expected '}'
+drop 23: 30:1 unexpected end of file, expected '}'
+half 24: 25:44 unexpected end of file, expected '}'
+drop 24: ok bb7fa452a24c3318
+half 25: 26:3 unexpected end of file, expected '}'
+drop 25: 30:1 unexpected end of file, expected '}'
+half 26: 27:9 unexpected end of file, expected '}'
+drop 26: ok 1e3ddc1e86e0dcee
+half 27: 28:1 unexpected end of file, expected '}'
+drop 27: 30:1 unexpected end of file, expected '}'
+half 28: 29:16 expected ',' or ')'
+drop 28: ok be739db9a10388eb
+half 29: ok 600921fb3ab793b0
+drop 29: ok bf11f5fb41083841
+half 30: ok dc3c31a86c510c99
+drop 30: ok dc3c31a86c510c99

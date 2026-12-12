@@ -1,0 +1,215 @@
+error 0:0 no views
+half 0: 1:10 unknown view fro
+drop 0: 11:61 add `import v` to use v.clamp1
+half 1: 0:0 no views
+drop 1: 0:0 no views
+half 2: 3:127 expected an expression
+drop 2: 0:0 no views
+half 3: 4:124 unterminated string
+drop 3: 0:0 no views
+half 4: 5:131 expected an expression
+drop 4: 0:0 no views
+half 5: 6:63 unterminated string
+drop 5: 0:0 no views
+half 6: 7:56 unterminated string
+drop 6: 0:0 no views
+half 7: 0:0 no views
+drop 7: 0:0 no views
+half 8: 9:36 expected an expression
+drop 8: 0:0 no views
+half 9: 10:122 expected an expression
+drop 9: 0:0 no views
+half 10: 0:0 no views
+drop 10: 0:0 no views
+half 11: 12:89 expected ',' or ']'
+drop 11: 0:0 no views
+half 12: 0:0 no views
+drop 12: 0:0 no views
+half 13: 14:152 expected an expression
+drop 13: 0:0 no views
+half 14: 0:0 no views
+drop 14: 0:0 no views
+half 15: 16:50 expected ':'
+drop 15: 50:115 unknown function stallSpeed
+half 16: 0:0 no views
+drop 16: 0:0 no views
+half 17: 18:1 unknown view func
+drop 17: 20:17 expected identifier
+half 18: 19:18 unexpected end of file in action
+drop 18: 20:12 unknown name over
+half 19: 20:30 expected an expression
+drop 19: 20:23 unknown name peak
+half 20: 21:40 expected ',' or ')'
+drop 20: 49:26 liftCoefficient is an action function; call it inside an action
+half 21: 22:1 unexpected end of file in action
+drop 21: 23:6 expected an assignment
+half 22: 0:0 no views
+drop 22: 0:0 no views
+half 23: 24:23 expected ',' or ')'
+drop 23: 29:1 expected identifier
+half 24: 25:21 expected identifier
+drop 24: 25:24 unknown name liftDir
+half 25: 26:32 expected an expression
+drop 25: 28:24 unknown name lift
+half 26: 27:42 expected ',' or ')'
+drop 26: 28:30 unknown name drag
+half 27: 28:23 unexpected end of file in action
+drop 27: 28:37 unknown name side
+half 28: 29:21 expected ',' or ')'
+drop 28: 57:58 wingAccel is an action function; call it inside an action
+half 29: 30:1 unexpected end of file in action
+drop 29: 31:6 expected an assignment
+half 30: 0:0 no views
+drop 30: 0:0 no views
+half 31: 32:32 expected ',' or ')'
+drop 31: 40:18 unknown function grounded
+half 32: 0:0 no views
+drop 32: 0:0 no views
+half 33: 34:27 expected ',' or ')'
+drop 33: 74:12 expected identifier
+half 34: 35:18 unexpected end of file in action
+drop 34: 42:16 unknown name rotor
+half 35: 36:9 expected an assignment
+drop 35: 45:56 unknown name f
+half 36: 37:9 expected an assignment
+drop 36: 45:32 unknown name u
+half 37: 38:9 expected an assignment
+drop 37: 46:23 unknown name r
+half 38: 39:19 unexpected end of file in action
+drop 38: 39:23 unknown name va
+half 39: 40:9 expected an assignment
+drop 39: 50:67 unknown name speed
+half 40: 41:18 expected an expression
+drop 40: 43:18 unknown name ground
+half 41: 42:9 expected an assignment
+drop 41: 43:41 unknown name groundSpeed
+half 42: 43:50 expected ')'
+drop 42: 43:87 unknown name lift
+half 43: 44:46 expected ')'
+drop 43: 50:30 unknown name landed
+half 44: 45:23 unexpected end of file in action
+drop 44: 74:34 unknown name takeoff
+half 45: 46:30 expected ',' or ')'
+drop 45: 49:47 unknown name aoa
+half 46: 47:17 unexpected end of file in action
+drop 46: 64:116 unknown name bank
+half 47: 48:9 expected an assignment
+drop 47: 65:120 unknown name pitch
+half 48: 49:19 expected an expression
+drop 48: 74:135 unknown name heading
+half 49: 50:26 expected an expression
+drop 49: 57:86 unknown name cl
+half 50: 51:71 unexpected end of file in action
+drop 50: 62:81 unknown name stalled
+half 51: 52:36 unexpected end of file in action
+drop 51: 53:54 unknown name hover
+half 52: 53:23 unexpected end of file in action
+drop 52: 60:45 unknown name hv
+half 53: 54:50 unexpected character '&'
+drop 53: 55:83 unknown name flapping
+half 54: 55:27 unexpected end of file in action
+drop 54: 55:94 unknown name stroke
+half 55: 56:51 expected an expression
+drop 55: 57:98 unknown name flapAcc
+half 56: 57:50 expected an expression
+drop 56: 57:108 unknown name engine
+half 57: 58:58 expected an expression
+drop 57: 60:145 unknown name wing
+half 58: 59:31 unexpected end of file in action
+drop 58: 59:141 unknown name hold
+half 59: 60:76 expected an expression
+drop 59: 60:133 unknown name rotorAcc
+half 60: 61:75 expected ',' or ')'
+drop 60: 76:30 unknown name accel
+half 61: 62:49 expected ':'
+drop 61: 64:108 unknown name tBank
+half 62: 63:64 expected ':'
+drop 62: 65:111 unknown name tPitch
+half 63: 64:19 unexpected end of file in action
+drop 63: 64:124 unknown name k
+half 64: 65:100 expected ',' or ')'
+drop 64: 70:39 unknown name rollW
+half 65: 66:118 expected ')'
+drop 65: 70:58 unknown name pitchW
+half 66: 67:55 unexpected end of file in action
+drop 66: 69:70 unknown name turn
+half 67: 68:47 expected an expression
+drop 67: 69:78 unknown name slip
+half 68: 69:61 expected ':'
+drop 68: 69:85 unknown name face
+half 69: 70:45 expected ')'
+drop 69: 70:107 unknown name yawW
+half 70: 71:75 expected ',' or ')'
+drop 70: 76:54 unknown name spin
+half 71: 72:33 expected ',' or ')'
+drop 71: 76:89 unknown name up
+half 72: 73:62 expected ':'
+drop 72: 75:22 unknown name phase
+half 73: 74:69 unterminated string
+drop 73: 76:123 unknown name state
+half 74: 75:63 unterminated string
+drop 74: 75:20 expected '}'
+half 75: 76:52 expected ',' or ')'
+drop 75: 0:0 no views
+half 76: 77:60 unterminated string
+drop 76: 77:1 expected an expression
+half 77: 78:1 unexpected end of file in action
+drop 77: 79:6 expected an assignment
+half 78: 0:0 no views
+drop 78: 0:0 no views
+half 79: 80:71 expected ',' or ']'
+drop 79: 0:0 no views
+half 80: 0:0 no views
+drop 80: 0:0 no views
+half 81: 82:27 unknown name v
+drop 81: 0:0 no views
+half 82: 0:0 no views
+drop 82: 0:0 no views
+half 83: 84:25 expected ',' or ')'
+drop 83: 103:9 expected identifier
+half 84: 85:18 unexpected end of file in action
+drop 84: 102:12 unknown name rotor
+half 85: 86:20 expected an expression
+drop 85: 86:27 unknown name to
+half 86: 87:16 expected identifier
+drop 86: 92:28 unknown name dh
+half 87: 88:41 expected an expression
+drop 87: 88:52 unknown name away
+half 88: 89:29 expected ',' or ')'
+drop 88: 90:34 unknown name desired
+half 89: 90:20 unexpected end of file in action
+drop 89: 90:29 unknown name fwd
+half 90: 91:27 unexpected end of file in action
+drop 90: 103:122 unknown name err
+half 91: 92:17 expected an expression
+drop 91: 98:78 unknown name speed
+half 92: 93:17 expected an expression
+drop 92: 97:37 unknown name close
+half 93: 94:9 expected an assignment
+drop 93: 99:29 unknown name dist
+half 94: 95:28 expected an expression
+drop 94: 104:225 unknown name hover
+half 95: 96:37 expected an expression
+drop 95: 96:18 unknown name aim
+half 96: 97:19 unexpected end of file in action
+drop 96: 97:64 unknown name height
+half 97: 98:56 expected ',' or ')'
+drop 97: 104:21 unknown name pitch
+half 98: 99:68 expected ':'
+drop 98: 104:166 unknown name flap
+half 99: 100:33 expected ':'
+drop 99: 103:211 unknown name arrived
+half 100: 101:22 unexpected end of file in action
+drop 100: 103:40 unknown name fwdAxis
+half 101: 102:22 unexpected end of file in action
+drop 101: 103:85 unknown name rightAxis
+half 102: 103:9 expected an assignment
+drop 102: 0:0 no views
+half 103: 104:118 expected ',' or ']'
+drop 103: 104:9 expected identifier
+half 104: 105:149 expected ')'
+drop 104: 105:1 expected ':'
+half 105: 106:1 unexpected end of file in action
+drop 105: 106:1 unexpected end of file in action
+half 106: 0:0 no views
+drop 106: 0:0 no views

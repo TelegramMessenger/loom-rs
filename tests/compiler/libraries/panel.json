@@ -1,0 +1,42 @@
+{
+  "name": "panel",
+  "summary": "Declared from what the prototype's pages call.",
+  "functions": [
+    {
+      "name": "panel.rows",
+      "parameters": [
+        "sections",
+        "columns",
+        "cellHeight",
+        "headerHeight",
+        "top"
+      ],
+      "optional": 0,
+      "kind": "pure",
+      "access": "app",
+      "summary": ""
+    },
+    {
+      "name": "panel.choose",
+      "parameters": [
+        "media",
+        "section"
+      ],
+      "optional": 1,
+      "kind": "action",
+      "access": "app",
+      "summary": ""
+    },
+    {
+      "name": "panel.menu",
+      "parameters": [
+        "media",
+        "section"
+      ],
+      "optional": 1,
+      "kind": "action",
+      "access": "app",
+      "summary": ""
+    }
+  ]
+}

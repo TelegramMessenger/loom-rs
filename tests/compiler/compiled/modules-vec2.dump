@@ -1,0 +1,73 @@
+error 8:6 func len has the name of a built-in function
+half 0: 1:22 expected ']'
+drop 0: 7:6 func len has the name of a built-in function
+half 1: 2:22 expected ']'
+drop 1: 7:6 func len has the name of a built-in function
+half 2: 3:20 expected an expression
+drop 2: 7:6 func len has the name of a built-in function
+half 3: 4:28 expected ',' or ']'
+drop 3: 7:6 func len has the name of a built-in function
+half 4: 0:0 no views
+drop 4: 7:6 func len has the name of a built-in function
+half 5: 6:23 expected ']'
+drop 5: 7:6 func len has the name of a built-in function
+half 6: 0:0 no views
+drop 6: 7:6 func len has the name of a built-in function
+half 7: 8:23 expected ']'
+drop 7: 0:0 no views
+half 8: 9:17 expected '='
+drop 8: 8:6 func len has the name of a built-in function
+half 9: 8:6 func len has the name of a built-in function
+drop 9: 11:14 expected identifier
+half 10: 11:9 expected an assignment
+drop 10: 8:6 func len has the name of a built-in function
+half 11: 12:28 expected an expression
+drop 11: 8:6 func len has the name of a built-in function
+half 12: 13:1 unexpected end of file in action
+drop 12: 13:6 expected an assignment
+half 13: 14:15 expected an expression
+drop 13: 8:6 func len has the name of a built-in function
+half 14: 15:17 expected an expression
+drop 14: 8:6 func len has the name of a built-in function
+half 15: 16:38 expected an expression
+drop 15: 8:6 func len has the name of a built-in function
+half 16: 17:52 expected an expression
+drop 16: 8:6 func len has the name of a built-in function
+half 17: 18:37 expected an expression
+drop 17: 8:6 func len has the name of a built-in function
+half 18: 19:28 expected an expression
+drop 18: 8:6 func len has the name of a built-in function
+half 19: 8:6 func len has the name of a built-in function
+drop 19: 21:14 expected identifier
+half 20: 21:9 expected an assignment
+drop 20: 8:6 func len has the name of a built-in function
+half 21: 22:20 expected an expression
+drop 21: 8:6 func len has the name of a built-in function
+half 22: 23:1 unexpected end of file in action
+drop 22: 23:6 expected an assignment
+half 23: 8:6 func len has the name of a built-in function
+drop 23: 8:6 func len has the name of a built-in function
+half 24: 25:15 expected ',' or ')'
+drop 24: 26:20 expected identifier
+half 25: 26:9 expected an assignment
+drop 25: 8:6 func len has the name of a built-in function
+half 26: 27:22 expected an expression
+drop 26: 8:6 func len has the name of a built-in function
+half 27: 28:1 unexpected end of file in action
+drop 27: 28:6 expected an assignment
+half 28: 29:48 expected ']'
+drop 28: 8:6 func len has the name of a built-in function
+half 29: 30:52 expected ']'
+drop 29: 8:6 func len has the name of a built-in function
+half 30: 8:6 func len has the name of a built-in function
+drop 30: 33:15 expected identifier
+half 31: 32:26 unexpected end of file in action
+drop 31: 8:6 func len has the name of a built-in function
+half 32: 33:26 unexpected end of file in action
+drop 32: 8:6 func len has the name of a built-in function
+half 33: 34:24 unexpected end of file in action
+drop 33: 8:6 func len has the name of a built-in function
+half 34: 35:1 unexpected end of file in action
+drop 34: 35:1 unexpected end of file in action
+half 35: 8:6 func len has the name of a built-in function
+drop 35: 8:6 func len has the name of a built-in function

@@ -1,0 +1,10 @@
+{
+  "name": "finder",
+  "summary": "Message Finder presentation and navigation.",
+  "functions": [
+    {"name": "finder.avatarColor", "parameters": ["peer"], "optional": 0, "kind": "pure", "access": "app", "summary": "Placeholder color for a sender."},
+    {"name": "finder.initials", "parameters": ["title", "kind"], "optional": 0, "kind": "pure", "access": "app", "summary": "Initials for a sender."},
+    {"name": "finder.time", "parameters": ["timestamp"], "optional": 0, "kind": "pure", "access": "app", "summary": "Time of day in the current locale."},
+    {"name": "finder.open", "parameters": ["messageId", "threadId"], "optional": 0, "kind": "action", "access": "app", "summary": "Show the message in its chat."}
+  ]
+}

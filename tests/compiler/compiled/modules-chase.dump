@@ -1,0 +1,57 @@
+error 0:0 no views
+half 0: 1:10 unknown view fro
+drop 0: 8:16 add `import v` to use v.add
+half 1: 0:0 no views
+drop 1: 0:0 no views
+half 2: 3:77 unterminated string
+drop 2: 0:0 no views
+half 3: 0:0 no views
+drop 3: 0:0 no views
+half 4: 5:52 expected an expression
+drop 4: 0:0 no views
+half 5: 0:0 no views
+drop 5: 0:0 no views
+half 6: 7:14 expected ',' or ')'
+drop 6: 9:12 expected identifier
+half 7: 8:21 unexpected end of file in action
+drop 7: 8:30 unknown name a
+half 8: 9:48 expected ',' or ']'
+drop 8: 9:35 unknown name want
+half 9: 10:82 expected an expression
+drop 9: 17:21 orbit is an action function; call it inside an action
+half 10: 11:1 unexpected end of file in action
+drop 10: 12:6 expected an assignment
+half 11: 0:0 no views
+drop 11: 0:0 no views
+half 12: 13:30 expected identifier
+drop 12: 17:19 expected identifier
+half 13: 14:23 unexpected end of file in action
+drop 13: 14:15 unknown name moving
+half 14: 15:37 expected ',' or ')'
+drop 14: 15:32 unknown name dir
+half 15: 16:36 expected an expression
+drop 15: 17:67 unknown name want
+half 16: 17:25 expected an expression
+drop 16: 17:111 unknown name look
+half 17: 18:127 expected an expression
+drop 17: 0:0 no views
+half 18: 19:1 unexpected end of file in action
+drop 18: 20:6 expected an assignment
+half 19: 0:0 no views
+drop 19: 0:0 no views
+half 20: 21:97 expected an expression
+drop 20: 0:0 no views
+half 21: 0:0 no views
+drop 21: 0:0 no views
+half 22: 23:1 unknown view func
+drop 22: 26:1 expected identifier
+half 23: 24:21 expected ',' or ')'
+drop 23: 24:28 unknown name d
+half 24: 25:21 expected ',' or ')'
+drop 24: 25:52 unknown name r
+half 25: 26:34 expected an expression
+drop 25: 0:0 no views
+half 26: 27:1 unexpected end of file in action
+drop 26: 27:1 unexpected end of file in action
+half 27: 0:0 no views
+drop 27: 0:0 no views
