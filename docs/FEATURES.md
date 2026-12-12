@@ -36,6 +36,7 @@ Why a feature is left out:
 | `async`, `await`, `all`, `race`, `try`, `catch` and `exclusive` | Stage 2 | The prototype refuses them. |
 | Generic functions, enum payloads and `match` | Stage 2 | The prototype refuses them. |
 | Page tests: `*.test.loom` and `*.mock.loom` | Stage 2 |  |
+| Trust levels other than `app`: `user` and `untrusted` | Left out | Both apps run only their own pages. |
 | `shader` | Left out | Metal. |
 | `voxels`, `pixels`, `tilemap`, `spritesheet` | Left out | Game assets. |
 
@@ -186,7 +187,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Functions | Status | Notes |
 | --- | --- | --- |
-| Every built-in function, with its other names: `count` (`len`), `str` (`string`), `upper`, `lower`, `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed`, `clamp`, `contains`, `join`, `l10n` (`tr`), `l10nPlural`, `plural`, `range`, `first`, `last`, `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice`, `filterEq` (`where`), `keys`, `trim`, `isEmpty`, `hex`, `compact`, `utf16` (`length`), `color` (`colour`), `hsl` (`hsla`), `substring` (`substr`), `padStart`, `padEnd`, `sin`, `cos`, `tan`, `atan2`, `pow`, `sqrt`, `random`, `unique`, `zip`, `chunk`, `split`, `replace`, `startsWith`, `endsWith`, `format`, `mergeRecord`, `parseInt`, `parseDouble`, `removeAt`, `indexOf`, `regexMatches`, `regexExtract`, `regexFindAll`, `sha256`, `uuid`, `base64`, `base64Decode`, `formatNumber`, `formatCurrency`, `formatDate`, `relativeDate`, `formatFileSize`, `formatDuration`, `jsonParse`, `jsonEncode`, `jsonDecode`, `dateParse`, `dateFormat`, `dateDayRange`, `cubicBezier` | Stage 2 | The prototype has all but `cubicBezier`. |
+| Every built-in function, with its other names: `count` (`len`), `str` (`string`), `upper`, `lower`, `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed`, `clamp`, `contains`, `join`, `l10n` (`tr`), `l10nPlural`, `plural`, `range`, `first`, `last`, `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice`, `filterEq` (`where`), `keys`, `trim`, `isEmpty`, `hex`, `compact`, `utf16` (`length`), `color` (`colour`), `hsl` (`hsla`), `substring` (`substr`), `padStart`, `padEnd`, `sin`, `cos`, `tan`, `atan2`, `pow`, `sqrt`, `random`, `unique`, `zip`, `chunk`, `split`, `replace`, `startsWith`, `endsWith`, `format`, `mergeRecord`, `parseInt`, `parseDouble`, `removeAt`, `indexOf`, `regexMatches`, `regexExtract`, `regexFindAll`, `sha256`, `uuid`, `base64`, `base64Decode`, `formatNumber`, `formatCurrency`, `formatDate`, `relativeDate`, `formatFileSize`, `formatDuration`, `jsonParse`, `jsonEncode`, `jsonDecode`, `dateParse`, `dateFormat`, `dateDayRange`, `cubicBezier` | Stage 2 | The prototype refuses `cubicBezier`, the regular expressions, JSON, dates, `sha256`, `uuid`, `base64`, `base64Decode` and the `format…` functions. |
 | The functions that take a lambda: `map`, `filter`, `sortBy`, `any`, `all`, `find` (`first`), `findIndex`, `minBy`, `maxBy`, `reduce`, `groupBy` | Stage 2 | The prototype has `map`, `filter`, `sortBy`, `any`, `all` and `find`. |
 
 ### Loom's libraries
