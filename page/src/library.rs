@@ -92,6 +92,10 @@ impl Host for Environment {
     fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)> {
         self.app.measure(look, max_width, max_height)
     }
+
+    fn text_at(&mut self, text: &Text, max_width: f64, size: (f64, f64), point: (f64, f64)) -> Option<u32> {
+        self.app.text_at(text, max_width, size, point)
+    }
 }
 
 const FIRST_DATE: f64 = -62_135_596_800.0;

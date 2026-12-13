@@ -485,13 +485,30 @@ pub unsafe extern "C" fn loom_view_scrolled(view: *mut LoomView, scroll: LoomId,
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_changed(
-    _view: *mut LoomView,
-    _item: LoomId,
-    _value: *const LoomValue,
-    _done: bool,
+pub unsafe extern "C" fn loom_view_changed(
+    view: *mut LoomView,
+    item: LoomId,
+    value: *const LoomValue,
+    done: bool,
 ) -> LoomStatus {
-    fail(NOT_YET)
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let Some(value) = (unsafe { view::from_app(value) }) else {
+        return fail("the value is too big, too deep or not UTF-8");
+    };
+    let quiet = !handle.needs_update();
+    if let Err(why) = handle.changed(item, value, done) {
+        return fail(why);
+    }
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]

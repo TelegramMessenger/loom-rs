@@ -2,7 +2,7 @@ use core::ptr;
 
 use loom_page::drawing::{
     Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit, GradientKind, Kind,
-    LineEnd, LineJoin, Look, Text, Truncation,
+    LineEnd, LineJoin, Look, SwipeAction, Text, Truncation,
 };
 use loom_page::layout::{Layout, Rect};
 use loom_page::look::Font;
@@ -45,6 +45,7 @@ struct Stored {
     shadow: LoomShadow,
     matrix: [f64; 16],
     sticky: Option<LoomSticky>,
+    swipe: Option<(LoomSwipe, Vec<LoomSwipeAction>)>,
     parts: Parts,
 }
 
@@ -218,9 +219,36 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
         shadow: LoomShadow { color: 0, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 },
         matrix: [0.0; 16],
         sticky: None,
+        swipe: None,
         parts: parts(&look, width, height),
         look,
     });
+    if let Some(w) = &stored.look.swipe {
+        let action = |a: &SwipeAction| LoomSwipeAction {
+            id: string(&a.id),
+            title: string(&a.title),
+            icon: string(&a.icon),
+            color: a.color,
+            icon_color: a.icon_color,
+            text_color: a.text_color,
+            destructive: a.destructive,
+            fill: a.fill,
+        };
+        let actions: Vec<LoomSwipeAction> = w.leading.iter().chain(&w.trailing).map(action).collect();
+        let swipe = LoomSwipe {
+            leading: actions.as_ptr(),
+            leading_count: w.leading.len(),
+            trailing: actions[w.leading.len()..].as_ptr(),
+            trailing_count: w.trailing.len(),
+            edge: w.edge,
+            trailing_inset: w.trailing_inset,
+            pills: w.pills,
+            surface: w.surface,
+            surface_radius: w.surface_radius,
+            surface_inset: w.surface_inset,
+        };
+        stored.swipe = Some((swipe, actions));
+    }
     let s = &mut *stored;
     match &mut s.parts {
         Parts::Text(text, runs) => text.runs = runs.as_ptr(),
@@ -319,6 +347,7 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect) -> LoomItem {
         name: string(&look.name),
         style: stored.style.as_ref().map_or(ptr::null(), |s| s),
         sticky: stored.sticky.as_ref().map_or(ptr::null(), |s| s),
+        swipe: stored.swipe.as_ref().map_or(ptr::null(), |s| &s.0),
         animations: ptr::null(),
         animation_count: 0,
         as_,

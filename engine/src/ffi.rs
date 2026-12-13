@@ -402,6 +402,34 @@ pub struct LoomSticky {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct LoomSwipeAction {
+    pub id: LoomString,
+    pub title: LoomString,
+    pub icon: LoomString,
+    pub color: LoomColor,
+    pub icon_color: LoomColor,
+    pub text_color: LoomColor,
+    pub destructive: bool,
+    pub fill: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomSwipe {
+    pub leading: *const LoomSwipeAction,
+    pub leading_count: usize,
+    pub trailing: *const LoomSwipeAction,
+    pub trailing_count: usize,
+    pub edge: f64,
+    pub trailing_inset: f64,
+    pub pills: bool,
+    pub surface: LoomColor,
+    pub surface_radius: f64,
+    pub surface_inset: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct LoomVector {
     pub x: f64,
     pub y: f64,
@@ -505,6 +533,7 @@ pub struct LoomItem {
     pub name: LoomString,
     pub style: *const LoomStyle,
     pub sticky: *const LoomSticky,
+    pub swipe: *const LoomSwipe,
     pub animations: *const LoomAnimation,
     pub animation_count: usize,
     pub as_: LoomItemAs,

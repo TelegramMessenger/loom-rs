@@ -258,6 +258,17 @@ impl Host for AppHost {
         drawn::measure(look, max_width, max_height, |what| unsafe { ask(context, what, &mut size) })
             .then_some((size.x, size.y))
     }
+
+    fn text_at(&mut self, text: &Text, max_width: f64, size: (f64, f64), point: (f64, f64)) -> Option<u32> {
+        let ask = self.app.text_at?;
+        let mut runs = mem::take(&mut self.runs);
+        let text = drawn::text(text, max_width, &mut runs);
+        let size = LoomPoint { x: size.0, y: size.1 };
+        let point = LoomPoint { x: point.0, y: point.1 };
+        let run = unsafe { ask(self.app.context, &text, size, point) };
+        self.runs = runs;
+        (run != LOOM_NO_INDEX).then_some(run)
+    }
 }
 
 pub struct Handle {
@@ -498,6 +509,10 @@ impl Handle {
         };
         let r = self.view.pointer(&p);
         LoomPointerResult { flags: r.flags, item: r.item, scroll: r.scroll }
+    }
+
+    pub fn changed(&mut self, item: LoomId, value: Value, done: bool) -> Result<(), &'static str> {
+        self.view.changed(item, value, done)
     }
 
     pub fn item_at(&mut self, x: f64, y: f64) -> LoomId {

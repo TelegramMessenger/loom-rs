@@ -349,6 +349,29 @@ typedef struct LoomSticky {
     double limit;
 } LoomSticky;
 
+// A row's swipe actions. The app draws them behind the row and runs the swipe, and says which action ran with
+// loom_view_changed on the row, its id as a string.
+typedef struct LoomSwipeAction {
+    LoomString id;
+    LoomString title;
+    LoomString icon; // an image the app knows by name; empty to show the title alone
+    LoomColor color, icon_color, text_color; // 0 for the app's own
+    bool destructive; // the edge action, which stays apart from the others
+    bool fill; // slides the row out, for an action that removes it
+} LoomSwipeAction;
+
+typedef struct LoomSwipe {
+    const LoomSwipeAction* leading; // the first is the one a full swipe runs
+    size_t leading_count;
+    const LoomSwipeAction* trailing; // the last is the one a full swipe runs
+    size_t trailing_count;
+    double edge; // a swipe starts only this close to either side; 0 for anywhere
+    double trailing_inset; // the actions stop this short of the trailing side
+    bool pills; // every action as wide as the widest title
+    LoomColor surface; // behind the sliding row; 0 for none
+    double surface_radius, surface_inset;
+} LoomSwipe;
+
 typedef struct LoomVector {
     double x, y, z;
 } LoomVector;
@@ -423,6 +446,7 @@ typedef struct LoomItem {
     LoomString name; // the id the page gives it; empty for none
     const LoomStyle* style; // null when there is nothing to it
     const LoomSticky* sticky;
+    const LoomSwipe* swipe;
     const LoomAnimation* animations;
     size_t animation_count;
     union { // by kind
@@ -442,7 +466,7 @@ enum {
     LOOM_CHANGE_ADDED = 1, // everything about it
     LOOM_CHANGE_FRAME = 2,
     LOOM_CHANGE_STYLE = 4, // and `sticky`
-    LOOM_CHANGE_CONTENT = 8, // `as` and `flags`
+    LOOM_CHANGE_CONTENT = 8, // `as`, `flags` and `swipe`
     LOOM_CHANGE_ANIMATIONS = 16,
     LOOM_CHANGE_CHILDREN = 32 // which items are directly inside it, or their order
 };
@@ -681,7 +705,7 @@ LoomStatus loom_view_update(LoomView* view, double now, const LoomUpdate** updat
 typedef uint32_t LoomEventKind;
 enum {
     LOOM_EVENT_CALL,   // the page calls one of the app's functions; unless `call` is 0, it waits for loom_view_answer
-    LOOM_EVENT_NAMED,  // the page reports something
+    LOOM_EVENT_NAMED,  // the page reports something; "link" with its URL is a link the page leaves to the app
     LOOM_EVENT_SCROLL, // a list should scroll
     LOOM_EVENT_FOCUS,  // one of the app's own controls should have the keyboard, or the app itself when `item` is 0
     LOOM_EVENT_CANCEL, // the page stopped waiting for `call`, so the app can stop what it started
@@ -803,7 +827,8 @@ LoomStatus loom_view_focus(LoomView* view, LoomFocus focus, LoomId item);
 
 // Where the app has a list now, and where it will come to rest.
 LoomStatus loom_view_scrolled(LoomView* view, LoomId scroll, double at, double rest);
-// The user changed a control or a field that the app draws.
+// The user changed a control or a field that the app draws, or ran one of a row's swipe actions, by its id. `done` is
+// Return in a field.
 LoomStatus loom_view_changed(LoomView* view, LoomId item, const LoomValue* value, bool done);
 
 typedef uint32_t LoomSpokenAction;

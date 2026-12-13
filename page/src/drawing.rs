@@ -193,6 +193,7 @@ pub struct Run {
     pub font: Font,
     pub color: u32,
     pub flags: u32,
+    pub link: Rc<str>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -288,12 +289,37 @@ pub enum Content {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct SwipeAction {
+    pub id: Rc<str>,
+    pub title: Rc<str>,
+    pub icon: Rc<str>,
+    pub color: u32,
+    pub icon_color: u32,
+    pub text_color: u32,
+    pub destructive: bool,
+    pub fill: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Swipe {
+    pub leading: Vec<SwipeAction>,
+    pub trailing: Vec<SwipeAction>,
+    pub edge: f64,
+    pub trailing_inset: f64,
+    pub pills: bool,
+    pub surface: u32,
+    pub surface_radius: f64,
+    pub surface_inset: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub kind: Kind,
     pub flags: u32,
     pub name: Rc<str>,
     pub style: Option<Box<Style>>,
     pub content: Content,
+    pub swipe: Option<Box<Swipe>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -621,6 +647,43 @@ impl Describer<'_> {
         s
     }
 
+    fn swipe(&self) -> Option<Swipe> {
+        let r = self.props.get(PropKey::Reveal)?.as_record()?;
+        let actions = |key: &str| -> Vec<SwipeAction> {
+            let Some(list) = r.get(key).and_then(Value::as_list) else { return Vec::new() };
+            list.iter()
+                .filter_map(Value::as_record)
+                .map(|o| {
+                    let text = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or("").into();
+                    let color = |k: &str| o.get(k).and_then(|v| self.theme.color(v)).unwrap_or(0);
+                    let on = |k: &str| o.get(k).is_some_and(Value::is_truthy);
+                    SwipeAction {
+                        id: text("id"),
+                        title: text("title"),
+                        icon: text("icon"),
+                        color: color("color"),
+                        icon_color: color("iconColor"),
+                        text_color: color("textColor"),
+                        destructive: on("destructive"),
+                        fill: on("fill"),
+                    }
+                })
+                .collect()
+        };
+        let number = |k: &str, or: f64| r.get(k).and_then(Value::as_finite_double).unwrap_or(or);
+        let swipe = Swipe {
+            leading: actions("leading"),
+            trailing: actions("trailing"),
+            edge: number("edge", 0.0).max(0.0),
+            trailing_inset: number("trailingInset", 0.0).max(0.0),
+            pills: r.get("style").and_then(Value::as_str) == Some("pills"),
+            surface: r.get("surface").and_then(|v| self.theme.color(v)).unwrap_or(0),
+            surface_radius: number("surfaceRadius", 14.0).max(0.0),
+            surface_inset: number("surfaceInset", 3.0).max(0.0),
+        };
+        (!swipe.leading.is_empty() || !swipe.trailing.is_empty()).then_some(swipe)
+    }
+
     fn runs(&self) -> Vec<Run> {
         let p = &self.props;
         let (base, _) = self.font();
@@ -633,8 +696,15 @@ impl Describer<'_> {
         if p.truthy(PropKey::Strikethrough) {
             flags |= RUN_STRIKETHROUGH;
         }
-        let plain =
-            |text: Rc<str>| Run { text, image: "".into(), image_size: (0.0, 0.0), font: base.clone(), color, flags };
+        let plain = |text: Rc<str>| Run {
+            text,
+            image: "".into(),
+            image_size: (0.0, 0.0),
+            font: base.clone(),
+            color,
+            flags,
+            link: "".into(),
+        };
         match p.get(PropKey::Spans).and_then(Value::as_list) {
             Some(spans) => spans.iter().filter_map(Value::as_record).map(|r| self.span(r, &plain, link)).collect(),
             None => vec![plain(p.string(PropKey::Text))],
@@ -670,9 +740,13 @@ impl Describer<'_> {
         if on("underline") {
             run.flags |= RUN_UNDERLINE;
         }
-        if r.get("link").is_some_and(|v| !v.is_null()) {
+        if let Some(target) = r.get("link").filter(|v| !v.is_null()) {
             run.flags |= RUN_LINK;
             run.color = link;
+            run.link = match target {
+                Value::String(s) => s.clone(),
+                v => v.text().into(),
+            };
         }
         if let Some(c) = field(r, &["color"]).and_then(|c| self.theme.color(c)) {
             run.color = c;
@@ -828,6 +902,7 @@ impl Describer<'_> {
                 name: "".into(),
                 style: None,
                 content: Content::None,
+                swipe: None,
             });
         }
         let p = &self.props;
@@ -906,6 +981,7 @@ impl Describer<'_> {
             name: p.string(PropKey::Id),
             style: (style != Style::default()).then(|| Box::new(style)),
             content,
+            swipe: self.swipe().map(Box::new),
         })
     }
 }
@@ -1160,7 +1236,11 @@ impl Drawing {
                             if old.style != new.style {
                                 slot.pending |= CHANGE_STYLE;
                             }
-                            if old.content != new.content || old.flags != new.flags || old.name != new.name {
+                            if old.content != new.content
+                                || old.flags != new.flags
+                                || old.name != new.name
+                                || old.swipe != new.swipe
+                            {
                                 slot.pending |= CHANGE_CONTENT;
                             }
                         }

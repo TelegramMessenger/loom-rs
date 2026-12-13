@@ -1,10 +1,11 @@
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::mem;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
-use crate::drawing::Drawing;
+use crate::drawing::{Content, ControlKind, Drawing, IS_DISABLED};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, RowEdit, slot_bit};
@@ -522,17 +523,98 @@ impl View {
 
     pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
         let mut runs = mem::take(&mut self.runs);
-        let View { drawing, document, items, pointing, .. } = self;
+        let View { drawing, document, items, pointing, machine, .. } = self;
         let result = match drawing {
             Some(d) => {
                 let (drawing, _, layout) = &**d;
-                pointing.event(&Scene { document, items, drawing, layout }, p, &mut runs)
+                pointing.event(
+                    &Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) },
+                    p,
+                    &mut runs,
+                )
             }
             None => PointerResult::default(),
         };
         self.perform_runs(&mut runs);
         self.runs = runs;
+        if let Some(url) = self.pointing.take_link()
+            && !self.send("link", &[Value::String(url.clone())])
+        {
+            self.events.push_back(Event::Named { name: "link".into(), args: vec![Value::String(url)] });
+        }
         result
+    }
+
+    pub fn changed(&mut self, id: u64, value: Value, done: bool) -> Result<(), &'static str> {
+        let d = self.drawing.as_ref().ok_or("no item has that id")?;
+        let drawing = &d.0;
+        let entry = drawing.entries().iter().find(|e| e.id == id).ok_or("no item has that id")?;
+        let item = entry.item;
+        let look = drawing.look(entry);
+        if look.flags & IS_DISABLED != 0 {
+            return Err("the item is disabled");
+        }
+        let node = &self.document.nodes[self.items.node(item) as usize];
+        let action = |key: PropKey| match node.prop(key) {
+            Some(PropValue::Action(a)) => Some(*a as u32),
+            _ => None,
+        };
+        let scope = self.items.scope(item).to_vec();
+        if let Some(swipe) = &look.swipe {
+            let chosen = value.as_str().ok_or("a swipe action is its id, a string")?;
+            if !swipe.leading.iter().chain(&swipe.trailing).any(|a| &*a.id == chosen) {
+                return Err("the row has no swipe action with that id");
+            }
+            if let Some(a) = action(PropKey::OnReveal) {
+                self.perform(a, item, &scope, &[value]);
+            }
+            return Ok(());
+        }
+        let binding = node.props.iter().find_map(|p| match p.value {
+            PropValue::Binding(s) if p.key == PropKey::Binding => Some(s as usize),
+            _ => None,
+        });
+        let (value, switch, field) = match &look.content {
+            Content::Control(c) => match c.kind {
+                ControlKind::Switch => match value {
+                    Value::Bool(b) => (Value::Bool(b), true, false),
+                    _ => return Err("a switch takes true or false"),
+                },
+                ControlKind::Slider => {
+                    let n = value.as_finite_double().ok_or("a slider takes a number")?;
+                    (Value::Double(n.clamp(c.min.min(c.max), c.max.max(c.min))), false, false)
+                }
+                ControlKind::Segments => {
+                    let n = value.as_int().filter(|&n| n >= 0 && (n as usize) < c.titles.len().max(1));
+                    (Value::Int(n.ok_or("segments take the index of one of their titles")?), false, false)
+                }
+                ControlKind::Progress | ControlKind::Spinner => return Err("the user can't change that item"),
+            },
+            Content::Field(f) => {
+                let text = value.as_str().ok_or("a field takes a string")?;
+                let text: Rc<str> = match f.max_length {
+                    0 => text.into(),
+                    most => text.chars().take(most as usize).collect::<String>().into(),
+                };
+                (Value::String(text), false, true)
+            }
+            _ => return Err("the user can't change that item"),
+        };
+        let tap = action(PropKey::OnTap);
+        let on_change = action(PropKey::OnChange);
+        let frame = d.2.frame(item);
+        let point = node.prop(PropKey::TapPoint).is_some().then(|| {
+            vec![Value::Double(frame.width / 2.0), Value::Double(frame.height / 2.0), Value::Int(0), Value::Int(0)]
+        });
+        let changed = binding.is_none_or(|slot| self.set(slot, value.clone()));
+        if changed && let Some(a) = on_change {
+            self.perform(a, item, &scope, &[value]);
+        }
+        let taps = if field { done } else { switch && changed && on_change.is_none() };
+        if taps && let Some(a) = tap {
+            self.perform(a, item, &scope, &point.unwrap_or_default());
+        }
+        Ok(())
     }
 
     pub fn pointing(&self) -> &Pointing {
@@ -540,25 +622,28 @@ impl View {
     }
 
     pub fn item_at(&mut self, x: f64, y: f64) -> u64 {
-        let View { drawing, document, items, pointing, .. } = self;
+        let View { drawing, document, items, pointing, machine, .. } = self;
         let Some(d) = drawing else { return 0 };
         let (drawing, _, layout) = &**d;
-        pointing.find(&Scene { document, items, drawing, layout }, x, y).unwrap_or(0)
+        pointing
+            .find(&Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) }, x, y)
+            .unwrap_or(0)
     }
 
     pub fn corners(&mut self, id: u64) -> Option<[(f64, f64); 4]> {
-        let View { drawing, document, items, pointing, .. } = self;
+        let View { drawing, document, items, pointing, machine, .. } = self;
         let d = drawing.as_ref()?;
         let (drawing, _, layout) = &**d;
-        pointing.corners(&Scene { document, items, drawing, layout }, id)
+        pointing.corners(&Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) }, id)
     }
 
     fn recheck(&mut self) {
         let mut runs = mem::take(&mut self.runs);
-        let View { drawing, document, items, pointing, .. } = self;
+        let View { drawing, document, items, pointing, machine, .. } = self;
         if let Some(d) = drawing {
             let (drawing, _, layout) = &**d;
-            pointing.recheck(&Scene { document, items, drawing, layout }, &mut runs);
+            pointing
+                .recheck(&Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) }, &mut runs);
         }
         self.perform_runs(&mut runs);
         self.runs = runs;
@@ -569,10 +654,14 @@ impl View {
             return;
         }
         let mut runs = mem::take(&mut self.runs);
-        let View { drawing, document, items, pointing, .. } = self;
+        let View { drawing, document, items, pointing, machine, .. } = self;
         if let Some(d) = drawing {
             let (drawing, _, layout) = &**d;
-            pointing.due(&Scene { document, items, drawing, layout }, now, &mut runs);
+            pointing.due(
+                &Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) },
+                now,
+                &mut runs,
+            );
         }
         self.perform_runs(&mut runs);
         self.runs = runs;

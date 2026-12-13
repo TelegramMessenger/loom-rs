@@ -1,7 +1,9 @@
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::document::{Document, PropKey, PropValue};
-use crate::drawing::{Content, Drawing, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES, Style};
+use crate::drawing::{Content, Drawing, IS_DISABLED, Kind, RUN_LINK, SCROLL_ACROSS, SCROLL_PAGES, Style};
+use crate::host::Host;
 use crate::items::Items;
 use crate::layout::{Layout, number};
 use crate::value::Value;
@@ -97,6 +99,7 @@ pub struct Scene<'a> {
     pub items: &'a Items,
     pub drawing: &'a Drawing,
     pub layout: &'a Layout,
+    pub host: RefCell<&'a mut dyn Host>,
 }
 
 #[derive(Clone, Copy)]
@@ -361,6 +364,7 @@ struct Press {
     drag: Option<(Target, f64, f64)>,
     dragging: bool,
     press: Option<(Target, f64, f64)>,
+    link: Option<(Target, u32)>,
     long: Option<(Target, f64)>,
     held: bool,
     opened: bool,
@@ -380,6 +384,7 @@ pub struct Pointing {
     restyled: Vec<Target>,
     cursor: u32,
     tooltip: Option<(u64, Rc<str>)>,
+    unhandled: Option<Rc<str>>,
 }
 
 impl Pointing {
@@ -425,6 +430,23 @@ impl Pointing {
     pub fn corners(&mut self, scene: &Scene, id: u64) -> Option<[(f64, f64); 4]> {
         let e = scene.drawing.entries().iter().position(|e| e.id == id)?;
         self.finder.place(scene, e as u32)
+    }
+
+    pub fn take_link(&mut self) -> Option<Rc<str>> {
+        self.unhandled.take()
+    }
+
+    fn link_at(&self, scene: &Scene) -> Option<(Target, u32, Rc<str>)> {
+        let h = self.hits.iter().find(|h| matches!(kind(scene, h.item), Some(Kind::Text)))?;
+        let Content::Text(text) = &scene.drawing.look_of(h.item)?.content else { return None };
+        if !text.runs.iter().any(|r| r.flags & RUN_LINK != 0) || disabled(scene, h.item) {
+            return None;
+        }
+        let f = scene.layout.frame(h.item);
+        let width = scene.layout.text_width(h.item);
+        let run = scene.host.borrow_mut().text_at(text, width, (f.width, f.height), (h.x, h.y))?;
+        let r = text.runs.get(run as usize).filter(|r| r.flags & RUN_LINK != 0)?;
+        Some((Target { item: h.item, id: h.id }, run, r.link.clone()))
     }
 
     fn first(&self, test: impl Fn(&Hit) -> bool) -> Option<Hit> {
@@ -478,6 +500,9 @@ impl Pointing {
                 }
                 if p.kind != MOUSE {
                     result.scroll = self.scroll_under(scene, None);
+                    if self.swiped(scene).is_some() {
+                        result.flags |= KEEPS_ACROSS;
+                    }
                 }
             }
             UP => {
@@ -520,7 +545,7 @@ impl Pointing {
     }
 
     fn look(&mut self, scene: &Scene) {
-        let mut cursor = CURSOR_ARROW;
+        let mut cursor = if self.link_at(scene).is_some() { CURSOR_HAND } else { CURSOR_ARROW };
         let mut tooltip = None;
         for h in &self.hits {
             if cursor == CURSOR_ARROW
@@ -591,7 +616,8 @@ impl Pointing {
         if self.press.is_some() {
             self.cancel(scene, runs);
         }
-        let tap = self.first(|h| interactive(scene, h.item));
+        let link = self.link_at(scene);
+        let tap = if link.is_some() { None } else { self.first(|h| interactive(scene, h.item)) };
         let on_press = self.first(|h| handles(scene, h.item, PropKey::OnPress));
         let drag = self.first(|h| handles(scene, h.item, PropKey::OnDrag));
         let target = |h: Hit| Target { item: h.item, id: h.id };
@@ -604,6 +630,7 @@ impl Pointing {
             drag: drag.map(|h| (target(h), h.x, h.y)),
             dragging: false,
             press: on_press.map(|h| (target(h), h.x, h.y)),
+            link: link.as_ref().map(|l| (l.0, l.1)),
             long: None,
             held: false,
             opened: false,
@@ -641,6 +668,9 @@ impl Pointing {
         }
         if drag.is_some() {
             result.flags |= USED | KEEPS;
+        }
+        if link.is_some() {
+            result.flags |= USED;
         }
         self.press = Some(press);
     }
@@ -705,6 +735,21 @@ impl Pointing {
         }
         if press.held {
             result.flags |= USED;
+            return;
+        }
+        if let Some((t, run)) = press.link {
+            result.flags |= USED;
+            let Some((at, now, url)) = self.link_at(scene) else { return };
+            if at != t || now != run {
+                return;
+            }
+            match self.first(|h| handles(scene, h.item, PropKey::OnLink)) {
+                Some(h) => {
+                    let a = action(scene, h.item, PropKey::OnLink).unwrap_or_else(|| unreachable!());
+                    runs.push(Run { action: a, item: h.item, args: vec![Value::String(url)], scope: None });
+                }
+                None => self.unhandled = Some(url),
+            }
             return;
         }
         let Some(t) = press.tap.filter(|&t| live(scene, t)) else { return };
@@ -866,7 +911,27 @@ impl Pointing {
             return;
         }
         let across = p.modifiers & SHIFT != 0 || p.dx.abs() > p.dy.abs();
+        if across
+            && p.precise
+            && let Some(row) = self.swiped(scene)
+        {
+            result.item = row;
+            result.flags |= USED;
+            return;
+        }
         result.scroll = self.scroll_under(scene, Some(across));
+    }
+
+    fn swiped(&self, scene: &Scene) -> Option<u64> {
+        self.hits.iter().find_map(|h| {
+            let swipe = scene.drawing.look_of(h.item)?.swipe.as_ref()?;
+            if disabled(scene, h.item) {
+                return None;
+            }
+            let width = scene.layout.frame(h.item).width;
+            let near = swipe.edge <= 0.0 || h.x <= swipe.edge || h.x >= width - swipe.edge;
+            near.then_some(h.id)
+        })
     }
 
     fn scroll_handler(&self, scene: &Scene) -> Option<Target> {

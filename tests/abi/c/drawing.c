@@ -308,9 +308,14 @@ int loom_abi_rows(void) {
 
 static const char* const POINTER =
     "title \"Pointer\"\n"
+    "state on = false\n"
     "VStack {\n"
     "    Rect().frame(width: 100, height: 40).id(\"button\").cursor(\"pointingHand\").tooltip(\"Tap\")\n"
     "        .onTap { emit(\"tapped\", x) }\n"
+    "    Toggle(isOn: $on).id(\"toggle\").onChange { emit(\"toggled\", on) }\n"
+    "    HStack { Text(\"r\") }.id(\"row\").reveal(trailing: [[\"id\": \"archive\", \"title\": \"Archive\"]]) {\n"
+    "        emit(\"swiped\", action)\n"
+    "    }\n"
     "}\n";
 
 int loom_abi_pointer(void) {
@@ -368,6 +373,34 @@ int loom_abi_pointer(void) {
     CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == 0);
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->cursor == LOOM_CURSOR_ARROW && update->tooltip_item == 0 && update->tooltip.size == 0);
+
+    LoomId row = loom_view_find(view, text("row"));
+    const LoomItem* found = NULL;
+    for (size_t i = 0; i < update->item_count; ++i) {
+        if (update->items[i].id == row) {
+            found = &update->items[i];
+        }
+    }
+    CHECK(found != NULL && found->swipe != NULL && found->swipe->leading_count == 0);
+    CHECK(found->swipe->trailing_count == 1 && same(found->swipe->trailing[0].id, "archive"));
+    CHECK(same(found->swipe->trailing[0].title, "Archive") && found->swipe->surface_radius == 14);
+    LoomValue chosen;
+    chosen.kind = LOOM_VALUE_STRING;
+    chosen.as.string = text("archive");
+    CHECK(loom_view_changed(view, row, &chosen, true) == LOOM_OK);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && same(event->name, "swiped") && same(event->arguments[0].as.string, "archive"));
+    chosen.as.string = text("delete");
+    CHECK(loom_view_changed(view, row, &chosen, true) != LOOM_OK);
+    LoomId toggle = loom_view_find(view, text("toggle"));
+    LoomValue on = boolean(true);
+    woken = 0;
+    CHECK(loom_view_changed(view, toggle, &on, true) == LOOM_OK && woken == 1);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && same(event->name, "toggled") && event->arguments[0].as.boolean);
+    CHECK(loom_view_changed(view, toggle, &chosen, true) != LOOM_OK);
+    CHECK(loom_view_changed(view, button, &on, true) != LOOM_OK);
+    CHECK(loom_view_changed(view, toggle, NULL, true) != LOOM_OK);
 
     pointer.position.x = NAN;
     CHECK(loom_view_pointer(view, &pointer, &result) != LOOM_OK);

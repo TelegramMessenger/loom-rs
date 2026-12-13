@@ -11,7 +11,7 @@ use loom_page::pointer::{
     CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MOUSE, MOVE, PHASE_BEGAN, PHASE_CHANGED, PHASE_ENDED, Pointer,
     PointerResult, RIGHT, SHIFT, UP, USED, WHEEL,
 };
-use loom_page::view::{Logic, View};
+use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, Value};
 
 struct Measurer;
@@ -48,6 +48,17 @@ impl Host for Measurer {
 
     fn measure(&mut self, look: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
         matches!(look.content, Content::Image { .. }).then_some((20.0, 20.0))
+    }
+
+    fn text_at(&mut self, text: &Text, _: f64, _: (f64, f64), point: (f64, f64)) -> Option<u32> {
+        let mut end = 0.0;
+        for (k, run) in text.runs.iter().enumerate() {
+            end += run.text.chars().count() as f64 * 8.0;
+            if point.0 < end {
+                return Some(k as u32);
+            }
+        }
+        None
     }
 }
 
@@ -503,4 +514,111 @@ VStack { Rect().frame(width: 100, height: 50).id("a").tapOnPress().onTap { n = n
     assert_eq!(page.int("n"), 1);
     page.send(UP, LEFT, at);
     assert_eq!(page.int("n"), 1);
+}
+
+#[test]
+fn a_row_with_swipe_actions_takes_a_sideways_swipe_and_runs_the_one_chosen() {
+    let mut page = Page::open(
+        r#"state ran = ""
+state rows = [1, 2, 3]
+List {
+    for r in rows key r {
+        HStack { Text("row \(r)") }.frame(height: 50).id("row\(r)")
+            .reveal(leading: [["id": "pin", "title": "Pin", "color": .red]], trailing: [["id": "archive", "title": "Archive", "fill": true]], edge: 30) { ran = "\(r) \(action)" }
+    }
+}"#,
+    );
+    let swipe = page.look("row2").swipe.unwrap();
+    assert_eq!((swipe.leading.len(), swipe.trailing.len(), swipe.edge), (1, 1, 30.0));
+    assert_eq!((&*swipe.leading[0].id, swipe.leading[0].color, swipe.trailing[0].fill), ("pin", 0xffff_0000, true));
+    let (_, row) = page.entry("row2");
+    let c = page.view.corners(row).unwrap();
+    let near = (c[0].0 + 10.0, (c[0].1 + c[2].1) / 2.0);
+    let middle = page.center("row2");
+    let r = page.wheel(near, 5.0, 0.0, 0, PHASE_BEGAN);
+    assert_eq!((r.item, r.flags & USED), (row, USED));
+    let r = page.wheel(middle, 5.0, 0.0, 0, PHASE_BEGAN);
+    assert_ne!(r.item, row, "farther in than the edge");
+    assert_eq!(page.wheel(near, 0.0, 5.0, 0, PHASE_BEGAN).flags & USED, 0, "a vertical wheel scrolls");
+    page.view.changed(row, Value::string("archive"), true).unwrap();
+    page.update();
+    assert_eq!(page.get("ran"), Value::string("2 archive"));
+    assert!(page.view.changed(row, Value::string("delete"), true).is_err());
+    assert!(page.view.changed(row, Value::Int(1), true).is_err());
+}
+
+#[test]
+fn the_app_changes_controls_and_fields() {
+    let mut page = Page::open(
+        r#"state on = false
+state level = 0.5
+state name = ""
+state changes = 0
+state sent = 0
+VStack {
+    Toggle(isOn: $on).id("toggle").onChange { changes = changes + 1 }
+    Slider(value: $level).id("slider")
+    TextField("Name", text: $name).id("name").onTap { sent = sent + 1 }
+    Text("plain").id("plain")
+}"#,
+    );
+    let toggle = page.entry("toggle").1;
+    page.view.changed(toggle, Value::Bool(true), true).unwrap();
+    page.view.changed(toggle, Value::Bool(true), true).unwrap();
+    assert_eq!((page.get("on"), page.int("changes")), (Value::Bool(true), 1));
+    assert!(page.view.changed(toggle, Value::Int(1), true).is_err());
+    let slider = page.entry("slider").1;
+    page.view.changed(slider, Value::Double(7.0), false).unwrap();
+    assert_eq!(page.get("level"), Value::Double(1.0));
+    let name = page.entry("name").1;
+    page.view.changed(name, Value::string("Ann"), false).unwrap();
+    assert_eq!((page.get("name"), page.int("sent")), (Value::string("Ann"), 0));
+    page.view.changed(name, Value::string("Anna"), true).unwrap();
+    assert_eq!((page.get("name"), page.int("sent")), (Value::string("Anna"), 1));
+    assert!(page.view.changed(page.entry("plain").1, Value::string("x"), true).is_err());
+    assert!(page.view.changed(123_456, Value::Bool(true), true).is_err());
+}
+
+#[test]
+fn a_link_in_text_runs_on_link_or_the_app_hears_it() {
+    let mut page = Page::open(
+        r#"state opened = ""
+state tapped = 0
+VStack(alignment: .leading) {
+    Text { Span("go to "); Span("site").link("https://a.b") }.id("handled")
+        .onLink { opened = url }.onTap { tapped = tapped + 1 }
+    Text { Span("see "); Span("this").link("https://c.d") }.id("page")
+}"#,
+    );
+    let corner = |page: &mut Page, name: &str| {
+        let id = page.entry(name).1;
+        page.view.corners(id).unwrap()[0]
+    };
+    let (x, y) = corner(&mut page, "handled");
+    page.click((x + 52.0, y + 5.0));
+    assert_eq!((page.get("opened"), page.int("tapped")), (Value::string("https://a.b"), 0));
+    page.click((x + 4.0, y + 5.0));
+    assert_eq!((page.get("opened"), page.int("tapped")), (Value::string("https://a.b"), 1));
+    page.send(DOWN, LEFT, (x + 52.0, y + 5.0));
+    page.send(UP, LEFT, (x + 4.0, y + 5.0));
+    assert_eq!(
+        (page.get("opened"), page.int("tapped")),
+        (Value::string("https://a.b"), 1),
+        "a press that leaves the link runs nothing"
+    );
+    let (x, y) = corner(&mut page, "page");
+    page.send(MOVE, LEFT, (x + 40.0, y + 5.0));
+    assert_eq!(page.view.pointing().cursor(), CURSOR_HAND);
+    let at = |action| Pointer { action, kind: MOUSE, clicks: 1, x: x + 40.0, y: y + 5.0, ..Pointer::default() };
+    page.view.pointer(&at(DOWN));
+    page.view.pointer(&at(UP));
+    let mut sent = None;
+    while let Some(event) = page.view.next_event() {
+        if let Event::Named { name, args } = event
+            && &*name == "link"
+        {
+            sent = Some(args);
+        }
+    }
+    assert_eq!(sent, Some(vec![Value::string("https://c.d")]));
 }
