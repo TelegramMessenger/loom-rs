@@ -249,10 +249,21 @@ fn libraries(root: &Path) -> Result<Libraries, String> {
     Ok(libraries)
 }
 
-fn time(root: &Path, libraries: &Libraries, script: &Script, rounds: usize) -> Result<(u128, String), String> {
+fn time(
+    root: &Path,
+    libraries: &Libraries,
+    script: &Script,
+    rounds: usize,
+    still: bool,
+) -> Result<(u128, String), String> {
     let source = fs::read_to_string(root.join(&script.page)).map_err(|e| format!("{}: {e}", script.page))?;
     let options = Options { prelude: None, libraries, resolver: None, source_id: None, lints: false };
-    let document = compile(&source, &options).map_err(|e| format!("{}: {e}", script.page))?.document;
+    let mut document = compile(&source, &options).map_err(|e| format!("{}: {e}", script.page))?.document;
+    if still {
+        let kept =
+            document.meta.iter().filter(|(k, _)| &***k != "structuralAnimation").map(|(k, v)| (k.clone(), v.clone()));
+        document.meta = Record::from_pairs(kept.collect::<Vec<_>>());
+    }
     let logic = Arc::new(Logic::prepare(&document));
     let names: Vec<String> = document.functions.iter().map(|f| f.to_string()).collect();
     let mut times = Vec::with_capacity(rounds);
@@ -264,6 +275,9 @@ fn time(root: &Path, libraries: &Libraries, script: &Script, rounds: usize) -> R
             App { names: names.clone(), returns: script.returns.clone(), sources: sources.clone(), rows: rows.clone() };
         let mut view = View::with_host(logic.clone(), document.clone(), Box::new(app));
         view.set_theme(theme());
+        if still && let Some(slot) = view.slot("animated") {
+            view.set(slot, Value::Bool(false));
+        }
         let mut run = Run { view, now: START, sources, rows, long: None, scrolled: 0.0 };
         run.update(START);
         for step in &script.setup {
@@ -281,6 +295,9 @@ fn time(root: &Path, libraries: &Libraries, script: &Script, rounds: usize) -> R
             if let Some(long) = run.long {
                 slots[long] = Value::Null;
             }
+            if let Some(animated) = run.view.slot("animated") {
+                slots[animated] = Value::Null;
+            }
             check = fnv(&value(&Value::list(slots)));
         } else {
             times.push(elapsed);
@@ -293,8 +310,14 @@ fn time(root: &Path, libraries: &Libraries, script: &Script, rounds: usize) -> R
 fn main() -> ExitCode {
     let mut rounds = 5;
     let mut only = None;
+    let mut still = false;
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     while args.first().is_some_and(|a| a.starts_with("--")) && args.len() > 1 {
+        if args[0] == "--still" {
+            still = true;
+            args.remove(0);
+            continue;
+        }
         match args[0].as_str() {
             "--rounds" => rounds = args[1].parse().unwrap_or(rounds),
             "--only" => only = Some(args[1].clone()),
@@ -303,7 +326,7 @@ fn main() -> ExitCode {
         args.drain(..2);
     }
     let Some((root, paths)) = args.split_first() else {
-        eprintln!("usage: loom-runtime-bench [--rounds n] [--only name] root scenario...");
+        eprintln!("usage: loom-runtime-bench [--rounds n] [--only name] [--still] root scenario...");
         return ExitCode::from(2);
     };
     let root = PathBuf::from(root);
@@ -320,10 +343,10 @@ fn main() -> ExitCode {
         if only.as_ref().is_some_and(|o| *o != name) {
             continue;
         }
-        let outcome = script(&path).and_then(|s| time(&root, &libraries, &s, rounds.max(1)).map(|t| (s, t)));
+        let outcome = script(&path).and_then(|s| time(&root, &libraries, &s, rounds.max(1), still).map(|t| (s, t)));
         match outcome {
             Ok((script, (median, check))) => {
-                println!("{name}\trust-runtime\t{median}\t{check}");
+                println!("{name}\t{}\t{median}\t{check}", if still { "rust-still" } else { "rust-runtime" });
                 if script.check.as_ref().is_some_and(|c| *c != check) {
                     println!("{name}: RESULTS DIFFER, {check} instead of {}", script.check.unwrap_or_default());
                     status = ExitCode::FAILURE;

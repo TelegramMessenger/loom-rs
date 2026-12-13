@@ -1,0 +1,20 @@
+title "Arriving"
+meta structuralAnimation = 0.2
+state messages = []
+state next = 0
+
+on arrive() {
+    messages = [[id: next, text: "Message \(next), with a few words in it"]] + messages
+    next += 1
+}
+
+List {
+    for m in messages key m.id {
+        HStack {
+            if m.id % 2 == 0 { Spacer() }
+            Text(m.text).padding(10).background(m.id % 2 == 0 ? .accent : .surface).cornerRadius(12)
+            if m.id % 2 == 1 { Spacer() }
+        }
+        .padding(horizontal: 10, vertical: 2)
+    }
+}

@@ -1,0 +1,7 @@
+page tests/benchmarks/interrupted.loom
+size 400 800
+check cf2edddeb7f16a61
+runs 500
+measure
+send toggle
+time 0.05

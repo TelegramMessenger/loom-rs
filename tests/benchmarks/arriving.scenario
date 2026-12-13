@@ -1,0 +1,7 @@
+page tests/benchmarks/arriving.loom
+size 400 800
+check c81c17b7d7678fb
+runs 200
+measure
+send arrive
+time 0.3

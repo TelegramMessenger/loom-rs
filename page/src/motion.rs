@@ -1,11 +1,11 @@
 use crate::curve::{Curve, DEFAULT, EASE_OUT};
-use crate::drawing::{CHANGE_ADDED, CHANGE_FRAME, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style};
+use crate::drawing::{CHANGE_ADDED, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style};
 use crate::items::{Items, NO_ITEM};
 use crate::keyframes::{self, ALL, Track};
 use crate::layout::{Layout, Rect};
 use crate::look::Theme;
 use crate::transition::{self, FADE, GROW, Moves, Owner, SHIFT};
-use crate::{Document, PropKey, Value};
+use crate::{Document, Value};
 
 pub const FRAME: u32 = 0;
 pub const OPACITY: u32 = 1;
@@ -21,6 +21,8 @@ pub const SHADOW: u32 = 14;
 pub const BLUR: u32 = 15;
 
 const COLOR: usize = 0;
+const FRAMED: [(u32, usize, usize); 2] = [(FRAME, 0, 4), (CORNERS, 12, 4)];
+
 const PROPERTIES: [(u32, usize, usize); 15] = [
     (FRAME, 0, 4),
     (OPACITY, 4, 1),
@@ -39,6 +41,7 @@ const PROPERTIES: [(u32, usize, usize); 15] = [
     (GROW, 27, 2),
 ];
 const SIZE: usize = 29;
+const PRESSED: std::ops::Range<usize> = 24..29;
 
 type Values = [f64; SIZE];
 
@@ -98,6 +101,7 @@ pub struct Changes<'a> {
     pub animation: f64,
     pub structural: f64,
     pub still: bool,
+    pub pressing: bool,
     pub appear: bool,
 }
 
@@ -106,11 +110,14 @@ pub struct Animations {
     sent: Vec<Option<Sent>>,
     runs: Vec<Running>,
     fresh: Vec<Running>,
+    order: Vec<u64>,
+    spare: Vec<Running>,
     changed: Vec<u32>,
     made: u64,
     until: f64,
     animation: f64,
     started: bool,
+    stale: bool,
     leaving: Vec<(u32, f64)>,
     matched: Vec<(std::rc::Rc<str>, Rect)>,
     tracks: Vec<Track>,
@@ -160,6 +167,13 @@ fn values(look: &Look, frame: Rect) -> Values {
     v
 }
 
+fn reframe(values: &mut Values, look: &Look, frame: Rect) {
+    values[..4].copy_from_slice(&[frame.x, frame.y, frame.width, frame.height]);
+    if let Some(style) = look.style.as_deref() {
+        values[12..16].copy_from_slice(&style.corners_in(frame.width, frame.height));
+    }
+}
+
 fn whole(property: u32) -> u8 {
     match PROPERTIES.iter().find(|p| p.0 == property) {
         Some(&(_, _, len)) if len != COLOR => (1 << len) - 1,
@@ -198,6 +212,24 @@ impl Animations {
 
     pub fn animation(&self) -> f64 {
         self.animation
+    }
+
+    pub fn catch_up(&mut self, drawing: &Drawing, layout: &Layout, hint: bool) {
+        if !self.stale || !hint && !drawing.moving() && self.runs.is_empty() && self.tracks.is_empty() {
+            return;
+        }
+        self.stale = false;
+        let entries = drawing.entries();
+        for e in entries {
+            let item = e.item as usize;
+            if self.sent.len() <= item {
+                self.sent.resize_with(item + 1, || None);
+            }
+            let parent = if e.parent == NO_ITEM { 0 } else { entries[e.parent as usize].id };
+            let keyframes = drawing.animated(e.item).and_then(|a| a.keyframes.clone());
+            let values = values(drawing.look(e), layout.frame(e.item));
+            self.sent[item] = Some(Sent { id: e.id, parent, values, keyframes });
+        }
     }
 
     pub fn moving_until(&self) -> f64 {
@@ -348,6 +380,9 @@ impl Animations {
 
     fn frames(&mut self, c: &Changes, entry: &Entry, had: Option<Value>, what: u32) -> (Option<Value>, bool) {
         let item = entry.item;
+        if had.is_none() && self.tracks.is_empty() && c.drawing.animated(item).is_none_or(|a| a.keyframes.is_none()) {
+            return (None, false);
+        }
         let record = c.drawing.animated(item).and_then(|a| a.keyframes.clone());
         let restart = record != had;
         let live = !self.tracks(item).is_empty();
@@ -379,6 +414,11 @@ impl Animations {
         (record, true)
     }
 
+    fn moving(&self, item: u32) -> bool {
+        let first = self.runs.partition_point(|r| r.item < item);
+        self.runs.get(first).is_some_and(|r| r.item == item) || !self.tracks(item).is_empty()
+    }
+
     fn find(&self, item: u32, property: u32) -> Option<usize> {
         self.runs.binary_search_by_key(&(item, property), |r| (r.item, r.property)).ok()
     }
@@ -394,6 +434,9 @@ impl Animations {
     fn arrive(&mut self, c: &Changes, entry: &Entry, values: &Values) -> bool {
         let item = entry.item;
         let animated = c.drawing.animated(item);
+        if animated.is_none() && self.animation <= 0.0 {
+            return false;
+        }
         let own = animated.and_then(|a| a.curve);
         let frame = c.layout.frame(item);
         let name = animated.map_or("", |a| &*a.matched);
@@ -451,6 +494,31 @@ impl Animations {
         self.changed.clear();
         self.leaving.clear();
         self.matched.clear();
+        let (level, everything) = if c.still {
+            (None, false)
+        } else if c.animation > 0.0 {
+            (Some(Curve::timed(EASE_OUT, c.animation)), true)
+        } else if c.structural > 0.0 && c.drawing.structure() {
+            (Some(Curve::timed(EASE_OUT, c.structural)), false)
+        } else {
+            (None, false)
+        };
+        self.animation = level.map_or(0.0, |l| l.duration);
+        let quiet = level.is_none()
+            && !c.pressing
+            && !c.drawing.moving()
+            && self.runs.is_empty()
+            && self.tracks.is_empty()
+            && c.drawing.ghosts().is_empty()
+            && c.drawing.parted().is_empty()
+            && c.drawing.matched().is_empty();
+        if quiet {
+            self.stale |= !c.drawing.changes().is_empty();
+            self.started = true;
+            self.until = f64::NEG_INFINITY;
+            return;
+        }
+        let unknown = self.stale;
         for (name, at) in c.drawing.matched() {
             let rect = self.place(c.drawing.before(), *at, c, true);
             self.matched.push((name.clone(), rect));
@@ -476,26 +544,49 @@ impl Animations {
                 (runs, self.tracks(text).iter().filter(|t| t.owner == id).cloned().collect())
             })
             .collect();
-        let (level, everything) = if c.still {
-            (None, false)
-        } else if c.animation > 0.0 {
-            (Some(Curve::timed(EASE_OUT, c.animation)), true)
-        } else if c.structural > 0.0 && c.drawing.structure() {
-            (Some(Curve::timed(EASE_OUT, c.structural)), false)
-        } else {
-            (None, false)
-        };
-        self.animation = level.map_or(0.0, |l| l.duration);
         let entries = c.drawing.entries();
+        let idle = level.is_none() && !c.drawing.moving() && self.runs.is_empty() && self.tracks.is_empty();
         for &(position, what) in c.drawing.changes() {
             let entry = &entries[position as usize];
             let item = entry.item;
-            let new = values(c.drawing.look(entry), c.layout.frame(item));
             let parent = if entry.parent == NO_ITEM { 0 } else { entries[entry.parent as usize].id };
             if self.sent.len() <= item as usize {
                 self.sent.resize_with(item as usize + 1, || None);
             }
             let fresh = what & CHANGE_ADDED != 0 || self.sent[item as usize].as_ref().is_none_or(|s| s.id != entry.id);
+            if unknown && !fresh {
+                let had = self.sent[item as usize].as_ref().and_then(|s| s.keyframes.clone());
+                let (keyframes, framed) = self.frames(c, entry, had, what);
+                let values = values(c.drawing.look(entry), c.layout.frame(item));
+                self.sent[item as usize] = Some(Sent { id: entry.id, parent, values, keyframes });
+                if framed {
+                    self.changed.push(position);
+                }
+                continue;
+            }
+            let animated = if idle { None } else { c.drawing.animated(item) };
+            if !fresh
+                && level.is_none()
+                && animated.is_none()
+                && what & CHANGE_STYLE == 0
+                && (idle || !self.moving(item))
+                && let Some(old) = self.sent[item as usize].as_mut()
+                && old.keyframes.is_none()
+                && old.parent == parent
+            {
+                if what & CHANGE_FRAME != 0 {
+                    reframe(&mut old.values, c.drawing.look(entry), c.layout.frame(item));
+                }
+                continue;
+            }
+            let new = match self.sent[item as usize].as_ref() {
+                Some(old) if !fresh && what & CHANGE_STYLE == 0 => {
+                    let mut new = old.values;
+                    reframe(&mut new, c.drawing.look(entry), c.layout.frame(item));
+                    new
+                }
+                _ => values(c.drawing.look(entry), c.layout.frame(item)),
+            };
             if fresh {
                 let first = self.runs.partition_point(|r| r.item < item);
                 for r in self.runs[first..].iter_mut().take_while(|r| r.item == item) {
@@ -510,18 +601,26 @@ impl Animations {
                 }
                 continue;
             }
+            if level.is_none()
+                && animated.is_none()
+                && !self.moving(item)
+                && let Some(old) = self.sent[item as usize].as_mut()
+                && old.keyframes.is_none()
+                && old.parent == parent
+                && same(&old.values[PRESSED], &new[PRESSED])
+            {
+                old.values = new;
+                continue;
+            }
             let Some(old) = self.sent[item as usize].take() else { continue };
             let rehosted = old.parent != parent;
-            let curve_of = |key| {
-                if c.still || rehosted {
-                    return None;
-                }
-                c.items.value_of(c.document, item, key).and_then(|v| Curve::parse(&v))
+            let (own, recolor) = match animated {
+                Some(a) if !c.still && !rehosted => (a.curve, a.colors),
+                _ => (None, None),
             };
-            let own = curve_of(PropKey::Animation);
-            let recolor = curve_of(PropKey::ColorAnimation);
             let mut touched = false;
-            for (property, offset, len) in PROPERTIES {
+            let properties: &[_] = if what & CHANGE_STYLE == 0 { &FRAMED } else { &PROPERTIES };
+            for &(property, offset, len) in properties {
                 let width = if len == COLOR { 1 } else { len };
                 if same(&old.values[offset..offset + width], &new[offset..offset + width]) {
                     continue;
@@ -660,9 +759,28 @@ impl Animations {
         };
         self.runs.retain_mut(free);
         self.fresh.retain_mut(free);
-        if !self.fresh.is_empty() {
+        if self.fresh.len() >= 1 << 24 {
             self.runs.append(&mut self.fresh);
-            self.runs.sort_unstable_by_key(|r| (r.item, r.property));
+            self.runs.sort_by_key(|r| (r.item, r.property));
+        } else if !self.fresh.is_empty() {
+            self.order.clear();
+            let key = |r: &Running, i: usize| u64::from(r.item) << 32 | u64::from(r.property) << 24 | i as u64;
+            self.order.extend(self.fresh.iter().enumerate().map(|(i, r)| key(r, i)));
+            self.order.sort_unstable();
+            let mut merged = std::mem::take(&mut self.spare);
+            merged.clear();
+            merged.reserve(self.runs.len() + self.fresh.len());
+            let mut old = self.runs.iter().peekable();
+            for &k in &self.order {
+                let (item, property) = ((k >> 32) as u32, (k >> 24 & 0xff) as u32);
+                while let Some(r) = old.next_if(|r| (r.item, r.property) <= (item, property)) {
+                    merged.push(*r);
+                }
+                merged.push(self.fresh[(k & 0xff_ffff) as usize]);
+            }
+            merged.extend(old);
+            self.fresh.clear();
+            self.spare = std::mem::replace(&mut self.runs, merged);
         }
         let ends = self.runs.iter().map(Running::end).chain(self.tracks.iter().map(Track::end));
         self.until = ends.fold(f64::NEG_INFINITY, f64::max);

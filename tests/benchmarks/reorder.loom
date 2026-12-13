@@ -1,0 +1,27 @@
+title "Reorder"
+state rows = []
+state round = 0
+state animated = true
+
+on setup(part) { rows = rows + range(part * 100, part * 100 + 100) }
+
+on shuffle() {
+    round += 1
+    if animated {
+        withAnimation(0.3) { rows = sortBy(rows, r => (r * 7919 + round * 104729) % 1000) }
+    } else {
+        rows = sortBy(rows, r => (r * 7919 + round * 104729) % 1000)
+    }
+}
+
+List {
+    for r in rows key r {
+        HStack {
+            Text("Row \(r)")
+            Spacer()
+            Text(str(r % 60)).foreground(.secondary)
+        }
+        .padding(horizontal: 10, vertical: 6)
+        .background(r % 2 == 0 ? .surface : "clear")
+    }
+}

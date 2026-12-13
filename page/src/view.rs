@@ -113,6 +113,8 @@ pub struct View {
     still: bool,
     restated: bool,
     animated: f64,
+    pressing: bool,
+    structural: f64,
     runs: Vec<Run>,
 }
 
@@ -364,6 +366,8 @@ impl View {
             still: false,
             restated: false,
             animated: 0.0,
+            pressing: false,
+            structural: document.meta.get("structuralAnimation").and_then(Value::as_finite_double).unwrap_or(0.0),
             runs: Vec::new(),
             logic,
             document,
@@ -764,6 +768,12 @@ impl View {
         self.pointer_due(now);
         self.refresh();
         self.reported = self.next();
+        if let Some(drawing) = &self.drawing {
+            let (drawing, _, layout) = &**drawing;
+            self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
+            let hint = self.animation > 0.0 || self.structural > 0.0 || self.pressing;
+            self.animations.catch_up(drawing, layout, hint);
+        }
         self.recompute(false);
         if self.drawing.is_none() {
             return;
@@ -783,11 +793,11 @@ impl View {
         self.load_more(None);
         let still = mem::take(&mut self.still);
         self.animated = mem::take(&mut self.animation);
-        let View { drawing, items, document, animations, clock, animated, restated, .. } = self;
+        let pressing = mem::take(&mut self.pressing);
+        let View { drawing, items, document, animations, clock, animated, restated, structural, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
-            let meta = document.meta.get("structuralAnimation").and_then(Value::as_finite_double);
-            let structural = if *restated { meta.unwrap_or(0.0) } else { 0.0 };
+            let structural = if *restated { *structural } else { 0.0 };
             let animation = *animated;
             drawing.expire(clock.now);
             let parting = Parting { moves: !still && (animation > 0.0 || structural > 0.0), still };
@@ -808,6 +818,7 @@ impl View {
                 animation,
                 structural,
                 still,
+                pressing,
                 appear: *restated && !still,
             });
             for &position in animations.changed() {

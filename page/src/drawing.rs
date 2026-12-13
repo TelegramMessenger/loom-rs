@@ -336,6 +336,17 @@ pub struct Animated {
 
 impl Animated {
     fn of(props: &Props) -> Option<Box<Animated>> {
+        const KEYS: [PropKey; 6] = [
+            PropKey::Transition,
+            PropKey::Animation,
+            PropKey::ColorAnimation,
+            PropKey::MatchedGeometry,
+            PropKey::Keyframes,
+            PropKey::ContentTransition,
+        ];
+        if KEYS.iter().all(|&k| props.get(k).is_none()) {
+            return None;
+        }
         let animated = Animated {
             transition: props.string(PropKey::Transition),
             curve: props.get(PropKey::Animation).and_then(Curve::parse),
@@ -436,6 +447,7 @@ pub struct Drawing {
     before: Vec<Entry>,
     matched: Vec<(Rc<str>, u32)>,
     fresh: Vec<Rc<str>>,
+    moving: usize,
     swaps: Vec<(u32, Look)>,
     ghosts: Vec<(u32, u64, u32, u64)>,
 }
@@ -1379,6 +1391,7 @@ impl Drawing {
             if !fresh && frames(&slot.animated) != frames(&animated) {
                 slot.pending |= CHANGE_ANIMATIONS;
             }
+            self.moving = self.moving + usize::from(animated.is_some()) - usize::from(slot.animated.is_some());
             slot.animated = animated;
             slot.context = context;
             slot.stamp = stamp;
@@ -1423,7 +1436,8 @@ impl Drawing {
             walk.extend(items.children(item).iter().rev().map(|&c| (c, inner, false)));
         }
         self.fresh.clear();
-        if !parting.still {
+        let quiet = parting.still || self.moving == 0 && !parting.moves;
+        if !quiet {
             for e in &self.order {
                 let slot = &self.slots[e.item as usize];
                 if slot.shown != Some(e.id)
@@ -1454,20 +1468,24 @@ impl Drawing {
                 }
                 if !inside_gone && !reported {
                     let slot = &self.slots[e.item as usize];
-                    let leaves = slot.id == e.id
+                    let leaves = !quiet
+                        && slot.id == e.id
                         && !slot.replaced
                         && !matched
                         && slot.look.is_some()
                         && leaves(self.exit_owner(items, e.item), slot.animated.as_deref(), parting);
-                    let anchor = self.anchor(&old, k as u32, stamp);
                     if leaves {
+                        let anchor = self.anchor(&old, k as u32, stamp);
                         self.leave(&old, k as u32, anchor, stamp);
                     } else {
                         self.removed.push(e.id);
-                        let parent = if e.parent == NO_ITEM { 0 } else { old[e.parent as usize].id };
-                        for block in &mut self.leaving {
-                            if block.parent.1 == parent && block.after.1 == e.id {
-                                block.after = anchor;
+                        if !self.leaving.is_empty() {
+                            let anchor = self.anchor(&old, k as u32, stamp);
+                            let parent = if e.parent == NO_ITEM { 0 } else { old[e.parent as usize].id };
+                            for block in &mut self.leaving {
+                                if block.parent.1 == parent && block.after.1 == e.id {
+                                    block.after = anchor;
+                                }
                             }
                         }
                     }
@@ -1723,8 +1741,11 @@ impl Drawing {
             }
             let animated = self.slots[item as usize].animated.clone().map(|mut a| {
                 a.keyframes = None;
+                a.matched = empty();
                 a
             });
+            let had = usize::from(self.slots[ghost as usize].animated.is_some());
+            self.moving = self.moving + usize::from(animated.is_some()) - had;
             self.slots[ghost as usize] =
                 Slot { id: ghost_id, look: Some(look), leaving: true, animated, ..Slot::default() };
             self.leaving.push(Leaving {
@@ -1815,6 +1836,14 @@ impl Drawing {
             at = items.parent(at);
         }
         Some("")
+    }
+
+    pub fn pressed(&self) -> Option<(u32, u64)> {
+        self.pressed
+    }
+
+    pub fn moving(&self) -> bool {
+        self.moving > 0
     }
 
     pub fn animated(&self, item: u32) -> Option<&Animated> {
