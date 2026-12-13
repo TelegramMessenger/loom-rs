@@ -425,3 +425,109 @@ int loom_abi_pointer(void) {
     loom_view_free(view);
     return 0;
 }
+
+static const char* const MOTION =
+    "title \"Motion\"\n"
+    "state tall = false\n"
+    "state shown = true\n"
+    "on grow() { withAnimation(0.4) { tall = !tall } }\n"
+    "on hide() { withAnimation(0.3) { shown = false } }\n"
+    "VStack(spacing: 0) {\n"
+    "    Rect().frame(width: 100, height: tall ? 100 : 20).id(\"top\")\n"
+    "    Rect().frame(width: 100, height: 20).id(\"below\")\n"
+    "    if shown { Rect().frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\") }\n"
+    "}\n";
+
+static const LoomItem* item_of(const LoomUpdate* update, LoomId id, size_t* index) {
+    for (size_t i = 0; i < update->item_count; ++i) {
+        if (update->items[i].id == id) {
+            *index = i;
+            return &update->items[i];
+        }
+    }
+    return NULL;
+}
+
+int loom_abi_motion(void) {
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    const LoomUpdate* update = NULL;
+    int woken = 0;
+    size_t index = 0;
+    LoomApp app;
+    memset(&app, 0, sizeof app);
+    app.context = &woken;
+    app.wake = wake;
+    app.measure_text = measure_text;
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u}};
+    LoomTheme theme;
+    memset(&theme, 0, sizeof theme);
+    theme.colors = colors;
+    theme.color_count = 1;
+
+    CHECK(loom_page_compile(text(MOTION), text(""), &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
+    loom_page_free(page);
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
+    CHECK(loom_view_update(view, 1.0, &update) == LOOM_OK);
+    LoomId below = loom_view_find(view, text("below"));
+    LoomId card = loom_view_find(view, text("card"));
+    const LoomItem* found = item_of(update, below, &index);
+    CHECK(found != NULL && found->animation_count == 0 && update->moving_until < 1.0);
+    double y = found->frame.y;
+    LoomPoint before[4];
+    CHECK(loom_view_corners(view, 1.0, below, before));
+
+    CHECK(loom_view_send(view, text("grow"), NULL, 0) == LOOM_OK);
+    CHECK(loom_view_update(view, 2.0, &update) == LOOM_OK);
+    CHECK(fabs(update->moving_until - 2.4) < 1e-9);
+    found = item_of(update, below, &index);
+    CHECK(found != NULL && found->animation_count == 1);
+    int changed = 0;
+    for (size_t i = 0; i < update->change_count; ++i) {
+        if (update->changes[i].index == index) {
+            changed = update->changes[i].what == (LOOM_CHANGE_FRAME | LOOM_CHANGE_ANIMATIONS);
+        }
+    }
+    CHECK(changed);
+    const LoomAnimation* animation = &found->animations[0];
+    CHECK(animation->id != 0 && animation->property == LOOM_PROPERTY_FRAME && animation->times == 1);
+    CHECK(animation->start == 2.0 && animation->duration == 0.4 && !animation->reverses);
+    CHECK(animation->key_count == 2 && animation->keys[0].at == 0 && animation->keys[1].at == 1);
+    CHECK(animation->keys[0].value[1] == y - found->frame.y && animation->keys[0].value[1] != 0);
+    CHECK(animation->keys[1].value[0] == 0 && animation->keys[1].value[1] == 0);
+    CHECK(animation->keys[0].curve.kind == LOOM_CURVE_BEZIER);
+    double moved = -animation->keys[0].value[1];
+    CHECK(fabs(loom_curve_at(&animation->keys[0].curve, 0.5) - 0.5) > 0.05);
+    LoomPoint corners[4];
+    CHECK(loom_view_corners(view, 2.0, below, corners));
+    CHECK(corners[0].x == before[0].x && corners[0].y == before[0].y);
+    LoomPoint inside = {before[0].x + 1, before[0].y + 1};
+    CHECK(loom_view_at(view, 2.0, inside) == below);
+    CHECK(loom_view_corners(view, 2.2, below, corners));
+    CHECK(corners[0].y > before[0].y && corners[0].y < before[0].y + moved);
+    CHECK(loom_view_corners(view, 9.0, below, corners) && corners[0].y == before[0].y + moved);
+
+    CHECK(loom_view_send(view, text("hide"), NULL, 0) == LOOM_OK);
+    CHECK(loom_view_update(view, 3.0, &update) == LOOM_OK);
+    found = item_of(update, card, &index);
+    CHECK(found != NULL && (found->flags & LOOM_IS_LEAVING) && update->removed_count == 0);
+    CHECK(found->animation_count == 2);
+    for (size_t i = 0; i < 2; ++i) {
+        const LoomAnimation* leaving = &found->animations[i];
+        CHECK(leaving->property == LOOM_PROPERTY_FADE || leaving->property == LOOM_PROPERTY_GROW);
+        CHECK(leaving->start == 3.0 && leaving->key_count == 2 && leaving->keys[0].value[0] == 1);
+    }
+    CHECK(update->next > 3.0 && update->next <= 3.3 + 1e-9);
+    CHECK(loom_view_update(view, 3.5, &update) == LOOM_OK);
+    CHECK(item_of(update, card, &index) == NULL && update->removed_count == 1 && update->removed[0] == card);
+    CHECK(update->moving_until < 3.5);
+
+    theme.less_motion = true;
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_update(view, 4.0, &update) == LOOM_OK);
+    CHECK(update->moving_until < 4.0);
+    loom_view_free(view);
+    return 0;
+}
