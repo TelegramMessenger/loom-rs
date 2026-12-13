@@ -632,7 +632,7 @@ struct Node {
     saved: u32,
     scroll: u32,
     listed: bool,
-    sticky: Option<Sticky>,
+    sticky: Option<Box<Sticky>>,
     lazy: u32,
     row: u64,
 }
@@ -903,7 +903,7 @@ impl Layout {
     }
 
     pub fn sticky(&self, item: u32) -> Option<Sticky> {
-        self.nodes.get(item as usize).and_then(|n| n.sticky)
+        self.nodes.get(item as usize).and_then(|n| n.sticky.as_deref().copied())
     }
 
     pub fn extended(&self) -> &[u32] {
@@ -3255,8 +3255,8 @@ impl Layout {
                         Some(Sticky { scroll: owner.id, inset: self.shapes[owner.shape as usize].inset_top, limit });
                 }
             }
-            if self.nodes[i as usize].sticky != sticky {
-                self.nodes[i as usize].sticky = sticky;
+            if self.nodes[i as usize].sticky.as_deref() != sticky.as_ref() {
+                self.nodes[i as usize].sticky = sticky.map(Box::new);
                 self.stuck.push(i);
             }
         }

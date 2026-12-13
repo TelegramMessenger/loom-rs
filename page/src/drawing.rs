@@ -392,11 +392,24 @@ struct Context {
     state: u32,
 }
 
+#[derive(Clone)]
+struct Shared(Rc<Context>);
+
+thread_local! {
+    static PLAIN: Shared = Shared(Rc::new(Context::default()));
+}
+
+impl Default for Shared {
+    fn default() -> Shared {
+        PLAIN.with(Shared::clone)
+    }
+}
+
 #[derive(Default)]
 struct Slot {
     id: u64,
     live: bool,
-    context: Context,
+    context: Shared,
     look: Option<Rc<Look>>,
     hidden: bool,
     pending: u32,
@@ -1360,7 +1373,7 @@ impl Drawing {
             }
             let parent = items.parent(i);
             let inherited =
-                if parent == NO_ITEM { Context::default() } else { self.slots[parent as usize].context.clone() };
+                if parent == NO_ITEM { Shared::default() } else { self.slots[parent as usize].context.clone() };
             let fresh = !self.slots[i as usize].live || self.slots[i as usize].id != items.id(i);
             let (context, look, hidden, animated) = if items.is_row(i) {
                 (inherited, None, false, None)
@@ -1378,19 +1391,27 @@ impl Drawing {
                 let kind = node.kind;
                 let state = self.state_of(i, items.id(i));
                 let tap = kind == NodeKind::Button || node.prop(PropKey::OnTap).is_some();
-                let context = Context {
-                    font: font.merged(&inherited.font),
-                    foreground: props.get(PropKey::Foreground).cloned().or(inherited.foreground),
-                    disabled: inherited.disabled || props.truthy(PropKey::Disabled),
-                    state: if tap { state } else { inherited.state },
+                let made = Context {
+                    font: font.merged(&inherited.0.font),
+                    foreground: props.get(PropKey::Foreground).cloned().or_else(|| inherited.0.foreground.clone()),
+                    disabled: inherited.0.disabled || props.truthy(PropKey::Disabled),
+                    state: if tap { state } else { inherited.0.state },
+                };
+                let kept = &self.slots[i as usize].context;
+                let context = if made == *inherited.0 {
+                    inherited
+                } else if made == *kept.0 {
+                    kept.clone()
+                } else {
+                    Shared(Rc::new(made))
                 };
                 let hidden = props.truthy(PropKey::Hidden);
-                let look = Describer { props, theme, context: &context, state }.look(kind, parent == NO_ITEM);
+                let look = Describer { props, theme, context: &context.0, state }.look(kind, parent == NO_ITEM);
                 (context, look, hidden, animated)
             };
             let stamp = self.stamp;
             let slot = &mut self.slots[i as usize];
-            let context_changed = fresh || slot.context != context;
+            let context_changed = fresh || (!Rc::ptr_eq(&slot.context.0, &context.0) && *slot.context.0 != *context.0);
             if fresh {
                 *structure = true;
                 slot.id = items.id(i);
@@ -1521,7 +1542,7 @@ impl Drawing {
             style
         } else {
             let props = Props::of(document, items, item);
-            Describer { props, theme, context: &slot.context, state }.style(node.kind, look.kind)
+            Describer { props, theme, context: &slot.context.0, state }.style(node.kind, look.kind)
         };
         let old = look.style.as_deref();
         if old.map_or(style != Style::default(), |o| *o != style) {
