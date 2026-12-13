@@ -1,0 +1,268 @@
+-- load
+state items = []
+state files = []
+state tab = 0
+state selecting = false
+state selected = []
+state viewing = 0
+state size = {"height": 0 "width": 0}
+70 zstack: 0 0 400 800
+  50 vstack: 0 0 400 799.6
+    8 hstack: 0 0 400 47.6
+      0 text: 16 14 96 19.2
+      1 spacer: 124 23 185 0
+      5 conditional key false
+      7 button: 321 10 63 27.6
+        6 text: 333 16 39 15.6
+    9 segments: 129 47.6 142 48
+    42 conditional key true
+      30 scroll: 0 95.6 400 704
+        29 list: 0 95.6 400 0
+          28 forEach
+    49 conditional key false
+  69 conditional key false
+-- set items [{"id": 1, "kind": "photo"}, {"id": 2, "kind": "video"}, {"id": 3, "kind": "photo"}]
+state items = [{"id": 1 "kind": "photo"} {"id": 2 "kind": "video"} {"id": 3 "kind": "photo"}]
+70 zstack: 0 0 400 800
+  50 vstack: 0 0 400 799.6
+    8 hstack: 0 0 400 47.6
+      0 text: 16 14 96 19.2
+      1 spacer: 124 23 185 0
+      5 conditional key false
+      7 button: 321 10 63 27.6
+        6 text: 333 16 39 15.6
+    9 segments: 129 47.6 142 48
+    42 conditional key true
+      30 scroll: 0 95.6 400 704
+        29 list: 0 95.6 400 132
+          28 forEach
+            row key 1
+              27 zstack: 0 95.6 132 132
+                14 conditional key true
+                  10 rect: 0 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 2
+              27 zstack: 134 95.6 132 132
+                14 conditional key true
+                  10 rect: 134 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 3
+              27 zstack: 268 95.6 132 132
+                14 conditional key true
+                  10 rect: 268 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+    49 conditional key false
+  69 conditional key false
+-- tap tile-2
+state viewing = 2
+animation d3fd3333333333333
+70 zstack: 0 0 400 800
+  50 vstack: 0 0 400 799.6
+    8 hstack: 0 0 400 47.6
+      0 text: 16 14 96 19.2
+      1 spacer: 124 23 185 0
+      5 conditional key false
+      7 button: 321 10 63 27.6
+        6 text: 333 16 39 15.6
+    9 segments: 129 47.6 142 48
+    42 conditional key true
+      30 scroll: 0 95.6 400 704
+        29 list: 0 95.6 400 132
+          28 forEach
+            row key 1
+              27 zstack: 0 95.6 132 132
+                14 conditional key true
+                  10 rect: 0 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 2
+              27 zstack: 134 95.6 132 132
+                14 conditional key false
+                  12 rect: 134 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 3
+              27 zstack: 268 95.6 132 132
+                14 conditional key true
+                  10 rect: 268 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+    49 conditional key false
+  69 conditional key true
+    67 zstack: 0 0 400 800
+      51 rect: 0 0 400 800
+      52 rect: 0 200 400 400
+      66 vstack: 0 0 400 800
+        58 hstack: 0 0 400 44
+          54 button: 12 12 20 20
+            53 image: 12 12 20 20
+          55 spacer: 40 22 142 0
+          56 text: 190 12 48 19.2
+          57 spacer: 246 22 142 0
+        59 spacer: 200 52 0 696
+        65 hstack: 0 756 400 44
+          61 button: 12 768 20 20
+            60 image: 12 768 20 20
+          62 spacer: 40 778 320 0
+          64 button: 368 768 20 20
+            63 image: 368 768 20 20
+-- send key ["right"]
+state viewing = 3
+70 zstack: 0 0 400 800
+  50 vstack: 0 0 400 799.6
+    8 hstack: 0 0 400 47.6
+      0 text: 16 14 96 19.2
+      1 spacer: 124 23 185 0
+      5 conditional key false
+      7 button: 321 10 63 27.6
+        6 text: 333 16 39 15.6
+    9 segments: 129 47.6 142 48
+    42 conditional key true
+      30 scroll: 0 95.6 400 704
+        29 list: 0 95.6 400 132
+          28 forEach
+            row key 1
+              27 zstack: 0 95.6 132 132
+                14 conditional key true
+                  10 rect: 0 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 2
+              27 zstack: 134 95.6 132 132
+                14 conditional key true
+                  10 rect: 134 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 3
+              27 zstack: 268 95.6 132 132
+                14 conditional key false
+                  12 rect: 268 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+    49 conditional key false
+  69 conditional key true
+    67 zstack: 0 0 400 800
+      51 rect: 0 0 400 800
+      52 rect: 0 200 400 400
+      66 vstack: 0 0 400 800
+        58 hstack: 0 0 400 44
+          54 button: 12 12 20 20
+            53 image: 12 12 20 20
+          55 spacer: 40 22 142 0
+          56 text: 190 12 48 19.2
+          57 spacer: 246 22 142 0
+        59 spacer: 200 52 0 696
+        65 hstack: 0 756 400 44
+          61 button: 12 768 20 20
+            60 image: 12 768 20 20
+          62 spacer: 40 778 320 0
+          64 button: 368 768 20 20
+            63 image: 368 768 20 20
+-- send key ["left"]
+state viewing = 2
+70 zstack: 0 0 400 800
+  50 vstack: 0 0 400 799.6
+    8 hstack: 0 0 400 47.6
+      0 text: 16 14 96 19.2
+      1 spacer: 124 23 185 0
+      5 conditional key false
+      7 button: 321 10 63 27.6
+        6 text: 333 16 39 15.6
+    9 segments: 129 47.6 142 48
+    42 conditional key true
+      30 scroll: 0 95.6 400 704
+        29 list: 0 95.6 400 132
+          28 forEach
+            row key 1
+              27 zstack: 0 95.6 132 132
+                14 conditional key true
+                  10 rect: 0 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 2
+              27 zstack: 134 95.6 132 132
+                14 conditional key false
+                  12 rect: 134 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 3
+              27 zstack: 268 95.6 132 132
+                14 conditional key true
+                  10 rect: 268 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+    49 conditional key false
+  69 conditional key true
+    67 zstack: 0 0 400 800
+      51 rect: 0 0 400 800
+      52 rect: 0 200 400 400
+      66 vstack: 0 0 400 800
+        58 hstack: 0 0 400 44
+          54 button: 12 12 20 20
+            53 image: 12 12 20 20
+          55 spacer: 40 22 142 0
+          56 text: 190 12 48 19.2
+          57 spacer: 246 22 142 0
+        59 spacer: 200 52 0 696
+        65 hstack: 0 756 400 44
+          61 button: 12 768 20 20
+            60 image: 12 768 20 20
+          62 spacer: 40 778 320 0
+          64 button: 368 768 20 20
+            63 image: 368 768 20 20
+-- send key ["escape"]
+state viewing = 0
+animation d3fd3333333333333
+70 zstack: 0 0 400 800
+  50 vstack: 0 0 400 799.6
+    8 hstack: 0 0 400 47.6
+      0 text: 16 14 96 19.2
+      1 spacer: 124 23 185 0
+      5 conditional key false
+      7 button: 321 10 63 27.6
+        6 text: 333 16 39 15.6
+    9 segments: 129 47.6 142 48
+    42 conditional key true
+      30 scroll: 0 95.6 400 704
+        29 list: 0 95.6 400 132
+          28 forEach
+            row key 1
+              27 zstack: 0 95.6 132 132
+                14 conditional key true
+                  10 rect: 0 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 2
+              27 zstack: 134 95.6 132 132
+                14 conditional key true
+                  10 rect: 134 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+            row key 3
+              27 zstack: 268 95.6 132 132
+                14 conditional key true
+                  10 rect: 268 95.6 132 132
+                19 conditional key false
+                26 conditional key false
+    49 conditional key false
+  69 conditional key false
+-- set tab 1
+state tab = 1
+70 zstack: 0 0 400 800
+  50 vstack: 0 0 400 799.6
+    8 hstack: 0 0 400 47.6
+      0 text: 16 14 96 19.2
+      1 spacer: 124 23 185 0
+      5 conditional key false
+      7 button: 321 10 63 27.6
+        6 text: 333 16 39 15.6
+    9 segments: 129 47.6 142 48
+    42 conditional key false
+      40 scroll: 0 95.6 400 704
+        39 list: 0 95.6 400 0
+          38 forEach
+    49 conditional key false
+  69 conditional key false

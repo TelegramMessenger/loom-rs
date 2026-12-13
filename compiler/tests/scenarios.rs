@@ -108,7 +108,7 @@ fn every_scenario_page_compiles() {
     let libraries = libraries();
     let mut failures = Vec::new();
     let mut count = 0;
-    for folder in ["tests/runtime", "tests/benchmarks"] {
+    for folder in ["tests/runtime", "tests/benchmarks", "tests/layout"] {
         for path in scenarios(folder) {
             let script = fs::read_to_string(&path).unwrap();
             let page = header(&script, "page").expect("a scenario names its page");

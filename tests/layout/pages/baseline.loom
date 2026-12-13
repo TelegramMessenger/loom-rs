@@ -1,0 +1,25 @@
+title "Baseline"
+state size = 30.0
+
+VStack(spacing: 10) {
+    HStack(spacing: 4, alignment: .firstBaseline) {
+        Text("big").font(size: size)
+        Text("small").font(size: 12)
+        Rect().frame(width: 10, height: 10)
+    }
+    HStack(spacing: 4, alignment: .lastBaseline) {
+        Text("two lines here").font(size: 20).frame(width: 80)
+        Text("end").font(size: 12)
+    }
+    HStack(spacing: 4, alignment: .bottom) {
+        Text("big").font(size: size)
+        Text("small").font(size: 12)
+    }
+    HStack(spacing: 4, alignment: .firstBaseline) {
+        VStack {
+            Text("inner").font(size: 18)
+            Text("below")
+        }
+        Text("beside").font(size: 10)
+    }
+}

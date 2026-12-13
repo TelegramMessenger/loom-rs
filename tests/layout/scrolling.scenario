@@ -1,0 +1,5 @@
+page tests/layout/pages/scrolling.loom
+size 400 1200
+set count 3
+set page 2
+set count 30

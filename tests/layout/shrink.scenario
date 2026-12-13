@@ -1,0 +1,6 @@
+page tests/layout/pages/shrink.loom
+size 400 800
+set width 300.0
+set width 60.0
+set second "a much longer second label than the first"
+set width 1000.0

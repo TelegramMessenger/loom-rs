@@ -1,0 +1,30 @@
+title "Shrink"
+state first = "a fairly long first label"
+state second = "second"
+state width = 160.0
+
+VStack(spacing: 8) {
+    HStack(spacing: 4) {
+        Text(first)
+        Text(second)
+    }.frame(width: width)
+    HStack(spacing: 4) {
+        Text(first).priority(1)
+        Text(second)
+    }.frame(width: width)
+    HStack(spacing: 4) {
+        Text(first)
+        Text(second).priority(1)
+        Rect().frame(width: 20, height: 20)
+    }.frame(width: width)
+    HStack(spacing: 4) {
+        Text("one")
+        Text("two")
+        Text("three")
+    }.frame(width: width)
+    VStack(spacing: 4) {
+        Text(first)
+        Text(first)
+        Text(first)
+    }.frame(width: 80, height: 40)
+}

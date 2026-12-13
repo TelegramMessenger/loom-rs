@@ -49,6 +49,7 @@ public struct Script {
     public var measured: [Step] = []
     public var runs = 1
     public var check: String?
+    public var size: CGSize?
 
     public init(path: String) throws {
         let text = try String(contentsOfFile: path, encoding: .utf8)
@@ -64,6 +65,8 @@ public struct Script {
             case "runs": runs = Int(parts[1])!
             case "check": check = parts[1]
             case "measure": measuring = true
+            case "size" where size == nil && setup.isEmpty:
+                size = CGSize(width: Double(parts[1])!, height: Double(parts[2])!)
             default:
                 let step: Step
                 if parts[0] == "time" || parts[0] == "wait" {

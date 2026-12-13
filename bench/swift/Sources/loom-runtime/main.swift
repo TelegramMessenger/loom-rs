@@ -37,6 +37,59 @@ func keepTime(_ host: ScenarioApp) {
     }
 }
 
+final class FixedMeasurer: TextMeasurer {
+    static func fontSize(_ e: Element) -> CGFloat { e.effectiveFont.size ?? 16 }
+
+    static func lines(_ text: String, _ most: Int) -> [Int] {
+        var out: [Int] = []
+        for paragraph in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            var line = -1
+            for word in paragraph.split(separator: " ", omittingEmptySubsequences: false) {
+                var w = word.unicodeScalars.count
+                if line >= 0, line + 1 + w <= most {
+                    line += 1 + w
+                    continue
+                }
+                if line >= 0 { out.append(line) }
+                while w > most {
+                    out.append(most)
+                    w -= most
+                }
+                line = w
+            }
+            out.append(max(line, 0))
+        }
+        return out
+    }
+
+    func measureText(_ e: Element, maxWidth: CGFloat) -> CGSize {
+        let size = FixedMeasurer.fontSize(e)
+        let advance = size / 2
+        let fit = maxWidth / max(advance, 0.001)
+        let most = fit.isFinite && fit < 1e9 ? max(1, Int(fit.rounded(.down))) : Int.max
+        var lines = FixedMeasurer.lines(e.style.text, most)
+        if e.style.lineLimit > 0, lines.count > e.style.lineLimit { lines.removeLast(lines.count - e.style.lineLimit) }
+        return CGSize(width: CGFloat(lines.max() ?? 0) * advance, height: CGFloat(lines.count) * size * 1.2)
+    }
+
+    func imageSize(_ e: Element) -> CGSize {
+        let side = FixedMeasurer.fontSize(e) + 4
+        return CGSize(width: side, height: side)
+    }
+
+    func firstBaseline(_ e: Element) -> CGFloat? {
+        e.kind == .text ? FixedMeasurer.fontSize(e) : nil
+    }
+}
+
+func number(_ v: CGFloat) -> String {
+    if v == v.rounded() { return String(Int(v)) }
+    var s = String(format: "%.3f", Double(v))
+    while s.hasSuffix("0") { s.removeLast() }
+    if s.hasSuffix(".") { s.removeLast() }
+    return s
+}
+
 final class Report {
     let document: Document
     let runtime: LoomRuntime
@@ -45,6 +98,8 @@ final class Report {
     var lastState: [Value] = []
     var lastTree = ""
     var out: [String] = []
+    var size: CGSize?
+    let layout = LayoutEngine(measurer: FixedMeasurer())
 
     init(document: Document, runtime: LoomRuntime, host: ScenarioApp) {
         self.document = document
@@ -80,8 +135,21 @@ final class Report {
             } else {
                 line = indent + "\(e.node) \(e.kind)"
                 if e.key != .null { line += " key \(val(e.key))" }
-                let shown = props(e)
-                if !shown.isEmpty { line += ": " + shown }
+                if size != nil {
+                    if !e.kind.isTransparent && !e.storedStyle.hidden {
+                        var origin = e.frame.origin
+                        var p = e.layoutParent
+                        while let a = p {
+                            origin.x += a.frame.minX
+                            origin.y += a.frame.minY
+                            p = a.layoutParent
+                        }
+                        line += ": \(number(origin.x)) \(number(origin.y)) \(number(e.frame.width)) \(number(e.frame.height))"
+                    }
+                } else {
+                    let shown = props(e)
+                    if !shown.isEmpty { line += ": " + shown }
+                }
             }
             lines.append(line)
             for c in e.children { visit(c, depth + 1) }
@@ -92,6 +160,7 @@ final class Report {
 
     func record(_ heading: String) {
         let result = runtime.flush()
+        if let size { layout.layout(runtime.root, in: size) }
         out.append("-- " + heading)
         out.append(contentsOf: host.log)
         host.log.removeAll()
@@ -142,9 +211,14 @@ for path in CommandLine.arguments.dropFirst(3) {
     let runtime = LoomRuntime(document: document, environment: DefaultEnvironment(), lazy: false, libraries: host.libraries, trust: .app)
     host.attach(runtime)
     let report = Report(document: document, runtime: runtime, host: host)
+    report.size = script.size
     report.record("load")
     for step in script.setup + script.measured {
-        host.run(step, on: runtime, settle: settle)
+        if step.verb == "size", let height = step.value.asDouble {
+            report.size = CGSize(width: Double(step.name)!, height: height)
+        } else {
+            host.run(step, on: runtime, settle: settle)
+        }
         report.record(step.line)
     }
     let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent

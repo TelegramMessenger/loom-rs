@@ -1,0 +1,6 @@
+page tests/layout/pages/modifiers.loom
+size 400 1000
+set hide true
+set ratio 0.5
+set hide false
+size 300 1000

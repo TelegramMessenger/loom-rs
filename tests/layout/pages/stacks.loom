@@ -1,0 +1,48 @@
+title "Stacks"
+state align = "center"
+state justify = "center"
+
+VStack(spacing: 0) {
+    VStack(spacing: 4) {
+        Rect().frame(width: 40, height: 10)
+        Rect().frame(width: 80, height: 10)
+        Text("short")
+    }.align(align)
+    HStack(spacing: 6) {
+        Rect().frame(width: 30, height: 20)
+        Rect().frame(width: 30, height: 40)
+        Text("text")
+    }.justify(justify).fillWidth()
+    HStack(spacing: 0) {
+        Rect().frame(width: 20, height: 10)
+        Spacer()
+        Rect().frame(width: 20, height: 10)
+        Spacer()
+        Rect().frame(width: 20, height: 10)
+    }.frame(width: 301)
+    HStack(spacing: 10) {
+        Rect().frame(height: 10).grow(1)
+        Rect().frame(height: 10).grow(2)
+        Rect().frame(height: 10).grow(3)
+    }.frame(width: 300)
+    HStack(spacing: 5) {
+        Rect().frame(width: 20, height: 30)
+        Rect().frame(width: 20).fillHeight()
+        Rect().frame(width: 20, height: 10).alignSelf(.bottom)
+    }.padding(h: 7, v: 3).align(.top)
+    VStack(spacing: 2) {
+        Rect().frame(height: 10).fillWidth()
+        Rect().frame(width: 50, height: 10)
+    }.padding(12).frame(width: 200)
+    HStack {
+        VStack {
+            Text("nested one")
+            HStack {
+                Rect().frame(width: 10, height: 10)
+                Text("two")
+            }
+        }
+        Spacer()
+        Text("end")
+    }.padding(leading: 48, trailing: 8)
+}

@@ -1,0 +1,50 @@
+title "Containers"
+state count = 5
+state wide = 300.0
+
+VStack(spacing: 10) {
+    ZStack {
+        Rect().frame(width: 100, height: 60)
+        Text("centre")
+        Rect().frame(width: 10, height: 10).alignSelf(.topLeading)
+        Rect().frame(width: 10, height: 10).alignSelf(.bottomTrailing)
+    }
+    ZStack {
+        Rect().fillWidth().fillHeight()
+        Text("over")
+    }.frame(width: 120, height: 30).align(.leading)
+    Grid(columns: 3, spacing: 4) {
+        for i in range(count) key i {
+            Text("cell \(i)")
+        }
+    }.frame(width: wide)
+    Grid(columns: 2) {
+        Text("a")
+        Text("b with longer text that wraps around")
+        Text("c")
+    }.frame(width: 200)
+    Wrap {
+        for i in range(count) key i {
+            Text("word\(i)")
+        }
+    }.frame(width: 120)
+    ViewThatFits {
+        Text("this one is far too wide for the frame")
+        Text("short one")
+        Text("x")
+    }.frame(width: wide / 2)
+    HStack {
+        Text("a")
+        Divider()
+        Text("b")
+    }.frame(height: 20)
+    VStack {
+        Text("a")
+        Divider()
+        Text("b")
+    }.frame(width: 80)
+    Group {
+        Text("grouped one")
+        Text("grouped two")
+    }
+}

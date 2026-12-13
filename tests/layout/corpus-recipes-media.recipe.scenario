@@ -1,0 +1,8 @@
+size 400 800
+page tests/compiler/pages/swift/recipes-media.recipe.loom
+set items [{"id": 1, "kind": "photo"}, {"id": 2, "kind": "video"}, {"id": 3, "kind": "photo"}]
+tap tile-2
+send key ["right"]
+send key ["left"]
+send key ["escape"]
+set tab 1

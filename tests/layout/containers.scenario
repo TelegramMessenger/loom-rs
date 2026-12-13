@@ -1,0 +1,5 @@
+page tests/layout/pages/containers.loom
+size 400 1200
+set count 8
+set wide 120.0
+set count 2

@@ -1,0 +1,9 @@
+page tests/layout/pages/stacks.loom
+size 400 800
+set align "leading"
+set align "trailing"
+set align "stretch"
+set justify "start"
+set justify "end"
+set justify "spaceBetween"
+size 250 800

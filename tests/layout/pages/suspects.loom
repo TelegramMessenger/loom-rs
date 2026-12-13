@@ -1,0 +1,45 @@
+title "Suspects"
+
+VStack(spacing: 8, alignment: .leading) {
+    HStack(spacing: 0) {
+        Rect().frame(minWidth: 150, height: 10).grow()
+        Spacer()
+        Spacer()
+        Rect().frame(width: 10, height: 10)
+    }.frame(width: 100)
+    Rect().frame(minWidth: 100, maxWidth: 50, height: 10)
+    Rect().frame(width: 100).aspect(2).frame(maxHeight: 30)
+    HStack {
+        Circle()
+        Rect()
+        Text("x")
+    }.frame(height: 40)
+    VStack(spacing: 0) {
+        Rect().frame(width: "100%", height: 10).margin(10)
+    }.frame(width: 200)
+    HStack(spacing: 4, alignment: .lastBaseline) {
+        Text("one two three four").frame(width: 60)
+        Text("end")
+    }
+    Wrap {
+        Text("left")
+        Divider()
+        Text("right")
+    }.frame(width: 200)
+    List(.horizontal) {
+        Text("left")
+        Divider()
+        Text("right")
+    }.frame(width: 200, height: 20)
+    Pager(selection: 0) {
+        Text("page 0")
+        Text("page 1")
+        Text("page 2")
+        Text("page 3")
+    }.frame(width: 100, height: 20)
+    VStack(spacing: 0) {
+        Text("first line of text")
+        Text("second line of text")
+        Text("third line of text")
+    }.frame(width: 200, height: 30)
+}
