@@ -4,11 +4,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
+use crate::drawing::Drawing;
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, slot_bit};
 use crate::library::Environment;
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
+use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, PropKey, PropValue, Record, TimerKind, Value, vm};
@@ -73,6 +75,8 @@ pub struct View {
     awaits: Awaits,
     cancelled: Vec<Call>,
     relabel: bool,
+    drawing: Option<Box<(Drawing, Theme)>>,
+    retheme: bool,
 }
 
 impl Drop for View {
@@ -242,6 +246,8 @@ impl View {
             awaits: Awaits::default(),
             cancelled: Vec::new(),
             relabel: false,
+            drawing: None,
+            retheme: false,
             logic,
             document,
         };
@@ -362,7 +368,7 @@ impl View {
     }
 
     pub fn needs_update(&self) -> bool {
-        !self.changed.is_empty() || self.relabel || self.clock.next() < self.reported
+        !self.changed.is_empty() || self.relabel || self.retheme || self.clock.next() < self.reported
     }
 
     pub fn locale(&mut self) {
@@ -414,6 +420,28 @@ impl View {
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.update(&mut cx, mask);
+        if let Some(drawing) = &mut self.drawing {
+            let (drawing, theme) = &mut **drawing;
+            drawing.update(&self.document, &self.items, theme, mem::take(&mut self.retheme));
+        }
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        match &mut self.drawing {
+            Some(drawing) => {
+                drawing.1 = theme;
+                self.retheme = true;
+            }
+            None => self.drawing = Some(Box::new((Drawing::new(), theme))),
+        }
+    }
+
+    pub fn drawing(&self) -> Option<&Drawing> {
+        self.drawing.as_deref().map(|d| &d.0)
+    }
+
+    pub fn theme(&self) -> Option<&Theme> {
+        self.drawing.as_deref().map(|d| &d.1)
     }
 
     pub fn items(&self) -> &Items {

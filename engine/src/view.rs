@@ -9,9 +9,11 @@ use std::thread::{self, ThreadId};
 
 use loom_page::host::{Format, Host};
 use loom_page::limits::{COLLECTION_ITEMS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
+use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Record, Value, file};
 
+use crate::drawn::Drawn;
 use crate::ffi::*;
 use crate::page::{Page, Storage};
 
@@ -224,6 +226,7 @@ pub struct Handle {
     functions: Box<[u32]>,
     event: LoomEvent,
     update: LoomUpdate,
+    drawn: Drawn,
     storage: Storage,
     _logic: Arc<Logic>,
 }
@@ -374,13 +377,15 @@ impl Handle {
             formats: HashMap::new(),
             key: String::new(),
         };
-        let view = View::with_host(logic.clone(), document, Box::new(host));
+        let mut view = View::with_host(logic.clone(), document, Box::new(host));
+        view.set_theme(Theme::default());
         Ok(Handle {
             view,
             app,
             functions,
             event: empty_event(),
             update: empty_update(),
+            drawn: Drawn::default(),
             storage: Storage::default(),
             _logic: logic,
         })
@@ -398,7 +403,15 @@ impl Handle {
         self.view.update(now);
         self.view.take_animation();
         self.update = LoomUpdate { next: self.view.next(), moving_until: f64::NEG_INFINITY, ..empty_update() };
+        if let Some(drawing) = self.view.drawing() {
+            self.drawn.update(drawing);
+        }
+        self.drawn.fill(&mut self.update);
         &self.update
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.view.set_theme(theme);
     }
 
     pub fn answer(&mut self, call: u64, result: Result<Value, Value>) {

@@ -1,0 +1,1171 @@
+use std::mem;
+use std::rc::Rc;
+
+use crate::items::{ADDED, CHILDREN, Items, NO_ITEM};
+use crate::look::{Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
+use crate::path::{self, Shape};
+use crate::{Document, NodeKind, PropKey, PropValue, Record, Value};
+
+pub const CHANGE_ADDED: u32 = 1;
+pub const CHANGE_STYLE: u32 = 4;
+pub const CHANGE_CONTENT: u32 = 8;
+pub const CHANGE_CHILDREN: u32 = 32;
+
+pub const IS_DISABLED: u32 = 2;
+pub const TAKES_FOCUS: u32 = 32;
+
+pub const RUN_UNDERLINE: u32 = 1;
+pub const RUN_STRIKETHROUGH: u32 = 2;
+pub const RUN_LINK: u32 = 4;
+
+pub const SCROLL_ACROSS: u32 = 1;
+pub const SCROLL_HIDES_BAR: u32 = 2;
+pub const SCROLL_BOUNCES_START: u32 = 4;
+pub const SCROLL_BOUNCES_END: u32 = 8;
+pub const SCROLL_PAGES: u32 = 16;
+
+const KEYS: usize = PropKey::ALL.len();
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Group,
+    Text,
+    Image,
+    Path,
+    Control,
+    Field,
+    Content,
+    Scroll,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Truncation {
+    End,
+    Middle,
+    Start,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    Stretch,
+    Inside,
+    Fill,
+    Center,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GradientKind {
+    Linear,
+    Radial,
+    Conic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineEnd {
+    Flat,
+    Round,
+    Square,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineJoin {
+    Sharp,
+    Round,
+    Flat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlKind {
+    Switch,
+    Slider,
+    Progress,
+    Spinner,
+    Segments,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gradient {
+    pub kind: GradientKind,
+    pub start: (f64, f64),
+    pub end: (f64, f64),
+    pub stops: Vec<(f64, u32)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Border {
+    pub color: u32,
+    pub widths: [f64; 4],
+    pub dash: f64,
+    pub gap: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shadow {
+    pub color: u32,
+    pub opacity: f64,
+    pub radius: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Style {
+    pub opacity: f64,
+    pub anchor: (f64, f64),
+    pub offset: (f64, f64),
+    pub scale: (f64, f64),
+    pub tilt: (f64, f64),
+    pub rotation: f64,
+    pub perspective: f64,
+    pub matrix: Option<[f64; 16]>,
+    pub background: u32,
+    pub gradient: Option<Gradient>,
+    pub material: Rc<str>,
+    pub border: Option<Border>,
+    pub shadow: Option<Shadow>,
+    pub corners: [f64; 4],
+    pub round: bool,
+    pub smooth_corners: bool,
+    pub clips: bool,
+    pub hides_back: bool,
+    pub blur: f64,
+}
+
+impl Default for Style {
+    fn default() -> Style {
+        Style {
+            opacity: 1.0,
+            anchor: (0.5, 0.5),
+            offset: (0.0, 0.0),
+            scale: (1.0, 1.0),
+            tilt: (0.0, 0.0),
+            rotation: 0.0,
+            perspective: 0.0,
+            matrix: None,
+            background: 0,
+            gradient: None,
+            material: "".into(),
+            border: None,
+            shadow: None,
+            corners: [0.0; 4],
+            round: false,
+            smooth_corners: false,
+            clips: false,
+            hides_back: false,
+            blur: 0.0,
+        }
+    }
+}
+
+impl Style {
+    pub fn corners_in(&self, width: f64, height: f64) -> [f64; 4] {
+        let half = (width.min(height) / 2.0).max(0.0);
+        if self.round {
+            return [half; 4];
+        }
+        self.corners.map(|c| c.min(half))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub text: Rc<str>,
+    pub image: Rc<str>,
+    pub image_size: (f64, f64),
+    pub font: Font,
+    pub color: u32,
+    pub flags: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Text {
+    pub layout: u64,
+    pub runs: Vec<Run>,
+    pub align: Align,
+    pub truncation: Truncation,
+    pub max_lines: u32,
+    pub line_height: f64,
+}
+
+impl Text {
+    fn same_layout(&self, other: &Text) -> bool {
+        self.align == other.align
+            && self.truncation == other.truncation
+            && self.max_lines == other.max_lines
+            && self.line_height == other.line_height
+            && self.runs.len() == other.runs.len()
+            && self.runs.iter().zip(&other.runs).all(|(a, b)| {
+                a.text == b.text
+                    && a.image == b.image
+                    && a.image_size == b.image_size
+                    && a.font == b.font
+                    && a.flags == b.flags
+            })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathLook {
+    pub shape: Rc<Shape>,
+    pub even_odd: bool,
+    pub fill: u32,
+    pub line: u32,
+    pub line_width: f64,
+    pub line_end: LineEnd,
+    pub line_join: LineJoin,
+    pub line_from: f64,
+    pub line_to: f64,
+    pub dash: f64,
+    pub gap: f64,
+    pub dash_start: f64,
+}
+
+impl PathLook {
+    pub fn points_in(&self, width: f64, height: f64) -> Vec<(f64, f64)> {
+        self.shape.fitted(width, height)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Control {
+    pub kind: ControlKind,
+    pub look: Rc<str>,
+    pub value: f64,
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    pub titles: Vec<Rc<str>>,
+    pub tint: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub text: Rc<str>,
+    pub placeholder: Rc<str>,
+    pub look: Rc<str>,
+    pub font: Font,
+    pub color: u32,
+    pub max_lines: u32,
+    pub max_length: u32,
+    pub secret: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Scroll {
+    pub flags: u32,
+    pub look: Rc<str>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Content {
+    None,
+    Text(Text),
+    Image { name: Rc<str>, fit: Fit, tint: u32 },
+    Path(PathLook),
+    Control(Control),
+    Field(Field),
+    Content { name: Rc<str>, tint: u32 },
+    Scroll(Scroll),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub kind: Kind,
+    pub flags: u32,
+    pub name: Rc<str>,
+    pub style: Option<Box<Style>>,
+    pub content: Content,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub item: u32,
+    pub id: u64,
+    pub parent: u32,
+    pub end: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Context {
+    font: FontSpec,
+    foreground: Option<Value>,
+}
+
+#[derive(Default)]
+struct Slot {
+    id: u64,
+    live: bool,
+    context: Context,
+    look: Option<Look>,
+    hidden: bool,
+    pending: u32,
+    stamp: u64,
+    seen: u64,
+    shown: Option<u64>,
+    position: u32,
+    kids: u64,
+    replaced: bool,
+}
+
+#[derive(Default)]
+pub struct Drawing {
+    slots: Vec<Slot>,
+    order: Vec<Entry>,
+    touched: Vec<u32>,
+    changes: Vec<(u32, u32)>,
+    removed: Vec<u64>,
+    restructured: bool,
+    stamp: u64,
+    layouts: u64,
+    walk: Vec<u32>,
+    depths: Vec<(u32, u32, u8)>,
+    gone: Vec<bool>,
+}
+
+fn is_visual(kind: NodeKind) -> bool {
+    !kind.is_transparent() && kind != NodeKind::Spacer
+}
+
+struct Props<'a> {
+    values: [Option<&'a Value>; KEYS],
+}
+
+impl<'a> Props<'a> {
+    fn of(document: &'a Document, items: &'a Items, item: u32) -> Props<'a> {
+        let mut values = [None; KEYS];
+        let mut k = 0;
+        let own = items.values(item);
+        for p in &document.nodes[items.node(item) as usize].props {
+            match &p.value {
+                PropValue::Constant(c) => values[p.key as usize] = Some(c),
+                PropValue::Expr(_) | PropValue::Binding(_) => {
+                    if let Some(v) = own.get(k) {
+                        values[p.key as usize] = Some(v);
+                    }
+                    k += 1;
+                }
+                _ => {}
+            }
+        }
+        Props { values }
+    }
+
+    fn get(&self, key: PropKey) -> Option<&'a Value> {
+        self.values[key as usize].filter(|v| !v.is_null())
+    }
+
+    fn number(&self, key: PropKey) -> Option<f64> {
+        self.get(key).and_then(Value::as_finite_double)
+    }
+
+    fn text(&self, key: PropKey) -> Option<&'a str> {
+        self.get(key).and_then(Value::as_str)
+    }
+
+    fn truthy(&self, key: PropKey) -> bool {
+        self.get(key).is_some_and(Value::is_truthy)
+    }
+
+    fn string(&self, key: PropKey) -> Rc<str> {
+        match self.get(key) {
+            Some(Value::String(s)) => s.clone(),
+            Some(v) => v.text().into(),
+            None => "".into(),
+        }
+    }
+}
+
+fn field<'a>(record: &'a Record, keys: &[&str]) -> Option<&'a Value> {
+    keys.iter().find_map(|k| record.get(k)).filter(|v| !v.is_null())
+}
+
+fn number_of(record: &Record, keys: &[&str]) -> Option<f64> {
+    field(record, keys).and_then(Value::as_finite_double)
+}
+
+fn pair_of(value: &Value) -> Option<(f64, f64)> {
+    match value {
+        Value::List(l) if l.len() == 2 => Some((l[0].as_finite_double()?, l[1].as_finite_double()?)),
+        Value::Record(r) => Some((number_of(r, &["x"])?, number_of(r, &["y"])?)),
+        _ => None,
+    }
+}
+
+fn anchor_of(value: &Value) -> Option<(f64, f64)> {
+    if let Some(name) = value.as_str() {
+        return Some(match name {
+            "center" => (0.5, 0.5),
+            "leading" | "left" => (0.0, 0.5),
+            "trailing" | "right" => (1.0, 0.5),
+            "top" => (0.5, 0.0),
+            "bottom" => (0.5, 1.0),
+            "topLeading" | "topLeft" => (0.0, 0.0),
+            "topTrailing" | "topRight" => (1.0, 0.0),
+            "bottomLeading" | "bottomLeft" => (0.0, 1.0),
+            "bottomTrailing" | "bottomRight" => (1.0, 1.0),
+            _ => return None,
+        });
+    }
+    pair_of(value)
+}
+
+fn numbers(value: &Value) -> Vec<f64> {
+    value.as_list().map(|l| l.iter().filter_map(Value::as_finite_double).collect()).unwrap_or_default()
+}
+
+fn dashes(value: &Value) -> (f64, f64, f64) {
+    let (pattern, phase) = match value {
+        Value::Record(r) => {
+            (field(r, &["pattern", "value"]).map(numbers).unwrap_or_default(), number_of(r, &["phase"]))
+        }
+        v => (numbers(v), None),
+    };
+    let dash = pattern.first().copied().unwrap_or(0.0).max(0.0);
+    let gap = pattern.get(1).copied().unwrap_or(dash).max(0.0);
+    (dash, gap, phase.unwrap_or(0.0))
+}
+
+fn matrix_of(value: &Value) -> Option<[f64; 16]> {
+    let list = match value {
+        Value::Record(r) => numbers(field(r, &["matrix", "value"])?),
+        v => numbers(v),
+    };
+    match list.len() {
+        6 => {
+            let [a, b, c, d, tx, ty] = [list[0], list[1], list[2], list[3], list[4], list[5]];
+            Some([a, b, 0.0, 0.0, c, d, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, tx, ty, 0.0, 1.0])
+        }
+        16 => list.try_into().ok(),
+        _ => None,
+    }
+}
+
+struct Describer<'a> {
+    props: Props<'a>,
+    theme: &'a Theme,
+    context: &'a Context,
+}
+
+impl Describer<'_> {
+    fn color(&self, key: PropKey) -> Option<u32> {
+        self.props.get(key).and_then(|v| self.theme.color(v))
+    }
+
+    fn token(&self, name: &str) -> u32 {
+        self.theme.token(name).unwrap_or(0)
+    }
+
+    fn foreground(&self) -> Option<u32> {
+        self.context.foreground.as_ref().and_then(|v| self.theme.color(v))
+    }
+
+    fn font(&self) -> (Font, f64) {
+        self.theme.font(&self.context.font)
+    }
+
+    fn corners(&self, style: &mut Style) {
+        let base = self.props.number(PropKey::CornerRadius).unwrap_or(0.0).max(0.0);
+        style.corners = [base; 4];
+        if let Some(Value::Record(r)) = self.props.get(PropKey::Corners) {
+            let all = number_of(r, &["all"]).unwrap_or(base).max(0.0);
+            let corner = |k: &str| number_of(r, &[k]).unwrap_or(all).max(0.0);
+            style.corners =
+                [corner("topLeading"), corner("topTrailing"), corner("bottomTrailing"), corner("bottomLeading")];
+            style.smooth_corners = r.get("curve").and_then(Value::as_str) == Some("continuous");
+        }
+    }
+
+    fn border(&self) -> Option<Border> {
+        let color = self.color(PropKey::BorderColor).unwrap_or_else(|| self.token("separator"));
+        let (dash, gap, _) = self.props.get(PropKey::Dash).map(dashes).unwrap_or_default();
+        if let Some(Value::Record(r)) = self.props.get(PropKey::BorderSides) {
+            let side = |k: &str| number_of(r, &[k]).unwrap_or(0.0).max(0.0);
+            let widths = [side("leading"), side("top"), side("trailing"), side("bottom")];
+            return widths.iter().any(|&w| w > 0.0).then_some(Border { color, widths, dash, gap });
+        }
+        let width = self.props.number(PropKey::BorderWidth).unwrap_or(0.0);
+        (width > 0.0).then_some(Border { color, widths: [width; 4], dash, gap })
+    }
+
+    fn shadow(&self) -> Option<Shadow> {
+        if let Some(Value::Record(r)) = self.props.get(PropKey::ShadowStyle) {
+            let radius = number_of(r, &["radius"]).unwrap_or(6.0).max(0.0);
+            return Some(Shadow {
+                color: field(r, &["color"]).and_then(|v| self.theme.color(v)).unwrap_or(0xff00_0000),
+                opacity: number_of(r, &["opacity"]).unwrap_or(0.18).clamp(0.0, 1.0),
+                radius,
+                x: number_of(r, &["x"]).unwrap_or(0.0),
+                y: number_of(r, &["y"]).unwrap_or(radius / 3.0),
+            });
+        }
+        let radius = self.props.number(PropKey::Shadow)?;
+        (radius > 0.0).then_some(Shadow { color: 0xff00_0000, opacity: 0.18, radius, x: 0.0, y: radius / 3.0 })
+    }
+
+    fn gradient(&self) -> Option<Gradient> {
+        let Some(Value::Record(r)) = self.props.get(PropKey::Gradient) else { return None };
+        let colors: Vec<u32> =
+            field(r, &["colors"])?.as_list()?.iter().map(|c| self.theme.color(c).unwrap_or(0)).collect();
+        if colors.is_empty() {
+            return None;
+        }
+        let at = field(r, &["stops", "locations"]).map(numbers).unwrap_or_default();
+        let last = (colors.len() - 1).max(1) as f64;
+        let stops = colors
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| (at.get(i).copied().unwrap_or(i as f64 / last).clamp(0.0, 1.0), c))
+            .collect();
+        let center = field(r, &["center"]).and_then(pair_of).unwrap_or((0.5, 0.5));
+        let (kind, start, end) = match r.get("type").and_then(Value::as_str) {
+            Some("radial") => (GradientKind::Radial, center, (center.0 + 0.5, center.1 + 0.5)),
+            Some("conic") => {
+                let (sin, cos) = number_of(r, &["startAngle"]).unwrap_or(0.0).to_radians().sin_cos();
+                (GradientKind::Conic, center, (center.0 + cos * 0.5, center.1 + sin * 0.5))
+            }
+            _ => match (field(r, &["start"]).and_then(pair_of), field(r, &["end"]).and_then(pair_of)) {
+                (Some(s), Some(e)) => (GradientKind::Linear, s, e),
+                _ => {
+                    let (sin, cos) = number_of(r, &["angle"]).unwrap_or(90.0).to_radians().sin_cos();
+                    (GradientKind::Linear, (0.5 - cos / 2.0, 0.5 - sin / 2.0), (0.5 + cos / 2.0, 0.5 + sin / 2.0))
+                }
+            },
+        };
+        Some(Gradient { kind, start, end, stops })
+    }
+
+    fn style(&self, kind: NodeKind, look: Kind) -> Style {
+        let p = &self.props;
+        let mut s = Style { opacity: p.number(PropKey::Opacity).unwrap_or(1.0).clamp(0.0, 1.0), ..Style::default() };
+        if let Some(a) = p.get(PropKey::Anchor).and_then(anchor_of) {
+            s.anchor = a;
+        }
+        s.offset = (p.number(PropKey::OffsetX).unwrap_or(0.0), p.number(PropKey::OffsetY).unwrap_or(0.0));
+        let scale = p.number(PropKey::Scale).unwrap_or(1.0);
+        s.scale = (scale * p.number(PropKey::ScaleX).unwrap_or(1.0), scale * p.number(PropKey::ScaleY).unwrap_or(1.0));
+        s.rotation = p.number(PropKey::Rotation).unwrap_or(0.0);
+        match p.get(PropKey::Rotation3D) {
+            Some(Value::Record(r)) => {
+                let angle = number_of(r, &["angle", "value"]).unwrap_or(0.0);
+                match r.get("axis").and_then(Value::as_str) {
+                    Some("x") => s.tilt.0 = angle,
+                    Some("z") => s.rotation += angle,
+                    _ => s.tilt.1 = angle,
+                }
+                s.perspective = number_of(r, &["perspective"]).unwrap_or(500.0).max(0.0);
+            }
+            Some(v) => {
+                if let Some(angle) = v.as_finite_double() {
+                    s.tilt.1 = angle;
+                    s.perspective = 500.0;
+                }
+            }
+            None => {}
+        }
+        s.matrix = p.get(PropKey::Transform).and_then(matrix_of);
+        s.background = match (kind, look) {
+            (_, Kind::Path) => 0,
+            (NodeKind::Rect | NodeKind::Circle, _) => {
+                self.color(PropKey::Background).or_else(|| self.color(PropKey::Foreground)).unwrap_or(0)
+            }
+            (NodeKind::Divider, _) => self
+                .color(PropKey::Foreground)
+                .or_else(|| self.color(PropKey::Background))
+                .unwrap_or_else(|| self.token("separator")),
+            (_, Kind::Field) => self.color(PropKey::Background).unwrap_or_else(|| self.token("surface")),
+            _ => self.color(PropKey::Background).unwrap_or(0),
+        };
+        s.gradient = self.gradient();
+        if let Some(Value::Record(r)) = p.get(PropKey::Backdrop)
+            && let Some(Value::String(m)) = r.get("material")
+        {
+            s.material = m.clone();
+        }
+        if look != Kind::Path {
+            s.border = self.border();
+        }
+        s.shadow = self.shadow();
+        self.corners(&mut s);
+        s.round = kind == NodeKind::Circle;
+        s.clips = p.truthy(PropKey::Clip) || look == Kind::Scroll;
+        s.hides_back = p.get(PropKey::Backface).is_some_and(|v| !v.is_truthy());
+        s.blur = p.number(PropKey::Blur).unwrap_or(0.0).clamp(0.0, 200.0);
+        s
+    }
+
+    fn runs(&self) -> Vec<Run> {
+        let p = &self.props;
+        let (base, _) = self.font();
+        let color = self.foreground().unwrap_or_else(|| self.token("text"));
+        let link = self.theme.token("link").or_else(|| self.theme.token("accent")).unwrap_or(0);
+        let mut flags = 0;
+        if p.truthy(PropKey::Underline) {
+            flags |= RUN_UNDERLINE;
+        }
+        if p.truthy(PropKey::Strikethrough) {
+            flags |= RUN_STRIKETHROUGH;
+        }
+        let plain =
+            |text: Rc<str>| Run { text, image: "".into(), image_size: (0.0, 0.0), font: base.clone(), color, flags };
+        match p.get(PropKey::Spans).and_then(Value::as_list) {
+            Some(spans) => spans.iter().filter_map(Value::as_record).map(|r| self.span(r, &plain, link)).collect(),
+            None => vec![plain(p.string(PropKey::Text))],
+        }
+    }
+
+    fn span(&self, r: &Record, plain: &dyn Fn(Rc<str>) -> Run, link: u32) -> Run {
+        let text = match r.get("text") {
+            Some(Value::String(s)) => s.clone(),
+            Some(v) => v.text().into(),
+            None => "".into(),
+        };
+        let mut run = plain(text);
+        let on = |k: &str| r.get(k).is_some_and(Value::is_truthy);
+        if let Some(w) = r.get("weight").and_then(weight) {
+            run.font.weight = w;
+        }
+        if let Some(s) = r.get("size").and_then(font_size) {
+            run.font.size = s.clamp(1.0, 200.0);
+        }
+        if on("italic") {
+            run.font.flags |= ITALIC;
+        }
+        if on("mono") {
+            run.font.flags |= MONOSPACED;
+        }
+        if on("rounded") {
+            run.font.family = "rounded".into();
+        }
+        if on("code") {
+            run.font.size = (run.font.size - 1.0).max(1.0);
+        }
+        if on("strike") {
+            run.flags |= RUN_STRIKETHROUGH;
+        }
+        if on("underline") {
+            run.flags |= RUN_UNDERLINE;
+        }
+        if r.get("link").is_some_and(|v| !v.is_null()) {
+            run.flags |= RUN_LINK;
+            run.color = link;
+        }
+        if let Some(c) = field(r, &["color"]).and_then(|c| self.theme.color(c)) {
+            run.color = c;
+        }
+        if let Some(Value::String(image)) = r.get("image") {
+            run.image = image.clone();
+            run.image_size = (run.font.size, run.font.size);
+        }
+        run
+    }
+
+    fn text(&self) -> Text {
+        let p = &self.props;
+        let (_, line_height) = self.font();
+        let truncation = match p.text(PropKey::Truncation) {
+            Some("middle") => Truncation::Middle,
+            Some("head" | "start") => Truncation::Start,
+            _ => Truncation::End,
+        };
+        let mut max_lines = p.number(PropKey::LineLimit).unwrap_or(0.0).clamp(0.0, u32::MAX as f64) as u32;
+        if max_lines == 0 && truncation != Truncation::End {
+            max_lines = 1;
+        }
+        Text {
+            layout: 0,
+            runs: self.runs(),
+            align: match p.text(PropKey::TextAlign) {
+                Some("center") => Align::Center,
+                Some("trailing" | "end") => Align::End,
+                _ => Align::Start,
+            },
+            truncation,
+            max_lines,
+            line_height,
+        }
+    }
+
+    fn path(&self) -> Option<PathLook> {
+        let p = &self.props;
+        let shape = path::parse(p.text(PropKey::PathData)?)?;
+        let width = p.number(PropKey::BorderWidth).unwrap_or(0.0).max(0.0);
+        let (line_from, line_to) = match p.get(PropKey::Stroke) {
+            Some(Value::Record(r)) => {
+                (number_of(r, &["start"]).unwrap_or(0.0), number_of(r, &["end", "value"]).unwrap_or(1.0))
+            }
+            Some(v) => (0.0, v.as_finite_double().unwrap_or(1.0)),
+            None => (0.0, 1.0),
+        };
+        let (dash, gap, dash_start) = p.get(PropKey::Dash).map(dashes).unwrap_or_default();
+        Some(PathLook {
+            shape: Rc::new(shape),
+            even_odd: p.text(PropKey::FillRule) == Some("evenOdd"),
+            fill: self.color(PropKey::Background).or_else(|| self.color(PropKey::Foreground)).unwrap_or(0),
+            line: if width > 0.0 {
+                self.color(PropKey::BorderColor).unwrap_or_else(|| self.token("separator"))
+            } else {
+                0
+            },
+            line_width: width,
+            line_end: match p.text(PropKey::LineCap) {
+                Some("round") => LineEnd::Round,
+                Some("square") => LineEnd::Square,
+                _ => LineEnd::Flat,
+            },
+            line_join: match p.text(PropKey::LineJoin) {
+                Some("round") => LineJoin::Round,
+                Some("bevel") => LineJoin::Flat,
+                _ => LineJoin::Sharp,
+            },
+            line_from: line_from.clamp(0.0, 1.0),
+            line_to: line_to.clamp(0.0, 1.0),
+            dash,
+            gap,
+            dash_start,
+        })
+    }
+
+    fn control(&self, kind: NodeKind) -> Control {
+        let p = &self.props;
+        let value = p.get(PropKey::Binding).or_else(|| p.get(PropKey::Value));
+        let number = value.and_then(Value::as_finite_double).unwrap_or(0.0);
+        let (control, look) = match kind {
+            NodeKind::Toggle => (ControlKind::Switch, ""),
+            NodeKind::Slider => (ControlKind::Slider, ""),
+            NodeKind::StepSlider => (ControlKind::Slider, "steps"),
+            NodeKind::Spinner => (ControlKind::Spinner, ""),
+            NodeKind::Segments => (ControlKind::Segments, ""),
+            NodeKind::RadialProgress => (ControlKind::Progress, "radial"),
+            NodeKind::InfiniteProgress if p.get(PropKey::Progress).is_none() => (ControlKind::Spinner, "arc"),
+            NodeKind::InfiniteProgress => (ControlKind::Progress, "arc"),
+            _ => (ControlKind::Progress, ""),
+        };
+        let value = match kind {
+            NodeKind::Toggle => {
+                if value.is_some_and(Value::is_truthy) {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            NodeKind::RadialProgress | NodeKind::InfiniteProgress => p.number(PropKey::Progress).unwrap_or(number),
+            _ => number,
+        };
+        let titles = p
+            .get(PropKey::Steps)
+            .and_then(Value::as_list)
+            .map(|l| {
+                l.iter()
+                    .map(|t| match t {
+                        Value::String(s) => s.clone(),
+                        Value::Record(r) => r.get("title").map(|t| Rc::from(t.text())).unwrap_or_else(|| "".into()),
+                        v => v.text().into(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Control {
+            kind: control,
+            look: look.into(),
+            value,
+            min: p.number(PropKey::MinValue).unwrap_or(0.0),
+            max: p.number(PropKey::MaxValue).unwrap_or(1.0),
+            step: p.number(PropKey::Step).unwrap_or(0.0).max(0.0),
+            titles,
+            tint: self.color(PropKey::Tint).or_else(|| self.color(PropKey::Foreground)).unwrap_or(0),
+        }
+    }
+
+    fn field(&self, kind: NodeKind) -> Field {
+        let p = &self.props;
+        let text = match p.get(PropKey::Binding).or_else(|| p.get(PropKey::Text)) {
+            Some(Value::String(s)) => s.clone(),
+            Some(v) => v.text().into(),
+            None => "".into(),
+        };
+        let (font, _) = self.font();
+        Field {
+            text,
+            placeholder: p.string(PropKey::Placeholder),
+            look: match kind {
+                NodeKind::SearchField => "search",
+                NodeKind::TokenField => "tokens",
+                NodeKind::TimePicker => "time",
+                NodeKind::CodeField => "code",
+                _ => "",
+            }
+            .into(),
+            font,
+            color: self.foreground().unwrap_or_else(|| self.token("text")),
+            max_lines: p.number(PropKey::LineLimit).map_or(1, |n| n.clamp(0.0, u32::MAX as f64) as u32),
+            max_length: p.number(PropKey::Limit).map_or(0, |n| n.clamp(0.0, u32::MAX as f64) as u32),
+            secret: p.truthy(PropKey::Secure) || p.truthy(PropKey::SecretField),
+        }
+    }
+
+    fn look(&self, kind: NodeKind, root: bool) -> Option<Look> {
+        if !is_visual(kind) {
+            return root.then(|| Look {
+                kind: Kind::Group,
+                flags: 0,
+                name: "".into(),
+                style: None,
+                content: Content::None,
+            });
+        }
+        let p = &self.props;
+        let path = match kind {
+            NodeKind::Rect if p.get(PropKey::PathData).is_some() => self.path(),
+            _ => None,
+        };
+        let (look, content) = match kind {
+            _ if path.is_some() => (Kind::Path, Content::Path(path.unwrap_or_else(|| unreachable!()))),
+            NodeKind::Text => (Kind::Text, Content::Text(self.text())),
+            NodeKind::Image => {
+                let fit = match p.text(PropKey::ContentMode) {
+                    Some("fill" | "aspectFill") => Fit::Fill,
+                    Some("stretch" | "resize") => Fit::Stretch,
+                    Some("center") => Fit::Center,
+                    _ => Fit::Inside,
+                };
+                (
+                    Kind::Image,
+                    Content::Image { name: p.string(PropKey::Image), fit, tint: self.foreground().unwrap_or(0) },
+                )
+            }
+            NodeKind::Toggle
+            | NodeKind::Slider
+            | NodeKind::StepSlider
+            | NodeKind::Progress
+            | NodeKind::Spinner
+            | NodeKind::Segments
+            | NodeKind::RadialProgress
+            | NodeKind::InfiniteProgress => (Kind::Control, Content::Control(self.control(kind))),
+            NodeKind::TextField
+            | NodeKind::SearchField
+            | NodeKind::TokenField
+            | NodeKind::TimePicker
+            | NodeKind::CodeField => (Kind::Field, Content::Field(self.field(kind))),
+            NodeKind::Scroll | NodeKind::Hscroll => {
+                let mut flags = SCROLL_BOUNCES_START | SCROLL_BOUNCES_END;
+                if kind == NodeKind::Hscroll {
+                    flags |= SCROLL_ACROSS;
+                }
+                if p.truthy(PropKey::Pager) {
+                    flags |= SCROLL_PAGES;
+                }
+                if p.get(PropKey::ScrollIndicators).is_some_and(|v| !v.is_truthy()) {
+                    flags |= SCROLL_HIDES_BAR;
+                }
+                if p.get(PropKey::Elastic).is_some_and(|v| !v.is_truthy()) {
+                    flags &= !(SCROLL_BOUNCES_START | SCROLL_BOUNCES_END);
+                }
+                (Kind::Scroll, Content::Scroll(Scroll { flags, look: "".into() }))
+            }
+            NodeKind::Vstack
+            | NodeKind::Hstack
+            | NodeKind::Zstack
+            | NodeKind::Grid
+            | NodeKind::Wrap
+            | NodeKind::Button
+            | NodeKind::Fits
+            | NodeKind::List
+            | NodeKind::Hlist
+            | NodeKind::Rect
+            | NodeKind::Circle
+            | NodeKind::Divider => (Kind::Group, Content::None),
+            NodeKind::Media => {
+                let tint = self.color(PropKey::Tint).or_else(|| self.foreground()).unwrap_or(0);
+                (Kind::Content, Content::Content { name: p.string(PropKey::Image), tint })
+            }
+            other => {
+                let tint = self.color(PropKey::Tint).or_else(|| self.foreground()).unwrap_or(0);
+                (Kind::Content, Content::Content { name: other.name().into(), tint })
+            }
+        };
+        let style = self.style(kind, look);
+        let mut flags = 0;
+        if p.truthy(PropKey::Disabled) {
+            flags |= IS_DISABLED;
+        }
+        if p.truthy(PropKey::TakesFocus) || look == Kind::Field {
+            flags |= TAKES_FOCUS;
+        }
+        Some(Look {
+            kind: look,
+            flags,
+            name: p.string(PropKey::Id),
+            style: (style != Style::default()).then(|| Box::new(style)),
+            content,
+        })
+    }
+}
+
+fn mix(hash: u64, id: u64) -> u64 {
+    (hash ^ id).wrapping_mul(0x0100_0000_01b3).rotate_left(5)
+}
+
+impl Drawing {
+    pub fn new() -> Drawing {
+        Drawing::default()
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.order
+    }
+
+    pub fn look(&self, entry: &Entry) -> &Look {
+        self.slots[entry.item as usize].look.as_ref().unwrap_or_else(|| unreachable!())
+    }
+
+    pub fn changes(&self) -> &[(u32, u32)] {
+        &self.changes
+    }
+
+    pub fn removed(&self) -> &[u64] {
+        &self.removed
+    }
+
+    pub fn restructured(&self) -> bool {
+        self.restructured
+    }
+
+    pub fn update(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
+        self.changes.clear();
+        self.removed.clear();
+        self.restructured = false;
+        self.stamp += 1;
+        let root = items.root();
+        let mut structure = everything || self.order.is_empty() || !items.removed().is_empty();
+        if root != NO_ITEM {
+            if everything || self.order.is_empty() {
+                self.refresh(document, items, theme, root, true, &mut structure);
+            } else {
+                let mut depths = mem::take(&mut self.depths);
+                depths.clear();
+                for (item, flags) in items.changes() {
+                    let mut depth = 0;
+                    let mut at = items.parent(item);
+                    while at != NO_ITEM {
+                        depth += 1;
+                        at = items.parent(at);
+                    }
+                    depths.push((depth, item, flags));
+                }
+                depths.sort_unstable();
+                for &(_, item, flags) in &depths {
+                    if flags & (ADDED | CHILDREN) != 0 {
+                        structure = true;
+                    }
+                    let slot = self.slots.get(item as usize);
+                    if slot.is_none_or(|s| s.stamp != self.stamp || s.id != items.id(item)) {
+                        self.refresh(document, items, theme, item, false, &mut structure);
+                    }
+                }
+                self.depths = depths;
+            }
+        }
+        if structure {
+            self.rebuild(items);
+        }
+        for i in mem::take(&mut self.touched) {
+            let slot = &mut self.slots[i as usize];
+            if slot.pending != 0 && slot.shown == Some(slot.id) {
+                let what = if slot.pending & CHANGE_ADDED != 0 { CHANGE_ADDED } else { slot.pending };
+                self.changes.push((slot.position, what));
+            }
+            slot.pending = 0;
+        }
+        self.changes.sort_unstable();
+    }
+
+    fn refresh(
+        &mut self,
+        document: &Document,
+        items: &Items,
+        theme: &Theme,
+        item: u32,
+        all: bool,
+        structure: &mut bool,
+    ) {
+        let mut walk = mem::take(&mut self.walk);
+        walk.clear();
+        walk.push(item);
+        while let Some(i) = walk.pop() {
+            if self.slots.len() <= i as usize {
+                self.slots.resize_with(i as usize + 1, Slot::default);
+            }
+            let parent = items.parent(i);
+            let inherited =
+                if parent == NO_ITEM { Context::default() } else { self.slots[parent as usize].context.clone() };
+            let fresh = !self.slots[i as usize].live || self.slots[i as usize].id != items.id(i);
+            let (context, look, hidden) = if items.is_row(i) {
+                (inherited, None, false)
+            } else {
+                let props = Props::of(document, items, i);
+                let mut font = FontSpec::default();
+                for (key, value) in PropKey::ALL.iter().zip(props.values.iter()) {
+                    if let Some(v) = value {
+                        font.take(*key, v);
+                    }
+                }
+                let context = Context {
+                    font: font.merged(&inherited.font),
+                    foreground: props.get(PropKey::Foreground).cloned().or(inherited.foreground),
+                };
+                let hidden = props.truthy(PropKey::Hidden);
+                let kind = document.nodes[items.node(i) as usize].kind;
+                let look = Describer { props, theme, context: &context }.look(kind, parent == NO_ITEM);
+                (context, look, hidden)
+            };
+            let stamp = self.stamp;
+            let slot = &mut self.slots[i as usize];
+            let context_changed = fresh || slot.context != context;
+            if fresh {
+                *structure = true;
+                slot.id = items.id(i);
+                slot.live = true;
+                slot.pending = CHANGE_ADDED;
+                slot.look = look.map(|mut l| {
+                    if let Content::Text(t) = &mut l.content {
+                        self.layouts += 1;
+                        t.layout = self.layouts;
+                    }
+                    l
+                });
+            } else {
+                if slot.hidden != hidden {
+                    *structure = true;
+                }
+                match (&mut slot.look, look) {
+                    (Some(old), Some(mut new)) => {
+                        if let (Content::Text(o), Content::Text(n)) = (&old.content, &mut new.content) {
+                            n.layout = if o.same_layout(n) {
+                                o.layout
+                            } else {
+                                self.layouts += 1;
+                                self.layouts
+                            };
+                        }
+                        if old.kind != new.kind {
+                            slot.replaced = true;
+                            *structure = true;
+                        } else {
+                            if old.style != new.style {
+                                slot.pending |= CHANGE_STYLE;
+                            }
+                            if old.content != new.content || old.flags != new.flags || old.name != new.name {
+                                slot.pending |= CHANGE_CONTENT;
+                            }
+                        }
+                        if *old != new {
+                            *old = new;
+                        }
+                    }
+                    (old, new) => {
+                        *structure |= old.is_some() != new.is_some();
+                        *old = new;
+                    }
+                }
+            }
+            slot.hidden = hidden;
+            slot.context = context;
+            slot.stamp = stamp;
+            self.touched.push(i);
+            if all || context_changed {
+                walk.extend(items.children(i).iter().rev());
+            }
+        }
+        self.walk = walk;
+    }
+
+    fn rebuild(&mut self, items: &Items) {
+        self.restructured = true;
+        let old = mem::take(&mut self.order);
+        let stamp = self.stamp;
+        let root = items.root();
+        let mut walk: Vec<(u32, u32, bool)> = Vec::new();
+        if root != NO_ITEM {
+            walk.push((root, NO_ITEM, false));
+        }
+        while let Some((item, parent, closing)) = walk.pop() {
+            if closing {
+                let end = self.order.len() as u32;
+                self.order[parent as usize].end = end;
+                continue;
+            }
+            let slot = &mut self.slots[item as usize];
+            if slot.hidden {
+                continue;
+            }
+            let mut inner = parent;
+            if slot.look.is_some() {
+                let position = self.order.len() as u32;
+                slot.position = position;
+                slot.seen = stamp;
+                self.order.push(Entry { item, id: slot.id, parent, end: position + 1 });
+                walk.push((item, position, true));
+                inner = position;
+            }
+            walk.extend(items.children(item).iter().rev().map(|&c| (c, inner, false)));
+        }
+        let mut gone = mem::take(&mut self.gone);
+        gone.clear();
+        for e in &old {
+            let slot = &mut self.slots[e.item as usize];
+            let inside_gone = e.parent != NO_ITEM && gone[e.parent as usize];
+            let missing = slot.id != e.id || slot.seen != stamp || slot.replaced || inside_gone;
+            if missing {
+                if slot.id == e.id {
+                    slot.shown = None;
+                }
+                if !inside_gone {
+                    self.removed.push(e.id);
+                }
+            }
+            gone.push(missing);
+        }
+        self.gone = gone;
+        let mut kids = vec![0u64; self.order.len()];
+        for e in &self.order {
+            if e.parent != NO_ITEM {
+                kids[e.parent as usize] = mix(kids[e.parent as usize], e.id);
+            }
+        }
+        for (e, hash) in self.order.iter().zip(kids) {
+            let slot = &mut self.slots[e.item as usize];
+            slot.replaced = false;
+            if slot.shown != Some(e.id) {
+                slot.shown = Some(e.id);
+                slot.pending = CHANGE_ADDED;
+                self.touched.push(e.item);
+            } else if slot.kids != hash {
+                slot.pending |= CHANGE_CHILDREN;
+                self.touched.push(e.item);
+            }
+            slot.kids = hash;
+        }
+        self.touched.sort_unstable();
+        self.touched.dedup();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corners_are_held_to_half_the_shorter_side() {
+        let style = Style { corners: [4.0, 30.0, 0.0, 10.0], ..Style::default() };
+        assert_eq!(style.corners_in(40.0, 20.0), [4.0, 10.0, 0.0, 10.0]);
+        let round = Style { round: true, ..Style::default() };
+        assert_eq!(round.corners_in(40.0, 20.0), [10.0; 4]);
+    }
+}

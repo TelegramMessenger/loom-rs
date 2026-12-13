@@ -2,6 +2,7 @@
 
 #![allow(clippy::missing_safety_doc, reason = "loom.h says what each call expects")]
 
+mod drawn;
 pub mod ffi;
 mod page;
 mod view;
@@ -11,6 +12,7 @@ use core::ptr;
 use std::cell::RefCell;
 
 use ffi::*;
+use loom_page::look::{Font, NamedFont, Theme};
 use page::Page;
 use view::{Guard, Handle, Shell};
 
@@ -160,9 +162,53 @@ pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
     }
 }
 
+unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
+    let mut out = Theme { dark: theme.dark, ..Theme::default() };
+    if theme.color_count > 0 {
+        if theme.colors.is_null() {
+            return None;
+        }
+        for c in unsafe { core::slice::from_raw_parts(theme.colors, theme.color_count) } {
+            let name = core::str::from_utf8(unsafe { bytes(c.name) }?).ok()?;
+            out.colors.insert(name.into(), c.color);
+        }
+    }
+    if theme.font_count > 0 {
+        if theme.fonts.is_null() {
+            return None;
+        }
+        for f in unsafe { core::slice::from_raw_parts(theme.fonts, theme.font_count) } {
+            let name = core::str::from_utf8(unsafe { bytes(f.name) }?).ok()?;
+            let family = core::str::from_utf8(unsafe { bytes(f.font.family) }?).ok()?;
+            let size = if f.font.size.is_finite() && f.font.size > 0.0 { f.font.size } else { return None };
+            let font = Font { family: family.into(), size, weight: f.font.weight.clamp(100, 900), flags: f.font.flags };
+            let line_height = if f.line_height.is_finite() { f.line_height.max(0.0) } else { 0.0 };
+            out.fonts.insert(name.into(), NamedFont { font, line_height });
+        }
+    }
+    Some(out)
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_theme(_view: *mut LoomView, _theme: *const LoomTheme) -> LoomStatus {
-    fail(NOT_YET)
+pub unsafe extern "C" fn loom_view_theme(view: *mut LoomView, theme: *const LoomTheme) -> LoomStatus {
+    if theme.is_null() {
+        return fail("no theme");
+    }
+    let Some(theme) = (unsafe { self::theme(&*theme) }) else {
+        return fail("a color or a font of the theme isn't valid");
+    };
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let quiet = !handle.needs_update();
+    handle.set_theme(theme);
+    let app = handle.app();
+    drop(handle);
+    if quiet {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]

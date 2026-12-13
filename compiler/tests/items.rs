@@ -7,7 +7,9 @@ use std::sync::Arc;
 use loom_compiler::dump::value as print;
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
+use loom_page::drawing::{CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_STYLE, Content, Drawing, Look};
 use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
+use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Record, Value};
 
@@ -122,7 +124,9 @@ fn documents() -> Vec<(PathBuf, Document)> {
     let mut folders: Vec<PathBuf> =
         fs::read_dir(root().join("compiler/pages")).unwrap().map(|e| e.unwrap().path()).collect();
     folders.sort();
-    folders.extend(["interpreter/pages", "runtime/pages", "benchmarks"].map(|f| root().join(f)));
+    folders.extend(
+        ["interpreter/pages", "runtime/pages", "benchmarks", "layout/pages", "drawing/pages"].map(|f| root().join(f)),
+    );
     let mut documents = Vec::new();
     for folder in folders {
         let prelude_path = folder.join("prelude.loom");
@@ -376,4 +380,162 @@ fn kept_items_equal_items_built_again() {
         }
     }
     assert!(steps > 1000);
+}
+
+fn theme(dark: bool) -> Theme {
+    let mut theme = Theme { dark, ..Theme::default() };
+    for (name, color) in
+        [("text", 0xff10_1010), ("accent", 0xff20_80f0), ("separator", 0xffc0_c0c0), ("surface", 0xfff0_f0f0)]
+    {
+        theme.colors.insert(name.into(), if dark { !color | 0xff00_0000 } else { color });
+    }
+    let font = |size: f64, weight: u32| NamedFont {
+        font: Font { family: "".into(), size, weight, flags: 0 },
+        line_height: 0.0,
+    };
+    theme.fonts.insert("body".into(), font(14.0, 400));
+    theme.fonts.insert("headline".into(), font(16.0, 600));
+    theme
+}
+
+fn plain(look: &Look) -> Look {
+    let mut look = look.clone();
+    if let Content::Text(text) = &mut look.content {
+        text.layout = 0;
+    }
+    look
+}
+
+fn same_drawing(kept: &Drawing, made: &Drawing) -> Result<(), String> {
+    if kept.entries().len() != made.entries().len() {
+        return Err(format!("{} items kept, {} made again", kept.entries().len(), made.entries().len()));
+    }
+    for (at, (k, m)) in kept.entries().iter().zip(made.entries()).enumerate() {
+        if (k.parent, k.end) != (m.parent, m.end) {
+            return Err(format!("item {at} sits at {:?}, made again at {:?}", (k.parent, k.end), (m.parent, m.end)));
+        }
+        if plain(kept.look(k)) != plain(made.look(m)) {
+            return Err(format!("item {at} looks like\n{:?}\nmade again\n{:?}", kept.look(k), made.look(m)));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Replica {
+    looks: HashMap<u64, Look>,
+    parents: HashMap<u64, u64>,
+    children: HashMap<u64, Vec<u64>>,
+}
+
+impl Replica {
+    fn apply(&mut self, drawing: &Drawing) -> Result<(), String> {
+        let entries = drawing.entries();
+        let mut inside: Vec<Vec<u64>> = vec![Vec::new(); entries.len()];
+        for e in entries.iter().filter(|e| e.parent != u32::MAX) {
+            inside[e.parent as usize].push(e.id);
+        }
+        for &id in drawing.removed() {
+            if !self.looks.contains_key(&id) {
+                return Err(format!("{id} removed but never shown"));
+            }
+            let mut doomed = vec![id];
+            while let Some(id) = doomed.pop() {
+                self.looks.remove(&id);
+                self.parents.remove(&id);
+                doomed.extend(self.children.remove(&id).unwrap_or_default());
+            }
+        }
+        let mut last = None;
+        for &(at, what) in drawing.changes() {
+            if last.is_some_and(|l| l >= at) {
+                return Err(format!("changes out of order at {at}"));
+            }
+            last = Some(at);
+            let entry = &entries[at as usize];
+            let look = drawing.look(entry);
+            let kids = || inside[at as usize].clone();
+            if what == CHANGE_ADDED {
+                if self.looks.insert(entry.id, look.clone()).is_some() {
+                    return Err(format!("{} added twice", entry.id));
+                }
+                self.children.insert(entry.id, kids());
+                continue;
+            }
+            let Some(old) = self.looks.get_mut(&entry.id) else { return Err(format!("{} changed unseen", entry.id)) };
+            if what & CHANGE_STYLE != 0 {
+                old.style = look.style.clone();
+            }
+            if what & CHANGE_CONTENT != 0 {
+                old.content = look.content.clone();
+                old.flags = look.flags;
+                old.name = look.name.clone();
+            }
+            if what & CHANGE_CHILDREN != 0 {
+                self.children.insert(entry.id, kids());
+            }
+        }
+        if self.looks.len() != entries.len() {
+            return Err(format!("the app holds {} items, the page has {}", self.looks.len(), entries.len()));
+        }
+        for (at, e) in entries.iter().enumerate() {
+            let parent = if e.parent == u32::MAX { u64::MAX } else { entries[e.parent as usize].id };
+            self.parents.insert(e.id, parent);
+            match self.looks.get(&e.id) {
+                Some(look) if look == drawing.look(e) => {}
+                Some(look) => {
+                    return Err(format!("the app has item {at} as\n{look:?}\nthe page\n{:?}", drawing.look(e)));
+                }
+                None => return Err(format!("the app lacks item {at}")),
+            }
+            if self.children.get(&e.id) != Some(&inside[at]) {
+                return Err(format!("the app has other children in item {at}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn kept_drawings_equal_drawings_made_again() {
+    let rounds: usize =
+        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(1, |n: usize| (n / 2000).max(1));
+    let documents = documents();
+    let mut random = Random(0x2545_F491_4F6C_DD1D);
+    let mut drawn = 0;
+    for _ in 0..rounds {
+        for (path, document) in &documents {
+            let mut view = View::new(Arc::new(Logic::prepare(document)), document.clone());
+            view.set_theme(theme(false));
+            let mut replica = Replica::default();
+            let mut log = Vec::new();
+            let mut now = 1_750_000_000.0;
+            let mut calls = Vec::new();
+            for step in 0..30 {
+                if step % 11 == 10 {
+                    view.set_theme(theme(step % 2 == 0));
+                    log.push("theme".to_string());
+                } else {
+                    log.push(play(&mut view, &mut random, &mut now, &mut calls));
+                }
+                view.update(now);
+                while let Some(event) = view.next_event() {
+                    match event {
+                        Event::Await { call, .. } => calls.push(call),
+                        Event::Cancel { call, .. } => calls.retain(|&c| c != call),
+                        _ => {}
+                    }
+                }
+                let built = view.build_items();
+                let mut made = Drawing::new();
+                made.update(view.document(), &built, view.theme().unwrap(), true);
+                let kept = view.drawing().unwrap();
+                drawn += kept.entries().len();
+                if let Err(failure) = same_drawing(kept, &made).and_then(|_| replica.apply(kept)) {
+                    panic!("{}\nafter {}\n{failure}", path.display(), log.join("\n"));
+                }
+            }
+        }
+    }
+    assert!(drawn > 10_000, "only {drawn} items drawn");
 }

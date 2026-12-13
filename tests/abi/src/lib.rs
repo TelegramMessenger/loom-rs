@@ -26,6 +26,7 @@ mod tests {
         fn loom_abi_function_count() -> usize;
         fn loom_abi_link() -> i32;
         fn loom_abi_view() -> i32;
+        fn loom_abi_drawing() -> i32;
         fn loom_header_c() -> i32;
         fn loom_header_cpp() -> i32;
     }
@@ -68,6 +69,11 @@ mod tests {
     #[test]
     fn c_runs_a_view() {
         assert_eq!(unsafe { loom_abi_view() }, 0, "the check that failed, by its line in tests/abi/c/view.c");
+    }
+
+    #[test]
+    fn c_reads_the_items() {
+        assert_eq!(unsafe { loom_abi_drawing() }, 0, "the check that failed, by its line in tests/abi/c/drawing.c");
     }
 
     #[test]

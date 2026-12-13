@@ -1,0 +1,41 @@
+title "Inherited"
+state dark = false
+state big = false
+state hide = false
+state wide = false
+state on = false
+state level = 0.5
+state chosen = 0
+state name = ""
+state rows = 3
+
+VStack(spacing: 6) {
+    Text("plain")
+    HStack {
+        Text("inherits")
+        Image("star")
+        VStack {
+            Text(dark ? "dark" : "light").underline(dark)
+            Text { Span("a").bold(); Span("b").color(.red); Span("c").code() }
+        }.font(big ? .headline : .body)
+    }.foreground(dark ? .accent : "#336699")
+    if !hide {
+        Group {
+            Text("shown")
+            Circle().frame(width: wide ? 40 : 20, height: 20).fill(.accent)
+            Rect().frame(width: 30, height: 12).cornerRadius(wide ? 100 : 3).fill(.accent)
+        }
+    }
+    Text("hidden").hidden(hide)
+    Rect("M0 0 L10 0 A5 5 0 0 1 10 10 Z").fill(dark ? .red : .green).border(.text, width: 2)
+    Toggle(isOn: $on)
+    Slider(value: $level, min: 0, max: 1)
+    Segments(titles: ["one", "two"], binding: $chosen)
+    TextField("name", text: $name).font(.headline)
+    ScrollView {
+        for i in slice(range(rows), 0, 6) {
+            Text("row \(i)").opacity(dark ? 0.5 : 1)
+        }
+    }
+    Divider()
+}.font(size: big ? 18 : 13).cornerRadius(dark ? 8 : 0).shadow(dark ? 4 : 0)
