@@ -521,7 +521,7 @@ impl Handle {
 
     pub fn find(&self, name: &str) -> LoomId {
         let Some(drawing) = self.view.drawing() else { return 0 };
-        drawing.entries().iter().find(|e| &*drawing.look(e).name == name).map_or(0, |e| e.id)
+        drawing.entries().iter().find(|e| &*drawing.look(e).name == name && !drawing.leaving(e)).map_or(0, |e| e.id)
     }
 
     pub fn set_theme(&mut self, theme: Theme) {

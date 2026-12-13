@@ -1,7 +1,8 @@
-use crate::curve::{Curve, EASE_OUT};
-use crate::drawing::{CHANGE_ADDED, Drawing, Look, Style};
+use crate::curve::{Curve, DEFAULT, EASE_OUT};
+use crate::drawing::{CHANGE_ADDED, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style};
 use crate::items::{Items, NO_ITEM};
 use crate::layout::{Layout, Rect};
+use crate::transition::{self, FADE, GROW, Moves, Owner, SHIFT};
 use crate::{Document, PropKey};
 
 pub const FRAME: u32 = 0;
@@ -18,7 +19,7 @@ pub const SHADOW: u32 = 14;
 pub const BLUR: u32 = 15;
 
 const COLOR: usize = 0;
-const PROPERTIES: [(u32, usize, usize); 12] = [
+const PROPERTIES: [(u32, usize, usize); 15] = [
     (FRAME, 0, 4),
     (OPACITY, 4, 1),
     (OFFSET, 5, 2),
@@ -31,8 +32,11 @@ const PROPERTIES: [(u32, usize, usize); 12] = [
     (BORDER_WIDTH, 18, 1),
     (SHADOW, 19, 4),
     (BLUR, 23, 1),
+    (FADE, 24, 1),
+    (SHIFT, 25, 2),
+    (GROW, 27, 2),
 ];
-const SIZE: usize = 24;
+const SIZE: usize = 29;
 
 type Values = [f64; SIZE];
 
@@ -89,6 +93,7 @@ pub struct Changes<'a> {
     pub animation: f64,
     pub structural: f64,
     pub still: bool,
+    pub appear: bool,
 }
 
 #[derive(Default)]
@@ -100,6 +105,9 @@ pub struct Animations {
     made: u64,
     until: f64,
     animation: f64,
+    started: bool,
+    leaving: Vec<(u32, f64)>,
+    matched: Vec<(std::rc::Rc<str>, Rect)>,
 }
 
 fn color(c: u32) -> [f64; 4] {
@@ -119,11 +127,14 @@ fn values(look: &Look, frame: Rect) -> Values {
     let mut v = [0.0; SIZE];
     v[..4].copy_from_slice(&[frame.x, frame.y, frame.width, frame.height]);
     let Some(s) = look.style.as_deref() else {
-        v[4] = 1.0;
-        v[7] = 1.0;
-        v[8] = 1.0;
+        for k in [4, 7, 8, 24, 27, 28] {
+            v[k] = 1.0;
+        }
         return v;
     };
+    v[24] = s.fade;
+    v[25..27].copy_from_slice(&[s.shift.0, s.shift.1]);
+    v[27..29].copy_from_slice(&[s.grow.0, s.grow.1]);
     v[4] = s.opacity;
     v[5..7].copy_from_slice(&[s.offset.0, s.offset.1]);
     v[7..9].copy_from_slice(&[s.scale.0, s.scale.1]);
@@ -178,7 +189,7 @@ impl Animations {
 
     pub fn style_at(&self, item: u32, style: Option<&Style>, now: f64) -> Option<Style> {
         let runs = self.runs(item);
-        if !runs.iter().any(|r| matches!(r.property, OFFSET | SCALE | ROTATION | TILT)) {
+        if !runs.iter().any(|r| matches!(r.property, OFFSET | SCALE | ROTATION | TILT | SHIFT | GROW)) {
             return None;
         }
         let mut out = match style {
@@ -202,19 +213,151 @@ impl Animations {
                 SCALE => out.scale = (a, b),
                 ROTATION => out.rotation = a,
                 TILT => out.tilt = (a, b),
+                SHIFT => out.shift = (a, b),
+                GROW => out.grow = (a, b),
                 _ => {}
             }
         }
         Some(out)
     }
 
+    pub fn leaving(&self) -> &[(u32, f64)] {
+        &self.leaving
+    }
+
+    fn current(&self, item: u32, property: u32, values: &Values, now: f64) -> [f64; 4] {
+        let (_, offset, len) = PROPERTIES[PROPERTIES.iter().position(|p| p.0 == property).unwrap_or(0)];
+        match self.find(item, property).filter(|&i| !self.runs[i].dead) {
+            Some(i) => self.runs[i].value(now),
+            None => read(values, offset, len),
+        }
+    }
+
+    fn start(&mut self, mut run: Running, now: f64) {
+        if let Some(i) = self.find(run.item, run.property) {
+            self.runs[i].dead = true;
+        }
+        if let Some(r) = self.fresh.iter_mut().find(|r| r.item == run.item && r.property == run.property) {
+            r.dead = true;
+        }
+        self.made += 1;
+        run.id = self.made;
+        run.start = now + run.curve.delay;
+        self.fresh.push(run);
+    }
+
+    fn play(&mut self, item: u32, owner: u64, moves: &Moves, values: &Values, now: f64, entering: bool) -> f64 {
+        let mut end = now;
+        for m in moves.iter() {
+            let here = self.current(item, m.property, values, now);
+            let width = if m.property == FADE { 1 } else { 2 };
+            let mut there = here;
+            there[..width].copy_from_slice(&m.value[..width]);
+            if m.property == SHIFT && entering {
+                there[0] += here[0];
+                there[1] += here[1];
+            }
+            let (from, to) = if entering { (there, here) } else { (here, there) };
+            let property = m.property;
+            let run = Running { id: 0, item, owner, property, from, to, start: now, curve: m.curve, dead: false };
+            self.start(run, now);
+            end = end.max(now + m.curve.delay + m.curve.duration);
+        }
+        end
+    }
+
+    fn place(&self, entries: &[Entry], at: u32, c: &Changes, sent: bool) -> Rect {
+        let entry = &entries[at as usize];
+        let frame = if sent {
+            match self.sent.get(entry.item as usize).and_then(Option::as_ref).filter(|s| s.id == entry.id) {
+                Some(s) => {
+                    let [x, y, width, height] = read(&s.values, 0, 4);
+                    self.frame_at(entry.item, Rect { x, y, width, height }, c.now)
+                }
+                None => c.layout.frame(entry.item),
+            }
+        } else {
+            c.layout.frame(entry.item)
+        };
+        if entry.parent == NO_ITEM {
+            return frame;
+        }
+        let up = self.place(entries, entry.parent, c, sent);
+        let parent = &entries[entry.parent as usize];
+        let (mut sx, mut sy) = (0.0, 0.0);
+        if let Content::Scroll(s) = &c.drawing.look(parent).content {
+            let at = c.layout.position(parent.item).unwrap_or(0.0);
+            if s.flags & SCROLL_ACROSS != 0 { sx = at } else { sy = at }
+        }
+        Rect { x: up.x + frame.x - sx, y: up.y + frame.y - sy, ..frame }
+    }
+
     fn find(&self, item: u32, property: u32) -> Option<usize> {
         self.runs.binary_search_by_key(&(item, property), |r| (r.item, r.property)).ok()
+    }
+
+    fn inside_new(&self, c: &Changes, entry: &Entry) -> bool {
+        entry.parent != NO_ITEM
+            && c.drawing
+                .changes()
+                .binary_search_by_key(&entry.parent, |change| change.0)
+                .is_ok_and(|k| c.drawing.changes()[k].1 & CHANGE_ADDED != 0)
+    }
+
+    fn arrive(&mut self, c: &Changes, entry: &Entry, values: &Values) -> bool {
+        let item = entry.item;
+        let animated = c.drawing.animated(item);
+        let own = animated.and_then(|a| a.curve);
+        let frame = c.layout.frame(item);
+        let name = animated.map_or("", |a| &*a.matched);
+        if !name.is_empty()
+            && (self.animation > 0.0 || own.is_some())
+            && let Some(k) = self.matched.iter().position(|m| *m.0 == *name)
+        {
+            let (_, old) = self.matched.swap_remove(k);
+            let parent = if entry.parent == NO_ITEM {
+                Rect::default()
+            } else {
+                self.place(c.drawing.entries(), entry.parent, c, false)
+            };
+            let from = [old.x - parent.x, old.y - parent.y, old.width, old.height];
+            let to = [frame.x, frame.y, frame.width, frame.height];
+            let level = (self.animation > 0.0).then(|| Curve::timed(DEFAULT, self.animation));
+            let curve = own.or(level).unwrap_or(Curve::response(0.5, 0.0));
+            let run =
+                Running { id: 0, item, owner: entry.id, property: FRAME, from, to, start: c.now, curve, dead: false };
+            self.start(run, c.now);
+            return true;
+        }
+        let Some(transition) = c.drawing.appearing(c.items, item) else { return false };
+        if transition.is_empty() && self.inside_new(c, entry) {
+            return false;
+        }
+        let moves = transition::appear(
+            transition,
+            &Owner {
+                curve: own,
+                level: self.animation,
+                size: (frame.width, frame.height),
+                right: frame.x + frame.width,
+            },
+        );
+        if moves.is_empty() {
+            return false;
+        }
+        self.play(item, entry.id, &moves, values, c.now, true);
+        true
     }
 
     pub fn update(&mut self, c: &Changes) {
         let now = c.now;
         self.changed.clear();
+        self.leaving.clear();
+        self.matched.clear();
+        for (name, at) in c.drawing.matched() {
+            let rect = self.place(c.drawing.before(), *at, c, true);
+            self.matched.push((name.clone(), rect));
+        }
         if c.drawing.restructured() {
             for (item, slot) in self.sent.iter_mut().enumerate() {
                 if slot.as_ref().is_some_and(|s| c.drawing.position(item as u32, s.id).is_none()) {
@@ -252,6 +395,9 @@ impl Animations {
                 for r in self.runs[first..].iter_mut().take_while(|r| r.item == item) {
                     r.dead = true;
                 }
+                if self.started && c.appear && self.arrive(c, entry, &new) {
+                    self.changed.push(position);
+                }
                 continue;
             }
             let Some(old) = self.sent[item as usize].take() else { continue };
@@ -272,8 +418,11 @@ impl Animations {
                 }
                 let to = read(&new, offset, len);
                 let existing = self.find(item, property).filter(|&i| !self.runs[i].dead);
+                let pressed = matches!(property, FADE | GROW | SHIFT);
                 let mut curve = if rehosted {
                     None
+                } else if pressed {
+                    (!c.still).then(|| transition::press(property, to[0] < read(&old.values, offset, len)[0]))
                 } else if len == COLOR && recolor.is_some() {
                     recolor
                 } else if own.is_some() {
@@ -324,7 +473,32 @@ impl Animations {
                 self.changed.push(position);
             }
         }
+        for &item in c.drawing.parted() {
+            let Some(position) =
+                self.sent.get(item as usize).and_then(Option::as_ref).and_then(|s| c.drawing.position(item, s.id))
+            else {
+                continue;
+            };
+            let entry = entries[position as usize];
+            let owner = c.drawing.exit_owner(c.items, item);
+            let values = self.sent[item as usize].as_ref().map_or([0.0; SIZE], |s| s.values);
+            let frame = c.layout.frame(item);
+            let moves = transition::exit(
+                owner.map_or("", |a| &*a.transition),
+                &Owner {
+                    curve: owner.and_then(|a| a.curve),
+                    level: self.animation,
+                    size: (frame.width, frame.height),
+                    right: frame.x + frame.width,
+                },
+            );
+            let until = self.play(item, entry.id, &moves, &values, now, false);
+            self.leaving.push((item, until));
+            self.changed.push(position);
+        }
+        self.started = true;
         self.runs.retain(|r| !r.dead);
+        self.fresh.retain(|r| !r.dead);
         if !self.fresh.is_empty() {
             self.runs.append(&mut self.fresh);
             self.runs.sort_unstable_by_key(|r| (r.item, r.property));

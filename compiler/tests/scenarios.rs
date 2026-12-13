@@ -15,6 +15,7 @@ use loom_page::items::NO_ITEM;
 use loom_page::layout::{Motion, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::{self, Running};
+use loom_page::transition;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, LongList, PropKey, PropValue, Record, Value, json};
 
@@ -847,7 +848,7 @@ fn rows_that_scroll_in_never_animate() {
     assert_eq!(run.view.animations().animation(), 0.3, "a change to the rows animates");
 }
 
-const MOTION: [&str; 4] = ["basics", "curves", "properties", "structure"];
+const MOTION: [&str; 6] = ["basics", "curves", "properties", "structure", "transitions", "matched"];
 
 fn swift_curve(tail: &str) -> String {
     let words: Vec<&str> = tail.split(' ').collect();
@@ -890,10 +891,35 @@ fn swift_item(SwiftItem { name, frame, animations }: SwiftItem, out: &mut Vec<St
         let (left, right) = rest.split_once(" -> ").unwrap();
         let mut words = left.splitn(3, ' ');
         let (_, path, from) = (words.next().unwrap(), words.next().unwrap(), words.next().unwrap());
-        let tail = right.split_once(' ').map_or("", |t| t.1);
+        let (to, tail) = match right.strip_prefix('(') {
+            Some(inner) => {
+                let (v, t) = inner.split_once(") ").unwrap_or((inner.trim_end_matches(')'), ""));
+                (format!("({v})"), t)
+            }
+            None => right.split_once(' ').map_or((right.to_string(), ""), |(v, t)| (v.to_string(), t)),
+        };
         let numbers = || -> Vec<f64> { from.trim_matches(['(', ')']).split(' ').map(|v| v.parse().unwrap()).collect() };
         match key {
-            "position" => {
+            k if k.starts_with("appear") || k.starts_with("retire") => {
+                let leaving = k.starts_with("retire");
+                let value = if leaving { to.as_str() } else { from };
+                let (what, value) = match path {
+                    "opacity" => ("fade", value.to_string()),
+                    "transform.scale" => ("grow", value.to_string()),
+                    "transform.translation.x" => ("shift", format!("({value} 0)")),
+                    "transform.translation.y" => ("shift", format!("(0 {value})")),
+                    "position" => ("shift", value.to_string()),
+                    other => (other, value.to_string()),
+                };
+                let side = if leaving { "leave" } else { "appear" };
+                out.push(format!("#{name} {side} {what} {value} {}", swift_curve(tail)));
+            }
+            "loom.matched.size" => {
+                let b = numbers();
+                sized = [b[0] - frame[2], b[1] - frame[3]];
+                curve.get_or_insert_with(|| swift_curve(tail));
+            }
+            "position" | "loom.matched.position" => {
                 let p = numbers();
                 moved = [p[0] - (frame[0] + frame[2] / 2.0), p[1] - (frame[1] + frame[3] / 2.0)];
                 curve = Some(swift_curve(tail));
@@ -975,7 +1001,9 @@ fn engine_motion(view: &View, now: f64) -> Vec<String> {
             continue;
         }
         let look = drawing.look(entry);
-        let name = &look.name;
+        let leaving = drawing.leaving(entry);
+        let name = if leaving { format!("{} leaving", look.name) } else { look.name.to_string() };
+        let side = if leaving { "leave" } else { "appear" };
         let style = look.style.as_deref().cloned().unwrap_or_default();
         let (mut offset, mut scale, mut rotation, mut transform) = (style.offset, style.scale, style.rotation, None);
         for r in &runs {
@@ -1004,6 +1032,15 @@ fn engine_motion(view: &View, now: f64) -> Vec<String> {
                     }
                 }
                 motion::BLUR => out.push(format!("#{name} blur {} {curve}", number(from[0]))),
+                transition::FADE | transition::GROW | transition::SHIFT => {
+                    let v = if leaving { to } else { from };
+                    let (what, value) = match r.property {
+                        transition::FADE => ("fade", number(v[0])),
+                        transition::GROW => ("grow", number(v[0])),
+                        _ => ("shift", format!("({})", list(&v[..2]))),
+                    };
+                    out.push(format!("#{name} {side} {what} {value} {curve}"));
+                }
                 p => out.push(format!("#{name} property {p} {curve}")),
             }
         }

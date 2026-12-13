@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
-use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED};
+use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, RowEdit, slot_bit};
@@ -528,7 +528,8 @@ impl View {
     }
 
     pub fn next(&self) -> f64 {
-        self.clock.next().min(self.pointing.next())
+        let leaves = self.drawing.as_ref().map_or(f64::INFINITY, |d| d.0.leaves_until());
+        self.clock.next().min(self.pointing.next()).min(leaves)
     }
 
     pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
@@ -785,10 +786,18 @@ impl View {
         let View { drawing, items, document, animations, clock, animated, restated, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, _, layout) = &mut **drawing;
-            drawing.finish(items, Some(layout));
             let meta = document.meta.get("structuralAnimation").and_then(Value::as_finite_double);
             let structural = if *restated { meta.unwrap_or(0.0) } else { 0.0 };
             let animation = *animated;
+            drawing.expire(clock.now);
+            let parting = Parting { moves: !still && (animation > 0.0 || structural > 0.0), still };
+            drawing.finish_parting(items, Some(layout), parting);
+            items.recycle(|item| drawing.holds(item));
+            let mut released = Vec::new();
+            drawing.take_released(&mut released);
+            for item in released.drain(..) {
+                items.release(item);
+            }
             animations.update(&Changes {
                 document,
                 items,
@@ -798,9 +807,13 @@ impl View {
                 animation,
                 structural,
                 still,
+                appear: *restated && !still,
             });
             for &position in animations.changed() {
                 drawing.flag(position, CHANGE_ANIMATIONS);
+            }
+            for &(item, until) in animations.leaving() {
+                drawing.leave_until(item, until);
             }
         }
         self.recheck();
@@ -1100,6 +1113,7 @@ impl View {
                     layout.resize(width, height, scale);
                 }
                 self.drawing = Some(Box::new((Drawing::new(), theme, layout)));
+                self.items.defer();
             }
         }
         if was != reduced && self.clock.started {

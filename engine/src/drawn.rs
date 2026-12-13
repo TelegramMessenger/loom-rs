@@ -347,7 +347,7 @@ fn sized(look: &Look) -> bool {
         || look.style.as_ref().is_some_and(|s| s.corners_in(1.0, 1.0) != s.corners_in(2.0, 2.0))
 }
 
-fn item(entry: &Entry, stored: &Stored, frame: Rect) -> LoomItem {
+fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem {
     let look = &stored.look;
     let as_ = match &stored.parts {
         Parts::None => LoomItemAs { text: ptr::null() },
@@ -373,7 +373,7 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect) -> LoomItem {
             Kind::Content => LOOM_ITEM_CONTENT,
             Kind::Scroll => LOOM_ITEM_SCROLL,
         },
-        flags: look.flags,
+        flags: look.flags | if leaving { LOOM_IS_LEAVING } else { 0 },
         frame: LoomRect { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
         name: string(&look.name),
         style: stored.style.as_ref().map_or(ptr::null(), |s| s),
@@ -463,7 +463,7 @@ impl Drawn {
                 }
                 let stored = slot.as_mut().unwrap_or_else(|| unreachable!());
                 stored.seen = self.seen;
-                self.items.push(item(entry, stored, f));
+                self.items.push(item(entry, stored, f, drawing.leaving(entry)));
             }
             for slot in &mut self.stored {
                 if slot.as_ref().is_some_and(|s| s.seen != self.seen) {
@@ -474,7 +474,7 @@ impl Drawn {
             for change in &self.changes {
                 let entry = &entries[change.index as usize];
                 if let Some(stored) = &self.stored[entry.item as usize] {
-                    self.items[change.index as usize] = item(entry, stored, frame(entry.item));
+                    self.items[change.index as usize] = item(entry, stored, frame(entry.item), drawing.leaving(entry));
                 }
             }
         }

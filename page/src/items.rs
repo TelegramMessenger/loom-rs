@@ -322,6 +322,9 @@ pub struct Items {
     headers: Vec<(u32, Option<u64>)>,
     spare: Vec<u32>,
     matched: Vec<(u32, bool)>,
+    deferring: bool,
+    parting: Vec<u32>,
+    held: Vec<u32>,
 }
 
 impl Default for Items {
@@ -372,6 +375,26 @@ impl Items {
             headers: Vec::new(),
             spare: Vec::new(),
             matched: Vec::new(),
+            deferring: false,
+            parting: Vec::new(),
+            held: Vec::new(),
+        }
+    }
+
+    pub fn defer(&mut self) {
+        self.deferring = true;
+    }
+
+    pub fn recycle(&mut self, holds: impl Fn(u32) -> bool) {
+        for item in self.parting.drain(..) {
+            if holds(item) { self.held.push(item) } else { self.free.push(item) }
+        }
+    }
+
+    pub fn release(&mut self, item: u32) {
+        if let Some(at) = self.held.iter().position(|&h| h == item) {
+            self.held.swap_remove(at);
+            self.free.push(item);
         }
     }
 
@@ -380,7 +403,7 @@ impl Items {
     }
 
     pub fn len(&self) -> usize {
-        self.items.len() - self.free.len()
+        self.items.len() - self.free.len() - self.parting.len() - self.held.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -661,7 +684,11 @@ impl Items {
                 self.scopes[it.scope as usize].clear();
                 self.free_scopes.push(it.scope);
             }
-            self.free.push(i);
+            if self.deferring {
+                self.parting.push(i)
+            } else {
+                self.free.push(i)
+            }
             if lazy {
                 self.headers.retain(|h| h.0 != i);
             }

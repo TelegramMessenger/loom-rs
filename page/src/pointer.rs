@@ -225,6 +225,9 @@ impl Finder {
                 }
             };
             let entry = entries[e as usize];
+            if scene.drawing.leaving(&entry) {
+                continue;
+            }
             let (fx, fy, w, h) = self.frame(scene, e);
             let look = scene.drawing.look(&entry);
             let moved = scene.motion.style_at(entry.item, look.style.as_deref(), scene.now);

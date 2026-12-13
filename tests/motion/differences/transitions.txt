@@ -1,0 +1,64 @@
+-- tap toggle
+- #bounce appear grow 0.1 spring(5 900 88) 0.856 in 0.3
+- #fade number appear fade 0 0.3 linear
+- #nested deep appear fade 0 0.3 bezier(0 0 0.58 1)
+- #nested inner appear fade 0 0.3 bezier(0 0 0.58 1)
+- #nested middle appear fade 0 0.3 bezier(0 0 0.58 1)
+- #owner bezier appear fade 0 0.5 bezier(0.42 0 0.58 1)
+- #owner bezier appear grow 0.2 0.5 bezier(0.42 0 0.58 1)
+- #owner spring appear fade 0 0.785 bezier(0.42 0 0.58 1)
+- #owner spring appear grow 0.2 0.785 bezier(0.42 0 0.58 1)
+- #springGrow appear grow 0.2 spring(5 900 88) 0.856 in 0.2
++ #bounce appear grow 0.1 spring(5 900 88) 0.817 in 0.3
++ #fade number appear fade 0 0.5 bezier(0.25 0.1 0.25 1)
++ #owner bezier appear fade 0 0.5 bezier(0.2 0 0 1)
++ #owner bezier appear grow 0.2 0.5 bezier(0.2 0 0 1)
++ #owner spring appear fade 0 spring(1 157.914 17.593)
++ #owner spring appear grow 0.2 spring(1 157.914 17.593)
++ #springGrow appear grow 0.2 spring(5 900 88) 0.817 in 0.2
+-- tap toggle
+- #fade number leaving leave fade 0 0.3 linear
+- #owner bezier leaving leave fade 0 0.5 bezier(0.42 0 0.58 1)
+- #owner bezier leaving leave grow 0.2 0.5 bezier(0.42 0 0.58 1)
+- #owner spring leaving leave fade 0 0.785 bezier(0.42 0 0.58 1)
+- #owner spring leaving leave grow 0.2 0.785 bezier(0.42 0 0.58 1)
+- #springGrow leaving leave grow 0.2 spring(5 900 88) 0.856 in 0.2
++ #fade number leaving leave fade 0 0.5 bezier(0.25 0.1 0.25 1)
++ #owner bezier leaving leave fade 0 0.5 bezier(0.2 0 0 1)
++ #owner bezier leaving leave grow 0.2 0.5 bezier(0.2 0 0 1)
++ #owner spring leaving leave fade 0 spring(1 157.914 17.593)
++ #owner spring leaving leave grow 0.2 spring(1 157.914 17.593)
++ #springGrow leaving leave grow 0.2 spring(5 900 88) 0.817 in 0.2
+-- set shown true
+- #bounce appear grow 0.1 spring(5 900 88) 0.856 in 0.3
+- #fade number appear fade 0 0.2 linear
+- #owner bezier appear fade 0 0.5 bezier(0.42 0 0.58 1)
+- #owner bezier appear grow 0.2 0.5 bezier(0.42 0 0.58 1)
+- #owner spring appear fade 0 0.785 bezier(0.42 0 0.58 1)
+- #owner spring appear grow 0.2 0.785 bezier(0.42 0 0.58 1)
+- #springGrow appear grow 0.2 spring(5 900 88) 0.856 in 0.2
++ #bounce appear grow 0.1 spring(5 900 88) 0.817 in 0.3
++ #fade number appear fade 0 0.5 bezier(0.25 0.1 0.25 1)
++ #owner bezier appear fade 0 0.5 bezier(0.2 0 0 1)
++ #owner bezier appear grow 0.2 0.5 bezier(0.2 0 0 1)
++ #owner spring appear fade 0 spring(1 157.914 17.593)
++ #owner spring appear grow 0.2 spring(1 157.914 17.593)
++ #springGrow appear grow 0.2 spring(5 900 88) 0.817 in 0.2
+-- set shown false
+- #owner bezier leaving leave fade 0 0.5 bezier(0.42 0 0.58 1)
+- #owner bezier leaving leave grow 0.2 0.5 bezier(0.42 0 0.58 1)
+- #owner spring leaving leave fade 0 0.785 bezier(0.42 0 0.58 1)
+- #owner spring leaving leave grow 0.2 0.785 bezier(0.42 0 0.58 1)
+- #springGrow leaving leave grow 0.2 spring(5 900 88) 0.856 in 0.2
++ #bounce leaving leave fade 0 0.2 bezier(0 0 0.58 1)
++ #fade leaving leave fade 0 0.2 linear
++ #fade number leaving leave fade 0 0.5 bezier(0.25 0.1 0.25 1)
++ #owner bezier leaving leave fade 0 0.5 bezier(0.2 0 0 1)
++ #owner bezier leaving leave grow 0.2 0.5 bezier(0.2 0 0 1)
++ #owner spring leaving leave fade 0 spring(1 157.914 17.593)
++ #owner spring leaving leave grow 0.2 spring(1 157.914 17.593)
++ #pop leaving leave fade 0 0.2 linear
++ #scale leaving leave fade 0 0.2 linear
++ #slide leaving leave fade 0 0.25 linear
++ #slideLeading leaving leave fade 0 0.2 bezier(0 0 0.58 1)
++ #springGrow leaving leave grow 0.2 spring(5 900 88) 0.817 in 0.2

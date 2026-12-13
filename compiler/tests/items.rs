@@ -8,7 +8,8 @@ use loom_compiler::dump::value as print;
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::drawing::{
-    CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Kind, Look, Text,
+    CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Kind, Look,
+    Text,
 };
 use loom_page::host::{Format, Host};
 use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
@@ -474,8 +475,25 @@ impl Host for Measurer {
     }
 }
 
+fn staying(drawing: &Drawing) -> Vec<Entry> {
+    let entries = drawing.entries();
+    let mut before = vec![0u32; entries.len() + 1];
+    for (k, e) in entries.iter().enumerate() {
+        before[k + 1] = before[k] + u32::from(!drawing.leaving(e));
+    }
+    entries
+        .iter()
+        .filter(|e| !drawing.leaving(e))
+        .map(|e| Entry {
+            parent: if e.parent == u32::MAX { u32::MAX } else { before[e.parent as usize] },
+            end: before[e.end as usize],
+            ..*e
+        })
+        .collect()
+}
+
 fn same_frames(kept: &Drawing, kept_layout: &Layout, made: &Drawing, made_layout: &Layout) -> Result<(), String> {
-    for (at, (k, m)) in kept.entries().iter().zip(made.entries()).enumerate() {
+    for (at, (k, m)) in staying(kept).iter().zip(made.entries()).enumerate() {
         let (a, b) = (kept_layout.exact_frame(k.item), made_layout.exact_frame(m.item));
         let mut shown = made_layout.frame(m.item);
         shown.y -= kept_layout.lifted(k.item);
@@ -516,10 +534,11 @@ fn plain(look: &Look) -> Look {
 }
 
 fn same_drawing(kept: &Drawing, made: &Drawing) -> Result<(), String> {
-    if kept.entries().len() != made.entries().len() {
-        return Err(format!("{} items kept, {} made again", kept.entries().len(), made.entries().len()));
+    let staying = staying(kept);
+    if staying.len() != made.entries().len() {
+        return Err(format!("{} items kept, {} made again", staying.len(), made.entries().len()));
     }
-    for (at, (k, m)) in kept.entries().iter().zip(made.entries()).enumerate() {
+    for (at, (k, m)) in staying.iter().zip(made.entries()).enumerate() {
         if (k.parent, k.end) != (m.parent, m.end) {
             return Err(format!("item {at} sits at {:?}, made again at {:?}", (k.parent, k.end), (m.parent, m.end)));
         }

@@ -1,6 +1,7 @@
 use std::mem;
 use std::rc::Rc;
 
+use crate::curve::Curve;
 use crate::items::{ADDED, CHILDREN, Items, NO_ITEM};
 use crate::layout::Layout;
 use crate::look::{Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
@@ -323,6 +324,41 @@ pub struct Look {
     pub swipe: Option<Box<Swipe>>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Animated {
+    pub transition: Rc<str>,
+    pub curve: Option<Curve>,
+    pub colors: Option<Curve>,
+    pub matched: Rc<str>,
+}
+
+impl Animated {
+    fn of(props: &Props) -> Option<Box<Animated>> {
+        let animated = Animated {
+            transition: props.string(PropKey::Transition),
+            curve: props.get(PropKey::Animation).and_then(Curve::parse),
+            colors: props.get(PropKey::ColorAnimation).and_then(Curve::parse),
+            matched: props.string(PropKey::MatchedGeometry),
+        };
+        let none = animated.transition.is_empty()
+            && animated.curve.is_none()
+            && animated.colors.is_none()
+            && animated.matched.is_empty();
+        (!none).then(|| Box::new(animated))
+    }
+
+    pub fn exit(&self) -> Option<&str> {
+        match &*self.transition {
+            "none" => Some("none"),
+            t => t.split_once('|').map(|(_, exit)| exit).filter(|e| !e.is_empty()),
+        }
+    }
+
+    pub fn appear(&self) -> &str {
+        self.transition.split_once('|').map_or(&*self.transition, |(appear, _)| appear)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub item: u32,
@@ -354,6 +390,21 @@ struct Slot {
     kids: u64,
     replaced: bool,
     version: u64,
+    leaving: bool,
+    animated: Option<Box<Animated>>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Parting {
+    pub moves: bool,
+    pub still: bool,
+}
+
+struct Leaving {
+    parent: (u32, u64),
+    after: (u32, u64),
+    entries: Vec<(u32, u64, u32, u32)>,
+    until: f64,
 }
 
 #[derive(Default)]
@@ -373,6 +424,12 @@ pub struct Drawing {
     gone: Vec<bool>,
     lit: Option<(u32, u64)>,
     pressed: Option<(u32, u64)>,
+    leaving: Vec<Leaving>,
+    parted: Vec<u32>,
+    released: Vec<u32>,
+    before: Vec<Entry>,
+    matched: Vec<(Rc<str>, u32)>,
+    fresh: Vec<Rc<str>>,
 }
 
 fn is_visual(kind: NodeKind) -> bool {
@@ -1001,6 +1058,17 @@ impl Describer<'_> {
     }
 }
 
+fn leaves(owner: Option<&Animated>, own: Option<&Animated>, parting: Parting) -> bool {
+    if parting.still {
+        return false;
+    }
+    match owner.and_then(Animated::exit) {
+        Some("none") => false,
+        Some(_) => true,
+        None => own.is_some_and(|a| !a.transition.is_empty() && !a.transition.contains('|')) || parting.moves,
+    }
+}
+
 fn mix(hash: u64, id: u64) -> u64 {
     (hash ^ id).wrapping_mul(0x0100_0000_01b3).rotate_left(5)
 }
@@ -1100,6 +1168,8 @@ impl Drawing {
     pub fn prepare(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
         self.changes.clear();
         self.removed.clear();
+        self.parted.clear();
+        self.matched.clear();
         self.restructured = false;
         self.structure = false;
         self.again(document, items, theme, everything);
@@ -1142,8 +1212,12 @@ impl Drawing {
     }
 
     pub fn finish(&mut self, items: &Items, layout: Option<&Layout>) {
+        self.finish_parting(items, layout, Parting::default());
+    }
+
+    pub fn finish_parting(&mut self, items: &Items, layout: Option<&Layout>, parting: Parting) {
         if self.structure || layout.is_some_and(Layout::choices_changed) {
-            self.rebuild(items, layout);
+            self.rebuild(items, layout, parting);
         }
         for i in mem::take(&mut self.touched) {
             let slot = &mut self.slots[i as usize];
@@ -1202,10 +1276,11 @@ impl Drawing {
             let inherited =
                 if parent == NO_ITEM { Context::default() } else { self.slots[parent as usize].context.clone() };
             let fresh = !self.slots[i as usize].live || self.slots[i as usize].id != items.id(i);
-            let (context, look, hidden) = if items.is_row(i) {
-                (inherited, None, false)
+            let (context, look, hidden, animated) = if items.is_row(i) {
+                (inherited, None, false, None)
             } else {
                 let props = Props::of(document, items, i);
+                let animated = Animated::of(&props);
                 let mut font = FontSpec::default();
                 debug_assert!(FONT_KEYS.is_sorted_by_key(|&k| k as usize));
                 for key in FONT_KEYS {
@@ -1225,7 +1300,7 @@ impl Drawing {
                 };
                 let hidden = props.truthy(PropKey::Hidden);
                 let look = Describer { props, theme, context: &context, state }.look(kind, parent == NO_ITEM);
-                (context, look, hidden)
+                (context, look, hidden, animated)
             };
             let stamp = self.stamp;
             let slot = &mut self.slots[i as usize];
@@ -1283,6 +1358,7 @@ impl Drawing {
                 }
             }
             slot.hidden = hidden;
+            slot.animated = animated;
             slot.context = context;
             slot.stamp = stamp;
             self.touched.push(i);
@@ -1294,9 +1370,10 @@ impl Drawing {
         self.walk = walk;
     }
 
-    fn rebuild(&mut self, items: &Items, layout: Option<&Layout>) {
+    fn rebuild(&mut self, items: &Items, layout: Option<&Layout>, parting: Parting) {
         self.restructured = true;
-        let old = mem::take(&mut self.order);
+        let old = mem::replace(&mut self.order, mem::take(&mut self.before));
+        self.order.clear();
         let stamp = self.stamp;
         let root = items.root();
         let mut walk: Vec<(u32, u32, bool)> = Vec::new();
@@ -1324,23 +1401,68 @@ impl Drawing {
             }
             walk.extend(items.children(item).iter().rev().map(|&c| (c, inner, false)));
         }
+        self.fresh.clear();
+        if !parting.still {
+            for e in &self.order {
+                let slot = &self.slots[e.item as usize];
+                if slot.shown != Some(e.id)
+                    && let Some(a) = slot.animated.as_deref()
+                    && !a.matched.is_empty()
+                    && (parting.moves || a.curve.is_some())
+                {
+                    self.fresh.push(a.matched.clone());
+                }
+            }
+        }
         let mut gone = mem::take(&mut self.gone);
         gone.clear();
-        for e in &old {
-            let slot = &mut self.slots[e.item as usize];
+        for (k, e) in old.iter().enumerate() {
+            let slot = &self.slots[e.item as usize];
             let inside_gone = e.parent != NO_ITEM && gone[e.parent as usize];
+            if slot.leaving && slot.id == e.id {
+                gone.push(true);
+                continue;
+            }
             let missing = slot.id != e.id || slot.seen != stamp || slot.replaced || inside_gone;
             if missing {
-                if slot.id == e.id {
-                    slot.shown = None;
+                let reported = slot.id == e.id && slot.shown != Some(e.id);
+                let matched = slot.id == e.id && self.is_matched(e.item);
+                if matched && !reported {
+                    let name = self.slots[e.item as usize].animated.as_deref().map(|a| a.matched.clone());
+                    self.matched.extend(name.map(|n| (n, k as u32)));
                 }
-                if !inside_gone {
-                    self.removed.push(e.id);
+                if !inside_gone && !reported {
+                    let slot = &self.slots[e.item as usize];
+                    let leaves = slot.id == e.id
+                        && !slot.replaced
+                        && !matched
+                        && slot.look.is_some()
+                        && leaves(self.exit_owner(items, e.item), slot.animated.as_deref(), parting);
+                    let anchor = self.anchor(&old, k as u32, stamp);
+                    if leaves {
+                        self.leave(&old, k as u32, anchor, stamp);
+                    } else {
+                        self.removed.push(e.id);
+                        let parent = if e.parent == NO_ITEM { 0 } else { old[e.parent as usize].id };
+                        for block in &mut self.leaving {
+                            if block.parent.1 == parent && block.after.1 == e.id {
+                                block.after = anchor;
+                            }
+                        }
+                    }
+                }
+                let slot = &mut self.slots[e.item as usize];
+                if slot.id == e.id && !slot.leaving {
+                    slot.shown = None;
                 }
             }
             gone.push(missing);
         }
         self.gone = gone;
+        self.before = old;
+        if !self.leaving.is_empty() {
+            self.splice(stamp);
+        }
         let mut kids = vec![0u64; self.order.len()];
         for e in &self.order {
             if e.parent != NO_ITEM {
@@ -1362,6 +1484,270 @@ impl Drawing {
         }
         self.touched.sort_unstable();
         self.touched.dedup();
+    }
+
+    pub fn exit_owner(&self, items: &Items, item: u32) -> Option<&Animated> {
+        let mut at = item;
+        loop {
+            let slot = self.slots.get(at as usize)?;
+            if let Some(a) = slot.animated.as_deref()
+                && a.exit().is_some()
+            {
+                return Some(a);
+            }
+            at = items.parent(at);
+            if at == NO_ITEM || self.slots.get(at as usize).is_none_or(|s| s.look.is_some()) {
+                return self.slots[item as usize].animated.as_deref();
+            }
+        }
+    }
+
+    fn kept(&self, e: &Entry, stamp: u64) -> bool {
+        let slot = &self.slots[e.item as usize];
+        slot.id == e.id && (slot.leaving || slot.seen == stamp && !slot.replaced)
+    }
+
+    fn anchor(&self, old: &[Entry], k: u32, stamp: u64) -> (u32, u64) {
+        let parent = old[k as usize].parent;
+        let mut at = k;
+        loop {
+            if at == 0 || at - 1 == parent {
+                return (NO_ITEM, 0);
+            }
+            let mut j = at - 1;
+            while old[j as usize].parent != parent {
+                j = old[j as usize].parent;
+            }
+            let e = &old[j as usize];
+            if self.kept(e, stamp) {
+                return (e.item, e.id);
+            }
+            at = j;
+        }
+    }
+
+    fn is_matched(&self, item: u32) -> bool {
+        self.slots[item as usize]
+            .animated
+            .as_deref()
+            .is_some_and(|a| !a.matched.is_empty() && self.fresh.contains(&a.matched))
+    }
+
+    fn leave(&mut self, old: &[Entry], k: u32, after: (u32, u64), stamp: u64) {
+        let top = old[k as usize];
+        let parent = if top.parent == NO_ITEM {
+            (NO_ITEM, 0)
+        } else {
+            (old[top.parent as usize].item, old[top.parent as usize].id)
+        };
+        let mut entries: Vec<(u32, u64, u32, u32)> = Vec::new();
+        let mut map = vec![NO_ITEM; (top.end - k) as usize];
+        let mut j = k;
+        while j < top.end {
+            let e = old[j as usize];
+            let rel = if j == k { NO_ITEM } else { map[(e.parent - k) as usize] };
+            let slot = &self.slots[e.item as usize];
+            let lost = j != k && (rel == NO_ITEM || slot.id != e.id || slot.seen == stamp && !slot.leaving);
+            let hidden = !lost && j != k && self.is_matched(e.item);
+            if lost || hidden {
+                if hidden {
+                    self.removed.push(e.id);
+                }
+                j = e.end;
+                continue;
+            }
+            map[(j - k) as usize] = entries.len() as u32;
+            entries.push((e.item, e.id, rel, 0));
+            j += 1;
+        }
+        for n in (0..entries.len()).rev() {
+            let end = entries[n].3.max(n as u32 + 1);
+            entries[n].3 = end;
+            let rel = entries[n].2;
+            if rel != NO_ITEM {
+                entries[rel as usize].3 = entries[rel as usize].3.max(end);
+            }
+        }
+        let ids: Vec<u64> = entries.iter().map(|e| e.1).collect();
+        self.leaving.retain(|b| !ids.contains(&b.entries[0].1));
+        for &(item, ..) in &entries {
+            self.slots[item as usize].leaving = true;
+        }
+        let slot = &mut self.slots[top.item as usize];
+        slot.pending |= CHANGE_CONTENT | CHANGE_STYLE;
+        self.touched.push(top.item);
+        self.parted.push(top.item);
+        self.leaving.push(Leaving { parent, after, entries, until: f64::INFINITY });
+    }
+
+    fn live(&self, (item, id): (u32, u64), stamp: u64) -> bool {
+        item == NO_ITEM || self.slots.get(item as usize).is_some_and(|s| s.id == id && s.seen == stamp && !s.leaving)
+    }
+
+    fn splice(&mut self, stamp: u64) {
+        let mut dropped = Vec::new();
+        for (b, block) in self.leaving.iter().enumerate() {
+            if !self.live(block.parent, stamp) {
+                dropped.push(b);
+            }
+        }
+        for &b in dropped.iter().rev() {
+            let block = self.leaving.remove(b);
+            for &(item, id, ..) in &block.entries {
+                let slot = &mut self.slots[item as usize];
+                if slot.id == id {
+                    slot.leaving = false;
+                    slot.shown = None;
+                }
+                self.released.push(item);
+            }
+        }
+        if self.leaving.is_empty() {
+            return;
+        }
+        let mut index: Vec<(u64, u64, u32)> =
+            self.leaving.iter().enumerate().map(|(b, l)| (l.parent.1, l.after.1, b as u32)).collect();
+        index.sort_unstable();
+        let mut placed = vec![false; self.leaving.len()];
+        let base = mem::take(&mut self.order);
+        let mut out: Vec<Entry> =
+            Vec::with_capacity(base.len() + self.leaving.iter().map(|l| l.entries.len()).sum::<usize>());
+        struct Open {
+            end: u32,
+            out: u32,
+            id: u64,
+            last: u64,
+        }
+        let mut stack = vec![Open { end: u32::MAX, out: NO_ITEM, id: 0, last: 0 }];
+        let emit = |open: &mut Open, out: &mut Vec<Entry>, placed: &mut Vec<bool>, slots: &mut Vec<Slot>| {
+            loop {
+                let from = index.partition_point(|x| (x.0, x.1) < (open.id, open.last));
+                let Some(&(_, _, b)) = index[from..]
+                    .iter()
+                    .take_while(|x| (x.0, x.1) == (open.id, open.last))
+                    .find(|x| !placed[x.2 as usize])
+                else {
+                    return;
+                };
+                placed[b as usize] = true;
+                let block = &self.leaving[b as usize];
+                let start = out.len() as u32;
+                for &(item, id, rel, end) in &block.entries {
+                    let parent = if rel == NO_ITEM { open.out } else { start + rel };
+                    let slot = &mut slots[item as usize];
+                    slot.position = out.len() as u32;
+                    out.push(Entry { item, id, parent, end: start + end });
+                }
+                open.last = block.entries[0].1;
+            }
+        };
+        let mut slots = mem::take(&mut self.slots);
+        for e in &base {
+            while stack.len() > 1 && stack.last().is_some_and(|o| o.end <= slots[e.item as usize].position) {
+                let mut open = stack.pop().unwrap_or_else(|| unreachable!());
+                emit(&mut open, &mut out, &mut placed, &mut slots);
+                let end = out.len() as u32;
+                out[open.out as usize].end = end;
+                stack.last_mut().unwrap_or_else(|| unreachable!()).last = open.id;
+            }
+            let parent = stack.last_mut().unwrap_or_else(|| unreachable!());
+            emit(parent, &mut out, &mut placed, &mut slots);
+            let at = out.len() as u32;
+            let end = e.end;
+            slots[e.item as usize].position = at;
+            out.push(Entry { item: e.item, id: e.id, parent: parent.out, end: at + 1 });
+            stack.push(Open { end, out: at, id: e.id, last: 0 });
+        }
+        while let Some(mut open) = stack.pop() {
+            emit(&mut open, &mut out, &mut placed, &mut slots);
+            if open.out != NO_ITEM {
+                let end = out.len() as u32;
+                out[open.out as usize].end = end;
+                if let Some(up) = stack.last_mut() {
+                    up.last = open.id;
+                }
+            }
+        }
+        self.slots = slots;
+        self.order = out;
+    }
+
+    pub fn before(&self) -> &[Entry] {
+        &self.before
+    }
+
+    pub fn matched(&self) -> &[(Rc<str>, u32)] {
+        &self.matched
+    }
+
+    pub fn leaving(&self, entry: &Entry) -> bool {
+        self.slots.get(entry.item as usize).is_some_and(|s| s.leaving && s.id == entry.id)
+    }
+
+    pub fn holds(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.leaving)
+    }
+
+    pub fn parted(&self) -> &[u32] {
+        &self.parted
+    }
+
+    pub fn leave_until(&mut self, item: u32, until: f64) {
+        if let Some(block) = self.leaving.iter_mut().find(|b| b.entries[0].0 == item) {
+            block.until = until;
+        }
+    }
+
+    pub fn leaves_until(&self) -> f64 {
+        self.leaving.iter().map(|b| b.until).fold(f64::INFINITY, f64::min)
+    }
+
+    pub fn expire(&mut self, now: f64) {
+        let mut k = 0;
+        while k < self.leaving.len() {
+            if self.leaving[k].until > now {
+                k += 1;
+                continue;
+            }
+            let block = self.leaving.remove(k);
+            self.removed.push(block.entries[0].1);
+            for &(item, id, ..) in &block.entries {
+                let slot = &mut self.slots[item as usize];
+                if slot.id == id {
+                    slot.leaving = false;
+                    slot.shown = None;
+                }
+                self.released.push(item);
+            }
+            self.structure = true;
+        }
+    }
+
+    pub fn take_released(&mut self, out: &mut Vec<u32>) {
+        out.append(&mut self.released);
+    }
+
+    pub fn appearing(&self, items: &Items, item: u32) -> Option<&str> {
+        let own = self.slots.get(item as usize)?.animated.as_deref().map_or("", |a| &*a.transition);
+        if !own.is_empty() {
+            return Some(own);
+        }
+        let mut at = items.parent(item);
+        while at != NO_ITEM {
+            let slot = self.slots.get(at as usize)?;
+            if slot.animated.as_deref().is_some_and(|a| &*a.transition == "none") {
+                return None;
+            }
+            if slot.look.is_some() {
+                break;
+            }
+            at = items.parent(at);
+        }
+        Some("")
+    }
+
+    pub fn animated(&self, item: u32) -> Option<&Animated> {
+        self.slots.get(item as usize).and_then(|s| s.animated.as_deref())
     }
 }
 

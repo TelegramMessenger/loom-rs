@@ -564,3 +564,122 @@ fn sends_what_moves_and_where_it_is() {
         loom_view_free(view);
     }
 }
+
+const LEAVES: &str = "title \"Leaves\"\nstate shown = true\n\
+on hide() { withAnimation(0.3) { shown = false } }\non show() { shown = true }\n\
+VStack(spacing: 0) {\n    if shown {\n        VStack { Rect().frame(width: 10, height: 10).transition(.pop).id(\"badge\") }\n\
+        .frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\")\n    }\n\
+    Rect().frame(width: 100, height: 20).pressScale(0.9).onTap { shown = true }.id(\"below\")\n}\n";
+
+unsafe fn removed(update: &LoomUpdate) -> &[LoomId] {
+    if update.removed_count == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(update.removed, update.removed_count) }
+    }
+}
+
+unsafe fn find(update: &LoomUpdate, id: LoomId) -> Option<&LoomItem> {
+    let items = unsafe { core::slice::from_raw_parts(update.items, update.item_count) };
+    items.iter().find(|i| i.id == id)
+}
+
+unsafe fn press(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, time: f64) {
+    let pointer = LoomPointer {
+        action,
+        kind: LOOM_POINTER_MOUSE,
+        id: 0,
+        button: 0,
+        modifiers: 0,
+        clicks: 1,
+        position: LoomPoint { x, y },
+        wheel: LoomPoint { x: 0.0, y: 0.0 },
+        phase: 0,
+        momentum: false,
+        precise: false,
+        amount: 0.0,
+        time,
+    };
+    let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0 };
+    assert_eq!(unsafe { loom_view_pointer(view, &pointer, &mut result) }, LOOM_OK, "{}", error());
+}
+
+#[test]
+fn leaving_items_stay_until_their_exit_ends() {
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(text(LEAVES), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 1.0);
+        let card = loom_view_find(view, text("card"));
+        let below = loom_view_find(view, text("below"));
+        let place = corners(view, 1.0, card);
+        let before = find(first, below).unwrap().frame.y;
+
+        assert_eq!(loom_view_send(view, text("hide"), ptr::null(), 0), LOOM_OK);
+        let hidden = update(view, 2.0);
+        let leaving = find(hidden, card).expect("a leaving item stays");
+        assert_ne!(leaving.flags & LOOM_IS_LEAVING, 0);
+        assert!(removed(hidden).is_empty());
+        let mut properties: Vec<u32> = animations(leaving).iter().map(|a| a.property).collect();
+        properties.sort_unstable();
+        assert_eq!(properties, [LOOM_PROPERTY_FADE, LOOM_PROPERTY_GROW]);
+        for a in animations(leaving) {
+            let [from, to] = keys(a) else { panic!("two keys") };
+            let expected = if a.property == LOOM_PROPERTY_FADE { 0.0 } else { 0.2 };
+            assert_eq!((from.value[0], to.value[0], a.start, a.duration), (1.0, expected, 2.0, 0.2));
+        }
+        assert!(hidden.next > 2.0 && hidden.next <= 2.2 + 1e-9, "next is {}", hidden.next);
+        assert_eq!(find(hidden, below).unwrap().frame.y, before - 10.0, "its siblings close the gap at once");
+        assert_eq!(corners(view, 2.0, card), place, "it stays where it was");
+        let inside = LoomPoint { x: place[0].0 + 50.0, y: place[0].1 + 5.0 };
+        assert_ne!(loom_view_at(view, 2.0, inside), card, "the pointer goes through it");
+
+        assert_eq!(loom_view_send(view, text("show"), ptr::null(), 0), LOOM_OK);
+        let shown = update(view, 2.1);
+        let again = loom_view_find(view, text("card"));
+        assert_ne!(again, card, "a new item, while the old one leaves");
+        assert_ne!(find(shown, card).unwrap().flags & LOOM_IS_LEAVING, 0);
+        let new = find(shown, again).unwrap();
+        assert_eq!(new.flags & LOOM_IS_LEAVING, 0);
+        let grow = animations(new).iter().find(|a| a.property == LOOM_PROPERTY_GROW).expect("it grows in");
+        assert_eq!(keys(grow)[0].value[0], 0.2);
+        let badge = find(shown, loom_view_find(view, text("badge"))).unwrap();
+        let pop =
+            animations(badge).iter().find(|a| a.property == LOOM_PROPERTY_GROW).expect("its own transition plays");
+        assert_eq!(keys(pop)[0].value[0], 0.6);
+
+        let gone = update(view, 2.25);
+        assert_eq!(removed(gone), [card]);
+        assert!(find(gone, card).is_none());
+        assert!(find(gone, again).is_some());
+
+        update(view, 5.0);
+        let at = corners(view, 5.0, below)[0];
+        press(view, LOOM_POINTER_DOWN, at.0 + 50.0, at.1 + 10.0, 5.0);
+        let down = update(view, 5.0);
+        let pressed = animations(find(down, below).unwrap());
+        let [grow] = pressed else { panic!("one animation, not {}", pressed.len()) };
+        let [from, to] = keys(grow) else { panic!("two keys") };
+        assert_eq!((grow.property, grow.duration), (LOOM_PROPERTY_GROW, 0.3));
+        assert_eq!((from.value[0], to.value[0]), (1.0, 0.9));
+        assert_eq!(from.curve.kind, LOOM_CURVE_SPRING);
+        press(view, LOOM_POINTER_UP, at.0 + 50.0, at.1 + 10.0, 5.1);
+        let up = update(view, 5.1);
+        let [back] = animations(find(up, below).unwrap()) else { panic!("one animation") };
+        let [from, to] = keys(back) else { panic!("two keys") };
+        assert!(
+            from.value[0] < 1.0 && (from.value[0] - 0.9).abs() > 1e-3,
+            "it springs back from where it is: {}",
+            from.value[0]
+        );
+        assert_eq!((back.start, to.value[0]), (5.1, 1.0));
+        loom_view_free(view);
+    }
+}

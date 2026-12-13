@@ -29,6 +29,7 @@ pub mod regex;
 mod standard;
 pub mod text;
 mod time;
+pub mod transition;
 mod unicode;
 mod value;
 pub mod view;
