@@ -277,7 +277,7 @@ fn linear(style: &Style) -> [f64; 4] {
 }
 
 fn moved(style: &Style) -> (f64, f64) {
-    let (mx, my) = style.matrix.map_or((0.0, 0.0), |t| (t[12], t[13]));
+    let (mx, my) = style.matrix.as_deref().map_or((0.0, 0.0), |t| (t[12], t[13]));
     let (sin, cos) = style.rotation.to_radians().sin_cos();
     let (rx, ry) = (mx * cos - my * sin, mx * sin + my * cos);
     let (sx, sy) = (style.scale.0 * style.grow.0, style.scale.1 * style.grow.1);

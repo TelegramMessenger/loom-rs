@@ -339,7 +339,7 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
             s.shadow = LoomShadow { color: h.color, opacity: h.opacity, radius: h.radius, x: h.x, y: h.y };
         }
         if let Some(m) = &style.matrix {
-            s.matrix = *m;
+            s.matrix = **m;
         }
         s.style = Some(LoomStyle {
             opacity: style.opacity,

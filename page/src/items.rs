@@ -313,6 +313,7 @@ struct Item {
     listed: bool,
     lazy: bool,
     flags: u8,
+    touched: u64,
     key: Value,
     values: Vec<Value>,
     children: Vec<u32>,
@@ -496,6 +497,7 @@ impl Items {
                 listed: false,
                 lazy: false,
                 flags: 0,
+                touched: 0,
                 key: Value::Null,
                 values: Vec::new(),
                 children: Vec::new(),
@@ -511,6 +513,7 @@ impl Items {
         it.owns = false;
         it.lazy = false;
         it.flags = 0;
+        it.touched = 0;
         it.key = Value::Null;
         it.values.clear();
         it.children.clear();
@@ -551,6 +554,10 @@ impl Items {
 
     pub fn key(&self, item: u32) -> &Value {
         &self.items[item as usize].key
+    }
+
+    pub fn touched(&self, item: u32) -> u64 {
+        self.items[item as usize].touched
     }
 
     pub fn values(&self, item: u32) -> &[Value] {
@@ -654,6 +661,7 @@ impl Items {
                     if !same(&self.items[i].values[k as usize], &v) {
                         self.scopes[scope as usize][base + k as usize] = v.clone();
                         self.items[i].values[k as usize] = v;
+                        self.items[i].touched |= 1 << k.min(63);
                         self.flag(at, PROPS);
                         redo = true;
                     }
@@ -669,6 +677,7 @@ impl Items {
                     let v = self.value(cx, p, scope, len);
                     if !same(&self.items[i].values[k as usize], &v) {
                         self.items[i].values[k as usize] = v;
+                        self.items[i].touched |= 1 << k.min(63);
                         self.flag(at, PROPS);
                         reshaped |= k == plan.shape;
                     }
@@ -708,6 +717,7 @@ impl Items {
         for &i in &self.changes {
             let item = &mut self.items[i as usize];
             item.flags = 0;
+            item.touched = 0;
             item.listed = false;
         }
         self.changes.clear();
@@ -770,6 +780,7 @@ impl Items {
                     listed: false,
                     lazy: false,
                     flags: 0,
+                    touched: 0,
                     key: Value::Null,
                     values: Vec::new(),
                     children: Vec::new(),
@@ -786,6 +797,7 @@ impl Items {
         it.owns = false;
         it.lazy = false;
         it.flags = ADDED;
+        it.touched = 0;
         it.key = Value::Null;
         it.values.clear();
         it.children.clear();
@@ -803,6 +815,7 @@ impl Items {
             let it = &mut self.items[i as usize];
             self.removed.push(it.id);
             it.flags = 0;
+            it.touched = 0;
             it.key = Value::Null;
             it.values.clear();
             doomed.append(&mut it.children);

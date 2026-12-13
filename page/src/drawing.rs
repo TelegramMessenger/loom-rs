@@ -2,7 +2,7 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::curve::Curve;
-use crate::items::{ADDED, CHILDREN, Items, NO_ITEM};
+use crate::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
 use crate::layout::Layout;
 use crate::look::{Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
 use crate::path::{self, Shape};
@@ -134,12 +134,12 @@ pub struct Style {
     pub tilt: (f64, f64),
     pub rotation: f64,
     pub perspective: f64,
-    pub matrix: Option<[f64; 16]>,
+    pub matrix: Option<Box<[f64; 16]>>,
     pub background: u32,
-    pub gradient: Option<Gradient>,
+    pub gradient: Option<Box<Gradient>>,
     pub material: Rc<str>,
-    pub border: Option<Border>,
-    pub shadow: Option<Shadow>,
+    pub border: Option<Box<Border>>,
+    pub shadow: Option<Box<Shadow>>,
     pub corners: [f64; 4],
     pub round: bool,
     pub smooth_corners: bool,
@@ -701,7 +701,7 @@ impl Describer<'_> {
         let scale = p.number(PropKey::Scale).unwrap_or(1.0);
         s.scale = (scale * p.number(PropKey::ScaleX).unwrap_or(1.0), scale * p.number(PropKey::ScaleY).unwrap_or(1.0));
         s.rotation = p.number(PropKey::Rotation).unwrap_or(0.0);
-        s.matrix = p.get(PropKey::Transform).and_then(matrix_of);
+        s.matrix = p.get(PropKey::Transform).and_then(matrix_of).map(Box::new);
         s.background = match (kind, look) {
             (_, Kind::Path) => 0,
             (NodeKind::Rect | NodeKind::Circle, _) => {
@@ -729,11 +729,11 @@ impl Describer<'_> {
                 s.fade = p.number(PropKey::PressOpacity).unwrap_or(PRESS_OPACITY).clamp(0.0, 1.0);
             }
         }
-        s.gradient = self.gradient();
+        s.gradient = self.gradient().map(Box::new);
         if look != Kind::Path {
-            s.border = self.border();
+            s.border = self.border().map(Box::new);
         }
-        s.shadow = self.shadow();
+        s.shadow = self.shadow().map(Box::new);
         self.corners(&mut s);
         s.round = kind == NodeKind::Circle;
         s.clips = p.truthy(PropKey::Clip) || look == Kind::Scroll;
@@ -1078,6 +1078,65 @@ impl Describer<'_> {
     }
 }
 
+fn styling(key: PropKey, path: bool) -> u8 {
+    match key {
+        PropKey::OffsetX
+        | PropKey::OffsetY
+        | PropKey::Opacity
+        | PropKey::Rotation
+        | PropKey::Scale
+        | PropKey::ScaleX
+        | PropKey::ScaleY => 2,
+        PropKey::Anchor
+        | PropKey::BorderSides
+        | PropKey::Clip
+        | PropKey::CornerRadius
+        | PropKey::Corners
+        | PropKey::Gradient
+        | PropKey::HoverColor
+        | PropKey::PressColor
+        | PropKey::PressOpacity
+        | PropKey::PressScale
+        | PropKey::Shadow
+        | PropKey::ShadowStyle
+        | PropKey::Transform => 1,
+        PropKey::Background | PropKey::BorderColor | PropKey::BorderWidth | PropKey::Dash if !path => 1,
+        _ => 0,
+    }
+}
+
+fn placed(style: &mut Style, document: &Document, items: &Items, item: u32) {
+    let (mut offset, mut scale, mut across, mut down) = ((0.0, 0.0), 1.0, 1.0, 1.0);
+    let (mut rotation, mut opacity) = (0.0, 1.0);
+    let own = items.values(item);
+    let mut k = 0;
+    for p in &document.nodes[items.node(item) as usize].props {
+        let value = match &p.value {
+            PropValue::Constant(c) => Some(c),
+            PropValue::Expr(_) | PropValue::Binding(_) => {
+                k += 1;
+                own.get(k - 1)
+            }
+            _ => None,
+        };
+        let Some(n) = value.and_then(Value::as_finite_double) else { continue };
+        match p.key {
+            PropKey::OffsetX => offset.0 = n,
+            PropKey::OffsetY => offset.1 = n,
+            PropKey::Scale => scale = n,
+            PropKey::ScaleX => across = n,
+            PropKey::ScaleY => down = n,
+            PropKey::Rotation => rotation = n,
+            PropKey::Opacity => opacity = n,
+            _ => {}
+        }
+    }
+    style.offset = offset;
+    style.scale = (scale * across, scale * down);
+    style.rotation = rotation;
+    style.opacity = opacity.clamp(0.0, 1.0);
+}
+
 fn leaves(owner: Option<&Animated>, own: Option<&Animated>, parting: Parting) -> bool {
     if parting.still {
         return false;
@@ -1222,7 +1281,9 @@ impl Drawing {
                         structure = true;
                     }
                     let slot = self.slots.get(item as usize);
-                    if slot.is_none_or(|s| s.stamp != self.stamp || s.id != items.id(item)) {
+                    if slot.is_none_or(|s| s.stamp != self.stamp || s.id != items.id(item))
+                        && !(flags == PROPS && self.restyle_in_place(document, items, theme, item))
+                    {
                         self.refresh(document, items, theme, item, false, &mut structure);
                     }
                 }
@@ -1402,6 +1463,73 @@ impl Drawing {
             }
         }
         self.walk = walk;
+    }
+
+    fn restyle_in_place(&mut self, document: &Document, items: &Items, theme: &Theme, item: u32) -> bool {
+        let touched = items.touched(item);
+        let i = item as usize;
+        if touched == 0 || touched >> 63 != 0 || items.is_row(item) {
+            return false;
+        }
+        let Some(slot) = self.slots.get(i) else { return false };
+        let Some(look) = slot.look.as_ref().filter(|_| slot.live && slot.id == items.id(item)) else { return false };
+        let node = &document.nodes[items.node(item) as usize];
+        if !is_visual(node.kind) {
+            return false;
+        }
+        let path = look.kind == Kind::Path;
+        let mut only_placed = true;
+        let mut k = 0;
+        for p in &node.props {
+            if !matches!(p.value, PropValue::Expr(_) | PropValue::Binding(_)) {
+                continue;
+            }
+            if touched & 1 << k != 0 {
+                match styling(p.key, path) {
+                    0 => return false,
+                    1 => only_placed = false,
+                    _ => {}
+                }
+            }
+            k += 1;
+        }
+        let state = self.state_of(item, items.id(item));
+        let slot = &mut self.slots[i];
+        let Some(look) = slot.look.as_mut() else { return false };
+        if only_placed && let Some(style) = look.style.as_deref_mut() {
+            let before = (style.offset, style.scale, style.rotation, style.opacity);
+            placed(style, document, items, item);
+            if before != (style.offset, style.scale, style.rotation, style.opacity) {
+                slot.pending |= CHANGE_STYLE;
+                if *style == Style::default() {
+                    look.style = None;
+                }
+            }
+            slot.stamp = self.stamp;
+            self.touched.push(item);
+            self.refreshed.push(item);
+            return true;
+        }
+        let style = if only_placed {
+            let mut style = Style::default();
+            placed(&mut style, document, items, item);
+            style
+        } else {
+            let props = Props::of(document, items, item);
+            Describer { props, theme, context: &slot.context, state }.style(node.kind, look.kind)
+        };
+        let old = look.style.as_deref();
+        if old.map_or(style != Style::default(), |o| *o != style) {
+            slot.pending |= CHANGE_STYLE;
+            match &mut look.style {
+                Some(b) if style != Style::default() => **b = style,
+                _ => look.style = (style != Style::default()).then(|| Box::new(style)),
+            }
+        }
+        slot.stamp = self.stamp;
+        self.touched.push(item);
+        self.refreshed.push(item);
+        true
     }
 
     fn rebuild(&mut self, items: &Items, layout: Option<&Layout>, parting: Parting) {

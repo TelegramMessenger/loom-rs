@@ -1,0 +1,184 @@
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use loom_compiler::libraries::Libraries;
+use loom_compiler::{Options, compile};
+use loom_page::host::NoHost;
+use loom_page::look::Theme;
+use loom_page::view::{Logic, View};
+use loom_page::{Record, Value};
+
+struct Counting;
+
+thread_local! {
+    static LIVE: Cell<isize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        LIVE.with(|n| n.set(n.get() + layout.size() as isize));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        LIVE.with(|n| n.set(n.get() - layout.size() as isize));
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+fn live() -> isize {
+    LIVE.with(Cell::get)
+}
+
+const ROW: &str = r#"
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().frame(width: 54, height: 54).background(c.id % 7 == 0 ? "red" : c.id % 7 == 1 ? "orange" : "blue")
+                Text(initials(c.name)).fontSize(20).foreground(.white)
+            }
+            VStack(spacing: 2, align: .leading) {
+                HStack {
+                    Text(c.name).font(.headline).lineLimit(1)
+                    Spacer()
+                    Text(stamp(c.date)).foreground(.secondary)
+                }
+                HStack {
+                    Text(c.draft != "" ? "Draft: " + c.draft : c.text).foreground(c.draft != "" ? "red" : .secondary).lineLimit(2)
+                    Spacer()
+                    if c.unread > 0 {
+                        Text(str(c.unread)).fontSize(12).padding(horizontal: 6, vertical: 2).background(c.muted ? .secondary : .accent).cornerRadius(10)
+                    }
+                }
+            }
+        }
+        .padding(horizontal: 10, vertical: 6)
+        .background(selected == c.id ? .accent : c.pinned ? .surface : "clear")
+        .onTap { selected = c.id }
+"#;
+
+fn page(container: &str) -> String {
+    format!(
+        r#"title "Chats"
+state chats = []
+state selected = -1
+state now = 1765540800
+
+func initials(name) {{
+    let parts = split(name, " ")
+    return upper(substring(parts[0], 0, 1) + (count(parts) > 1 ? substring(parts[1], 0, 1) : ""))
+}}
+
+func stamp(date) {{
+    let age = now - date
+    return age < 3600 ? "\(age / 60) min" : "\(age / 3600) h"
+}}
+
+ScrollView {{
+    {container} {{
+        for c in chats key c.id {{{ROW}}}
+    }}
+}}
+"#
+    )
+}
+
+fn chats(n: usize) -> Value {
+    let names = ["Anna Ivanova", "Boris Lopez", "Carla Chen", "Dmitri Ivanova", "Elena Lopez"];
+    Value::list(
+        (0..n)
+            .map(|i| {
+                let pairs = [
+                    ("id", Value::Int(i as i64)),
+                    ("name", Value::string(names[i % 5])),
+                    ("text", Value::string(&format!("See you at {} tomorrow, and bring the notes", i % 12 + 1))),
+                    ("date", Value::Int(1_765_540_800 - i as i64 * 397)),
+                    ("unread", Value::Int(if i % 9 == 0 { 0 } else { i as i64 % 4 * 3 })),
+                    ("muted", Value::Bool(i % 6 == 0)),
+                    ("pinned", Value::Bool(i < 3)),
+                    ("draft", Value::string(if i % 11 == 0 { "half a thought" } else { "" })),
+                ];
+                Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
+            })
+            .collect(),
+    )
+}
+
+struct Measured {
+    items_only: isize,
+    view: isize,
+    data: isize,
+    items: usize,
+    drawn: usize,
+}
+
+fn measure(source: &str, rows: usize) -> Measured {
+    let libraries = Libraries::standard();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let document = compile(source, &options).unwrap().document;
+    let logic = Arc::new(Logic::prepare(&document));
+    let data = {
+        let at = live();
+        let data = chats(rows);
+        (data, live() - at)
+    };
+    let before = live();
+    let mut view = View::with_host(Arc::clone(&logic), document.clone(), Box::new(NoHost));
+    let slot = view.slot("chats").unwrap();
+    view.set(slot, data.0.clone());
+    view.update(1.0);
+    while view.next_event().is_some() {}
+    let items_only = live() - before;
+    drop(view);
+    let before = live();
+    let mut view = View::with_host(logic, document, Box::new(NoHost));
+    let mut theme = Theme::default();
+    theme.colors.insert("text".into(), 0xff00_0000);
+    view.set_theme(theme);
+    view.resize(400.0, 800.0, 1.0);
+    view.update(1.0);
+    view.set(slot, data.0);
+    view.update(2.0);
+    while view.next_event().is_some() {}
+    let measured = Measured {
+        items_only,
+        view: live() - before,
+        data: data.1,
+        items: view.items().len(),
+        drawn: view.drawing().map_or(0, |d| d.entries().len()),
+    };
+    drop(view);
+    measured
+}
+
+#[test]
+fn what_a_page_costs_in_memory() {
+    let eager = page("VStack");
+    let lazy = page("List");
+    let none = measure(&eager, 0);
+    let all = measure(&eager, 1000);
+    let near = measure(&lazy, 1000);
+    let far = measure(&lazy, 100_000);
+    let row = (all.view - none.view) / 1000;
+    let item = (all.view - none.view) / (all.items - none.items) as isize;
+    println!("empty page: {} bytes, {} items", none.view, none.items);
+    println!("1,000 rows built, items only: {} bytes", all.items_only);
+    println!(
+        "1,000 rows built: {} bytes, {} items, {} drawn; {row} bytes a row, {item} an item",
+        all.view, all.items, all.drawn
+    );
+    println!(
+        "1,000 rows in a List: {} bytes, {} items, {} drawn; the rows' data {} bytes",
+        near.view, near.items, near.drawn, near.data
+    );
+    println!(
+        "100,000 rows in a List: {} bytes, {} items, {} drawn; the rows' data {} bytes",
+        far.view, far.items, far.drawn, far.data
+    );
+    assert!(far.items < 2 * near.items + 100);
+    assert!(far.view - near.view < 40 * 99_000, "{} bytes for 99,000 rows not built", far.view - near.view);
+}

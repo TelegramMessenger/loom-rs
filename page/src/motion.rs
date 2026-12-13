@@ -269,7 +269,7 @@ impl Animations {
                 grow: s.grow,
                 tilt: s.tilt,
                 rotation: s.rotation,
-                matrix: s.matrix,
+                matrix: s.matrix.clone(),
                 ..Style::default()
             },
             None => Style::default(),
@@ -513,7 +513,10 @@ impl Animations {
             && c.drawing.parted().is_empty()
             && c.drawing.matched().is_empty();
         if quiet {
-            self.stale |= !c.drawing.changes().is_empty();
+            self.stale = true;
+            if !self.sent.is_empty() {
+                self.sent = Vec::new();
+            }
             self.started = true;
             self.until = f64::NEG_INFINITY;
             return;
