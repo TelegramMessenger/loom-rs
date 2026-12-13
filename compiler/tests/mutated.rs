@@ -240,3 +240,24 @@ fn mutated_pages_run_the_same_on_both_interpreters() {
     assert!(compiled > iterations / 4, "only {compiled} of {iterations} mutated pages compiled");
     assert!(compared > compiled * 10, "only {compared} expressions compared");
 }
+
+#[test]
+fn integer_arithmetic_stays_integer_on_both_interpreters() {
+    let standard = Libraries::standard();
+    let options = Options { prelude: None, libraries: &standard, resolver: None, source_id: None, lints: false };
+    let source = "title \"Sums\"\nstate n = 3\nfunc gap() = 8 - 15 + 14\nText(\"x\").frame(width: gap(), height: n * 2 - 1 + n)\n";
+    let document = compile(source, &options).unwrap().document;
+    let program = Program::prepare(&document.exprs);
+    let mut machine = Machine::new(&program);
+    let slots = [Value::Int(3)];
+    let mut stack = Vec::new();
+    let mut answers = Vec::new();
+    for index in 0..document.exprs.len() {
+        let (mut a, mut b) = (0, 0);
+        let expected = vm::eval_in(&document.exprs[index], &slots, &[], &document.exprs, &mut a, &mut stack);
+        let actual = machine.eval(&program, &document.exprs, index, &slots, &[], &mut b);
+        assert_eq!(print(&expected), print(&actual), "expression {index}");
+        answers.push(print(&actual));
+    }
+    assert!(answers.contains(&"7".to_string()) && answers.contains(&"8".to_string()), "{answers:?}");
+}

@@ -620,7 +620,7 @@ impl Lowering<'_, '_> {
                         Or => Fast::Or(d, a, b),
                         _ => Fast::And(d, a, b),
                     };
-                    (step, truth, false, fa && fb)
+                    (step, truth, !truth && ia && ib, fa && fb)
                 }
             };
             kinds.push((truth, int, fixed));
@@ -629,7 +629,10 @@ impl Lowering<'_, '_> {
         if !terms.iter().any(|t| matches!(t, Term::Binary(..))) {
             return None;
         }
-        let truth = kinds.last()?.0;
+        let (truth, int, _) = *kinds.last()?;
+        if int {
+            return None;
+        }
         let mut fast: Vec<Fast> = steps.iter().filter(|(_, fixed)| *fixed).map(|(s, _)| *s).collect();
         let fixed = fast.len() as u8;
         fast.extend(steps.iter().filter(|(_, fixed)| !*fixed).map(|(s, _)| *s));
