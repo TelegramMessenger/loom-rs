@@ -87,6 +87,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `font`, `fontSize`, `fontWeight`, `fontDesign`, `bold`, `monospaced` | Stage 2 | |
 | `lineLimit`, `lineHeight`, `lineBreak`, `truncation`, `textAlign`, `strikethrough`, `underline` | Stage 2 | |
 | `text`, `spans`, `lineHeightPoints` | Stage 2 | Made from `Text(…)`, its spans and `lineHeight(points:)`. |
+| `Span.background`, `Span.badge`, `Span.code`, `Span.emoji`, `Span.spoiler` | Later | A span's own look, which `loom.h` has no place for yet. |
 | `markdown`, `selectable`, `firstLineIndent`, `secretText` | Later | |
 | `counter`, `roll`, `counterCount`, `counterKerned`, `counterReversed` | Later | |
 | `smoothFonts`, `strikeStyle` | Left out | Core Text. |

@@ -16,7 +16,7 @@ VStack(spacing: 6) {
         Image("star")
         VStack {
             Text(dark ? "dark" : "light").underline(dark)
-            Text { Span("a").bold(); Span("b").color(.red); Span("c").code() }
+            Text { Span("a").bold(); Span("b").color(.red); Span("c").italic().underline() }
         }.font(big ? .headline : .body)
     }.foreground(dark ? .accent : "#336699")
     if !hide {

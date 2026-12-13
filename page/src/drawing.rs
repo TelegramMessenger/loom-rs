@@ -551,24 +551,6 @@ impl Describer<'_> {
         let scale = p.number(PropKey::Scale).unwrap_or(1.0);
         s.scale = (scale * p.number(PropKey::ScaleX).unwrap_or(1.0), scale * p.number(PropKey::ScaleY).unwrap_or(1.0));
         s.rotation = p.number(PropKey::Rotation).unwrap_or(0.0);
-        match p.get(PropKey::Rotation3D) {
-            Some(Value::Record(r)) => {
-                let angle = number_of(r, &["angle", "value"]).unwrap_or(0.0);
-                match r.get("axis").and_then(Value::as_str) {
-                    Some("x") => s.tilt.0 = angle,
-                    Some("z") => s.rotation += angle,
-                    _ => s.tilt.1 = angle,
-                }
-                s.perspective = number_of(r, &["perspective"]).unwrap_or(500.0).max(0.0);
-            }
-            Some(v) => {
-                if let Some(angle) = v.as_finite_double() {
-                    s.tilt.1 = angle;
-                    s.perspective = 500.0;
-                }
-            }
-            None => {}
-        }
         s.matrix = p.get(PropKey::Transform).and_then(matrix_of);
         s.background = match (kind, look) {
             (_, Kind::Path) => 0,
@@ -583,11 +565,6 @@ impl Describer<'_> {
             _ => self.color(PropKey::Background).unwrap_or(0),
         };
         s.gradient = self.gradient();
-        if let Some(Value::Record(r)) = p.get(PropKey::Backdrop)
-            && let Some(Value::String(m)) = r.get("material")
-        {
-            s.material = m.clone();
-        }
         if look != Kind::Path {
             s.border = self.border();
         }
@@ -595,8 +572,6 @@ impl Describer<'_> {
         self.corners(&mut s);
         s.round = kind == NodeKind::Circle;
         s.clips = p.truthy(PropKey::Clip) || look == Kind::Scroll;
-        s.hides_back = p.get(PropKey::Backface).is_some_and(|v| !v.is_truthy());
-        s.blur = p.number(PropKey::Blur).unwrap_or(0.0).clamp(0.0, 200.0);
         s
     }
 
@@ -642,9 +617,6 @@ impl Describer<'_> {
         }
         if on("rounded") {
             run.font.family = "rounded".into();
-        }
-        if on("code") {
-            run.font.size = (run.font.size - 1.0).max(1.0);
         }
         if on("strike") {
             run.flags |= RUN_STRIKETHROUGH;
@@ -739,12 +711,8 @@ impl Describer<'_> {
         let (control, look) = match kind {
             NodeKind::Toggle => (ControlKind::Switch, ""),
             NodeKind::Slider => (ControlKind::Slider, ""),
-            NodeKind::StepSlider => (ControlKind::Slider, "steps"),
             NodeKind::Spinner => (ControlKind::Spinner, ""),
             NodeKind::Segments => (ControlKind::Segments, ""),
-            NodeKind::RadialProgress => (ControlKind::Progress, "radial"),
-            NodeKind::InfiniteProgress if p.get(PropKey::Progress).is_none() => (ControlKind::Spinner, "arc"),
-            NodeKind::InfiniteProgress => (ControlKind::Progress, "arc"),
             _ => (ControlKind::Progress, ""),
         };
         let value = match kind {
@@ -755,7 +723,6 @@ impl Describer<'_> {
                     0.0
                 }
             }
-            NodeKind::RadialProgress | NodeKind::InfiniteProgress => p.number(PropKey::Progress).unwrap_or(number),
             _ => number,
         };
         let titles = p
@@ -796,9 +763,6 @@ impl Describer<'_> {
             placeholder: p.string(PropKey::Placeholder),
             look: match kind {
                 NodeKind::SearchField => "search",
-                NodeKind::TokenField => "tokens",
-                NodeKind::TimePicker => "time",
-                NodeKind::CodeField => "code",
                 _ => "",
             }
             .into(),
@@ -806,7 +770,7 @@ impl Describer<'_> {
             color: self.foreground().unwrap_or_else(|| self.token("text")),
             max_lines: p.number(PropKey::LineLimit).map_or(1, |n| n.clamp(0.0, u32::MAX as f64) as u32),
             max_length: p.number(PropKey::Limit).map_or(0, |n| n.clamp(0.0, u32::MAX as f64) as u32),
-            secret: p.truthy(PropKey::Secure) || p.truthy(PropKey::SecretField),
+            secret: p.truthy(PropKey::Secure),
         }
     }
 
@@ -829,30 +793,13 @@ impl Describer<'_> {
             _ if path.is_some() => (Kind::Path, Content::Path(path.unwrap_or_else(|| unreachable!()))),
             NodeKind::Text => (Kind::Text, Content::Text(self.text())),
             NodeKind::Image => {
-                let fit = match p.text(PropKey::ContentMode) {
-                    Some("fill" | "aspectFill") => Fit::Fill,
-                    Some("stretch" | "resize") => Fit::Stretch,
-                    Some("center") => Fit::Center,
-                    _ => Fit::Inside,
-                };
-                (
-                    Kind::Image,
-                    Content::Image { name: p.string(PropKey::Image), fit, tint: self.foreground().unwrap_or(0) },
-                )
+                let tint = self.foreground().unwrap_or(0);
+                (Kind::Image, Content::Image { name: p.string(PropKey::Image), fit: Fit::Inside, tint })
             }
-            NodeKind::Toggle
-            | NodeKind::Slider
-            | NodeKind::StepSlider
-            | NodeKind::Progress
-            | NodeKind::Spinner
-            | NodeKind::Segments
-            | NodeKind::RadialProgress
-            | NodeKind::InfiniteProgress => (Kind::Control, Content::Control(self.control(kind))),
-            NodeKind::TextField
-            | NodeKind::SearchField
-            | NodeKind::TokenField
-            | NodeKind::TimePicker
-            | NodeKind::CodeField => (Kind::Field, Content::Field(self.field(kind))),
+            NodeKind::Toggle | NodeKind::Slider | NodeKind::Progress | NodeKind::Spinner | NodeKind::Segments => {
+                (Kind::Control, Content::Control(self.control(kind)))
+            }
+            NodeKind::TextField | NodeKind::SearchField => (Kind::Field, Content::Field(self.field(kind))),
             NodeKind::Scroll | NodeKind::Hscroll => {
                 let mut flags = SCROLL_BOUNCES_START | SCROLL_BOUNCES_END;
                 if kind == NodeKind::Hscroll {

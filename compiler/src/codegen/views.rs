@@ -675,6 +675,8 @@ impl Codegen<'_> {
             let truthy = || Ast::Literal(Value::Bool(true));
             for raw in modifiers {
                 let m = color_modifier(raw)?.unwrap_or_else(|| raw.clone());
+                let name = if m.name == "fill" { "background" } else { m.name.as_str() };
+                refuse(Kind::Modifier, &format!("Span.{name}"), Some(m.loc))?;
                 let mut values: Vec<(Option<String>, Ast)> = Vec::new();
                 for a in &m.args {
                     let ArgValue::Expr(e) = &a.value else {
