@@ -77,6 +77,7 @@ for path in arguments {
         if round == 0 {
             var slots = runtime.slots
             if let long { slots[long] = .null }
+            if let animated = runtime.document.state.firstIndex(where: { $0.name == "animated" }) { slots[animated] = .null }
             check = fnv(val(.list(slots)))
         } else {
             times.append(elapsed)
