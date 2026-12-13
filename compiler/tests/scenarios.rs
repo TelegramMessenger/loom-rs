@@ -229,7 +229,7 @@ impl Host for Recorder {
         None
     }
 
-    fn language(&mut self) {}
+    fn locale(&mut self) {}
 }
 
 struct Run {

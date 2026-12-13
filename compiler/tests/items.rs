@@ -284,7 +284,7 @@ fn play(view: &mut View, random: &mut Random, now: &mut f64, calls: &mut Vec<u64
     let handlers: Vec<(String, usize)> = document.handlers.iter().map(|h| (h.name.to_string(), h.parameters)).collect();
     match random.below(8) {
         7 => {
-            view.language();
+            view.locale();
             "language".to_string()
         }
         6 if !calls.is_empty() => {

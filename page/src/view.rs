@@ -360,8 +360,8 @@ impl View {
         !self.changed.is_empty() || self.relabel || self.clock.next() < self.reported
     }
 
-    pub fn language(&mut self) {
-        self.machine.host().language();
+    pub fn locale(&mut self) {
+        self.machine.host().locale();
         self.relabel = true;
     }
 

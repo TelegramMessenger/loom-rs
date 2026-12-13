@@ -212,7 +212,7 @@ impl Host for AppHost {
         answer.value
     }
 
-    fn language(&mut self) {
+    fn locale(&mut self) {
         self.strings.clear();
         self.formats.clear();
     }
@@ -405,8 +405,8 @@ impl Handle {
         self.view.answer(call, result);
     }
 
-    pub fn language(&mut self) {
-        self.view.language();
+    pub fn locale(&mut self) {
+        self.view.locale();
     }
 
     pub fn deliver(&mut self, subscription: u64, value: Value) {

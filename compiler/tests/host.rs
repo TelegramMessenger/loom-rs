@@ -48,7 +48,7 @@ impl Host for App {
         Some(if format == Format::UtcOffset { Value::Int(3600) } else { Value::string(&line) })
     }
 
-    fn language(&mut self) {
+    fn locale(&mut self) {
         self.0.borrow_mut().language += 1;
     }
 }
@@ -98,7 +98,7 @@ fn strings_are_asked_once_until_the_language_changes() {
     assert_eq!(asked.borrow().strings, ["hi %@ 1", "missing %@ 1", "hi %@ 1", "apples_other 1", "hi %@ 1"]);
     asked.borrow_mut().strings.clear();
     assert!(!view.needs_update());
-    view.language();
+    view.locale();
     assert!(view.needs_update());
     view.update(1.0);
     assert_eq!(texts(&view), ["1 hi %@ 1", "missing 1", "1 1 hi %@ 1", "1 apples_other 1"]);

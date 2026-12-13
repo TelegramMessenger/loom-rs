@@ -166,13 +166,13 @@ pub extern "C" fn loom_view_theme(_view: *mut LoomView, _theme: *const LoomTheme
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_view_language(view: *mut LoomView) -> LoomStatus {
+pub unsafe extern "C" fn loom_view_locale(view: *mut LoomView) -> LoomStatus {
     let mut handle = match unsafe { handle(view) } {
         Ok(handle) => handle,
         Err(status) => return status,
     };
     let quiet = !handle.needs_update();
-    handle.language();
+    handle.locale();
     let woken = quiet && handle.needs_update();
     let app = handle.app();
     drop(handle);

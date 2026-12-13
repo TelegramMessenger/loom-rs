@@ -343,7 +343,7 @@ fn asks_the_app_for_values_and_strings() {
 
         assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK);
         let woken = words.woken.get();
-        assert_eq!(loom_view_language(view), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_locale(view), LOOM_OK, "{}", error());
         assert_eq!(words.woken.get(), woken + 1);
         assert_eq!(loom_view_update(view, 2.0, &mut update), LOOM_OK);
         assert_eq!(*words.strings.borrow(), ["hi %@ 1", "hi %@ 1"]);
@@ -378,7 +378,7 @@ fn asks_the_app_to_format() {
             "the number came from the cache"
         );
 
-        assert_eq!(loom_view_language(view), LOOM_OK);
+        assert_eq!(loom_view_locale(view), LOOM_OK);
         assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK);
         assert_eq!(words.strings.borrow()[3..], [number, now]);
         loom_view_free(view);

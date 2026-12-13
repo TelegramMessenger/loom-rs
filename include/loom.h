@@ -599,10 +599,10 @@ typedef struct LoomApp {
     // Answered with items, a row each.
     void (*read_rows)(void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer);
     // A string of the app's, in the user's language, with the arguments filled in. Asked once for each key and
-    // arguments, until loom_view_language. With no answer, the key is the string, with the arguments put in its %@.
+    // arguments, until loom_view_locale. With no answer, the key is the string, with the arguments put in its %@.
     void (*string)(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer);
     // In the user's language, region and time zone. Asked once for each format and arguments, until
-    // loom_view_language, but the offset from UTC now, which is asked each time. With no answer the page gets none,
+    // loom_view_locale, but the offset from UTC now, which is asked each time. With no answer the page gets none,
     // and an offset of 0.
     void (*format)(void* context, LoomFormat format, const LoomValue* arguments, size_t count, LoomAnswer* answer);
 
@@ -668,7 +668,7 @@ void loom_view_free(LoomView* view);
 // All of it, whenever a part of it changes.
 LoomStatus loom_view_theme(LoomView* view, const LoomTheme* theme);
 // The user chose another language, region or time zone. The engine asks for its strings and formats again.
-LoomStatus loom_view_language(LoomView* view);
+LoomStatus loom_view_locale(LoomView* view);
 // `scale` is how many pixels a point is.
 LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);
 // Another version of the same page, keeping what it remembers.

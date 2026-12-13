@@ -44,7 +44,7 @@ pub trait Host {
     fn call(&mut self, function: u32, args: &[Value]) -> Value;
     fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>>;
     fn format(&mut self, format: Format, args: &[Value]) -> Option<Value>;
-    fn language(&mut self);
+    fn locale(&mut self);
 }
 
 pub struct NoHost;
@@ -68,5 +68,5 @@ impl Host for NoHost {
         None
     }
 
-    fn language(&mut self) {}
+    fn locale(&mut self) {}
 }

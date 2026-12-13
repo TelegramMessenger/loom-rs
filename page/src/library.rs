@@ -68,8 +68,8 @@ impl Host for Environment {
         self.app.format(format, args)
     }
 
-    fn language(&mut self) {
-        self.app.language();
+    fn locale(&mut self) {
+        self.app.locale();
     }
 }
 
