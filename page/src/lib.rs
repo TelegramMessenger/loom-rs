@@ -39,4 +39,4 @@ pub use expr::{CALL_DEPTH_LIMIT, Expr, Instr, SlotField};
 pub use number::{double_text, parse_double, parse_int};
 pub use ops::{BinaryOp, Builtin, EachOp, TimerKind, UnaryOp};
 pub use record::{Record, Shape};
-pub use value::Value;
+pub use value::{LongList, Value};

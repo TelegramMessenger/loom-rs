@@ -209,6 +209,7 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             Value::List(l) => l.len() as i64,
             Value::String(s) => text::count(s) as i64,
             Value::Record(r) => r.len() as i64,
+            Value::LongList(l) => l.len.min(i64::MAX as u64) as i64,
             _ => 0,
         }),
         Utf16 => Value::Int(a0.text().encode_utf16().count() as i64),

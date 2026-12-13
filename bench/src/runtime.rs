@@ -92,6 +92,10 @@ impl Host for App {
 
     fn locale(&mut self) {}
 
+    fn read_rows(&mut self, _: u64, _: u64, _: u64) -> Vec<Value> {
+        Vec::new()
+    }
+
     fn measure_text(&mut self, _: &Text, _: f64) -> TextSize {
         TextSize::default()
     }

@@ -46,6 +46,10 @@ impl Storage {
                 self.fields.push(fields);
                 LoomValue { kind: LOOM_VALUE_RECORD, as_ }
             }
+            Value::LongList(l) => LoomValue {
+                kind: LOOM_VALUE_LONG_LIST,
+                as_: LoomValueAs { long_list: LoomValueLongList { id: l.id, size: l.len } },
+            },
         }
     }
 }

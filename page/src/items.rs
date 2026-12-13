@@ -228,9 +228,23 @@ impl Default for Items {
     }
 }
 
-fn items_of(value: Value) -> Vec<Value> {
+const READ: u64 = 256;
+
+fn items_of(cx: &mut Cx, value: Value) -> Vec<Value> {
     match value {
         Value::List(l) => Vec::clone(&l),
+        Value::LongList(l) => {
+            let len = l.len.min(COLLECTION_ITEMS as u64);
+            let mut rows = Vec::with_capacity(len as usize);
+            while (rows.len() as u64) < len {
+                let first = rows.len() as u64;
+                let count = READ.min(len - first);
+                let mut read = cx.machine.host().read_rows(l.id, first, count);
+                read.resize(count as usize, Value::Null);
+                rows.append(&mut read);
+            }
+            rows
+        }
         v => match v.as_int() {
             Some(n) if n > 0 => (0..n.min(COLLECTION_ITEMS as i64)).map(Value::Int).collect(),
             _ => Vec::new(),
@@ -554,7 +568,8 @@ impl Items {
                     self.branch(cx, at, cond);
                 }
                 NodeKind::ForEach => {
-                    let list = items_of(self.shape(cx, at));
+                    let shape = self.shape(cx, at);
+                    let list = items_of(cx, shape);
                     self.prefix(cx, at);
                     for (index, item) in list.into_iter().enumerate() {
                         let key = self.row_key(cx, at, item, index);
@@ -629,7 +644,8 @@ impl Items {
     }
 
     fn reconcile(&mut self, cx: &mut Cx, at: u32) {
-        let list = items_of(self.shape(cx, at));
+        let shape = self.shape(cx, at);
+        let list = items_of(cx, shape);
         let current = mem::take(&mut self.items[at as usize].children);
         let mut next = mem::take(&mut self.spare);
         next.clear();

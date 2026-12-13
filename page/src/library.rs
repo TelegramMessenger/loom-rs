@@ -81,6 +81,10 @@ impl Host for Environment {
         self.app.locale();
     }
 
+    fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
+        self.app.read_rows(list, first, count)
+    }
+
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
         self.app.measure_text(text, max_width)
     }

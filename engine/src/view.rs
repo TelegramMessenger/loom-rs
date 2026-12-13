@@ -13,7 +13,7 @@ use loom_page::layout::{Motion, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Record, Value, file};
+use loom_page::{LongList, Record, Value, file};
 
 use crate::drawn::{self, Drawn};
 use crate::ffi::*;
@@ -112,6 +112,7 @@ fn write_key(out: &mut String, v: &Value) {
                 write_key(out, x);
             }
         }
+        Value::LongList(l) => _ = write!(out, "L{}:{}:{};", l.id, l.len, l.version),
     }
 }
 
@@ -152,6 +153,17 @@ impl Host for AppHost {
         unsafe { call(self.app.context, to, values.as_ptr(), values.len(), out) };
         self.storage.clear();
         answer.value.unwrap_or_default()
+    }
+
+    fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
+        let Some(read) = self.app.read_rows else { return Vec::new() };
+        let mut answer = Answer { value: None };
+        let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
+        unsafe { read(self.app.context, list, first, count, out) };
+        match answer.value {
+            Some(Value::List(rows)) => Rc::unwrap_or_clone(rows),
+            _ => Vec::new(),
+        }
     }
 
     fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>> {
@@ -307,6 +319,10 @@ unsafe fn value(v: &LoomValue, nodes: &mut usize, depth: usize) -> Option<Value>
                 out.push((name, unsafe { value(&field.value, nodes, depth + 1) }?));
             }
             Value::Record(Record::from_pairs(out))
+        }
+        LOOM_VALUE_LONG_LIST => {
+            let l = unsafe { v.as_.long_list };
+            Value::LongList(Rc::new(LongList { id: l.id, len: l.size, version: 0 }))
         }
         _ => return None,
     })

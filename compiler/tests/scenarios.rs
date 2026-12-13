@@ -14,7 +14,7 @@ use loom_page::items::NO_ITEM;
 use loom_page::layout::TextSize;
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, PropKey, PropValue, Value, json};
+use loom_page::{Document, LongList, PropKey, PropValue, Record, Value, json};
 
 const RUN: [&str; 19] = [
     "actions",
@@ -208,6 +208,12 @@ struct Recorder {
     calls: Rc<RefCell<Calls>>,
     names: Vec<String>,
     returns: HashMap<String, Value>,
+    rows: Reads,
+}
+
+fn row(list: u64, index: u64) -> Value {
+    let pairs = [("id", Value::Int((list * 1000 + index) as i64)), ("n", Value::Int(index as i64))];
+    Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
 }
 
 impl Host for Recorder {
@@ -241,6 +247,11 @@ impl Host for Recorder {
     }
 
     fn locale(&mut self) {}
+
+    fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
+        self.rows.borrow_mut().push((list, first, count));
+        (first..first + count).map(|i| row(list, i)).collect()
+    }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
         let size = text.runs.first().map_or(16.0, |r| r.font.size);
@@ -404,7 +415,7 @@ impl Run {
         let document: Document = compile(&source, &options).unwrap().document;
         let names = document.functions.iter().map(|f| f.to_string()).collect();
         let calls = Rc::new(RefCell::new(Calls::default()));
-        let recorder = Recorder { calls: calls.clone(), names, returns: script.returns.clone() };
+        let recorder = Recorder { calls: calls.clone(), names, returns: script.returns.clone(), rows: Rc::default() };
         let view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(recorder));
         Run { view, now: START, calls }
     }
@@ -922,4 +933,55 @@ VStack {
     view.set(other, Value::Int(2));
     view.update(START + 1.0);
     assert_eq!(view.slots()[flips], Value::Int(3));
+}
+
+type Reads = Rc<RefCell<Vec<(u64, u64, u64)>>>;
+
+fn long_view(source: &str) -> (View, Reads) {
+    let libraries = libraries();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let document = compile(source, &options).unwrap().document;
+    let rows = Rc::default();
+    let host = Recorder { calls: Rc::default(), names: Vec::new(), returns: HashMap::new(), rows: Rc::clone(&rows) };
+    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
+    view.resize(400.0, 600.0, 1.0);
+    view.set_theme(theme());
+    (view, rows)
+}
+
+fn long(id: u64, len: u64) -> Value {
+    Value::LongList(Rc::new(LongList { id, len, version: 0 }))
+}
+
+fn shown_texts(view: &View) -> Vec<String> {
+    let drawing = view.drawing().unwrap();
+    drawing
+        .entries()
+        .iter()
+        .filter_map(|e| match &drawing.look(e).content {
+            Content::Text(t) => Some(t.runs.iter().map(|r| &*r.text).collect()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_long_list_outside_a_list_builds_every_row() {
+    let (mut view, rows) = long_view(
+        r#"title "Long"
+state chats = 0
+VStack {
+    for c in chats key c.id { Text("row \(c.n)") }
+    Text("\(count(chats)) \(chats.count) \(chats.isEmpty)")
+}
+"#,
+    );
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(7, 3));
+    view.update(START);
+    assert_eq!(shown_texts(&view), ["row 0", "row 1", "row 2", "3 3 false"]);
+    assert_eq!(*rows.borrow(), [(7, 0, 3)]);
+    view.set(chats, long(7, 0));
+    view.update(START + 1.0);
+    assert_eq!(shown_texts(&view), ["0 0 true"]);
 }

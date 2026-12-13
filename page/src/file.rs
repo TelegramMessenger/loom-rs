@@ -111,7 +111,7 @@ impl Writer {
 
     fn value(&mut self, v: &Value) {
         match v {
-            Value::Null => self.body.push(0),
+            Value::Null | Value::LongList(_) => self.body.push(0),
             Value::Bool(false) => self.body.push(1),
             Value::Bool(true) => self.body.push(2),
             Value::Int(i) => {

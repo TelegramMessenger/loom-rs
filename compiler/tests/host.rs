@@ -54,6 +54,10 @@ impl Host for App {
         self.0.borrow_mut().language += 1;
     }
 
+    fn read_rows(&mut self, _: u64, _: u64, _: u64) -> Vec<Value> {
+        Vec::new()
+    }
+
     fn measure_text(&mut self, _: &Text, _: f64) -> TextSize {
         TextSize::default()
     }

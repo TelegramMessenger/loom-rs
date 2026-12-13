@@ -17,6 +17,14 @@ pub enum Value {
     String(Rc<str>),
     List(Rc<Vec<Value>>),
     Record(Record),
+    LongList(Rc<LongList>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LongList {
+    pub id: u64,
+    pub len: u64,
+    pub version: u64,
 }
 
 impl Value {
@@ -41,6 +49,7 @@ impl Value {
             Value::String(s) => !s.is_empty(),
             Value::List(l) => !l.is_empty(),
             Value::Record(r) => !r.is_empty(),
+            Value::LongList(l) => l.len > 0,
         }
     }
 
@@ -115,7 +124,7 @@ impl Value {
             Value::Int(i) => i.to_string(),
             Value::Double(d) => double_text(*d),
             Value::String(s) => s.to_string(),
-            Value::List(_) | Value::Record(_) => {
+            Value::List(_) | Value::Record(_) | Value::LongList(_) => {
                 let mut out = String::new();
                 let mut budget = limits::STRING_BYTES;
                 append(self, &mut out, &mut budget);
@@ -174,6 +183,7 @@ fn append(value: &Value, out: &mut String, budget: &mut usize) {
             }
             emit("}", out, budget);
         }
+        Value::LongList(l) => emit(&format!("[{} rows]", l.len), out, budget),
         _ => emit(&value.text(), out, budget),
     }
 }
@@ -188,6 +198,7 @@ impl PartialEq for Value {
             (Value::String(a), Value::String(b)) => a == b,
             (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b) || a == b,
             (Value::Record(a), Value::Record(b)) => a == b,
+            (Value::LongList(a), Value::LongList(b)) => a == b,
             _ => false,
         }
     }
@@ -206,6 +217,7 @@ impl Hash for Value {
             Value::String(s) => s.hash(state),
             Value::List(l) => l.hash(state),
             Value::Record(r) => r.hash(state),
+            Value::LongList(l) => l.hash(state),
         }
     }
 }

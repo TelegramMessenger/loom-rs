@@ -47,6 +47,7 @@ pub trait Host {
     fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>>;
     fn format(&mut self, format: Format, args: &[Value]) -> Option<Value>;
     fn locale(&mut self);
+    fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value>;
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize;
     fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)>;
@@ -74,6 +75,10 @@ impl Host for NoHost {
     }
 
     fn locale(&mut self) {}
+
+    fn read_rows(&mut self, _: u64, _: u64, _: u64) -> Vec<Value> {
+        Vec::new()
+    }
 
     fn measure_text(&mut self, _: &Text, _: f64) -> TextSize {
         TextSize::default()

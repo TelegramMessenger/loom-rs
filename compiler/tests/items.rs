@@ -448,6 +448,10 @@ impl Host for Measurer {
 
     fn locale(&mut self) {}
 
+    fn read_rows(&mut self, _: u64, _: u64, _: u64) -> Vec<Value> {
+        Vec::new()
+    }
+
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
         let size = text.runs.first().map_or(16.0, |r| r.font.size);
         let length: usize = text.runs.iter().map(|r| r.text.chars().count()).sum();

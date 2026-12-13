@@ -794,6 +794,11 @@ pub fn field(base: &Value, name: &str) -> Value {
             "isEmpty" => Value::Bool(l.is_empty()),
             _ => Value::Null,
         },
+        Value::LongList(l) => match name {
+            "count" => Value::Int(l.len.min(i64::MAX as u64) as i64),
+            "isEmpty" => Value::Bool(l.len == 0),
+            _ => Value::Null,
+        },
         Value::String(s) => match name {
             "count" => {
                 if s.len() > STRING_LIMIT {

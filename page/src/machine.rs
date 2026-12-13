@@ -150,7 +150,7 @@ enum Constant {
 impl Constant {
     fn of(value: &Value) -> Constant {
         match value {
-            Value::Null => Constant::Null,
+            Value::Null | Value::LongList(_) => Constant::Null,
             Value::Bool(b) => Constant::Bool(*b),
             Value::Int(i) => Constant::Int(*i),
             Value::Double(d) => Constant::Double(*d),

@@ -345,7 +345,7 @@ fn admits(value: &Value, depth: isize, top: bool, nodes: &mut isize, remaining: 
     *nodes -= 1;
     *remaining -= 1;
     match value {
-        Value::Null | Value::Bool(_) | Value::Int(_) => true,
+        Value::Null | Value::Bool(_) | Value::Int(_) | Value::LongList(_) => true,
         Value::Double(d) => d.is_finite(),
         Value::String(s) => {
             *remaining -= s.len() as isize;
@@ -452,7 +452,7 @@ fn key_order(a: &str, b: &str) -> std::cmp::Ordering {
 
 fn write_value(value: &Value, out: &mut String) {
     match value {
-        Value::Null => out.push_str("null"),
+        Value::Null | Value::LongList(_) => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::Int(i) => out.push_str(&i.to_string()),
         Value::Double(d) => write_double(*d, out),

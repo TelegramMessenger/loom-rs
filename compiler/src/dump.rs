@@ -40,6 +40,7 @@ pub fn value(v: &Value) -> String {
             let fields: Vec<String> = r.iter().map(|(k, v)| format!("{}: {}", escape(k), value(v))).collect();
             format!("{{{}}}", fields.join(" "))
         }
+        Value::LongList(l) => format!("rows {} {} {}", l.id, l.len, l.version),
     }
 }
 
