@@ -1,0 +1,196 @@
+#include <stddef.h>
+#include <string.h>
+#include "loom.h"
+
+#define CHECK(condition) \
+    do { \
+        if (!(condition)) { \
+            return __LINE__; \
+        } \
+    } while (0)
+
+static const char* const PAGE =
+    "title \"C\"\n"
+    "import app\n"
+    "import format\n"
+    "state n = 1\n"
+    "state feed = 0 from app.feed(\"news\")\n"
+    "on report() { emit(\"feed\", feed) }\n"
+    "on fetch() {\n"
+    "    let v = await app.fetch(n)\n"
+    "    emit(\"got\", v)\n"
+    "}\n"
+    "VStack {\n"
+    "    Text(\"\\(app.lookup(n))\")\n"
+    "    Text(l10n(\"hi %@\", n))\n"
+    "    Text(format.number(n))\n"
+    "}\n";
+
+static const char* const LIBRARY =
+    "{\"name\": \"app\", \"functions\": ["
+    "{\"name\": \"app.feed\", \"parameters\": [\"topic\"], \"optional\": 0, \"kind\": \"source\", \"access\": \"app\", \"summary\": \"x\"},"
+    "{\"name\": \"app.fetch\", \"parameters\": [\"id\"], \"optional\": 0, \"kind\": \"async\", \"access\": \"app\", \"summary\": \"x\"},"
+    "{\"name\": \"app.lookup\", \"parameters\": [\"n\"], \"optional\": 0, \"kind\": \"pure\", \"access\": \"app\", \"summary\": \"x\"}"
+    "]}";
+
+typedef struct App {
+    int woken;
+    int subscribed;
+    int unsubscribed;
+    uint64_t subscription;
+    int64_t looked_up;
+    int strings;
+    int formats;
+} App;
+
+static LoomString text(const char* s) {
+    LoomString t = {s, strlen(s)};
+    return t;
+}
+
+static int same(LoomString a, const char* b) {
+    return a.size == strlen(b) && memcmp(a.data, b, a.size) == 0;
+}
+
+static LoomValue integer(int64_t n) {
+    LoomValue v;
+    v.kind = LOOM_VALUE_INT;
+    v.as.integer = n;
+    return v;
+}
+
+static LoomValue string(const char* s) {
+    LoomValue v;
+    v.kind = LOOM_VALUE_STRING;
+    v.as.string = text(s);
+    return v;
+}
+
+static void wake(void* context) {
+    ((App*)context)->woken++;
+}
+
+static void subscribe(void* context, uint64_t subscription, uint32_t function, const LoomValue* arguments, size_t count,
+                      LoomAnswer* answer) {
+    App* app = (App*)context;
+    LoomValue first = integer(1);
+    if (function == 0 && count == 1 && arguments[0].kind == LOOM_VALUE_STRING && same(arguments[0].as.string, "news")) {
+        app->subscribed++;
+        app->subscription = subscription;
+    }
+    loom_answer(answer, &first);
+}
+
+static void unsubscribe(void* context, uint64_t subscription) {
+    App* app = (App*)context;
+    if (subscription == app->subscription) {
+        app->unsubscribed++;
+    }
+}
+
+static void call(void* context, uint32_t function, const LoomValue* arguments, size_t count, LoomAnswer* answer) {
+    App* app = (App*)context;
+    if (function == 2 && count == 1 && arguments[0].kind == LOOM_VALUE_INT) {
+        LoomValue result = integer(arguments[0].as.integer * 10);
+        app->looked_up = arguments[0].as.integer;
+        loom_answer(answer, &result);
+    }
+}
+
+static void words(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer) {
+    LoomValue result = string("hello");
+    (void)arguments;
+    (void)count;
+    if (same(key, "hi %@")) {
+        ((App*)context)->strings++;
+        loom_answer(answer, &result);
+    }
+}
+
+static void format(void* context, LoomFormat kind, const LoomValue* arguments, size_t count, LoomAnswer* answer) {
+    LoomValue result = string("1,234");
+    if (kind == LOOM_FORMAT_NUMBER && count == 2 && arguments[0].kind == LOOM_VALUE_INT) {
+        ((App*)context)->formats++;
+        loom_answer(answer, &result);
+    }
+}
+
+int loom_abi_view(void) {
+    LoomString functions[3];
+    LoomApp app_calls;
+    App app;
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    const LoomUpdate* update = NULL;
+    const LoomEvent* event;
+    LoomValue five = integer(5);
+    LoomValue seven = integer(7);
+    LoomValue answer = integer(42);
+    LoomValue offline = string("offline");
+    uint64_t call_id;
+
+    memset(&app, 0, sizeof app);
+    memset(&app_calls, 0, sizeof app_calls);
+    functions[0] = text("app.feed");
+    functions[1] = text("app.fetch");
+    functions[2] = text("app.lookup");
+    app_calls.context = &app;
+    app_calls.call = call;
+    app_calls.subscribe = subscribe;
+    app_calls.unsubscribe = unsubscribe;
+    app_calls.string = words;
+    app_calls.format = format;
+    app_calls.wake = wake;
+    app_calls.functions = functions;
+    app_calls.function_count = 3;
+
+    CHECK(loom_page_compile(text(PAGE), text(LIBRARY), &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app_calls, &view) == LOOM_OK && view != NULL);
+    loom_page_free(page);
+    CHECK(app.looked_up == 1 && app.strings == 1 && app.formats == 1);
+    CHECK(app.subscribed == 0);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK && update != NULL);
+    CHECK(app.subscribed == 1);
+
+    CHECK(loom_view_set(view, text("n"), &five) == LOOM_OK);
+    CHECK(app.woken > 0);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(app.looked_up == 5 && app.strings == 2 && app.formats == 2);
+    CHECK(loom_view_set(view, text("missing"), &five) != LOOM_OK);
+
+    CHECK(loom_view_send(view, text("fetch"), NULL, 0) == LOOM_OK);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_CALL && event->function == 1 && event->call != 0);
+    CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_INT && event->arguments[0].as.integer == 5);
+    call_id = event->call;
+    CHECK(loom_view_next_event(view) == NULL);
+    CHECK(loom_view_answer(view, call_id, &answer, false) == LOOM_OK);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_NAMED && same(event->name, "got"));
+    CHECK(event->argument_count == 1 && event->arguments[0].as.integer == 42);
+
+    CHECK(loom_view_deliver(view, app.subscription, &seven) == LOOM_OK);
+    CHECK(loom_view_send(view, text("report"), NULL, 0) == LOOM_OK);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_NAMED && same(event->name, "feed"));
+    CHECK(event->arguments[0].kind == LOOM_VALUE_INT && event->arguments[0].as.integer == 7);
+
+    CHECK(loom_view_locale(view) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000001.0, &update) == LOOM_OK);
+    CHECK(app.strings == 3 && app.formats == 3);
+
+    CHECK(loom_view_send(view, text("fetch"), NULL, 0) == LOOM_OK);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_CALL);
+    call_id = event->call;
+    CHECK(loom_view_answer(view, call_id, &offline, true) == LOOM_OK);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_FAILED && event->function == 1);
+    CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_STRING);
+    CHECK(same(event->arguments[0].as.string, "offline"));
+    CHECK(loom_view_next_event(view) == NULL);
+
+    loom_view_free(view);
+    CHECK(app.unsubscribed == 1);
+    return 0;
+}

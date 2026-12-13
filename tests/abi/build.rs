@@ -454,7 +454,7 @@ fn main() {
 
     let c_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("c");
     let mut c = compiler(&include);
-    c.std("c11").file(&abi_c).file(c_dir.join("link.c")).compile("loom_abi_c");
+    c.std("c11").file(&abi_c).file(c_dir.join("link.c")).file(c_dir.join("view.c")).compile("loom_abi_c");
 
     let mut strict_c = compiler(&include);
     strict_c.std("c11").flag_if_supported("-Wpedantic").file(c_dir.join("header.c")).compile("loom_header_c");
