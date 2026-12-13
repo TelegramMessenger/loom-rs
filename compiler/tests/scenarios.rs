@@ -324,14 +324,57 @@ fn number(v: f64) -> String {
 }
 
 fn frames(view: &View) -> String {
+    frames_on(view, false)
+}
+
+fn frames_on(view: &View, visible: bool) -> String {
     let (items, document) = (view.items(), view.document());
     let layout = view.layout().unwrap();
     let transparent = |i: u32| items.is_row(i) || document.nodes[items.node(i) as usize].kind.is_transparent();
     let hidden =
         |i: u32| !items.is_row(i) && items.value_of(document, i, PropKey::Hidden).is_some_and(|v| v.is_truthy());
+    let absolute = |item: u32| {
+        let f = layout.exact_frame(item);
+        let (mut x, mut y) = (f.x, f.y);
+        let mut at = items.parent(item);
+        while at != NO_ITEM {
+            if !transparent(at) || at == items.root() {
+                let p = layout.exact_frame(at);
+                x += p.x;
+                y += p.y;
+            }
+            at = items.parent(at);
+        }
+        (x, y)
+    };
+    let offscreen = |row: u32| {
+        if !visible || !items.is_row(row) || items.lazy(items.parent(row)).is_none() {
+            return false;
+        }
+        let mut scroll = items.parent(row);
+        while scroll != NO_ITEM && !document.nodes[items.node(scroll) as usize].kind.is_scroll() {
+            scroll = items.parent(scroll);
+        }
+        let Some(at) = layout.target(scroll) else { return false };
+        let top = absolute(scroll).1 + at;
+        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut inside = vec![row];
+        while let Some(i) = inside.pop() {
+            if !transparent(i) {
+                let y = absolute(i).1;
+                lo = lo.min(y);
+                hi = hi.max(y + layout.exact_frame(i).height);
+            }
+            inside.extend_from_slice(items.children(i));
+        }
+        hi <= top || lo >= top + layout.exact_frame(scroll).height
+    };
     let mut lines = Vec::new();
     let mut stack = vec![(items.root(), 0)];
     while let Some((item, depth)) = stack.pop() {
+        if offscreen(item) {
+            continue;
+        }
         let mut line = "  ".repeat(depth);
         let node = &document.nodes[items.node(item) as usize];
         if items.is_row(item) {
@@ -339,21 +382,12 @@ fn frames(view: &View) -> String {
         } else {
             line.push_str(&format!("{} {}", items.node(item), node.kind.name()));
         }
-        if !items.key(item).is_null() {
+        if !items.key(item).is_null() && !matches!(items.key(item), Value::LongList(_)) {
             line.push_str(&format!(" key {}", value(items.key(item))));
         }
         if !transparent(item) && !hidden(item) {
             let f = layout.exact_frame(item);
-            let (mut x, mut y) = (f.x, f.y);
-            let mut at = items.parent(item);
-            while at != NO_ITEM {
-                if !transparent(at) || at == items.root() {
-                    let p = layout.exact_frame(at);
-                    x += p.x;
-                    y += p.y;
-                }
-                at = items.parent(at);
-            }
+            let (x, y) = absolute(item);
             line.push_str(&format!(": {} {} {} {}", number(x), number(y), number(f.width), number(f.height)));
             if node.kind.is_scroll()
                 && let (Some(to), Some(length)) = (layout.target(item), layout.length(item))
@@ -483,6 +517,15 @@ impl Run {
                 self.view.set(slot, step.value.clone());
             }
             "tap" => assert!(self.view.tap(&step.name), "nothing to tap: {}", step.line),
+            "long" => {
+                let slot = self.view.slot(&step.name).unwrap_or_else(|| panic!("no state: {}", step.line));
+                let len = step.value.as_int().unwrap_or_else(|| panic!("no length: {}", step.line));
+                self.view.set(slot, long(1, len as u64));
+            }
+            "scroll" => {
+                let y = step.name.parse().unwrap_or_else(|_| panic!("nothing to scroll: {}", step.line));
+                self.view.scrolled(scroll_id(&self.view), y, y);
+            }
             "size" => self.view.resize(step.name.parse().unwrap(), step.value.as_double().unwrap(), 1.0),
             "deliver" => {
                 let found = self.calls.borrow().subscriptions.iter().rev().find(|s| s.0 == step.name).map(|s| s.1);
@@ -513,6 +556,7 @@ struct Report {
     tree: String,
     out: Vec<String>,
     frames: bool,
+    visible: bool,
 }
 
 fn tree(view: &View) -> String {
@@ -574,7 +618,7 @@ impl Report {
         if animation > 0.0 {
             self.out.push(format!("animation {}", value(&Value::Double(animation))));
         }
-        let now = if self.frames { frames(view) } else { tree(view) };
+        let now = if self.frames { frames_on(view, self.visible) } else { tree(view) };
         if now != self.tree {
             self.out.extend(now.lines().map(String::from));
             self.tree = now;
@@ -589,7 +633,8 @@ fn scenarios_give_swift_answers() {
     for name in RUN {
         let script = script(&root().join(format!("tests/runtime/{name}.scenario")));
         let mut run = Run::load(&script, &libraries);
-        let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: false };
+        let mut report =
+            Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: false, visible: false };
         run.update(START);
         report.record(&mut run, "load");
         for step in script.setup.iter().chain(&script.measured) {
@@ -687,7 +732,8 @@ fn layout_gives_swift_frames() {
         if let Some(first) = steps.next_if(|s| s.verb == "size") {
             run.play(first);
         }
-        let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: true };
+        let visible = script.setup.iter().chain(&script.measured).any(|s| s.verb == "long");
+        let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: true, visible };
         run.update(START);
         report.record(&mut run, "load");
         for step in steps {
@@ -695,6 +741,7 @@ fn layout_gives_swift_frames() {
             report.record(&mut run, &step.line);
         }
         let document = run.view.document();
+        let long = script.setup.iter().chain(&script.measured).filter(|s| s.verb == "long");
         let bound: Vec<String> = document
             .nodes
             .iter()
@@ -704,6 +751,7 @@ fn layout_gives_swift_frames() {
                 PropValue::Constant(Value::Int(s)) => Some(format!("state {} = ", document.state[*s as usize].name)),
                 _ => None,
             })
+            .chain(long.map(|s| format!("state {} = ", s.name)))
             .collect();
         let unbound = |l: &&str| !bound.iter().any(|b| l.starts_with(b.as_str()));
         let answers = fs::read_to_string(root().join(format!("tests/layout/answers/{name}.txt"))).unwrap();

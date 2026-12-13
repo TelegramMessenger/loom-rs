@@ -1,0 +1,7 @@
+title "Long"
+state rows = 0
+ScrollView {
+    List {
+        for r in rows key r.id { Text("row \(r.n)").frame(height: 30 + r.n % 7 * 9) }
+    }
+}

@@ -99,6 +99,7 @@ final class Report {
     var lastTree = ""
     var out: [String] = []
     var size: CGSize?
+    var lazy = false
     let layout = LayoutEngine(measurer: FixedMeasurer())
 
     init(document: Document, runtime: LoomRuntime, host: ScenarioApp) {
@@ -124,9 +125,68 @@ final class Report {
         return shown.joined(separator: " ")
     }
 
+    func absolute(_ e: Element) -> CGRect {
+        var frame = e.frame
+        var p = e.layoutParent
+        while let a = p {
+            frame.origin.x += a.frame.minX
+            frame.origin.y += a.frame.minY
+            p = a.layoutParent
+        }
+        return frame
+    }
+
+    func offscreen(_ row: Element) -> Bool {
+        guard lazy, let list = row.parent, list.lazyRows != nil else { return false }
+        var scroller = list.layoutParent
+        while let s = scroller, s.kind != .scroll { scroller = s.layoutParent }
+        guard let scroller else { return false }
+        let top = absolute(scroller).minY + scroller.scrollOffset.y
+        var lo = CGFloat.infinity, hi = -CGFloat.infinity
+        func extent(_ e: Element) {
+            if !e.kind.isTransparent, e.kind == document.nodes[Int(e.node)].kind {
+                let f = absolute(e)
+                lo = min(lo, f.minY)
+                hi = max(hi, f.maxY)
+            }
+            for c in e.children { extent(c) }
+        }
+        extent(row)
+        return hi <= top || lo >= top + scroller.frame.height
+    }
+
+    func realize() -> Bool {
+        var changed = false
+        for fe in runtime.lazyForEaches {
+            guard let list = fe.layoutParent, fe.rowCount > 0, fe.rowOffsets.count == fe.rowCount else { continue }
+            var offset = list.style.padding.top
+            var node = list
+            var scroller: Element?
+            while true {
+                offset += node.frame.minY
+                guard let parent = node.layoutParent else { break }
+                if parent.kind == .scroll { scroller = parent; break }
+                node = parent
+            }
+            guard let scroller else { continue }
+            let viewport = scroller.frame.height
+            let top = scroller.scrollOffset.y - offset
+            if fe.estimatedRowHeight == 0 {
+                if fe.lazyRows?[0] == nil, runtime.realize(fe, row: 0) != nil { changed = true }
+                continue
+            }
+            let offsets = fe.rowOffsets
+            for i in offsets.indices where offsets[i] <= top + 2 * viewport && (i + 1 == offsets.count || offsets[i + 1] >= top - viewport) {
+                if fe.lazyRows?[i] == nil, runtime.realize(fe, row: i) != nil { changed = true }
+            }
+        }
+        return changed
+    }
+
     func tree() -> String {
         var lines: [String] = []
         func visit(_ e: Element, _ depth: Int) {
+            if offscreen(e) { return }
             let indent = String(repeating: "  ", count: depth)
             var line: String
             if e.kind != document.nodes[Int(e.node)].kind {
@@ -164,7 +224,14 @@ final class Report {
 
     func record(_ heading: String) {
         let result = runtime.flush()
-        if let size { layout.layout(runtime.root, in: size) }
+        if let size {
+            layout.layout(runtime.root, in: size)
+            for _ in 0..<16 where lazy {
+                guard realize() else { break }
+                _ = runtime.flush()
+                layout.layout(runtime.root, in: size)
+            }
+        }
         out.append("-- " + heading)
         out.append(contentsOf: host.log)
         host.log.removeAll()
@@ -212,14 +279,30 @@ for path in CommandLine.arguments.dropFirst(3) {
     } catch {
         fatalError("\(script.page) doesn't compile: \(error)")
     }
-    let runtime = LoomRuntime(document: document, environment: DefaultEnvironment(), lazy: false, libraries: host.libraries, trust: .app)
+    let lazy = (script.setup + script.measured).contains { $0.verb == "long" }
+    let runtime = LoomRuntime(document: document, environment: DefaultEnvironment(), lazy: lazy, libraries: host.libraries, trust: .app)
     host.attach(runtime)
     let report = Report(document: document, runtime: runtime, host: host)
     report.size = script.size
+    report.lazy = lazy
     report.record("load")
     for step in script.setup + script.measured {
         if step.verb == "size", let height = step.value.asDouble {
             report.size = CGSize(width: Double(step.name)!, height: height)
+        } else if step.verb == "long", let count = step.value.asDouble {
+            guard let slot = runtime.document.state.firstIndex(where: { $0.name == step.name }) else { fatalError("no state: \(step.line)") }
+            let rows = (0..<Int(count)).map { n in Value.record(["id": .int(1_000_000 + n), "n": .int(n)]) }
+            _ = runtime.set(slot: slot, .list(rows))
+            settle()
+        } else if step.verb == "scroll" {
+            func scroller(_ e: Element) -> Element? {
+                if e.kind == .scroll { return e }
+                for c in e.children { if let s = scroller(c) { return s } }
+                return nil
+            }
+            guard let s = scroller(runtime.root), let y = Double(step.name) else { fatalError("nothing to scroll: \(step.line)") }
+            s.scrollOffset = CGPoint(x: 0, y: y)
+            settle()
         } else {
             host.run(step, on: runtime, settle: settle)
         }

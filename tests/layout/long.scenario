@@ -1,0 +1,9 @@
+page tests/layout/pages/long.loom
+size 400 800
+long rows 300
+scroll 600
+scroll 1200
+scroll 1800
+scroll 2400
+scroll 3000
+scroll 3600
