@@ -720,6 +720,7 @@ pub const LOOM_EVENT_NAMED: LoomEventKind = 1;
 pub const LOOM_EVENT_SCROLL: LoomEventKind = 2;
 pub const LOOM_EVENT_FOCUS: LoomEventKind = 3;
 pub const LOOM_EVENT_CANCEL: LoomEventKind = 4;
+pub const LOOM_EVENT_FAILED: LoomEventKind = 5;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

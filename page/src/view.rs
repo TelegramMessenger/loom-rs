@@ -37,6 +37,7 @@ pub enum Event {
     Named { name: Rc<str>, args: Vec<Value> },
     Await { call: u64, function: u32, args: Vec<Value> },
     Cancel { call: u64, function: u32 },
+    Failed { function: u32, error: Value },
 }
 
 #[derive(Clone, Copy)]
@@ -310,7 +311,10 @@ impl View {
         let Some(c) = self.awaits.take_call(call) else { return false };
         let Some(w) = self.awaits.waiting.iter_mut().find(|w| w.id == c.waiting) else { return false };
         let done = match (result, w.group) {
-            (Err(e), _) => Some(Err(e)),
+            (Err(e), _) => {
+                w.function = c.function;
+                Some(Err(e))
+            }
             (Ok(v), Group::One | Group::Race) => Some(Ok(v)),
             (Ok(v), Group::All) => {
                 w.results[c.branch] = v;
@@ -330,7 +334,8 @@ impl View {
         let (action, local, value) = match result {
             Ok(v) => (w.resume, w.result, v),
             Err(e) if w.on_error != NONE => (w.on_error, w.catch, e),
-            Err(_) => {
+            Err(error) => {
+                self.events.push_back(Event::Failed { function: w.function, error });
                 self.awaits.release(w.key);
                 return;
             }
@@ -817,12 +822,14 @@ impl View {
                         }
                         arguments.push(values);
                     }
+                    let asks_app = branches.iter().any(|b| b.function != handlers.sleep);
+                    let fallback = Some(if asks_app { DEFAULT_TIMEOUT } else { f64::INFINITY });
                     let seconds = if plan.timeout == NONE {
-                        Some(DEFAULT_TIMEOUT)
+                        fallback
                     } else {
                         let t = eval!(plan.timeout);
                         if t.is_null() {
-                            Some(DEFAULT_TIMEOUT)
+                            fallback
                         } else {
                             t.as_double().filter(|d| d.is_finite() && *d > 0.0).map(|d| d.min(MAX_TIMEOUT))
                         }
@@ -836,6 +843,8 @@ impl View {
                     };
                     if let Some(message) = failure {
                         if plan.on_error == NONE {
+                            let function = branches.first().map_or(NONE, |b| b.function);
+                            events.push_back(Event::Failed { function, error: Value::string(message) });
                             leave!();
                             continue;
                         }
@@ -860,6 +869,7 @@ impl View {
                         group: plan.group,
                         results: if plan.group == Group::All { vec![Value::Null; count] } else { Vec::new() },
                         remaining: count,
+                        function: branches.first().map_or(NONE, |b| b.function),
                     });
                     for (branch, (b, args)) in branches.iter().zip(arguments).enumerate() {
                         let sleep = b.function == handlers.sleep;
@@ -871,7 +881,9 @@ impl View {
                             events.push_back(Event::Await { call, function: b.function, args });
                         }
                     }
-                    clock.add_once(seconds.unwrap_or(DEFAULT_TIMEOUT), Due::Timeout(id));
+                    if let Some(seconds) = seconds.filter(|s| s.is_finite()) {
+                        clock.add_once(seconds, Due::Timeout(id));
+                    }
                     leave!();
                 }
                 Ins::End => {

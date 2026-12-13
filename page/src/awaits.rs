@@ -23,6 +23,7 @@ pub(crate) struct Waiting {
     pub group: Group,
     pub results: Vec<Value>,
     pub remaining: usize,
+    pub function: u32,
 }
 
 #[derive(Clone, Copy)]

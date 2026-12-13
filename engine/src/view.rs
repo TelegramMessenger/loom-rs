@@ -460,6 +460,16 @@ impl Handle {
                     out.call = call;
                     Vec::new()
                 }
+                Event::Failed { function, error } => {
+                    out.kind = LOOM_EVENT_FAILED;
+                    out.function = self
+                        .functions
+                        .get(function as usize)
+                        .copied()
+                        .filter(|&f| f != NO_FUNCTION)
+                        .unwrap_or(LOOM_NO_INDEX);
+                    vec![error]
+                }
             };
             let items = self.storage.value(&Value::list(args));
             unsafe {

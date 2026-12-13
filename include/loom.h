@@ -683,7 +683,9 @@ enum {
     LOOM_EVENT_NAMED,  // the page reports something
     LOOM_EVENT_SCROLL, // a list should scroll
     LOOM_EVENT_FOCUS,  // one of the app's own controls should have the keyboard, or the app itself when `item` is 0
-    LOOM_EVENT_CANCEL  // the page stopped waiting for `call`, so the app can stop what it started
+    LOOM_EVENT_CANCEL, // the page stopped waiting for `call`, so the app can stop what it started
+    LOOM_EVENT_FAILED  // an `await` with no `catch` failed and its handler stopped; `function` is the app's function
+                       // that failed, or LOOM_NO_INDEX, and the one argument is the error
 };
 
 typedef struct LoomEvent {

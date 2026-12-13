@@ -135,6 +135,37 @@ fn a_short_sleep_wakes_at_the_next_update() {
 }
 
 #[test]
+fn a_sleep_has_no_timeout_of_its_own() {
+    let mut view = view("state log = []\non nap(ms) {\n    let ok = await time.sleep(ms)\n    log.append(ok)\n}");
+    view.send("nap", &[Value::Int(120_000)]);
+    view.update(START + 90.0);
+    assert_eq!(state(&view, "log").as_list().map(<[Value]>::len), Some(0));
+    view.update(START + 120.0);
+    assert_eq!(state(&view, "log"), &Value::list(vec![Value::Bool(true)]), "past the 60 s an app's call gets");
+}
+
+#[test]
+fn a_failure_with_no_catch_is_reported() {
+    let mut view = view(
+        "on go() {\n    let a = await api.fetch(1)\n}\non late() {\n    let b = await(timeout: 0) api.fetch(2)\n}",
+    );
+    view.send("go", &[]);
+    let call = calls(&mut view)[0];
+    view.answer(call, Err(Value::string("offline")));
+    view.send("late", &[]);
+    let mut failed = Vec::new();
+    while let Some(event) = view.next_event() {
+        if let Event::Failed { function, error } = event {
+            failed.push((view.document().functions[function as usize].to_string(), error.text()));
+        }
+    }
+    assert_eq!(
+        failed,
+        [("api.fetch".to_string(), "offline".to_string()), ("api.fetch".to_string(), "timeout".to_string())]
+    );
+}
+
+#[test]
 fn cancelling_awaits_frees_their_actions() {
     let mut view = view(
         "state log = []\n\

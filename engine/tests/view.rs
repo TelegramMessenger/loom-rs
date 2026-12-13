@@ -313,6 +313,19 @@ fn waits_for_the_app_s_answers() {
         assert!(loom_view_next_event(view).is_null(), "but it is dropped");
         let deep = LoomValue { kind: 99, as_: LoomValueAs { integer: 0 } };
         assert_eq!(loom_view_answer(view, one.call, &deep, true), LOOM_BAD_CALL);
+
+        assert_eq!(loom_view_send(view, text("first"), ptr::null(), 0), LOOM_OK);
+        let three = (*loom_view_next_event(view)).call;
+        assert!(!loom_view_next_event(view).is_null());
+        let offline = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("offline") } };
+        assert_eq!(loom_view_answer(view, three, &offline, true), LOOM_OK, "{}", error());
+        assert_eq!((*loom_view_next_event(view)).kind, LOOM_EVENT_CANCEL);
+        let failed = &*loom_view_next_event(view);
+        let error = string((*failed.arguments).as_.string);
+        assert_eq!(
+            (failed.kind, failed.function, failed.argument_count, error.as_str()),
+            (LOOM_EVENT_FAILED, 0, 1, "offline")
+        );
         loom_view_free(view);
     }
 }
