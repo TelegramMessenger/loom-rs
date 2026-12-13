@@ -10,11 +10,12 @@ use std::time::Instant;
 use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, compile};
-use loom_page::drawing::{Look, Text};
+use loom_page::drawing::{Content, Kind, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
+use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
-use loom_page::{Value, json};
+use loom_page::{LongList, Record, Value, json};
 
 const START: f64 = 1_750_000_000.0;
 
@@ -66,6 +67,36 @@ struct App {
     names: Vec<String>,
     returns: HashMap<String, Value>,
     sources: Rc<RefCell<Vec<(String, u64)>>>,
+    rows: Rc<RefCell<Vec<i64>>>,
+}
+
+fn row(n: i64) -> Value {
+    let pairs = [("id", Value::Int(1_000_000 + n)), ("n", Value::Int(n))];
+    Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
+}
+
+fn lines(text: &str, most: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line: isize = -1;
+        for word in paragraph.split(' ') {
+            let mut w = word.chars().count();
+            if line >= 0 && line as usize + 1 + w <= most {
+                line += 1 + w as isize;
+                continue;
+            }
+            if line >= 0 {
+                out.push(line as usize);
+            }
+            while w > most {
+                out.push(most);
+                w -= most;
+            }
+            line = w as isize;
+        }
+        out.push(line.max(0) as usize);
+    }
+    out
 }
 
 impl Host for App {
@@ -92,16 +123,33 @@ impl Host for App {
 
     fn locale(&mut self) {}
 
-    fn read_rows(&mut self, _: u64, _: u64, _: u64) -> Vec<Value> {
-        Vec::new()
+    fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
+        let rows = self.rows.borrow();
+        (first..first + count).map(|i| row(rows.get(i as usize).copied().unwrap_or(-1))).collect()
     }
 
-    fn measure_text(&mut self, _: &Text, _: f64) -> TextSize {
-        TextSize::default()
+    fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
+        let size = text.runs.first().map_or(16.0, |r| r.font.size);
+        let advance = size / 2.0;
+        let fit = max_width / advance.max(0.001);
+        let most = if fit.is_finite() && fit < 1e9 { (fit.floor() as usize).max(1) } else { usize::MAX };
+        let content: String = text.runs.iter().map(|r| &*r.text).collect();
+        let mut lines = lines(&content, most);
+        if text.max_lines > 0 && lines.len() > text.max_lines as usize {
+            lines.truncate(text.max_lines as usize);
+        }
+        let height = lines.len() as f64 * size * 1.2;
+        TextSize {
+            width: lines.iter().max().copied().unwrap_or(0) as f64 * advance,
+            height,
+            baseline: size,
+            last_baseline: height - size * 1.2 + size,
+            lines: lines.len() as u32,
+        }
     }
 
-    fn measure(&mut self, _: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
-        None
+    fn measure(&mut self, look: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
+        matches!(look.content, Content::Image { .. }).then_some((20.0, 20.0))
     }
 }
 
@@ -109,6 +157,16 @@ struct Run {
     view: View,
     now: f64,
     sources: Rc<RefCell<Vec<(String, u64)>>>,
+    rows: Rc<RefCell<Vec<i64>>>,
+    long: Option<usize>,
+    scrolled: f64,
+}
+
+fn theme() -> Theme {
+    let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
+    let mut theme = Theme::default();
+    theme.fonts.insert("body".into(), NamedFont { font: body, line_height: 0.0 });
+    theme
 }
 
 impl Run {
@@ -131,6 +189,36 @@ impl Run {
             "set" => {
                 let slot = self.view.slot(&step.name).ok_or_else(|| format!("no state: {}", step.name))?;
                 self.view.set(slot, step.value.clone());
+            }
+            "size" => {
+                let width = step.name.parse().map_err(|_| format!("no width: {}", step.name))?;
+                let height = step.value.as_double().ok_or("no height")?;
+                self.view.resize(width, height, 1.0);
+            }
+            "long" => {
+                let slot = self.view.slot(&step.name).ok_or_else(|| format!("no state: {}", step.name))?;
+                let len = step.value.as_int().ok_or("no length")?;
+                *self.rows.borrow_mut() = (0..len).collect();
+                self.view.set(slot, Value::LongList(Rc::new(LongList { id: 1, len: len as u64, version: 0 })));
+                self.long = Some(slot);
+            }
+            "insert" => {
+                let count = step.value.as_int().ok_or("no count")?;
+                for _ in 0..count {
+                    let mut rows = self.rows.borrow_mut();
+                    let n = 1_000_000 - rows.len() as i64;
+                    rows.insert(0, n);
+                    drop(rows);
+                    self.view.rows_changed(1, &[(0, 0, 1)])?;
+                }
+            }
+            "scroll" | "scrollby" => {
+                let by: f64 = step.name.parse().map_err(|_| format!("no distance: {}", step.name))?;
+                self.scrolled = if step.verb == "scroll" { by } else { self.scrolled + by };
+                let drawing = self.view.drawing().ok_or("nothing drawn")?;
+                let scroll = drawing.entries().iter().find(|e| drawing.look(e).kind == Kind::Scroll);
+                let id = scroll.ok_or("nothing to scroll")?.id;
+                self.view.scrolled(id, self.scrolled, self.scrolled);
             }
             "deliver" => {
                 let found = self.sources.borrow().iter().rev().find(|s| s.0 == step.name).map(|s| s.1);
@@ -171,9 +259,12 @@ fn time(root: &Path, libraries: &Libraries, script: &Script, rounds: usize) -> R
     let mut check = String::new();
     for round in 0..=rounds {
         let sources = Rc::new(RefCell::new(Vec::new()));
-        let app = App { names: names.clone(), returns: script.returns.clone(), sources: sources.clone() };
-        let view = View::with_host(logic.clone(), document.clone(), Box::new(app));
-        let mut run = Run { view, now: START, sources };
+        let rows = Rc::new(RefCell::new(Vec::new()));
+        let app =
+            App { names: names.clone(), returns: script.returns.clone(), sources: sources.clone(), rows: rows.clone() };
+        let mut view = View::with_host(logic.clone(), document.clone(), Box::new(app));
+        view.set_theme(theme());
+        let mut run = Run { view, now: START, sources, rows, long: None, scrolled: 0.0 };
         run.update(START);
         for step in &script.setup {
             run.play(step)?;
@@ -186,7 +277,11 @@ fn time(root: &Path, libraries: &Libraries, script: &Script, rounds: usize) -> R
         }
         let elapsed = start.elapsed().as_nanos();
         if round == 0 {
-            check = fnv(&value(&Value::list(run.view.slots().to_vec())));
+            let mut slots = run.view.slots().to_vec();
+            if let Some(long) = run.long {
+                slots[long] = Value::Null;
+            }
+            check = fnv(&value(&Value::list(slots)));
         } else {
             times.push(elapsed);
         }

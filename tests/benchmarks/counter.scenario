@@ -1,4 +1,5 @@
 page tests/benchmarks/counter.loom
+size 400 800
 check e2a992b94396ea94
 runs 10000
 measure

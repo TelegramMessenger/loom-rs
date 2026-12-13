@@ -1,0 +1,20 @@
+title "Scrolling"
+state rows = []
+
+ScrollView {
+    List {
+        for r in rows key r.id {
+            HStack(spacing: 10) {
+                Circle().frame(width: 40, height: 40).background(r.n % 2 == 0 ? "blue" : "green")
+                VStack(spacing: 2, align: .leading) {
+                    Text("Row \(r.n)").font(.headline)
+                    if r.n % 3 > 0 { Text("Something said in row \(r.n)").foreground(.secondary) }
+                    if r.n % 3 == 2 { Text("And a little more on another line").foreground(.secondary) }
+                }
+                Spacer()
+            }
+            .padding(horizontal: 10, vertical: 8)
+            .frame(height: r.n % 3 == 0 ? 56 : r.n % 3 == 1 ? 72 : 92)
+        }
+    }
+}

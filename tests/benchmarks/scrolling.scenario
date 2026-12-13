@@ -1,0 +1,6 @@
+page tests/benchmarks/scrolling.loom
+size 400 800
+long rows 100000
+runs 2000
+measure
+scrollby 40

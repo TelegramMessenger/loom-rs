@@ -1,0 +1,33 @@
+title "Growing"
+state messages = []
+state draft = ""
+
+on setup() {
+    messages = map(range(0, 50), i => [
+        id: i,
+        mine: i % 3 == 0,
+        text: i % 4 == 0 ? "Fine" : "We could meet at \(i % 12 + 1) near the station, if the train is on time and the weather holds"
+    ])
+}
+
+VStack(spacing: 0) {
+    ScrollView {
+        VStack(spacing: 6) {
+            for m in messages key m.id {
+                HStack {
+                    if m.mine { Spacer() }
+                    Text(m.text).padding(horizontal: 10, vertical: 6).background(m.mine ? .accent : .surface).cornerRadius(12)
+                    if !m.mine { Spacer() }
+                }
+            }
+            if draft != "" {
+                HStack {
+                    Spacer()
+                    Text(draft).padding(horizontal: 10, vertical: 6).background(.accent).cornerRadius(12)
+                }
+            }
+        }
+        .padding(10)
+    }
+    TextField("Message", text: $draft).padding(10)
+}
