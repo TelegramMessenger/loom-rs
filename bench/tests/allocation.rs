@@ -1,10 +1,15 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::Value;
+use loom_page::host::NoHost;
+use loom_page::look::Theme;
 use loom_page::machine::{Machine, Program};
+use loom_page::pointer::{MOUSE, MOVE, Pointer};
+use loom_page::view::{Logic, View};
 
 struct Counting;
 
@@ -70,4 +75,50 @@ fn numbers_bools_and_null_allocate_nothing() {
         }
     }
     assert!(checked >= 10, "only {checked} expressions gave a number, a bool or null");
+}
+
+const LAID_OUT: &str = r#"
+title "Laid out"
+state chats = map(range(40), i => [id: i, name: "Chat \(i)", unread: i % 4])
+state selected = 3
+ScrollView {
+    List {
+        for c in chats key c.id {
+            HStack(spacing: 10) {
+                Circle().frame(width: 40, height: 40).background(.accent)
+                VStack(spacing: 2, align: .leading) {
+                    Text(c.name).font(.headline).lineLimit(1)
+                    Text("Unread: \(c.unread)").foreground(.secondary)
+                }
+                Spacer()
+            }
+            .padding(8)
+            .background(selected == c.id ? .accent : "clear")
+            .onTap { selected = c.id }
+            .onHover { selected = c.id }
+        }
+    }
+}
+"#;
+
+#[test]
+fn an_update_with_nothing_to_do_allocates_nothing() {
+    let libraries = Libraries::standard();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let document = compile(LAID_OUT, &options).unwrap().document;
+    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
+    let mut theme = Theme::default();
+    theme.colors.insert("text".into(), 0xff00_0000);
+    view.set_theme(theme);
+    view.resize(400.0, 600.0, 1.0);
+    view.update(1.0);
+    view.pointer(&Pointer { action: MOVE, kind: MOUSE, x: 100.0, y: 30.0, time: 1.0, ..Pointer::default() });
+    for _ in 0..3 {
+        view.update(1.0);
+        while view.next_event().is_some() {}
+    }
+    assert!(!view.drawing().unwrap().entries().is_empty());
+    let before = ALLOCATIONS.with(Cell::get);
+    view.update(1.0);
+    assert_eq!(ALLOCATIONS.with(Cell::get) - before, 0);
 }

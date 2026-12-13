@@ -25,14 +25,23 @@ const NEAR: u64 = 64;
 const READ_BACK: u64 = 1000;
 
 fn has_sticky(document: &Document, list: &[i32]) -> bool {
-    list.iter().any(|&c| {
-        let node = &document.nodes[c as usize];
-        match node.kind {
-            NodeKind::Conditional | NodeKind::Group => has_sticky(document, &node.children),
-            NodeKind::ForEach | NodeKind::Bind => false,
-            _ => node.prop(PropKey::Sticky).is_some(),
+    let mut pending: Vec<&[i32]> = Vec::new();
+    let mut current = list;
+    loop {
+        for &c in current {
+            let node = &document.nodes[c as usize];
+            match node.kind {
+                NodeKind::Conditional | NodeKind::Group => pending.push(&node.children),
+                NodeKind::ForEach | NodeKind::Bind => {}
+                _ if node.prop(PropKey::Sticky).is_some() => return true,
+                _ => {}
+            }
         }
-    })
+        match pending.pop() {
+            Some(next) => current = next,
+            None => return false,
+        }
+    }
 }
 
 fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
@@ -46,24 +55,33 @@ fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
 
 fn sticky_row(cx: &mut Cx, list: &[i32], locals: &[Value]) -> bool {
     let document = cx.document;
-    list.iter().any(|&c| {
-        let node = &document.nodes[c as usize];
-        match node.kind {
-            NodeKind::Conditional => {
-                let cond = truthy(cx, node.prop(PropKey::Condition), locals);
-                let Some(&b) = node.children.get(usize::from(!cond)) else { return false };
-                let branch = &document.nodes[b as usize];
-                if branch.kind == NodeKind::Group {
-                    sticky_row(cx, &branch.children, locals)
-                } else {
-                    sticky_row(cx, &[b], locals)
+    let mut pending: Vec<&[i32]> = Vec::new();
+    let mut current = list;
+    loop {
+        for &c in current {
+            let node = &document.nodes[c as usize];
+            match node.kind {
+                NodeKind::Conditional => {
+                    let cond = truthy(cx, node.prop(PropKey::Condition), locals);
+                    let Some(b) = node.children.get(usize::from(!cond)) else { continue };
+                    let branch = &document.nodes[*b as usize];
+                    if branch.kind == NodeKind::Group {
+                        pending.push(&branch.children);
+                    } else {
+                        pending.push(std::slice::from_ref(b));
+                    }
                 }
+                NodeKind::Group => pending.push(&node.children),
+                NodeKind::ForEach | NodeKind::Bind => {}
+                _ if truthy(cx, node.prop(PropKey::Sticky), locals) => return true,
+                _ => {}
             }
-            NodeKind::Group => sticky_row(cx, &node.children, locals),
-            NodeKind::ForEach | NodeKind::Bind => false,
-            _ => truthy(cx, node.prop(PropKey::Sticky), locals),
         }
-    })
+        match pending.pop() {
+            Some(next) => current = next,
+            None => return false,
+        }
+    }
 }
 const MATCHED: u64 = 256;
 

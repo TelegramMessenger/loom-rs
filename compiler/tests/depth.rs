@@ -1,6 +1,15 @@
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::thread;
+
+use loom_compiler::libraries::Libraries;
+use loom_compiler::{Options, compile};
+use loom_page::host::NoHost;
+use loom_page::look::Theme;
+use loom_page::pointer::{DOWN, LEFT, MOUSE, Pointer, UP};
+use loom_page::view::{Logic, View};
+use loom_page::{Document, Value};
 
 fn parse_on_stack(source: String, stack: usize) -> Result<(), String> {
     thread::Builder::new()
@@ -33,4 +42,90 @@ fn ternaries_count_as_nesting() {
     assert_eq!(parse_on_stack(source, stack()).unwrap_err(), "1:517: nesting deeper than 128 levels");
     let source = format!("let x = 1{}", " ? 1 : b".repeat(200));
     assert!(parse_on_stack(source, stack()).unwrap_err().ends_with("nesting deeper than 128 levels"));
+}
+
+struct Alone(Document);
+
+unsafe impl Send for Alone {}
+
+fn deep_page(components: usize, nesting: usize) -> String {
+    let mut page = String::from("title \"Deep\"\nstate taps = 0\nstate label = \"leaf\"\n");
+    for c in 0..components {
+        let inner = if c + 1 == components {
+            "Text(label).frame(width: 40, height: 20).onTap { taps = taps + 1 }".to_string()
+        } else {
+            format!("Level{}()", c + 1)
+        };
+        page +=
+            &format!("component Level{c}() {{\n{}{inner}{}\n}}\n", "VStack { ".repeat(nesting), " }".repeat(nesting));
+    }
+    page + "Level0()\n"
+}
+
+#[test]
+fn the_deepest_views_lay_out_draw_and_take_the_pointer_without_recursing() {
+    let source = deep_page(32, 100);
+    let compiled = thread::Builder::new()
+        .stack_size(1 << 30)
+        .spawn(move || {
+            let libraries = Libraries::standard();
+            let options =
+                Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+            Alone(compile(&source, &options).unwrap().document)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let outcome = thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || {
+            let alone = compiled;
+            let document = alone.0;
+            let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
+            let mut theme = Theme::default();
+            theme.colors.insert("text".into(), 0xff00_0000);
+            view.set_theme(theme);
+            view.resize(400.0, 600.0, 1.0);
+            view.update(1.0);
+            let drawing = view.drawing().ok_or("nothing drawn")?;
+            let leaf = drawing.entries().last().ok_or("no items")?.id;
+            let depth = {
+                let entries = drawing.entries();
+                let mut depth = 0;
+                let mut at = entries.len() - 1;
+                while entries[at].parent != u32::MAX {
+                    at = entries[at].parent as usize;
+                    depth += 1;
+                }
+                depth
+            };
+            let corners = view.corners(leaf).ok_or("no corners for the leaf")?;
+            let (x, y) = ((corners[0].0 + corners[2].0) / 2.0, (corners[0].1 + corners[2].1) / 2.0);
+            if view.item_at(x, y) != leaf {
+                return Err("the leaf isn't at its own center".to_string());
+            }
+            for action in [DOWN, UP] {
+                view.pointer(&Pointer {
+                    action,
+                    kind: MOUSE,
+                    button: LEFT,
+                    clicks: 1,
+                    x,
+                    y,
+                    time: 2.0,
+                    ..Pointer::default()
+                });
+            }
+            let label = view.slot("label").ok_or("no label")?;
+            view.set(label, Value::string("a longer leaf"));
+            view.update(2.0);
+            let taps = view.slots()[view.slot("taps").ok_or("no taps")?].as_int();
+            Ok((depth, taps))
+        })
+        .unwrap()
+        .join()
+        .unwrap_or_else(|_| Err("the stack overflowed".to_string()));
+    let (depth, taps) = outcome.unwrap();
+    assert!(depth > 3_000, "only {depth} deep");
+    assert_eq!(taps, Some(1));
 }

@@ -122,19 +122,24 @@ struct Step {
     scrolled: (f64, f64),
 }
 
+enum Visit {
+    Enter(u32, f64, f64),
+    Leave(Hit, f64, f64, usize),
+}
+
 #[derive(Default)]
 pub struct Finder {
-    scratch: Vec<u32>,
+    stack: Vec<Visit>,
     tracks: Vec<Track>,
 }
 
 impl Finder {
     pub fn hits(&mut self, scene: &Scene, x: f64, y: f64, out: &mut Vec<Hit>) {
         out.clear();
-        self.scratch.clear();
+        self.stack.clear();
         self.tracks.clear();
         if x.is_finite() && y.is_finite() && !scene.drawing.entries().is_empty() {
-            self.visit(scene, 0, x, y, out);
+            self.visit(scene, x, y, out);
         }
     }
 
@@ -199,47 +204,53 @@ impl Finder {
         (fx, fy, f.width, f.height)
     }
 
-    fn visit(&mut self, scene: &Scene, e: u32, px: f64, py: f64, out: &mut Vec<Hit>) {
+    fn visit(&mut self, scene: &Scene, x: f64, y: f64, out: &mut Vec<Hit>) {
         let entries = scene.drawing.entries();
-        let entry = entries[e as usize];
-        let (fx, fy, w, h) = self.frame(scene, e);
-        let look = scene.drawing.look(&entry);
-        let Some((lx, ly)) = inverse(look.style.as_deref(), px - fx, py - fy, w, h) else { return };
-        if !(lx >= 0.0 && ly >= 0.0 && lx <= w && ly <= h) {
-            return;
-        }
-        let (mut cx, mut cy) = (lx, ly);
-        for t in &mut self.tracks {
-            t.before += if t.across { fx } else { fy };
-        }
-        let mark = self.tracks.len();
-        if let Content::Scroll(s) = &look.content {
-            let across = s.flags & SCROLL_ACROSS != 0;
-            let at = scene.layout.position(entry.item).unwrap_or(0.0);
-            if across {
-                cx += at;
-            } else {
-                cy += at;
+        let mut stack = std::mem::take(&mut self.stack);
+        stack.push(Visit::Enter(0, x, y));
+        while let Some(step) = stack.pop() {
+            let (e, px, py) = match step {
+                Visit::Enter(e, px, py) => (e, px, py),
+                Visit::Leave(hit, fx, fy, mark) => {
+                    self.tracks.truncate(mark);
+                    for t in &mut self.tracks {
+                        t.before -= if t.across { fx } else { fy };
+                    }
+                    out.push(hit);
+                    continue;
+                }
+            };
+            let entry = entries[e as usize];
+            let (fx, fy, w, h) = self.frame(scene, e);
+            let look = scene.drawing.look(&entry);
+            let Some((lx, ly)) = inverse(look.style.as_deref(), px - fx, py - fy, w, h) else { continue };
+            if !(lx >= 0.0 && ly >= 0.0 && lx <= w && ly <= h) {
+                continue;
             }
-            self.tracks.push(Track { id: entry.id, across, at, before: 0.0 });
+            let (mut cx, mut cy) = (lx, ly);
+            for t in &mut self.tracks {
+                t.before += if t.across { fx } else { fy };
+            }
+            let mark = self.tracks.len();
+            if let Content::Scroll(s) = &look.content {
+                let across = s.flags & SCROLL_ACROSS != 0;
+                let at = scene.layout.position(entry.item).unwrap_or(0.0);
+                if across {
+                    cx += at;
+                } else {
+                    cy += at;
+                }
+                self.tracks.push(Track { id: entry.id, across, at, before: 0.0 });
+            }
+            let hit = Hit { entry: e, item: entry.item, id: entry.id, x: lx, y: ly };
+            stack.push(Visit::Leave(hit, fx, fy, mark));
+            let mut c = e + 1;
+            while c < entry.end {
+                stack.push(Visit::Enter(c, cx, cy));
+                c = entries[c as usize].end;
+            }
         }
-        let start = self.scratch.len();
-        let mut c = e + 1;
-        while c < entry.end {
-            self.scratch.push(c);
-            c = entries[c as usize].end;
-        }
-        let end = self.scratch.len();
-        for k in (start..end).rev() {
-            let child = self.scratch[k];
-            self.visit(scene, child, cx, cy, out);
-        }
-        self.scratch.truncate(start);
-        self.tracks.truncate(mark);
-        for t in &mut self.tracks {
-            t.before -= if t.across { fx } else { fy };
-        }
-        out.push(Hit { entry: e, item: entry.item, id: entry.id, x: lx, y: ly });
+        self.stack = stack;
     }
 }
 
@@ -389,6 +400,7 @@ pub struct Pointing {
     at: Option<(f64, f64)>,
     press: Option<Press>,
     hovered: Vec<(Target, u32, Vec<Value>)>,
+    now: Vec<Target>,
     lit: Option<Target>,
     pressed: Option<Target>,
     wheel: Option<Target>,
@@ -632,7 +644,8 @@ impl Pointing {
     }
 
     fn hover(&mut self, scene: &Scene, runs: &mut Vec<Run>) {
-        let mut now: Vec<Target> = Vec::new();
+        let mut now = std::mem::take(&mut self.now);
+        now.clear();
         for h in &self.hits {
             if handles(scene, h.item, PropKey::OnHover) {
                 now.push(Target { item: h.item, id: h.id });
@@ -644,7 +657,7 @@ impl Pointing {
                 runs.push(Run { action: a, item: t.item, args: vec![Value::Bool(false)], scope: Some(scope) });
             }
         }
-        for t in now.into_iter().rev() {
+        for &t in now.iter().rev() {
             if !self.hovered.iter().any(|h| h.0 == t)
                 && let Some(a) = action(scene, t.item, PropKey::OnHover)
             {
@@ -652,6 +665,7 @@ impl Pointing {
                 runs.push(Run { action: a, item: t.item, args: vec![Value::Bool(true)], scope: None });
             }
         }
+        self.now = now;
     }
 
     fn menu(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
