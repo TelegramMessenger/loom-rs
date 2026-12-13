@@ -750,6 +750,9 @@ state seen = 0
 state page = 0
 state moved = []
 state count = 5
+state locked = 0
+state tries = 0
+state bounces = []
 
 on jump(id, anchor) { scroll.to(id, anchor) }
 on offset(id, o) { scroll.toOffset(id, o, false) }
@@ -773,6 +776,10 @@ VStack(spacing: 0) {
         Text("b")
         Text("c")
     }.onPage { moved = moved + [[position, animated]] }.frame(width: 200, height: 40).id("pages")
+    Pager(selection: locked) {
+        Text("a")
+        Text("b")
+    }.onChange { tries = tries + 1 }.onPage { bounces = bounces + [position] }.frame(width: 200, height: 40).id("fixed")
 }
 "#;
 
@@ -808,7 +815,7 @@ impl Following {
         let mut out = Vec::new();
         while let Some(event) = self.view.next_event() {
             if let Event::Scroll { id, to, motion } = event {
-                let name = ["feed", "chat", "pages"].into_iter().find(|n| self.id(n) == id).unwrap();
+                let name = ["feed", "chat", "pages", "fixed"].into_iter().find(|n| self.id(n) == id).unwrap();
                 out.push(format!("{name} {to} {motion:?}"));
             }
         }
@@ -835,7 +842,7 @@ fn scrolls_follow_the_page_and_the_app() {
     assert_eq!(f.slot("seen"), "1");
     assert_eq!(
         f.slot("g"),
-        r#"{"contentHeight": 200 "contentWidth": 0 "fromBottom": 100 "fromTrailing": 0 "height": 100 "rootX": 0 "rootY": 280 "width": 400 "x": 0 "y": 0}"#
+        r#"{"contentHeight": 200 "contentWidth": 0 "fromBottom": 100 "fromTrailing": 0 "height": 100 "rootX": 0 "rootY": 260 "width": 400 "x": 0 "y": 0}"#
     );
     let layout = f.view.layout().unwrap();
     let extent = layout.extent(f.item("feed")).unwrap();
@@ -883,6 +890,10 @@ fn scrolls_follow_the_page_and_the_app() {
     assert_eq!(f.scrolls(), ["pages 400 Page"]);
     f.scrolled("pages", 0.0, 0.0);
     assert_eq!(f.slot("page"), "0");
+    f.scrolled("fixed", 200.0, 200.0);
+    assert_eq!((f.slot("tries"), f.slot("locked")), ("1".into(), "0".into()));
+    assert_eq!(f.scrolls(), ["fixed 0 Page"]);
+    assert_eq!(f.slot("bounces"), "[d3ff0000000000000 d0]");
     assert!(!f.view.scrolled(1 << 40, 0.0, 0.0));
 }
 

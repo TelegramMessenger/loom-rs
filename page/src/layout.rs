@@ -663,6 +663,7 @@ pub struct Layout {
     extended: Vec<u32>,
     stuck: Vec<u32>,
     moves: Vec<Move>,
+    bounced: Vec<(u32, i64)>,
     width: f64,
     height: f64,
     scale: f64,
@@ -698,6 +699,7 @@ impl Default for Layout {
             extended: Vec::new(),
             stuck: Vec::new(),
             moves: Vec::new(),
+            bounced: Vec::new(),
             width: 0.0,
             height: 0.0,
             scale: 1.0,
@@ -784,6 +786,10 @@ impl Layout {
 
     pub fn take_moves(&mut self, into: &mut Vec<Move>) {
         into.append(&mut self.moves);
+    }
+
+    pub fn take_bounced(&mut self, into: &mut Vec<(u32, i64)>) {
+        into.append(&mut self.bounced);
     }
 
     pub fn update(&mut self, env: &mut Env, everything: bool) {
@@ -2358,6 +2364,9 @@ impl Layout {
                 if !opened || (!changed && old.max != max) {
                     self.go(k, target, Motion::Jump);
                 } else if changed || (on_page && rest != target) {
+                    if !changed {
+                        self.bounced.push((e, selected));
+                    }
                     self.go(k, target, Motion::Page);
                 }
             } else if !across && shape.bottom && s.held {

@@ -96,6 +96,7 @@ pub struct View {
     relayout: bool,
     requests: Vec<(Rc<str>, Aim, bool)>,
     moves: Vec<Move>,
+    bounced: Vec<(u32, i64)>,
     published: Vec<Published>,
 }
 
@@ -272,6 +273,7 @@ impl View {
             relayout: false,
             requests: Vec::new(),
             moves: Vec::new(),
+            bounced: Vec::new(),
             published: Vec::new(),
             logic,
             document,
@@ -443,7 +445,8 @@ impl View {
         let mut pass = 0;
         loop {
             self.aim();
-            if pass == 2 || !self.publish(None, true) {
+            let paged = self.page_back();
+            if pass == 2 || !(self.publish(None, true) || paged) {
                 break;
             }
             pass += 1;
@@ -527,6 +530,25 @@ impl View {
             events.retain(|e| !matches!(e, Event::Scroll { id, .. } if *id == m.id));
             events.push_back(Event::Scroll { id: m.id, to: m.to, motion: m.motion });
         }
+    }
+
+    fn page_back(&mut self) -> bool {
+        let Some(drawing) = &mut self.drawing else { return false };
+        drawing.2.take_bounced(&mut self.bounced);
+        if self.bounced.is_empty() {
+            return false;
+        }
+        let mut ran = false;
+        for (item, page) in mem::take(&mut self.bounced) {
+            let node = &self.document.nodes[self.items.node(item) as usize];
+            if let Some(PropValue::Action(action)) = node.prop(PropKey::OnPage) {
+                let action = *action as u32;
+                let scope = self.items.scope(item).to_vec();
+                self.perform(action, item, &scope, &[Value::Double(page as f64), Value::Bool(true)]);
+                ran = true;
+            }
+        }
+        ran
     }
 
     fn publish(&mut self, scrolled: Option<u32>, guarded: bool) -> bool {
