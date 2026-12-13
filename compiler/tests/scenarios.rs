@@ -33,7 +33,7 @@ const RUN: [&str; 19] = [
     "timers",
     "tree",
 ];
-const TIMED: [&str; 5] = ["counter", "debounce", "frames", "list", "typing"];
+const TIMED: [&str; 6] = ["counter", "debounce", "feed", "frames", "list", "typing"];
 const START: f64 = 1_750_000_000.0;
 const DIFFERENCES: [(&str, &str); 1] = [("emit", "emit deep [9]")];
 const COMPARED: [&str; 9] =
@@ -174,9 +174,15 @@ fn script(path: &Path) -> Script {
             "check" => script.check = Some(name),
             "runs" => script.runs = name.parse().unwrap(),
             "measure" => measuring = true,
-            "returns" => _ = script.returns.insert(name, json::parse(rest).expect(line)),
+            "returns" => {
+                _ = script.returns.insert(name, json::read(rest.as_bytes(), usize::MAX, 64, false).expect(line))
+            }
             _ => {
-                let value = if rest.is_empty() { Value::Null } else { json::parse(rest).expect(line) };
+                let value = if rest.is_empty() {
+                    Value::Null
+                } else {
+                    json::read(rest.as_bytes(), usize::MAX, 64, false).expect(line)
+                };
                 let step = Step { line: line.to_string(), verb: verb.to_string(), name, value };
                 if measuring { script.measured.push(step) } else { script.setup.push(step) }
             }

@@ -9,6 +9,10 @@ publish = false
 name = "loom-bench"
 path = "src/main.rs"
 
+[[bin]]
+name = "loom-runtime-bench"
+path = "src/runtime.rs"
+
 [dependencies]
 loom-compiler = { path = "../compiler" }
 loom-page = { path = "../page" }
