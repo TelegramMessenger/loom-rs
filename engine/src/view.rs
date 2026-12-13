@@ -1,5 +1,5 @@
 use core::fmt::Write;
-use core::ptr;
+use core::{mem, ptr};
 use std::cell::{Cell, UnsafeCell};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
@@ -7,13 +7,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
+use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
+use loom_page::layout::TextSize;
 use loom_page::limits::{COLLECTION_ITEMS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Record, Value, file};
 
-use crate::drawn::Drawn;
+use crate::drawn::{self, Drawn};
 use crate::ffi::*;
 use crate::page::{Page, Storage};
 
@@ -83,6 +85,7 @@ struct AppHost {
     strings: HashMap<Box<str>, Option<Rc<str>>>,
     formats: HashMap<Box<str>, Option<Value>>,
     key: String,
+    runs: Vec<LoomRun>,
 }
 
 fn write_key(out: &mut String, v: &Value) {
@@ -217,6 +220,30 @@ impl Host for AppHost {
     fn locale(&mut self) {
         self.strings.clear();
         self.formats.clear();
+    }
+
+    fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
+        let Some(ask) = self.app.measure_text else { return TextSize::default() };
+        let mut runs = mem::take(&mut self.runs);
+        let text = drawn::text(text, max_width, &mut runs);
+        let mut size = LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 };
+        unsafe { ask(self.app.context, &text, &mut size) };
+        self.runs = runs;
+        TextSize {
+            width: size.width,
+            height: size.height,
+            baseline: size.baseline,
+            last_baseline: size.last_baseline,
+            lines: size.lines,
+        }
+    }
+
+    fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)> {
+        let ask = self.app.measure?;
+        let mut size = LoomPoint { x: 0.0, y: 0.0 };
+        let context = self.app.context;
+        drawn::measure(look, max_width, max_height, |what| unsafe { ask(context, what, &mut size) })
+            .then_some((size.x, size.y))
     }
 }
 
@@ -373,6 +400,7 @@ impl Handle {
             strings: HashMap::new(),
             formats: HashMap::new(),
             key: String::new(),
+            runs: Vec::new(),
         };
         let mut view = View::with_host(logic.clone(), document, Box::new(host));
         view.set_theme(Theme::default());
@@ -401,7 +429,7 @@ impl Handle {
         self.view.take_animation();
         self.update = LoomUpdate { next: self.view.next(), moving_until: f64::NEG_INFINITY, ..empty_update() };
         if let Some(drawing) = self.view.drawing() {
-            self.drawn.update(drawing);
+            self.drawn.update(drawing, self.view.layout());
         }
         self.drawn.fill(&mut self.update);
         &self.update
@@ -409,6 +437,10 @@ impl Handle {
 
     pub fn set_theme(&mut self, theme: Theme) {
         self.view.set_theme(theme);
+    }
+
+    pub fn resize(&mut self, width: f64, height: f64, scale: f64) {
+        self.view.resize(width, height, scale);
     }
 
     pub fn answer(&mut self, call: u64, result: Result<Value, Value>) {

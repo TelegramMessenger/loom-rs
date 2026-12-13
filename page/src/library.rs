@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
+use crate::drawing::{Look, Text};
 use crate::host::{DateStyle, Format, Host};
+use crate::layout::TextSize;
 use crate::unicode;
 use crate::{Record, Value};
 
@@ -77,6 +79,14 @@ impl Host for Environment {
 
     fn locale(&mut self) {
         self.app.locale();
+    }
+
+    fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
+        self.app.measure_text(text, max_width)
+    }
+
+    fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)> {
+        self.app.measure(look, max_width, max_height)
     }
 }
 

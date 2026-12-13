@@ -38,6 +38,23 @@ static void wake(void* context) {
     ++*(int*)context;
 }
 
+static void measure_text(void* context, const LoomText* text, LoomTextSize* size) {
+    (void)context;
+    size_t length = 0;
+    for (size_t i = 0; i < text->run_count; ++i) {
+        length += text->runs[i].text.size;
+    }
+    size->width = 9.0 * (double)length;
+    size->height = 20;
+    size->baseline = 16;
+    size->last_baseline = 16;
+    size->lines = 1;
+}
+
+static int at(const LoomItem* item, double x, double y, double width, double height) {
+    return item->frame.x == x && item->frame.y == y && item->frame.width == width && item->frame.height == height;
+}
+
 int loom_abi_drawing(void) {
     LoomPage* page = NULL;
     LoomView* view = NULL;
@@ -47,6 +64,7 @@ int loom_abi_drawing(void) {
     memset(&app, 0, sizeof app);
     app.context = &woken;
     app.wake = wake;
+    app.measure_text = measure_text;
 
     LoomNamedColor colors[2] = {{{"text", 4}, 0xff111111u}, {{"accent", 6}, 0xff2080f0u}};
     LoomNamedFont fonts[1];
@@ -65,6 +83,7 @@ int loom_abi_drawing(void) {
     CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 200, 400, 2) == LOOM_OK);
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
 
     CHECK(update->item_count == 3 && update->change_count == 3 && update->removed_count == 0);
@@ -78,24 +97,29 @@ int loom_abi_drawing(void) {
     CHECK(hi->run_count == 1 && same(hi->runs[0].text, "hi") && hi->runs[0].color == 0xff111111u);
     CHECK(hi->runs[0].font.size == 17 && hi->runs[0].font.weight == 600);
     CHECK(items[2].kind == LOOM_ITEM_GROUP && items[2].style != NULL && items[2].style->background == 0xffff0000u);
+    CHECK(at(&items[0], 0, 0, 200, 400) && at(&items[1], 91, 176, 18, 20) && at(&items[2], 90, 204, 20, 20));
+    CHECK(hi->max_width == 18);
     uint64_t layout = hi->layout;
 
     LoomValue on = boolean(true);
     CHECK(loom_view_set(view, text("dark"), &on) == LOOM_OK);
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
     items = update->items;
-    CHECK(update->item_count == 4 && update->change_count == 3 && update->removed_count == 0);
+    CHECK(update->item_count == 4 && update->change_count == 4 && update->removed_count == 0);
     CHECK(update->changes[0].index == 0 && update->changes[0].what == LOOM_CHANGE_CHILDREN);
-    CHECK(update->changes[1].index == 1 && update->changes[1].what == LOOM_CHANGE_CONTENT);
-    CHECK(update->changes[2].index == 3 && update->changes[2].what == LOOM_CHANGE_ADDED);
+    CHECK(update->changes[1].index == 1 && update->changes[1].what == (LOOM_CHANGE_CONTENT | LOOM_CHANGE_FRAME));
+    CHECK(update->changes[2].index == 2 && update->changes[2].what == LOOM_CHANGE_FRAME);
+    CHECK(update->changes[3].index == 3 && update->changes[3].what == LOOM_CHANGE_ADDED);
     CHECK(items[1].as.text->runs[0].color == 0xff2080f0u && items[1].as.text->layout == layout);
     CHECK(items[3].kind == LOOM_ITEM_TEXT && same(items[3].as.text->runs[0].text, "more"));
+    CHECK(at(&items[1], 91, 162, 18, 20) && at(&items[2], 90, 190, 20, 20) && at(&items[3], 82, 218, 36, 20));
     uint64_t more = items[3].id;
 
     LoomValue off = boolean(false);
     CHECK(loom_view_set(view, text("dark"), &off) == LOOM_OK);
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->item_count == 3 && update->removed_count == 1 && update->removed[0] == more);
+    CHECK(at(&update->items[1], 91, 176, 18, 20) && at(&update->items[2], 90, 204, 20, 20));
 
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->item_count == 3 && update->change_count == 0 && update->removed_count == 0);
@@ -106,6 +130,19 @@ int loom_abi_drawing(void) {
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->change_count == 1 && update->changes[0].index == 1 && update->changes[0].what == LOOM_CHANGE_CONTENT);
     CHECK(update->items[1].as.text->runs[0].color == 0xff222222u);
+
+    woken = 0;
+    CHECK(loom_view_resize(view, 300, 400, 2) == LOOM_OK && woken == 1);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(update->change_count == 3);
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(update->changes[i].index == i && update->changes[i].what == LOOM_CHANGE_FRAME);
+    }
+    CHECK(at(&update->items[0], 0, 0, 300, 400) && at(&update->items[1], 141, 176, 18, 20));
+    CHECK(loom_view_resize(view, 300, 400, 2) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK && update->change_count == 0);
+    CHECK(loom_view_resize(view, -1, 400, 2) != LOOM_OK);
+    CHECK(loom_view_resize(view, 300, 400, 0) != LOOM_OK);
 
     theme.colors = colors + 1;
     theme.color_count = 1;

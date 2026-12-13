@@ -2,8 +2,9 @@ use core::ptr;
 
 use loom_page::drawing::{
     Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit, GradientKind, Kind,
-    LineEnd, LineJoin, Look, Truncation,
+    LineEnd, LineJoin, Look, Text, Truncation,
 };
+use loom_page::layout::{Layout, Rect};
 use loom_page::look::Font;
 
 use crate::ffi::*;
@@ -34,6 +35,8 @@ enum Parts {
 struct Stored {
     id: u64,
     seen: u64,
+    width: f64,
+    height: f64,
     look: Look,
     style: Option<LoomStyle>,
     gradient: LoomGradient,
@@ -44,40 +47,57 @@ struct Stored {
     parts: Parts,
 }
 
+pub(crate) fn text(t: &Text, max_width: f64, runs: &mut Vec<LoomRun>) -> LoomText {
+    runs.clear();
+    runs.extend(t.runs.iter().map(|r| LoomRun {
+        text: string(&r.text),
+        image: string(&r.image),
+        image_size: point(r.image_size),
+        font: font(&r.font),
+        color: r.color,
+        flags: r.flags,
+    }));
+    LoomText {
+        layout: t.layout,
+        max_width,
+        runs: runs.as_ptr(),
+        run_count: runs.len(),
+        align: match t.align {
+            Align::Start => LOOM_ALIGN_START,
+            Align::Center => LOOM_ALIGN_CENTER,
+            Align::End => LOOM_ALIGN_END,
+        },
+        truncation: match t.truncation {
+            Truncation::End => LOOM_TRUNCATE_END,
+            Truncation::Middle => LOOM_TRUNCATE_MIDDLE,
+            Truncation::Start => LOOM_TRUNCATE_START,
+        },
+        max_lines: t.max_lines,
+        line_height: t.line_height,
+    }
+}
+
+pub(crate) fn measure(look: &Look, max_width: f64, max_height: f64, ask: impl FnOnce(&LoomMeasure) -> bool) -> bool {
+    let mut parts = parts(look, 0.0, 0.0);
+    let (kind, as_) = match &mut parts {
+        Parts::Image(i) => (LOOM_ITEM_IMAGE, LoomMeasureAs { image: i }),
+        Parts::Control(c, titles) => {
+            c.titles = titles.as_ptr();
+            (LOOM_ITEM_CONTROL, LoomMeasureAs { control: c })
+        }
+        Parts::Field(f) => (LOOM_ITEM_FIELD, LoomMeasureAs { field: f }),
+        Parts::Content(c) => (LOOM_ITEM_CONTENT, LoomMeasureAs { content: c }),
+        _ => return false,
+    };
+    ask(&LoomMeasure { kind, as_, max_width, max_height })
+}
+
 fn parts(look: &Look, width: f64, height: f64) -> Parts {
     match &look.content {
         Content::None => Parts::None,
         Content::Text(t) => {
-            let runs = t
-                .runs
-                .iter()
-                .map(|r| LoomRun {
-                    text: string(&r.text),
-                    image: string(&r.image),
-                    image_size: point(r.image_size),
-                    font: font(&r.font),
-                    color: r.color,
-                    flags: r.flags,
-                })
-                .collect();
-            let text = LoomText {
-                layout: t.layout,
-                max_width: f64::INFINITY,
-                runs: ptr::null(),
-                run_count: t.runs.len(),
-                align: match t.align {
-                    Align::Start => LOOM_ALIGN_START,
-                    Align::Center => LOOM_ALIGN_CENTER,
-                    Align::End => LOOM_ALIGN_END,
-                },
-                truncation: match t.truncation {
-                    Truncation::End => LOOM_TRUNCATE_END,
-                    Truncation::Middle => LOOM_TRUNCATE_MIDDLE,
-                    Truncation::Start => LOOM_TRUNCATE_START,
-                },
-                max_lines: t.max_lines,
-                line_height: t.line_height,
-            };
+            let mut runs = Vec::new();
+            let text = text(t, f64::INFINITY, &mut runs);
             Parts::Text(text, runs)
         }
         Content::Image { name, fit, tint } => Parts::Image(LoomImage {
@@ -169,6 +189,8 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
     let mut stored = Box::new(Stored {
         id,
         seen: 0,
+        width,
+        height,
         style: None,
         gradient: LoomGradient {
             kind: LOOM_GRADIENT_LINEAR,
@@ -246,7 +268,12 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
     stored
 }
 
-fn item(entry: &Entry, stored: &Stored) -> LoomItem {
+fn sized(look: &Look) -> bool {
+    matches!(look.content, Content::Path(_))
+        || look.style.as_ref().is_some_and(|s| s.corners_in(1.0, 1.0) != s.corners_in(2.0, 2.0))
+}
+
+fn item(entry: &Entry, stored: &Stored, frame: Rect) -> LoomItem {
     let look = &stored.look;
     let as_ = match &stored.parts {
         Parts::None => LoomItemAs { text: ptr::null() },
@@ -273,7 +300,7 @@ fn item(entry: &Entry, stored: &Stored) -> LoomItem {
             Kind::Scroll => LOOM_ITEM_SCROLL,
         },
         flags: look.flags,
-        frame: LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
+        frame: LoomRect { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
         name: string(&look.name),
         style: stored.style.as_ref().map_or(ptr::null(), |s| s),
         sticky: ptr::null(),
@@ -293,21 +320,50 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    pub fn update(&mut self, drawing: &Drawing) {
+    pub fn update(&mut self, drawing: &Drawing, layout: Option<&Layout>) {
         self.changes.clear();
         self.removed.clear();
         self.removed.extend_from_slice(drawing.removed());
         let entries = drawing.entries();
-        for &(at, what) in drawing.changes() {
+        let frame = |item: u32| layout.map_or(Rect::default(), |l| l.frame(item));
+        for &(at, mut what) in drawing.changes() {
             let entry = &entries[at as usize];
-            if what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0 {
-                let at = entry.item as usize;
-                if self.stored.len() <= at {
-                    self.stored.resize_with(at + 1, || None);
-                }
-                self.stored[at] = Some(store(entry.id, drawing.look(entry), 0.0, 0.0));
+            let f = frame(entry.item);
+            let slot = entry.item as usize;
+            if self.stored.len() <= slot {
+                self.stored.resize_with(slot + 1, || None);
             }
-            self.changes.push(LoomChange { index: at, what });
+            let look = drawing.look(entry);
+            if what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0 {
+                self.stored[slot] = Some(store(entry.id, look, f.width, f.height));
+            } else if let Some(stored) = &mut self.stored[slot]
+                && (stored.width != f.width || stored.height != f.height)
+                && sized(look)
+            {
+                let old_corners = stored.style.as_ref().map(|s| s.corners);
+                *stored = store(entry.id, look, f.width, f.height);
+                if matches!(stored.parts, Parts::Path(..)) {
+                    what |= CHANGE_CONTENT;
+                }
+                if stored.style.as_ref().map(|s| s.corners) != old_corners {
+                    what |= CHANGE_STYLE;
+                }
+            }
+            if let Some(stored) = &mut self.stored[slot] {
+                stored.width = f.width;
+                stored.height = f.height;
+                if let Parts::Text(t, _) = &mut stored.parts {
+                    let width = layout.map_or(f64::INFINITY, |l| l.text_width(entry.item));
+                    if t.max_width != width {
+                        t.max_width = width;
+                        if what & CHANGE_ADDED == 0 {
+                            what |= CHANGE_CONTENT;
+                        }
+                    }
+                }
+            }
+            self.changes
+                .push(LoomChange { index: at, what: if what & CHANGE_ADDED != 0 { CHANGE_ADDED } else { what } });
         }
         if drawing.restructured() {
             self.seen += 1;
@@ -318,12 +374,17 @@ impl Drawn {
                     self.stored.resize_with(at + 1, || None);
                 }
                 let slot = &mut self.stored[at];
+                let f = frame(entry.item);
                 if slot.as_ref().is_none_or(|s| s.id != entry.id) {
-                    *slot = Some(store(entry.id, drawing.look(entry), 0.0, 0.0));
+                    let mut stored = store(entry.id, drawing.look(entry), f.width, f.height);
+                    if let Parts::Text(t, _) = &mut stored.parts {
+                        t.max_width = layout.map_or(f64::INFINITY, |l| l.text_width(entry.item));
+                    }
+                    *slot = Some(stored);
                 }
                 let stored = slot.as_mut().unwrap_or_else(|| unreachable!());
                 stored.seen = self.seen;
-                self.items.push(item(entry, stored));
+                self.items.push(item(entry, stored, f));
             }
             for slot in &mut self.stored {
                 if slot.as_ref().is_some_and(|s| s.seen != self.seen) {
@@ -334,7 +395,7 @@ impl Drawn {
             for change in &self.changes {
                 let entry = &entries[change.index as usize];
                 if let Some(stored) = &self.stored[entry.item as usize] {
-                    self.items[change.index as usize] = item(entry, stored);
+                    self.items[change.index as usize] = item(entry, stored, frame(entry.item));
                 }
             }
         }

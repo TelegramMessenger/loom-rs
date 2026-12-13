@@ -7,8 +7,12 @@ use std::sync::Arc;
 use loom_compiler::dump::value as print;
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
-use loom_page::drawing::{CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_STYLE, Content, Drawing, Look};
+use loom_page::drawing::{
+    CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Look, Text,
+};
+use loom_page::host::{Format, Host};
 use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
+use loom_page::layout::{Env, Layout, Rect, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Record, Value};
@@ -398,6 +402,65 @@ fn theme(dark: bool) -> Theme {
     theme
 }
 
+struct Measurer;
+
+impl Host for Measurer {
+    fn subscribe(&mut self, _: u64, _: u32, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn unsubscribe(&mut self, _: u64) {}
+
+    fn call(&mut self, _: u32, _: &[Value]) -> Value {
+        Value::Null
+    }
+
+    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
+        None
+    }
+
+    fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn locale(&mut self) {}
+
+    fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
+        let size = text.runs.first().map_or(16.0, |r| r.font.size);
+        let length: usize = text.runs.iter().map(|r| r.text.chars().count()).sum();
+        let natural = length as f64 * size / 2.0;
+        let width = natural.min(max_width.max(size / 2.0));
+        let mut lines = (natural / width.max(1.0)).ceil().max(1.0) as u32;
+        if text.max_lines > 0 {
+            lines = lines.min(text.max_lines);
+        }
+        let height = f64::from(lines) * size * 1.2;
+        TextSize { width, height, baseline: size, last_baseline: height - size * 0.2, lines }
+    }
+
+    fn measure(&mut self, look: &Look, max_width: f64, _: f64) -> Option<(f64, f64)> {
+        match &look.content {
+            Content::Image { name, .. } => Some((name.len() as f64 * 4.0, 20.0)),
+            Content::Field(_) if max_width.is_finite() => Some((max_width, 32.0)),
+            _ => None,
+        }
+    }
+}
+
+fn same_frames(kept: &Drawing, kept_layout: &Layout, made: &Drawing, made_layout: &Layout) -> Result<(), String> {
+    for (at, (k, m)) in kept.entries().iter().zip(made.entries()).enumerate() {
+        let (a, b) = (kept_layout.exact_frame(k.item), made_layout.exact_frame(m.item));
+        if a != b || kept_layout.frame(k.item) != made_layout.frame(m.item) {
+            return Err(format!("item {at} is at {a:?}, laid out again at {b:?}"));
+        }
+        let (a, b) = (kept_layout.text_width(k.item), made_layout.text_width(m.item));
+        if a != b {
+            return Err(format!("item {at}'s text is {a} wide, laid out again {b}"));
+        }
+    }
+    Ok(())
+}
+
 fn plain(look: &Look) -> Look {
     let mut look = look.clone();
     if let Content::Text(text) = &mut look.content {
@@ -423,13 +486,14 @@ fn same_drawing(kept: &Drawing, made: &Drawing) -> Result<(), String> {
 
 #[derive(Default)]
 struct Replica {
+    frames: HashMap<u64, Rect>,
     looks: HashMap<u64, Look>,
     parents: HashMap<u64, u64>,
     children: HashMap<u64, Vec<u64>>,
 }
 
 impl Replica {
-    fn apply(&mut self, drawing: &Drawing) -> Result<(), String> {
+    fn apply(&mut self, drawing: &Drawing, layout: &Layout) -> Result<(), String> {
         let entries = drawing.entries();
         let mut inside: Vec<Vec<u64>> = vec![Vec::new(); entries.len()];
         for e in entries.iter().filter(|e| e.parent != u32::MAX) {
@@ -442,6 +506,7 @@ impl Replica {
             let mut doomed = vec![id];
             while let Some(id) = doomed.pop() {
                 self.looks.remove(&id);
+                self.frames.remove(&id);
                 self.parents.remove(&id);
                 doomed.extend(self.children.remove(&id).unwrap_or_default());
             }
@@ -455,6 +520,9 @@ impl Replica {
             let entry = &entries[at as usize];
             let look = drawing.look(entry);
             let kids = || inside[at as usize].clone();
+            if what & (CHANGE_ADDED | CHANGE_FRAME) != 0 {
+                self.frames.insert(entry.id, layout.frame(entry.item));
+            }
             if what == CHANGE_ADDED {
                 if self.looks.insert(entry.id, look.clone()).is_some() {
                     return Err(format!("{} added twice", entry.id));
@@ -491,6 +559,13 @@ impl Replica {
             if self.children.get(&e.id) != Some(&inside[at]) {
                 return Err(format!("the app has other children in item {at}"));
             }
+            if self.frames.get(&e.id) != Some(&layout.frame(e.item)) {
+                return Err(format!(
+                    "the app has item {at} at {:?}, the page at {:?}",
+                    self.frames.get(&e.id),
+                    layout.frame(e.item)
+                ));
+            }
         }
         Ok(())
     }
@@ -505,8 +580,10 @@ fn kept_drawings_equal_drawings_made_again() {
     let mut drawn = 0;
     for _ in 0..rounds {
         for (path, document) in &documents {
-            let mut view = View::new(Arc::new(Logic::prepare(document)), document.clone());
+            let mut view = View::with_host(Arc::new(Logic::prepare(document)), document.clone(), Box::new(Measurer));
             view.set_theme(theme(false));
+            let mut size = (400.0, 800.0, 1.5);
+            view.resize(size.0, size.1, size.2);
             let mut replica = Replica::default();
             let mut log = Vec::new();
             let mut now = 1_750_000_000.0;
@@ -515,6 +592,15 @@ fn kept_drawings_equal_drawings_made_again() {
                 if step % 11 == 10 {
                     view.set_theme(theme(step % 2 == 0));
                     log.push("theme".to_string());
+                } else if step % 7 == 3 {
+                    let scales = [1.0, 1.25, 1.5, 2.0];
+                    size = (
+                        100.0 + random.below(600) as f64 * 0.5,
+                        if random.below(4) == 0 { f64::INFINITY } else { 100.0 + random.below(900) as f64 },
+                        scales[random.below(4)],
+                    );
+                    view.resize(size.0, size.1, size.2);
+                    log.push(format!("resize {size:?}"));
                 } else {
                     log.push(play(&mut view, &mut random, &mut now, &mut calls));
                 }
@@ -528,10 +614,21 @@ fn kept_drawings_equal_drawings_made_again() {
                 }
                 let built = view.build_items();
                 let mut made = Drawing::new();
-                made.update(view.document(), &built, view.theme().unwrap(), true);
+                let mut made_layout = Layout::new();
+                made_layout.resize(size.0, size.1, size.2);
+                made.prepare(view.document(), &built, view.theme().unwrap(), true);
+                made_layout.update(
+                    &mut Env { document: view.document(), items: &built, drawing: &made, host: &mut Measurer },
+                    true,
+                );
+                made.finish(&built, Some(&made_layout));
                 let kept = view.drawing().unwrap();
+                let kept_layout = view.layout().unwrap();
                 drawn += kept.entries().len();
-                if let Err(failure) = same_drawing(kept, &made).and_then(|_| replica.apply(kept)) {
+                if let Err(failure) = same_drawing(kept, &made)
+                    .and_then(|_| same_frames(kept, kept_layout, &made, &made_layout))
+                    .and_then(|_| replica.apply(kept, kept_layout))
+                {
                     panic!("{}\nafter {}\n{failure}", path.display(), log.join("\n"));
                 }
             }

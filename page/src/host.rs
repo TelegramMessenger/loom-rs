@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
 use crate::Value;
+use crate::drawing::{Look, Text};
+use crate::layout::TextSize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -45,6 +47,9 @@ pub trait Host {
     fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>>;
     fn format(&mut self, format: Format, args: &[Value]) -> Option<Value>;
     fn locale(&mut self);
+
+    fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize;
+    fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)>;
 }
 
 pub struct NoHost;
@@ -69,4 +74,12 @@ impl Host for NoHost {
     }
 
     fn locale(&mut self) {}
+
+    fn measure_text(&mut self, _: &Text, _: f64) -> TextSize {
+        TextSize::default()
+    }
+
+    fn measure(&mut self, _: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
+        None
+    }
 }

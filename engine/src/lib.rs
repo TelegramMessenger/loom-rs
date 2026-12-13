@@ -234,8 +234,24 @@ pub unsafe extern "C" fn loom_view_locale(view: *mut LoomView) -> LoomStatus {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_resize(_view: *mut LoomView, _width: f64, _height: f64, _scale: f64) -> LoomStatus {
-    fail(NOT_YET)
+pub unsafe extern "C" fn loom_view_resize(view: *mut LoomView, width: f64, height: f64, scale: f64) -> LoomStatus {
+    let valid = width >= 0.0 && height >= 0.0 && scale.is_finite() && scale > 0.0;
+    if !valid {
+        return fail("the size is not a size");
+    }
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let quiet = !handle.needs_update();
+    handle.resize(width, height, scale);
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]

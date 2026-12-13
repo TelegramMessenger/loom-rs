@@ -8,6 +8,7 @@ use crate::drawing::Drawing;
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, slot_bit};
+use crate::layout::{Env, Layout};
 use crate::library::Environment;
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::look::Theme;
@@ -75,8 +76,10 @@ pub struct View {
     awaits: Awaits,
     cancelled: Vec<Call>,
     relabel: bool,
-    drawing: Option<Box<(Drawing, Theme)>>,
+    drawing: Option<Box<(Drawing, Theme, Layout)>>,
     retheme: bool,
+    size: Option<(f64, f64, f64)>,
+    relayout: bool,
 }
 
 impl Drop for View {
@@ -248,6 +251,8 @@ impl View {
             relabel: false,
             drawing: None,
             retheme: false,
+            size: None,
+            relayout: false,
             logic,
             document,
         };
@@ -368,7 +373,7 @@ impl View {
     }
 
     pub fn needs_update(&self) -> bool {
-        !self.changed.is_empty() || self.relabel || self.retheme || self.clock.next() < self.reported
+        !self.changed.is_empty() || self.relabel || self.retheme || self.relayout || self.clock.next() < self.reported
     }
 
     pub fn locale(&mut self) {
@@ -411,7 +416,8 @@ impl View {
         self.clock.now = now;
         self.refresh();
         self.reported = self.clock.next();
-        let mut mask = if mem::take(&mut self.relabel) { ENVIRONMENT } else { 0 };
+        let relabel = mem::take(&mut self.relabel);
+        let mut mask = if relabel { ENVIRONMENT } else { 0 };
         for &s in &self.changed {
             self.dirty[s as usize] = false;
             mask |= slot_bit(s as usize);
@@ -420,9 +426,15 @@ impl View {
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.update(&mut cx, mask);
-        if let Some(drawing) = &mut self.drawing {
-            let (drawing, theme) = &mut **drawing;
-            drawing.update(&self.document, &self.items, theme, mem::take(&mut self.retheme));
+        self.relayout = false;
+        let View { drawing, document, items, machine, retheme, .. } = self;
+        if let Some(drawing) = drawing {
+            let (drawing, theme, layout) = &mut **drawing;
+            let retheme = mem::take(retheme);
+            drawing.prepare(document, items, theme, retheme);
+            let mut env = Env { document, items, drawing, host: machine.host() };
+            layout.update(&mut env, retheme || relabel);
+            drawing.finish(items, Some(layout));
         }
     }
 
@@ -432,8 +444,27 @@ impl View {
                 drawing.1 = theme;
                 self.retheme = true;
             }
-            None => self.drawing = Some(Box::new((Drawing::new(), theme))),
+            None => {
+                let mut layout = Layout::new();
+                if let Some((width, height, scale)) = self.size {
+                    layout.resize(width, height, scale);
+                }
+                self.drawing = Some(Box::new((Drawing::new(), theme, layout)));
+            }
         }
+    }
+
+    pub fn resize(&mut self, width: f64, height: f64, scale: f64) {
+        self.size = Some((width, height, scale));
+        if let Some(drawing) = &mut self.drawing
+            && drawing.2.resize(width, height, scale)
+        {
+            self.relayout = true;
+        }
+    }
+
+    pub fn layout(&self) -> Option<&Layout> {
+        self.drawing.as_deref().map(|d| &d.2)
     }
 
     pub fn drawing(&self) -> Option<&Drawing> {

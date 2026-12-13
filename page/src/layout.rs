@@ -1,0 +1,2075 @@
+use std::collections::BinaryHeap;
+use std::mem;
+
+use crate::drawing::{Content, Drawing};
+use crate::host::Host;
+use crate::items::{Items, NO_ITEM};
+use crate::{Document, NodeKind, PropKey, PropValue, Value};
+
+const INF: f64 = f64::INFINITY;
+const COORDINATE: f64 = 1e7;
+const CACHED: usize = 3;
+const NONE: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TextSize {
+    pub width: f64,
+    pub height: f64,
+    pub baseline: f64,
+    pub last_baseline: f64,
+    pub lines: u32,
+}
+
+pub struct Env<'a> {
+    pub document: &'a Document,
+    pub items: &'a Items,
+    pub drawing: &'a Drawing,
+    pub host: &'a mut dyn Host,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Size {
+    w: f64,
+    h: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Answer {
+    w: f64,
+    h: f64,
+    first: f64,
+    last: f64,
+}
+
+impl Answer {
+    fn of(w: f64, h: f64) -> Answer {
+        Answer { w, h, first: f64::NAN, last: f64::NAN }
+    }
+
+    fn same(&self, other: &Answer) -> bool {
+        let eq = |a: f64, b: f64| a == b || (a.is_nan() && b.is_nan());
+        eq(self.w, other.w) && eq(self.h, other.h) && eq(self.first, other.first) && eq(self.last, other.last)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Insets {
+    top: f64,
+    leading: f64,
+    bottom: f64,
+    trailing: f64,
+}
+
+impl Insets {
+    fn all(p: f64) -> Insets {
+        Insets { top: p, leading: p, bottom: p, trailing: p }
+    }
+
+    fn h(&self) -> f64 {
+        self.leading + self.trailing
+    }
+
+    fn v(&self) -> f64 {
+        self.top + self.bottom
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Side {
+    Start,
+    #[default]
+    Center,
+    End,
+    Stretch,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Justify {
+    #[default]
+    Center,
+    Start,
+    End,
+    Between,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Baseline {
+    #[default]
+    None,
+    First,
+    Last,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    width: Option<f64>,
+    height: Option<f64>,
+    width_part: Option<f64>,
+    height_part: Option<f64>,
+    min_width: Option<f64>,
+    max_width: Option<f64>,
+    min_height: Option<f64>,
+    max_height: Option<f64>,
+    padding: Insets,
+    margin: Option<Insets>,
+    grow: f64,
+    priority: f64,
+    aspect: Option<f64>,
+    spacing: Option<f64>,
+    align: Option<(Side, Side, Baseline)>,
+    align_self: Option<(Side, Side)>,
+    justify: Justify,
+    columns: u32,
+    grid: bool,
+    row_spacing: Option<f64>,
+    min_cell_width: f64,
+    cell_height: f64,
+    compact: bool,
+    pager: bool,
+    hidden: bool,
+}
+
+impl Default for Shape {
+    fn default() -> Shape {
+        Shape {
+            width: None,
+            height: None,
+            width_part: None,
+            height_part: None,
+            min_width: None,
+            max_width: None,
+            min_height: None,
+            max_height: None,
+            padding: Insets::default(),
+            margin: None,
+            grow: 0.0,
+            priority: 0.0,
+            aspect: None,
+            spacing: None,
+            align: None,
+            align_self: None,
+            justify: Justify::Center,
+            columns: 2,
+            grid: false,
+            row_spacing: None,
+            min_cell_width: 0.0,
+            cell_height: 0.0,
+            compact: false,
+            pager: false,
+            hidden: false,
+        }
+    }
+}
+
+fn finite(v: &Value) -> Option<f64> {
+    v.as_finite_double().map(|d| d.clamp(-COORDINATE, COORDINATE))
+}
+
+fn length(v: &Value) -> Option<f64> {
+    if matches!(v.as_str(), Some("infinity" | "fill" | "inf")) {
+        return Some(INF);
+    }
+    let d = v.as_double()?;
+    if d.is_nan() {
+        return None;
+    }
+    Some(if d == INF { INF } else { d.clamp(-COORDINATE, COORDINATE) })
+}
+
+fn part(v: &Value) -> Option<f64> {
+    let n: f64 = v.as_str()?.strip_suffix('%')?.parse().ok()?;
+    (n.is_finite() && n >= 0.0).then(|| n.min(1000.0) / 100.0)
+}
+
+fn side(text: &str, axis: usize) -> Side {
+    let across = axis == 0;
+    match text {
+        "" => Side::Start,
+        "center" | "middle" => Side::Center,
+        "stretch" | "fill" => Side::Stretch,
+        "leading" => {
+            if across {
+                Side::Start
+            } else {
+                Side::Center
+            }
+        }
+        "trailing" => {
+            if across {
+                Side::End
+            } else {
+                Side::Center
+            }
+        }
+        "top" => {
+            if across {
+                Side::Center
+            } else {
+                Side::Start
+            }
+        }
+        "bottom" => {
+            if across {
+                Side::Center
+            } else {
+                Side::End
+            }
+        }
+        "topLeading" => Side::Start,
+        "topTrailing" => {
+            if across {
+                Side::End
+            } else {
+                Side::Start
+            }
+        }
+        "bottomLeading" => {
+            if across {
+                Side::Start
+            } else {
+                Side::End
+            }
+        }
+        "bottomTrailing" => Side::End,
+        _ => {
+            let t = text.to_lowercase();
+            let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+            if t == "center" || t == "middle" {
+                Side::Center
+            } else if t == "stretch" || t == "fill" {
+                Side::Stretch
+            } else if across {
+                if has(&["leading", "start", "left"]) {
+                    Side::Start
+                } else if has(&["trailing", "end", "right"]) {
+                    Side::End
+                } else {
+                    Side::Center
+                }
+            } else if t.contains("top") {
+                Side::Start
+            } else if t.contains("bottom") {
+                Side::End
+            } else {
+                Side::Center
+            }
+        }
+    }
+}
+
+impl Shape {
+    fn take(&mut self, key: PropKey, v: &Value) {
+        let inset = |v: &Value| finite(v).unwrap_or(0.0);
+        match key {
+            PropKey::Spacing => self.spacing = finite(v),
+            PropKey::Align => {
+                self.align = if v.is_null() {
+                    None
+                } else {
+                    let t = v.as_text();
+                    let baseline = match v.as_str() {
+                        Some("firstBaseline" | "baseline") => Baseline::First,
+                        Some("lastBaseline") => Baseline::Last,
+                        _ => Baseline::None,
+                    };
+                    Some((side(&t, 0), side(&t, 1), baseline))
+                }
+            }
+            PropKey::Padding => self.padding = Insets::all(inset(v)),
+            PropKey::PaddingH => {
+                let p = inset(v);
+                self.padding.leading = p;
+                self.padding.trailing = p;
+            }
+            PropKey::PaddingV => {
+                let p = inset(v);
+                self.padding.top = p;
+                self.padding.bottom = p;
+            }
+            PropKey::PaddingTop => self.padding.top = inset(v),
+            PropKey::PaddingBottom => self.padding.bottom = inset(v),
+            PropKey::PaddingLeading => self.padding.leading = inset(v),
+            PropKey::PaddingTrailing => self.padding.trailing = inset(v),
+            PropKey::Width => match part(v) {
+                Some(p) => {
+                    self.width = None;
+                    self.width_part = Some(p);
+                }
+                None => {
+                    self.width = length(v);
+                    self.width_part = None;
+                }
+            },
+            PropKey::Height => match part(v) {
+                Some(p) => {
+                    self.height = None;
+                    self.height_part = Some(p);
+                }
+                None => {
+                    self.height = length(v);
+                    self.height_part = None;
+                }
+            },
+            PropKey::MinWidth => self.min_width = length(v),
+            PropKey::MaxWidth => self.max_width = length(v),
+            PropKey::MinHeight => self.min_height = length(v),
+            PropKey::MaxHeight => self.max_height = length(v),
+            PropKey::Grow => self.grow = finite(v).unwrap_or(if v.is_truthy() { 1.0 } else { 0.0 }),
+            PropKey::Columns => {
+                self.columns = v.as_int().unwrap_or(2).clamp(1, 64) as u32;
+                self.grid = true;
+            }
+            PropKey::RowSpacing => self.row_spacing = finite(v),
+            PropKey::MinCellWidth => {
+                self.min_cell_width = finite(v).unwrap_or(0.0).max(0.0);
+                self.grid = true;
+            }
+            PropKey::CellHeight => self.cell_height = finite(v).unwrap_or(0.0).max(0.0),
+            PropKey::Hidden => self.hidden = v.is_truthy(),
+            PropKey::Aspect => self.aspect = finite(v),
+            PropKey::Priority => self.priority = finite(v).unwrap_or(0.0),
+            PropKey::Compact => self.compact = v.is_truthy(),
+            PropKey::Pager => self.pager = v.is_truthy(),
+            PropKey::Justify => {
+                self.justify = match v.as_text().as_ref() {
+                    "start" | "top" | "leading" => Justify::Start,
+                    "end" | "bottom" | "trailing" => Justify::End,
+                    "spaceBetween" => Justify::Between,
+                    _ => Justify::Center,
+                }
+            }
+            PropKey::Margin => {
+                let p = inset(v);
+                self.margin = if p == 0.0 { None } else { Some(Insets::all(p)) };
+            }
+            PropKey::MarginH => self.edit_margin(|m| {
+                let p = inset(v);
+                m.leading = p;
+                m.trailing = p;
+            }),
+            PropKey::MarginV => self.edit_margin(|m| {
+                let p = inset(v);
+                m.top = p;
+                m.bottom = p;
+            }),
+            PropKey::MarginTop => self.edit_margin(|m| m.top = inset(v)),
+            PropKey::MarginBottom => self.edit_margin(|m| m.bottom = inset(v)),
+            PropKey::MarginLeading => self.edit_margin(|m| m.leading = inset(v)),
+            PropKey::MarginTrailing => self.edit_margin(|m| m.trailing = inset(v)),
+            PropKey::AlignSelf => self.align_self = v.as_str().map(|t| (side(t, 0), side(t, 1))),
+            _ => {}
+        }
+    }
+
+    fn edit_margin(&mut self, edit: impl FnOnce(&mut Insets)) {
+        let mut m = self.margin.unwrap_or_default();
+        edit(&mut m);
+        self.margin = if m == Insets::default() { None } else { Some(m) };
+    }
+
+    fn boxed(&self) -> bool {
+        self.margin.is_some() || self.width_part.is_some() || self.height_part.is_some()
+    }
+
+    fn alignment(&self, axis: usize) -> Side {
+        match self.align {
+            None => Side::Center,
+            Some((x, y, _)) => {
+                if axis == 0 {
+                    x
+                } else {
+                    y
+                }
+            }
+        }
+    }
+
+    fn baseline(&self) -> Baseline {
+        self.align.map_or(Baseline::None, |a| a.2)
+    }
+}
+
+fn shape_of(document: &Document, items: &Items, item: u32) -> Shape {
+    let mut shape = Shape::default();
+    if items.is_row(item) {
+        return shape;
+    }
+    let own = items.values(item);
+    let mut k = 0;
+    for p in &document.nodes[items.node(item) as usize].props {
+        let value = match &p.value {
+            PropValue::Constant(c) => c,
+            PropValue::Expr(_) | PropValue::Binding(_) => {
+                k += 1;
+                match own.get(k - 1) {
+                    Some(v) => v,
+                    None => continue,
+                }
+            }
+            _ => continue,
+        };
+        shape.take(p.key, value);
+    }
+    shape
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Entry {
+    p: Size,
+    a: Answer,
+}
+
+const NO_ENTRY: Entry = Entry { p: Size { w: 0.0, h: 0.0 }, a: Answer { w: 0.0, h: 0.0, first: 0.0, last: 0.0 } };
+
+#[derive(Clone, Copy)]
+struct Saved {
+    entries: [Entry; CACHED],
+    count: u8,
+    overflow: bool,
+}
+
+#[derive(Clone)]
+struct Node {
+    id: u64,
+    live: bool,
+    transparent: bool,
+    kind: NodeKind,
+    shape: Shape,
+    parent: u32,
+    kids: (u32, u32),
+    version: u64,
+    cache: [Entry; CACHED],
+    cached: u8,
+    overflow: bool,
+    next: u8,
+    frame: Rect,
+    laid: Size,
+    shown: Rect,
+    abs: (f64, f64),
+    text_width: f64,
+    choice: u32,
+    lost: bool,
+    needs_place: bool,
+    subtree: bool,
+    placed: bool,
+    seen: u64,
+    fresh: u64,
+    marked: u64,
+    checked: u64,
+    moved: u64,
+    retext: u64,
+    saved: u32,
+}
+
+impl Default for Node {
+    fn default() -> Node {
+        Node {
+            id: 0,
+            live: false,
+            transparent: false,
+            kind: NodeKind::Group,
+            shape: Shape::default(),
+            parent: NONE,
+            kids: (0, 0),
+            version: 0,
+            cache: [NO_ENTRY; CACHED],
+            cached: 0,
+            overflow: false,
+            next: 0,
+            frame: Rect::default(),
+            laid: Size { w: f64::NAN, h: f64::NAN },
+            shown: Rect::default(),
+            abs: (0.0, 0.0),
+            text_width: INF,
+            choice: 0,
+            lost: false,
+            needs_place: true,
+            subtree: false,
+            placed: false,
+            seen: 0,
+            fresh: 0,
+            marked: 0,
+            checked: 0,
+            moved: 0,
+            retext: 0,
+            saved: NONE,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Task {
+    Size { e: u32, p: Size, slot: u32, start: u32 },
+    Place { e: u32, start: u32 },
+}
+
+#[derive(Clone, Copy)]
+struct Asked {
+    child: u32,
+    p: Size,
+    a: Answer,
+    pending: bool,
+}
+
+pub struct Layout {
+    nodes: Vec<Node>,
+    kids: Vec<u32>,
+    spare: Vec<u32>,
+    tasks: Vec<Task>,
+    log: Vec<Asked>,
+    cursor: usize,
+    wanted: Vec<u32>,
+    placed: Vec<(u32, Rect)>,
+    sizes: Vec<Answer>,
+    flex: Vec<usize>,
+    order: Vec<usize>,
+    dirty: Vec<(u32, u32)>,
+    queue: BinaryHeap<(u32, u32)>,
+    saved: Vec<Saved>,
+    moved: Vec<u32>,
+    framed: Vec<u32>,
+    walk: Vec<u32>,
+    width: f64,
+    height: f64,
+    scale: f64,
+    active: bool,
+    resized: bool,
+    stamp: u64,
+    choices: bool,
+    root: u32,
+}
+
+impl Default for Layout {
+    fn default() -> Layout {
+        Layout {
+            nodes: Vec::new(),
+            kids: Vec::new(),
+            spare: Vec::new(),
+            tasks: Vec::new(),
+            log: Vec::new(),
+            cursor: 0,
+            wanted: Vec::new(),
+            placed: Vec::new(),
+            sizes: Vec::new(),
+            flex: Vec::new(),
+            order: Vec::new(),
+            dirty: Vec::new(),
+            queue: BinaryHeap::new(),
+            saved: Vec::new(),
+            moved: Vec::new(),
+            framed: Vec::new(),
+            walk: Vec::new(),
+            width: 0.0,
+            height: 0.0,
+            scale: 1.0,
+            active: false,
+            resized: false,
+            stamp: 0,
+            choices: false,
+            root: NONE,
+        }
+    }
+}
+
+fn offset(side: Side, free: f64) -> f64 {
+    if !free.is_finite() || free <= 0.0 {
+        return 0.0;
+    }
+    match side {
+        Side::Start | Side::Stretch => 0.0,
+        Side::Center => free / 2.0,
+        Side::End => free,
+    }
+}
+
+fn pick(a: f64, b: f64) -> f64 {
+    if a.is_nan() { b } else { a }
+}
+
+impl Layout {
+    pub fn new() -> Layout {
+        Layout::default()
+    }
+
+    pub fn resize(&mut self, width: f64, height: f64, scale: f64) -> bool {
+        let changed = !self.active || self.width != width || self.height != height || self.scale != scale;
+        self.width = width;
+        self.height = height;
+        self.scale = scale;
+        self.active = true;
+        self.resized |= changed;
+        changed
+    }
+
+    pub fn frame(&self, item: u32) -> Rect {
+        self.nodes.get(item as usize).map_or(Rect::default(), |n| n.shown)
+    }
+
+    pub fn exact_frame(&self, item: u32) -> Rect {
+        self.nodes.get(item as usize).map_or(Rect::default(), |n| n.frame)
+    }
+
+    pub fn text_width(&self, item: u32) -> f64 {
+        self.nodes.get(item as usize).map_or(INF, |n| n.text_width)
+    }
+
+    pub fn framed(&self) -> &[u32] {
+        &self.framed
+    }
+
+    pub fn shown(&self, item: u32) -> bool {
+        self.nodes.get(item as usize).is_none_or(|n| !n.lost)
+    }
+
+    pub fn choices_changed(&self) -> bool {
+        self.choices
+    }
+
+    pub fn update(&mut self, env: &mut Env, everything: bool) {
+        self.framed.clear();
+        self.choices = false;
+        if !self.active {
+            return;
+        }
+        self.stamp += 1;
+        self.dirty.clear();
+        self.saved.clear();
+        self.moved.clear();
+        let root = env.items.root();
+        if root == NO_ITEM {
+            self.root = NONE;
+            return;
+        }
+        let fresh_root =
+            self.root != root || self.nodes.get(root as usize).is_none_or(|n| !n.live || n.id != env.items.id(root));
+        for &i in env.drawing.refreshed() {
+            let Some(n) = self.nodes.get(i as usize) else { continue };
+            if !n.live || n.id != env.items.id(i) {
+                continue;
+            }
+            let shape = shape_of(env.document, env.items, i);
+            if n.transparent {
+                self.nodes[i as usize].shape = shape;
+                continue;
+            }
+            if shape != self.nodes[i as usize].shape {
+                self.nodes[i as usize].shape = shape;
+                self.mark(i);
+                let parent = self.nodes[i as usize].parent;
+                if parent != NONE {
+                    self.mark(parent);
+                }
+            }
+            let version = env.drawing.version(i);
+            if version != self.nodes[i as usize].version {
+                self.nodes[i as usize].version = version;
+                self.mark(i);
+            }
+        }
+        if fresh_root || env.drawing.structure() {
+            self.restructure(env, root);
+        }
+        self.root = root;
+        if everything {
+            for i in 0..self.nodes.len() {
+                let n = &mut self.nodes[i];
+                if n.live && !n.transparent {
+                    n.cached = 0;
+                    n.overflow = false;
+                    n.needs_place = true;
+                    n.subtree = true;
+                }
+            }
+            self.dirty.clear();
+        }
+        self.settle(env);
+        let view = Size { w: self.width, h: self.height };
+        let a = self.size_now(env, root, view);
+        let frame = Rect {
+            x: 0.0,
+            y: 0.0,
+            width: if view.w.is_finite() { view.w } else { a.w },
+            height: if view.h.is_finite() { view.h } else { a.h },
+        };
+        let n = &mut self.nodes[root as usize];
+        let resized = !n.placed || n.laid.w != frame.width || n.laid.h != frame.height;
+        if n.frame != frame || !n.placed {
+            n.frame = frame;
+            n.placed = true;
+            self.moved_node(root);
+        }
+        let n = &self.nodes[root as usize];
+        if resized || n.needs_place || n.subtree {
+            self.tasks.push(Task::Place { e: root, start: NONE });
+            self.drive(env);
+        }
+        let rounded = mem::take(&mut self.resized);
+        self.report(rounded);
+    }
+
+    fn restructure(&mut self, env: &mut Env, root: u32) {
+        let stamp = self.stamp;
+        let items = env.items;
+        self.spare.clear();
+        let mut walk = mem::take(&mut self.walk);
+        walk.clear();
+        walk.push(root);
+        let mut flat: Vec<u32> = Vec::new();
+        while let Some(i) = walk.pop() {
+            self.ensure(env, i, NONE);
+            let start = self.spare.len();
+            flat.clear();
+            flat.extend(items.children(i).iter().rev());
+            while let Some(c) = flat.pop() {
+                self.ensure(env, c, i);
+                let n = &self.nodes[c as usize];
+                if n.shape.hidden {
+                    continue;
+                }
+                if n.transparent {
+                    flat.extend(items.children(c).iter().rev());
+                } else {
+                    self.spare.push(c);
+                }
+            }
+            let new = &self.spare[start..];
+            let (s, l) = self.nodes[i as usize].kids;
+            let old = self.kids.get(s as usize..(s + l) as usize).unwrap_or(&[]);
+            let changed = old != new;
+            for &c in new {
+                self.nodes[c as usize].parent = i;
+            }
+            walk.extend(new.iter().rev());
+            self.nodes[i as usize].kids = (start as u32, (self.spare.len() - start) as u32);
+            if changed {
+                self.mark(i);
+            }
+        }
+        self.walk = walk;
+        mem::swap(&mut self.kids, &mut self.spare);
+        let root_node = &mut self.nodes[root as usize];
+        root_node.parent = NONE;
+        for n in &mut self.nodes {
+            if n.live && n.seen != stamp {
+                n.live = false;
+            }
+        }
+    }
+
+    fn ensure(&mut self, env: &mut Env, i: u32, parent: u32) {
+        let items = env.items;
+        if self.nodes.len() <= i as usize {
+            self.nodes.resize_with(i as usize + 1, Node::default);
+        }
+        let id = items.id(i);
+        let stamp = self.stamp;
+        let n = &mut self.nodes[i as usize];
+        if !n.live || n.id != id {
+            let row = items.is_row(i);
+            let kind = if row { NodeKind::Group } else { env.document.nodes[items.node(i) as usize].kind };
+            let transparent = parent != NONE && (row || kind.is_transparent());
+            *n = Node {
+                id,
+                live: true,
+                transparent,
+                kind,
+                shape: shape_of(env.document, items, i),
+                version: env.drawing.version(i),
+                fresh: stamp,
+                ..Node::default()
+            };
+            if !transparent {
+                self.mark(i);
+            }
+        }
+        let n = &mut self.nodes[i as usize];
+        n.seen = stamp;
+        if parent != NONE && n.transparent {
+            n.parent = parent;
+        }
+    }
+
+    fn mark(&mut self, e: u32) {
+        let n = &mut self.nodes[e as usize];
+        if n.marked != self.stamp {
+            n.marked = self.stamp;
+            self.dirty.push((0, e));
+        }
+    }
+
+    fn flag_up(&mut self, e: u32) {
+        self.nodes[e as usize].needs_place = true;
+        let mut at = self.nodes[e as usize].parent;
+        while at != NONE {
+            let n = &mut self.nodes[at as usize];
+            if n.subtree {
+                break;
+            }
+            n.subtree = true;
+            at = n.parent;
+        }
+    }
+
+    fn clear(&mut self, e: u32) {
+        let n = &mut self.nodes[e as usize];
+        let saved = Saved { entries: n.cache, count: n.cached, overflow: n.overflow };
+        n.saved = if n.fresh == self.stamp || n.cached == 0 {
+            NONE
+        } else {
+            self.saved.push(saved);
+            (self.saved.len() - 1) as u32
+        };
+        n.cached = 0;
+        n.overflow = false;
+        n.next = 0;
+        self.flag_up(e);
+    }
+
+    fn settle(&mut self, env: &mut Env) {
+        let mut dirty = mem::take(&mut self.dirty);
+        for d in &mut dirty {
+            let mut depth = 0;
+            let mut at = self.nodes[d.1 as usize].parent;
+            while at != NONE {
+                depth += 1;
+                at = self.nodes[at as usize].parent;
+            }
+            d.0 = depth;
+        }
+        for &(_, e) in &dirty {
+            self.clear(e);
+        }
+        let mut queue = mem::take(&mut self.queue);
+        queue.clear();
+        queue.extend(dirty.drain(..));
+        while let Some((depth, x)) = queue.pop() {
+            if self.nodes[x as usize].checked == self.stamp {
+                continue;
+            }
+            self.nodes[x as usize].checked = self.stamp;
+            let parent = self.nodes[x as usize].parent;
+            if parent == NONE || self.unchanged(env, x) {
+                continue;
+            }
+            if self.nodes[parent as usize].marked != self.stamp {
+                self.nodes[parent as usize].marked = self.stamp;
+                self.clear(parent);
+            }
+            queue.push((depth - 1, parent));
+        }
+        self.queue = queue;
+        self.dirty = dirty;
+    }
+
+    fn unchanged(&mut self, env: &mut Env, x: u32) -> bool {
+        let saved = self.nodes[x as usize].saved;
+        if saved == NONE {
+            return false;
+        }
+        let old = self.saved[saved as usize];
+        if old.overflow || old.count == 0 {
+            return false;
+        }
+        for k in 0..old.count as usize {
+            let Entry { p, a } = old.entries[k];
+            let b = self.size_now(env, x, p);
+            if !a.same(&b) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn size_now(&mut self, env: &mut Env, e: u32, p: Size) -> Answer {
+        if let Some(a) = self.lookup(e, p) {
+            return a;
+        }
+        self.tasks.push(Task::Size { e, p, slot: NONE, start: NONE });
+        self.drive(env);
+        self.lookup(e, p).unwrap_or_else(|| Answer::of(0.0, 0.0))
+    }
+
+    fn lookup(&self, e: u32, p: Size) -> Option<Answer> {
+        let n = &self.nodes[e as usize];
+        let s = &n.shape;
+        let fixed_w = s.width.is_some_and(f64::is_finite);
+        let fixed_h = s.height.is_some_and(f64::is_finite);
+        let boxed = s.boxed();
+        let natural = n.kind == NodeKind::Text && s.width.is_none() && s.max_width.is_none() && !boxed;
+        let free_h =
+            n.kind == NodeKind::Text && s.height.is_none() && s.max_height.is_none() && s.aspect.is_none() && !boxed;
+        for entry in &n.cache[..n.cached as usize] {
+            let m = entry.p;
+            if m == p {
+                return Some(entry.a);
+            }
+            if !boxed && (m.w == p.w || fixed_w) && (m.h == p.h || fixed_h) {
+                return Some(entry.a);
+            }
+            if natural && m.w == INF && p.w >= entry.a.w && (m.h == p.h || free_h) {
+                return Some(entry.a);
+            }
+            if free_h && m.w == p.w {
+                return Some(entry.a);
+            }
+        }
+        None
+    }
+
+    fn remember(&mut self, e: u32, p: Size, a: Answer) {
+        let n = &mut self.nodes[e as usize];
+        if let Some(entry) = n.cache[..n.cached as usize].iter_mut().find(|x| x.p == p) {
+            entry.a = a;
+            return;
+        }
+        if (n.cached as usize) < CACHED {
+            n.cache[n.cached as usize] = Entry { p, a };
+            n.cached += 1;
+        } else {
+            n.overflow = true;
+            n.cache[n.next as usize] = Entry { p, a };
+            n.next = (n.next + 1) % CACHED as u8;
+        }
+    }
+
+    fn drive(&mut self, env: &mut Env) {
+        while let Some(&task) = self.tasks.last() {
+            let top = self.tasks.len() - 1;
+            let start = match task {
+                Task::Size { start, .. } | Task::Place { start, .. } => start,
+            };
+            let start = if start == NONE {
+                let s = self.log.len() as u32;
+                match &mut self.tasks[top] {
+                    Task::Size { start, .. } | Task::Place { start, .. } => *start = s,
+                }
+                s
+            } else {
+                start
+            };
+            self.cursor = start as usize;
+            self.wanted.clear();
+            self.placed.clear();
+            match task {
+                Task::Size { e, p, slot, .. } => {
+                    let found = match self.lookup(e, p) {
+                        Some(a) => Some(a),
+                        None => self.size_run(env, e, p),
+                    };
+                    match found {
+                        Some(a) => {
+                            self.log.truncate(start as usize);
+                            self.tasks.pop();
+                            self.remember(e, p, a);
+                            if slot != NONE {
+                                let asked = &mut self.log[slot as usize];
+                                asked.a = a;
+                                asked.pending = false;
+                            }
+                        }
+                        None => self.wait(),
+                    }
+                }
+                Task::Place { e, .. } => match self.place_run(env, e) {
+                    Some(()) => {
+                        self.log.truncate(start as usize);
+                        self.tasks.pop();
+                        self.after_place(e);
+                    }
+                    None => self.wait(),
+                },
+            }
+        }
+    }
+
+    fn wait(&mut self) {
+        for k in (0..self.wanted.len()).rev() {
+            let at = self.wanted[k];
+            let asked = self.log[at as usize];
+            self.tasks.push(Task::Size { e: asked.child, p: asked.p, slot: at, start: NONE });
+        }
+    }
+
+    fn ask(&mut self, env: &mut Env, c: u32, p: Size) -> Option<Answer> {
+        if self.cursor < self.log.len() {
+            let asked = self.log[self.cursor];
+            if asked.child == c && asked.p == p {
+                self.cursor += 1;
+                return if asked.pending { None } else { Some(asked.a) };
+            }
+            self.log.truncate(self.cursor);
+        }
+        let found = match self.lookup(c, p) {
+            Some(a) => Some(a),
+            None if self.nodes[c as usize].kids.1 == 0 => {
+                let a = self.size_run(env, c, p).unwrap_or_else(|| Answer::of(0.0, 0.0));
+                self.remember(c, p, a);
+                Some(a)
+            }
+            None => None,
+        };
+        self.cursor += 1;
+        match found {
+            Some(a) => {
+                self.log.push(Asked { child: c, p, a, pending: false });
+                Some(a)
+            }
+            None => {
+                self.wanted.push(self.log.len() as u32);
+                self.log.push(Asked { child: c, p, a: Answer::of(0.0, 0.0), pending: true });
+                None
+            }
+        }
+    }
+
+    fn put(&mut self, c: u32, x: f64, y: f64, width: f64, height: f64) {
+        self.placed.push((c, Rect { x, y, width, height }));
+    }
+
+    fn after_place(&mut self, e: u32) {
+        let n = &mut self.nodes[e as usize];
+        n.laid = Size { w: n.frame.width, h: n.frame.height };
+        n.needs_place = false;
+        n.subtree = false;
+        let placed = mem::take(&mut self.placed);
+        for &(c, r) in placed.iter().rev() {
+            let margin = self.nodes[c as usize].shape.margin;
+            let f = match margin {
+                Some(m) => Rect {
+                    x: r.x + m.leading,
+                    y: r.y + m.top,
+                    width: (r.width - m.h()).max(0.0),
+                    height: (r.height - m.v()).max(0.0),
+                },
+                None => r,
+            };
+            let n = &mut self.nodes[c as usize];
+            let resized = !n.placed || n.laid.w != f.width || n.laid.h != f.height;
+            let changed = n.frame != f || !n.placed;
+            n.frame = f;
+            n.placed = true;
+            let again = resized || n.needs_place || n.subtree;
+            if changed {
+                self.moved_node(c);
+            }
+            if again {
+                self.tasks.push(Task::Place { e: c, start: NONE });
+            }
+        }
+        self.placed = placed;
+    }
+
+    fn moved_node(&mut self, e: u32) {
+        let n = &mut self.nodes[e as usize];
+        if n.moved != self.stamp {
+            n.moved = self.stamp;
+            self.moved.push(e);
+        }
+    }
+
+    fn kid(&self, e: u32, i: usize) -> u32 {
+        self.kids[self.nodes[e as usize].kids.0 as usize + i]
+    }
+
+    fn count(&self, e: u32) -> usize {
+        self.nodes[e as usize].kids.1 as usize
+    }
+
+    fn kind(&self, e: u32) -> NodeKind {
+        self.nodes[e as usize].kind
+    }
+
+    fn shape(&self, e: u32) -> &Shape {
+        &self.nodes[e as usize].shape
+    }
+
+    fn size_run(&mut self, env: &mut Env, e: u32, p: Size) -> Option<Answer> {
+        let s = self.nodes[e as usize].shape;
+        let mut q = p;
+        let (mut width, mut height) = (s.width, s.height);
+        if let Some(m) = s.margin {
+            q.w = (p.w - m.h()).max(0.0);
+            q.h = (p.h - m.v()).max(0.0);
+        }
+        if let Some(f) = s.width_part
+            && q.w.is_finite()
+        {
+            width = Some(q.w * f);
+        }
+        if let Some(f) = s.height_part
+            && q.h.is_finite()
+        {
+            height = Some(q.h * f);
+        }
+        let mut a = self.size_in(env, e, &s, q, width, height)?;
+        if let Some(m) = s.margin {
+            a.w = (a.w + m.h()).max(0.0);
+            a.h = (a.h + m.v()).max(0.0);
+            a.first += m.top;
+            a.last += m.top;
+        }
+        Some(a)
+    }
+
+    fn size_in(
+        &mut self,
+        env: &mut Env,
+        e: u32,
+        s: &Shape,
+        p: Size,
+        width: Option<f64>,
+        height: Option<f64>,
+    ) -> Option<Answer> {
+        let pad = s.padding;
+        let mut inner = p;
+        if let Some(w) = width
+            && w.is_finite()
+        {
+            inner.w = w;
+        }
+        if let Some(w) = s.max_width
+            && w.is_finite()
+        {
+            inner.w = inner.w.min(w);
+        }
+        if let Some(h) = height
+            && h.is_finite()
+        {
+            inner.h = h;
+        }
+        if let Some(h) = s.max_height
+            && h.is_finite()
+        {
+            inner.h = inner.h.min(h);
+        }
+        inner.w = (inner.w - pad.h()).max(0.0);
+        inner.h = (inner.h - pad.v()).max(0.0);
+        let content = self.arrange(env, e, inner, false)?;
+        let mut w = content.w + pad.h();
+        let mut h = content.h + pad.v();
+        match width {
+            Some(fw) => {
+                w = if fw.is_finite() {
+                    fw
+                } else if p.w.is_finite() {
+                    p.w
+                } else {
+                    w
+                }
+            }
+            None if s.max_width == Some(INF) && p.w.is_finite() => w = w.max(p.w),
+            None => {}
+        }
+        match height {
+            Some(fh) => {
+                h = if fh.is_finite() {
+                    fh
+                } else if p.h.is_finite() {
+                    p.h
+                } else {
+                    h
+                }
+            }
+            None if s.max_height == Some(INF) && p.h.is_finite() => h = h.max(p.h),
+            None => {}
+        }
+        let held = |v: f64, least: Option<f64>, most: Option<f64>| {
+            let mut v = v;
+            if let Some(m) = most
+                && m.is_finite()
+            {
+                v = v.min(m);
+            }
+            if let Some(m) = least {
+                v = v.max(m);
+            }
+            v
+        };
+        let held_w = |v: f64| held(v, s.min_width, s.max_width);
+        let held_h = |v: f64| held(v, s.min_height, s.max_height);
+        match s.aspect.filter(|&a| a > 0.0) {
+            Some(a) if height.is_none() && (width.is_some() || content.h == 0.0) => {
+                w = held_w(w);
+                h = w / a;
+                let c = held_h(h);
+                if c != h {
+                    h = c;
+                    w = h * a;
+                }
+            }
+            Some(a) if width.is_none() && height.is_some() => {
+                h = held_h(h);
+                w = h * a;
+                let c = held_w(w);
+                if c != w {
+                    w = c;
+                    h = w / a;
+                }
+            }
+            _ => {
+                w = held_w(w);
+                h = held_h(h);
+            }
+        }
+        Some(Answer { w: w.max(0.0), h: h.max(0.0), first: content.first + pad.top, last: content.last + pad.top })
+    }
+
+    fn place_run(&mut self, env: &mut Env, e: u32) -> Option<()> {
+        let n = &self.nodes[e as usize];
+        let f = n.frame;
+        let pad = n.shape.padding;
+        let inner = Size { w: (f.width - pad.h()).max(0.0), h: (f.height - pad.v()).max(0.0) };
+        let full = n.needs_place || n.laid.w != f.width || n.laid.h != f.height;
+        if !full {
+            for i in 0..self.count(e) {
+                let c = self.kid(e, i);
+                let k = &self.nodes[c as usize];
+                if k.needs_place || k.subtree {
+                    let r = k.frame;
+                    self.placed.push((c, r));
+                }
+            }
+            for k in 0..self.placed.len() {
+                let (c, r) = self.placed[k];
+                if let Some(m) = self.nodes[c as usize].shape.margin {
+                    self.placed[k].1 =
+                        Rect { x: r.x - m.leading, y: r.y - m.top, width: r.width + m.h(), height: r.height + m.v() };
+                }
+            }
+            return Some(());
+        }
+        if n.kind == NodeKind::Text {
+            let stamp = self.stamp;
+            let n = &mut self.nodes[e as usize];
+            if n.text_width != inner.w {
+                n.text_width = inner.w;
+                n.retext = stamp;
+                self.moved_node(e);
+            }
+            return Some(());
+        }
+        if self.count(e) == 0 {
+            return Some(());
+        }
+        self.arrange(env, e, inner, true).map(|_| ())
+    }
+
+    fn arrange(&mut self, env: &mut Env, e: u32, inner: Size, place: bool) -> Option<Answer> {
+        let s = self.nodes[e as usize].shape;
+        let origin = (s.padding.leading, s.padding.top);
+        let kind = self.kind(e);
+        let empty = self.count(e) == 0;
+        match kind {
+            NodeKind::Vstack
+            | NodeKind::Hstack
+            | NodeKind::Button
+            | NodeKind::Fits
+            | NodeKind::Zstack
+            | NodeKind::Group
+                if empty =>
+            {
+                Some(Answer::of(0.0, 0.0))
+            }
+            NodeKind::Vstack => self.stack(env, e, inner, true, s.spacing.unwrap_or(8.0), place, origin),
+            NodeKind::Hstack => self.stack(env, e, inner, false, s.spacing.unwrap_or(8.0), place, origin),
+            NodeKind::Button => self.stack(env, e, inner, false, s.spacing.unwrap_or(6.0), place, origin),
+            NodeKind::List if s.grid => self.grid_list(env, e, inner, place, origin),
+            NodeKind::List => self.list(env, e, inner, place, origin, false),
+            NodeKind::Hlist => self.list(env, e, inner, place, origin, true),
+            NodeKind::Fits => self.fits(env, e, inner, place, origin),
+            NodeKind::Scroll => self.scroll(env, e, inner, place, origin),
+            NodeKind::Hscroll if s.pager => self.pages(env, e, inner, place, origin),
+            NodeKind::Hscroll => self.hscroll(env, e, inner, place, origin),
+            NodeKind::Grid => self.grid(env, e, inner, place, origin),
+            NodeKind::Wrap => self.wrap(env, e, inner, place, origin),
+            NodeKind::Scene3D => Some(Answer::of(
+                if inner.w.is_finite() { inner.w } else { 320.0 },
+                if inner.h.is_finite() { inner.h } else { 320.0 },
+            )),
+            NodeKind::Zstack | NodeKind::Group => self.overlay(env, e, inner, place, origin),
+            _ => Some(self.leaf(env, e, inner)),
+        }
+    }
+
+    fn leaf(&mut self, env: &mut Env, e: u32, inner: Size) -> Answer {
+        let kind = self.kind(e);
+        let look = env.drawing.look_of(e);
+        let fill_w = |fallback: f64| if inner.w.is_finite() { inner.w } else { fallback };
+        let mut asked = |fallback: Answer| -> Answer {
+            match look.and_then(|l| env.host.measure(l, inner.w, inner.h)) {
+                Some((w, h)) if w.is_finite() && h.is_finite() => Answer::of(w.max(0.0), h.max(0.0)),
+                _ => fallback,
+            }
+        };
+        match kind {
+            NodeKind::Text => match look.map(|l| &l.content) {
+                Some(Content::Text(t)) => {
+                    let m = env.host.measure_text(t, inner.w);
+                    let ok = |v: f64| if v.is_finite() { v.max(0.0) } else { 0.0 };
+                    let line = |v: f64| if v.is_finite() { v } else { f64::NAN };
+                    Answer { w: ok(m.width), h: ok(m.height), first: line(m.baseline), last: line(m.last_baseline) }
+                }
+                _ => Answer::of(0.0, 0.0),
+            },
+            NodeKind::Image => asked(Answer::of(0.0, 0.0)),
+            NodeKind::Media if self.shape(e).height.is_none() => asked(Answer::of(0.0, 0.0)),
+            NodeKind::Toggle => asked(Answer::of(44.0, 24.0)),
+            NodeKind::Spinner => asked(Answer::of(20.0, 20.0)),
+            NodeKind::Slider => asked(Answer::of(fill_w(160.0), 22.0)),
+            NodeKind::Progress => asked(Answer::of(fill_w(160.0), 6.0)),
+            NodeKind::Segments => {
+                let count = match look.map(|l| &l.content) {
+                    Some(Content::Control(c)) => c.titles.len().max(1),
+                    _ => 1,
+                };
+                let compact = self.shape(e).compact;
+                asked(Answer::of(count as f64 * 68.0 + 6.0, if compact { 30.0 } else { 40.0 }))
+            }
+            NodeKind::TextField => asked(Answer::of(fill_w(200.0), 28.0)),
+            NodeKind::SearchField => asked(Answer::of(fill_w(200.0), 30.0)),
+            NodeKind::Divider => {
+                let parent = self.nodes[e as usize].parent;
+                let across = parent != NONE
+                    && matches!(
+                        self.kind(parent),
+                        NodeKind::Hstack | NodeKind::Hlist | NodeKind::Hscroll | NodeKind::Wrap | NodeKind::Button
+                    );
+                if across {
+                    Answer::of(1.0, if inner.h.is_finite() { inner.h } else { 16.0 })
+                } else {
+                    Answer::of(fill_w(0.0), 1.0)
+                }
+            }
+            NodeKind::Rect | NodeKind::Circle | NodeKind::Particles => {
+                let w = if inner.w.is_finite() {
+                    inner.w
+                } else if inner.h.is_finite() {
+                    inner.h
+                } else {
+                    0.0
+                };
+                let h = if inner.h.is_finite() { inner.h } else { w };
+                let s = self.shape(e);
+                if kind == NodeKind::Circle && (s.width.is_none() || s.height.is_none()) {
+                    let d = w.min(h);
+                    Answer::of(d, d)
+                } else {
+                    Answer::of(w, h)
+                }
+            }
+            _ => Answer::of(0.0, 0.0),
+        }
+    }
+
+    fn fixed_spacer(&self, c: u32, vertical: bool) -> bool {
+        let s = self.shape(c);
+        self.kind(c) == NodeKind::Spacer && (if vertical { s.height } else { s.width }).is_some_and(f64::is_finite)
+    }
+
+    fn flexible(&self, c: u32, vertical: bool) -> bool {
+        let mut at = c;
+        let mut stack_end = 0usize;
+        let mut pending: [u32; 16] = [NONE; 16];
+        loop {
+            let s = self.shape(at);
+            if !self.fixed_spacer(at, vertical)
+                && (self.kind(at) == NodeKind::Spacer
+                    || s.grow > 0.0
+                    || (if vertical { s.max_height } else { s.max_width }) == Some(INF))
+            {
+                return true;
+            }
+            if vertical && self.kind(at) == NodeKind::Fits && !self.fixed_spacer(at, vertical) {
+                for i in 0..self.count(at) {
+                    if stack_end < pending.len() {
+                        pending[stack_end] = self.kid(at, i);
+                        stack_end += 1;
+                    }
+                }
+            }
+            if stack_end == 0 {
+                return false;
+            }
+            stack_end -= 1;
+            at = pending[stack_end];
+        }
+    }
+
+    fn rigid(&self, c: u32) -> bool {
+        let s = self.shape(c);
+        matches!(
+            self.kind(c),
+            NodeKind::Image
+                | NodeKind::Toggle
+                | NodeKind::Spinner
+                | NodeKind::Circle
+                | NodeKind::Media
+                | NodeKind::Segments
+        ) || s.width.is_some_and(f64::is_finite)
+            || s.width_part.is_some()
+    }
+
+    fn percent_main(&self, c: u32, vertical: bool, main: f64) -> f64 {
+        let s = self.shape(c);
+        if (if vertical { s.height_part } else { s.width_part }).is_some() { main } else { INF }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn stack(
+        &mut self,
+        env: &mut Env,
+        e: u32,
+        inner: Size,
+        vertical: bool,
+        spacing: f64,
+        place: bool,
+        origin: (f64, f64),
+    ) -> Option<Answer> {
+        let mut sizes = mem::take(&mut self.sizes);
+        let mut flex = mem::take(&mut self.flex);
+        let mut order = mem::take(&mut self.order);
+        let found = self.stack_in(env, e, inner, vertical, spacing, place, origin, &mut sizes, &mut flex, &mut order);
+        self.sizes = sizes;
+        self.flex = flex;
+        self.order = order;
+        found
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn stack_in(
+        &mut self,
+        env: &mut Env,
+        e: u32,
+        inner: Size,
+        vertical: bool,
+        spacing: f64,
+        place: bool,
+        origin: (f64, f64),
+        sizes: &mut Vec<Answer>,
+        flex: &mut Vec<usize>,
+        shrink: &mut Vec<usize>,
+    ) -> Option<Answer> {
+        let n = self.count(e);
+        let main_avail = if vertical { inner.h } else { inner.w };
+        let cross_avail = if vertical { inner.w } else { inner.h };
+        let proposal =
+            |main: f64| if vertical { Size { w: cross_avail, h: main } } else { Size { w: main, h: cross_avail } };
+        let main_of = |a: &Answer| if vertical { a.h } else { a.w };
+        let total_spacing = spacing * (n as f64 - 1.0);
+        sizes.clear();
+        sizes.resize(n, Answer::of(0.0, 0.0));
+        flex.clear();
+        shrink.clear();
+        let mut used = total_spacing;
+        let mut percent_fill = false;
+        let mut waiting = false;
+        if vertical || !main_avail.is_finite() {
+            for (i, size) in sizes.iter_mut().enumerate() {
+                let c = self.kid(e, i);
+                if self.flexible(c, vertical) && main_avail.is_finite() {
+                    flex.push(i);
+                    continue;
+                }
+                let pm = self.percent_main(c, vertical, main_avail);
+                if pm.is_finite() {
+                    percent_fill = true;
+                }
+                match self.ask(env, c, proposal(pm)) {
+                    Some(a) => *size = a,
+                    None => {
+                        waiting = true;
+                        continue;
+                    }
+                }
+                if self.kind(c) == NodeKind::Spacer && !self.fixed_spacer(c, vertical) {
+                    flex.push(i);
+                }
+                used += main_of(&*size);
+            }
+            if waiting {
+                return None;
+            }
+        } else {
+            for (i, size) in sizes.iter_mut().enumerate() {
+                let c = self.kid(e, i);
+                if self.flexible(c, false) {
+                    flex.push(i);
+                } else if self.rigid(c) {
+                    let pm = self.percent_main(c, false, main_avail);
+                    if pm.is_finite() {
+                        percent_fill = true;
+                    }
+                    match self.ask(env, c, proposal(pm)) {
+                        Some(a) => {
+                            *size = a;
+                            used += a.w;
+                        }
+                        None => waiting = true,
+                    }
+                } else {
+                    shrink.push(i);
+                }
+            }
+            for &i in shrink.iter() {
+                let c = self.kid(e, i);
+                match self.ask(env, c, proposal(INF)) {
+                    Some(a) => sizes[i] = a,
+                    None => waiting = true,
+                }
+            }
+            if waiting {
+                return None;
+            }
+            let ideal: f64 = shrink.iter().map(|&i| sizes[i].w).sum();
+            let left = (main_avail - used).max(0.0);
+            if ideal <= left {
+                for &i in shrink.iter() {
+                    let c = self.kid(e, i);
+                    match self.ask(env, c, proposal(sizes[i].w)) {
+                        Some(a) => sizes[i] = a,
+                        None => waiting = true,
+                    }
+                }
+                if waiting {
+                    return None;
+                }
+                used += shrink.iter().map(|&i| sizes[i].w).sum::<f64>();
+            } else if shrink.len() == 1 {
+                let i = shrink[0];
+                let c = self.kid(e, i);
+                let a = self.ask(env, c, proposal(sizes[i].w.min(left)))?;
+                sizes[i] = a;
+                used += a.w;
+            } else {
+                let priority = |layout: &Layout, i: usize| layout.shape(layout.kid(e, i)).priority;
+                shrink.sort_by(|&a, &b| {
+                    priority(self, b)
+                        .total_cmp(&priority(self, a))
+                        .then(sizes[a].w.total_cmp(&sizes[b].w))
+                        .then(a.cmp(&b))
+                });
+                let mut remaining = left;
+                let total = shrink.len();
+                let mut count = total;
+                let mut group_end = 0;
+                for position in 0..total {
+                    let i = shrink[position];
+                    let p = priority(self, i);
+                    if position == group_end {
+                        group_end += 1;
+                        while group_end < total && priority(self, shrink[group_end]) == p {
+                            group_end += 1;
+                        }
+                    }
+                    let lower = total - group_end;
+                    let share = if lower > 0 && lower == count - 1 { remaining } else { remaining / count as f64 };
+                    let c = self.kid(e, i);
+                    let a = self.ask(env, c, proposal(sizes[i].w.min(share.max(0.0))))?;
+                    sizes[i] = a;
+                    remaining -= a.w;
+                    used += a.w;
+                    count -= 1;
+                }
+            }
+        }
+        if main_avail.is_finite() {
+            let weight = |layout: &Layout, c: u32| {
+                let g = layout.shape(c).grow;
+                g.max(if layout.kind(c) == NodeKind::Spacer || g == 0.0 { 1.0 } else { 0.0 })
+            };
+            let mut spacers = 0.0;
+            let mut total = 0.0;
+            for &i in flex.iter() {
+                let c = self.kid(e, i);
+                if self.kind(c) == NodeKind::Spacer && vertical {
+                    spacers += main_of(&sizes[i]);
+                }
+                total += weight(self, c);
+            }
+            let mut free = (main_avail - used + spacers).max(0.0);
+            for &i in flex.iter() {
+                if total <= 0.0 {
+                    break;
+                }
+                let c = self.kid(e, i);
+                let w = weight(self, c);
+                let share = free * w / total;
+                let s = self.ask(env, c, proposal(share))?;
+                let m = if self.kind(c) == NodeKind::Spacer { share } else { main_of(&s).max(share) };
+                sizes[i] = if vertical { Answer { h: m, ..s } } else { Answer { w: m, ..s } };
+                free = (free - m).max(0.0);
+                total -= w;
+            }
+            used = total_spacing + sizes.iter().map(main_of).sum::<f64>();
+        }
+        let mut cross = sizes.iter().map(|a| if vertical { a.w } else { a.h }).fold(0.0, f64::max);
+        let content_main = if percent_fill && used < main_avail { main_avail } else { used };
+        let baseline = if vertical { Baseline::None } else { self.shape(e).baseline() };
+        let line = |a: &Answer| match baseline {
+            Baseline::Last => pick(a.last, a.h),
+            _ => pick(a.first, a.h),
+        };
+        let mut ascent = 0.0f64;
+        if baseline != Baseline::None {
+            let mut descent = 0.0f64;
+            for a in sizes.iter() {
+                let b = line(a);
+                ascent = ascent.max(b);
+                descent = descent.max(a.h - b);
+            }
+            cross = cross.max(ascent + descent);
+        }
+        let align = self.shape(e).alignment(if vertical { 0 } else { 1 });
+        let cross_box = if cross_avail.is_finite() { cross_avail } else { cross };
+        let axis = if vertical { 0 } else { 1 };
+        let own_of =
+            |layout: &Layout, c: u32| layout.shape(c).align_self.map_or(align, |a| if axis == 0 { a.0 } else { a.1 });
+        let fills = |layout: &Layout, c: u32, own: Side| {
+            let s = layout.shape(c);
+            own == Side::Stretch
+                || (if vertical { s.max_width } else { s.max_height }) == Some(INF)
+                || layout.kind(c) == NodeKind::Divider
+        };
+        if place {
+            let free = if main_avail.is_finite() { main_avail - used } else { 0.0 };
+            let mut pos = 0.0;
+            let mut gap = spacing;
+            if free > 0.0 && flex.is_empty() {
+                match self.shape(e).justify {
+                    Justify::Start => {}
+                    Justify::End => pos = free,
+                    Justify::Between => {
+                        if n > 1 {
+                            gap += free / (n as f64 - 1.0);
+                        }
+                    }
+                    Justify::Center => pos = free / 2.0,
+                }
+            }
+            for (i, s) in sizes.iter().enumerate() {
+                let c = self.kid(e, i);
+                let own = own_of(self, c);
+                let fill = fills(self, c, own);
+                if vertical {
+                    let w = if fill { cross_box } else { s.w };
+                    let x = offset(own, cross_box - w);
+                    self.put(c, origin.0 + x, origin.1 + pos, w, s.h);
+                    pos += s.h + gap;
+                } else if baseline != Baseline::None && self.shape(c).align_self.is_none() {
+                    self.put(c, origin.0 + pos, origin.1 + ascent - line(s), s.w, s.h);
+                    pos += s.w + gap;
+                } else {
+                    let h = if fill { cross_box } else { s.h };
+                    let y = offset(own, cross_box - h);
+                    self.put(c, origin.0 + pos, origin.1 + y, s.w, h);
+                    pos += s.w + gap;
+                }
+            }
+        }
+        let (first, last) = if vertical {
+            let lead = sizes[..n - 1].iter().map(|a| a.h + spacing).sum::<f64>();
+            (sizes[0].first, lead + sizes[n - 1].last)
+        } else if baseline != Baseline::None {
+            let mut first = f64::NAN;
+            let mut last = f64::NAN;
+            for a in sizes.iter() {
+                let top = ascent - line(a);
+                if !a.first.is_nan() {
+                    first = if first.is_nan() { top + a.first } else { first.min(top + a.first) };
+                }
+                if !a.last.is_nan() {
+                    last = if last.is_nan() { top + a.last } else { last.max(top + a.last) };
+                }
+            }
+            (first, last)
+        } else {
+            let c = self.kid(e, 0);
+            let a = sizes[0];
+            let own = own_of(self, c);
+            let top = if fills(self, c, own) { 0.0 } else { offset(own, cross_box - a.h) };
+            (top + a.first, top + a.last)
+        };
+        Some(if vertical {
+            Answer { w: cross, h: content_main, first, last }
+        } else {
+            Answer { w: content_main, h: cross, first, last }
+        })
+    }
+
+    fn overlay(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
+        let n = self.count(e);
+        let mut sizes = mem::take(&mut self.sizes);
+        sizes.clear();
+        let mut waiting = false;
+        for i in 0..n {
+            let c = self.kid(e, i);
+            match self.ask(env, c, inner) {
+                Some(a) => sizes.push(a),
+                None => {
+                    waiting = true;
+                    sizes.push(Answer::of(0.0, 0.0));
+                }
+            }
+        }
+        if waiting {
+            self.sizes = sizes;
+            return None;
+        }
+        let w = sizes.iter().map(|a| a.w).fold(0.0, f64::max);
+        let h = sizes.iter().map(|a| a.h).fold(0.0, f64::max);
+        let s = self.nodes[e as usize].shape;
+        let (ax, ay) = (s.alignment(0), s.alignment(1));
+        let box_w = if inner.w.is_finite() { inner.w } else { w };
+        let box_h = if inner.h.is_finite() { inner.h } else { h };
+        if place {
+            for (i, a) in sizes.iter().enumerate() {
+                let c = self.kid(e, i);
+                let cs = self.shape(c);
+                let cw = if cs.max_width == Some(INF) { box_w } else { a.w };
+                let ch = if cs.max_height == Some(INF) { box_h } else { a.h };
+                let (sx, sy) = cs.align_self.unwrap_or((ax, ay));
+                self.put(c, origin.0 + offset(sx, inner.w - cw), origin.1 + offset(sy, inner.h - ch), cw, ch);
+            }
+        }
+        let a0 = sizes[0];
+        let top = offset(ay, inner.h - a0.h);
+        self.sizes = sizes;
+        Some(Answer { w, h, first: top + a0.first, last: top + a0.last })
+    }
+
+    fn fits(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
+        let n = self.count(e);
+        let mut choice = n - 1;
+        let mut chosen = Answer::of(0.0, 0.0);
+        for i in 0..n {
+            let c = self.kid(e, i);
+            if i + 1 < n && inner.w.is_finite() {
+                let natural = self.ask(env, c, Size { w: INF, h: INF })?;
+                if natural.w > inner.w + 0.5 {
+                    continue;
+                }
+            }
+            choice = i;
+            chosen = self.ask(env, c, Size { w: inner.w, h: INF })?;
+            break;
+        }
+        let c = self.kid(e, choice);
+        if inner.h.is_finite() {
+            let fill = self.shape(c).max_height == Some(INF)
+                || (self.nodes[e as usize].parent != NONE
+                    && self.kind(self.nodes[e as usize].parent) == NodeKind::Vstack
+                    && self.flexible(c, true));
+            if fill {
+                let a = self.ask(env, c, inner)?;
+                chosen = Answer { w: a.w, h: inner.h, ..a };
+            } else if chosen.h > inner.h {
+                chosen = self.ask(env, c, inner)?;
+            }
+        }
+        if place {
+            let node = &mut self.nodes[e as usize];
+            if node.choice != choice as u32 {
+                node.choice = choice as u32;
+            }
+            for i in 0..n {
+                let k = self.kid(e, i);
+                let lost = i != choice;
+                if self.nodes[k as usize].lost != lost {
+                    self.nodes[k as usize].lost = lost;
+                    self.choices = true;
+                }
+                if lost {
+                    self.put(k, origin.0, origin.1, 0.0, 0.0);
+                } else {
+                    let w = if self.shape(k).max_width == Some(INF) && inner.w.is_finite() {
+                        inner.w
+                    } else {
+                        chosen.w.min(if inner.w.is_finite() { inner.w } else { chosen.w })
+                    };
+                    self.put(k, origin.0, origin.1, w, chosen.h);
+                }
+            }
+        }
+        Some(chosen)
+    }
+
+    fn batch(&mut self, env: &mut Env, e: u32, p: Size) -> Option<Vec<Answer>> {
+        let mut sizes = mem::take(&mut self.sizes);
+        sizes.clear();
+        let mut waiting = false;
+        for i in 0..self.count(e) {
+            let c = self.kid(e, i);
+            match self.ask(env, c, p) {
+                Some(a) => sizes.push(a),
+                None => {
+                    waiting = true;
+                    sizes.push(Answer::of(0.0, 0.0));
+                }
+            }
+        }
+        if waiting {
+            self.sizes = sizes;
+            return None;
+        }
+        Some(sizes)
+    }
+
+    fn list(
+        &mut self,
+        env: &mut Env,
+        e: u32,
+        inner: Size,
+        place: bool,
+        origin: (f64, f64),
+        across: bool,
+    ) -> Option<Answer> {
+        let spacing = self.shape(e).spacing.unwrap_or(0.0);
+        let width = if across { inner.h } else { inner.w };
+        let p = if across { Size { w: INF, h: width } } else { Size { w: width, h: INF } };
+        let sizes = self.batch(env, e, p)?;
+        let mut y = 0.0;
+        let mut most = 0.0f64;
+        for (i, a) in sizes.iter().enumerate() {
+            if i > 0 {
+                y += spacing;
+            }
+            let (main, cross) = if across { (a.w, a.h) } else { (a.h, a.w) };
+            if place {
+                let c = self.kid(e, i);
+                let cross = if width.is_finite() { width } else { cross };
+                if across {
+                    self.put(c, origin.0 + y, origin.1, main, cross);
+                } else {
+                    self.put(c, origin.0, origin.1 + y, cross, main);
+                }
+            }
+            y += main;
+            most = most.max(cross);
+        }
+        let cross = if width.is_finite() { width } else { most };
+        let first = sizes.first().map_or(f64::NAN, |a| a.first);
+        let last = sizes.last().map_or(f64::NAN, |a| y - a.h + a.last);
+        self.sizes = sizes;
+        Some(if across { Answer::of(y, cross) } else { Answer { w: cross, h: y, first, last } })
+    }
+
+    fn grid_list(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
+        let s = self.nodes[e as usize].shape;
+        let spacing = s.spacing.unwrap_or(8.0);
+        let row_spacing = s.row_spacing.unwrap_or(spacing);
+        let mut w =
+            if inner.w.is_finite() { inner.w } else { s.columns as f64 * 80.0 + spacing * (s.columns as f64 - 1.0) };
+        if let Some(fixed) = s.width
+            && fixed.is_finite()
+        {
+            w = w.min((fixed - s.padding.h()).max(0.0));
+        }
+        let mut columns = s.columns as usize;
+        if s.min_cell_width > 0.0 {
+            columns = (((w + spacing) / (s.min_cell_width + spacing)).floor() as i64).clamp(1, 64) as usize;
+        }
+        let cell = ((w - spacing * (columns as f64 - 1.0)) / columns as f64).max(0.0);
+        let p = Size { w: cell, h: if s.cell_height > 0.0 { s.cell_height } else { INF } };
+        let sizes = self.batch(env, e, p)?;
+        let mut y = 0.0;
+        let mut k = 0;
+        while k < sizes.len() {
+            let end = sizes.len().min(k + columns);
+            let h =
+                if s.cell_height > 0.0 { s.cell_height } else { sizes[k..end].iter().map(|a| a.h).fold(0.0, f64::max) };
+            if place {
+                for (j, a) in sizes.iter().enumerate().take(end).skip(k) {
+                    let c = self.kid(e, j);
+                    let cw = if self.shape(c).width.is_none() { cell } else { a.w.min(cell) };
+                    self.put(c, origin.0 + (j - k) as f64 * (cell + spacing), origin.1 + y, cw, a.h);
+                }
+            }
+            y += h + row_spacing;
+            k = end;
+        }
+        self.sizes = sizes;
+        Some(Answer::of(w, (y - row_spacing).max(0.0)))
+    }
+
+    fn grid(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
+        let s = self.nodes[e as usize].shape;
+        let n = s.columns as usize;
+        let spacing = s.spacing.unwrap_or(8.0);
+        let width = if inner.w.is_finite() { inner.w } else { n as f64 * 80.0 };
+        let column = ((width - spacing * (n as f64 - 1.0)) / n as f64).max(0.0);
+        let sizes = self.batch(env, e, Size { w: column, h: INF })?;
+        let mut y = 0.0;
+        let mut k = 0;
+        while k < sizes.len() {
+            let end = sizes.len().min(k + n);
+            let h = sizes[k..end].iter().map(|a| a.h).fold(0.0, f64::max);
+            if place {
+                for j in k..end {
+                    let c = self.kid(e, j);
+                    self.put(c, origin.0 + (j - k) as f64 * (column + spacing), origin.1 + y, column, h);
+                }
+            }
+            y += h + spacing;
+            k = end;
+        }
+        self.sizes = sizes;
+        Some(Answer::of(width, (y - spacing).max(0.0)))
+    }
+
+    fn wrap(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
+        let spacing = self.shape(e).spacing.unwrap_or(6.0);
+        let limit = if inner.w.is_finite() { inner.w } else { f64::MAX };
+        let sizes = self.batch(env, e, Size { w: inner.w, h: INF })?;
+        let (mut x, mut y, mut line, mut most) = (0.0, 0.0, 0.0f64, 0.0f64);
+        for (i, a) in sizes.iter().enumerate() {
+            if x > 0.0 && x + a.w > limit {
+                y += line + spacing;
+                x = 0.0;
+                line = 0.0;
+            }
+            if place {
+                let c = self.kid(e, i);
+                self.put(c, origin.0 + x, origin.1 + y, a.w, a.h);
+            }
+            x += a.w + spacing;
+            line = line.max(a.h);
+            most = most.max(x - spacing);
+        }
+        self.sizes = sizes;
+        Some(Answer::of(most, y + line))
+    }
+
+    fn scroll(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
+        let sizes = self.batch(env, e, Size { w: inner.w, h: INF })?;
+        let mut y = 0.0;
+        let mut w = 0.0f64;
+        for (i, a) in sizes.iter().enumerate() {
+            let c = self.kid(e, i);
+            let s = self.shape(c);
+            let fills = s.max_height == Some(INF) && inner.h.is_finite();
+            let h = if fills { a.h.max(inner.h - y) } else { a.h };
+            if place {
+                let cw = if inner.w.is_finite() {
+                    a.w.max(if s.max_width == Some(INF) { inner.w } else { a.w })
+                } else {
+                    a.w
+                };
+                self.put(c, origin.0, origin.1 + y, cw, h);
+            }
+            y += h;
+            w = w.max(a.w);
+        }
+        self.sizes = sizes;
+        Some(Answer::of(if inner.w.is_finite() { inner.w } else { w }, if inner.h.is_finite() { inner.h } else { y }))
+    }
+
+    fn hscroll(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
+        let sizes = self.batch(env, e, Size { w: INF, h: inner.h })?;
+        let mut x = 0.0;
+        let mut h = 0.0f64;
+        for (i, a) in sizes.iter().enumerate() {
+            let c = self.kid(e, i);
+            let ch = if self.shape(c).max_height == Some(INF) && inner.h.is_finite() { inner.h } else { a.h };
+            if place {
+                self.put(c, origin.0 + x, origin.1, a.w, ch);
+            }
+            x += a.w;
+            h = h.max(ch);
+        }
+        self.sizes = sizes;
+        Some(Answer::of(if inner.w.is_finite() { inner.w } else { x }, if inner.h.is_finite() { inner.h } else { h }))
+    }
+
+    fn pages(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
+        let (mut w, mut h) = (inner.w, inner.h);
+        if !w.is_finite() || !h.is_finite() {
+            let sizes = self.batch(env, e, inner)?;
+            let most_w = sizes.iter().map(|a| a.w).fold(0.0, f64::max);
+            let most_h = sizes.iter().map(|a| a.h).fold(0.0, f64::max);
+            self.sizes = sizes;
+            if !w.is_finite() {
+                w = most_w;
+            }
+            if !h.is_finite() {
+                h = most_h;
+            }
+        }
+        if place {
+            for i in 0..self.count(e) {
+                let c = self.kid(e, i);
+                self.put(c, origin.0 + i as f64 * w, origin.1, w, h);
+            }
+        }
+        Some(Answer::of(w, h))
+    }
+
+    fn report(&mut self, rounded: bool) {
+        let mut moved = mem::take(&mut self.moved);
+        if rounded {
+            moved.clear();
+            if self.root != NONE {
+                moved.push(self.root);
+            }
+        }
+        let stamp = self.stamp;
+        let mut walk = mem::take(&mut self.walk);
+        for &m in &moved {
+            let mut at = self.nodes[m as usize].parent;
+            let mut covered = false;
+            while at != NONE {
+                if self.nodes[at as usize].moved == stamp {
+                    covered = true;
+                    break;
+                }
+                at = self.nodes[at as usize].parent;
+            }
+            if covered {
+                continue;
+            }
+            walk.clear();
+            walk.push(m);
+            while let Some(e) = walk.pop() {
+                self.reframe(e);
+                for i in 0..self.count(e) {
+                    walk.push(self.kid(e, i));
+                }
+            }
+        }
+        self.walk = walk;
+        moved.clear();
+        self.moved = moved;
+        self.framed.sort_unstable();
+        self.framed.dedup();
+    }
+
+    fn reframe(&mut self, e: u32) {
+        let scale = if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 };
+        let round = |v: f64| (v * scale).round() / scale;
+        let parent = self.nodes[e as usize].parent;
+        let (base, corner) = if parent == NONE || self.nodes[parent as usize].kind.is_scroll() {
+            ((0.0, 0.0), (0.0, 0.0))
+        } else {
+            let p = &self.nodes[parent as usize];
+            (p.abs, (round(p.abs.0), round(p.abs.1)))
+        };
+        let n = &mut self.nodes[e as usize];
+        let f = n.frame;
+        let abs = (base.0 + f.x, base.1 + f.y);
+        n.abs = abs;
+        let (x0, y0) = (round(abs.0), round(abs.1));
+        let (x1, y1) = (round(abs.0 + f.width), round(abs.1 + f.height));
+        let shown = Rect { x: x0 - corner.0, y: y0 - corner.1, width: x1 - x0, height: y1 - y0 };
+        if shown != n.shown || n.retext == self.stamp {
+            n.shown = shown;
+            self.framed.push(e);
+        }
+    }
+}

@@ -607,6 +607,7 @@ pub struct LoomTextSize {
     pub width: f64,
     pub height: f64,
     pub baseline: f64,
+    pub last_baseline: f64,
     pub lines: u32,
 }
 

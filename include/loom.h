@@ -535,6 +535,7 @@ typedef struct LoomUpdate {
 typedef struct LoomTextSize {
     double width, height;
     double baseline; // of the first line, from the top
+    double last_baseline; // of the last line, from the top
     uint32_t lines;
 } LoomTextSize;
 

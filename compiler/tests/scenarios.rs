@@ -8,9 +8,13 @@ use std::sync::Arc;
 use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
+use loom_page::drawing::{Content, Look, Text};
 use loom_page::host::{Format, Host};
+use loom_page::items::NO_ITEM;
+use loom_page::layout::TextSize;
+use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, PropValue, Value, json};
+use loom_page::{Document, PropKey, PropValue, Value, json};
 
 const RUN: [&str; 19] = [
     "actions",
@@ -237,6 +241,138 @@ impl Host for Recorder {
     }
 
     fn locale(&mut self) {}
+
+    fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
+        let size = text.runs.first().map_or(16.0, |r| r.font.size);
+        let advance = size / 2.0;
+        let fit = max_width / advance.max(0.001);
+        let most = if fit.is_finite() && fit < 1e9 { (fit.floor() as usize).max(1) } else { usize::MAX };
+        let content: String = text.runs.iter().map(|r| &*r.text).collect();
+        let mut lines = lines(&content, most);
+        if text.max_lines > 0 && lines.len() > text.max_lines as usize {
+            lines.truncate(text.max_lines as usize);
+        }
+        let height = lines.len() as f64 * size * 1.2;
+        TextSize {
+            width: lines.iter().max().copied().unwrap_or(0) as f64 * advance,
+            height,
+            baseline: size,
+            last_baseline: height - size * 1.2 + size,
+            lines: lines.len() as u32,
+        }
+    }
+
+    fn measure(&mut self, look: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
+        matches!(look.content, Content::Image { .. }).then_some((20.0, 20.0))
+    }
+}
+
+fn lines(text: &str, most: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line: isize = -1;
+        for word in paragraph.split(' ') {
+            let mut w = word.chars().count();
+            if line >= 0 && line as usize + 1 + w <= most {
+                line += 1 + w as isize;
+                continue;
+            }
+            if line >= 0 {
+                out.push(line as usize);
+            }
+            while w > most {
+                out.push(most);
+                w -= most;
+            }
+            line = w as isize;
+        }
+        out.push(line.max(0) as usize);
+    }
+    out
+}
+
+fn theme() -> Theme {
+    let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
+    let mut theme = Theme::default();
+    theme.fonts.insert("body".into(), NamedFont { font: body, line_height: 0.0 });
+    theme
+}
+
+fn number(v: f64) -> String {
+    if v == v.round() {
+        return format!("{}", v as i64);
+    }
+    let s = format!("{v:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn frames(view: &View) -> String {
+    let (items, document) = (view.items(), view.document());
+    let layout = view.layout().unwrap();
+    let transparent = |i: u32| items.is_row(i) || document.nodes[items.node(i) as usize].kind.is_transparent();
+    let hidden =
+        |i: u32| !items.is_row(i) && items.value_of(document, i, PropKey::Hidden).is_some_and(|v| v.is_truthy());
+    let mut lines = Vec::new();
+    let mut stack = vec![(items.root(), 0)];
+    while let Some((item, depth)) = stack.pop() {
+        let mut line = "  ".repeat(depth);
+        let node = &document.nodes[items.node(item) as usize];
+        if items.is_row(item) {
+            line.push_str("row");
+        } else {
+            line.push_str(&format!("{} {}", items.node(item), node.kind.name()));
+        }
+        if !items.key(item).is_null() {
+            line.push_str(&format!(" key {}", value(items.key(item))));
+        }
+        if !transparent(item) && !hidden(item) {
+            let f = layout.exact_frame(item);
+            let (mut x, mut y) = (f.x, f.y);
+            let mut at = items.parent(item);
+            while at != NO_ITEM {
+                if !transparent(at) || at == items.root() {
+                    let p = layout.exact_frame(at);
+                    x += p.x;
+                    y += p.y;
+                }
+                at = items.parent(at);
+            }
+            line.push_str(&format!(": {} {} {} {}", number(x), number(y), number(f.width), number(f.height)));
+        }
+        lines.push(line);
+        stack.extend(items.children(item).iter().rev().map(|&c| (c, depth + 1)));
+    }
+    lines.join("\n")
+}
+
+fn frame(line: &str) -> Option<(&str, [f64; 4])> {
+    let (name, numbers) = line.split_once(": ")?;
+    let mut out = [0.0; 4];
+    let mut parts = numbers.split(' ');
+    for v in &mut out {
+        *v = parts.next()?.parse().ok()?;
+    }
+    Some((name, out))
+}
+
+struct Parents(Vec<(usize, [f64; 2], [f64; 2])>);
+
+impl Parents {
+    fn close(&mut self, swift: &str, engine: &str) -> bool {
+        let (Some((a, s)), Some((b, e))) = (frame(swift), frame(engine)) else { return swift == engine };
+        let depth = a.len() - a.trim_start().len();
+        while self.0.last().is_some_and(|p| p.0 >= depth) {
+            self.0.pop();
+        }
+        let (ps, pe) = self.0.last().map_or(([0.0; 2], [0.0; 2]), |p| (p.1, p.2));
+        self.0.push((depth, [s[0], s[1]], [e[0], e[1]]));
+        let near = |x: f64, y: f64| (x - y).abs() <= 1.0 + 1e-9;
+        a == b
+            && near(s[0] - ps[0], e[0] - pe[0])
+            && near(s[1] - ps[1], e[1] - pe[1])
+            && near(s[2], e[2])
+            && near(s[3], e[3])
+    }
 }
 
 struct Run {
@@ -310,6 +446,7 @@ impl Run {
                 self.view.set(slot, step.value.clone());
             }
             "tap" => assert!(self.view.tap(&step.name), "nothing to tap: {}", step.line),
+            "size" => self.view.resize(step.name.parse().unwrap(), step.value.as_double().unwrap(), 1.0),
             "deliver" => {
                 let found = self.calls.borrow().subscriptions.iter().rev().find(|s| s.0 == step.name).map(|s| s.1);
                 let subscription = found.unwrap_or_else(|| panic!("no source: {}", step.line));
@@ -338,6 +475,7 @@ struct Report {
     last: Vec<Value>,
     tree: String,
     out: Vec<String>,
+    frames: bool,
 }
 
 fn tree(view: &View) -> String {
@@ -399,7 +537,7 @@ impl Report {
         if animation > 0.0 {
             self.out.push(format!("animation {}", value(&Value::Double(animation))));
         }
-        let now = tree(view);
+        let now = if self.frames { frames(view) } else { tree(view) };
         if now != self.tree {
             self.out.extend(now.lines().map(String::from));
             self.tree = now;
@@ -414,7 +552,7 @@ fn scenarios_give_swift_answers() {
     for name in RUN {
         let script = script(&root().join(format!("tests/runtime/{name}.scenario")));
         let mut run = Run::load(&script, &libraries);
-        let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new() };
+        let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: false };
         run.update(START);
         report.record(&mut run, "load");
         for step in script.setup.iter().chain(&script.measured) {
@@ -497,4 +635,83 @@ fn handlers_run_in_a_small_stack() {
         .join()
         .unwrap();
     assert!(count.is_some_and(|c| c > 9), "{count:?}");
+}
+
+#[test]
+fn layout_gives_swift_frames() {
+    let libraries = libraries();
+    let mut failures = Vec::new();
+    for path in scenarios("tests/layout") {
+        let name = path.file_stem().unwrap().to_str().unwrap().to_string();
+        let script = script(&path);
+        let mut run = Run::load(&script, &libraries);
+        run.view.set_theme(theme());
+        let mut steps = script.setup.iter().chain(&script.measured).peekable();
+        if let Some(first) = steps.next_if(|s| s.verb == "size") {
+            run.play(first);
+        }
+        let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: true };
+        run.update(START);
+        report.record(&mut run, "load");
+        for step in steps {
+            run.play(step);
+            report.record(&mut run, &step.line);
+        }
+        let answers = fs::read_to_string(root().join(format!("tests/layout/answers/{name}.txt"))).unwrap();
+        let swift = sections(answers.lines().filter(|l| compared(l)));
+        let engine = sections(report.out.iter().map(String::as_str));
+        let mut found = String::new();
+        let (mut swift_tree, mut engine_tree): (&[&str], &[&str]) = (&[], &[]);
+        for i in 0..swift.len().max(engine.len()) {
+            let (Some(s), Some(e)) = (swift.get(i), engine.get(i)) else {
+                failures.push(format!("{name}: Swift has {} steps, the engine {}", swift.len(), engine.len()));
+                break;
+            };
+            if s.0 != e.0 {
+                failures.push(format!("{name} {}: the engine has {:?}", s.0.join(" / "), e.0.join(" / ")));
+                continue;
+            }
+            swift_tree = s.1.as_deref().unwrap_or(swift_tree);
+            engine_tree = e.1.as_deref().unwrap_or(engine_tree);
+            let mut parents = Parents(Vec::new());
+            for k in 0..swift_tree.len().max(engine_tree.len()) {
+                let (a, b) = (swift_tree.get(k).copied().unwrap_or(""), engine_tree.get(k).copied().unwrap_or(""));
+                if !parents.close(a, b) {
+                    found.push_str(&format!("{}\n- {a}\n+ {b}\n", s.0[0]));
+                }
+            }
+        }
+        let path = root().join(format!("tests/layout/differences/{name}.txt"));
+        if std::env::var_os("LOOM_LAYOUT_WRITE").is_some() {
+            if found.is_empty() {
+                _ = fs::remove_file(&path);
+            } else {
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(&path, &found).unwrap();
+            }
+        }
+        let known = fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+        if found != known {
+            failures.push(format!("{name}: the differences from Swift aren't those in {}:\n{found}", path.display()));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+type Section<'a> = (Vec<&'a str>, Option<Vec<&'a str>>);
+
+fn sections<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<Section<'a>> {
+    let mut out: Vec<Section<'a>> = Vec::new();
+    for line in lines {
+        if line.starts_with("-- ") {
+            out.push((vec![line], None));
+        } else if let Some(last) = out.last_mut() {
+            match &mut last.1 {
+                Some(tree) => tree.push(line),
+                None if line.starts_with(|c: char| c.is_ascii_digit()) => last.1 = Some(vec![line]),
+                None => last.0.push(line),
+            }
+        }
+    }
+    out
 }

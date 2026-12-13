@@ -2,11 +2,13 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::items::{ADDED, CHILDREN, Items, NO_ITEM};
+use crate::layout::Layout;
 use crate::look::{Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
 use crate::path::{self, Shape};
 use crate::{Document, NodeKind, PropKey, PropValue, Record, Value};
 
 pub const CHANGE_ADDED: u32 = 1;
+pub const CHANGE_FRAME: u32 = 2;
 pub const CHANGE_STYLE: u32 = 4;
 pub const CHANGE_CONTENT: u32 = 8;
 pub const CHANGE_CHILDREN: u32 = 32;
@@ -312,6 +314,7 @@ struct Slot {
     position: u32,
     kids: u64,
     replaced: bool,
+    version: u64,
 }
 
 #[derive(Default)]
@@ -322,6 +325,8 @@ pub struct Drawing {
     changes: Vec<(u32, u32)>,
     removed: Vec<u64>,
     restructured: bool,
+    structure: bool,
+    refreshed: Vec<u32>,
     stamp: u64,
     layouts: u64,
     walk: Vec<u32>,
@@ -884,9 +889,31 @@ impl Drawing {
         self.restructured
     }
 
+    pub fn structure(&self) -> bool {
+        self.structure
+    }
+
+    pub fn refreshed(&self) -> &[u32] {
+        &self.refreshed
+    }
+
+    pub fn look_of(&self, item: u32) -> Option<&Look> {
+        self.slots.get(item as usize).and_then(|s| s.look.as_ref())
+    }
+
+    pub fn version(&self, item: u32) -> u64 {
+        self.slots.get(item as usize).map_or(0, |s| s.version)
+    }
+
     pub fn update(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
+        self.prepare(document, items, theme, everything);
+        self.finish(items, None);
+    }
+
+    pub fn prepare(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
         self.changes.clear();
         self.removed.clear();
+        self.refreshed.clear();
         self.restructured = false;
         self.stamp += 1;
         let root = items.root();
@@ -919,8 +946,12 @@ impl Drawing {
                 self.depths = depths;
             }
         }
-        if structure {
-            self.rebuild(items);
+        self.structure = structure;
+    }
+
+    pub fn finish(&mut self, items: &Items, layout: Option<&Layout>) {
+        if self.structure || layout.is_some_and(Layout::choices_changed) {
+            self.rebuild(items, layout);
         }
         for i in mem::take(&mut self.touched) {
             let slot = &mut self.slots[i as usize];
@@ -930,7 +961,29 @@ impl Drawing {
             }
             slot.pending = 0;
         }
+        if let Some(layout) = layout {
+            for &item in layout.framed() {
+                if let Some(slot) = self.slots.get(item as usize)
+                    && slot.look.is_some()
+                    && slot.shown == Some(slot.id)
+                {
+                    self.changes.push((slot.position, CHANGE_FRAME));
+                }
+            }
+        }
         self.changes.sort_unstable();
+        let mut kept = 0;
+        for k in 0..self.changes.len() {
+            let (at, what) = self.changes[k];
+            if kept > 0 && self.changes[kept - 1].0 == at {
+                let merged = self.changes[kept - 1].1 | what;
+                self.changes[kept - 1].1 = if merged & CHANGE_ADDED != 0 { CHANGE_ADDED } else { merged };
+            } else {
+                self.changes[kept] = (at, what);
+                kept += 1;
+            }
+        }
+        self.changes.truncate(kept);
     }
 
     fn refresh(
@@ -980,6 +1033,7 @@ impl Drawing {
                 slot.id = items.id(i);
                 slot.live = true;
                 slot.pending = CHANGE_ADDED;
+                slot.version += 1;
                 slot.look = look.map(|mut l| {
                     if let Content::Text(t) = &mut l.content {
                         self.layouts += 1;
@@ -1001,6 +1055,9 @@ impl Drawing {
                                 self.layouts
                             };
                         }
+                        if old.kind != new.kind || old.content != new.content {
+                            slot.version += 1;
+                        }
                         if old.kind != new.kind {
                             slot.replaced = true;
                             *structure = true;
@@ -1018,6 +1075,7 @@ impl Drawing {
                     }
                     (old, new) => {
                         *structure |= old.is_some() != new.is_some();
+                        slot.version += 1;
                         *old = new;
                     }
                 }
@@ -1026,6 +1084,7 @@ impl Drawing {
             slot.context = context;
             slot.stamp = stamp;
             self.touched.push(i);
+            self.refreshed.push(i);
             if all || context_changed {
                 walk.extend(items.children(i).iter().rev());
             }
@@ -1033,7 +1092,7 @@ impl Drawing {
         self.walk = walk;
     }
 
-    fn rebuild(&mut self, items: &Items) {
+    fn rebuild(&mut self, items: &Items, layout: Option<&Layout>) {
         self.restructured = true;
         let old = mem::take(&mut self.order);
         let stamp = self.stamp;
@@ -1049,7 +1108,7 @@ impl Drawing {
                 continue;
             }
             let slot = &mut self.slots[item as usize];
-            if slot.hidden {
+            if slot.hidden || layout.is_some_and(|l| !l.shown(item)) {
                 continue;
             }
             let mut inner = parent;

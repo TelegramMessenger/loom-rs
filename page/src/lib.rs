@@ -12,6 +12,7 @@ mod handlers;
 pub mod host;
 pub mod items;
 pub mod json;
+pub mod layout;
 mod library;
 pub mod limits;
 pub mod look;

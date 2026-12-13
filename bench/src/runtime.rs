@@ -10,7 +10,9 @@ use std::time::Instant;
 use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, compile};
+use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
+use loom_page::layout::TextSize;
 use loom_page::view::{Logic, View};
 use loom_page::{Value, json};
 
@@ -89,6 +91,14 @@ impl Host for App {
     }
 
     fn locale(&mut self) {}
+
+    fn measure_text(&mut self, _: &Text, _: f64) -> TextSize {
+        TextSize::default()
+    }
+
+    fn measure(&mut self, _: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
+        None
+    }
 }
 
 struct Run {
