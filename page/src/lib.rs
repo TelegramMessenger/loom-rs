@@ -10,6 +10,7 @@ pub mod drawing;
 mod expr;
 pub mod file;
 mod handlers;
+mod hash;
 mod heights;
 pub mod host;
 pub mod items;

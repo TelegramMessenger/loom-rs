@@ -1,7 +1,7 @@
-use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
 
+use crate::hash::{self, Map};
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
 use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
@@ -1013,7 +1013,7 @@ impl Items {
         let old = mem::take(&mut self.owned[o]);
         let mut to = vec![NONE; old.keys.len()];
         {
-            let mut head: HashMap<&Value, u32> = HashMap::with_capacity(keys.len());
+            let mut head: Map<&Value, u32> = hash::map(keys.len());
             let mut next = vec![NONE; keys.len()];
             for j in (0..keys.len()).rev() {
                 if let Some(h) = head.insert(&keys[j], j as u32) {
@@ -1469,8 +1469,8 @@ impl Items {
         next.clear();
         let mut structural = list.len() != current.len();
         let mut in_order = true;
-        let mut first: HashMap<Value, u32> = HashMap::new();
-        let mut duplicates: HashMap<Value, Vec<u32>> = HashMap::new();
+        let mut first: Map<Value, u32> = hash::map(0);
+        let mut duplicates: Map<Value, Vec<u32>> = hash::map(0);
         self.prefix(cx, at);
         let start = self.fill.len();
         self.matched.clear();

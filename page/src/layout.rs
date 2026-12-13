@@ -1476,32 +1476,30 @@ impl Layout {
     }
 
     fn intern(&mut self, template: u32, shape: &Shape) -> u32 {
-        let at = if *shape == self.shapes[0] {
+        let recent = self.recent_shapes.get(template as usize).copied().unwrap_or(NONE);
+        let at = if recent != NONE && self.shape_uses[recent as usize] > 0 && self.shapes[recent as usize] == *shape {
+            recent
+        } else if *shape == self.shapes[0] {
             0
         } else {
-            let recent = self.recent_shapes.get(template as usize).copied().unwrap_or(NONE);
-            if recent != NONE && self.shape_uses[recent as usize] > 0 && self.shapes[recent as usize] == *shape {
-                recent
-            } else {
-                let at = match self.free_shapes.pop() {
-                    Some(at) => {
-                        self.shapes[at as usize] = *shape;
-                        at
-                    }
-                    None => {
-                        self.shapes.push(*shape);
-                        self.shape_uses.push(0);
-                        (self.shapes.len() - 1) as u32
-                    }
-                };
-                if template != NONE {
-                    if self.recent_shapes.len() <= template as usize {
-                        self.recent_shapes.resize(template as usize + 1, NONE);
-                    }
-                    self.recent_shapes[template as usize] = at;
+            let at = match self.free_shapes.pop() {
+                Some(at) => {
+                    self.shapes[at as usize] = *shape;
+                    at
                 }
-                at
+                None => {
+                    self.shapes.push(*shape);
+                    self.shape_uses.push(0);
+                    (self.shapes.len() - 1) as u32
+                }
+            };
+            if template != NONE {
+                if self.recent_shapes.len() <= template as usize {
+                    self.recent_shapes.resize(template as usize + 1, NONE);
+                }
+                self.recent_shapes[template as usize] = at;
             }
+            at
         };
         self.shape_uses[at as usize] += 1;
         at
