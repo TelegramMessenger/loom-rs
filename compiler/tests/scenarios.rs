@@ -12,7 +12,7 @@ use loom_page::host::{Format, Host};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Value, json};
 
-const RUN: [&str; 18] = [
+const RUN: [&str; 19] = [
     "actions",
     "await",
     "call",
@@ -25,6 +25,7 @@ const RUN: [&str; 18] = [
     "cycle",
     "emit",
     "dateparts",
+    "text",
     "limit",
     "locals",
     "shapes",

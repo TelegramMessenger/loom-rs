@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use crate::host::{DateStyle, Format, Host};
+use crate::unicode;
 use crate::{Record, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +15,9 @@ enum Standard {
     Duration,
     TzOffset,
     DateParts,
+    Digits,
+    Integer,
+    WithoutEmoji,
 }
 
 impl Standard {
@@ -28,6 +32,9 @@ impl Standard {
             "format.duration" => Standard::Duration,
             "time.tzOffset" => Standard::TzOffset,
             "time.dateParts" => Standard::DateParts,
+            "text.digits" => Standard::Digits,
+            "text.number" => Standard::Integer,
+            "text.withoutEmoji" => Standard::WithoutEmoji,
             _ => return None,
         })
     }
@@ -182,6 +189,26 @@ fn call(standard: Standard, args: &[Value], app: &mut dyn Host) -> Value {
             let shift = if utc { 0 } else { offset(app, Value::Double(at)) };
             parts(at, shift)
         }
+        Standard::Digits => {
+            let text = typed(first);
+            Value::string(&unicode::digits(&text).map(|d| char::from(b'0' + d)).collect::<String>())
+        }
+        Standard::Integer => {
+            let text = typed(first);
+            let mut digits = unicode::digits(&text).peekable();
+            if digits.peek().is_none() {
+                return Value::Null;
+            }
+            digits.try_fold(0i64, |n, d| n.checked_mul(10)?.checked_add(i64::from(d))).map_or(Value::Null, Value::Int)
+        }
+        Standard::WithoutEmoji => Value::string(&unicode::without_emoji(&typed(first))),
+    }
+}
+
+fn typed(v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => String::new(),
+        Some(v) => v.text(),
     }
 }
 

@@ -143,6 +143,16 @@ fn formats_reach_the_app_checked() {
 }
 
 #[test]
+fn text_reads_digits_in_every_script() {
+    let (view, _) = view(
+        "import text\nVStack {\n    Text(text.digits(\"\u{661}\u{662}\u{663}45\"))\n    \
+         Text(\"\\(text.number(\"\u{FF17}\u{FF10}\"))\")\n    Text(\"\\(text.number(\"9223372036854775807\"))\")\n    \
+         Text(\"\\(text.number(\"9223372036854775808\"))\")\n    Text(text.withoutEmoji(\"a \u{1FAE9}\"))\n}",
+    );
+    assert_eq!(texts(&view), ["12345", "70", "9223372036854775807", "", "a "]);
+}
+
+#[test]
 fn the_old_formatters_name_their_replacements() {
     let libraries = Libraries::standard();
     let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
