@@ -429,11 +429,11 @@ pub unsafe extern "C" fn loom_view_pointer(
         return fail("no pointer, or no place for the result");
     }
     let p = unsafe { pointer.read_unaligned() };
-    let numbers = [p.position.x, p.position.y, p.wheel.x, p.wheel.y, p.time];
+    let numbers = [p.position.x, p.position.y, p.wheel.x, p.wheel.y, p.amount, p.time];
     if numbers.iter().any(|n| !n.is_finite()) {
-        return fail("a pointer's position, wheel or time is not a number");
+        return fail("a pointer's position, wheel, amount or time is not a number");
     }
-    if p.action > LOOM_POINTER_CANCEL || p.phase > LOOM_PHASE_CANCELLED {
+    if p.action > LOOM_POINTER_ROTATE || p.phase > LOOM_PHASE_CANCELLED {
         return fail("no such pointer action or phase");
     }
     let mut handle = match unsafe { handle(view) } {

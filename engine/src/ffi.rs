@@ -788,6 +788,8 @@ pub const LOOM_POINTER_UP: LoomPointerAction = 2;
 pub const LOOM_POINTER_WHEEL: LoomPointerAction = 3;
 pub const LOOM_POINTER_LEAVE: LoomPointerAction = 4;
 pub const LOOM_POINTER_CANCEL: LoomPointerAction = 5;
+pub const LOOM_POINTER_MAGNIFY: LoomPointerAction = 6;
+pub const LOOM_POINTER_ROTATE: LoomPointerAction = 7;
 
 pub type LoomPhase = u32;
 pub const LOOM_PHASE_NONE: LoomPhase = 0;
@@ -820,6 +822,7 @@ pub struct LoomPointer {
     pub phase: LoomPhase,
     pub momentum: bool,
     pub precise: bool,
+    pub amount: f64,
     pub time: f64,
 }
 

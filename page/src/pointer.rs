@@ -14,6 +14,8 @@ pub const UP: u32 = 2;
 pub const WHEEL: u32 = 3;
 pub const LEAVE: u32 = 4;
 pub const CANCEL: u32 = 5;
+pub const MAGNIFY: u32 = 6;
+pub const ROTATE: u32 = 7;
 
 pub const MOUSE: u32 = 0;
 pub const TOUCH: u32 = 1;
@@ -62,6 +64,7 @@ pub struct Pointer {
     pub phase: u32,
     pub momentum: bool,
     pub precise: bool,
+    pub amount: f64,
     pub time: f64,
 }
 
@@ -318,6 +321,15 @@ fn handles(scene: &Scene, item: u32, key: PropKey) -> bool {
     !disabled(scene, item) && action(scene, item, key).is_some()
 }
 
+fn control(scene: &Scene, item: u32, scroll_only: bool) -> bool {
+    match kind(scene, item) {
+        Some(Kind::Scroll) => true,
+        _ if scroll_only => false,
+        Some(Kind::Field) => true,
+        _ => interactive(scene, item) || action(scene, item, PropKey::OnPress).is_some(),
+    }
+}
+
 fn cursor_named(name: &str) -> u32 {
     match name {
         "pointingHand" | "pointer" => CURSOR_HAND,
@@ -385,6 +397,8 @@ pub struct Pointing {
     cursor: u32,
     tooltip: Option<(u64, Rc<str>)>,
     unhandled: Option<Rc<str>>,
+    pinch: Option<Option<Target>>,
+    turn: Option<Option<Target>>,
 }
 
 impl Pointing {
@@ -453,6 +467,44 @@ impl Pointing {
         self.hits.iter().copied().find(|h| test(h))
     }
 
+    fn handler(&self, scene: &Scene, key: PropKey, scroll_only: bool) -> Option<Hit> {
+        let h = self.first(|h| handles(scene, h.item, key))?;
+        if !flag(scene, h.item, PropKey::YieldsToControls) {
+            return Some(h);
+        }
+        let end = scene.drawing.entries()[h.entry as usize].end;
+        let within = |o: &Hit| o.entry >= h.entry && o.entry < end;
+        let top = self.first(|o| within(o) || control(scene, o.item, scroll_only))?;
+        within(&top).then_some(h)
+    }
+
+    fn gesture(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
+        let key = if p.action == MAGNIFY { PropKey::OnMagnify } else { PropKey::OnRotate };
+        let ended = p.phase == PHASE_ENDED || p.phase == PHASE_CANCELLED;
+        let latched = if p.action == MAGNIFY { self.pinch } else { self.turn };
+        let target = match latched {
+            Some(t) if ended || p.phase != PHASE_BEGAN => t,
+            _ if ended => None,
+            _ => self.handler(scene, key, false).map(|h| Target { item: h.item, id: h.id }),
+        };
+        let latched = (!ended).then_some(target);
+        if p.action == MAGNIFY {
+            self.pinch = latched;
+        } else {
+            self.turn = latched;
+        }
+        let Some(t) = target.filter(|&t| live(scene, t)) else { return };
+        let Some(a) = action(scene, t.item, key) else { return };
+        let (x, y) = match self.hit_of(t) {
+            Some(h) => (h.x, h.y),
+            None => self.finder.place(scene, t.item).map_or((0.0, 0.0), |c| (p.x - c[0].0, p.y - c[0].1)),
+        };
+        let args =
+            vec![number(p.amount), Value::Bool(ended), number(x), number(y), Value::Bool(p.phase == PHASE_CANCELLED)];
+        runs.push(Run { action: a, item: t.item, args, scope: None });
+        result.flags |= USED;
+    }
+
     fn hit_of(&self, t: Target) -> Option<Hit> {
         self.hits.iter().copied().find(|h| h.item == t.item && h.id == t.id)
     }
@@ -513,6 +565,7 @@ impl Pointing {
                 }
                 self.hover(scene, runs);
             }
+            MAGNIFY | ROTATE => self.gesture(scene, p, runs, &mut result),
             CANCEL => {
                 self.cancel(scene, runs);
                 self.hover(scene, runs);
@@ -618,8 +671,8 @@ impl Pointing {
         }
         let link = self.link_at(scene);
         let tap = if link.is_some() { None } else { self.first(|h| interactive(scene, h.item)) };
-        let on_press = self.first(|h| handles(scene, h.item, PropKey::OnPress));
-        let drag = self.first(|h| handles(scene, h.item, PropKey::OnDrag));
+        let on_press = self.handler(scene, PropKey::OnPress, false);
+        let drag = self.handler(scene, PropKey::OnDrag, false);
         let target = |h: Hit| Target { item: h.item, id: h.id };
         let mut press = Press {
             pointer: p.id,
@@ -935,6 +988,6 @@ impl Pointing {
     }
 
     fn scroll_handler(&self, scene: &Scene) -> Option<Target> {
-        self.first(|h| handles(scene, h.item, PropKey::OnScroll)).map(|h| Target { item: h.item, id: h.id })
+        self.handler(scene, PropKey::OnScroll, true).map(|h| Target { item: h.item, id: h.id })
     }
 }

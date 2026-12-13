@@ -119,11 +119,11 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
-| `onTap`, `onDoubleTap`, `onLongPress`, `onPress`, `onHover`, `onMenu`, `onDrag`, `onScroll`, `onChange`, `onFocus`, `onLink` | Stage 2 | |
+| `onTap`, `onDoubleTap`, `onLongPress`, `onPress`, `onHover`, `onMenu`, `onDrag`, `onScroll`, `onMagnify`, `onRotate`, `onChange`, `onFocus`, `onLink` | Stage 2 | |
 | `tapPoint`, `menuPoint` | Stage 2 | Made from `onTap` and `onMenu` blocks that read `x` and `y`. |
 | `disabled`, `takesFocus`, `tapOnPress`, `yieldsToControls`, `swallowsScroll`, `blocksPaging` | Stage 2 | |
 | `hoverColor`, `pressColor`, `pressOpacity`, `pressScale`, `hoverImage`, `pressImage`, `hoverTint`, `pressTint`, `cursor`, `tooltip` | Stage 2 | |
-| `onSwipe`, `onMagnify`, `onRotate`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds` | Later | |
+| `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds` | Later | |
 | `hitThrough`, `aboveNatives`, `belowNatives` | Later | They depend on how each app puts its own controls in a page. |
 | `onLook` | Left out | Pointer lock, for games. |
 

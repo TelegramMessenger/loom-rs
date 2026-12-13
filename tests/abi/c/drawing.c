@@ -311,7 +311,7 @@ static const char* const POINTER =
     "state on = false\n"
     "VStack {\n"
     "    Rect().frame(width: 100, height: 40).id(\"button\").cursor(\"pointingHand\").tooltip(\"Tap\")\n"
-    "        .onTap { emit(\"tapped\", x) }\n"
+    "        .onTap { emit(\"tapped\", x) }.onMagnify { emit(\"pinched\", magnification) }\n"
     "    Toggle(isOn: $on).id(\"toggle\").onChange { emit(\"toggled\", on) }\n"
     "    HStack { Text(\"r\") }.id(\"row\").reveal(trailing: [[\"id\": \"archive\", \"title\": \"Archive\"]]) {\n"
     "        emit(\"swiped\", action)\n"
@@ -369,6 +369,19 @@ int loom_abi_pointer(void) {
     CHECK(event != NULL && event->kind == LOOM_EVENT_NAMED && same(event->name, "tapped"));
     CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_INT && event->arguments[0].as.integer == 50);
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    pointer.action = LOOM_POINTER_MAGNIFY;
+    pointer.phase = LOOM_PHASE_BEGAN;
+    pointer.amount = 0.25;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && (result.flags & LOOM_POINTER_USED));
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && same(event->name, "pinched") && event->arguments[0].as.number == 0.25);
+    pointer.phase = LOOM_PHASE_ENDED;
+    pointer.amount = 0;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && same(event->name, "pinched") && loom_view_next_event(view) == NULL);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    pointer.phase = LOOM_PHASE_NONE;
     pointer.action = LOOM_POINTER_LEAVE;
     CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == 0);
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);

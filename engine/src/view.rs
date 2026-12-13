@@ -505,6 +505,7 @@ impl Handle {
             phase: p.phase,
             momentum: p.momentum,
             precise: p.precise,
+            amount: p.amount,
             time: p.time,
         };
         let r = self.view.pointer(&p);

@@ -8,8 +8,8 @@ use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::pointer::{
-    CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MOUSE, MOVE, PHASE_BEGAN, PHASE_CHANGED, PHASE_ENDED, Pointer,
-    PointerResult, RIGHT, SHIFT, UP, USED, WHEEL,
+    CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CANCELLED, PHASE_CHANGED,
+    PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, UP, USED, WHEEL,
 };
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, Value};
@@ -621,4 +621,62 @@ VStack(alignment: .leading) {
         }
     }
     assert_eq!(sent, Some(vec![Value::string("https://c.d")]));
+}
+
+#[test]
+fn a_pinch_and_a_turn_go_to_the_view_under_them_until_they_end() {
+    let mut page = Page::open(
+        r#"state zoom = 1.0
+state angle = 0.0
+state ends = 0
+state cancels = 0
+VStack {
+    Rect().frame(width: 200, height: 100).id("photo")
+        .onMagnify { zoom = zoom * (1 + magnification); if ended { ends = ends + 1 }; if cancelled { cancels = cancels + 1 } }
+        .onRotate { angle = angle + degrees }
+    Rect().frame(width: 200, height: 100).id("other")
+}"#,
+    );
+    let photo = page.center("photo");
+    let other = page.center("other");
+    let gesture = |page: &mut Page, action, at: (f64, f64), amount, phase| {
+        let p = Pointer { action, x: at.0, y: at.1, amount, phase, ..Pointer::default() };
+        let r = page.view.pointer(&p);
+        page.update();
+        r
+    };
+    assert_eq!(gesture(&mut page, MAGNIFY, photo, 0.5, PHASE_BEGAN).flags & USED, USED);
+    gesture(&mut page, MAGNIFY, other, 1.0, PHASE_CHANGED);
+    gesture(&mut page, MAGNIFY, other, 0.0, PHASE_ENDED);
+    assert_eq!((page.get("zoom"), page.int("ends")), (Value::Double(3.0), 1));
+    assert_eq!(gesture(&mut page, MAGNIFY, other, 0.5, PHASE_BEGAN).flags & USED, 0);
+    gesture(&mut page, MAGNIFY, other, 0.0, PHASE_ENDED);
+    gesture(&mut page, MAGNIFY, photo, 0.0, PHASE_CANCELLED);
+    assert_eq!((page.get("zoom"), page.int("ends"), page.int("cancels")), (Value::Double(3.0), 1, 0));
+    gesture(&mut page, ROTATE, photo, 15.0, PHASE_BEGAN);
+    gesture(&mut page, ROTATE, photo, -5.0, PHASE_CHANGED);
+    assert_eq!(page.get("angle"), Value::Double(10.0));
+}
+
+#[test]
+fn a_handler_that_yields_to_controls_steps_aside_for_one_above_it() {
+    let mut page = Page::open(
+        r#"state dragged = 0
+state taps = 0
+ZStack {
+    Rect().frame(width: 300, height: 300).onDrag { dragged = dragged + 1 }.yieldsToControls()
+    Rect().frame(width: 60, height: 40).id("button").onTap { taps = taps + 1 }
+}
+"#,
+    );
+    let button = page.center("button");
+    page.send(DOWN, LEFT, button);
+    page.send(MOVE, LEFT, (button.0 + 40.0, button.1));
+    page.send(UP, LEFT, (button.0 + 40.0, button.1));
+    assert_eq!(page.int("dragged"), 0);
+    let open = (button.0 + 100.0, button.1 + 100.0);
+    page.send(DOWN, LEFT, open);
+    page.send(MOVE, LEFT, (open.0 + 40.0, open.1));
+    page.send(UP, LEFT, (open.0 + 40.0, open.1));
+    assert!(page.int("dragged") > 0);
 }

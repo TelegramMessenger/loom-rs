@@ -758,7 +758,9 @@ enum {
     LOOM_POINTER_UP,
     LOOM_POINTER_WHEEL,
     LOOM_POINTER_LEAVE, // the view
-    LOOM_POINTER_CANCEL // the app took it, such as to scroll
+    LOOM_POINTER_CANCEL, // the app took it, such as to scroll
+    LOOM_POINTER_MAGNIFY, // a pinch, by `amount`, with its `phase`
+    LOOM_POINTER_ROTATE // a turn, by `amount`, with its `phase`
 };
 
 typedef uint32_t LoomPointerKind;
@@ -779,9 +781,11 @@ typedef struct LoomPointer {
     uint32_t clicks; // 2 for a double click
     LoomPoint position;
     LoomPoint wheel; // how far it would scroll: in points when `precise`, else in lines
-    LoomPhase phase; // of a wheel on a touchpad; none for a mouse wheel
+    LoomPhase phase; // of a wheel on a touchpad, a pinch or a turn; none for a mouse wheel
     bool momentum; // the wheel coasting on after the fingers left
     bool precise; // a touchpad
+    // Since the last: of a pinch, the change in scale, 0.1 for 10% larger; of a turn, degrees, counterclockwise.
+    double amount;
     double time;
 } LoomPointer;
 
