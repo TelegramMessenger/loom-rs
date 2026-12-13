@@ -1,0 +1,48 @@
+-- load
+-   32 hstack: 0 471.2 400 46.4
++   32 hstack: 0 471 400 48
+-- load
+-     29 vstack: 48 471.2 80 46.4
++     29 vstack: 48 471 80 48
+-- set align "leading"
+-   32 hstack: 0 471.2 400 46.4
++   32 hstack: 0 471 400 48
+-- set align "leading"
+-     29 vstack: 48 471.2 80 46.4
++     29 vstack: 48 471 80 48
+-- set align "trailing"
+-   32 hstack: 0 471.2 400 46.4
++   32 hstack: 0 471 400 48
+-- set align "trailing"
+-     29 vstack: 48 471.2 80 46.4
++     29 vstack: 48 471 80 48
+-- set align "stretch"
+-   32 hstack: 0 471.2 400 46.4
++   32 hstack: 0 471 400 48
+-- set align "stretch"
+-     29 vstack: 48 471.2 80 46.4
++     29 vstack: 48 471 80 48
+-- set justify "start"
+-   32 hstack: 0 471.2 400 46.4
++   32 hstack: 0 471 400 48
+-- set justify "start"
+-     29 vstack: 48 471.2 80 46.4
++     29 vstack: 48 471 80 48
+-- set justify "end"
+-   32 hstack: 0 471.2 400 46.4
++   32 hstack: 0 471 400 48
+-- set justify "end"
+-     29 vstack: 48 471.2 80 46.4
++     29 vstack: 48 471 80 48
+-- set justify "spaceBetween"
+-   32 hstack: 0 471.2 400 46.4
++   32 hstack: 0 471 400 48
+-- set justify "spaceBetween"
+-     29 vstack: 48 471.2 80 46.4
++     29 vstack: 48 471 80 48
+-- size 250 800
+-   32 hstack: 0 471.2 250 46.4
++   32 hstack: 0 471 250 48
+-- size 250 800
+-     29 vstack: 48 471.2 80 46.4
++     29 vstack: 48 471 80 48

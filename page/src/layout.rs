@@ -537,6 +537,22 @@ impl Shape {
     }
 }
 
+fn measured(kind: NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Text
+            | NodeKind::Image
+            | NodeKind::Media
+            | NodeKind::Toggle
+            | NodeKind::Spinner
+            | NodeKind::Slider
+            | NodeKind::Progress
+            | NodeKind::Segments
+            | NodeKind::TextField
+            | NodeKind::SearchField
+    )
+}
+
 fn shape_of(document: &Document, items: &Items, item: u32) -> Shape {
     let mut shape = Shape::default();
     if items.is_row(item) {
@@ -720,6 +736,7 @@ pub struct Layout {
     regions: Vec<Region>,
     measured: Vec<(u32, u64, f64)>,
     region_rows: Vec<u64>,
+    rescaled: bool,
     windows: Vec<Window>,
     inserted: Vec<(u32, u64, u64)>,
     remark: Vec<u32>,
@@ -763,6 +780,7 @@ impl Default for Layout {
             regions: Vec::new(),
             measured: Vec::new(),
             region_rows: Vec::new(),
+            rescaled: false,
             windows: Vec::new(),
             inserted: Vec::new(),
             remark: Vec::new(),
@@ -801,6 +819,7 @@ impl Layout {
 
     pub fn resize(&mut self, width: f64, height: f64, scale: f64) -> bool {
         let changed = !self.active || self.width != width || self.height != height || self.scale != scale;
+        self.rescaled |= self.scale != scale;
         self.width = width;
         self.height = height;
         self.scale = scale;
@@ -910,6 +929,7 @@ impl Layout {
         if !self.active {
             return;
         }
+        let everything = everything || mem::take(&mut self.rescaled);
         self.stamp += 1;
         self.dirty.clear();
         self.saved.clear();
@@ -1394,6 +1414,7 @@ impl Layout {
                 },
                 None => r,
             };
+            let f = self.on_pixels(f);
             let n = &mut self.nodes[c as usize];
             let resized = !n.placed || n.laid.w != f.width || n.laid.h != f.height;
             let changed = n.frame != f || !n.placed;
@@ -1459,7 +1480,32 @@ impl Layout {
             a.first += m.top;
             a.last += m.top;
         }
+        let measured = self.count(e) == 0 && measured(self.kind(e));
+        a.w = self.pixel(a.w, measured);
+        a.h = self.pixel(a.h, measured);
         Some(a)
+    }
+
+    fn pixel(&self, v: f64, up: bool) -> f64 {
+        if !v.is_finite() || v == INF {
+            return v;
+        }
+        let scale = if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 };
+        if up { (v * scale - 1e-6).ceil() / scale } else { (v * scale).round() / scale }
+    }
+
+    fn on_pixels(&self, r: Rect) -> Rect {
+        let scale = if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 };
+        let edges = |at: f64, size: f64| -> (f64, f64) {
+            if !at.is_finite() || !size.is_finite() {
+                return (at, size);
+            }
+            let (from, to) = ((at * scale).round(), ((at + size) * scale).round());
+            (from / scale, ((to - from) / scale).max(0.0))
+        };
+        let (x, width) = edges(r.x, r.width);
+        let (y, height) = edges(r.y, r.height);
+        Rect { x, y, width, height }
     }
 
     fn size_in(
@@ -3402,12 +3448,12 @@ impl Layout {
 
     fn reframe(&mut self, e: u32) {
         let scale = if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 };
-        let round = |v: f64| (v * scale).round() / scale;
+        let round = |v: f64| (v * scale).round();
         let parent = self.nodes[e as usize].parent;
         let (base, corner) = if parent == NONE {
             ((0.0, 0.0), (0.0, 0.0))
         } else if self.nodes[parent as usize].kind.is_scroll() {
-            ((0.0, 0.0), (0.0, self.lifted(e)))
+            ((0.0, 0.0), (0.0, self.lifted(e) * scale))
         } else {
             let p = &self.nodes[parent as usize];
             (p.abs, (round(p.abs.0), round(p.abs.1)))
@@ -3418,7 +3464,12 @@ impl Layout {
         n.abs = abs;
         let (x0, y0) = (round(abs.0), round(abs.1));
         let (x1, y1) = (round(abs.0 + f.width), round(abs.1 + f.height));
-        let shown = Rect { x: x0 - corner.0, y: y0 - corner.1, width: x1 - x0, height: y1 - y0 };
+        let shown = Rect {
+            x: (x0 - corner.0) / scale,
+            y: (y0 - corner.1) / scale,
+            width: (x1 - x0) / scale,
+            height: (y1 - y0) / scale,
+        };
         if shown != n.shown || n.retext == self.stamp {
             n.shown = shown;
             self.framed.push(e);

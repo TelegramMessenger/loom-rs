@@ -1,0 +1,30 @@
+-- load
+-   9 hstack: 120 417.6 160 57.6
++   9 hstack: 120 419 160 58
+-- load
+-   13 hstack: 120 483.2 160 19.2
++   13 hstack: 120 485 160 20
+-- load
+-   17 vstack: 160 510.4 80 40
++   17 vstack: 160 513 80 40
+-- set width 300.0
+-   17 vstack: 160 434.6 80 40
++   17 vstack: 160 436 80 40
+-- set width 60.0
+-   9 hstack: 170 284.8 60 403.2
++   9 hstack: 170 286 60 404
+-- set width 60.0
+-   13 hstack: 170 696 60 57.6
++   13 hstack: 170 698 60 58
+-- set width 60.0
+-   17 vstack: 160 761.6 80 40
++   17 vstack: 160 764 80 40
+-- set second "a much longer second label than the first"
+-   13 hstack: 170 1310.4 60 57.6
++   13 hstack: 170 1312 60 58
+-- set second "a much longer second label than the first"
+-   17 vstack: 160 1376 80 40
++   17 vstack: 160 1378 80 40
+-- set width 1000.0
+-   17 vstack: 160 434.6 80 40
++   17 vstack: 160 436 80 40

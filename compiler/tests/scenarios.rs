@@ -1739,6 +1739,50 @@ fn text_item(view: &View, text: &str) -> Option<u32> {
 }
 
 #[test]
+fn sizes_never_depend_on_where_an_item_is() {
+    let source = r#"title "Sizes"
+state chats = []
+ScrollView {
+    List(spacing: 3) {
+        for c in chats key c.id {
+            VStack(spacing: 1.5) {
+                Text("row \(c.n)").padding(3)
+                Text("under \(c.n)").font(size: 13.3)
+            }
+        }
+    }
+}
+"#;
+    let (mut view, _, _) = long_view_with(source);
+    view.resize(400.0, 600.0, 1.25);
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, rows_of(0..12));
+    view.update(START);
+    let sizes = |view: &View| -> Vec<(u32, f64, f64)> {
+        let layout = view.layout().unwrap();
+        (0..12)
+            .flat_map(|n| [format!("row {n}"), format!("under {n}")])
+            .map(|t| {
+                let item = text_item(view, &t).unwrap();
+                let row = view.items().parent(item);
+                let (f, r) = (layout.frame(item), layout.frame(row));
+                (item, f.height, r.height)
+            })
+            .collect()
+    };
+    let before = sizes(&view);
+    let whole = |v: f64| ((v * 1.25) - (v * 1.25).round()).abs() < 1e-9;
+    assert!(before.iter().all(|s| whole(s.1) && whole(s.2)), "{before:?}");
+    view.set(chats, Value::list((0..12).rev().map(|n| row(1, n)).collect()));
+    view.update(START + 1.0);
+    let after = sizes(&view);
+    let heights = |s: &[(u32, f64, f64)]| s.iter().map(|s| (s.1, s.2)).collect::<Vec<_>>();
+    assert_eq!(heights(&before), heights(&after));
+    let changes = view.drawing().unwrap().changes().len();
+    assert!(changes <= 48, "{changes} changes");
+}
+
+#[test]
 fn scrolling_to_a_row_lands_on_it() {
     let source = r#"import scroll
 title "Rows"

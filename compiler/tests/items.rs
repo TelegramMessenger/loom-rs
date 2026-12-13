@@ -528,7 +528,14 @@ fn same_frames(
         let (a, b) = (kept_layout.exact_frame(k.item), made_layout.exact_frame(m.item));
         let mut shown = made_layout.frame(m.item);
         shown.y -= kept_layout.lifted(k.item);
-        if a != b || kept_layout.frame(k.item) != shown {
+        let seen = kept_layout.frame(k.item);
+        let near = |x: f64, y: f64| (x - y).abs() < 1e-9;
+        if a != b
+            || seen.x != shown.x
+            || !near(seen.y, shown.y)
+            || seen.width != shown.width
+            || seen.height != shown.height
+        {
             return Err(format!("item {at} is at {a:?}, laid out again at {b:?}"));
         }
         let (a, b) = (kept_layout.text_width(k.item), made_layout.text_width(m.item));
