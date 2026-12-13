@@ -2,6 +2,8 @@
 
 use core::ffi::{c_char, c_void};
 
+use loom_page::curve::Shape;
+
 pub const LOOM_INTERFACE: u32 = 1;
 
 pub type LoomId = u64;
@@ -124,6 +126,31 @@ pub const LOOM_CURVE_HOLD: LoomCurveKind = 3;
 pub struct LoomCurve {
     pub kind: LoomCurveKind,
     pub values: [f64; 4],
+}
+
+impl From<Shape> for LoomCurve {
+    fn from(shape: Shape) -> LoomCurve {
+        match shape {
+            Shape::Linear => LoomCurve { kind: LOOM_CURVE_LINEAR, values: [0.0; 4] },
+            Shape::Bezier(x1, y1, x2, y2) => LoomCurve { kind: LOOM_CURVE_BEZIER, values: [x1, y1, x2, y2] },
+            Shape::Spring { mass, stiffness, damping, length } => {
+                LoomCurve { kind: LOOM_CURVE_SPRING, values: [mass, stiffness, damping, length] }
+            }
+            Shape::Hold => LoomCurve { kind: LOOM_CURVE_HOLD, values: [0.0; 4] },
+        }
+    }
+}
+
+impl From<LoomCurve> for Shape {
+    fn from(curve: LoomCurve) -> Shape {
+        let [a, b, c, d] = curve.values;
+        match curve.kind {
+            LOOM_CURVE_BEZIER => Shape::Bezier(a, b, c, d),
+            LOOM_CURVE_SPRING => Shape::Spring { mass: a, stiffness: b, damping: c, length: d },
+            LOOM_CURVE_HOLD => Shape::Hold,
+            _ => Shape::Linear,
+        }
+    }
 }
 
 #[repr(C)]

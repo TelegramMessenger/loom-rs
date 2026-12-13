@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
+use loom_page::curve::Curve;
 use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Motion, TextSize};
@@ -382,15 +383,8 @@ fn empty_update() -> LoomUpdate {
     }
 }
 
-fn settling(mass: f64, stiffness: f64, damping: f64) -> f64 {
-    let natural = (stiffness / mass).sqrt();
-    let ratio = damping / (2.0 * (stiffness * mass).sqrt());
-    let decay = if ratio < 1.0 { ratio * natural } else { natural * (ratio - (ratio * ratio - 1.0).sqrt()) };
-    1000f64.ln() / decay
-}
-
 fn glide(motion: Motion) -> (f64, LoomCurve) {
-    let spring = || LoomCurve { kind: LOOM_CURVE_SPRING, values: [3.0, 1000.0, 500.0, settling(3.0, 1000.0, 500.0)] };
+    let spring = || LoomCurve::from(Curve::spring(3.0, 1000.0, 500.0).shape);
     match motion {
         Motion::Jump => (0.0, LoomCurve { kind: LOOM_CURVE_LINEAR, values: [0.0; 4] }),
         Motion::Ease => (0.35, LoomCurve { kind: LOOM_CURVE_BEZIER, values: [0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0] }),

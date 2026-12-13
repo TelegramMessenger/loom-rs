@@ -142,6 +142,9 @@ typedef struct LoomAnimation {
     size_t key_count;
 } LoomAnimation;
 
+// How far along a curve is, from 0 to 1, at `x` of the way from one key to the next. A spring may pass 1 on its way.
+double loom_curve_at(const LoomCurve* curve, double x);
+
 // -------------------------------------------------------------------------------------------------------------------
 // What an item looks like.
 // -------------------------------------------------------------------------------------------------------------------

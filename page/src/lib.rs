@@ -3,6 +3,7 @@
 mod awaits;
 mod builtins;
 mod color;
+pub mod curve;
 pub mod date;
 mod document;
 pub mod drawing;

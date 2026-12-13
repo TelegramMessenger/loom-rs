@@ -12,6 +12,7 @@ use core::ptr;
 use std::cell::RefCell;
 
 use ffi::*;
+use loom_page::curve::Shape;
 use loom_page::look::{Font, NamedFont, Theme};
 use page::Page;
 use view::{Guard, Handle, Shell};
@@ -531,6 +532,14 @@ pub unsafe extern "C" fn loom_view_find(view: *mut LoomView, name: LoomString) -
         Ok(handle) => handle.find(name),
         Err(_) => 0,
     }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn loom_curve_at(curve: *const LoomCurve, x: f64) -> f64 {
+    if curve.is_null() {
+        return Shape::Linear.at(x);
+    }
+    Shape::from(unsafe { curve.read_unaligned() }).at(x)
 }
 
 #[unsafe(no_mangle)]
