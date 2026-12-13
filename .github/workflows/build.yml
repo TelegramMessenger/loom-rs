@@ -15,6 +15,7 @@ permissions:
 jobs:
   lint:
     name: Format and lint
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -24,6 +25,7 @@ jobs:
 
   windows-and-mac:
     name: ${{ matrix.name }}
+    if: ${{ !github.event.repository.private }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -86,6 +88,7 @@ jobs:
 
   linux:
     name: TDesktop, Linux x64
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     container: rockylinux:8
     env:
