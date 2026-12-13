@@ -83,8 +83,8 @@ struct LoomField {
 };
 
 // -------------------------------------------------------------------------------------------------------------------
-// Animations. One per item and property at most. Until it starts the first key shows, and once it ends the item's own
-// value does.
+// Animations. One per item, property and component at most, so two of one property play separate components. Until
+// one starts its first key shows, and once it ends the item's own value does.
 // -------------------------------------------------------------------------------------------------------------------
 
 typedef uint32_t LoomProperty;
@@ -134,6 +134,7 @@ typedef struct LoomKeyFrame {
 typedef struct LoomAnimation {
     uint64_t id;
     LoomProperty property;
+    uint8_t components; // bit k set plays value[k] of every key; the others are left to the rest
     bool reverses; // every second time plays backwards
     double start;
     double duration; // of one time

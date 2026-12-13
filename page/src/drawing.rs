@@ -1641,6 +1641,7 @@ impl Drawing {
         }
         let mut stack = vec![Open { end: u32::MAX, out: NO_ITEM, id: 0, last: 0 }];
         let emit = |open: &mut Open, out: &mut Vec<Entry>, placed: &mut Vec<bool>, slots: &mut Vec<Slot>| {
+            let mut back: Vec<u64> = Vec::new();
             loop {
                 let from = index.partition_point(|x| (x.0, x.1) < (open.id, open.last));
                 let Some(&(_, _, b)) = index[from..]
@@ -1648,8 +1649,15 @@ impl Drawing {
                     .take_while(|x| (x.0, x.1) == (open.id, open.last))
                     .find(|x| !placed[x.2 as usize])
                 else {
-                    return;
+                    match back.pop() {
+                        Some(last) => {
+                            open.last = last;
+                            continue;
+                        }
+                        None => return,
+                    }
                 };
+                back.push(open.last);
                 placed[b as usize] = true;
                 let block = &self.leaving[b as usize];
                 let start = out.len() as u32;

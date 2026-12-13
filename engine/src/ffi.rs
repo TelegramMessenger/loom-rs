@@ -166,6 +166,7 @@ pub struct LoomKeyFrame {
 pub struct LoomAnimation {
     pub id: u64,
     pub property: LoomProperty,
+    pub components: u8,
     pub reverses: bool,
     pub start: f64,
     pub duration: f64,

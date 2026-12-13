@@ -945,30 +945,32 @@ fn engine_keyframes(name: &str, track: &Track, frame: [f64; 4], now: f64, out: &
             _ => "linear".to_string(),
         })
         .collect();
-    let varies = |c: usize| keys.iter().any(|k| k.value[c] != keys[0].value[c]);
     let rgba = |v: [f64; 4]| format!("rgba({} {} {} {})", number(v[1]), number(v[2]), number(v[3]), number(v[0]));
-    let lines: Vec<(&str, Vec<String>)> = match track.property {
-        motion::OPACITY => vec![("opacity", keys.iter().map(|k| number(k.value[0])).collect())],
-        motion::SCALE => vec![("scale", keys.iter().map(|k| number(k.value[0])).collect())],
-        motion::ROTATION => vec![("rotation", keys.iter().map(|k| number(k.value[0].to_radians())).collect())],
-        motion::OFFSET => [("x", 0), ("y", 1)]
-            .into_iter()
-            .filter(|&(_, c)| varies(c))
-            .map(|(t, c)| (t, keys.iter().map(|k| number(k.value[c])).collect()))
-            .collect(),
-        motion::FRAME => [("width", 2), ("height", 3)]
-            .into_iter()
-            .filter(|&(_, c)| varies(c))
-            .map(|(t, c)| (t, keys.iter().map(|k| number(k.value[c] + frame[c])).collect()))
-            .collect(),
-        motion::BACKGROUND => vec![("background", keys.iter().map(|k| rgba(k.value)).collect())],
-        p => vec![("property", vec![p.to_string()])],
+    let (name_of, values): (&str, Vec<String>) = match (track.property, track.components) {
+        (motion::BACKGROUND, _) => ("background", keys.iter().map(|k| rgba(k.value)).collect()),
+        (motion::ROTATION, _) => ("rotation", keys.iter().map(|k| number(k.value[0].to_radians())).collect()),
+        (property, mask) => {
+            let c = mask.trailing_zeros() as usize;
+            let name = match (property, mask) {
+                (motion::OPACITY, _) => "opacity",
+                (motion::SCALE, 0b11) => "scale",
+                (motion::SCALE, 0b1) => "scaleX",
+                (motion::SCALE, _) => "scaleY",
+                (motion::OFFSET, 0b1) => "x",
+                (motion::OFFSET, _) => "y",
+                (motion::FRAME, 0b100) => "width",
+                (motion::FRAME, _) => "height",
+                _ => "property",
+            };
+            let base = if property == motion::FRAME { frame[c] } else { 0.0 };
+            (name, keys.iter().map(|k| number(k.value[c] + base)).collect())
+        }
     };
     let times = if track.times.is_infinite() { "inf".to_string() } else { number(track.times) };
     let reverses = if track.reverses { " reverses" } else { "" };
     let delay = track.start - now;
     let after = if delay > 0.0 { format!(" after {}", number(delay)) } else { String::new() };
-    for (name_of, values) in lines {
+    {
         out.push(format!(
             "#{name} keyframes {name_of} [{}]{at} curves [{}] {}{after} times {times}{reverses}",
             values.join(", "),

@@ -78,6 +78,7 @@ fn animate(stored: &mut Stored, runs: &[Running], tracks: &[Track]) {
         stored.animations.push(LoomAnimation {
             id: r.id,
             property: r.property,
+            components: r.components,
             reverses: false,
             start: r.start,
             duration: r.curve.duration,
@@ -91,6 +92,7 @@ fn animate(stored: &mut Stored, runs: &[Running], tracks: &[Track]) {
         stored.animations.push(LoomAnimation {
             id: t.id,
             property: t.property,
+            components: t.components,
             reverses: t.reverses,
             start: t.start,
             duration: t.duration,

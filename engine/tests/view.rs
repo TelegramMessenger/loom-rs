@@ -684,18 +684,34 @@ fn leaving_items_stay_until_their_exit_ends() {
     }
 }
 
-const SWAPS: &str = "title \"Swaps\"\nstate count = 1\nstate shakes = 0\n\
+const SWAPS: &str = "title \"Swaps\"\nstate count = 1\nstate shakes = 0\nstate lifted = 0\n\
 on bump() { count = count + 1 }\non shake() { shakes = shakes + 1 }\n\
-VStack {\n    Text(\"\\(count)\").contentTransition(\"push\").id(\"count\")\n\
+on lift() { withAnimation(0.3) { lifted = 10 } }\n\
+VStack {\n    Text(\"\\(count)\").contentTransition(\"push\").keyframes(y: [0, -4, 0], duration: 1, repeat: true)\
+.id(\"count\")\n\
     Rect().frame(width: 40, height: 40).keyframes(scale: [1, 1.2, 1], opacity: [1, 0.5], duration: 0.4, \
-repeat: 2, autoreverse: true, restart: shakes).id(\"shake\")\n}\n";
+repeat: 2, autoreverse: true, restart: shakes).id(\"shake\")\n\
+    Rect().frame(width: 40, height: 40).keyframes(x: [0, 10], y: [0, -5, 0], xCurve: \"easeIn\", duration: 1)\
+.id(\"pair\")\n\
+    Rect().frame(width: 40, height: 40).offset(y: lifted).keyframes(x: [0, 10, 0], duration: 1, repeat: true)\
+.id(\"drift\")\n}\n";
+
+fn components(animations: &[LoomAnimation], property: LoomProperty) -> Vec<u8> {
+    let mut out: Vec<u8> = animations.iter().filter(|a| a.property == property).map(|a| a.components).collect();
+    out.sort_unstable();
+    out
+}
+
+unsafe extern "C" fn line(_: *mut c_void, _: *const LoomText, size: *mut LoomTextSize) {
+    unsafe { *size = LoomTextSize { width: 20.0, height: 16.0, baseline: 12.0, last_baseline: 12.0, lines: 1 } };
+}
 
 #[test]
 fn key_frames_and_changed_texts_play() {
     let mut page = ptr::null_mut();
     assert_eq!(unsafe { loom_page_compile(text(SWAPS), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
     let woken = Cell::new(0);
-    let app = app(&woken, &[]);
+    let app = LoomApp { measure_text: Some(line), ..app(&woken, &[]) };
     let mut view = ptr::null_mut();
     unsafe {
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
@@ -716,6 +732,18 @@ fn key_frames_and_changed_texts_play() {
         assert_eq!(scales, [(0.0, 1.0), (0.5, 1.2), (1.0, 1.0)]);
         let opacity = played.iter().find(|a| a.property == LOOM_PROPERTY_OPACITY).unwrap();
         assert_eq!(keys(opacity).iter().map(|k| k.value[0]).collect::<Vec<_>>(), [1.0, 0.5]);
+        assert_eq!(scale.components, 0b11);
+        let pair = animations(find(first, loom_view_find(view, text("pair"))).unwrap());
+        assert_eq!(components(pair, LOOM_PROPERTY_OFFSET), [0b1, 0b10], "x and y play apart");
+        let x = pair.iter().find(|a| a.components == 0b1).unwrap();
+        let y = pair.iter().find(|a| a.components == 0b10).unwrap();
+        assert_eq!(keys(x).iter().map(|k| k.value[0]).collect::<Vec<_>>(), [0.0, 10.0]);
+        assert_eq!(keys(x)[0].curve.kind, LOOM_CURVE_BEZIER, "on its own curve");
+        assert_eq!(
+            keys(y).iter().map(|k| (k.at, k.value[1])).collect::<Vec<_>>(),
+            [(0.0, 0.0), (0.5, -5.0), (1.0, 0.0)]
+        );
+        assert_eq!(keys(y)[0].curve.kind, LOOM_CURVE_LINEAR);
 
         let still = update(view, 1.5);
         assert!(
@@ -726,14 +754,31 @@ fn key_frames_and_changed_texts_play() {
         let again = update(view, 3.0);
         assert!(animations(find(again, shake).unwrap()).iter().all(|a| a.start == 3.0), "a new record restarts");
 
+        let drift = loom_view_find(view, text("drift"));
+        assert_eq!(loom_view_send(view, text("lift"), ptr::null(), 0), LOOM_OK);
+        let lifted = animations(find(update(view, 3.5), drift).unwrap());
+        assert_eq!(components(lifted, LOOM_PROPERTY_OFFSET), [0b1, 0b10], "the lift moves y while x key frames play");
+        let lift = lifted.iter().find(|a| a.components == 0b10).unwrap();
+        assert_eq!((lift.start, lift.duration, keys(lift)[0].value[1], keys(lift)[1].value[1]), (3.5, 0.3, 0.0, 10.0));
+
         let count = loom_view_find(view, text("count"));
+        let bob = |list: &[LoomAnimation]| {
+            let found: Vec<(u8, f64, f64)> = list
+                .iter()
+                .filter(|a| a.property == LOOM_PROPERTY_OFFSET)
+                .map(|a| (a.components, a.start, a.times))
+                .collect();
+            assert_eq!(found, [(0b10, 1.0, f64::INFINITY)], "the bob plays on");
+        };
         let place = corners(view, 3.0, count);
         assert_eq!(loom_view_send(view, text("bump"), ptr::null(), 0), LOOM_OK);
         let bumped = update(view, 4.0);
         let new = find(bumped, count).expect("the text keeps its item");
-        let [push] = animations(new) else { panic!("one animation") };
+        bob(animations(new));
+        let push = animations(new).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT).expect("it pushes in");
         let [from, to] = keys(push) else { panic!("two keys") };
         let height = place[2].1 - place[0].1;
+        assert_eq!(height, 16.0);
         assert_eq!((push.property, push.duration), (LOOM_PROPERTY_SHIFT, 0.22));
         assert_eq!((from.value[1], to.value[1]), (-height, 0.0));
         let old: Vec<&LoomItem> = core::slice::from_raw_parts(bumped.items, bumped.item_count)
@@ -741,7 +786,8 @@ fn key_frames_and_changed_texts_play() {
             .filter(|i| i.flags & LOOM_IS_LEAVING != 0)
             .collect();
         let [old] = old[..] else { panic!("the old text leaves") };
-        let [out] = animations(old) else { panic!("one animation") };
+        bob(animations(old));
+        let out = animations(old).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT).expect("it pushes out");
         let [from, to] = keys(out) else { panic!("two keys") };
         assert_eq!((out.property, from.value[1], to.value[1]), (LOOM_PROPERTY_SHIFT, 0.0, height));
         assert_eq!(corners(view, 4.0, old.id), place, "it stays where it was");
@@ -752,6 +798,24 @@ fn key_frames_and_changed_texts_play() {
         assert!(animations(held).iter().any(|a| a.property == LOOM_PROPERTY_SHIFT), "it keeps its exit");
         let gone = update(view, 4.3);
         assert_eq!(removed(gone), [old]);
+
+        assert_eq!(loom_view_send(view, text("bump"), ptr::null(), 0), LOOM_OK);
+        update(view, 5.0);
+        assert_eq!(loom_view_send(view, text("bump"), ptr::null(), 0), LOOM_OK);
+        let twice = update(view, 5.11);
+        let leaving = core::slice::from_raw_parts(twice.items, twice.item_count);
+        assert_eq!(leaving.iter().filter(|i| i.flags & LOOM_IS_LEAVING != 0).count(), 2, "both old texts leave");
+        let [old] = core::slice::from_raw_parts(twice.items, twice.item_count)
+            .iter()
+            .filter(|i| i.flags & LOOM_IS_LEAVING != 0)
+            .filter(|i| animations(i).iter().any(|a| a.property == LOOM_PROPERTY_SHIFT && a.start == 5.11))
+            .collect::<Vec<_>>()[..]
+        else {
+            panic!("the text that was coming in leaves")
+        };
+        let out = animations(old).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT && a.start == 5.11).unwrap();
+        let from = keys(out)[0].value[1];
+        assert!(-height < from && from < 0.0, "it leaves from where it was coming in: {from}");
         loom_view_free(view);
     }
 }

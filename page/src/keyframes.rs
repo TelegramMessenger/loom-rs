@@ -8,20 +8,21 @@ pub const FOREGROUND: u32 = 11;
 pub const STROKE: u32 = 16;
 
 const MOST: usize = 128;
-const NUMBERS: [(&str, u32, usize); 13] = [
-    ("opacity", OPACITY, 0),
-    ("scale", SCALE, 2),
-    ("rotation", ROTATION, 0),
-    ("x", OFFSET, 0),
-    ("y", OFFSET, 1),
-    ("width", FRAME, 2),
-    ("height", FRAME, 3),
-    ("scaleX", SCALE, 0),
-    ("scaleY", SCALE, 1),
-    ("shadowOpacity", SHADOW, 0),
-    ("blur", BLUR, 0),
-    ("strokeStart", STROKE, 0),
-    ("strokeEnd", STROKE, 1),
+pub const ALL: u8 = 0b1111;
+const NUMBERS: [(&str, u32, u8); 13] = [
+    ("opacity", OPACITY, 0b1),
+    ("scale", SCALE, 0b11),
+    ("rotation", ROTATION, 0b1),
+    ("x", OFFSET, 0b1),
+    ("y", OFFSET, 0b10),
+    ("width", FRAME, 0b100),
+    ("height", FRAME, 0b1000),
+    ("scaleX", SCALE, 0b1),
+    ("scaleY", SCALE, 0b10),
+    ("shadowOpacity", SHADOW, 0b1),
+    ("blur", BLUR, 0b1),
+    ("strokeStart", STROKE, 0b1),
+    ("strokeEnd", STROKE, 0b10),
 ];
 const COLORS: [(&str, &str, u32); 2] = [("background", "", BACKGROUND), ("foreground", "color", FOREGROUND)];
 
@@ -38,6 +39,7 @@ pub struct Track {
     pub item: u32,
     pub owner: u64,
     pub property: u32,
+    pub components: u8,
     pub start: f64,
     pub duration: f64,
     pub times: f64,
@@ -75,16 +77,6 @@ fn sample(keys: &[Key], x: f64) -> [f64; 4] {
     std::array::from_fn(|c| a.value[c] + (b.value[c] - a.value[c]) * progress)
 }
 
-pub struct Own {
-    pub opacity: f64,
-    pub offset: (f64, f64),
-    pub scale: (f64, f64),
-    pub rotation: f64,
-    pub shadow: [f64; 4],
-    pub blur: f64,
-    pub frame: Rect,
-}
-
 pub struct Timing {
     pub duration: f64,
     pub times: f64,
@@ -94,27 +86,15 @@ pub struct Timing {
 
 pub struct Planned {
     pub property: u32,
+    pub components: u8,
     pub keys: Vec<Key>,
 }
 
 struct Line {
     name: &'static str,
     property: u32,
-    component: usize,
+    components: u8,
     values: Vec<[f64; 4]>,
-}
-
-fn base(property: u32, own: &Own) -> [f64; 4] {
-    match property {
-        OPACITY => [own.opacity, 0.0, 0.0, 0.0],
-        SCALE => [own.scale.0, own.scale.1, 0.0, 0.0],
-        ROTATION => [own.rotation, 0.0, 0.0, 0.0],
-        OFFSET => [own.offset.0, own.offset.1, 0.0, 0.0],
-        SHADOW => own.shadow,
-        BLUR => [own.blur, 0.0, 0.0, 0.0],
-        STROKE => [0.0, 1.0, 0.0, 0.0],
-        _ => [0.0; 4],
-    }
 }
 
 fn color(c: u32) -> [f64; 4] {
@@ -125,9 +105,9 @@ fn curve_of(value: Option<&Value>) -> Option<Shape> {
     value.and_then(timing)
 }
 
-pub fn plan(record: &Record, theme: &Theme, own: &Own) -> Option<(Timing, Vec<Planned>)> {
+pub fn plan(record: &Record, theme: &Theme, frame: Rect) -> Option<(Timing, Vec<Planned>)> {
     let mut lines: Vec<Line> = Vec::new();
-    for (name, property, component) in NUMBERS {
+    for (name, property, components) in NUMBERS {
         let Some(list) = record.get(name).and_then(Value::as_list) else { continue };
         let numbers: Vec<f64> = list.iter().take(MOST).filter_map(Value::as_double).collect();
         if numbers.len() < 2 {
@@ -137,16 +117,16 @@ pub fn plan(record: &Record, theme: &Theme, own: &Own) -> Option<(Timing, Vec<Pl
             .iter()
             .map(|&v| {
                 let v = match name {
-                    "width" => v - own.frame.width,
-                    "height" => v - own.frame.height,
+                    "width" => v - frame.width,
+                    "height" => v - frame.height,
                     "blur" => v.max(0.0),
                     "strokeStart" | "strokeEnd" => v.clamp(0.0, 1.0),
                     _ => v,
                 };
-                if component == 2 && property == SCALE { [v, v, 0.0, 0.0] } else { [v; 4] }
+                std::array::from_fn(|k| if components & 1 << k != 0 { v } else { 0.0 })
             })
             .collect();
-        lines.push(Line { name, property, component, values });
+        lines.push(Line { name, property, components, values });
     }
     for (name, alias, property) in COLORS {
         let Some(list) = record.get(name).or_else(|| record.get(alias)).and_then(Value::as_list) else { continue };
@@ -157,7 +137,7 @@ pub fn plan(record: &Record, theme: &Theme, own: &Own) -> Option<(Timing, Vec<Pl
             .map(|v| color(theme.color(v).unwrap_or(0)))
             .collect();
         if colors.len() >= 2 {
-            lines.push(Line { name, property, component: 4, values: colors });
+            lines.push(Line { name, property, components: ALL, values: colors });
         }
     }
     let count = lines.iter().map(|l| l.values.len()).max()?;
@@ -210,42 +190,11 @@ pub fn plan(record: &Record, theme: &Theme, own: &Own) -> Option<(Timing, Vec<Pl
     };
     let mut planned: Vec<Planned> = Vec::new();
     for line in &lines {
-        let keys = keys_of(line);
-        let place = |into: &mut [f64; 4], from: &[f64; 4]| match line.component {
-            4 => *into = *from,
-            2 if line.property == SCALE => (into[0], into[1]) = (from[0], from[1]),
-            c => into[c] = from[c],
-        };
-        match planned.iter_mut().find(|p| p.property == line.property) {
-            None => {
-                let start = base(line.property, own);
-                let keys = keys
-                    .iter()
-                    .map(|k| {
-                        let mut value = start;
-                        place(&mut value, &k.value);
-                        Key { value, ..*k }
-                    })
-                    .collect();
-                planned.push(Planned { property: line.property, keys });
-            }
-            Some(p) => {
-                let same = p.keys.len() == keys.len() && p.keys.iter().zip(&keys).all(|(a, b)| a.at == b.at);
-                let mut ats: Vec<f64> = p.keys.iter().chain(&keys).map(|k| k.at).collect();
-                ats.sort_by(f64::total_cmp);
-                ats.dedup();
-                p.keys = ats
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &at)| {
-                        let mut value = sample(&p.keys, at);
-                        place(&mut value, &sample(&keys, at));
-                        let curve = if same { p.keys[i].curve } else { Shape::Linear };
-                        Key { at, value, curve }
-                    })
-                    .collect();
-            }
+        for p in planned.iter_mut().filter(|p| p.property == line.property) {
+            p.components &= !line.components;
         }
+        planned.push(Planned { property: line.property, components: line.components, keys: keys_of(line) });
     }
+    planned.retain(|p| p.components != 0);
     Some((played, planned))
 }
