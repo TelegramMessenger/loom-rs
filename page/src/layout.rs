@@ -74,6 +74,23 @@ pub enum Paged {
     Settling(i64),
 }
 
+const ANCHORS: usize = 3;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Anchors {
+    list: [(u32, u64, f64); ANCHORS],
+    len: usize,
+}
+
+impl Anchors {
+    fn push(&mut self, node: u32, id: u64, y: f64) {
+        if self.len < ANCHORS {
+            self.list[self.len] = (node, id, y);
+            self.len += 1;
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Scrolling {
     item: u32,
@@ -90,7 +107,7 @@ struct Scrolling {
     selected: i64,
     revealed: Option<(Rc<str>, f64)>,
     shift: f64,
-    anchor: Option<(u32, u64, f64)>,
+    anchors: Anchors,
     aimed: Option<(usize, u64, Rc<str>, Motion)>,
 }
 
@@ -700,6 +717,7 @@ pub struct Layout {
     regions: Vec<Region>,
     measured: Vec<(u32, u64, f64)>,
     windows: Vec<Window>,
+    inserted: Vec<(u32, u64, u64)>,
     remark: Vec<u32>,
     before: Vec<(usize, Extent, bool)>,
     width: f64,
@@ -741,6 +759,7 @@ impl Default for Layout {
             regions: Vec::new(),
             measured: Vec::new(),
             windows: Vec::new(),
+            inserted: Vec::new(),
             remark: Vec::new(),
             before: Vec::new(),
             width: 0.0,
@@ -2469,7 +2488,7 @@ impl Layout {
             selected: 0,
             revealed: None,
             shift: 0.0,
-            anchor: None,
+            anchors: Anchors::default(),
             aimed: None,
         };
         let spare = (0..self.scrolls.len()).find(|&k| {
@@ -2512,9 +2531,9 @@ impl Layout {
         at == scroll
     }
 
-    fn anchor(&self, scroll: u32, top: f64) -> Option<(u32, u64, f64)> {
+    fn anchor(&self, scroll: u32, top: f64) -> Anchors {
         let mut at = scroll;
-        let mut found = None;
+        let mut found = Anchors::default();
         loop {
             let base_y = if at == scroll { 0.0 } else { self.within(at, scroll).1 };
             let (s, l) = self.nodes[at as usize].kids;
@@ -2523,15 +2542,41 @@ impl Layout {
                 let f = self.nodes[c as usize].frame;
                 base_y + f.y + f.height <= top + 0.5
             });
-            let Some(&c) = kids.get(first) else { break };
+            let Some(&c) = kids.get(first) else {
+                if self.nodes[at as usize].kind == NodeKind::List {
+                    return Anchors::default();
+                }
+                return found;
+            };
             let n = &self.nodes[c as usize];
-            found = Some((c, n.id, base_y + n.frame.y));
-            if !matches!(n.kind, NodeKind::List | NodeKind::Vstack) || n.kids.1 == 0 {
-                break;
+            if matches!(n.kind, NodeKind::List | NodeKind::Vstack) && n.kids.1 > 0 {
+                found = Anchors::default();
+                found.push(c, n.id, base_y + n.frame.y);
+                at = c;
+                continue;
             }
-            at = c;
+            found = Anchors::default();
+            for &k in kids[first..].iter().take(ANCHORS) {
+                let n = &self.nodes[k as usize];
+                found.push(k, n.id, base_y + n.frame.y);
+            }
+            return found;
         }
-        found
+    }
+
+    fn was_inserted(&self, env: &Env, a: u32) -> bool {
+        if self.inserted.is_empty() {
+            return false;
+        }
+        let mut row = a;
+        while row != NO_ITEM && !env.items.is_row(row) {
+            row = env.items.parent(row);
+        }
+        if row == NO_ITEM {
+            return false;
+        }
+        let (list, row) = (env.items.parent(row), env.items.row_index(row));
+        self.inserted.iter().any(|&(item, from, to)| item == list && (from..to).contains(&row))
     }
 
     fn owner(&self, e: u32) -> u32 {
@@ -2599,14 +2644,22 @@ impl Layout {
             let count = self.count(e) as i64;
             let still = !across && !shape.pager;
             let mut moved = false;
-            if still && let Some((a, id, y)) = self.scrolls[k].anchor {
-                let found = self.nodes.get(a as usize).is_some_and(|n| n.live && n.id == id) && self.in_tree(a);
-                let d = if found && self.inside(a, e) { self.within(a, e).1 - y } else { 0.0 };
+            let mut shifted = 0.0;
+            let anchors = self.scrolls[k].anchors;
+            if still && anchors.len > 0 {
+                let found = anchors.list[..anchors.len].iter().find(|&&(a, id, _)| {
+                    self.nodes.get(a as usize).is_some_and(|n| n.live && n.id == id)
+                        && self.in_tree(a)
+                        && self.inside(a, e)
+                        && !self.was_inserted(env, a)
+                });
+                let d = found.map_or(0.0, |&(a, _, y)| self.within(a, e).1 - y);
                 if d.abs() > 1e-6 {
                     let s = &mut self.scrolls[k];
                     s.shift += d;
                     s.at += d;
                     s.rest += d;
+                    shifted = d;
                     for i in 0..self.count(e) {
                         self.reframe(self.kid(e, i));
                     }
@@ -2614,8 +2667,8 @@ impl Layout {
                     self.framed.dedup();
                     moved = true;
                 }
-                if !found {
-                    self.scrolls[k].anchor = None;
+                if found.is_none() {
+                    self.scrolls[k].anchors = Anchors::default();
                 }
             }
             let s = &mut self.scrolls[k];
@@ -2627,7 +2680,7 @@ impl Layout {
             s.extent = extent;
             before.push((k, old, !s.opened || moved));
             if moved {
-                s.anchor = None;
+                s.anchors = Anchors::default();
             }
             let opened = mem::replace(&mut s.opened, true);
             if shape.pager {
@@ -2653,8 +2706,8 @@ impl Layout {
                 let at = s.at;
                 s.at = if at < 0.0 {
                     at
-                } else if at > old.max && opened {
-                    max + (at - old.max)
+                } else if at > old.max + shifted && opened {
+                    max + (at - old.max - shifted)
                 } else {
                     at.min(max)
                 };
@@ -2667,6 +2720,7 @@ impl Layout {
                 }
             }
         }
+        self.inserted.clear();
         self.follow_regions(env);
         self.reaim();
         for &(k, old, fresh) in &before {
@@ -2678,7 +2732,7 @@ impl Layout {
             let n = &self.nodes[e as usize];
             if n.kind == NodeKind::Scroll && !n.shape.pager {
                 let resting = s.at <= 0.5 || (n.shape.bottom && s.held);
-                self.scrolls[k].anchor = if resting { None } else { self.anchor(e, self.scrolls[k].at) };
+                self.scrolls[k].anchors = if resting { Anchors::default() } else { self.anchor(e, self.scrolls[k].at) };
             }
         }
         self.before = before;
@@ -2709,22 +2763,6 @@ impl Layout {
             let spacing = self.row_gap(host);
             let columns = self.regions[r].columns.max(1);
             let len = self.regions[r].list.len;
-            if self.regions[r].placed == self.stamp {
-                let mut changed = false;
-                let mut last = u64::MAX;
-                for &row in &rows {
-                    let line = row / columns;
-                    if line == last {
-                        continue;
-                    }
-                    last = line;
-                    let h = measured.iter().find(|m| m.0 == r as u32 && m.1 == line).map_or(0.0, |m| m.2);
-                    changed |= self.regions[r].heights.set(line, h);
-                }
-                if changed {
-                    self.remark.push(host);
-                }
-            }
             let across = self.nodes[host as usize].kind == NodeKind::Hlist;
             let scroll = self.owner(host);
             let scrolled = scroll != NONE
@@ -2738,6 +2776,35 @@ impl Layout {
                 (s.rest, if across { f.width } else { f.height }, if across { at.0 } else { at.1 } + start)
             } else {
                 (0.0, if across { self.width } else { self.height }, 0.0)
+            };
+            let rest = if self.regions[r].placed == self.stamp {
+                let bottom = scrolled && {
+                    let s = &self.scrolls[self.nodes[scroll as usize].scroll as usize];
+                    self.nodes[scroll as usize].shape.bottom && s.held
+                };
+                let heights = &self.regions[r].heights;
+                let lines = heights.len();
+                let line = heights.row_at(rest - top, spacing);
+                let before = if bottom { heights.offset(lines, spacing) } else { heights.offset(line, spacing) };
+                let mut changed = false;
+                let mut last = u64::MAX;
+                for &row in env.items.children(item) {
+                    let line = env.items.row_index(row) / columns;
+                    if line == last {
+                        continue;
+                    }
+                    last = line;
+                    let h = measured.iter().find(|m| m.0 == r as u32 && m.1 == line).map_or(0.0, |m| m.2);
+                    changed |= self.regions[r].heights.set(line, h);
+                }
+                if changed {
+                    self.remark.push(host);
+                }
+                let heights = &self.regions[r].heights;
+                let after = if bottom { heights.offset(lines, spacing) } else { heights.offset(line, spacing) };
+                if scrolled && (bottom || rest - top > 0.5) { rest + after - before } else { rest }
+            } else {
+                rest
             };
             let heights = &self.regions[r].heights;
             let lines = heights.len();
@@ -2756,10 +2823,15 @@ impl Layout {
                 (b - a) as u64 == need.1 - need.0
             };
             let header = env.items.header(item);
-            if header.is_some() && rows.first() == header.as_ref() {
+            if let Some(h) = header
+                && rows.first() == Some(&h)
+                && rows.get(1).is_none_or(|&next| next != h + 1)
+            {
                 rows.remove(0);
             }
-            let stray = rows.first().is_some_and(|&x| x < keep.0) || rows.last().is_some_and(|&x| x >= keep.1);
+            let stray = rows.first().is_some_and(|&x| x < keep.0)
+                || rows.last().is_some_and(|&x| x >= keep.1)
+                || rows.windows(2).any(|w| w[1] != w[0] + 1);
             let sticks = scrolled && !across && columns == 1;
             if !covered || stray || (sticks && env.items.needs_header(env.document, item)) {
                 let top = if sticks { row(rest + self.shape(scroll).inset_top) } else { u64::MAX };
@@ -2904,6 +2976,20 @@ impl Layout {
                     continue;
                 }
                 let columns = region.columns.max(1);
+                let item = region.item;
+                let mark = self.inserted.len();
+                for &(first, removed, added) in &edit.changes {
+                    for p in &mut self.inserted[mark..] {
+                        let moved = |x: u64| first + added + x.saturating_sub(first + removed);
+                        let from = if p.1 < first { p.1 } else { moved(p.1) };
+                        let to = if p.2 <= first { p.2 } else { moved(p.2) };
+                        *p = (p.0, from.min(to), to);
+                    }
+                    if added > 0 {
+                        self.inserted.push((item, first, first + added));
+                    }
+                }
+                let region = &mut self.regions[r];
                 if columns == 1 {
                     for &(first, removed, added) in &edit.changes {
                         region.heights.remove(first, removed);
@@ -3124,6 +3210,11 @@ impl Layout {
         if shape.bottom && self.nodes[item as usize].kind == NodeKind::Scroll {
             s.held = rest >= s.extent.max - 0.5;
         }
+        if self.nodes[item as usize].kind == NodeKind::Scroll && !shape.pager && at != old_at {
+            let resting = at <= 0.5 || (shape.bottom && self.scrolls[k].held);
+            self.scrolls[k].anchors = if resting { Anchors::default() } else { self.anchor(item, at) };
+        }
+        let s = &mut self.scrolls[k];
         self.moves.retain(|m| m.item != item);
         if !shape.pager || s.page <= 0.0 {
             return Some((item, None));

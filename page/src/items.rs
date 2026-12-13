@@ -969,6 +969,29 @@ impl Items {
             changed = true;
             index = end;
         }
+        if from < to {
+            let mut indexes: Vec<u64> = self.items[at as usize].children.iter().map(|&r| self.row_index(r)).collect();
+            indexes.sort_unstable();
+            let mut lo = from;
+            while lo > 0 && indexes.binary_search(&(lo - 1)).is_ok() {
+                lo -= 1;
+            }
+            let mut hi = to;
+            while indexes.binary_search(&hi).is_ok() {
+                hi += 1;
+            }
+            let mut rows = mem::take(&mut self.items[at as usize].children);
+            rows.retain(|&row| {
+                let index = self.row_index(row);
+                let keep = (lo..hi).contains(&index) || Some(index) == old;
+                if !keep {
+                    self.remove(row);
+                    changed = true;
+                }
+                keep
+            });
+            self.items[at as usize].children = rows;
+        }
         let found = self.find_header(cx, at, top);
         let header = found.as_ref().map(|f| f.0);
         if let Some(h) = old

@@ -706,3 +706,382 @@ fn kept_drawings_equal_drawings_made_again() {
     }
     assert!(drawn > 10_000, "only {drawn} items drawn");
 }
+
+const LONG_PAGES: [&str; 4] = [
+    r#"import scroll
+title "Chats"
+state chats = []
+state gap = 0
+on jump(n) { scroll.to("list", n, "top") }
+ScrollView {
+    List(spacing: gap) {
+        for c in chats key c.id {
+            if c.head { Text("head \(c.id)").frame(height: 24).sticky(true) } else { Text("row \(c.id) \(c.text)") }
+        }
+    }.id("list")
+}
+"#,
+    r#"import scroll
+title "Grid"
+state chats = []
+state gap = 0
+on jump(n) { scroll.to("list", n, "center") }
+ScrollView {
+    LazyGrid(columns: 3, spacing: gap) {
+        for c in chats key c.id { Text("\(c.id)").frame(height: 40 + c.id % 3 * 10) }
+    }.id("list")
+}
+"#,
+    r#"import scroll
+title "Chat"
+state chats = []
+state gap = 2
+on jump(n) { scroll.to("list", n) }
+ScrollView(anchor: .bottom) {
+    List(spacing: gap) {
+        for c in chats key c.id { Text("\(c.text) \(c.id)") }
+    }.id("list")
+}
+"#,
+    r#"import scroll
+title "Mixed"
+state chats = []
+state gap = 4
+on jump(n) { scroll.to("list", n, "bottom") }
+ScrollView {
+    VStack(spacing: 0) {
+        Text("above the list").frame(height: 120)
+        List(spacing: gap) {
+            for c in chats key c.id {
+                if c.head { Text("head \(c.id)").frame(height: 30).sticky(true) } else { Text("row \(c.text)").frame(height: 20 + c.id % 5 * 9) }
+            }
+        }.id("list")
+        Text("below the list").frame(height: 300)
+    }
+}
+"#,
+];
+
+type Shared = Rc<std::cell::RefCell<HashMap<u64, Vec<i64>>>>;
+
+struct LongHost {
+    data: Shared,
+}
+
+fn long_row(id: i64) -> Value {
+    let pairs = [
+        ("id", Value::Int(id)),
+        ("head", Value::Bool(id % 23 == 0)),
+        ("text", Value::string(["a", "longer text that wraps", "x y z", "message"][(id % 4) as usize])),
+    ];
+    Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
+}
+
+impl Host for LongHost {
+    fn subscribe(&mut self, _: u64, _: u32, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn unsubscribe(&mut self, _: u64) {}
+
+    fn call(&mut self, _: u32, _: &[Value]) -> Value {
+        Value::Null
+    }
+
+    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
+        None
+    }
+
+    fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn locale(&mut self) {}
+
+    fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
+        let data = self.data.borrow();
+        let Some(rows) = data.get(&list) else { return Vec::new() };
+        rows.iter().skip(first as usize).take(count as usize).map(|&id| long_row(id)).collect()
+    }
+
+    fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
+        Measurer.measure_text(text, max_width)
+    }
+
+    fn measure(&mut self, look: &Look, max_width: f64, height: f64) -> Option<(f64, f64)> {
+        Measurer.measure(look, max_width, height)
+    }
+}
+
+fn long_value(id: u64, len: usize, version: u64) -> Value {
+    Value::LongList(Rc::new(loom_page::LongList { id, len: len as u64, version }))
+}
+
+fn the_scroll(view: &View) -> Option<(u32, u64)> {
+    let layout = view.layout()?;
+    view.drawing()?.entries().iter().find(|e| layout.extent(e.item).is_some()).map(|e| (e.item, e.id))
+}
+
+fn on_screen(view: &View, scroll: u32) -> Vec<(i64, f64, f64)> {
+    let (items, layout) = (view.items(), view.layout().unwrap());
+    let drawing = view.drawing().unwrap();
+    let entries = drawing.entries();
+    let at = layout.offset(scroll).unwrap_or(0.0) - layout.shift(scroll);
+    let mut found = Vec::new();
+    for (k, e) in entries.iter().enumerate() {
+        let mut row = e.item;
+        while row != u32::MAX && !items.is_row(row) {
+            row = items.parent(row);
+        }
+        if row == u32::MAX {
+            continue;
+        }
+        let Value::Int(id) = items.key(row) else { continue };
+        if found.iter().any(|f: &(i64, f64, f64)| f.0 == *id) {
+            continue;
+        }
+        let mut y = 0.0;
+        let mut p = k as u32;
+        while p != u32::MAX && entries[p as usize].item != scroll {
+            y += layout.frame(entries[p as usize].item).y;
+            p = entries[p as usize].parent;
+        }
+        found.push((*id, y - at, layout.frame(e.item).height));
+    }
+    found
+}
+
+fn check_rows(view: &View, data: &Shared) -> Result<(), String> {
+    let items = view.items();
+    let mut stack = vec![items.root()];
+    while let Some(at) = stack.pop() {
+        stack.extend(items.children(at));
+        let Some(list) = items.lazy(at) else { continue };
+        let data = data.borrow();
+        let rows = data.get(&list.id).ok_or("a list the app doesn't have")?;
+        if list.len != rows.len() as u64 {
+            return Err(format!("the list is {} long, the app's {}", list.len, rows.len()));
+        }
+        let header = items.header(at);
+        let mut last = None;
+        for &row in items.children(at) {
+            let index = items.row_index(row);
+            if last.is_some_and(|l| l >= index) || index >= list.len {
+                return Err(format!("row {index} after {last:?} in a list of {}", list.len));
+            }
+            if Some(index) != header && last.is_some_and(|l| Some(l) != header && l + 1 != index) {
+                return Err(format!("rows {last:?} and {index} are built with a gap"));
+            }
+            last = Some(index);
+            if *items.key(row) != Value::Int(rows[index as usize]) {
+                return Err(format!("row {index} is {:?}, the app's is {}", items.key(row), rows[index as usize]));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn long_lists_follow_the_app() {
+    let rounds: usize =
+        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(4, |n: usize| (n / 1000).max(4));
+    let libraries = Libraries::standard();
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let mut checked = 0;
+    let mut held = 0;
+    for round in 0..rounds {
+        for (p, source) in LONG_PAGES.iter().enumerate() {
+            let options =
+                Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+            let document = compile(source, &options).unwrap().document;
+            let data: Shared = Rc::default();
+            let host = LongHost { data: Rc::clone(&data) };
+            let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
+            view.set_theme(theme(false));
+            let mut size = (400.0, 700.0, 1.0);
+            view.resize(size.0, size.1, size.2);
+            let slot = view.slot("chats").unwrap();
+            let mut list = 1 + round as u64 * 10;
+            let mut next = 0i64;
+            let len = [0, 1, 40, 3000, 20000][random.below(5)];
+            data.borrow_mut().insert(
+                list,
+                (0..len)
+                    .map(|_| {
+                        next += 1;
+                        next
+                    })
+                    .collect(),
+            );
+            view.set(slot, long_value(list, len, 0));
+            let mut now = 1_750_000_000.0;
+            let mut log = vec![format!("page {p}, {len} rows")];
+            let mut replica = Replica::default();
+            for step in 0..60 {
+                let mut still = None;
+                let scroll = the_scroll(&view);
+                let len = data.borrow()[&list].len();
+                match random.below(10) {
+                    0..=2 if len > 0 || random.below(2) == 0 => {
+                        let mut changes = Vec::new();
+                        let mut rows = data.borrow_mut().remove(&list).unwrap();
+                        let mut placed = Vec::new();
+                        if let Some((s, _)) = scroll {
+                            let e = view.layout().unwrap().extent(s).unwrap();
+                            let layout = view.layout().unwrap();
+                            let at = layout.offset(s).unwrap() - layout.shift(s);
+                            if p != 1 && at > e.min + 1.0 && at < e.max - 1.0 {
+                                let mut rows = on_screen(&view, s);
+                                rows.sort_by(|a, b| a.1.total_cmp(&b.1));
+                                still = rows
+                                    .into_iter()
+                                    .find(|r| r.1 + r.2 > 0.5)
+                                    .filter(|r| r.1 <= 0.5 && r.0 % 23 != 0)
+                                    .map(|r| (r.0, r.1));
+                            }
+                        }
+                        for _ in 0..1 + random.below(3) {
+                            let n = rows.len();
+                            let first = random.below(n + 1);
+                            match random.below(3) {
+                                0 => {
+                                    let most = if random.below(4) == 0 { 300 } else { 3 };
+                                    let count = 1 + random.below(most);
+                                    rows.splice(
+                                        first..first,
+                                        (0..count).map(|_| {
+                                            next += 1;
+                                            next
+                                        }),
+                                    );
+                                    placed.extend(rows[first..first + count].iter().copied());
+                                    changes.push((first as u64, 0, count as u64));
+                                }
+                                1 if n > 0 => {
+                                    let first = first.min(n - 1);
+                                    let count = (1 + random.below(4)).min(n - first);
+                                    rows.drain(first..first + count);
+                                    changes.push((first as u64, count as u64, 0));
+                                }
+                                _ if n > 1 => {
+                                    let from = first.min(n - 1);
+                                    let id = rows.remove(from);
+                                    let to = random.below(n);
+                                    rows.insert(to, id);
+                                    placed.push(id);
+                                    changes.push((from as u64, 1, 0));
+                                    changes.push((to as u64, 0, 1));
+                                }
+                                _ => {}
+                            }
+                        }
+                        if let Some((id, _)) = still
+                            && (!rows.contains(&id) || placed.contains(&id))
+                        {
+                            still = None;
+                        }
+                        data.borrow_mut().insert(list, rows);
+                        log.push(format!("rows {changes:?}"));
+                        view.rows_changed(list, &changes).map_err(|e| format!("{e}\n{}", log.join("\n"))).unwrap();
+                    }
+                    3..=5 => {
+                        if let Some((s, id)) = scroll {
+                            let e = view.layout().unwrap().extent(s).unwrap();
+                            let rest = e.min + (e.max - e.min) * random.below(1001) as f64 / 1000.0;
+                            let at = if random.below(3) == 0 { rest - 300.0 } else { rest };
+                            log.push(format!("scrolled {at} {rest}"));
+                            view.scrolled(id, at, rest);
+                        }
+                    }
+                    6 => {
+                        let n = random.below(len + 2);
+                        log.push(format!("jump {n}"));
+                        view.send("jump", &[Value::Int(n as i64)]);
+                    }
+                    7 => {
+                        size.0 = 200.0 + random.below(400) as f64;
+                        size.2 = [1.0, 1.25, 2.0][random.below(3)];
+                        log.push(format!("resize {size:?}"));
+                        view.resize(size.0, size.1, size.2);
+                    }
+                    8 => {
+                        let gap = Value::Int(random.below(3) as i64 * 3);
+                        log.push(format!("gap {gap:?}"));
+                        let g = view.slot("gap").unwrap();
+                        view.set(g, gap);
+                    }
+                    _ if random.below(4) == 0 => {
+                        list += 1;
+                        let len = [0, 5, 500, 5000][random.below(4)];
+                        data.borrow_mut().insert(
+                            list,
+                            (0..len)
+                                .map(|_| {
+                                    next += 1;
+                                    next
+                                })
+                                .collect(),
+                        );
+                        log.push(format!("list {list} of {len}"));
+                        view.set(slot, long_value(list, len, 0));
+                    }
+                    _ => {}
+                }
+                now += 0.25;
+                view.update(now);
+                let mut failure = replica.apply(view.drawing().unwrap(), view.layout().unwrap());
+                while let Some(event) = view.next_event() {
+                    if let Event::Scroll { id, to, .. } = event {
+                        log.push(format!("app scrolls to {to}"));
+                        view.scrolled(id, to, to);
+                    }
+                }
+                if failure.is_ok() && view.needs_update() {
+                    now += 0.25;
+                    view.update(now);
+                    failure = replica.apply(view.drawing().unwrap(), view.layout().unwrap());
+                    while view.next_event().is_some() {}
+                }
+                let failure = failure.and_then(|_| check_rows(&view, &data)).and_then(|_| {
+                    let Some((s, _)) = the_scroll(&view) else { return Ok(()) };
+                    let layout = view.layout().unwrap();
+                    let e = layout.extent(s).unwrap();
+                    let rest = layout.target(s).unwrap();
+                    let viewport = layout.frame(s).height;
+                    let length = layout.length(s).unwrap_or(0.0);
+                    let (from, to) = (rest.max(e.min), (rest + viewport).min(e.min + length));
+                    if e.ready_from > from + 0.5 || e.ready_to < to - 0.5 {
+                        let items = view.items();
+                        let built: Vec<u64> = (0..items.len() as u32)
+                            .filter(|&i| items.lazy(i).is_some())
+                            .flat_map(|i| items.children(i).iter().map(|&r| items.row_index(r)).collect::<Vec<_>>())
+                            .collect();
+                        return Err(format!(
+                            "ready {}..{} but the screen is {from}..{to}; rows {built:?}",
+                            e.ready_from, e.ready_to
+                        ));
+                    }
+                    let Some((id, y)) = still else { return Ok(()) };
+                    let at = layout.offset(s).unwrap() - layout.shift(s);
+                    if at >= e.max - 0.5 || at <= e.min + 0.5 {
+                        return Ok(());
+                    }
+                    held += 1;
+                    let now = on_screen(&view, s).into_iter().find(|r| r.0 == id);
+                    match now {
+                        Some((_, after, _)) if (after - y).abs() > 1.0 / size.2 + 1e-9 => Err(format!(
+                            "row {id} was at {y} on screen, now at {after}; at {rest} extent {e:?} shift {}",
+                            layout.shift(s)
+                        )),
+                        _ => Ok(()),
+                    }
+                });
+                if let Err(failure) = failure {
+                    panic!("step {step}: {failure}\n{}", log.join("\n"));
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100 && held > checked / 20);
+}
