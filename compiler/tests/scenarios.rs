@@ -1362,3 +1362,44 @@ ScrollView {
     view.update(START + 5.0);
     assert_eq!(view.slots()[calls], Value::Int(2));
 }
+
+fn work_in_a_list_of(len: i64) -> Vec<String> {
+    let (mut view, reads, data) = long_view_with(
+        r#"title "Rows"
+state rows = 0
+ScrollView {
+    List {
+        for r in rows key r.id { Text("row \(r.n)").frame(height: r.n % 3 == 0 ? 40 : r.n % 3 == 1 ? 60 : 90) }
+    }
+}
+"#,
+    );
+    data.borrow_mut().insert(9, (0..len).collect());
+    view.set(view.slot("rows").unwrap(), long(9, len as u64));
+    view.update(START);
+    let id = scroll_id(&view);
+    let mut work = Vec::new();
+    let mut note = |view: &View, what: &str| {
+        let rows: Vec<String> = reads.borrow().iter().map(|r| format!("{} {}", r.1, r.2)).collect();
+        work.push(format!("{what}: read {rows:?}, {} items", view.drawing().unwrap().entries().len()));
+        reads.borrow_mut().clear();
+    };
+    note(&view, "start");
+    view.scrolled(id, 3000.0, 3000.0);
+    view.update(START + 1.0);
+    note(&view, "scrolled");
+    data.borrow_mut().get_mut(&9).unwrap().insert(0, -1);
+    view.rows_changed(9, &[(0, 0, 1)]).unwrap();
+    view.update(START + 2.0);
+    note(&view, "a row above");
+    data.borrow_mut().get_mut(&9).unwrap()[40] = 2;
+    view.rows_changed(9, &[(40, 1, 1)]).unwrap();
+    view.update(START + 3.0);
+    note(&view, "a row taller");
+    work
+}
+
+#[test]
+fn a_long_list_costs_what_is_on_screen_not_its_length() {
+    assert_eq!(work_in_a_list_of(100), work_in_a_list_of(1_000_000));
+}
