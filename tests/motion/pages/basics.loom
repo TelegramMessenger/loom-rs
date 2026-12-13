@@ -1,0 +1,14 @@
+title "Basics"
+state tall = false
+state shown = true
+state dim = false
+VStack(spacing: 0) {
+    Rect().frame(height: tall ? 120 : 40).background(.accent).id("first")
+    Rect().frame(height: 40).background(.secondary).id("second")
+    Rect().frame(width: 100, height: 40).background(.text).opacity(dim ? 0.5 : 1).animation(0.3).id("own")
+    if shown {
+        Rect().frame(width: 60, height: 30).background(.accent).id("appearing")
+    }
+    Rect().frame(width: 50, height: 30).onTap { withAnimation(0.4) { tall = !tall } }.id("grow")
+    Rect().frame(width: 50, height: 30).onTap { withAnimation(0.2) { shown = !shown } }.id("hide")
+}

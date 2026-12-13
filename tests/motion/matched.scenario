@@ -1,0 +1,4 @@
+page tests/motion/pages/matched.loom
+size 400 800
+tap tile
+tap viewer

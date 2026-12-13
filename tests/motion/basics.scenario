@@ -1,0 +1,8 @@
+page tests/motion/pages/basics.loom
+size 400 800
+tap grow
+set dim true
+tap hide
+tap hide
+set tall false
+size 300 800

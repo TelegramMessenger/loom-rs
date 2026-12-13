@@ -1,0 +1,33 @@
+title "Transitions"
+state shown = false
+VStack(spacing: 0) {
+    Rect().frame(width: 20, height: 10).onTap { withAnimation(0.3) { shown = !shown } }.id("toggle")
+    if shown {
+        Rect().frame(width: 20, height: 10).id("default")
+        Rect().frame(width: 20, height: 10).transition(.fade).id("fade")
+        Rect().frame(width: 20, height: 10).transition(.pop).id("pop")
+        Rect().frame(width: 20, height: 10).transition(.scale).id("scale")
+        Rect().frame(width: 20, height: 10).transition(.slide).id("slide")
+        Rect().frame(width: 20, height: 10).transition(.bounce).id("bounce")
+        Rect().frame(width: 20, height: 10).transition(.slideLeading).id("slideLeading")
+        Rect().frame(width: 20, height: 10).transition("none").id("none")
+        Rect().frame(width: 20, height: 10).transition("grow|shrink").id("grow")
+        Rect().frame(width: 20, height: 10).transition("grow@0.9|shrink@0.9").id("grow at")
+        Rect().frame(width: 20, height: 10).transition("springGrow|springShrink").id("springGrow")
+        Rect().frame(width: 20, height: 10).transition("softGrow|softShrink").id("softGrow")
+        Rect().frame(width: 20, height: 10).transition("fade/0.25/easeOut|fade/0.25/spring").id("sides")
+        Rect().frame(width: 20, height: 10).transition("slideRight/0.4/spring|slideRight/0.4/spring").id("slideRight")
+        Rect().frame(width: 20, height: 10).transition("slideBottomFade|slideTopFade@40").id("slideBottomFade")
+        Rect().frame(width: 20, height: 10).transition("fade|shrink@0.01+x20").id("drift")
+        Rect().frame(width: 20, height: 10).transition("|shrink").id("exit only")
+        Rect().frame(width: 20, height: 10).transition("shrink").id("exit as appear")
+        Rect().frame(width: 20, height: 10).transition(.fade).animation(0.5).id("fade number")
+        Rect().frame(width: 20, height: 10).transition(.fade).animation(duration: 0.5, curve: "easeOut").id("fade curve")
+        Rect().frame(width: 20, height: 10).transition("grow|shrink").animation(duration: 0.5, curve: cubicBezier(0.2, 0, 0, 1)).id("owner bezier")
+        Rect().frame(width: 20, height: 10).transition("grow|shrink").animation(.bouncy).id("owner spring")
+        VStack(spacing: 0) {
+            Rect().frame(width: 20, height: 10).id("nested inner")
+            VStack(spacing: 0) { Rect().frame(width: 20, height: 10).id("nested deep") }.background(.secondary).id("nested middle")
+        }.background(.secondary).id("nested")
+    }
+}

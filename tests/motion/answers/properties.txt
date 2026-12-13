@@ -1,0 +1,35 @@
+-- load
+-- tap toggle
+animation 0.3
+1 rect #background: 180 126 40 40 opacity 1
+  backgroundColor: basic backgroundColor rgba(0.557 0.557 0.576 1) -> nil duration 0.3 bezier(0 0 0.58 1)
+2 rect #corners: 180 174 40 40 opacity 1
+  cornerRadius: basic cornerRadius 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+3 rect #border: 180 222 40 40 opacity 1
+  borderColor: basic borderColor rgba(0.557 0.557 0.576 1) -> nil duration 0.3 bezier(0 0 0.58 1)
+  borderWidth: basic borderWidth 1 -> nil duration 0.3 bezier(0 0 0.58 1)
+4 rect #shadow: 180 270 40 40 opacity 1
+  shadowOffset: basic shadowOffset (0 1) -> nil duration 0.3 bezier(0 0 0.58 1)
+  shadowOpacity: basic shadowOpacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+  shadowRadius: basic shadowRadius 2 -> nil duration 0.3 bezier(0 0 0.58 1)
+5 rect #blur: 180 318 40 40 opacity 1
+  loom.blur: basic filters.gaussianBlur.inputRadius 0 -> 6 duration 0.3 bezier(0 0 0.58 1)
+6 rect #offset: 210 371 40 40 opacity 1
+  transform: basic transform [1 0 0 1 0 0] -> nil duration 0.3 bezier(0 0 0.58 1)
+7 rect #scale: 170 404 60 60 opacity 1
+  transform: basic transform [1 0 0 1 0 0] -> nil duration 0.3 bezier(0 0 0.58 1)
+8 rect #scale x: 190 462 20 40 opacity 1
+  transform: basic transform.scale.x 1 -> nil duration 0.3 bezier(0 0 0.58 1)
+10 rect #rotate and scale: 160 538 80 80 opacity 1
+  transform: basic transform [1 0 0 1 0 0] -> nil duration 0.3 bezier(0 0 0.58 1)
+12 rect #colour only: 180 634 40 40 opacity 1
+  backgroundColor: basic backgroundColor rgba(0.557 0.557 0.576 1) -> nil duration 0.5 bezier(0.25 0.1 0.25 1)
+13 rect #colour and spring: 190 682 40 40 opacity 1
+  backgroundColor: basic backgroundColor rgba(0.557 0.557 0.576 1) -> nil duration 0.25 bezier(0.25 0.1 0.25 1)
+  transform: spring transform [1 0 0 1 0 0] -> nil mass 1 stiffness 157.914 damping 25.133 velocity 0 settling 0.8 duration 0.8
+-- set on false
+12 rect #colour only: 180 634 40 40 opacity 1
+  backgroundColor: basic backgroundColor rgba(0.141 0.506 0.8 1) -> nil duration 0.5 bezier(0.25 0.1 0.25 1)
+13 rect #colour and spring: 180 682 40 40 opacity 1
+  backgroundColor: basic backgroundColor rgba(0.141 0.506 0.8 1) -> nil duration 0.25 bezier(0.25 0.1 0.25 1)
+  transform: spring transform [1 0 0 1 10 0] -> nil mass 1 stiffness 157.914 damping 25.133 velocity 0 settling 0.8 duration 0.8

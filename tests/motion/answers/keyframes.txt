@@ -1,0 +1,17 @@
+-- load
+0 rect #shake: 180 284 40 40 opacity 1
+  loom.kf.rotation: keyframes transform.rotation.z [0, -0.262, 0.262, -0.175, 0] at [0, 0.2, 0.5, 0.8, 1] curves bezier(0 0 1 1), bezier(0 0 1 1), bezier(0 0 1 1), bezier(0 0 1 1) duration 0.5 untimed
+1 rect #bob: 180 332 40 40 opacity 1
+  loom.kf.y: keyframes transform.translation.y [0, -4, 0] curves bezier(0.42 0 0.58 1), bezier(0.42 0 0.58 1) duration 1.8 untimed repeat inf
+2 rect #pulse: 180 380 40 40 opacity 1
+  loom.kf.opacity: group [keyframes opacity [1, 0.2] curves bezier(0 0 1 1) duration 0.6 begin 0.2 untimed repeat 3 autoreverses fill backwards] duration 3.8
+  loom.kf.scale: group [keyframes transform.scale [1, 1.2] curves bezier(0 0 1 1) duration 0.6 begin 0.2 untimed repeat 3 autoreverses fill backwards] duration 3.8
+3 rect #curves: 180 428 40 40 opacity 1
+  loom.kf.x: keyframes transform.translation.x [0, 10, 0, -10] curves bezier(0.42 0 1 1), bezier(0 0 1 1), bezier(0 0 0.58 1) duration 1 untimed
+4 rect #colour: 180 476 40 40 opacity 1
+  loom.kf.background: keyframes backgroundColor [rgba(1 0 0 1), rgba(0 1 0 1)] curves bezier(0 0 1 1) duration 1 untimed
+  loom.kf.width: keyframes bounds.size.width [40, 80] curves bezier(0 0 1 1) duration 1 untimed
+  loom.kf.width.edge: keyframes position.x [0, 20] curves bezier(0 0 1 1) duration 1 untimed additive
+-- tap shake
+0 rect #shake: 180 284 40 40 opacity 1
+  loom.kf.rotation: keyframes transform.rotation.z [0, -0.262, 0.262, -0.175, 0] at [0, 0.2, 0.5, 0.8, 1] curves bezier(0 0 1 1), bezier(0 0 1 1), bezier(0 0 1 1), bezier(0 0 1 1) duration 0.5 untimed

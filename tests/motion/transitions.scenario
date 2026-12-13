@@ -1,0 +1,6 @@
+page tests/motion/pages/transitions.loom
+size 400 800
+tap toggle
+tap toggle
+set shown true
+set shown false

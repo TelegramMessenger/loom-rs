@@ -1,0 +1,7 @@
+page tests/motion/pages/structure.loom
+size 400 800
+tap shuffle
+set rows [{"id": 1}, {"id": 2}, {"id": 5}, {"id": 3}, {"id": 4}]
+set rows [{"id": 1}, {"id": 5}, {"id": 4}]
+set wide true
+size 300 800

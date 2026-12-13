@@ -1,0 +1,18 @@
+title "Properties"
+state on = false
+VStack(spacing: 8) {
+    Rect().frame(width: 40, height: 40).onTap { withAnimation(0.3) { on = !on } }.id("toggle")
+    Rect().frame(width: 40, height: 40).background(on ? .accent : .secondary).id("background")
+    Rect().frame(width: 40, height: 40).cornerRadius(on ? 12 : 0).id("corners")
+    Rect().frame(width: 40, height: 40).border(on ? .accent : .secondary, width: on ? 4 : 1).id("border")
+    Rect().frame(width: 40, height: 40).shadow(radius: on ? 12 : 2, x: on ? 4 : 0, y: on ? 6 : 1).id("shadow")
+    Rect().frame(width: 40, height: 40).blur(on ? 6 : 0).id("blur")
+    Rect().frame(width: 40, height: 40).offset(x: on ? 30 : 0, y: on ? 5 : 0).id("offset")
+    Rect().frame(width: 40, height: 40).scale(on ? 1.5 : 1).id("scale")
+    Rect().frame(width: 40, height: 40).scale(x: on ? 0.5 : 1, y: 1).id("scale x")
+    Rect().frame(width: 40, height: 40).rotation(on ? 360 : 0).id("turn")
+    Rect().frame(width: 40, height: 40).rotation(on ? 90 : 0).scale(on ? 2 : 1).id("rotate and scale")
+    Text("Colour").frame(width: 80, height: 20).foreground(on ? .accent : .text).id("text colour")
+    Rect().frame(width: 40, height: 40).background(on ? .accent : .secondary).colorAnimation(duration: 0.5).id("colour only")
+    Rect().frame(width: 40, height: 40).background(on ? .accent : .secondary).offset(x: on ? 10 : 0).animation(.spring).colorAnimation(duration: 0.25).id("colour and spring")
+}

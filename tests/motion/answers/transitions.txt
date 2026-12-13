@@ -1,0 +1,209 @@
+-- load
+-- tap toggle
+animation 0.3
+0 rect #toggle: 190 275 20 10 opacity 1
+  position: basic position (200 400) -> nil duration 0.3 bezier(0 0 0.58 1)
+1 rect #default: 190 285 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+2 rect #fade: 190 295 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 untimed
+3 rect #pop: 190 305 20 10 opacity 1
+  appear: spring transform.scale 0.6 -> 1 mass 1 stiffness 100 damping 14 velocity 0 settling 1.084 duration 1.084
+  appearOpacity: basic opacity 0 -> nil duration 0.2 untimed
+4 rect #scale: 190 315 20 10 opacity 1
+  appear: spring transform.scale 0.6 -> 1 mass 1 stiffness 100 damping 14 velocity 0 settling 1.084 duration 1.084
+  appearOpacity: basic opacity 0 -> nil duration 0.2 untimed
+5 rect #slide: 190 325 20 10 opacity 1
+  appear: basic transform.translation.y 12 -> nil duration 0.25 bezier(0 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.25 untimed
+6 rect #bounce: 190 335 20 10 opacity 1
+  appear: spring transform.scale 0.1 -> 1 mass 5 stiffness 900 damping 88 velocity 0 settling 0.3 duration 0.856 speed 2.853
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0 0 0.58 1)
+7 rect #slideLeading: 190 345 20 10 opacity 1
+  appear: basic transform.translation.x -210 -> nil duration 0.2 bezier(0 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0 0 0.58 1)
+9 rect #grow: 190 365 20 10 opacity 1
+  appear: basic transform.scale 0.2 -> 1 duration 0.2 bezier(0.42 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0.42 0 0.58 1)
+10 rect #grow at: 190 375 20 10 opacity 1
+  appear: basic transform.scale 0.9 -> 1 duration 0.2 bezier(0.42 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0.42 0 0.58 1)
+11 rect #springGrow: 190 385 20 10 opacity 1
+  appear: spring transform.scale 0.2 -> 1 mass 5 stiffness 900 damping 88 velocity 0 settling 0.2 duration 0.856 speed 4.28
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0.42 0 0.58 1)
+12 rect #softGrow: 190 395 20 10 opacity 1
+  appear: spring transform.scale 0.1 -> 1 mass 3 stiffness 1000 damping 500 velocity 0 settling 0.36 duration 0.5 speed 1.667
+  appearOpacity: basic opacity 0 -> 1 duration 0.2 bezier(0 0 0.58 1)
+13 rect #sides: 190 405 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.25 bezier(0 0 0.58 1)
+14 rect #slideRight: 190 415 20 10 opacity 1
+  appear: spring position (20 0) -> (0 0) mass 3 stiffness 1000 damping 500 velocity 0 settling 0.48 duration 0.5 speed 1.25 additive
+15 rect #slideBottomFade: 190 425 20 10 opacity 1
+  appear: basic position (0 10) -> (0 0) duration 0.2 bezier(0.42 0 0.58 1) additive
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0.42 0 0.58 1)
+16 rect #drift: 190 435 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 untimed
+17 rect #exit only: 190 445 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+18 rect #exit as appear: 190 455 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+19 rect #fade number: 190 465 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 untimed
+20 rect #fade curve: 190 475 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.5 bezier(0 0 0.58 1)
+21 rect #owner bezier: 190 485 20 10 opacity 1
+  appear: basic transform.scale 0.2 -> 1 duration 0.5 bezier(0.42 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.5 bezier(0.42 0 0.58 1)
+22 rect #owner spring: 190 495 20 10 opacity 1
+  appear: basic transform.scale 0.2 -> 1 duration 0.785 bezier(0.42 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.785 bezier(0.42 0 0.58 1)
+26 vstack #nested: 190 505 20 20 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+23 rect #nested inner: 0 0 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+25 vstack #nested middle: 0 10 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+24 rect #nested deep: 0 0 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+-- tap toggle
+animation 0.3
+0 rect #toggle: 190 395 20 10 opacity 1
+  position: basic position (200 280) -> nil duration 0.3 bezier(0 0 0.58 1)
+leaving 1 rect #default: 190 285 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 2 rect #fade: 190 295 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 3 rect #pop: 190 305 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 4 rect #scale: 190 315 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 5 rect #slide: 190 325 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 6 rect #bounce: 190 335 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 7 rect #slideLeading: 190 345 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 9 rect #grow: 190 365 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.2 duration 0.2 bezier(0.42 0 0.58 1) fill forwards
+leaving 10 rect #grow at: 190 375 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.9 duration 0.2 bezier(0.42 0 0.58 1) fill forwards
+leaving 11 rect #springGrow: 190 385 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireScale: spring transform.scale 1 -> 0.2 mass 5 stiffness 900 damping 88 velocity 0 settling 0.2 duration 0.856 speed 4.28 fill forwards
+leaving 12 rect #softGrow: 190 395 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0 0 0.58 1)
+  retireScale: spring transform.scale 1 -> 0.1 mass 3 stiffness 1000 damping 500 velocity 0 settling 0.36 duration 0.5 speed 1.667 fill forwards
+leaving 13 rect #sides: 190 405 20 10 opacity 0
+  retire: spring opacity 1 -> 0 mass 3 stiffness 1000 damping 500 velocity 0 settling 0.3 duration 0.5 speed 2
+leaving 14 rect #slideRight: 190 415 20 10 opacity 1
+  retire: spring position (0 0) -> (20 0) mass 3 stiffness 1000 damping 500 velocity 0 settling 0.48 duration 0.5 speed 1.25 additive fill forwards
+leaving 15 rect #slideBottomFade: 190 425 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireSlide: basic position (0 0) -> (0 -40) duration 0.2 bezier(0.42 0 0.58 1) additive fill forwards
+leaving 16 rect #drift: 190 435 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireDrift: basic position (0 0) -> (20 0) duration 0.2 bezier(0.42 0 0.58 1) additive fill forwards
+  retireScale: basic transform.scale 1 -> 0.01 duration 0.2 bezier(0.42 0 0.58 1) fill forwards
+leaving 17 rect #exit only: 190 445 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.2 duration 0.2 bezier(0.42 0 0.58 1) fill forwards
+leaving 18 rect #exit as appear: 190 455 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 19 rect #fade number: 190 465 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+leaving 20 rect #fade curve: 190 475 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.5 bezier(0 0 0.58 1)
+leaving 21 rect #owner bezier: 190 485 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.5 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.2 duration 0.5 bezier(0.42 0 0.58 1) fill forwards
+leaving 22 rect #owner spring: 190 495 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.785 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.2 duration 0.785 bezier(0.42 0 0.58 1) fill forwards
+leaving 26 vstack #nested: 190 505 20 20 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+-- set shown true
+2 rect #fade: 190 295 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.2 untimed
+3 rect #pop: 190 305 20 10 opacity 1
+  appear: spring transform.scale 0.6 -> 1 mass 1 stiffness 100 damping 14 velocity 0 settling 1.084 duration 1.084
+  appearOpacity: basic opacity 0 -> nil duration 0.2 untimed
+4 rect #scale: 190 315 20 10 opacity 1
+  appear: spring transform.scale 0.6 -> 1 mass 1 stiffness 100 damping 14 velocity 0 settling 1.084 duration 1.084
+  appearOpacity: basic opacity 0 -> nil duration 0.2 untimed
+5 rect #slide: 190 325 20 10 opacity 1
+  appear: basic transform.translation.y 12 -> nil duration 0.25 bezier(0 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.25 untimed
+6 rect #bounce: 190 335 20 10 opacity 1
+  appear: spring transform.scale 0.1 -> 1 mass 5 stiffness 900 damping 88 velocity 0 settling 0.3 duration 0.856 speed 2.853
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0 0 0.58 1)
+7 rect #slideLeading: 190 345 20 10 opacity 1
+  appear: basic transform.translation.x -210 -> nil duration 0.2 bezier(0 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0 0 0.58 1)
+9 rect #grow: 190 365 20 10 opacity 1
+  appear: basic transform.scale 0.2 -> 1 duration 0.2 bezier(0.42 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0.42 0 0.58 1)
+10 rect #grow at: 190 375 20 10 opacity 1
+  appear: basic transform.scale 0.9 -> 1 duration 0.2 bezier(0.42 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0.42 0 0.58 1)
+11 rect #springGrow: 190 385 20 10 opacity 1
+  appear: spring transform.scale 0.2 -> 1 mass 5 stiffness 900 damping 88 velocity 0 settling 0.2 duration 0.856 speed 4.28
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0.42 0 0.58 1)
+12 rect #softGrow: 190 395 20 10 opacity 1
+  appear: spring transform.scale 0.1 -> 1 mass 3 stiffness 1000 damping 500 velocity 0 settling 0.36 duration 0.5 speed 1.667
+  appearOpacity: basic opacity 0 -> 1 duration 0.2 bezier(0 0 0.58 1)
+13 rect #sides: 190 405 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.25 bezier(0 0 0.58 1)
+14 rect #slideRight: 190 415 20 10 opacity 1
+  appear: spring position (20 0) -> (0 0) mass 3 stiffness 1000 damping 500 velocity 0 settling 0.48 duration 0.5 speed 1.25 additive
+15 rect #slideBottomFade: 190 425 20 10 opacity 1
+  appear: basic position (0 10) -> (0 0) duration 0.2 bezier(0.42 0 0.58 1) additive
+  appearOpacity: basic opacity 0 -> nil duration 0.2 bezier(0.42 0 0.58 1)
+16 rect #drift: 190 435 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.2 untimed
+19 rect #fade number: 190 465 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.2 untimed
+20 rect #fade curve: 190 475 20 10 opacity 1
+  appear: basic opacity 0 -> nil duration 0.5 bezier(0 0 0.58 1)
+21 rect #owner bezier: 190 485 20 10 opacity 1
+  appear: basic transform.scale 0.2 -> 1 duration 0.5 bezier(0.42 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.5 bezier(0.42 0 0.58 1)
+22 rect #owner spring: 190 495 20 10 opacity 1
+  appear: basic transform.scale 0.2 -> 1 duration 0.785 bezier(0.42 0 0.58 1)
+  appearOpacity: basic opacity 0 -> nil duration 0.785 bezier(0.42 0 0.58 1)
+-- set shown false
+leaving 9 rect #grow: 190 365 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.2 duration 0.2 bezier(0.42 0 0.58 1) fill forwards
+leaving 10 rect #grow at: 190 375 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.9 duration 0.2 bezier(0.42 0 0.58 1) fill forwards
+leaving 11 rect #springGrow: 190 385 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireScale: spring transform.scale 1 -> 0.2 mass 5 stiffness 900 damping 88 velocity 0 settling 0.2 duration 0.856 speed 4.28 fill forwards
+leaving 12 rect #softGrow: 190 395 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0 0 0.58 1)
+  retireScale: spring transform.scale 1 -> 0.1 mass 3 stiffness 1000 damping 500 velocity 0 settling 0.36 duration 0.5 speed 1.667 fill forwards
+leaving 13 rect #sides: 190 405 20 10 opacity 0
+  retire: spring opacity 1 -> 0 mass 3 stiffness 1000 damping 500 velocity 0 settling 0.3 duration 0.5 speed 2
+leaving 14 rect #slideRight: 190 415 20 10 opacity 1
+  retire: spring position (0 0) -> (20 0) mass 3 stiffness 1000 damping 500 velocity 0 settling 0.48 duration 0.5 speed 1.25 additive fill forwards
+leaving 15 rect #slideBottomFade: 190 425 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireSlide: basic position (0 0) -> (0 -40) duration 0.2 bezier(0.42 0 0.58 1) additive fill forwards
+leaving 16 rect #drift: 190 435 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireDrift: basic position (0 0) -> (20 0) duration 0.2 bezier(0.42 0 0.58 1) additive fill forwards
+  retireScale: basic transform.scale 1 -> 0.01 duration 0.2 bezier(0.42 0 0.58 1) fill forwards
+leaving 17 rect #exit only: 190 445 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.2 duration 0.2 bezier(0.42 0 0.58 1) fill forwards
+leaving 20 rect #fade curve: 190 475 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.5 bezier(0 0 0.58 1)
+leaving 21 rect #owner bezier: 190 485 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.5 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.2 duration 0.5 bezier(0.42 0 0.58 1) fill forwards
+leaving 22 rect #owner spring: 190 495 20 10 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.785 bezier(0.42 0 0.58 1)
+  retireScale: basic transform.scale 1 -> 0.2 duration 0.785 bezier(0.42 0 0.58 1) fill forwards

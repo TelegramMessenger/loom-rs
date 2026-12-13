@@ -24,6 +24,12 @@ let package = Package(
             .product(name: "LoomCompiler", package: "Loom"),
             .product(name: "LoomCore", package: "Loom"),
         ]),
+        .executableTarget(name: "loom-motion", dependencies: [
+            "LoomBenchShared",
+            .product(name: "LoomCompiler", package: "Loom"),
+            .product(name: "LoomCore", package: "Loom"),
+            .product(name: "LoomUI", package: "Loom"),
+        ]),
         .executableTarget(name: "loom-answers", dependencies: [
             "LoomBenchShared",
             .product(name: "LoomCompiler", package: "Loom"),

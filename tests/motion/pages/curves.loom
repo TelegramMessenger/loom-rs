@@ -1,0 +1,28 @@
+title "Curves"
+state on = false
+VStack(spacing: 0) {
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(0.3).id("number")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation().id("empty")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(true).id("true")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.spring).id("spring")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.smooth).id("smooth")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.bouncy).id("bouncy")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.snappy).id("snappy")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.interactive).id("interactive")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.easeIn).id("easeIn")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.easeOut).id("easeOut")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.easeInOut).id("easeInOut")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(.linear).id("linear")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(duration: 0.5, curve: "easeIn").id("record")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(duration: 0.5, curve: cubicBezier(0.3, 1.4, 0.6, 1)).id("bezier")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(duration: 0.5, curve: "cubic-bezier(2, -20, 0.5, 1)").id("clamped")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(duration: 0.4, delay: 0.1).id("delay")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(spring: 0.4, bounce: 0.2).id("response")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(spring: 0.4, bounce: -0.5).id("overdamped")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(stiffness: 300, damping: 10).id("physical")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(stiffness: 300, mass: 2).id("critical")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(stiffness: 100, damping: 60).id("heavy")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(stiffness: 300, damping: 10, springDuration: 0.5, duration: 0.3).id("played")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(duration: 0.3, curve: "spring").id("named spring")
+    Rect().frame(width: 20, height: 10).opacity(on ? 0.2 : 1).animation(duration: 20).id("long")
+}

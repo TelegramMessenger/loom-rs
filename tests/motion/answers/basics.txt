@@ -1,0 +1,52 @@
+-- load
+-- tap grow
+animation 0.4
+0 rect #first: 0 255 400 120 opacity 1
+  bounds: basic bounds (0 0 400 40) -> nil duration 0.4 bezier(0 0 0.58 1)
+1 rect #second: 0 375 400 40 opacity 1
+  position: basic position (200 355) -> nil duration 0.4 bezier(0 0 0.58 1)
+2 rect #own: 150 415 100 40 opacity 1
+  position: basic position (200 395) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+3 rect #appearing: 170 455 60 30 opacity 1
+  position: basic position (200 430) -> nil duration 0.4 bezier(0 0 0.58 1)
+6 rect #grow: 175 485 50 30 opacity 1
+  position: basic position (200 460) -> nil duration 0.4 bezier(0 0 0.58 1)
+7 rect #hide: 175 515 50 30 opacity 1
+  position: basic position (200 490) -> nil duration 0.4 bezier(0 0 0.58 1)
+-- set dim true
+2 rect #own: 150 415 100 40 opacity 0.5
+  opacity: basic opacity 1 -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+-- tap hide
+animation 0.2
+0 rect #first: 0 270 400 120 opacity 1
+  position: basic position (200 315) -> nil duration 0.2 bezier(0 0 0.58 1)
+1 rect #second: 0 390 400 40 opacity 1
+  position: basic position (200 395) -> nil duration 0.2 bezier(0 0 0.58 1)
+2 rect #own: 150 430 100 40 opacity 0.5
+  position: basic position (200 435) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+leaving 3 rect #appearing: 170 455 60 30 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.2 untimed
+6 rect #grow: 175 470 50 30 opacity 1
+  position: basic position (200 500) -> nil duration 0.2 bezier(0 0 0.58 1)
+7 rect #hide: 175 500 50 30 opacity 1
+  position: basic position (200 530) -> nil duration 0.2 bezier(0 0 0.58 1)
+-- tap hide
+animation 0.2
+0 rect #first: 0 255 400 120 opacity 1
+  position: basic position (200 330) -> nil duration 0.2 bezier(0 0 0.58 1)
+1 rect #second: 0 375 400 40 opacity 1
+  position: basic position (200 410) -> nil duration 0.2 bezier(0 0 0.58 1)
+2 rect #own: 150 415 100 40 opacity 0.5
+  position: basic position (200 450) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+3 rect #appearing: 170 455 60 30 opacity 1
+  appear: basic opacity 0 -> nil duration 0.2 bezier(0 0 0.58 1)
+6 rect #grow: 175 485 50 30 opacity 1
+  position: basic position (200 485) -> nil duration 0.2 bezier(0 0 0.58 1)
+7 rect #hide: 175 515 50 30 opacity 1
+  position: basic position (200 515) -> nil duration 0.2 bezier(0 0 0.58 1)
+-- set tall false
+2 rect #own: 150 375 100 40 opacity 0.5
+  position: basic position (200 435) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+-- size 300 800
+2 rect #own: 100 375 100 40 opacity 0.5
+  position: basic position (200 395) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)

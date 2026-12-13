@@ -1,0 +1,21 @@
+-- load
+-- tap tile
+animation 0.3
+8 rect #viewer: 50 250 300 300 opacity 1
+  loom.matched.position: spring position (200 380) -> nil mass 1 stiffness 157.914 damping 25.133 velocity 0 settling 0.8 duration 0.8
+  loom.matched.size: spring bounds.size (80 80) -> nil mass 1 stiffness 157.914 damping 25.133 velocity 0 settling 0.8 duration 0.8
+9 rect #inner viewer: 150 350 100 100 opacity 1
+  loom.matched.position: basic position (200 440) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+  loom.matched.size: basic bounds.size (40 40) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+leaving 4 vstack #holder: 180 420 40 40 opacity 0
+  retire: basic opacity 1 -> 0 duration 0.3 untimed
+-- tap viewer
+animation 0.3
+0 rect #tile: 160 340 80 80 opacity 1
+  loom.matched.position: basic position (200 400) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+  loom.matched.size: basic bounds.size (300 300) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+4 vstack #holder: 180 420 40 40 opacity 1
+  appear: basic opacity 0 -> nil duration 0.3 bezier(0 0 0.58 1)
+3 rect #inner tile: 0 0 40 40 opacity 1
+  loom.matched.position: basic position (20 -20) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)
+  loom.matched.size: basic bounds.size (100 100) -> nil duration 0.3 bezier(0.25 0.1 0.25 1)

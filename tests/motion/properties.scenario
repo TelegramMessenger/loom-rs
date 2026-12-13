@@ -1,0 +1,4 @@
+page tests/motion/pages/properties.loom
+size 400 800
+tap toggle
+set on false
