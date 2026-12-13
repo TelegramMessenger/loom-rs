@@ -665,7 +665,7 @@ LoomStatus loom_view_create(uint32_t interface_version, LoomPage* page, const Lo
 // Unsubscribes its sources. The calls it waits for are not cancelled one by one.
 void loom_view_free(LoomView* view);
 
-// All of it, whenever a part of it changes.
+// All of it, whenever a part of it changes. It must have a `text` color, which text without a color of its own takes.
 LoomStatus loom_view_theme(LoomView* view, const LoomTheme* theme);
 // The user chose another language, region or time zone. The engine asks for its strings and formats again.
 LoomStatus loom_view_locale(LoomView* view);

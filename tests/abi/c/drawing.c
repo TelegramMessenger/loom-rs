@@ -107,6 +107,9 @@ int loom_abi_drawing(void) {
     CHECK(update->change_count == 1 && update->changes[0].index == 1 && update->changes[0].what == LOOM_CHANGE_CONTENT);
     CHECK(update->items[1].as.text->runs[0].color == 0xff222222u);
 
+    theme.colors = colors + 1;
+    theme.color_count = 1;
+    CHECK(loom_view_theme(view, &theme) != LOOM_OK);
     theme.colors = NULL;
     CHECK(loom_view_theme(view, &theme) != LOOM_OK);
     CHECK(loom_view_theme(view, NULL) != LOOM_OK);

@@ -197,6 +197,9 @@ pub unsafe extern "C" fn loom_view_theme(view: *mut LoomView, theme: *const Loom
     let Some(theme) = (unsafe { self::theme(&*theme) }) else {
         return fail("a color or a font of the theme isn't valid");
     };
+    if !theme.colors.contains_key("text") {
+        return fail("the theme has no `text` color");
+    }
     let mut handle = match unsafe { handle(view) } {
         Ok(handle) => handle,
         Err(status) => return status,
