@@ -108,33 +108,52 @@ fn strings_are_asked_once_until_the_language_changes() {
 #[test]
 fn formats_reach_the_app_checked() {
     let (view, asked) = view(
-        "import time\nimport format\nVStack {\n    Text(formatNumber(1234.5, 1))\n    Text(formatNumber(7, 20))\n    \
-         Text(formatCurrency(5, \"usd\"))\n    Text(formatCurrency(5, \"EUR\"))\n    Text(formatDate(0))\n    \
-         Text(formatDate(0, \"bogus\"))\n    Text(formatDate(1000000000000))\n    Text(relativeDate(10, 0))\n    \
-         Text(formatFileSize(-1))\n    Text(formatDuration(90))\n    Text(format.number(1234.6))\n    \
-         Text(format.time(0))\n    Text(format.dateTime(0))\n    Text(\"\\(time.tzOffset())\")\n}",
+        "import time\nimport format\nVStack {\n    Text(format.number(1234.5, 1))\n    Text(format.number(7, 20))\n    \
+         Text(format.number(7))\n    Text(format.percent(0.25))\n    Text(format.currency(199, \"usd\"))\n    \
+         Text(format.currency(1.5, \"USD\"))\n    Text(format.currency(5, \"EURO\"))\n    Text(format.date(0))\n    \
+         Text(format.date(0, \"relative\"))\n    Text(format.date(0, \"bogus\"))\n    Text(format.date(1000000000000))\n    \
+         Text(format.relativeDate(10, 0))\n    Text(format.fileSize(-1))\n    Text(format.fileSize(1536))\n    \
+         Text(format.duration(90))\n    Text(format.duration(3725.9, \"clock\"))\n    Text(format.duration(65, \"clock\"))\n    \
+         Text(format.duration(-1, \"clock\"))\n    Text(\"\\(time.tzOffset())\")\n}",
     );
     assert_eq!(
         asked.borrow().formats,
         [
             "Number Double(1234.5) Int(1)",
-            "Number Int(7) Int(12)",
-            "Currency Int(5) String(\"EUR\")",
+            "Number Int(7) Null",
+            "Percent Double(0.25) Null",
+            "Currency Int(199) String(\"USD\")",
             "Date Double(0.0) Int(1)",
-            "RelativeDate Double(10.0) Double(0.0)",
-            "Duration Double(90.0)",
-            "Number Int(1235) Int(0)",
-            "Date Double(0.0) Int(3)",
             "Date Double(0.0) Int(5)",
+            "RelativeDate Double(10.0) Double(0.0)",
+            "FileSize Int(1536)",
+            "Duration Double(90.0)",
             "UtcOffset Null",
         ]
     );
     let shown = texts(&view);
-    assert_eq!(shown[2], "", "a currency code is three capitals");
-    assert_eq!(shown[5], "", "an unknown date style");
-    assert_eq!(shown[6], "", "past the year 9999");
-    assert_eq!(shown[8], "", "a negative size");
-    assert_eq!(shown[13], "3600");
+    assert_eq!(shown[1], "", "at most 12 digits");
+    assert_eq!(shown[5], "", "a fraction of a cent");
+    assert_eq!(shown[6], "", "a currency code is three letters");
+    assert_eq!(shown[9], "", "an unknown date style");
+    assert_eq!(shown[10], "", "past the year 9999");
+    assert_eq!(shown[12], "", "a negative size");
+    assert_eq!(shown[15..18], ["1:02:05", "1:05", ""]);
+    assert_eq!(shown[18], "3600");
+}
+
+#[test]
+fn the_old_formatters_name_their_replacements() {
+    let libraries = Libraries::standard();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let refused = |body: &str| match compile(&format!("title \"Old\"\nimport format\n{body}\n"), &options) {
+        Ok(_) => panic!("{body} compiled"),
+        Err(e) => e.to_string(),
+    };
+    assert!(refused("Text(formatDate(0))").contains("format.date(seconds, style)"));
+    assert!(refused("Text(formatCurrency(5, \"USD\"))").contains("smallest unit"));
+    assert!(refused("Text(format.bytes(1))").contains("format.fileSize(bytes)"));
+    assert!(refused("Text(format.dateTime(0))").contains("\"relative\""));
 }
 
 #[test]
@@ -142,7 +161,7 @@ fn date_parts_use_the_app_s_offset() {
     let (view, _) = view(
         "import time\nVStack {\n    Text(\"\\(time.dateParts(1750000000))\")\n    \
          Text(\"\\(time.dateParts(1750000000, true))\")\n    Text(\"\\(time.dateParts(-0.5, true))\")\n    \
-         Text(\"\\(time.dateParts(951782400, true))\")\n}",
+         Text(\"\\(time.dateParts(951782400, true))\")\n    Text(\"\\(time.dateParts(-62135596800, true))\")\n}",
     );
     assert_eq!(
         texts(&view),
@@ -151,6 +170,7 @@ fn date_parts_use_the_app_s_offset() {
             "{day: 15, hour: 15, minute: 6, month: 6, second: 40, tzOffset: 0, weekday: 1, year: 2025}",
             "{day: 31, hour: 23, minute: 59, month: 12, second: 59, tzOffset: 0, weekday: 4, year: 1969}",
             "{day: 29, hour: 0, minute: 0, month: 2, second: 0, tzOffset: 0, weekday: 3, year: 2000}",
+            "{day: 1, hour: 0, minute: 0, month: 1, second: 0, tzOffset: 0, weekday: 2, year: 1}",
         ]
     );
 }

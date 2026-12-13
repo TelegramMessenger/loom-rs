@@ -8,7 +8,7 @@ use crate::{
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 pub const MAX_BYTES: usize = 16 << 20;
 const MAX_NODES: usize = 200_000;

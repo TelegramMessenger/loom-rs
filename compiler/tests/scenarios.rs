@@ -24,7 +24,7 @@ const RUN: [&str; 18] = [
     "counter",
     "cycle",
     "emit",
-    "format",
+    "dateparts",
     "limit",
     "locals",
     "shapes",

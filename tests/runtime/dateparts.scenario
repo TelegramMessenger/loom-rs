@@ -1,0 +1,2 @@
+page tests/runtime/pages/dateparts.loom
+send go

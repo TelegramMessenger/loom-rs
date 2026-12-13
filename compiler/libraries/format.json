@@ -3,32 +3,13 @@
     {
       "access" : "public",
       "kind" : "pure",
-      "name" : "format.bytes",
-      "optional" : 0,
-      "parameters" : [
-        "count"
-      ],
-      "summary" : "A byte count as B, KB, MB, GB or TB with one decimal: format.bytes(1536) is \"1.5 KB\"."
-    },
-    {
-      "access" : "public",
-      "kind" : "pure",
-      "name" : "format.duration",
-      "optional" : 0,
-      "parameters" : [
-        "seconds"
-      ],
-      "summary" : "Seconds as m:ss or h:mm:ss: format.duration(65) is \"1:05\"."
-    },
-    {
-      "access" : "public",
-      "kind" : "pure",
       "name" : "format.number",
-      "optional" : 0,
+      "optional" : 1,
       "parameters" : [
-        "value"
+        "value",
+        "digits"
       ],
-      "summary" : "An integer grouped the way the current locale writes it: format.number(1234567) is \"1,234,567\" in English."
+      "summary" : "A number the way the user's language writes it, with at most digits after the point, 0 to 12: format.number(1234.5) is \"1,234.5\" in English. nil for a value that isn't a number."
     },
     {
       "access" : "public",
@@ -39,27 +20,7 @@
         "fraction",
         "digits"
       ],
-      "summary" : "A 0…1 fraction as a percentage: format.percent(0.256) is \"26%\", format.percent(0.256, 1) is \"25.6%\"."
-    },
-    {
-      "access" : "public",
-      "kind" : "pure",
-      "name" : "format.dateTime",
-      "optional" : 0,
-      "parameters" : [
-        "seconds"
-      ],
-      "summary" : "A timestamp (seconds since 1970) as a relative medium date and a short time in the system locale and time zone, as legacy DateFormatter rows show it: \"Today at 3:00 PM\", \"Mar 5, 2027 at 9:30 AM\" in English. nil for a missing timestamp."
-    },
-    {
-      "access" : "public",
-      "kind" : "pure",
-      "name" : "format.time",
-      "optional" : 0,
-      "parameters" : [
-        "seconds"
-      ],
-      "summary" : "A timestamp (seconds since 1970) as a short time in the system locale and time zone: \"3:00 PM\" in English. nil for a missing timestamp."
+      "summary" : "A fraction as a percentage in the user's language, with at most digits after the point, 0 to 12: format.percent(0.256) is \"26%\" in English."
     },
     {
       "access" : "public",
@@ -68,11 +29,54 @@
       "optional" : 0,
       "parameters" : [
         "amount",
-        "currency"
+        "code"
       ],
-      "summary" : "An amount in the currency's minor units (cents for USD) written with the currency's symbol, separators and number of digits: format.currency(1999, \"USD\") is \"$19.99\", format.currency(123456, \"EUR\") is \"1 234,56 €\", format.currency(1500, \"JPY\") is \"¥1,500\". Unknown currencies are written as USD."
+      "summary" : "An amount in the currency's smallest unit, cents for USD, written the way the user's language writes that currency: format.currency(1999, \"USD\") is \"$19.99\" in English. The code is three letters. nil for an amount that isn't a whole number."
+    },
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "format.date",
+      "optional" : 1,
+      "parameters" : [
+        "seconds",
+        "style"
+      ],
+      "summary" : "A time, in seconds since 1970, as a date in the user's language and time zone. The style is \"short\", \"medium\", the default, \"long\", \"time\", \"dateTime\", or \"relative\", which writes \"Today at 3:00 PM\" for a date that is near."
+    },
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "format.relativeDate",
+      "optional" : 0,
+      "parameters" : [
+        "seconds",
+        "reference"
+      ],
+      "summary" : "A time, in seconds since 1970, said relative to another: \"2 hours ago\", \"in 3 days\" in English."
+    },
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "format.fileSize",
+      "optional" : 0,
+      "parameters" : [
+        "bytes"
+      ],
+      "summary" : "A number of bytes as a size in the user's language: \"1.5 MB\" in English. nil for a negative size."
+    },
+    {
+      "access" : "public",
+      "kind" : "pure",
+      "name" : "format.duration",
+      "optional" : 1,
+      "parameters" : [
+        "seconds",
+        "style"
+      ],
+      "summary" : "A number of seconds in the user's language, \"1m 5s\" in English, or with the style \"clock\" as m:ss or h:mm:ss, \"1:05\". nil for a negative duration."
     }
   ],
   "name" : "format",
-  "summary" : "Formatting numbers, sizes and durations. Pure and available to every document."
+  "summary" : "Writing numbers, amounts, dates, sizes and durations in the user's language. Pure and available to every document."
 }

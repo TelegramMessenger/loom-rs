@@ -467,7 +467,13 @@ impl<'a> Codegen<'a> {
         }
         let Some(f) = self.libraries.function_of_kind(name, kind) else {
             let Some(other) = self.libraries.function(name) else {
-                return Err(error(format!("unknown function {name}"), Some(l)));
+                let hint = match name {
+                    "format.bytes" => ". Use format.fileSize(bytes)",
+                    "format.time" => ". Use format.date(seconds, \"time\")",
+                    "format.dateTime" => ". Use format.date(seconds, \"relative\")",
+                    _ => "",
+                };
+                return Err(error(format!("unknown function {name}{hint}"), Some(l)));
             };
             let message = match (kind, other.kind) {
                 (FunctionKind::Source, _) => format!("{name} is not a source; only sources go after `from`"),

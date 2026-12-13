@@ -51,6 +51,14 @@ fn conversion_hint(name: &str) -> &'static str {
         }
         "String" => ". Use str(x) or \"\\(x)\"",
         "Bool" => ". Compare instead, for example x != 0",
+        "formatNumber" => ". Use format.number(value, digits), after `import format`",
+        "formatCurrency" => {
+            ". Use format.currency(amount, code), with the amount in the currency's smallest unit, after `import format`"
+        }
+        "formatDate" => ". Use format.date(seconds, style), after `import format`",
+        "relativeDate" => ". Use format.relativeDate(seconds, reference), after `import format`",
+        "formatFileSize" => ". Use format.fileSize(bytes), after `import format`",
+        "formatDuration" => ". Use format.duration(seconds), after `import format`",
         _ => "",
     }
 }

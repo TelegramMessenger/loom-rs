@@ -630,12 +630,13 @@ pub struct LoomMeasure {
 
 pub type LoomFormat = u32;
 pub const LOOM_FORMAT_NUMBER: LoomFormat = 0;
-pub const LOOM_FORMAT_CURRENCY: LoomFormat = 1;
-pub const LOOM_FORMAT_DATE: LoomFormat = 2;
-pub const LOOM_FORMAT_RELATIVE_DATE: LoomFormat = 3;
-pub const LOOM_FORMAT_FILE_SIZE: LoomFormat = 4;
-pub const LOOM_FORMAT_DURATION: LoomFormat = 5;
-pub const LOOM_FORMAT_UTC_OFFSET: LoomFormat = 6;
+pub const LOOM_FORMAT_PERCENT: LoomFormat = 1;
+pub const LOOM_FORMAT_CURRENCY: LoomFormat = 2;
+pub const LOOM_FORMAT_DATE: LoomFormat = 3;
+pub const LOOM_FORMAT_RELATIVE_DATE: LoomFormat = 4;
+pub const LOOM_FORMAT_FILE_SIZE: LoomFormat = 5;
+pub const LOOM_FORMAT_DURATION: LoomFormat = 6;
+pub const LOOM_FORMAT_UTC_OFFSET: LoomFormat = 7;
 
 pub type LoomDateStyle = u32;
 pub const LOOM_DATE_SHORT: LoomDateStyle = 0;

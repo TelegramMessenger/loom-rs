@@ -181,6 +181,7 @@ impl Host for AppHost {
         let ask = self.app.format?;
         let kind = match format {
             Format::Number => LOOM_FORMAT_NUMBER,
+            Format::Percent => LOOM_FORMAT_PERCENT,
             Format::Currency => LOOM_FORMAT_CURRENCY,
             Format::Date => LOOM_FORMAT_DATE,
             Format::RelativeDate => LOOM_FORMAT_RELATIVE_DATE,

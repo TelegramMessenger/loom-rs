@@ -9,16 +9,7 @@ use loom_compiler::{Options, Prelude, compile};
 use loom_page::machine::{Machine, Program};
 use loom_page::{Expr, Instr, Record, Value, vm};
 
-const LOCALE: [&str; 8] = [
-    "formatNumber",
-    "formatCurrency",
-    "formatDate",
-    "relativeDate",
-    "formatFileSize",
-    "formatDuration",
-    "dateFormat",
-    "dateDayRange",
-];
+const LOCALE: [&str; 2] = ["dateFormat", "dateDayRange"];
 
 const MATHS: [&str; 5] = ["sin", "cos", "tan", "atan2", "pow"];
 

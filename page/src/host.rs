@@ -5,6 +5,7 @@ use crate::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Number,
+    Percent,
     Currency,
     Date,
     RelativeDate,
@@ -31,6 +32,7 @@ impl DateStyle {
             "long" => DateStyle::Long,
             "time" => DateStyle::Time,
             "dateTime" => DateStyle::DateTime,
+            "relative" => DateStyle::RelativeDateTime,
             _ => return None,
         })
     }

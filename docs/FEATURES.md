@@ -187,14 +187,14 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Functions | Status | Notes |
 | --- | --- | --- |
-| Every built-in function, with its other names: `count` (`len`), `str` (`string`), `upper`, `lower`, `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed`, `clamp`, `contains`, `join`, `l10n` (`tr`), `l10nPlural`, `plural`, `range`, `first`, `last`, `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice`, `filterEq` (`where`), `keys`, `trim`, `isEmpty`, `hex`, `compact`, `utf16` (`length`), `color` (`colour`), `hsl` (`hsla`), `substring` (`substr`), `padStart`, `padEnd`, `sin`, `cos`, `tan`, `atan2`, `pow`, `sqrt`, `random`, `unique`, `zip`, `chunk`, `split`, `replace`, `startsWith`, `endsWith`, `format`, `mergeRecord`, `parseInt`, `parseDouble`, `removeAt`, `indexOf`, `regexMatches`, `regexExtract`, `regexFindAll`, `sha256`, `uuid`, `base64`, `base64Decode`, `formatNumber`, `formatCurrency`, `formatDate`, `relativeDate`, `formatFileSize`, `formatDuration`, `jsonParse`, `jsonEncode`, `jsonDecode`, `dateParse`, `dateFormat`, `dateDayRange`, `cubicBezier` | Stage 2 | The prototype refuses `cubicBezier`, the regular expressions, JSON, dates, `sha256`, `uuid`, `base64`, `base64Decode` and the `format…` functions. |
+| Every built-in function, with its other names: `count` (`len`), `str` (`string`), `upper`, `lower`, `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed`, `clamp`, `contains`, `join`, `l10n` (`tr`), `l10nPlural`, `plural`, `range`, `first`, `last`, `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice`, `filterEq` (`where`), `keys`, `trim`, `isEmpty`, `hex`, `compact`, `utf16` (`length`), `color` (`colour`), `hsl` (`hsla`), `substring` (`substr`), `padStart`, `padEnd`, `sin`, `cos`, `tan`, `atan2`, `pow`, `sqrt`, `random`, `unique`, `zip`, `chunk`, `split`, `replace`, `startsWith`, `endsWith`, `format`, `mergeRecord`, `parseInt`, `parseDouble`, `removeAt`, `indexOf`, `regexMatches`, `regexExtract`, `regexFindAll`, `sha256`, `uuid`, `base64`, `base64Decode`, `jsonParse`, `jsonEncode`, `jsonDecode`, `dateParse`, `dateFormat`, `dateDayRange`, `cubicBezier` | Stage 2 | The prototype refuses `cubicBezier`, the regular expressions, JSON, dates, `sha256`, `uuid`, `base64`, `base64Decode` and the `format…` functions. |
 | The functions that take a lambda: `map`, `filter`, `sortBy`, `any`, `all`, `find` (`first`), `findIndex`, `minBy`, `maxBy`, `reduce`, `groupBy` | Stage 2 | The prototype has `map`, `filter`, `sortBy`, `any`, `all` and `find`. |
 
 ### Loom's libraries
 
 | Library | Functions | Status | Notes |
 | --- | --- | --- | --- |
-| `format` | `bytes`, `duration`, `number`, `percent`, `dateTime`, `time`, `currency` | Stage 2 | |
+| `format` | `number`, `percent`, `currency`, `date`, `relativeDate`, `fileSize`, `duration` | Stage 2 | They take the place of Swift's `formatNumber`, `formatCurrency`, `formatDate`, `relativeDate`, `formatFileSize` and `formatDuration` built-ins and its `format.bytes`, `format.time` and `format.dateTime`, which don't compile here. |
 | `text` | `digits`, `number`, `withoutEmoji` | Stage 2 | |
 | `time` | `tick`, `now`, `frame`, `sleep`, `cancelAwaits`, `tzOffset`, `dateParts` | Stage 2 | |
 | `motion` | `reduced` | Stage 2 | |

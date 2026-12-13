@@ -554,7 +554,8 @@ typedef struct LoomMeasure {
 typedef uint32_t LoomFormat;
 enum {
     LOOM_FORMAT_NUMBER,        // a number, and the most digits after the point, or none for the language's own
-    LOOM_FORMAT_CURRENCY,      // an amount, and its three-letter ISO 4217 code
+    LOOM_FORMAT_PERCENT,       // a fraction, 0.25 for 25%, and the most digits after the point, or none
+    LOOM_FORMAT_CURRENCY,      // a whole amount in the currency's smallest unit, cents for USD, and its ISO 4217 code in capitals
     LOOM_FORMAT_DATE,          // seconds since 1970, and a LoomDateStyle
     LOOM_FORMAT_RELATIVE_DATE, // seconds since 1970, and the time it is said relative to, such as "in 2 hours"
     LOOM_FORMAT_FILE_SIZE,     // a number of bytes

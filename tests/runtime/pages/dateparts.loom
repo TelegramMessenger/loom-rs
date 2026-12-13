@@ -1,0 +1,16 @@
+title "Date parts"
+import time
+state parts = []
+
+on go() {
+    parts.append(time.dateParts(1750000000, true))
+    parts.append(time.dateParts(-86401.5, true))
+    parts.append(time.dateParts(951782400, true))
+    parts.append(time.dateParts(253402300799, true))
+    parts.append(time.dateParts(999999999999, true))
+    parts.append(time.dateParts(1000000000000, true))
+    parts.append(time.dateParts(nil, true))
+    parts.append(time.dateParts("x", true))
+}
+
+Text("\(count(parts))")

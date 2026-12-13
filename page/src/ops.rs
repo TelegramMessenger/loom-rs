@@ -54,9 +54,7 @@ builtins! {
     Sqrt = "sqrt", Random = "random",
     Unique = "unique", Zip = "zip", Chunk = "chunk", Split = "split", Replace = "replace", StartsWith = "startsWith",
     EndsWith = "endsWith", Format = "format", Clamp = "clamp", RegexMatches = "regexMatches",
-    Sha256 = "sha256", Uuid = "uuid", Base64 = "base64", Base64Decode = "base64Decode", FormatNumber = "formatNumber",
-    FormatCurrency = "formatCurrency", FormatDate = "formatDate", RelativeDate = "relativeDate",
-    FormatFileSize = "formatFileSize", FormatDuration = "formatDuration", L10nPlural = "l10nPlural",
+    Sha256 = "sha256", Uuid = "uuid", Base64 = "base64", Base64Decode = "base64Decode", L10nPlural = "l10nPlural",
     JsonParse = "jsonParse", JsonEncode = "jsonEncode", JsonDecode = "jsonDecode", DateParse = "dateParse",
     DateFormat = "dateFormat", DateDayRange = "dateDayRange",
     MergeRecord = "mergeRecord", RegexExtract = "regexExtract", RegexFindAll = "regexFindAll", ParseInt = "parseInt",
@@ -84,16 +82,7 @@ impl Builtin {
 
     pub fn needs_environment(self) -> bool {
         use Builtin::*;
-        matches!(
-            self,
-            L10n | L10nPlural
-                | FormatNumber
-                | FormatCurrency
-                | FormatDate
-                | RelativeDate
-                | FormatFileSize
-                | FormatDuration
-        )
+        matches!(self, L10n | L10nPlural)
     }
 }
 
@@ -155,7 +144,7 @@ mod tests {
 
     #[test]
     fn names_and_aliases() {
-        assert_eq!(Builtin::ALL.len(), 75);
+        assert_eq!(Builtin::ALL.len(), 69);
         assert_eq!(Builtin::named("len"), Some(Builtin::Count));
         assert_eq!(Builtin::named("indexOf"), Some(Builtin::IndexOf));
         assert_eq!(Builtin::named("map"), None);

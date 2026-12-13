@@ -18,9 +18,9 @@ const WORDS: &str = "title \"Words\"\nimport app\nstate n = 1\n\
 on look() { emit(\"seen\", app.lookup(n)) }\n\
 VStack {\n    Text(l10n(\"hi %@\", n))\n    Text(\"\\(app.lookup(n))\")\n    Text(l10n(\"hi %@\", n))\n}\n";
 
-const FORMATS: &str = "title \"Formats\"\nimport time\nstate n = 1234\n\
-on look() { emit(\"seen\", formatNumber(n), time.tzOffset(5)) }\n\
-VStack {\n    Text(formatNumber(n))\n    Text(formatNumber(n))\n    Text(\"\\(time.tzOffset())\")\n}\n";
+const FORMATS: &str = "title \"Formats\"\nimport time\nimport format\nstate n = 1234\n\
+on look() { emit(\"seen\", format.number(n), time.tzOffset(5)) }\n\
+VStack {\n    Text(format.number(n))\n    Text(format.number(n))\n    Text(\"\\(time.tzOffset())\")\n}\n";
 
 unsafe extern "C" fn format(
     context: *mut c_void,
