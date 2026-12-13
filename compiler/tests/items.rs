@@ -8,11 +8,11 @@ use loom_compiler::dump::value as print;
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::drawing::{
-    CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Look, Text,
+    CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Kind, Look, Text,
 };
 use loom_page::host::{Format, Host};
 use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
-use loom_page::layout::{Env, Layout, Rect, TextSize};
+use loom_page::layout::{Env, Extent, Layout, Rect, Sticky, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Record, Value};
@@ -309,6 +309,29 @@ fn play(view: &mut View, random: &mut Random, now: &mut f64, calls: &mut Vec<u64
             view.deliver(subscription, next);
             text
         }
+        3 if view.drawing().is_some() => {
+            let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+            let scrolls: Vec<(u64, f64, f64)> = drawing
+                .entries()
+                .iter()
+                .filter(|e| drawing.look(e).kind == Kind::Scroll)
+                .map(|e| (e.id, layout.extent(e.item).map_or(0.0, |x| x.max), layout.frame(e.item).width))
+                .collect();
+            if scrolls.is_empty() {
+                return "nothing to scroll".into();
+            }
+            let (id, max, width) = scrolls[random.below(scrolls.len())];
+            let pick =
+                |random: &mut Random| random.below(max as usize + 41) as f64 - 20.0 + [0.0, 0.5][random.below(2)];
+            let at = pick(random);
+            let rest = match random.below(3) {
+                0 => at,
+                1 if width > 0.0 => (pick(random) / width).round() * width,
+                _ => pick(random),
+            };
+            view.scrolled(id, at, rest);
+            format!("scrolled {id} {at} {rest}")
+        }
         4 => {
             let seconds = [0.001, 0.0166, 0.1, 0.5, 2.0][random.below(5)];
             *now += seconds;
@@ -457,6 +480,14 @@ fn same_frames(kept: &Drawing, kept_layout: &Layout, made: &Drawing, made_layout
         if a != b {
             return Err(format!("item {at}'s text is {a} wide, laid out again {b}"));
         }
+        let (a, b) = (kept_layout.extent(k.item), made_layout.extent(m.item));
+        if a != b {
+            return Err(format!("item {at} scrolls over {a:?}, laid out again {b:?}"));
+        }
+        let (a, b) = (kept_layout.sticky(k.item), made_layout.sticky(m.item));
+        if a != b {
+            return Err(format!("item {at} sticks as {a:?}, laid out again {b:?}"));
+        }
     }
     Ok(())
 }
@@ -490,6 +521,8 @@ struct Replica {
     looks: HashMap<u64, Look>,
     parents: HashMap<u64, u64>,
     children: HashMap<u64, Vec<u64>>,
+    extents: HashMap<u64, Option<Extent>>,
+    stickies: HashMap<u64, Option<Sticky>>,
 }
 
 impl Replica {
@@ -508,6 +541,8 @@ impl Replica {
                 self.looks.remove(&id);
                 self.frames.remove(&id);
                 self.parents.remove(&id);
+                self.extents.remove(&id);
+                self.stickies.remove(&id);
                 doomed.extend(self.children.remove(&id).unwrap_or_default());
             }
         }
@@ -522,6 +557,12 @@ impl Replica {
             let kids = || inside[at as usize].clone();
             if what & (CHANGE_ADDED | CHANGE_FRAME) != 0 {
                 self.frames.insert(entry.id, layout.frame(entry.item));
+            }
+            if what & (CHANGE_ADDED | CHANGE_CONTENT) != 0 {
+                self.extents.insert(entry.id, layout.extent(entry.item));
+            }
+            if what & (CHANGE_ADDED | CHANGE_STYLE) != 0 {
+                self.stickies.insert(entry.id, layout.sticky(entry.item));
             }
             if what == CHANGE_ADDED {
                 if self.looks.insert(entry.id, look.clone()).is_some() {
@@ -558,6 +599,20 @@ impl Replica {
             }
             if self.children.get(&e.id) != Some(&inside[at]) {
                 return Err(format!("the app has other children in item {at}"));
+            }
+            if self.extents.get(&e.id) != Some(&layout.extent(e.item)) {
+                return Err(format!(
+                    "the app has item {at} over {:?}, the page {:?}",
+                    self.extents.get(&e.id),
+                    layout.extent(e.item)
+                ));
+            }
+            if self.stickies.get(&e.id) != Some(&layout.sticky(e.item)) {
+                return Err(format!(
+                    "the app has item {at} sticking as {:?}, the page {:?}",
+                    self.stickies.get(&e.id),
+                    layout.sticky(e.item)
+                ));
             }
             if self.frames.get(&e.id) != Some(&layout.frame(e.item)) {
                 return Err(format!(

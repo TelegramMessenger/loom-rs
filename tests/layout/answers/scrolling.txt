@@ -2,7 +2,7 @@
 state count = 20
 state page = 0
 16 vstack: 0 0 400 1200
-  3 scroll: 0 244 400 200
+  3 scroll: 0 244 400 200 @ 0 476
     2 vstack: 0 244 48 476
       1 forEach
         row key 0
@@ -45,7 +45,7 @@ state page = 0
           0 text: 0 676 48 20
         row key 19
           0 text: 0 700 48 20
-  7 hscroll: 0 444 400 40
+  7 hscroll: 0 444 400 40 @ 0 676
     6 hstack: 0 444 676 30
       5 forEach
         row key 0
@@ -130,7 +130,7 @@ state page = 0
         8 text: 0 865.6 400 19.2
       row key 19
         8 text: 0 886.8 400 19.2
-  15 hscroll: 0 906 400 50
+  15 hscroll: 0 906 400 50 @ 0 1600
     11 text: 0 906 400 50
     12 text: 400 906 400 50
     13 text: 400 906 400 50
@@ -138,7 +138,7 @@ state page = 0
 -- set count 3
 state count = 3
 16 vstack: 0 0 400 1200
-  3 scroll: 0 424 400 200
+  3 scroll: 0 424 400 200 @ 0 68
     2 vstack: 0 424 40 68
       1 forEach
         row key 0
@@ -147,7 +147,7 @@ state count = 3
           0 text: 0 448 40 20
         row key 2
           0 text: 0 472 40 20
-  7 hscroll: 0 624 400 40
+  7 hscroll: 0 624 400 40 @ 0 98
     6 hstack: 0 624 98 30
       5 forEach
         row key 0
@@ -164,7 +164,7 @@ state count = 3
         8 text: 0 685.2 400 19.2
       row key 2
         8 text: 0 706.4 400 19.2
-  15 hscroll: 0 725.6 400 50
+  15 hscroll: 0 725.6 400 50 @ 0 1600
     11 text: 0 725.6 400 50
     12 text: 400 725.6 400 50
     13 text: 400 725.6 400 50
@@ -172,7 +172,7 @@ state count = 3
 -- set page 2
 state page = 2
 16 vstack: 0 0 400 1200
-  3 scroll: 0 424 400 200
+  3 scroll: 0 424 400 200 @ 0 68
     2 vstack: 0 424 40 68
       1 forEach
         row key 0
@@ -181,7 +181,7 @@ state page = 2
           0 text: 0 448 40 20
         row key 2
           0 text: 0 472 40 20
-  7 hscroll: 0 624 400 40
+  7 hscroll: 0 624 400 40 @ 0 98
     6 hstack: 0 624 98 30
       5 forEach
         row key 0
@@ -198,7 +198,7 @@ state page = 2
         8 text: 0 685.2 400 19.2
       row key 2
         8 text: 0 706.4 400 19.2
-  15 hscroll: 0 725.6 400 50
+  15 hscroll: 0 725.6 400 50 @ 800 1600
     11 text: 400 725.6 400 50
     12 text: 400 725.6 400 50
     13 text: 800 725.6 400 50
@@ -206,7 +206,7 @@ state page = 2
 -- set count 30
 state count = 30
 16 vstack: 0 0 400 1200
-  3 scroll: 0 137 400 200
+  3 scroll: 0 137 400 200 @ 0 716
     2 vstack: 0 137 48 716
       1 forEach
         row key 0
@@ -269,7 +269,7 @@ state count = 30
           0 text: 0 809 48 20
         row key 29
           0 text: 0 833 48 20
-  7 hscroll: 0 337 400 40
+  7 hscroll: 0 337 400 40 @ 0 1016
     6 hstack: 0 337 1016 30
       5 forEach
         row key 0
@@ -394,7 +394,7 @@ state count = 30
         8 text: 0 970.6 400 19.2
       row key 29
         8 text: 0 991.8 400 19.2
-  15 hscroll: 0 1011 400 50
+  15 hscroll: 0 1011 400 50 @ 800 1600
     11 text: 400 1011 400 50
     12 text: 400 1011 400 50
     13 text: 800 1011 400 50

@@ -262,6 +262,7 @@ pub struct Field {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scroll {
     pub flags: u32,
+    pub bar: (f64, f64),
     pub look: Rc<str>,
 }
 
@@ -819,7 +820,11 @@ impl Describer<'_> {
                 if p.get(PropKey::Elastic).is_some_and(|v| !v.is_truthy()) {
                     flags &= !(SCROLL_BOUNCES_START | SCROLL_BOUNCES_END);
                 }
-                (Kind::Scroll, Content::Scroll(Scroll { flags, look: "".into() }))
+                let bar = p.get(PropKey::ScrollerInsets).and_then(Value::as_record).map_or((0.0, 0.0), |r| {
+                    let side = |name: &str| r.get(name).and_then(Value::as_finite_double).unwrap_or(0.0);
+                    (side("top"), side("bottom"))
+                });
+                (Kind::Scroll, Content::Scroll(Scroll { flags, bar, look: "".into() }))
             }
             NodeKind::Vstack
             | NodeKind::Hstack
@@ -913,11 +918,16 @@ impl Drawing {
     pub fn prepare(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
         self.changes.clear();
         self.removed.clear();
-        self.refreshed.clear();
         self.restructured = false;
+        self.structure = false;
+        self.again(document, items, theme, everything);
+    }
+
+    pub fn again(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
+        self.refreshed.clear();
         self.stamp += 1;
         let root = items.root();
-        let mut structure = everything || self.order.is_empty() || !items.removed().is_empty();
+        let mut structure = self.structure || everything || self.order.is_empty() || !items.removed().is_empty();
         if root != NO_ITEM {
             if everything || self.order.is_empty() {
                 self.refresh(document, items, theme, root, true, &mut structure);
@@ -962,12 +972,16 @@ impl Drawing {
             slot.pending = 0;
         }
         if let Some(layout) = layout {
-            for &item in layout.framed() {
-                if let Some(slot) = self.slots.get(item as usize)
-                    && slot.look.is_some()
-                    && slot.shown == Some(slot.id)
-                {
-                    self.changes.push((slot.position, CHANGE_FRAME));
+            let lists =
+                [(layout.framed(), CHANGE_FRAME), (layout.extended(), CHANGE_CONTENT), (layout.stuck(), CHANGE_STYLE)];
+            for (list, what) in lists {
+                for &item in list {
+                    if let Some(slot) = self.slots.get(item as usize)
+                        && slot.look.is_some()
+                        && slot.shown == Some(slot.id)
+                    {
+                        self.changes.push((slot.position, what));
+                    }
                 }
             }
         }

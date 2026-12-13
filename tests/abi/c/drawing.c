@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include "loom.h"
@@ -16,6 +17,18 @@ static const char* const PAGE =
     "    Text(\"hi\").foreground(dark ? .accent : .text).font(.headline)\n"
     "    Circle().frame(width: 20, height: 20).fill(\"#ff0000\")\n"
     "    if dark { Text(\"more\") }\n"
+    "}\n";
+
+static const char* const SCROLLING =
+    "title \"Scrolling\"\n"
+    "state rows = 4\n"
+    "state y = 0\n"
+    "VStack {\n"
+    "    ScrollView(anchor: .bottom, offset: $y) {\n"
+    "        VStack(spacing: 0) {\n"
+    "            for i in range(rows) key i { Text(\"r\").frame(height: 50).sticky(i == 0) }\n"
+    "        }\n"
+    "    }.scrollerInsets(top: 3, bottom: 4).frame(height: 100)\n"
     "}\n";
 
 static LoomString text(const char* s) {
@@ -150,7 +163,39 @@ int loom_abi_drawing(void) {
     theme.colors = NULL;
     CHECK(loom_view_theme(view, &theme) != LOOM_OK);
     CHECK(loom_view_theme(view, NULL) != LOOM_OK);
+    loom_view_free(view);
 
+    theme.colors = colors;
+    theme.color_count = 2;
+    CHECK(loom_page_compile(text(SCROLLING), text(""), &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
+    loom_page_free(page);
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 100, 100, 1) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    items = update->items;
+    CHECK(update->item_count == 7 && items[1].kind == LOOM_ITEM_SCROLL);
+    const LoomScroll* scroll = items[1].as.scroll;
+    CHECK(scroll->min == 0 && scroll->max == 100 && scroll->ready_from == 0 && scroll->ready_to == 200);
+    CHECK(scroll->bar_start == 3 && scroll->bar_end == 4);
+    CHECK(items[3].sticky != NULL && items[3].sticky->scroll == items[1].id && items[3].sticky->limit == 150);
+    CHECK(items[4].sticky == NULL);
+    const LoomEvent* event = loom_view_next_event(view);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_SCROLL && event->item == items[1].id);
+    CHECK(event->to == 100 && event->duration == 0);
+    CHECK(loom_view_next_event(view) == NULL);
+
+    LoomId list = items[1].id;
+    woken = 0;
+    CHECK(loom_view_scrolled(view, list, 40, 40) == LOOM_OK && woken == 1);
+    CHECK(loom_view_scrolled(view, list + 1000, 40, 40) != LOOM_OK);
+    CHECK(loom_view_scrolled(view, list, NAN, 40) != LOOM_OK);
+    LoomValue six;
+    six.kind = LOOM_VALUE_INT;
+    six.as.integer = 6;
+    CHECK(loom_view_set(view, text("rows"), &six) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(update->items[1].as.scroll->max == 200 && loom_view_next_event(view) == NULL);
     loom_view_free(view);
     return 0;
 }

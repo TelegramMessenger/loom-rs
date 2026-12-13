@@ -416,8 +416,25 @@ pub extern "C" fn loom_view_focus(_view: *mut LoomView, _focus: LoomFocus, _item
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_scrolled(_view: *mut LoomView, _scroll: LoomId, _at: f64, _rest: f64) -> LoomStatus {
-    fail(NOT_YET)
+pub unsafe extern "C" fn loom_view_scrolled(view: *mut LoomView, scroll: LoomId, at: f64, rest: f64) -> LoomStatus {
+    if !at.is_finite() || !rest.is_finite() {
+        return fail("a scroll position is not a number");
+    }
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let quiet = !handle.needs_update();
+    if !handle.scrolled(scroll, at, rest) {
+        return fail("no scroll has that id");
+    }
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]

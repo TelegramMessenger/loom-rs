@@ -342,7 +342,7 @@ typedef struct LoomScroll {
 } LoomScroll;
 
 // Keeps an item in sight while a list scrolls. Along the list, it is at its frame, pushed to the list's edge plus `inset`,
-// but never past `limit`.
+// but never past `limit`, which is in the coordinates of its frame, and infinite when nothing pushes it away.
 typedef struct LoomSticky {
     LoomId scroll;
     double inset;

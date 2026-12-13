@@ -1,10 +1,11 @@
 use std::collections::BinaryHeap;
 use std::mem;
+use std::rc::Rc;
 
 use crate::drawing::{Content, Drawing};
 use crate::host::Host;
 use crate::items::{Items, NO_ITEM};
-use crate::{Document, NodeKind, PropKey, PropValue, Value};
+use crate::{Document, NodeKind, PropKey, PropValue, Record, Value};
 
 const INF: f64 = f64::INFINITY;
 const COORDINATE: f64 = 1e7;
@@ -26,6 +27,66 @@ pub struct TextSize {
     pub baseline: f64,
     pub last_baseline: f64,
     pub lines: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Extent {
+    pub min: f64,
+    pub max: f64,
+    pub ready_from: f64,
+    pub ready_to: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sticky {
+    pub scroll: u64,
+    pub inset: f64,
+    pub limit: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Motion {
+    Jump,
+    Ease,
+    Spring,
+    Page,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Move {
+    pub item: u32,
+    pub id: u64,
+    pub to: f64,
+    pub motion: Motion,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Aim {
+    Edge(Rc<str>),
+    Offset(f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Paged {
+    Moving(f64),
+    Settling(i64),
+}
+
+#[derive(Clone, Debug)]
+struct Scrolling {
+    item: u32,
+    id: u64,
+    free: bool,
+    laid: bool,
+    opened: bool,
+    content: Size,
+    page: f64,
+    extent: Extent,
+    at: f64,
+    rest: f64,
+    held: bool,
+    selected: i64,
+    revealed: Option<(Rc<str>, f64)>,
 }
 
 pub struct Env<'a> {
@@ -135,6 +196,14 @@ struct Shape {
     compact: bool,
     pager: bool,
     hidden: bool,
+    inset_top: f64,
+    inset_bottom: f64,
+    bottom: bool,
+    centred: bool,
+    sticky: u8,
+    selection: i64,
+    scroll_slot: u32,
+    geometry_slot: u32,
 }
 
 impl Default for Shape {
@@ -165,7 +234,29 @@ impl Default for Shape {
             compact: false,
             pager: false,
             hidden: false,
+            inset_top: 0.0,
+            inset_bottom: 0.0,
+            bottom: false,
+            centred: false,
+            sticky: 0,
+            selection: 0,
+            scroll_slot: NONE,
+            geometry_slot: NONE,
         }
+    }
+}
+
+fn slot(v: &Value) -> u32 {
+    v.as_int().and_then(|s| u32::try_from(s).ok()).unwrap_or(NONE)
+}
+
+fn number(v: f64) -> Value {
+    if !v.is_finite() {
+        Value::Int(0)
+    } else if v == v.round() && v.abs() < 1e15 {
+        Value::Int(v as i64)
+    } else {
+        Value::Double(v)
     }
 }
 
@@ -339,6 +430,7 @@ impl Shape {
             PropKey::Compact => self.compact = v.is_truthy(),
             PropKey::Pager => self.pager = v.is_truthy(),
             PropKey::Justify => {
+                self.centred = v.as_str() == Some("center");
                 self.justify = match v.as_text().as_ref() {
                     "start" | "top" | "leading" => Justify::Start,
                     "end" | "bottom" | "trailing" => Justify::End,
@@ -365,6 +457,22 @@ impl Shape {
             PropKey::MarginLeading => self.edit_margin(|m| m.leading = inset(v)),
             PropKey::MarginTrailing => self.edit_margin(|m| m.trailing = inset(v)),
             PropKey::AlignSelf => self.align_self = v.as_str().map(|t| (side(t, 0), side(t, 1))),
+            PropKey::ContentInsets => {
+                let side = |name: &str| v.as_record().and_then(|r| r.get(name)).and_then(finite).unwrap_or(0.0);
+                self.inset_top = side("top");
+                self.inset_bottom = side("bottom");
+            }
+            PropKey::Anchor => self.bottom = v.as_str() == Some("bottom"),
+            PropKey::Sticky => {
+                self.sticky = match v.as_str() {
+                    Some("fixed") => 2,
+                    _ if v.is_truthy() => 1,
+                    _ => 0,
+                }
+            }
+            PropKey::Value | PropKey::Binding => self.selection = finite(v).map_or(0, |s| s as i64),
+            PropKey::ScrollBinding => self.scroll_slot = slot(v),
+            PropKey::GeometryBinding => self.geometry_slot = slot(v),
             _ => {}
         }
     }
@@ -392,6 +500,10 @@ impl Shape {
         }
     }
 
+    fn listed(&self) -> bool {
+        self.sticky != 0 || self.scroll_slot != NONE || self.geometry_slot != NONE
+    }
+
     fn baseline(&self) -> Baseline {
         self.align.map_or(Baseline::None, |a| a.2)
     }
@@ -417,6 +529,9 @@ fn shape_of(document: &Document, items: &Items, item: u32) -> Shape {
             _ => continue,
         };
         shape.take(p.key, value);
+    }
+    if !shape.pager {
+        shape.selection = 0;
     }
     shape
 }
@@ -467,6 +582,9 @@ struct Node {
     moved: u64,
     retext: u64,
     saved: u32,
+    scroll: u32,
+    listed: bool,
+    sticky: Option<Sticky>,
 }
 
 impl Default for Node {
@@ -501,6 +619,9 @@ impl Default for Node {
             moved: 0,
             retext: 0,
             saved: NONE,
+            scroll: NONE,
+            listed: false,
+            sticky: None,
         }
     }
 }
@@ -537,6 +658,11 @@ pub struct Layout {
     moved: Vec<u32>,
     framed: Vec<u32>,
     walk: Vec<u32>,
+    scrolls: Vec<Scrolling>,
+    listed: Vec<u32>,
+    extended: Vec<u32>,
+    stuck: Vec<u32>,
+    moves: Vec<Move>,
     width: f64,
     height: f64,
     scale: f64,
@@ -567,6 +693,11 @@ impl Default for Layout {
             moved: Vec::new(),
             framed: Vec::new(),
             walk: Vec::new(),
+            scrolls: Vec::new(),
+            listed: Vec::new(),
+            extended: Vec::new(),
+            stuck: Vec::new(),
+            moves: Vec::new(),
             width: 0.0,
             height: 0.0,
             scale: 1.0,
@@ -633,9 +764,41 @@ impl Layout {
         self.choices
     }
 
+    pub fn extent(&self, item: u32) -> Option<Extent> {
+        let n = self.nodes.get(item as usize)?;
+        let s = self.scrolls.get(n.scroll as usize)?;
+        (s.id == n.id && !s.free && s.laid).then_some(s.extent)
+    }
+
+    pub fn sticky(&self, item: u32) -> Option<Sticky> {
+        self.nodes.get(item as usize).and_then(|n| n.sticky)
+    }
+
+    pub fn extended(&self) -> &[u32] {
+        &self.extended
+    }
+
+    pub fn stuck(&self) -> &[u32] {
+        &self.stuck
+    }
+
+    pub fn take_moves(&mut self, into: &mut Vec<Move>) {
+        into.append(&mut self.moves);
+    }
+
     pub fn update(&mut self, env: &mut Env, everything: bool) {
         self.framed.clear();
+        self.extended.clear();
+        self.stuck.clear();
         self.choices = false;
+        self.run(env, everything);
+    }
+
+    pub fn again(&mut self, env: &mut Env) {
+        self.run(env, false);
+    }
+
+    fn run(&mut self, env: &mut Env, everything: bool) {
         if !self.active {
             return;
         }
@@ -657,10 +820,12 @@ impl Layout {
             }
             let shape = shape_of(env.document, env.items, i);
             if n.transparent {
+                self.enlist(i, &shape);
                 self.nodes[i as usize].shape = shape;
                 continue;
             }
             if shape != self.nodes[i as usize].shape {
+                self.enlist(i, &shape);
                 self.nodes[i as usize].shape = shape;
                 self.mark(i);
                 let parent = self.nodes[i as usize].parent;
@@ -713,6 +878,15 @@ impl Layout {
         }
         let rounded = mem::take(&mut self.resized);
         self.report(rounded);
+        self.follow(env);
+    }
+
+    fn enlist(&mut self, i: u32, shape: &Shape) {
+        let n = &mut self.nodes[i as usize];
+        if shape.listed() && !n.listed {
+            n.listed = true;
+            self.listed.push(i);
+        }
     }
 
     fn restructure(&mut self, env: &mut Env, root: u32) {
@@ -776,16 +950,20 @@ impl Layout {
             let row = items.is_row(i);
             let kind = if row { NodeKind::Group } else { env.document.nodes[items.node(i) as usize].kind };
             let transparent = parent != NONE && (row || kind.is_transparent());
+            let shape = shape_of(env.document, items, i);
+            let listed = n.listed;
             *n = Node {
                 id,
                 live: true,
                 transparent,
                 kind,
-                shape: shape_of(env.document, items, i),
+                shape,
                 version: env.drawing.version(i),
                 fresh: stamp,
+                listed,
                 ..Node::default()
             };
+            self.enlist(i, &shape);
             if !transparent {
                 self.mark(i);
             }
@@ -1256,7 +1434,7 @@ impl Layout {
             }
             return Some(());
         }
-        if self.count(e) == 0 {
+        if self.count(e) == 0 && !n.kind.is_scroll() {
             return Some(());
         }
         self.arrange(env, e, inner, true).map(|_| ())
@@ -1949,13 +2127,25 @@ impl Layout {
 
     fn scroll(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
         let sizes = self.batch(env, e, Size { w: inner.w, h: INF })?;
-        let mut y = 0.0;
+        let own = *self.shape(e);
+        let mut y = own.inset_top;
         let mut w = 0.0f64;
+        if place && inner.h.is_finite() && own.bottom {
+            let mut total = own.inset_top + own.inset_bottom;
+            let mut fills = false;
+            for (i, a) in sizes.iter().enumerate() {
+                total += a.h;
+                fills |= self.shape(self.kid(e, i)).max_height == Some(INF);
+            }
+            if !fills {
+                y += (inner.h - total).max(0.0);
+            }
+        }
         for (i, a) in sizes.iter().enumerate() {
             let c = self.kid(e, i);
             let s = self.shape(c);
             let fills = s.max_height == Some(INF) && inner.h.is_finite();
-            let h = if fills { a.h.max(inner.h - y) } else { a.h };
+            let h = if fills { a.h.max(inner.h - y - own.inset_bottom) } else { a.h };
             if place {
                 let cw = if inner.w.is_finite() {
                     a.w.max(if s.max_width == Some(INF) { inner.w } else { a.w })
@@ -1968,6 +2158,10 @@ impl Layout {
             w = w.max(a.w);
         }
         self.sizes = sizes;
+        y += own.inset_bottom;
+        if place {
+            self.record(e, w, y + own.padding.v(), 0.0);
+        }
         Some(Answer::of(if inner.w.is_finite() { inner.w } else { w }, if inner.h.is_finite() { inner.h } else { y }))
     }
 
@@ -1985,6 +2179,10 @@ impl Layout {
             h = h.max(ch);
         }
         self.sizes = sizes;
+        if place {
+            let pad = self.shape(e).padding;
+            self.record(e, x + pad.h(), if inner.h.is_finite() { inner.h } else { h } + pad.v(), 0.0);
+        }
         Some(Answer::of(if inner.w.is_finite() { inner.w } else { x }, if inner.h.is_finite() { inner.h } else { h }))
     }
 
@@ -2003,12 +2201,463 @@ impl Layout {
             }
         }
         if place {
-            for i in 0..self.count(e) {
+            let count = self.count(e);
+            for i in 0..count {
                 let c = self.kid(e, i);
                 self.put(c, origin.0 + i as f64 * w, origin.1, w, h);
             }
+            let pad = self.shape(e).padding;
+            self.record(e, count as f64 * w + pad.h(), h + pad.v(), w);
         }
         Some(Answer::of(w, h))
+    }
+
+    fn record(&mut self, e: u32, width: f64, height: f64, page: f64) {
+        let k = self.scrolling(e);
+        let s = &mut self.scrolls[k];
+        s.content = Size { w: width, h: height };
+        s.page = page;
+        s.laid = true;
+    }
+
+    fn scrolling(&mut self, e: u32) -> usize {
+        let n = &self.nodes[e as usize];
+        let id = n.id;
+        if let Some(s) = self.scrolls.get(n.scroll as usize)
+            && s.id == id
+            && !s.free
+        {
+            return n.scroll as usize;
+        }
+        let fresh = Scrolling {
+            item: e,
+            id,
+            free: false,
+            laid: false,
+            opened: false,
+            content: Size { w: 0.0, h: 0.0 },
+            page: 0.0,
+            extent: Extent::default(),
+            at: 0.0,
+            rest: 0.0,
+            held: true,
+            selected: 0,
+            revealed: None,
+        };
+        let spare = (0..self.scrolls.len()).find(|&k| {
+            let s = &self.scrolls[k];
+            s.free || self.nodes.get(s.item as usize).is_none_or(|n| !n.live || n.id != s.id || n.scroll != k as u32)
+        });
+        let k = match spare {
+            Some(k) => {
+                self.scrolls[k] = fresh;
+                k
+            }
+            None => {
+                self.scrolls.push(fresh);
+                self.scrolls.len() - 1
+            }
+        };
+        self.nodes[e as usize].scroll = k as u32;
+        k
+    }
+
+    fn in_tree(&self, e: u32) -> bool {
+        let mut at = e;
+        loop {
+            let Some(n) = self.nodes.get(at as usize) else { return false };
+            if !n.live || n.shape.hidden || n.lost {
+                return false;
+            }
+            if n.parent == NONE {
+                return at == self.root;
+            }
+            at = n.parent;
+        }
+    }
+
+    fn owner(&self, e: u32) -> u32 {
+        let mut at = self.nodes[e as usize].parent;
+        while at != NONE && !self.nodes[at as usize].kind.is_scroll() {
+            at = self.nodes[at as usize].parent;
+        }
+        at
+    }
+
+    fn within(&self, e: u32, scroll: u32) -> (f64, f64) {
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut at = e;
+        while at != scroll && at != NONE {
+            let f = self.nodes[at as usize].frame;
+            x += f.x;
+            y += f.y;
+            at = self.nodes[at as usize].parent;
+        }
+        (x, y)
+    }
+
+    fn live_scroll(&self, k: usize) -> bool {
+        let s = &self.scrolls[k];
+        !s.free
+            && s.laid
+            && self.nodes.get(s.item as usize).is_some_and(|n| n.live && n.id == s.id && n.scroll == k as u32)
+    }
+
+    fn go(&mut self, k: usize, to: f64, motion: Motion) {
+        let n = &self.nodes[self.scrolls[k].item as usize];
+        let pins = n.shape.bottom && n.kind == NodeKind::Scroll;
+        let s = &mut self.scrolls[k];
+        if pins {
+            s.held = to >= s.extent.max - 0.5;
+        }
+        if to == s.rest && (motion != Motion::Jump || to == s.at) {
+            return;
+        }
+        s.rest = to;
+        if motion == Motion::Jump {
+            s.at = to;
+        }
+        let (item, id) = (s.item, s.id);
+        self.moves.retain(|m| m.item != item);
+        self.moves.push(Move { item, id, to, motion });
+    }
+
+    fn follow(&mut self, env: &mut Env) {
+        for k in 0..self.scrolls.len() {
+            if !self.live_scroll(k) {
+                self.scrolls[k].free = true;
+                continue;
+            }
+            let e = self.scrolls[k].item;
+            if !self.in_tree(e) {
+                continue;
+            }
+            let n = &self.nodes[e as usize];
+            let across = n.kind == NodeKind::Hscroll;
+            let shape = n.shape;
+            let frame = n.frame;
+            let count = self.count(e) as i64;
+            let s = &mut self.scrolls[k];
+            let viewport = if across { frame.width } else { frame.height };
+            let length = if across { s.content.w } else { s.content.h };
+            let max = (length - viewport).max(0.0);
+            let extent = Extent { min: 0.0, max, ready_from: 0.0, ready_to: length };
+            let old = s.extent;
+            if extent != old || !s.opened {
+                s.extent = extent;
+                self.extended.push(e);
+            }
+            let opened = mem::replace(&mut s.opened, true);
+            if shape.pager {
+                let selected = shape.selection.clamp(0, (count - 1).max(0));
+                let target = (selected as f64 * s.page).clamp(0.0, max);
+                let changed = mem::replace(&mut s.selected, selected) != selected;
+                let page = s.page;
+                let rest = s.rest;
+                let on_page = page > 0.0 && (rest / page).round() * page == rest;
+                if !opened || (!changed && old.max != max) {
+                    self.go(k, target, Motion::Jump);
+                } else if changed || (on_page && rest != target) {
+                    self.go(k, target, Motion::Page);
+                }
+            } else if !across && shape.bottom && s.held {
+                if !opened || s.rest != max {
+                    self.go(k, max, Motion::Jump);
+                }
+            } else {
+                let at = s.at;
+                s.at = if at < 0.0 {
+                    at
+                } else if at > old.max && opened {
+                    max + (at - old.max)
+                } else {
+                    at.min(max)
+                };
+                s.rest = s.rest.clamp(0.0, max);
+                if !across && shape.bottom && s.rest >= max - 0.5 {
+                    s.held = true;
+                }
+                if across {
+                    self.reveal(env, k, opened);
+                }
+            }
+        }
+        self.settle_sticky();
+    }
+
+    fn reveal(&mut self, env: &mut Env, k: usize, opened: bool) {
+        let e = self.scrolls[k].item;
+        let id = match env.items.value_of(env.document, e, PropKey::Text) {
+            Some(Value::String(s)) => s,
+            _ => Rc::from(""),
+        };
+        let s = &mut self.scrolls[k];
+        let content = s.content.w;
+        if id.is_empty() {
+            if s.revealed.as_ref().is_some_and(|(r, _)| !r.is_empty()) {
+                s.revealed = Some((id, content));
+            }
+            return;
+        }
+        if s.revealed.as_ref().is_some_and(|(r, w)| *r == id && *w == content) {
+            return;
+        }
+        let viewport = self.nodes[e as usize].frame.width;
+        if viewport <= 0.0 {
+            return;
+        }
+        let Some(target) = self.find_in(env, e, &id) else { return };
+        let s = &mut self.scrolls[k];
+        let had = s.revealed.replace((id, content)).is_some();
+        if content < viewport {
+            return;
+        }
+        let max = s.extent.max;
+        let visible = s.rest;
+        let (x, _) = self.within(target, e);
+        let width = self.nodes[target as usize].frame.width;
+        let offset = if self.nodes[e as usize].shape.centred {
+            (x + width / 2.0 - viewport / 2.0).clamp(0.0, max)
+        } else {
+            if x >= visible - 0.5 && x + width <= visible + viewport + 0.5 {
+                return;
+            }
+            let mut to = x;
+            if width <= viewport {
+                to = if x + width > viewport / 2.0 { x - ((viewport - width) / 2.0).floor() } else { 0.0 };
+            }
+            to.clamp(0.0, max).round()
+        };
+        if offset != visible {
+            self.go(k, offset, if had && opened { Motion::Spring } else { Motion::Jump });
+        }
+    }
+
+    fn settle_sticky(&mut self) {
+        let mut listed = mem::take(&mut self.listed);
+        listed.retain(|&i| {
+            let n = &self.nodes[i as usize];
+            let keep = n.live && n.shape.listed();
+            if !keep {
+                if n.sticky.is_some() {
+                    self.stuck.push(i);
+                }
+                let n = &mut self.nodes[i as usize];
+                n.listed = false;
+                n.sticky = None;
+            }
+            keep
+        });
+        for &i in &listed {
+            let n = &self.nodes[i as usize];
+            let mut sticky = None;
+            if n.shape.sticky != 0 && n.parent != NONE && self.in_tree(i) {
+                let scroll = self.owner(i);
+                if scroll != NONE && self.nodes[scroll as usize].kind == NodeKind::Scroll {
+                    let p = n.parent;
+                    let parent = &self.nodes[p as usize];
+                    let (s, l) = parent.kids;
+                    let kids = &self.kids[s as usize..(s + l) as usize];
+                    let after = kids.iter().position(|&c| c == i).map_or(&[][..], |at| &kids[at + 1..]);
+                    let next = after.iter().find(|&&c| self.nodes[c as usize].shape.sticky != 0);
+                    let height = n.shown.height;
+                    let limit = if n.shape.sticky == 2 {
+                        INF
+                    } else {
+                        match next {
+                            Some(&c) => self.nodes[c as usize].shown.y - height,
+                            None => parent.shown.height - parent.shape.padding.bottom - height,
+                        }
+                    };
+                    let owner = &self.nodes[scroll as usize];
+                    sticky = Some(Sticky { scroll: owner.id, inset: owner.shape.inset_top, limit });
+                }
+            }
+            if self.nodes[i as usize].sticky != sticky {
+                self.nodes[i as usize].sticky = sticky;
+                self.stuck.push(i);
+            }
+        }
+        self.listed = listed;
+        self.stuck.sort_unstable();
+        self.stuck.dedup();
+    }
+
+    fn find_in(&self, env: &Env, from: u32, id: &str) -> Option<u32> {
+        let mut walk = vec![from];
+        while let Some(e) = walk.pop() {
+            if e != from && env.items.value_of(env.document, e, PropKey::Id).is_some_and(|v| v.as_str() == Some(id)) {
+                return Some(e);
+            }
+            for i in (0..self.count(e)).rev() {
+                let c = self.kid(e, i);
+                if !self.nodes[c as usize].lost {
+                    walk.push(c);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn find(&self, env: &Env, id: &str) -> Option<u32> {
+        if self.root == NONE {
+            return None;
+        }
+        if env.items.value_of(env.document, self.root, PropKey::Id).is_some_and(|v| v.as_str() == Some(id)) {
+            return Some(self.root);
+        }
+        self.find_in(env, self.root, id)
+    }
+
+    pub fn scroll_to(&mut self, env: &Env, id: &str, aim: &Aim, animated: bool) {
+        let Some(e) = self.find(env, id) else { return };
+        let kind = self.nodes[e as usize].kind;
+        let scroll = if kind.is_scroll() { e } else { self.owner(e) };
+        if scroll == NONE {
+            return;
+        }
+        let k = self.nodes[scroll as usize].scroll as usize;
+        if k >= self.scrolls.len() || !self.live_scroll(k) {
+            return;
+        }
+        let n = &self.nodes[scroll as usize];
+        let across = n.kind == NodeKind::Hscroll;
+        let motion = match (animated, across, n.shape.pager) {
+            (false, ..) => Motion::Jump,
+            (true, false, _) => Motion::Ease,
+            (true, true, false) => Motion::Spring,
+            (true, true, true) => Motion::Page,
+        };
+        let s = &self.scrolls[k];
+        let max = s.extent.max;
+        let to = match aim {
+            Aim::Offset(o) if scroll == e => o.clamp(0.0, max),
+            Aim::Offset(_) => return,
+            Aim::Edge(a) if scroll == e => {
+                if matches!(&**a, "bottom" | "trailing" | "end") {
+                    max
+                } else {
+                    0.0
+                }
+            }
+            Aim::Edge(a) => {
+                let (x, y) = self.within(e, scroll);
+                let f = self.nodes[e as usize].frame;
+                let (start, length, viewport, lo, hi) = if across {
+                    (x, f.width, n.frame.width, 0.0, 0.0)
+                } else {
+                    (y, f.height, n.frame.height, n.shape.inset_top, n.shape.inset_bottom)
+                };
+                let visible = viewport - lo - hi;
+                let current = s.rest;
+                let to = match &**a {
+                    "top" | "leading" | "start" => start - lo,
+                    "center" => start - lo - (visible - length) / 2.0,
+                    "bottom" | "trailing" | "end" => start + length - visible - lo,
+                    _ if start - lo < current => start - lo,
+                    _ if start + length > current + lo + visible => (start - lo).min(start + length - visible - lo),
+                    _ => return,
+                };
+                to.clamp(0.0, max)
+            }
+        };
+        self.go(k, to, motion);
+    }
+
+    pub fn scrolled(&mut self, id: u64, at: f64, rest: f64) -> Option<(u32, Option<Paged>)> {
+        let k = (0..self.scrolls.len()).find(|&k| self.scrolls[k].id == id && self.live_scroll(k))?;
+        let s = &mut self.scrolls[k];
+        let (old_at, old_rest) = (s.at, s.rest);
+        s.at = at;
+        s.rest = rest;
+        let item = s.item;
+        let shape = self.nodes[item as usize].shape;
+        if shape.bottom && self.nodes[item as usize].kind == NodeKind::Scroll {
+            s.held = rest >= s.extent.max - 0.5;
+        }
+        self.moves.retain(|m| m.item != item);
+        if !shape.pager || s.page <= 0.0 {
+            return Some((item, None));
+        }
+        let page = (rest / s.page).round();
+        let paged = if (rest - page * s.page).abs() <= 0.5 && rest != old_rest {
+            let last = (self.count(item) as i64 - 1).max(0);
+            Some(Paged::Settling((page as i64).clamp(0, last)))
+        } else if at != old_at {
+            Some(Paged::Moving(at / s.page))
+        } else {
+            None
+        };
+        Some((item, paged))
+    }
+
+    pub fn selected(&self, item: u32) -> i64 {
+        let n = &self.nodes[item as usize];
+        let last = (self.count(item) as i64 - 1).max(0);
+        n.shape.selection.clamp(0, last)
+    }
+
+    pub fn listed(&self) -> &[u32] {
+        &self.listed
+    }
+
+    pub fn slots(&self, item: u32) -> (u32, u32) {
+        let s = &self.nodes[item as usize].shape;
+        (s.scroll_slot, s.geometry_slot)
+    }
+
+    pub fn is_shown(&self, item: u32) -> bool {
+        self.in_tree(item) && self.nodes[item as usize].placed
+    }
+
+    pub fn offset(&self, item: u32) -> Option<f64> {
+        let n = self.nodes.get(item as usize)?;
+        let s = self.scrolls.get(n.scroll as usize)?;
+        (s.id == n.id && !s.free).then_some(s.at)
+    }
+
+    pub fn target(&self, item: u32) -> Option<f64> {
+        let n = self.nodes.get(item as usize)?;
+        let s = self.scrolls.get(n.scroll as usize)?;
+        (s.id == n.id && !s.free).then_some(s.rest)
+    }
+
+    pub fn offset_value(&self, item: u32) -> Value {
+        number(self.offset(item).unwrap_or(0.0))
+    }
+
+    pub fn geometry(&self, item: u32) -> Value {
+        let n = &self.nodes[item as usize];
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut at = item;
+        while at != NONE {
+            let f = self.nodes[at as usize].frame;
+            x += f.x;
+            y += f.y;
+            at = self.nodes[at as usize].parent;
+        }
+        let mut pairs: Vec<(Rc<str>, Value)> = vec![
+            ("width".into(), number(n.frame.width)),
+            ("height".into(), number(n.frame.height)),
+            ("rootX".into(), number(x)),
+            ("rootY".into(), number(y)),
+        ];
+        if n.kind.is_scroll()
+            && let Some(s) = self.scrolls.get(n.scroll as usize).filter(|s| s.id == n.id && !s.free)
+        {
+            let across = n.kind == NodeKind::Hscroll;
+            let (ox, oy) = if across { (s.at, 0.0) } else { (0.0, s.at) };
+            let max_y = (s.content.h - n.frame.height).max(0.0);
+            pairs.extend([
+                ("x".into(), number(ox)),
+                ("y".into(), number(oy)),
+                ("contentWidth".into(), number(s.content.w)),
+                ("contentHeight".into(), number(s.content.h)),
+                ("fromBottom".into(), number((max_y - oy).max(0.0))),
+                ("fromTrailing".into(), number((s.content.w - n.frame.width - ox).max(0.0))),
+            ]);
+        }
+        Value::Record(Record::from_pairs(pairs))
     }
 
     fn report(&mut self, rounded: bool) {

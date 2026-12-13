@@ -8,7 +8,7 @@ use crate::drawing::Drawing;
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, slot_bit};
-use crate::layout::{Env, Layout};
+use crate::layout::{Aim, Env, Layout, Motion, Move, Paged};
 use crate::library::Environment;
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::look::Theme;
@@ -21,17 +21,30 @@ pub struct Logic {
     pub handlers: Handlers,
     pub plans: Plans,
     sources: SourcePlans,
+    scroll: [u32; 2],
 }
 
 impl Logic {
     pub fn prepare(document: &Document) -> Logic {
+        let function = |name: &str| document.functions.iter().position(|f| &**f == name).map_or(NONE, |f| f as u32);
         Logic {
             program: Program::prepare(&document.exprs),
             handlers: Handlers::prepare(document),
             plans: Plans::prepare(document),
             sources: SourcePlans::prepare(document),
+            scroll: [function("scroll.to"), function("scroll.toOffset")],
         }
     }
+}
+
+const OSCILLATION: f64 = 0.25;
+
+struct Published {
+    item: u32,
+    id: u64,
+    value: Value,
+    previous: Value,
+    at: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +54,7 @@ pub enum Event {
     Await { call: u64, function: u32, args: Vec<Value> },
     Cancel { call: u64, function: u32 },
     Failed { function: u32, error: Value },
+    Scroll { id: u64, to: f64, motion: Motion },
 }
 
 #[derive(Clone, Copy)]
@@ -80,6 +94,9 @@ pub struct View {
     retheme: bool,
     size: Option<(f64, f64, f64)>,
     relayout: bool,
+    requests: Vec<(Rc<str>, Aim, bool)>,
+    moves: Vec<Move>,
+    published: Vec<Published>,
 }
 
 impl Drop for View {
@@ -253,6 +270,9 @@ impl View {
             retheme: false,
             size: None,
             relayout: false,
+            requests: Vec::new(),
+            moves: Vec::new(),
+            published: Vec::new(),
             logic,
             document,
         };
@@ -416,7 +436,30 @@ impl View {
         self.clock.now = now;
         self.refresh();
         self.reported = self.clock.next();
-        let relabel = mem::take(&mut self.relabel);
+        self.recompute(false);
+        if self.drawing.is_none() {
+            return;
+        }
+        let mut pass = 0;
+        loop {
+            self.aim();
+            if pass == 2 || !self.publish(None, true) {
+                break;
+            }
+            pass += 1;
+            self.refresh();
+            self.recompute(true);
+        }
+        self.aim();
+        let View { drawing, items, .. } = self;
+        if let Some(drawing) = drawing {
+            let (drawing, _, layout) = &mut **drawing;
+            drawing.finish(items, Some(layout));
+        }
+    }
+
+    fn recompute(&mut self, again: bool) {
+        let relabel = !again && mem::take(&mut self.relabel);
         let mut mask = if relabel { ENVIRONMENT } else { 0 };
         for &s in &self.changed {
             self.dirty[s as usize] = false;
@@ -430,12 +473,161 @@ impl View {
         let View { drawing, document, items, machine, retheme, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
-            let retheme = mem::take(retheme);
-            drawing.prepare(document, items, theme, retheme);
-            let mut env = Env { document, items, drawing, host: machine.host() };
-            layout.update(&mut env, retheme || relabel);
-            drawing.finish(items, Some(layout));
+            if again {
+                drawing.again(document, items, theme, false);
+                layout.again(&mut Env { document, items, drawing, host: machine.host() });
+            } else {
+                let retheme = mem::take(retheme);
+                drawing.prepare(document, items, theme, retheme);
+                layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
+            }
         }
+    }
+
+    fn take_requests(&mut self) {
+        let [to, offset] = self.logic.scroll;
+        if to == NONE && offset == NONE {
+            return;
+        }
+        let mut i = 0;
+        while i < self.events.len() {
+            let wanted =
+                matches!(&self.events[i], Event::Call { function, .. } if *function == to || *function == offset);
+            if !wanted {
+                i += 1;
+                continue;
+            }
+            let Some(Event::Call { function, args }) = self.events.remove(i) else { continue };
+            let Some(id) = args.first().and_then(Value::as_str) else { continue };
+            let aim = if function == to {
+                Aim::Edge(args.get(1).and_then(Value::as_str).unwrap_or("").into())
+            } else {
+                match args.get(1).and_then(Value::as_finite_double) {
+                    Some(o) => Aim::Offset(o),
+                    None => continue,
+                }
+            };
+            self.requests.push((id.into(), aim, args.get(2).is_none_or(Value::is_truthy)));
+        }
+    }
+
+    fn aim(&mut self) {
+        self.take_requests();
+        let View { drawing, document, items, machine, requests, moves, events, .. } = self;
+        let Some(drawing) = drawing else { return };
+        let (drawing, _, layout) = &mut **drawing;
+        if !requests.is_empty() {
+            let env = Env { document, items, drawing, host: machine.host() };
+            for (id, aim, animated) in requests.drain(..) {
+                layout.scroll_to(&env, &id, &aim, animated);
+            }
+        }
+        layout.take_moves(moves);
+        for m in moves.drain(..) {
+            events.retain(|e| !matches!(e, Event::Scroll { id, .. } if *id == m.id));
+            events.push_back(Event::Scroll { id: m.id, to: m.to, motion: m.motion });
+        }
+    }
+
+    fn publish(&mut self, scrolled: Option<u32>, guarded: bool) -> bool {
+        let now = self.clock.now;
+        let View { drawing, document, items, slots, dirty, changed, fresh, published, .. } = self;
+        let Some(drawing) = drawing else { return false };
+        let layout = &drawing.2;
+        if layout.listed().is_empty() {
+            return false;
+        }
+        let mut state = State { slots, dirty, changed, fresh };
+        let mut wrote_any = false;
+        let mut runs = Vec::new();
+        for &item in layout.listed() {
+            if scrolled.is_some_and(|s| s != item) || !layout.is_shown(item) {
+                continue;
+            }
+            let (scroll_slot, geometry_slot) = layout.slots(item);
+            let mut wrote = false;
+            if scroll_slot != NONE {
+                wrote |= state.set(scroll_slot as usize, layout.offset_value(item));
+            }
+            if geometry_slot != NONE {
+                let value = layout.geometry(item);
+                let id = items.id(item);
+                let at = match published.iter().position(|p| p.item == item && p.id == id) {
+                    Some(at) => at,
+                    None => {
+                        published.push(Published { item, id, value: Value::Null, previous: Value::Null, at: 0.0 });
+                        published.len() - 1
+                    }
+                };
+                let p = &mut published[at];
+                let bounced = guarded && value == p.previous && now - p.at < OSCILLATION;
+                if value != p.value && !bounced {
+                    p.previous = mem::replace(&mut p.value, value.clone());
+                    p.at = now;
+                    wrote |= state.set(geometry_slot as usize, value);
+                }
+            }
+            if !wrote {
+                continue;
+            }
+            wrote_any = true;
+            let node = &document.nodes[items.node(item) as usize];
+            if let Some(PropValue::Action(action)) = node.prop(PropKey::OnChange) {
+                let value = if node.kind.is_scroll() { layout.offset_value(item) } else { layout.geometry(item) };
+                runs.push((*action as u32, item, value));
+            }
+        }
+        if published.len() > 2 * layout.listed().len() + 8 {
+            published.retain(|p| layout.is_shown(p.item) && items.id(p.item) == p.id);
+        }
+        for (action, item, value) in runs {
+            let scope = self.items.scope(item).to_vec();
+            self.perform(action, item, &scope, &[value]);
+        }
+        wrote_any
+    }
+
+    pub fn scrolled(&mut self, id: u64, at: f64, rest: f64) -> bool {
+        let Some(drawing) = &mut self.drawing else { return false };
+        let layout = &mut drawing.2;
+        let Some((item, paged)) = layout.scrolled(id, at, rest) else { return false };
+        let selected = layout.selected(item);
+        let node = &self.document.nodes[self.items.node(item) as usize];
+        let on_page = match node.prop(PropKey::OnPage) {
+            Some(PropValue::Action(a)) => Some(*a as u32),
+            _ => None,
+        };
+        let binding = node.props.iter().find_map(|p| match p.value {
+            PropValue::Binding(s) if p.key == PropKey::Binding => Some(s as usize),
+            _ => None,
+        });
+        let on_change = match node.prop(PropKey::OnChange) {
+            Some(PropValue::Action(a)) => Some(*a as u32),
+            _ => None,
+        };
+        let scope = self.items.scope(item).to_vec();
+        match paged {
+            Some(Paged::Settling(page)) => {
+                if page != selected {
+                    if let Some(slot) = binding {
+                        self.set(slot, Value::Int(page));
+                    } else if let Some(action) = on_change {
+                        self.perform(action, item, &scope, &[Value::Int(page)]);
+                    }
+                }
+                if let Some(action) = on_page {
+                    self.perform(action, item, &scope, &[Value::Double(page as f64), Value::Bool(true)]);
+                }
+            }
+            Some(Paged::Moving(position)) => {
+                if let Some(action) = on_page {
+                    self.perform(action, item, &scope, &[Value::Double(position), Value::Bool(false)]);
+                }
+            }
+            None => {}
+        }
+        self.publish(Some(item), false);
+        true
     }
 
     pub fn set_theme(&mut self, theme: Theme) {

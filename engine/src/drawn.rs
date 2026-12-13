@@ -44,7 +44,21 @@ struct Stored {
     border: LoomBorder,
     shadow: LoomShadow,
     matrix: [f64; 16],
+    sticky: Option<LoomSticky>,
     parts: Parts,
+}
+
+fn follow(stored: &mut Stored, layout: Option<&Layout>, item: u32) {
+    let Some(layout) = layout else { return };
+    if let Parts::Scroll(s) = &mut stored.parts
+        && let Some(e) = layout.extent(item)
+    {
+        s.min = e.min;
+        s.max = e.max;
+        s.ready_from = e.ready_from;
+        s.ready_to = e.ready_to;
+    }
+    stored.sticky = layout.sticky(item).map(|s| LoomSticky { scroll: s.scroll, inset: s.inset, limit: s.limit });
 }
 
 pub(crate) fn text(t: &Text, max_width: f64, runs: &mut Vec<LoomRun>) -> LoomText {
@@ -177,8 +191,8 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
             max: 0.0,
             ready_from: 0.0,
             ready_to: 0.0,
-            bar_start: 0.0,
-            bar_end: 0.0,
+            bar_start: s.bar.0,
+            bar_end: s.bar.1,
             look: string(&s.look),
         }),
     }
@@ -203,6 +217,7 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
         border: LoomBorder { color: 0, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, dash: 0.0, gap: 0.0 },
         shadow: LoomShadow { color: 0, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 },
         matrix: [0.0; 16],
+        sticky: None,
         parts: parts(&look, width, height),
         look,
     });
@@ -303,7 +318,7 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect) -> LoomItem {
         frame: LoomRect { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
         name: string(&look.name),
         style: stored.style.as_ref().map_or(ptr::null(), |s| s),
-        sticky: ptr::null(),
+        sticky: stored.sticky.as_ref().map_or(ptr::null(), |s| s),
         animations: ptr::null(),
         animation_count: 0,
         as_,
@@ -350,6 +365,7 @@ impl Drawn {
                 }
             }
             if let Some(stored) = &mut self.stored[slot] {
+                follow(stored, layout, entry.item);
                 stored.width = f.width;
                 stored.height = f.height;
                 if let Parts::Text(t, _) = &mut stored.parts {
@@ -377,6 +393,7 @@ impl Drawn {
                 let f = frame(entry.item);
                 if slot.as_ref().is_none_or(|s| s.id != entry.id) {
                     let mut stored = store(entry.id, drawing.look(entry), f.width, f.height);
+                    follow(&mut stored, layout, entry.item);
                     if let Parts::Text(t, _) = &mut stored.parts {
                         t.max_width = layout.map_or(f64::INFINITY, |l| l.text_width(entry.item));
                     }

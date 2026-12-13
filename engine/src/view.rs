@@ -9,7 +9,7 @@ use std::thread::{self, ThreadId};
 
 use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
-use loom_page::layout::TextSize;
+use loom_page::layout::{Motion, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, View};
@@ -350,6 +350,23 @@ fn empty_update() -> LoomUpdate {
     }
 }
 
+fn settling(mass: f64, stiffness: f64, damping: f64) -> f64 {
+    let natural = (stiffness / mass).sqrt();
+    let ratio = damping / (2.0 * (stiffness * mass).sqrt());
+    let decay = if ratio < 1.0 { ratio * natural } else { natural * (ratio - (ratio * ratio - 1.0).sqrt()) };
+    1000f64.ln() / decay
+}
+
+fn glide(motion: Motion) -> (f64, LoomCurve) {
+    let spring = || LoomCurve { kind: LOOM_CURVE_SPRING, values: [3.0, 1000.0, 500.0, settling(3.0, 1000.0, 500.0)] };
+    match motion {
+        Motion::Jump => (0.0, LoomCurve { kind: LOOM_CURVE_LINEAR, values: [0.0; 4] }),
+        Motion::Ease => (0.35, LoomCurve { kind: LOOM_CURVE_BEZIER, values: [0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0] }),
+        Motion::Spring => (0.35, spring()),
+        Motion::Page => (0.4, spring()),
+    }
+}
+
 fn empty_event() -> LoomEvent {
     LoomEvent {
         kind: LOOM_EVENT_NAMED,
@@ -443,6 +460,10 @@ impl Handle {
         self.view.resize(width, height, scale);
     }
 
+    pub fn scrolled(&mut self, scroll: u64, at: f64, rest: f64) -> bool {
+        self.view.scrolled(scroll, at, rest)
+    }
+
     pub fn answer(&mut self, call: u64, result: Result<Value, Value>) {
         self.view.answer(call, result);
     }
@@ -500,6 +521,13 @@ impl Handle {
                     out.kind = LOOM_EVENT_CANCEL;
                     out.function = to;
                     out.call = call;
+                    Vec::new()
+                }
+                Event::Scroll { id, to, motion } => {
+                    out.kind = LOOM_EVENT_SCROLL;
+                    out.item = id;
+                    out.to = to;
+                    (out.duration, out.curve) = glide(motion);
                     Vec::new()
                 }
                 Event::Failed { function, error } => {

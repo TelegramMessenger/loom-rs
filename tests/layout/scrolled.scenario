@@ -1,0 +1,11 @@
+page tests/layout/pages/scrolled.loom
+size 400 600
+set rows 30
+set top 40
+set tab "t9"
+set tab "t1"
+set tab "t11"
+set page 2
+set page 0
+size 300 600
+set rows 2

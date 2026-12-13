@@ -338,6 +338,11 @@ fn frames(view: &View) -> String {
                 at = items.parent(at);
             }
             line.push_str(&format!(": {} {} {} {}", number(x), number(y), number(f.width), number(f.height)));
+            if node.kind.is_scroll()
+                && let (Some(to), Some(e)) = (layout.target(item), layout.extent(item))
+            {
+                line.push_str(&format!(" @ {} {}", number(to), number(e.ready_to)));
+            }
         }
         lines.push(line);
         stack.extend(items.children(item).iter().rev().map(|&c| (c, depth + 1)));
@@ -367,7 +372,16 @@ impl Parents {
         let (ps, pe) = self.0.last().map_or(([0.0; 2], [0.0; 2]), |p| (p.1, p.2));
         self.0.push((depth, [s[0], s[1]], [e[0], e[1]]));
         let near = |x: f64, y: f64| (x - y).abs() <= 1.0 + 1e-9;
+        let scrolled = |line: &str| -> Option<[f64; 2]> {
+            let mut parts = line.split_once(" @ ")?.1.split(' ').map(|v| v.parse::<f64>().ok());
+            Some([parts.next()??, parts.next()??])
+        };
+        let same_scroll = match (scrolled(swift), scrolled(engine)) {
+            (Some(s), Some(e)) => near(s[0], e[0]) && near(s[1], e[1]),
+            (s, e) => s.is_none() && e.is_none(),
+        };
         a == b
+            && same_scroll
             && near(s[0] - ps[0], e[0] - pe[0])
             && near(s[1] - ps[1], e[1] - pe[1])
             && near(s[2], e[2])
@@ -416,7 +430,7 @@ impl Run {
                     let (name, number) = found.unwrap_or_else(|| panic!("cancel of an unknown call {call}"));
                     format!("cancel {name} #{number}")
                 }
-                Event::Failed { .. } => continue,
+                Event::Failed { .. } | Event::Scroll { .. } => continue,
             };
             calls.log.push(line);
         }
@@ -657,9 +671,21 @@ fn layout_gives_swift_frames() {
             run.play(step);
             report.record(&mut run, &step.line);
         }
+        let document = run.view.document();
+        let bound: Vec<String> = document
+            .nodes
+            .iter()
+            .flat_map(|n| &n.props)
+            .filter(|p| p.key.is_slot_target())
+            .filter_map(|p| match &p.value {
+                PropValue::Constant(Value::Int(s)) => Some(format!("state {} = ", document.state[*s as usize].name)),
+                _ => None,
+            })
+            .collect();
+        let unbound = |l: &&str| !bound.iter().any(|b| l.starts_with(b.as_str()));
         let answers = fs::read_to_string(root().join(format!("tests/layout/answers/{name}.txt"))).unwrap();
-        let swift = sections(answers.lines().filter(|l| compared(l)));
-        let engine = sections(report.out.iter().map(String::as_str));
+        let swift = sections(answers.lines().filter(|l| compared(l)).filter(unbound));
+        let engine = sections(report.out.iter().map(String::as_str).filter(unbound));
         let mut found = String::new();
         let (mut swift_tree, mut engine_tree): (&[&str], &[&str]) = (&[], &[]);
         for i in 0..swift.len().max(engine.len()) {
@@ -714,4 +740,175 @@ fn sections<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<Section<'a>> {
         }
     }
     out
+}
+
+const FOLLOWING: &str = r#"import scroll
+title "Following"
+state y = 0
+state g = 0
+state seen = 0
+state page = 0
+state moved = []
+state count = 5
+
+on jump(id, anchor) { scroll.to(id, anchor) }
+on offset(id, o) { scroll.toOffset(id, o, false) }
+
+VStack(spacing: 0) {
+    ScrollView(offset: $y) {
+        VStack(spacing: 0) {
+            for i in range(count) key i {
+                if i % 4 == 0 { Text("head \(i)").frame(height: 20).sticky().id("h\(i)") }
+                Text("row \(i)").frame(height: 30).id("r\(i)")
+            }
+        }
+    }.geometry($g).onChange { seen = seen + 1 }.contentInsets(top: 10).frame(height: 100).id("feed")
+    ScrollView(anchor: .bottom) {
+        VStack(spacing: 0) {
+            for i in range(count) key i { Text("m \(i)").frame(height: 40) }
+        }
+    }.frame(height: 100).id("chat")
+    Pager(selection: $page) {
+        Text("a")
+        Text("b")
+        Text("c")
+    }.onPage { moved = moved + [[position, animated]] }.frame(width: 200, height: 40).id("pages")
+}
+"#;
+
+struct Following {
+    view: View,
+    now: f64,
+}
+
+impl Following {
+    fn item(&self, name: &str) -> u32 {
+        let (items, document) = (self.view.items(), self.view.document());
+        let mut stack = vec![items.root()];
+        while let Some(item) = stack.pop() {
+            if items.value_of(document, item, PropKey::Id).is_some_and(|v| v.as_str() == Some(name)) {
+                return item;
+            }
+            stack.extend(items.children(item));
+        }
+        panic!("no {name}")
+    }
+
+    fn id(&self, name: &str) -> u64 {
+        self.view.items().id(self.item(name))
+    }
+
+    fn slot(&self, name: &str) -> String {
+        value(&self.view.slots()[self.view.slot(name).unwrap()])
+    }
+
+    fn scrolls(&mut self) -> Vec<String> {
+        self.now += 1.0;
+        self.view.update(self.now);
+        let mut out = Vec::new();
+        while let Some(event) = self.view.next_event() {
+            if let Event::Scroll { id, to, motion } = event {
+                let name = ["feed", "chat", "pages"].into_iter().find(|n| self.id(n) == id).unwrap();
+                out.push(format!("{name} {to} {motion:?}"));
+            }
+        }
+        out
+    }
+
+    fn scrolled(&mut self, name: &str, at: f64, rest: f64) {
+        assert!(self.view.scrolled(self.id(name), at, rest));
+    }
+}
+
+#[test]
+fn scrolls_follow_the_page_and_the_app() {
+    let libraries = libraries();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let document = compile(FOLLOWING, &options).unwrap().document;
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    view.resize(400.0, 800.0, 1.0);
+    view.set_theme(theme());
+    let mut f = Following { view, now: START };
+
+    assert_eq!(f.scrolls(), ["chat 100 Jump"]);
+    assert_eq!(f.slot("y"), "0");
+    assert_eq!(f.slot("seen"), "1");
+    assert_eq!(
+        f.slot("g"),
+        r#"{"contentHeight": 200 "contentWidth": 0 "fromBottom": 100 "fromTrailing": 0 "height": 100 "rootX": 0 "rootY": 280 "width": 400 "x": 0 "y": 0}"#
+    );
+    let layout = f.view.layout().unwrap();
+    let extent = layout.extent(f.item("feed")).unwrap();
+    assert_eq!((extent.min, extent.max, extent.ready_to), (0.0, 100.0, 200.0));
+    let sticky = layout.sticky(f.item("h0")).unwrap();
+    assert_eq!((sticky.scroll, sticky.inset, sticky.limit), (f.id("feed"), 10.0, 120.0));
+    assert_eq!(layout.sticky(f.item("h4")).unwrap().limit, 170.0);
+    assert_eq!(layout.sticky(f.item("r0")), None);
+
+    f.view.send("jump", &[Value::string("r4"), Value::string("top")]);
+    assert_eq!(f.scrolls(), ["feed 100 Ease"]);
+    assert_eq!(f.slot("y"), "0");
+    f.scrolled("feed", 35.5, 100.0);
+    assert_eq!(f.slot("y"), "d4041c00000000000");
+    assert_eq!(f.slot("seen"), "2");
+    f.view.send("jump", &[Value::string("r1"), Value::Null]);
+    assert_eq!(f.scrolls(), ["feed 50 Ease"]);
+    f.view.send("jump", &[Value::string("r2"), Value::string("center")]);
+    assert!(f.scrolls().is_empty());
+    f.view.send("jump", &[Value::string("r3"), Value::string("center")]);
+    assert_eq!(f.scrolls(), ["feed 80 Ease"]);
+    f.view.send("offset", &[Value::string("feed"), Value::Int(12)]);
+    assert_eq!(f.scrolls(), ["feed 12 Jump"]);
+    assert_eq!(f.slot("y"), "12");
+
+    f.view.set(f.view.slot("count").unwrap(), Value::Int(8));
+    assert_eq!(f.scrolls(), ["chat 220 Jump"]);
+    assert_eq!(f.view.layout().unwrap().sticky(f.item("h4")).unwrap().limit, 260.0);
+    f.scrolled("chat", 100.0, 100.0);
+    f.view.set(f.view.slot("count").unwrap(), Value::Int(9));
+    assert!(f.scrolls().is_empty());
+    f.view.send("jump", &[Value::string("chat"), Value::string("bottom")]);
+    assert_eq!(f.scrolls(), ["chat 260 Ease"]);
+    f.view.set(f.view.slot("count").unwrap(), Value::Int(10));
+    assert_eq!(f.scrolls(), ["chat 300 Jump"]);
+    f.scrolled("chat", 250.0, 300.0);
+    assert!(f.scrolls().is_empty());
+
+    f.scrolled("pages", 50.0, 50.0);
+    f.scrolled("pages", 120.0, 200.0);
+    assert_eq!(f.slot("page"), "1");
+    assert_eq!(f.slot("moved"), "[[d3fd0000000000000 false] [d3ff0000000000000 true]]");
+    assert!(f.scrolls().is_empty());
+    f.view.set(f.view.slot("page").unwrap(), Value::Int(2));
+    assert_eq!(f.scrolls(), ["pages 400 Page"]);
+    f.scrolled("pages", 0.0, 0.0);
+    assert_eq!(f.slot("page"), "0");
+    assert!(!f.view.scrolled(1 << 40, 0.0, 0.0));
+}
+
+#[test]
+fn geometry_that_keeps_changing_settles() {
+    let source = r#"title "Bouncing"
+state g = 0
+state flips = 0
+state other = 0
+VStack {
+    Text("x").frame(width: g.width == 100 ? 50 : 100, height: 10).geometry($g).onChange { flips = flips + 1 }
+}
+"#;
+    let libraries = libraries();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let document = compile(source, &options).unwrap().document;
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    view.resize(400.0, 800.0, 1.0);
+    view.set_theme(theme());
+    let (flips, other) = (view.slot("flips").unwrap(), view.slot("other").unwrap());
+    view.update(START);
+    assert_eq!(view.slots()[flips], Value::Int(2));
+    view.set(other, Value::Int(1));
+    view.update(START + 0.1);
+    assert_eq!(view.slots()[flips], Value::Int(2));
+    view.set(other, Value::Int(2));
+    view.update(START + 1.0);
+    assert_eq!(view.slots()[flips], Value::Int(3));
 }

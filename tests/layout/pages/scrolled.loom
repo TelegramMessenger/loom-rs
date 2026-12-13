@@ -1,0 +1,42 @@
+title "Scrolled"
+state rows = 3
+state page = 1
+state tab = "t2"
+state top = 20
+
+VStack(spacing: 0) {
+    ScrollView(anchor: .bottom) {
+        VStack(spacing: 0) {
+            for i in range(rows) key i {
+                Text("message \(i)").frame(height: 30)
+            }
+        }
+    }.contentInsets(top: top, bottom: 10).frame(height: 150).id("chat")
+    ScrollView {
+        VStack(spacing: 0) {
+            Text("header").frame(height: 40)
+            for i in range(rows) key i {
+                Text("row \(i)").frame(height: 25)
+            }
+        }.fillHeight()
+    }.contentInsets(top: top).padding(4).frame(height: 100).id("feed")
+    ScrollView(.horizontal, reveal: tab) {
+        HStack(spacing: 0) {
+            for i in range(12) key i {
+                Text("tab \(i)").frame(width: 60, height: 30).id("t\(i)")
+            }
+        }
+    }.frame(height: 30).id("strip")
+    ScrollView(.horizontal, reveal: tab) {
+        HStack(spacing: 0) {
+            for i in range(12) key i {
+                Text("tab \(i)").frame(width: 50, height: 30).id("t\(i)")
+            }
+        }
+    }.justify(.center).frame(height: 30).id("centred")
+    Pager(selection: $page) {
+        Text("a")
+        Text("b")
+        Text("c")
+    }.padding(h: 10).frame(height: 40).id("pages")
+}

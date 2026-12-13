@@ -145,6 +145,10 @@ final class Report {
                             p = a.layoutParent
                         }
                         line += ": \(number(origin.x)) \(number(origin.y)) \(number(e.frame.width)) \(number(e.frame.height))"
+                        if e.kind.isScroll {
+                            let across = e.kind == .hscroll
+                            line += " @ \(number(across ? e.scrollOffset.x : e.scrollOffset.y)) \(number(across ? e.contentSize.width : e.contentSize.height))"
+                        }
                     }
                 } else {
                     let shown = props(e)
