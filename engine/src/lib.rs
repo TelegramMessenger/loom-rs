@@ -2,6 +2,7 @@
 
 #![allow(clippy::missing_safety_doc, reason = "loom.h says what each call expects")]
 
+mod allocator;
 mod drawn;
 pub mod ffi;
 mod page;
@@ -16,6 +17,8 @@ use loom_page::curve::Shape;
 use loom_page::look::{Font, NamedFont, Theme};
 use page::Page;
 use view::{Guard, Handle, Shell};
+
+pub use allocator::Allocator;
 
 thread_local! {
     static ERROR: RefCell<String> = const { RefCell::new(String::new()) };

@@ -17,6 +17,9 @@ use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
 use loom_page::{LongList, Record, Value, json};
 
+#[global_allocator]
+static ALLOCATOR: loom_engine::Allocator = loom_engine::Allocator;
+
 const START: f64 = 1_750_000_000.0;
 
 struct Step {

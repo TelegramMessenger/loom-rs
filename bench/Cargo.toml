@@ -16,3 +16,4 @@ path = "src/runtime.rs"
 [dependencies]
 loom-compiler = { path = "../compiler" }
 loom-page = { path = "../page" }
+loom-engine = { path = "../engine" }
