@@ -10,6 +10,7 @@ send setup [6]
 send setup [7]
 send setup [8]
 send setup [9]
+check 302eb66a6a8b72c5
 measure
 size 300 800
 size 337 800

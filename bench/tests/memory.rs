@@ -14,11 +14,16 @@ struct Counting;
 
 thread_local! {
     static LIVE: Cell<isize> = const { Cell::new(0) };
+    static PEAK: Cell<isize> = const { Cell::new(0) };
 }
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        LIVE.with(|n| n.set(n.get() + layout.size() as isize));
+        let now = LIVE.with(|n| {
+            n.set(n.get() + layout.size() as isize);
+            n.get()
+        });
+        PEAK.with(|p| p.set(p.get().max(now)));
         unsafe { System.alloc(layout) }
     }
 
@@ -114,6 +119,7 @@ struct Measured {
     data: isize,
     items: usize,
     drawn: usize,
+    peak: isize,
 }
 
 fn measure(source: &str, rows: usize) -> Measured {
@@ -135,6 +141,7 @@ fn measure(source: &str, rows: usize) -> Measured {
     let items_only = live() - before;
     drop(view);
     let before = live();
+    PEAK.with(|p| p.set(before));
     let mut view = View::with_host(logic, document, Box::new(NoHost));
     let mut theme = Theme::default();
     theme.colors.insert("text".into(), 0xff00_0000);
@@ -144,15 +151,84 @@ fn measure(source: &str, rows: usize) -> Measured {
     view.set(slot, data.0);
     view.update(2.0);
     while view.next_event().is_some() {}
+    view.resize(300.0, 800.0, 1.0);
+    view.update(3.0);
+    view.resize(400.0, 800.0, 1.0);
+    view.update(4.0);
     let measured = Measured {
         items_only,
         view: live() - before,
         data: data.1,
         items: view.items().len(),
         drawn: view.drawing().map_or(0, |d| d.entries().len()),
+        peak: PEAK.with(Cell::get) - before,
     };
     drop(view);
     measured
+}
+
+#[test]
+fn a_dropped_view_frees_everything() {
+    let libraries = Libraries::standard();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let document = compile(&page("VStack"), &options).unwrap().document;
+    let logic = Arc::new(Logic::prepare(&document));
+    let data = chats(1000);
+    let round = || {
+        let mut view = View::with_host(Arc::clone(&logic), document.clone(), Box::new(NoHost));
+        let mut theme = Theme::default();
+        theme.colors.insert("text".into(), 0xff00_0000);
+        view.set_theme(theme);
+        view.resize(400.0, 800.0, 1.0);
+        view.update(1.0);
+        let slot = view.slot("chats").unwrap();
+        view.set(slot, data.clone());
+        view.update(2.0);
+        for (k, width) in [300.0, 350.0, 400.0].into_iter().enumerate() {
+            view.resize(width, 800.0, 1.0);
+            view.update(3.0 + k as f64);
+        }
+        while view.next_event().is_some() {}
+    };
+    round();
+    let before = live();
+    round();
+    round();
+    let left = live() - before;
+    assert!(left < 4096, "{left} bytes left behind by two views");
+}
+
+#[test]
+fn a_dropped_benchmark_view_frees_everything() {
+    let libraries = Libraries::standard();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let source =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/benchmarks/built.loom")).unwrap();
+    let document = compile(&source, &options).unwrap().document;
+    let logic = Arc::new(Logic::prepare(&document));
+    let round = || {
+        let mut view = View::with_host(Arc::clone(&logic), document.clone(), Box::new(NoHost));
+        let mut theme = Theme::default();
+        theme.colors.insert("text".into(), 0xff00_0000);
+        view.set_theme(theme);
+        view.resize(400.0, 800.0, 1.0);
+        view.update(1.0);
+        for part in 0..10 {
+            view.send("setup", &[Value::Int(part)]);
+            view.update(2.0);
+        }
+        for (k, width) in [300.0, 350.0, 400.0].into_iter().enumerate() {
+            view.resize(width, 800.0, 1.0);
+            view.update(3.0 + k as f64);
+        }
+        while view.next_event().is_some() {}
+    };
+    round();
+    let before = live();
+    round();
+    round();
+    let left = live() - before;
+    assert!(left < 4096, "{left} bytes left behind by two views");
 }
 
 #[test]
@@ -167,6 +243,7 @@ fn what_a_page_costs_in_memory() {
     let item = (all.view - none.view) / (all.items - none.items) as isize;
     println!("empty page: {} bytes, {} items", none.view, none.items);
     println!("1,000 rows built, items only: {} bytes", all.items_only);
+    println!("1,000 rows built, at most {} bytes at once, two resizes included", all.peak);
     println!(
         "1,000 rows built: {} bytes, {} items, {} drawn; {row} bytes a row, {item} an item",
         all.view, all.items, all.drawn
