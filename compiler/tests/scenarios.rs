@@ -11,7 +11,7 @@ use loom_compiler::{Options, Prelude, compile};
 use loom_page::drawing::{Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::items::NO_ITEM;
-use loom_page::layout::TextSize;
+use loom_page::layout::{Motion, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, LongList, PropKey, PropValue, Record, Value, json};
@@ -209,10 +209,13 @@ struct Recorder {
     names: Vec<String>,
     returns: HashMap<String, Value>,
     rows: Reads,
+    data: Data,
 }
 
-fn row(list: u64, index: u64) -> Value {
-    let pairs = [("id", Value::Int((list * 1000 + index) as i64)), ("n", Value::Int(index as i64))];
+type Data = Rc<RefCell<HashMap<u64, Vec<i64>>>>;
+
+fn row(list: u64, n: i64) -> Value {
+    let pairs = [("id", Value::Int(list as i64 * 1_000_000 + n)), ("n", Value::Int(n))];
     Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
 }
 
@@ -250,7 +253,10 @@ impl Host for Recorder {
 
     fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
         self.rows.borrow_mut().push((list, first, count));
-        (first..first + count).map(|i| row(list, i)).collect()
+        let data = self.data.borrow();
+        (first..first + count)
+            .map(|i| row(list, data.get(&list).map_or(i as i64, |d| d.get(i as usize).copied().unwrap_or(-1))))
+            .collect()
     }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
@@ -350,9 +356,9 @@ fn frames(view: &View) -> String {
             }
             line.push_str(&format!(": {} {} {} {}", number(x), number(y), number(f.width), number(f.height)));
             if node.kind.is_scroll()
-                && let (Some(to), Some(e)) = (layout.target(item), layout.extent(item))
+                && let (Some(to), Some(length)) = (layout.target(item), layout.length(item))
             {
-                line.push_str(&format!(" @ {} {}", number(to), number(e.ready_to)));
+                line.push_str(&format!(" @ {} {}", number(to), number(length)));
             }
         }
         lines.push(line);
@@ -415,7 +421,13 @@ impl Run {
         let document: Document = compile(&source, &options).unwrap().document;
         let names = document.functions.iter().map(|f| f.to_string()).collect();
         let calls = Rc::new(RefCell::new(Calls::default()));
-        let recorder = Recorder { calls: calls.clone(), names, returns: script.returns.clone(), rows: Rc::default() };
+        let recorder = Recorder {
+            calls: calls.clone(),
+            names,
+            returns: script.returns.clone(),
+            rows: Rc::default(),
+            data: Rc::default(),
+        };
         let view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(recorder));
         Run { view, now: START, calls }
     }
@@ -801,15 +813,7 @@ struct Following {
 
 impl Following {
     fn item(&self, name: &str) -> u32 {
-        let (items, document) = (self.view.items(), self.view.document());
-        let mut stack = vec![items.root()];
-        while let Some(item) = stack.pop() {
-            if items.value_of(document, item, PropKey::Id).is_some_and(|v| v.as_str() == Some(name)) {
-                return item;
-            }
-            stack.extend(items.children(item));
-        }
-        panic!("no {name}")
+        named(&self.view, name)
     }
 
     fn id(&self, name: &str) -> u64 {
@@ -938,15 +942,27 @@ VStack {
 type Reads = Rc<RefCell<Vec<(u64, u64, u64)>>>;
 
 fn long_view(source: &str) -> (View, Reads) {
+    let (view, rows, _) = long_view_with(source);
+    (view, rows)
+}
+
+fn long_view_with(source: &str) -> (View, Reads, Data) {
     let libraries = libraries();
     let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
     let document = compile(source, &options).unwrap().document;
     let rows = Rc::default();
-    let host = Recorder { calls: Rc::default(), names: Vec::new(), returns: HashMap::new(), rows: Rc::clone(&rows) };
+    let data = Data::default();
+    let host = Recorder {
+        calls: Rc::default(),
+        names: Vec::new(),
+        returns: HashMap::new(),
+        rows: Rc::clone(&rows),
+        data: Rc::clone(&data),
+    };
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
     view.resize(400.0, 600.0, 1.0);
     view.set_theme(theme());
-    (view, rows)
+    (view, rows, data)
 }
 
 fn long(id: u64, len: u64) -> Value {
@@ -984,4 +1000,312 @@ VStack {
     view.set(chats, long(7, 0));
     view.update(START + 1.0);
     assert_eq!(shown_texts(&view), ["0 0 true"]);
+}
+
+fn scroll_id(view: &View) -> u64 {
+    let drawing = view.drawing().unwrap();
+    drawing.entries().iter().find(|e| drawing.look(e).kind == loom_page::drawing::Kind::Scroll).unwrap().id
+}
+
+fn scroll_extent(view: &View) -> loom_page::layout::Extent {
+    let drawing = view.drawing().unwrap();
+    let e = drawing.entries().iter().find(|e| drawing.look(e).kind == loom_page::drawing::Kind::Scroll).unwrap();
+    view.layout().unwrap().extent(e.item).unwrap()
+}
+
+const CHATS: &str = r#"title "Chats"
+state chats = 0
+ScrollView {
+    List {
+        for c in chats key c.id { Text("row \(c.n)").frame(height: 50) }
+    }
+}
+"#;
+
+#[test]
+fn a_long_list_builds_the_rows_near_where_it_rests() {
+    let (mut view, reads) = long_view(CHATS);
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 1000));
+    view.update(START);
+    let texts = shown_texts(&view);
+    assert_eq!((texts.len(), texts[0].as_str(), texts[30].as_str()), (31, "row 0", "row 30"));
+    assert_eq!(*reads.borrow(), [(9, 0, 1), (9, 1, 30)]);
+    let e = scroll_extent(&view);
+    assert_eq!((e.min, e.max, e.ready_from, e.ready_to), (0.0, 49400.0, 0.0, 1550.0));
+    let id = scroll_id(&view);
+    assert!(!view.needs_update());
+    view.scrolled(id, 100.0, 100.0);
+    assert!(!view.needs_update());
+    view.scrolled(id, 10000.0, 10000.0);
+    assert!(view.needs_update());
+    view.update(START + 1.0);
+    let texts = shown_texts(&view);
+    assert_eq!((texts.len(), texts[0].as_str(), texts[48].as_str()), (49, "row 182", "row 230"));
+    let e = scroll_extent(&view);
+    assert_eq!((e.ready_from, e.ready_to), (9100.0, 11550.0));
+    let frames = frames(&view);
+    assert!(frames.contains("0 text: 0 9100 400 50"), "{frames}");
+}
+
+#[test]
+fn a_long_grid_builds_whole_lines() {
+    let (mut view, reads) = long_view(
+        r#"title "Media"
+state media = 0
+ScrollView {
+    LazyGrid(columns: 3, spacing: 2) {
+        for m in media key m.id { Text("\(m.n)").frame(height: 100) }
+    }
+}
+"#,
+    );
+    let media = view.slot("media").unwrap();
+    view.set(media, long(4, 1000));
+    view.update(START);
+    let texts = shown_texts(&view);
+    assert_eq!((texts.len(), texts[44].as_str()), (45, "44"));
+    assert_eq!(*reads.borrow(), [(4, 0, 1), (4, 1, 44)]);
+    let e = scroll_extent(&view);
+    assert_eq!((e.max, e.ready_to), (33466.0, 1528.0));
+    let frames = frames(&view);
+    assert!(frames.contains("0 text: 268 102 132 100"), "{frames}");
+    view.scrolled(scroll_id(&view), 20000.0, 20000.0);
+    view.update(START + 1.0);
+    let texts = shown_texts(&view);
+    assert_eq!((texts.first().map(String::as_str), texts.len() % 3), (Some("561"), 0));
+}
+
+#[test]
+fn what_is_on_screen_stays_still() {
+    let (mut view, _) = long_view(
+        r#"title "Still"
+state top = 0
+state y = 0
+ScrollView(offset: $y) {
+    VStack(spacing: 0) {
+        Rect().frame(height: top)
+        for i in range(30) key i { Text("\(i)").frame(height: 50).id("r\(i)") }
+    }.id("content")
+}
+"#,
+    );
+    let (top, y) = (view.slot("top").unwrap(), view.slot("y").unwrap());
+    view.update(START);
+    let id = scroll_id(&view);
+    view.scrolled(id, 500.0, 500.0);
+    view.update(START + 1.0);
+    view.set(top, Value::Int(100));
+    view.update(START + 2.0);
+    let e = scroll_extent(&view);
+    assert_eq!((e.min, e.max), (-100.0, 900.0));
+    assert!(frames(&view).contains("text: 192 600 16 50"), "{}", frames(&view));
+    assert_eq!(view.layout().unwrap().frame(named(&view, "content")).y, -100.0);
+    assert_eq!(view.slots()[y], Value::Int(600));
+    assert!(view.next_event().is_none());
+    view.scrolled(id, -100.0, -100.0);
+    view.update(START + 3.0);
+    view.set(top, Value::Int(200));
+    view.update(START + 4.0);
+    let e = scroll_extent(&view);
+    assert_eq!((e.min, e.max), (-100.0, 1000.0));
+    assert!(frames(&view).contains("text: 196 200 8 50"), "{}", frames(&view));
+    assert_eq!(view.layout().unwrap().frame(named(&view, "content")).y, -100.0);
+}
+
+fn named(view: &View, name: &str) -> u32 {
+    let (items, document) = (view.items(), view.document());
+    let mut stack = vec![items.root()];
+    while let Some(item) = stack.pop() {
+        if items.value_of(document, item, PropKey::Id).is_some_and(|v| v.as_str() == Some(name)) {
+            return item;
+        }
+        stack.extend(items.children(item));
+    }
+    panic!("no {name}")
+}
+
+fn text_id(view: &View, text: &str) -> Option<u64> {
+    let drawing = view.drawing().unwrap();
+    drawing.entries().iter().find_map(|e| match &drawing.look(e).content {
+        Content::Text(t) if t.runs.iter().map(|r| &*r.text).collect::<String>() == text => Some(e.id),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_app_edits_a_long_list_in_place() {
+    let (mut view, reads, data) = long_view_with(CHATS);
+    data.borrow_mut().insert(9, (0..1000).collect());
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 1000));
+    view.update(START);
+    let twenty = text_id(&view, "row 20");
+    data.borrow_mut().get_mut(&9).unwrap().remove(20);
+    data.borrow_mut().get_mut(&9).unwrap().insert(0, 20);
+    reads.borrow_mut().clear();
+    assert!(view.rows_changed(9, &[(20, 1, 0), (0, 0, 1)]).is_ok());
+    assert!(view.needs_update());
+    view.update(START + 1.0);
+    let texts = shown_texts(&view);
+    assert_eq!(&texts[..4], ["row 20", "row 0", "row 1", "row 2"]);
+    assert_eq!(texts[21], "row 21");
+    assert_eq!(text_id(&view, "row 20"), twenty);
+    assert_eq!(*reads.borrow(), [(9, 0, 1)]);
+    assert_eq!(view.rows_changed(9, &[(1001, 0, 1)]), Err("a change is outside the list"));
+    assert_eq!(view.rows_changed(8, &[(0, 0, 1)]), Err("no long list has that id"));
+
+    let id = scroll_id(&view);
+    view.scrolled(id, 10000.0, 10000.0);
+    view.update(START + 2.0);
+    let before = shown_texts(&view);
+    data.borrow_mut().get_mut(&9).unwrap().splice(0..0, 1000..1005);
+    view.rows_changed(9, &[(0, 0, 5)]).unwrap();
+    view.update(START + 3.0);
+    assert_eq!(shown_texts(&view), before);
+    let e = scroll_extent(&view);
+    assert_eq!((e.min, e.max), (-250.0, 49400.0));
+    assert!(view.next_event().is_none());
+    assert_eq!(view.slots()[chats], Value::LongList(Rc::new(LongList { id: 9, len: 1005, version: 2 })));
+}
+
+#[test]
+fn a_header_far_above_is_read_back() {
+    let source = r#"title "Headers"
+state chats = []
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id {
+            if c.n % 1500 == 0 {
+                Text("head \(c.n)").frame(height: 30).sticky(true)
+            } else {
+                Text("row \(c.n)").frame(height: 50)
+            }
+        }
+    }
+}
+"#;
+    let (mut view, reads, _) = long_view_with(source);
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 5000));
+    view.update(START);
+    let id = scroll_id(&view);
+    assert_eq!(shown_texts(&view)[0], "head 0");
+    reads.borrow_mut().clear();
+    view.scrolled(id, 117000.0, 117000.0);
+    view.update(START + 1.0);
+    let texts = shown_texts(&view);
+    assert_eq!(texts[0], "head 1500", "{texts:?}");
+    assert!(texts[1].starts_with("row 23"), "{texts:?}");
+    let back: u64 = reads.borrow().iter().filter(|r| r.1 < 2300).map(|r| r.2).sum();
+    assert!(back <= 1000, "{:?}", reads.borrow());
+    assert_eq!(reads.borrow().len(), 2, "{:?}", reads.borrow());
+    let layout = view.layout().unwrap();
+    let head = view.drawing().unwrap().entries().iter().find(|e| layout.sticky(e.item).is_some()).map(|e| e.item);
+    assert!(head.is_some());
+
+    reads.borrow_mut().clear();
+    view.scrolled(id, 64000.0, 64000.0);
+    view.update(START + 2.0);
+    assert!(shown_texts(&view)[0].starts_with("row "), "{:?}", shown_texts(&view));
+}
+
+fn text_item(view: &View, text: &str) -> Option<u32> {
+    let drawing = view.drawing().unwrap();
+    drawing.entries().iter().find_map(|e| match &drawing.look(e).content {
+        Content::Text(t) if t.runs.iter().map(|r| &*r.text).collect::<String>() == text => Some(e.item),
+        _ => None,
+    })
+}
+
+#[test]
+fn scrolling_to_a_row_lands_on_it() {
+    let source = r#"import scroll
+title "Rows"
+state chats = []
+on jump(n, edge) { scroll.to("chats", n, edge) }
+on leap(n) { scroll.to("chats", n, false) }
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id { Text("row \(c.n)").frame(height: 30 + c.n % 3 * 20) }
+    }.id("chats")
+}
+"#;
+    let (mut view, _, _) = long_view_with(source);
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 1000));
+    view.update(START);
+    while view.next_event().is_some() {}
+    view.send("jump", &[Value::Int(500), Value::string("top")]);
+    view.update(START + 1.0);
+    let mut scrolls = Vec::new();
+    while let Some(e) = view.next_event() {
+        if let Event::Scroll { to, motion, .. } = e {
+            scrolls.push((to, motion));
+        }
+    }
+    let item = text_item(&view, "row 500").expect("row 500 is built");
+    let y = view.layout().unwrap().exact_frame(item).y;
+    assert_eq!(scrolls, [(y, Motion::Ease)]);
+    view.send("leap", &[Value::Int(20)]);
+    view.update(START + 1.5);
+    let mut scrolls = Vec::new();
+    while let Some(e) = view.next_event() {
+        if let Event::Scroll { to, motion, .. } = e {
+            scrolls.push((to, motion));
+        }
+    }
+    let y = view.layout().unwrap().exact_frame(text_item(&view, "row 20").unwrap()).y;
+    assert_eq!(scrolls, [(y, Motion::Jump)]);
+
+    view.send("jump", &[Value::Int(999), Value::string("bottom")]);
+    view.update(START + 2.0);
+    let mut last = None;
+    while let Some(e) = view.next_event() {
+        if let Event::Scroll { to, .. } = e {
+            last = Some(to);
+        }
+    }
+    assert_eq!(last, scroll_extent(&view).max.into());
+    assert!(shown_texts(&view).contains(&"row 999".to_string()));
+}
+
+#[test]
+fn load_more_runs_once_per_page() {
+    let source = r#"title "More"
+state rows = 20
+state loading = false
+state calls = 0
+state last = ""
+on loadMore(id) { calls = calls + 1; last = id; loading = true }
+on landed() { rows = rows + 40; loading = false }
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(rows) key i { Text("\(i)").frame(height: 50) }
+    }.loadMore(id: "feed", hasMore: rows < 100, loading: loading, token: rows)
+}
+"#;
+    let (mut view, _, _) = long_view_with(source);
+    let (calls, last) = (view.slot("calls").unwrap(), view.slot("last").unwrap());
+    view.update(START);
+    assert_eq!(view.slots()[calls], Value::Int(1));
+    assert_eq!(view.slots()[last], Value::string("feed"));
+    view.update(START + 1.0);
+    assert_eq!(view.slots()[calls], Value::Int(1));
+    view.send("landed", &[]);
+    view.update(START + 2.0);
+    assert_eq!(view.slots()[calls], Value::Int(1));
+    let id = scroll_id(&view);
+    view.scrolled(id, 850.0, 850.0);
+    assert_eq!(view.slots()[calls], Value::Int(1));
+    view.scrolled(id, 1100.0, 1100.0);
+    assert_eq!(view.slots()[calls], Value::Int(2));
+    view.update(START + 3.0);
+    view.scrolled(id, 1200.0, 1200.0);
+    assert_eq!(view.slots()[calls], Value::Int(2));
+    view.send("landed", &[]);
+    view.update(START + 4.0);
+    view.scrolled(id, 4400.0, 4400.0);
+    view.update(START + 5.0);
+    assert_eq!(view.slots()[calls], Value::Int(2));
 }

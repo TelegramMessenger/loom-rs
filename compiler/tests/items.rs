@@ -477,14 +477,25 @@ impl Host for Measurer {
 fn same_frames(kept: &Drawing, kept_layout: &Layout, made: &Drawing, made_layout: &Layout) -> Result<(), String> {
     for (at, (k, m)) in kept.entries().iter().zip(made.entries()).enumerate() {
         let (a, b) = (kept_layout.exact_frame(k.item), made_layout.exact_frame(m.item));
-        if a != b || kept_layout.frame(k.item) != made_layout.frame(m.item) {
+        let mut shown = made_layout.frame(m.item);
+        shown.y -= kept_layout.lifted(k.item);
+        if a != b || kept_layout.frame(k.item) != shown {
             return Err(format!("item {at} is at {a:?}, laid out again at {b:?}"));
         }
         let (a, b) = (kept_layout.text_width(k.item), made_layout.text_width(m.item));
         if a != b {
             return Err(format!("item {at}'s text is {a} wide, laid out again {b}"));
         }
-        let (a, b) = (kept_layout.extent(k.item), made_layout.extent(m.item));
+        let d = kept_layout.shift(k.item);
+        let (a, b) = (
+            kept_layout.extent(k.item),
+            made_layout.extent(m.item).map(|e| Extent {
+                min: e.min - d,
+                max: e.max - d,
+                ready_from: e.ready_from - d,
+                ready_to: e.ready_to - d,
+            }),
+        );
         if a != b {
             return Err(format!("item {at} scrolls over {a:?}, laid out again {b:?}"));
         }

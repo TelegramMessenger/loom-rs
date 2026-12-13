@@ -199,3 +199,104 @@ int loom_abi_drawing(void) {
     loom_view_free(view);
     return 0;
 }
+
+static const char* const ROWS =
+    "title \"Rows\"\n"
+    "state chats = []\n"
+    "ScrollView {\n"
+    "    List(spacing: 0) {\n"
+    "        for c in chats key c { Text(\"r\").frame(height: 50) }\n"
+    "    }\n"
+    "}\n";
+
+typedef struct Rows {
+    int woken;
+    int reads;
+    uint64_t first, count;
+    int64_t data[1001];
+} Rows;
+
+static void wake_rows(void* context) {
+    ++((Rows*)context)->woken;
+}
+
+static void read_rows(void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer) {
+    Rows* rows = (Rows*)context;
+    LoomValue values[64];
+    LoomValue result;
+    result.kind = LOOM_VALUE_ITEMS;
+    result.as.items.data = values;
+    result.as.items.size = 0;
+    ++rows->reads;
+    rows->first = first;
+    rows->count = count;
+    if (list == 7) {
+        for (uint64_t i = 0; i < count && i < 64 && first + i < 1001; ++i) {
+            values[i].kind = LOOM_VALUE_INT;
+            values[i].as.integer = rows->data[first + i];
+            result.as.items.size = (size_t)i + 1;
+        }
+    }
+    loom_answer(answer, &result);
+}
+
+int loom_abi_rows(void) {
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    const LoomUpdate* update = NULL;
+    Rows rows;
+    memset(&rows, 0, sizeof rows);
+    for (int i = 0; i < 1000; ++i) {
+        rows.data[i] = i;
+    }
+    LoomApp app;
+    memset(&app, 0, sizeof app);
+    app.context = &rows;
+    app.wake = wake_rows;
+    app.measure_text = measure_text;
+    app.read_rows = read_rows;
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u}};
+    LoomTheme theme;
+    memset(&theme, 0, sizeof theme);
+    theme.colors = colors;
+    theme.color_count = 1;
+
+    CHECK(loom_page_compile(text(ROWS), text(""), &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
+    loom_page_free(page);
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
+    LoomValue chats;
+    chats.kind = LOOM_VALUE_LONG_LIST;
+    chats.as.long_list.id = 7;
+    chats.as.long_list.size = 1000;
+    CHECK(loom_view_set(view, text("chats"), &chats) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    size_t texts = 0;
+    for (size_t i = 0; i < update->item_count; ++i) {
+        texts += update->items[i].kind == LOOM_ITEM_TEXT;
+    }
+    CHECK(rows.reads > 0 && texts > 8 && texts < 64);
+    CHECK(update->items[2].kind == LOOM_ITEM_TEXT && update->items[2].frame.y == 0 && update->items[2].frame.height == 50);
+    CHECK(update->items[0].kind == LOOM_ITEM_SCROLL && update->items[0].as.scroll->max == 49600);
+
+    memmove(&rows.data[1], &rows.data[0], 1000 * sizeof rows.data[0]);
+    rows.data[0] = 5000;
+    rows.reads = 0;
+    LoomRowChange added = {0, 0, 1};
+    CHECK(loom_view_rows_changed(view, 7, &added, 1) == LOOM_OK);
+    CHECK(loom_view_rows_changed(view, 7, NULL, 0) == LOOM_OK);
+    CHECK(loom_view_rows_changed(view, 8, &added, 1) != LOOM_OK);
+    LoomRowChange outside = {1002, 0, 1};
+    CHECK(loom_view_rows_changed(view, 7, &outside, 1) != LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(rows.reads == 1 && rows.first == 0 && rows.count == 1);
+    size_t added_items = 0;
+    for (size_t i = 0; i < update->change_count; ++i) {
+        added_items += update->changes[i].what == LOOM_CHANGE_ADDED;
+    }
+    CHECK(added_items == 1 && update->removed_count == 0);
+    CHECK(update->items[0].as.scroll->max == 49650);
+    loom_view_free(view);
+    return 0;
+}

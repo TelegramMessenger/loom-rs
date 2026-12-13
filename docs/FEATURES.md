@@ -139,7 +139,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
-| `columns`, `rowSpacing`, `minCellWidth`, `cellHeight`, `sticky`, `section` | Stage 2 | |
+| `columns`, `rowSpacing`, `minCellWidth`, `cellHeight`, `sticky`, `section` | Stage 2 | `section` in a `LazyGrid` over a long list is Later. Whether a list is long is known only when the page runs, so the compiler can't refuse it. |
 | `reveal`, `onReveal`, `loadMore`, `loading`, `onPage` | Stage 2 | |
 | `scrollIndicators`, `elastic`, `contentInsets`, `scrollerInsets` | Stage 2 | |
 | `pager`, `scrollBinding`, `stripWheel` | Stage 2 | Made from `Pager`, `ScrollView(offset:)` and `ScrollView(wheel:)`. |

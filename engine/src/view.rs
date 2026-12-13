@@ -480,6 +480,10 @@ impl Handle {
         self.view.scrolled(scroll, at, rest)
     }
 
+    pub fn rows_changed(&mut self, list: u64, changes: &[(u64, u64, u64)]) -> Result<(), &'static str> {
+        self.view.rows_changed(list, changes)
+    }
+
     pub fn answer(&mut self, call: u64, result: Result<Value, Value>) {
         self.view.answer(call, result);
     }

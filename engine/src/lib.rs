@@ -387,13 +387,36 @@ pub unsafe extern "C" fn loom_view_deliver(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_rows_changed(
-    _view: *mut LoomView,
-    _list: u64,
-    _changes: *const LoomRowChange,
-    _count: usize,
+pub unsafe extern "C" fn loom_view_rows_changed(
+    view: *mut LoomView,
+    list: u64,
+    changes: *const LoomRowChange,
+    count: usize,
 ) -> LoomStatus {
-    fail(NOT_YET)
+    if count > 0 && changes.is_null() {
+        return fail("the changes are missing");
+    }
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let edits: Vec<(u64, u64, u64)> = (0..count)
+        .map(|i| {
+            let c = unsafe { changes.add(i).read_unaligned() };
+            (c.first, c.removed, c.added)
+        })
+        .collect();
+    let quiet = !handle.needs_update();
+    if let Err(problem) = handle.rows_changed(list, &edits) {
+        return fail(problem);
+    }
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]

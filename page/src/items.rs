@@ -3,7 +3,7 @@ use std::mem;
 
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
-use crate::{Document, Expr, Instr, NodeKind, PropKey, PropValue, Value};
+use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
 
 pub const NO_ITEM: u32 = u32::MAX;
 const NONE: u32 = u32::MAX;
@@ -13,6 +13,88 @@ const KEY_FIXED: u32 = NONE - 1;
 pub const ADDED: u8 = 1;
 pub const PROPS: u8 = 2;
 pub const CHILDREN: u8 = 4;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowEdit {
+    pub list: u64,
+    pub changes: Vec<(u64, u64, u64)>,
+    pub len: u64,
+}
+
+const NEAR: u64 = 64;
+const READ_BACK: u64 = 1000;
+
+fn has_sticky(document: &Document, list: &[i32]) -> bool {
+    list.iter().any(|&c| {
+        let node = &document.nodes[c as usize];
+        match node.kind {
+            NodeKind::Conditional | NodeKind::Group => has_sticky(document, &node.children),
+            NodeKind::ForEach | NodeKind::Bind => false,
+            _ => node.prop(PropKey::Sticky).is_some(),
+        }
+    })
+}
+
+fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
+    match value {
+        Some(PropValue::Constant(v)) => v.is_truthy(),
+        Some(PropValue::Expr(x)) => cx.eval(*x as u32, locals).is_truthy(),
+        Some(PropValue::Binding(s)) => cx.slots.get(*s as usize).is_some_and(Value::is_truthy),
+        _ => false,
+    }
+}
+
+fn sticky_row(cx: &mut Cx, list: &[i32], locals: &[Value]) -> bool {
+    let document = cx.document;
+    list.iter().any(|&c| {
+        let node = &document.nodes[c as usize];
+        match node.kind {
+            NodeKind::Conditional => {
+                let cond = truthy(cx, node.prop(PropKey::Condition), locals);
+                let Some(&b) = node.children.get(usize::from(!cond)) else { return false };
+                let branch = &document.nodes[b as usize];
+                if branch.kind == NodeKind::Group {
+                    sticky_row(cx, &branch.children, locals)
+                } else {
+                    sticky_row(cx, &[b], locals)
+                }
+            }
+            NodeKind::Group => sticky_row(cx, &node.children, locals),
+            NodeKind::ForEach | NodeKind::Bind => false,
+            _ => truthy(cx, node.prop(PropKey::Sticky), locals),
+        }
+    })
+}
+const MATCHED: u64 = 256;
+
+fn moved_to(segments: &[(bool, u64, u64)], old: u64) -> Option<u64> {
+    let mut at = 0;
+    for &(kept, start, len) in segments {
+        if kept && (start..start + len).contains(&old) {
+            return Some(at + old - start);
+        }
+        at += len;
+    }
+    None
+}
+
+fn split(segments: &mut Vec<(bool, u64, u64)>, at: u64) -> usize {
+    let mut pos = 0;
+    for k in 0..segments.len() {
+        let (kept, start, len) = segments[k];
+        if pos == at {
+            return k;
+        }
+        if at < pos + len {
+            let cut = at - pos;
+            segments[k] = (kept, start, cut);
+            segments.insert(k + 1, (kept, start + cut, len - cut));
+            return k + 1;
+        }
+        pos += len;
+    }
+    segments.len()
+}
 
 pub fn slot_bit(slot: usize) -> u64 {
     1 << slot.min(63)
@@ -184,6 +266,7 @@ struct Item {
     row: bool,
     owns: bool,
     listed: bool,
+    lazy: bool,
     flags: u8,
     key: Value,
     values: Vec<Value>,
@@ -218,6 +301,7 @@ pub struct Items {
     walk: Vec<(u32, bool)>,
     doomed: Vec<u32>,
     buffer: Vec<Value>,
+    headers: Vec<(u32, Option<u64>)>,
     spare: Vec<u32>,
     matched: Vec<(u32, bool)>,
 }
@@ -267,6 +351,7 @@ impl Items {
             walk: Vec::new(),
             doomed: Vec::new(),
             buffer: Vec::new(),
+            headers: Vec::new(),
             spare: Vec::new(),
             matched: Vec::new(),
         }
@@ -316,6 +401,23 @@ impl Items {
         &self.scopes[self.items[item as usize].scope as usize]
     }
 
+    pub fn lazy(&self, item: u32) -> Option<LongList> {
+        let it = &self.items[item as usize];
+        match &it.key {
+            Value::LongList(l) if it.lazy => Some(**l),
+            _ => None,
+        }
+    }
+
+    pub fn long_len(&self, id: u64) -> Option<u64> {
+        self.items.iter().enumerate().find_map(|(at, _)| self.lazy(at as u32).filter(|l| l.id == id).map(|l| l.len))
+    }
+
+    pub fn row_index(&self, row: u32) -> u64 {
+        let scope = &self.scopes[self.items[row as usize].scope as usize];
+        scope.last().and_then(Value::as_int).unwrap_or(0) as u64
+    }
+
     pub fn changes(&self) -> impl Iterator<Item = (u32, u8)> + '_ {
         self.changes.iter().map(|&i| (i, self.items[i as usize].flags)).filter(|&(_, f)| f != 0)
     }
@@ -334,12 +436,21 @@ impl Items {
         self.finish(cx);
     }
 
-    pub fn update(&mut self, cx: &mut Cx, changed: u64) {
+    pub fn update(&mut self, cx: &mut Cx, changed: u64, edits: &[RowEdit]) {
         self.clear_changes();
-        if changed == 0 || self.root == NO_ITEM {
+        if self.root == NO_ITEM {
             return;
         }
-        self.walk.push((self.root, false));
+        for edit in edits {
+            for at in 0..self.items.len() as u32 {
+                if self.lazy(at).is_some_and(|l| l.id == edit.list) {
+                    self.edit_rows(cx, at, edit);
+                }
+            }
+        }
+        if changed != 0 {
+            self.walk.push((self.root, false));
+        }
         while let Some((at, outer)) = self.walk.pop() {
             let i = at as usize;
             let node = self.items[i].node as usize;
@@ -488,6 +599,7 @@ impl Items {
                     row: false,
                     owns: false,
                     listed: false,
+                    lazy: false,
                     flags: 0,
                     key: Value::Null,
                     values: Vec::new(),
@@ -503,6 +615,7 @@ impl Items {
         it.scope = scope;
         it.row = row;
         it.owns = false;
+        it.lazy = false;
         it.flags = ADDED;
         it.key = Value::Null;
         it.values.clear();
@@ -524,12 +637,16 @@ impl Items {
             it.key = Value::Null;
             it.values.clear();
             doomed.append(&mut it.children);
+            let lazy = mem::take(&mut it.lazy);
             if it.owns {
                 it.owns = false;
                 self.scopes[it.scope as usize].clear();
                 self.free_scopes.push(it.scope);
             }
             self.free.push(i);
+            if lazy {
+                self.headers.retain(|h| h.0 != i);
+            }
         }
         self.doomed = doomed;
     }
@@ -566,6 +683,15 @@ impl Items {
                     let cond = self.shape(cx, at).is_truthy();
                     self.items[i].key = Value::Bool(cond);
                     self.branch(cx, at, cond);
+                }
+                NodeKind::ForEach
+                    if self.lazy_container(cx, at) && matches!(self.shape(cx, at), Value::LongList(_)) =>
+                {
+                    let shape = self.shape(cx, at);
+                    self.items[i].lazy = true;
+                    self.items[i].key = shape;
+                    self.prefix(cx, at);
+                    self.build_rows(cx, at, 0, 1);
                 }
                 NodeKind::ForEach => {
                     let shape = self.shape(cx, at);
@@ -643,9 +769,307 @@ impl Items {
         row
     }
 
+    fn lazy_container(&self, cx: &Cx, at: u32) -> bool {
+        let mut p = self.items[at as usize].parent;
+        while p != NO_ITEM {
+            let it = &self.items[p as usize];
+            let kind = cx.document.nodes[it.node as usize].kind;
+            if !it.row && !kind.is_transparent() {
+                return matches!(kind, NodeKind::List | NodeKind::Hlist);
+            }
+            p = it.parent;
+        }
+        false
+    }
+
+    fn build_rows(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64) {
+        let Some(list) = self.lazy(at) else { return };
+        let to = to.min(list.len);
+        if from >= to {
+            return;
+        }
+        let mut read = cx.machine.host().read_rows(list.id, from, to - from);
+        read.resize((to - from) as usize, Value::Null);
+        for (k, value) in read.into_iter().enumerate() {
+            let index = from as usize + k;
+            let key = self.row_key(cx, at, value, index);
+            let row = self.add_row(cx, at, key);
+            self.items[at as usize].children.push(row);
+        }
+    }
+
+    fn edit_rows(&mut self, cx: &mut Cx, at: u32, edit: &RowEdit) {
+        let Some(old) = self.lazy(at) else { return };
+        self.drop_header(at);
+        let mut segments = vec![(true, 0, old.len)];
+        for &(first, removed, added) in &edit.changes {
+            let a = split(&mut segments, first);
+            let b = split(&mut segments, first + removed);
+            segments.splice(a..b, [(false, 0, added)]);
+        }
+        segments.retain(|s| s.2 > 0);
+        let rows = mem::take(&mut self.items[at as usize].children);
+        let mut placed: Vec<(u64, u32)> = Vec::with_capacity(rows.len());
+        let mut limbo = Vec::new();
+        for row in rows {
+            match moved_to(&segments, self.row_index(row)) {
+                Some(index) => placed.push((index, row)),
+                None => limbo.push(row),
+            }
+        }
+        self.prefix(cx, at);
+        if !limbo.is_empty() {
+            let lo = placed.iter().map(|p| p.0).min().unwrap_or(0).saturating_sub(NEAR);
+            let hi = placed.iter().map(|p| p.0 + 1).max().unwrap_or(0) + NEAR;
+            let mut budget = MATCHED;
+            let mut pos = 0;
+            for &(kept, _, len) in &segments {
+                let (a, b) = (pos.max(lo), (pos + len).min(hi));
+                pos += len;
+                if kept || a >= b || budget == 0 {
+                    continue;
+                }
+                let b = b.min(a + budget);
+                budget -= b - a;
+                let mut read = cx.machine.host().read_rows(edit.list, a, b - a);
+                read.resize((b - a) as usize, Value::Null);
+                for (k, value) in read.into_iter().enumerate() {
+                    let index = a + k as u64;
+                    let key = self.row_key(cx, at, value, index as usize);
+                    let Some(p) = limbo.iter().position(|&r| self.items[r as usize].key == key) else { continue };
+                    let row = limbo.swap_remove(p);
+                    let scope = self.items[row as usize].scope as usize;
+                    self.scopes[scope].clone_from(&self.buffer);
+                    placed.push((index, row));
+                    self.walk.push((row, true));
+                }
+            }
+        }
+        for row in limbo {
+            self.remove(row);
+        }
+        for &(index, row) in &placed {
+            let scope = self.items[row as usize].scope as usize;
+            if let Some(last) = self.scopes[scope].last_mut()
+                && *last != Value::Int(index as i64)
+            {
+                *last = Value::Int(index as i64);
+                self.walk.push((row, true));
+            }
+        }
+        placed.sort_unstable_by_key(|p| p.0);
+        self.items[at as usize].children = placed.into_iter().map(|p| p.1).collect();
+        self.items[at as usize].key =
+            Value::LongList(std::rc::Rc::new(LongList { id: old.id, len: edit.len, version: old.version + 1 }));
+        self.flag(at, CHILDREN);
+    }
+
+    fn drop_header(&mut self, at: u32) {
+        let h = self.header(at);
+        self.headers.retain(|x| x.0 != at);
+        let Some(h) = h else { return };
+        let rows = &self.items[at as usize].children;
+        if let Some(p) = rows.iter().position(|&r| self.row_index(r) == h) {
+            let row = self.items[at as usize].children.remove(p);
+            self.remove(row);
+            self.flag(at, CHILDREN);
+        }
+    }
+
+    pub fn header(&self, at: u32) -> Option<u64> {
+        self.headers.iter().find(|h| h.0 == at).and_then(|h| h.1)
+    }
+
+    pub fn needs_header(&self, document: &Document, at: u32) -> bool {
+        self.lazy(at).is_some()
+            && !self.headers.iter().any(|h| h.0 == at)
+            && has_sticky(document, &document.nodes[self.items[at as usize].node as usize].children)
+    }
+
+    fn find_header(&mut self, cx: &mut Cx, at: u32, top: u64) -> Option<(u64, Option<Value>)> {
+        let list = self.lazy(at)?;
+        let document = cx.document;
+        let body = &document.nodes[self.items[at as usize].node as usize].children;
+        if top == u64::MAX || list.len == 0 || !has_sticky(document, body) {
+            return None;
+        }
+        let top = top.min(list.len - 1);
+        let lo = (top + 1).saturating_sub(READ_BACK);
+        self.prefix(cx, at);
+        let n = self.buffer.len();
+        let mut end = top + 1;
+        while end > lo {
+            let i = end - 1;
+            let built = self.items[at as usize].children.iter().copied().find(|&r| self.row_index(r) == i);
+            if let Some(row) = built {
+                let scope = self.items[row as usize].scope as usize;
+                let locals = mem::take(&mut self.scopes[scope]);
+                let found = sticky_row(cx, body, &locals);
+                self.scopes[scope] = locals;
+                if found {
+                    return Some((i, None));
+                }
+                end = i;
+                continue;
+            }
+            let start = self.items[at as usize]
+                .children
+                .iter()
+                .map(|&r| self.row_index(r) + 1)
+                .filter(|&x| x <= i)
+                .max()
+                .unwrap_or(0)
+                .max(lo);
+            let mut read = cx.machine.host().read_rows(list.id, start, end - start);
+            read.resize((end - start) as usize, Value::Null);
+            for (k, value) in read.into_iter().enumerate().rev() {
+                self.buffer[n - 2] = value;
+                self.buffer[n - 1] = Value::Int((start + k as u64) as i64);
+                if sticky_row(cx, body, &self.buffer) {
+                    return Some((start + k as u64, Some(mem::take(&mut self.buffer[n - 2]))));
+                }
+            }
+            end = start;
+        }
+        None
+    }
+
+    pub fn window(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64, keep: (u64, u64), top: u64) {
+        if self.lazy(at).is_none() {
+            return;
+        }
+        let old = self.header(at);
+        let mut children = mem::take(&mut self.items[at as usize].children);
+        let before = children.len();
+        let mut changed = false;
+        children.retain(|&row| {
+            let index = self.row_index(row);
+            let keep = (keep.0..keep.1).contains(&index) || Some(index) == old;
+            if !keep {
+                self.remove(row);
+                changed = true;
+            }
+            keep
+        });
+        let built: Vec<u64> = children.iter().map(|&r| self.row_index(r)).collect();
+        self.items[at as usize].children = children;
+        self.prefix(cx, at);
+        let start = self.fill.len();
+        let mut index = from;
+        while index < to {
+            if built.binary_search(&index).is_ok() {
+                index += 1;
+                continue;
+            }
+            let mut end = index + 1;
+            while end < to && built.binary_search(&end).is_err() {
+                end += 1;
+            }
+            self.build_rows(cx, at, index, end);
+            changed = true;
+            index = end;
+        }
+        let found = self.find_header(cx, at, top);
+        let header = found.as_ref().map(|f| f.0);
+        if let Some(h) = old
+            && old != header
+            && !(keep.0..keep.1).contains(&h)
+            && let Some(p) = self.items[at as usize].children.iter().position(|&r| self.row_index(r) == h)
+        {
+            let row = self.items[at as usize].children.remove(p);
+            self.remove(row);
+            changed = true;
+        }
+        if let Some((h, Some(value))) = found {
+            self.prefix(cx, at);
+            let key = self.row_key(cx, at, value, h as usize);
+            let row = self.add_row(cx, at, key);
+            self.items[at as usize].children.push(row);
+            changed = true;
+        }
+        self.headers.retain(|h| h.0 != at);
+        self.headers.push((at, header));
+        if changed || before != self.items[at as usize].children.len() {
+            let mut rows = mem::take(&mut self.items[at as usize].children);
+            rows.sort_by_key(|&r| self.row_index(r));
+            self.items[at as usize].children = rows;
+            self.flag(at, CHILDREN);
+        }
+        self.fill[start..].reverse();
+        self.finish(cx);
+    }
+
     fn reconcile(&mut self, cx: &mut Cx, at: u32) {
         let shape = self.shape(cx, at);
+        let lazy = matches!(shape, Value::LongList(_)) && self.lazy_container(cx, at);
+        if lazy || self.items[at as usize].lazy {
+            self.reconcile_lazy(cx, at, shape, lazy);
+            return;
+        }
         let list = items_of(cx, shape);
+        self.reconcile_with(cx, at, list, 0);
+    }
+
+    fn reconcile_lazy(&mut self, cx: &mut Cx, at: u32, shape: Value, lazy: bool) {
+        let old = self.lazy(at);
+        let new = match &shape {
+            Value::LongList(l) if lazy => Some(**l),
+            _ => None,
+        };
+        if old.map(|l| l.id) != new.map(|l| l.id) {
+            let children = mem::take(&mut self.items[at as usize].children);
+            for row in children {
+                self.remove(row);
+            }
+            self.items[at as usize].lazy = lazy;
+            self.items[at as usize].key = if lazy { shape.clone() } else { Value::Null };
+            self.flag(at, CHILDREN);
+            if !lazy {
+                let list = items_of(cx, shape);
+                self.reconcile_with(cx, at, list, 0);
+                return;
+            }
+            self.prefix(cx, at);
+            let start = self.fill.len();
+            self.build_rows(cx, at, 0, 1);
+            self.fill[start..].reverse();
+            self.finish(cx);
+            return;
+        }
+        let (Some(old), Some(new)) = (old, new) else { return };
+        if old != new {
+            self.items[at as usize].key = shape;
+        }
+        if old.id == new.id && old.len == new.len {
+            self.prefix(cx, at);
+            let n = self.buffer.len();
+            for k in 0..self.items[at as usize].children.len() {
+                let row = self.items[at as usize].children[k];
+                let scope = self.items[row as usize].scope as usize;
+                let Items { scopes, buffer, walk, .. } = &mut *self;
+                let own = &mut scopes[scope];
+                let moved = own.len() != n || own[..n - 2].iter().zip(&buffer[..n - 2]).any(|(a, b)| !same(a, b));
+                if moved {
+                    let tail: Vec<Value> = own[own.len().saturating_sub(2)..].to_vec();
+                    own.clear();
+                    own.extend_from_slice(&buffer[..n - 2]);
+                    own.extend(tail);
+                }
+                walk.push((row, moved));
+            }
+            return;
+        }
+        self.drop_header(at);
+        let rows = &self.items[at as usize].children;
+        let first = rows.first().map_or(0, |&r| self.row_index(r)).min(new.len.saturating_sub(1));
+        let last = rows.last().map_or(0, |&r| self.row_index(r) + 1).min(new.len).max(first + 1).min(new.len);
+        let mut list = cx.machine.host().read_rows(new.id, first, last - first);
+        list.resize((last - first) as usize, Value::Null);
+        self.flag(at, CHILDREN);
+        self.reconcile_with(cx, at, list, first as usize);
+    }
+
+    fn reconcile_with(&mut self, cx: &mut Cx, at: u32, list: Vec<Value>, base: usize) {
         let current = mem::take(&mut self.items[at as usize].children);
         let mut next = mem::take(&mut self.spare);
         next.clear();
@@ -657,7 +1081,7 @@ impl Items {
         let start = self.fill.len();
         self.matched.clear();
         for (index, item) in list.into_iter().enumerate() {
-            let key = self.row_key(cx, at, item, index);
+            let key = self.row_key(cx, at, item, base + index);
             let mut found = None;
             if in_order {
                 if index < current.len() && self.items[current[index] as usize].key == key {

@@ -9,6 +9,7 @@ pub mod drawing;
 mod expr;
 pub mod file;
 mod handlers;
+mod heights;
 pub mod host;
 pub mod items;
 pub mod json;

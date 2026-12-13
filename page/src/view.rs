@@ -7,14 +7,14 @@ use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS,
 use crate::drawing::Drawing;
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
-use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, slot_bit};
-use crate::layout::{Aim, Env, Layout, Motion, Move, Paged};
+use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, RowEdit, slot_bit};
+use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
 use crate::library::Environment;
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
-use crate::{Document, PropKey, PropValue, Record, TimerKind, Value, vm};
+use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
 
 pub struct Logic {
     pub program: Program,
@@ -38,6 +38,7 @@ impl Logic {
 }
 
 const OSCILLATION: f64 = 0.25;
+const ROW_PASSES: usize = 4;
 
 struct Published {
     item: u32,
@@ -97,7 +98,75 @@ pub struct View {
     requests: Vec<(Rc<str>, Aim, bool)>,
     moves: Vec<Move>,
     bounced: Vec<(u32, i64)>,
+    windows: Vec<Window>,
+    edits: Vec<RowEdit>,
+    gates: Vec<(Rc<str>, Gate)>,
+    pages: Vec<(u32, u32, f64)>,
     published: Vec<Published>,
+}
+
+#[derive(Default)]
+struct Gate {
+    flight: Option<Value>,
+    saw_loading: bool,
+}
+
+impl Gate {
+    fn fire(&mut self, more: &Record, remaining: f64) -> bool {
+        if more.get("loading").is_some_and(Value::is_truthy) {
+            self.saw_loading = true;
+            return false;
+        }
+        if mem::take(&mut self.saw_loading) {
+            self.flight = None;
+        }
+        let token = more.get("token").cloned().unwrap_or(Value::Null);
+        if let Some(flight) = &self.flight {
+            if *flight == token {
+                return false;
+            }
+            self.flight = None;
+        }
+        let threshold = more.get("threshold").and_then(Value::as_finite_double).unwrap_or(1500.0);
+        if !more.get("hasMore").is_none_or(Value::is_truthy) || remaining > threshold {
+            return false;
+        }
+        self.flight = Some(token);
+        true
+    }
+}
+
+fn long_len(value: &Value, id: u64) -> Option<u64> {
+    match value {
+        Value::LongList(l) if l.id == id => Some(l.len),
+        Value::List(items) => items.iter().find_map(|v| long_len(v, id)),
+        Value::Record(r) => r.iter().find_map(|(_, v)| long_len(v, id)),
+        _ => None,
+    }
+}
+
+fn with_len(value: &Value, id: u64, len: u64) -> Option<Value> {
+    match value {
+        Value::LongList(l) if l.id == id => {
+            Some(Value::LongList(Rc::new(LongList { id, len, version: l.version.wrapping_add(1) })))
+        }
+        Value::List(items) => {
+            let changed: Vec<Option<Value>> = items.iter().map(|v| with_len(v, id, len)).collect();
+            changed.iter().any(Option::is_some).then(|| {
+                Value::list(
+                    changed.into_iter().zip(items.iter()).map(|(c, v)| c.unwrap_or_else(|| v.clone())).collect(),
+                )
+            })
+        }
+        Value::Record(r) => {
+            let changed: Vec<Option<Value>> = r.iter().map(|(_, v)| with_len(v, id, len)).collect();
+            changed.iter().any(Option::is_some).then(|| {
+                let pairs = r.iter().zip(changed).map(|((k, v), c)| (k.clone(), c.unwrap_or_else(|| v.clone())));
+                Value::Record(Record::from_pairs(pairs))
+            })
+        }
+        _ => None,
+    }
 }
 
 impl Drop for View {
@@ -274,6 +343,10 @@ impl View {
             requests: Vec::new(),
             moves: Vec::new(),
             bounced: Vec::new(),
+            windows: Vec::new(),
+            edits: Vec::new(),
+            gates: Vec::new(),
+            pages: Vec::new(),
             published: Vec::new(),
             logic,
             document,
@@ -395,7 +468,36 @@ impl View {
     }
 
     pub fn needs_update(&self) -> bool {
-        !self.changed.is_empty() || self.relabel || self.retheme || self.relayout || self.clock.next() < self.reported
+        !self.changed.is_empty()
+            || !self.edits.is_empty()
+            || self.relabel
+            || self.retheme
+            || self.relayout
+            || self.clock.next() < self.reported
+    }
+
+    pub fn rows_changed(&mut self, list: u64, changes: &[(u64, u64, u64)]) -> Result<(), &'static str> {
+        let known = self.edits.iter().rev().find(|e| e.list == list).map(|e| e.len);
+        let mut len = known
+            .or_else(|| self.slots.iter().find_map(|v| long_len(v, list)))
+            .or_else(|| self.items.long_len(list))
+            .ok_or("no long list has that id")?;
+        for &(first, removed, added) in changes {
+            if first > len || removed > len - first {
+                return Err("a change is outside the list");
+            }
+            len = (len - removed).checked_add(added).ok_or("a change is outside the list")?;
+        }
+        if changes.is_empty() {
+            return Ok(());
+        }
+        self.edits.push(RowEdit { list, changes: changes.to_vec(), len });
+        for s in 0..self.slots.len() {
+            if let Some(v) = with_len(&self.slots[s], list, len) {
+                self.set(s, v);
+            }
+        }
+        Ok(())
     }
 
     pub fn locale(&mut self) {
@@ -454,11 +556,41 @@ impl View {
             self.recompute(true);
         }
         self.aim();
+        self.load_more(None);
         let View { drawing, items, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, _, layout) = &mut **drawing;
             drawing.finish(items, Some(layout));
         }
+    }
+
+    fn load_more(&mut self, scrolled: Option<u32>) {
+        let Some(drawing) = &self.drawing else { return };
+        let mut pages = mem::take(&mut self.pages);
+        drawing.2.load_more(&mut pages);
+        for (item, scroll, remaining) in pages.drain(..) {
+            if scrolled.is_some_and(|s| s != scroll) {
+                continue;
+            }
+            let Some(Value::Record(more)) = self.items.value_of(&self.document, item, PropKey::LoadMore) else {
+                continue;
+            };
+            if !more.get("enabled").is_none_or(Value::is_truthy) {
+                continue;
+            }
+            let id: Rc<str> = more.get("id").and_then(Value::as_str).unwrap_or("list").into();
+            let at = match self.gates.iter().position(|g| g.0 == id) {
+                Some(at) => at,
+                None => {
+                    self.gates.push((id.clone(), Gate::default()));
+                    self.gates.len() - 1
+                }
+            };
+            if self.gates[at].1.fire(&more, remaining) {
+                self.send("loadMore", &[Value::String(id)]);
+            }
+        }
+        self.pages = pages;
     }
 
     fn recompute(&mut self, again: bool) {
@@ -469,13 +601,15 @@ impl View {
             mask |= slot_bit(s as usize);
         }
         self.changed.clear();
+        let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-        items.update(&mut cx, mask);
+        items.update(&mut cx, mask, &edits);
         self.relayout = false;
         let View { drawing, document, items, machine, retheme, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
+            layout.edit_rows(&edits);
             if again {
                 drawing.again(document, items, theme, false);
                 layout.again(&mut Env { document, items, drawing, host: machine.host() });
@@ -484,6 +618,25 @@ impl View {
                 drawing.prepare(document, items, theme, retheme);
                 layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
             }
+        }
+        self.settle_rows();
+    }
+
+    fn settle_rows(&mut self) {
+        for _ in 0..ROW_PASSES {
+            let View { logic, document, slots, machine, work, items, drawing, windows, .. } = self;
+            let Some(drawing) = drawing else { return };
+            let (drawing, theme, layout) = &mut **drawing;
+            if !layout.unsettled() {
+                return;
+            }
+            layout.take_windows(windows);
+            let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+            for w in windows.drain(..) {
+                items.window(&mut cx, w.item, w.from, w.to, w.keep, w.top);
+            }
+            drawing.again(document, items, theme, false);
+            layout.again(&mut Env { document, items, drawing, host: machine.host() });
         }
     }
 
@@ -502,29 +655,56 @@ impl View {
             }
             let Some(Event::Call { function, args }) = self.events.remove(i) else { continue };
             let Some(id) = args.first().and_then(Value::as_str) else { continue };
+            let mut animated = args.get(2);
             let aim = if function == to {
-                Aim::Edge(args.get(1).and_then(Value::as_str).unwrap_or("").into())
+                match args.get(1) {
+                    Some(Value::Int(row)) => {
+                        let edge = args.get(2).and_then(Value::as_str);
+                        if edge.is_some() {
+                            animated = args.get(3);
+                        }
+                        Aim::Row((*row).max(0) as u64, edge.unwrap_or("").into())
+                    }
+                    Some(Value::Double(row)) if row.is_finite() => {
+                        let edge = args.get(2).and_then(Value::as_str);
+                        if edge.is_some() {
+                            animated = args.get(3);
+                        }
+                        Aim::Row(row.max(0.0) as u64, edge.unwrap_or("").into())
+                    }
+                    other => Aim::Edge(other.and_then(Value::as_str).unwrap_or("").into()),
+                }
             } else {
                 match args.get(1).and_then(Value::as_finite_double) {
                     Some(o) => Aim::Offset(o),
                     None => continue,
                 }
             };
-            self.requests.push((id.into(), aim, args.get(2).is_none_or(Value::is_truthy)));
+            self.requests.push((id.into(), aim, animated.is_none_or(Value::is_truthy)));
         }
     }
 
     fn aim(&mut self) {
         self.take_requests();
-        let View { drawing, document, items, machine, requests, moves, events, .. } = self;
+        let View { drawing, document, items, machine, requests, .. } = self;
         let Some(drawing) = drawing else { return };
         let (drawing, _, layout) = &mut **drawing;
         if !requests.is_empty() {
-            let env = Env { document, items, drawing, host: machine.host() };
+            let mut env = Env { document, items, drawing, host: machine.host() };
+            let mut short = false;
             for (id, aim, animated) in requests.drain(..) {
-                layout.scroll_to(&env, &id, &aim, animated);
+                if let Some(scroll) = layout.scroll_to(&env, &id, &aim, animated) {
+                    short |= layout.short_of_rows(scroll);
+                }
+            }
+            if short {
+                layout.again(&mut env);
+                self.settle_rows();
             }
         }
+        let View { drawing, moves, events, .. } = self;
+        let Some(drawing) = drawing else { return };
+        let layout = &mut drawing.2;
         layout.take_moves(moves);
         for m in moves.drain(..) {
             events.retain(|e| !matches!(e, Event::Scroll { id, .. } if *id == m.id));
@@ -649,6 +829,10 @@ impl View {
             None => {}
         }
         self.publish(Some(item), false);
+        self.load_more(Some(item));
+        if self.drawing.as_ref().is_some_and(|d| d.2.short_of_rows(item)) {
+            self.relayout = true;
+        }
         true
     }
 
