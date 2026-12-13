@@ -397,7 +397,7 @@ struct Slot {
     id: u64,
     live: bool,
     context: Context,
-    look: Option<Look>,
+    look: Option<Rc<Look>>,
     hidden: bool,
     pending: u32,
     stamp: u64,
@@ -448,7 +448,7 @@ pub struct Drawing {
     matched: Vec<(Rc<str>, u32)>,
     fresh: Vec<Rc<str>>,
     moving: usize,
-    swaps: Vec<(u32, Look)>,
+    swaps: Vec<(u32, Rc<Look>)>,
     ghosts: Vec<(u32, u64, u32, u64)>,
 }
 
@@ -1162,6 +1162,10 @@ impl Drawing {
     }
 
     pub fn look(&self, entry: &Entry) -> &Look {
+        self.slots[entry.item as usize].look.as_deref().unwrap_or_else(|| unreachable!())
+    }
+
+    pub fn shared_look(&self, entry: &Entry) -> &Rc<Look> {
         self.slots[entry.item as usize].look.as_ref().unwrap_or_else(|| unreachable!())
     }
 
@@ -1186,7 +1190,7 @@ impl Drawing {
     }
 
     pub fn look_of(&self, item: u32) -> Option<&Look> {
-        self.slots.get(item as usize).and_then(|s| s.look.as_ref())
+        self.slots.get(item as usize).and_then(|s| s.look.as_deref())
     }
 
     pub fn position(&self, item: u32, id: u64) -> Option<u32> {
@@ -1398,7 +1402,7 @@ impl Drawing {
                         self.layouts += 1;
                         t.layout = self.layouts;
                     }
-                    l
+                    Rc::new(l)
                 });
             } else {
                 if slot.hidden != hidden {
@@ -1438,12 +1442,12 @@ impl Drawing {
                                 slot.pending |= CHANGE_CONTENT;
                             }
                         }
-                        *old = new;
+                        *old = Rc::new(new);
                     }
                     (old, new) => {
                         *structure |= old.is_some() != new.is_some();
                         slot.version += 1;
-                        *old = new;
+                        *old = new.map(Rc::new);
                     }
                 }
             }
@@ -1496,6 +1500,7 @@ impl Drawing {
         let state = self.state_of(item, items.id(item));
         let slot = &mut self.slots[i];
         let Some(look) = slot.look.as_mut() else { return false };
+        let look = Rc::make_mut(look);
         if only_placed && let Some(style) = look.style.as_deref_mut() {
             let before = (style.offset, style.scale, style.rotation, style.opacity);
             placed(style, document, items, item);

@@ -1,4 +1,5 @@
 use core::ptr;
+use std::rc::Rc;
 
 use loom_page::curve::Shape;
 use loom_page::drawing::{
@@ -28,9 +29,9 @@ enum Parts {
     None,
     Text(LoomText, Vec<LoomRun>),
     Image(LoomImage),
-    Path(LoomPath, Vec<LoomPathStep>, Vec<LoomPoint>),
-    Control(LoomControl, Vec<LoomString>),
-    Field(LoomFieldItem),
+    Path(Box<(LoomPath, Vec<LoomPathStep>, Vec<LoomPoint>)>),
+    Control(Box<(LoomControl, Vec<LoomString>)>),
+    Field(Box<LoomFieldItem>),
     Content(LoomContent),
     Scroll(LoomScroll),
 }
@@ -40,18 +41,22 @@ struct Stored {
     seen: u64,
     width: f64,
     height: f64,
-    look: Look,
-    style: Option<LoomStyle>,
+    look: Rc<Look>,
+    style: Option<Box<LoomStyle>>,
+    rare: Option<Box<Rare>>,
+    sticky: Option<Box<LoomSticky>>,
+    swipe: Option<Box<(LoomSwipe, Vec<LoomSwipeAction>)>>,
+    parts: Parts,
+    animations: Vec<LoomAnimation>,
+    keys: Vec<LoomKeyFrame>,
+}
+
+struct Rare {
     gradient: LoomGradient,
     stops: Vec<LoomStop>,
     border: LoomBorder,
     shadow: LoomShadow,
     matrix: [f64; 16],
-    sticky: Option<LoomSticky>,
-    swipe: Option<(LoomSwipe, Vec<LoomSwipeAction>)>,
-    parts: Parts,
-    animations: Vec<LoomAnimation>,
-    keys: Vec<LoomKeyFrame>,
 }
 
 fn animate(stored: &mut Stored, runs: &[Running], tracks: &[Track]) {
@@ -114,7 +119,11 @@ fn follow(stored: &mut Stored, layout: Option<&Layout>, item: u32) {
         s.ready_from = e.ready_from;
         s.ready_to = e.ready_to;
     }
-    stored.sticky = layout.sticky(item).map(|s| LoomSticky { scroll: s.scroll, inset: s.inset, limit: s.limit });
+    match (layout.sticky(item), &mut stored.sticky) {
+        (Some(s), Some(kept)) => **kept = LoomSticky { scroll: s.scroll, inset: s.inset, limit: s.limit },
+        (Some(s), kept) => *kept = Some(Box::new(LoomSticky { scroll: s.scroll, inset: s.inset, limit: s.limit })),
+        (None, kept) => *kept = None,
+    }
 }
 
 pub(crate) fn text(t: &Text, max_width: f64, runs: &mut Vec<LoomRun>) -> LoomText {
@@ -151,11 +160,12 @@ pub(crate) fn measure(look: &Look, max_width: f64, max_height: f64, ask: impl Fn
     let mut parts = parts(look, 0.0, 0.0);
     let (kind, as_) = match &mut parts {
         Parts::Image(i) => (LOOM_ITEM_IMAGE, LoomMeasureAs { image: i }),
-        Parts::Control(c, titles) => {
+        Parts::Control(c) => {
+            let (c, titles) = &mut **c;
             c.titles = titles.as_ptr();
             (LOOM_ITEM_CONTROL, LoomMeasureAs { control: c })
         }
-        Parts::Field(f) => (LOOM_ITEM_FIELD, LoomMeasureAs { field: f }),
+        Parts::Field(f) => (LOOM_ITEM_FIELD, LoomMeasureAs { field: &**f }),
         Parts::Content(c) => (LOOM_ITEM_CONTENT, LoomMeasureAs { content: c }),
         _ => return false,
     };
@@ -207,7 +217,7 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
                 gap: p.gap,
                 dash_start: p.dash_start,
             };
-            Parts::Path(path, p.shape.steps.clone(), points)
+            Parts::Path(Box::new((path, p.shape.steps.clone(), points)))
         }
         Content::Control(c) => {
             let titles: Vec<LoomString> = c.titles.iter().map(|t| string(t)).collect();
@@ -228,9 +238,9 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
                 title_count: titles.len(),
                 tint: c.tint,
             };
-            Parts::Control(control, titles)
+            Parts::Control(Box::new((control, titles)))
         }
-        Content::Field(f) => Parts::Field(LoomFieldItem {
+        Content::Field(f) => Parts::Field(Box::new(LoomFieldItem {
             text: string(&f.text),
             placeholder: string(&f.placeholder),
             look: string(&f.look),
@@ -239,7 +249,7 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
             max_lines: f.max_lines,
             max_length: f.max_length,
             secret: f.secret,
-        }),
+        })),
         Content::Content { name, tint } => Parts::Content(LoomContent { name: string(name), tint: *tint }),
         Content::Scroll(s) => Parts::Scroll(LoomScroll {
             flags: s.flags,
@@ -254,25 +264,15 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
     }
 }
 
-fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
-    let look = look.clone();
+fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
+    let look = Rc::clone(look);
     let mut stored = Box::new(Stored {
         id,
         seen: 0,
         width,
         height,
         style: None,
-        gradient: LoomGradient {
-            kind: LOOM_GRADIENT_LINEAR,
-            start: point((0.0, 0.0)),
-            end: point((0.0, 0.0)),
-            stops: ptr::null(),
-            stop_count: 0,
-        },
-        stops: Vec::new(),
-        border: LoomBorder { color: 0, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, dash: 0.0, gap: 0.0 },
-        shadow: LoomShadow { color: 0, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 },
-        matrix: [0.0; 16],
+        rare: None,
         sticky: None,
         swipe: None,
         parts: parts(&look, width, height),
@@ -304,44 +304,64 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
             surface_radius: w.surface_radius,
             surface_inset: w.surface_inset,
         };
-        stored.swipe = Some((swipe, actions));
+        stored.swipe = Some(Box::new((swipe, actions)));
     }
     let s = &mut *stored;
     match &mut s.parts {
         Parts::Text(text, runs) => text.runs = runs.as_ptr(),
-        Parts::Path(path, steps, points) => {
+        Parts::Path(p) => {
+            let (path, steps, points) = &mut **p;
             path.steps = steps.as_ptr();
             path.points = points.as_ptr();
         }
-        Parts::Control(control, titles) => control.titles = titles.as_ptr(),
+        Parts::Control(c) => c.0.titles = c.1.as_ptr(),
         _ => {}
     }
     if let Some(style) = &s.look.style {
-        if let Some(g) = &style.gradient {
-            s.stops = g.stops.iter().map(|&(at, color)| LoomStop { at, color }).collect();
-            s.gradient = LoomGradient {
-                kind: match g.kind {
-                    GradientKind::Linear => LOOM_GRADIENT_LINEAR,
-                    GradientKind::Radial => LOOM_GRADIENT_RADIAL,
-                    GradientKind::Conic => LOOM_GRADIENT_CONIC,
+        if style.gradient.is_some() || style.border.is_some() || style.shadow.is_some() || style.matrix.is_some() {
+            s.rare = Some(Box::new(Rare {
+                gradient: LoomGradient {
+                    kind: LOOM_GRADIENT_LINEAR,
+                    start: point((0.0, 0.0)),
+                    end: point((0.0, 0.0)),
+                    stops: ptr::null(),
+                    stop_count: 0,
                 },
-                start: point(g.start),
-                end: point(g.end),
-                stops: s.stops.as_ptr(),
-                stop_count: s.stops.len(),
-            };
+                stops: Vec::new(),
+                border: LoomBorder { color: 0, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, dash: 0.0, gap: 0.0 },
+                shadow: LoomShadow { color: 0, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 },
+                matrix: [0.0; 16],
+            }));
         }
-        if let Some(b) = &style.border {
-            let [left, top, right, bottom] = b.widths;
-            s.border = LoomBorder { color: b.color, left, top, right, bottom, dash: b.dash, gap: b.gap };
-        }
-        if let Some(h) = &style.shadow {
-            s.shadow = LoomShadow { color: h.color, opacity: h.opacity, radius: h.radius, x: h.x, y: h.y };
-        }
-        if let Some(m) = &style.matrix {
-            s.matrix = **m;
-        }
-        s.style = Some(LoomStyle {
+        let rare = s.rare.as_deref_mut();
+        let rare = rare.map(|r| {
+            if let Some(g) = &style.gradient {
+                r.stops = g.stops.iter().map(|&(at, color)| LoomStop { at, color }).collect();
+                r.gradient = LoomGradient {
+                    kind: match g.kind {
+                        GradientKind::Linear => LOOM_GRADIENT_LINEAR,
+                        GradientKind::Radial => LOOM_GRADIENT_RADIAL,
+                        GradientKind::Conic => LOOM_GRADIENT_CONIC,
+                    },
+                    start: point(g.start),
+                    end: point(g.end),
+                    stops: r.stops.as_ptr(),
+                    stop_count: r.stops.len(),
+                };
+            }
+            if let Some(b) = &style.border {
+                let [left, top, right, bottom] = b.widths;
+                r.border = LoomBorder { color: b.color, left, top, right, bottom, dash: b.dash, gap: b.gap };
+            }
+            if let Some(h) = &style.shadow {
+                r.shadow = LoomShadow { color: h.color, opacity: h.opacity, radius: h.radius, x: h.x, y: h.y };
+            }
+            if let Some(m) = &style.matrix {
+                r.matrix = **m;
+            }
+            &*r
+        });
+        s.style = Some(Box::new(LoomStyle {
             opacity: style.opacity,
             fade: style.fade,
             anchor: point(style.anchor),
@@ -352,18 +372,18 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
             tilt: point(style.tilt),
             rotation: style.rotation,
             perspective: style.perspective,
-            matrix: if style.matrix.is_some() { s.matrix.as_ptr() } else { ptr::null() },
+            matrix: rare.filter(|_| style.matrix.is_some()).map_or(ptr::null(), |r| r.matrix.as_ptr()),
             background: style.background,
-            gradient: if style.gradient.is_some() { &s.gradient } else { ptr::null() },
+            gradient: rare.filter(|_| style.gradient.is_some()).map_or(ptr::null(), |r| &r.gradient),
             material: string(&style.material),
-            border: if style.border.is_some() { &s.border } else { ptr::null() },
-            shadow: if style.shadow.is_some() { &s.shadow } else { ptr::null() },
+            border: rare.filter(|_| style.border.is_some()).map_or(ptr::null(), |r| &r.border),
+            shadow: rare.filter(|_| style.shadow.is_some()).map_or(ptr::null(), |r| &r.shadow),
             corners: style.corners_in(width, height),
             smooth_corners: style.smooth_corners,
             clips: style.clips,
             hides_back: style.hides_back,
             blur: style.blur,
-        });
+        }));
     }
     stored
 }
@@ -379,9 +399,9 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem 
         Parts::None => LoomItemAs { text: ptr::null() },
         Parts::Text(t, _) => LoomItemAs { text: t },
         Parts::Image(i) => LoomItemAs { image: i },
-        Parts::Path(p, _, _) => LoomItemAs { path: p },
-        Parts::Control(c, _) => LoomItemAs { control: c },
-        Parts::Field(f) => LoomItemAs { field: f },
+        Parts::Path(p) => LoomItemAs { path: &p.0 },
+        Parts::Control(c) => LoomItemAs { control: &c.0 },
+        Parts::Field(f) => LoomItemAs { field: &**f },
         Parts::Content(c) => LoomItemAs { content: c },
         Parts::Scroll(s) => LoomItemAs { scroll: s },
     };
@@ -402,8 +422,8 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem 
         flags: look.flags | if leaving { LOOM_IS_LEAVING } else { 0 },
         frame: LoomRect { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
         name: string(&look.name),
-        style: stored.style.as_ref().map_or(ptr::null(), |s| s),
-        sticky: stored.sticky.as_ref().map_or(ptr::null(), |s| s),
+        style: stored.style.as_deref().map_or(ptr::null(), |s| s),
+        sticky: stored.sticky.as_deref().map_or(ptr::null(), |s| s),
         swipe: stored.swipe.as_ref().map_or(ptr::null(), |s| &s.0),
         animations: if stored.animations.is_empty() { ptr::null() } else { stored.animations.as_ptr() },
         animation_count: stored.animations.len(),
@@ -434,7 +454,7 @@ impl Drawn {
             if self.stored.len() <= slot {
                 self.stored.resize_with(slot + 1, || None);
             }
-            let look = drawing.look(entry);
+            let look = drawing.shared_look(entry);
             if what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0 {
                 self.stored[slot] = Some(store(entry.id, look, f.width, f.height));
             } else if let Some(stored) = &mut self.stored[slot]
@@ -479,7 +499,7 @@ impl Drawn {
                 let slot = &mut self.stored[at];
                 let f = frame(entry.item);
                 if slot.as_ref().is_none_or(|s| s.id != entry.id) {
-                    let mut stored = store(entry.id, drawing.look(entry), f.width, f.height);
+                    let mut stored = store(entry.id, drawing.shared_look(entry), f.width, f.height);
                     animate(&mut stored, animations.runs(entry.item), animations.tracks(entry.item));
                     follow(&mut stored, layout, entry.item);
                     if let Parts::Text(t, _) = &mut stored.parts {

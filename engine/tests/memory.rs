@@ -1,0 +1,219 @@
+#![cfg(feature = "compiler")]
+
+use core::ffi::c_void;
+use core::ptr;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+use loom_engine::ffi::*;
+use loom_engine::*;
+
+struct Counting;
+
+thread_local! {
+    static LIVE: Cell<isize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        LIVE.with(|n| n.set(n.get() + layout.size() as isize));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        LIVE.with(|n| n.set(n.get() - layout.size() as isize));
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+fn live() -> isize {
+    LIVE.with(Cell::get)
+}
+
+const ROW: &str = r#"
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().frame(width: 54, height: 54).background(c.id % 7 == 0 ? "red" : c.id % 7 == 1 ? "orange" : "blue")
+                Text(initials(c.name)).fontSize(20).foreground(.white)
+            }
+            VStack(spacing: 2, align: .leading) {
+                HStack {
+                    Text(c.name).font(.headline).lineLimit(1)
+                    Spacer()
+                    Text(stamp(c.date)).foreground(.secondary)
+                }
+                HStack {
+                    Text(c.draft != "" ? "Draft: " + c.draft : c.text).foreground(c.draft != "" ? "red" : .secondary).lineLimit(2)
+                    Spacer()
+                    if c.unread > 0 {
+                        Text(str(c.unread)).fontSize(12).padding(horizontal: 6, vertical: 2).background(c.muted ? .secondary : .accent).cornerRadius(10)
+                    }
+                }
+            }
+        }
+        .padding(horizontal: 10, vertical: 6)
+        .background(selected == c.id ? .accent : c.pinned ? .surface : "clear")
+        .onTap { selected = c.id }
+"#;
+
+fn page(container: &str) -> String {
+    format!(
+        r#"title "Chats"
+state chats = []
+state selected = -1
+state now = 1765540800
+
+func initials(name) {{
+    let parts = split(name, " ")
+    return upper(substring(parts[0], 0, 1) + (count(parts) > 1 ? substring(parts[1], 0, 1) : ""))
+}}
+
+func stamp(date) {{
+    let age = now - date
+    return age < 3600 ? "\(age / 60) min" : "\(age / 3600) h"
+}}
+
+ScrollView {{
+    {container} {{
+        for c in chats key c.id {{{ROW}}}
+    }}
+}}
+"#
+    )
+}
+
+fn text(s: &str) -> LoomString {
+    LoomString { data: s.as_ptr().cast(), size: s.len() }
+}
+
+fn string(s: &'static str) -> LoomValue {
+    LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text(s) } }
+}
+
+fn int(i: i64) -> LoomValue {
+    LoomValue { kind: LOOM_VALUE_INT, as_: LoomValueAs { integer: i } }
+}
+
+fn boolean(b: bool) -> LoomValue {
+    LoomValue { kind: LOOM_VALUE_BOOL, as_: LoomValueAs { boolean: b } }
+}
+
+const NAMES: [&str; 5] = ["Anna Ivanova", "Boris Lopez", "Carla Chen", "Dmitri Ivanova", "Elena Lopez"];
+const TEXTS: [&str; 12] = [
+    "See you at 1 tomorrow, and bring the notes",
+    "See you at 2 tomorrow, and bring the notes",
+    "See you at 3 tomorrow, and bring the notes",
+    "See you at 4 tomorrow, and bring the notes",
+    "See you at 5 tomorrow, and bring the notes",
+    "See you at 6 tomorrow, and bring the notes",
+    "See you at 7 tomorrow, and bring the notes",
+    "See you at 8 tomorrow, and bring the notes",
+    "See you at 9 tomorrow, and bring the notes",
+    "See you at 10 tomorrow, and bring the notes",
+    "See you at 11 tomorrow, and bring the notes",
+    "See you at 12 tomorrow, and bring the notes",
+];
+
+fn fields(i: usize) -> Vec<LoomField> {
+    let field = |name: &'static str, value: LoomValue| LoomField { name: text(name), value };
+    vec![
+        field("id", int(i as i64)),
+        field("name", string(NAMES[i % 5])),
+        field("text", string(TEXTS[i % 12])),
+        field("date", int(1_765_540_800 - i as i64 * 397)),
+        field("unread", int(if i.is_multiple_of(9) { 0 } else { i as i64 % 4 * 3 })),
+        field("muted", boolean(i.is_multiple_of(6))),
+        field("pinned", boolean(i < 3)),
+        field("draft", string(if i.is_multiple_of(11) { "half a thought" } else { "" })),
+    ]
+}
+
+const TEXT_COLOR: [LoomNamedColor; 1] =
+    [LoomNamedColor { name: LoomString { data: b"text".as_ptr().cast(), size: 4 }, color: 0xff00_0000 }];
+
+unsafe extern "C" fn wake(_: *mut c_void) {}
+
+fn view_bytes(source: &str, rows: usize) -> (isize, usize) {
+    let mut page = ptr::null_mut();
+    let status = unsafe { loom_page_compile(text(source), text(r#"{"name": "app", "functions": []}"#), &mut page) };
+    let error = loom_error();
+    assert_eq!(
+        status,
+        LOOM_OK,
+        "{}",
+        String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(error.data.cast::<u8>(), error.size) })
+    );
+    let app = LoomApp {
+        context: ptr::null_mut(),
+        measure_text: None,
+        text_at: None,
+        forget_text: None,
+        measure: None,
+        call: None,
+        subscribe: None,
+        unsubscribe: None,
+        read_rows: None,
+        string: None,
+        format: None,
+        wake: Some(wake),
+        functions: ptr::null(),
+        function_count: 0,
+    };
+    let theme = LoomTheme {
+        colors: TEXT_COLOR.as_ptr(),
+        color_count: 1,
+        fonts: ptr::null(),
+        font_count: 0,
+        dark: false,
+        right_to_left: false,
+        less_motion: false,
+        screen_reader: false,
+    };
+    let records: Vec<Vec<LoomField>> = (0..rows).map(fields).collect();
+    let list: Vec<LoomValue> = records
+        .iter()
+        .map(|f| LoomValue {
+            kind: LOOM_VALUE_RECORD,
+            as_: LoomValueAs { record: LoomValueRecord { data: f.as_ptr(), size: f.len() } },
+        })
+        .collect();
+    let value = LoomValue {
+        kind: LOOM_VALUE_ITEMS,
+        as_: LoomValueAs { items: LoomValueItems { data: list.as_ptr(), size: list.len() } },
+    };
+    let before = live();
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK);
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 400.0, 800.0, 1.0), LOOM_OK);
+        assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK);
+        assert_eq!(loom_view_set(view, text("chats"), &value), LOOM_OK);
+        assert_eq!(loom_view_update(view, 2.0, &mut update), LOOM_OK);
+        while !loom_view_next_event(view).is_null() {}
+    }
+    let bytes = live() - before;
+    let items = unsafe { (*update).item_count };
+    unsafe { loom_view_free(view) };
+    (bytes, items)
+}
+
+#[test]
+fn what_a_view_costs_in_memory() {
+    let eager = page("VStack");
+    let (empty, _) = view_bytes(&eager, 0);
+    let (all, drawn) = view_bytes(&eager, 1000);
+    let (lazy, shown) = view_bytes(&page("List"), 1000);
+    println!(
+        "a view of 1,000 rows built: {all} bytes, {drawn} items drawn, {} an item",
+        (all - empty) / drawn as isize
+    );
+    println!("a view of 1,000 rows in a List: {lazy} bytes, {shown} items drawn");
+    println!("an empty view: {empty} bytes");
+    assert!(lazy < all / 4);
+}
