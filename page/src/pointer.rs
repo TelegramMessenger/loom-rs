@@ -6,6 +6,7 @@ use crate::drawing::{Content, Drawing, IS_DISABLED, Kind, RUN_LINK, SCROLL_ACROS
 use crate::host::Host;
 use crate::items::Items;
 use crate::layout::{Layout, number};
+use crate::motion::Animations;
 use crate::value::Value;
 
 pub const MOVE: u32 = 0;
@@ -103,6 +104,8 @@ pub struct Scene<'a> {
     pub drawing: &'a Drawing,
     pub layout: &'a Layout,
     pub host: RefCell<&'a mut dyn Host>,
+    pub motion: &'a Animations,
+    pub now: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -167,7 +170,8 @@ impl Finder {
                 scrolled = if across { (at, 0.0) } else { (0.0, at) };
                 self.tracks.push(Track { id: entry.id, across, at, before: 0.0 });
             }
-            steps.push(Step { x, y, w, h, style: look.style.as_deref().cloned(), scrolled });
+            let style = scene.motion.style_at(entry.item, look.style.as_deref(), scene.now);
+            steps.push(Step { x, y, w, h, style: style.or_else(|| look.style.as_deref().cloned()), scrolled });
         }
         let last = steps.last()?;
         let mut corners = [(0.0, 0.0), (last.w, 0.0), (last.w, last.h), (0.0, last.h)];
@@ -189,7 +193,7 @@ impl Finder {
 
     fn frame(&self, scene: &Scene, e: u32) -> (f64, f64, f64, f64) {
         let entry = &scene.drawing.entries()[e as usize];
-        let f = scene.layout.frame(entry.item);
+        let f = scene.motion.frame_at(entry.item, scene.layout.frame(entry.item), scene.now);
         let (mut fx, mut fy) = (f.x, f.y);
         if let Some(st) = scene.layout.sticky(entry.item)
             && let Some(t) = self.tracks.iter().rev().find(|t| t.id == st.scroll)
@@ -223,7 +227,10 @@ impl Finder {
             let entry = entries[e as usize];
             let (fx, fy, w, h) = self.frame(scene, e);
             let look = scene.drawing.look(&entry);
-            let Some((lx, ly)) = inverse(look.style.as_deref(), px - fx, py - fy, w, h) else { continue };
+            let moved = scene.motion.style_at(entry.item, look.style.as_deref(), scene.now);
+            let Some((lx, ly)) = inverse(moved.as_ref().or(look.style.as_deref()), px - fx, py - fy, w, h) else {
+                continue;
+            };
             if !(lx >= 0.0 && ly >= 0.0 && lx <= w && ly <= h) {
                 continue;
             }

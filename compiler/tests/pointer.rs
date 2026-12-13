@@ -122,7 +122,7 @@ impl Page {
 
     fn center(&mut self, name: &str) -> (f64, f64) {
         let (_, id) = self.entry(name);
-        let c = self.view.corners(id).unwrap_or_else(|| panic!("no corners for {name}"));
+        let c = self.view.corners(id, f64::INFINITY).unwrap_or_else(|| panic!("no corners for {name}"));
         ((c[0].0 + c[2].0) / 2.0, (c[0].1 + c[2].1) / 2.0)
     }
 
@@ -214,7 +214,7 @@ VStack {
     let inner = page.center("inner");
     page.click(inner);
     assert_eq!((page.int("outer"), page.int("inner")), (0, 1));
-    let corner = page.view.corners(page.entry("outer").1).unwrap()[0];
+    let corner = page.view.corners(page.entry("outer").1, f64::INFINITY).unwrap()[0];
     page.click((corner.0 + 5.0, corner.1 + 5.0));
     assert_eq!((page.int("outer"), page.int("inner")), (1, 1));
 }
@@ -305,7 +305,7 @@ py = y
 rx = rootX } }"#,
     );
     let (_, id) = page.entry("a");
-    let c = page.view.corners(id).unwrap()[0];
+    let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
     page.click((c.0 + 10.0, c.1 + 20.0));
     assert_eq!((page.int("px"), page.int("py"), page.int("rx")), (10, 20, (c.0 + 10.0) as i64));
 }
@@ -407,7 +407,7 @@ state mx = -1
 VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu { mx = x } }"#,
     );
     let (_, id) = page.entry("a");
-    let c = page.view.corners(id).unwrap()[0];
+    let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
     let r = page.send(DOWN, RIGHT, (c.0 + 7.0, c.1 + 5.0));
     assert_eq!(r.flags & USED, USED);
     page.send(UP, RIGHT, (c.0 + 7.0, c.1 + 5.0));
@@ -473,7 +473,7 @@ ScrollView {
     page.click(moved);
     assert_eq!(page.int("n"), 1);
     let (_, id) = page.entry("small");
-    let c = page.view.corners(id).unwrap();
+    let c = page.view.corners(id, f64::INFINITY).unwrap();
     assert_eq!(c[2].0 - c[0].0, 50.0);
     page.click((small.0 + 40.0, small.1));
     assert_eq!(page.int("m"), 0, "outside the scaled view");
@@ -532,7 +532,7 @@ List {
     assert_eq!((swipe.leading.len(), swipe.trailing.len(), swipe.edge), (1, 1, 30.0));
     assert_eq!((&*swipe.leading[0].id, swipe.leading[0].color, swipe.trailing[0].fill), ("pin", 0xffff_0000, true));
     let (_, row) = page.entry("row2");
-    let c = page.view.corners(row).unwrap();
+    let c = page.view.corners(row, f64::INFINITY).unwrap();
     let near = (c[0].0 + 10.0, (c[0].1 + c[2].1) / 2.0);
     let middle = page.center("row2");
     let r = page.wheel(near, 5.0, 0.0, 0, PHASE_BEGAN);
@@ -592,7 +592,7 @@ VStack(alignment: .leading) {
     );
     let corner = |page: &mut Page, name: &str| {
         let id = page.entry(name).1;
-        page.view.corners(id).unwrap()[0]
+        page.view.corners(id, f64::INFINITY).unwrap()[0]
     };
     let (x, y) = corner(&mut page, "handled");
     page.click((x + 52.0, y + 5.0));

@@ -8,11 +8,13 @@ use std::sync::Arc;
 use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
+use loom_page::curve::{Curve, Shape};
 use loom_page::drawing::{Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::items::NO_ITEM;
 use loom_page::layout::{Motion, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
+use loom_page::motion::{self, Running};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, LongList, PropKey, PropValue, Record, Value, json};
 
@@ -448,11 +450,14 @@ struct Run {
 
 impl Run {
     fn load(script: &Script, libraries: &Libraries) -> Run {
+        Run::load_source(script, &fs::read_to_string(root().join(&script.page)).unwrap(), libraries)
+    }
+
+    fn load_source(script: &Script, source: &str, libraries: &Libraries) -> Run {
         let prelude =
             script.prelude.as_ref().map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
-        let source = fs::read_to_string(root().join(&script.page)).unwrap();
         let options = Options { prelude: prelude.as_ref(), libraries, resolver: None, source_id: None, lints: false };
-        let document: Document = compile(&source, &options).unwrap().document;
+        let document: Document = compile(source, &options).unwrap().document;
         let names = document.functions.iter().map(|f| f.to_string()).collect();
         let calls = Rc::new(RefCell::new(Calls::default()));
         let recorder = Recorder {
@@ -785,6 +790,296 @@ fn layout_gives_swift_frames() {
         }
         let path = root().join(format!("tests/layout/differences/{name}.txt"));
         if std::env::var_os("LOOM_LAYOUT_WRITE").is_some() {
+            if found.is_empty() {
+                _ = fs::remove_file(&path);
+            } else {
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(&path, &found).unwrap();
+            }
+        }
+        let known = fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+        if found != known {
+            failures.push(format!("{name}: the differences from Swift aren't those in {}:\n{found}", path.display()));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn rows_that_scroll_in_never_animate() {
+    let page = "title \"Long\"\nmeta structuralAnimation = 0.3\nstate rows = 0\nScrollView {\n    List {\n        \
+                for r in rows key r.id { Text(\"row \\(r.n)\").frame(height: 30 + r.n % 7 * 9) }\n    }\n}\n";
+    let script = Script {
+        page: String::new(),
+        prelude: None,
+        check: None,
+        runs: 1,
+        returns: HashMap::new(),
+        setup: vec![],
+        measured: vec![],
+    };
+    let step = |line: &str, verb: &str, name: &str, value: Value| Step {
+        line: line.to_string(),
+        verb: verb.to_string(),
+        name: name.to_string(),
+        value,
+    };
+    let mut run = Run::load_source(&script, page, &libraries());
+    run.view.set_theme(theme());
+    run.play(&step("size 400 800", "size", "400", Value::Double(800.0)));
+    run.update(START);
+    run.play(&step("long rows 300", "long", "rows", Value::Int(300)));
+    let moving = |run: &Run| {
+        let drawing = run.view.drawing().unwrap();
+        drawing
+            .entries()
+            .iter()
+            .filter(|e| run.view.animations().runs(e.item).iter().any(|r| r.start >= run.now))
+            .count()
+    };
+    for y in [600, 1200, 1800] {
+        run.now += 10.0;
+        run.play(&step(&format!("scroll {y}"), "scroll", &y.to_string(), Value::Null));
+        assert_eq!((run.view.animations().animation(), moving(&run)), (0.0, 0), "scrolled to {y}");
+    }
+    run.now += 10.0;
+    run.play(&step("long rows 290", "long", "rows", Value::Int(290)));
+    assert_eq!(run.view.animations().animation(), 0.3, "a change to the rows animates");
+}
+
+const MOTION: [&str; 4] = ["basics", "curves", "properties", "structure"];
+
+fn swift_curve(tail: &str) -> String {
+    let words: Vec<&str> = tail.split(' ').collect();
+    let after = |key: &str| words.iter().position(|w| *w == key).and_then(|i| words.get(i + 1)).copied();
+    if let Some(mass) = after("mass") {
+        let spring = format!("spring({mass} {} {})", after("stiffness").unwrap(), after("damping").unwrap());
+        return match after("speed") {
+            Some(speed) => {
+                let length: f64 = after("duration").unwrap().parse().unwrap();
+                format!("{spring} {} in {}", number(length), number(length / speed.parse::<f64>().unwrap()))
+            }
+            None => spring,
+        };
+    }
+    let shape = match words.iter().find(|w| w.starts_with("bezier(")) {
+        None => "linear".to_string(),
+        Some(_) if tail.contains("bezier(0 0 1 1)") => "linear".to_string(),
+        Some(_) => tail[tail.find("bezier(").unwrap()..].split(')').next().unwrap().to_string() + ")",
+    };
+    let mut out = format!("{} {shape}", after("duration").unwrap());
+    if let Some(begin) = after("begin") {
+        out.push_str(&format!(" after {begin}"));
+    }
+    out
+}
+
+struct SwiftItem<'a> {
+    name: String,
+    frame: [f64; 4],
+    animations: Vec<(&'a str, &'a str)>,
+}
+
+fn swift_item(SwiftItem { name, frame, animations }: SwiftItem, out: &mut Vec<String>) {
+    let (mut moved, mut sized, mut curve) = ([0.0; 2], [0.0; 2], None);
+    for (key, rest) in animations {
+        let rest = match rest.strip_prefix("group [") {
+            Some(inner) => inner.split_once("] ").unwrap().0,
+            None => rest,
+        };
+        let (left, right) = rest.split_once(" -> ").unwrap();
+        let mut words = left.splitn(3, ' ');
+        let (_, path, from) = (words.next().unwrap(), words.next().unwrap(), words.next().unwrap());
+        let tail = right.split_once(' ').map_or("", |t| t.1);
+        let numbers = || -> Vec<f64> { from.trim_matches(['(', ')']).split(' ').map(|v| v.parse().unwrap()).collect() };
+        match key {
+            "position" => {
+                let p = numbers();
+                moved = [p[0] - (frame[0] + frame[2] / 2.0), p[1] - (frame[1] + frame[3] / 2.0)];
+                curve = Some(swift_curve(tail));
+            }
+            "bounds" => {
+                let b = numbers();
+                sized = [b[2] - frame[2], b[3] - frame[3]];
+                curve.get_or_insert_with(|| swift_curve(tail));
+            }
+            "loom.blur" => out.push(format!("#{name} blur {from} {}", swift_curve(tail))),
+            "transform" => out.push(format!("#{name} {path} {from} {}", swift_curve(tail))),
+            _ => out.push(format!("#{name} {key} {from} {}", swift_curve(tail))),
+        }
+    }
+    if let Some(curve) = curve {
+        let d = [moved[0] - sized[0] / 2.0, moved[1] - sized[1] / 2.0, sized[0], sized[1]];
+        out.push(format!("#{name} frame ({}) {curve}", d.map(|v| number(v + 0.0)).join(" ")));
+    }
+}
+
+fn swift_motion(answers: &str) -> Vec<(String, Vec<String>)> {
+    let mut steps: Vec<(String, Vec<String>)> = Vec::new();
+    let mut item: Option<SwiftItem> = None;
+    let lines: Vec<&str> = answers.lines().collect();
+    for line in lines.iter().copied().chain(["-- end"]) {
+        if !line.starts_with("  ")
+            && let Some(item) = item.take()
+        {
+            swift_item(item, &mut steps.last_mut().unwrap().1);
+        }
+        if let Some(step) = line.strip_prefix("-- ") {
+            steps.push((step.to_string(), Vec::new()));
+        } else if let Some(animation) = line.strip_prefix("animation ") {
+            steps.last_mut().unwrap().1.push(format!("animation {animation}"));
+        } else if let Some(animation) = line.strip_prefix("  ") {
+            let (key, rest) = animation.split_once(": ").unwrap();
+            item.as_mut().unwrap().animations.push((key, rest));
+        } else {
+            let (name, numbers) = line[line.find('#').unwrap() + 1..].split_once(": ").unwrap();
+            let n: Vec<f64> = numbers.split(' ').take(4).map(|v| v.parse().unwrap()).collect();
+            let name = if line.starts_with("leaving ") { format!("{name} leaving") } else { name.to_string() };
+            item = Some(SwiftItem { name, frame: [n[0], n[1], n[2], n[3]], animations: Vec::new() });
+        }
+    }
+    steps.pop();
+    steps
+}
+
+fn engine_curve(curve: &Curve) -> String {
+    let mut out = match curve.shape {
+        Shape::Spring { mass, stiffness, damping, length } => {
+            let spring = format!("spring({} {} {})", number(mass), number(stiffness), number(damping));
+            if (length - curve.duration).abs() > 1e-9 {
+                format!("{spring} {} in {}", number(length), number(curve.duration))
+            } else {
+                spring
+            }
+        }
+        Shape::Bezier(x1, y1, x2, y2) if (x1, y1, x2, y2) != (0.0, 0.0, 1.0, 1.0) => {
+            format!("{} bezier({} {} {} {})", number(curve.duration), number(x1), number(y1), number(x2), number(y2))
+        }
+        Shape::Hold => format!("{} hold", number(curve.duration)),
+        _ => format!("{} linear", number(curve.duration)),
+    };
+    if curve.delay > 0.0 {
+        out.push_str(&format!(" after {}", number(curve.delay)));
+    }
+    out
+}
+
+fn engine_motion(view: &View, now: f64) -> Vec<String> {
+    let mut out = Vec::new();
+    let drawing = view.drawing().unwrap();
+    let list = |v: &[f64]| v.iter().map(|x| number(*x + 0.0)).collect::<Vec<_>>().join(" ");
+    let rgba = |c: [f64; 4]| format!("rgba({} {} {} {})", number(c[1]), number(c[2]), number(c[3]), number(c[0]));
+    for entry in drawing.entries() {
+        let runs: Vec<&Running> = view.animations().runs(entry.item).iter().filter(|r| r.start >= now).collect();
+        if runs.is_empty() {
+            continue;
+        }
+        let look = drawing.look(entry);
+        let name = &look.name;
+        let style = look.style.as_deref().cloned().unwrap_or_default();
+        let (mut offset, mut scale, mut rotation, mut transform) = (style.offset, style.scale, style.rotation, None);
+        for r in &runs {
+            let (from, to) = r.keys();
+            let curve = engine_curve(&r.curve);
+            match r.property {
+                motion::FRAME => out.push(format!("#{name} frame ({}) {curve}", list(&from))),
+                motion::OPACITY => out.push(format!("#{name} opacity {} {curve}", number(from[0]))),
+                motion::OFFSET => (offset, transform) = ((from[0], from[1]), Some((curve, r))),
+                motion::SCALE => (scale, transform) = ((from[0], from[1]), Some((curve, r))),
+                motion::ROTATION => (rotation, transform) = (from[0], Some((curve, r))),
+                motion::TILT => out.push(format!("#{name} tilt ({}) {curve}", list(&from[..2]))),
+                motion::CORNERS => out.push(format!("#{name} cornerRadius {} {curve}", number(from[0]))),
+                motion::BACKGROUND => out.push(format!("#{name} backgroundColor {} {curve}", rgba(from))),
+                motion::BORDER_COLOR => out.push(format!("#{name} borderColor {} {curve}", rgba(from))),
+                motion::BORDER_WIDTH => out.push(format!("#{name} borderWidth {} {curve}", number(from[0]))),
+                motion::SHADOW => {
+                    if from[0] != to[0] {
+                        out.push(format!("#{name} shadowOpacity {} {curve}", number(from[0])));
+                    }
+                    if from[1] != to[1] {
+                        out.push(format!("#{name} shadowRadius {} {curve}", number(from[1])));
+                    }
+                    if from[2..] != to[2..] {
+                        out.push(format!("#{name} shadowOffset ({}) {curve}", list(&from[2..])));
+                    }
+                }
+                motion::BLUR => out.push(format!("#{name} blur {} {curve}", number(from[0]))),
+                p => out.push(format!("#{name} property {p} {curve}")),
+            }
+        }
+        if let Some((curve, run)) = transform {
+            let only_x = runs.len() == 1 && run.property == motion::SCALE && run.from[1] == run.to[1];
+            if only_x {
+                out.push(format!("#{name} transform.scale.x {} {curve}", number(run.from[0])));
+            } else {
+                let (sin, cos) = rotation.to_radians().sin_cos();
+                let m = [scale.0 * cos, scale.0 * sin, -scale.1 * sin, scale.1 * cos, offset.0, offset.1];
+                out.push(format!("#{name} transform [{}] {curve}", list(&m)));
+            }
+        }
+    }
+    out
+}
+
+fn motion_theme() -> Theme {
+    let mut theme = theme();
+    for (name, color) in [("accent", 0xff24_81cc), ("secondary", 0xff8e_8e93), ("text", 0xff00_0000)] {
+        theme.colors.insert(name.into(), color);
+    }
+    theme
+}
+
+#[test]
+fn animations_give_swift_answers() {
+    let libraries = libraries();
+    let mut failures = Vec::new();
+    for name in MOTION {
+        let script = script(&root().join(format!("tests/motion/{name}.scenario")));
+        let page = fs::read_to_string(root().join(&script.page)).unwrap();
+        let supported: Vec<&str> = page.lines().filter(|l| !l.contains(".blur(")).collect();
+        let mut run = Run::load_source(&script, &supported.join("\n"), &libraries);
+        run.view.set_theme(motion_theme());
+        let mut steps = script.setup.iter().chain(&script.measured).peekable();
+        if let Some(first) = steps.next_if(|s| s.verb == "size") {
+            run.play(first);
+        }
+        run.update(START);
+        let mut engine = vec![("load".to_string(), Vec::new())];
+        for step in steps {
+            run.now += 10.0;
+            run.update(run.now);
+            _ = run.view.take_animation();
+            run.play(step);
+            let mut lines = Vec::new();
+            _ = run.view.take_animation();
+            let animation = run.view.animations().animation();
+            if animation > 0.0 {
+                lines.push(format!("animation {}", number(animation)));
+            }
+            lines.extend(engine_motion(&run.view, run.now));
+            engine.push((step.line.clone(), lines));
+        }
+        let answers = fs::read_to_string(root().join(format!("tests/motion/answers/{name}.txt"))).unwrap();
+        let swift = swift_motion(&answers.replace("\r\n", "\n"));
+        let mut found = String::new();
+        for (i, (heading, lines)) in swift.iter().enumerate() {
+            let Some((_, mine)) = engine.get(i).filter(|e| &e.0 == heading) else {
+                failures.push(format!("{name}: Swift's step {heading} isn't the engine's {:?}", engine.get(i)));
+                break;
+            };
+            let (mut a, mut b) = (lines.clone(), mine.clone());
+            a.sort();
+            b.sort();
+            let only = |x: &[String], y: &[String]| x.iter().filter(|l| !y.contains(l)).cloned().collect::<Vec<_>>();
+            let (gone, added) = (only(&a, &b), only(&b, &a));
+            if !gone.is_empty() || !added.is_empty() {
+                found.push_str(&format!("-- {heading}\n"));
+                gone.iter().for_each(|l| found.push_str(&format!("- {l}\n")));
+                added.iter().for_each(|l| found.push_str(&format!("+ {l}\n")));
+            }
+        }
+        let path = root().join(format!("tests/motion/differences/{name}.txt"));
+        if std::env::var_os("LOOM_MOTION_WRITE").is_some() {
             if found.is_empty() {
                 _ = fs::remove_file(&path);
             } else {

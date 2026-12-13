@@ -1,0 +1,5 @@
+-- set on true
+- #named spring opacity 1 0.3 bezier(0.25 0.1 0.25 1)
+- #true opacity 1 1 bezier(0.25 0.1 0.25 1)
++ #named spring opacity 1 spring(1 157.914 25.133) 0.735 in 0.3
++ #true opacity 1 0.25 bezier(0.25 0.1 0.25 1)

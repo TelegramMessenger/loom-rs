@@ -471,9 +471,10 @@ impl Handle {
     pub fn update(&mut self, now: f64) -> *const LoomUpdate {
         self.view.update(now);
         self.view.take_animation();
-        self.update = LoomUpdate { next: self.view.next(), moving_until: f64::NEG_INFINITY, ..empty_update() };
+        let moving_until = self.view.animations().moving_until();
+        self.update = LoomUpdate { next: self.view.next(), moving_until, ..empty_update() };
         if let Some(drawing) = self.view.drawing() {
-            self.drawn.update(drawing, self.view.layout());
+            self.drawn.update(drawing, self.view.layout(), self.view.animations());
         }
         self.drawn.fill(&mut self.update);
         let pointing = self.view.pointing();
@@ -510,12 +511,12 @@ impl Handle {
         self.view.changed(item, value, done)
     }
 
-    pub fn item_at(&mut self, x: f64, y: f64) -> LoomId {
-        self.view.item_at(x, y)
+    pub fn item_at(&mut self, x: f64, y: f64, now: f64) -> LoomId {
+        self.view.item_at(x, y, now)
     }
 
-    pub fn corners(&mut self, item: LoomId) -> Option<[LoomPoint; 4]> {
-        self.view.corners(item).map(|c| c.map(|(x, y)| LoomPoint { x, y }))
+    pub fn corners(&mut self, item: LoomId, now: f64) -> Option<[LoomPoint; 4]> {
+        self.view.corners(item, now).map(|c| c.map(|(x, y)| LoomPoint { x, y }))
     }
 
     pub fn find(&self, name: &str) -> LoomId {

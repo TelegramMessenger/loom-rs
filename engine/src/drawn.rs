@@ -1,11 +1,13 @@
 use core::ptr;
 
+use loom_page::curve::Shape;
 use loom_page::drawing::{
     Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit, GradientKind, Kind,
     LineEnd, LineJoin, Look, SwipeAction, Text, Truncation,
 };
 use loom_page::layout::{Layout, Rect};
 use loom_page::look::Font;
+use loom_page::motion::{Animations, Running};
 
 use crate::ffi::*;
 
@@ -47,6 +49,33 @@ struct Stored {
     sticky: Option<LoomSticky>,
     swipe: Option<(LoomSwipe, Vec<LoomSwipeAction>)>,
     parts: Parts,
+    animations: Vec<LoomAnimation>,
+    keys: Vec<LoomKeyFrame>,
+}
+
+fn animate(stored: &mut Stored, runs: &[Running]) {
+    if runs.is_empty() && stored.animations.is_empty() {
+        return;
+    }
+    stored.animations.clear();
+    stored.keys.clear();
+    for r in runs {
+        let (from, to) = r.keys();
+        stored.keys.push(LoomKeyFrame { at: 0.0, value: from, curve: r.curve.shape.into() });
+        stored.keys.push(LoomKeyFrame { at: 1.0, value: to, curve: LoomCurve::from(Shape::Linear) });
+    }
+    for (k, r) in runs.iter().enumerate() {
+        stored.animations.push(LoomAnimation {
+            id: r.id,
+            property: r.property,
+            reverses: false,
+            start: r.start,
+            duration: r.curve.duration,
+            times: 1.0,
+            keys: stored.keys[2 * k..].as_ptr(),
+            key_count: 2,
+        });
+    }
 }
 
 fn follow(stored: &mut Stored, layout: Option<&Layout>, item: u32) {
@@ -222,6 +251,8 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
         swipe: None,
         parts: parts(&look, width, height),
         look,
+        animations: Vec::new(),
+        keys: Vec::new(),
     });
     if let Some(w) = &stored.look.swipe {
         let action = |a: &SwipeAction| LoomSwipeAction {
@@ -348,8 +379,8 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect) -> LoomItem {
         style: stored.style.as_ref().map_or(ptr::null(), |s| s),
         sticky: stored.sticky.as_ref().map_or(ptr::null(), |s| s),
         swipe: stored.swipe.as_ref().map_or(ptr::null(), |s| &s.0),
-        animations: ptr::null(),
-        animation_count: 0,
+        animations: if stored.animations.is_empty() { ptr::null() } else { stored.animations.as_ptr() },
+        animation_count: stored.animations.len(),
         as_,
     }
 }
@@ -364,7 +395,7 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    pub fn update(&mut self, drawing: &Drawing, layout: Option<&Layout>) {
+    pub fn update(&mut self, drawing: &Drawing, layout: Option<&Layout>, animations: &Animations) {
         self.changes.clear();
         self.removed.clear();
         self.removed.extend_from_slice(drawing.removed());
@@ -394,6 +425,7 @@ impl Drawn {
                 }
             }
             if let Some(stored) = &mut self.stored[slot] {
+                animate(stored, animations.runs(entry.item));
                 follow(stored, layout, entry.item);
                 stored.width = f.width;
                 stored.height = f.height;
@@ -422,6 +454,7 @@ impl Drawn {
                 let f = frame(entry.item);
                 if slot.as_ref().is_none_or(|s| s.id != entry.id) {
                     let mut stored = store(entry.id, drawing.look(entry), f.width, f.height);
+                    animate(&mut stored, animations.runs(entry.item));
                     follow(&mut stored, layout, entry.item);
                     if let Parts::Text(t, _) = &mut stored.parts {
                         t.max_width = layout.map_or(f64::INFINITY, |l| l.text_width(entry.item));

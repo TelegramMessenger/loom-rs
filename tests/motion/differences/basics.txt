@@ -1,0 +1,6 @@
+-- tap hide
+- #appearing leaving retire 1 0.2 linear
+-- tap hide
+- #appearing appear 0 0.2 bezier(0 0 0.58 1)
+-- size 300 800
+- #own frame (50 0 0 0) 0.3 bezier(0.25 0.1 0.25 1)

@@ -11,6 +11,7 @@ pub const CHANGE_ADDED: u32 = 1;
 pub const CHANGE_FRAME: u32 = 2;
 pub const CHANGE_STYLE: u32 = 4;
 pub const CHANGE_CONTENT: u32 = 8;
+pub const CHANGE_ANIMATIONS: u32 = 16;
 pub const CHANGE_CHILDREN: u32 = 32;
 
 pub const IS_DISABLED: u32 = 2;
@@ -1039,6 +1040,21 @@ impl Drawing {
 
     pub fn look_of(&self, item: u32) -> Option<&Look> {
         self.slots.get(item as usize).and_then(|s| s.look.as_ref())
+    }
+
+    pub fn position(&self, item: u32, id: u64) -> Option<u32> {
+        self.slots.get(item as usize).filter(|s| s.shown == Some(id)).map(|s| s.position)
+    }
+
+    pub fn flag(&mut self, position: u32, what: u32) {
+        match self.changes.binary_search_by_key(&position, |c| c.0) {
+            Ok(at) => {
+                if self.changes[at].1 & CHANGE_ADDED == 0 {
+                    self.changes[at].1 |= what;
+                }
+            }
+            Err(at) => self.changes.insert(at, (position, what)),
+        }
     }
 
     pub fn version(&self, item: u32) -> u64 {

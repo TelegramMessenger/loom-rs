@@ -1,0 +1,4 @@
+-- tap toggle
+- #blur blur 0 0.3 bezier(0 0 0.58 1)
+- #shadow shadowOpacity 0 0.3 bezier(0 0 0.58 1)
++ #turn transform [1 0 0 1 0 0] 0.3 bezier(0 0 0.58 1)

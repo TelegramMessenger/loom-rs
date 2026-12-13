@@ -1,0 +1,7 @@
+-- set rows [{"id": 1}, {"id": 2}, {"id": 5}, {"id": 3}, {"id": 4}]
+- #row 5 appear 0 0.2 bezier(0 0 0.58 1)
+-- set rows [{"id": 1}, {"id": 5}, {"id": 4}]
+- #row 2 leaving retire 1 0.2 linear
+- #row 3 leaving retire 1 0.2 linear
+-- size 300 800
+- #own frame (50 0 0 0) 0.3 bezier(0.25 0.1 0.25 1)

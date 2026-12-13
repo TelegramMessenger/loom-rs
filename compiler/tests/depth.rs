@@ -99,9 +99,9 @@ fn the_deepest_views_lay_out_draw_and_take_the_pointer_without_recursing() {
                 }
                 depth
             };
-            let corners = view.corners(leaf).ok_or("no corners for the leaf")?;
+            let corners = view.corners(leaf, f64::INFINITY).ok_or("no corners for the leaf")?;
             let (x, y) = ((corners[0].0 + corners[2].0) / 2.0, (corners[0].1 + corners[2].1) / 2.0);
-            if view.item_at(x, y) != leaf {
+            if view.item_at(x, y, f64::INFINITY) != leaf {
                 return Err("the leaf isn't at its own center".to_string());
             }
             for action in [DOWN, UP] {

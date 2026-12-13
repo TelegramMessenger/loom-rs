@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
-use crate::drawing::{Content, ControlKind, Drawing, IS_DISABLED};
+use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, RowEdit, slot_bit};
@@ -16,6 +16,7 @@ use crate::limits::{
 };
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
+use crate::motion::{Animations, Changes};
 use crate::pointer::{Pointer, PointerResult, Pointing, Run, Scene};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
@@ -108,6 +109,10 @@ pub struct View {
     pages: Vec<(u32, u32, f64)>,
     published: Vec<Published>,
     pointing: Pointing,
+    animations: Animations,
+    still: bool,
+    restated: bool,
+    animated: f64,
     runs: Vec<Run>,
 }
 
@@ -355,6 +360,10 @@ impl View {
             pages: Vec::new(),
             published: Vec::new(),
             pointing: Pointing::default(),
+            animations: Animations::default(),
+            still: false,
+            restated: false,
+            animated: 0.0,
             runs: Vec::new(),
             logic,
             document,
@@ -515,6 +524,7 @@ impl View {
     pub fn locale(&mut self) {
         self.machine.host().locale();
         self.relabel = true;
+        self.still = true;
     }
 
     pub fn next(&self) -> f64 {
@@ -523,12 +533,21 @@ impl View {
 
     pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
         let mut runs = mem::take(&mut self.runs);
-        let View { drawing, document, items, pointing, machine, .. } = self;
+        let View { drawing, document, items, pointing, machine, animations, clock, .. } = self;
+        let now = clock.now;
         let result = match drawing {
             Some(d) => {
                 let (drawing, _, layout) = &**d;
                 pointing.event(
-                    &Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) },
+                    &Scene {
+                        document,
+                        items,
+                        drawing,
+                        layout,
+                        host: RefCell::new(machine.host()),
+                        motion: animations,
+                        now,
+                    },
                     p,
                     &mut runs,
                 )
@@ -621,29 +640,55 @@ impl View {
         &self.pointing
     }
 
-    pub fn item_at(&mut self, x: f64, y: f64) -> u64 {
-        let View { drawing, document, items, pointing, machine, .. } = self;
+    pub fn item_at(&mut self, x: f64, y: f64, now: f64) -> u64 {
+        let View { drawing, document, items, pointing, machine, animations, .. } = self;
         let Some(d) = drawing else { return 0 };
         let (drawing, _, layout) = &**d;
         pointing
-            .find(&Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) }, x, y)
+            .find(
+                &Scene {
+                    document,
+                    items,
+                    drawing,
+                    layout,
+                    host: RefCell::new(machine.host()),
+                    motion: animations,
+                    now,
+                },
+                x,
+                y,
+            )
             .unwrap_or(0)
     }
 
-    pub fn corners(&mut self, id: u64) -> Option<[(f64, f64); 4]> {
-        let View { drawing, document, items, pointing, machine, .. } = self;
+    pub fn corners(&mut self, id: u64, now: f64) -> Option<[(f64, f64); 4]> {
+        let View { drawing, document, items, pointing, machine, animations, .. } = self;
         let d = drawing.as_ref()?;
         let (drawing, _, layout) = &**d;
-        pointing.corners(&Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) }, id)
+        pointing.corners(
+            &Scene { document, items, drawing, layout, host: RefCell::new(machine.host()), motion: animations, now },
+            id,
+        )
     }
 
     fn recheck(&mut self) {
         let mut runs = mem::take(&mut self.runs);
-        let View { drawing, document, items, pointing, machine, .. } = self;
+        let View { drawing, document, items, pointing, machine, animations, clock, .. } = self;
+        let now = clock.now;
         if let Some(d) = drawing {
             let (drawing, _, layout) = &**d;
-            pointing
-                .recheck(&Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) }, &mut runs);
+            pointing.recheck(
+                &Scene {
+                    document,
+                    items,
+                    drawing,
+                    layout,
+                    host: RefCell::new(machine.host()),
+                    motion: animations,
+                    now,
+                },
+                &mut runs,
+            );
         }
         self.perform_runs(&mut runs);
         self.runs = runs;
@@ -654,11 +699,19 @@ impl View {
             return;
         }
         let mut runs = mem::take(&mut self.runs);
-        let View { drawing, document, items, pointing, machine, .. } = self;
+        let View { drawing, document, items, pointing, machine, animations, .. } = self;
         if let Some(d) = drawing {
             let (drawing, _, layout) = &**d;
             pointing.due(
-                &Scene { document, items, drawing, layout, host: RefCell::new(machine.host()) },
+                &Scene {
+                    document,
+                    items,
+                    drawing,
+                    layout,
+                    host: RefCell::new(machine.host()),
+                    motion: animations,
+                    now,
+                },
                 now,
                 &mut runs,
             );
@@ -727,10 +780,28 @@ impl View {
         }
         self.aim();
         self.load_more(None);
-        let View { drawing, items, .. } = self;
+        let still = mem::take(&mut self.still);
+        self.animated = mem::take(&mut self.animation);
+        let View { drawing, items, document, animations, clock, animated, restated, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, _, layout) = &mut **drawing;
             drawing.finish(items, Some(layout));
+            let meta = document.meta.get("structuralAnimation").and_then(Value::as_finite_double);
+            let structural = if *restated { meta.unwrap_or(0.0) } else { 0.0 };
+            let animation = *animated;
+            animations.update(&Changes {
+                document,
+                items,
+                drawing,
+                layout,
+                now: clock.now,
+                animation,
+                structural,
+                still,
+            });
+            for &position in animations.changed() {
+                drawing.flag(position, CHANGE_ANIMATIONS);
+            }
         }
         self.recheck();
     }
@@ -773,6 +844,9 @@ impl View {
         }
         self.changed.clear();
         let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
+        if !again {
+            self.restated = mask != 0 || !edits.is_empty();
+        }
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.update(&mut cx, mask, &edits);
@@ -1012,10 +1086,13 @@ impl View {
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
+        let reduced = theme.less_motion;
+        let was = self.drawing.as_ref().is_some_and(|d| d.1.less_motion);
         match &mut self.drawing {
             Some(drawing) => {
                 drawing.1 = theme;
                 self.retheme = true;
+                self.still = true;
             }
             None => {
                 let mut layout = Layout::new();
@@ -1023,6 +1100,13 @@ impl View {
                     layout.resize(width, height, scale);
                 }
                 self.drawing = Some(Box::new((Drawing::new(), theme, layout)));
+            }
+        }
+        if was != reduced && self.clock.started {
+            for source in 0..self.document.sources.len() {
+                if self.reduces(source) {
+                    self.deliver_to(self.document.sources[source].slot as usize, Value::Bool(reduced));
+                }
             }
         }
     }
@@ -1033,7 +1117,12 @@ impl View {
             && drawing.2.resize(width, height, scale)
         {
             self.relayout = true;
+            self.still = true;
         }
+    }
+
+    pub fn animations(&self) -> &Animations {
+        &self.animations
     }
 
     pub fn layout(&self) -> Option<&Layout> {
@@ -1077,7 +1166,7 @@ impl View {
     }
 
     pub fn take_animation(&mut self) -> f64 {
-        mem::take(&mut self.animation)
+        mem::take(&mut self.animated).max(mem::take(&mut self.animation))
     }
 
     fn deliver_to(&mut self, slot: usize, value: Value) {
@@ -1115,7 +1204,10 @@ impl View {
         if let Some(value) = start.emitted {
             self.deliver_to(slot, value);
         }
-        if kind == Kind::App {
+        if kind == Kind::App && self.reduces(source) {
+            let reduced = self.drawing.as_ref().is_some_and(|d| d.1.less_motion);
+            self.deliver_to(slot, Value::Bool(reduced));
+        } else if kind == Kind::App {
             self.subscribed += 1;
             let id = self.subscribed;
             self.subscriptions[source].id = id;
@@ -1128,6 +1220,11 @@ impl View {
         if let Some((after, interval)) = start.every {
             self.clock.add_source(source as u32, after, interval);
         }
+    }
+
+    fn reduces(&self, source: usize) -> bool {
+        let function = self.document.sources[source].function as usize;
+        self.document.functions.get(function).is_some_and(|f| &**f == "motion.reduced")
     }
 
     fn refresh(&mut self) {

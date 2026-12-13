@@ -164,7 +164,7 @@ pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
 }
 
 unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
-    let mut out = Theme { dark: theme.dark, ..Theme::default() };
+    let mut out = Theme { dark: theme.dark, less_motion: theme.less_motion, ..Theme::default() };
     if theme.color_count > 0 {
         if theme.colors.is_null() {
             return None;
@@ -543,9 +543,9 @@ pub unsafe extern "C" fn loom_curve_at(curve: *const LoomCurve, x: f64) -> f64 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_view_at(view: *mut LoomView, _now: f64, point: LoomPoint) -> LoomId {
+pub unsafe extern "C" fn loom_view_at(view: *mut LoomView, now: f64, point: LoomPoint) -> LoomId {
     match unsafe { handle(view) } {
-        Ok(mut handle) => handle.item_at(point.x, point.y),
+        Ok(mut handle) => handle.item_at(point.x, point.y, now),
         Err(_) => 0,
     }
 }
@@ -553,7 +553,7 @@ pub unsafe extern "C" fn loom_view_at(view: *mut LoomView, _now: f64, point: Loo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_corners(
     view: *mut LoomView,
-    _now: f64,
+    now: f64,
     item: LoomId,
     corners: *mut LoomPoint,
 ) -> bool {
@@ -561,7 +561,7 @@ pub unsafe extern "C" fn loom_view_corners(
         return false;
     }
     let found = match unsafe { handle(view) } {
-        Ok(mut handle) => handle.corners(item),
+        Ok(mut handle) => handle.corners(item, now),
         Err(_) => return false,
     };
     let Some(found) = found else { return false };

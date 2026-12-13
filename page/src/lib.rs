@@ -19,6 +19,7 @@ mod library;
 pub mod limits;
 pub mod look;
 pub mod machine;
+pub mod motion;
 mod number;
 mod ops;
 pub mod path;

@@ -432,3 +432,135 @@ fn belongs_to_its_thread() {
     assert_eq!(status, LOOM_BAD_CALL);
     unsafe { loom_view_free(view) };
 }
+
+const MOVES: &str = "title \"Moves\"\nimport motion\nstate tall = false\nstate reduce = false from motion.reduced()\n\
+on grow() { withAnimation(0.4) { tall = !tall } }\non jump() { tall = !tall }\non check() { emit(\"reduced\", reduce) }\n\
+VStack(spacing: 0) {\n    Rect().frame(width: 100, height: tall ? 100 : 20).id(\"top\")\n    Rect().frame(width: 100, height: 20).id(\"below\")\n}\n";
+
+const TEXT: [LoomNamedColor; 1] =
+    [LoomNamedColor { name: LoomString { data: b"text".as_ptr().cast(), size: 4 }, color: 0xff00_0000 }];
+
+fn theme(less_motion: bool) -> LoomTheme {
+    LoomTheme {
+        colors: TEXT.as_ptr(),
+        color_count: 1,
+        fonts: ptr::null(),
+        font_count: 0,
+        dark: false,
+        right_to_left: false,
+        less_motion,
+        screen_reader: false,
+    }
+}
+
+unsafe fn update(view: *mut LoomView, now: f64) -> &'static LoomUpdate {
+    let mut update = ptr::null();
+    assert_eq!(unsafe { loom_view_update(view, now, &mut update) }, LOOM_OK, "{}", error());
+    unsafe { &*update }
+}
+
+unsafe fn corners(view: *mut LoomView, now: f64, item: LoomId) -> Vec<(f64, f64)> {
+    let mut out = [LoomPoint { x: 0.0, y: 0.0 }; 4];
+    assert!(unsafe { loom_view_corners(view, now, item, out.as_mut_ptr()) });
+    out.iter().map(|p| (p.x, p.y)).collect()
+}
+
+unsafe fn item(update: &LoomUpdate, id: LoomId) -> (u32, &LoomItem) {
+    let items = unsafe { core::slice::from_raw_parts(update.items, update.item_count) };
+    let at = items.iter().position(|i| i.id == id).unwrap();
+    (at as u32, &items[at])
+}
+
+unsafe fn animations(item: &LoomItem) -> &[LoomAnimation] {
+    if item.animation_count == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(item.animations, item.animation_count) }
+    }
+}
+
+unsafe fn keys(animation: &LoomAnimation) -> &[LoomKeyFrame] {
+    unsafe { core::slice::from_raw_parts(animation.keys, animation.key_count) }
+}
+
+unsafe fn emitted(view: *mut LoomView) -> bool {
+    let event = unsafe { &*loom_view_next_event(view) };
+    assert_eq!(unsafe { string(event.name) }, "reduced");
+    unsafe { (*event.arguments).as_.boolean }
+}
+
+#[test]
+fn sends_what_moves_and_where_it_is() {
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(text(MOVES), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 1.0);
+        let below = loom_view_find(view, text("below"));
+        assert!(first.moving_until < 1.0);
+        assert!(animations(item(first, below).1).is_empty(), "the first update never animates");
+        let before = corners(view, 1.0, below);
+        let frame = item(first, below).1.frame;
+
+        assert_eq!(loom_view_send(view, text("grow"), ptr::null(), 0), LOOM_OK);
+        let grown = update(view, 2.0);
+        assert!((grown.moving_until - 2.4).abs() < 1e-9);
+        let (at, moved) = item(grown, below);
+        let changes = core::slice::from_raw_parts(grown.changes, grown.change_count);
+        let change = changes.iter().find(|c| c.index == at).unwrap();
+        assert_eq!(change.what, LOOM_CHANGE_FRAME | LOOM_CHANGE_ANIMATIONS);
+        let moved = moved.frame;
+        let [animation] = animations(item(grown, below).1) else { panic!("one animation") };
+        let first_id = animation.id;
+        assert_eq!((animation.property, animation.start, animation.duration), (LOOM_PROPERTY_FRAME, 2.0, 0.4));
+        let [from, to] = keys(animation) else { panic!("two keys") };
+        let dy = frame.y - moved.y;
+        assert_eq!((from.at, from.value, to.at, to.value), (0.0, [0.0, dy, 0.0, 0.0], 1.0, [0.0; 4]));
+        assert_eq!(from.curve.kind, LOOM_CURVE_BEZIER);
+        assert!((loom_curve_at(&from.curve, 0.5) - 0.5).abs() > 0.05);
+        assert_eq!(corners(view, 2.0, below), before, "it starts where it was");
+        let (cx, cy) = (before[0].0 + 1.0, before[0].1 + 1.0);
+        assert_eq!(loom_view_at(view, 2.0, LoomPoint { x: cx, y: cy }), below);
+        assert_ne!(loom_view_at(view, 9.0, LoomPoint { x: cx, y: cy }), below);
+
+        let halfway = corners(view, 2.2, below);
+        assert!(halfway[0].1 != before[0].1 && halfway[0].1 != before[0].1 - dy);
+        assert_eq!(loom_view_send(view, text("grow"), ptr::null(), 0), LOOM_OK);
+        let back = update(view, 2.2);
+        let [again] = animations(item(back, below).1) else { panic!("one animation") };
+        assert_ne!(again.id, first_id);
+        let again_id = again.id;
+        assert_eq!((again.start, again.duration), (2.2, 0.4));
+        assert_eq!(corners(view, 2.2, below), halfway, "an interrupted move starts where it is");
+        assert!((back.moving_until - 2.6).abs() < 1e-9);
+
+        assert_eq!(loom_view_send(view, text("jump"), ptr::null(), 0), LOOM_OK);
+        let jumped = update(view, 2.3);
+        let [retargeted] = animations(item(jumped, below).1) else { panic!("one animation") };
+        assert_ne!(retargeted.id, again_id);
+        assert_eq!(
+            (retargeted.start, retargeted.duration),
+            (2.2, 0.4),
+            "a change without animation goes on moving to the new place"
+        );
+        assert_eq!(item(jumped, below).1.frame.y, moved.y);
+
+        let still = update(view, 5.0);
+        assert!(still.moving_until < 5.0);
+
+        assert_eq!(loom_view_send(view, text("check"), ptr::null(), 0), LOOM_OK);
+        assert!(!emitted(view));
+        assert_eq!(loom_view_theme(view, &theme(true)), LOOM_OK);
+        let themed = update(view, 6.0);
+        assert!(themed.moving_until < 6.0, "a new theme never animates");
+        assert_eq!(loom_view_send(view, text("check"), ptr::null(), 0), LOOM_OK);
+        assert!(emitted(view));
+        loom_view_free(view);
+    }
+}
