@@ -10,7 +10,9 @@ use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, RowEdit, slot_bit};
 use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
 use crate::library::Environment;
-use crate::limits::{ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, VALUE_NODES};
+use crate::limits::{
+    ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, LONG_LIST_ROWS, VALUE_NODES,
+};
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
@@ -487,6 +489,9 @@ impl View {
                 return Err("a change is outside the list");
             }
             len = (len - removed).checked_add(added).ok_or("a change is outside the list")?;
+        }
+        if len > LONG_LIST_ROWS {
+            return Err("the list would be longer than memory allows");
         }
         if changes.is_empty() {
             return Ok(());

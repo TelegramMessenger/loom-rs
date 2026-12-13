@@ -10,7 +10,7 @@ use std::thread::{self, ThreadId};
 use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Motion, TextSize};
-use loom_page::limits::{COLLECTION_ITEMS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
+use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{LongList, Record, Value, file};
@@ -322,6 +322,9 @@ unsafe fn value(v: &LoomValue, nodes: &mut usize, depth: usize) -> Option<Value>
         }
         LOOM_VALUE_LONG_LIST => {
             let l = unsafe { v.as_.long_list };
+            if l.size > LONG_LIST_ROWS {
+                return None;
+            }
             Value::LongList(Rc::new(LongList { id: l.id, len: l.size, version: 0 }))
         }
         _ => return None,

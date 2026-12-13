@@ -289,6 +289,11 @@ int loom_abi_rows(void) {
     CHECK(loom_view_rows_changed(view, 8, &added, 1) != LOOM_OK);
     LoomRowChange outside = {1002, 0, 1};
     CHECK(loom_view_rows_changed(view, 7, &outside, 1) != LOOM_OK);
+    LoomRowChange endless = {0, 0, (uint64_t)1 << 61};
+    CHECK(loom_view_rows_changed(view, 7, &endless, 1) == LOOM_BAD_CALL);
+    LoomValue too_long = chats;
+    too_long.as.long_list.size = (uint64_t)1 << 61;
+    CHECK(loom_view_set(view, text("chats"), &too_long) == LOOM_BAD_CALL);
     CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
     CHECK(rows.reads == 1 && rows.first == 0 && rows.count == 1);
     size_t added_items = 0;
