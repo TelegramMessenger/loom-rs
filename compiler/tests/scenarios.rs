@@ -140,6 +140,7 @@ fn every_scenario_page_compiles() {
     assert!(count >= 20, "only {count} scenarios");
 }
 
+#[derive(Clone)]
 struct Step {
     line: String,
     verb: String,
@@ -147,6 +148,7 @@ struct Step {
     value: Value,
 }
 
+#[derive(Clone)]
 struct Script {
     page: String,
     prelude: Option<String>,
@@ -731,6 +733,67 @@ fn handlers_run_in_a_small_stack() {
     assert!(count.is_some_and(|c| c > 9), "{count:?}");
 }
 
+fn layout_differences(
+    name: &str,
+    script: &Script,
+    libraries: &Libraries,
+    visible: bool,
+    failures: &mut Vec<String>,
+) -> String {
+    let mut run = Run::load(script, libraries);
+    run.view.set_theme(theme());
+    let mut steps = script.setup.iter().chain(&script.measured).peekable();
+    if let Some(first) = steps.next_if(|s| s.verb == "size") {
+        run.play(first);
+    }
+    let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: true, visible };
+    run.update(START);
+    report.record(&mut run, "load");
+    for step in steps {
+        run.play(step);
+        report.record(&mut run, &step.line);
+    }
+    let document = run.view.document();
+    let long = script.setup.iter().chain(&script.measured).filter(|s| s.verb == "long" || visible && s.verb == "rows");
+    let bound: Vec<String> = document
+        .nodes
+        .iter()
+        .flat_map(|n| &n.props)
+        .filter(|p| p.key.is_slot_target())
+        .filter_map(|p| match &p.value {
+            PropValue::Constant(Value::Int(s)) => Some(format!("state {} = ", document.state[*s as usize].name)),
+            _ => None,
+        })
+        .chain(long.map(|s| format!("state {} = ", s.name)))
+        .collect();
+    let unbound = |l: &&str| !bound.iter().any(|b| l.starts_with(b.as_str()));
+    let answers = fs::read_to_string(root().join(format!("tests/layout/answers/{name}.txt"))).unwrap();
+    let swift = sections(answers.lines().filter(|l| compared(l)).filter(unbound));
+    let engine = sections(report.out.iter().map(String::as_str).filter(unbound));
+    let mut found = String::new();
+    let (mut swift_tree, mut engine_tree): (&[&str], &[&str]) = (&[], &[]);
+    for i in 0..swift.len().max(engine.len()) {
+        let (Some(s), Some(e)) = (swift.get(i), engine.get(i)) else {
+            failures.push(format!("{name}: Swift has {} steps, the engine {}", swift.len(), engine.len()));
+            break;
+        };
+        if s.0 != e.0 {
+            failures.push(format!("{name} {}: the engine has {:?}", s.0.join(" / "), e.0.join(" / ")));
+            continue;
+        }
+        swift_tree = s.1.as_deref().unwrap_or(swift_tree);
+        engine_tree = e.1.as_deref().unwrap_or(engine_tree);
+        let mut parents = Parents(Vec::new());
+        for k in 0..swift_tree.len().max(engine_tree.len()) {
+            let (a, b) = (swift_tree.get(k).copied().unwrap_or(""), engine_tree.get(k).copied().unwrap_or(""));
+            if !parents.close(a, b) {
+                found.push_str(&format!("{}\n- {a}\n+ {b}\n", s.0[0]));
+            }
+        }
+    }
+    found
+}
+
 #[test]
 fn layout_gives_swift_frames() {
     let libraries = libraries();
@@ -738,56 +801,18 @@ fn layout_gives_swift_frames() {
     for path in scenarios("tests/layout") {
         let name = path.file_stem().unwrap().to_str().unwrap().to_string();
         let script = script(&path);
-        let mut run = Run::load(&script, &libraries);
-        run.view.set_theme(theme());
-        let mut steps = script.setup.iter().chain(&script.measured).peekable();
-        if let Some(first) = steps.next_if(|s| s.verb == "size") {
-            run.play(first);
-        }
         let visible = script.setup.iter().chain(&script.measured).any(|s| s.verb == "long");
-        let mut report = Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: true, visible };
-        run.update(START);
-        report.record(&mut run, "load");
-        for step in steps {
-            run.play(step);
-            report.record(&mut run, &step.line);
-        }
-        let document = run.view.document();
-        let long = script.setup.iter().chain(&script.measured).filter(|s| s.verb == "long");
-        let bound: Vec<String> = document
-            .nodes
-            .iter()
-            .flat_map(|n| &n.props)
-            .filter(|p| p.key.is_slot_target())
-            .filter_map(|p| match &p.value {
-                PropValue::Constant(Value::Int(s)) => Some(format!("state {} = ", document.state[*s as usize].name)),
-                _ => None,
-            })
-            .chain(long.map(|s| format!("state {} = ", s.name)))
-            .collect();
-        let unbound = |l: &&str| !bound.iter().any(|b| l.starts_with(b.as_str()));
-        let answers = fs::read_to_string(root().join(format!("tests/layout/answers/{name}.txt"))).unwrap();
-        let swift = sections(answers.lines().filter(|l| compared(l)).filter(unbound));
-        let engine = sections(report.out.iter().map(String::as_str).filter(unbound));
-        let mut found = String::new();
-        let (mut swift_tree, mut engine_tree): (&[&str], &[&str]) = (&[], &[]);
-        for i in 0..swift.len().max(engine.len()) {
-            let (Some(s), Some(e)) = (swift.get(i), engine.get(i)) else {
-                failures.push(format!("{name}: Swift has {} steps, the engine {}", swift.len(), engine.len()));
-                break;
-            };
-            if s.0 != e.0 {
-                failures.push(format!("{name} {}: the engine has {:?}", s.0.join(" / "), e.0.join(" / ")));
-                continue;
-            }
-            swift_tree = s.1.as_deref().unwrap_or(swift_tree);
-            engine_tree = e.1.as_deref().unwrap_or(engine_tree);
-            let mut parents = Parents(Vec::new());
-            for k in 0..swift_tree.len().max(engine_tree.len()) {
-                let (a, b) = (swift_tree.get(k).copied().unwrap_or(""), engine_tree.get(k).copied().unwrap_or(""));
-                if !parents.close(a, b) {
-                    found.push_str(&format!("{}\n- {a}\n+ {b}\n", s.0[0]));
+        let found = layout_differences(&name, &script, &libraries, visible, &mut failures);
+        if visible {
+            let mut state = script.clone();
+            for step in state.setup.iter_mut().chain(&mut state.measured) {
+                if step.verb == "long" {
+                    step.verb = "rows".into();
                 }
+            }
+            let rows = layout_differences(&name, &state, &libraries, true, &mut failures);
+            if rows != found {
+                failures.push(format!("{name}: rows in state differ from Swift's otherwise than the app's:\n{rows}"));
             }
         }
         let path = root().join(format!("tests/layout/differences/{name}.txt"));
@@ -1763,6 +1788,65 @@ ScrollView {
     }
     assert_eq!(last, scroll_extent(&view).max.into());
     assert!(shown_texts(&view).contains(&"row 999".to_string()));
+}
+
+fn rows_of(n: std::ops::Range<i64>) -> Value {
+    Value::list(n.map(|n| row(1, n)).collect())
+}
+
+#[test]
+fn a_list_in_state_builds_the_rows_near_where_it_rests() {
+    let (mut view, reads) = long_view(CHATS);
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, rows_of(0..1000));
+    view.update(START);
+    let texts = shown_texts(&view);
+    assert_eq!((texts.len(), texts[0].as_str(), texts[30].as_str()), (31, "row 0", "row 30"));
+    assert!(reads.borrow().is_empty());
+    assert_eq!(scroll_extent(&view).max, 49400.0);
+    let id = scroll_id(&view);
+    view.scrolled(id, 10000.0, 10000.0);
+    view.update(START + 1.0);
+    let texts = shown_texts(&view);
+    assert!(texts.contains(&"row 200".to_string()) && !texts.contains(&"row 0".to_string()), "{texts:?}");
+    view.set(chats, Value::list((0..1000).rev().map(|n| row(1, n)).collect()));
+    view.update(START + 2.0);
+    let texts = shown_texts(&view);
+    assert!(texts.len() < 80 && texts.contains(&"row 799".to_string()), "{texts:?}");
+    assert!(view.rows_changed(1 << 63, &[(0, 1, 0)]).is_err());
+}
+
+#[test]
+fn scrolling_to_an_id_in_a_row_not_built_lands_on_it() {
+    let source = r#"import scroll
+title "Rows"
+state chats = []
+on find(n) { scroll.to("r\(n)", "top") }
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id {
+            HStack { Text("row \(c.n)").id("r\(c.n)") }.frame(height: 30 + c.n % 3 * 20)
+        }
+    }
+}
+"#;
+    let (mut view, _, _) = long_view_with(source);
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, rows_of(0..1000));
+    view.update(START);
+    while view.next_event().is_some() {}
+    assert!(text_item(&view, "row 700").is_none());
+    view.send("find", &[Value::Int(700)]);
+    view.update(START + 1.0);
+    let mut scrolls = Vec::new();
+    while let Some(e) = view.next_event() {
+        if let Event::Scroll { to, .. } = e {
+            scrolls.push(to);
+        }
+    }
+    let item = text_item(&view, "row 700").expect("row 700 is built");
+    let y = view.layout().unwrap().exact_frame(view.items().parent(item)).y;
+    assert_eq!(scrolls.last().copied(), Some(y));
 }
 
 #[test]

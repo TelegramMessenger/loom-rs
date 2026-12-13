@@ -492,8 +492,39 @@ fn staying(drawing: &Drawing) -> Vec<Entry> {
         .collect()
 }
 
-fn same_frames(kept: &Drawing, kept_layout: &Layout, made: &Drawing, made_layout: &Layout) -> Result<(), String> {
+fn settled_by_history(items: &Items, document: &Document) -> HashSet<u32> {
+    let mut out = HashSet::new();
+    let mut stack = vec![items.root()];
+    while let Some(at) = stack.pop() {
+        stack.extend(items.children(at));
+        if items.lazy(at).is_none() {
+            continue;
+        }
+        let mut top = items.parent(at);
+        while top != u32::MAX && !document.nodes[items.node(top) as usize].kind.is_scroll() {
+            top = items.parent(top);
+        }
+        let mut inside = vec![if top == u32::MAX { items.root() } else { top }];
+        while let Some(i) = inside.pop() {
+            if out.insert(i) {
+                inside.extend(items.children(i));
+            }
+        }
+    }
+    out
+}
+
+fn same_frames(
+    kept: &Drawing,
+    kept_layout: &Layout,
+    made: &Drawing,
+    made_layout: &Layout,
+    history: &HashSet<u32>,
+) -> Result<(), String> {
     for (at, (k, m)) in staying(kept).iter().zip(made.entries()).enumerate() {
+        if history.contains(&k.item) {
+            continue;
+        }
         let (a, b) = (kept_layout.exact_frame(k.item), made_layout.exact_frame(m.item));
         let mut shown = made_layout.frame(m.item);
         shown.y -= kept_layout.lifted(k.item);
@@ -715,7 +746,10 @@ fn kept_drawings_equal_drawings_made_again() {
                 let kept_layout = view.layout().unwrap();
                 drawn += kept.entries().len();
                 if let Err(failure) = same_drawing(kept, &made)
-                    .and_then(|_| same_frames(kept, kept_layout, &made, &made_layout))
+                    .and_then(|_| {
+                        let history = settled_by_history(view.items(), view.document());
+                        same_frames(kept, kept_layout, &made, &made_layout, &history)
+                    })
                     .and_then(|_| replica.apply(kept, kept_layout))
                 {
                     panic!("{}\nafter {}\n{failure}", path.display(), log.join("\n"));
@@ -870,14 +904,19 @@ fn on_screen(view: &View, scroll: u32) -> Vec<(i64, f64, f64)> {
     found
 }
 
-fn check_rows(view: &View, data: &Shared) -> Result<(), String> {
+fn state_rows(rows: &[i64]) -> Value {
+    Value::list(rows.iter().map(|&id| long_row(id)).collect())
+}
+
+fn check_rows(view: &View, data: &Shared, current: u64) -> Result<(), String> {
     let items = view.items();
     let mut stack = vec![items.root()];
     while let Some(at) = stack.pop() {
         stack.extend(items.children(at));
         let Some(list) = items.lazy(at) else { continue };
         let data = data.borrow();
-        let rows = data.get(&list.id).ok_or("a list the app doesn't have")?;
+        let id = if list.id >= 1 << 63 { current } else { list.id };
+        let rows = data.get(&id).ok_or("a list the app doesn't have")?;
         if list.len != rows.len() as u64 {
             return Err(format!("the list is {} long, the app's {}", list.len, rows.len()));
         }
@@ -921,6 +960,15 @@ fn long_lists_follow_the_app() {
             view.resize(size.0, size.1, size.2);
             let slot = view.slot("chats").unwrap();
             let mut list = 1 + round as u64 * 10;
+            let owned = round % 2 == 1;
+            let give = |view: &mut View, data: &Shared, list: u64| {
+                let value = if owned {
+                    state_rows(&data.borrow()[&list])
+                } else {
+                    long_value(list, data.borrow()[&list].len(), 0)
+                };
+                view.set(slot, value);
+            };
             let mut next = 0i64;
             let len = [0, 1, 40, 3000, 20000][random.below(5)];
             data.borrow_mut().insert(
@@ -932,9 +980,9 @@ fn long_lists_follow_the_app() {
                     })
                     .collect(),
             );
-            view.set(slot, long_value(list, len, 0));
+            give(&mut view, &data, list);
             let mut now = 1_750_000_000.0;
-            let mut log = vec![format!("page {p}, {len} rows")];
+            let mut log = vec![format!("page {p}, {len} rows{}", if owned { " in state" } else { "" })];
             let mut replica = Replica::default();
             for step in 0..60 {
                 let mut still = None;
@@ -1001,7 +1049,11 @@ fn long_lists_follow_the_app() {
                         }
                         data.borrow_mut().insert(list, rows);
                         log.push(format!("rows {changes:?}"));
-                        view.rows_changed(list, &changes).map_err(|e| format!("{e}\n{}", log.join("\n"))).unwrap();
+                        if owned {
+                            give(&mut view, &data, list);
+                        } else {
+                            view.rows_changed(list, &changes).map_err(|e| format!("{e}\n{}", log.join("\n"))).unwrap();
+                        }
                     }
                     3..=5 => {
                         if let Some((s, id)) = scroll {
@@ -1042,7 +1094,7 @@ fn long_lists_follow_the_app() {
                                 .collect(),
                         );
                         log.push(format!("list {list} of {len}"));
-                        view.set(slot, long_value(list, len, 0));
+                        give(&mut view, &data, list);
                     }
                     _ => {}
                 }
@@ -1061,7 +1113,7 @@ fn long_lists_follow_the_app() {
                     failure = replica.apply(view.drawing().unwrap(), view.layout().unwrap());
                     while view.next_event().is_some() {}
                 }
-                let failure = failure.and_then(|_| check_rows(&view, &data)).and_then(|_| {
+                let failure = failure.and_then(|_| check_rows(&view, &data, list)).and_then(|_| {
                     let Some((s, _)) = the_scroll(&view) else { return Ok(()) };
                     let layout = view.layout().unwrap();
                     let e = layout.extent(s).unwrap();

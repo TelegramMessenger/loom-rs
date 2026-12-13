@@ -336,7 +336,7 @@ unsafe fn value(v: &LoomValue, nodes: &mut usize, depth: usize) -> Option<Value>
         }
         LOOM_VALUE_LONG_LIST => {
             let l = unsafe { v.as_.long_list };
-            if l.size > LONG_LIST_ROWS {
+            if l.size > LONG_LIST_ROWS || l.id >= 1 << 63 {
                 return None;
             }
             Value::LongList(Rc::new(LongList { id: l.id, len: l.size, version: 0 }))

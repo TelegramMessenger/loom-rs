@@ -8,7 +8,7 @@ use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS,
 use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
-use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, Plans, RowEdit, slot_bit};
+use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Plans, RowEdit, slot_bit};
 use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
 use crate::library::Environment;
 use crate::limits::{
@@ -499,6 +499,9 @@ impl View {
     }
 
     pub fn rows_changed(&mut self, list: u64, changes: &[(u64, u64, u64)]) -> Result<(), &'static str> {
+        if list & OWNED != 0 {
+            return Err("no long list has that id");
+        }
         let known = self.edits.iter().rev().find(|e| e.list == list).map(|e| e.len);
         let mut len = known
             .or_else(|| self.slots.iter().find_map(|v| long_len(v, list)))
@@ -868,13 +871,14 @@ impl View {
             mask |= slot_bit(s as usize);
         }
         self.changed.clear();
-        let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
+        let mut edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
         if !again {
             self.restated = mask != 0 || !edits.is_empty();
         }
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.update(&mut cx, mask, &edits);
+        items.take_edits(&mut edits);
         self.relayout = false;
         let View { drawing, document, items, machine, retheme, pointing, still, .. } = self;
         if let Some(drawing) = drawing {
@@ -962,17 +966,27 @@ impl View {
 
     fn aim(&mut self) {
         self.take_requests();
-        let View { drawing, document, items, machine, requests, .. } = self;
+        let View { drawing, document, items, machine, requests, logic, slots, work, .. } = self;
         let Some(drawing) = drawing else { return };
         let (drawing, _, layout) = &mut **drawing;
         if !requests.is_empty() {
-            let mut env = Env { document, items, drawing, host: machine.host() };
             let mut short = false;
             for (id, aim, animated) in requests.drain(..) {
-                if let Some(scroll) = layout.scroll_to(&env, &id, &aim, animated) {
+                let env = Env { document, items, drawing, host: machine.host() };
+                let mut scroll = layout.scroll_to(&env, &id, &aim, animated);
+                if scroll.is_none()
+                    && let Aim::Edge(edge) = &aim
+                {
+                    let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+                    if let Some((list, row)) = items.find_row(&mut cx, &id) {
+                        scroll = layout.scroll_at(list, &Aim::Row(row, edge.clone()), animated);
+                    }
+                }
+                if let Some(scroll) = scroll {
                     short |= layout.short_of_rows(scroll);
                 }
             }
+            let mut env = Env { document, items, drawing, host: machine.host() };
             if short {
                 layout.again(&mut env);
                 self.settle_rows();
@@ -1129,6 +1143,11 @@ impl View {
                 }
                 self.drawing = Some(Box::new((Drawing::new(), theme, layout)));
                 self.items.defer();
+                if self.items.built_eagerly() {
+                    let View { logic, document, slots, machine, work, items, .. } = self;
+                    let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+                    items.build(&mut cx);
+                }
             }
         }
         if was != reduced && self.clock.started {
@@ -1172,9 +1191,13 @@ impl View {
 
     pub fn build_items(&mut self) -> Items {
         let mut fresh = Items::new();
-        let View { logic, document, slots, machine, work, .. } = self;
+        if self.drawing.is_some() {
+            fresh.defer();
+        }
+        let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         fresh.build(&mut cx);
+        fresh.rows_like(&mut cx, items);
         fresh
     }
 

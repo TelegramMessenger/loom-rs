@@ -71,7 +71,7 @@ struct LoomValue {
             size_t size;
         } record;
         struct {
-            uint64_t id;   // chosen by the app
+            uint64_t id;   // chosen by the app, below 2^63
             uint64_t size; // at most what memory can hold at 8 bytes a row: 2^28 rows on a 32-bit system, 2^60 on a 64-bit one
         } long_list;
     } as;

@@ -1,11 +1,14 @@
 use std::collections::HashMap;
 use std::mem;
+use std::rc::Rc;
 
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
 use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
 
 pub const NO_ITEM: u32 = u32::MAX;
+pub const OWNED: u64 = 1 << 63;
+const SPLICES: usize = 32;
 const NONE: u32 = u32::MAX;
 const KEY_ITEM: u32 = NONE;
 const KEY_FIXED: u32 = NONE - 1;
@@ -25,6 +28,10 @@ const NEAR: u64 = 64;
 const READ_BACK: u64 = 1000;
 
 fn has_sticky(document: &Document, list: &[i32]) -> bool {
+    has_prop(document, list, PropKey::Sticky, false)
+}
+
+fn has_prop(document: &Document, list: &[i32], key: PropKey, deep: bool) -> bool {
     let mut pending: Vec<&[i32]> = Vec::new();
     let mut current = list;
     loop {
@@ -33,7 +40,8 @@ fn has_sticky(document: &Document, list: &[i32]) -> bool {
             match node.kind {
                 NodeKind::Conditional | NodeKind::Group => pending.push(&node.children),
                 NodeKind::ForEach | NodeKind::Bind => {}
-                _ if node.prop(PropKey::Sticky).is_some() => return true,
+                _ if node.prop(key).is_some() => return true,
+                _ if deep => pending.push(&node.children),
                 _ => {}
             }
         }
@@ -54,6 +62,10 @@ fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
 }
 
 fn sticky_row(cx: &mut Cx, list: &[i32], locals: &[Value]) -> bool {
+    row_has(cx, list, locals, PropKey::Sticky, None)
+}
+
+fn row_has(cx: &mut Cx, list: &[i32], locals: &[Value], key: PropKey, id: Option<&str>) -> bool {
     let document = cx.document;
     let mut pending: Vec<&[i32]> = Vec::new();
     let mut current = list;
@@ -73,8 +85,23 @@ fn sticky_row(cx: &mut Cx, list: &[i32], locals: &[Value]) -> bool {
                 }
                 NodeKind::Group => pending.push(&node.children),
                 NodeKind::ForEach | NodeKind::Bind => {}
-                _ if truthy(cx, node.prop(PropKey::Sticky), locals) => return true,
-                _ => {}
+                _ => {
+                    let found = match (id, node.prop(key)) {
+                        (None, prop) => truthy(cx, prop, locals),
+                        (Some(id), Some(PropValue::Constant(v))) => v.as_str() == Some(id),
+                        (Some(id), Some(PropValue::Expr(x))) => cx.eval(*x as u32, locals).as_str() == Some(id),
+                        (Some(id), Some(PropValue::Binding(s))) => {
+                            cx.slots.get(*s as usize).and_then(Value::as_str) == Some(id)
+                        }
+                        _ => false,
+                    };
+                    if found {
+                        return true;
+                    }
+                    if id.is_some() {
+                        pending.push(&node.children);
+                    }
+                }
             }
         }
         match pending.pop() {
@@ -325,6 +352,17 @@ pub struct Items {
     deferring: bool,
     parting: Vec<u32>,
     held: Vec<u32>,
+    owned: Vec<Owned>,
+    edits: Vec<RowEdit>,
+    eager: bool,
+}
+
+#[derive(Default)]
+struct Owned {
+    at: u32,
+    id: u64,
+    rows: Rc<Vec<Value>>,
+    keys: Vec<Value>,
 }
 
 impl Default for Items {
@@ -334,6 +372,52 @@ impl Default for Items {
 }
 
 const READ: u64 = 256;
+
+fn kept(to: &[u32], stays: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut tails: Vec<usize> = Vec::new();
+    let mut prev = vec![usize::MAX; to.len()];
+    for i in (0..to.len()).filter(|&i| stays(i)) {
+        let at = tails.partition_point(|&t| to[t] < to[i]);
+        if at > 0 {
+            prev[i] = tails[at - 1];
+        }
+        if at == tails.len() {
+            tails.push(i);
+        } else {
+            tails[at] = i;
+        }
+    }
+    let mut out = Vec::with_capacity(tails.len());
+    let mut at = tails.last().copied().unwrap_or(usize::MAX);
+    while at != usize::MAX {
+        out.push(at);
+        at = prev[at];
+    }
+    out.reverse();
+    out
+}
+
+fn splices(kept: &[usize], to: &[u32], old: u64, new: u64) -> Vec<(u64, u64, u64)> {
+    let mut changes = Vec::new();
+    let (mut from, mut into) = (0, 0);
+    for &i in kept {
+        let (i, j) = (i as u64, u64::from(to[i]));
+        if i > from || j > into {
+            changes.push((into, i - from, j - into));
+        }
+        (from, into) = (i + 1, j + 1);
+    }
+    if old > from || new > into {
+        changes.push((into, old - from, new - into));
+    }
+    if changes.len() > SPLICES {
+        let first = changes[0].0;
+        let last = changes[changes.len() - 1];
+        let added = last.0 + last.2 - first;
+        changes = vec![(first, added + old - new, added)];
+    }
+    changes
+}
 
 fn items_of(cx: &mut Cx, value: Value) -> Vec<Value> {
     match value {
@@ -378,11 +462,18 @@ impl Items {
             deferring: false,
             parting: Vec::new(),
             held: Vec::new(),
+            owned: Vec::new(),
+            edits: Vec::new(),
+            eager: false,
         }
     }
 
     pub fn defer(&mut self) {
         self.deferring = true;
+    }
+
+    pub fn built_eagerly(&self) -> bool {
+        self.eager
     }
 
     pub fn recycle(&mut self, holds: impl Fn(u32) -> bool) {
@@ -505,6 +596,7 @@ impl Items {
 
     pub fn build(&mut self, cx: &mut Cx) {
         self.clear_changes();
+        self.eager = false;
         if self.root != NO_ITEM {
             self.remove(self.root);
         }
@@ -727,6 +819,7 @@ impl Items {
             }
             if lazy {
                 self.headers.retain(|h| h.0 != i);
+                self.owned.retain(|o| o.at != i);
             }
         }
         self.doomed = doomed;
@@ -765,17 +858,18 @@ impl Items {
                     self.items[i].key = Value::Bool(cond);
                     self.branch(cx, at, cond);
                 }
-                NodeKind::ForEach
-                    if self.lazy_container(cx, at) && matches!(self.shape(cx, at), Value::LongList(_)) =>
-                {
-                    let shape = self.shape(cx, at);
+                NodeKind::ForEach if self.lazy_for(cx, at, &self.shape(cx, at)) => {
+                    match self.shape(cx, at) {
+                        Value::List(rows) => self.own(cx, at, rows),
+                        shape => self.items[i].key = shape,
+                    }
                     self.items[i].lazy = true;
-                    self.items[i].key = shape;
                     self.prefix(cx, at);
                     self.build_rows(cx, at, 0, 1);
                 }
                 NodeKind::ForEach => {
                     let shape = self.shape(cx, at);
+                    self.eager |= !self.deferring && matches!(shape, Value::List(_)) && self.lazy_container(cx, at);
                     let list = items_of(cx, shape);
                     self.prefix(cx, at);
                     for (index, item) in list.into_iter().enumerate() {
@@ -850,6 +944,16 @@ impl Items {
         row
     }
 
+    fn lazy_for(&self, cx: &Cx, at: u32, shape: &Value) -> bool {
+        let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
+        let lazy = match shape {
+            Value::LongList(_) => true,
+            Value::List(_) => !has_prop(cx.document, body, PropKey::Section, false),
+            _ => false,
+        };
+        lazy && (self.deferring || !matches!(shape, Value::List(_))) && self.lazy_container(cx, at)
+    }
+
     fn lazy_container(&self, cx: &Cx, at: u32) -> bool {
         let mut p = self.items[at as usize].parent;
         while p != NO_ITEM {
@@ -863,13 +967,173 @@ impl Items {
         false
     }
 
+    fn read(&self, cx: &mut Cx, list: u64, first: u64, count: u64) -> Vec<Value> {
+        if list & OWNED == 0 {
+            return cx.machine.host().read_rows(list, first, count);
+        }
+        let Some(o) = self.owned.iter().find(|o| o.id == list) else { return Vec::new() };
+        let len = o.rows.len() as u64;
+        let (a, b) = (first.min(len), first.saturating_add(count).min(len));
+        o.rows[a as usize..b as usize].to_vec()
+    }
+
+    fn keys(&mut self, cx: &mut Cx, at: u32, rows: &[Value]) -> Vec<Value> {
+        self.prefix(cx, at);
+        let mut keys = Vec::with_capacity(rows.len());
+        for (j, row) in rows.iter().enumerate() {
+            keys.push(self.row_key(cx, at, row.clone(), j));
+        }
+        keys
+    }
+
+    fn own(&mut self, cx: &mut Cx, at: u32, rows: Rc<Vec<Value>>) {
+        let id = OWNED | self.items[at as usize].id;
+        let keys = self.keys(cx, at, &rows);
+        let len = rows.len() as u64;
+        self.owned.push(Owned { at, id, rows, keys });
+        self.items[at as usize].key = Value::LongList(Rc::new(LongList { id, len, version: 0 }));
+    }
+
+    fn restate(&mut self, cx: &mut Cx, at: u32, rows: Rc<Vec<Value>>) {
+        let (Some(o), Some(list)) = (self.owned.iter().position(|o| o.at == at), self.lazy(at)) else { return };
+        let keys = self.keys(cx, at, &rows);
+        let old = mem::take(&mut self.owned[o]);
+        let mut to = vec![NONE; old.keys.len()];
+        {
+            let mut head: HashMap<&Value, u32> = HashMap::with_capacity(keys.len());
+            let mut next = vec![NONE; keys.len()];
+            for j in (0..keys.len()).rev() {
+                if let Some(h) = head.insert(&keys[j], j as u32) {
+                    next[j] = h;
+                }
+            }
+            for (i, key) in old.keys.iter().enumerate() {
+                if let Some(h) = head.get_mut(key)
+                    && *h != NONE
+                {
+                    to[i] = *h;
+                    *h = next[*h as usize];
+                }
+            }
+        }
+        let stays = |i: usize| to[i] != NONE && same(&old.rows[i], &rows[to[i] as usize]);
+        let changes = splices(&kept(&to, stays), &to, old.keys.len() as u64, keys.len() as u64);
+        if !changes.is_empty() {
+            self.drop_header(at);
+        }
+        let built = mem::take(&mut self.items[at as usize].children);
+        let mut placed: Vec<(u64, u32)> = Vec::with_capacity(built.len());
+        let n = self.buffer.len();
+        let mut lost = false;
+        for row in built {
+            let j = to.get(self.row_index(row) as usize).copied().unwrap_or(NONE);
+            if j == NONE {
+                self.remove(row);
+                lost = true;
+                continue;
+            }
+            let scope = self.items[row as usize].scope as usize;
+            let Items { scopes, buffer, walk, .. } = &mut *self;
+            let own = &mut scopes[scope];
+            let mut moved = own.len() != n || own[..n - 2].iter().zip(&buffer[..n - 2]).any(|(a, b)| !same(a, b));
+            if moved {
+                let tail: Vec<Value> = own[own.len().saturating_sub(2)..].to_vec();
+                own.clear();
+                own.extend_from_slice(&buffer[..n - 2]);
+                own.extend(tail);
+            }
+            if !same(&own[n - 2], &rows[j as usize]) {
+                own[n - 2] = rows[j as usize].clone();
+                moved = true;
+            }
+            if own[n - 1] != Value::Int(i64::from(j)) {
+                own[n - 1] = Value::Int(i64::from(j));
+                moved = true;
+            }
+            walk.push((row, moved));
+            placed.push((u64::from(j), row));
+        }
+        placed.sort_unstable_by_key(|p| p.0);
+        self.items[at as usize].children = placed.into_iter().map(|p| p.1).collect();
+        let len = rows.len() as u64;
+        self.owned[o] = Owned { at, id: old.id, rows, keys };
+        let edited = !changes.is_empty();
+        if edited {
+            self.items[at as usize].key = Value::LongList(Rc::new(LongList { len, version: list.version + 1, ..list }));
+            self.edits.push(RowEdit { list: list.id, changes, len });
+        }
+        if lost || edited {
+            self.flag(at, CHILDREN);
+        }
+    }
+
+    pub fn rows_like(&mut self, cx: &mut Cx, kept: &Items) {
+        let mut stack = vec![(self.root, kept.root)];
+        while let Some((a, b)) = stack.pop() {
+            if a == NO_ITEM || b == NO_ITEM {
+                continue;
+            }
+            if let (Some(mine), Some(theirs)) = (self.lazy(a), kept.lazy(b)) {
+                if mine.id & OWNED != 0 && theirs.id & OWNED != 0 {
+                    if let Some(o) = self.owned.iter_mut().find(|o| o.at == a) {
+                        o.id = theirs.id;
+                    }
+                    self.items[a as usize].key = kept.items[b as usize].key.clone();
+                }
+                for row in mem::take(&mut self.items[a as usize].children) {
+                    self.remove(row);
+                }
+                self.prefix(cx, a);
+                let start = self.fill.len();
+                for &row in &kept.items[b as usize].children {
+                    let index = kept.row_index(row);
+                    self.build_rows(cx, a, index, index + 1);
+                }
+                self.headers.retain(|h| h.0 != a);
+                if let Some(&(_, h)) = kept.headers.iter().find(|h| h.0 == b) {
+                    self.headers.push((a, h));
+                }
+                self.fill[start..].reverse();
+                self.finish(cx);
+            }
+            let (mine, theirs) = (&self.items[a as usize].children, &kept.items[b as usize].children);
+            if mine.len() == theirs.len() {
+                stack.extend(mine.iter().copied().zip(theirs.iter().copied()));
+            }
+        }
+    }
+
+    pub fn find_row(&mut self, cx: &mut Cx, id: &str) -> Option<(u32, u64)> {
+        for o in 0..self.owned.len() {
+            let (at, rows) = (self.owned[o].at, Rc::clone(&self.owned[o].rows));
+            let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
+            if !has_prop(cx.document, body, PropKey::Id, true) {
+                continue;
+            }
+            self.prefix(cx, at);
+            let n = self.buffer.len();
+            for (i, row) in rows.iter().enumerate() {
+                self.buffer[n - 2] = row.clone();
+                self.buffer[n - 1] = Value::Int(i as i64);
+                if row_has(cx, body, &self.buffer, PropKey::Id, Some(id)) {
+                    return Some((at, i as u64));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn take_edits(&mut self, into: &mut Vec<RowEdit>) {
+        into.append(&mut self.edits);
+    }
+
     fn build_rows(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64) {
         let Some(list) = self.lazy(at) else { return };
         let to = to.min(list.len);
         if from >= to {
             return;
         }
-        let mut read = cx.machine.host().read_rows(list.id, from, to - from);
+        let mut read = self.read(cx, list.id, from, to - from);
         read.resize((to - from) as usize, Value::Null);
         for (k, value) in read.into_iter().enumerate() {
             let index = from as usize + k;
@@ -912,7 +1176,7 @@ impl Items {
                 }
                 let b = b.min(a + budget);
                 budget -= b - a;
-                let mut read = cx.machine.host().read_rows(edit.list, a, b - a);
+                let mut read = self.read(cx, edit.list, a, b - a);
                 read.resize((b - a) as usize, Value::Null);
                 for (k, value) in read.into_iter().enumerate() {
                     let index = a + k as u64;
@@ -1001,7 +1265,7 @@ impl Items {
                 .max()
                 .unwrap_or(0)
                 .max(lo);
-            let mut read = cx.machine.host().read_rows(list.id, start, end - start);
+            let mut read = self.read(cx, list.id, start, end - start);
             read.resize((end - start) as usize, Value::Null);
             for (k, value) in read.into_iter().enumerate().rev() {
                 self.buffer[n - 2] = value;
@@ -1105,11 +1369,12 @@ impl Items {
 
     fn reconcile(&mut self, cx: &mut Cx, at: u32) {
         let shape = self.shape(cx, at);
-        let lazy = matches!(shape, Value::LongList(_)) && self.lazy_container(cx, at);
+        let lazy = self.lazy_for(cx, at, &shape);
         if lazy || self.items[at as usize].lazy {
             self.reconcile_lazy(cx, at, shape, lazy);
             return;
         }
+        self.eager |= !self.deferring && matches!(shape, Value::List(_)) && self.lazy_container(cx, at);
         let list = items_of(cx, shape);
         self.reconcile_with(cx, at, list, 0);
     }
@@ -1117,21 +1382,28 @@ impl Items {
     fn reconcile_lazy(&mut self, cx: &mut Cx, at: u32, shape: Value, lazy: bool) {
         let old = self.lazy(at);
         let new = match &shape {
-            Value::LongList(l) if lazy => Some(**l),
+            Value::LongList(l) if lazy => Some(l.id),
+            Value::List(_) if lazy => Some(old.map(|l| l.id).filter(|id| id & OWNED != 0).unwrap_or(OWNED)),
             _ => None,
         };
-        if old.map(|l| l.id) != new.map(|l| l.id) {
+        if old.map(|l| l.id) != new {
             let children = mem::take(&mut self.items[at as usize].children);
             for row in children {
                 self.remove(row);
             }
+            self.owned.retain(|o| o.at != at);
+            self.headers.retain(|h| h.0 != at);
             self.items[at as usize].lazy = lazy;
-            self.items[at as usize].key = if lazy { shape.clone() } else { Value::Null };
+            self.items[at as usize].key = Value::Null;
             self.flag(at, CHILDREN);
             if !lazy {
                 let list = items_of(cx, shape);
                 self.reconcile_with(cx, at, list, 0);
                 return;
+            }
+            match shape {
+                Value::List(rows) => self.own(cx, at, rows),
+                shape => self.items[at as usize].key = shape,
             }
             self.prefix(cx, at);
             let start = self.fill.len();
@@ -1140,7 +1412,12 @@ impl Items {
             self.finish(cx);
             return;
         }
-        let (Some(old), Some(new)) = (old, new) else { return };
+        if let Value::List(rows) = shape {
+            self.restate(cx, at, rows);
+            return;
+        }
+        let (Some(old), Value::LongList(new)) = (old, shape.clone()) else { return };
+        let new = *new;
         if old != new {
             self.items[at as usize].key = shape;
         }
@@ -1167,7 +1444,7 @@ impl Items {
         let rows = &self.items[at as usize].children;
         let first = rows.first().map_or(0, |&r| self.row_index(r)).min(new.len.saturating_sub(1));
         let last = rows.last().map_or(0, |&r| self.row_index(r) + 1).min(new.len).max(first + 1).min(new.len);
-        let mut list = cx.machine.host().read_rows(new.id, first, last - first);
+        let mut list = self.read(cx, new.id, first, last - first);
         list.resize((last - first) as usize, Value::Null);
         self.flag(at, CHILDREN);
         self.reconcile_with(cx, at, list, first as usize);

@@ -719,6 +719,7 @@ pub struct Layout {
     bounced: Vec<(u32, i64)>,
     regions: Vec<Region>,
     measured: Vec<(u32, u64, f64)>,
+    region_rows: Vec<u64>,
     windows: Vec<Window>,
     inserted: Vec<(u32, u64, u64)>,
     remark: Vec<u32>,
@@ -761,6 +762,7 @@ impl Default for Layout {
             bounced: Vec::new(),
             regions: Vec::new(),
             measured: Vec::new(),
+            region_rows: Vec::new(),
             windows: Vec::new(),
             inserted: Vec::new(),
             remark: Vec::new(),
@@ -2776,7 +2778,7 @@ impl Layout {
 
     fn follow_regions(&mut self, env: &mut Env) {
         let measured = mem::take(&mut self.measured);
-        let mut rows = Vec::new();
+        let mut rows = mem::take(&mut self.region_rows);
         for r in 0..self.regions.len() {
             let region = &self.regions[r];
             if region.free {
@@ -2885,6 +2887,7 @@ impl Layout {
             }
         }
         self.measured = measured;
+        self.region_rows = rows;
     }
 
     fn row_gap(&self, host: u32) -> f64 {
@@ -3179,6 +3182,13 @@ impl Layout {
 
     pub fn scroll_to(&mut self, env: &Env, id: &str, aim: &Aim, animated: bool) -> Option<u32> {
         let e = self.find(env, id)?;
+        self.scroll_at(e, aim, animated)
+    }
+
+    pub fn scroll_at(&mut self, e: u32, aim: &Aim, animated: bool) -> Option<u32> {
+        if e as usize >= self.nodes.len() {
+            return None;
+        }
         let kind = self.nodes[e as usize].kind;
         let scroll = if kind.is_scroll() { e } else { self.owner(e) };
         if scroll == NONE {
