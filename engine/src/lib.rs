@@ -168,7 +168,8 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
         if theme.colors.is_null() {
             return None;
         }
-        for c in unsafe { core::slice::from_raw_parts(theme.colors, theme.color_count) } {
+        for i in 0..theme.color_count {
+            let c = unsafe { theme.colors.add(i).read_unaligned() };
             let name = core::str::from_utf8(unsafe { bytes(c.name) }?).ok()?;
             out.colors.insert(name.into(), c.color);
         }
@@ -177,7 +178,8 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
         if theme.fonts.is_null() {
             return None;
         }
-        for f in unsafe { core::slice::from_raw_parts(theme.fonts, theme.font_count) } {
+        for i in 0..theme.font_count {
+            let f = unsafe { theme.fonts.add(i).read_unaligned() };
             let name = core::str::from_utf8(unsafe { bytes(f.name) }?).ok()?;
             let family = core::str::from_utf8(unsafe { bytes(f.font.family) }?).ok()?;
             let size = if f.font.size.is_finite() && f.font.size > 0.0 { f.font.size } else { return None };
@@ -194,7 +196,7 @@ pub unsafe extern "C" fn loom_view_theme(view: *mut LoomView, theme: *const Loom
     if theme.is_null() {
         return fail("no theme");
     }
-    let Some(theme) = (unsafe { self::theme(&*theme) }) else {
+    let Some(theme) = (unsafe { self::theme(&theme.read_unaligned()) }) else {
         return fail("a color or a font of the theme isn't valid");
     };
     if !theme.colors.contains_key("text") {

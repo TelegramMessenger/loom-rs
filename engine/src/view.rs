@@ -261,11 +261,10 @@ unsafe fn value(v: &LoomValue, nodes: &mut usize, depth: usize) -> Option<Value>
             if depth >= VALUE_DEPTH || items.size > COLLECTION_ITEMS || (items.size > 0 && items.data.is_null()) {
                 return None;
             }
-            let items =
-                if items.size == 0 { &[] } else { unsafe { core::slice::from_raw_parts(items.data, items.size) } };
-            let mut out = Vec::with_capacity(items.len());
-            for item in items {
-                out.push(unsafe { value(item, nodes, depth + 1) }?);
+            let mut out = Vec::with_capacity(items.size);
+            for i in 0..items.size {
+                let item = unsafe { items.data.add(i).read_unaligned() };
+                out.push(unsafe { value(&item, nodes, depth + 1) }?);
             }
             Value::list(out)
         }
@@ -274,10 +273,9 @@ unsafe fn value(v: &LoomValue, nodes: &mut usize, depth: usize) -> Option<Value>
             if depth >= VALUE_DEPTH || fields.size > COLLECTION_ITEMS || (fields.size > 0 && fields.data.is_null()) {
                 return None;
             }
-            let fields =
-                if fields.size == 0 { &[] } else { unsafe { core::slice::from_raw_parts(fields.data, fields.size) } };
-            let mut out = Vec::with_capacity(fields.len());
-            for field in fields {
+            let mut out = Vec::with_capacity(fields.size);
+            for i in 0..fields.size {
+                let field = unsafe { fields.data.add(i).read_unaligned() };
                 let name: Rc<str> = Rc::from(unsafe { text(field.name) }?);
                 out.push((name, unsafe { value(&field.value, nodes, depth + 1) }?));
             }
@@ -292,7 +290,7 @@ pub unsafe fn from_app(v: *const LoomValue) -> Option<Value> {
         return Some(Value::Null);
     }
     let mut nodes = VALUE_NODES;
-    unsafe { value(&*v, &mut nodes, 0) }
+    unsafe { value(&v.read_unaligned(), &mut nodes, 0) }
 }
 
 pub unsafe fn arguments(values: *const LoomValue, count: usize) -> Option<Vec<Value>> {
@@ -303,8 +301,7 @@ pub unsafe fn arguments(values: *const LoomValue, count: usize) -> Option<Vec<Va
         return None;
     }
     let mut nodes = VALUE_NODES;
-    let values = unsafe { core::slice::from_raw_parts(values, count) };
-    values.iter().map(|v| unsafe { value(v, &mut nodes, 1) }).collect()
+    (0..count).map(|i| unsafe { value(&values.add(i).read_unaligned(), &mut nodes, 1) }).collect()
 }
 
 fn empty_update() -> LoomUpdate {
