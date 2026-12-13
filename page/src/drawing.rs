@@ -162,7 +162,7 @@ impl Default for Style {
             matrix: None,
             background: 0,
             gradient: None,
-            material: "".into(),
+            material: empty(),
             border: None,
             shadow: None,
             corners: [0.0; 4],
@@ -422,9 +422,24 @@ impl<'a> Props<'a> {
         match self.get(key) {
             Some(Value::String(s)) => s.clone(),
             Some(v) => v.text().into(),
-            None => "".into(),
+            None => empty(),
         }
     }
+}
+
+const FONT_KEYS: [PropKey; 7] = [
+    PropKey::Font,
+    PropKey::FontSize,
+    PropKey::FontWeight,
+    PropKey::Monospaced,
+    PropKey::LineHeight,
+    PropKey::LineHeightPoints,
+    PropKey::FontDesign,
+];
+
+pub fn empty() -> Rc<str> {
+    thread_local! { static EMPTY: Rc<str> = Rc::from(""); }
+    EMPTY.with(Rc::clone)
 }
 
 fn field<'a>(record: &'a Record, keys: &[&str]) -> Option<&'a Value> {
@@ -684,9 +699,8 @@ impl Describer<'_> {
         (!swipe.leading.is_empty() || !swipe.trailing.is_empty()).then_some(swipe)
     }
 
-    fn runs(&self) -> Vec<Run> {
+    fn runs(&self, base: Font) -> Vec<Run> {
         let p = &self.props;
-        let (base, _) = self.font();
         let color = self.foreground().unwrap_or_else(|| self.token("text"));
         let link = self.theme.token("link").or_else(|| self.theme.token("accent")).unwrap_or(0);
         let mut flags = 0;
@@ -698,12 +712,12 @@ impl Describer<'_> {
         }
         let plain = |text: Rc<str>| Run {
             text,
-            image: "".into(),
+            image: empty(),
             image_size: (0.0, 0.0),
             font: base.clone(),
             color,
             flags,
-            link: "".into(),
+            link: empty(),
         };
         match p.get(PropKey::Spans).and_then(Value::as_list) {
             Some(spans) => spans.iter().filter_map(Value::as_record).map(|r| self.span(r, &plain, link)).collect(),
@@ -715,7 +729,7 @@ impl Describer<'_> {
         let text = match r.get("text") {
             Some(Value::String(s)) => s.clone(),
             Some(v) => v.text().into(),
-            None => "".into(),
+            None => empty(),
         };
         let mut run = plain(text);
         let on = |k: &str| r.get(k).is_some_and(Value::is_truthy);
@@ -760,7 +774,7 @@ impl Describer<'_> {
 
     fn text(&self) -> Text {
         let p = &self.props;
-        let (_, line_height) = self.font();
+        let (base, line_height) = self.font();
         let truncation = match p.text(PropKey::Truncation) {
             Some("middle") => Truncation::Middle,
             Some("head" | "start") => Truncation::Start,
@@ -772,7 +786,7 @@ impl Describer<'_> {
         }
         Text {
             layout: 0,
-            runs: self.runs(),
+            runs: self.runs(base),
             align: match p.text(PropKey::TextAlign) {
                 Some("center") => Align::Center,
                 Some("trailing" | "end") => Align::End,
@@ -875,7 +889,7 @@ impl Describer<'_> {
         let text = match p.get(PropKey::Binding).or_else(|| p.get(PropKey::Text)) {
             Some(Value::String(s)) => s.clone(),
             Some(v) => v.text().into(),
-            None => "".into(),
+            None => empty(),
         };
         let (font, _) = self.font();
         Field {
@@ -899,7 +913,7 @@ impl Describer<'_> {
             return root.then(|| Look {
                 kind: Kind::Group,
                 flags: 0,
-                name: "".into(),
+                name: empty(),
                 style: None,
                 content: Content::None,
                 swipe: None,
@@ -943,7 +957,7 @@ impl Describer<'_> {
                     let side = |name: &str| r.get(name).and_then(Value::as_finite_double).unwrap_or(0.0);
                     (side("top"), side("bottom"))
                 });
-                (Kind::Scroll, Content::Scroll(Scroll { flags, bar, look: "".into() }))
+                (Kind::Scroll, Content::Scroll(Scroll { flags, bar, look: empty() }))
             }
             NodeKind::Vstack
             | NodeKind::Hstack
@@ -1177,9 +1191,10 @@ impl Drawing {
             } else {
                 let props = Props::of(document, items, i);
                 let mut font = FontSpec::default();
-                for (key, value) in PropKey::ALL.iter().zip(props.values.iter()) {
-                    if let Some(v) = value {
-                        font.take(*key, v);
+                debug_assert!(FONT_KEYS.is_sorted_by_key(|&k| k as usize));
+                for key in FONT_KEYS {
+                    if let Some(v) = props.values[key as usize] {
+                        font.take(key, v);
                     }
                 }
                 let node = &document.nodes[items.node(i) as usize];
@@ -1226,7 +1241,8 @@ impl Drawing {
                                 self.layouts
                             };
                         }
-                        if old.kind != new.kind || old.content != new.content {
+                        let same_content = old.content == new.content;
+                        if old.kind != new.kind || !same_content {
                             slot.version += 1;
                         }
                         if old.kind != new.kind {
@@ -1236,17 +1252,12 @@ impl Drawing {
                             if old.style != new.style {
                                 slot.pending |= CHANGE_STYLE;
                             }
-                            if old.content != new.content
-                                || old.flags != new.flags
-                                || old.name != new.name
-                                || old.swipe != new.swipe
+                            if !same_content || old.flags != new.flags || old.name != new.name || old.swipe != new.swipe
                             {
                                 slot.pending |= CHANGE_CONTENT;
                             }
                         }
-                        if *old != new {
-                            *old = new;
-                        }
+                        *old = new;
                     }
                     (old, new) => {
                         *structure |= old.is_some() != new.is_some();
