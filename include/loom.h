@@ -741,7 +741,10 @@ typedef uint32_t LoomPointerKind;
 enum { LOOM_POINTER_MOUSE, LOOM_POINTER_TOUCH, LOOM_POINTER_PEN };
 
 typedef uint32_t LoomButton;
-enum { LOOM_BUTTON_LEFT, LOOM_BUTTON_RIGHT, LOOM_BUTTON_MIDDLE };
+enum { LOOM_BUTTON_LEFT, LOOM_BUTTON_RIGHT, LOOM_BUTTON_MIDDLE }; // a Control-click on a Mac is the right button
+
+typedef uint32_t LoomPhase;
+enum { LOOM_PHASE_NONE, LOOM_PHASE_BEGAN, LOOM_PHASE_CHANGED, LOOM_PHASE_ENDED, LOOM_PHASE_CANCELLED };
 
 typedef struct LoomPointer {
     LoomPointerAction action;
@@ -751,7 +754,10 @@ typedef struct LoomPointer {
     LoomModifiers modifiers;
     uint32_t clicks; // 2 for a double click
     LoomPoint position;
-    LoomPoint wheel; // how far it would scroll
+    LoomPoint wheel; // how far it would scroll: in points when `precise`, else in lines
+    LoomPhase phase; // of a wheel on a touchpad; none for a mouse wheel
+    bool momentum; // the wheel coasting on after the fingers left
+    bool precise; // a touchpad
     double time;
 } LoomPointer;
 
@@ -765,7 +771,7 @@ enum {
 
 typedef struct LoomPointerResult {
     LoomPointerFlags flags;
-    LoomId item; // the topmost under it
+    LoomId item; // a control or field the app draws, when it takes the pointer, else the topmost item under it
     LoomId scroll; // what the wheel, or a finger, should scroll
 } LoomPointerResult;
 

@@ -305,3 +305,77 @@ int loom_abi_rows(void) {
     loom_view_free(view);
     return 0;
 }
+
+static const char* const POINTER =
+    "title \"Pointer\"\n"
+    "VStack {\n"
+    "    Rect().frame(width: 100, height: 40).id(\"button\").cursor(\"pointingHand\").tooltip(\"Tap\")\n"
+    "        .onTap { emit(\"tapped\", x) }\n"
+    "}\n";
+
+int loom_abi_pointer(void) {
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    const LoomUpdate* update = NULL;
+    int woken = 0;
+    LoomApp app;
+    memset(&app, 0, sizeof app);
+    app.context = &woken;
+    app.wake = wake;
+    app.measure_text = measure_text;
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u}};
+    LoomTheme theme;
+    memset(&theme, 0, sizeof theme);
+    theme.colors = colors;
+    theme.color_count = 1;
+
+    CHECK(loom_page_compile(text(POINTER), text(""), &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
+    loom_page_free(page);
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    LoomId button = loom_view_find(view, text("button"));
+    CHECK(button != 0 && loom_view_find(view, text("nothing")) == 0);
+    LoomPoint corners[4];
+    CHECK(loom_view_corners(view, 1750000000.0, button, corners));
+    CHECK(corners[2].x - corners[0].x == 100 && corners[2].y - corners[0].y == 40);
+    CHECK(!loom_view_corners(view, 1750000000.0, button + 1000, corners));
+    LoomPoint middle = {(corners[0].x + corners[2].x) / 2, (corners[0].y + corners[2].y) / 2};
+    CHECK(loom_view_at(view, 1750000000.0, middle) == button);
+    LoomPoint outside = {corners[2].x + 5, corners[2].y + 5};
+    CHECK(loom_view_at(view, 1750000000.0, outside) != button);
+
+    LoomPointer pointer;
+    memset(&pointer, 0, sizeof pointer);
+    pointer.action = LOOM_POINTER_MOVE;
+    pointer.position = middle;
+    pointer.time = 1750000000.0;
+    LoomPointerResult result;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == button);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(update->cursor == LOOM_CURSOR_HAND && update->tooltip_item == button && same(update->tooltip, "Tap"));
+    pointer.action = LOOM_POINTER_DOWN;
+    pointer.clicks = 1;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && (result.flags & LOOM_POINTER_USED));
+    pointer.action = LOOM_POINTER_UP;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && (result.flags & LOOM_POINTER_USED));
+    const LoomEvent* event = loom_view_next_event(view);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_NAMED && same(event->name, "tapped"));
+    CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_INT && event->arguments[0].as.integer == 50);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    pointer.action = LOOM_POINTER_LEAVE;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == 0);
+    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(update->cursor == LOOM_CURSOR_ARROW && update->tooltip_item == 0 && update->tooltip.size == 0);
+
+    pointer.position.x = NAN;
+    CHECK(loom_view_pointer(view, &pointer, &result) != LOOM_OK);
+    pointer.position.x = 0;
+    pointer.action = 99;
+    CHECK(loom_view_pointer(view, &pointer, &result) != LOOM_OK);
+    CHECK(loom_view_pointer(view, NULL, &result) != LOOM_OK);
+    CHECK(loom_view_pointer(view, &pointer, NULL) != LOOM_OK);
+    loom_view_free(view);
+    return 0;
+}

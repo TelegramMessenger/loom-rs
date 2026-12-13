@@ -1,0 +1,875 @@
+use std::rc::Rc;
+
+use crate::document::{Document, PropKey, PropValue};
+use crate::drawing::{Content, Drawing, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES, Style};
+use crate::items::Items;
+use crate::layout::{Layout, number};
+use crate::value::Value;
+
+pub const MOVE: u32 = 0;
+pub const DOWN: u32 = 1;
+pub const UP: u32 = 2;
+pub const WHEEL: u32 = 3;
+pub const LEAVE: u32 = 4;
+pub const CANCEL: u32 = 5;
+
+pub const MOUSE: u32 = 0;
+pub const TOUCH: u32 = 1;
+
+pub const LEFT: u32 = 0;
+pub const RIGHT: u32 = 1;
+
+pub const SHIFT: u32 = 1;
+pub const CONTROL: u32 = 2;
+pub const ALT: u32 = 4;
+pub const COMMAND: u32 = 8;
+
+pub const PHASE_NONE: u32 = 0;
+pub const PHASE_BEGAN: u32 = 1;
+pub const PHASE_CHANGED: u32 = 2;
+pub const PHASE_ENDED: u32 = 3;
+pub const PHASE_CANCELLED: u32 = 4;
+
+pub const USED: u32 = 1;
+pub const KEEPS: u32 = 2;
+pub const KEEPS_ACROSS: u32 = 4;
+pub const KEEPS_DOWN: u32 = 8;
+
+pub const CURSOR_ARROW: u32 = 0;
+pub const CURSOR_HAND: u32 = 1;
+pub const CURSOR_TEXT: u32 = 2;
+pub const CURSOR_RESIZE_X: u32 = 3;
+pub const CURSOR_RESIZE_Y: u32 = 4;
+
+pub const LONG_PRESS: f64 = 0.35;
+pub const LONG_PRESS_SLOP: f64 = 2.0;
+pub const DRAG_START: f64 = 3.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pointer {
+    pub action: u32,
+    pub kind: u32,
+    pub id: u32,
+    pub button: u32,
+    pub modifiers: u32,
+    pub clicks: u32,
+    pub x: f64,
+    pub y: f64,
+    pub dx: f64,
+    pub dy: f64,
+    pub phase: u32,
+    pub momentum: bool,
+    pub precise: bool,
+    pub time: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PointerResult {
+    pub flags: u32,
+    pub item: u64,
+    pub scroll: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    pub entry: u32,
+    pub item: u32,
+    pub id: u64,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub item: u32,
+    pub id: u64,
+}
+
+pub struct Run {
+    pub action: u32,
+    pub item: u32,
+    pub args: Vec<Value>,
+    pub scope: Option<Vec<Value>>,
+}
+
+pub struct Scene<'a> {
+    pub document: &'a Document,
+    pub items: &'a Items,
+    pub drawing: &'a Drawing,
+    pub layout: &'a Layout,
+}
+
+#[derive(Clone, Copy)]
+struct Track {
+    id: u64,
+    across: bool,
+    at: f64,
+    before: f64,
+}
+
+struct Step {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    style: Option<Style>,
+    scrolled: (f64, f64),
+}
+
+#[derive(Default)]
+pub struct Finder {
+    scratch: Vec<u32>,
+    tracks: Vec<Track>,
+}
+
+impl Finder {
+    pub fn hits(&mut self, scene: &Scene, x: f64, y: f64, out: &mut Vec<Hit>) {
+        out.clear();
+        self.scratch.clear();
+        self.tracks.clear();
+        if x.is_finite() && y.is_finite() && !scene.drawing.entries().is_empty() {
+            self.visit(scene, 0, x, y, out);
+        }
+    }
+
+    pub fn place(&mut self, scene: &Scene, target: u32) -> Option<[(f64, f64); 4]> {
+        let entries = scene.drawing.entries();
+        let mut chain = Vec::new();
+        let mut at = target;
+        while at != u32::MAX {
+            chain.push(at);
+            at = entries.get(at as usize)?.parent;
+        }
+        self.tracks.clear();
+        let mut steps: Vec<Step> = Vec::with_capacity(chain.len());
+        for &e in chain.iter().rev() {
+            let entry = &entries[e as usize];
+            let (x, y, w, h) = self.frame(scene, e);
+            let look = scene.drawing.look(entry);
+            let mut scrolled = (0.0, 0.0);
+            for t in &mut self.tracks {
+                t.before += if t.across { x } else { y };
+            }
+            if let Content::Scroll(s) = &look.content {
+                let across = s.flags & SCROLL_ACROSS != 0;
+                let at = scene.layout.position(entry.item).unwrap_or(0.0);
+                scrolled = if across { (at, 0.0) } else { (0.0, at) };
+                self.tracks.push(Track { id: entry.id, across, at, before: 0.0 });
+            }
+            steps.push(Step { x, y, w, h, style: look.style.as_deref().cloned(), scrolled });
+        }
+        let last = steps.last()?;
+        let mut corners = [(0.0, 0.0), (last.w, 0.0), (last.w, last.h), (0.0, last.h)];
+        for k in (0..steps.len()).rev() {
+            let s = &steps[k];
+            for c in &mut corners {
+                let (x, y) = forward(s.style.as_ref(), c.0, c.1, s.w, s.h);
+                *c = (x + s.x, y + s.y);
+            }
+            if k > 0 {
+                let (sx, sy) = steps[k - 1].scrolled;
+                for c in &mut corners {
+                    *c = (c.0 - sx, c.1 - sy);
+                }
+            }
+        }
+        Some(corners)
+    }
+
+    fn frame(&self, scene: &Scene, e: u32) -> (f64, f64, f64, f64) {
+        let entry = &scene.drawing.entries()[e as usize];
+        let f = scene.layout.frame(entry.item);
+        let (mut fx, mut fy) = (f.x, f.y);
+        if let Some(st) = scene.layout.sticky(entry.item)
+            && let Some(t) = self.tracks.iter().rev().find(|t| t.id == st.scroll)
+        {
+            let edge = t.at - t.before + st.inset;
+            if t.across {
+                fx = fx.max(edge).min(st.limit);
+            } else {
+                fy = fy.max(edge).min(st.limit);
+            }
+        }
+        (fx, fy, f.width, f.height)
+    }
+
+    fn visit(&mut self, scene: &Scene, e: u32, px: f64, py: f64, out: &mut Vec<Hit>) {
+        let entries = scene.drawing.entries();
+        let entry = entries[e as usize];
+        let (fx, fy, w, h) = self.frame(scene, e);
+        let look = scene.drawing.look(&entry);
+        let Some((lx, ly)) = inverse(look.style.as_deref(), px - fx, py - fy, w, h) else { return };
+        if !(lx >= 0.0 && ly >= 0.0 && lx <= w && ly <= h) {
+            return;
+        }
+        let (mut cx, mut cy) = (lx, ly);
+        for t in &mut self.tracks {
+            t.before += if t.across { fx } else { fy };
+        }
+        let mark = self.tracks.len();
+        if let Content::Scroll(s) = &look.content {
+            let across = s.flags & SCROLL_ACROSS != 0;
+            let at = scene.layout.position(entry.item).unwrap_or(0.0);
+            if across {
+                cx += at;
+            } else {
+                cy += at;
+            }
+            self.tracks.push(Track { id: entry.id, across, at, before: 0.0 });
+        }
+        let start = self.scratch.len();
+        let mut c = e + 1;
+        while c < entry.end {
+            self.scratch.push(c);
+            c = entries[c as usize].end;
+        }
+        let end = self.scratch.len();
+        for k in (start..end).rev() {
+            let child = self.scratch[k];
+            self.visit(scene, child, cx, cy, out);
+        }
+        self.scratch.truncate(start);
+        self.tracks.truncate(mark);
+        for t in &mut self.tracks {
+            t.before -= if t.across { fx } else { fy };
+        }
+        out.push(Hit { entry: e, item: entry.item, id: entry.id, x: lx, y: ly });
+    }
+}
+
+fn linear(style: &Style) -> [f64; 4] {
+    let mut m = [1.0, 0.0, 0.0, 1.0];
+    if let Some(t) = &style.matrix {
+        m = [t[0], t[1], t[4], t[5]];
+    }
+    let (sin, cos) = style.rotation.to_radians().sin_cos();
+    let r = [cos, sin, -sin, cos];
+    m = [m[0] * r[0] + m[1] * r[2], m[0] * r[1] + m[1] * r[3], m[2] * r[0] + m[3] * r[2], m[2] * r[1] + m[3] * r[3]];
+    let (sx, sy) = (style.scale.0 * style.grow.0, style.scale.1 * style.grow.1);
+    [m[0] * sx, m[1] * sy, m[2] * sx, m[3] * sy]
+}
+
+fn moved(style: &Style) -> (f64, f64) {
+    let (mx, my) = style.matrix.map_or((0.0, 0.0), |t| (t[12], t[13]));
+    let (sin, cos) = style.rotation.to_radians().sin_cos();
+    let (rx, ry) = (mx * cos - my * sin, mx * sin + my * cos);
+    let (sx, sy) = (style.scale.0 * style.grow.0, style.scale.1 * style.grow.1);
+    (rx * sx + style.offset.0 + style.shift.0, ry * sy + style.offset.1 + style.shift.1)
+}
+
+pub fn forward(style: Option<&Style>, x: f64, y: f64, w: f64, h: f64) -> (f64, f64) {
+    let Some(style) = style else { return (x, y) };
+    let (ax, ay) = (style.anchor.0 * w, style.anchor.1 * h);
+    let m = linear(style);
+    let (vx, vy) = (x - ax, y - ay);
+    let (tx, ty) = moved(style);
+    (ax + vx * m[0] + vy * m[2] + tx, ay + vx * m[1] + vy * m[3] + ty)
+}
+
+pub fn inverse(style: Option<&Style>, x: f64, y: f64, w: f64, h: f64) -> Option<(f64, f64)> {
+    let Some(style) = style else { return Some((x, y)) };
+    let (ax, ay) = (style.anchor.0 * w, style.anchor.1 * h);
+    let m = linear(style);
+    let det = m[0] * m[3] - m[1] * m[2];
+    if det.abs() < 1e-12 || !det.is_finite() {
+        return None;
+    }
+    let (tx, ty) = moved(style);
+    let (ux, uy) = (x - ax - tx, y - ay - ty);
+    let vx = (ux * m[3] - uy * m[2]) / det;
+    let vy = (uy * m[0] - ux * m[1]) / det;
+    Some((ax + vx, ay + vy))
+}
+
+fn action(scene: &Scene, item: u32, key: PropKey) -> Option<u32> {
+    let node = &scene.document.nodes[scene.items.node(item) as usize];
+    match node.prop(key) {
+        Some(PropValue::Action(a)) => Some(*a as u32),
+        _ => None,
+    }
+}
+
+fn flag(scene: &Scene, item: u32, key: PropKey) -> bool {
+    scene.items.value_of(scene.document, item, key).is_some_and(|v| v.is_truthy())
+}
+
+fn disabled(scene: &Scene, item: u32) -> bool {
+    scene.drawing.look_of(item).is_some_and(|l| l.flags & IS_DISABLED != 0)
+}
+
+fn kind(scene: &Scene, item: u32) -> Option<Kind> {
+    scene.drawing.look_of(item).map(|l| l.kind)
+}
+
+fn live(scene: &Scene, t: Target) -> bool {
+    (t.item as usize) < scene.items.len() && scene.items.id(t.item) == t.id && scene.drawing.look_of(t.item).is_some()
+}
+
+fn interactive(scene: &Scene, item: u32) -> bool {
+    matches!(kind(scene, item), Some(Kind::Control | Kind::Field))
+        || (!disabled(scene, item)
+            && (action(scene, item, PropKey::OnTap).is_some() || action(scene, item, PropKey::OnLongPress).is_some()))
+}
+
+fn handles(scene: &Scene, item: u32, key: PropKey) -> bool {
+    !disabled(scene, item) && action(scene, item, key).is_some()
+}
+
+fn cursor_named(name: &str) -> u32 {
+    match name {
+        "pointingHand" | "pointer" => CURSOR_HAND,
+        "iBeam" | "text" | "iBeamVertical" => CURSOR_TEXT,
+        "resizeLeftRight" | "resizeLeft" | "resizeRight" => CURSOR_RESIZE_X,
+        "resizeUpDown" | "resizeUp" | "resizeDown" => CURSOR_RESIZE_Y,
+        _ => CURSOR_ARROW,
+    }
+}
+
+fn modifier_names(modifiers: u32) -> Value {
+    let mut names = Vec::new();
+    for (bit, name) in [(SHIFT, "shift"), (CONTROL, "ctrl"), (ALT, "option"), (COMMAND, "cmd")] {
+        if modifiers & bit != 0 {
+            names.push(Value::String(name.into()));
+        }
+    }
+    Value::list(names)
+}
+
+fn point(scene: &Scene, key: PropKey, hit: Hit, x: f64, y: f64) -> Vec<Value> {
+    if !flag(scene, hit.item, key) {
+        return Vec::new();
+    }
+    vec![number(hit.x), number(hit.y), number(x), number(y)]
+}
+
+fn phase_name(phase: u32) -> &'static str {
+    match phase {
+        PHASE_BEGAN => "began",
+        PHASE_CHANGED => "changed",
+        PHASE_ENDED => "ended",
+        PHASE_CANCELLED => "cancelled",
+        _ => "",
+    }
+}
+
+struct Press {
+    pointer: u32,
+    x: f64,
+    y: f64,
+    tap: Option<Target>,
+    inside: bool,
+    drag: Option<(Target, f64, f64)>,
+    dragging: bool,
+    press: Option<(Target, f64, f64)>,
+    long: Option<(Target, f64)>,
+    held: bool,
+    opened: bool,
+}
+
+#[derive(Default)]
+pub struct Pointing {
+    finder: Finder,
+    hits: Vec<Hit>,
+    at: Option<(f64, f64)>,
+    press: Option<Press>,
+    hovered: Vec<(Target, u32, Vec<Value>)>,
+    lit: Option<Target>,
+    pressed: Option<Target>,
+    wheel: Option<Target>,
+    coasting: bool,
+    restyled: Vec<Target>,
+    cursor: u32,
+    tooltip: Option<(u64, Rc<str>)>,
+}
+
+impl Pointing {
+    pub fn next(&self) -> f64 {
+        match &self.press {
+            Some(Press { long: Some((_, due)), held: false, .. }) => *due,
+            _ => f64::INFINITY,
+        }
+    }
+
+    pub fn cursor(&self) -> u32 {
+        self.cursor
+    }
+
+    pub fn tooltip(&self) -> Option<&(u64, Rc<str>)> {
+        self.tooltip.as_ref()
+    }
+
+    pub fn lit(&self) -> Option<Target> {
+        self.lit
+    }
+
+    pub fn pressed(&self) -> Option<Target> {
+        self.pressed
+    }
+
+    pub fn restyled(&mut self) -> Vec<Target> {
+        std::mem::take(&mut self.restyled)
+    }
+
+    pub fn needs_restyle(&self) -> bool {
+        !self.restyled.is_empty()
+    }
+
+    pub fn find(&mut self, scene: &Scene, x: f64, y: f64) -> Option<u64> {
+        let mut hits = std::mem::take(&mut self.hits);
+        self.finder.hits(scene, x, y, &mut hits);
+        let found = hits.first().map(|h| h.id);
+        self.hits = hits;
+        found
+    }
+
+    pub fn corners(&mut self, scene: &Scene, id: u64) -> Option<[(f64, f64); 4]> {
+        let e = scene.drawing.entries().iter().position(|e| e.id == id)?;
+        self.finder.place(scene, e as u32)
+    }
+
+    fn first(&self, test: impl Fn(&Hit) -> bool) -> Option<Hit> {
+        self.hits.iter().copied().find(|h| test(h))
+    }
+
+    fn hit_of(&self, t: Target) -> Option<Hit> {
+        self.hits.iter().copied().find(|h| h.item == t.item && h.id == t.id)
+    }
+
+    fn set_lit(&mut self, t: Option<Target>) {
+        if self.lit != t {
+            self.restyled.extend(self.lit);
+            self.restyled.extend(t);
+            self.lit = t;
+        }
+    }
+
+    fn set_pressed(&mut self, t: Option<Target>) {
+        if self.pressed != t {
+            self.restyled.extend(self.pressed);
+            self.restyled.extend(t);
+            self.pressed = t;
+        }
+    }
+
+    pub fn event(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>) -> PointerResult {
+        let mut hits = std::mem::take(&mut self.hits);
+        self.finder.hits(scene, p.x, p.y, &mut hits);
+        self.hits = hits;
+        let mut result = PointerResult { item: self.hits.first().map_or(0, |h| h.id), ..PointerResult::default() };
+        match p.action {
+            LEAVE => {
+                self.at = None;
+                self.hits.clear();
+                result.item = 0;
+                self.hover(scene, runs);
+            }
+            MOVE => {
+                self.at = Some((p.x, p.y));
+                self.hover(scene, runs);
+                self.track(scene, p, runs, &mut result);
+            }
+            DOWN => {
+                self.at = Some((p.x, p.y));
+                self.hover(scene, runs);
+                if p.button == RIGHT {
+                    self.menu(scene, p, runs, &mut result);
+                } else if p.button == LEFT {
+                    self.down(scene, p, runs, &mut result);
+                }
+                if p.kind != MOUSE {
+                    result.scroll = self.scroll_under(scene, None);
+                }
+            }
+            UP => {
+                self.at = Some((p.x, p.y));
+                self.up(scene, p, runs, &mut result);
+                if p.kind != MOUSE {
+                    self.at = None;
+                }
+                self.hover(scene, runs);
+            }
+            CANCEL => {
+                self.cancel(scene, runs);
+                self.hover(scene, runs);
+            }
+            WHEEL => {
+                self.at = Some((p.x, p.y));
+                self.wheel(scene, p, runs, &mut result);
+            }
+            _ => {}
+        }
+        self.look(scene);
+        result
+    }
+
+    pub fn recheck(&mut self, scene: &Scene, runs: &mut Vec<Run>) {
+        let Some((x, y)) = self.at else {
+            self.look(scene);
+            return;
+        };
+        let mut hits = std::mem::take(&mut self.hits);
+        self.finder.hits(scene, x, y, &mut hits);
+        self.hits = hits;
+        self.hover(scene, runs);
+        if let Some(press) = &mut self.press
+            && press.tap.is_some_and(|t| !live(scene, t))
+        {
+            press.tap = None;
+        }
+        self.look(scene);
+    }
+
+    fn look(&mut self, scene: &Scene) {
+        let mut cursor = CURSOR_ARROW;
+        let mut tooltip = None;
+        for h in &self.hits {
+            if cursor == CURSOR_ARROW
+                && let Some(Value::String(name)) = scene.items.value_of(scene.document, h.item, PropKey::Cursor)
+                && !name.is_empty()
+            {
+                cursor = cursor_named(&name);
+            }
+            if tooltip.is_none()
+                && let Some(Value::String(text)) = scene.items.value_of(scene.document, h.item, PropKey::Tooltip)
+                && !text.is_empty()
+            {
+                tooltip = Some((h.id, text));
+            }
+        }
+        self.cursor = cursor;
+        self.tooltip = tooltip;
+        let lit = self
+            .first(|h| {
+                !disabled(scene, h.item)
+                    && (scene.items.value_of(scene.document, h.item, PropKey::HoverColor).is_some()
+                        || interactive(scene, h.item))
+            })
+            .map(|h| Target { item: h.item, id: h.id });
+        self.set_lit(lit);
+        if let Some(t) = self.pressed
+            && !live(scene, t)
+        {
+            self.pressed = None;
+        }
+    }
+
+    fn hover(&mut self, scene: &Scene, runs: &mut Vec<Run>) {
+        let mut now: Vec<Target> = Vec::new();
+        for h in &self.hits {
+            if handles(scene, h.item, PropKey::OnHover) {
+                now.push(Target { item: h.item, id: h.id });
+            }
+        }
+        for k in (0..self.hovered.len()).rev() {
+            if !now.contains(&self.hovered[k].0) {
+                let (t, a, scope) = self.hovered.remove(k);
+                runs.push(Run { action: a, item: t.item, args: vec![Value::Bool(false)], scope: Some(scope) });
+            }
+        }
+        for t in now.into_iter().rev() {
+            if !self.hovered.iter().any(|h| h.0 == t)
+                && let Some(a) = action(scene, t.item, PropKey::OnHover)
+            {
+                self.hovered.push((t, a, scene.items.scope(t.item).to_vec()));
+                runs.push(Run { action: a, item: t.item, args: vec![Value::Bool(true)], scope: None });
+            }
+        }
+    }
+
+    fn menu(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
+        let Some(h) = self.first(|h| action(scene, h.item, PropKey::OnMenu).is_some() && !disabled(scene, h.item))
+        else {
+            return;
+        };
+        let a = action(scene, h.item, PropKey::OnMenu).unwrap_or_else(|| unreachable!());
+        let args = point(scene, PropKey::MenuPoint, h, p.x, p.y);
+        runs.push(Run { action: a, item: h.item, args, scope: None });
+        result.flags |= USED;
+    }
+
+    fn down(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
+        if self.press.is_some() {
+            self.cancel(scene, runs);
+        }
+        let tap = self.first(|h| interactive(scene, h.item));
+        let on_press = self.first(|h| handles(scene, h.item, PropKey::OnPress));
+        let drag = self.first(|h| handles(scene, h.item, PropKey::OnDrag));
+        let target = |h: Hit| Target { item: h.item, id: h.id };
+        let mut press = Press {
+            pointer: p.id,
+            x: p.x,
+            y: p.y,
+            tap: None,
+            inside: true,
+            drag: drag.map(|h| (target(h), h.x, h.y)),
+            dragging: false,
+            press: on_press.map(|h| (target(h), h.x, h.y)),
+            long: None,
+            held: false,
+            opened: false,
+        };
+        if let Some(h) = on_press
+            && let Some(a) = action(scene, h.item, PropKey::OnPress)
+        {
+            runs.push(Run {
+                action: a,
+                item: h.item,
+                args: vec![Value::Bool(true), number(h.x), number(h.y)],
+                scope: None,
+            });
+            result.flags |= USED;
+        }
+        if let Some(h) = tap {
+            let t = target(h);
+            if matches!(kind(scene, h.item), Some(Kind::Control | Kind::Field)) {
+                result.item = h.id;
+            } else {
+                press.tap = Some(t);
+                result.flags |= USED;
+                if handles(scene, h.item, PropKey::OnLongPress) {
+                    press.long = Some((t, p.time + LONG_PRESS));
+                }
+                if flag(scene, h.item, PropKey::TapOnPress)
+                    && let Some(a) = action(scene, h.item, PropKey::OnTap)
+                {
+                    let args = point(scene, PropKey::TapPoint, h, p.x, p.y);
+                    runs.push(Run { action: a, item: h.item, args, scope: None });
+                    press.opened = true;
+                }
+                self.set_pressed(Some(t));
+            }
+        }
+        if drag.is_some() {
+            result.flags |= USED | KEEPS;
+        }
+        self.press = Some(press);
+    }
+
+    fn track(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
+        let Some(press) = &mut self.press else { return };
+        if press.pointer != p.id {
+            return;
+        }
+        let (dx, dy) = (p.x - press.x, p.y - press.y);
+        if !press.held && (dx.abs() > LONG_PRESS_SLOP || dy.abs() > LONG_PRESS_SLOP) {
+            press.long = None;
+        }
+        if let Some((t, gx, gy)) = press.drag {
+            if !press.dragging && (dx * dx + dy * dy).sqrt() >= DRAG_START && live(scene, t) {
+                press.dragging = true;
+                press.tap = None;
+                press.long = None;
+            }
+            if press.dragging {
+                if let Some(a) = action(scene, t.item, PropKey::OnDrag) {
+                    let args = vec![number(dx), number(dy), Value::Bool(false), number(gx), number(gy)];
+                    runs.push(Run { action: a, item: t.item, args, scope: None });
+                }
+                result.flags |= USED | KEEPS;
+            }
+        }
+        if let Some(t) = press.tap {
+            press.inside = self.hits.iter().any(|h| h.item == t.item && h.id == t.id);
+            let pressed = press.inside.then_some(t);
+            self.set_pressed(pressed);
+        }
+    }
+
+    fn up(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
+        let Some(press) = self.press.take() else { return };
+        self.set_pressed(None);
+        if let Some((t, x, y)) = press.press
+            && live(scene, t)
+            && let Some(a) = action(scene, t.item, PropKey::OnPress)
+        {
+            let (x, y) = self.hit_of(t).map_or((x, y), |h| (h.x, h.y));
+            runs.push(Run {
+                action: a,
+                item: t.item,
+                args: vec![Value::Bool(false), number(x), number(y)],
+                scope: None,
+            });
+            result.flags |= USED;
+        }
+        if press.dragging {
+            if let Some((t, gx, gy)) = press.drag
+                && live(scene, t)
+                && let Some(a) = action(scene, t.item, PropKey::OnDrag)
+            {
+                let args =
+                    vec![number(p.x - press.x), number(p.y - press.y), Value::Bool(true), number(gx), number(gy)];
+                runs.push(Run { action: a, item: t.item, args, scope: None });
+            }
+            result.flags |= USED;
+            return;
+        }
+        if press.held {
+            result.flags |= USED;
+            return;
+        }
+        let Some(t) = press.tap.filter(|&t| live(scene, t)) else { return };
+        let Some(h) = self.hit_of(t) else { return };
+        result.flags |= USED;
+        if p.clicks == 2
+            && let Some(d) = self.first(|h| handles(scene, h.item, PropKey::OnDoubleTap))
+            && let Some(a) = action(scene, d.item, PropKey::OnDoubleTap)
+        {
+            runs.push(Run { action: a, item: d.item, args: vec![number(d.x), number(d.y)], scope: None });
+        }
+        if press.opened {
+            return;
+        }
+        if let Some(a) = action(scene, h.item, PropKey::OnTap) {
+            let args = point(scene, PropKey::TapPoint, h, p.x, p.y);
+            runs.push(Run { action: a, item: h.item, args, scope: None });
+        }
+    }
+
+    pub fn due(&mut self, scene: &Scene, now: f64, runs: &mut Vec<Run>) {
+        let Some(press) = &mut self.press else { return };
+        let Some((t, due)) = press.long else { return };
+        if press.held || now < due {
+            return;
+        }
+        press.held = true;
+        press.long = None;
+        if live(scene, t)
+            && let Some(a) = action(scene, t.item, PropKey::OnLongPress)
+        {
+            runs.push(Run { action: a, item: t.item, args: Vec::new(), scope: None });
+        }
+    }
+
+    fn cancel(&mut self, scene: &Scene, runs: &mut Vec<Run>) {
+        let Some(press) = self.press.take() else { return };
+        self.set_pressed(None);
+        if let Some((t, x, y)) = press.press
+            && live(scene, t)
+            && let Some(a) = action(scene, t.item, PropKey::OnPress)
+        {
+            runs.push(Run {
+                action: a,
+                item: t.item,
+                args: vec![Value::Bool(false), number(x), number(y)],
+                scope: None,
+            });
+        }
+        if press.dragging
+            && let Some((t, gx, gy)) = press.drag
+            && live(scene, t)
+            && let Some(a) = action(scene, t.item, PropKey::OnDrag)
+        {
+            let args = vec![number(0.0), number(0.0), Value::Bool(true), number(gx), number(gy)];
+            runs.push(Run { action: a, item: t.item, args, scope: None });
+        }
+    }
+
+    fn swallowed(&self, scene: &Scene) -> bool {
+        let Some(top) = self.hits.first() else { return false };
+        let entries = scene.drawing.entries();
+        let mut at = top.entry;
+        while at != u32::MAX {
+            let e = &entries[at as usize];
+            if flag(scene, e.item, PropKey::SwallowsScroll) {
+                return true;
+            }
+            at = e.parent;
+        }
+        false
+    }
+
+    fn blocks_paging(&self, scene: &Scene) -> bool {
+        let Some(top) = self.hits.first() else { return false };
+        let entries = scene.drawing.entries();
+        let mut at = top.entry;
+        while at != u32::MAX {
+            let e = &entries[at as usize];
+            if flag(scene, e.item, PropKey::BlocksPaging) {
+                return true;
+            }
+            at = e.parent;
+        }
+        false
+    }
+
+    fn scroll_under(&self, scene: &Scene, across: Option<bool>) -> u64 {
+        let blocked = across == Some(true) && self.blocks_paging(scene);
+        for h in &self.hits {
+            let Some(look) = scene.drawing.look_of(h.item) else { continue };
+            let Content::Scroll(s) = &look.content else { continue };
+            let sideways = s.flags & SCROLL_ACROSS != 0;
+            if across.is_some_and(|a| a != sideways) {
+                continue;
+            }
+            if blocked && s.flags & SCROLL_PAGES != 0 {
+                continue;
+            }
+            if across.is_some() && !scene.layout.overflows(h.item) {
+                continue;
+            }
+            return h.id;
+        }
+        0
+    }
+
+    fn wheel(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
+        let ends = p.phase == PHASE_ENDED || p.phase == PHASE_CANCELLED;
+        let target = if p.momentum && (self.wheel.is_some() || self.coasting) {
+            let t = self.wheel.filter(|&t| live(scene, t));
+            if ends {
+                self.wheel = None;
+                self.coasting = false;
+            }
+            if t.is_none() {
+                result.flags |= USED;
+                return;
+            }
+            t
+        } else if p.momentum {
+            None
+        } else if p.precise && p.phase != PHASE_NONE {
+            if p.phase == PHASE_BEGAN {
+                self.coasting = false;
+                self.wheel = if self.swallowed(scene) { None } else { self.scroll_handler(scene) };
+            }
+            let t = self.wheel.filter(|&t| live(scene, t));
+            if ends && t.is_some() {
+                self.coasting = true;
+            }
+            t
+        } else if self.swallowed(scene) {
+            None
+        } else {
+            self.scroll_handler(scene)
+        };
+        if let Some(t) = target
+            && let Some(a) = action(scene, t.item, PropKey::OnScroll)
+        {
+            let (x, y) = self.hit_of(t).map_or((0.0, 0.0), |h| (h.x, h.y));
+            let args = vec![
+                number(p.dx),
+                number(p.dy),
+                Value::String(phase_name(p.phase).into()),
+                Value::Bool(p.momentum),
+                number(x),
+                number(y),
+                number(p.time),
+                Value::Bool(p.precise),
+                modifier_names(p.modifiers),
+            ];
+            runs.push(Run { action: a, item: t.item, args, scope: None });
+            result.flags |= USED;
+            return;
+        }
+        if self.swallowed(scene) {
+            result.flags |= USED;
+            return;
+        }
+        let across = p.modifiers & SHIFT != 0 || p.dx.abs() > p.dy.abs();
+        result.scroll = self.scroll_under(scene, Some(across));
+    }
+
+    fn scroll_handler(&self, scene: &Scene) -> Option<Target> {
+        self.first(|h| handles(scene, h.item, PropKey::OnScroll)).map(|h| Target { item: h.item, id: h.id })
+    }
+}

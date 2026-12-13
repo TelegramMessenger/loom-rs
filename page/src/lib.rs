@@ -21,6 +21,7 @@ pub mod machine;
 mod number;
 mod ops;
 pub mod path;
+pub mod pointer;
 mod record;
 pub mod regex;
 mod standard;

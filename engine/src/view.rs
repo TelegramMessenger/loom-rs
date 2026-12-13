@@ -12,6 +12,7 @@ use loom_page::host::{Format, Host};
 use loom_page::layout::{Motion, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
+use loom_page::pointer::Pointer;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{LongList, Record, Value, file};
 
@@ -266,6 +267,7 @@ pub struct Handle {
     event: LoomEvent,
     update: LoomUpdate,
     drawn: Drawn,
+    tooltip: Rc<str>,
     storage: Storage,
     _logic: Arc<Logic>,
 }
@@ -447,6 +449,7 @@ impl Handle {
             event: empty_event(),
             update: empty_update(),
             drawn: Drawn::default(),
+            tooltip: "".into(),
             storage: Storage::default(),
             _logic: logic,
         })
@@ -468,7 +471,46 @@ impl Handle {
             self.drawn.update(drawing, self.view.layout());
         }
         self.drawn.fill(&mut self.update);
+        let pointing = self.view.pointing();
+        self.update.cursor = pointing.cursor();
+        self.tooltip = pointing.tooltip().map_or_else(|| "".into(), |t| t.1.clone());
+        self.update.tooltip_item = pointing.tooltip().map_or(0, |t| t.0);
+        self.update.tooltip = LoomString { data: self.tooltip.as_ptr().cast(), size: self.tooltip.len() };
         &self.update
+    }
+
+    pub fn pointer(&mut self, p: &LoomPointer) -> LoomPointerResult {
+        let p = Pointer {
+            action: p.action,
+            kind: p.kind,
+            id: p.id,
+            button: p.button,
+            modifiers: p.modifiers,
+            clicks: p.clicks,
+            x: p.position.x,
+            y: p.position.y,
+            dx: p.wheel.x,
+            dy: p.wheel.y,
+            phase: p.phase,
+            momentum: p.momentum,
+            precise: p.precise,
+            time: p.time,
+        };
+        let r = self.view.pointer(&p);
+        LoomPointerResult { flags: r.flags, item: r.item, scroll: r.scroll }
+    }
+
+    pub fn item_at(&mut self, x: f64, y: f64) -> LoomId {
+        self.view.item_at(x, y)
+    }
+
+    pub fn corners(&mut self, item: LoomId) -> Option<[LoomPoint; 4]> {
+        self.view.corners(item).map(|c| c.map(|(x, y)| LoomPoint { x, y }))
+    }
+
+    pub fn find(&self, name: &str) -> LoomId {
+        let Some(drawing) = self.view.drawing() else { return 0 };
+        drawing.entries().iter().find(|e| &*drawing.look(e).name == name).map_or(0, |e| e.id)
     }
 
     pub fn set_theme(&mut self, theme: Theme) {

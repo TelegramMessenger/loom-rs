@@ -276,7 +276,7 @@ fn slot(v: &Value) -> u32 {
     v.as_int().and_then(|s| u32::try_from(s).ok()).unwrap_or(NONE)
 }
 
-fn number(v: f64) -> Value {
+pub(crate) fn number(v: f64) -> Value {
     if !v.is_finite() {
         Value::Int(0)
     } else if v == v.round() && v.abs() < 1e15 {
@@ -3280,6 +3280,16 @@ impl Layout {
         let n = self.nodes.get(item as usize)?;
         let s = self.scrolls.get(n.scroll as usize)?;
         (s.id == n.id && !s.free).then_some(s.at)
+    }
+
+    pub fn position(&self, item: u32) -> Option<f64> {
+        let n = self.nodes.get(item as usize)?;
+        let s = self.scrolls.get(n.scroll as usize)?;
+        (s.id == n.id && !s.free).then_some(s.at - s.shift)
+    }
+
+    pub fn overflows(&self, item: u32) -> bool {
+        self.extent(item).is_some_and(|e| e.max - e.min > 0.5)
     }
 
     pub fn length(&self, item: u32) -> Option<f64> {

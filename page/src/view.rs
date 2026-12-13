@@ -15,6 +15,7 @@ use crate::limits::{
 };
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
+use crate::pointer::{Pointer, PointerResult, Pointing, Run, Scene};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
 
@@ -105,6 +106,8 @@ pub struct View {
     gates: Vec<(Rc<str>, Gate)>,
     pages: Vec<(u32, u32, f64)>,
     published: Vec<Published>,
+    pointing: Pointing,
+    runs: Vec<Run>,
 }
 
 #[derive(Default)]
@@ -350,6 +353,8 @@ impl View {
             gates: Vec::new(),
             pages: Vec::new(),
             published: Vec::new(),
+            pointing: Pointing::default(),
+            runs: Vec::new(),
             logic,
             document,
         };
@@ -475,7 +480,8 @@ impl View {
             || self.relabel
             || self.retheme
             || self.relayout
-            || self.clock.next() < self.reported
+            || self.pointing.needs_restyle()
+            || self.next() < self.reported
     }
 
     pub fn rows_changed(&mut self, list: u64, changes: &[(u64, u64, u64)]) -> Result<(), &'static str> {
@@ -511,7 +517,76 @@ impl View {
     }
 
     pub fn next(&self) -> f64 {
-        self.clock.next()
+        self.clock.next().min(self.pointing.next())
+    }
+
+    pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
+        let mut runs = mem::take(&mut self.runs);
+        let View { drawing, document, items, pointing, .. } = self;
+        let result = match drawing {
+            Some(d) => {
+                let (drawing, _, layout) = &**d;
+                pointing.event(&Scene { document, items, drawing, layout }, p, &mut runs)
+            }
+            None => PointerResult::default(),
+        };
+        self.perform_runs(&mut runs);
+        self.runs = runs;
+        result
+    }
+
+    pub fn pointing(&self) -> &Pointing {
+        &self.pointing
+    }
+
+    pub fn item_at(&mut self, x: f64, y: f64) -> u64 {
+        let View { drawing, document, items, pointing, .. } = self;
+        let Some(d) = drawing else { return 0 };
+        let (drawing, _, layout) = &**d;
+        pointing.find(&Scene { document, items, drawing, layout }, x, y).unwrap_or(0)
+    }
+
+    pub fn corners(&mut self, id: u64) -> Option<[(f64, f64); 4]> {
+        let View { drawing, document, items, pointing, .. } = self;
+        let d = drawing.as_ref()?;
+        let (drawing, _, layout) = &**d;
+        pointing.corners(&Scene { document, items, drawing, layout }, id)
+    }
+
+    fn recheck(&mut self) {
+        let mut runs = mem::take(&mut self.runs);
+        let View { drawing, document, items, pointing, .. } = self;
+        if let Some(d) = drawing {
+            let (drawing, _, layout) = &**d;
+            pointing.recheck(&Scene { document, items, drawing, layout }, &mut runs);
+        }
+        self.perform_runs(&mut runs);
+        self.runs = runs;
+    }
+
+    fn pointer_due(&mut self, now: f64) {
+        if self.pointing.next() > now {
+            return;
+        }
+        let mut runs = mem::take(&mut self.runs);
+        let View { drawing, document, items, pointing, .. } = self;
+        if let Some(d) = drawing {
+            let (drawing, _, layout) = &**d;
+            pointing.due(&Scene { document, items, drawing, layout }, now, &mut runs);
+        }
+        self.perform_runs(&mut runs);
+        self.runs = runs;
+    }
+
+    fn perform_runs(&mut self, runs: &mut Vec<Run>) {
+        for run in runs.drain(..) {
+            let scope = match run.scope {
+                Some(scope) => scope,
+                None if (run.item as usize) < self.items.len() => self.items.scope(run.item).to_vec(),
+                None => continue,
+            };
+            self.perform(run.action, run.item, &scope, &run.args);
+        }
     }
 
     pub fn update(&mut self, now: f64) {
@@ -543,8 +618,9 @@ impl View {
             }
         }
         self.clock.now = now;
+        self.pointer_due(now);
         self.refresh();
-        self.reported = self.clock.next();
+        self.reported = self.next();
         self.recompute(false);
         if self.drawing.is_none() {
             return;
@@ -567,6 +643,7 @@ impl View {
             let (drawing, _, layout) = &mut **drawing;
             drawing.finish(items, Some(layout));
         }
+        self.recheck();
     }
 
     fn load_more(&mut self, scrolled: Option<u32>) {
@@ -611,7 +688,7 @@ impl View {
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.update(&mut cx, mask, &edits);
         self.relayout = false;
-        let View { drawing, document, items, machine, retheme, .. } = self;
+        let View { drawing, document, items, machine, retheme, pointing, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
             layout.edit_rows(&edits);
@@ -621,6 +698,9 @@ impl View {
             } else {
                 let retheme = mem::take(retheme);
                 drawing.prepare(document, items, theme, retheme);
+                let changed: Vec<(u32, u64)> = pointing.restyled().iter().map(|t| (t.item, t.id)).collect();
+                let pair = |t: Option<crate::pointer::Target>| t.map(|t| (t.item, t.id));
+                drawing.restyle(document, items, theme, pair(pointing.lit()), pair(pointing.pressed()), &changed);
                 layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
             }
         }
@@ -835,6 +915,7 @@ impl View {
         }
         self.publish(Some(item), false);
         self.load_more(Some(item));
+        self.recheck();
         if self.drawing.as_ref().is_some_and(|d| d.2.short_of_rows(item)) {
             self.relayout = true;
         }

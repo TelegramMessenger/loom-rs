@@ -420,12 +420,36 @@ pub unsafe extern "C" fn loom_view_rows_changed(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_pointer(
-    _view: *mut LoomView,
-    _pointer: *const LoomPointer,
-    _result: *mut LoomPointerResult,
+pub unsafe extern "C" fn loom_view_pointer(
+    view: *mut LoomView,
+    pointer: *const LoomPointer,
+    result: *mut LoomPointerResult,
 ) -> LoomStatus {
-    fail(NOT_YET)
+    if pointer.is_null() || result.is_null() {
+        return fail("no pointer, or no place for the result");
+    }
+    let p = unsafe { pointer.read_unaligned() };
+    let numbers = [p.position.x, p.position.y, p.wheel.x, p.wheel.y, p.time];
+    if numbers.iter().any(|n| !n.is_finite()) {
+        return fail("a pointer's position, wheel or time is not a number");
+    }
+    if p.action > LOOM_POINTER_CANCEL || p.phase > LOOM_PHASE_CANCELLED {
+        return fail("no such pointer action or phase");
+    }
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let quiet = !handle.needs_update();
+    let r = handle.pointer(&p);
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    unsafe { result.write_unaligned(r) };
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
 }
 
 #[unsafe(no_mangle)]
@@ -481,18 +505,44 @@ pub extern "C" fn loom_view_do(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_find(_view: *mut LoomView, _name: LoomString) -> LoomId {
-    0
+pub unsafe extern "C" fn loom_view_find(view: *mut LoomView, name: LoomString) -> LoomId {
+    let Some(name) = unsafe { bytes(name) }.and_then(|b| str::from_utf8(b).ok()) else { return 0 };
+    if name.is_empty() {
+        return 0;
+    }
+    match unsafe { handle(view) } {
+        Ok(handle) => handle.find(name),
+        Err(_) => 0,
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_at(_view: *mut LoomView, _now: f64, _point: LoomPoint) -> LoomId {
-    0
+pub unsafe extern "C" fn loom_view_at(view: *mut LoomView, _now: f64, point: LoomPoint) -> LoomId {
+    match unsafe { handle(view) } {
+        Ok(mut handle) => handle.item_at(point.x, point.y),
+        Err(_) => 0,
+    }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_corners(_view: *mut LoomView, _now: f64, _item: LoomId, _corners: *mut LoomPoint) -> bool {
-    false
+pub unsafe extern "C" fn loom_view_corners(
+    view: *mut LoomView,
+    _now: f64,
+    item: LoomId,
+    corners: *mut LoomPoint,
+) -> bool {
+    if corners.is_null() {
+        return false;
+    }
+    let found = match unsafe { handle(view) } {
+        Ok(mut handle) => handle.corners(item),
+        Err(_) => return false,
+    };
+    let Some(found) = found else { return false };
+    for (k, corner) in found.into_iter().enumerate() {
+        unsafe { corners.add(k).write_unaligned(corner) };
+    }
+    true
 }
 
 #[unsafe(no_mangle)]

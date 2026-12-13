@@ -28,6 +28,7 @@ mod tests {
         fn loom_abi_view() -> i32;
         fn loom_abi_drawing() -> i32;
         fn loom_abi_rows() -> i32;
+        fn loom_abi_pointer() -> i32;
         fn loom_header_c() -> i32;
         fn loom_header_cpp() -> i32;
     }
@@ -80,6 +81,11 @@ mod tests {
     #[test]
     fn c_reads_rows_and_edits_them() {
         assert_eq!(unsafe { loom_abi_rows() }, 0, "the check that failed, by its line in tests/abi/c/drawing.c");
+    }
+
+    #[test]
+    fn c_points_and_asks_what_is_where() {
+        assert_eq!(unsafe { loom_abi_pointer() }, 0, "the check that failed, by its line in tests/abi/c/drawing.c");
     }
 
     #[test]

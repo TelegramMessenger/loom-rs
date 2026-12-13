@@ -760,6 +760,13 @@ pub const LOOM_POINTER_WHEEL: LoomPointerAction = 3;
 pub const LOOM_POINTER_LEAVE: LoomPointerAction = 4;
 pub const LOOM_POINTER_CANCEL: LoomPointerAction = 5;
 
+pub type LoomPhase = u32;
+pub const LOOM_PHASE_NONE: LoomPhase = 0;
+pub const LOOM_PHASE_BEGAN: LoomPhase = 1;
+pub const LOOM_PHASE_CHANGED: LoomPhase = 2;
+pub const LOOM_PHASE_ENDED: LoomPhase = 3;
+pub const LOOM_PHASE_CANCELLED: LoomPhase = 4;
+
 pub type LoomPointerKind = u32;
 pub const LOOM_POINTER_MOUSE: LoomPointerKind = 0;
 pub const LOOM_POINTER_TOUCH: LoomPointerKind = 1;
@@ -781,6 +788,9 @@ pub struct LoomPointer {
     pub clicks: u32,
     pub position: LoomPoint,
     pub wheel: LoomPoint,
+    pub phase: LoomPhase,
+    pub momentum: bool,
+    pub precise: bool,
     pub time: f64,
 }
 

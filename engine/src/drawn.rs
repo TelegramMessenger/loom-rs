@@ -258,12 +258,12 @@ fn store(id: u64, look: &Look, width: f64, height: f64) -> Box<Stored> {
         }
         s.style = Some(LoomStyle {
             opacity: style.opacity,
-            fade: 1.0,
+            fade: style.fade,
             anchor: point(style.anchor),
             offset: point(style.offset),
-            shift: point((0.0, 0.0)),
+            shift: point(style.shift),
             scale: point(style.scale),
-            grow: point((1.0, 1.0)),
+            grow: point(style.grow),
             tilt: point(style.tilt),
             rotation: style.rotation,
             perspective: style.perspective,

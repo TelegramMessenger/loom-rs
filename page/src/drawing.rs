@@ -14,6 +14,9 @@ pub const CHANGE_CONTENT: u32 = 8;
 pub const CHANGE_CHILDREN: u32 = 32;
 
 pub const IS_DISABLED: u32 = 2;
+pub const IS_HOVERED: u32 = 4;
+pub const IS_PRESSED: u32 = 8;
+pub const PRESS_OPACITY: f64 = 0.6;
 pub const TAKES_FOCUS: u32 = 32;
 
 pub const RUN_UNDERLINE: u32 = 1;
@@ -120,9 +123,12 @@ pub struct Shadow {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Style {
     pub opacity: f64,
+    pub fade: f64,
     pub anchor: (f64, f64),
     pub offset: (f64, f64),
+    pub shift: (f64, f64),
     pub scale: (f64, f64),
+    pub grow: (f64, f64),
     pub tilt: (f64, f64),
     pub rotation: f64,
     pub perspective: f64,
@@ -144,9 +150,12 @@ impl Default for Style {
     fn default() -> Style {
         Style {
             opacity: 1.0,
+            fade: 1.0,
             anchor: (0.5, 0.5),
             offset: (0.0, 0.0),
+            shift: (0.0, 0.0),
             scale: (1.0, 1.0),
+            grow: (1.0, 1.0),
             tilt: (0.0, 0.0),
             rotation: 0.0,
             perspective: 0.0,
@@ -299,6 +308,8 @@ pub struct Entry {
 struct Context {
     font: FontSpec,
     foreground: Option<Value>,
+    disabled: bool,
+    state: u32,
 }
 
 #[derive(Default)]
@@ -333,6 +344,8 @@ pub struct Drawing {
     walk: Vec<u32>,
     depths: Vec<(u32, u32, u8)>,
     gone: Vec<bool>,
+    lit: Option<(u32, u64)>,
+    pressed: Option<(u32, u64)>,
 }
 
 fn is_visual(kind: NodeKind) -> bool {
@@ -457,6 +470,7 @@ struct Describer<'a> {
     props: Props<'a>,
     theme: &'a Theme,
     context: &'a Context,
+    state: u32,
 }
 
 impl Describer<'_> {
@@ -469,7 +483,18 @@ impl Describer<'_> {
     }
 
     fn foreground(&self) -> Option<u32> {
-        self.context.foreground.as_ref().and_then(|v| self.theme.color(v))
+        self.lit(PropKey::PressTint, PropKey::HoverTint)
+            .and_then(|v| self.theme.color(v))
+            .or_else(|| self.context.foreground.as_ref().and_then(|v| self.theme.color(v)))
+    }
+
+    fn lit(&self, pressed: PropKey, hovered: PropKey) -> Option<&Value> {
+        let state = self.context.state;
+        let p = &self.props;
+        (state & IS_PRESSED != 0)
+            .then(|| p.get(pressed))
+            .flatten()
+            .or_else(|| (state & (IS_HOVERED | IS_PRESSED) != 0).then(|| p.get(hovered)).flatten())
     }
 
     fn font(&self) -> (Font, f64) {
@@ -570,6 +595,21 @@ impl Describer<'_> {
             (_, Kind::Field) => self.color(PropKey::Background).unwrap_or_else(|| self.token("surface")),
             _ => self.color(PropKey::Background).unwrap_or(0),
         };
+        let pressed = self.state & IS_PRESSED != 0;
+        if pressed && let Some(c) = self.color(PropKey::PressColor) {
+            s.background = c;
+        } else if self.state != 0
+            && let Some(c) = self.color(PropKey::HoverColor)
+        {
+            s.background = c;
+        }
+        if pressed {
+            if let Some(k) = p.number(PropKey::PressScale) {
+                s.grow = (k, k);
+            } else if p.get(PropKey::PressColor).is_none() && p.get(PropKey::HoverColor).is_none() {
+                s.fade = p.number(PropKey::PressOpacity).unwrap_or(PRESS_OPACITY).clamp(0.0, 1.0);
+            }
+        }
         s.gradient = self.gradient();
         if look != Kind::Path {
             s.border = self.border();
@@ -800,7 +840,11 @@ impl Describer<'_> {
             NodeKind::Text => (Kind::Text, Content::Text(self.text())),
             NodeKind::Image => {
                 let tint = self.foreground().unwrap_or(0);
-                (Kind::Image, Content::Image { name: p.string(PropKey::Image), fit: Fit::Inside, tint })
+                let name = match self.lit(PropKey::PressImage, PropKey::HoverImage) {
+                    Some(Value::String(name)) if !name.is_empty() => name.clone(),
+                    _ => p.string(PropKey::Image),
+                };
+                (Kind::Image, Content::Image { name, fit: Fit::Inside, tint })
             }
             NodeKind::Toggle | NodeKind::Slider | NodeKind::Progress | NodeKind::Spinner | NodeKind::Segments => {
                 (Kind::Control, Content::Control(self.control(kind)))
@@ -849,9 +893,10 @@ impl Describer<'_> {
         };
         let style = self.style(kind, look);
         let mut flags = 0;
-        if p.truthy(PropKey::Disabled) {
+        if self.context.disabled {
             flags |= IS_DISABLED;
         }
+        flags |= self.state;
         if p.truthy(PropKey::TakesFocus) || look == Kind::Field {
             flags |= TAKES_FOCUS;
         }
@@ -908,6 +953,37 @@ impl Drawing {
 
     pub fn version(&self, item: u32) -> u64 {
         self.slots.get(item as usize).map_or(0, |s| s.version)
+    }
+
+    fn state_of(&self, item: u32, id: u64) -> u32 {
+        let mut state = 0;
+        if self.lit == Some((item, id)) {
+            state |= IS_HOVERED;
+        }
+        if self.pressed == Some((item, id)) {
+            state |= IS_PRESSED;
+        }
+        state
+    }
+
+    pub fn restyle(
+        &mut self,
+        document: &Document,
+        items: &Items,
+        theme: &Theme,
+        lit: Option<(u32, u64)>,
+        pressed: Option<(u32, u64)>,
+        changed: &[(u32, u64)],
+    ) {
+        self.lit = lit;
+        self.pressed = pressed;
+        let mut structure = self.structure;
+        for &(item, id) in changed {
+            if (item as usize) < items.len() && items.id(item) == id && !items.is_row(item) {
+                self.refresh(document, items, theme, item, false, &mut structure);
+            }
+        }
+        self.structure = structure;
     }
 
     pub fn update(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
@@ -1030,13 +1106,18 @@ impl Drawing {
                         font.take(*key, v);
                     }
                 }
+                let node = &document.nodes[items.node(i) as usize];
+                let kind = node.kind;
+                let state = self.state_of(i, items.id(i));
+                let tap = kind == NodeKind::Button || node.prop(PropKey::OnTap).is_some();
                 let context = Context {
                     font: font.merged(&inherited.font),
                     foreground: props.get(PropKey::Foreground).cloned().or(inherited.foreground),
+                    disabled: inherited.disabled || props.truthy(PropKey::Disabled),
+                    state: if tap { state } else { inherited.state },
                 };
                 let hidden = props.truthy(PropKey::Hidden);
-                let kind = document.nodes[items.node(i) as usize].kind;
-                let look = Describer { props, theme, context: &context }.look(kind, parent == NO_ITEM);
+                let look = Describer { props, theme, context: &context, state }.look(kind, parent == NO_ITEM);
                 (context, look, hidden)
             };
             let stamp = self.stamp;
