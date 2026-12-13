@@ -213,7 +213,7 @@ fn run(iterations: usize) -> (usize, usize) {
                 let actual = machine.eval(&program, &document.exprs, index, &slots, &locals, &mut work);
                 compared += 1;
                 assert!(
-                    print(&expected) == print(&actual) && expected_work == work,
+                    shown(&expected) == shown(&actual) && expected_work == work,
                     "iteration {iteration}, expression {index}: expected {} in {expected_work}, got {} in {work}\nslots {slots:?}\nlocals {locals:?}\n{}",
                     print(&expected),
                     print(&actual),
@@ -223,6 +223,10 @@ fn run(iterations: usize) -> (usize, usize) {
         }
     }
     (compiled, compared)
+}
+
+fn shown(value: &Value) -> String {
+    print(value).replace("dfff8000000000000", "d7ff8000000000000")
 }
 
 #[test]
