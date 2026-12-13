@@ -223,6 +223,7 @@ struct Shape {
     bottom: bool,
     centred: bool,
     sticky: u8,
+    section: bool,
     load_more: bool,
     selection: i64,
     scroll_slot: u32,
@@ -262,6 +263,7 @@ impl Default for Shape {
             bottom: false,
             centred: false,
             sticky: 0,
+            section: false,
             load_more: false,
             selection: 0,
             scroll_slot: NONE,
@@ -494,6 +496,7 @@ impl Shape {
                     _ => 0,
                 }
             }
+            PropKey::Section => self.section = v.is_truthy(),
             PropKey::LoadMore => self.load_more = !matches!(v, Value::Null),
             PropKey::Value | PropKey::Binding => self.selection = finite(v).map_or(0, |s| s as i64),
             PropKey::ScrollBinding => self.scroll_slot = slot(v),
@@ -2250,7 +2253,17 @@ impl Layout {
         }
         let cell = ((w - spacing * (columns as f64 - 1.0)) / columns as f64).max(0.0);
         let p = Size { w: cell, h: if s.cell_height > 0.0 { s.cell_height } else { INF } };
-        let sizes = self.batch(env, e, p)?;
+        let mut sizes = self.batch(env, e, p)?;
+        for (k, size) in sizes.iter_mut().enumerate() {
+            let c = self.kid(e, k);
+            if self.spans(c) {
+                let Some(a) = self.ask(env, c, Size { w, h: INF }) else {
+                    self.sizes = sizes;
+                    return None;
+                };
+                *size = a;
+            }
+        }
         let mut y = 0.0;
         let mut k = 0;
         let mut current = (NONE, 0);
@@ -2262,9 +2275,11 @@ impl Layout {
                 (n.lazy, if n.lazy == NONE { 0 } else { n.row / columns as u64 })
             };
             let tag = line(self, k);
+            let spans = self.spans(c);
             let mut end = k + 1;
-            while end < sizes.len() && end - k < columns && (region == NONE || line(self, end) == tag) {
-                if region == NONE && self.nodes[self.kid(e, end) as usize].lazy != NONE {
+            while !spans && end < sizes.len() && end - k < columns && (region == NONE || line(self, end) == tag) {
+                let next = self.kid(e, end);
+                if region == NONE && (self.nodes[next as usize].lazy != NONE || self.spans(next)) {
                     break;
                 }
                 end += 1;
@@ -2297,14 +2312,20 @@ impl Layout {
                 }
             }
             current = tag;
-            let h =
-                if s.cell_height > 0.0 { s.cell_height } else { sizes[k..end].iter().map(|a| a.h).fold(0.0, f64::max) };
+            let h = if spans {
+                sizes[k].h
+            } else if s.cell_height > 0.0 {
+                s.cell_height
+            } else {
+                sizes[k..end].iter().map(|a| a.h).fold(0.0, f64::max)
+            };
             if place {
                 for (j, a) in sizes.iter().enumerate().take(end).skip(k) {
                     let c = self.kid(e, j);
                     let n = &self.nodes[c as usize];
                     let column = if n.lazy == NONE { j - k } else { (n.row % columns as u64) as usize };
-                    let cw = if self.shape(c).width.is_none() { cell } else { a.w.min(cell) };
+                    let room = if spans { w } else { cell };
+                    let cw = if self.shape(c).width.is_none() { room } else { a.w.min(room) };
                     self.put(c, origin.0 + column as f64 * (cell + spacing), origin.1 + y, cw, a.h);
                 }
                 if region != NONE {
@@ -2319,6 +2340,11 @@ impl Layout {
         }
         self.sizes = sizes;
         Some(Answer::of(w, y.max(0.0)))
+    }
+
+    fn spans(&self, c: u32) -> bool {
+        let shape = self.shape(c);
+        self.nodes[c as usize].lazy == NONE && (shape.section || shape.sticky != 0)
     }
 
     fn grid(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {

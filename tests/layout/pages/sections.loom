@@ -1,0 +1,9 @@
+title "Sections"
+state rows = 0
+ScrollView {
+    LazyGrid(columns: 3, spacing: 4) {
+        for r in rows key r.id {
+            Text("cell \(r.n)").frame(height: 40 + r.n % 3 * 10).section(r.n % 7 == 0).sticky(r.n == 10)
+        }
+    }
+}

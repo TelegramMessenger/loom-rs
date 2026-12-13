@@ -171,7 +171,7 @@ final class Report {
             guard let scroller else { continue }
             let viewport = scroller.frame.height
             let top = scroller.scrollOffset.y - offset
-            if fe.estimatedRowHeight == 0 {
+            if fe.lazyRows?.contains(where: { $0 != nil }) != true {
                 if fe.lazyRows?[0] == nil, runtime.realize(fe, row: 0) != nil { changed = true }
                 continue
             }
@@ -279,7 +279,7 @@ for path in CommandLine.arguments.dropFirst(3) {
     } catch {
         fatalError("\(script.page) doesn't compile: \(error)")
     }
-    let lazy = (script.setup + script.measured).contains { $0.verb == "long" }
+    let lazy = (script.setup + script.measured).contains { $0.verb == "long" || $0.verb == "rows" }
     let runtime = LoomRuntime(document: document, environment: DefaultEnvironment(), lazy: lazy, libraries: host.libraries, trust: .app)
     host.attach(runtime)
     let report = Report(document: document, runtime: runtime, host: host)
@@ -289,7 +289,7 @@ for path in CommandLine.arguments.dropFirst(3) {
     for step in script.setup + script.measured {
         if step.verb == "size", let height = step.value.asDouble {
             report.size = CGSize(width: Double(step.name)!, height: height)
-        } else if step.verb == "long", let count = step.value.asDouble {
+        } else if step.verb == "long" || step.verb == "rows", let count = step.value.asDouble {
             guard let slot = runtime.document.state.firstIndex(where: { $0.name == step.name }) else { fatalError("no state: \(step.line)") }
             let rows = (0..<Int(count)).map { n in Value.record(["id": .int(1_000_000 + n), "n": .int(n)]) }
             _ = runtime.set(slot: slot, .list(rows))

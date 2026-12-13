@@ -250,7 +250,6 @@ impl PropKey {
                 | AccessibilitySelected
                 | Reveal
                 | OnReveal
-                | Sticky
                 | ContentMode
                 | Crossfade
                 | Step
@@ -362,7 +361,6 @@ impl PropKey {
                 | Bars
                 | Position
                 | OnPage
-                | Section
                 | GlassGroup
                 | OnDoubleTap
                 | OnMagnify

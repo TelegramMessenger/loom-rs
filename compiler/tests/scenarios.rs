@@ -522,6 +522,11 @@ impl Run {
                 let len = step.value.as_int().unwrap_or_else(|| panic!("no length: {}", step.line));
                 self.view.set(slot, long(1, len as u64));
             }
+            "rows" => {
+                let slot = self.view.slot(&step.name).unwrap_or_else(|| panic!("no state: {}", step.line));
+                let len = step.value.as_int().unwrap_or_else(|| panic!("no length: {}", step.line));
+                self.view.set(slot, Value::list((0..len).map(|n| row(1, n)).collect()));
+            }
             "scroll" => {
                 let y = step.name.parse().unwrap_or_else(|_| panic!("nothing to scroll: {}", step.line));
                 self.view.scrolled(scroll_id(&self.view), y, y);
