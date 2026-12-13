@@ -112,7 +112,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
-| `animation`, `transition`, `keyframes`, `matchedGeometry`, `colorAnimation`, `contentTransition` | Stage 2 | The prototype compiles the last three but doesn't play them. |
+| `animation`, `transition`, `keyframes`, `matchedGeometry`, `colorAnimation`, `contentTransition` | Stage 2 | `contentTransition` plays on a `Text`: `push`, `pushDown` and `pushUp` slide, and the rest fade, `textMorph` included. On a container it comes later. |
 | `speed`, `timeOffset`, `beginTime`, `scrub` | Later | |
 
 ### Input
@@ -215,7 +215,7 @@ The rest of what a page imports, such as `ui` or the chats, comes from the app.
 The prototype compiles most of what stage 2 needs, but not all of it works:
 
 - **It refuses:** named slots, file modules, `async` functions, `await`, `try` and `catch`, `exclusive` handlers, generic functions, `match`, spans, mask content views, shaders and game assets.
-- **It compiles, and nothing reads them:** `truncation`, `minValue`, `maxValue`, `borderSides`, `dash`, `blur`, `tint`, `rotation`, `pathData`, `stroke`, `lineWidth`, `lineCap`, `lineJoin`, `fillRule`, `strikethrough`, `underline`, `crossfade`, `contentMode`, `hardEdges`, `hoverTint`, `pressTint`, `cursor`, `zIndex`, `aboveNatives`, `belowNatives`, `bendsBottom`, `smoothFonts`, `offTint`, `disabledTint`, `progress`, `inset`, `markdown`, `selectable`, `secure`, `prefix`, `suffix`, `placeholderLines`, `checkmark`, `badge`, `keyframes`, `colorAnimation`, `contentTransition`, `onDoubleTap`, `onDrag`, `onMove`, `hold`, `onPress`, `onMagnify`, `onRotate`, `onSwipe`, `onLink`, `onRemove`, `onScrub`, `onDrop`, `onDropHover`, `onLook`, `onZoom`, `onZoomOut`, `onAccessibilityAction`, `onAccessibilityPress`, `tapOnPress`, `hitThrough`, `blocksPaging`, `takesFocus`, `yieldsToControls`, `moveDisabled`, `loadMore`, `loading`, `limit`, `tooltip`, every `accessibility` modifier, `elastic`, `stripWheel`, `controlled`, `secretField`, `secretText`, `spans`, `rich`, `step`, `allow` and `linear`.
+- **It compiles, and nothing reads them:** `truncation`, `minValue`, `maxValue`, `borderSides`, `dash`, `blur`, `tint`, `rotation`, `pathData`, `stroke`, `lineWidth`, `lineCap`, `lineJoin`, `fillRule`, `strikethrough`, `underline`, `crossfade`, `contentMode`, `hardEdges`, `hoverTint`, `pressTint`, `cursor`, `zIndex`, `aboveNatives`, `belowNatives`, `bendsBottom`, `smoothFonts`, `offTint`, `disabledTint`, `progress`, `inset`, `markdown`, `selectable`, `secure`, `prefix`, `suffix`, `placeholderLines`, `checkmark`, `badge`, `onDoubleTap`, `onDrag`, `onMove`, `hold`, `onPress`, `onMagnify`, `onRotate`, `onSwipe`, `onLink`, `onRemove`, `onScrub`, `onDrop`, `onDropHover`, `onLook`, `onZoom`, `onZoomOut`, `onAccessibilityAction`, `onAccessibilityPress`, `tapOnPress`, `hitThrough`, `blocksPaging`, `takesFocus`, `yieldsToControls`, `moveDisabled`, `loadMore`, `loading`, `limit`, `tooltip`, every `accessibility` modifier, `elastic`, `stripWheel`, `controlled`, `secretField`, `secretText`, `spans`, `rich`, `step`, `allow` and `linear`.
 - **It doesn't know** the other views and modifiers, so a page that uses them doesn't compile.
 
 This is what the roadmap means by features that compile and do nothing. Here, each of them will be an error until it is supported.

@@ -14,6 +14,7 @@ mod heights;
 pub mod host;
 pub mod items;
 pub mod json;
+pub mod keyframes;
 pub mod layout;
 mod library;
 pub mod limits;

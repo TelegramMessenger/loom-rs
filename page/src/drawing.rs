@@ -330,6 +330,8 @@ pub struct Animated {
     pub curve: Option<Curve>,
     pub colors: Option<Curve>,
     pub matched: Rc<str>,
+    pub keyframes: Option<Value>,
+    pub content: Rc<str>,
 }
 
 impl Animated {
@@ -339,11 +341,15 @@ impl Animated {
             curve: props.get(PropKey::Animation).and_then(Curve::parse),
             colors: props.get(PropKey::ColorAnimation).and_then(Curve::parse),
             matched: props.string(PropKey::MatchedGeometry),
+            keyframes: props.get(PropKey::Keyframes).filter(|v| matches!(v, Value::Record(_))).cloned(),
+            content: props.string(PropKey::ContentTransition),
         };
         let none = animated.transition.is_empty()
             && animated.curve.is_none()
             && animated.colors.is_none()
-            && animated.matched.is_empty();
+            && animated.matched.is_empty()
+            && animated.keyframes.is_none()
+            && animated.content.is_empty();
         (!none).then(|| Box::new(animated))
     }
 
@@ -430,6 +436,8 @@ pub struct Drawing {
     before: Vec<Entry>,
     matched: Vec<(Rc<str>, u32)>,
     fresh: Vec<Rc<str>>,
+    swaps: Vec<(u32, Look)>,
+    ghosts: Vec<(u32, u64, u32, u64)>,
 }
 
 fn is_visual(kind: NodeKind) -> bool {
@@ -1170,6 +1178,7 @@ impl Drawing {
         self.removed.clear();
         self.parted.clear();
         self.matched.clear();
+        self.ghosts.clear();
         self.restructured = false;
         self.structure = false;
         self.again(document, items, theme, everything);
@@ -1333,6 +1342,14 @@ impl Drawing {
                             };
                         }
                         let same_content = old.content == new.content;
+                        if let (Content::Text(o), Content::Text(n)) = (&old.content, &new.content)
+                            && !same_content
+                            && old.kind == new.kind
+                            && animated.as_deref().is_some_and(|a| !a.content.is_empty())
+                            && !o.runs.iter().map(|r| &r.text).eq(n.runs.iter().map(|r| &r.text))
+                        {
+                            self.swaps.push((i, old.clone()));
+                        }
                         if old.kind != new.kind || !same_content {
                             slot.version += 1;
                         }
@@ -1358,6 +1375,10 @@ impl Drawing {
                 }
             }
             slot.hidden = hidden;
+            let frames = |a: &Option<Box<Animated>>| a.as_deref().and_then(|a| a.keyframes.clone());
+            if !fresh && frames(&slot.animated) != frames(&animated) {
+                slot.pending |= CHANGE_ANIMATIONS;
+            }
             slot.animated = animated;
             slot.context = context;
             slot.stamp = stamp;
@@ -1670,6 +1691,48 @@ impl Drawing {
         }
         self.slots = slots;
         self.order = out;
+    }
+
+    pub fn part_texts(&mut self, items: &mut Items, layout: &mut Layout, still: bool) {
+        let mut swaps = mem::take(&mut self.swaps);
+        for (item, look) in swaps.drain(..) {
+            let slot = &self.slots[item as usize];
+            let id = slot.id;
+            let Some(entry) = self.order.get(slot.position as usize).filter(|e| e.item == item && e.id == id) else {
+                continue;
+            };
+            if still || items.id(item) != id {
+                continue;
+            }
+            let parent = match entry.parent {
+                NO_ITEM => (NO_ITEM, 0),
+                p => (self.order[p as usize].item, self.order[p as usize].id),
+            };
+            let (ghost, ghost_id) = items.reserve(item);
+            layout.copy(item, ghost);
+            if self.slots.len() <= ghost as usize {
+                self.slots.resize_with(ghost as usize + 1, Slot::default);
+            }
+            let animated = self.slots[item as usize].animated.clone().map(|mut a| {
+                a.keyframes = None;
+                a
+            });
+            self.slots[ghost as usize] =
+                Slot { id: ghost_id, look: Some(look), leaving: true, animated, ..Slot::default() };
+            self.leaving.push(Leaving {
+                parent,
+                after: (item, id),
+                entries: vec![(ghost, ghost_id, NO_ITEM, 1)],
+                until: f64::INFINITY,
+            });
+            self.ghosts.push((ghost, ghost_id, item, id));
+            self.structure = true;
+        }
+        self.swaps = swaps;
+    }
+
+    pub fn ghosts(&self) -> &[(u32, u64, u32, u64)] {
+        &self.ghosts
     }
 
     pub fn before(&self) -> &[Entry] {

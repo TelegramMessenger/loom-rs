@@ -1,9 +1,11 @@
 use crate::curve::{Curve, DEFAULT, EASE_OUT};
-use crate::drawing::{CHANGE_ADDED, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style};
+use crate::drawing::{CHANGE_ADDED, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style};
 use crate::items::{Items, NO_ITEM};
+use crate::keyframes::{self, Own, Track};
 use crate::layout::{Layout, Rect};
+use crate::look::Theme;
 use crate::transition::{self, FADE, GROW, Moves, Owner, SHIFT};
-use crate::{Document, PropKey};
+use crate::{Document, PropKey, Value};
 
 pub const FRAME: u32 = 0;
 pub const OPACITY: u32 = 1;
@@ -82,6 +84,7 @@ struct Sent {
     id: u64,
     parent: u64,
     values: Values,
+    keyframes: Option<Value>,
 }
 
 pub struct Changes<'a> {
@@ -89,6 +92,7 @@ pub struct Changes<'a> {
     pub items: &'a Items,
     pub drawing: &'a Drawing,
     pub layout: &'a Layout,
+    pub theme: &'a Theme,
     pub now: f64,
     pub animation: f64,
     pub structural: f64,
@@ -108,6 +112,7 @@ pub struct Animations {
     started: bool,
     leaving: Vec<(u32, f64)>,
     matched: Vec<(std::rc::Rc<str>, Rect)>,
+    tracks: Vec<Track>,
 }
 
 fn color(c: u32) -> [f64; 4] {
@@ -165,6 +170,12 @@ impl Animations {
         &self.runs[first..last]
     }
 
+    pub fn tracks(&self, item: u32) -> &[Track] {
+        let first = self.tracks.partition_point(|t| t.item < item);
+        let last = first + self.tracks[first..].partition_point(|t| t.item == item);
+        &self.tracks[first..last]
+    }
+
     pub fn changed(&self) -> &[u32] {
         &self.changed
     }
@@ -178,6 +189,11 @@ impl Animations {
     }
 
     pub fn frame_at(&self, item: u32, frame: Rect, now: f64) -> Rect {
+        if let Some([x, y, width, height]) =
+            self.tracks(item).iter().find(|t| t.property == FRAME).and_then(|t| t.value(now))
+        {
+            return Rect { x: frame.x + x, y: frame.y + y, width: frame.width + width, height: frame.height + height };
+        }
         match self.runs(item).iter().find(|r| r.property == FRAME) {
             Some(r) => {
                 let [x, y, width, height] = r.value(now);
@@ -189,7 +205,9 @@ impl Animations {
 
     pub fn style_at(&self, item: u32, style: Option<&Style>, now: f64) -> Option<Style> {
         let runs = self.runs(item);
-        if !runs.iter().any(|r| matches!(r.property, OFFSET | SCALE | ROTATION | TILT | SHIFT | GROW)) {
+        let moving = |p: u32| matches!(p, OFFSET | SCALE | ROTATION | TILT | SHIFT | GROW);
+        let tracks = self.tracks(item);
+        if !runs.iter().any(|r| moving(r.property)) && !tracks.iter().any(|t| moving(t.property)) {
             return None;
         }
         let mut out = match style {
@@ -206,9 +224,9 @@ impl Animations {
             },
             None => Style::default(),
         };
-        for r in runs {
-            let [a, b, ..] = r.value(now);
-            match r.property {
+        let played = tracks.iter().filter_map(|t| t.value(now).map(|v| (t.property, v)));
+        for (property, [a, b, ..]) in runs.iter().map(|r| (r.property, r.value(now))).chain(played) {
+            match property {
                 OFFSET => out.offset = (a, b),
                 SCALE => out.scale = (a, b),
                 ROTATION => out.rotation = a,
@@ -292,6 +310,55 @@ impl Animations {
         Rect { x: up.x + frame.x - sx, y: up.y + frame.y - sy, ..frame }
     }
 
+    fn frames(
+        &mut self,
+        c: &Changes,
+        entry: &Entry,
+        values: &Values,
+        had: Option<Value>,
+        what: u32,
+    ) -> (Option<Value>, bool) {
+        let item = entry.item;
+        let record = c.drawing.animated(item).and_then(|a| a.keyframes.clone());
+        let restart = record != had;
+        let live = !self.tracks(item).is_empty();
+        if !restart && (!live || what & (CHANGE_FRAME | CHANGE_STYLE) == 0) {
+            return (record, false);
+        }
+        let kept = if restart { None } else { self.tracks(item).first().map(|t| t.start) };
+        self.tracks.retain(|t| t.item != item);
+        let frame = c.layout.frame(item);
+        let own = Own {
+            opacity: values[4],
+            offset: (values[5], values[6]),
+            scale: (values[7], values[8]),
+            rotation: values[9],
+            shadow: [values[19], values[20], values[21], values[22]],
+            blur: values[23],
+            frame,
+        };
+        if let Some(Value::Record(r)) = &record
+            && let Some((timing, planned)) = keyframes::plan(r, c.theme, &own)
+        {
+            for p in planned {
+                self.made += 1;
+                self.tracks.push(Track {
+                    id: self.made,
+                    item,
+                    owner: entry.id,
+                    property: p.property,
+                    start: kept.unwrap_or(c.now + timing.delay),
+                    duration: timing.duration,
+                    times: timing.times,
+                    reverses: timing.reverses,
+                    keys: p.keys,
+                });
+            }
+            self.tracks.sort_by_key(|t| (t.item, t.property));
+        }
+        (record, true)
+    }
+
     fn find(&self, item: u32, property: u32) -> Option<usize> {
         self.runs.binary_search_by_key(&(item, property), |r| (r.item, r.property)).ok()
     }
@@ -366,9 +433,10 @@ impl Animations {
             }
         }
         let sent = &self.sent;
-        self.runs.retain(|r| {
-            r.end() > now && sent.get(r.item as usize).and_then(Option::as_ref).is_some_and(|s| s.id == r.owner)
-        });
+        let alive =
+            |item: u32, owner: u64| sent.get(item as usize).and_then(Option::as_ref).is_some_and(|s| s.id == owner);
+        self.runs.retain(|r| r.end() > now && alive(r.item, r.owner));
+        self.tracks.retain(|t| t.end() > now && alive(t.item, t.owner));
         let (level, everything) = if c.still {
             (None, false)
         } else if c.animation > 0.0 {
@@ -390,12 +458,15 @@ impl Animations {
             }
             let fresh = what & CHANGE_ADDED != 0 || self.sent[item as usize].as_ref().is_none_or(|s| s.id != entry.id);
             if fresh {
-                self.sent[item as usize] = Some(Sent { id: entry.id, parent, values: new });
                 let first = self.runs.partition_point(|r| r.item < item);
                 for r in self.runs[first..].iter_mut().take_while(|r| r.item == item) {
                     r.dead = true;
                 }
-                if self.started && c.appear && self.arrive(c, entry, &new) {
+                self.tracks.retain(|t| t.item != item);
+                let (keyframes, framed) = self.frames(c, entry, &new, None, what);
+                self.sent[item as usize] = Some(Sent { id: entry.id, parent, values: new, keyframes });
+                let leaving = c.drawing.leaving(entry);
+                if framed || self.started && c.appear && !leaving && self.arrive(c, entry, &new) {
                     self.changed.push(position);
                 }
                 continue;
@@ -468,7 +539,9 @@ impl Animations {
                     (None, None) => {}
                 }
             }
-            self.sent[item as usize] = Some(Sent { id: old.id, parent, values: new });
+            let (keyframes, framed) = self.frames(c, entry, &new, old.keyframes, what);
+            touched |= framed;
+            self.sent[item as usize] = Some(Sent { id: old.id, parent, values: new, keyframes });
             if touched {
                 self.changed.push(position);
             }
@@ -496,13 +569,37 @@ impl Animations {
             self.leaving.push((item, until));
             self.changed.push(position);
         }
+        for &(ghost, ghost_id, text, text_id) in c.drawing.ghosts() {
+            let (Some(at), Some(to)) = (c.drawing.position(ghost, ghost_id), c.drawing.position(text, text_id)) else {
+                continue;
+            };
+            let kind = c.drawing.animated(text).map_or("", |a| &*a.content);
+            let (out, into) = transition::content(kind, c.layout.frame(ghost).height);
+            let entry = &entries[at as usize];
+            let old = values(c.drawing.look(entry), c.layout.frame(ghost));
+            let parent = if entry.parent == NO_ITEM { 0 } else { entries[entry.parent as usize].id };
+            if self.sent.len() <= ghost as usize {
+                self.sent.resize_with(ghost as usize + 1, || None);
+            }
+            self.sent[ghost as usize] = Some(Sent { id: ghost_id, parent, values: old, keyframes: None });
+            let until = self.play(ghost, ghost_id, &out, &old, now, false);
+            self.leaving.push((ghost, until));
+            let new = self.sent.get(text as usize).and_then(Option::as_ref).map_or([0.0; SIZE], |s| s.values);
+            self.play(text, text_id, &into, &new, now, true);
+            self.changed.extend([at, to]);
+        }
         self.started = true;
-        self.runs.retain(|r| !r.dead);
-        self.fresh.retain(|r| !r.dead);
+        let tracks = &self.tracks;
+        let free = |r: &Running| {
+            !r.dead && tracks.binary_search_by_key(&(r.item, r.property), |t| (t.item, t.property)).is_err()
+        };
+        self.runs.retain(free);
+        self.fresh.retain(free);
         if !self.fresh.is_empty() {
             self.runs.append(&mut self.fresh);
             self.runs.sort_unstable_by_key(|r| (r.item, r.property));
         }
-        self.until = self.runs.iter().map(Running::end).fold(f64::NEG_INFINITY, f64::max);
+        let ends = self.runs.iter().map(Running::end).chain(self.tracks.iter().map(Track::end));
+        self.until = ends.fold(f64::NEG_INFINITY, f64::max);
     }
 }

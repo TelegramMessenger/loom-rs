@@ -5,6 +5,7 @@ use loom_page::drawing::{
     Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit, GradientKind, Kind,
     LineEnd, LineJoin, Look, SwipeAction, Text, Truncation,
 };
+use loom_page::keyframes::Track;
 use loom_page::layout::{Layout, Rect};
 use loom_page::look::Font;
 use loom_page::motion::{Animations, Running};
@@ -53,8 +54,8 @@ struct Stored {
     keys: Vec<LoomKeyFrame>,
 }
 
-fn animate(stored: &mut Stored, runs: &[Running]) {
-    if runs.is_empty() && stored.animations.is_empty() {
+fn animate(stored: &mut Stored, runs: &[Running], tracks: &[Track]) {
+    if runs.is_empty() && tracks.is_empty() && stored.animations.is_empty() {
         return;
     }
     stored.animations.clear();
@@ -64,7 +65,16 @@ fn animate(stored: &mut Stored, runs: &[Running]) {
         stored.keys.push(LoomKeyFrame { at: 0.0, value: from, curve: r.curve.shape.into() });
         stored.keys.push(LoomKeyFrame { at: 1.0, value: to, curve: LoomCurve::from(Shape::Linear) });
     }
-    for (k, r) in runs.iter().enumerate() {
+    for t in tracks {
+        let last = t.keys.len() - 1;
+        stored.keys.extend(t.keys.iter().enumerate().map(|(k, key)| LoomKeyFrame {
+            at: key.at,
+            value: key.value,
+            curve: if k == last { Shape::Linear.into() } else { key.curve.into() },
+        }));
+    }
+    let mut at = 0;
+    for r in runs {
         stored.animations.push(LoomAnimation {
             id: r.id,
             property: r.property,
@@ -72,9 +82,23 @@ fn animate(stored: &mut Stored, runs: &[Running]) {
             start: r.start,
             duration: r.curve.duration,
             times: 1.0,
-            keys: stored.keys[2 * k..].as_ptr(),
+            keys: stored.keys[at..].as_ptr(),
             key_count: 2,
         });
+        at += 2;
+    }
+    for t in tracks {
+        stored.animations.push(LoomAnimation {
+            id: t.id,
+            property: t.property,
+            reverses: t.reverses,
+            start: t.start,
+            duration: t.duration,
+            times: t.times,
+            keys: stored.keys[at..].as_ptr(),
+            key_count: t.keys.len(),
+        });
+        at += t.keys.len();
     }
 }
 
@@ -425,7 +449,7 @@ impl Drawn {
                 }
             }
             if let Some(stored) = &mut self.stored[slot] {
-                animate(stored, animations.runs(entry.item));
+                animate(stored, animations.runs(entry.item), animations.tracks(entry.item));
                 follow(stored, layout, entry.item);
                 stored.width = f.width;
                 stored.height = f.height;
@@ -454,7 +478,7 @@ impl Drawn {
                 let f = frame(entry.item);
                 if slot.as_ref().is_none_or(|s| s.id != entry.id) {
                     let mut stored = store(entry.id, drawing.look(entry), f.width, f.height);
-                    animate(&mut stored, animations.runs(entry.item));
+                    animate(&mut stored, animations.runs(entry.item), animations.tracks(entry.item));
                     follow(&mut stored, layout, entry.item);
                     if let Parts::Text(t, _) = &mut stored.parts {
                         t.max_width = layout.map_or(f64::INFINITY, |l| l.text_width(entry.item));

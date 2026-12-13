@@ -683,3 +683,75 @@ fn leaving_items_stay_until_their_exit_ends() {
         loom_view_free(view);
     }
 }
+
+const SWAPS: &str = "title \"Swaps\"\nstate count = 1\nstate shakes = 0\n\
+on bump() { count = count + 1 }\non shake() { shakes = shakes + 1 }\n\
+VStack {\n    Text(\"\\(count)\").contentTransition(\"push\").id(\"count\")\n\
+    Rect().frame(width: 40, height: 40).keyframes(scale: [1, 1.2, 1], opacity: [1, 0.5], duration: 0.4, \
+repeat: 2, autoreverse: true, restart: shakes).id(\"shake\")\n}\n";
+
+#[test]
+fn key_frames_and_changed_texts_play() {
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(text(SWAPS), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 1.0);
+        let shake = loom_view_find(view, text("shake"));
+        let played = animations(find(first, shake).unwrap());
+        let mut properties: Vec<u32> = played.iter().map(|a| a.property).collect();
+        properties.sort_unstable();
+        assert_eq!(properties, [LOOM_PROPERTY_OPACITY, LOOM_PROPERTY_SCALE]);
+        for a in played {
+            assert_eq!((a.start, a.duration, a.times, a.reverses), (1.0, 0.4, 4.0, true));
+        }
+        let scale = played.iter().find(|a| a.property == LOOM_PROPERTY_SCALE).unwrap();
+        let scales: Vec<(f64, f64)> = keys(scale).iter().map(|k| (k.at, k.value[0])).collect();
+        assert_eq!(scales, [(0.0, 1.0), (0.5, 1.2), (1.0, 1.0)]);
+        let opacity = played.iter().find(|a| a.property == LOOM_PROPERTY_OPACITY).unwrap();
+        assert_eq!(keys(opacity).iter().map(|k| k.value[0]).collect::<Vec<_>>(), [1.0, 0.5]);
+
+        let still = update(view, 1.5);
+        assert!(
+            find(still, shake).is_none_or(|i| animations(i).iter().all(|a| a.start == 1.0)),
+            "an unchanged record doesn't restart"
+        );
+        assert_eq!(loom_view_send(view, text("shake"), ptr::null(), 0), LOOM_OK);
+        let again = update(view, 3.0);
+        assert!(animations(find(again, shake).unwrap()).iter().all(|a| a.start == 3.0), "a new record restarts");
+
+        let count = loom_view_find(view, text("count"));
+        let place = corners(view, 3.0, count);
+        assert_eq!(loom_view_send(view, text("bump"), ptr::null(), 0), LOOM_OK);
+        let bumped = update(view, 4.0);
+        let new = find(bumped, count).expect("the text keeps its item");
+        let [push] = animations(new) else { panic!("one animation") };
+        let [from, to] = keys(push) else { panic!("two keys") };
+        let height = place[2].1 - place[0].1;
+        assert_eq!((push.property, push.duration), (LOOM_PROPERTY_SHIFT, 0.22));
+        assert_eq!((from.value[1], to.value[1]), (-height, 0.0));
+        let old: Vec<&LoomItem> = core::slice::from_raw_parts(bumped.items, bumped.item_count)
+            .iter()
+            .filter(|i| i.flags & LOOM_IS_LEAVING != 0)
+            .collect();
+        let [old] = old[..] else { panic!("the old text leaves") };
+        let [out] = animations(old) else { panic!("one animation") };
+        let [from, to] = keys(out) else { panic!("two keys") };
+        assert_eq!((out.property, from.value[1], to.value[1]), (LOOM_PROPERTY_SHIFT, 0.0, height));
+        assert_eq!(corners(view, 4.0, old.id), place, "it stays where it was");
+        assert!(bumped.next <= 4.22 + 1e-9, "next is {}", bumped.next);
+        let old = old.id;
+        let later = update(view, 4.1);
+        let held = find(later, old).expect("it is still leaving");
+        assert!(animations(held).iter().any(|a| a.property == LOOM_PROPERTY_SHIFT), "it keeps its exit");
+        let gone = update(view, 4.3);
+        assert_eq!(removed(gone), [old]);
+        loom_view_free(view);
+    }
+}

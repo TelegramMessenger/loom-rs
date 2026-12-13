@@ -208,6 +208,26 @@ pub fn exit(transition: &str, owner: &Owner) -> Moves {
     moves
 }
 
+pub fn content(name: &str, height: f64) -> (Moves, Moves) {
+    let curve = Curve::timed(EASE_OUT, 0.22);
+    let (mut out, mut into) = (Moves::default(), Moves::default());
+    match name {
+        "push" | "pushDown" => {
+            out.push(SHIFT, [0.0, height], curve);
+            into.push(SHIFT, [0.0, -height], curve);
+        }
+        "pushUp" => {
+            out.push(SHIFT, [0.0, -height], curve);
+            into.push(SHIFT, [0.0, height], curve);
+        }
+        _ => {
+            out.push(FADE, [0.0; 2], curve);
+            into.push(FADE, [0.0; 2], curve);
+        }
+    }
+    (out, into)
+}
+
 pub fn press(property: u32, down: bool) -> Curve {
     if property == GROW { bounce(0.3) } else { Curve::timed(Shape::Linear, if down { 0.05 } else { 0.2 }) }
 }

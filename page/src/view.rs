@@ -785,7 +785,7 @@ impl View {
         self.animated = mem::take(&mut self.animation);
         let View { drawing, items, document, animations, clock, animated, restated, .. } = self;
         if let Some(drawing) = drawing {
-            let (drawing, _, layout) = &mut **drawing;
+            let (drawing, theme, layout) = &mut **drawing;
             let meta = document.meta.get("structuralAnimation").and_then(Value::as_finite_double);
             let structural = if *restated { meta.unwrap_or(0.0) } else { 0.0 };
             let animation = *animated;
@@ -803,6 +803,7 @@ impl View {
                 items,
                 drawing,
                 layout,
+                theme,
                 now: clock.now,
                 animation,
                 structural,
@@ -864,12 +865,13 @@ impl View {
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.update(&mut cx, mask, &edits);
         self.relayout = false;
-        let View { drawing, document, items, machine, retheme, pointing, .. } = self;
+        let View { drawing, document, items, machine, retheme, pointing, still, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
             layout.edit_rows(&edits);
             if again {
                 drawing.again(document, items, theme, false);
+                drawing.part_texts(items, layout, *still);
                 layout.again(&mut Env { document, items, drawing, host: machine.host() });
             } else {
                 let retheme = mem::take(retheme);
@@ -877,6 +879,7 @@ impl View {
                 let changed: Vec<(u32, u64)> = pointing.restyled().iter().map(|t| (t.item, t.id)).collect();
                 let pair = |t: Option<crate::pointer::Target>| t.map(|t| (t.item, t.id));
                 drawing.restyle(document, items, theme, pair(pointing.lit()), pair(pointing.pressed()), &changed);
+                drawing.part_texts(items, layout, *still);
                 layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
             }
         }
@@ -885,7 +888,7 @@ impl View {
 
     fn settle_rows(&mut self) {
         for _ in 0..ROW_PASSES {
-            let View { logic, document, slots, machine, work, items, drawing, windows, .. } = self;
+            let View { logic, document, slots, machine, work, items, drawing, windows, still, .. } = self;
             let Some(drawing) = drawing else { return };
             let (drawing, theme, layout) = &mut **drawing;
             if !layout.unsettled() {
@@ -897,6 +900,7 @@ impl View {
                 items.window(&mut cx, w.item, w.from, w.to, w.keep, w.top);
             }
             drawing.again(document, items, theme, false);
+            drawing.part_texts(items, layout, *still);
             layout.again(&mut Env { document, items, drawing, host: machine.host() });
         }
     }

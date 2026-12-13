@@ -391,6 +391,42 @@ impl Items {
         }
     }
 
+    pub fn reserve(&mut self, like: u32) -> (u32, u64) {
+        self.ids += 1;
+        let at = self.free.pop().unwrap_or(self.items.len() as u32);
+        if at as usize == self.items.len() {
+            self.items.push(Item {
+                id: 0,
+                node: 0,
+                parent: NO_ITEM,
+                scope: 0,
+                row: false,
+                owns: false,
+                listed: false,
+                lazy: false,
+                flags: 0,
+                key: Value::Null,
+                values: Vec::new(),
+                children: Vec::new(),
+            });
+        }
+        let (node, parent) = (self.items[like as usize].node, self.items[like as usize].parent);
+        let it = &mut self.items[at as usize];
+        it.id = self.ids;
+        it.node = node;
+        it.parent = parent;
+        it.scope = 0;
+        it.row = false;
+        it.owns = false;
+        it.lazy = false;
+        it.flags = 0;
+        it.key = Value::Null;
+        it.values.clear();
+        it.children.clear();
+        self.held.push(at);
+        (at, self.ids)
+    }
+
     pub fn release(&mut self, item: u32) {
         if let Some(at) = self.held.iter().position(|&h| h == item) {
             self.held.swap_remove(at);

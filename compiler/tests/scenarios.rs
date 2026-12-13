@@ -12,6 +12,7 @@ use loom_page::curve::{Curve, Shape};
 use loom_page::drawing::{Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::items::NO_ITEM;
+use loom_page::keyframes::Track;
 use loom_page::layout::{Motion, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::{self, Running};
@@ -848,7 +849,7 @@ fn rows_that_scroll_in_never_animate() {
     assert_eq!(run.view.animations().animation(), 0.3, "a change to the rows animates");
 }
 
-const MOTION: [&str; 6] = ["basics", "curves", "properties", "structure", "transitions", "matched"];
+const MOTION: [&str; 7] = ["basics", "curves", "properties", "structure", "transitions", "matched", "keyframes"];
 
 fn swift_curve(tail: &str) -> String {
     let words: Vec<&str> = tail.split(' ').collect();
@@ -881,9 +882,111 @@ struct SwiftItem<'a> {
     animations: Vec<(&'a str, &'a str)>,
 }
 
+fn swift_keyframes(name: &str, key: &str, rest: &str) -> Option<String> {
+    let track = key.strip_prefix("loom.kf.")?;
+    if track.ends_with(".edge") {
+        return Some(String::new());
+    }
+    let body = match rest.strip_prefix("group [") {
+        Some(inner) => inner.rsplit_once("] ")?.0,
+        None => rest,
+    };
+    let (values, tail) = body.split_once('[')?.1.split_once("] ")?;
+    let values: Vec<String> = values
+        .split(", ")
+        .map(|v| match v.parse::<f64>() {
+            Ok(n) => number(n),
+            Err(_) => v.to_string(),
+        })
+        .collect();
+    let words: Vec<&str> = tail.split(' ').collect();
+    let after = |w: &str| words.iter().position(|x| *x == w).and_then(|i| words.get(i + 1)).copied();
+    let at = tail.strip_prefix("at [").and_then(|t| t.split_once(']')).map(|(a, _)| format!(" at [{a}]"));
+    let curves: Vec<String> = tail
+        .split("curves ")
+        .nth(1)
+        .map(|c| c.split(" duration").next().unwrap_or(""))
+        .unwrap_or("")
+        .split(", ")
+        .map(|c| if c == "bezier(0 0 1 1)" { "linear".to_string() } else { c.to_string() })
+        .collect();
+    let repeat = match after("repeat") {
+        Some("inf") => f64::INFINITY,
+        Some(r) => r.parse().unwrap(),
+        None => 1.0,
+    };
+    let reverses = words.contains(&"autoreverses");
+    let times = repeat * if reverses { 2.0 } else { 1.0 };
+    let begin = after("begin").map(|b| format!(" after {b}")).unwrap_or_default();
+    Some(format!(
+        "#{name} keyframes {track} [{}]{} curves [{}] {}{begin} times {}{}",
+        values.join(", "),
+        at.unwrap_or_default(),
+        curves.join(", "),
+        after("duration")?,
+        if times.is_infinite() { "inf".to_string() } else { number(times) },
+        if reverses { " reverses" } else { "" }
+    ))
+}
+
+fn engine_keyframes(name: &str, track: &Track, frame: [f64; 4], now: f64, out: &mut Vec<String>) {
+    let keys = &track.keys;
+    let n = keys.len();
+    let even = keys.iter().enumerate().all(|(i, k)| (k.at - i as f64 / (n - 1) as f64).abs() < 1e-9);
+    let at = if even {
+        String::new()
+    } else {
+        format!(" at [{}]", keys.iter().map(|k| number(k.at)).collect::<Vec<_>>().join(", "))
+    };
+    let curves: Vec<String> = keys[..n - 1]
+        .iter()
+        .map(|k| match k.curve {
+            Shape::Bezier(a, b, c, d) => format!("bezier({} {} {} {})", number(a), number(b), number(c), number(d)),
+            _ => "linear".to_string(),
+        })
+        .collect();
+    let varies = |c: usize| keys.iter().any(|k| k.value[c] != keys[0].value[c]);
+    let rgba = |v: [f64; 4]| format!("rgba({} {} {} {})", number(v[1]), number(v[2]), number(v[3]), number(v[0]));
+    let lines: Vec<(&str, Vec<String>)> = match track.property {
+        motion::OPACITY => vec![("opacity", keys.iter().map(|k| number(k.value[0])).collect())],
+        motion::SCALE => vec![("scale", keys.iter().map(|k| number(k.value[0])).collect())],
+        motion::ROTATION => vec![("rotation", keys.iter().map(|k| number(k.value[0].to_radians())).collect())],
+        motion::OFFSET => [("x", 0), ("y", 1)]
+            .into_iter()
+            .filter(|&(_, c)| varies(c))
+            .map(|(t, c)| (t, keys.iter().map(|k| number(k.value[c])).collect()))
+            .collect(),
+        motion::FRAME => [("width", 2), ("height", 3)]
+            .into_iter()
+            .filter(|&(_, c)| varies(c))
+            .map(|(t, c)| (t, keys.iter().map(|k| number(k.value[c] + frame[c])).collect()))
+            .collect(),
+        motion::BACKGROUND => vec![("background", keys.iter().map(|k| rgba(k.value)).collect())],
+        p => vec![("property", vec![p.to_string()])],
+    };
+    let times = if track.times.is_infinite() { "inf".to_string() } else { number(track.times) };
+    let reverses = if track.reverses { " reverses" } else { "" };
+    let delay = track.start - now;
+    let after = if delay > 0.0 { format!(" after {}", number(delay)) } else { String::new() };
+    for (name_of, values) in lines {
+        out.push(format!(
+            "#{name} keyframes {name_of} [{}]{at} curves [{}] {}{after} times {times}{reverses}",
+            values.join(", "),
+            curves.join(", "),
+            number(track.duration),
+        ));
+    }
+}
+
 fn swift_item(SwiftItem { name, frame, animations }: SwiftItem, out: &mut Vec<String>) {
     let (mut moved, mut sized, mut curve) = ([0.0; 2], [0.0; 2], None);
     for (key, rest) in animations {
+        if let Some(line) = swift_keyframes(&name, key, rest) {
+            if !line.is_empty() {
+                out.push(line);
+            }
+            continue;
+        }
         let rest = match rest.strip_prefix("group [") {
             Some(inner) => inner.split_once("] ").unwrap().0,
             None => rest,
@@ -997,12 +1100,17 @@ fn engine_motion(view: &View, now: f64) -> Vec<String> {
     let rgba = |c: [f64; 4]| format!("rgba({} {} {} {})", number(c[1]), number(c[2]), number(c[3]), number(c[0]));
     for entry in drawing.entries() {
         let runs: Vec<&Running> = view.animations().runs(entry.item).iter().filter(|r| r.start >= now).collect();
-        if runs.is_empty() {
+        let tracks: Vec<&Track> = view.animations().tracks(entry.item).iter().filter(|t| t.start >= now).collect();
+        if runs.is_empty() && tracks.is_empty() {
             continue;
         }
         let look = drawing.look(entry);
         let leaving = drawing.leaving(entry);
         let name = if leaving { format!("{} leaving", look.name) } else { look.name.to_string() };
+        let f = view.layout().unwrap().frame(entry.item);
+        for t in tracks {
+            engine_keyframes(&name, t, [f.x, f.y, f.width, f.height], now, &mut out);
+        }
         let side = if leaving { "leave" } else { "appear" };
         let style = look.style.as_deref().cloned().unwrap_or_default();
         let (mut offset, mut scale, mut rotation, mut transform) = (style.offset, style.scale, style.rotation, None);
@@ -1081,7 +1189,7 @@ fn animations_give_swift_answers() {
             run.play(first);
         }
         run.update(START);
-        let mut engine = vec![("load".to_string(), Vec::new())];
+        let mut engine = vec![("load".to_string(), engine_motion(&run.view, START))];
         for step in steps {
             run.now += 10.0;
             run.update(run.now);

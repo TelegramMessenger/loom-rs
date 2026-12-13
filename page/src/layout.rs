@@ -807,6 +807,15 @@ impl Layout {
         changed
     }
 
+    pub fn copy(&mut self, from: u32, to: u32) {
+        if self.nodes.len() <= to.max(from) as usize {
+            self.nodes.resize_with(to.max(from) as usize + 1, Node::default);
+        }
+        let n = &self.nodes[from as usize];
+        let (frame, shown, laid, text_width) = (n.frame, n.shown, n.laid, n.text_width);
+        self.nodes[to as usize] = Node { frame, shown, laid, text_width, ..Node::default() };
+    }
+
     pub fn frame(&self, item: u32) -> Rect {
         self.nodes.get(item as usize).map_or(Rect::default(), |n| n.shown)
     }
