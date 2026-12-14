@@ -18,7 +18,7 @@ use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::motion::{Animations, Changes};
 use crate::pointer::{Pointer, PointerResult, Pointing, Run, Scene};
-use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Scheduled, SourcePlans, Subscription, handle_text};
+use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
 
 pub struct Logic {
@@ -739,7 +739,29 @@ impl View {
         }
     }
 
-    pub fn update(&mut self, now: f64) {
+    pub fn advance(&mut self, now: f64) {
+        if self.clock.started && now.is_finite() {
+            self.run_to(now);
+        }
+    }
+
+    pub fn time_of_day(&mut self, now: f64, utc: f64) {
+        if !now.is_finite() || !utc.is_finite() {
+            return;
+        }
+        let offset = utc - now;
+        let moved = (offset - self.clock.utc).abs() > 1.0;
+        self.clock.utc = offset;
+        if moved {
+            for (source, sub) in self.subscriptions.iter().enumerate() {
+                if matches!(sub.running, Running::Now) {
+                    self.clock.realign(source as u32);
+                }
+            }
+        }
+    }
+
+    fn run_to(&mut self, now: f64) {
         let now = match (self.clock.started, now.is_finite()) {
             (true, true) => now.max(self.clock.now),
             (true, false) => self.clock.now,
@@ -770,6 +792,10 @@ impl View {
         self.clock.now = now;
         self.pointer_due(now);
         self.refresh();
+    }
+
+    pub fn update(&mut self, now: f64) {
+        self.run_to(now);
         self.reported = self.next();
         if let Some(drawing) = &self.drawing {
             let (drawing, _, layout) = &**drawing;

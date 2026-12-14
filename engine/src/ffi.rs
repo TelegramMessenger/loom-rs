@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 1;
+pub const LOOM_INTERFACE: u32 = 2;
 
 pub type LoomId = u64;
 

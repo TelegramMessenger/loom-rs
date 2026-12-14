@@ -126,6 +126,7 @@ pub(crate) struct Start {
 
 pub(crate) struct Clock {
     pub now: f64,
+    pub utc: f64,
     pub started: bool,
     entries: Vec<Entry>,
     pub timers: Vec<Timer>,
@@ -149,7 +150,7 @@ fn handle_of(value: &Value) -> Option<u64> {
 
 impl Clock {
     pub fn new() -> Clock {
-        Clock { now: 0.0, started: false, entries: Vec::new(), timers: Vec::new(), handles: 0, order: 0 }
+        Clock { now: 0.0, utc: 0.0, started: false, entries: Vec::new(), timers: Vec::new(), handles: 0, order: 0 }
     }
 
     fn add(&mut self, after: f64, interval: f64, what: Due) {
@@ -173,6 +174,17 @@ impl Clock {
         }
         self.now = now;
         self.started = true;
+    }
+
+    pub fn time_of_day(&self) -> f64 {
+        self.now + self.utc
+    }
+
+    pub fn realign(&mut self, source: u32) {
+        let time = self.time_of_day();
+        if let Some(e) = self.entries.iter_mut().find(|e| e.what == Due::Source(source) && e.interval > 0.0) {
+            e.due = self.now + e.interval - time.rem_euclid(e.interval);
+        }
     }
 
     pub fn next(&self) -> f64 {
@@ -285,12 +297,16 @@ impl Clock {
                 Start { running: Running::Tick { count, limit }, emitted, every: Some((interval, interval)) }
             }
             Kind::Now => {
-                let emitted = Some(Value::Double(self.now));
+                let emitted = Some(Value::Double(self.time_of_day()));
                 if !truthy(1) {
                     return idle(emitted);
                 }
                 let interval = tick_interval(args.first());
-                Start { running: Running::Now, emitted, every: Some((interval - self.now % interval, interval)) }
+                Start {
+                    running: Running::Now,
+                    emitted,
+                    every: Some((interval - self.time_of_day().rem_euclid(interval), interval)),
+                }
             }
             Kind::Frame => {
                 let resume = resumes(1);
@@ -317,7 +333,7 @@ impl Clock {
                 }
                 Some(Value::Int(*count))
             }
-            Running::Now => Some(Value::Double(self.now)),
+            Running::Now => Some(Value::Double(self.time_of_day())),
             Running::Frame { elapsed } => {
                 let interval = self.entries.iter().find(|e| e.what == Due::Source(source)).map_or(0.0, |e| e.interval);
                 *elapsed += (interval * f64::from(periods)).min(MAX_FRAME) * 1000.0;

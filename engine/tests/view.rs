@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 use std::cell::Cell;
+use std::sync::{Mutex, PoisonError};
 
 use loom_engine::ffi::*;
 use loom_engine::*;
@@ -100,7 +101,7 @@ unsafe extern "C" fn subscribe(
     let topic = unsafe { string(core::slice::from_raw_parts(arguments, count).first().unwrap().as_.string) };
     feeds.log.borrow_mut().push(format!("subscribe {subscription} {function} {topic}"));
     let view = feeds.view.get() as *mut LoomView;
-    if unsafe { loom_view_send(view, text("change"), ptr::null(), 0) } == LOOM_BAD_CALL {
+    if unsafe { loom_view_send(view, 0.0, text("change"), ptr::null(), 0) } == LOOM_BAD_CALL {
         feeds.refused.set(feeds.refused.get() + 1);
     }
     unsafe { loom_answer(answer, &int(topic.len() as i64)) };
@@ -157,10 +158,17 @@ fn app(context: &Cell<u32>, functions: &[LoomString]) -> LoomApp {
     }
 }
 
-fn page() -> *mut LoomPage {
+static COMPILING: Mutex<()> = Mutex::new(());
+
+fn compiled(source: &str) -> *mut LoomPage {
+    let _alone = COMPILING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(PAGE), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    assert_eq!(unsafe { loom_page_compile(text(source), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
     page
+}
+
+fn page() -> *mut LoomPage {
+    compiled(PAGE)
 }
 
 #[test]
@@ -173,7 +181,7 @@ fn sends_sets_and_queues_events() {
     unsafe {
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
         loom_page_free(page);
-        assert_eq!(loom_view_send(view, text("add"), &int(5), 1), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_send(view, 0.0, text("add"), &int(5), 1), LOOM_OK, "{}", error());
         assert_eq!(woken.get(), 1);
 
         let call = &*loom_view_next_event(view);
@@ -190,13 +198,13 @@ fn sends_sets_and_queues_events() {
         assert_eq!(string(args[1].as_.string), "x");
         assert!(loom_view_next_event(view).is_null());
 
-        assert_eq!(loom_view_send(view, text("add"), &int(1), 1), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("add"), &int(1), 1), LOOM_OK);
         assert_eq!(woken.get(), 1, "an update is already due");
-        assert_eq!(loom_view_send(view, text("nobody"), ptr::null(), 0), LOOM_OK);
-        assert_eq!(loom_view_set(view, text("name"), &int(3)), LOOM_OK);
-        assert_eq!(loom_view_set(view, text("missing"), &int(3)), LOOM_BAD_CALL);
+        assert_eq!(loom_view_send(view, 0.0, text("nobody"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_set(view, 0.0, text("name"), &int(3)), LOOM_OK);
+        assert_eq!(loom_view_set(view, 0.0, text("missing"), &int(3)), LOOM_BAD_CALL);
         let deep = LoomValue { kind: 99, as_: LoomValueAs { integer: 0 } };
-        assert_eq!(loom_view_send(view, text("add"), &deep, 1), LOOM_BAD_CALL);
+        assert_eq!(loom_view_send(view, 0.0, text("add"), &deep, 1), LOOM_BAD_CALL);
         loom_view_free(view);
     }
 }
@@ -212,28 +220,32 @@ fn runs_timers_when_the_app_says_the_time() {
     unsafe {
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
         loom_page_free(page);
-        assert_eq!(loom_view_update(view, 100.0, &mut update), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK, "{}", error());
         assert_eq!((*update).next, f64::INFINITY);
 
-        assert_eq!(loom_view_send(view, text("later"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 100.0, text("later"), ptr::null(), 0), LOOM_OK);
         assert_eq!(woken.get(), 1, "the page has something to do at 100.5");
-        assert_eq!(loom_view_update(view, 100.25, &mut update), LOOM_OK);
+        assert_eq!(loom_view_update(view, 100.25, 100.25, &mut update), LOOM_OK);
         assert_eq!((*update).next, 100.5);
         assert!(loom_view_next_event(view).is_null());
 
-        assert_eq!(loom_view_send(view, text("later"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 100.25, text("later"), ptr::null(), 0), LOOM_OK);
         assert_eq!(woken.get(), 1, "the app updates at 100.5 anyway, and learns the debounce moved");
-        assert_eq!(loom_view_update(view, 100.5, &mut update), LOOM_OK);
+        assert_eq!(loom_view_update(view, 100.5, 100.5, &mut update), LOOM_OK);
         assert_eq!((*update).next, 100.75);
         assert!(loom_view_next_event(view).is_null());
-        assert_eq!(loom_view_update(view, 90.0, &mut update), LOOM_OK, "an earlier time is taken as the last one");
+        assert_eq!(
+            loom_view_update(view, 90.0, 90.0, &mut update),
+            LOOM_OK,
+            "an earlier time is taken as the last one"
+        );
         assert!(loom_view_next_event(view).is_null());
 
-        assert_eq!(loom_view_update(view, 101.0, &mut update), LOOM_OK);
+        assert_eq!(loom_view_update(view, 101.0, 101.0, &mut update), LOOM_OK);
         assert_eq!((*update).next, f64::INFINITY);
         let done = &*loom_view_next_event(view);
         assert_eq!(string(done.name), "done");
-        assert_eq!(loom_view_update(view, f64::NAN, &mut update), LOOM_BAD_CALL);
+        assert_eq!(loom_view_update(view, f64::NAN, f64::NAN, &mut update), LOOM_BAD_CALL);
         assert!(update.is_null());
         loom_view_free(view);
     }
@@ -241,8 +253,7 @@ fn runs_timers_when_the_app_says_the_time() {
 
 #[test]
 fn subscribes_to_the_app_s_sources() {
-    let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(FEED), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let page = compiled(FEED);
     let feeds = Feeds::default();
     let functions = [text("app.ping"), text("app.feed")];
     let woken = Cell::new(0);
@@ -259,24 +270,24 @@ fn subscribes_to_the_app_s_sources() {
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
         loom_page_free(page);
         feeds.view.set(view as usize);
-        assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_update(view, 1.0, 1.0, &mut update), LOOM_OK, "{}", error());
         assert_eq!(*feeds.log.borrow(), ["subscribe 1 1 news"]);
         assert_eq!(feeds.refused.get(), 1);
         assert_eq!((*loom_view_next_event(view)).function, 0, "the first answer runs `on change`");
         assert!(loom_view_next_event(view).is_null());
 
-        assert_eq!(loom_view_deliver(view, 1, &int(7)), LOOM_OK);
+        assert_eq!(loom_view_deliver(view, 1.0, 1, &int(7)), LOOM_OK);
         assert_eq!((*(*loom_view_next_event(view)).arguments).as_.integer, 7);
-        assert_eq!(loom_view_deliver(view, 1, &int(7)), LOOM_OK);
+        assert_eq!(loom_view_deliver(view, 1.0, 1, &int(7)), LOOM_OK);
         assert!(loom_view_next_event(view).is_null(), "the same value again changes nothing");
 
         let sport = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("sport") } };
-        assert_eq!(loom_view_set(view, text("topic"), &sport), LOOM_OK);
-        assert_eq!(loom_view_update(view, 2.0, &mut update), LOOM_OK);
+        assert_eq!(loom_view_set(view, 1.0, text("topic"), &sport), LOOM_OK);
+        assert_eq!(loom_view_update(view, 2.0, 2.0, &mut update), LOOM_OK);
         assert_eq!(*feeds.log.borrow(), ["subscribe 1 1 news", "unsubscribe 1", "subscribe 2 1 sport"]);
-        assert_eq!(loom_view_deliver(view, 1, &int(9)), LOOM_OK, "a late value is no mistake");
+        assert_eq!(loom_view_deliver(view, 2.0, 1, &int(9)), LOOM_OK, "a late value is no mistake");
         while !loom_view_next_event(view).is_null() {}
-        assert_eq!(loom_view_deliver(view, 1, &int(9)), LOOM_OK);
+        assert_eq!(loom_view_deliver(view, 2.0, 1, &int(9)), LOOM_OK);
         assert!(loom_view_next_event(view).is_null(), "but it is dropped");
         loom_view_free(view);
         assert_eq!(feeds.log.borrow().last().unwrap(), "unsubscribe 2");
@@ -285,8 +296,7 @@ fn subscribes_to_the_app_s_sources() {
 
 #[test]
 fn waits_for_the_app_s_answers() {
-    let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(FETCH), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let page = compiled(FETCH);
     let woken = Cell::new(0);
     let functions = [text("app.fetch")];
     let app = app(&woken, &functions);
@@ -294,7 +304,7 @@ fn waits_for_the_app_s_answers() {
     unsafe {
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
         loom_page_free(page);
-        assert_eq!(loom_view_send(view, text("first"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("first"), ptr::null(), 0), LOOM_OK);
         assert_eq!(woken.get(), 1, "the timeout is due");
         let one = *loom_view_next_event(view);
         assert_eq!((one.kind, one.function, (*one.arguments).as_.integer), (LOOM_EVENT_CALL, 0, 1));
@@ -303,22 +313,22 @@ fn waits_for_the_app_s_answers() {
         assert!(loom_view_next_event(view).is_null());
         assert!(one.call != 0 && two.call != 0 && one.call != two.call);
 
-        assert_eq!(loom_view_answer(view, two.call, &int(20), false), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_answer(view, 0.0, two.call, &int(20), false), LOOM_OK, "{}", error());
         let cancel = &*loom_view_next_event(view);
         assert_eq!((cancel.kind, cancel.call, cancel.argument_count), (LOOM_EVENT_CANCEL, one.call, 0));
         let got = &*loom_view_next_event(view);
         assert_eq!((string(got.name), (*got.arguments).as_.integer), ("got".to_string(), 20));
 
-        assert_eq!(loom_view_answer(view, one.call, &int(10), false), LOOM_OK, "a late answer is no mistake");
+        assert_eq!(loom_view_answer(view, 0.0, one.call, &int(10), false), LOOM_OK, "a late answer is no mistake");
         assert!(loom_view_next_event(view).is_null(), "but it is dropped");
         let deep = LoomValue { kind: 99, as_: LoomValueAs { integer: 0 } };
-        assert_eq!(loom_view_answer(view, one.call, &deep, true), LOOM_BAD_CALL);
+        assert_eq!(loom_view_answer(view, 0.0, one.call, &deep, true), LOOM_BAD_CALL);
 
-        assert_eq!(loom_view_send(view, text("first"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("first"), ptr::null(), 0), LOOM_OK);
         let three = (*loom_view_next_event(view)).call;
         assert!(!loom_view_next_event(view).is_null());
         let offline = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("offline") } };
-        assert_eq!(loom_view_answer(view, three, &offline, true), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_answer(view, 0.0, three, &offline, true), LOOM_OK, "{}", error());
         assert_eq!((*loom_view_next_event(view)).kind, LOOM_EVENT_CANCEL);
         let failed = &*loom_view_next_event(view);
         let error = string((*failed.arguments).as_.string);
@@ -332,8 +342,7 @@ fn waits_for_the_app_s_answers() {
 
 #[test]
 fn asks_the_app_for_values_and_strings() {
-    let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(WORDS), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let page = compiled(WORDS);
     let words = Words::default();
     let functions = [text("app.lookup")];
     let app = LoomApp {
@@ -350,15 +359,15 @@ fn asks_the_app_for_values_and_strings() {
         assert_eq!(*words.strings.borrow(), ["hi %@ 1"], "the same key and arguments are asked once");
         assert_eq!(words.calls.get(), 1);
 
-        assert_eq!(loom_view_send(view, text("look"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 1.0, text("look"), ptr::null(), 0), LOOM_OK);
         let seen = &*loom_view_next_event(view);
         assert_eq!((string(seen.name), (*seen.arguments).as_.integer), ("seen".to_string(), 10));
 
-        assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK);
+        assert_eq!(loom_view_update(view, 1.0, 1.0, &mut update), LOOM_OK);
         let woken = words.woken.get();
         assert_eq!(loom_view_locale(view), LOOM_OK, "{}", error());
         assert_eq!(words.woken.get(), woken + 1);
-        assert_eq!(loom_view_update(view, 2.0, &mut update), LOOM_OK);
+        assert_eq!(loom_view_update(view, 2.0, 2.0, &mut update), LOOM_OK);
         assert_eq!(*words.strings.borrow(), ["hi %@ 1", "hi %@ 1"]);
         loom_view_free(view);
     }
@@ -366,8 +375,7 @@ fn asks_the_app_for_values_and_strings() {
 
 #[test]
 fn asks_the_app_to_format() {
-    let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(FORMATS), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let page = compiled(FORMATS);
     let words = Words::default();
     let app =
         LoomApp { context: ptr::from_ref(&words).cast_mut().cast(), format: Some(format), ..app(&words.woken, &[]) };
@@ -381,7 +389,7 @@ fn asks_the_app_to_format() {
         loom_page_free(page);
         assert_eq!(*words.strings.borrow(), [number.clone(), now.clone()]);
 
-        assert_eq!(loom_view_send(view, text("look"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 1.0, text("look"), ptr::null(), 0), LOOM_OK);
         let seen = &*loom_view_next_event(view);
         let args = core::slice::from_raw_parts(seen.arguments, seen.argument_count);
         assert_eq!((string(args[0].as_.string), args[1].as_.integer), ("1,234".to_string(), 7200));
@@ -392,7 +400,7 @@ fn asks_the_app_to_format() {
         );
 
         assert_eq!(loom_view_locale(view), LOOM_OK);
-        assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK);
+        assert_eq!(loom_view_update(view, 1.0, 1.0, &mut update), LOOM_OK);
         assert_eq!(words.strings.borrow()[3..], [number, now]);
         loom_view_free(view);
     }
@@ -425,7 +433,13 @@ fn belongs_to_its_thread() {
     }
     let address = view as usize;
     let status = std::thread::spawn(move || unsafe {
-        loom_view_send(address as *mut LoomView, LoomString { data: "add".as_ptr().cast(), size: 3 }, ptr::null(), 0)
+        loom_view_send(
+            address as *mut LoomView,
+            0.0,
+            LoomString { data: "add".as_ptr().cast(), size: 3 },
+            ptr::null(),
+            0,
+        )
     })
     .join()
     .unwrap();
@@ -455,7 +469,7 @@ fn theme(less_motion: bool) -> LoomTheme {
 
 unsafe fn update(view: *mut LoomView, now: f64) -> &'static LoomUpdate {
     let mut update = ptr::null();
-    assert_eq!(unsafe { loom_view_update(view, now, &mut update) }, LOOM_OK, "{}", error());
+    assert_eq!(unsafe { loom_view_update(view, now, now, &mut update) }, LOOM_OK, "{}", error());
     unsafe { &*update }
 }
 
@@ -491,8 +505,7 @@ unsafe fn emitted(view: *mut LoomView) -> bool {
 
 #[test]
 fn sends_what_moves_and_where_it_is() {
-    let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(MOVES), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let page = compiled(MOVES);
     let woken = Cell::new(0);
     let app = app(&woken, &[]);
     let mut view = ptr::null_mut();
@@ -508,7 +521,7 @@ fn sends_what_moves_and_where_it_is() {
         let before = corners(view, 1.0, below);
         let frame = item(first, below).1.frame;
 
-        assert_eq!(loom_view_send(view, text("grow"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("grow"), ptr::null(), 0), LOOM_OK);
         let grown = update(view, 2.0);
         assert!((grown.moving_until - 2.4).abs() < 1e-9);
         let (at, moved) = item(grown, below);
@@ -531,7 +544,7 @@ fn sends_what_moves_and_where_it_is() {
 
         let halfway = corners(view, 2.2, below);
         assert!(halfway[0].1 != before[0].1 && halfway[0].1 != before[0].1 - dy);
-        assert_eq!(loom_view_send(view, text("grow"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("grow"), ptr::null(), 0), LOOM_OK);
         let back = update(view, 2.2);
         let [again] = animations(item(back, below).1) else { panic!("one animation") };
         assert_ne!(again.id, first_id);
@@ -540,7 +553,7 @@ fn sends_what_moves_and_where_it_is() {
         assert_eq!(corners(view, 2.2, below), halfway, "an interrupted move starts where it is");
         assert!((back.moving_until - 2.6).abs() < 1e-9);
 
-        assert_eq!(loom_view_send(view, text("jump"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("jump"), ptr::null(), 0), LOOM_OK);
         let jumped = update(view, 2.3);
         let [retargeted] = animations(item(jumped, below).1) else { panic!("one animation") };
         assert_ne!(retargeted.id, again_id);
@@ -554,12 +567,12 @@ fn sends_what_moves_and_where_it_is() {
         let still = update(view, 5.0);
         assert!(still.moving_until < 5.0);
 
-        assert_eq!(loom_view_send(view, text("check"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("check"), ptr::null(), 0), LOOM_OK);
         assert!(!emitted(view));
         assert_eq!(loom_view_theme(view, &theme(true)), LOOM_OK);
         let themed = update(view, 6.0);
         assert!(themed.moving_until < 6.0, "a new theme never animates");
-        assert_eq!(loom_view_send(view, text("check"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("check"), ptr::null(), 0), LOOM_OK);
         assert!(emitted(view));
         loom_view_free(view);
     }
@@ -584,7 +597,7 @@ unsafe fn find(update: &LoomUpdate, id: LoomId) -> Option<&LoomItem> {
     items.iter().find(|i| i.id == id)
 }
 
-unsafe fn press(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, time: f64) {
+unsafe fn press(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, time: f64) -> LoomId {
     let pointer = LoomPointer {
         action,
         kind: LOOM_POINTER_MOUSE,
@@ -602,12 +615,12 @@ unsafe fn press(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, 
     };
     let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0 };
     assert_eq!(unsafe { loom_view_pointer(view, &pointer, &mut result) }, LOOM_OK, "{}", error());
+    result.item
 }
 
 #[test]
 fn leaving_items_stay_until_their_exit_ends() {
-    let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(LEAVES), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let page = compiled(LEAVES);
     let woken = Cell::new(0);
     let app = app(&woken, &[]);
     let mut view = ptr::null_mut();
@@ -622,7 +635,7 @@ fn leaving_items_stay_until_their_exit_ends() {
         let place = corners(view, 1.0, card);
         let before = find(first, below).unwrap().frame.y;
 
-        assert_eq!(loom_view_send(view, text("hide"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("hide"), ptr::null(), 0), LOOM_OK);
         let hidden = update(view, 2.0);
         let leaving = find(hidden, card).expect("a leaving item stays");
         assert_ne!(leaving.flags & LOOM_IS_LEAVING, 0);
@@ -641,7 +654,7 @@ fn leaving_items_stay_until_their_exit_ends() {
         let inside = LoomPoint { x: place[0].0 + 50.0, y: place[0].1 + 5.0 };
         assert_ne!(loom_view_at(view, 2.0, inside), card, "the pointer goes through it");
 
-        assert_eq!(loom_view_send(view, text("show"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("show"), ptr::null(), 0), LOOM_OK);
         let shown = update(view, 2.1);
         let again = loom_view_find(view, text("card"));
         assert_ne!(again, card, "a new item, while the old one leaves");
@@ -708,8 +721,7 @@ unsafe extern "C" fn line(_: *mut c_void, _: *const LoomText, size: *mut LoomTex
 
 #[test]
 fn key_frames_and_changed_texts_play() {
-    let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(SWAPS), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    let page = compiled(SWAPS);
     let woken = Cell::new(0);
     let app = LoomApp { measure_text: Some(line), ..app(&woken, &[]) };
     let mut view = ptr::null_mut();
@@ -750,12 +762,12 @@ fn key_frames_and_changed_texts_play() {
             find(still, shake).is_none_or(|i| animations(i).iter().all(|a| a.start == 1.0)),
             "an unchanged record doesn't restart"
         );
-        assert_eq!(loom_view_send(view, text("shake"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("shake"), ptr::null(), 0), LOOM_OK);
         let again = update(view, 3.0);
         assert!(animations(find(again, shake).unwrap()).iter().all(|a| a.start == 3.0), "a new record restarts");
 
         let drift = loom_view_find(view, text("drift"));
-        assert_eq!(loom_view_send(view, text("lift"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("lift"), ptr::null(), 0), LOOM_OK);
         let lifted = animations(find(update(view, 3.5), drift).unwrap());
         assert_eq!(components(lifted, LOOM_PROPERTY_OFFSET), [0b1, 0b10], "the lift moves y while x key frames play");
         let lift = lifted.iter().find(|a| a.components == 0b10).unwrap();
@@ -771,7 +783,7 @@ fn key_frames_and_changed_texts_play() {
             assert_eq!(found, [(0b10, 1.0, f64::INFINITY)], "the bob plays on");
         };
         let place = corners(view, 3.0, count);
-        assert_eq!(loom_view_send(view, text("bump"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
         let bumped = update(view, 4.0);
         let new = find(bumped, count).expect("the text keeps its item");
         bob(animations(new));
@@ -799,9 +811,9 @@ fn key_frames_and_changed_texts_play() {
         let gone = update(view, 4.3);
         assert_eq!(removed(gone), [old]);
 
-        assert_eq!(loom_view_send(view, text("bump"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
         update(view, 5.0);
-        assert_eq!(loom_view_send(view, text("bump"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
         let twice = update(view, 5.11);
         let leaving = core::slice::from_raw_parts(twice.items, twice.item_count);
         assert_eq!(leaving.iter().filter(|i| i.flags & LOOM_IS_LEAVING != 0).count(), 2, "both old texts leave");
@@ -816,6 +828,110 @@ fn key_frames_and_changed_texts_play() {
         let out = animations(old).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT && a.start == 5.11).unwrap();
         let from = keys(out)[0].value[1];
         assert!(-height < from && from < 0.0, "it leaves from where it was coming in: {from}");
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn inputs_run_the_page_up_to_their_time() {
+    let page = page();
+    let woken = Cell::new(0);
+    let functions = [text("app.ping")];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_update(view, 100.0, 5000.0, &mut update), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_send(view, 103.0, text("later"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_update(view, 103.0, 1403.0, &mut update), LOOM_OK);
+        assert_eq!((*update).next, 103.5, "the timer counts from the input, whatever the time of day does");
+
+        assert_eq!(loom_view_send(view, 104.0, text("add"), &int(2), 1), LOOM_OK);
+        let done = &*loom_view_next_event(view);
+        assert_eq!((string(done.name), (*done.arguments).as_.integer), ("done".to_string(), 0));
+        assert_eq!((*loom_view_next_event(view)).kind, LOOM_EVENT_CALL);
+        assert_eq!(string((*loom_view_next_event(view)).name), "added");
+        assert!(loom_view_next_event(view).is_null());
+        assert_eq!(loom_view_send(view, f64::NAN, text("add"), &int(2), 1), LOOM_BAD_CALL);
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_wait_counts_from_the_input() {
+    let page = compiled(FETCH);
+    let woken = Cell::new(0);
+    let functions = [text("app.fetch")];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_send(view, 500.0, text("first"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_update(view, 500.0, 500.0, &mut update), LOOM_OK);
+        assert_eq!((*update).next, 560.0);
+        loom_view_free(view);
+    }
+}
+
+const CLOCK: &str = "title \"Clock\"\nimport time\nstate t = 0 from time.now(1000)\n\
+on look() { emit(\"t\", t) }\nText(\"x\")\n";
+
+unsafe fn seen(view: *mut LoomView, now: f64) -> f64 {
+    assert_eq!(unsafe { loom_view_send(view, now, text("look"), ptr::null(), 0) }, LOOM_OK);
+    let event = unsafe { &*loom_view_next_event(view) };
+    unsafe { (*event.arguments).as_.number }
+}
+
+#[test]
+fn the_time_of_day_comes_apart_from_the_clock() {
+    let page = compiled(CLOCK);
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_update(view, 10.0, 5000.25, &mut update), LOOM_OK, "{}", error());
+        assert_eq!(seen(view, 10.0), 5000.25);
+        assert_eq!((*update).next, 10.75, "it ticks on the second of the time of day");
+        assert_eq!(loom_view_update(view, 10.75, 5001.0, &mut update), LOOM_OK);
+        assert_eq!(seen(view, 10.75), 5001.0);
+
+        assert_eq!(loom_view_update(view, 11.0, 1400.75, &mut update), LOOM_OK);
+        assert_eq!((*update).next, 11.25, "set back an hour and a half second, it ticks on the new second");
+        assert_eq!(loom_view_update(view, 11.25, 1401.0, &mut update), LOOM_OK);
+        assert_eq!(seen(view, 11.25), 1401.0);
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_pointer_finds_what_is_there_at_its_time() {
+    let page = compiled(MOVES);
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        let below = loom_view_find(view, text("below"));
+        assert_eq!(loom_view_send(view, 2.0, text("grow"), ptr::null(), 0), LOOM_OK);
+        update(view, 2.0);
+        let start = corners(view, 2.0, below)[0];
+        let end = corners(view, 2.4, below)[0];
+        assert!(end.1 > start.1 + 30.0);
+        let middle = start.0 + 50.0;
+        assert_ne!(press(view, LOOM_POINTER_MOVE, middle, end.1 + 10.0, 2.0), below);
+        assert_eq!(press(view, LOOM_POINTER_MOVE, middle, end.1 + 10.0, 2.4), below, "by then it had moved there");
         loom_view_free(view);
     }
 }

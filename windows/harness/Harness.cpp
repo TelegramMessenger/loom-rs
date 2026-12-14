@@ -133,6 +133,14 @@ namespace loom::harness
 
     double Now()
     {
+        LARGE_INTEGER counter, frequency;
+        QueryPerformanceCounter(&counter);
+        QueryPerformanceFrequency(&frequency);
+        return double(counter.QuadPart) / double(frequency.QuadPart);
+    }
+
+    double Utc()
+    {
         FILETIME time;
         GetSystemTimePreciseAsFileTime(&time);
         uint64_t ticks = (uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime;
@@ -153,6 +161,7 @@ struct LoomWindowsSession
     std::unique_ptr<Renderer> renderer;
     LoomView* view = nullptr;
     LoomUpdate const* update = nullptr;
+    double now = 0;
     uint32_t width = 0;
     uint32_t height = 0;
     double scale = 1;
@@ -301,10 +310,11 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
 {
     return Guard(
         [&] {
-            if (!Check(loom_view_update(session->view, now, &session->update)))
+            if (!Check(loom_view_update(session->view, now, Utc(), &session->update)))
             {
                 return false;
             }
+            session->now = now;
             LARGE_INTEGER start, end, frequency;
             QueryPerformanceCounter(&start);
             session->renderer->Apply(*session->update);
@@ -323,7 +333,7 @@ bool loom_windows_next_saved(LoomWindowsSession* session, double now)
 
 bool loom_windows_set(LoomWindowsSession* session, LoomString name, LoomValue const* value)
 {
-    return Check(loom_view_set(session->view, name, value));
+    return Check(loom_view_set(session->view, session->now, name, value));
 }
 
 bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* picture)

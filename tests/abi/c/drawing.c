@@ -97,7 +97,7 @@ int loom_abi_drawing(void) {
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
     CHECK(loom_view_resize(view, 200, 400, 2) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
 
     CHECK(update->item_count == 3 && update->change_count == 3 && update->removed_count == 0);
     for (size_t i = 0; i < 3; ++i) {
@@ -115,8 +115,8 @@ int loom_abi_drawing(void) {
     uint64_t layout = hi->layout;
 
     LoomValue on = boolean(true);
-    CHECK(loom_view_set(view, text("dark"), &on) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_set(view, 1750000000.0, text("dark"), &on) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     items = update->items;
     CHECK(update->item_count == 4 && update->change_count == 4 && update->removed_count == 0);
     CHECK(update->changes[0].index == 0 && update->changes[0].what == LOOM_CHANGE_CHILDREN);
@@ -129,31 +129,31 @@ int loom_abi_drawing(void) {
     uint64_t more = items[3].id;
 
     LoomValue off = boolean(false);
-    CHECK(loom_view_set(view, text("dark"), &off) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_set(view, 1750000000.0, text("dark"), &off) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->item_count == 3 && update->removed_count == 1 && update->removed[0] == more);
     CHECK(at(&update->items[1], 91, 176, 18, 20) && at(&update->items[2], 90, 204, 20, 20));
 
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->item_count == 3 && update->change_count == 0 && update->removed_count == 0);
 
     colors[0].color = 0xff222222u;
     woken = 0;
     CHECK(loom_view_theme(view, &theme) == LOOM_OK && woken == 1);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->change_count == 1 && update->changes[0].index == 1 && update->changes[0].what == LOOM_CHANGE_CONTENT);
     CHECK(update->items[1].as.text->runs[0].color == 0xff222222u);
 
     woken = 0;
     CHECK(loom_view_resize(view, 300, 400, 2) == LOOM_OK && woken == 1);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->change_count == 3);
     for (size_t i = 0; i < 3; ++i) {
         CHECK(update->changes[i].index == i && update->changes[i].what == LOOM_CHANGE_FRAME);
     }
     CHECK(at(&update->items[0], 0, 0, 300, 400) && at(&update->items[1], 141, 176, 18, 20));
     CHECK(loom_view_resize(view, 300, 400, 2) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK && update->change_count == 0);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK && update->change_count == 0);
     CHECK(loom_view_resize(view, -1, 400, 2) != LOOM_OK);
     CHECK(loom_view_resize(view, 300, 400, 0) != LOOM_OK);
 
@@ -172,7 +172,7 @@ int loom_abi_drawing(void) {
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
     CHECK(loom_view_resize(view, 100, 100, 1) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     items = update->items;
     CHECK(update->item_count == 7 && items[1].kind == LOOM_ITEM_SCROLL);
     const LoomScroll* scroll = items[1].as.scroll;
@@ -187,14 +187,14 @@ int loom_abi_drawing(void) {
 
     LoomId list = items[1].id;
     woken = 0;
-    CHECK(loom_view_scrolled(view, list, 40, 40) == LOOM_OK && woken == 1);
-    CHECK(loom_view_scrolled(view, list + 1000, 40, 40) != LOOM_OK);
-    CHECK(loom_view_scrolled(view, list, NAN, 40) != LOOM_OK);
+    CHECK(loom_view_scrolled(view, 1750000000.0, list, 40, 40) == LOOM_OK && woken == 1);
+    CHECK(loom_view_scrolled(view, 1750000000.0, list + 1000, 40, 40) != LOOM_OK);
+    CHECK(loom_view_scrolled(view, 1750000000.0, list, NAN, 40) != LOOM_OK);
     LoomValue six;
     six.kind = LOOM_VALUE_INT;
     six.as.integer = 6;
-    CHECK(loom_view_set(view, text("rows"), &six) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_set(view, 1750000000.0, text("rows"), &six) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->items[1].as.scroll->max == 200 && loom_view_next_event(view) == NULL);
     loom_view_free(view);
     return 0;
@@ -270,8 +270,8 @@ int loom_abi_rows(void) {
     chats.kind = LOOM_VALUE_LONG_LIST;
     chats.as.long_list.id = 7;
     chats.as.long_list.size = 1000;
-    CHECK(loom_view_set(view, text("chats"), &chats) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_set(view, 1750000000.0, text("chats"), &chats) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     size_t texts = 0;
     for (size_t i = 0; i < update->item_count; ++i) {
         texts += update->items[i].kind == LOOM_ITEM_TEXT;
@@ -284,17 +284,17 @@ int loom_abi_rows(void) {
     rows.data[0] = 5000;
     rows.reads = 0;
     LoomRowChange added = {0, 0, 1};
-    CHECK(loom_view_rows_changed(view, 7, &added, 1) == LOOM_OK);
-    CHECK(loom_view_rows_changed(view, 7, NULL, 0) == LOOM_OK);
-    CHECK(loom_view_rows_changed(view, 8, &added, 1) != LOOM_OK);
+    CHECK(loom_view_rows_changed(view, 1750000000.0, 7, &added, 1) == LOOM_OK);
+    CHECK(loom_view_rows_changed(view, 1750000000.0, 7, NULL, 0) == LOOM_OK);
+    CHECK(loom_view_rows_changed(view, 1750000000.0, 8, &added, 1) != LOOM_OK);
     LoomRowChange outside = {1002, 0, 1};
-    CHECK(loom_view_rows_changed(view, 7, &outside, 1) != LOOM_OK);
+    CHECK(loom_view_rows_changed(view, 1750000000.0, 7, &outside, 1) != LOOM_OK);
     LoomRowChange endless = {0, 0, (uint64_t)1 << 61};
-    CHECK(loom_view_rows_changed(view, 7, &endless, 1) == LOOM_BAD_CALL);
+    CHECK(loom_view_rows_changed(view, 1750000000.0, 7, &endless, 1) == LOOM_BAD_CALL);
     LoomValue too_long = chats;
     too_long.as.long_list.size = (uint64_t)1 << 61;
-    CHECK(loom_view_set(view, text("chats"), &too_long) == LOOM_BAD_CALL);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_set(view, 1750000000.0, text("chats"), &too_long) == LOOM_BAD_CALL);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(rows.reads == 1 && rows.first == 0 && rows.count == 1);
     size_t added_items = 0;
     for (size_t i = 0; i < update->change_count; ++i) {
@@ -339,7 +339,7 @@ int loom_abi_pointer(void) {
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
     CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     LoomId button = loom_view_find(view, text("button"));
     CHECK(button != 0 && loom_view_find(view, text("nothing")) == 0);
     LoomPoint corners[4];
@@ -358,7 +358,7 @@ int loom_abi_pointer(void) {
     pointer.time = 1750000000.0;
     LoomPointerResult result;
     CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == button);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->cursor == LOOM_CURSOR_HAND && update->tooltip_item == button && same(update->tooltip, "Tap"));
     pointer.action = LOOM_POINTER_DOWN;
     pointer.clicks = 1;
@@ -368,7 +368,7 @@ int loom_abi_pointer(void) {
     const LoomEvent* event = loom_view_next_event(view);
     CHECK(event != NULL && event->kind == LOOM_EVENT_NAMED && same(event->name, "tapped"));
     CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_INT && event->arguments[0].as.integer == 50);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     pointer.action = LOOM_POINTER_MAGNIFY;
     pointer.phase = LOOM_PHASE_BEGAN;
     pointer.amount = 0.25;
@@ -380,11 +380,11 @@ int loom_abi_pointer(void) {
     CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
     event = loom_view_next_event(view);
     CHECK(event != NULL && same(event->name, "pinched") && loom_view_next_event(view) == NULL);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     pointer.phase = LOOM_PHASE_NONE;
     pointer.action = LOOM_POINTER_LEAVE;
     CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == 0);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->cursor == LOOM_CURSOR_ARROW && update->tooltip_item == 0 && update->tooltip.size == 0);
 
     LoomId row = loom_view_find(view, text("row"));
@@ -400,20 +400,20 @@ int loom_abi_pointer(void) {
     LoomValue chosen;
     chosen.kind = LOOM_VALUE_STRING;
     chosen.as.string = text("archive");
-    CHECK(loom_view_changed(view, row, &chosen, true) == LOOM_OK);
+    CHECK(loom_view_changed(view, 1750000000.0, row, &chosen, true) == LOOM_OK);
     event = loom_view_next_event(view);
     CHECK(event != NULL && same(event->name, "swiped") && same(event->arguments[0].as.string, "archive"));
     chosen.as.string = text("delete");
-    CHECK(loom_view_changed(view, row, &chosen, true) != LOOM_OK);
+    CHECK(loom_view_changed(view, 1750000000.0, row, &chosen, true) != LOOM_OK);
     LoomId toggle = loom_view_find(view, text("toggle"));
     LoomValue on = boolean(true);
     woken = 0;
-    CHECK(loom_view_changed(view, toggle, &on, true) == LOOM_OK && woken == 1);
+    CHECK(loom_view_changed(view, 1750000000.0, toggle, &on, true) == LOOM_OK && woken == 1);
     event = loom_view_next_event(view);
     CHECK(event != NULL && same(event->name, "toggled") && event->arguments[0].as.boolean);
-    CHECK(loom_view_changed(view, toggle, &chosen, true) != LOOM_OK);
-    CHECK(loom_view_changed(view, button, &on, true) != LOOM_OK);
-    CHECK(loom_view_changed(view, toggle, NULL, true) != LOOM_OK);
+    CHECK(loom_view_changed(view, 1750000000.0, toggle, &chosen, true) != LOOM_OK);
+    CHECK(loom_view_changed(view, 1750000000.0, button, &on, true) != LOOM_OK);
+    CHECK(loom_view_changed(view, 1750000000.0, toggle, NULL, true) != LOOM_OK);
 
     pointer.position.x = NAN;
     CHECK(loom_view_pointer(view, &pointer, &result) != LOOM_OK);
@@ -470,7 +470,7 @@ int loom_abi_motion(void) {
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
     CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
-    CHECK(loom_view_update(view, 1.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1.0, 1.0, &update) == LOOM_OK);
     LoomId below = loom_view_find(view, text("below"));
     LoomId card = loom_view_find(view, text("card"));
     const LoomItem* found = item_of(update, below, &index);
@@ -479,8 +479,8 @@ int loom_abi_motion(void) {
     LoomPoint before[4];
     CHECK(loom_view_corners(view, 1.0, below, before));
 
-    CHECK(loom_view_send(view, text("grow"), NULL, 0) == LOOM_OK);
-    CHECK(loom_view_update(view, 2.0, &update) == LOOM_OK);
+    CHECK(loom_view_send(view, 1.0, text("grow"), NULL, 0) == LOOM_OK);
+    CHECK(loom_view_update(view, 2.0, 2.0, &update) == LOOM_OK);
     CHECK(fabs(update->moving_until - 2.4) < 1e-9);
     found = item_of(update, below, &index);
     CHECK(found != NULL && found->animation_count == 1);
@@ -509,8 +509,8 @@ int loom_abi_motion(void) {
     CHECK(corners[0].y > before[0].y && corners[0].y < before[0].y + moved);
     CHECK(loom_view_corners(view, 9.0, below, corners) && corners[0].y == before[0].y + moved);
 
-    CHECK(loom_view_send(view, text("hide"), NULL, 0) == LOOM_OK);
-    CHECK(loom_view_update(view, 3.0, &update) == LOOM_OK);
+    CHECK(loom_view_send(view, 2.0, text("hide"), NULL, 0) == LOOM_OK);
+    CHECK(loom_view_update(view, 3.0, 3.0, &update) == LOOM_OK);
     found = item_of(update, card, &index);
     CHECK(found != NULL && (found->flags & LOOM_IS_LEAVING) && update->removed_count == 0);
     CHECK(found->animation_count == 2);
@@ -520,13 +520,13 @@ int loom_abi_motion(void) {
         CHECK(leaving->start == 3.0 && leaving->key_count == 2 && leaving->keys[0].value[0] == 1);
     }
     CHECK(update->next > 3.0 && update->next <= 3.3 + 1e-9);
-    CHECK(loom_view_update(view, 3.5, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 3.5, 3.5, &update) == LOOM_OK);
     CHECK(item_of(update, card, &index) == NULL && update->removed_count == 1 && update->removed[0] == card);
     CHECK(update->moving_until < 3.5);
 
     theme.less_motion = true;
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
-    CHECK(loom_view_update(view, 4.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 4.0, 4.0, &update) == LOOM_OK);
     CHECK(update->moving_until < 4.0);
     loom_view_free(view);
     return 0;

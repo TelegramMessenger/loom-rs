@@ -23,6 +23,7 @@ namespace loom::harness
     LoomApp const& FixedApp();
     LoomTheme const& FixedTheme();
     double Now();
+    double Utc();
     std::wstring Wide(LoomString text);
     LoomString Text(std::string_view text);
 

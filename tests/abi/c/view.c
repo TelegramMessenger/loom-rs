@@ -149,41 +149,41 @@ int loom_abi_view(void) {
     loom_page_free(page);
     CHECK(app.looked_up == 1 && app.strings == 1 && app.formats == 1);
     CHECK(app.subscribed == 0);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK && update != NULL);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK && update != NULL);
     CHECK(app.subscribed == 1);
 
-    CHECK(loom_view_set(view, text("n"), &five) == LOOM_OK);
+    CHECK(loom_view_set(view, 1750000000.0, text("n"), &five) == LOOM_OK);
     CHECK(app.woken > 0);
-    CHECK(loom_view_update(view, 1750000000.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(app.looked_up == 5 && app.strings == 2 && app.formats == 2);
-    CHECK(loom_view_set(view, text("missing"), &five) != LOOM_OK);
+    CHECK(loom_view_set(view, 1750000000.0, text("missing"), &five) != LOOM_OK);
 
-    CHECK(loom_view_send(view, text("fetch"), NULL, 0) == LOOM_OK);
+    CHECK(loom_view_send(view, 1750000000.0, text("fetch"), NULL, 0) == LOOM_OK);
     event = loom_view_next_event(view);
     CHECK(event != NULL && event->kind == LOOM_EVENT_CALL && event->function == 1 && event->call != 0);
     CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_INT && event->arguments[0].as.integer == 5);
     call_id = event->call;
     CHECK(loom_view_next_event(view) == NULL);
-    CHECK(loom_view_answer(view, call_id, &answer, false) == LOOM_OK);
+    CHECK(loom_view_answer(view, 1750000000.0, call_id, &answer, false) == LOOM_OK);
     event = loom_view_next_event(view);
     CHECK(event != NULL && event->kind == LOOM_EVENT_NAMED && same(event->name, "got"));
     CHECK(event->argument_count == 1 && event->arguments[0].as.integer == 42);
 
-    CHECK(loom_view_deliver(view, app.subscription, &seven) == LOOM_OK);
-    CHECK(loom_view_send(view, text("report"), NULL, 0) == LOOM_OK);
+    CHECK(loom_view_deliver(view, 1750000000.0, app.subscription, &seven) == LOOM_OK);
+    CHECK(loom_view_send(view, 1750000000.0, text("report"), NULL, 0) == LOOM_OK);
     event = loom_view_next_event(view);
     CHECK(event != NULL && event->kind == LOOM_EVENT_NAMED && same(event->name, "feed"));
     CHECK(event->arguments[0].kind == LOOM_VALUE_INT && event->arguments[0].as.integer == 7);
 
     CHECK(loom_view_locale(view) == LOOM_OK);
-    CHECK(loom_view_update(view, 1750000001.0, &update) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000001.0, 1750000001.0, &update) == LOOM_OK);
     CHECK(app.strings == 3 && app.formats == 3);
 
-    CHECK(loom_view_send(view, text("fetch"), NULL, 0) == LOOM_OK);
+    CHECK(loom_view_send(view, 1750000001.0, text("fetch"), NULL, 0) == LOOM_OK);
     event = loom_view_next_event(view);
     CHECK(event != NULL && event->kind == LOOM_EVENT_CALL);
     call_id = event->call;
-    CHECK(loom_view_answer(view, call_id, &offline, true) == LOOM_OK);
+    CHECK(loom_view_answer(view, 1750000001.0, call_id, &offline, true) == LOOM_OK);
     event = loom_view_next_event(view);
     CHECK(event != NULL && event->kind == LOOM_EVENT_FAILED && event->function == 1);
     CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_STRING);

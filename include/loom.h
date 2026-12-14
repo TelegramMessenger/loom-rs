@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 1
+#define LOOM_INTERFACE 2
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -703,8 +703,11 @@ LoomStatus loom_view_resize(LoomView* view, double width, double height, double 
 // Another version of the same page, keeping what it remembers.
 LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 
-// Runs the page up to `now`, in seconds since 1970 in UTC, which never goes back, and lays it out.
-LoomStatus loom_view_update(LoomView* view, double now, const LoomUpdate** update);
+// Runs the page up to `now` and lays it out. `now` is in seconds on any clock that only goes forward, such as the
+// app's frame clock; animations and `next` are on it too. `utc` is the time of day then, in seconds since 1970 in UTC,
+// which the page reads as the time. Every call below that takes `now`, and the input's `time`, is on the same clock:
+// the page first runs up to it, so what was due before it happens first.
+LoomStatus loom_view_update(LoomView* view, double now, double utc, const LoomUpdate** update);
 
 typedef uint32_t LoomEventKind;
 enum {
@@ -735,12 +738,12 @@ const LoomEvent* loom_view_next_event(LoomView* view);
 
 // ---- Data ----
 
-LoomStatus loom_view_set(LoomView* view, LoomString name, const LoomValue* value);
-LoomStatus loom_view_send(LoomView* view, LoomString event, const LoomValue* arguments, size_t count);
+LoomStatus loom_view_set(LoomView* view, double now, LoomString name, const LoomValue* value);
+LoomStatus loom_view_send(LoomView* view, double now, LoomString event, const LoomValue* arguments, size_t count);
 // The answer to a call the page waits for. One that comes after its LOOM_EVENT_CANCEL is dropped.
-LoomStatus loom_view_answer(LoomView* view, uint64_t call, const LoomValue* value, bool failed);
+LoomStatus loom_view_answer(LoomView* view, double now, uint64_t call, const LoomValue* value, bool failed);
 // A value for a subscription that has ended is dropped.
-LoomStatus loom_view_deliver(LoomView* view, uint64_t subscription, const LoomValue* value);
+LoomStatus loom_view_deliver(LoomView* view, double now, uint64_t subscription, const LoomValue* value);
 
 // `removed` rows at `first` became `added` ones. A row that moved is removed and added, and its key says it is the same.
 typedef struct LoomRowChange {
@@ -748,7 +751,7 @@ typedef struct LoomRowChange {
 } LoomRowChange;
 
 // In order, each on the list the one before it left.
-LoomStatus loom_view_rows_changed(LoomView* view, uint64_t list, const LoomRowChange* changes, size_t count);
+LoomStatus loom_view_rows_changed(LoomView* view, double now, uint64_t list, const LoomRowChange* changes, size_t count);
 
 // ---- Input. It may run the page, but the page only changes with the next update. ----
 
@@ -790,7 +793,7 @@ typedef struct LoomPointer {
     bool precise; // a touchpad
     // Since the last: of a pinch, the change in scale, 0.1 for 10% larger; of a turn, degrees, counterclockwise.
     double amount;
-    double time;
+    double time; // on the clock of `now`
 } LoomPointer;
 
 typedef uint32_t LoomPointerFlags;
@@ -815,7 +818,7 @@ typedef struct LoomKey {
     LoomId field; // that has the keyboard; 0 for the page
     bool down;
     bool repeats;
-    double time;
+    double time; // on the clock of `now`
 } LoomKey;
 
 typedef uint32_t LoomKeyResult;
@@ -831,19 +834,19 @@ LoomStatus loom_view_key(LoomView* view, const LoomKey* key, LoomKeyResult* resu
 typedef uint32_t LoomFocus;
 enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST };
 
-LoomStatus loom_view_focus(LoomView* view, LoomFocus focus, LoomId item);
+LoomStatus loom_view_focus(LoomView* view, double now, LoomFocus focus, LoomId item);
 
 // Where the app has a list now, and where it will come to rest.
-LoomStatus loom_view_scrolled(LoomView* view, LoomId scroll, double at, double rest);
+LoomStatus loom_view_scrolled(LoomView* view, double now, LoomId scroll, double at, double rest);
 // The user changed a control or a field that the app draws, or ran one of a row's swipe actions, by its id. `done` is
 // Return in a field.
-LoomStatus loom_view_changed(LoomView* view, LoomId item, const LoomValue* value, bool done);
+LoomStatus loom_view_changed(LoomView* view, double now, LoomId item, const LoomValue* value, bool done);
 
 typedef uint32_t LoomSpokenAction;
 enum { LOOM_DO_PRESS, LOOM_DO_MENU, LOOM_DO_EXPAND, LOOM_DO_COLLAPSE, LOOM_DO_SHOW, LOOM_DO_OTHER };
 
 // From a screen reader. `index` is the action's, when it is another.
-LoomStatus loom_view_do(LoomView* view, LoomId item, LoomSpokenAction action, uint32_t index);
+LoomStatus loom_view_do(LoomView* view, double now, LoomId item, LoomSpokenAction action, uint32_t index);
 
 // ---- Questions, about what is on screen at `now` ----
 

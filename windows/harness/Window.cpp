@@ -242,7 +242,7 @@ namespace
             {
                 window->dirty = false;
                 LoomUpdate const* update = nullptr;
-                if (loom_view_update(window->view, now, &update) != LOOM_OK)
+                if (loom_view_update(window->view, now, Utc(), &update) != LOOM_OK)
                 {
                     Report("update");
                     return 1;

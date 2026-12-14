@@ -264,7 +264,12 @@ pub extern "C" fn loom_view_reload(_view: *mut LoomView, _page: *mut LoomPage) -
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_view_update(view: *mut LoomView, now: f64, update: *mut *const LoomUpdate) -> LoomStatus {
+pub unsafe extern "C" fn loom_view_update(
+    view: *mut LoomView,
+    now: f64,
+    utc: f64,
+    update: *mut *const LoomUpdate,
+) -> LoomStatus {
     if update.is_null() {
         return fail("no place for the update");
     }
@@ -273,10 +278,10 @@ pub unsafe extern "C" fn loom_view_update(view: *mut LoomView, now: f64, update:
         Ok(handle) => handle,
         Err(status) => return status,
     };
-    if !now.is_finite() {
-        return fail("now isn't a finite number");
+    if !now.is_finite() || !utc.is_finite() {
+        return fail("now or utc isn't a finite number");
     }
-    unsafe { *update = handle.update(now) };
+    unsafe { *update = handle.update(now, utc) };
     report(LOOM_OK, "")
 }
 
@@ -289,7 +294,12 @@ pub unsafe extern "C" fn loom_view_next_event(view: *mut LoomView) -> *const Loo
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_view_set(view: *mut LoomView, name: LoomString, value: *const LoomValue) -> LoomStatus {
+pub unsafe extern "C" fn loom_view_set(
+    view: *mut LoomView,
+    now: f64,
+    name: LoomString,
+    value: *const LoomValue,
+) -> LoomStatus {
     let mut handle = match unsafe { handle(view) } {
         Ok(handle) => handle,
         Err(status) => return status,
@@ -300,7 +310,11 @@ pub unsafe extern "C" fn loom_view_set(view: *mut LoomView, name: LoomString, va
     let Some(value) = (unsafe { view::from_app(value) }) else {
         return fail("the value is too big, too deep or not UTF-8");
     };
+    if !now.is_finite() {
+        return fail("now isn't a finite number");
+    }
     let quiet = !handle.needs_update();
+    handle.advance(now);
     if !handle.set(name, value) {
         return fail("the page has no state of that name");
     }
@@ -316,6 +330,7 @@ pub unsafe extern "C" fn loom_view_set(view: *mut LoomView, name: LoomString, va
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_send(
     view: *mut LoomView,
+    now: f64,
     event: LoomString,
     arguments: *const LoomValue,
     count: usize,
@@ -330,7 +345,11 @@ pub unsafe extern "C" fn loom_view_send(
     let Some(args) = (unsafe { view::arguments(arguments, count) }) else {
         return fail("an argument is too big, too deep or not UTF-8");
     };
+    if !now.is_finite() {
+        return fail("now isn't a finite number");
+    }
     let quiet = !handle.needs_update();
+    handle.advance(now);
     handle.send(name, &args);
     let woken = quiet && handle.needs_update();
     let app = handle.app();
@@ -344,6 +363,7 @@ pub unsafe extern "C" fn loom_view_send(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_answer(
     view: *mut LoomView,
+    now: f64,
     call: u64,
     value: *const LoomValue,
     failed: bool,
@@ -355,7 +375,11 @@ pub unsafe extern "C" fn loom_view_answer(
     let Some(value) = (unsafe { view::from_app(value) }) else {
         return fail("the value is too big, too deep or not UTF-8");
     };
+    if !now.is_finite() {
+        return fail("now isn't a finite number");
+    }
     let quiet = !handle.needs_update();
+    handle.advance(now);
     handle.answer(call, if failed { Err(value) } else { Ok(value) });
     let woken = quiet && handle.needs_update();
     let app = handle.app();
@@ -369,6 +393,7 @@ pub unsafe extern "C" fn loom_view_answer(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_deliver(
     view: *mut LoomView,
+    now: f64,
     subscription: u64,
     value: *const LoomValue,
 ) -> LoomStatus {
@@ -379,7 +404,11 @@ pub unsafe extern "C" fn loom_view_deliver(
     let Some(value) = (unsafe { view::from_app(value) }) else {
         return fail("the value is too big, too deep or not UTF-8");
     };
+    if !now.is_finite() {
+        return fail("now isn't a finite number");
+    }
     let quiet = !handle.needs_update();
+    handle.advance(now);
     handle.deliver(subscription, value);
     let woken = quiet && handle.needs_update();
     let app = handle.app();
@@ -393,6 +422,7 @@ pub unsafe extern "C" fn loom_view_deliver(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_rows_changed(
     view: *mut LoomView,
+    now: f64,
     list: u64,
     changes: *const LoomRowChange,
     count: usize,
@@ -410,7 +440,11 @@ pub unsafe extern "C" fn loom_view_rows_changed(
             (c.first, c.removed, c.added)
         })
         .collect();
+    if !now.is_finite() {
+        return fail("now isn't a finite number");
+    }
     let quiet = !handle.needs_update();
+    handle.advance(now);
     if let Err(problem) = handle.rows_changed(list, &edits) {
         return fail(problem);
     }
@@ -445,6 +479,7 @@ pub unsafe extern "C" fn loom_view_pointer(
         Err(status) => return status,
     };
     let quiet = !handle.needs_update();
+    handle.advance(p.time);
     let r = handle.pointer(&p);
     let woken = quiet && handle.needs_update();
     let app = handle.app();
@@ -462,12 +497,18 @@ pub extern "C" fn loom_view_key(_view: *mut LoomView, _key: *const LoomKey, _res
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_focus(_view: *mut LoomView, _focus: LoomFocus, _item: LoomId) -> LoomStatus {
+pub extern "C" fn loom_view_focus(_view: *mut LoomView, _now: f64, _focus: LoomFocus, _item: LoomId) -> LoomStatus {
     fail(NOT_YET)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_view_scrolled(view: *mut LoomView, scroll: LoomId, at: f64, rest: f64) -> LoomStatus {
+pub unsafe extern "C" fn loom_view_scrolled(
+    view: *mut LoomView,
+    now: f64,
+    scroll: LoomId,
+    at: f64,
+    rest: f64,
+) -> LoomStatus {
     if !at.is_finite() || !rest.is_finite() {
         return fail("a scroll position is not a number");
     }
@@ -475,7 +516,11 @@ pub unsafe extern "C" fn loom_view_scrolled(view: *mut LoomView, scroll: LoomId,
         Ok(handle) => handle,
         Err(status) => return status,
     };
+    if !now.is_finite() {
+        return fail("now isn't a finite number");
+    }
     let quiet = !handle.needs_update();
+    handle.advance(now);
     if !handle.scrolled(scroll, at, rest) {
         return fail("no scroll has that id");
     }
@@ -491,6 +536,7 @@ pub unsafe extern "C" fn loom_view_scrolled(view: *mut LoomView, scroll: LoomId,
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_changed(
     view: *mut LoomView,
+    now: f64,
     item: LoomId,
     value: *const LoomValue,
     done: bool,
@@ -502,7 +548,11 @@ pub unsafe extern "C" fn loom_view_changed(
     let Some(value) = (unsafe { view::from_app(value) }) else {
         return fail("the value is too big, too deep or not UTF-8");
     };
+    if !now.is_finite() {
+        return fail("now isn't a finite number");
+    }
     let quiet = !handle.needs_update();
+    handle.advance(now);
     if let Err(why) = handle.changed(item, value, done) {
         return fail(why);
     }
@@ -518,6 +568,7 @@ pub unsafe extern "C" fn loom_view_changed(
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_view_do(
     _view: *mut LoomView,
+    _now: f64,
     _item: LoomId,
     _action: LoomSpokenAction,
     _index: u32,

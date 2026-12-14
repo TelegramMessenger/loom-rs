@@ -468,7 +468,12 @@ impl Handle {
         self.view.needs_update()
     }
 
-    pub fn update(&mut self, now: f64) -> *const LoomUpdate {
+    pub fn advance(&mut self, now: f64) {
+        self.view.advance(now);
+    }
+
+    pub fn update(&mut self, now: f64, utc: f64) -> *const LoomUpdate {
+        self.view.time_of_day(now, utc);
         self.view.update(now);
         self.view.take_animation();
         let moving_until = self.view.animations().moving_until();

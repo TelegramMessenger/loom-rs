@@ -192,9 +192,9 @@ fn view_bytes(source: &str, rows: usize) -> (isize, usize) {
         loom_page_free(page);
         assert_eq!(loom_view_theme(view, &theme), LOOM_OK);
         assert_eq!(loom_view_resize(view, 400.0, 800.0, 1.0), LOOM_OK);
-        assert_eq!(loom_view_update(view, 1.0, &mut update), LOOM_OK);
-        assert_eq!(loom_view_set(view, text("chats"), &value), LOOM_OK);
-        assert_eq!(loom_view_update(view, 2.0, &mut update), LOOM_OK);
+        assert_eq!(loom_view_update(view, 1.0, 1.0, &mut update), LOOM_OK);
+        assert_eq!(loom_view_set(view, 1.0, text("chats"), &value), LOOM_OK);
+        assert_eq!(loom_view_update(view, 2.0, 2.0, &mut update), LOOM_OK);
         while !loom_view_next_event(view).is_null() {}
     }
     let bytes = live() - before;
