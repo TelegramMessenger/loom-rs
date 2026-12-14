@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 2
+#define LOOM_INTERFACE 3
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -584,11 +584,12 @@ typedef uint32_t LoomFormat;
 enum {
     LOOM_FORMAT_NUMBER,        // a number, and the most digits after the point, or none for the language's own
     LOOM_FORMAT_PERCENT,       // a fraction, 0.25 for 25%, and the most digits after the point, or none
-    LOOM_FORMAT_CURRENCY,      // a whole amount in the currency's smallest unit, cents for USD, and its ISO 4217 code in capitals
+    LOOM_FORMAT_CURRENCY,      // a whole amount in the currency's smallest unit, cents for USD, and its code: 2 to 8 capital
+                               // letters or digits, such as ISO 4217's, or XTR for Stars, which counts whole Stars
     LOOM_FORMAT_DATE,          // seconds since 1970, and a LoomDateStyle
     LOOM_FORMAT_RELATIVE_DATE, // seconds since 1970, and the time it is said relative to, such as "in 2 hours"
     LOOM_FORMAT_FILE_SIZE,     // a number of bytes
-    LOOM_FORMAT_DURATION,      // a number of seconds, as hours, minutes and seconds
+    LOOM_FORMAT_DURATION,      // a number of seconds, and a LoomDurationStyle
     LOOM_FORMAT_UTC_OFFSET     // seconds since 1970, or none for now; answered with the user's offset from UTC in seconds
 };
 
@@ -600,6 +601,12 @@ enum {
     LOOM_DATE_TIME,              // the time alone, short
     LOOM_DATE_DATE_TIME,         // a medium date and a short time
     LOOM_DATE_RELATIVE_DATE_TIME // the same, with "Today" or "Yesterday" for a date that is near
+};
+
+typedef uint32_t LoomDurationStyle;
+enum {
+    LOOM_DURATION_UNITS, // hours, minutes and seconds, named
+    LOOM_DURATION_CLOCK  // as a clock shows them, such as 1:05
 };
 
 typedef struct LoomAnswer LoomAnswer;
@@ -631,8 +638,9 @@ typedef struct LoomApp {
     // arguments, until loom_view_locale. With no answer, the key is the string, with the arguments put in its %@.
     void (*string)(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer);
     // In the user's language, region and time zone. Asked once for each format and arguments, until
-    // loom_view_locale, but the offset from UTC now, which is asked each time. With no answer the page gets none,
-    // and an offset of 0.
+    // loom_view_locale, but the offset from UTC now, which is asked each time, and a date with "Today" or
+    // "Yesterday", which is asked again when the user's day changes. With no answer the page gets none, and an
+    // offset of 0.
     void (*format)(void* context, LoomFormat format, const LoomValue* arguments, size_t count, LoomAnswer* answer);
 
     // The view needs an update on the next frame.
@@ -733,7 +741,10 @@ typedef struct LoomEvent {
     LoomCurve curve;
 } LoomEvent;
 
-// The next thing the page wants done, or null. It can be read until the next call of this function.
+// The next thing the page wants done, or null. It can be read until the next call of this function. Read them all
+// after every call that can run the page, and before loom_view_free: events don't call `wake`. The app hears of a
+// handler's calls only once it has finished, so a handler doesn't see what they did: `app.remove(1)` followed by
+// `app.count()` gives the count from before.
 const LoomEvent* loom_view_next_event(LoomView* view);
 
 // ---- Data ----
@@ -859,7 +870,8 @@ bool loom_view_corners(LoomView* view, double now, LoomId item, LoomPoint corner
 // Only in development and tests.
 // -------------------------------------------------------------------------------------------------------------------
 
-// From source. `library` describes the app's functions.
+// From source. `library` describes the app's functions. An `await` on one that it declares with "timeout": null
+// waits for as long as the view lives, unless the page gives a timeout; on others, a minute.
 LoomStatus loom_page_compile(LoomString source, LoomString library, LoomPage** page);
 
 // A view that plays saved updates instead of running a page. loom_saved_next moves to the next one, false after the last.

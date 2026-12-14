@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 use std::fmt::Write;
 
-use loom_page::{ActionOp, Document, Instr, Prop, PropValue, TimerTarget, Value};
+use loom_page::{ActionOp, AwaitSite, Document, Instr, Prop, PropValue, TimerTarget, Value};
 
 use crate::CompileError;
 
@@ -42,6 +42,10 @@ pub fn value(v: &Value) -> String {
         }
         Value::LongList(l) => format!("rows {} {} {}", l.id, l.len, l.version),
     }
+}
+
+fn waits(site: &AwaitSite) -> &'static str {
+    if site.waits { " waits" } else { "" }
 }
 
 fn ints<T: ToString>(a: &[T]) -> String {
@@ -110,24 +114,26 @@ fn op(o: &ActionOp) -> String {
         ActionOp::SetLocal { index, expr } => format!("(setLocal {index} {expr})"),
         ActionOp::SetIndex { slot, index, expr } => format!("(setIndex {slot} {index} {expr})"),
         ActionOp::AwaitHost { function, args, site } => format!(
-            "(awaitHost {function} {} {} {} {} {} {})",
+            "(awaitHost {function} {} {} {} {} {} {}{})",
             ints(args),
             site.timeout,
             site.result_local,
             site.resume,
             site.catch_local,
-            site.on_error
+            site.on_error,
+            waits(site)
         ),
         ActionOp::AwaitGroup { race, branches, site } => {
             let b: Vec<String> = branches.iter().map(|b| format!("({} {})", b.function, ints(&b.args))).collect();
             format!(
-                "(awaitGroup {race} [{}] {} {} {} {} {})",
+                "(awaitGroup {race} [{}] {} {} {} {} {}{})",
                 b.join(" "),
                 site.timeout,
                 site.result_local,
                 site.resume,
                 site.catch_local,
-                site.on_error
+                site.on_error,
+                waits(site)
             )
         }
         ActionOp::Jump { action } => format!("(jump {action})"),

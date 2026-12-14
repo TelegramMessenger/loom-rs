@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use crate::drawing::{Look, Text};
-use crate::host::{DateStyle, Format, Host};
+use crate::host::{DateStyle, DurationStyle, Format, Host};
 use crate::layout::TextSize;
 use crate::unicode;
 use crate::{Record, Value};
@@ -45,11 +45,12 @@ impl Standard {
 pub(crate) struct Environment {
     app: Box<dyn Host>,
     standard: Box<[Option<Standard>]>,
+    dated: bool,
 }
 
 impl Environment {
     pub(crate) fn new(functions: &[Rc<str>], app: Box<dyn Host>) -> Environment {
-        Environment { app, standard: functions.iter().map(|f| Standard::named(f)).collect() }
+        Environment { app, standard: functions.iter().map(|f| Standard::named(f)).collect(), dated: false }
     }
 }
 
@@ -64,7 +65,12 @@ impl Host for Environment {
 
     fn call(&mut self, function: u32, args: &[Value]) -> Value {
         match self.standard.get(function as usize).copied().flatten() {
-            Some(standard) => call(standard, args, &mut *self.app),
+            Some(standard) => {
+                if standard == Standard::Date && style(args.get(1)) == Some(DateStyle::RelativeDateTime) {
+                    self.dated = true;
+                }
+                call(standard, args, &mut *self.app)
+            }
             None => self.app.call(function, args),
         }
     }
@@ -79,6 +85,15 @@ impl Host for Environment {
 
     fn locale(&mut self) {
         self.app.locale();
+    }
+
+    fn new_day(&mut self) {
+        self.dated = false;
+        self.app.new_day();
+    }
+
+    fn dated(&self) -> bool {
+        self.dated
     }
 
     fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
@@ -148,7 +163,7 @@ fn text(asked: Option<Value>) -> Value {
     }
 }
 
-fn offset(app: &mut dyn Host, at: Value) -> i64 {
+pub(crate) fn offset(app: &mut dyn Host, at: Value) -> i64 {
     match app.format(Format::UtcOffset, &[at]) {
         Some(Value::Int(seconds)) if seconds.abs() <= 86_400 => seconds,
         Some(Value::Double(seconds)) if seconds.abs() <= 86_400.0 && seconds.fract() == 0.0 => seconds as i64,
@@ -170,7 +185,9 @@ fn call(standard: Standard, args: &[Value], app: &mut dyn Host) -> Value {
         Standard::Percent => ask(app, Format::Percent, number(first).zip(digits(second)).map(|(a, b)| [a, b]), 2),
         Standard::Currency => {
             let code = match second {
-                Some(Value::String(c)) if c.len() == 3 && c.bytes().all(|b| b.is_ascii_alphabetic()) => {
+                Some(Value::String(c))
+                    if (2..=8).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+                {
                     Some(Value::string(&c.to_ascii_uppercase()))
                 }
                 _ => None,
@@ -188,14 +205,13 @@ fn call(standard: Standard, args: &[Value], app: &mut dyn Host) -> Value {
         }
         Standard::Duration => {
             let Some(seconds) = double(first).filter(|d| (0.0..=LAST_DATE).contains(d)) else { return Value::Null };
-            match second {
-                None | Some(Value::Null) => ask(app, Format::Duration, Some([Value::Double(seconds), Value::Null]), 1),
-                Some(Value::String(s)) if &**s == "units" => {
-                    ask(app, Format::Duration, Some([Value::Double(seconds), Value::Null]), 1)
-                }
-                Some(Value::String(s)) if &**s == "clock" => Value::string(&clock(seconds)),
-                _ => Value::Null,
-            }
+            let style = match second {
+                None | Some(Value::Null) => DurationStyle::Units,
+                Some(Value::String(s)) if &**s == "units" => DurationStyle::Units,
+                Some(Value::String(s)) if &**s == "clock" => DurationStyle::Clock,
+                _ => return Value::Null,
+            };
+            ask(app, Format::Duration, Some([Value::Double(seconds), Value::Int(style as i64)]), 2)
         }
         Standard::TzOffset => match first {
             None | Some(Value::Null) => Value::Int(offset(app, Value::Null)),
@@ -253,10 +269,4 @@ fn parts(at: f64, shift: i64) -> Value {
         field("weekday", (days + 4).rem_euclid(7) + 1),
         field("tzOffset", shift),
     ]))
-}
-
-fn clock(seconds: f64) -> String {
-    let total = seconds.floor() as i64;
-    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }

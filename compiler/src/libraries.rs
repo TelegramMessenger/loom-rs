@@ -17,6 +17,7 @@ pub struct Function {
     pub parameters: Vec<String>,
     pub optional: usize,
     pub kind: FunctionKind,
+    pub waits: bool,
 }
 
 impl Function {
@@ -74,7 +75,8 @@ impl Library {
             };
             let prefix = format!("{name}.");
             let full = if function_name.starts_with(&prefix) { function_name } else { prefix + &function_name };
-            functions.push(Function { name: full, parameters, optional, kind });
+            let waits = matches!(f.get("timeout"), Some(Value::Null));
+            functions.push(Function { name: full, parameters, optional, kind, waits });
         }
         Ok(Library { name, summary, functions })
     }

@@ -8,7 +8,7 @@ use crate::{
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 
 pub const MAX_BYTES: usize = 16 << 20;
 const MAX_NODES: usize = 200_000;
@@ -253,6 +253,7 @@ impl Writer {
 
     fn site(&mut self, site: &AwaitSite) {
         self.optional(site.timeout);
+        self.uint(u64::from(site.waits));
         self.optional(site.result_local);
         self.optional(site.resume);
         self.optional(site.catch_local);
@@ -725,6 +726,7 @@ impl<'a> Reader<'a> {
     fn site(&mut self, c: &Counts) -> Result<AwaitSite> {
         Ok(AwaitSite {
             timeout: self.optional(c.exprs)?,
+            waits: self.uint(2)? == 1,
             result_local: self.optional(limits::ACTION_LOCALS)?,
             resume: self.optional(c.actions)?,
             catch_local: self.optional(limits::ACTION_LOCALS)?,

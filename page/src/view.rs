@@ -10,7 +10,7 @@ use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Plans, RowEdit, slot_bit};
 use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
-use crate::library::Environment;
+use crate::library::{self, Environment};
 use crate::limits::{
     ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, LONG_LIST_ROWS, VALUE_NODES,
 };
@@ -92,6 +92,7 @@ pub struct View {
     fresh: Vec<u64>,
     before: Vec<u64>,
     reported: f64,
+    midnight: f64,
     subscribed: u64,
     awaits: Awaits,
     cancelled: Vec<Call>,
@@ -345,6 +346,7 @@ impl View {
             fresh: vec![0; time::words(document.state.len())],
             before: vec![0; time::words(document.state.len())],
             reported: f64::INFINITY,
+            midnight: f64::INFINITY,
             subscribed: 0,
             awaits: Awaits::default(),
             cancelled: Vec::new(),
@@ -536,7 +538,7 @@ impl View {
 
     pub fn next(&self) -> f64 {
         let leaves = self.drawing.as_ref().map_or(f64::INFINITY, |d| d.0.leaves_until());
-        self.clock.next().min(self.pointing.next()).min(leaves)
+        self.clock.next().min(self.pointing.next()).min(leaves).min(self.midnight)
     }
 
     pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
@@ -752,6 +754,9 @@ impl View {
         let offset = utc - now;
         let moved = (offset - self.clock.utc).abs() > 1.0;
         self.clock.utc = offset;
+        if moved && self.midnight.is_finite() {
+            self.new_day();
+        }
         if moved {
             for (source, sub) in self.subscriptions.iter().enumerate() {
                 if matches!(sub.running, Running::Now) {
@@ -790,8 +795,29 @@ impl View {
             }
         }
         self.clock.now = now;
+        if now >= self.midnight {
+            self.new_day();
+        }
         self.pointer_due(now);
         self.refresh();
+    }
+
+    fn new_day(&mut self) {
+        self.midnight = f64::INFINITY;
+        self.machine.host().new_day();
+        self.relabel = true;
+        self.still = true;
+    }
+
+    fn date(&mut self) {
+        if self.midnight.is_finite() || !self.clock.started || !self.machine.host().dated() {
+            return;
+        }
+        let offset = library::offset(self.machine.host(), Value::Null) as f64;
+        let local = self.clock.time_of_day() + offset;
+        let midnight = ((local / 86_400.0).floor() + 1.0) * 86_400.0 - offset - self.clock.utc;
+        self.midnight = midnight.max(self.clock.now);
+        self.reported = self.reported.min(self.midnight);
     }
 
     pub fn update(&mut self, now: f64) {
@@ -804,6 +830,7 @@ impl View {
             self.animations.catch_up(drawing, layout, hint);
         }
         self.recompute(false);
+        self.date();
         if self.drawing.is_none() {
             return;
         }
@@ -1630,7 +1657,7 @@ impl View {
                         arguments.push(values);
                     }
                     let asks_app = branches.iter().any(|b| b.function != handlers.sleep);
-                    let fallback = Some(if asks_app { DEFAULT_TIMEOUT } else { f64::INFINITY });
+                    let fallback = Some(if asks_app && !plan.waits { DEFAULT_TIMEOUT } else { f64::INFINITY });
                     let seconds = if plan.timeout == NONE {
                         fallback
                     } else {

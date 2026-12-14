@@ -12,7 +12,9 @@ const LIBRARY: &str = r#"{"name": "app", "functions": [
     {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
     {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"},
     {"name": "app.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "x"},
-    {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"}
+    {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"},
+    {"name": "app.forever", "parameters": ["n"], "optional": 0, "kind": "async", "access": "app", "summary": "x",
+     "timeout": null}
 ]}"#;
 
 const WORDS: &str = "title \"Words\"\nimport app\nstate n = 1\n\
@@ -932,6 +934,89 @@ fn a_pointer_finds_what_is_there_at_its_time() {
         let middle = start.0 + 50.0;
         assert_ne!(press(view, LOOM_POINTER_MOVE, middle, end.1 + 10.0, 2.0), below);
         assert_eq!(press(view, LOOM_POINTER_MOVE, middle, end.1 + 10.0, 2.4), below, "by then it had moved there");
+        loom_view_free(view);
+    }
+}
+
+const DATED: &str = "title \"Dated\"\nimport format\nstate t = 0\nText(format.date(t, \"relative\"))\n";
+
+#[test]
+fn a_relative_date_is_asked_again_when_the_day_changes() {
+    let page = compiled(DATED);
+    let words = Words::default();
+    let app =
+        LoomApp { context: ptr::from_ref(&words).cast_mut().cast(), format: Some(format), ..app(&words.woken, &[]) };
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    let dates = || words.strings.borrow().iter().filter(|s| s.starts_with(&format!("{LOOM_FORMAT_DATE} "))).count();
+    let eleven = 20_000.0 * 86_400.0 + 23.0 * 3600.0 - 7200.0;
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_update(view, 10.0, eleven, &mut update), LOOM_OK, "{}", error());
+        assert_eq!(dates(), 1);
+        assert_eq!((*update).next, 3610.0, "midnight where the user is, two hours east of UTC");
+
+        assert_eq!(loom_view_update(view, 3609.0, eleven + 3599.0, &mut update), LOOM_OK);
+        assert_eq!(dates(), 1);
+        assert_eq!(loom_view_update(view, 3610.0, eleven + 3600.0, &mut update), LOOM_OK);
+        assert_eq!(dates(), 2, "a new day asks again");
+        assert_eq!((*update).next, 3610.0 + 86_400.0);
+
+        assert_eq!(loom_view_update(view, 3700.0, eleven - 7200.0, &mut update), LOOM_OK);
+        assert_eq!(dates(), 3, "so does the clock being set");
+        assert_eq!((*update).next, 3700.0 + 3.0 * 3600.0, "midnight is three hours away again");
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_page_without_relative_dates_never_wakes_at_midnight() {
+    let page = compiled(FORMATS);
+    let words = Words::default();
+    let app =
+        LoomApp { context: ptr::from_ref(&words).cast_mut().cast(), format: Some(format), ..app(&words.woken, &[]) };
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_update(view, 10.0, 1_700_000_000.0, &mut update), LOOM_OK, "{}", error());
+        assert_eq!((*update).next, f64::INFINITY);
+        loom_view_free(view);
+    }
+}
+
+const FOREVER: &str = "title \"Forever\"\nimport app\n\
+on first() {\n    let v = await app.forever(1)\n    emit(\"got\", v)\n}\n\
+on second() {\n    let v = await(timeout: 5) app.forever(2)\n    emit(\"got\", v)\n}\nText(\"x\")\n";
+
+#[test]
+fn a_function_without_a_timeout_is_awaited_as_long_as_it_takes() {
+    let page = compiled(FOREVER);
+    let woken = Cell::new(0);
+    let functions = [text("app.forever")];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_send(view, 100.0, text("first"), ptr::null(), 0), LOOM_OK);
+        let call = (*loom_view_next_event(view)).call;
+        assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK);
+        assert_eq!((*update).next, f64::INFINITY);
+        assert_eq!(loom_view_update(view, 100_000.0, 100_000.0, &mut update), LOOM_OK);
+        assert!(loom_view_next_event(view).is_null());
+        assert_eq!(loom_view_answer(view, 100_000.0, call, &int(4), false), LOOM_OK);
+        let got = &*loom_view_next_event(view);
+        assert_eq!((string(got.name), (*got.arguments).as_.integer), ("got".to_string(), 4));
+
+        assert_eq!(loom_view_send(view, 100_000.0, text("second"), ptr::null(), 0), LOOM_OK);
+        assert!(!loom_view_next_event(view).is_null());
+        assert_eq!(loom_view_update(view, 100_000.0, 100_000.0, &mut update), LOOM_OK);
+        assert_eq!((*update).next, 100_005.0, "a page's own timeout still holds");
         loom_view_free(view);
     }
 }

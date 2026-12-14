@@ -252,6 +252,7 @@ impl Codegen<'_> {
             return Err(error(format!("await {name} takes two to eight library async calls"), Some(loc)));
         }
         let mut branches = Vec::new();
+        let mut waits = true;
         for branch in args {
             let Ast::Call(function, call_args, call_loc) = branch else {
                 return Err(error(format!("expected a library async call in await {name}"), Some(loc)));
@@ -263,6 +264,7 @@ impl Codegen<'_> {
                 self.host_function(function, call_args.len(), FunctionKind::Async, *call_loc, scope.module())?;
             let args = call_args.iter().map(|a| self.expr_ref(a, scope)).collect::<Result<Vec<_>>>()?;
             branches.push(AwaitBranch { function: index, args });
+            waits &= self.waits(function);
         }
         let timeout = match timeout {
             Some(t) => self.expr_ref(t, scope)?,
@@ -270,12 +272,17 @@ impl Codegen<'_> {
         };
         let site = AwaitSite {
             timeout,
+            waits,
             result_local: result,
             resume,
             catch_local: context.catch_local,
             on_error: context.catch_action,
         };
         Ok(ActionOp::AwaitGroup { race: name == "race", branches, site })
+    }
+
+    fn waits(&self, function: &str) -> bool {
+        self.libraries.function(function).is_some_and(|f| f.waits)
     }
 
     fn reserve_action(&mut self) -> Result<i32> {
@@ -790,6 +797,7 @@ impl Codegen<'_> {
         ctx: CpsContext,
         loc: Location,
     ) -> Result<ActionOp> {
+        let waits = self.waits(function);
         let function = self.host_function(function, args.len(), FunctionKind::Async, loc, 0)?;
         let args = args.iter().map(|a| self.expr_ref(a, scope)).collect::<Result<Vec<_>>>()?;
         let timeout = match timeout {
@@ -799,6 +807,7 @@ impl Codegen<'_> {
         let resume = self.compile_tail(tail, after, ctx)?;
         let site = AwaitSite {
             timeout,
+            waits,
             result_local: result,
             resume,
             catch_local: ctx.catch_local,

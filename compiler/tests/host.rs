@@ -128,7 +128,8 @@ fn formats_reach_the_app_checked() {
          Text(format.date(0, \"relative\"))\n    Text(format.date(0, \"bogus\"))\n    Text(format.date(1000000000000))\n    \
          Text(format.relativeDate(10, 0))\n    Text(format.fileSize(-1))\n    Text(format.fileSize(1536))\n    \
          Text(format.duration(90))\n    Text(format.duration(3725.9, \"clock\"))\n    Text(format.duration(65, \"clock\"))\n    \
-         Text(format.duration(-1, \"clock\"))\n    Text(\"\\(time.tzOffset())\")\n}",
+         Text(format.duration(-1, \"clock\"))\n    Text(\"\\(time.tzOffset())\")\n    Text(format.currency(5, \"US$\"))\n    \
+         Text(format.currency(5, \"X\"))\n}",
     );
     assert_eq!(
         asked.borrow().formats,
@@ -137,23 +138,28 @@ fn formats_reach_the_app_checked() {
             "Number Int(7) Null",
             "Percent Double(0.25) Null",
             "Currency Int(199) String(\"USD\")",
+            "Currency Int(5) String(\"EURO\")",
             "Date Double(0.0) Int(1)",
             "Date Double(0.0) Int(5)",
             "RelativeDate Double(10.0) Double(0.0)",
             "FileSize Int(1536)",
-            "Duration Double(90.0)",
+            "Duration Double(90.0) Int(0)",
+            "Duration Double(3725.9) Int(1)",
+            "Duration Double(65.0) Int(1)",
+            "UtcOffset Null",
             "UtcOffset Null",
         ]
     );
     let shown = texts(&view);
     assert_eq!(shown[1], "", "at most 12 digits");
     assert_eq!(shown[5], "", "a fraction of a cent");
-    assert_eq!(shown[6], "", "a currency code is three letters");
+    assert_eq!(shown[6], "Currency Int(5) String(\"EURO\")", "a currency code is 2 to 8 letters or digits");
     assert_eq!(shown[9], "", "an unknown date style");
     assert_eq!(shown[10], "", "past the year 9999");
     assert_eq!(shown[12], "", "a negative size");
-    assert_eq!(shown[15..18], ["1:02:05", "1:05", ""]);
+    assert_eq!(shown[15..18], ["Duration Double(3725.9) Int(1)", "Duration Double(65.0) Int(1)", ""]);
     assert_eq!(shown[18], "3600");
+    assert_eq!(shown[19..], ["", ""]);
 }
 
 #[test]

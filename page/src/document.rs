@@ -452,6 +452,7 @@ pub struct AwaitBranch {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AwaitSite {
     pub timeout: i32,
+    pub waits: bool,
     pub result_local: i32,
     pub resume: i32,
     pub catch_local: i32,

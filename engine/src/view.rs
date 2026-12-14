@@ -9,7 +9,7 @@ use std::thread::{self, ThreadId};
 
 use loom_page::curve::Curve;
 use loom_page::drawing::{Look, Text};
-use loom_page::host::{Format, Host};
+use loom_page::host::{DateStyle, Format, Host};
 use loom_page::layout::{Motion, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
@@ -86,6 +86,7 @@ struct AppHost {
     storage: Storage,
     strings: HashMap<Box<str>, Option<Rc<str>>>,
     formats: HashMap<Box<str>, Option<Value>>,
+    dated: HashMap<Box<str>, Option<Value>>,
     key: String,
     runs: Vec<LoomRun>,
 }
@@ -209,12 +210,14 @@ impl Host for AppHost {
             Format::UtcOffset => LOOM_FORMAT_UTC_OFFSET,
         };
         let now = format == Format::UtcOffset && args.first().is_none_or(Value::is_null);
+        let dated = format == Format::Date && args.get(1) == Some(&Value::Int(DateStyle::RelativeDateTime as i64));
         self.key.clear();
         _ = write!(self.key, "{kind}#");
         for a in args {
             write_key(&mut self.key, a);
         }
-        if !now && let Some(found) = self.formats.get(self.key.as_str()) {
+        let cache = if dated { &self.dated } else { &self.formats };
+        if !now && let Some(found) = cache.get(self.key.as_str()) {
             return found.clone();
         }
         let values = self.arguments(args);
@@ -223,10 +226,11 @@ impl Host for AppHost {
         unsafe { ask(self.app.context, kind, values.as_ptr(), values.len(), out) };
         self.storage.clear();
         if !now {
-            if self.formats.len() >= STRINGS {
-                self.formats.clear();
+            let cache = if dated { &mut self.dated } else { &mut self.formats };
+            if cache.len() >= STRINGS {
+                cache.clear();
             }
-            self.formats.insert(self.key.as_str().into(), answer.value.clone());
+            cache.insert(self.key.as_str().into(), answer.value.clone());
         }
         answer.value
     }
@@ -234,6 +238,11 @@ impl Host for AppHost {
     fn locale(&mut self) {
         self.strings.clear();
         self.formats.clear();
+        self.dated.clear();
+    }
+
+    fn new_day(&mut self) {
+        self.dated.clear();
     }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
@@ -442,6 +451,7 @@ impl Handle {
             storage: Storage::default(),
             strings: HashMap::new(),
             formats: HashMap::new(),
+            dated: HashMap::new(),
             key: String::new(),
             runs: Vec::new(),
         };

@@ -40,6 +40,12 @@ impl DateStyle {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DurationStyle {
+    Units,
+    Clock,
+}
+
 pub trait Host {
     fn subscribe(&mut self, subscription: u64, function: u32, args: &[Value]) -> Option<Value>;
     fn unsubscribe(&mut self, subscription: u64);
@@ -47,6 +53,10 @@ pub trait Host {
     fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>>;
     fn format(&mut self, format: Format, args: &[Value]) -> Option<Value>;
     fn locale(&mut self);
+    fn new_day(&mut self) {}
+    fn dated(&self) -> bool {
+        false
+    }
     fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value>;
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize;

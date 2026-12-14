@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 2;
+pub const LOOM_INTERFACE: u32 = 3;
 
 pub type LoomId = u64;
 
@@ -703,6 +703,10 @@ pub const LOOM_DATE_LONG: LoomDateStyle = 2;
 pub const LOOM_DATE_TIME: LoomDateStyle = 3;
 pub const LOOM_DATE_DATE_TIME: LoomDateStyle = 4;
 pub const LOOM_DATE_RELATIVE_DATE_TIME: LoomDateStyle = 5;
+
+pub type LoomDurationStyle = u32;
+pub const LOOM_DURATION_UNITS: LoomDurationStyle = 0;
+pub const LOOM_DURATION_CLOCK: LoomDurationStyle = 1;
 
 #[repr(C)]
 pub struct LoomAnswer {
