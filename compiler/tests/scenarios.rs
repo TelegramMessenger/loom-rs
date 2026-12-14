@@ -2177,3 +2177,34 @@ VStack {
     view.update(START + 0.2);
     assert_eq!(shown_texts(&view), ["gone", "kept", "end"]);
 }
+
+#[test]
+fn a_text_that_changed_and_hid_leaves_no_ghost() {
+    for page in [
+        r#"Text(msg).contentTransition("push").hidden(msg == "")"#,
+        r#"VStack { Text(msg).contentTransition("push") }.hidden(msg == "")"#,
+    ] {
+        a_text_that_changed_and_hid(page);
+    }
+}
+
+fn a_text_that_changed_and_hid(text: &str) {
+    let (mut view, _) = long_view(&format!(
+        r#"title "Ghost"
+state msg = "hello"
+on clear() {{ msg = "" }}
+VStack {{
+    {text}
+    Text("end")
+}}
+"#
+    ));
+    view.update(START);
+    assert_eq!(shown_texts(&view), ["hello", "end"]);
+    view.send("clear", &[]);
+    view.update(START + 0.1);
+    assert_eq!(shown_texts(&view), ["end"]);
+    assert_eq!(view.next(), f64::INFINITY);
+    view.update(START + 100.0);
+    assert_eq!(shown_texts(&view), ["end"]);
+}

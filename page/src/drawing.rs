@@ -2006,7 +2006,7 @@ impl Drawing {
                 self.forgotten.extend(layout_of(&Some(look)));
                 continue;
             };
-            if still || items.id(item) != id {
+            if still || items.id(item) != id || self.slots[item as usize].hidden {
                 self.forgotten.extend(layout_of(&Some(look)));
                 continue;
             }
