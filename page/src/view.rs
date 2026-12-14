@@ -93,6 +93,7 @@ pub struct View {
     before: Vec<u64>,
     reported: f64,
     midnight: f64,
+    sized: Vec<u64>,
     subscribed: u64,
     awaits: Awaits,
     cancelled: Vec<Call>,
@@ -347,6 +348,7 @@ impl View {
             before: vec![0; time::words(document.state.len())],
             reported: f64::INFINITY,
             midnight: f64::INFINITY,
+            sized: Vec::new(),
             subscribed: 0,
             awaits: Awaits::default(),
             cancelled: Vec::new(),
@@ -494,6 +496,7 @@ impl View {
         !self.changed.is_empty()
             || !self.edits.is_empty()
             || self.relabel
+            || !self.sized.is_empty()
             || self.retheme
             || self.relayout
             || self.pointing.needs_restyle()
@@ -528,6 +531,27 @@ impl View {
             }
         }
         Ok(())
+    }
+
+    pub fn size_changed(&mut self, id: u64) {
+        self.sized.push(id);
+    }
+
+    fn remeasure(&mut self) {
+        if self.sized.is_empty() {
+            return;
+        }
+        if let Some(d) = &mut self.drawing {
+            let (drawing, _, layout) = &mut **d;
+            self.sized.sort_unstable();
+            self.sized.dedup();
+            for e in drawing.entries() {
+                if self.sized.binary_search(&e.id).is_ok() {
+                    layout.size_changed(e.item);
+                }
+            }
+        }
+        self.sized.clear();
     }
 
     pub fn locale(&mut self) {
@@ -829,6 +853,7 @@ impl View {
             let hint = self.animation > 0.0 || self.structural > 0.0 || self.pressing;
             self.animations.catch_up(drawing, layout, hint);
         }
+        self.remeasure();
         self.recompute(false);
         self.date();
         if self.drawing.is_none() {

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 3
+#define LOOM_INTERFACE 4
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -763,6 +763,11 @@ typedef struct LoomRowChange {
 
 // In order, each on the list the one before it left.
 LoomStatus loom_view_rows_changed(LoomView* view, double now, uint64_t list, const LoomRowChange* changes, size_t count);
+
+// An item may have another size now, such as one the app draws whose content changed. The next update measures it
+// again and lays out what that changes; any number of calls before it measure the item once. An id that is gone by
+// then is ignored. It doesn't run the page.
+LoomStatus loom_view_size_changed(LoomView* view, LoomId item);
 
 // ---- Input. It may run the page, but the page only changes with the next update. ----
 

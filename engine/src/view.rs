@@ -563,6 +563,10 @@ impl Handle {
         self.view.locale();
     }
 
+    pub fn size_changed(&mut self, item: LoomId) {
+        self.view.size_changed(item);
+    }
+
     pub fn deliver(&mut self, subscription: u64, value: Value) {
         self.view.deliver(subscription, value);
     }

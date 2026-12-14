@@ -1020,3 +1020,145 @@ fn a_function_without_a_timeout_is_awaited_as_long_as_it_takes() {
         loom_view_free(view);
     }
 }
+
+const PICTURE: &str = "title \"Picture\"\nVStack(spacing: 0) {\n    Image(\"star\").id(\"picture\")\n\
+    Rect().frame(width: 10, height: 10).id(\"below\")\n}\n";
+
+#[repr(C)]
+#[derive(Default)]
+struct Sizes {
+    woken: Cell<u32>,
+    height: Cell<f64>,
+    asked: Cell<u32>,
+}
+
+unsafe extern "C" fn measure(context: *mut c_void, _: *const LoomMeasure, size: *mut LoomPoint) -> bool {
+    let sizes = unsafe { &*context.cast::<Sizes>() };
+    sizes.asked.set(sizes.asked.get() + 1);
+    unsafe { size.write(LoomPoint { x: 20.0, y: sizes.height.get() }) };
+    true
+}
+
+#[test]
+fn an_item_whose_size_changed_is_measured_again_once() {
+    let page = compiled(PICTURE);
+    let sizes = Sizes { height: Cell::new(30.0), ..Sizes::default() };
+    let app =
+        LoomApp { context: ptr::from_ref(&sizes).cast_mut().cast(), measure: Some(measure), ..app(&sizes.woken, &[]) };
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        let asked = sizes.asked.get();
+        let picture = loom_view_find(view, text("picture"));
+        let below = loom_view_find(view, text("below"));
+        let top = corners(view, 1.0, below)[0].1 - corners(view, 1.0, picture)[0].1;
+        assert_eq!(top, 30.0);
+        update(view, 1.0);
+        assert_eq!(sizes.asked.get(), asked, "nothing changed, nothing is asked");
+
+        sizes.height.set(50.0);
+        let woken = sizes.woken.get();
+        assert_eq!(loom_view_size_changed(view, picture), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_size_changed(view, picture), LOOM_OK);
+        assert_eq!(sizes.woken.get(), woken + 1);
+        assert_eq!(sizes.asked.get(), asked, "only the next update measures");
+        update(view, 1.0);
+        assert_eq!(sizes.asked.get(), asked + 1, "two calls, one question");
+        let moved = corners(view, 1.0, below)[0].1 - corners(view, 1.0, picture)[0].1;
+        assert_eq!(moved, 50.0);
+
+        assert_eq!(loom_view_size_changed(view, 0), LOOM_BAD_CALL);
+        assert_eq!(loom_view_size_changed(view, below + 1000), LOOM_OK, "an id that is gone is ignored");
+        update(view, 1.0);
+        loom_view_free(view);
+    }
+}
+
+const LONG: &str = r#"title "Long"
+state chats = []
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c { Image("\(c)") }
+    }
+}
+"#;
+
+#[repr(C)]
+#[derive(Default)]
+struct Rows {
+    woken: Cell<u32>,
+    heights: std::cell::RefCell<Vec<f64>>,
+}
+
+unsafe extern "C" fn row_height(context: *mut c_void, what: *const LoomMeasure, size: *mut LoomPoint) -> bool {
+    let rows = unsafe { &*context.cast::<Rows>() };
+    let row: usize = unsafe { string((*(*what).as_.image).name) }.parse().unwrap();
+    unsafe { size.write(LoomPoint { x: 20.0, y: rows.heights.borrow()[row] }) };
+    true
+}
+
+unsafe extern "C" fn read_rows(_: *mut c_void, _: u64, first: u64, count: u64, answer: *mut LoomAnswer) {
+    let rows: Vec<LoomValue> = (first..first + count).map(|r| int(r as i64)).collect();
+    let items = LoomValue {
+        kind: LOOM_VALUE_ITEMS,
+        as_: LoomValueAs { items: LoomValueItems { data: rows.as_ptr(), size: rows.len() } },
+    };
+    unsafe { loom_answer(answer, &items) };
+}
+
+unsafe fn row(update: &LoomUpdate, row: usize) -> Option<(LoomId, f64)> {
+    let items = unsafe { core::slice::from_raw_parts(update.items, update.item_count) };
+    items
+        .iter()
+        .find(|i| i.kind == LOOM_ITEM_IMAGE && unsafe { string((*i.as_.image).name) } == row.to_string())
+        .map(|i| (i.id, i.frame.y))
+}
+
+unsafe fn longest(update: &LoomUpdate) -> f64 {
+    let items = unsafe { core::slice::from_raw_parts(update.items, update.item_count) };
+    let scroll = items.iter().find(|i| i.kind == LOOM_ITEM_SCROLL).unwrap();
+    unsafe { (*scroll.as_.scroll).max }
+}
+
+#[test]
+fn a_row_whose_size_changed_moves_the_rows_after_it() {
+    let page = compiled(LONG);
+    let rows = Rows { heights: std::cell::RefCell::new(vec![50.0; 1000]), ..Rows::default() };
+    let app = LoomApp {
+        context: ptr::from_ref(&rows).cast_mut().cast(),
+        measure: Some(row_height),
+        read_rows: Some(read_rows),
+        ..app(&rows.woken, &[])
+    };
+    let mut view = ptr::null_mut();
+    let chats = LoomValue {
+        kind: LOOM_VALUE_LONG_LIST,
+        as_: LoomValueAs { long_list: LoomValueLongList { id: 7, size: 1000 } },
+    };
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        assert_eq!(loom_view_set(view, 1.0, text("chats"), &chats), LOOM_OK, "{}", error());
+        let first = update(view, 1.0);
+        let max = longest(first);
+        let (top, at) = row(first, 0).unwrap();
+        assert_eq!(row(first, 1).unwrap().1 - at, 50.0);
+        let (below, _) = row(first, 12).expect("a row below the screen is built");
+
+        rows.heights.borrow_mut()[0] = 80.0;
+        rows.heights.borrow_mut()[12] = 90.0;
+        assert_eq!(loom_view_size_changed(view, top), LOOM_OK);
+        assert_eq!(loom_view_size_changed(view, below), LOOM_OK);
+        let grown = update(view, 1.0);
+        assert_eq!(row(grown, 1).unwrap().1 - row(grown, 0).unwrap().1, 80.0);
+        assert_eq!(row(grown, 13).unwrap().1 - row(grown, 12).unwrap().1, 90.0);
+        assert!(longest(grown) > max + 30.0 + 40.0, "and the rows not built yet are guessed taller");
+        loom_view_free(view);
+    }
+}

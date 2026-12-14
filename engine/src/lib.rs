@@ -458,6 +458,26 @@ pub unsafe extern "C" fn loom_view_rows_changed(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn loom_view_size_changed(view: *mut LoomView, item: LoomId) -> LoomStatus {
+    if item == 0 {
+        return fail("no item has the id 0");
+    }
+    let mut handle = match unsafe { handle(view) } {
+        Ok(handle) => handle,
+        Err(status) => return status,
+    };
+    let quiet = !handle.needs_update();
+    handle.size_changed(item);
+    let woken = quiet && handle.needs_update();
+    let app = handle.app();
+    drop(handle);
+    if woken {
+        wake(app);
+    }
+    report(LOOM_OK, "")
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_pointer(
     view: *mut LoomView,
     pointer: *const LoomPointer,

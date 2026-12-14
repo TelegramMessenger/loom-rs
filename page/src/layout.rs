@@ -928,6 +928,12 @@ impl Layout {
         into.append(&mut self.bounced);
     }
 
+    pub fn size_changed(&mut self, item: u32) {
+        if !self.remark.contains(&item) {
+            self.remark.push(item);
+        }
+    }
+
     pub fn update(&mut self, env: &mut Env, everything: bool) {
         self.framed.clear();
         self.extended.clear();
