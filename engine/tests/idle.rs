@@ -245,3 +245,24 @@ fn an_input_while_an_item_leaves_wakes_the_app() {
         loom_view_free(view);
     }
 }
+
+#[test]
+fn an_update_with_nothing_to_do_allocates_nothing_on_a_page_that_animates_its_rows() {
+    let woken = Cell::new(0);
+    let page = "title \"Rows\"\nmeta structuralAnimation = 0.2\n\
+        state people = map(range(40), i => [id: i, name: \"Person \\(i)\"])\n\
+        ScrollView {\n    VStack {\n        for p in people key p.id { Text(p.name) }\n    }\n}\n";
+    unsafe {
+        let view = open(page, &woken);
+        for _ in 0..3 {
+            update(view, 1.0);
+        }
+        for now in [2.0, 3.0, 4.0] {
+            let before = allocations();
+            let idle = update(view, now);
+            assert_eq!(allocations() - before, 0, "at {now}");
+            assert_eq!((idle.change_count, idle.removed_count, idle.next), (0, 0, f64::INFINITY), "at {now}");
+        }
+        loom_view_free(view);
+    }
+}

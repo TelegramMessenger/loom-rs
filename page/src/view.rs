@@ -875,7 +875,8 @@ impl View {
         if let Some(drawing) = &self.drawing {
             let (drawing, _, layout) = &**drawing;
             self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
-            let hint = self.animation > 0.0 || self.structural > 0.0 || self.pressing;
+            let restating = !self.changed.is_empty() || !self.edits.is_empty() || self.relabel;
+            let hint = self.animation > 0.0 || self.structural > 0.0 && restating || self.pressing;
             self.animations.catch_up(drawing, layout, hint);
         }
         self.remeasure();
