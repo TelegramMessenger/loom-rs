@@ -156,7 +156,7 @@ unsafe extern "C" {
     fn loom_windows_settles(settles: bool);
     fn loom_windows_pump();
     fn loom_windows_cost_loom(source: LoomString, width: f64, height: f64, cost: *mut Cost) -> bool;
-    fn loom_windows_cost_xaml(rows: u32, width: f64, height: f64, cost: *mut Cost) -> bool;
+    fn loom_windows_cost_xaml(rows: u32, texts: bool, width: f64, height: f64, cost: *mut Cost) -> bool;
     fn loom_windows_measure_texts(cases: *const RawTextCase, count: usize, sizes: *mut LoomTextSize) -> bool;
     fn loom_windows_xaml_texts(
         cases: *const RawTextCase,
@@ -176,6 +176,7 @@ unsafe extern "C" {
     fn loom_windows_text_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
     fn loom_windows_path_way(way: u32);
+    fn loom_windows_text_way(way: u32);
     fn loom_windows_seek(session: *mut LoomWindowsSession, at: f64) -> bool;
     fn loom_windows_play(session: *mut LoomWindowsSession, seconds: f64, play: *mut Play) -> bool;
     fn loom_windows_spring_way(way: u32, steps: u32);
@@ -431,6 +432,16 @@ pub fn set_path_way(way: PathWay) {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextWay {
+    Color = 0,
+    Coverage = 1,
+}
+
+pub fn set_text_way(way: TextWay) {
+    unsafe { loom_windows_text_way(way as u32) };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpringWay {
     Keys,
     Expression,
@@ -450,9 +461,9 @@ pub fn cost_of_page(source: &str, width: f64, height: f64) -> Result<Cost, Strin
     Ok(cost)
 }
 
-pub fn cost_of_xaml_rows(rows: u32, width: f64, height: f64) -> Result<Cost, String> {
+pub fn cost_of_xaml_rows(rows: u32, texts: bool, width: f64, height: f64) -> Result<Cost, String> {
     let mut cost = Cost::default();
-    check(unsafe { loom_windows_cost_xaml(rows, width, height, &mut cost) })?;
+    check(unsafe { loom_windows_cost_xaml(rows, texts, width, height, &mut cost) })?;
     Ok(cost)
 }
 

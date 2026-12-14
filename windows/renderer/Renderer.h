@@ -43,6 +43,12 @@ namespace loom
         bool anchored = false;
     };
 
+    enum class TextWay
+    {
+        Color,
+        Coverage,
+    };
+
     enum class SpringWay
     {
         Keys,
@@ -88,6 +94,7 @@ namespace loom
         void Rescale(double scale);
         void Repaint();
         void Paths(PathWay way);
+        void UseTexts(Texts* texts, TextWay way);
         void Springs(SpringWay way, int steps);
         void Freeze(double now);
         void Run(double now);
@@ -278,6 +285,7 @@ namespace loom
         winrt::UIComposition::CompositionBrush TakeImage(Node& node, ImageLook const& image);
         winrt::UIComposition::ShapeVisual MakePath(Node& node, PathLook const& path, double width, double height, double& pad);
         winrt::UIComposition::SpriteVisual DrawPath(Node& node, PathLook const& path, double width, double height, double& pad);
+        void PaintText(Node& node, TextLook const& look);
         void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, double pad);
         Shared* Find(Node& node, std::string const& key);
         Shared& Keep(Node& node, std::string const& key, winrt::UIComposition::CompositionBrush const& brush, std::string name);
@@ -291,6 +299,9 @@ namespace loom
         winrt::UIComposition::ContainerVisual m_root;
         double m_scale;
         PathWay m_paths = PathWay::Shape;
+        Texts* m_texts = nullptr;
+        TextWay m_text_way = TextWay::Coverage;
+        std::vector<LoomRun> m_runs;
         SpringWay m_springs = SpringWay::Expression;
         int m_spring_steps = 0;
         std::map<std::array<double, 4>, double> m_spring_errors;

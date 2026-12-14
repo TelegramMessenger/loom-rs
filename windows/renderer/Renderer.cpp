@@ -215,7 +215,8 @@ namespace loom
         return base == other.base && color == other.color && SameLook(box, other.box) && fill == other.fill &&
             masked == other.masked && shadow == other.shadow && blur == other.blur && moving == other.moving && Material() == other.Material() &&
             (fill == 0 || Fill() == other.Fill()) && (!shadow || Cast() == other.Cast()) && holds == other.holds &&
-            (holds != Holds::Image || Image() == other.Image()) && (holds != Holds::Path || Path() == other.Path());
+            (holds != Holds::Image || Image() == other.Image()) && (holds != Holds::Path || Path() == other.Path()) &&
+            (holds != Holds::Text || Text() == other.Text());
     }
 
     Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, std::shared_ptr<Graphics> graphics,
@@ -1082,6 +1083,10 @@ namespace loom
                 ClipContent(node, sprite, box, 0);
             }
         }
+        else if (p.holds == Holds::Text)
+        {
+            PaintText(node, p.Text());
+        }
         else if (p.holds == Holds::Path)
         {
             double pad = 0;
@@ -1841,6 +1846,88 @@ namespace loom
         clip.Offset({ float(pad), float(pad) });
         Name(node, clip, "clip " + Describe(box));
         visual.Clip(clip);
+    }
+
+    void Renderer::UseTexts(Texts* texts, TextWay way)
+    {
+        m_texts = texts;
+        m_text_way = way;
+    }
+
+    void Renderer::PaintText(Node& node, TextLook const& look)
+    {
+        if (!m_texts || m_lost)
+        {
+            return;
+        }
+        auto text = look.View(m_runs);
+        LoomPoint size{ node.frame.width, node.frame.height };
+        auto ink = m_texts->InkOf(text, size);
+        double s = m_scale;
+        double x0 = std::floor(ink.left * s) - 1;
+        double y0 = std::floor(ink.top * s) - 1;
+        double x1 = std::ceil(ink.right * s) + 1;
+        double y1 = std::ceil(ink.bottom * s) + 1;
+        if (!(x1 > x0 && y1 > y0) || x1 - x0 > 16384 || y1 - y0 > 16384)
+        {
+            return;
+        }
+        auto pw = uint32_t(x1 - x0);
+        auto ph = uint32_t(y1 - y0);
+        bool coverage = m_text_way == TextWay::Coverage && look.OneColor() && !m_texts->Colored(text);
+        auto format = coverage ? winrt::GraphicsDirectX::DirectXPixelFormat::A8UIntNormalized
+                               : winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
+        auto surface = m_graphics->composition.CreateDrawingSurface(
+            { float(pw), float(ph) }, format, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
+        ++m_created;
+        auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
+        winrt::com_ptr<ID2D1DeviceContext> context;
+        POINT offset{};
+        auto lost = [](HRESULT result) {
+            return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
+        };
+        HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
+        if (lost(began))
+        {
+            m_lost = true;
+            return;
+        }
+        winrt::check_hresult(began);
+        context->PushAxisAlignedClip(D2D1::RectF(float(offset.x), float(offset.y), float(offset.x + pw), float(offset.y + ph)),
+            D2D1_ANTIALIAS_MODE_ALIASED);
+        context->Clear(D2D1::ColorF(0, 0.0f));
+        context->SetTransform(
+            D2D1::Matrix3x2F::Scale(float(s), float(s)) * D2D1::Matrix3x2F::Translation(float(offset.x - x0), float(offset.y - y0)));
+        m_texts->Draw(context.get(), text, size, { 0, 0 }, coverage, m_images);
+        context->PopAxisAlignedClip();
+        HRESULT ended = interop->EndDraw();
+        if (lost(ended))
+        {
+            m_lost = true;
+            return;
+        }
+        winrt::check_hresult(ended);
+        auto id = std::to_string(node.id);
+        KeepSurface(node, "T" + id, surface, "text " + id);
+        auto source = m_compositor.CreateSurfaceBrush(surface);
+        ++m_created;
+        source.Stretch(CompositionStretch::Fill);
+        CompositionBrush brush = source;
+        if (coverage)
+        {
+            auto mask = m_compositor.CreateMaskBrush();
+            ++m_created;
+            mask.Source(TakeColor(node, look.Color()));
+            mask.Mask(source);
+            brush = mask;
+        }
+        Keep(node, "TB" + id, brush, "text brush " + id);
+        if (auto sprite = AddSprite(node, brush))
+        {
+            sprite.RelativeSizeAdjustment({ 0, 0 });
+            sprite.Size({ float(pw / s), float(ph / s) });
+            sprite.Offset({ float(x0 / s), float(y0 / s), 0 });
+        }
     }
 
     CompositionDrawingSurface Renderer::DrawSoftware(

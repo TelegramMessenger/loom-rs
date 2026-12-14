@@ -27,6 +27,8 @@ namespace loom
             uint32_t height;
             double scale;
             Images const& images;
+            Texts* texts;
+            std::vector<LoomRun> runs;
             winrt::com_ptr<IWICImagingFactory> imaging;
             winrt::com_ptr<ID2D1Factory1> factory;
             std::vector<Matrix> matrices;
@@ -156,6 +158,14 @@ namespace loom
                 if (look.holds == Holds::Image)
                 {
                     DrawImage(context, look);
+                }
+                else if (look.holds == Holds::Text)
+                {
+                    if (texts)
+                    {
+                        auto text = look.Text().View(runs);
+                        texts->Draw(context, text, { look.box.width, look.box.height }, { 0, 0 }, false, images);
+                    }
                 }
                 else
                 {
@@ -330,9 +340,9 @@ namespace loom
     }
 
     Picture DrawReference(
-        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images)
+        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images, Texts* texts)
     {
-        Drawer drawer{ update, width, height, scale, images };
+        Drawer drawer{ update, width, height, scale, images, texts };
         drawer.imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
         winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawer.factory.put()));
         drawer.looks.resize(update.item_count);

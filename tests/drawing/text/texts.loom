@@ -1,0 +1,22 @@
+title "Texts"
+
+VStack(spacing: 4) {
+    Text("Telegram")
+    Text("Bold heading").font(size: 20, weight: "bold")
+    Text("Semibold 13 in blue").font(size: 13, weight: "semibold").color("#2481cc")
+    Text { Span("one ").bold(); Span("two ").color("#e53935"); Span("three").italic().underline() }
+    Text("Emoji 👋🏽 and flags 🇺🇦 in a line")
+    Text("Struck through").strikethrough()
+    Text("Mono 12:30 and 0123456789").monospaced()
+    Text("Привет, мир. Καλημέρα κόσμε.")
+    Text("中文文本，日本語のテキスト")
+    Text("A long line that wraps onto a second and a third line because the frame is narrow enough").frame(width: 200)
+    Text("Cut after two lines, with an ellipsis at the end of the second one, however long it goes on").lineLimit(2).frame(width: 200)
+    Text("Truncated in the middle of a long single line of text").truncation("middle").frame(width: 200)
+    Text("Truncated at the start of a long single line of text").truncation("start").frame(width: 200)
+    Text("Centered").textAlign(.center).frame(width: 200)
+    Text("At the end").textAlign(.end).frame(width: 200)
+    Text("Line height of 28 points, over two lines of text here").lineHeight(points: 28).frame(width: 200)
+    Text("Translucent").opacity(0.5)
+    Text("italic gyp").font(size: 24).italic()
+}

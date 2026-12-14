@@ -94,6 +94,11 @@ namespace loom
         return (extra ? *extra : Plain()).path;
     }
 
+    TextLook const& Rare::Text() const
+    {
+        return (extra ? *extra : Plain()).text;
+    }
+
     bool Gradient::operator==(Gradient const& other) const
     {
         return kind == other.kind && start.x == other.start.x && start.y == other.start.y && end.x == other.end.x &&
@@ -178,6 +183,11 @@ namespace loom
         {
             look.holds = Holds::Path;
             rare().path = PathOf(*item.as.path);
+        }
+        else if (item.kind == LOOM_ITEM_TEXT && item.as.text && item.as.text->run_count > 0)
+        {
+            look.holds = Holds::Text;
+            rare().text = TextOf(*item.as.text);
         }
         auto const* style = item.style;
         if (!style)

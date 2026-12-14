@@ -6,7 +6,8 @@ mod run {
 
     use loom_engine::ffi::{LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
     use loom_windows::{
-        Cost, Session, cost_of_page, cost_of_xaml_rows, measure_texts, set_settles, text_cases, xaml_texts,
+        Cost, Session, TextWay, cost_of_page, cost_of_xaml_rows, measure_texts, set_settles, set_text_way, text_cases,
+        xaml_texts,
     };
 
     const WIDTH: f64 = 360.0;
@@ -26,6 +27,19 @@ mod run {
         )
     }
 
+    fn text_rows(count: usize) -> String {
+        format!(
+            "title \"Rows\"\nVStack(spacing: 0) {{\n    for i in range({count}) key i {{\n        HStack(spacing: 8) {{\n            \
+             Rect().frame(width: 40, height: 40).fill(\"#5c6bc0\").cornerRadius(20)\n            \
+             VStack(alignment: .leading, spacing: 2) {{\n                \
+             Text(\"Name \\(i)\").font(size: 15, weight: \"semibold\").lineLimit(1)\n                \
+             Text(\"Message number \\(i), a line long enough to be cut at the edge\").font(size: 14).color(\"#707579\").lineLimit(1)\n            \
+             }}.frame(width: 200)\n            \
+             Rect().frame(width: 28, height: 18).fill(\"#1e88e5\").cornerRadius(9).border(\"#ffffff\", width: 1.5)\n        \
+             }}.padding(6)\n    }}\n}}\n"
+        )
+    }
+
     fn median(values: &mut [f64]) -> f64 {
         values.sort_by(f64::total_cmp);
         values[values.len() / 2]
@@ -34,7 +48,12 @@ mod run {
     fn one(kind: &str, count: usize) -> Result<Cost, String> {
         match kind {
             "loom" => cost_of_page(&rows(count), WIDTH, HEIGHT),
-            "xaml" => cost_of_xaml_rows(count as u32, WIDTH, HEIGHT),
+            "xaml" => cost_of_xaml_rows(count as u32, false, WIDTH, HEIGHT),
+            "loom-text-a" | "loom-text-b" => {
+                set_text_way(if kind == "loom-text-a" { TextWay::Color } else { TextWay::Coverage });
+                cost_of_page(&text_rows(count), WIDTH, HEIGHT)
+            }
+            "xaml-text" => cost_of_xaml_rows(count as u32, true, WIDTH, HEIGHT),
             path if path.ends_with(".loom") => {
                 cost_of_page(&fs::read_to_string(path).map_err(|e| e.to_string())?, WIDTH, HEIGHT)
             }
@@ -59,11 +78,11 @@ mod run {
     const NAMES: [&str; 9] =
         ["build ms", "draw ms", "frame ms", "scale", "own MB", "DWM MB", "GPU MB", "DWM GPU MB", "objects"];
 
-    fn open(runs: usize, count: usize) -> Result<(), String> {
+    fn open(runs: usize, count: usize, kinds: &[&str]) -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let mut results: [Vec<[f64; 9]>; 2] = [Vec::new(), Vec::new()];
+        let mut results: Vec<Vec<[f64; 9]>> = vec![Vec::new(); kinds.len()];
         for _ in 0..runs {
-            for (index, kind) in ["loom", "xaml"].into_iter().enumerate() {
+            for (index, &kind) in kinds.iter().enumerate() {
                 let output =
                     Command::new(&exe).args(["one", kind, &count.to_string()]).output().map_err(|e| e.to_string())?;
                 let text = String::from_utf8_lossy(&output.stdout);
@@ -76,11 +95,18 @@ mod run {
             }
         }
         println!("{count} rows, median of {runs} fresh processes each");
-        println!("{:<14} {:>10} {:>10}", "", "loom", "xaml");
+        print!("{:<14}", "");
+        for kind in kinds {
+            print!(" {kind:>12}");
+        }
+        println!();
         for (field, name) in NAMES.iter().enumerate() {
-            let mut loom: Vec<f64> = results[0].iter().map(|r| r[field]).collect();
-            let mut xaml: Vec<f64> = results[1].iter().map(|r| r[field]).collect();
-            println!("{:<14} {:>10.2} {:>10.2}", name, median(&mut loom), median(&mut xaml));
+            print!("{name:<14}");
+            for result in &results {
+                let mut values: Vec<f64> = result.iter().map(|r| r[field]).collect();
+                print!(" {:>12.2}", median(&mut values));
+            }
+            println!();
         }
         Ok(())
     }
@@ -280,11 +306,19 @@ mod run {
             Some("open") => {
                 let runs = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(7);
                 let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
-                open(runs, count)
+                open(runs, count, &["loom", "xaml"])
+            }
+            Some("open-texts") => {
+                let runs = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(7);
+                let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
+                open(runs, count, &["loom-text-b", "loom-text-a", "xaml-text"])
             }
             Some("updates") => updates(),
             Some("texts") => texts(args.get(1).map(String::as_str) == Some("--check")),
-            _ => Err("loom-cost open [runs] [rows] | updates | texts [--check] | one loom|xaml [rows]".to_string()),
+            _ => Err(
+                "loom-cost open [runs] [rows] | open-texts [runs] [rows] | updates | texts [--check] | one KIND [rows]"
+                    .to_string(),
+            ),
         };
         if let Err(error) = result {
             eprintln!("{error}");

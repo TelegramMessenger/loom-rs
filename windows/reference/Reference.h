@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Content.h"
+#include "Text.h"
 #include "loom.h"
 
 #include <cstdint>
@@ -16,5 +17,6 @@ namespace loom
     };
 
     Picture DrawReference(
-        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images = {});
+        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images = {},
+        Texts* texts = nullptr);
 }

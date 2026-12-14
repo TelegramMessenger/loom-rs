@@ -1,8 +1,10 @@
 #pragma once
 
+#include <d2d1_1.h>
 #include <dwrite_3.h>
 #include <winrt/base.h>
 
+#include "Content.h"
 #include "loom.h"
 
 #include <cstdint>
@@ -22,6 +24,45 @@ namespace loom
         static Fonts System();
     };
 
+    struct TextInk
+    {
+        double left = 0;
+        double top = 0;
+        double right = 0;
+        double bottom = 0;
+    };
+
+    struct TextRun
+    {
+        std::string text;
+        std::string image;
+        LoomPoint image_size{};
+        std::string family;
+        LoomFont font{};
+        LoomColor color = 0;
+        LoomRunFlags flags = 0;
+
+        bool operator==(TextRun const& other) const;
+    };
+
+    struct TextLook
+    {
+        uint64_t layout = 0;
+        double max_width = 0;
+        LoomAlign align = LOOM_ALIGN_START;
+        LoomTruncation truncation = LOOM_TRUNCATE_END;
+        uint32_t max_lines = 0;
+        double line_height = 0;
+        std::vector<TextRun> runs;
+
+        bool operator==(TextLook const& other) const = default;
+        LoomText View(std::vector<LoomRun>& runs) const;
+        bool OneColor() const;
+        LoomColor Color() const;
+    };
+
+    TextLook TextOf(LoomText const& text);
+
     class Texts
     {
     public:
@@ -30,6 +71,9 @@ namespace loom
         void Measure(LoomText const& text, LoomTextSize& size);
         uint32_t At(LoomText const& text, LoomPoint size, LoomPoint point);
         void Forget(uint64_t layout);
+        bool Colored(LoomText const& text);
+        TextInk InkOf(LoomText const& text, LoomPoint size);
+        void Draw(ID2D1DeviceContext* context, LoomText const& text, LoomPoint size, D2D1_POINT_2F at, bool coverage, Images const& images);
         void RightToLeft(bool value);
         size_t Kept() const;
         Fonts const& Families() const;
@@ -53,6 +97,10 @@ namespace loom
             winrt::com_ptr<IDWriteTextLayout> layout;
             std::vector<Span> spans;
             LoomTextSize size{};
+            int colored = -1;
+            bool cut = false;
+            bool inked = false;
+            TextInk ink;
         };
 
         Made& Make(LoomText const& text);
@@ -61,11 +109,13 @@ namespace loom
         bool Fits(IDWriteTextLayout* layout, LoomText const& text, double width) const;
         void Trim(IDWriteTextLayout* layout, LoomText const& text, double width) const;
         LoomTextSize SizeOf(IDWriteTextLayout* layout, LoomText const& text) const;
+        double OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width) const;
         Face FaceOf(std::wstring const& family, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const;
 
         winrt::com_ptr<IDWriteFactory3> m_factory;
         winrt::com_ptr<IDWriteFontCollection> m_collection;
         mutable std::map<std::tuple<std::wstring, int, int>, Face> m_faces;
+        mutable std::map<std::tuple<std::wstring, int, int, float, bool, bool, float>, winrt::com_ptr<IDWriteTextFormat>> m_formats;
         Fonts m_fonts;
         std::wstring m_locale;
         bool m_right_to_left = false;

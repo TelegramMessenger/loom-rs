@@ -26,6 +26,7 @@ namespace loom::harness
     void Pump();
     void Fail(std::string message);
     LoomApp AppFor(loom::Texts& texts);
+    uint32_t TextWayValue();
     void MeasureWith(loom::Texts& texts, LoomText const* text, LoomTextSize* size);
     uint32_t TextAtWith(loom::Texts& texts, LoomText const* text, LoomPoint size, LoomPoint point);
     void ForgetWith(loom::Texts& texts, uint64_t layout);

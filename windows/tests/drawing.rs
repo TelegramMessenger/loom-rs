@@ -309,3 +309,14 @@ state gone = false
     assert_eq!(session.surface_count(), 2);
     assert!(session.brush_count() < brushes);
 }
+
+#[test]
+fn texts_match_the_reference_within_a_pixel() {
+    draw_pages("text", compare_near, TOLERANCE);
+}
+
+#[test]
+fn texts_in_color_surfaces_match_the_reference_within_a_pixel() {
+    loom_windows::set_text_way(loom_windows::TextWay::Color);
+    draw_pages("text", compare_near, TOLERANCE);
+}

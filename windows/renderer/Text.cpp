@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <vector>
 
 namespace loom
 {
@@ -22,6 +23,8 @@ namespace loom
             return wide;
         }
 
+        constexpr GUID OwnInline{ 0x6c1f3a52, 0x9d4e, 0x4b8a, { 0x93, 0x2f, 0x51, 0x0e, 0x7a, 0xc4, 0x28, 0xd1 } };
+
         class Inline final : public IDWriteInlineObject
         {
         public:
@@ -29,7 +32,7 @@ namespace loom
 
             HRESULT __stdcall QueryInterface(REFIID id, void** object) noexcept override
             {
-                if (id == __uuidof(IUnknown) || id == __uuidof(IDWriteInlineObject))
+                if (id == __uuidof(IUnknown) || id == __uuidof(IDWriteInlineObject) || id == OwnInline)
                 {
                     AddRef();
                     *object = static_cast<IDWriteInlineObject*>(this);
@@ -107,8 +110,271 @@ namespace loom
             return font.size > 0 ? float(font.size) : 15.0f;
         }
 
+        class Probe final : public IDWriteTextRenderer
+        {
+        public:
+            explicit Probe(IDWriteFactory2* factory) : m_factory(factory) {}
+
+            struct Line
+            {
+                float left;
+                float top;
+                float width;
+                float thickness;
+                IUnknown* effect;
+            };
+
+            bool colored = false;
+            bool lines = false;
+            bool bounds = false;
+            std::vector<Line> found;
+            float left = INFINITY;
+            float top = INFINITY;
+            float right = -INFINITY;
+            float bottom = -INFINITY;
+
+            void Add(float l, float t, float r, float b)
+            {
+                left = std::min(left, l);
+                top = std::min(top, t);
+                right = std::max(right, r);
+                bottom = std::max(bottom, b);
+            }
+
+            HRESULT __stdcall QueryInterface(REFIID id, void** object) noexcept override
+            {
+                if (id == __uuidof(IUnknown) || id == __uuidof(IDWritePixelSnapping) || id == __uuidof(IDWriteTextRenderer))
+                {
+                    *object = static_cast<IDWriteTextRenderer*>(this);
+                    return S_OK;
+                }
+                *object = nullptr;
+                return E_NOINTERFACE;
+            }
+
+            ULONG __stdcall AddRef() noexcept override
+            {
+                return 1;
+            }
+
+            ULONG __stdcall Release() noexcept override
+            {
+                return 1;
+            }
+
+            HRESULT __stdcall IsPixelSnappingDisabled(void*, BOOL* disabled) noexcept override
+            {
+                *disabled = TRUE;
+                return S_OK;
+            }
+
+            HRESULT __stdcall GetCurrentTransform(void*, DWRITE_MATRIX* transform) noexcept override
+            {
+                *transform = { 1, 0, 0, 1, 0, 0 };
+                return S_OK;
+            }
+
+            HRESULT __stdcall GetPixelsPerDip(void*, FLOAT* pixels) noexcept override
+            {
+                *pixels = 1;
+                return S_OK;
+            }
+
+            HRESULT __stdcall DrawGlyphRun(void*, FLOAT x, FLOAT y, DWRITE_MEASURING_MODE mode, DWRITE_GLYPH_RUN const* run,
+                DWRITE_GLYPH_RUN_DESCRIPTION const* description, IUnknown*) noexcept override
+            {
+                if (bounds)
+                {
+                    Measure(x, y, run);
+                }
+                if (colored)
+                {
+                    return S_OK;
+                }
+                winrt::com_ptr<IDWriteColorGlyphRunEnumerator> layers;
+                if (m_factory->TranslateColorGlyphRun(x, y, run, description, mode, nullptr, 0, layers.put()) == S_OK)
+                {
+                    colored = true;
+                }
+                return S_OK;
+            }
+
+            HRESULT __stdcall DrawUnderline(void*, FLOAT x, FLOAT y, DWRITE_UNDERLINE const* line, IUnknown* effect) noexcept override
+            {
+                if (lines)
+                {
+                    found.push_back({ x, y + line->offset, line->width, line->thickness, effect });
+                }
+                if (bounds)
+                {
+                    Add(x, y + line->offset, x + line->width, y + line->offset + std::max(line->thickness, 1.0f));
+                }
+                return S_OK;
+            }
+
+            HRESULT __stdcall DrawStrikethrough(void*, FLOAT x, FLOAT y, DWRITE_STRIKETHROUGH const* line, IUnknown* effect) noexcept override
+            {
+                if (lines)
+                {
+                    found.push_back({ x, y + line->offset, line->width, line->thickness, effect });
+                }
+                if (bounds)
+                {
+                    Add(x, y + line->offset, x + line->width, y + line->offset + std::max(line->thickness, 1.0f));
+                }
+                return S_OK;
+            }
+
+            HRESULT __stdcall DrawInlineObject(void*, FLOAT x, FLOAT y, IDWriteInlineObject* object, BOOL, BOOL, IUnknown*) noexcept override
+            {
+                winrt::com_ptr<IUnknown> own;
+                colored |= SUCCEEDED(object->QueryInterface(OwnInline, own.put_void()));
+                if (bounds)
+                {
+                    DWRITE_INLINE_OBJECT_METRICS metrics{};
+                    if (SUCCEEDED(object->GetMetrics(&metrics)))
+                    {
+                        Add(x, y, x + metrics.width, y + metrics.height);
+                    }
+                }
+                return S_OK;
+            }
+
+            void Measure(float x, float y, DWRITE_GLYPH_RUN const* run)
+            {
+                if (!run->fontFace || run->glyphCount == 0)
+                {
+                    return;
+                }
+                DWRITE_FONT_METRICS font{};
+                run->fontFace->GetMetrics(&font);
+                std::vector<DWRITE_GLYPH_METRICS> glyphs(run->glyphCount);
+                if (FAILED(run->fontFace->GetDesignGlyphMetrics(run->glyphIndices, run->glyphCount, glyphs.data(), run->isSideways)))
+                {
+                    return;
+                }
+                float k = run->fontEmSize / float(font.designUnitsPerEm);
+                bool rtl = (run->bidiLevel & 1) != 0;
+                float pen = x;
+                for (UINT32 i = 0; i < run->glyphCount; ++i)
+                {
+                    auto const& g = glyphs[i];
+                    float advance = run->glyphAdvances ? run->glyphAdvances[i] : float(g.advanceWidth) * k;
+                    float shift = run->glyphOffsets ? run->glyphOffsets[i].advanceOffset : 0;
+                    float rise = run->glyphOffsets ? run->glyphOffsets[i].ascenderOffset : 0;
+                    float origin = rtl ? pen - advance - shift : pen + shift;
+                    float l = origin + float(g.leftSideBearing) * k;
+                    float r = origin + float(int32_t(g.advanceWidth) - g.rightSideBearing) * k;
+                    float t = y - rise - float(g.verticalOriginY - g.topSideBearing) * k;
+                    float b = y - rise + float(int32_t(g.advanceHeight) - g.bottomSideBearing - g.verticalOriginY) * k;
+                    if (r > l && b > t)
+                    {
+                        Add(l, t, r, b);
+                    }
+                    pen += rtl ? -advance : advance;
+                }
+            }
+
+        private:
+            IDWriteFactory2* m_factory;
+        };
+
+        D2D1_COLOR_F ColorOf(LoomColor color)
+        {
+            return D2D1::ColorF(float((color >> 16) & 255) / 255.0f, float((color >> 8) & 255) / 255.0f, float(color & 255) / 255.0f,
+                float(color >> 24) / 255.0f);
+        }
+
+        std::string Narrow(LoomString text)
+        {
+            return text.size > 0 ? std::string(text.data, text.size) : std::string();
+        }
+
+        LoomString Viewed(std::string const& text)
+        {
+            return { text.data(), text.size() };
+        }
+
         constexpr float Unbounded = 1e6f;
         constexpr size_t KeptWidths = 4;
+    }
+
+    bool TextRun::operator==(TextRun const& other) const
+    {
+        return text == other.text && image == other.image && image_size.x == other.image_size.x && image_size.y == other.image_size.y &&
+            family == other.family && font.size == other.font.size && font.weight == other.font.weight && font.flags == other.font.flags &&
+            color == other.color && flags == other.flags;
+    }
+
+    TextLook TextOf(LoomText const& text)
+    {
+        TextLook look;
+        look.layout = text.layout;
+        look.max_width = text.max_width;
+        look.align = text.align;
+        look.truncation = text.truncation;
+        look.max_lines = text.max_lines;
+        look.line_height = text.line_height;
+        look.runs.reserve(text.run_count);
+        for (size_t i = 0; i < text.run_count; ++i)
+        {
+            auto const& run = text.runs[i];
+            TextRun own;
+            own.text = Narrow(run.text);
+            own.image = Narrow(run.image);
+            own.image_size = run.image_size;
+            own.family = Narrow(run.font.family);
+            own.font = run.font;
+            own.font.family = {};
+            own.color = run.color;
+            own.flags = run.flags;
+            look.runs.push_back(std::move(own));
+        }
+        return look;
+    }
+
+    LoomText TextLook::View(std::vector<LoomRun>& out) const
+    {
+        out.clear();
+        for (auto const& run : runs)
+        {
+            LoomRun view{};
+            view.text = Viewed(run.text);
+            view.image = Viewed(run.image);
+            view.image_size = run.image_size;
+            view.font = run.font;
+            view.font.family = Viewed(run.family);
+            view.color = run.color;
+            view.flags = run.flags;
+            out.push_back(view);
+        }
+        LoomText text{};
+        text.layout = layout;
+        text.max_width = max_width;
+        text.runs = out.data();
+        text.run_count = out.size();
+        text.align = align;
+        text.truncation = truncation;
+        text.max_lines = max_lines;
+        text.line_height = line_height;
+        return text;
+    }
+
+    bool TextLook::OneColor() const
+    {
+        for (auto const& run : runs)
+        {
+            if (!run.image.empty() || run.color != Color())
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    LoomColor TextLook::Color() const
+    {
+        return runs.empty() ? 0 : runs.front().color;
     }
 
     Fonts Fonts::System()
@@ -170,20 +436,7 @@ namespace loom
     uint32_t Texts::At(LoomText const& text, LoomPoint size, LoomPoint point)
     {
         auto& made = Make(text);
-        DWRITE_TEXT_METRICS metrics{};
-        winrt::check_hresult(made.layout->GetMetrics(&metrics));
-        double block = metrics.width;
-        double x = -metrics.left;
-        bool start = text.align == LOOM_ALIGN_START;
-        bool end = text.align == LOOM_ALIGN_END;
-        if (text.align == LOOM_ALIGN_CENTER)
-        {
-            x += (size.x - block) / 2;
-        }
-        else if (start == m_right_to_left || (end && !m_right_to_left))
-        {
-            x += size.x - block;
-        }
+        double x = OriginOf(made.layout.get(), text, size.x);
         BOOL trailing = FALSE;
         BOOL inside = FALSE;
         DWRITE_HIT_TEST_METRICS hit{};
@@ -203,6 +456,180 @@ namespace loom
         return LOOM_NO_INDEX;
     }
 
+    double Texts::OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width) const
+    {
+        DWRITE_TEXT_METRICS metrics{};
+        winrt::check_hresult(layout->GetMetrics(&metrics));
+        double x = -metrics.left;
+        bool start = text.align == LOOM_ALIGN_START;
+        bool end = text.align == LOOM_ALIGN_END;
+        if (text.align == LOOM_ALIGN_CENTER)
+        {
+            x += (width - metrics.width) / 2;
+        }
+        else if (start == m_right_to_left || (end && !m_right_to_left))
+        {
+            x += width - metrics.width;
+        }
+        return x;
+    }
+
+    bool Texts::Colored(LoomText const& text)
+    {
+        auto& made = Make(text);
+        if (made.colored < 0)
+        {
+            Probe probe(m_factory.get());
+            winrt::check_hresult(made.layout->Draw(nullptr, &probe, 0, 0));
+            made.colored = probe.colored ? 1 : 0;
+        }
+        return made.colored == 1;
+    }
+
+    TextInk Texts::InkOf(LoomText const& text, LoomPoint size)
+    {
+        auto& made = Make(text);
+        auto* layout = made.layout.get();
+        if (!made.inked)
+        {
+            Probe probe(m_factory.get());
+            probe.colored = true;
+            probe.bounds = true;
+            winrt::check_hresult(layout->Draw(nullptr, &probe, 0, 0));
+            made.inked = true;
+            made.ink = probe.right > probe.left ? TextInk{ probe.left, probe.top, probe.right, probe.bottom } : TextInk{};
+        }
+        double x = OriginOf(layout, text, size.x);
+        return { made.ink.left + x, made.ink.top, made.ink.right + x, made.ink.bottom };
+    }
+
+    void Texts::Draw(ID2D1DeviceContext* context, LoomText const& text, LoomPoint size, D2D1_POINT_2F at, bool coverage, Images const& images)
+    {
+        auto& made = Make(text);
+        auto* layout = made.layout.get();
+        float x = float(OriginOf(layout, text, size.x));
+        DWRITE_TEXT_RANGE all{ 0, UINT32_MAX };
+        winrt::com_ptr<ID2D1SolidColorBrush> first;
+        LoomColor main = text.run_count == 0 ? 0xffffffffu : coverage ? text.runs[0].color | 0xff000000u : text.runs[0].color;
+        winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(main), first.put()));
+        std::vector<std::pair<LoomColor, winrt::com_ptr<ID2D1SolidColorBrush>>> brushes;
+        bool effects = false;
+        if (!coverage)
+        {
+            for (size_t i = 0; i < text.run_count && i < made.spans.size(); ++i)
+            {
+                auto color = text.runs[i].color;
+                if (color == main || made.spans[i].length == 0)
+                {
+                    continue;
+                }
+                auto found = std::find_if(brushes.begin(), brushes.end(), [&](auto const& b) { return b.first == color; });
+                if (found == brushes.end())
+                {
+                    winrt::com_ptr<ID2D1SolidColorBrush> brush;
+                    winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(color), brush.put()));
+                    brushes.emplace_back(color, std::move(brush));
+                    found = brushes.end() - 1;
+                }
+                winrt::check_hresult(layout->SetDrawingEffect(found->second.get(), { made.spans[i].start, made.spans[i].length }));
+                effects = true;
+            }
+        }
+        bool decorated = false;
+        for (size_t i = 0; i < text.run_count; ++i)
+        {
+            decorated |= (text.runs[i].flags & (LOOM_RUN_UNDERLINE | LOOM_RUN_STRIKETHROUGH)) != 0;
+        }
+        Probe probe(m_factory.get());
+        if (decorated)
+        {
+            probe.colored = true;
+            probe.lines = true;
+            winrt::check_hresult(layout->Draw(nullptr, &probe, at.x + x, at.y));
+            winrt::check_hresult(layout->SetUnderline(FALSE, all));
+            winrt::check_hresult(layout->SetStrikethrough(FALSE, all));
+        }
+        auto mode = context->GetTextAntialiasMode();
+        context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        context->DrawTextLayout({ at.x + x, at.y }, layout, first.get(), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        context->SetTextAntialiasMode(mode);
+        if (decorated)
+        {
+            for (size_t i = 0; i < text.run_count && i < made.spans.size(); ++i)
+            {
+                DWRITE_TEXT_RANGE range{ made.spans[i].start, made.spans[i].length };
+                if (range.length == 0)
+                {
+                    continue;
+                }
+                if (text.runs[i].flags & LOOM_RUN_UNDERLINE)
+                {
+                    winrt::check_hresult(layout->SetUnderline(TRUE, range));
+                }
+                if (text.runs[i].flags & LOOM_RUN_STRIKETHROUGH)
+                {
+                    winrt::check_hresult(layout->SetStrikethrough(TRUE, range));
+                }
+            }
+            D2D1_MATRIX_3X2_F transform;
+            context->GetTransform(&transform);
+            double sx = transform._11 != 0 ? transform._11 : 1;
+            double sy = transform._22 != 0 ? transform._22 : 1;
+            auto antialias = context->GetAntialiasMode();
+            context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+            for (auto const& line : probe.found)
+            {
+                double left = std::round(line.left * sx + transform._31);
+                double right = std::round((line.left + line.width) * sx + transform._31);
+                double top = std::round(line.top * sy + transform._32);
+                double thick = std::max(1.0, std::round(line.thickness * sy));
+                winrt::com_ptr<ID2D1Brush> brush = first;
+                winrt::com_ptr<ID2D1Brush> own;
+                if (line.effect && SUCCEEDED(line.effect->QueryInterface(__uuidof(ID2D1Brush), own.put_void())))
+                {
+                    brush = own;
+                }
+                context->FillRectangle(D2D1::RectF(float((left - transform._31) / sx), float((top - transform._32) / sy),
+                                           float((right - transform._31) / sx), float((top + thick - transform._32) / sy)),
+                    brush.get());
+            }
+            context->SetAntialiasMode(antialias);
+        }
+        if (effects)
+        {
+            winrt::check_hresult(layout->SetDrawingEffect(nullptr, all));
+        }
+        if (coverage || !images)
+        {
+            return;
+        }
+        for (size_t i = 0; i < text.run_count && i < made.spans.size(); ++i)
+        {
+            auto const& run = text.runs[i];
+            if (run.image.size == 0 || made.spans[i].length == 0)
+            {
+                continue;
+            }
+            auto bitmap = images(Narrow(run.image));
+            if (!bitmap || bitmap->width == 0 || bitmap->height == 0)
+            {
+                continue;
+            }
+            FLOAT px = 0;
+            FLOAT py = 0;
+            DWRITE_HIT_TEST_METRICS hit{};
+            winrt::check_hresult(layout->HitTestTextPosition(made.spans[i].start, FALSE, &px, &py, &hit));
+            winrt::com_ptr<ID2D1Bitmap> pixels;
+            winrt::check_hresult(context->CreateBitmap(D2D1::SizeU(bitmap->width, bitmap->height), bitmap->pixels.data(), bitmap->width * 4,
+                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), pixels.put()));
+            auto place = Placed(LOOM_FIT_INSIDE, hit.width, hit.height, *bitmap);
+            float left = at.x + x + hit.left;
+            float top = at.y + hit.top;
+            context->DrawBitmap(pixels.get(), D2D1::RectF(left + place.left, top + place.top, left + place.right, top + place.bottom), 1.0f,
+                D2D1_INTERPOLATION_MODE_LINEAR);
+        }
+    }
+
     void Texts::Forget(uint64_t layout)
     {
         m_kept.erase(layout);
@@ -214,6 +641,14 @@ namespace loom
         for (auto& made : kept)
         {
             if (made.width == text.max_width)
+            {
+                return made;
+            }
+        }
+        for (auto& made : kept)
+        {
+            if (!made.cut && made.width >= text.max_width && made.size.width <= text.max_width &&
+                (text.max_lines == 0 || made.size.lines <= text.max_lines))
             {
                 return made;
             }
@@ -245,8 +680,10 @@ namespace loom
         bool finite = std::isfinite(text.max_width);
         bool wrap = finite && text.max_lines != 1;
         auto layout = Build(text, string, spans, text.max_width, wrap);
+        bool shortened = false;
         if (finite && text.max_lines > 0 && !Fits(layout.get(), text, text.max_width))
         {
+            shortened = true;
             if (text.truncation == LOOM_TRUNCATE_END)
             {
                 Trim(layout.get(), text, text.max_width);
@@ -311,10 +748,16 @@ namespace loom
                                           : text.align == LOOM_ALIGN_END  ? DWRITE_TEXT_ALIGNMENT_TRAILING
                                                                           : DWRITE_TEXT_ALIGNMENT_LEADING;
         winrt::check_hresult(layout->SetTextAlignment(alignment));
+        auto size = SizeOf(layout.get(), text);
+        if (layout->GetMaxHeight() >= Unbounded)
+        {
+            winrt::check_hresult(layout->SetMaxHeight(float(size.height + 0.01)));
+        }
 
         Made made;
         made.width = text.max_width;
-        made.size = SizeOf(layout.get(), text);
+        made.size = size;
+        made.cut = shortened;
         made.layout = std::move(layout);
         made.spans = std::move(spans);
         kept.push_back(std::move(made));
@@ -338,16 +781,20 @@ namespace loom
         }
         auto firstFamily = family(first);
         auto firstFace = FaceOf(firstFamily, Weight(first), Style(first));
-        winrt::com_ptr<IDWriteTextFormat> format;
-        winrt::check_hresult(m_factory->CreateTextFormat(firstFamily.c_str(), nullptr, firstFace.weight, Style(first),
-            DWRITE_FONT_STRETCH_NORMAL, PointsOf(first), m_locale.c_str(), format.put()));
-        winrt::check_hresult(format->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP));
-        winrt::check_hresult(format->SetReadingDirection(
-            m_right_to_left ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT));
-        if (text.line_height > 0)
+        auto key = std::make_tuple(firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, m_right_to_left, float(text.line_height));
+        auto& format = m_formats[key];
+        if (!format)
         {
-            float height = float(text.line_height);
-            winrt::check_hresult(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, height, height * firstFace.rise));
+            winrt::check_hresult(m_factory->CreateTextFormat(firstFamily.c_str(), nullptr, firstFace.weight, Style(first),
+                DWRITE_FONT_STRETCH_NORMAL, PointsOf(first), m_locale.c_str(), format.put()));
+            winrt::check_hresult(format->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP));
+            winrt::check_hresult(format->SetReadingDirection(
+                m_right_to_left ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT));
+            if (text.line_height > 0)
+            {
+                float height = float(text.line_height);
+                winrt::check_hresult(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, height, height * firstFace.rise));
+            }
         }
 
         float box = std::isfinite(width) ? float(width) : Unbounded;

@@ -22,6 +22,7 @@ namespace loom::harness
     {
         thread_local std::string error;
         thread_local PathWay paths = PathWay::Shape;
+        thread_local TextWay text_way = TextWay::Coverage;
         thread_local SpringWay springs = SpringWay::Expression;
         thread_local int spring_steps = 0;
         thread_local bool removable = false;
@@ -279,6 +280,11 @@ namespace loom::harness
         }
     }
 
+    uint32_t TextWayValue()
+    {
+        return uint32_t(text_way);
+    }
+
     LoomApp AppFor(loom::Texts& texts)
     {
         LoomApp app;
@@ -451,6 +457,7 @@ namespace
             std::make_unique<Renderer>(session->compositor, session->page, scale, session->graphics, Materials{}, FolderImages());
         session->renderer->Paths(paths);
         session->renderer->Springs(springs, spring_steps);
+        session->renderer->UseTexts(session->texts.get(), text_way);
         return session;
     }
 
@@ -637,7 +644,9 @@ bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* pic
     return Guard(
         [&] {
             Sampled sampled(*session->update, session->at);
-            Give(DrawReference(sampled.Update(), session->width, session->height, session->scale, Background, FolderImages()), picture);
+            Give(DrawReference(sampled.Update(), session->width, session->height, session->scale, Background, FolderImages(),
+                     session->texts.get()),
+                picture);
             return true;
         },
         false);
@@ -704,6 +713,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
                 session->compositor, session->page, session->scale, session->graphics, Materials{}, FolderImages());
             session->renderer->Paths(paths);
             session->renderer->Springs(springs, spring_steps);
+            session->renderer->UseTexts(session->texts.get(), text_way);
             session->renderer->Freeze(session->at);
             ApplyWhole(*session->renderer, *session->update);
             Settle();
@@ -752,6 +762,7 @@ bool loom_windows_check(LoomWindowsSession* session)
             Renderer fresh(session->compositor, scratch, session->scale, session->graphics, Materials{}, FolderImages());
             fresh.Paths(paths);
             fresh.Springs(springs, spring_steps);
+            fresh.UseTexts(session->texts.get(), text_way);
             fresh.Freeze(session->at);
             ApplyWhole(fresh, *session->update);
             auto mine = session->renderer->Dump();
@@ -1062,6 +1073,11 @@ void loom_windows_spring_way(uint32_t value, uint32_t steps)
 void loom_windows_path_way(uint32_t value)
 {
     paths = PathWay(value);
+}
+
+void loom_windows_text_way(uint32_t value)
+{
+    text_way = TextWay(value);
 }
 
 void loom_windows_picture_free(LoomWindowsPicture* picture)

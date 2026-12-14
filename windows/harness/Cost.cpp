@@ -219,6 +219,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, Loom
         }
         loom::Texts texts(loom::Fonts::System());
         LoomApp app = AppFor(texts);
+        renderer->UseTexts(&texts, TextWay(TextWayValue()));
         LoomStatus status = loom_view_create(LOOM_INTERFACE, compiled, &app, &view);
         loom_page_free(compiled);
         if (!Check(status) || !Check(loom_view_theme(view, &FixedTheme())) || !Check(loom_view_resize(view, width, height, host.scale)) ||
@@ -252,7 +253,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, Loom
     return ran && done;
 }
 
-bool loom_windows_cost_xaml(uint32_t rows, double width, double height, LoomWindowsCost* cost)
+bool loom_windows_cost_xaml(uint32_t rows, bool texts, double width, double height, LoomWindowsCost* cost)
 {
     *cost = {};
     return Guarded([&] {
@@ -293,6 +294,8 @@ bool loom_windows_cost_xaml(uint32_t rows, double width, double height, LoomWind
         auto bar = color(0xeeeeee);
         auto badge = color(0x1e88e5);
         auto white = color(0xffffff);
+        auto gray = color(0x707579);
+        Xaml::Media::FontFamily family(L"Segoe UI");
         Xaml::Controls::StackPanel list;
         list.VerticalAlignment(Xaml::VerticalAlignment::Top);
         list.HorizontalAlignment(Xaml::HorizontalAlignment::Left);
@@ -311,12 +314,39 @@ bool loom_windows_cost_xaml(uint32_t rows, double width, double height, LoomWind
             first.Background(avatar);
             first.CornerRadius({ 20, 20, 20, 20 });
             cells.Append(first);
-            Xaml::Controls::Border second;
-            second.Width(200);
-            second.Height(14);
-            second.Background(bar);
-            second.CornerRadius({ 4, 4, 4, 4 });
-            cells.Append(second);
+            if (texts)
+            {
+                Xaml::Controls::StackPanel lines;
+                lines.Width(200);
+                lines.Spacing(2);
+                Xaml::Controls::TextBlock name;
+                name.Text(L"Name " + winrt::to_hstring(i));
+                name.FontFamily(family);
+                name.FontSize(15);
+                name.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+                name.TextTrimming(Xaml::TextTrimming::CharacterEllipsis);
+                name.TextWrapping(Xaml::TextWrapping::NoWrap);
+                lines.Children().Append(name);
+                Xaml::Controls::TextBlock message;
+                message.Text(L"Message number " + winrt::to_hstring(i) + L", a line long enough to be cut at the edge");
+                message.FontFamily(family);
+                message.FontSize(14);
+                message.Foreground(gray);
+                message.TextTrimming(Xaml::TextTrimming::CharacterEllipsis);
+                message.TextWrapping(Xaml::TextWrapping::NoWrap);
+                lines.Children().Append(message);
+                cells.Append(lines);
+                elements += 3;
+            }
+            else
+            {
+                Xaml::Controls::Border second;
+                second.Width(200);
+                second.Height(14);
+                second.Background(bar);
+                second.CornerRadius({ 4, 4, 4, 4 });
+                cells.Append(second);
+            }
             Xaml::Controls::Border third;
             third.Width(28);
             third.Height(18);

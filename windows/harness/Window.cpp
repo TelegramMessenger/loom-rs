@@ -241,6 +241,7 @@ namespace
         window->graphics = Graphics::Create(window->compositor);
         window->renderer = std::make_unique<Renderer>(window->compositor, window->page, double(GetDpiForWindow(window->handle)) / 96.0,
             window->graphics, Materials{}, FolderImages());
+        window->renderer->UseTexts(window->texts.get(), TextWay::Coverage);
         window->renderer->Run(Now());
 
         SetWindowLongPtrW(window->handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(window.get()));

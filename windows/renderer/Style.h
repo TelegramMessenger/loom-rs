@@ -7,6 +7,7 @@
 
 #include "Box.h"
 #include "Content.h"
+#include "Text.h"
 #include "loom.h"
 
 namespace loom
@@ -42,6 +43,7 @@ namespace loom
         Shadow cast;
         ImageLook image;
         PathLook path;
+        TextLook text;
     };
 
     struct Rare
@@ -54,6 +56,7 @@ namespace loom
         Shadow const& Cast() const;
         ImageLook const& Image() const;
         PathLook const& Path() const;
+        TextLook const& Text() const;
     };
 
     enum class Holds
@@ -61,6 +64,7 @@ namespace loom
         Nothing,
         Image,
         Path,
+        Text,
     };
 
     struct Look : Rare
