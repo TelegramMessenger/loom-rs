@@ -26,6 +26,11 @@ bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* pictu
 bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* picture);
 size_t loom_windows_visual_count(LoomWindowsSession* session);
 size_t loom_windows_brush_count(LoomWindowsSession* session);
+size_t loom_windows_surface_count(LoomWindowsSession* session);
+size_t loom_windows_created_count(LoomWindowsSession* session);
+double loom_windows_apply_seconds(LoomWindowsSession* session);
+void loom_windows_box_way(uint32_t way);
+size_t loom_windows_dwm_private_bytes(void);
 
 void loom_windows_picture_free(LoomWindowsPicture* picture);
 bool loom_windows_save_png(const LoomWindowsPicture* picture, LoomString path);

@@ -1,0 +1,13 @@
+title "Clipped"
+state open = false
+
+VStack(spacing: 6) {
+    VStack {
+        Rect().frame(width: 80, height: 16).fill("#e53935")
+        Rect().frame(width: 80, height: 16).fill("#43a047")
+    }.cornerRadius(open ? 14 : 10).clip().border("#1e88e5", width: 2)
+    HStack {
+        Rect().frame(width: 30, height: 40).fill("#fdd835")
+        Rect().frame(width: 30, height: 40).fill("#8e24aa")
+    }.cornerRadius(topLeading: 12, topTrailing: 0, bottomLeading: 0, bottomTrailing: 12).clip()
+}.padding(8)

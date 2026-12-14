@@ -130,7 +130,8 @@ fn documents() -> Vec<(PathBuf, Document)> {
         fs::read_dir(root().join("compiler/pages")).unwrap().map(|e| e.unwrap().path()).collect();
     folders.sort();
     folders.extend(
-        ["interpreter/pages", "runtime/pages", "benchmarks", "layout/pages", "drawing/pages"].map(|f| root().join(f)),
+        ["interpreter/pages", "runtime/pages", "benchmarks", "layout/pages", "drawing/pages", "drawing/clips"]
+            .map(|f| root().join(f)),
     );
     let mut documents = Vec::new();
     for folder in folders {

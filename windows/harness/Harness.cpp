@@ -2,6 +2,8 @@
 
 #include "Renderer.h"
 
+#include <winternl.h>
+
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -13,6 +15,7 @@ namespace loom::harness
     namespace
     {
         thread_local std::string error;
+        thread_local BoxWay way = BoxWay::Surface;
 
         void MeasureText(void*, LoomText const* text, LoomTextSize* size)
         {
@@ -68,6 +71,11 @@ namespace loom::harness
 
     winrt::Windows::System::DispatcherQueueController Start()
     {
+        static CO_MTA_USAGE_COOKIE const usage = [] {
+            CO_MTA_USAGE_COOKIE cookie{};
+            winrt::check_hresult(CoIncrementMTAUsage(&cookie));
+            return cookie;
+        }();
         HRESULT result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         if (FAILED(result) && result != RPC_E_CHANGED_MODE)
         {
@@ -139,16 +147,19 @@ struct LoomWindowsSession
     Compositor compositor{ nullptr };
     SpriteVisual root{ nullptr };
     ContainerVisual page{ nullptr };
+    std::shared_ptr<Graphics> graphics;
     std::unique_ptr<Renderer> renderer;
     LoomView* view = nullptr;
     LoomUpdate const* update = nullptr;
     uint32_t width = 0;
     uint32_t height = 0;
     double scale = 1;
+    double applied = 0;
 
     ~LoomWindowsSession()
     {
         renderer.reset();
+        graphics.reset();
         page = nullptr;
         root = nullptr;
         compositor = nullptr;
@@ -213,7 +224,8 @@ namespace
         session->page = session->compositor.CreateContainerVisual();
         session->page.Scale({ float(scale), float(scale), 1.0f });
         session->root.Children().InsertAtTop(session->page);
-        session->renderer = std::make_unique<Renderer>(session->compositor, session->page);
+        session->graphics = Graphics::Create(session->compositor);
+        session->renderer = std::make_unique<Renderer>(session->compositor, session->page, scale, way, session->graphics);
         return session;
     }
 
@@ -287,7 +299,12 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
             {
                 return false;
             }
+            LARGE_INTEGER start, end, frequency;
+            QueryPerformanceCounter(&start);
             session->renderer->Apply(*session->update);
+            QueryPerformanceCounter(&end);
+            QueryPerformanceFrequency(&frequency);
+            session->applied = double(end.QuadPart - start.QuadPart) / double(frequency.QuadPart);
             return true;
         },
         false);
@@ -331,6 +348,58 @@ size_t loom_windows_visual_count(LoomWindowsSession* session)
 size_t loom_windows_brush_count(LoomWindowsSession* session)
 {
     return session->renderer->BrushCount();
+}
+
+size_t loom_windows_surface_count(LoomWindowsSession* session)
+{
+    return session->renderer->SurfaceCount();
+}
+
+size_t loom_windows_created_count(LoomWindowsSession* session)
+{
+    return session->renderer->CreatedCount();
+}
+
+double loom_windows_apply_seconds(LoomWindowsSession* session)
+{
+    return session->applied;
+}
+
+size_t loom_windows_dwm_private_bytes(void)
+{
+    DWORD session = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session);
+    std::vector<uint8_t> buffer(1 << 20);
+    ULONG needed = 0;
+    NTSTATUS status;
+    while ((status = NtQuerySystemInformation(SystemProcessInformation, buffer.data(), ULONG(buffer.size()), &needed)) ==
+           NTSTATUS(0xC0000004))
+    {
+        buffer.resize(needed + (64 << 10));
+    }
+    if (status < 0)
+    {
+        return 0;
+    }
+    for (size_t offset = 0;;)
+    {
+        auto const& process = *reinterpret_cast<SYSTEM_PROCESS_INFORMATION const*>(buffer.data() + offset);
+        if (process.ImageName.Buffer && process.ImageName.Length == 14 && _wcsnicmp(process.ImageName.Buffer, L"dwm.exe", 7) == 0 &&
+            process.SessionId == session)
+        {
+            return process.PagefileUsage;
+        }
+        if (process.NextEntryOffset == 0)
+        {
+            return 0;
+        }
+        offset += process.NextEntryOffset;
+    }
+}
+
+void loom_windows_box_way(uint32_t value)
+{
+    way = BoxWay(value);
 }
 
 void loom_windows_picture_free(LoomWindowsPicture* picture)

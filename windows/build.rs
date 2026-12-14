@@ -3,16 +3,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SOURCES: [&str; 5] = [
+const SOURCES: [&str; 6] = [
     "renderer/Renderer.cpp",
+    "renderer/Box.cpp",
     "reference/Reference.cpp",
     "harness/Harness.cpp",
     "harness/Capture.cpp",
     "harness/Window.cpp",
 ];
 
-const LIBRARIES: [&str; 8] =
-    ["windowsapp", "d3d11", "dxgi", "d2d1", "windowscodecs", "CoreMessaging", "user32", "ole32"];
+const LIBRARIES: [&str; 9] =
+    ["windowsapp", "d3d11", "dxgi", "d2d1", "windowscodecs", "CoreMessaging", "user32", "ole32", "ntdll"];
 
 const WINUI_PACKAGE: &str = "microsoft.windowsappsdk.interactiveexperiences/2.7.0";
 
@@ -81,8 +82,10 @@ fn winui(root: &Path, manifest: &Path, out: &Path) {
 
     compiler(root, manifest)
         .include(&projection)
+        .include(package.join("include"))
         .define("WINUI3", None)
         .file(manifest.join("renderer/Renderer.cpp"))
+        .file(manifest.join("renderer/Box.cpp"))
         .cargo_metadata(false)
         .compile("loom_windows_winui");
 }

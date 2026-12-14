@@ -28,6 +28,7 @@ namespace
         Desktop::DesktopWindowTarget target{ nullptr };
         SpriteVisual root{ nullptr };
         ContainerVisual page{ nullptr };
+        std::shared_ptr<Graphics> graphics;
         std::unique_ptr<Renderer> renderer;
         LoomApp app{};
         LoomView* view = nullptr;
@@ -42,6 +43,7 @@ namespace
         ~Window()
         {
             renderer.reset();
+            graphics.reset();
             page = nullptr;
             root = nullptr;
             target = nullptr;
@@ -204,7 +206,9 @@ namespace
         window->page = window->compositor.CreateContainerVisual();
         window->root.Children().InsertAtTop(window->page);
         window->target.Root(window->root);
-        window->renderer = std::make_unique<Renderer>(window->compositor, window->page);
+        window->graphics = Graphics::Create(window->compositor);
+        window->renderer = std::make_unique<Renderer>(window->compositor, window->page, double(GetDpiForWindow(window->handle)) / 96.0,
+            BoxWay::Surface, window->graphics);
 
         SetWindowLongPtrW(window->handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(window.get()));
         Resize(*window);

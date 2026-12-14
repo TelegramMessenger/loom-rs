@@ -29,6 +29,11 @@ unsafe extern "C" {
     fn loom_windows_reference(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_visual_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_brush_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_surface_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_created_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_apply_seconds(session: *mut LoomWindowsSession) -> f64;
+    fn loom_windows_box_way(way: u32);
+    fn loom_windows_dwm_private_bytes() -> usize;
     fn loom_windows_picture_free(picture: *mut RawPicture);
     fn loom_windows_save_png(picture: *const RawPicture, path: LoomString) -> bool;
     fn loom_windows_run(path: LoomString, saved: bool, exit_after: f64, capture: LoomString) -> i32;
@@ -130,12 +135,39 @@ impl Session {
     pub fn brush_count(&self) -> usize {
         unsafe { loom_windows_brush_count(self.raw.as_ptr()) }
     }
+
+    pub fn surface_count(&self) -> usize {
+        unsafe { loom_windows_surface_count(self.raw.as_ptr()) }
+    }
+
+    pub fn created_count(&self) -> usize {
+        unsafe { loom_windows_created_count(self.raw.as_ptr()) }
+    }
+
+    pub fn apply_seconds(&self) -> f64 {
+        unsafe { loom_windows_apply_seconds(self.raw.as_ptr()) }
+    }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
         unsafe { loom_windows_close(self.raw.as_ptr()) };
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxWay {
+    Layers,
+    Shape,
+    Surface,
+}
+
+pub fn set_box_way(way: BoxWay) {
+    unsafe { loom_windows_box_way(way as u32) };
+}
+
+pub fn dwm_private_bytes() -> usize {
+    unsafe { loom_windows_dwm_private_bytes() }
 }
 
 pub struct Difference {

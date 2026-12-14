@@ -1,20 +1,13 @@
 #include "Reference.h"
 
+#include "Box.h"
+
 #include <d2d1.h>
 #include <wincodec.h>
 #include <winrt/base.h>
 
 namespace loom
 {
-    namespace
-    {
-        D2D1_COLOR_F ToColor(LoomColor color)
-        {
-            return { float((color >> 16) & 255) / 255.0f, float((color >> 8) & 255) / 255.0f, float(color & 255) / 255.0f,
-                float(color >> 24) / 255.0f };
-        }
-    }
-
     Picture DrawReference(LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background)
     {
         auto imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
@@ -29,13 +22,19 @@ namespace loom
         winrt::check_hresult(factory->CreateWicBitmapRenderTarget(bitmap.get(), properties, target.put()));
 
         winrt::com_ptr<ID2D1SolidColorBrush> brush;
-        winrt::check_hresult(target->CreateSolidColorBrush(ToColor(background), brush.put()));
+        winrt::check_hresult(target->CreateSolidColorBrush(ColorOf(background), brush.put()));
 
         target->BeginDraw();
-        target->Clear(ToColor(background));
+        target->Clear(ColorOf(background));
         std::vector<LoomPoint> origins(update.item_count);
-        for (size_t i = 0; i < update.item_count; ++i)
+        std::vector<uint32_t> clips;
+        for (uint32_t i = 0; i < update.item_count; ++i)
         {
+            while (!clips.empty() && i >= clips.back())
+            {
+                target->PopLayer();
+                clips.pop_back();
+            }
             auto const& item = update.items[i];
             LoomPoint origin{ item.frame.x, item.frame.y };
             if (item.parent != LOOM_NO_INDEX)
@@ -45,15 +44,21 @@ namespace loom
             }
             origins[i] = origin;
 
-            LoomColor color = item.style ? item.style->background : 0;
-            if ((color >> 24) == 0)
-            {
-                continue;
-            }
+            auto box = BoxOf(item);
             target->SetTransform(D2D1::Matrix3x2F::Translation(float(origin.x), float(origin.y)) *
                 D2D1::Matrix3x2F::Scale(float(scale), float(scale)));
-            brush->SetColor(ToColor(color));
-            target->FillRectangle(D2D1::RectF(0.0f, 0.0f, float(item.frame.width), float(item.frame.height)), brush.get());
+            DrawBox(target.get(), factory.get(), brush.get(), box);
+            if (box.clips && item.end > i + 1)
+            {
+                auto shape = OuterPath(factory.get(), box);
+                target->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.get()), nullptr);
+                clips.push_back(item.end);
+            }
+        }
+        while (!clips.empty())
+        {
+            target->PopLayer();
+            clips.pop_back();
         }
         winrt::check_hresult(target->EndDraw());
 

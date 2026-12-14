@@ -1,0 +1,15 @@
+title "Corners"
+
+VStack(spacing: 6) {
+    HStack(spacing: 6) {
+        Rect().frame(width: 40, height: 30).fill("#1e88e5").cornerRadius(8)
+        Rect().frame(width: 40, height: 30).fill("#ffffff").cornerRadius(10).border("#e53935", width: 2)
+        Rect().frame(width: 33.3, height: 21.7).fill("#43a047").cornerRadius(6.5).border("#00000080", width: 1.5)
+        Circle().frame(width: 30, height: 30).fill("#8e24aa")
+    }
+    HStack(spacing: 6) {
+        Rect().frame(width: 60, height: 24).fill("#fdd835").cornerRadius(12)
+        Rect().frame(width: 50, height: 40).fill("#eeeeee").cornerRadius(topLeading: 16, topTrailing: 4, bottomLeading: 10, bottomTrailing: 0).border("#5c6bc0", width: 3)
+        Rect().frame(width: 18, height: 18).fill("#ff7043").cornerRadius(9).border("#212121", width: 1)
+    }
+}.padding(8)
