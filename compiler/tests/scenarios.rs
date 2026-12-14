@@ -1973,3 +1973,51 @@ ScrollView {
 fn a_long_list_costs_what_is_on_screen_not_its_length() {
     assert_eq!(work_in_a_list_of(100), work_in_a_list_of(1_000_000));
 }
+
+#[test]
+fn a_list_removed_after_its_rows_changed_is_laid_out_without_it() {
+    let (mut view, _) = long_view(
+        r#"title "Gone"
+state chats = 0
+state shown = true
+VStack {
+    if shown {
+        ScrollView { List { for c in chats key c.id { Text("row \(c.n)") } } }
+    }
+    Text("end")
+}
+"#,
+    );
+    view.set(view.slot("chats").unwrap(), long(9, 3));
+    view.update(START);
+    view.rows_changed(9, &[(0, 0, 1)]).unwrap();
+    view.set(view.slot("shown").unwrap(), Value::Bool(false));
+    view.update(START + 1.0);
+    assert_eq!(shown_texts(&view), ["end"]);
+}
+
+#[test]
+fn an_item_resized_and_removed_with_its_parent_is_laid_out_without_it() {
+    let (mut view, _) = long_view(
+        r#"title "Gone"
+state shown = true
+VStack {
+    if shown {
+        VStack {
+            Text("a")
+            Text("b")
+            Text("c")
+        }.background("text").id("box")
+    }
+    Text("end")
+}
+"#,
+    );
+    view.update(START);
+    let drawing = view.drawing().unwrap();
+    let id = drawing.entries().iter().find(|e| &*drawing.look(e).name == "box").unwrap().id;
+    view.size_changed(id);
+    view.set(view.slot("shown").unwrap(), Value::Bool(false));
+    view.update(START + 1.0);
+    assert_eq!(shown_texts(&view), ["end"]);
+}

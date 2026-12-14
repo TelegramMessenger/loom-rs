@@ -1325,6 +1325,7 @@ impl Layout {
 
     fn settle(&mut self, env: &mut Env) {
         let mut dirty = mem::take(&mut self.dirty);
+        dirty.retain(|d| self.nodes[d.1 as usize].live);
         for d in &mut dirty {
             let mut depth = 0;
             let mut at = self.nodes[d.1 as usize].parent;
