@@ -212,16 +212,16 @@ namespace loom
 
     bool Renderer::Plan::operator==(Plan const& other) const
     {
-        return base == other.base && color == other.color && SameLook(box, other.box) && fill == other.fill && split == other.split &&
+        return base == other.base && color == other.color && SameLook(box, other.box) && fill == other.fill &&
             masked == other.masked && shadow == other.shadow && blur == other.blur && moving == other.moving && Material() == other.Material() &&
             (fill == 0 || Fill() == other.Fill()) && (!shadow || Cast() == other.Cast()) && holds == other.holds &&
             (holds != Holds::Image || Image() == other.Image()) && (holds != Holds::Path || Path() == other.Path());
     }
 
-    Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, BoxWay way, std::shared_ptr<Graphics> graphics,
+    Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, std::shared_ptr<Graphics> graphics,
         Materials materials, Images images) :
         m_compositor(compositor),
-        m_root(root), m_scale(scale), m_way(way), m_graphics(std::move(graphics)), m_factory(m_graphics->factory.get()),
+        m_root(root), m_scale(scale), m_graphics(std::move(graphics)), m_factory(m_graphics->factory.get()),
         m_materials(std::move(materials)), m_images(std::move(images)), m_clock(compositor)
     {
         m_linear = m_compositor.CreateLinearEasingFunction();
@@ -1004,7 +1004,7 @@ namespace loom
         }
         else
         {
-            plan.base = m_way == BoxWay::Surface ? 2 : 3;
+            plan.base = 3;
         }
         plan.extra = look.extra;
         if (look.gradient)
@@ -1013,12 +1013,11 @@ namespace loom
         }
         bool covers = plan.fill != 0 || !look.Material().empty();
         plan.shadow = look.shadow;
-        plan.masked = box.Rounded() && (covers || plan.shadow);
-        plan.split = plan.base == 2 && box.Bordered() && covers;
+        plan.masked = plan.base == 3 && plan.shadow;
         plan.blur = node.form == 2 ? look.blur : 0;
         plan.holds = look.holds;
         plan.moving = node.moving && !node.tracks ? 0 : node.moving ? node.moving->looks : 0;
-        if (plan.fill != 1)
+        if (plan.fill != 1 && plan.base != 3)
         {
             plan.moving &= ~SizeBit;
         }
@@ -1028,10 +1027,10 @@ namespace loom
         }
         if ((plan.moving & BoxBits) && plan.holds != Holds::Path)
         {
-            plan.base = 4;
-            plan.split = false;
+            plan.base = 3;
+            plan.masked = plan.shadow;
         }
-        if (plan.base < 2 && !covers && !plan.masked && !box.clips && plan.holds != Holds::Path && (plan.moving & ~SizeBit) == 0)
+        if (plan.base < 3 && !covers && !plan.masked && !box.clips && plan.holds != Holds::Path && (plan.moving & ~SizeBit) == 0)
         {
             plan.box.width = 0;
             plan.box.height = 0;
@@ -1052,68 +1051,29 @@ namespace loom
         auto const& p = node.plan;
         auto const& box = p.box;
 
+        CompositionGeometry outline{ nullptr };
         if (p.base == 1)
         {
             node.sprite.Brush(TakeColor(node, p.color));
         }
-        else if (p.base == 2)
-        {
-            Box under = box;
-            if (p.split)
-            {
-                under.line = 0;
-                std::fill(std::begin(under.border), std::end(under.border), 0.0);
-            }
-            if (auto brush = TakeLook(node, under))
-            {
-                node.sprite.Brush(brush);
-            }
-        }
-        else if (p.base == 4)
-        {
-            DecorateMoving(node, box);
-        }
         else if (p.base == 3)
         {
-            if (m_way == BoxWay::Layers)
-            {
-                DecorateLayers(node, box);
-            }
-            else
-            {
-                DecorateShape(node, box);
-            }
+            outline = DecorateBox(node, p);
         }
-
-        if (!p.Material().empty() && m_materials)
+        if (p.base != 3)
         {
-            if (auto brush = m_materials(p.Material()))
+            if (!p.Material().empty() && m_materials)
             {
-                if (p.masked)
-                {
-                    auto masked = m_compositor.CreateMaskBrush();
-                    masked.Source(brush);
-                    masked.Mask(TakeShape(node, box));
-                    ++m_created;
-                    Name(node, masked, "material " + p.Material() + " masked");
-                    brush = masked;
-                }
-                else
+                if (auto brush = m_materials(p.Material()))
                 {
                     Name(node, brush, "material " + p.Material());
+                    AddSprite(node, brush);
                 }
-                AddSprite(node, brush);
             }
-        }
-        if (p.fill)
-        {
-            AddSprite(node, p.masked ? TakeMasked(node, p) : TakeFill(node, p));
-        }
-        if (p.split)
-        {
-            Box ring = box;
-            ring.background = 0;
-            AddSprite(node, TakeLook(node, ring));
+            if (p.fill)
+            {
+                AddSprite(node, TakeFill(node, p));
+            }
         }
         if (p.holds == Holds::Image)
         {
@@ -1151,24 +1111,11 @@ namespace loom
             shadow.BlurRadius(float(cast.radius * ShadowFactor));
             shadow.Offset({ float(cast.x), float(cast.y), 0 });
             std::string name;
-            if (p.masked && node.moving && node.moving->shapes && (node.moving->looks & (1u << LOOM_PROPERTY_CORNERS)))
+            if (p.masked && outline)
             {
-                auto surface = m_compositor.CreateVisualSurface();
-                surface.SourceVisual(node.moving->shapes);
-                surface.SourceOffset({ 1, 1 });
-                auto size = m_compositor.CreateExpressionAnimation(L"v.Size");
-                size.SetReferenceParameter(L"v", node.sprite);
-                surface.StartAnimation(L"SourceSize", size);
-                auto mask = m_compositor.CreateSurfaceBrush(surface);
-                m_created += 3;
+                auto mask = ShapeMask(node, outline, box);
                 shadow.Mask(mask);
-                name = " mask moving shape";
-            }
-            else if (p.masked)
-            {
-                auto mask = TakeShape(node, box);
-                shadow.Mask(mask);
-                name = " mask " + NameOf(mask);
+                name = " mask shape";
             }
             char text[128];
             std::snprintf(text, sizeof text, "shadow %08x %g %g %g,%g", color, cast.opacity, cast.radius, cast.x, cast.y);
@@ -1266,88 +1213,190 @@ namespace loom
         return sprite;
     }
 
-    void Renderer::DecorateLayers(Node& node, Box const& box)
+    CompositionGeometry Renderer::DecorateBox(Node& node, Plan const& p)
     {
-        if (box.background)
-        {
-            auto sprite = m_compositor.CreateSpriteVisual();
-            sprite.Size(SizeOf(box));
-            sprite.Brush(TakeColor(node, box.background));
-            ++m_created;
-            if (box.Rounded())
+        auto const& box = p.box;
+        Moving* moving = node.moving && (p.moving & (BoxBits | SizeBit)) ? node.moving.get() : nullptr;
+        auto moves = [&](LoomProperty property) { return (p.moving & (1u << property)) != 0; };
+        bool uniform = box.UniformCorners();
+        bool reshapes = moving && (moves(LOOM_PROPERTY_CORNERS) || moves(LOOM_PROPERTY_BORDER_WIDTH) || (p.moving & SizeBit));
+        auto path = [&](winrt::com_ptr<ID2D1PathGeometry> const& source, bool ring) {
+            auto geometry = PathGeometry(source);
+            if (reshapes)
             {
-                sprite.Clip(m_compositor.CreateGeometricClip(OuterGeometry(box)));
-                ++m_created;
+                moving->paths.emplace_back(geometry.as<CompositionPathGeometry>(), ring);
             }
-            AddDecoration(node, sprite);
-        }
-        if (box.Bordered())
-        {
-            auto shapes = m_compositor.CreateShapeVisual();
-            shapes.Size(SizeOf(box));
-            auto shape = m_compositor.CreateSpriteShape();
-            m_created += 2;
-            if (box.UniformBorder())
-            {
-                shape.Geometry(InsetGeometry(box, box.border[0] / 2));
-                shape.StrokeBrush(TakeColor(node, box.line));
-                shape.StrokeThickness(float(box.border[0]));
-                shape.StrokeMiterLimit(10);
-            }
-            else
-            {
-                shape.Geometry(PathGeometry(RingPath(m_factory, box)));
-                shape.FillBrush(TakeColor(node, box.line));
-            }
-            shapes.Shapes().Append(shape);
-            AddDecoration(node, shapes);
-        }
-    }
-
-    void Renderer::DecorateShape(Node& node, Box const& box)
-    {
-        auto shapes = m_compositor.CreateShapeVisual();
-        shapes.Size(SizeOf(box));
-        ++m_created;
-        bool bordered = box.Bordered();
-        bool together = bordered && box.UniformBorder() && ((box.line >> 24) == 255 || !box.background);
-        auto add = [&](CompositionGeometry const& geometry) {
-            auto shape = m_compositor.CreateSpriteShape();
-            ++m_created;
-            shape.Geometry(geometry);
-            shapes.Shapes().Append(shape);
-            return shape;
+            return geometry;
         };
-        if (together)
+        CompositionGeometry outer{ nullptr };
+        if (uniform)
         {
-            auto shape = add(InsetGeometry(box, box.border[0] / 2));
-            if (box.background)
+            auto rounded = m_compositor.CreateRoundedRectangleGeometry();
+            ++m_created;
+            rounded.Size(SizeOf(box));
+            float radius = float(Clamp(box, 0));
+            rounded.CornerRadius({ radius, radius });
+            if (moving)
             {
-                shape.FillBrush(TakeColor(node, box.background));
+                moving->outer = rounded;
             }
-            shape.StrokeBrush(TakeColor(node, box.line));
-            shape.StrokeThickness(float(box.border[0]));
-            shape.StrokeMiterLimit(10);
+            outer = rounded;
         }
         else
         {
-            if (box.background)
+            outer = path(OuterPath(m_factory, box, reshapes), false);
+        }
+        ShapeVisual shapes{ nullptr };
+        auto shape = [&](CompositionGeometry const& geometry) {
+            if (!shapes)
             {
-                add(OuterGeometry(box)).FillBrush(TakeColor(node, box.background));
+                shapes = m_compositor.CreateShapeVisual();
+                float margin = float(1 / m_scale);
+                shapes.RelativeSizeAdjustment({ 1, 1 });
+                shapes.Offset({ -margin, -margin, 0 });
+                shapes.Size({ 2 * margin, 2 * margin });
+                ++m_created;
+                AddDecoration(node, shapes);
             }
-            if (bordered && box.UniformBorder())
+            auto sprite = m_compositor.CreateSpriteShape(geometry);
+            ++m_created;
+            sprite.Offset({ float(1 / m_scale), float(1 / m_scale) });
+            shapes.Shapes().Append(sprite);
+            return sprite;
+        };
+        auto cover = [&](CompositionBrush const& brush) {
+            if (auto sprite = AddSprite(node, brush); sprite && box.Rounded())
             {
-                auto shape = add(InsetGeometry(box, box.border[0] / 2));
-                shape.StrokeBrush(TakeColor(node, box.line));
-                shape.StrokeThickness(float(box.border[0]));
-                shape.StrokeMiterLimit(10);
+                sprite.Clip(m_compositor.CreateGeometricClip(outer));
+                ++m_created;
             }
-            else if (bordered)
+            shapes = nullptr;
+        };
+        bool widths = moves(LOOM_PROPERTY_BORDER_WIDTH);
+        bool lines = moves(LOOM_PROPERTY_BORDER_COLOR);
+        bool filled = box.background || moves(LOOM_PROPERTY_BACKGROUND);
+        bool stroked = uniform && box.UniformBorder() && (box.Bordered() || widths);
+        if (stroked && !p.fill && p.Material().empty() && !lines && ((box.line >> 24) == 255 || !filled))
+        {
+            double width = box.border[0];
+            auto inset = InsetOf(box, width, moving);
+            auto both = shape(inset);
+            if (filled)
             {
-                add(PathGeometry(RingPath(m_factory, box))).FillBrush(TakeColor(node, box.line));
+                both.FillBrush(moves(LOOM_PROPERTY_BACKGROUND) ? (moving->fill = OwnColor(node, box.background, "fill")) : TakeColor(node, box.background));
+            }
+            both.StrokeBrush(TakeColor(node, box.line));
+            both.StrokeThickness(float(width));
+            both.StrokeMiterLimit(10);
+            if (moving)
+            {
+                moving->stroke = both;
+            }
+            return outer;
+        }
+        if (filled)
+        {
+            CompositionColorBrush brush{ nullptr };
+            if (moves(LOOM_PROPERTY_BACKGROUND))
+            {
+                brush = moving->fill = OwnColor(node, box.background, "fill");
+            }
+            else
+            {
+                brush = TakeColor(node, box.background);
+            }
+            shape(outer).FillBrush(brush);
+        }
+        if (!p.Material().empty() && m_materials)
+        {
+            if (auto brush = m_materials(p.Material()))
+            {
+                Name(node, brush, "material " + p.Material());
+                cover(brush);
             }
         }
-        AddDecoration(node, shapes);
+        if (p.fill == 1)
+        {
+            if (auto brush = TakeFill(node, p))
+            {
+                shape(outer).FillBrush(brush);
+            }
+        }
+        else if (p.fill == 2)
+        {
+            if (auto brush = TakeFill(node, p))
+            {
+                cover(brush);
+            }
+        }
+        if (box.Bordered() || widths || lines)
+        {
+            CompositionColorBrush brush{ nullptr };
+            if (lines)
+            {
+                brush = moving->line = OwnColor(node, box.line, "line");
+            }
+            else
+            {
+                brush = TakeColor(node, box.line);
+            }
+            if (stroked)
+            {
+                double width = box.border[0];
+                auto stroke = shape(InsetOf(box, width, moving));
+                stroke.StrokeBrush(brush);
+                stroke.StrokeThickness(float(width));
+                stroke.StrokeMiterLimit(10);
+                if (moving)
+                {
+                    moving->stroke = stroke;
+                }
+            }
+            else
+            {
+                shape(path(RingPath(m_factory, box, reshapes), true)).FillBrush(brush);
+            }
+        }
+        return outer;
+    }
+
+    CompositionRoundedRectangleGeometry Renderer::InsetOf(Box const& box, double width, Moving* moving)
+    {
+        auto rounded = m_compositor.CreateRoundedRectangleGeometry();
+        ++m_created;
+        rounded.Offset({ float(width / 2), float(width / 2) });
+        rounded.Size({ float(std::max(0.0, box.width - width)), float(std::max(0.0, box.height - width)) });
+        float inner = float(std::max(0.0, Clamp(box, 0) - width / 2));
+        rounded.CornerRadius({ inner, inner });
+        if (moving)
+        {
+            moving->inset = rounded;
+        }
+        return rounded;
+    }
+
+    CompositionBrush Renderer::ShapeMask(Node& node, CompositionGeometry const& outline, Box const& box)
+    {
+        auto source = m_compositor.CreateShapeVisual();
+        auto shape = m_compositor.CreateSpriteShape(outline);
+        shape.FillBrush(TakeColor(node, 0xffffffffu));
+        source.Shapes().Append(shape);
+        source.Size(SizeOf(box));
+        auto surface = m_compositor.CreateVisualSurface();
+        surface.SourceVisual(source);
+        surface.SourceSize(SizeOf(box));
+        if (node.plan.moving & SizeBit)
+        {
+            auto size = m_compositor.CreateExpressionAnimation(L"v.Size");
+            size.SetReferenceParameter(L"v", node.sprite);
+            source.StartAnimation(L"Size", size);
+            surface.StartAnimation(L"SourceSize", size);
+            ++m_created;
+        }
+        auto mask = m_compositor.CreateSurfaceBrush(surface);
+        m_created += 4;
+        Name(node, mask, "shape mask " + Describe(box));
+        return mask;
     }
 
     CompositionColorBrush Renderer::OwnColor(Node& node, LoomColor color, char const* role)
@@ -1358,45 +1407,6 @@ namespace loom
         std::snprintf(text, sizeof text, "own %s %08x", role, color);
         Name(node, brush, text);
         return brush;
-    }
-
-    void Renderer::DecorateMoving(Node& node, Box const& box)
-    {
-        auto& moving = *node.moving;
-        auto shapes = m_compositor.CreateShapeVisual();
-        shapes.RelativeSizeAdjustment({ 1, 1 });
-        shapes.Offset({ -1, -1, 0 });
-        shapes.Size({ 2, 2 });
-        ++m_created;
-        double radius = box.UniformCorners() ? Clamp(box, 0) : 0;
-        moving.outer = m_compositor.CreateRoundedRectangleGeometry();
-        moving.outer.Size(SizeOf(box));
-        moving.outer.CornerRadius({ float(radius), float(radius) });
-        ++m_created;
-        auto fill = m_compositor.CreateSpriteShape(moving.outer);
-        ++m_created;
-        moving.fill = OwnColor(node, box.background, "fill");
-        fill.FillBrush(moving.fill);
-        fill.Offset({ 1, 1 });
-        shapes.Shapes().Append(fill);
-        double width = box.border[0];
-        moving.inset = m_compositor.CreateRoundedRectangleGeometry();
-        moving.inset.Offset({ float(width / 2), float(width / 2) });
-        moving.inset.Size({ float(std::max(0.0, box.width - width)), float(std::max(0.0, box.height - width)) });
-        float inner = float(std::max(0.0, radius - width / 2));
-        moving.inset.CornerRadius({ inner, inner });
-        ++m_created;
-        moving.stroke = m_compositor.CreateSpriteShape(moving.inset);
-        ++m_created;
-        moving.line = OwnColor(node, box.line, "line");
-        moving.stroke.StrokeBrush(moving.line);
-        moving.stroke.StrokeThickness(float(width));
-        moving.stroke.StrokeMiterLimit(10);
-        moving.stroke.Offset({ 1, 1 });
-        shapes.Shapes().Append(moving.stroke);
-        Name(node, shapes, "moving box " + Describe(box));
-        AddDecoration(node, shapes);
-        moving.shapes = shapes;
     }
 
     CompositionGeometry Renderer::OuterGeometry(Box const& box)
@@ -1420,26 +1430,16 @@ namespace loom
         return PathGeometry(OuterPath(m_factory, box));
     }
 
-    CompositionGeometry Renderer::InsetGeometry(Box const& box, double inset)
-    {
-        if (box.UniformCorners())
-        {
-            ++m_created;
-            auto rounded = m_compositor.CreateRoundedRectangleGeometry();
-            rounded.Offset({ float(inset), float(inset) });
-            rounded.Size({ float(std::max(0.0, box.width - 2 * inset)), float(std::max(0.0, box.height - 2 * inset)) });
-            float radius = float(std::max(0.0, Clamp(box, 0) - inset));
-            rounded.CornerRadius({ radius, radius });
-            return rounded;
-        }
-        return PathGeometry(InsetPath(m_factory, box, inset));
-    }
-
     CompositionGeometry Renderer::PathGeometry(winrt::com_ptr<ID2D1PathGeometry> const& path)
     {
-        m_created += 2;
-        CompositionPath shape{ winrt::make<GeometrySource>(path) };
-        return m_compositor.CreatePathGeometry(shape);
+        ++m_created;
+        return m_compositor.CreatePathGeometry(PathOf(path));
+    }
+
+    CompositionPath Renderer::PathOf(winrt::com_ptr<ID2D1PathGeometry> const& path)
+    {
+        ++m_created;
+        return CompositionPath{ winrt::make<GeometrySource>(path) };
     }
 
     CompositionEffectBrush Renderer::BlurBrush(double blur)
@@ -1476,39 +1476,6 @@ namespace loom
         }
         auto found = m_names.find(Identity(object));
         return found == m_names.end() ? "?" : found->second;
-    }
-
-    Renderer::Cut Renderer::CutOf(Box const& box) const
-    {
-        Cut cut;
-        cut.look = box;
-        cut.look.clips = false;
-        auto& look = cut.look;
-        for (int i = 0; i < 4; ++i)
-        {
-            look.corners[i] = Clamp(box, i);
-        }
-        auto pixels = [&](double a, double b, double c) { return uint32_t(std::ceil(std::max({ a, b, c }) * m_scale)) + 1; };
-        cut.left = pixels(look.corners[0], look.corners[3], look.border[0]);
-        cut.top = pixels(look.corners[0], look.corners[1], look.border[1]);
-        cut.right = pixels(look.corners[1], look.corners[2], look.border[2]);
-        cut.bottom = pixels(look.corners[3], look.corners[2], look.border[3]);
-        uint32_t most = uint32_t(std::ceil(2 * *std::max_element(look.corners, look.corners + 4) * m_scale)) + 1;
-        auto fit = [&](uint32_t& start, uint32_t& end, double side) {
-            uint32_t whole = uint32_t(std::lround(side * m_scale));
-            if (start + end + 1 > whole)
-            {
-                start = whole / 2;
-                end = whole - start;
-                return whole;
-            }
-            return std::max(start + end + 1, most);
-        };
-        cut.width = fit(cut.left, cut.right, box.width);
-        cut.height = fit(cut.top, cut.bottom, box.height);
-        look.width = cut.width / m_scale;
-        look.height = cut.height / m_scale;
-        return cut;
     }
 
     CompositionColorBrush Renderer::TakeColor(Node& node, LoomColor color)
@@ -1586,45 +1553,6 @@ namespace loom
         }
     }
 
-    CompositionBrush Renderer::TakeLook(Node& node, Box const& box)
-    {
-        if ((!box.background && !box.Bordered()) || std::lround(box.width * m_scale) <= 0 || std::lround(box.height * m_scale) <= 0)
-        {
-            return nullptr;
-        }
-        auto cut = CutOf(box);
-        std::string key = "L";
-        PutBox(key, cut.look);
-        if (auto* shared = Find(node, key))
-        {
-            return shared->brush;
-        }
-        auto surface = DrawSoftware(cut.width, cut.height,
-            [&](ID2D1RenderTarget* target, ID2D1SolidColorBrush* brush) { DrawBox(target, m_factory, brush, cut.look); });
-        auto source = m_compositor.CreateSurfaceBrush(surface);
-        source.Stretch(CompositionStretch::Fill);
-        source.BitmapInterpolationMode(CompositionBitmapInterpolationMode::NearestNeighbor);
-        auto grid = m_compositor.CreateNineGridBrush();
-        grid.Source(source);
-        grid.SetInsets(float(cut.left), float(cut.top), float(cut.right), float(cut.bottom));
-        grid.SetInsetScales(float(1 / m_scale));
-        m_created += 2;
-        auto& shared = Keep(node, key, grid, "look " + Describe(cut.look));
-        shared.surface = surface;
-        ++m_surfaces;
-        return grid;
-    }
-
-    CompositionBrush Renderer::TakeShape(Node& node, Box const& box)
-    {
-        Box shape;
-        shape.width = box.width;
-        shape.height = box.height;
-        std::copy(std::begin(box.corners), std::end(box.corners), shape.corners);
-        shape.background = 0xffffffffu;
-        return TakeLook(node, shape);
-    }
-
     CompositionBrush Renderer::TakeFill(Node& node, Plan const& plan)
     {
         auto const& gradient = plan.Fill();
@@ -1693,42 +1621,6 @@ namespace loom
         }
         Keep(node, key, brush, "gradient " + name);
         return brush;
-    }
-
-    CompositionBrush Renderer::TakeMasked(Node& node, Plan const& plan)
-    {
-        auto fill = TakeFill(node, plan);
-        if (!fill)
-        {
-            return nullptr;
-        }
-        auto shape = TakeShape(node, plan.box);
-        if (!shape)
-        {
-            return fill;
-        }
-        if (node.moving && node.moving->gradient)
-        {
-            auto masked = m_compositor.CreateMaskBrush();
-            masked.Source(fill);
-            masked.Mask(shape);
-            ++m_created;
-            Name(node, masked, "own masked " + NameOf(fill));
-            return masked;
-        }
-        std::string key = "M";
-        key += node.keys[node.keys.size() - 2];
-        key += node.keys.back();
-        if (auto* shared = Find(node, key))
-        {
-            return shared->brush;
-        }
-        auto masked = m_compositor.CreateMaskBrush();
-        masked.Source(fill);
-        masked.Mask(shape);
-        ++m_created;
-        Keep(node, key, masked, "masked " + NameOf(fill) + " by " + NameOf(shape));
-        return masked;
     }
 
     CompositionBrush Renderer::TakeImage(Node& node, ImageLook const& image)

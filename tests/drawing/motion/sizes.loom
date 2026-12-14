@@ -16,4 +16,9 @@ VStack(spacing: 10) {
         Rect().frame(width: on ? 80 : 40, height: 30).background(on ? "#43a047" : "#fdd835").cornerRadius(on ? 15 : 4).animation(0.4)
         Rect().frame(width: on ? 80 : 40, height: 30).background("#eeeeee").border(on ? "#e53935" : "#00897b", width: on ? 4 : 2).cornerRadius(6).animation(0.4)
     }
+    HStack(spacing: 10) {
+        Rect().frame(width: 40, height: 30).background("#ffcc80").cornerRadius(topLeading: on ? 14 : 2, topTrailing: 6, bottomLeading: 6, bottomTrailing: on ? 0 : 12).animation(0.4)
+        Rect().frame(width: on ? 70 : 40, height: 30).background("#effdde").border("#7cb342", width: on ? 4 : 2).cornerRadius(topLeading: 12, topTrailing: 12, bottomLeading: 12, bottomTrailing: 3).animation(.spring)
+        Rect().frame(width: on ? 70 : 40, height: 30).background("#ffffff").cornerRadius(topLeading: 10, topTrailing: 10, bottomLeading: 3, bottomTrailing: 10).shadow(radius: 4).animation(0.4)
+    }
 }.padding(10)

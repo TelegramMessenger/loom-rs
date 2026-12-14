@@ -29,13 +29,6 @@ namespace loom
 {
     inline constexpr double ShadowFactor = 1.5;
 
-    enum class BoxWay
-    {
-        Layers,
-        Shape,
-        Surface,
-    };
-
     enum class PathWay
     {
         Shape,
@@ -85,7 +78,7 @@ namespace loom
     {
     public:
         Renderer(winrt::UIComposition::Compositor const& compositor, winrt::UIComposition::ContainerVisual const& root, double scale,
-            BoxWay way, std::shared_ptr<Graphics> graphics, Materials materials = {}, Images images = {});
+            std::shared_ptr<Graphics> graphics, Materials materials = {}, Images images = {});
         ~Renderer();
 
         Renderer(Renderer const&) = delete;
@@ -120,7 +113,6 @@ namespace loom
             Holds holds = Holds::Nothing;
             Box box;
             int fill = 0;
-            bool split = false;
             bool masked = false;
             bool shadow = false;
             double blur = 0;
@@ -176,7 +168,7 @@ namespace loom
             winrt::UIComposition::CompositionSpriteShape stroke{ nullptr };
             winrt::UIComposition::CompositionGeometry trim{ nullptr };
             winrt::UIComposition::CompositionGradientBrush gradient{ nullptr };
-            winrt::UIComposition::ShapeVisual shapes{ nullptr };
+            std::vector<std::pair<winrt::UIComposition::CompositionPathGeometry, bool>> paths;
 
             void Forget();
         };
@@ -229,17 +221,6 @@ namespace loom
             size_t users = 0;
         };
 
-        struct Cut
-        {
-            Box look;
-            uint32_t left = 0;
-            uint32_t top = 0;
-            uint32_t right = 0;
-            uint32_t bottom = 0;
-            uint32_t width = 0;
-            uint32_t height = 0;
-        };
-
         void Make(LoomId id, Node& node);
         void Unmake(Node& node);
         void Erase(LoomId id);
@@ -255,6 +236,8 @@ namespace loom
         bool DriveSpring(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, Use const& use, double a,
             double b, double own);
         void BindLooks(Node& node, Use const* wide, Use const* tall);
+        void DrivePath(Node& node, winrt::UIComposition::CompositionPathGeometry const& geometry, bool ring, Use const* wide, Use const* tall,
+            Track const* corners, Track const* widths);
         void Drive(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, Use const& use, double a, double b,
             double own);
         void Express(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, std::string const& text);
@@ -274,9 +257,9 @@ namespace loom
         Plan PlanOf(Node const& node) const;
         void AddDecoration(Node& node, winrt::UIComposition::Visual const& visual);
         winrt::UIComposition::SpriteVisual AddSprite(Node& node, winrt::UIComposition::CompositionBrush const& brush);
-        void DecorateLayers(Node& node, Box const& box);
-        void DecorateShape(Node& node, Box const& box);
-        void DecorateMoving(Node& node, Box const& box);
+        winrt::UIComposition::CompositionGeometry DecorateBox(Node& node, Plan const& plan);
+        winrt::UIComposition::CompositionRoundedRectangleGeometry InsetOf(Box const& box, double width, Moving* moving);
+        winrt::UIComposition::CompositionBrush ShapeMask(Node& node, winrt::UIComposition::CompositionGeometry const& outline, Box const& box);
         winrt::UIComposition::CompositionColorBrush OwnColor(Node& node, LoomColor color, char const* role);
         void DriveColor(Node& node, winrt::UIComposition::CompositionColorBrush const& brush, Track const& track, LoomColor own);
         void Name(Node& node, winrt::Windows::Foundation::IInspectable const& object, std::string name);
@@ -285,17 +268,13 @@ namespace loom
         void Dump(winrt::UIComposition::Visual const& visual, int depth, std::unordered_map<void*, LoomId> const& owners, std::string& out) const;
 
         winrt::UIComposition::CompositionGeometry OuterGeometry(Box const& box);
-        winrt::UIComposition::CompositionGeometry InsetGeometry(Box const& box, double inset);
         winrt::UIComposition::CompositionGeometry PathGeometry(winrt::com_ptr<ID2D1PathGeometry> const& path);
+        winrt::UIComposition::CompositionPath PathOf(winrt::com_ptr<ID2D1PathGeometry> const& path);
         winrt::UIComposition::CompositionEffectBrush BlurBrush(double blur);
 
-        Cut CutOf(Box const& box) const;
         winrt::UIComposition::CompositionColorBrush TakeColor(Node& node, LoomColor color);
         void ReleaseColor(LoomColor color);
-        winrt::UIComposition::CompositionBrush TakeLook(Node& node, Box const& box);
-        winrt::UIComposition::CompositionBrush TakeShape(Node& node, Box const& box);
         winrt::UIComposition::CompositionBrush TakeFill(Node& node, Plan const& plan);
-        winrt::UIComposition::CompositionBrush TakeMasked(Node& node, Plan const& plan);
         winrt::UIComposition::CompositionBrush TakeImage(Node& node, ImageLook const& image);
         winrt::UIComposition::ShapeVisual MakePath(Node& node, PathLook const& path, double width, double height, double& pad);
         winrt::UIComposition::SpriteVisual DrawPath(Node& node, PathLook const& path, double width, double height, double& pad);
@@ -311,7 +290,6 @@ namespace loom
         winrt::UIComposition::Compositor m_compositor;
         winrt::UIComposition::ContainerVisual m_root;
         double m_scale;
-        BoxWay m_way;
         PathWay m_paths = PathWay::Shape;
         SpringWay m_springs = SpringWay::Expression;
         int m_spring_steps = 0;

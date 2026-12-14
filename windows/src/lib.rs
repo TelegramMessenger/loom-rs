@@ -71,7 +71,6 @@ unsafe extern "C" {
     fn loom_windows_check(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_item_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
-    fn loom_windows_box_way(way: u32);
     fn loom_windows_path_way(way: u32);
     fn loom_windows_seek(session: *mut LoomWindowsSession, at: f64) -> bool;
     fn loom_windows_play(session: *mut LoomWindowsSession, seconds: f64, play: *mut Play) -> bool;
@@ -311,17 +310,6 @@ impl Drop for Session {
     fn drop(&mut self) {
         unsafe { loom_windows_close(self.raw.as_ptr()) };
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoxWay {
-    Layers,
-    Shape,
-    Surface,
-}
-
-pub fn set_box_way(way: BoxWay) {
-    unsafe { loom_windows_box_way(way as u32) };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

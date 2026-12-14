@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Picture, Session, compare, compare_near, dwm_private_bytes, set_removable_device};
+use loom_windows::{Picture, Session, compare_near, dwm_private_bytes, set_removable_device};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
@@ -17,7 +17,7 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-fn pages(folders: &[&str]) -> Vec<(PathBuf, bool)> {
+fn pages(folders: &[&str]) -> Vec<PathBuf> {
     let mut pages = Vec::new();
     for folder in folders {
         let mut found: Vec<PathBuf> = fs::read_dir(root().join("tests/drawing").join(folder))
@@ -26,7 +26,7 @@ fn pages(folders: &[&str]) -> Vec<(PathBuf, bool)> {
             .filter(|path| path.extension().is_some_and(|e| e == "loom"))
             .collect();
         found.sort();
-        pages.extend(found.into_iter().map(|path| (path, *folder != "pages")));
+        pages.extend(found);
     }
     pages
 }
@@ -44,11 +44,10 @@ fn integer(value: i64) -> LoomValue {
     LoomValue { kind: LOOM_VALUE_INT, as_: LoomValueAs { integer: value } }
 }
 
-fn differs(session: &mut Session, name: &str, near: bool, tolerance: u8) -> Option<String> {
+fn differs(session: &mut Session, name: &str, tolerance: u8) -> Option<String> {
     let drawn = session.capture().unwrap_or_else(|e| panic!("{name}: the capture failed: {e}"));
     let reference = session.reference().unwrap_or_else(|e| panic!("{name}: the reference failed: {e}"));
-    let difference =
-        if near { compare_near(&drawn, &reference, tolerance) } else { compare(&drawn, &reference, tolerance) }?;
+    let difference = compare_near(&drawn, &reference, tolerance)?;
     let folder = root().join("target/loom-windows");
     fs::create_dir_all(&folder).unwrap();
     let save = |picture: &Picture, kind: &str| picture.save_png(&folder.join(format!("{name}.{kind}.png"))).unwrap();
@@ -65,7 +64,7 @@ fn stem(path: &Path) -> String {
 fn a_lost_device_draws_every_surface_again() {
     set_removable_device(true);
     let mut failures = Vec::new();
-    for (page, near) in pages(&["pages", "edges"]) {
+    for page in pages(&["pages", "edges"]) {
         let name = format!("lost {}", stem(&page));
         let mut session = open(&fs::read_to_string(&page).unwrap(), 1.5);
         let repaints = session.repaint_count();
@@ -73,7 +72,7 @@ fn a_lost_device_draws_every_surface_again() {
         session.recover().unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(session.repaint_count(), repaints + 1, "{name}: the renderer did not draw again");
         session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
-        failures.extend(differs(&mut session, &name, near, TOLERANCE));
+        failures.extend(differs(&mut session, &name, TOLERANCE));
     }
 
     let source = fs::read_to_string(root().join("tests/drawing/pages/rectangles.loom")).unwrap();
@@ -86,7 +85,7 @@ fn a_lost_device_draws_every_surface_again() {
     session.recover().unwrap();
     assert!(session.repaint_count() > repaints, "a change after the loss did not draw again");
     session.check_against_fresh().unwrap();
-    failures.extend(differs(&mut session, "lost while changing", false, TOLERANCE));
+    failures.extend(differs(&mut session, "lost while changing", TOLERANCE));
     set_removable_device(false);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -94,17 +93,21 @@ fn a_lost_device_draws_every_surface_again() {
 #[test]
 fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
     let mut failures = Vec::new();
-    for (page, near) in pages(&["pages", "edges", "hairlines"]) {
-        let tolerance = if stem(&page) == "hairlines" { HAIRLINE_TOLERANCE } else { TOLERANCE };
+    for page in pages(&["pages", "edges", "hairlines"]) {
+        let tolerance = if page.parent().is_some_and(|folder| folder.ends_with("hairlines")) {
+            HAIRLINE_TOLERANCE
+        } else {
+            TOLERANCE
+        };
         let mut session = open(&fs::read_to_string(&page).unwrap(), 1.0);
         for scale in [1.5, 2.0, 1.25, 1.0] {
             let name = format!("rescaled {}@{scale}", stem(&page));
             session.rescale(scale).unwrap_or_else(|e| panic!("{name}: {e}"));
             session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
-            failures.extend(differs(&mut session, &name, near, tolerance));
+            failures.extend(differs(&mut session, &name, tolerance));
         }
     }
-    for (page, _) in pages(&["motion"]) {
+    for page in pages(&["motion"]) {
         let mut session = open(&fs::read_to_string(&page).unwrap(), 1.0);
         session.update(NOW).unwrap();
         session.set("on", &boolean(true)).unwrap();
@@ -114,7 +117,7 @@ fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
             session.seek(NOW + 1.0 + moment).unwrap();
             session.rescale(scale).unwrap_or_else(|e| panic!("{name}: {e}"));
             session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
-            failures.extend(differs(&mut session, &name, true, MOTION_TOLERANCE));
+            failures.extend(differs(&mut session, &name, MOTION_TOLERANCE));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

@@ -27,9 +27,8 @@ namespace loom
     Box BoxOf(LoomItem const& item);
     bool SameLook(Box const& a, Box const& b);
 
-    winrt::com_ptr<ID2D1PathGeometry> OuterPath(ID2D1Factory* factory, Box const& box);
-    winrt::com_ptr<ID2D1PathGeometry> RingPath(ID2D1Factory* factory, Box const& box);
-    winrt::com_ptr<ID2D1PathGeometry> InsetPath(ID2D1Factory* factory, Box const& box, double inset);
+    winrt::com_ptr<ID2D1PathGeometry> OuterPath(ID2D1Factory* factory, Box const& box, bool stable = false);
+    winrt::com_ptr<ID2D1PathGeometry> RingPath(ID2D1Factory* factory, Box const& box, bool stable = false);
     void DrawBox(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColorBrush* brush, Box const& box);
     D2D1_COLOR_F ColorOf(LoomColor color);
 }

@@ -119,7 +119,7 @@ namespace loom
         stroke = nullptr;
         trim = nullptr;
         gradient = nullptr;
-        shapes = nullptr;
+        paths.clear();
     }
 
     void Renderer::Rebind()
@@ -867,6 +867,10 @@ namespace loom
                 Express(node, moving.inset, L"CornerRadius", "Vector2(" + inner + "," + inner + ")");
             }
         }
+        for (auto const& [geometry, ring] : moving.paths)
+        {
+            DrivePath(node, geometry, ring, wide, tall, corners, widths);
+        }
         if (auto const* track = find(LOOM_PROPERTY_SHADOW))
         {
             auto shadow = node.sprite.Shadow().try_as<DropShadow>();
@@ -932,5 +936,97 @@ namespace loom
                 }
             }
         }
+    }
+
+    void Renderer::DrivePath(Node& node, CompositionPathGeometry const& geometry, bool ring, Use const* wide, Use const* tall,
+        Track const* corners, Track const* widths)
+    {
+        Track const* lead = nullptr;
+        for (auto const* track : { wide ? wide->track : nullptr, tall ? tall->track : nullptr, corners, widths })
+        {
+            if (track && (!lead || track->End() > lead->End()))
+            {
+                lead = track;
+            }
+        }
+        if (!lead)
+        {
+            return;
+        }
+        auto value = [&](Track const& track, double x, int c) {
+            if (&track == lead || (track.start == lead->start && track.duration == lead->duration))
+            {
+                return KeyValue(track, x, c);
+            }
+            double y = std::clamp((lead->start + x * lead->duration - track.start) / track.duration, 0.0, 1.0);
+            return KeyValue(track, y, c);
+        };
+        auto const& rest = node.look.box;
+        auto shape = [&](double x) {
+            Box box = rest;
+            if (wide)
+            {
+                box.width = std::max(0.0, node.frame.width + value(*wide->track, x, wide->component));
+            }
+            if (tall)
+            {
+                box.height = std::max(0.0, node.frame.height + value(*tall->track, x, tall->component));
+            }
+            if (corners)
+            {
+                for (int c = 0; c < 4; ++c)
+                {
+                    if (corners->components & (1 << c))
+                    {
+                        box.corners[c] = value(*corners, x, c);
+                    }
+                }
+            }
+            if (widths)
+            {
+                std::fill(std::begin(box.border), std::end(box.border), std::max(0.0, value(*widths, x, 0)));
+            }
+            return box;
+        };
+        auto numbers = [](Box const& box) {
+            return std::array<double, 9>{ box.width, box.height, box.corners[0], box.corners[1], box.corners[2], box.corners[3], box.border[0],
+                box.border[1], box.border[2] };
+        };
+        int steps = 8;
+        for (; steps < 64; steps *= 2)
+        {
+            double worst = 0;
+            for (int i = 0; i < steps; ++i)
+            {
+                auto a = numbers(shape(double(i) / steps));
+                auto b = numbers(shape(double(i + 1) / steps));
+                auto m = numbers(shape((i + 0.5) / steps));
+                for (size_t k = 0; k < m.size(); ++k)
+                {
+                    worst = std::max(worst, std::abs((a[k] + b[k]) / 2 - m[k]));
+                }
+            }
+            if (worst <= 0.1)
+            {
+                break;
+            }
+        }
+        auto path = [&](Box const& box) { return PathOf(ring ? RingPath(m_factory, box, true) : OuterPath(m_factory, box, true)); };
+        auto animation = m_compositor.CreatePathKeyFrameAnimation();
+        ++m_created;
+        animation.Duration(Seconds(Long));
+        animation.InsertKeyFrame(0, path(shape(0)));
+        for (int i = 1; i <= steps; ++i)
+        {
+            animation.InsertKeyFrame(float(Inner * i / steps), path(shape(double(i) / steps)), m_linear);
+        }
+        animation.InsertKeyFrame(1, path(rest), m_linear);
+        auto controller = Control(geometry, L"Path", animation, *lead);
+        auto& moving = *node.moving;
+        moving.bound.push_back({ geometry, L"Path", std::move(controller) });
+        char text[160];
+        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", NameOf(geometry).c_str(), (unsigned long long)lead->id, ring ? "ring" : "outer",
+            steps + 1);
+        moving.plays.push_back(text);
     }
 }

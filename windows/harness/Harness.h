@@ -69,7 +69,6 @@ double loom_windows_apply_seconds(LoomWindowsSession* session);
 bool loom_windows_check(LoomWindowsSession* session);
 size_t loom_windows_item_count(LoomWindowsSession* session);
 bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, const LoomWindowsRestyle* restyle);
-void loom_windows_box_way(uint32_t way);
 void loom_windows_path_way(uint32_t way);
 bool loom_windows_seek(LoomWindowsSession* session, double at);
 bool loom_windows_play(LoomWindowsSession* session, double seconds, LoomWindowsPlay* play);

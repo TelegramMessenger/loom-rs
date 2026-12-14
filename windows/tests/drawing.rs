@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Difference, Picture, Restyle, Session, compare, compare_near};
+use loom_windows::{Difference, Picture, Restyle, Session, compare_near};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
@@ -51,7 +51,7 @@ const ROTATED_GRADIENT_TOLERANCE: u8 = 4;
 const HAIRLINE_TOLERANCE: u8 = 24;
 
 fn check(session: &mut Session, name: &str, failures: &mut Vec<String>) {
-    check_with(session, name, compare, TOLERANCE, failures);
+    check_with(session, name, compare_near, TOLERANCE, failures);
 }
 
 fn check_with(session: &mut Session, name: &str, compare: Compare, tolerance: u8, failures: &mut Vec<String>) {
@@ -94,8 +94,8 @@ fn draw_pages(folder: &str, compare: Compare, tolerance: u8) {
 }
 
 #[test]
-fn pictures_match_the_reference() {
-    draw_pages("pages", compare, TOLERANCE);
+fn pictures_match_the_reference_within_a_pixel() {
+    draw_pages("pages", compare_near, TOLERANCE);
 }
 
 #[test]

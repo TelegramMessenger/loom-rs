@@ -46,10 +46,11 @@ namespace loom
             ID2D1GeometrySink* sink;
             double x;
             double y;
+            bool stable;
 
             void Line(double toX, double toY)
             {
-                if (toX != x || toY != y)
+                if (stable || toX != x || toY != y)
                 {
                     sink->AddLine(D2D1::Point2F(float(toX), float(toY)));
                     x = toX;
@@ -59,7 +60,7 @@ namespace loom
 
             void Arc(double toX, double toY, double cornerX, double cornerY)
             {
-                if (toX != x && toY != y)
+                if (stable || (toX != x && toY != y))
                 {
                     constexpr double k = 0.5522847498307936;
                     sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(float(x + k * (cornerX - x)), float(y + k * (cornerY - y))),
@@ -71,10 +72,10 @@ namespace loom
             }
         };
 
-        void Figure(ID2D1GeometrySink* sink, Rounded const& r)
+        void Figure(ID2D1GeometrySink* sink, bool stable, Rounded const& r)
         {
             sink->BeginFigure(D2D1::Point2F(float(r.x0 + r.rx[0]), float(r.y0)), D2D1_FIGURE_BEGIN_FILLED);
-            Outline outline{ sink, r.x0 + r.rx[0], r.y0 };
+            Outline outline{ sink, r.x0 + r.rx[0], r.y0, stable };
             outline.Line(r.x1 - r.rx[1], r.y0);
             outline.Arc(r.x1, r.y0 + r.ry[1], r.x1, r.y0);
             outline.Line(r.x1, r.y1 - r.ry[2]);
@@ -87,14 +88,14 @@ namespace loom
         }
 
         template <typename... Shapes>
-        winrt::com_ptr<ID2D1PathGeometry> Path(ID2D1Factory* factory, Shapes const&... shapes)
+        winrt::com_ptr<ID2D1PathGeometry> Path(ID2D1Factory* factory, bool stable, Shapes const&... shapes)
         {
             winrt::com_ptr<ID2D1PathGeometry> path;
             winrt::check_hresult(factory->CreatePathGeometry(path.put()));
             winrt::com_ptr<ID2D1GeometrySink> sink;
             winrt::check_hresult(path->Open(sink.put()));
             sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
-            (Figure(sink.get(), shapes), ...);
+            (Figure(sink.get(), stable, shapes), ...);
             winrt::check_hresult(sink->Close());
             return path;
         }
@@ -153,25 +154,26 @@ namespace loom
             std::equal(a.border, a.border + 4, b.border) && a.background == b.background && a.line == b.line && a.clips == b.clips;
     }
 
-    winrt::com_ptr<ID2D1PathGeometry> OuterPath(ID2D1Factory* factory, Box const& box)
+    winrt::com_ptr<ID2D1PathGeometry> OuterPath(ID2D1Factory* factory, Box const& box, bool stable)
     {
-        return Path(factory, Clamped(box));
+        return Path(factory, stable, Clamped(box));
     }
 
-    winrt::com_ptr<ID2D1PathGeometry> RingPath(ID2D1Factory* factory, Box const& box)
+    winrt::com_ptr<ID2D1PathGeometry> RingPath(ID2D1Factory* factory, Box const& box, bool stable)
     {
         auto outer = Clamped(box);
         auto inner = Inset(outer, box.border[0], box.border[1], box.border[2], box.border[3]);
         if (inner.x1 <= inner.x0 || inner.y1 <= inner.y0)
         {
-            return Path(factory, outer);
+            if (!stable)
+            {
+                return Path(factory, false, outer);
+            }
+            double x = (outer.x0 + outer.x1) / 2;
+            double y = (outer.y0 + outer.y1) / 2;
+            inner = Rounded{ x, y, x, y, {}, {} };
         }
-        return Path(factory, outer, inner);
-    }
-
-    winrt::com_ptr<ID2D1PathGeometry> InsetPath(ID2D1Factory* factory, Box const& box, double inset)
-    {
-        return Path(factory, Inset(Clamped(box), inset, inset, inset, inset));
+        return Path(factory, stable, outer, inner);
     }
 
     D2D1_COLOR_F ColorOf(LoomColor color)

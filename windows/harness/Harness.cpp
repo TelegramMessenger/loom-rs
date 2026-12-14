@@ -20,7 +20,6 @@ namespace loom::harness
     namespace
     {
         thread_local std::string error;
-        thread_local BoxWay way = BoxWay::Surface;
         thread_local PathWay paths = PathWay::Shape;
         thread_local SpringWay springs = SpringWay::Expression;
         thread_local int spring_steps = 0;
@@ -169,11 +168,6 @@ namespace loom::harness
             theme.color_count = 2;
             return theme;
         }
-    }
-
-    BoxWay CurrentBoxWay()
-    {
-        return way;
     }
 
     DWORD DwmProcess()
@@ -421,7 +415,7 @@ namespace
 
         session->graphics = Graphics::Create(session->compositor, removable);
         session->renderer =
-            std::make_unique<Renderer>(session->compositor, session->page, scale, way, session->graphics, Materials{}, FolderImages());
+            std::make_unique<Renderer>(session->compositor, session->page, scale, session->graphics, Materials{}, FolderImages());
         session->renderer->Paths(paths);
         session->renderer->Springs(springs, spring_steps);
         return session;
@@ -674,7 +668,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
         [&] {
             session->renderer.reset();
             session->renderer = std::make_unique<Renderer>(
-                session->compositor, session->page, session->scale, way, session->graphics, Materials{}, FolderImages());
+                session->compositor, session->page, session->scale, session->graphics, Materials{}, FolderImages());
             session->renderer->Paths(paths);
             session->renderer->Springs(springs, spring_steps);
             session->renderer->Freeze(session->at);
@@ -722,7 +716,7 @@ bool loom_windows_check(LoomWindowsSession* session)
     return Guard(
         [&] {
             auto scratch = session->compositor.CreateContainerVisual();
-            Renderer fresh(session->compositor, scratch, session->scale, way, session->graphics, Materials{}, FolderImages());
+            Renderer fresh(session->compositor, scratch, session->scale, session->graphics, Materials{}, FolderImages());
             fresh.Paths(paths);
             fresh.Springs(springs, spring_steps);
             fresh.Freeze(session->at);
@@ -1025,11 +1019,6 @@ void loom_windows_spring_way(uint32_t value, uint32_t steps)
 {
     springs = SpringWay(value);
     spring_steps = int(steps);
-}
-
-void loom_windows_box_way(uint32_t value)
-{
-    way = BoxWay(value);
 }
 
 void loom_windows_path_way(uint32_t value)

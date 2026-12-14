@@ -230,7 +230,7 @@ namespace
         window->target.Root(window->root);
         window->graphics = Graphics::Create(window->compositor);
         window->renderer = std::make_unique<Renderer>(window->compositor, window->page, double(GetDpiForWindow(window->handle)) / 96.0,
-            BoxWay::Surface, window->graphics, Materials{}, FolderImages());
+            window->graphics, Materials{}, FolderImages());
         window->renderer->Run(Now());
 
         SetWindowLongPtrW(window->handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(window.get()));

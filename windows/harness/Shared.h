@@ -12,11 +12,6 @@
 #include <string>
 #include <string_view>
 
-namespace loom
-{
-    enum class BoxWay;
-}
-
 namespace loom::harness
 {
     constexpr LoomColor Background = 0xffffffffu;
@@ -30,7 +25,6 @@ namespace loom::harness
     double Now();
     double Utc();
     DWORD DwmProcess();
-    BoxWay CurrentBoxWay();
     std::wstring Wide(LoomString text);
     LoomString Text(std::string_view text);
     void SetImageFolder(std::wstring folder);
