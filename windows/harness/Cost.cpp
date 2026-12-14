@@ -199,7 +199,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, Loom
         page.Scale({ float(host.scale), float(host.scale), 1.0f });
         root.Children().InsertAtTop(page);
         auto graphics = Graphics::Create(compositor);
-        auto renderer = std::make_unique<Renderer>(compositor, page, host.scale, BoxWay::Surface, graphics, Materials{}, FolderImages());
+        auto renderer = std::make_unique<Renderer>(compositor, page, host.scale, CurrentBoxWay(), graphics, Materials{}, FolderImages());
         Commit(compositor);
         Wait(1.0);
         Before before;

@@ -5,7 +5,7 @@ mod run {
     use std::process::Command;
 
     use loom_engine::ffi::{LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
-    use loom_windows::{Cost, Session, cost_of_page, cost_of_xaml_rows, set_settles};
+    use loom_windows::{BoxWay, Cost, Session, cost_of_page, cost_of_xaml_rows, set_box_way, set_settles};
 
     const WIDTH: f64 = 360.0;
     const HEIGHT: f64 = 640.0;
@@ -218,6 +218,11 @@ mod run {
 
     pub fn main() {
         let args: Vec<String> = std::env::args().skip(1).collect();
+        match std::env::var("LOOM_BOX_WAY").as_deref() {
+            Ok("shape") => set_box_way(BoxWay::Shape),
+            Ok("layers") => set_box_way(BoxWay::Layers),
+            _ => {}
+        }
         let result = match args.first().map(String::as_str) {
             Some("one") => {
                 let kind = args.get(1).map(String::as_str).unwrap_or("loom");

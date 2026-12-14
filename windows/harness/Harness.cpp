@@ -171,6 +171,11 @@ namespace loom::harness
         }
     }
 
+    BoxWay CurrentBoxWay()
+    {
+        return way;
+    }
+
     DWORD DwmProcess()
     {
         DWORD session = 0;
