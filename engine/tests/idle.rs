@@ -1,0 +1,200 @@
+#![cfg(feature = "compiler")]
+
+use core::ffi::c_void;
+use core::ptr;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+use loom_engine::ffi::*;
+use loom_engine::*;
+
+struct Counting;
+
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.with(|n| n.set(n.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+fn text(s: &str) -> LoomString {
+    LoomString { data: s.as_ptr().cast(), size: s.len() }
+}
+
+fn error() -> String {
+    let e = loom_error();
+    String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(e.data.cast::<u8>(), e.size) }).into_owned()
+}
+
+unsafe extern "C" fn wake(context: *mut c_void) {
+    let woken = unsafe { &*context.cast::<Cell<u32>>() };
+    woken.set(woken.get() + 1);
+}
+
+fn app(context: &Cell<u32>) -> LoomApp {
+    LoomApp {
+        context: ptr::from_ref(context).cast_mut().cast(),
+        measure_text: None,
+        text_at: None,
+        forget_text: None,
+        measure: None,
+        call: None,
+        subscribe: None,
+        unsubscribe: None,
+        read_rows: None,
+        string: None,
+        format: None,
+        wake: Some(wake),
+        functions: ptr::null(),
+        function_count: 0,
+    }
+}
+
+fn compiled(source: &str) -> *mut LoomPage {
+    let compile = LoomCompile {
+        source: text(source),
+        name: text(""),
+        prelude: text(""),
+        libraries: ptr::null(),
+        library_count: 0,
+        context: ptr::null_mut(),
+        module: None,
+    };
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(&compile, &mut page) }, LOOM_OK, "{}", error());
+    page
+}
+
+const TEXT: [LoomNamedColor; 1] =
+    [LoomNamedColor { name: LoomString { data: b"text".as_ptr().cast(), size: 4 }, color: 0xff00_0000 }];
+
+fn theme() -> LoomTheme {
+    LoomTheme {
+        colors: TEXT.as_ptr(),
+        color_count: 1,
+        fonts: ptr::null(),
+        font_count: 0,
+        dark: false,
+        right_to_left: false,
+        less_motion: false,
+        screen_reader: false,
+    }
+}
+
+unsafe fn update(view: *mut LoomView, now: f64) -> &'static LoomUpdate {
+    let mut update = ptr::null();
+    assert_eq!(unsafe { loom_view_update(view, now, now, &mut update) }, LOOM_OK, "{}", error());
+    unsafe { &*update }
+}
+
+unsafe fn open(source: &str, woken: &Cell<u32>) -> *mut LoomView {
+    let page = compiled(source);
+    let app = app(woken);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme()), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+    }
+    view
+}
+
+fn allocations() -> usize {
+    ALLOCATIONS.with(Cell::get)
+}
+
+unsafe fn removed(update: &LoomUpdate) -> &[LoomId] {
+    if update.removed_count == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(update.removed, update.removed_count) }
+    }
+}
+
+const MOVING: &str = "title \"Moving\"\nstate lifted = 0\nstate shown = true\n\
+on lift() { withAnimation(0.4) { lifted = 40 } }\non hide() { withAnimation(0.3) { shown = false } }\n\
+VStack(spacing: 0) {\n\
+    Rect().frame(width: 40, height: 40).keyframes(x: [0, 10, 0], duration: 1, repeat: true).id(\"drift\")\n\
+    Rect().frame(width: 40, height: lifted + 10).id(\"grows\")\n\
+    if shown { Rect().frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\") }\n\
+    Rect().frame(width: 40, height: 40).id(\"below\")\n}\n";
+
+#[test]
+fn nothing_is_asked_while_the_app_plays_animations() {
+    let woken = Cell::new(0);
+    unsafe {
+        let view = open(MOVING, &woken);
+        let first = update(view, 1.0);
+        assert_eq!(first.next, f64::INFINITY, "keyframes that repeat are the app's to play");
+
+        assert_eq!(loom_view_send(view, 1.5, text("lift"), ptr::null(), 0), LOOM_OK);
+        let lifted = update(view, 2.0);
+        assert!((lifted.moving_until - 2.4).abs() < 1e-9 || lifted.moving_until == f64::INFINITY);
+        assert_eq!(lifted.next, f64::INFINITY, "a move is the app's to play");
+        let quiet = woken.get();
+        for now in [2.1, 2.2, 2.39, 2.5, 60.0] {
+            let before = allocations();
+            let frame = update(view, now);
+            assert_eq!(allocations() - before, 0, "at {now}");
+            assert_eq!((frame.change_count, frame.removed_count), (0, 0), "at {now}");
+            assert_eq!(frame.next, f64::INFINITY, "at {now}");
+        }
+        assert_eq!(woken.get(), quiet);
+
+        let card = loom_view_find(view, text("card"));
+        assert_eq!(loom_view_send(view, 60.5, text("hide"), ptr::null(), 0), LOOM_OK);
+        let hidden = update(view, 61.0);
+        let gone_at = hidden.next;
+        assert!(gone_at > 61.0 && gone_at <= 61.3 + 1e-9, "next is {gone_at}");
+        let quiet = woken.get();
+        let waiting = update(view, 61.1);
+        assert_eq!((waiting.change_count, waiting.removed_count, waiting.next), (0, 0, gone_at));
+        let gone = update(view, gone_at);
+        assert_eq!(removed(gone), [card]);
+        assert_eq!(gone.next, f64::INFINITY);
+        assert_eq!(woken.get(), quiet);
+        loom_view_free(view);
+    }
+}
+
+fn rows(count: usize) -> String {
+    format!(
+        "title \"Rows\"\nstate people = map(range({count}), i => [id: i, name: \"Person \\(i)\"])\n\
+         ScrollView {{\n    VStack {{\n        for p in people key p.id {{\n            HStack {{\n                \
+         Text(p.name)\n                Rect().frame(width: 10, height: 10).keyframes(opacity: [1, 0.5, 1], \
+         duration: 1, repeat: true)\n            }}\n        }}\n    }}\n}}\n"
+    )
+}
+
+#[test]
+fn an_update_with_nothing_to_do_allocates_nothing_whatever_the_page() {
+    for count in [10, 1000] {
+        let woken = Cell::new(0);
+        unsafe {
+            let view = open(&rows(count), &woken);
+            for _ in 0..3 {
+                update(view, 1.0);
+            }
+            let quiet = woken.get();
+            let before = allocations();
+            let idle = update(view, 2.0);
+            assert_eq!(allocations() - before, 0, "{count} rows");
+            assert!(idle.item_count > count);
+            assert_eq!((idle.change_count, idle.removed_count, idle.next), (0, 0, f64::INFINITY), "{count} rows");
+            assert_eq!(woken.get(), quiet);
+            loom_view_free(view);
+        }
+    }
+}

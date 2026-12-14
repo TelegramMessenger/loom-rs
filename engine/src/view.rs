@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
 use loom_page::curve::Curve;
-use loom_page::drawing::{Look, Text};
+use loom_page::drawing::{self, Look, Text};
 use loom_page::host::{DateStyle, Format, Host};
 use loom_page::layout::{Motion, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
@@ -478,7 +478,7 @@ impl Handle {
             event: empty_event(),
             update: empty_update(),
             drawn: Drawn::default(),
-            tooltip: "".into(),
+            tooltip: drawing::empty(),
             storage: Storage::default(),
             _logic: logic,
         })
@@ -508,7 +508,7 @@ impl Handle {
         self.drawn.fill(&mut self.update);
         let pointing = self.view.pointing();
         self.update.cursor = pointing.cursor();
-        self.tooltip = pointing.tooltip().map_or_else(|| "".into(), |t| t.1.clone());
+        self.tooltip = pointing.tooltip().map_or_else(drawing::empty, |t| t.1.clone());
         self.update.tooltip_item = pointing.tooltip().map_or(0, |t| t.0);
         self.update.tooltip = LoomString { data: self.tooltip.as_ptr().cast(), size: self.tooltip.len() };
         &self.update

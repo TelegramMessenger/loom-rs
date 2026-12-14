@@ -464,6 +464,7 @@ pub struct Drawing {
     moving: usize,
     swaps: Vec<(u32, Rc<Look>)>,
     ghosts: Vec<(u32, u64, u32, u64)>,
+    described: u64,
 }
 
 fn is_visual(kind: NodeKind) -> bool {
@@ -1205,6 +1206,10 @@ impl Drawing {
         &self.removed
     }
 
+    pub fn described(&self) -> u64 {
+        self.described
+    }
+
     pub fn restructured(&self) -> bool {
         self.restructured
     }
@@ -1393,6 +1398,7 @@ impl Drawing {
             let (context, look, hidden, animated) = if items.is_row(i) {
                 (inherited, None, false, None)
             } else {
+                self.described += 1;
                 let props = Props::of(document, items, i);
                 let animated = Animated::of(&props);
                 let mut font = FontSpec::default();
@@ -1535,6 +1541,7 @@ impl Drawing {
             k += 1;
         }
         let state = self.state_of(item, items.id(item));
+        self.described += 1;
         let slot = &mut self.slots[i];
         let Some(look) = slot.look.as_mut() else { return false };
         let look = Rc::make_mut(look);

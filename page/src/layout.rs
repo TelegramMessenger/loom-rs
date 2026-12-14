@@ -804,6 +804,8 @@ pub struct Layout {
     stamp: u64,
     choices: bool,
     root: u32,
+    measured_items: u64,
+    measured_texts: u64,
 }
 
 impl Default for Layout {
@@ -853,6 +855,8 @@ impl Default for Layout {
             stamp: 0,
             choices: false,
             root: NONE,
+            measured_items: 0,
+            measured_texts: 0,
         }
     }
 }
@@ -916,6 +920,10 @@ impl Layout {
         self.release(old);
         self.nodes[to as usize] = Node { frame, shown, laid, text_width, ..Node::default() };
         self.shape_uses[0] += 1;
+    }
+
+    pub fn measured(&self) -> (u64, u64) {
+        (self.measured_items, self.measured_texts)
     }
 
     pub fn frame(&self, item: u32) -> Rect {
@@ -1595,6 +1603,7 @@ impl Layout {
     }
 
     fn size_run(&mut self, env: &mut Env, e: u32, p: Size) -> Option<Answer> {
+        self.measured_items += 1;
         let s = self.shapes[self.nodes[e as usize].shape as usize];
         let mut q = p;
         let (mut width, mut height) = (s.width, s.height);
@@ -1841,6 +1850,7 @@ impl Layout {
         match kind {
             NodeKind::Text => match look.map(|l| &l.content) {
                 Some(Content::Text(t)) => {
+                    self.measured_texts += 1;
                     let m = env.host.measure_text(t, inner.w);
                     let ok = |v: f64| if v.is_finite() { v.max(0.0) } else { 0.0 };
                     let line = |v: f64| if v.is_finite() { v } else { f64::NAN };

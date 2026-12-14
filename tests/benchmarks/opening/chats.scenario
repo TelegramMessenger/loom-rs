@@ -1,0 +1,15 @@
+page tests/benchmarks/list.loom
+size 400 800
+send setup [0]
+send setup [1]
+send setup [2]
+send setup [3]
+send setup [4]
+send setup [5]
+send setup [6]
+send setup [7]
+send setup [8]
+send setup [9]
+runs 20
+measure
+open

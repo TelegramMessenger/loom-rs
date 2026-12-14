@@ -53,6 +53,14 @@ struct Published {
     at: f64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    pub described: u64,
+    pub measured: u64,
+    pub texts: u64,
+    pub rows: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Call { function: u32, args: Vec<Value> },
@@ -1270,6 +1278,12 @@ impl View {
 
     pub fn items(&self) -> &Items {
         &self.items
+    }
+
+    pub fn work(&self) -> Work {
+        let (described, (measured, texts)) =
+            self.drawing.as_deref().map_or((0, (0, 0)), |d| (d.0.described(), d.2.measured()));
+        Work { described, measured, texts, rows: self.items.prepared() }
     }
 
     pub fn build_items(&mut self) -> Items {

@@ -356,6 +356,7 @@ pub struct Items {
     owned: Vec<Owned>,
     edits: Vec<RowEdit>,
     eager: bool,
+    prepared: u64,
 }
 
 #[derive(Default)]
@@ -466,6 +467,7 @@ impl Items {
             owned: Vec::new(),
             edits: Vec::new(),
             eager: false,
+            prepared: 0,
         }
     }
 
@@ -526,6 +528,10 @@ impl Items {
             self.held.swap_remove(at);
             self.free.push(item);
         }
+    }
+
+    pub fn prepared(&self) -> u64 {
+        self.prepared
     }
 
     pub fn root(&self) -> u32 {
@@ -633,6 +639,7 @@ impl Items {
             let plan = cx.plans.nodes[node];
             if self.items[i].row {
                 if (outer && plan.inner_locals) || plan.inner & changed != 0 {
+                    self.prepared += 1;
                     let Items { items, walk, .. } = self;
                     walk.extend(items[i].children.iter().rev().map(|&c| (c, outer)));
                 }
@@ -941,6 +948,7 @@ impl Items {
     }
 
     fn add_row(&mut self, cx: &Cx, at: u32, key: Value) -> u32 {
+        self.prepared += 1;
         let node = self.items[at as usize].node;
         let scope = self.new_scope();
         let mut values = mem::take(&mut self.scopes[scope as usize]);
