@@ -1,0 +1,254 @@
+#[cfg(windows)]
+mod run {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    use loom_engine::ffi::{LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
+    use loom_windows::{Cost, Session, cost_of_page, cost_of_xaml_rows, set_settles};
+
+    const WIDTH: f64 = 360.0;
+    const HEIGHT: f64 = 640.0;
+
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+
+    fn rows(count: usize) -> String {
+        format!(
+            "title \"Rows\"\nVStack(spacing: 0) {{\n    for i in range({count}) key i {{\n        HStack(spacing: 8) {{\n            \
+             Rect().frame(width: 40, height: 40).fill(\"#5c6bc0\").cornerRadius(20)\n            \
+             Rect().frame(width: 200, height: 14).fill(\"#eeeeee\").cornerRadius(4)\n            \
+             Rect().frame(width: 28, height: 18).fill(\"#1e88e5\").cornerRadius(9).border(\"#ffffff\", width: 1.5)\n        \
+             }}.padding(6)\n    }}\n}}\n"
+        )
+    }
+
+    fn median(values: &mut [f64]) -> f64 {
+        values.sort_by(f64::total_cmp);
+        values[values.len() / 2]
+    }
+
+    fn one(kind: &str, count: usize) -> Result<Cost, String> {
+        match kind {
+            "loom" => cost_of_page(&rows(count), WIDTH, HEIGHT),
+            "xaml" => cost_of_xaml_rows(count as u32, WIDTH, HEIGHT),
+            path if path.ends_with(".loom") => {
+                cost_of_page(&fs::read_to_string(path).map_err(|e| e.to_string())?, WIDTH, HEIGHT)
+            }
+            _ => Err(format!("no such kind: {kind}")),
+        }
+    }
+
+    fn fields(cost: &Cost) -> [f64; 9] {
+        [
+            cost.build_seconds * 1000.0,
+            cost.draw_seconds * 1000.0,
+            cost.total_seconds * 1000.0,
+            cost.scale,
+            cost.private_bytes as f64 / 1_048_576.0,
+            cost.dwm_bytes as f64 / 1_048_576.0,
+            cost.gpu_bytes as f64 / 1_048_576.0,
+            cost.dwm_gpu_bytes as f64 / 1_048_576.0,
+            cost.objects as f64,
+        ]
+    }
+
+    const NAMES: [&str; 9] =
+        ["build ms", "draw ms", "frame ms", "scale", "own MB", "DWM MB", "GPU MB", "DWM GPU MB", "objects"];
+
+    fn open(runs: usize, count: usize) -> Result<(), String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mut results: [Vec<[f64; 9]>; 2] = [Vec::new(), Vec::new()];
+        for _ in 0..runs {
+            for (index, kind) in ["loom", "xaml"].into_iter().enumerate() {
+                let output =
+                    Command::new(&exe).args(["one", kind, &count.to_string()]).output().map_err(|e| e.to_string())?;
+                let text = String::from_utf8_lossy(&output.stdout);
+                if !output.status.success() {
+                    return Err(format!("{kind}: {}{}", text, String::from_utf8_lossy(&output.stderr)));
+                }
+                let values: Vec<f64> = text.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+                let values: [f64; 9] = values.try_into().map_err(|_| format!("{kind}: {text}"))?;
+                results[index].push(values);
+            }
+        }
+        println!("{count} rows, median of {runs} fresh processes each");
+        println!("{:<14} {:>10} {:>10}", "", "loom", "xaml");
+        for (field, name) in NAMES.iter().enumerate() {
+            let mut loom: Vec<f64> = results[0].iter().map(|r| r[field]).collect();
+            let mut xaml: Vec<f64> = results[1].iter().map(|r| r[field]).collect();
+            println!("{:<14} {:>10.2} {:>10.2}", name, median(&mut loom), median(&mut xaml));
+        }
+        Ok(())
+    }
+
+    fn value(text: &str) -> LoomValue {
+        if let Ok(integer) = text.parse::<i64>() {
+            LoomValue { kind: LOOM_VALUE_INT, as_: LoomValueAs { integer } }
+        } else {
+            let number = text.parse::<f64>().unwrap_or(0.0);
+            LoomValue { kind: LOOM_VALUE_NUMBER, as_: LoomValueAs { number } }
+        }
+    }
+
+    fn arguments(text: &str) -> Vec<LoomValue> {
+        let inner = text.trim().trim_start_matches('[').trim_end_matches(']');
+        inner.split(',').map(str::trim).filter(|s| !s.is_empty()).map(value).collect()
+    }
+
+    struct Player {
+        session: Session,
+        now: f64,
+        apply: f64,
+        updates: usize,
+    }
+
+    impl Player {
+        fn update(&mut self, now: f64) -> Result<(), String> {
+            self.session.update(now)?;
+            self.apply += self.session.apply_seconds();
+            self.updates += 1;
+            loom_windows::pump();
+            Ok(())
+        }
+
+        fn step(&mut self, verb: &str, rest: &str) -> Result<(), String> {
+            match verb {
+                "send" => {
+                    let (name, args) = rest.split_once(' ').unwrap_or((rest, ""));
+                    self.session.send(name, &arguments(args))?;
+                }
+                "size" => {
+                    let (width, height) = rest.split_once(' ').ok_or("no height")?;
+                    let width = width.parse().map_err(|_| "no width")?;
+                    let height = height.parse().map_err(|_| "no height")?;
+                    self.session.resize(width, height)?;
+                }
+                "time" | "wait" => {
+                    let target = self.now + rest.parse::<f64>().map_err(|_| "no time")?;
+                    while self.session.next() <= target {
+                        let next = self.session.next();
+                        self.update(next)?;
+                    }
+                    self.now = target;
+                }
+                "check" => return Ok(()),
+                verb => return Err(format!("can't {verb}")),
+            }
+            self.update(self.now)
+        }
+    }
+
+    fn scenario(name: &str) -> Result<(f64, usize, usize, usize), String> {
+        let path = root().join(format!("tests/benchmarks/{name}.scenario"));
+        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut page = None;
+        let mut size = (400.0, 800.0);
+        let mut setup = Vec::new();
+        let mut measured = Vec::new();
+        let mut runs = 1;
+        let mut measuring = false;
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match verb {
+                "page" if page.is_none() => page = Some(rest.to_string()),
+                "size" if page.is_some() && setup.is_empty() && !measuring => {
+                    let (w, h) = rest.split_once(' ').ok_or("no height")?;
+                    size = (w.parse().map_err(|_| "no width")?, h.parse().map_err(|_| "no height")?);
+                }
+                "runs" => runs = rest.parse().map_err(|_| "no runs")?,
+                "measure" => measuring = true,
+                _ if measuring => measured.push((verb.to_string(), rest.to_string())),
+                _ => setup.push((verb.to_string(), rest.to_string())),
+            }
+        }
+        let page = page.ok_or("no page")?;
+        let source = fs::read_to_string(root().join(&page)).map_err(|e| format!("{page}: {e}"))?;
+        let session = Session::open(&source, size.0, size.1, 1.5)?;
+        let now = loom_windows::now();
+        let mut player = Player { session, now, apply: 0.0, updates: 0 };
+        for (verb, rest) in &setup {
+            player.step(verb, rest)?;
+        }
+        player.apply = 0.0;
+        player.updates = 0;
+        let mut events = 0;
+        for _ in 0..runs {
+            for (verb, rest) in &measured {
+                player.step(verb, rest)?;
+                events += usize::from(verb != "time" || measured.len() == 1);
+            }
+        }
+        let visuals = player.session.visual_count();
+        Ok((player.apply, player.updates, events, visuals))
+    }
+
+    fn updates() -> Result<(), String> {
+        set_settles(false);
+        println!(
+            "{:<10} {:>8} {:>8} {:>10} {:>10} {:>8}",
+            "benchmark", "events", "updates", "apply ms", "per event", "visuals"
+        );
+        let only = std::env::var("LOOM_COST_ONLY").ok();
+        for name in ["built", "list", "reorder", "arriving", "resize", "frames"] {
+            if only.as_deref().is_some_and(|o| o != name) {
+                continue;
+            }
+            let mut totals = Vec::new();
+            let mut counts = (0, 0, 0);
+            for _ in 0..5 {
+                let (apply, updates, events, visuals) = scenario(name)?;
+                totals.push(apply * 1000.0);
+                counts = (updates, events, visuals);
+            }
+            let total = median(&mut totals);
+            println!(
+                "{:<10} {:>8} {:>8} {:>10.2} {:>10.4} {:>8}",
+                name,
+                counts.1,
+                counts.0,
+                total,
+                total / counts.1.max(1) as f64,
+                counts.2
+            );
+        }
+        Ok(())
+    }
+
+    pub fn main() {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let result = match args.first().map(String::as_str) {
+            Some("one") => {
+                let kind = args.get(1).map(String::as_str).unwrap_or("loom");
+                let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
+                one(kind, count).map(|cost| {
+                    let values = fields(&cost).map(|v| v.to_string());
+                    println!("{}", values.join(" "));
+                })
+            }
+            Some("open") => {
+                let runs = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(7);
+                let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
+                open(runs, count)
+            }
+            Some("updates") => updates(),
+            _ => Err("loom-cost open [runs] [rows] | updates | one loom|xaml [rows]".to_string()),
+        };
+        if let Err(error) = result {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn main() {
+    run::main();
+}
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("loom-cost runs on Windows only");
+    std::process::exit(2);
+}

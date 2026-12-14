@@ -208,6 +208,57 @@ namespace loom
         return expression;
     }
 
+    std::string Renderer::Control(CompositionObject const& target, wchar_t const* property, CompositionAnimation const& animation, Track const& track)
+    {
+        if (!m_controls)
+        {
+            target.StartAnimation(property, animation);
+            auto controller = target.TryGetAnimationController(property);
+            controller.Pause();
+            controller.StartAnimation(L"Progress", Progress(track));
+            ++m_created;
+            return {};
+        }
+        char key[96];
+        std::snprintf(key, sizeof key, "%a %a %a %d", track.start, track.duration, track.times, int(track.reverses));
+        auto& entry = m_controllers[key];
+        bool fresh = !entry.controller;
+        if (fresh)
+        {
+            entry.controller = m_compositor.CreateAnimationController();
+            ++m_created;
+        }
+        ++entry.users;
+        target.StartAnimation(property, animation, entry.controller);
+        if (fresh)
+        {
+            entry.controller.Pause();
+            entry.controller.StartAnimation(L"Progress", Progress(track));
+        }
+        return key;
+    }
+
+    void Renderer::Release(std::vector<Bound>& bound, bool stop)
+    {
+        for (auto const& one : bound)
+        {
+            if (stop)
+            {
+                one.target.StopAnimation(one.property);
+            }
+            if (one.controller.empty())
+            {
+                continue;
+            }
+            auto found = m_controllers.find(one.controller);
+            if (found != m_controllers.end() && --found->second.users == 0)
+            {
+                m_controllers.erase(found);
+            }
+        }
+        bound.clear();
+    }
+
     int Renderer::SpringSteps(LoomCurve const& curve, double distance, double precision)
     {
         if (m_spring_steps > 0)
@@ -371,13 +422,9 @@ namespace loom
             }
         }
         animation.InsertKeyFrame(1, float(own), m_linear);
-        target.StartAnimation(property, animation);
-        auto controller = target.TryGetAnimationController(property);
-        controller.Pause();
-        controller.StartAnimation(L"Progress", Progress(track));
-        ++m_created;
+        auto controller = Control(target, property, animation, track);
         auto& moving = *node.moving;
-        moving.bound.push_back({ target, property });
+        moving.bound.push_back({ target, property, std::move(controller) });
         char text[160];
         std::snprintf(text, sizeof text, "%s %ls #%llu.%d %g %g %g", NameOf(target).c_str(), property, (unsigned long long)track.id, c, a, b,
             own);
@@ -443,12 +490,8 @@ namespace loom
         }
         auto rest = ArgbOf(own);
         animation.InsertKeyFrame(1, color(rest.data()), m_linear);
-        brush.StartAnimation(L"Color", animation);
-        auto controller = brush.TryGetAnimationController(L"Color");
-        controller.Pause();
-        controller.StartAnimation(L"Progress", Progress(track));
-        ++m_created;
-        node.moving->bound.push_back({ brush, L"Color" });
+        auto controller = Control(brush, L"Color", animation, track);
+        node.moving->bound.push_back({ brush, L"Color", std::move(controller) });
         char text[96];
         std::snprintf(text, sizeof text, "%s Color #%llu %08x", NameOf(brush).c_str(), (unsigned long long)track.id, own);
         node.moving->plays.push_back(text);
@@ -471,12 +514,8 @@ namespace loom
             return;
         }
         auto& moving = *node.moving;
-        for (auto const& bound : moving.bound)
-        {
-            bound.target.StopAnimation(bound.property);
-        }
+        Release(moving.bound, true);
         bool repaint = moving.sized || moving.fill || moving.line || moving.tint || moving.outer || moving.trim || moving.stroke;
-        moving.bound.clear();
         moving.plays.clear();
         if (moving.channels)
         {

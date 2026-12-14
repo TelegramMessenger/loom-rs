@@ -226,6 +226,14 @@ namespace loom
     {
         m_linear = m_compositor.CreateLinearEasingFunction();
         m_step = m_compositor.CreateStepEasingFunction();
+        try
+        {
+            m_compositor.CreateAnimationController();
+            m_controls = true;
+        }
+        catch (winrt::hresult_error const&)
+        {
+        }
         m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) { Repaint(); });
     }
 
@@ -323,6 +331,7 @@ namespace loom
         m_colors.clear();
         m_shared.clear();
         m_names.clear();
+        m_controllers.clear();
         m_visuals = 0;
         m_surfaces = 0;
     }
@@ -641,7 +650,7 @@ namespace loom
         node.placed.clear();
         if (node.moving)
         {
-            node.moving->bound.clear();
+            Release(node.moving->bound, false);
             node.moving->plays.clear();
             node.moving->channels = nullptr;
             node.moving->sized = false;
@@ -1977,37 +1986,29 @@ namespace loom
             winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
         ++m_created;
         auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
-        winrt::com_ptr<ID2D1DeviceContext> context;
+        winrt::com_ptr<IDXGISurface> target;
         POINT offset{};
         auto lost = [](HRESULT result) {
             return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
         };
-        HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
+        HRESULT began = interop->BeginDraw(nullptr, __uuidof(IDXGISurface), target.put_void(), &offset);
         if (lost(began))
         {
             m_lost = true;
             return surface;
         }
         winrt::check_hresult(began);
-        winrt::com_ptr<ID2D1Bitmap> bitmap;
-        auto format = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        HRESULT made = context->CreateBitmap(D2D1::SizeU(width, height), pixels, stride, format, bitmap.put());
-        if (SUCCEEDED(made))
-        {
-            auto area = D2D1::RectF(float(offset.x), float(offset.y), float(offset.x + int(width)), float(offset.y + int(height)));
-            context->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_ALIASED);
-            context->Clear(D2D1::ColorF(0, 0.0f));
-            context->PopAxisAlignedClip();
-            context->DrawBitmap(bitmap.get(), area, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
-        }
+        winrt::com_ptr<ID3D11DeviceContext> context;
+        m_graphics->d3d->GetImmediateContext(context.put());
+        D3D11_BOX area{ UINT(offset.x), UINT(offset.y), 0, UINT(offset.x) + width, UINT(offset.y) + height, 1 };
+        context->UpdateSubresource(target.as<ID3D11Resource>().get(), 0, &area, pixels, stride, 0);
         HRESULT ended = interop->EndDraw();
-        if (lost(ended) || lost(made))
+        if (lost(ended))
         {
             m_lost = true;
             return surface;
         }
         winrt::check_hresult(ended);
-        winrt::check_hresult(made);
         return surface;
     }
 

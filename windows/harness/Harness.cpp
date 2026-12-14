@@ -25,6 +25,7 @@ namespace loom::harness
         thread_local SpringWay springs = SpringWay::Expression;
         thread_local int spring_steps = 0;
         thread_local bool removable = false;
+        thread_local bool settles = true;
 
         double DwmSeconds()
         {
@@ -167,6 +168,38 @@ namespace loom::harness
             theme.colors = colors;
             theme.color_count = 2;
             return theme;
+        }
+    }
+
+    DWORD DwmProcess()
+    {
+        DWORD session = 0;
+        ProcessIdToSessionId(GetCurrentProcessId(), &session);
+        std::vector<uint8_t> buffer(1 << 20);
+        ULONG needed = 0;
+        NTSTATUS status;
+        while ((status = NtQuerySystemInformation(SystemProcessInformation, buffer.data(), ULONG(buffer.size()), &needed)) ==
+               NTSTATUS(0xC0000004))
+        {
+            buffer.resize(needed + (64 << 10));
+        }
+        if (status < 0)
+        {
+            return 0;
+        }
+        for (size_t offset = 0;;)
+        {
+            auto const& process = *reinterpret_cast<SYSTEM_PROCESS_INFORMATION const*>(buffer.data() + offset);
+            if (process.ImageName.Buffer && process.ImageName.Length == 14 && _wcsnicmp(process.ImageName.Buffer, L"dwm.exe", 7) == 0 &&
+                process.SessionId == session)
+            {
+                return DWORD(reinterpret_cast<uintptr_t>(process.UniqueProcessId));
+            }
+            if (process.NextEntryOffset == 0)
+            {
+                return 0;
+            }
+            offset += process.NextEntryOffset;
         }
     }
 
@@ -503,7 +536,7 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
             QueryPerformanceFrequency(&frequency);
             session->applied = double(end.QuadPart - start.QuadPart) / double(frequency.QuadPart);
             bool moving = session->update->moving_until >= now;
-            if (!session->live && (moving || session->moving))
+            if (settles && !session->live && (moving || session->moving))
             {
                 Settle();
             }
@@ -521,6 +554,40 @@ bool loom_windows_next_saved(LoomWindowsSession* session, double now)
 bool loom_windows_set(LoomWindowsSession* session, LoomString name, LoomValue const* value)
 {
     return Check(loom_view_set(session->view, session->now, name, value));
+}
+
+bool loom_windows_send(LoomWindowsSession* session, LoomString event, LoomValue const* arguments, size_t count)
+{
+    return Check(loom_view_send(session->view, session->now, event, arguments, count));
+}
+
+bool loom_windows_resize(LoomWindowsSession* session, double width, double height)
+{
+    return Guard(
+        [&] {
+            session->points_wide = width;
+            session->points_high = height;
+            session->width = uint32_t(std::lround(width * session->scale));
+            session->height = uint32_t(std::lround(height * session->scale));
+            session->root.Size({ float(session->width), float(session->height) });
+            return Check(loom_view_resize(session->view, width, height, session->scale));
+        },
+        false);
+}
+
+double loom_windows_next(LoomWindowsSession* session)
+{
+    return session->update ? session->update->next : INFINITY;
+}
+
+void loom_windows_settles(bool value)
+{
+    settles = value;
+}
+
+void loom_windows_pump(void)
+{
+    Pump();
 }
 
 bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* picture)

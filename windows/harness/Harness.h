@@ -24,6 +24,18 @@ typedef struct LoomWindowsSample {
     double value;
 } LoomWindowsSample;
 
+typedef struct LoomWindowsCost {
+    double build_seconds;
+    double draw_seconds;
+    double total_seconds;
+    double scale;
+    int64_t private_bytes;
+    int64_t dwm_bytes;
+    int64_t gpu_bytes;
+    int64_t dwm_gpu_bytes;
+    uint64_t objects;
+} LoomWindowsCost;
+
 typedef struct LoomWindowsRestyle {
     double tilt_x, tilt_y;
     double perspective;
@@ -40,6 +52,13 @@ void loom_windows_close(LoomWindowsSession* session);
 bool loom_windows_update(LoomWindowsSession* session, double now);
 bool loom_windows_next_saved(LoomWindowsSession* session, double now);
 bool loom_windows_set(LoomWindowsSession* session, LoomString name, const LoomValue* value);
+bool loom_windows_send(LoomWindowsSession* session, LoomString event, const LoomValue* arguments, size_t count);
+bool loom_windows_resize(LoomWindowsSession* session, double width, double height);
+double loom_windows_next(LoomWindowsSession* session);
+void loom_windows_settles(bool settles);
+void loom_windows_pump(void);
+bool loom_windows_cost_loom(LoomString source, double width, double height, LoomWindowsCost* cost);
+bool loom_windows_cost_xaml(uint32_t rows, double width, double height, LoomWindowsCost* cost);
 bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* picture);
 bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* picture);
 size_t loom_windows_visual_count(LoomWindowsSession* session);

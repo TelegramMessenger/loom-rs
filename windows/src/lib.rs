@@ -21,6 +21,20 @@ pub struct Restyle {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cost {
+    pub build_seconds: f64,
+    pub draw_seconds: f64,
+    pub total_seconds: f64,
+    pub scale: f64,
+    pub private_bytes: i64,
+    pub dwm_bytes: i64,
+    pub gpu_bytes: i64,
+    pub dwm_gpu_bytes: i64,
+    pub objects: u64,
+}
+
+#[repr(C)]
 struct RawPicture {
     width: u32,
     height: u32,
@@ -35,6 +49,18 @@ unsafe extern "C" {
     fn loom_windows_update(session: *mut LoomWindowsSession, now: f64) -> bool;
     fn loom_windows_next_saved(session: *mut LoomWindowsSession, now: f64) -> bool;
     fn loom_windows_set(session: *mut LoomWindowsSession, name: LoomString, value: *const LoomValue) -> bool;
+    fn loom_windows_send(
+        session: *mut LoomWindowsSession,
+        event: LoomString,
+        arguments: *const LoomValue,
+        count: usize,
+    ) -> bool;
+    fn loom_windows_resize(session: *mut LoomWindowsSession, width: f64, height: f64) -> bool;
+    fn loom_windows_next(session: *mut LoomWindowsSession) -> f64;
+    fn loom_windows_settles(settles: bool);
+    fn loom_windows_pump();
+    fn loom_windows_cost_loom(source: LoomString, width: f64, height: f64, cost: *mut Cost) -> bool;
+    fn loom_windows_cost_xaml(rows: u32, width: f64, height: f64, cost: *mut Cost) -> bool;
     fn loom_windows_capture(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_reference(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_visual_count(session: *mut LoomWindowsSession) -> usize;
@@ -158,6 +184,18 @@ impl Session {
 
     pub fn set(&mut self, name: &str, value: &LoomValue) -> Result<(), String> {
         check(unsafe { loom_windows_set(self.raw.as_ptr(), text(name), value) })
+    }
+
+    pub fn send(&mut self, event: &str, arguments: &[LoomValue]) -> Result<(), String> {
+        check(unsafe { loom_windows_send(self.raw.as_ptr(), text(event), arguments.as_ptr(), arguments.len()) })
+    }
+
+    pub fn resize(&mut self, width: f64, height: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_resize(self.raw.as_ptr(), width, height) })
+    }
+
+    pub fn next(&self) -> f64 {
+        unsafe { loom_windows_next(self.raw.as_ptr()) }
     }
 
     fn picture(
@@ -300,6 +338,26 @@ pub fn set_path_way(way: PathWay) {
 pub enum SpringWay {
     Keys,
     Expression,
+}
+
+pub fn pump() {
+    unsafe { loom_windows_pump() };
+}
+
+pub fn set_settles(settles: bool) {
+    unsafe { loom_windows_settles(settles) };
+}
+
+pub fn cost_of_page(source: &str, width: f64, height: f64) -> Result<Cost, String> {
+    let mut cost = Cost::default();
+    check(unsafe { loom_windows_cost_loom(text(source), width, height, &mut cost) })?;
+    Ok(cost)
+}
+
+pub fn cost_of_xaml_rows(rows: u32, width: f64, height: f64) -> Result<Cost, String> {
+    let mut cost = Cost::default();
+    check(unsafe { loom_windows_cost_xaml(rows, width, height, &mut cost) })?;
+    Ok(cost)
 }
 
 pub fn set_removable_device(removable: bool) {

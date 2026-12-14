@@ -24,6 +24,7 @@ namespace loom::harness
     LoomTheme const& FixedTheme();
     double Now();
     double Utc();
+    DWORD DwmProcess();
     std::wstring Wide(LoomString text);
     LoomString Text(std::string_view text);
     void SetImageFolder(std::wstring folder);

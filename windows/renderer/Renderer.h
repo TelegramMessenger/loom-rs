@@ -149,6 +149,13 @@ namespace loom
         {
             winrt::UIComposition::CompositionObject target{ nullptr };
             winrt::hstring property;
+            std::string controller;
+        };
+
+        struct Controller
+        {
+            winrt::UIComposition::AnimationController controller{ nullptr };
+            size_t users = 0;
         };
 
         struct Moving
@@ -252,6 +259,9 @@ namespace loom
             double own);
         void Express(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, std::string const& text);
         winrt::UIComposition::ExpressionAnimation Progress(Track const& track);
+        std::string Control(winrt::UIComposition::CompositionObject const& target, wchar_t const* property,
+            winrt::UIComposition::CompositionAnimation const& animation, Track const& track);
+        void Release(std::vector<Bound>& bound, bool stop);
         void Rebind();
         void Moved(Node const& node);
         void Paint(Node& node);
@@ -326,6 +336,8 @@ namespace loom
         winrt::UIComposition::CompositionEasingFunction m_linear{ nullptr };
         winrt::UIComposition::CompositionEasingFunction m_step{ nullptr };
         std::unordered_map<std::string, winrt::UIComposition::ExpressionAnimation> m_progress;
+        std::unordered_map<std::string, Controller> m_controllers;
+        bool m_controls = false;
         Clock m_clock;
         std::vector<LoomId> m_changed;
         std::vector<Node*> m_touched;

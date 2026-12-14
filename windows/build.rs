@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SOURCES: [&str; 11] = [
+const SOURCES: [&str; 12] = [
     "renderer/Renderer.cpp",
     "renderer/Play.cpp",
     "renderer/Clock.cpp",
@@ -15,9 +15,10 @@ const SOURCES: [&str; 11] = [
     "harness/Harness.cpp",
     "harness/Capture.cpp",
     "harness/Window.cpp",
+    "harness/Cost.cpp",
 ];
 
-const LIBRARIES: [&str; 12] = [
+const LIBRARIES: [&str; 13] = [
     "windowsapp",
     "d3d11",
     "d3d12",
@@ -30,6 +31,7 @@ const LIBRARIES: [&str; 12] = [
     "ole32",
     "ntdll",
     "dwmapi",
+    "pdh",
 ];
 
 const WINUI_PACKAGE: &str = "microsoft.windowsappsdk.interactiveexperiences/2.7.0";
@@ -131,6 +133,8 @@ fn main() {
     for library in LIBRARIES {
         println!("cargo::rustc-link-lib={library}");
     }
+    println!("cargo::rustc-link-arg-bin=loom-cost=/MANIFEST:EMBED");
+    println!("cargo::rustc-link-arg-bin=loom-cost=/MANIFESTINPUT:{}", manifest.join("harness/cost.manifest").display());
 
     if env::var_os("CARGO_FEATURE_WINUI").is_some() {
         winui(&root, &manifest, &PathBuf::from(env::var("OUT_DIR").unwrap()));
