@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::curve::Curve;
 use crate::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
-use crate::layout::Layout;
+use crate::layout::{Layout, whole};
 use crate::look::{Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
 use crate::path::{self, Shape};
 use crate::{Document, NodeKind, PropKey, PropValue, Record, Value};
@@ -439,6 +439,7 @@ struct Leaving {
 
 #[derive(Default)]
 pub struct Drawing {
+    scale: f64,
     slots: Vec<Slot>,
     order: Vec<Entry>,
     touched: Vec<u32>,
@@ -601,6 +602,7 @@ fn matrix_of(value: &Value) -> Option<[f64; 16]> {
 struct Describer<'a> {
     props: Props<'a>,
     theme: &'a Theme,
+    scale: f64,
     context: &'a Context,
     state: u32,
 }
@@ -649,11 +651,11 @@ impl Describer<'_> {
         let color = self.color(PropKey::BorderColor).unwrap_or_else(|| self.token("separator"));
         let (dash, gap, _) = self.props.get(PropKey::Dash).map(dashes).unwrap_or_default();
         if let Some(Value::Record(r)) = self.props.get(PropKey::BorderSides) {
-            let side = |k: &str| number_of(r, &[k]).unwrap_or(0.0).max(0.0);
+            let side = |k: &str| whole(number_of(r, &[k]).unwrap_or(0.0).max(0.0), self.scale);
             let widths = [side("leading"), side("top"), side("trailing"), side("bottom")];
             return widths.iter().any(|&w| w > 0.0).then_some(Border { color, widths, dash, gap });
         }
-        let width = self.props.number(PropKey::BorderWidth).unwrap_or(0.0);
+        let width = whole(self.props.number(PropKey::BorderWidth).unwrap_or(0.0), self.scale);
         (width > 0.0).then_some(Border { color, widths: [width; 4], dash, gap })
     }
 
@@ -892,7 +894,7 @@ impl Describer<'_> {
     fn path(&self) -> Option<PathLook> {
         let p = &self.props;
         let shape = path::parse(p.text(PropKey::PathData)?)?;
-        let width = p.number(PropKey::BorderWidth).unwrap_or(0.0).max(0.0);
+        let width = whole(p.number(PropKey::BorderWidth).unwrap_or(0.0).max(0.0), self.scale);
         let (line_from, line_to) = match p.get(PropKey::Stroke) {
             Some(Value::Record(r)) => {
                 (number_of(r, &["start"]).unwrap_or(0.0), number_of(r, &["end", "value"]).unwrap_or(1.0))
@@ -1170,6 +1172,12 @@ impl Drawing {
         Drawing::default()
     }
 
+    pub fn rescale(&mut self, scale: f64) -> bool {
+        let changed = self.scale != scale;
+        self.scale = scale;
+        changed
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.order
     }
@@ -1406,7 +1414,8 @@ impl Drawing {
                     Shared(Rc::new(made))
                 };
                 let hidden = props.truthy(PropKey::Hidden);
-                let look = Describer { props, theme, context: &context.0, state }.look(kind, parent == NO_ITEM);
+                let look = Describer { props, theme, scale: self.scale, context: &context.0, state }
+                    .look(kind, parent == NO_ITEM);
                 (context, look, hidden, animated)
             };
             let stamp = self.stamp;
@@ -1542,7 +1551,7 @@ impl Drawing {
             style
         } else {
             let props = Props::of(document, items, item);
-            Describer { props, theme, context: &slot.context.0, state }.style(node.kind, look.kind)
+            Describer { props, theme, scale: self.scale, context: &slot.context.0, state }.style(node.kind, look.kind)
         };
         let old = look.style.as_deref();
         if old.map_or(style != Style::default(), |o| *o != style) {

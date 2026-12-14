@@ -1216,10 +1216,12 @@ impl View {
             }
             None => {
                 let mut layout = Layout::new();
+                let mut drawing = Drawing::new();
                 if let Some((width, height, scale)) = self.size {
                     layout.resize(width, height, scale);
+                    drawing.rescale(scale);
                 }
-                self.drawing = Some(Box::new((Drawing::new(), theme, layout)));
+                self.drawing = Some(Box::new((drawing, theme, layout)));
                 self.items.defer();
                 if self.items.built_eagerly() {
                     let View { logic, document, slots, machine, work, items, .. } = self;
@@ -1239,6 +1241,9 @@ impl View {
 
     pub fn resize(&mut self, width: f64, height: f64, scale: f64) {
         self.size = Some((width, height, scale));
+        if let Some(drawing) = &mut self.drawing {
+            self.retheme |= drawing.0.rescale(scale);
+        }
         if let Some(drawing) = &mut self.drawing
             && drawing.2.resize(width, height, scale)
         {

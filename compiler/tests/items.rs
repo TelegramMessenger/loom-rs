@@ -750,6 +750,7 @@ fn kept_drawings_equal_drawings_made_again() {
                 }
                 let built = view.build_items();
                 let mut made = Drawing::new();
+                made.rescale(size.2);
                 let mut made_layout = Layout::new();
                 made_layout.resize(size.0, size.1, size.2);
                 made.prepare(view.document(), &built, view.theme().unwrap(), true);

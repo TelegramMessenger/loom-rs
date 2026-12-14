@@ -286,6 +286,28 @@ pub(crate) fn number(v: f64) -> Value {
     }
 }
 
+pub(crate) fn whole(v: f64, scale: f64) -> f64 {
+    if v == 0.0 || !v.is_finite() {
+        return v;
+    }
+    let scale = if scale > 0.0 && scale.is_finite() { scale } else { 1.0 };
+    (v.abs() * scale - 0.01).round().max(1.0).copysign(v) / scale
+}
+
+fn down(v: f64, scale: f64) -> f64 {
+    if !v.is_finite() {
+        return v;
+    }
+    (v * scale + 1e-6).floor() / scale
+}
+
+fn half_down(v: f64, scale: f64) -> f64 {
+    if !v.is_finite() {
+        return v;
+    }
+    (v * scale - 0.5 - 1e-6).ceil() / scale
+}
+
 fn finite(v: &Value) -> Option<f64> {
     v.as_finite_double().map(|d| d.clamp(-COORDINATE, COORDINATE))
 }
@@ -509,6 +531,30 @@ impl Shape {
         let mut m = self.margin.unwrap_or_default();
         edit(&mut m);
         self.margin = if m == Insets::default() { None } else { Some(m) };
+    }
+
+    fn rounded(&self, scale: f64) -> Shape {
+        let l = |v: f64| whole(v, scale);
+        let o = |v: Option<f64>| v.map(l);
+        let insets =
+            |i: Insets| Insets { top: l(i.top), leading: l(i.leading), bottom: l(i.bottom), trailing: l(i.trailing) };
+        Shape {
+            width: o(self.width),
+            height: o(self.height),
+            min_width: o(self.min_width),
+            max_width: o(self.max_width),
+            min_height: o(self.min_height),
+            max_height: o(self.max_height),
+            padding: insets(self.padding),
+            margin: self.margin.map(insets),
+            spacing: o(self.spacing),
+            row_spacing: o(self.row_spacing),
+            min_cell_width: l(self.min_cell_width),
+            cell_height: l(self.cell_height),
+            inset_top: l(self.inset_top),
+            inset_bottom: l(self.inset_bottom),
+            ..*self
+        }
     }
 
     fn boxed(&self) -> bool {
@@ -742,6 +788,7 @@ pub struct Layout {
     region_rows: Vec<u64>,
     rescaled: bool,
     shapes: Vec<Shape>,
+    raw: Vec<Shape>,
     shape_uses: Vec<u32>,
     free_shapes: Vec<u32>,
     recent_shapes: Vec<u32>,
@@ -790,6 +837,7 @@ impl Default for Layout {
             region_rows: Vec::new(),
             rescaled: false,
             shapes: vec![Shape::default()],
+            raw: vec![Shape::default()],
             shape_uses: vec![0],
             free_shapes: Vec::new(),
             recent_shapes: Vec::new(),
@@ -809,15 +857,27 @@ impl Default for Layout {
     }
 }
 
-fn offset(side: Side, free: f64) -> f64 {
+fn offset(scale: f64, side: Side, free: f64) -> f64 {
     if !free.is_finite() || free <= 0.0 {
         return 0.0;
     }
     match side {
         Side::Start | Side::Stretch => 0.0,
-        Side::Center => free / 2.0,
+        Side::Center => down(free / 2.0, scale),
         Side::End => free,
     }
+}
+
+fn columns(room: f64, n: usize, scale: f64) -> (f64, usize) {
+    let base = down(room / n as f64, scale);
+    let extra = (((room - base * n as f64) * scale).round().max(0.0) as usize).min(n);
+    (base, extra)
+}
+
+fn column(base: f64, extra: usize, n: usize, spacing: f64, j: usize, scale: f64) -> (f64, f64) {
+    let wide = (j + extra).saturating_sub(n - 1).min(1) as f64;
+    let before = (j + extra).saturating_sub(n) as f64;
+    (j as f64 * (base + spacing) + before / scale, base + wide / scale)
 }
 
 fn pick(a: f64, b: f64) -> f64 {
@@ -834,7 +894,13 @@ impl Layout {
         self.rescaled |= self.scale != scale;
         self.width = width;
         self.height = height;
-        self.scale = scale;
+        if self.scale != scale {
+            self.scale = scale;
+            let scale = self.pixels();
+            for (rounded, raw) in self.shapes.iter_mut().zip(&self.raw) {
+                *rounded = raw.rounded(scale);
+            }
+        }
         self.active = true;
         self.resized |= changed;
         changed
@@ -980,7 +1046,7 @@ impl Layout {
                 self.set_shape(i, template, &shape);
                 continue;
             }
-            if shape != *self.shape(i) {
+            if shape != self.raw[self.nodes[i as usize].shape as usize] {
                 self.enlist(i, &shape);
                 self.set_shape(i, template, &shape);
                 self.mark(i);
@@ -1483,18 +1549,21 @@ impl Layout {
 
     fn intern(&mut self, template: u32, shape: &Shape) -> u32 {
         let recent = self.recent_shapes.get(template as usize).copied().unwrap_or(NONE);
-        let at = if recent != NONE && self.shape_uses[recent as usize] > 0 && self.shapes[recent as usize] == *shape {
+        let at = if recent != NONE && self.shape_uses[recent as usize] > 0 && self.raw[recent as usize] == *shape {
             recent
-        } else if *shape == self.shapes[0] {
+        } else if *shape == self.raw[0] {
             0
         } else {
+            let rounded = shape.rounded(self.pixels());
             let at = match self.free_shapes.pop() {
                 Some(at) => {
-                    self.shapes[at as usize] = *shape;
+                    self.raw[at as usize] = *shape;
+                    self.shapes[at as usize] = rounded;
                     at
                 }
                 None => {
-                    self.shapes.push(*shape);
+                    self.raw.push(*shape);
+                    self.shapes.push(rounded);
                     self.shape_uses.push(0);
                     (self.shapes.len() - 1) as u32
                 }
@@ -1536,12 +1605,12 @@ impl Layout {
         if let Some(f) = s.width_part
             && q.w.is_finite()
         {
-            width = Some(q.w * f);
+            width = Some(half_down(q.w * f, self.pixels()));
         }
         if let Some(f) = s.height_part
             && q.h.is_finite()
         {
-            height = Some(q.h * f);
+            height = Some(half_down(q.h * f, self.pixels()));
         }
         let mut a = self.size_in(env, e, &s, q, width, height)?;
         if let Some(m) = s.margin {
@@ -1556,26 +1625,26 @@ impl Layout {
         Some(a)
     }
 
+    fn pixels(&self) -> f64 {
+        if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 }
+    }
+
+    fn gap(&self, spacing: Option<f64>, otherwise: f64) -> f64 {
+        spacing.unwrap_or_else(|| whole(otherwise, self.pixels()))
+    }
+
     fn pixel(&self, v: f64, up: bool) -> f64 {
         if !v.is_finite() || v == INF {
             return v;
         }
-        let scale = if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 };
+        let scale = self.pixels();
         if up { (v * scale - 1e-6).ceil() / scale } else { (v * scale).round() / scale }
     }
 
     fn on_pixels(&self, r: Rect) -> Rect {
-        let scale = if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 };
-        let edges = |at: f64, size: f64| -> (f64, f64) {
-            if !at.is_finite() || !size.is_finite() {
-                return (at, size);
-            }
-            let (from, to) = ((at * scale).round(), ((at + size) * scale).round());
-            (from / scale, ((to - from) / scale).max(0.0))
-        };
-        let (x, width) = edges(r.x, r.width);
-        let (y, height) = edges(r.y, r.height);
-        Rect { x, y, width, height }
+        let scale = self.pixels();
+        let at = |v: f64| if v.is_finite() { (v * scale).round() / scale } else { v };
+        Rect { x: at(r.x), y: at(r.y), width: at(r.width).max(0.0), height: at(r.height).max(0.0) }
     }
 
     fn size_in(
@@ -1654,23 +1723,24 @@ impl Layout {
         };
         let held_w = |v: f64| held(v, s.min_width, s.max_width);
         let held_h = |v: f64| held(v, s.min_height, s.max_height);
+        let scale = self.pixels();
         match s.aspect.filter(|&a| a > 0.0) {
             Some(a) if height.is_none() && (width.is_some() || content.h == 0.0) => {
                 w = held_w(w);
-                h = w / a;
+                h = half_down(w / a, scale);
                 let c = held_h(h);
                 if c != h {
                     h = c;
-                    w = h * a;
+                    w = half_down(h * a, scale);
                 }
             }
             Some(a) if width.is_none() && height.is_some() => {
                 h = held_h(h);
-                w = h * a;
+                w = half_down(h * a, scale);
                 let c = held_w(w);
                 if c != w {
                     w = c;
-                    h = w / a;
+                    h = half_down(w / a, scale);
                 }
             }
             _ => {
@@ -1737,9 +1807,9 @@ impl Layout {
             {
                 Some(Answer::of(0.0, 0.0))
             }
-            NodeKind::Vstack => self.stack(env, e, inner, true, s.spacing.unwrap_or(8.0), place, origin),
-            NodeKind::Hstack => self.stack(env, e, inner, false, s.spacing.unwrap_or(8.0), place, origin),
-            NodeKind::Button => self.stack(env, e, inner, false, s.spacing.unwrap_or(6.0), place, origin),
+            NodeKind::Vstack => self.stack(env, e, inner, true, self.gap(s.spacing, 8.0), place, origin),
+            NodeKind::Hstack => self.stack(env, e, inner, false, self.gap(s.spacing, 8.0), place, origin),
+            NodeKind::Button => self.stack(env, e, inner, false, self.gap(s.spacing, 6.0), place, origin),
             NodeKind::List if s.grid => self.grid_list(env, e, inner, place, origin),
             NodeKind::List => self.list(env, e, inner, place, origin, false),
             NodeKind::Hlist => self.list(env, e, inner, place, origin, true),
@@ -1917,6 +1987,7 @@ impl Layout {
         shrink: &mut Vec<usize>,
     ) -> Option<Answer> {
         let n = self.count(e);
+        let scale = self.pixels();
         let main_avail = if vertical { inner.h } else { inner.w };
         let cross_avail = if vertical { inner.w } else { inner.h };
         let proposal =
@@ -2029,7 +2100,8 @@ impl Layout {
                         }
                     }
                     let lower = total - group_end;
-                    let share = if lower > 0 && lower == count - 1 { remaining } else { remaining / count as f64 };
+                    let share =
+                        if lower > 0 && lower == count - 1 { remaining } else { down(remaining / count as f64, scale) };
                     let c = self.kid(e, i);
                     let a = self.ask(env, c, proposal(sizes[i].w.min(share.max(0.0))))?;
                     sizes[i] = a;
@@ -2060,7 +2132,7 @@ impl Layout {
                 }
                 let c = self.kid(e, i);
                 let w = weight(self, c);
-                let share = free * w / total;
+                let share = down(free * w / total, scale);
                 let s = self.ask(env, c, proposal(share))?;
                 let m = if self.kind(c) == NodeKind::Spacer { share } else { main_of(&s).max(share) };
                 sizes[i] = if vertical { Answer { h: m, ..s } } else { Answer { w: m, ..s } };
@@ -2100,26 +2172,29 @@ impl Layout {
         if place {
             let free = if main_avail.is_finite() { main_avail - used } else { 0.0 };
             let mut pos = 0.0;
-            let mut gap = spacing;
+            let (mut extra, mut gaps) = (0.0, 0usize);
             if free > 0.0 && flex.is_empty() {
                 match self.shape(e).justify {
                     Justify::Start => {}
                     Justify::End => pos = free,
-                    Justify::Between => {
-                        if n > 1 {
-                            gap += free / (n as f64 - 1.0);
-                        }
-                    }
-                    Justify::Center => pos = free / 2.0,
+                    Justify::Between => (extra, gaps) = (free, n - 1),
+                    Justify::Center => pos = down(free / 2.0, scale),
                 }
             }
             for (i, s) in sizes.iter().enumerate() {
                 let c = self.kid(e, i);
+                let mut gap = spacing;
+                if gaps > 0 {
+                    let share = down(extra / gaps as f64, scale);
+                    gap += share;
+                    extra -= share;
+                    gaps -= 1;
+                }
                 let own = own_of(self, c);
                 let fill = fills(self, c, own);
                 if vertical {
                     let w = if fill { cross_box } else { s.w };
-                    let x = offset(own, cross_box - w);
+                    let x = offset(scale, own, cross_box - w);
                     self.put(c, origin.0 + x, origin.1 + pos, w, s.h);
                     pos += s.h + gap;
                 } else if baseline != Baseline::None && self.shape(c).align_self.is_none() {
@@ -2127,7 +2202,7 @@ impl Layout {
                     pos += s.w + gap;
                 } else {
                     let h = if fill { cross_box } else { s.h };
-                    let y = offset(own, cross_box - h);
+                    let y = offset(scale, own, cross_box - h);
                     self.put(c, origin.0 + pos, origin.1 + y, s.w, h);
                     pos += s.w + gap;
                 }
@@ -2153,7 +2228,7 @@ impl Layout {
             let c = self.kid(e, 0);
             let a = sizes[0];
             let own = own_of(self, c);
-            let top = if fills(self, c, own) { 0.0 } else { offset(own, cross_box - a.h) };
+            let top = if fills(self, c, own) { 0.0 } else { offset(scale, own, cross_box - a.h) };
             (top + a.first, top + a.last)
         };
         Some(if vertical {
@@ -2184,6 +2259,7 @@ impl Layout {
         }
         let w = sizes.iter().map(|a| a.w).fold(0.0, f64::max);
         let h = sizes.iter().map(|a| a.h).fold(0.0, f64::max);
+        let scale = self.pixels();
         let s = self.shapes[self.nodes[e as usize].shape as usize];
         let (ax, ay) = (s.alignment(0), s.alignment(1));
         let box_w = if inner.w.is_finite() { inner.w } else { w };
@@ -2195,11 +2271,17 @@ impl Layout {
                 let cw = if cs.max_width == Some(INF) { box_w } else { a.w };
                 let ch = if cs.max_height == Some(INF) { box_h } else { a.h };
                 let (sx, sy) = cs.align_self.unwrap_or((ax, ay));
-                self.put(c, origin.0 + offset(sx, inner.w - cw), origin.1 + offset(sy, inner.h - ch), cw, ch);
+                self.put(
+                    c,
+                    origin.0 + offset(scale, sx, inner.w - cw),
+                    origin.1 + offset(scale, sy, inner.h - ch),
+                    cw,
+                    ch,
+                );
             }
         }
         let a0 = sizes[0];
-        let top = offset(ay, inner.h - a0.h);
+        let top = offset(scale, ay, inner.h - a0.h);
         self.sizes = sizes;
         Some(Answer { w, h, first: top + a0.first, last: top + a0.last })
     }
@@ -2365,20 +2447,24 @@ impl Layout {
 
     fn grid_list(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
         let s = self.shapes[self.nodes[e as usize].shape as usize];
-        let spacing = s.spacing.unwrap_or(8.0);
+        let spacing = self.gap(s.spacing, 8.0);
         let row_spacing = s.row_spacing.unwrap_or(spacing);
-        let mut w =
-            if inner.w.is_finite() { inner.w } else { s.columns as f64 * 80.0 + spacing * (s.columns as f64 - 1.0) };
+        let scale = self.pixels();
+        let mut w = if inner.w.is_finite() {
+            inner.w
+        } else {
+            s.columns as f64 * whole(80.0, scale) + spacing * (s.columns as f64 - 1.0)
+        };
         if let Some(fixed) = s.width
             && fixed.is_finite()
         {
             w = w.min((fixed - s.padding.h()).max(0.0));
         }
-        let mut columns = s.columns as usize;
+        let mut columns_of = s.columns as usize;
         if s.min_cell_width > 0.0 {
-            columns = (((w + spacing) / (s.min_cell_width + spacing)).floor() as i64).clamp(1, 64) as usize;
+            columns_of = (((w + spacing) / (s.min_cell_width + spacing)).floor() as i64).clamp(1, 64) as usize;
         }
-        let cell = ((w - spacing * (columns as f64 - 1.0)) / columns as f64).max(0.0);
+        let (cell, extra) = columns((w - spacing * (columns_of as f64 - 1.0)).max(0.0), columns_of, scale);
         let p = Size { w: cell, h: if s.cell_height > 0.0 { s.cell_height } else { INF } };
         let mut sizes = self.batch(env, e, p)?;
         for (k, size) in sizes.iter_mut().enumerate() {
@@ -2399,12 +2485,12 @@ impl Layout {
             let region = self.nodes[c as usize].lazy;
             let line = |l: &Layout, j: usize| {
                 let n = &l.nodes[l.kid(e, j) as usize];
-                (n.lazy, if n.lazy == NONE { 0 } else { n.row / columns as u64 })
+                (n.lazy, if n.lazy == NONE { 0 } else { n.row / columns_of as u64 })
             };
             let tag = line(self, k);
             let spans = self.spans(c);
             let mut end = k + 1;
-            while !spans && end < sizes.len() && end - k < columns && (region == NONE || line(self, end) == tag) {
+            while !spans && end < sizes.len() && end - k < columns_of && (region == NONE || line(self, end) == tag) {
                 let next = self.kid(e, end);
                 if region == NONE && (self.nodes[next as usize].lazy != NONE || self.spans(next)) {
                     break;
@@ -2419,9 +2505,9 @@ impl Layout {
             }
             if region != NONE {
                 let r = region as usize;
-                if self.regions[r].columns != columns as u64 {
-                    self.regions[r].columns = columns as u64;
-                    self.regions[r].heights = Heights::new(self.regions[r].list.len.div_ceil(columns as u64));
+                if self.regions[r].columns != columns_of as u64 {
+                    self.regions[r].columns = columns_of as u64;
+                    self.regions[r].heights = Heights::new(self.regions[r].list.len.div_ceil(columns_of as u64));
                 }
                 let heights = &self.regions[r].heights;
                 if tag.0 != current.0 {
@@ -2450,10 +2536,11 @@ impl Layout {
                 for (j, a) in sizes.iter().enumerate().take(end).skip(k) {
                     let c = self.kid(e, j);
                     let n = &self.nodes[c as usize];
-                    let column = if n.lazy == NONE { j - k } else { (n.row % columns as u64) as usize };
-                    let room = if spans { w } else { cell };
+                    let column_at = if n.lazy == NONE { j - k } else { (n.row % columns_of as u64) as usize };
+                    let (x, width) = column(cell, extra, columns_of, spacing, column_at, scale);
+                    let room = if spans { w } else { width };
                     let cw = if self.shape(c).width.is_none() { room } else { a.w.min(room) };
-                    self.put(c, origin.0 + column as f64 * (cell + spacing), origin.1 + y, cw, a.h);
+                    self.put(c, origin.0 + x, origin.1 + y, cw, a.h);
                 }
                 if region != NONE {
                     self.measured.push((region, tag.1, h));
@@ -2477,10 +2564,11 @@ impl Layout {
     fn grid(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
         let s = self.shapes[self.nodes[e as usize].shape as usize];
         let n = s.columns as usize;
-        let spacing = s.spacing.unwrap_or(8.0);
-        let width = if inner.w.is_finite() { inner.w } else { n as f64 * 80.0 };
-        let column = ((width - spacing * (n as f64 - 1.0)) / n as f64).max(0.0);
-        let sizes = self.batch(env, e, Size { w: column, h: INF })?;
+        let spacing = self.gap(s.spacing, 8.0);
+        let scale = self.pixels();
+        let width = if inner.w.is_finite() { inner.w } else { n as f64 * whole(80.0, scale) };
+        let (cell, extra) = columns((width - spacing * (n as f64 - 1.0)).max(0.0), n, scale);
+        let sizes = self.batch(env, e, Size { w: cell, h: INF })?;
         let mut y = 0.0;
         let mut k = 0;
         while k < sizes.len() {
@@ -2489,7 +2577,8 @@ impl Layout {
             if place {
                 for j in k..end {
                     let c = self.kid(e, j);
-                    self.put(c, origin.0 + (j - k) as f64 * (column + spacing), origin.1 + y, column, h);
+                    let (x, w) = column(cell, extra, n, spacing, j - k, scale);
+                    self.put(c, origin.0 + x, origin.1 + y, w, h);
                 }
             }
             y += h + spacing;
@@ -2500,7 +2589,7 @@ impl Layout {
     }
 
     fn wrap(&mut self, env: &mut Env, e: u32, inner: Size, place: bool, origin: (f64, f64)) -> Option<Answer> {
-        let spacing = self.shape(e).spacing.unwrap_or(6.0);
+        let spacing = self.gap(self.shape(e).spacing, 6.0);
         let limit = if inner.w.is_finite() { inner.w } else { f64::MAX };
         let sizes = self.batch(env, e, Size { w: inner.w, h: INF })?;
         let (mut x, mut y, mut line, mut most) = (0.0, 0.0, 0.0f64, 0.0f64);
@@ -3009,7 +3098,7 @@ impl Layout {
     fn row_gap(&self, host: u32) -> f64 {
         let shape = self.shape(host);
         if shape.grid {
-            shape.row_spacing.unwrap_or(shape.spacing.unwrap_or(8.0))
+            shape.row_spacing.unwrap_or(self.gap(shape.spacing, 8.0))
         } else {
             shape.spacing.unwrap_or(0.0)
         }

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 4
+#define LOOM_INTERFACE 5
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -706,7 +706,9 @@ void loom_view_free(LoomView* view);
 LoomStatus loom_view_theme(LoomView* view, const LoomTheme* theme);
 // The user chose another language, region or time zone. The engine asks for its strings and formats again.
 LoomStatus loom_view_locale(LoomView* view);
-// `scale` is how many pixels a point is.
+// `scale` is how many of the app's own pixels a point is: an app whose pixel is two of the screen's passes its own
+// scale, and gets edges on its own pixels. A length in the page, `v` points, is `round(|v| * scale - 0.01)` pixels with
+// its sign, and never 0 unless `v` is.
 LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);
 // Another version of the same page, keeping what it remembers.
 LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
