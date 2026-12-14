@@ -813,6 +813,20 @@ size_t loom_windows_text_count(LoomWindowsSession* session)
     return session->texts->Kept();
 }
 
+uint32_t loom_windows_text_at(LoomWindowsSession* session, LoomString name, double x, double y)
+{
+    std::string_view wanted(name.data, name.size);
+    for (size_t i = 0; session->update && i < session->update->item_count; ++i)
+    {
+        auto const& item = session->update->items[i];
+        if (item.kind == LOOM_ITEM_TEXT && item.as.text && std::string_view(item.name.data, item.name.size) == wanted)
+        {
+            return TextAtWith(*session->texts, item.as.text, { item.frame.width, item.frame.height }, { x, y });
+        }
+    }
+    return LOOM_NO_INDEX;
+}
+
 bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, LoomWindowsRestyle const* restyle)
 {
     return Guard(

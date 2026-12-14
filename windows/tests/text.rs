@@ -50,3 +50,41 @@ fn forgotten_texts_are_freed() {
     }
     assert_eq!(session.text_count(), first, "layouts of texts that changed are kept");
 }
+
+fn runs_across(session: &Session, name: &str, y: f64, from: f64, to: f64) -> Vec<Option<u32>> {
+    let mut seen: Vec<Option<u32>> = Vec::new();
+    let mut x = from;
+    while x < to {
+        let run = session.text_at(name, x, y);
+        if seen.last() != Some(&run) {
+            seen.push(run);
+        }
+        x += 0.5;
+    }
+    seen
+}
+
+#[test]
+fn points_find_the_run_under_them() {
+    let page = "title \"Links\"\n\nVStack(spacing: 8) {\n    \
+        Text { Span(\"go to \"); Span(\"site\").link(\"https://a.b\"); Span(\" now\") }.id(\"line\")\n    \
+        Text { Span(\"first \"); Span(\"second\").link(\"https://c.d\") }.frame(width: 60).id(\"wrapped\")\n    \
+        Text { Span(\"padded \"); Span(\"link\").link(\"https://e.f\") }.padding(10).textAlign(.center).frame(width: 200).id(\"centred\")\n    \
+        Text { Span(\"שלום \"); Span(\"עולם\").link(\"https://g.h\") }.id(\"backwards\")\n}\n";
+    for scale in [1.0, 1.5] {
+        let mut session = Session::open(page, 360.0, 640.0, scale).unwrap();
+        session.update(NOW).unwrap();
+        assert_eq!(runs_across(&session, "line", 8.0, 0.5, 200.0), [Some(0), Some(1), Some(2), None], "along one line");
+        assert_eq!(session.text_at("line", 4.0, -2.0), None, "above the line");
+        assert_eq!(session.text_at("line", 4.0, 40.0), None, "below it");
+        assert_eq!(runs_across(&session, "wrapped", 8.0, 0.5, 60.0), [Some(0), None], "the first line");
+        assert_eq!(runs_across(&session, "wrapped", 28.0, 0.5, 60.0), [Some(1), None], "the second line");
+        let centred = runs_across(&session, "centred", 20.0, 0.5, 200.0);
+        assert_eq!(centred, [None, Some(0), Some(1), None], "inside its padding, centred");
+        assert_eq!(session.text_at("centred", 100.0, 5.0), None, "in the padding above it");
+        let first =
+            (1..400).map(|i| f64::from(i) * 0.5).find(|&x| session.text_at("centred", x, 20.0).is_some()).unwrap();
+        assert!(first > 40.0, "the centred text starts at {first}");
+        assert_eq!(runs_across(&session, "backwards", 8.0, 0.5, 200.0), [Some(1), Some(0), None], "right to left");
+    }
+}

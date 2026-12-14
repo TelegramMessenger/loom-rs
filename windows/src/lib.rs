@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::ptr::NonNull;
 
-use loom_engine::ffi::{LoomString, LoomTextSize, LoomValue};
+use loom_engine::ffi::{LOOM_NO_INDEX, LoomString, LoomTextSize, LoomValue};
 
 #[repr(C)]
 struct LoomWindowsSession {
@@ -174,6 +174,7 @@ unsafe extern "C" {
     fn loom_windows_check(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_item_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_text_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_text_at(session: *mut LoomWindowsSession, name: LoomString, x: f64, y: f64) -> u32;
     fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
     fn loom_windows_path_way(way: u32);
     fn loom_windows_text_way(way: u32);
@@ -365,6 +366,11 @@ impl Session {
 
     pub fn text_count(&self) -> usize {
         unsafe { loom_windows_text_count(self.raw.as_ptr()) }
+    }
+
+    pub fn text_at(&self, name: &str, x: f64, y: f64) -> Option<u32> {
+        let run = unsafe { loom_windows_text_at(self.raw.as_ptr(), text(name), x, y) };
+        (run != LOOM_NO_INDEX).then_some(run)
     }
 
     pub fn restyle(&mut self, index: u32, restyle: &Restyle) -> Result<(), String> {
