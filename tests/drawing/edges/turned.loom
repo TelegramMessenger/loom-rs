@@ -1,0 +1,11 @@
+title "Turned"
+
+HStack(spacing: 30) {
+    Rect().frame(width: 50, height: 40).fill("#e53935")
+    Rect().frame(width: 50, height: 40).fill("#1e88e5").cornerRadius(8)
+    VStack {
+        Rect().frame(width: 30, height: 14).fill("#fdd835")
+        Rect().frame(width: 30, height: 14).fill("#43a047")
+    }.padding(4).background("#eeeeee")
+    Rect().frame(width: 50, height: 40).fill("#8e24aa")
+}.padding(30)

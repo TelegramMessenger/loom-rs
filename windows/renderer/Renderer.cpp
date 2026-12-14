@@ -1,22 +1,103 @@
 #include "Renderer.h"
 
+#include <d2d1effects.h>
+#include <windows.graphics.effects.interop.h>
 #include <windows.graphics.interop.h>
+#include <winrt/Windows.Graphics.Effects.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 namespace loom
 {
     using namespace winrt::UIComposition;
+    using winrt::Windows::Foundation::Numerics::float2;
+    using winrt::Windows::Foundation::Numerics::float3;
+    using winrt::Windows::Foundation::Numerics::float4x4;
 
     namespace
     {
         constexpr size_t New = std::numeric_limits<size_t>::max();
+        constexpr uint32_t Flipped = 0x80000000u;
+        constexpr double ShadowFactor = 1.5;
 
         winrt::Windows::UI::Color ToColor(LoomColor color)
         {
             return { uint8_t(color >> 24), uint8_t(color >> 16), uint8_t(color >> 8), uint8_t(color) };
+        }
+
+        void* Identity(winrt::Windows::Foundation::IInspectable const& object)
+        {
+            return winrt::get_abi(object.as<winrt::Windows::Foundation::IUnknown>());
+        }
+
+        template <typename Value>
+        void Put(std::string& key, Value const& value)
+        {
+            key.append(reinterpret_cast<char const*>(&value), sizeof value);
+        }
+
+        void PutBox(std::string& key, Box const& box)
+        {
+            Put(key, box.width);
+            Put(key, box.height);
+            Put(key, box.corners);
+            Put(key, box.border);
+            Put(key, box.background);
+            Put(key, box.line);
+        }
+
+        void PutGradient(std::string& key, Gradient const& gradient)
+        {
+            Put(key, gradient.kind);
+            Put(key, gradient.start);
+            Put(key, gradient.end);
+            for (auto const& stop : gradient.stops)
+            {
+                Put(key, stop.at);
+                Put(key, stop.color);
+            }
+        }
+
+        std::string Describe(Box const& box)
+        {
+            char text[256];
+            std::snprintf(text, sizeof text, "%g,%g corners %g,%g,%g,%g border %g,%g,%g,%g %08x %08x", box.width, box.height,
+                box.corners[0], box.corners[1], box.corners[2], box.corners[3], box.border[0], box.border[1], box.border[2],
+                box.border[3], box.background, box.line);
+            return text;
+        }
+
+        std::string Describe(Gradient const& gradient, double width, double height)
+        {
+            char text[160];
+            std::snprintf(text, sizeof text, "%u %g,%g from %g,%g to %g,%g", gradient.kind, width, height, gradient.start.x,
+                gradient.start.y, gradient.end.x, gradient.end.y);
+            std::string out = text;
+            for (auto const& stop : gradient.stops)
+            {
+                std::snprintf(text, sizeof text, " %g:%08x", stop.at, stop.color);
+                out += text;
+            }
+            return out;
+        }
+
+        double Clamp(Box const& box, int corner)
+        {
+            return std::clamp(box.corners[corner], 0.0, std::max(0.0, std::min(box.width, box.height) / 2));
+        }
+
+        float2 SizeOf(Box const& box)
+        {
+            return { float(box.width), float(box.height) };
+        }
+
+        float4x4 ToMatrix(Matrix const& m)
+        {
+            return { float(m[0]), float(m[1]), float(m[2]), float(m[3]), float(m[4]), float(m[5]), float(m[6]), float(m[7]), float(m[8]),
+                float(m[9]), float(m[10]), float(m[11]), float(m[12]), float(m[13]), float(m[14]), float(m[15]) };
         }
 
         struct GeometrySource : winrt::implements<GeometrySource, winrt::Windows::Graphics::IGeometrySource2D,
@@ -41,19 +122,100 @@ namespace loom
             winrt::com_ptr<ID2D1PathGeometry> m_geometry;
         };
 
-        double Clamp(Box const& box, int corner)
+        struct BlurEffect : winrt::implements<BlurEffect, winrt::Windows::Graphics::Effects::IGraphicsEffect,
+                                winrt::Windows::Graphics::Effects::IGraphicsEffectSource, ABI::Windows::Graphics::Effects::IGraphicsEffectD2D1Interop>
         {
-            return std::clamp(box.corners[corner], 0.0, std::max(0.0, std::min(box.width, box.height) / 2));
-        }
+            BlurEffect(float amount, winrt::Windows::Graphics::Effects::IGraphicsEffectSource source) :
+                m_amount(amount), m_source(std::move(source))
+            {
+            }
 
-        winrt::Windows::Foundation::Numerics::float2 SizeOf(Box const& box)
-        {
-            return { float(box.width), float(box.height) };
-        }
+            winrt::hstring Name()
+            {
+                return m_name;
+            }
+
+            void Name(winrt::hstring const& name)
+            {
+                m_name = name;
+            }
+
+            HRESULT __stdcall GetEffectId(GUID* id) noexcept override
+            {
+                *id = CLSID_D2D1GaussianBlur;
+                return S_OK;
+            }
+
+            HRESULT __stdcall GetNamedPropertyMapping(
+                LPCWSTR, UINT*, ABI::Windows::Graphics::Effects::GRAPHICS_EFFECT_PROPERTY_MAPPING*) noexcept override
+            {
+                return E_INVALIDARG;
+            }
+
+            HRESULT __stdcall GetPropertyCount(UINT* count) noexcept override
+            {
+                *count = 3;
+                return S_OK;
+            }
+
+            HRESULT __stdcall GetProperty(UINT index, ABI::Windows::Foundation::IPropertyValue** value) noexcept override
+            {
+                using winrt::Windows::Foundation::PropertyValue;
+                winrt::Windows::Foundation::IInspectable property;
+                switch (index)
+                {
+                case D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION:
+                    property = PropertyValue::CreateSingle(m_amount);
+                    break;
+                case D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION:
+                    property = PropertyValue::CreateUInt32(D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED);
+                    break;
+                case D2D1_GAUSSIANBLUR_PROP_BORDER_MODE:
+                    property = PropertyValue::CreateUInt32(D2D1_BORDER_MODE_SOFT);
+                    break;
+                default:
+                    return E_INVALIDARG;
+                }
+                auto typed = property.as<winrt::Windows::Foundation::IPropertyValue>();
+                *value = reinterpret_cast<ABI::Windows::Foundation::IPropertyValue*>(winrt::detach_abi(typed));
+                return S_OK;
+            }
+
+            HRESULT __stdcall GetSource(UINT index, ABI::Windows::Graphics::Effects::IGraphicsEffectSource** source) noexcept override
+            {
+                if (index != 0)
+                {
+                    return E_INVALIDARG;
+                }
+                auto copy = m_source;
+                *source = reinterpret_cast<ABI::Windows::Graphics::Effects::IGraphicsEffectSource*>(winrt::detach_abi(copy));
+                return S_OK;
+            }
+
+            HRESULT __stdcall GetSourceCount(UINT* count) noexcept override
+            {
+                *count = 1;
+                return S_OK;
+            }
+
+            float m_amount;
+            winrt::Windows::Graphics::Effects::IGraphicsEffectSource m_source;
+            winrt::hstring m_name;
+        };
     }
 
-    Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, BoxWay way, std::shared_ptr<Graphics> graphics) :
-        m_compositor(compositor), m_root(root), m_scale(scale), m_way(way), m_graphics(std::move(graphics)), m_factory(m_graphics->factory.get())
+    bool Renderer::Plan::operator==(Plan const& other) const
+    {
+        return base == other.base && color == other.color && SameLook(box, other.box) && fill == other.fill && split == other.split &&
+            masked == other.masked && shadow == other.shadow && blur == other.blur && Material() == other.Material() &&
+            (fill == 0 || Fill() == other.Fill()) && (!shadow || Cast() == other.Cast());
+    }
+
+    Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, BoxWay way, std::shared_ptr<Graphics> graphics,
+        Materials materials) :
+        m_compositor(compositor),
+        m_root(root), m_scale(scale), m_way(way), m_graphics(std::move(graphics)), m_factory(m_graphics->factory.get()),
+        m_materials(std::move(materials))
     {
     }
 
@@ -68,19 +230,24 @@ namespace loom
         }
     }
 
-    size_t Renderer::VisualCount() const
+    size_t Renderer::NodeCount() const
     {
         return m_nodes.size();
     }
 
+    size_t Renderer::VisualCount() const
+    {
+        return m_visuals;
+    }
+
     size_t Renderer::BrushCount() const
     {
-        return m_brushes.size();
+        return m_colors.size() + m_shared.size();
     }
 
     size_t Renderer::SurfaceCount() const
     {
-        return m_looks.size();
+        return m_surfaces;
     }
 
     size_t Renderer::CreatedCount() const
@@ -91,182 +258,781 @@ namespace loom
     void Renderer::Clear()
     {
         auto top = m_nodes.find(m_top);
-        if (top != m_nodes.end())
+        if (top != m_nodes.end() && top->second.visual)
         {
             m_root.Children().Remove(top->second.visual);
         }
         m_top = 0;
         m_nodes.clear();
-        m_brushes.clear();
-        m_looks.clear();
+        m_colors.clear();
+        m_shared.clear();
+        m_names.clear();
+        m_visuals = 0;
+        m_surfaces = 0;
     }
 
     void Renderer::Apply(LoomUpdate const& update)
     {
+        auto const* items = update.items;
+        m_changed.clear();
+        m_what.clear();
+        m_dirty.clear();
+        m_moved.clear();
         for (size_t k = 0; k < update.change_count; ++k)
         {
             auto const& change = update.changes[k];
-            auto const& item = update.items[change.index];
+            auto const& item = items[change.index];
+            Node* node;
             if (change.what & LOOM_CHANGE_ADDED)
             {
-                auto& node = Add(item);
-                Place(item, node);
-                Paint(item, node);
-                continue;
+                node = &m_nodes[item.id];
+                node->id = item.id;
+                node->parent = item.parent == LOOM_NO_INDEX ? 0 : items[item.parent].id;
             }
-            auto found = m_nodes.find(item.id);
-            if (found == m_nodes.end())
+            else
             {
-                continue;
+                auto found = m_nodes.find(item.id);
+                if (found == m_nodes.end())
+                {
+                    continue;
+                }
+                node = &found->second;
             }
-            if (change.what & LOOM_CHANGE_FRAME)
-            {
-                Place(item, found->second);
-            }
-            if (change.what & (LOOM_CHANGE_STYLE | LOOM_CHANGE_FRAME))
-            {
-                Paint(item, found->second);
-            }
-        }
-        for (size_t k = 0; k < update.change_count; ++k)
-        {
-            auto const& change = update.changes[k];
+            node->frame = item.frame;
+            node->look = LookOf(item);
+            node->wants = NeedsVisual(item, node->look);
             if (change.what & (LOOM_CHANGE_ADDED | LOOM_CHANGE_CHILDREN))
             {
-                auto found = m_nodes.find(update.items[change.index].id);
-                if (found != m_nodes.end())
+                node->children.clear();
+                for (uint32_t j = change.index + 1; j < item.end; j = items[j].end)
                 {
-                    Order(update, change.index, found->second);
+                    node->children.push_back(items[j].id);
+                }
+                for (auto child : node->children)
+                {
+                    auto found = m_nodes.find(child);
+                    if (found != m_nodes.end())
+                    {
+                        found->second.parent = item.id;
+                    }
                 }
             }
+            m_changed.push_back(item.id);
+            m_what.push_back(change.what);
         }
+
         for (size_t k = 0; k < update.removed_count; ++k)
         {
             Erase(update.removed[k]);
         }
+
+        m_touched.clear();
+        for (size_t i = 0; i < m_changed.size(); ++i)
+        {
+            auto found = m_nodes.find(m_changed[i]);
+            if (found != m_nodes.end())
+            {
+                m_what[m_touched.size()] = m_what[i];
+                m_touched.push_back(&found->second);
+            }
+        }
+        m_what.resize(m_touched.size());
+
+        for (size_t i = 0; i < m_touched.size(); ++i)
+        {
+            auto& node = *m_touched[i];
+            int form = FormOf(node);
+            if (node.wants != node.needs || (node.wants && form != node.form))
+            {
+                if (node.needs)
+                {
+                    Unmake(node);
+                }
+                node.needs = node.wants;
+                node.form = node.needs ? form : 0;
+                if (node.needs)
+                {
+                    Make(node.id, node);
+                }
+                m_what[i] |= Flipped;
+            }
+        }
+
+        for (size_t i = 0; i < m_touched.size(); ++i)
+        {
+            auto const& node = *m_touched[i];
+            uint32_t what = m_what[i];
+            if (what & (LOOM_CHANGE_ADDED | LOOM_CHANGE_CHILDREN | Flipped))
+            {
+                m_dirty.push_back(node.needs ? node.id : HostOf(node));
+            }
+            if ((what & (LOOM_CHANGE_ADDED | Flipped)) && node.parent != 0)
+            {
+                m_dirty.push_back(HostOf(node));
+            }
+        }
+        std::sort(m_dirty.begin(), m_dirty.end());
+        m_dirty.erase(std::unique(m_dirty.begin(), m_dirty.end()), m_dirty.end());
+        for (auto host : m_dirty)
+        {
+            if (host != 0)
+            {
+                Place(host);
+            }
+        }
+
+        for (size_t i = 0; i < m_touched.size(); ++i)
+        {
+            auto& node = *m_touched[i];
+            if (node.needs)
+            {
+                Write(node);
+                Paint(node);
+            }
+            else if (m_what[i] & (LOOM_CHANGE_FRAME | Flipped))
+            {
+                Moved(node);
+            }
+        }
+        for (auto id : m_moved)
+        {
+            auto found = m_nodes.find(id);
+            if (found != m_nodes.end() && found->second.needs)
+            {
+                Offset(found->second);
+            }
+        }
     }
 
-    Renderer::Node& Renderer::Add(LoomItem const& item)
+    int Renderer::FormOf(Node const& node) const
     {
-        auto& node = m_nodes[item.id];
-        if (!node.visual)
+        auto const& look = node.look;
+        if (look.blur > 0)
         {
-            node.visual = m_compositor.CreateSpriteVisual();
-            ++m_created;
+            return 2;
         }
-        if (item.parent == LOOM_NO_INDEX && m_top != item.id)
+        return look.box.clips && look.shadow ? 1 : 0;
+    }
+
+    double Renderer::PadOf(Node const& node) const
+    {
+        return node.form == 2 ? std::ceil(3 * node.look.blur) : 0;
+    }
+
+    ContainerVisual Renderer::Holder(Node const& node) const
+    {
+        return node.inner ? node.inner : node.sprite;
+    }
+
+    void Renderer::Make(LoomId id, Node& node)
+    {
+        node.sprite = m_compositor.CreateSpriteVisual();
+        ++m_visuals;
+        ++m_created;
+        if (node.form == 2)
+        {
+            auto layer = m_compositor.CreateLayerVisual();
+            node.inner = m_compositor.CreateContainerVisual();
+            layer.Children().InsertAtBottom(node.sprite);
+            layer.Children().InsertAtTop(node.inner);
+            node.visual = layer;
+            m_visuals += 2;
+            m_created += 2;
+        }
+        else
+        {
+            node.visual = node.sprite;
+            if (node.form == 1)
+            {
+                node.inner = m_compositor.CreateContainerVisual();
+                node.inner.RelativeSizeAdjustment({ 1, 1 });
+                node.sprite.Children().InsertAtTop(node.inner);
+                ++m_visuals;
+                ++m_created;
+            }
+        }
+        node.painted = false;
+        node.hosted = false;
+        node.placed.clear();
+        float nan = std::numeric_limits<float>::quiet_NaN();
+        node.written = { nan, nan, nan };
+        node.size = { nan, nan };
+        node.opacity = 1;
+        node.turned = false;
+        node.hides = false;
+        if (node.parent == 0)
         {
             auto old = m_nodes.find(m_top);
-            if (old != m_nodes.end())
+            if (old != m_nodes.end() && old->second.visual && m_top != id)
             {
                 m_root.Children().Remove(old->second.visual);
             }
             node.visual.BorderMode(CompositionBorderMode::Soft);
             m_root.Children().InsertAtTop(node.visual);
-            m_top = item.id;
+            m_top = id;
         }
-        return node;
     }
 
-    void Renderer::Place(LoomItem const& item, Node& node)
+    void Renderer::Unmake(Node& node)
     {
-        auto const& frame = item.frame;
-        node.visual.Offset({ float(frame.x), float(frame.y), 0.0f });
-        node.visual.Size({ float(frame.width), float(frame.height) });
-    }
-
-    void Renderer::Paint(LoomItem const& item, Node& node)
-    {
-        auto box = BoxOf(item);
-        if (!node.decorated && box.Plain())
+        Unpaint(node);
+        if (node.hosted)
         {
-            node.box = box;
-            if (box.background == node.fill)
+            Detach(node);
+        }
+        if (node.id == m_top)
+        {
+            m_root.Children().Remove(node.visual);
+            m_top = 0;
+        }
+        for (auto id : node.placed)
+        {
+            auto found = m_nodes.find(id);
+            if (found != m_nodes.end() && found->second.host == node.id)
             {
-                return;
+                found->second.hosted = false;
             }
-            Release(node.fill);
-            node.fill = box.background;
-            node.visual.Brush(node.fill ? Take(node.fill) : nullptr);
-            return;
         }
-        if (node.decorated && SameLook(box, node.box))
+        if (!node.placed.empty())
         {
-            return;
+            Holder(node).Children().RemoveAll();
         }
-        Decorate(node, box);
+        node.placed.clear();
+        m_visuals -= node.form == 2 ? 3 : node.form == 1 ? 2 : 1;
+        node.visual = nullptr;
+        node.sprite = nullptr;
+        node.inner = nullptr;
+        node.form = 0;
     }
 
-    void Renderer::Decorate(Node& node, Box const& box)
+    void Renderer::Erase(LoomId id)
     {
-        Undecorate(node);
-        node.box = box;
-        if (box.Plain())
+        auto top = m_nodes.find(id);
+        if (top == m_nodes.end())
         {
-            node.fill = box.background;
-            if (node.fill)
-            {
-                node.visual.Brush(Take(node.fill));
-            }
             return;
         }
-        node.decorated = true;
-        switch (m_way)
+        if (top->second.parent != 0)
         {
-        case BoxWay::Layers:
-            DecorateLayers(node, box);
-            break;
-        case BoxWay::Shape:
-            DecorateShape(node, box);
-            break;
-        case BoxWay::Surface:
-            DecorateSurface(node, box);
-            break;
+            auto parent = m_nodes.find(top->second.parent);
+            if (parent != m_nodes.end())
+            {
+                std::erase(parent->second.children, id);
+            }
+        }
+        std::vector<LoomId> stack{ id };
+        while (!stack.empty())
+        {
+            auto next = stack.back();
+            stack.pop_back();
+            auto found = m_nodes.find(next);
+            if (found == m_nodes.end())
+            {
+                continue;
+            }
+            for (auto child : found->second.children)
+            {
+                auto other = m_nodes.find(child);
+                if (other != m_nodes.end() && other->second.parent == next)
+                {
+                    stack.push_back(child);
+                }
+            }
+            if (found->second.needs)
+            {
+                Unmake(found->second);
+            }
+            m_nodes.erase(found);
+        }
+    }
+
+    LoomId Renderer::HostOf(Node const& node) const
+    {
+        for (auto parent = node.parent; parent != 0;)
+        {
+            auto found = m_nodes.find(parent);
+            if (found == m_nodes.end())
+            {
+                return 0;
+            }
+            if (found->second.needs)
+            {
+                return parent;
+            }
+            parent = found->second.parent;
+        }
+        return 0;
+    }
+
+    void Renderer::Collect(Node const& node)
+    {
+        for (auto child : node.children)
+        {
+            auto found = m_nodes.find(child);
+            if (found == m_nodes.end() || found->second.parent != node.id)
+            {
+                continue;
+            }
+            if (found->second.needs)
+            {
+                m_wanted.push_back(child);
+            }
+            else
+            {
+                Collect(found->second);
+            }
+        }
+    }
+
+    void Renderer::Detach(Node& node)
+    {
+        auto host = m_nodes.find(node.host);
+        if (host != m_nodes.end() && host->second.visual)
+        {
+            Holder(host->second).Children().Remove(node.visual);
+            std::erase(host->second.placed, node.id);
+        }
+        node.hosted = false;
+    }
+
+    Visual Renderer::Under(Node const& node) const
+    {
+        if (node.inner)
+        {
+            return nullptr;
+        }
+        return node.decorations.empty() ? nullptr : node.decorations.back();
+    }
+
+    void Renderer::Place(LoomId id)
+    {
+        auto found = m_nodes.find(id);
+        if (found == m_nodes.end() || !found->second.needs)
+        {
+            return;
+        }
+        auto& host = found->second;
+        m_wanted.clear();
+        Collect(host);
+        bool same = m_wanted == host.placed;
+        for (size_t i = 0; same && i < m_wanted.size(); ++i)
+        {
+            auto const& child = m_nodes.at(m_wanted[i]);
+            same = child.hosted && child.host == id;
+        }
+        if (same)
+        {
+            return;
+        }
+
+        auto children = Holder(host).Children();
+        ++m_stamp;
+        for (auto child : m_wanted)
+        {
+            m_nodes.at(child).stamp = m_stamp;
+        }
+        size_t kept = 0;
+        for (auto child : host.placed)
+        {
+            auto other = m_nodes.find(child);
+            if (other == m_nodes.end() || !other->second.hosted || other->second.host != id)
+            {
+                continue;
+            }
+            if (other->second.stamp != m_stamp)
+            {
+                children.Remove(other->second.visual);
+                other->second.hosted = false;
+                continue;
+            }
+            other->second.place = kept++;
+        }
+
+        m_places.clear();
+        for (auto child : m_wanted)
+        {
+            auto const& other = m_nodes.at(child);
+            m_places.push_back(other.hosted && other.host == id ? other.place : New);
+        }
+        m_tails.clear();
+        m_links.assign(m_places.size(), New);
+        for (size_t i = 0; i < m_places.size(); ++i)
+        {
+            if (m_places[i] == New)
+            {
+                continue;
+            }
+            size_t low = 0;
+            size_t high = m_tails.size();
+            while (low < high)
+            {
+                size_t middle = (low + high) / 2;
+                if (m_places[m_tails[middle]] < m_places[i])
+                {
+                    low = middle + 1;
+                }
+                else
+                {
+                    high = middle;
+                }
+            }
+            m_links[i] = low > 0 ? m_tails[low - 1] : New;
+            if (low == m_tails.size())
+            {
+                m_tails.push_back(i);
+            }
+            else
+            {
+                m_tails[low] = i;
+            }
+        }
+        m_kept.assign(m_places.size(), false);
+        for (size_t i = m_tails.empty() ? New : m_tails.back(); i != New; i = m_links[i])
+        {
+            m_kept[i] = true;
+        }
+
+        auto under = Under(host);
+        Visual previous{ nullptr };
+        for (size_t i = 0; i < m_wanted.size(); ++i)
+        {
+            auto& child = m_nodes.at(m_wanted[i]);
+            if (!m_kept[i])
+            {
+                if (child.hosted && child.host == id)
+                {
+                    children.Remove(child.visual);
+                }
+                else if (child.hosted)
+                {
+                    Detach(child);
+                }
+                if (previous)
+                {
+                    children.InsertAbove(child.visual, previous);
+                }
+                else if (under)
+                {
+                    children.InsertAbove(child.visual, under);
+                }
+                else
+                {
+                    children.InsertAtBottom(child.visual);
+                }
+                child.hosted = true;
+                child.host = id;
+                m_moved.push_back(child.id);
+            }
+            previous = child.visual;
+        }
+        host.placed.swap(m_wanted);
+    }
+
+    void Renderer::Offset(Node& node)
+    {
+        double x = node.frame.x + node.look.offset.x;
+        double y = node.frame.y + node.look.offset.y;
+        for (auto parent = node.parent; parent != 0;)
+        {
+            auto found = m_nodes.find(parent);
+            if (found == m_nodes.end() || found->second.needs)
+            {
+                break;
+            }
+            x += found->second.frame.x;
+            y += found->second.frame.y;
+            parent = found->second.parent;
+        }
+        double pad = PadOf(node);
+        float3 offset{ float(x - pad), float(y - pad), 0 };
+        if (offset != node.written)
+        {
+            node.visual.Offset(offset);
+            node.written = offset;
+        }
+    }
+
+    void Renderer::Moved(Node const& node)
+    {
+        for (auto child : node.children)
+        {
+            auto found = m_nodes.find(child);
+            if (found == m_nodes.end() || found->second.parent != node.id)
+            {
+                continue;
+            }
+            if (found->second.needs)
+            {
+                Offset(found->second);
+            }
+            else
+            {
+                Moved(found->second);
+            }
+        }
+    }
+
+    void Renderer::Write(Node& node)
+    {
+        auto const& look = node.look;
+        float width = float(node.frame.width);
+        float height = float(node.frame.height);
+        auto const* matrix = &look.Transform();
+        Matrix padded;
+        if (node.form == 2)
+        {
+            double pad = PadOf(node);
+            padded = Multiply(Multiply(Translation(-pad, -pad), *matrix), Translation(pad, pad));
+            matrix = &padded;
+            float3 inside{ float(pad), float(pad), 0 };
+            node.sprite.Offset(inside);
+            node.sprite.Size({ width, height });
+            node.inner.Offset(inside);
+            node.inner.Size({ width, height });
+            node.visual.Size({ float(width + 2 * pad), float(height + 2 * pad) });
+            node.written.x = std::numeric_limits<float>::quiet_NaN();
+        }
+        else if (node.size.x != width || node.size.y != height)
+        {
+            node.visual.Size({ width, height });
+            node.size = { width, height };
+        }
+        Offset(node);
+        float opacity = float(look.opacity);
+        if (opacity != node.opacity)
+        {
+            node.visual.Opacity(opacity);
+            node.opacity = opacity;
+        }
+        bool turned = look.turned || node.form == 2;
+        if (turned || node.turned)
+        {
+            node.visual.TransformMatrix(ToMatrix(*matrix));
+            node.turned = turned;
+        }
+        if (look.hides_back != node.hides)
+        {
+            node.visual.BackfaceVisibility(look.hides_back ? CompositionBackfaceVisibility::Hidden : CompositionBackfaceVisibility::Inherit);
+            node.hides = look.hides_back;
+        }
+    }
+
+    Renderer::Plan Renderer::PlanOf(Node const& node) const
+    {
+        auto const& look = node.look;
+        Plan plan;
+        plan.box = look.box;
+        auto const& box = plan.box;
+        bool shaped = box.Rounded() || box.Bordered();
+        if (!shaped)
+        {
+            if (box.background)
+            {
+                plan.base = 1;
+                plan.color = box.background;
+            }
+        }
+        else
+        {
+            plan.base = m_way == BoxWay::Surface ? 2 : 3;
+        }
+        plan.extra = look.extra;
+        if (look.gradient)
+        {
+            plan.fill = look.Fill().kind == LOOM_GRADIENT_CONIC ? 2 : 1;
+        }
+        bool covers = plan.fill != 0 || !look.Material().empty();
+        plan.shadow = look.shadow;
+        plan.masked = box.Rounded() && (covers || plan.shadow);
+        plan.split = plan.base == 2 && box.Bordered() && covers;
+        plan.blur = node.form == 2 ? look.blur : 0;
+        if (plan.base < 2 && !covers && !plan.masked && !box.clips)
+        {
+            plan.box.width = 0;
+            plan.box.height = 0;
+        }
+        return plan;
+    }
+
+    void Renderer::Paint(Node& node)
+    {
+        auto plan = PlanOf(node);
+        if (node.painted && plan == node.plan)
+        {
+            return;
+        }
+        Unpaint(node);
+        node.plan = std::move(plan);
+        node.painted = true;
+        auto const& p = node.plan;
+        auto const& box = p.box;
+
+        if (p.base == 1)
+        {
+            node.sprite.Brush(TakeColor(node, p.color));
+        }
+        else if (p.base == 2)
+        {
+            Box under = box;
+            if (p.split)
+            {
+                under.line = 0;
+                std::fill(std::begin(under.border), std::end(under.border), 0.0);
+            }
+            if (auto brush = TakeLook(node, under))
+            {
+                node.sprite.Brush(brush);
+            }
+        }
+        else if (p.base == 3)
+        {
+            if (m_way == BoxWay::Layers)
+            {
+                DecorateLayers(node, box);
+            }
+            else
+            {
+                DecorateShape(node, box);
+            }
+        }
+
+        if (!p.Material().empty() && m_materials)
+        {
+            if (auto brush = m_materials(p.Material()))
+            {
+                if (p.masked)
+                {
+                    auto masked = m_compositor.CreateMaskBrush();
+                    masked.Source(brush);
+                    masked.Mask(TakeShape(node, box));
+                    ++m_created;
+                    Name(node, masked, "material " + p.Material() + " masked");
+                    brush = masked;
+                }
+                else
+                {
+                    Name(node, brush, "material " + p.Material());
+                }
+                AddSprite(node, brush);
+            }
+        }
+        if (p.fill)
+        {
+            AddSprite(node, p.masked ? TakeMasked(node, p) : TakeFill(node, p));
+        }
+        if (p.split)
+        {
+            Box ring = box;
+            ring.background = 0;
+            AddSprite(node, TakeLook(node, ring));
+        }
+        if (p.shadow)
+        {
+            auto shadow = m_compositor.CreateDropShadow();
+            ++m_created;
+            auto const& cast = p.Cast();
+            auto color = cast.color;
+            shadow.Color(ToColor(color | 0xff000000u));
+            shadow.Opacity(float(cast.opacity * double(color >> 24) / 255.0));
+            shadow.BlurRadius(float(cast.radius * ShadowFactor));
+            shadow.Offset({ float(cast.x), float(cast.y), 0 });
+            std::string name;
+            if (p.masked)
+            {
+                auto mask = TakeShape(node, box);
+                shadow.Mask(mask);
+                name = " mask " + NameOf(mask);
+            }
+            char text[128];
+            std::snprintf(text, sizeof text, "shadow %08x %g %g %g,%g", color, cast.opacity, cast.radius, cast.x, cast.y);
+            Name(node, shadow, text + name);
+            node.sprite.Shadow(shadow);
         }
         if (box.clips)
         {
-            node.visual.Clip(m_compositor.CreateGeometricClip(OuterGeometry(box)));
+            auto clip = m_compositor.CreateGeometricClip(OuterGeometry(box));
             ++m_created;
+            Name(node, clip, "clip " + Describe(box));
+            (node.inner ? node.inner : node.visual).Clip(clip);
+        }
+        if (node.form == 2)
+        {
+            auto effect = BlurBrush(p.blur);
+            char text[64];
+            std::snprintf(text, sizeof text, "blur %g", p.blur);
+            Name(node, effect, text);
+            node.visual.as<LayerVisual>().Effect(effect);
         }
     }
 
-    void Renderer::Undecorate(Node& node)
+    void Renderer::Unpaint(Node& node)
     {
+        if (!node.painted)
+        {
+            return;
+        }
         if (!node.decorations.empty())
         {
-            auto children = node.visual.Children();
+            auto children = node.sprite.Children();
             for (auto const& decoration : node.decorations)
             {
                 children.Remove(decoration);
             }
+            m_visuals -= node.decorations.size();
             node.decorations.clear();
-            node.under = nullptr;
         }
-        if (node.decorated && node.box.clips)
+        node.sprite.Brush(nullptr);
+        node.sprite.Shadow(nullptr);
+        (node.inner ? node.inner : node.visual).Clip(nullptr);
+        if (node.form == 2)
         {
-            node.visual.Clip(nullptr);
+            node.visual.as<LayerVisual>().Effect(nullptr);
         }
-        if ((!node.decorated && node.fill) || node.look)
+        for (auto* identity : node.named)
         {
-            node.visual.Brush(nullptr);
+            m_names.erase(identity);
         }
-        node.decorated = false;
-        Release(node);
+        node.named.clear();
+        for (auto const& key : node.keys)
+        {
+            Release(key);
+        }
+        node.keys.clear();
+        for (auto color : node.colors)
+        {
+            ReleaseColor(color);
+        }
+        node.colors.clear();
+        node.painted = false;
     }
 
     void Renderer::AddDecoration(Node& node, Visual const& visual)
     {
-        auto children = node.visual.Children();
-        if (node.under)
-        {
-            children.InsertAbove(visual, node.under);
-        }
-        else
+        auto children = node.sprite.Children();
+        if (node.decorations.empty())
         {
             children.InsertAtBottom(visual);
         }
-        node.under = visual;
+        else
+        {
+            children.InsertAbove(visual, node.decorations.back());
+        }
         node.decorations.push_back(visual);
+        ++m_visuals;
+    }
+
+    SpriteVisual Renderer::AddSprite(Node& node, CompositionBrush const& brush)
+    {
+        if (!brush)
+        {
+            return nullptr;
+        }
+        auto sprite = m_compositor.CreateSpriteVisual();
+        ++m_created;
+        sprite.RelativeSizeAdjustment({ 1, 1 });
+        sprite.Brush(brush);
+        AddDecoration(node, sprite);
+        return sprite;
     }
 
     void Renderer::DecorateLayers(Node& node, Box const& box)
@@ -275,8 +1041,7 @@ namespace loom
         {
             auto sprite = m_compositor.CreateSpriteVisual();
             sprite.Size(SizeOf(box));
-            node.fill = box.background;
-            sprite.Brush(Take(node.fill));
+            sprite.Brush(TakeColor(node, box.background));
             ++m_created;
             if (box.Rounded())
             {
@@ -291,19 +1056,17 @@ namespace loom
             shapes.Size(SizeOf(box));
             auto shape = m_compositor.CreateSpriteShape();
             m_created += 2;
-            node.line = box.line;
             if (box.UniformBorder())
             {
                 shape.Geometry(InsetGeometry(box, box.border[0] / 2));
-                shape.StrokeBrush(Take(node.line));
+                shape.StrokeBrush(TakeColor(node, box.line));
                 shape.StrokeThickness(float(box.border[0]));
-            shape.StrokeMiterLimit(10);
                 shape.StrokeMiterLimit(10);
             }
             else
             {
                 shape.Geometry(PathGeometry(RingPath(m_factory, box)));
-                shape.FillBrush(Take(node.line));
+                shape.FillBrush(TakeColor(node, box.line));
             }
             shapes.Shapes().Append(shape);
             AddDecoration(node, shapes);
@@ -317,65 +1080,43 @@ namespace loom
         ++m_created;
         bool bordered = box.Bordered();
         bool together = bordered && box.UniformBorder() && ((box.line >> 24) == 255 || !box.background);
-        if (together)
-        {
+        auto add = [&](CompositionGeometry const& geometry) {
             auto shape = m_compositor.CreateSpriteShape();
             ++m_created;
-            shape.Geometry(InsetGeometry(box, box.border[0] / 2));
+            shape.Geometry(geometry);
+            shapes.Shapes().Append(shape);
+            return shape;
+        };
+        if (together)
+        {
+            auto shape = add(InsetGeometry(box, box.border[0] / 2));
             if (box.background)
             {
-                node.fill = box.background;
-                shape.FillBrush(Take(node.fill));
+                shape.FillBrush(TakeColor(node, box.background));
             }
-            node.line = box.line;
-            shape.StrokeBrush(Take(node.line));
+            shape.StrokeBrush(TakeColor(node, box.line));
             shape.StrokeThickness(float(box.border[0]));
             shape.StrokeMiterLimit(10);
-            shapes.Shapes().Append(shape);
         }
         else
         {
             if (box.background)
             {
-                auto shape = m_compositor.CreateSpriteShape();
-                ++m_created;
-                shape.Geometry(OuterGeometry(box));
-                node.fill = box.background;
-                shape.FillBrush(Take(node.fill));
-                shapes.Shapes().Append(shape);
+                add(OuterGeometry(box)).FillBrush(TakeColor(node, box.background));
             }
-            if (bordered)
+            if (bordered && box.UniformBorder())
             {
-                auto shape = m_compositor.CreateSpriteShape();
-                ++m_created;
-                node.line = box.line;
-                if (box.UniformBorder())
-                {
-                    shape.Geometry(InsetGeometry(box, box.border[0] / 2));
-                    shape.StrokeBrush(Take(node.line));
-                    shape.StrokeThickness(float(box.border[0]));
-            shape.StrokeMiterLimit(10);
+                auto shape = add(InsetGeometry(box, box.border[0] / 2));
+                shape.StrokeBrush(TakeColor(node, box.line));
+                shape.StrokeThickness(float(box.border[0]));
                 shape.StrokeMiterLimit(10);
-                }
-                else
-                {
-                    shape.Geometry(PathGeometry(RingPath(m_factory, box)));
-                    shape.FillBrush(Take(node.line));
-                }
-                shapes.Shapes().Append(shape);
+            }
+            else if (bordered)
+            {
+                add(PathGeometry(RingPath(m_factory, box))).FillBrush(TakeColor(node, box.line));
             }
         }
         AddDecoration(node, shapes);
-    }
-
-    void Renderer::DecorateSurface(Node& node, Box const& box)
-    {
-        if ((!box.background && !box.Bordered()) || std::lround(box.width * m_scale) <= 0 || std::lround(box.height * m_scale) <= 0)
-        {
-            return;
-        }
-        node.look = TakeLook(box);
-        node.visual.Brush(m_looks.at(node.look).brush);
     }
 
     CompositionGeometry Renderer::OuterGeometry(Box const& box)
@@ -421,19 +1162,50 @@ namespace loom
         return m_compositor.CreatePathGeometry(shape);
     }
 
-    size_t Renderer::TakeLook(Box const& box)
+    CompositionEffectBrush Renderer::BlurBrush(double blur)
     {
-        Box look = box;
-        look.clips = false;
+        auto found = m_blurs.find(blur);
+        if (found == m_blurs.end())
+        {
+            auto effect = winrt::make<BlurEffect>(float(blur * m_scale), CompositionEffectSourceParameter(L"source"));
+            found = m_blurs.emplace(blur, m_compositor.CreateEffectFactory(effect)).first;
+        }
+        ++m_created;
+        return found->second.CreateBrush();
+    }
+
+    void Renderer::Name(Node& node, winrt::Windows::Foundation::IInspectable const& object, std::string name)
+    {
+        auto identity = Identity(object);
+        m_names[identity] = std::move(name);
+        node.named.push_back(identity);
+    }
+
+    std::string Renderer::NameOf(winrt::Windows::Foundation::IInspectable const& object) const
+    {
+        if (!object)
+        {
+            return "none";
+        }
+        auto found = m_names.find(Identity(object));
+        return found == m_names.end() ? "?" : found->second;
+    }
+
+    Renderer::Cut Renderer::CutOf(Box const& box) const
+    {
+        Cut cut;
+        cut.look = box;
+        cut.look.clips = false;
+        auto& look = cut.look;
         for (int i = 0; i < 4; ++i)
         {
             look.corners[i] = Clamp(box, i);
         }
         auto pixels = [&](double a, double b, double c) { return uint32_t(std::ceil(std::max({ a, b, c }) * m_scale)) + 1; };
-        uint32_t left = pixels(look.corners[0], look.corners[3], look.border[0]);
-        uint32_t top = pixels(look.corners[0], look.corners[1], look.border[1]);
-        uint32_t right = pixels(look.corners[1], look.corners[2], look.border[2]);
-        uint32_t bottom = pixels(look.corners[3], look.corners[2], look.border[3]);
+        cut.left = pixels(look.corners[0], look.corners[3], look.border[0]);
+        cut.top = pixels(look.corners[0], look.corners[1], look.border[1]);
+        cut.right = pixels(look.corners[1], look.corners[2], look.border[2]);
+        cut.bottom = pixels(look.corners[3], look.corners[2], look.border[3]);
         uint32_t most = uint32_t(std::ceil(2 * *std::max_element(look.corners, look.corners + 4) * m_scale)) + 1;
         auto fit = [&](uint32_t& start, uint32_t& end, double side) {
             uint32_t whole = uint32_t(std::lround(side * m_scale));
@@ -445,52 +1217,208 @@ namespace loom
             }
             return std::max(start + end + 1, most);
         };
-        uint32_t width = fit(left, right, box.width);
-        uint32_t height = fit(top, bottom, box.height);
-        look.width = width / m_scale;
-        look.height = height / m_scale;
+        cut.width = fit(cut.left, cut.right, box.width);
+        cut.height = fit(cut.top, cut.bottom, box.height);
+        look.width = cut.width / m_scale;
+        look.height = cut.height / m_scale;
+        return cut;
+    }
 
-        for (auto& [id, shared] : m_looks)
+    CompositionColorBrush Renderer::TakeColor(Node& node, LoomColor color)
+    {
+        auto& shared = m_colors[color];
+        if (!shared.brush)
         {
-            if (SameLook(shared.box, look))
-            {
-                ++shared.users;
-                return id;
-            }
+            shared.brush = m_compositor.CreateColorBrush(ToColor(color));
+            shared.identity = Identity(shared.brush);
+            char text[32];
+            std::snprintf(text, sizeof text, "color %08x", color);
+            m_names[shared.identity] = text;
+            ++m_created;
         }
+        ++shared.users;
+        node.colors.push_back(color);
+        return shared.brush.as<CompositionColorBrush>();
+    }
 
-        size_t id = m_nextLook++;
-        auto& shared = m_looks[id];
-        shared.box = look;
-        shared.surface = m_graphics->composition.CreateDrawingSurface({ float(width), float(height) },
-            winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
-        DrawLook(shared, width, height);
-        auto source = m_compositor.CreateSurfaceBrush(shared.surface);
+    void Renderer::ReleaseColor(LoomColor color)
+    {
+        auto found = m_colors.find(color);
+        if (found != m_colors.end() && --found->second.users == 0)
+        {
+            m_names.erase(found->second.identity);
+            m_colors.erase(found);
+        }
+    }
+
+    Renderer::Shared* Renderer::Find(Node& node, std::string const& key)
+    {
+        auto found = m_shared.find(key);
+        if (found == m_shared.end())
+        {
+            return nullptr;
+        }
+        ++found->second.users;
+        node.keys.push_back(key);
+        return &found->second;
+    }
+
+    Renderer::Shared& Renderer::Keep(Node& node, std::string const& key, CompositionBrush const& brush, std::string name)
+    {
+        auto& shared = m_shared[key];
+        shared.brush = brush;
+        shared.identity = Identity(brush);
+        shared.users = 1;
+        m_names[shared.identity] = std::move(name);
+        node.keys.push_back(key);
+        return shared;
+    }
+
+    void Renderer::Release(std::string const& key)
+    {
+        auto found = m_shared.find(key);
+        if (found != m_shared.end() && --found->second.users == 0)
+        {
+            m_names.erase(found->second.identity);
+            if (found->second.surface)
+            {
+                --m_surfaces;
+            }
+            m_shared.erase(found);
+        }
+    }
+
+    CompositionBrush Renderer::TakeLook(Node& node, Box const& box)
+    {
+        if ((!box.background && !box.Bordered()) || std::lround(box.width * m_scale) <= 0 || std::lround(box.height * m_scale) <= 0)
+        {
+            return nullptr;
+        }
+        auto cut = CutOf(box);
+        std::string key = "L";
+        PutBox(key, cut.look);
+        if (auto* shared = Find(node, key))
+        {
+            return shared->brush;
+        }
+        auto surface = DrawSoftware(cut.width, cut.height,
+            [&](ID2D1RenderTarget* target, ID2D1SolidColorBrush* brush) { DrawBox(target, m_factory, brush, cut.look); });
+        auto source = m_compositor.CreateSurfaceBrush(surface);
         source.Stretch(CompositionStretch::Fill);
         source.BitmapInterpolationMode(CompositionBitmapInterpolationMode::NearestNeighbor);
-        shared.brush = m_compositor.CreateNineGridBrush();
-        shared.brush.Source(source);
-        shared.brush.SetInsets(float(left), float(top), float(right), float(bottom));
-        shared.brush.SetInsetScales(float(1 / m_scale));
-        m_created += 3;
-        shared.users = 1;
-        return id;
+        auto grid = m_compositor.CreateNineGridBrush();
+        grid.Source(source);
+        grid.SetInsets(float(cut.left), float(cut.top), float(cut.right), float(cut.bottom));
+        grid.SetInsetScales(float(1 / m_scale));
+        m_created += 2;
+        auto& shared = Keep(node, key, grid, "look " + Describe(cut.look));
+        shared.surface = surface;
+        ++m_surfaces;
+        return grid;
     }
 
-    void Renderer::ReleaseLook(size_t look)
+    CompositionBrush Renderer::TakeShape(Node& node, Box const& box)
     {
-        if (look == 0)
-        {
-            return;
-        }
-        auto found = m_looks.find(look);
-        if (found != m_looks.end() && --found->second.users == 0)
-        {
-            m_looks.erase(found);
-        }
+        Box shape;
+        shape.width = box.width;
+        shape.height = box.height;
+        std::copy(std::begin(box.corners), std::end(box.corners), shape.corners);
+        shape.background = 0xffffffffu;
+        return TakeLook(node, shape);
     }
 
-    void Renderer::DrawLook(Look& look, uint32_t width, uint32_t height)
+    CompositionBrush Renderer::TakeFill(Node& node, Plan const& plan)
+    {
+        auto const& gradient = plan.Fill();
+        double width = plan.box.width;
+        double height = plan.box.height;
+        std::string key = "G";
+        PutGradient(key, gradient);
+        Put(key, width);
+        Put(key, height);
+        if (auto* shared = Find(node, key))
+        {
+            return shared->brush;
+        }
+        auto name = Describe(gradient, width, height);
+        if (plan.fill == 2)
+        {
+            auto pw = std::lround(width * m_scale);
+            auto ph = std::lround(height * m_scale);
+            if (pw <= 0 || ph <= 0)
+            {
+                return nullptr;
+            }
+            std::vector<uint32_t> pixels(size_t(pw) * size_t(ph));
+            DrawConic(gradient, uint32_t(pw), uint32_t(ph), pixels.data());
+            auto surface = Upload(uint32_t(pw), uint32_t(ph), pixels.data(), uint32_t(pw) * 4);
+            auto brush = m_compositor.CreateSurfaceBrush(surface);
+            brush.Stretch(CompositionStretch::Fill);
+            brush.BitmapInterpolationMode(CompositionBitmapInterpolationMode::NearestNeighbor);
+            ++m_created;
+            auto& shared = Keep(node, key, brush, "conic " + name);
+            shared.surface = surface;
+            ++m_surfaces;
+            return brush;
+        }
+        CompositionGradientBrush brush{ nullptr };
+        if (gradient.kind == LOOM_GRADIENT_RADIAL)
+        {
+            auto radial = m_compositor.CreateRadialGradientBrush();
+            radial.MappingMode(CompositionMappingMode::Absolute);
+            radial.EllipseCenter({ float(gradient.start.x * width), float(gradient.start.y * height) });
+            radial.EllipseRadius({ float(std::abs(gradient.end.x - gradient.start.x) * width),
+                float(std::abs(gradient.end.y - gradient.start.y) * height) });
+            brush = radial;
+        }
+        else
+        {
+            auto linear = m_compositor.CreateLinearGradientBrush();
+            linear.MappingMode(CompositionMappingMode::Absolute);
+            linear.StartPoint({ float(gradient.start.x * width), float(gradient.start.y * height) });
+            linear.EndPoint({ float(gradient.end.x * width), float(gradient.end.y * height) });
+            brush = linear;
+        }
+        auto stops = brush.ColorStops();
+        for (auto const& stop : gradient.stops)
+        {
+            stops.Append(m_compositor.CreateColorGradientStop(float(stop.at), ToColor(stop.color)));
+            ++m_created;
+        }
+        ++m_created;
+        Keep(node, key, brush, "gradient " + name);
+        return brush;
+    }
+
+    CompositionBrush Renderer::TakeMasked(Node& node, Plan const& plan)
+    {
+        auto fill = TakeFill(node, plan);
+        if (!fill)
+        {
+            return nullptr;
+        }
+        auto shape = TakeShape(node, plan.box);
+        if (!shape)
+        {
+            return fill;
+        }
+        std::string key = "M";
+        key += node.keys[node.keys.size() - 2];
+        key += node.keys.back();
+        if (auto* shared = Find(node, key))
+        {
+            return shared->brush;
+        }
+        auto masked = m_compositor.CreateMaskBrush();
+        masked.Source(fill);
+        masked.Mask(shape);
+        ++m_created;
+        Keep(node, key, masked, "masked " + NameOf(fill) + " by " + NameOf(shape));
+        return masked;
+    }
+
+    CompositionDrawingSurface Renderer::DrawSoftware(
+        uint32_t width, uint32_t height, std::function<void(ID2D1RenderTarget*, ID2D1SolidColorBrush*)> const& draw)
     {
         winrt::com_ptr<IWICBitmap> pixels;
         winrt::check_hresult(
@@ -504,7 +1432,7 @@ namespace loom
         software->BeginDraw();
         software->Clear(D2D1::ColorF(0, 0.0f));
         software->SetTransform(D2D1::Matrix3x2F::Scale(float(m_scale), float(m_scale)));
-        DrawBox(software.get(), m_factory, brush.get(), look.box);
+        draw(software.get(), brush.get());
         winrt::check_hresult(software->EndDraw());
 
         WICRect all{ 0, 0, int(width), int(height) };
@@ -515,14 +1443,21 @@ namespace loom
         BYTE* data = nullptr;
         winrt::check_hresult(lock->GetStride(&stride));
         winrt::check_hresult(lock->GetDataPointer(&size, &data));
+        return Upload(width, height, data, stride);
+    }
 
-        auto interop = look.surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
+    CompositionDrawingSurface Renderer::Upload(uint32_t width, uint32_t height, void const* pixels, uint32_t stride)
+    {
+        auto surface = m_graphics->composition.CreateDrawingSurface({ float(width), float(height) },
+            winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
+        ++m_created;
+        auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
         winrt::check_hresult(interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset));
         winrt::com_ptr<ID2D1Bitmap> bitmap;
         auto format = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        HRESULT made = context->CreateBitmap(D2D1::SizeU(width, height), data, stride, format, bitmap.put());
+        HRESULT made = context->CreateBitmap(D2D1::SizeU(width, height), pixels, stride, format, bitmap.put());
         if (SUCCEEDED(made))
         {
             auto area = D2D1::RectF(float(offset.x), float(offset.y), float(offset.x + int(width)), float(offset.y + int(height)));
@@ -533,6 +1468,101 @@ namespace loom
         }
         winrt::check_hresult(interop->EndDraw());
         winrt::check_hresult(made);
+        return surface;
+    }
+
+    std::string Renderer::Dump() const
+    {
+        std::unordered_map<void*, LoomId> owners;
+        for (auto const& [id, node] : m_nodes)
+        {
+            if (node.visual)
+            {
+                owners[Identity(node.visual)] = id;
+            }
+        }
+        std::string out;
+        for (auto const& visual : m_root.Children())
+        {
+            Dump(visual, 0, owners, out);
+        }
+        return out;
+    }
+
+    void Renderer::Dump(Visual const& visual, int depth, std::unordered_map<void*, LoomId> const& owners, std::string& out) const
+    {
+        std::string line(size_t(depth) * 2, ' ');
+        auto layer = visual.try_as<LayerVisual>();
+        auto sprite = visual.try_as<SpriteVisual>();
+        auto shape = visual.try_as<ShapeVisual>();
+        line += layer ? "layer" : sprite ? "sprite" : shape ? "shape" : "container";
+        auto owner = owners.find(Identity(visual));
+        if (owner != owners.end())
+        {
+            line += " #" + std::to_string(owner->second);
+        }
+        char text[512];
+        auto offset = visual.Offset();
+        auto size = visual.Size();
+        auto relative = visual.RelativeSizeAdjustment();
+        std::snprintf(text, sizeof text, " at %g,%g size %g,%g", offset.x, offset.y, size.x, size.y);
+        line += text;
+        if (relative.x != 0 || relative.y != 0)
+        {
+            std::snprintf(text, sizeof text, " relative %g,%g", relative.x, relative.y);
+            line += text;
+        }
+        if (visual.Opacity() != 1)
+        {
+            std::snprintf(text, sizeof text, " opacity %g", visual.Opacity());
+            line += text;
+        }
+        auto m = visual.TransformMatrix();
+        if (m != float4x4::identity())
+        {
+            std::snprintf(text, sizeof text, " matrix %g %g %g %g %g %g %g %g %g %g %g %g %g %g %g %g", m.m11, m.m12, m.m13, m.m14, m.m21,
+                m.m22, m.m23, m.m24, m.m31, m.m32, m.m33, m.m34, m.m41, m.m42, m.m43, m.m44);
+            line += text;
+        }
+        if (visual.BackfaceVisibility() != CompositionBackfaceVisibility::Inherit)
+        {
+            line += " hides back";
+        }
+        if (visual.BorderMode() != CompositionBorderMode::Inherit)
+        {
+            line += " soft";
+        }
+        if (auto clip = visual.Clip())
+        {
+            line += " clip=" + NameOf(clip);
+        }
+        if (sprite)
+        {
+            if (auto brush = sprite.Brush())
+            {
+                line += " brush=" + NameOf(brush);
+            }
+            if (auto shadow = sprite.Shadow())
+            {
+                line += " shadow=" + NameOf(shadow);
+            }
+        }
+        if (layer)
+        {
+            if (auto effect = layer.Effect())
+            {
+                line += " effect=" + NameOf(effect);
+            }
+        }
+        line += '\n';
+        out += line;
+        if (auto container = visual.try_as<ContainerVisual>())
+        {
+            for (auto const& child : container.Children())
+            {
+                Dump(child, depth + 1, owners, out);
+            }
+        }
     }
 
     std::shared_ptr<Graphics> Graphics::Create(Compositor const& compositor)
@@ -554,218 +1584,5 @@ namespace loom
             reinterpret_cast<winrt::UICompositionInterop::ICompositionGraphicsDevice**>(winrt::put_abi(graphics->composition))));
 #endif
         return graphics;
-    }
-
-    void Renderer::Order(LoomUpdate const& update, uint32_t index, Node& node)
-    {
-        auto const* items = update.items;
-        auto const id = items[index].id;
-        m_wanted.clear();
-        for (uint32_t j = index + 1; j < items[index].end; j = items[j].end)
-        {
-            m_wanted.push_back(items[j].id);
-        }
-        if (m_wanted == node.children)
-        {
-            return;
-        }
-
-        auto children = node.visual.Children();
-        ++m_stamp;
-        for (auto child : m_wanted)
-        {
-            auto found = m_nodes.find(child);
-            if (found != m_nodes.end())
-            {
-                found->second.stamp = m_stamp;
-            }
-        }
-
-        size_t kept = 0;
-        for (auto child : node.children)
-        {
-            auto& other = m_nodes.at(child);
-            if (other.parent != id)
-            {
-                continue;
-            }
-            if (other.stamp != m_stamp)
-            {
-                children.Remove(other.visual);
-                other.parent = 0;
-                continue;
-            }
-            other.place = kept++;
-        }
-
-        m_places.clear();
-        for (auto child : m_wanted)
-        {
-            auto found = m_nodes.find(child);
-            m_places.push_back(found != m_nodes.end() && found->second.parent == id ? found->second.place : New);
-        }
-
-        m_tails.clear();
-        m_links.assign(m_places.size(), New);
-        for (size_t i = 0; i < m_places.size(); ++i)
-        {
-            if (m_places[i] == New)
-            {
-                continue;
-            }
-            size_t low = 0;
-            size_t high = m_tails.size();
-            while (low < high)
-            {
-                size_t middle = (low + high) / 2;
-                if (m_places[m_tails[middle]] < m_places[i])
-                {
-                    low = middle + 1;
-                }
-                else
-                {
-                    high = middle;
-                }
-            }
-            m_links[i] = low > 0 ? m_tails[low - 1] : New;
-            if (low == m_tails.size())
-            {
-                m_tails.push_back(i);
-            }
-            else
-            {
-                m_tails[low] = i;
-            }
-        }
-        m_kept.assign(m_places.size(), false);
-        for (size_t i = m_tails.empty() ? New : m_tails.back(); i != New; i = m_links[i])
-        {
-            m_kept[i] = true;
-        }
-
-        Visual previous{ nullptr };
-        for (size_t i = 0; i < m_wanted.size(); ++i)
-        {
-            auto found = m_nodes.find(m_wanted[i]);
-            if (found == m_nodes.end())
-            {
-                continue;
-            }
-            auto& child = found->second;
-            if (!m_kept[i])
-            {
-                if (child.parent == id)
-                {
-                    children.Remove(child.visual);
-                }
-                else if (child.parent != 0)
-                {
-                    Detach(m_wanted[i], child);
-                }
-                if (previous)
-                {
-                    children.InsertAbove(child.visual, previous);
-                }
-                else if (node.under)
-                {
-                    children.InsertAbove(child.visual, node.under);
-                }
-                else
-                {
-                    children.InsertAtBottom(child.visual);
-                }
-                child.parent = id;
-            }
-            previous = child.visual;
-        }
-        node.children.swap(m_wanted);
-    }
-
-    void Renderer::Detach(LoomId id, Node& node)
-    {
-        auto parent = m_nodes.find(node.parent);
-        if (parent != m_nodes.end())
-        {
-            parent->second.visual.Children().Remove(node.visual);
-            auto& siblings = parent->second.children;
-            std::erase(siblings, id);
-        }
-        node.parent = 0;
-    }
-
-    void Renderer::Erase(LoomId id)
-    {
-        auto found = m_nodes.find(id);
-        if (found == m_nodes.end())
-        {
-            return;
-        }
-        if (found->second.parent != 0)
-        {
-            Detach(id, found->second);
-        }
-        else if (id == m_top)
-        {
-            m_root.Children().Remove(found->second.visual);
-            m_top = 0;
-        }
-
-        m_wanted.clear();
-        m_wanted.push_back(id);
-        while (!m_wanted.empty())
-        {
-            auto next = m_wanted.back();
-            m_wanted.pop_back();
-            auto node = m_nodes.find(next);
-            if (node == m_nodes.end())
-            {
-                continue;
-            }
-            for (auto child : node->second.children)
-            {
-                auto other = m_nodes.find(child);
-                if (other != m_nodes.end() && other->second.parent == next)
-                {
-                    m_wanted.push_back(child);
-                }
-            }
-            Release(node->second);
-            m_nodes.erase(node);
-        }
-    }
-
-    void Renderer::Release(Node& node)
-    {
-        Release(node.fill);
-        Release(node.line);
-        ReleaseLook(node.look);
-        node.fill = 0;
-        node.line = 0;
-        node.look = 0;
-    }
-
-    CompositionColorBrush Renderer::Take(LoomColor color)
-    {
-        auto& shared = m_brushes[color];
-        if (!shared.brush)
-        {
-            shared.brush = m_compositor.CreateColorBrush(ToColor(color));
-            ++m_created;
-        }
-        ++shared.users;
-        return shared.brush;
-    }
-
-    void Renderer::Release(LoomColor color)
-    {
-        if (color == 0)
-        {
-            return;
-        }
-        auto found = m_brushes.find(color);
-        if (found != m_brushes.end() && --found->second.users == 0)
-        {
-            m_brushes.erase(found);
-        }
     }
 }

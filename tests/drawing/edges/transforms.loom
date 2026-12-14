@@ -1,0 +1,19 @@
+title "Transforms"
+
+VStack(spacing: 14) {
+    HStack(spacing: 14) {
+        Rect().frame(width: 30, height: 20).fill("#e53935").rotation(20)
+        Rect().frame(width: 30, height: 20).fill("#43a047").scale(1.3)
+        Rect().frame(width: 30, height: 20).fill("#1e88e5").scale(x: 0.6, y: 1.2).rotation(-30)
+        Rect().frame(width: 30, height: 20).fill("#8e24aa").transform([1, 0, 0.4, 1, 0, 0])
+        Rect().frame(width: 30, height: 20).fill("#fdd835").offset(x: 4, y: -3).cornerRadius(6)
+    }
+    HStack(spacing: 14) {
+        VStack(spacing: 2) {
+            Rect().frame(width: 24, height: 10).fill("#e53935")
+            Rect().frame(width: 24, height: 10).fill("#1e88e5").rotation(15)
+        }.padding(4).background("#eeeeee").rotation(-10)
+        Rect().frame(width: 30, height: 20).fill("#43a047").cornerRadius(10).scale(0.8).anchor([0, 0])
+        Rect().frame(width: 30, height: 20).fill("#6d4c41").border("#000000", width: 2).cornerRadius(5).rotation(45)
+    }
+}.padding(16)

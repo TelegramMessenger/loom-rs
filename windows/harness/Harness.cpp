@@ -6,7 +6,9 @@
 
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <memory>
+#include <vector>
 
 using namespace winrt::Windows::UI::Composition;
 
@@ -155,6 +157,10 @@ struct LoomWindowsSession
     uint32_t height = 0;
     double scale = 1;
     double applied = 0;
+    std::vector<LoomItem> items;
+    std::deque<LoomStyle> styles;
+    LoomChange change{};
+    LoomUpdate patched{};
 
     ~LoomWindowsSession()
     {
@@ -358,6 +364,104 @@ size_t loom_windows_surface_count(LoomWindowsSession* session)
 size_t loom_windows_created_count(LoomWindowsSession* session)
 {
     return session->renderer->CreatedCount();
+}
+
+bool loom_windows_check(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            auto scratch = session->compositor.CreateContainerVisual();
+            Renderer fresh(session->compositor, scratch, session->scale, way, session->graphics);
+            auto const& update = *session->update;
+            std::vector<LoomChange> changes(update.item_count);
+            for (size_t i = 0; i < changes.size(); ++i)
+            {
+                changes[i] = { uint32_t(i), LOOM_CHANGE_ADDED | LOOM_CHANGE_CHILDREN };
+            }
+            LoomUpdate full = update;
+            full.changes = changes.data();
+            full.change_count = changes.size();
+            full.removed = nullptr;
+            full.removed_count = 0;
+            fresh.Apply(full);
+            auto mine = session->renderer->Dump();
+            auto theirs = fresh.Dump();
+            if (mine == theirs)
+            {
+                return true;
+            }
+            size_t start = 0;
+            size_t line = 1;
+            while (start < mine.size() && start < theirs.size())
+            {
+                auto a = mine.find('\n', start);
+                auto b = theirs.find('\n', start);
+                if (a != b || mine.compare(start, a - start, theirs, start, b - start) != 0)
+                {
+                    break;
+                }
+                start = a + 1;
+                ++line;
+            }
+            auto take = [&](std::string const& text) {
+                auto end = text.find('\n', start);
+                return start < text.size() ? text.substr(start, end == std::string::npos ? std::string::npos : end - start) : std::string("(end)");
+            };
+            Fail("line " + std::to_string(line) + " differs from a fresh renderer's:\n  " + take(mine) + "\n  " + take(theirs) +
+                "\nwhole tree:\n" + mine + "fresh tree:\n" + theirs);
+            return false;
+        },
+        false);
+}
+
+size_t loom_windows_item_count(LoomWindowsSession* session)
+{
+    return session->update ? session->update->item_count : 0;
+}
+
+bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, LoomWindowsRestyle const* restyle)
+{
+    return Guard(
+        [&] {
+            auto const& update = *session->update;
+            if (index >= update.item_count)
+            {
+                Fail("no item at that index");
+                return false;
+            }
+            std::vector<LoomItem> items(update.items, update.items + update.item_count);
+            LoomStyle style{};
+            if (items[index].style)
+            {
+                style = *items[index].style;
+            }
+            else
+            {
+                style.opacity = 1;
+                style.fade = 1;
+                style.anchor = { 0.5, 0.5 };
+                style.scale = { 1, 1 };
+                style.grow = { 1, 1 };
+            }
+            style.tilt = { restyle->tilt_x, restyle->tilt_y };
+            style.perspective = restyle->perspective;
+            style.blur = restyle->blur;
+            style.hides_back = restyle->hides_back;
+            session->styles.push_back(style);
+            items[index].style = &session->styles.back();
+            session->items.swap(items);
+            session->change = { index, LOOM_CHANGE_STYLE };
+            session->patched = update;
+            session->patched.items = session->items.data();
+            session->patched.changes = &session->change;
+            session->patched.change_count = 1;
+            session->patched.removed = nullptr;
+            session->patched.removed_count = 0;
+            session->update = &session->patched;
+            session->renderer->Apply(session->patched);
+            return true;
+        },
+        false);
 }
 
 double loom_windows_apply_seconds(LoomWindowsSession* session)

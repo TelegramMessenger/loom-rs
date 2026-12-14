@@ -1,0 +1,10 @@
+title "Shadows"
+
+HStack(spacing: 24) {
+    Rect().frame(width: 40, height: 30).fill("#ffffff").shadow(6)
+    Rect().frame(width: 40, height: 30).fill("#ffffff").cornerRadius(10).shadow(color: "#1e88e5", radius: 8, x: 3, y: 4, opacity: 0.6)
+    VStack {
+        Rect().frame(width: 36, height: 14).fill("#e53935")
+        Rect().frame(width: 36, height: 14).fill("#43a047")
+    }.cornerRadius(8).clip().shadow(5)
+}.padding(24)

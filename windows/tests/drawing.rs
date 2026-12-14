@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Picture, Session, compare};
+use loom_windows::{Difference, Picture, Restyle, Session, compare, compare_near};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
@@ -16,8 +16,8 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-fn pages() -> Vec<PathBuf> {
-    let mut pages: Vec<PathBuf> = fs::read_dir(root().join("tests/drawing/pages"))
+fn pages(folder: &str) -> Vec<PathBuf> {
+    let mut pages: Vec<PathBuf> = fs::read_dir(root().join("tests/drawing").join(folder))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|e| e == "loom"))
@@ -40,7 +40,15 @@ fn integer(value: i64) -> LoomValue {
     LoomValue { kind: LOOM_VALUE_INT, as_: LoomValueAs { integer: value } }
 }
 
+type Compare = fn(&Picture, &Picture, u8) -> Option<Difference>;
+
+const ROTATED_GRADIENT_TOLERANCE: u8 = 4;
+
 fn check(session: &mut Session, name: &str, failures: &mut Vec<String>) {
+    check_with(session, name, compare, TOLERANCE, failures);
+}
+
+fn check_with(session: &mut Session, name: &str, compare: Compare, tolerance: u8, failures: &mut Vec<String>) {
     let drawn = session.capture().unwrap_or_else(|e| panic!("{name}: the capture failed: {e}"));
     let reference = session.reference().unwrap_or_else(|e| panic!("{name}: the reference failed: {e}"));
     let save = |picture: &Picture, kind: &str| {
@@ -52,7 +60,7 @@ fn check(session: &mut Session, name: &str, failures: &mut Vec<String>) {
         save(&drawn, "drawn");
         save(&reference, "reference");
     }
-    if let Some(difference) = compare(&drawn, &reference, TOLERANCE) {
+    if let Some(difference) = compare(&drawn, &reference, tolerance) {
         let drawn = save(&drawn, "drawn");
         save(&reference, "reference");
         failures.push(format!(
@@ -64,16 +72,91 @@ fn check(session: &mut Session, name: &str, failures: &mut Vec<String>) {
     }
 }
 
-#[test]
-fn pictures_match_the_reference() {
+fn draw_pages(folder: &str, compare: Compare) {
     let mut failures = Vec::new();
-    for page in pages() {
+    for page in pages(folder) {
         let source = fs::read_to_string(&page).unwrap();
         let stem = page.file_stem().unwrap().to_string_lossy().into_owned();
         for scale in SCALES {
             let name = format!("{stem}@{scale}");
             let mut session = Session::open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
-            check(&mut session, &name, &mut failures);
+            check_with(&mut session, &name, compare, TOLERANCE, &mut failures);
+            session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn pictures_match_the_reference() {
+    draw_pages("pages", compare);
+}
+
+#[test]
+fn edges_the_compositor_draws_match_the_reference_within_a_pixel() {
+    draw_pages("edges", compare_near);
+}
+
+#[test]
+fn turned_and_blurred_items_match_the_reference() {
+    let source = fs::read_to_string(root().join("tests/drawing/edges/turned.loom")).unwrap();
+    let turns: [(u32, Restyle); 4] = [
+        (1, Restyle { tilt_y: 40.0, perspective: 200.0, ..Restyle::default() }),
+        (2, Restyle { tilt_x: 30.0, perspective: 150.0, ..Restyle::default() }),
+        (3, Restyle { blur: 3.0, ..Restyle::default() }),
+        (6, Restyle { tilt_y: 120.0, perspective: 300.0, hides_back: true, ..Restyle::default() }),
+    ];
+    let mut failures = Vec::new();
+    for scale in SCALES {
+        let mut session = Session::open(&source, WIDTH, HEIGHT, scale).unwrap();
+        assert_eq!(session.item_count(), 7);
+        for (index, restyle) in &turns {
+            session.restyle(*index, restyle).unwrap();
+            session.check_against_fresh().unwrap_or_else(|e| panic!("turned@{scale}: {e}"));
+        }
+        check_with(&mut session, &format!("turned@{scale}"), compare_near, TOLERANCE, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+#[test]
+fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
+    let source = fs::read_to_string(root().join("tests/drawing/fuzz/fuzz.loom")).unwrap();
+    let mut random = Random(0x9e37_79b9_7f4a_7c15);
+    let mut failures = Vec::new();
+    for scale in [1.0, 1.5] {
+        let mut session = Session::open(&source, WIDTH, HEIGHT, scale).unwrap();
+        for step in 0..300 {
+            let (name, value) = match random.below(5) {
+                0 => ("a", boolean(random.below(2) == 1)),
+                1 => ("b", boolean(random.below(2) == 1)),
+                2 => ("c", boolean(random.below(2) == 1)),
+                3 => ("n", integer(random.below(6) as i64)),
+                _ => ("k", integer(random.below(4) as i64)),
+            };
+            session.set(name, &value).unwrap();
+            session.update(NOW + step as f64 + 1.0).unwrap();
+            session.check_against_fresh().unwrap_or_else(|e| panic!("fuzz@{scale}, step {step}, {name}: {e}"));
+            if step % 60 == 59 {
+                check_with(
+                    &mut session,
+                    &format!("fuzz@{scale}.{step}"),
+                    compare_near,
+                    ROTATED_GRADIENT_TOLERANCE,
+                    &mut failures,
+                );
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -113,4 +196,13 @@ fn a_closed_view_frees_its_visuals_and_brushes() {
     session.update(NOW + 1.0).unwrap();
     assert!(session.visual_count() < visuals);
     assert!(session.brush_count() < brushes);
+}
+
+#[test]
+fn groups_that_draw_nothing_get_no_visual() {
+    let source = fs::read_to_string(root().join("tests/drawing/pages/rectangles.loom")).unwrap();
+    let session = Session::open(&source, WIDTH, HEIGHT, 1.0).unwrap();
+    let items = session.item_count();
+    let visuals = session.visual_count();
+    assert!(visuals + 3 <= items, "{visuals} visuals for {items} items");
 }

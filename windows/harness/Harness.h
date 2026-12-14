@@ -13,6 +13,13 @@ typedef struct LoomWindowsPicture {
     uint32_t* pixels;
 } LoomWindowsPicture;
 
+typedef struct LoomWindowsRestyle {
+    double tilt_x, tilt_y;
+    double perspective;
+    double blur;
+    bool hides_back;
+} LoomWindowsRestyle;
+
 LoomString loom_windows_error(void);
 
 LoomWindowsSession* loom_windows_open(LoomString source, double width, double height, double scale);
@@ -29,6 +36,9 @@ size_t loom_windows_brush_count(LoomWindowsSession* session);
 size_t loom_windows_surface_count(LoomWindowsSession* session);
 size_t loom_windows_created_count(LoomWindowsSession* session);
 double loom_windows_apply_seconds(LoomWindowsSession* session);
+bool loom_windows_check(LoomWindowsSession* session);
+size_t loom_windows_item_count(LoomWindowsSession* session);
+bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, const LoomWindowsRestyle* restyle);
 void loom_windows_box_way(uint32_t way);
 size_t loom_windows_dwm_private_bytes(void);
 

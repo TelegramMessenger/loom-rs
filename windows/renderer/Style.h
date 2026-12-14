@@ -1,0 +1,79 @@
+#pragma once
+
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "Box.h"
+#include "loom.h"
+
+namespace loom
+{
+    using Matrix = std::array<double, 16>;
+
+    struct Gradient
+    {
+        LoomGradientKind kind = LOOM_GRADIENT_LINEAR;
+        LoomPoint start{};
+        LoomPoint end{};
+        std::vector<LoomStop> stops;
+
+        bool operator==(Gradient const& other) const;
+    };
+
+    struct Shadow
+    {
+        LoomColor color = 0;
+        double opacity = 0;
+        double radius = 0;
+        double x = 0;
+        double y = 0;
+
+        bool operator==(Shadow const& other) const = default;
+    };
+
+    struct Extra
+    {
+        Matrix matrix{};
+        Gradient fill;
+        std::string material;
+        Shadow cast;
+    };
+
+    struct Rare
+    {
+        std::shared_ptr<Extra const> extra;
+
+        Matrix const& Transform() const;
+        Gradient const& Fill() const;
+        std::string const& Material() const;
+        Shadow const& Cast() const;
+    };
+
+    struct Look : Rare
+    {
+        Box box;
+        double opacity = 1;
+        LoomPoint offset{};
+        double blur = 0;
+        bool gradient = false;
+        bool shadow = false;
+        bool turned = false;
+        bool moved = false;
+        bool hides_back = false;
+    };
+
+    Look LookOf(LoomItem const& item);
+    bool NeedsVisual(LoomItem const& item, Look const& look);
+
+    Matrix Identity();
+    Matrix Translation(double x, double y);
+    Matrix Multiply(Matrix const& a, Matrix const& b);
+    bool IsIdentity(Matrix const& m);
+    bool IsAffine(Matrix const& m);
+    bool FacesFront(Matrix const& m, double width, double height);
+
+    void DrawConic(Gradient const& gradient, uint32_t width, uint32_t height, uint32_t* pixels);
+    uint32_t Premultiplied(LoomColor color);
+}

@@ -11,6 +11,16 @@ struct LoomWindowsSession {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Restyle {
+    pub tilt_x: f64,
+    pub tilt_y: f64,
+    pub perspective: f64,
+    pub blur: f64,
+    pub hides_back: bool,
+}
+
+#[repr(C)]
 struct RawPicture {
     width: u32,
     height: u32,
@@ -32,6 +42,9 @@ unsafe extern "C" {
     fn loom_windows_surface_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_created_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_apply_seconds(session: *mut LoomWindowsSession) -> f64;
+    fn loom_windows_check(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_item_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
     fn loom_windows_box_way(way: u32);
     fn loom_windows_dwm_private_bytes() -> usize;
     fn loom_windows_picture_free(picture: *mut RawPicture);
@@ -144,6 +157,18 @@ impl Session {
         unsafe { loom_windows_created_count(self.raw.as_ptr()) }
     }
 
+    pub fn check_against_fresh(&mut self) -> Result<(), String> {
+        check(unsafe { loom_windows_check(self.raw.as_ptr()) })
+    }
+
+    pub fn item_count(&self) -> usize {
+        unsafe { loom_windows_item_count(self.raw.as_ptr()) }
+    }
+
+    pub fn restyle(&mut self, index: u32, restyle: &Restyle) -> Result<(), String> {
+        check(unsafe { loom_windows_restyle(self.raw.as_ptr(), index, restyle) })
+    }
+
     pub fn apply_seconds(&self) -> f64 {
         unsafe { loom_windows_apply_seconds(self.raw.as_ptr()) }
     }
@@ -186,6 +211,38 @@ pub fn compare(a: &Picture, b: &Picture, tolerance: u8) -> Option<Difference> {
         largest = largest.max(most);
         if most > tolerance {
             pixels += 1;
+        }
+    }
+    (pixels > 0).then_some(Difference { largest, pixels })
+}
+
+pub fn compare_near(a: &Picture, b: &Picture, tolerance: u8) -> Option<Difference> {
+    if a.width() != b.width() || a.height() != b.height() {
+        return compare(a, b, tolerance);
+    }
+    let (width, height) = (a.width() as usize, a.height() as usize);
+    let (drawn, reference) = (a.pixels(), b.pixels());
+    let mut largest = 0;
+    let mut pixels = 0;
+    for y in 0..height {
+        for x in 0..width {
+            let mine = drawn[y * width + x].to_le_bytes();
+            let mut most = 0;
+            for (channel, value) in mine.into_iter().enumerate() {
+                let (mut low, mut high) = (u8::MAX, u8::MIN);
+                for ny in y.saturating_sub(1)..(y + 2).min(height) {
+                    for nx in x.saturating_sub(1)..(x + 2).min(width) {
+                        let value = reference[ny * width + nx].to_le_bytes()[channel];
+                        low = low.min(value);
+                        high = high.max(value);
+                    }
+                }
+                most = most.max(low.saturating_sub(value)).max(value.saturating_sub(high));
+            }
+            largest = largest.max(most);
+            if most > tolerance {
+                pixels += 1;
+            }
         }
     }
     (pixels > 0).then_some(Difference { largest, pixels })

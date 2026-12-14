@@ -10,11 +10,14 @@
 #include <winrt/Windows.UI.h>
 
 #include "Box.h"
+#include "Style.h"
 #include "UIFlavor.h"
 #include "loom.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -37,11 +40,13 @@ namespace loom
         static std::shared_ptr<Graphics> Create(winrt::UIComposition::Compositor const& compositor);
     };
 
+    using Materials = std::function<winrt::UIComposition::CompositionBrush(std::string const& name)>;
+
     class Renderer
     {
     public:
         Renderer(winrt::UIComposition::Compositor const& compositor, winrt::UIComposition::ContainerVisual const& root, double scale,
-            BoxWay way, std::shared_ptr<Graphics> graphics);
+            BoxWay way, std::shared_ptr<Graphics> graphics, Materials materials = {});
         ~Renderer();
 
         Renderer(Renderer const&) = delete;
@@ -49,66 +54,122 @@ namespace loom
 
         void Apply(LoomUpdate const& update);
         void Clear();
+        std::string Dump() const;
 
+        size_t NodeCount() const;
         size_t VisualCount() const;
         size_t BrushCount() const;
         size_t SurfaceCount() const;
         size_t CreatedCount() const;
 
     private:
+        struct Plan : Rare
+        {
+            int base = 0;
+            LoomColor color = 0;
+            Box box;
+            int fill = 0;
+            bool split = false;
+            bool masked = false;
+            bool shadow = false;
+            double blur = 0;
+
+            bool operator==(Plan const& other) const;
+        };
+
         struct Node
         {
-            winrt::UIComposition::SpriteVisual visual{ nullptr };
-            winrt::UIComposition::Visual under{ nullptr };
-            std::vector<winrt::UIComposition::Visual> decorations;
+            LoomId id = 0;
             LoomId parent = 0;
-            LoomColor fill = 0;
-            LoomColor line = 0;
-            size_t look = 0;
-            Box box;
-            bool decorated = false;
+            std::vector<LoomId> children;
+            LoomRect frame{};
+            Look look;
+            bool wants = false;
+            bool needs = false;
+            int form = 0;
+            winrt::UIComposition::ContainerVisual visual{ nullptr };
+            winrt::UIComposition::SpriteVisual sprite{ nullptr };
+            winrt::UIComposition::ContainerVisual inner{ nullptr };
+            std::vector<winrt::UIComposition::Visual> decorations;
+            Plan plan;
+            bool painted = false;
+            std::vector<std::string> keys;
+            std::vector<LoomColor> colors;
+            std::vector<void*> named;
+            LoomId host = 0;
+            bool hosted = false;
+            std::vector<LoomId> placed;
+            winrt::Windows::Foundation::Numerics::float3 written{};
+            winrt::Windows::Foundation::Numerics::float2 size{};
+            float opacity = 1;
+            bool turned = false;
+            bool hides = false;
             uint64_t stamp = 0;
             size_t place = 0;
-            std::vector<LoomId> children;
         };
 
-        struct SharedBrush
+        struct Shared
         {
-            winrt::UIComposition::CompositionColorBrush brush{ nullptr };
-            size_t users = 0;
-        };
-
-        struct Look
-        {
-            Box box;
+            winrt::UIComposition::CompositionBrush brush{ nullptr };
             winrt::UIComposition::CompositionDrawingSurface surface{ nullptr };
-            winrt::UIComposition::CompositionNineGridBrush brush{ nullptr };
+            void* identity = nullptr;
             size_t users = 0;
         };
 
-        Node& Add(LoomItem const& item);
-        void Place(LoomItem const& item, Node& node);
-        void Paint(LoomItem const& item, Node& node);
-        void Decorate(Node& node, Box const& box);
-        void Undecorate(Node& node);
+        struct Cut
+        {
+            Box look;
+            uint32_t left = 0;
+            uint32_t top = 0;
+            uint32_t right = 0;
+            uint32_t bottom = 0;
+            uint32_t width = 0;
+            uint32_t height = 0;
+        };
+
+        void Make(LoomId id, Node& node);
+        void Unmake(Node& node);
+        void Erase(LoomId id);
+        void Place(LoomId host);
+        void Collect(Node const& node);
+        void Detach(Node& node);
+        void Write(Node& node);
+        void Offset(Node& node);
+        void Moved(Node const& node);
+        void Paint(Node& node);
+        void Unpaint(Node& node);
+        LoomId HostOf(Node const& node) const;
+        winrt::UIComposition::Visual Under(Node const& node) const;
+        winrt::UIComposition::ContainerVisual Holder(Node const& node) const;
+        int FormOf(Node const& node) const;
+        double PadOf(Node const& node) const;
+        Plan PlanOf(Node const& node) const;
+        void AddDecoration(Node& node, winrt::UIComposition::Visual const& visual);
+        winrt::UIComposition::SpriteVisual AddSprite(Node& node, winrt::UIComposition::CompositionBrush const& brush);
         void DecorateLayers(Node& node, Box const& box);
         void DecorateShape(Node& node, Box const& box);
-        void DecorateSurface(Node& node, Box const& box);
-        void AddDecoration(Node& node, winrt::UIComposition::Visual const& visual);
-        void Order(LoomUpdate const& update, uint32_t index, Node& node);
-        void Detach(LoomId id, Node& node);
-        void Erase(LoomId id);
-        void Release(Node& node);
+        void Name(Node& node, winrt::Windows::Foundation::IInspectable const& object, std::string name);
+        std::string NameOf(winrt::Windows::Foundation::IInspectable const& object) const;
+        void Dump(winrt::UIComposition::Visual const& visual, int depth, std::unordered_map<void*, LoomId> const& owners, std::string& out) const;
 
         winrt::UIComposition::CompositionGeometry OuterGeometry(Box const& box);
         winrt::UIComposition::CompositionGeometry InsetGeometry(Box const& box, double inset);
         winrt::UIComposition::CompositionGeometry PathGeometry(winrt::com_ptr<ID2D1PathGeometry> const& path);
+        winrt::UIComposition::CompositionEffectBrush BlurBrush(double blur);
 
-        winrt::UIComposition::CompositionColorBrush Take(LoomColor color);
-        void Release(LoomColor color);
-        size_t TakeLook(Box const& box);
-        void ReleaseLook(size_t look);
-        void DrawLook(Look& look, uint32_t width, uint32_t height);
+        Cut CutOf(Box const& box) const;
+        winrt::UIComposition::CompositionColorBrush TakeColor(Node& node, LoomColor color);
+        void ReleaseColor(LoomColor color);
+        winrt::UIComposition::CompositionBrush TakeLook(Node& node, Box const& box);
+        winrt::UIComposition::CompositionBrush TakeShape(Node& node, Box const& box);
+        winrt::UIComposition::CompositionBrush TakeFill(Node& node, Plan const& plan);
+        winrt::UIComposition::CompositionBrush TakeMasked(Node& node, Plan const& plan);
+        Shared* Find(Node& node, std::string const& key);
+        Shared& Keep(Node& node, std::string const& key, winrt::UIComposition::CompositionBrush const& brush, std::string name);
+        void Release(std::string const& key);
+        winrt::UIComposition::CompositionDrawingSurface Upload(uint32_t width, uint32_t height, void const* pixels, uint32_t stride);
+        winrt::UIComposition::CompositionDrawingSurface DrawSoftware(
+            uint32_t width, uint32_t height, std::function<void(ID2D1RenderTarget*, ID2D1SolidColorBrush*)> const& draw);
 
         winrt::UIComposition::Compositor m_compositor;
         winrt::UIComposition::ContainerVisual m_root;
@@ -116,13 +177,22 @@ namespace loom
         BoxWay m_way;
         std::shared_ptr<Graphics> m_graphics;
         ID2D1Factory1* m_factory;
+        Materials m_materials;
         LoomId m_top = 0;
         uint64_t m_stamp = 0;
         size_t m_created = 0;
-        size_t m_nextLook = 1;
+        size_t m_visuals = 0;
+        size_t m_surfaces = 0;
         std::unordered_map<LoomId, Node> m_nodes;
-        std::unordered_map<LoomColor, SharedBrush> m_brushes;
-        std::unordered_map<size_t, Look> m_looks;
+        std::unordered_map<LoomColor, Shared> m_colors;
+        std::unordered_map<std::string, Shared> m_shared;
+        std::unordered_map<void*, std::string> m_names;
+        std::unordered_map<double, winrt::UIComposition::CompositionEffectFactory> m_blurs;
+        std::vector<LoomId> m_changed;
+        std::vector<Node*> m_touched;
+        std::vector<uint32_t> m_what;
+        std::vector<LoomId> m_dirty;
+        std::vector<LoomId> m_moved;
         std::vector<LoomId> m_wanted;
         std::vector<size_t> m_places;
         std::vector<size_t> m_tails;

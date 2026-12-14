@@ -1,0 +1,16 @@
+title "Opacity"
+
+VStack(spacing: 8) {
+    ZStack {
+        Rect().frame(width: 40, height: 30).fill("#e53935")
+        Rect().frame(width: 40, height: 30).fill("#1e88e5").offset(x: 15, y: 10)
+    }.frame(width: 60, height: 45).opacity(0.5)
+    HStack(spacing: 4) {
+        Rect().frame(width: 30, height: 20).fill("#43a047").opacity(0.3)
+        Rect().frame(width: 30, height: 20).fill("#8e24aa").cornerRadius(8).opacity(0.6)
+        VStack {
+            Rect().frame(width: 20, height: 12).fill("#fdd835")
+            Rect().frame(width: 20, height: 12).fill("#00000080")
+        }.padding(3).background("#1e88e5").opacity(0.4)
+    }
+}.padding(10)
