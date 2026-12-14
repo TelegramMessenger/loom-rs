@@ -1,9 +1,10 @@
 #![cfg(windows)]
 
+use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::NonNull;
 
-use loom_engine::ffi::{LOOM_NO_INDEX, LoomString, LoomTextSize, LoomValue};
+use loom_engine::ffi::{LOOM_NO_INDEX, LoomApp, LoomString, LoomTextSize, LoomValue};
 
 #[repr(C)]
 struct LoomWindowsSession {
@@ -105,6 +106,34 @@ impl TextCase {
     }
 }
 
+pub struct Texts {
+    raw: NonNull<c_void>,
+    app: LoomApp,
+}
+
+impl Texts {
+    pub fn open() -> Result<Texts, String> {
+        let mut app = unsafe { std::mem::zeroed::<LoomApp>() };
+        let raw =
+            NonNull::new(unsafe { loom_windows_texts_open(&mut app) }).ok_or("DirectWrite could not be opened")?;
+        Ok(Texts { raw, app })
+    }
+
+    pub fn app(&self) -> &LoomApp {
+        &self.app
+    }
+
+    pub fn kept(&self) -> usize {
+        unsafe { loom_windows_texts_kept(self.raw.as_ptr()) }
+    }
+}
+
+impl Drop for Texts {
+    fn drop(&mut self) {
+        unsafe { loom_windows_texts_close(self.raw.as_ptr()) };
+    }
+}
+
 pub fn text_cases(source: &str) -> Result<Vec<TextCase>, String> {
     source
         .lines()
@@ -175,6 +204,9 @@ unsafe extern "C" {
     fn loom_windows_item_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_text_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_text_at(session: *mut LoomWindowsSession, name: LoomString, x: f64, y: f64) -> u32;
+    fn loom_windows_texts_open(app: *mut LoomApp) -> *mut c_void;
+    fn loom_windows_texts_kept(texts: *mut c_void) -> usize;
+    fn loom_windows_texts_close(texts: *mut c_void);
     fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
     fn loom_windows_path_way(way: u32);
     fn loom_windows_text_way(way: u32);

@@ -18,3 +18,9 @@ path = "src/runtime.rs"
 loom-compiler = { path = "../compiler" }
 loom-page = { path = "../page" }
 loom-engine = { path = "../engine" }
+
+[target.'cfg(windows)'.dependencies]
+loom-windows = { path = "../windows", optional = true }
+
+[features]
+directwrite = ["dep:loom-windows"]

@@ -775,17 +775,13 @@ namespace loom
                 spans = std::move(cutSpans);
             }
         }
+        auto size = SizeOf(layout.get(), text);
         if (!finite)
         {
             DWRITE_TEXT_METRICS metrics{};
             winrt::check_hresult(layout->GetMetrics(&metrics));
             winrt::check_hresult(layout->SetMaxWidth(metrics.widthIncludingTrailingWhitespace));
         }
-        DWRITE_TEXT_ALIGNMENT alignment = text.align == LOOM_ALIGN_CENTER ? DWRITE_TEXT_ALIGNMENT_CENTER
-                                          : text.align == LOOM_ALIGN_END  ? DWRITE_TEXT_ALIGNMENT_TRAILING
-                                                                          : DWRITE_TEXT_ALIGNMENT_LEADING;
-        winrt::check_hresult(layout->SetTextAlignment(alignment));
-        auto size = SizeOf(layout.get(), text);
         if (layout->GetMaxHeight() >= Unbounded)
         {
             winrt::check_hresult(layout->SetMaxHeight(float(size.height + 0.01)));
@@ -838,6 +834,10 @@ namespace loom
         float box = std::isfinite(width) ? float(width) : Unbounded;
         winrt::com_ptr<IDWriteTextLayout> layout;
         winrt::check_hresult(m_factory->CreateTextLayout(string.data(), UINT32(string.size()), format.get(), box, Unbounded, layout.put()));
+        DWRITE_TEXT_ALIGNMENT alignment = text.align == LOOM_ALIGN_CENTER ? DWRITE_TEXT_ALIGNMENT_CENTER
+                                          : text.align == LOOM_ALIGN_END  ? DWRITE_TEXT_ALIGNMENT_TRAILING
+                                                                          : DWRITE_TEXT_ALIGNMENT_LEADING;
+        winrt::check_hresult(layout->SetTextAlignment(alignment));
         for (size_t i = 0; i < text.run_count && i < spans.size(); ++i)
         {
             auto const& run = text.runs[i];
@@ -847,10 +847,15 @@ namespace loom
                 continue;
             }
             auto runFamily = family(run.font);
-            winrt::check_hresult(layout->SetFontFamilyName(runFamily.c_str(), range));
-            winrt::check_hresult(layout->SetFontSize(PointsOf(run.font), range));
-            winrt::check_hresult(layout->SetFontWeight(FaceOf(runFamily, Weight(run.font), Style(run.font)).weight, range));
-            winrt::check_hresult(layout->SetFontStyle(Style(run.font), range));
+            auto runWeight = FaceOf(runFamily, Weight(run.font), Style(run.font)).weight;
+            if (runFamily != firstFamily || PointsOf(run.font) != PointsOf(first) || runWeight != firstFace.weight ||
+                Style(run.font) != Style(first))
+            {
+                winrt::check_hresult(layout->SetFontFamilyName(runFamily.c_str(), range));
+                winrt::check_hresult(layout->SetFontSize(PointsOf(run.font), range));
+                winrt::check_hresult(layout->SetFontWeight(runWeight, range));
+                winrt::check_hresult(layout->SetFontStyle(Style(run.font), range));
+            }
             if (run.flags & LOOM_RUN_UNDERLINE)
             {
                 winrt::check_hresult(layout->SetUnderline(TRUE, range));

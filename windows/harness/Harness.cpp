@@ -813,6 +813,31 @@ size_t loom_windows_text_count(LoomWindowsSession* session)
     return session->texts->Kept();
 }
 
+void* loom_windows_texts_open(LoomApp* app)
+{
+    try
+    {
+        auto texts = std::make_unique<loom::Texts>(loom::Fonts::System());
+        texts->RightToLeft(FixedTheme().right_to_left);
+        *app = AppFor(*texts);
+        return texts.release();
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+size_t loom_windows_texts_kept(void* texts)
+{
+    return static_cast<loom::Texts*>(texts)->Kept();
+}
+
+void loom_windows_texts_close(void* texts)
+{
+    delete static_cast<loom::Texts*>(texts);
+}
+
 uint32_t loom_windows_text_at(LoomWindowsSession* session, LoomString name, double x, double y)
 {
     std::string_view wanted(name.data, name.size);

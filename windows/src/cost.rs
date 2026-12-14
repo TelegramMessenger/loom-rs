@@ -4,10 +4,15 @@ mod run {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    use loom_engine::ffi::{LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
+    use std::time::Instant;
+
+    use loom_engine::ffi::{
+        LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomFont, LoomPoint, LoomRect, LoomRun, LoomString, LoomText, LoomTextSize,
+        LoomValue, LoomValueAs,
+    };
     use loom_windows::{
-        Cost, Session, TextWay, cost_of_page, cost_of_xaml_rows, measure_texts, set_settles, set_text_way, text_cases,
-        xaml_texts,
+        Cost, Session, TextWay, Texts, cost_of_page, cost_of_xaml_rows, measure_texts, set_settles, set_text_way,
+        text_cases, xaml_texts,
     };
 
     const WIDTH: f64 = 360.0;
@@ -292,6 +297,77 @@ mod run {
         Ok(())
     }
 
+    fn string(s: &str) -> LoomString {
+        LoomString { data: s.as_ptr().cast(), size: s.len() }
+    }
+
+    fn measuring(count: u64) -> Result<(), String> {
+        let line = "Alice Johnson";
+        let paragraph = "The quick brown fox jumps over the lazy dog, and then it runs back across the field to where it \
+                         started, so that it can jump over the dog once more. Nobody quite knows why it keeps doing this, \
+                         but the dog doesn't seem to mind, and the afternoon is long.";
+        let texts = Texts::open()?;
+        let app = texts.app();
+        let measure = app.measure_text.ok_or("no measure_text")?;
+        let forget = app.forget_text.ok_or("no forget_text")?;
+        println!("| Text | A new text | The same text again |");
+        println!("| --- | ---: | ---: |");
+        for (name, content, width) in
+            [("One line", line, f64::INFINITY), ("A paragraph, 300 points wide", paragraph, 300.0)]
+        {
+            let run = LoomRun {
+                text: string(content),
+                image: string(""),
+                image_size: LoomPoint { x: 0.0, y: 0.0 },
+                font: LoomFont { family: string(""), size: 15.0, weight: 400, flags: 0 },
+                color: 0xff000000,
+                flags: 0,
+            };
+            let mut text = LoomText {
+                layout: 0,
+                max_width: width,
+                runs: &run,
+                run_count: 1,
+                align: 0,
+                truncation: 0,
+                max_lines: 0,
+                line_height: 0.0,
+                bounds: LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
+            };
+            let mut size = LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 };
+            let mut fresh = Vec::new();
+            let mut again = Vec::new();
+            for round in 0..7 {
+                let start = Instant::now();
+                for i in 0..count {
+                    text.layout = 1 + i;
+                    unsafe { measure(app.context, &text, &mut size) };
+                }
+                fresh.push(start.elapsed().as_secs_f64() / count as f64);
+                text.layout = 1;
+                let start = Instant::now();
+                for _ in 0..count {
+                    unsafe { measure(app.context, &text, &mut size) };
+                }
+                again.push(start.elapsed().as_secs_f64() / count as f64);
+                for i in 0..count {
+                    unsafe { forget(app.context, 1 + i) };
+                }
+                if round == 0 {
+                    fresh.clear();
+                    again.clear();
+                }
+            }
+            fresh.sort_by(f64::total_cmp);
+            again.sort_by(f64::total_cmp);
+            println!("| {name} | {:.1} µs | {:.2} µs |", fresh[fresh.len() / 2] * 1e6, again[again.len() / 2] * 1e6);
+        }
+        if texts.kept() != 0 {
+            return Err(format!("{} layouts kept after they were all forgotten", texts.kept()));
+        }
+        Ok(())
+    }
+
     pub fn main() {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let result = match args.first().map(String::as_str) {
@@ -315,8 +391,9 @@ mod run {
             }
             Some("updates") => updates(),
             Some("texts") => texts(args.get(1).map(String::as_str) == Some("--check")),
+            Some("measuring") => measuring(args.get(1).and_then(|c| c.parse().ok()).unwrap_or(2000)),
             _ => Err(
-                "loom-cost open [runs] [rows] | open-texts [runs] [rows] | updates | texts [--check] | one KIND [rows]"
+                "loom-cost open [runs] [rows] | open-texts [runs] [rows] | updates | texts [--check] | measuring [count] | one KIND [rows]"
                     .to_string(),
             ),
         };

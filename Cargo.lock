@@ -33,6 +33,7 @@ dependencies = [
  "loom-compiler",
  "loom-engine",
  "loom-page",
+ "loom-windows",
 ]
 
 [[package]]

@@ -260,19 +260,7 @@ impl Host for AppHost {
     }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
-        let Some(ask) = self.app.measure_text else { return TextSize::default() };
-        let mut runs = mem::take(&mut self.runs);
-        let text = drawn::text(text, max_width, None, &mut runs);
-        let mut size = LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 };
-        unsafe { ask(self.app.context, &text, &mut size) };
-        self.runs = runs;
-        TextSize {
-            width: size.width,
-            height: size.height,
-            baseline: size.baseline,
-            last_baseline: size.last_baseline,
-            lines: size.lines,
-        }
+        unsafe { measure_text(&self.app, &mut self.runs, text, max_width) }
     }
 
     fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)> {
@@ -311,6 +299,20 @@ pub struct Handle {
     tooltip: Rc<str>,
     storage: Storage,
     _logic: Arc<Logic>,
+}
+
+pub unsafe fn measure_text(app: &LoomApp, runs: &mut Vec<LoomRun>, text: &Text, max_width: f64) -> TextSize {
+    let Some(ask) = app.measure_text else { return TextSize::default() };
+    let text = drawn::text(text, max_width, None, runs);
+    let mut size = LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 };
+    unsafe { ask(app.context, &text, &mut size) };
+    TextSize {
+        width: size.width,
+        height: size.height,
+        baseline: size.baseline,
+        last_baseline: size.last_baseline,
+        lines: size.lines,
+    }
 }
 
 unsafe fn text<'a>(s: LoomString) -> Option<&'a str> {

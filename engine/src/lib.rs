@@ -21,6 +21,7 @@ use page::Page;
 use view::{Guard, Handle, Shell};
 
 pub use allocator::Allocator;
+pub use view::measure_text;
 
 thread_local! {
     static ERROR: RefCell<String> = const { RefCell::new(String::new()) };

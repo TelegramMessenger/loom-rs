@@ -1,19 +1,73 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use loom_bench::scenario::{libraries, script, time};
+use loom_bench::scenario::{Texts, libraries, script, time};
 
 #[global_allocator]
 static ALLOCATOR: loom_engine::Allocator = loom_engine::Allocator;
+
+#[cfg(all(windows, feature = "directwrite"))]
+mod directwrite {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use loom_bench::scenario::{Measure, Texts};
+    use loom_engine::ffi::LoomRun;
+    use loom_page::drawing::Text;
+    use loom_page::layout::TextSize;
+
+    struct DirectWrite {
+        texts: loom_windows::Texts,
+        runs: RefCell<Vec<LoomRun>>,
+    }
+
+    impl Measure for DirectWrite {
+        fn measure(&self, text: &Text, max_width: f64) -> TextSize {
+            unsafe { loom_engine::measure_text(self.texts.app(), &mut self.runs.borrow_mut(), text, max_width) }
+        }
+
+        fn forget(&self, layout: u64) {
+            let app = self.texts.app();
+            if let Some(forget) = app.forget_text {
+                unsafe { forget(app.context, layout) };
+            }
+        }
+    }
+
+    pub fn open() -> Result<Texts, String> {
+        Ok(Some(Rc::new(DirectWrite { texts: loom_windows::Texts::open()?, runs: RefCell::new(Vec::new()) })))
+    }
+}
+
+#[cfg(not(all(windows, feature = "directwrite")))]
+mod directwrite {
+    use loom_bench::scenario::Texts;
+
+    pub fn open() -> Result<Texts, String> {
+        Err("built without the directwrite feature".into())
+    }
+}
 
 fn main() -> ExitCode {
     let mut rounds = 5;
     let mut only = None;
     let mut still = false;
+    let mut texts: Texts = None;
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     while args.first().is_some_and(|a| a.starts_with("--")) && args.len() > 1 {
         if args[0] == "--still" {
             still = true;
+            args.remove(0);
+            continue;
+        }
+        if args[0] == "--directwrite" {
+            match directwrite::open() {
+                Ok(opened) => texts = opened,
+                Err(error) => {
+                    eprintln!("{error}");
+                    return ExitCode::FAILURE;
+                }
+            }
             args.remove(0);
             continue;
         }
@@ -25,7 +79,7 @@ fn main() -> ExitCode {
         args.drain(..2);
     }
     let Some((root, paths)) = args.split_first() else {
-        eprintln!("usage: loom-runtime-bench [--rounds n] [--only name] [--still] root scenario...");
+        eprintln!("usage: loom-runtime-bench [--rounds n] [--only name] [--still] [--directwrite] root scenario...");
         return ExitCode::from(2);
     };
     let root = PathBuf::from(root);
@@ -42,11 +96,20 @@ fn main() -> ExitCode {
         if only.as_ref().is_some_and(|o| *o != name) {
             continue;
         }
-        let outcome = script(&path).and_then(|s| time(&root, &libraries, &s, rounds.max(1), still).map(|t| (s, t)));
+        let outcome = script(&path)
+            .and_then(|s| time(&root, &libraries, &s, rounds.max(1), still, texts.clone()).map(|t| (s, t)));
         match outcome {
             Ok((script, outcome)) => {
                 let (check, work) = (outcome.check, outcome.work);
-                println!("{name}\t{}\t{}\t{check}", if still { "rust-still" } else { "rust-runtime" }, outcome.median);
+                println!(
+                    "{name}\t{}\t{}\t{check}",
+                    match (still, texts.is_some()) {
+                        (true, _) => "rust-still",
+                        (false, true) => "rust-directwrite",
+                        (false, false) => "rust-runtime",
+                    },
+                    outcome.median
+                );
                 println!("{name}\twork\t{}\t{}\t{}\t{}", work.described, work.measured, work.texts, work.rows);
                 if script.check.as_ref().is_some_and(|c| *c != check) {
                     println!("{name}: RESULTS DIFFER, {check} instead of {}", script.check.unwrap_or_default());

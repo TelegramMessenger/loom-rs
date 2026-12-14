@@ -64,11 +64,19 @@ pub fn script(path: &Path) -> Result<Script, String> {
     Ok(script)
 }
 
+pub trait Measure {
+    fn measure(&self, text: &Text, max_width: f64) -> TextSize;
+    fn forget(&self, layout: u64);
+}
+
+pub type Texts = Option<Rc<dyn Measure>>;
+
 struct App {
     names: Vec<String>,
     returns: HashMap<String, Value>,
     sources: Rc<RefCell<Vec<(String, u64)>>>,
     rows: Rc<RefCell<Vec<i64>>>,
+    texts: Texts,
 }
 
 fn row(n: i64) -> Value {
@@ -129,7 +137,16 @@ impl Host for App {
         (first..first + count).map(|i| row(rows.get(i as usize).copied().unwrap_or(-1))).collect()
     }
 
+    fn forget_text(&mut self, layout: u64) {
+        if let Some(texts) = &self.texts {
+            texts.forget(layout);
+        }
+    }
+
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
+        if let Some(texts) = &self.texts {
+            return texts.measure(text, max_width);
+        }
         let size = text.runs.first().map_or(16.0, |r| r.font.size);
         let advance = size / 2.0;
         let fit = max_width / advance.max(0.001);
@@ -168,6 +185,7 @@ struct Run {
     size: Option<(f64, f64)>,
     closed: Counts,
     earlier: Vec<View>,
+    texts: Texts,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -233,6 +251,7 @@ impl Run {
             returns: self.returns.clone(),
             sources: self.sources.clone(),
             rows: self.rows.clone(),
+            texts: self.texts.clone(),
         };
         let mut view = View::with_host(self.logic.clone(), document, Box::new(app));
         view.set_theme(theme());
@@ -329,6 +348,7 @@ pub fn time(
     script: &Script,
     rounds: usize,
     still: bool,
+    texts: Texts,
 ) -> Result<Outcome, String> {
     let source = fs::read_to_string(root.join(&script.page)).map_err(|e| format!("{}: {e}", script.page))?;
     let options = Options { prelude: None, libraries, resolver: None, source_id: None, lints: false };
@@ -347,8 +367,13 @@ pub fn time(
     for round in 0..=rounds {
         let sources = Rc::new(RefCell::new(Vec::new()));
         let rows = Rc::new(RefCell::new(Vec::new()));
-        let app =
-            App { names: names.clone(), returns: script.returns.clone(), sources: sources.clone(), rows: rows.clone() };
+        let app = App {
+            names: names.clone(),
+            returns: script.returns.clone(),
+            sources: sources.clone(),
+            rows: rows.clone(),
+            texts: texts.clone(),
+        };
         let mut view = View::with_host(logic.clone(), document.clone(), Box::new(app));
         view.set_theme(theme());
         if still && let Some(slot) = view.slot("animated") {
@@ -368,6 +393,7 @@ pub fn time(
             size: None,
             closed: Counts::default(),
             earlier: Vec::new(),
+            texts: texts.clone(),
         };
         run.update(START);
         for step in &script.setup {
