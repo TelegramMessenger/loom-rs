@@ -208,6 +208,7 @@ struct Plan {
     key: u32,
     key_mask: u64,
     key_field: bool,
+    unnumbered: bool,
 }
 
 impl Plan {
@@ -279,7 +280,7 @@ impl Plans {
                         let item = i32::from(node.locals);
                         match exprs[*x as usize].code.as_slice() {
                             [Instr::Local(l)] if *l == item => {}
-                            [Instr::LocalField(l, _)] if *l == item => {
+                            [Instr::LocalField(l, _)] | [Instr::Local(l), Instr::Field(_)] if *l == item => {
                                 plan.key = *x as u32;
                                 plan.key_field = true;
                             }
@@ -307,6 +308,24 @@ impl Plans {
             }
             nodes[n].inner = inner;
             nodes[n].inner_locals = inner_locals;
+        }
+        for (n, node) in document.nodes.iter().enumerate() {
+            if node.kind != NodeKind::ForEach {
+                continue;
+            }
+            let index = usize::from(node.locals) + 1;
+            let mut plain = true;
+            stack.extend(node.children.iter().map(|&c| c as usize));
+            while let Some(c) = stack.pop() {
+                let inner = &document.nodes[c];
+                plain &= !matches!(inner.kind, NodeKind::ForEach | NodeKind::Bind)
+                    && inner.props.iter().all(|p| match p.value {
+                        PropValue::Expr(x) => !exprs[x as usize].reads(index),
+                        _ => true,
+                    });
+                stack.extend(inner.children.iter().map(|&c| c as usize));
+            }
+            nodes[n].unnumbered = plain;
         }
         Plans { nodes: nodes.into(), props: props.into() }
     }
@@ -645,7 +664,8 @@ impl Items {
         while let Some((at, outer)) = self.walk.pop() {
             let i = at as usize;
             let node = self.items[i].node as usize;
-            let plan = cx.plans.nodes[node];
+            let plans = cx.plans;
+            let plan = &plans.nodes[node];
             if self.items[i].row {
                 if (outer && plan.inner_locals) || plan.inner & changed != 0 {
                     self.prepared += 1;
@@ -858,7 +878,8 @@ impl Items {
         while let Some(at) = self.fill.pop() {
             let i = at as usize;
             let node = self.items[i].node as usize;
-            let plan = cx.plans.nodes[node];
+            let plans = cx.plans;
+            let plan = &plans.nodes[node];
             let kind = cx.document.nodes[node].kind;
             if kind == NodeKind::Bind {
                 let base = usize::from(cx.document.nodes[node].locals);
@@ -955,7 +976,8 @@ impl Items {
             x => {
                 if cx.plans.nodes[node].key_field
                     && let Value::Record(record) = &self.buffer[n - 2]
-                    && let Some(Instr::LocalField(_, name)) = cx.document.exprs[x as usize].code.first()
+                    && let Some(Instr::LocalField(_, name) | Instr::Field(name)) =
+                        cx.document.exprs[x as usize].code.last()
                     && let Some(value) = record.get(name)
                 {
                     return value.clone();
@@ -1061,6 +1083,7 @@ impl Items {
             self.drop_header(at);
         }
         let built = mem::take(&mut self.items[at as usize].children);
+        let numbered = !cx.plans.nodes[self.items[at as usize].node as usize].unnumbered;
         let mut placed: Vec<(u64, u32)> = Vec::with_capacity(built.len());
         let n = self.buffer.len();
         let mut lost = false;
@@ -1087,7 +1110,7 @@ impl Items {
             }
             if own[n - 1] != Value::Int(i64::from(j)) {
                 own[n - 1] = Value::Int(i64::from(j));
-                moved = true;
+                moved |= numbered;
             }
             walk.push((row, moved));
             placed.push((u64::from(j), row));

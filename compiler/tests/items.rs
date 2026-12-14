@@ -1173,3 +1173,33 @@ fn long_lists_follow_the_app() {
     }
     assert!(checked > 100 && held > checked / 20);
 }
+
+fn shown_texts(view: &View) -> Vec<String> {
+    let drawing = view.drawing().unwrap();
+    let texts = drawing.entries().iter().filter_map(|e| match &drawing.look(e).content {
+        Content::Text(text) => Some(text.runs.iter().map(|r| &*r.text).collect::<String>()),
+        _ => None,
+    });
+    texts.collect()
+}
+
+#[test]
+fn rows_that_read_their_number_follow_it_and_the_others_are_left() {
+    let source = "title \"Rows\"\nstate rows = [1, 2, 3]\non add() { rows = [0] + rows }\nHStack {\n    \
+                  List { for m, i in rows key m { Text(\"\\(i):\\(m)\") } }\n    \
+                  List { for m, i in rows key m { VStack { let n = i * 10\n Text(\"\\(n):\\(m)\") } } }\n    \
+                  List { for m in rows key m { Text(\"\\(m)\") } }\n}\n";
+    let libraries = Libraries::standard();
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let document = compile(source, &options).unwrap_or_else(|e| panic!("{e}")).document;
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    view.set_theme(theme(false));
+    view.resize(600.0, 800.0, 1.0);
+    view.update(1.0);
+    assert_eq!(shown_texts(&view), ["0:1", "1:2", "2:3", "0:1", "10:2", "20:3", "1", "2", "3"]);
+    let before = view.work().rows;
+    view.send("add", &[]);
+    view.update(2.0);
+    assert_eq!(shown_texts(&view), ["0:0", "1:1", "2:2", "3:3", "0:0", "10:1", "20:2", "30:3", "0", "1", "2", "3"]);
+    assert_eq!(view.work().rows - before, 4 + 4 + 1);
+}

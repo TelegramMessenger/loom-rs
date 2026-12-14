@@ -101,6 +101,16 @@ impl Expr {
         self.uses_locals
     }
 
+    pub fn reads(&self, local: usize) -> bool {
+        let local = local as i32;
+        self.calls
+            || self.code.iter().any(|i| match i {
+                Instr::Local(l) | Instr::LocalField(l, _) => *l == local,
+                Instr::LocalIndex(a, b) => *a == local || *b == local,
+                _ => false,
+            })
+    }
+
     pub fn lowest_local(&self) -> usize {
         let mut low = usize::MAX;
         for i in &self.code {
