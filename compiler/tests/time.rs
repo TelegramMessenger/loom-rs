@@ -121,3 +121,21 @@ fn a_timer_keeps_the_locals_it_was_set_with() {
     let log: Vec<&str> = state(&view, "log").as_list().unwrap().iter().filter_map(Value::as_str).collect();
     assert_eq!(log, ["aa", "a", "a"]);
 }
+
+fn after_a_jump(to: f64) -> i64 {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut view = view("state ms = 0 from time.frame()");
+        view.update(START + 0.1);
+        view.update(to);
+        send.send(int(&view, "ms")).unwrap();
+    });
+    receive.recv_timeout(std::time::Duration::from_secs(20)).expect("the update returns")
+}
+
+#[test]
+fn a_large_jump_of_the_clock_runs_a_frame_once() {
+    assert_eq!(after_a_jump(START + 1e9), after_a_jump(START + 1.0));
+    assert_eq!(after_a_jump(1e16), after_a_jump(START + 1.0));
+    assert_eq!(after_a_jump(1e300), after_a_jump(START + 1.0));
+}

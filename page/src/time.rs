@@ -208,14 +208,15 @@ impl Clock {
         self.now = entry.due;
         if entry.interval > 0.0 {
             let mut due = entry.due + entry.interval;
-            let mut periods = 1;
+            let mut periods: u32 = 1;
             if due <= until {
                 let skipped = ((until - due) / entry.interval).floor().max(0.0);
                 due += skipped * entry.interval;
-                periods += skipped as u32;
+                periods = periods.saturating_add(skipped as u32);
                 while due <= until {
-                    due += entry.interval;
-                    periods += 1;
+                    let stepped = due + entry.interval;
+                    due = if stepped > due { stepped } else { until.next_up() };
+                    periods = periods.saturating_add(1);
                 }
             }
             self.entries[i].due = due;
