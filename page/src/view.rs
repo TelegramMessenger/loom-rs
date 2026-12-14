@@ -514,7 +514,12 @@ impl View {
             || self.retheme
             || self.relayout
             || self.pointing.needs_restyle()
+            || self.unsettled()
             || self.next() < self.reported
+    }
+
+    fn unsettled(&self) -> bool {
+        self.drawing.as_ref().is_some_and(|d| d.2.unsettled())
     }
 
     pub fn rows_changed(&mut self, list: u64, changes: &[(u64, u64, u64)]) -> Result<(), &'static str> {
@@ -575,6 +580,9 @@ impl View {
     }
 
     pub fn next(&self) -> f64 {
+        if self.unsettled() {
+            return self.clock.now;
+        }
         let leaves = self.drawing.as_ref().map_or(f64::INFINITY, |d| d.0.leaves_until());
         self.clock.next().min(self.pointing.next()).min(leaves).min(self.midnight)
     }

@@ -2021,3 +2021,33 @@ VStack {
     view.update(START + 1.0);
     assert_eq!(shown_texts(&view), ["end"]);
 }
+
+#[test]
+fn a_list_that_needs_more_passes_asks_for_another_update() {
+    let (mut view, _) = long_view(
+        r#"title "Tall"
+state rows = map(range(4000), i => [id: i])
+ScrollView {
+    List(spacing: 0) {
+        for r in rows key r.id { Rect().frame(width: 10, height: r.id == 0 ? 1000 : 1) }
+    }
+}
+"#,
+    );
+    view.resize(400.0, 2000.0, 1.0);
+    view.update(START);
+    assert!(view.needs_update());
+    assert_eq!(view.next(), START);
+    let mut now = START;
+    for _ in 0..10 {
+        if !view.needs_update() {
+            break;
+        }
+        now += 0.01;
+        view.update(now);
+    }
+    assert_eq!(view.next(), f64::INFINITY);
+    let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+    let bottom = drawing.entries().iter().map(|e| layout.frame(e.item)).map(|f| f.y + f.height).fold(0.0, f64::max);
+    assert!(bottom >= 2000.0, "the rows end at {bottom}");
+}
