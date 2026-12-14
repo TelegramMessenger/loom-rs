@@ -720,3 +720,17 @@ VStack { Rect().frame(width: 100, height: 50).background("red").hoverColor("text
         assert_eq!(page.look("a").flags & IS_HOVERED, 0, "{end}");
     }
 }
+
+#[test]
+fn asking_what_is_under_a_point_hovers_nothing() {
+    let mut page = Page::open(
+        r#"state on = false
+VStack { Rect().frame(width: 100, height: 50).background("red").hoverColor("text").id("a").onHover { on = hovering } }"#,
+    );
+    let at = page.center("a");
+    let (_, id) = page.entry("a");
+    assert_eq!(page.view.item_at(at.0, at.1, page.now), id);
+    page.wait(0.1);
+    assert_eq!(page.get("on"), Value::Bool(false));
+    assert_eq!(page.look("a").flags & IS_HOVERED, 0);
+}

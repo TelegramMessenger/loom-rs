@@ -407,6 +407,7 @@ struct Press {
 pub struct Pointing {
     finder: Finder,
     hits: Vec<Hit>,
+    found: Vec<Hit>,
     at: Option<(f64, f64)>,
     press: Option<Press>,
     hovered: Vec<(Target, u32, Vec<Value>)>,
@@ -456,11 +457,11 @@ impl Pointing {
     }
 
     pub fn find(&mut self, scene: &Scene, x: f64, y: f64) -> Option<u64> {
-        let mut hits = std::mem::take(&mut self.hits);
-        self.finder.hits(scene, x, y, &mut hits);
-        let found = hits.first().map(|h| h.id);
-        self.hits = hits;
-        found
+        let mut found = std::mem::take(&mut self.found);
+        self.finder.hits(scene, x, y, &mut found);
+        let id = found.first().map(|h| h.id);
+        self.found = found;
+        id
     }
 
     pub fn corners(&mut self, scene: &Scene, id: u64) -> Option<[(f64, f64); 4]> {
