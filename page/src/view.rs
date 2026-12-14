@@ -908,7 +908,7 @@ impl View {
             drawing.expire(clock.now);
             let parting = Parting { moves: !still && (animation > 0.0 || structural > 0.0), still };
             drawing.finish_parting(items, Some(layout), parting);
-            items.recycle(|item| drawing.holds(item));
+            items.recycle(|item| drawing.keeps(item));
             let mut released = Vec::new();
             drawing.take_released(&mut released);
             for item in released.drain(..) {

@@ -507,7 +507,7 @@ impl Items {
         self.eager
     }
 
-    pub fn recycle(&mut self, holds: impl Fn(u32) -> bool) {
+    pub fn recycle(&mut self, mut holds: impl FnMut(u32) -> bool) {
         for item in self.parting.drain(..) {
             if holds(item) { self.held.push(item) } else { self.free.push(item) }
         }

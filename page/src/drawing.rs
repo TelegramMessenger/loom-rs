@@ -1912,6 +1912,7 @@ impl Drawing {
                 if slot.id == id {
                     slot.leaving = false;
                     slot.shown = NOT_SHOWN;
+                    self.forget(item);
                 }
                 self.released.push(item);
             }
@@ -2057,6 +2058,22 @@ impl Drawing {
         self.slots.get(item as usize).is_some_and(|s| s.leaving)
     }
 
+    pub fn keeps(&mut self, item: u32) -> bool {
+        if self.holds(item) {
+            return true;
+        }
+        self.forget(item);
+        false
+    }
+
+    fn forget(&mut self, item: u32) {
+        if let Some(slot) = self.slots.get_mut(item as usize)
+            && slot.animated.take().is_some()
+        {
+            self.moving -= 1;
+        }
+    }
+
     pub fn parted(&self) -> &[u32] {
         &self.parted
     }
@@ -2085,6 +2102,7 @@ impl Drawing {
                 if slot.id == id {
                     slot.leaving = false;
                     slot.shown = NOT_SHOWN;
+                    self.forget(item);
                 }
                 self.released.push(item);
             }

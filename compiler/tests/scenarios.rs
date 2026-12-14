@@ -2074,3 +2074,26 @@ VStack { Rect().frame(width: 10, height: 10).keyframes(x: xs, times: ts, repeat:
         assert!(k.at.is_finite() && k.value.iter().all(|v| v.is_finite()), "{} {:?}", k.at, k.value);
     }
 }
+
+#[test]
+fn the_drawing_stops_moving_when_its_last_animated_item_goes() {
+    for modifiers in [".animation(0.3)", ".animation(0.3).transition(\"fade/0.3\")"] {
+        let (mut view, _) = long_view(&format!(
+            r#"title "Gone"
+state shown = true
+VStack {{
+    if shown {{ Rect().frame(width: 10, height: 10){modifiers} }}
+    Text("end")
+}}
+"#
+        ));
+        view.update(START);
+        assert!(view.drawing().unwrap().moving());
+        view.set(view.slot("shown").unwrap(), Value::Bool(false));
+        view.update(START + 0.1);
+        view.update(START + 1.0);
+        view.update(START + 2.0);
+        assert_eq!(shown_texts(&view), ["end"]);
+        assert!(!view.drawing().unwrap().moving(), "{modifiers}");
+    }
+}
