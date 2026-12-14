@@ -2153,3 +2153,27 @@ VStack(spacing: 0) {
     assert_eq!(view.layout().unwrap().frame(grows).width, 50.0);
     assert!(view.animations().runs(grows).iter().all(|r| r.start < START + 0.5), "the width jumps");
 }
+
+#[test]
+fn a_stack_hidden_as_one_of_its_children_goes_is_laid_out_without_it() {
+    let (mut view, _) = long_view(
+        r#"title "Hidden"
+state shown = true
+VStack {
+    VStack {
+        if shown { Text("gone") }
+        Text("kept")
+    }.hidden(!shown)
+    Text("end")
+}
+"#,
+    );
+    view.update(START);
+    assert_eq!(shown_texts(&view), ["gone", "kept", "end"]);
+    view.set(view.slot("shown").unwrap(), Value::Bool(false));
+    view.update(START + 0.1);
+    assert_eq!(shown_texts(&view), ["end"]);
+    view.set(view.slot("shown").unwrap(), Value::Bool(true));
+    view.update(START + 0.2);
+    assert_eq!(shown_texts(&view), ["gone", "kept", "end"]);
+}

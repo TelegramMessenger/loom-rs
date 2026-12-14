@@ -1161,8 +1161,9 @@ impl Layout {
             flat.extend(items.children(i).iter().rev().map(|&c| (c, NONE, 0)));
             while let Some((c, region, row)) = flat.pop() {
                 self.ensure(env, c, i);
-                let n = &self.nodes[c as usize];
+                let n = &mut self.nodes[c as usize];
                 if self.shapes[n.shape as usize].hidden {
+                    n.kids = (0, 0);
                     continue;
                 }
                 if n.transparent {
