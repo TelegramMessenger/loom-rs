@@ -855,12 +855,15 @@ impl View {
         let local = self.clock.time_of_day() + offset;
         let midnight = ((local / 86_400.0).floor() + 1.0) * 86_400.0 - offset - self.clock.utc;
         self.midnight = midnight.max(self.clock.now);
-        self.reported = self.reported.min(self.midnight);
     }
 
     pub fn update(&mut self, now: f64) {
-        self.run_to(now);
+        self.run_update(now);
         self.reported = self.next();
+    }
+
+    fn run_update(&mut self, now: f64) {
+        self.run_to(now);
         if let Some(drawing) = &self.drawing {
             let (drawing, _, layout) = &**drawing;
             self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();

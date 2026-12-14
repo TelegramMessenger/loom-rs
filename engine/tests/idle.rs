@@ -223,3 +223,25 @@ fn a_tap_that_changes_one_text_changes_only_that_text() {
         loom_view_free(view);
     }
 }
+
+const LEAVING: &str = "title \"Leaving\"\nstate shown = true\nstate count = 0\n\
+on hide() { withAnimation(0.3) { shown = false } }\non add() { count += 1 }\n\
+VStack(spacing: 0) {\n\
+    if shown { Rect().frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\") }\n\
+    Text(\"\\(count)\").id(\"count\")\n}\n";
+
+#[test]
+fn an_input_while_an_item_leaves_wakes_the_app() {
+    let woken = Cell::new(0);
+    unsafe {
+        let view = open(LEAVING, &woken);
+        update(view, 1.0);
+        assert_eq!(loom_view_send(view, 1.5, text("hide"), ptr::null(), 0), LOOM_OK);
+        let hidden = update(view, 2.0);
+        assert!(hidden.next > 2.0 && hidden.next < f64::INFINITY);
+        let quiet = woken.get();
+        assert_eq!(loom_view_send(view, 2.1, text("add"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(woken.get(), quiet + 1);
+        loom_view_free(view);
+    }
+}
