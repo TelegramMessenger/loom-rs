@@ -10,7 +10,7 @@ use std::thread::{self, ThreadId};
 use loom_page::curve::Curve;
 use loom_page::drawing::{self, Look, Text};
 use loom_page::host::{DateStyle, Format, Host};
-use loom_page::layout::{Motion, TextSize};
+use loom_page::layout::{Motion, Rect, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
 use loom_page::pointer::Pointer;
@@ -262,7 +262,7 @@ impl Host for AppHost {
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
         let Some(ask) = self.app.measure_text else { return TextSize::default() };
         let mut runs = mem::take(&mut self.runs);
-        let text = drawn::text(text, max_width, &mut runs);
+        let text = drawn::text(text, max_width, None, &mut runs);
         let mut size = LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 };
         unsafe { ask(self.app.context, &text, &mut size) };
         self.runs = runs;
@@ -283,10 +283,10 @@ impl Host for AppHost {
             .then_some((size.x, size.y))
     }
 
-    fn text_at(&mut self, text: &Text, max_width: f64, size: (f64, f64), point: (f64, f64)) -> Option<u32> {
+    fn text_at(&mut self, text: &Text, within: Rect, size: (f64, f64), point: (f64, f64)) -> Option<u32> {
         let ask = self.app.text_at?;
         let mut runs = mem::take(&mut self.runs);
-        let text = drawn::text(text, max_width, &mut runs);
+        let text = drawn::text(text, within.width, Some(within), &mut runs);
         let size = LoomPoint { x: size.0, y: size.1 };
         let point = LoomPoint { x: point.0, y: point.1 };
         let run = unsafe { ask(self.app.context, &text, size, point) };

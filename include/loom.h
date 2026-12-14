@@ -261,6 +261,9 @@ typedef struct LoomText {
     LoomTruncation truncation;
     uint32_t max_lines; // 0 for any number
     double line_height; // 0 for the font's own
+    // Where the text goes in its item: the frame less its padding. Lines are aligned across its width, and the text is
+    // centred down its height. Zero when measuring.
+    LoomRect bounds;
 } LoomText;
 
 typedef uint32_t LoomFit;

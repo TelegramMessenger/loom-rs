@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crate::Value;
 use crate::drawing::{Look, Text};
-use crate::layout::TextSize;
+use crate::layout::{Rect, TextSize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -62,7 +62,7 @@ pub trait Host {
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize;
     fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)>;
 
-    fn text_at(&mut self, _text: &Text, _max_width: f64, _size: (f64, f64), _point: (f64, f64)) -> Option<u32> {
+    fn text_at(&mut self, _text: &Text, _within: Rect, _size: (f64, f64), _point: (f64, f64)) -> Option<u32> {
         None
     }
 

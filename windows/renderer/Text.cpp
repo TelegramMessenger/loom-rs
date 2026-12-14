@@ -295,6 +295,27 @@ namespace loom
             return { text.data(), text.size() };
         }
 
+        bool StartsRightToLeft(std::wstring const& string, bool otherwise)
+        {
+            std::vector<WORD> types(string.size());
+            if (string.empty() || !GetStringTypeW(CT_CTYPE2, string.data(), int(string.size()), types.data()))
+            {
+                return otherwise;
+            }
+            for (auto type : types)
+            {
+                if (type == C2_LEFTTORIGHT)
+                {
+                    return false;
+                }
+                if (type == C2_RIGHTTOLEFT)
+                {
+                    return true;
+                }
+            }
+            return otherwise;
+        }
+
         constexpr float Unbounded = 1e6f;
         constexpr size_t KeptWidths = 4;
     }
@@ -315,6 +336,7 @@ namespace loom
         look.truncation = text.truncation;
         look.max_lines = text.max_lines;
         look.line_height = text.line_height;
+        look.bounds = { text.bounds.x, text.bounds.y, text.bounds.width, text.bounds.height };
         look.runs.reserve(text.run_count);
         for (size_t i = 0; i < text.run_count; ++i)
         {
@@ -357,6 +379,7 @@ namespace loom
         text.truncation = truncation;
         text.max_lines = max_lines;
         text.line_height = line_height;
+        text.bounds = { bounds.x, bounds.y, bounds.width, bounds.height };
         return text;
     }
 
@@ -436,11 +459,11 @@ namespace loom
     uint32_t Texts::At(LoomText const& text, LoomPoint size, LoomPoint point)
     {
         auto& made = Make(text);
-        double x = OriginOf(made.layout.get(), text, size.x);
+        auto origin = Origin(made, text, size);
         BOOL trailing = FALSE;
         BOOL inside = FALSE;
         DWRITE_HIT_TEST_METRICS hit{};
-        winrt::check_hresult(made.layout->HitTestPoint(float(point.x - x), float(point.y), &trailing, &inside, &hit));
+        winrt::check_hresult(made.layout->HitTestPoint(float(point.x - origin.x), float(point.y - origin.y), &trailing, &inside, &hit));
         if (!inside)
         {
             return LOOM_NO_INDEX;
@@ -474,6 +497,18 @@ namespace loom
         return x;
     }
 
+    D2D1_POINT_2F Texts::Origin(Made const& made, LoomText const& text, LoomPoint size) const
+    {
+        LoomRect bounds = text.bounds;
+        if (bounds.width <= 0 && bounds.height <= 0)
+        {
+            bounds = { 0, 0, size.x, size.y };
+        }
+        double x = bounds.x + OriginOf(made.layout.get(), text, bounds.width);
+        double y = bounds.y + std::max(0.0, std::round((bounds.height - made.size.height) / 2));
+        return { float(x), float(y) };
+    }
+
     bool Texts::Colored(LoomText const& text)
     {
         auto& made = Make(text);
@@ -499,15 +534,17 @@ namespace loom
             made.inked = true;
             made.ink = probe.right > probe.left ? TextInk{ probe.left, probe.top, probe.right, probe.bottom } : TextInk{};
         }
-        double x = OriginOf(layout, text, size.x);
-        return { made.ink.left + x, made.ink.top, made.ink.right + x, made.ink.bottom };
+        auto origin = Origin(made, text, size);
+        return { made.ink.left + origin.x, made.ink.top + origin.y, made.ink.right + origin.x, made.ink.bottom + origin.y };
     }
 
     void Texts::Draw(ID2D1DeviceContext* context, LoomText const& text, LoomPoint size, D2D1_POINT_2F at, bool coverage, Images const& images)
     {
         auto& made = Make(text);
         auto* layout = made.layout.get();
-        float x = float(OriginOf(layout, text, size.x));
+        auto origin = Origin(made, text, size);
+        float x = origin.x;
+        at.y += origin.y;
         DWRITE_TEXT_RANGE all{ 0, UINT32_MAX };
         winrt::com_ptr<ID2D1SolidColorBrush> first;
         LoomColor main = text.run_count == 0 ? 0xffffffffu : coverage ? text.runs[0].color | 0xff000000u : text.runs[0].color;
@@ -781,7 +818,8 @@ namespace loom
         }
         auto firstFamily = family(first);
         auto firstFace = FaceOf(firstFamily, Weight(first), Style(first));
-        auto key = std::make_tuple(firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, m_right_to_left, float(text.line_height));
+        bool backwards = StartsRightToLeft(string, m_right_to_left);
+        auto key = std::make_tuple(firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, backwards, float(text.line_height));
         auto& format = m_formats[key];
         if (!format)
         {
@@ -789,7 +827,7 @@ namespace loom
                 DWRITE_FONT_STRETCH_NORMAL, PointsOf(first), m_locale.c_str(), format.put()));
             winrt::check_hresult(format->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP));
             winrt::check_hresult(format->SetReadingDirection(
-                m_right_to_left ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT));
+                backwards ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT));
             if (text.line_height > 0)
             {
                 float height = float(text.line_height);

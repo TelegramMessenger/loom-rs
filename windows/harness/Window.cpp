@@ -207,6 +207,7 @@ namespace
                 loom_page_free(page);
             }
         }
+        window->texts->RightToLeft(FixedTheme().right_to_left);
         if (status != LOOM_OK || loom_view_theme(window->view, &FixedTheme()) != LOOM_OK)
         {
             Report("open");

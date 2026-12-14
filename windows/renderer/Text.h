@@ -45,6 +45,16 @@ namespace loom
         bool operator==(TextRun const& other) const;
     };
 
+    struct TextBounds
+    {
+        double x = 0;
+        double y = 0;
+        double width = 0;
+        double height = 0;
+
+        bool operator==(TextBounds const& other) const = default;
+    };
+
     struct TextLook
     {
         uint64_t layout = 0;
@@ -53,6 +63,7 @@ namespace loom
         LoomTruncation truncation = LOOM_TRUNCATE_END;
         uint32_t max_lines = 0;
         double line_height = 0;
+        TextBounds bounds;
         std::vector<TextRun> runs;
 
         bool operator==(TextLook const& other) const = default;
@@ -110,6 +121,7 @@ namespace loom
         void Trim(IDWriteTextLayout* layout, LoomText const& text, double width) const;
         LoomTextSize SizeOf(IDWriteTextLayout* layout, LoomText const& text) const;
         double OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width) const;
+        D2D1_POINT_2F Origin(Made const& made, LoomText const& text, LoomPoint size) const;
         Face FaceOf(std::wstring const& family, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const;
 
         winrt::com_ptr<IDWriteFactory3> m_factory;

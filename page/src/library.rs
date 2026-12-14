@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crate::drawing::{Look, Text};
 use crate::host::{DateStyle, DurationStyle, Format, Host};
-use crate::layout::TextSize;
+use crate::layout::{Rect, TextSize};
 use crate::unicode;
 use crate::{Record, Value};
 
@@ -108,8 +108,8 @@ impl Host for Environment {
         self.app.measure(look, max_width, max_height)
     }
 
-    fn text_at(&mut self, text: &Text, max_width: f64, size: (f64, f64), point: (f64, f64)) -> Option<u32> {
-        self.app.text_at(text, max_width, size, point)
+    fn text_at(&mut self, text: &Text, within: Rect, size: (f64, f64), point: (f64, f64)) -> Option<u32> {
+        self.app.text_at(text, within, size, point)
     }
 
     fn forget_text(&mut self, layout: u64) {

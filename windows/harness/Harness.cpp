@@ -463,6 +463,7 @@ namespace
 
     bool Begin(LoomWindowsSession& session, double width, double height)
     {
+        session.texts->RightToLeft(FixedTheme().right_to_left);
         return Check(loom_view_theme(session.view, &FixedTheme())) &&
             Check(loom_view_resize(session.view, width, height, session.scale)) && loom_windows_update(&session, Now());
     }

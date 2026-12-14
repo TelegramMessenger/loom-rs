@@ -126,7 +126,15 @@ fn follow(stored: &mut Stored, layout: Option<&Layout>, item: u32) {
     }
 }
 
-pub(crate) fn text(t: &Text, max_width: f64, runs: &mut Vec<LoomRun>) -> LoomText {
+fn rect(r: Rect) -> LoomRect {
+    LoomRect { x: r.x, y: r.y, width: r.width, height: r.height }
+}
+
+fn same_rect(a: &LoomRect, b: &LoomRect) -> bool {
+    a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
+}
+
+pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Vec<LoomRun>) -> LoomText {
     runs.clear();
     runs.extend(t.runs.iter().map(|r| LoomRun {
         text: string(&r.text),
@@ -153,6 +161,7 @@ pub(crate) fn text(t: &Text, max_width: f64, runs: &mut Vec<LoomRun>) -> LoomTex
         },
         max_lines: t.max_lines,
         line_height: t.line_height,
+        bounds: within.map_or(LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }, rect),
     }
 }
 
@@ -177,7 +186,7 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
         Content::None => Parts::None,
         Content::Text(t) => {
             let mut runs = Vec::new();
-            let text = text(t, f64::INFINITY, &mut runs);
+            let text = text(t, f64::INFINITY, None, &mut runs);
             Parts::Text(text, runs)
         }
         Content::Image { name, fit, tint } => Parts::Image(LoomImage {
@@ -420,7 +429,7 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem 
             Kind::Scroll => LOOM_ITEM_SCROLL,
         },
         flags: look.flags | if leaving { LOOM_IS_LEAVING } else { 0 },
-        frame: LoomRect { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
+        frame: rect(frame),
         name: string(&look.name),
         style: stored.style.as_deref().map_or(ptr::null(), |s| s),
         sticky: stored.sticky.as_deref().map_or(ptr::null(), |s| s),
@@ -476,9 +485,12 @@ impl Drawn {
                 stored.width = f.width;
                 stored.height = f.height;
                 if let Parts::Text(t, _) = &mut stored.parts {
-                    let width = layout.map_or(f64::INFINITY, |l| l.text_width(entry.item));
-                    if t.max_width != width {
-                        t.max_width = width;
+                    let within = layout.map_or(LoomRect { x: 0.0, y: 0.0, width: f64::INFINITY, height: 0.0 }, |l| {
+                        rect(l.text_box(entry.item))
+                    });
+                    if t.max_width != within.width || !same_rect(&t.bounds, &within) {
+                        t.max_width = within.width;
+                        t.bounds = within;
                         if what & CHANGE_ADDED == 0 {
                             what |= CHANGE_CONTENT;
                         }
@@ -503,7 +515,12 @@ impl Drawn {
                     animate(&mut stored, animations.runs(entry.item), animations.tracks(entry.item));
                     follow(&mut stored, layout, entry.item);
                     if let Parts::Text(t, _) = &mut stored.parts {
-                        t.max_width = layout.map_or(f64::INFINITY, |l| l.text_width(entry.item));
+                        if let Some(l) = layout {
+                            t.bounds = rect(l.text_box(entry.item));
+                            t.max_width = t.bounds.width;
+                        } else {
+                            t.max_width = f64::INFINITY;
+                        }
                     }
                     *slot = Some(stored);
                 }

@@ -479,8 +479,8 @@ impl Pointing {
             return None;
         }
         let f = scene.layout.frame(h.item);
-        let width = scene.layout.text_width(h.item);
-        let run = scene.host.borrow_mut().text_at(text, width, (f.width, f.height), (h.x, h.y))?;
+        let within = scene.layout.text_box(h.item);
+        let run = scene.host.borrow_mut().text_at(text, within, (f.width, f.height), (h.x, h.y))?;
         let r = text.runs.get(run as usize).filter(|r| r.flags & RUN_LINK != 0)?;
         Some((Target { item: h.item, id: h.id }, run, r.link.clone()))
     }

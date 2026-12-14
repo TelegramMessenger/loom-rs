@@ -663,7 +663,7 @@ struct Node {
     laid: Size,
     shown: Rect,
     abs: (f64, f64),
-    text_width: f64,
+    text_box: Rect,
     choice: u32,
     lost: bool,
     needs_place: bool,
@@ -723,7 +723,7 @@ impl Default for Node {
             laid: Size { w: f64::NAN, h: f64::NAN },
             shown: Rect::default(),
             abs: (0.0, 0.0),
-            text_width: INF,
+            text_box: Rect { x: 0.0, y: 0.0, width: INF, height: 0.0 },
             choice: 0,
             lost: false,
             needs_place: true,
@@ -915,10 +915,10 @@ impl Layout {
             self.nodes.resize_with(to.max(from) as usize + 1, Node::default);
         }
         let n = &self.nodes[from as usize];
-        let (frame, shown, laid, text_width) = (n.frame, n.shown, n.laid, n.text_width);
+        let (frame, shown, laid, text_box) = (n.frame, n.shown, n.laid, n.text_box);
         let old = self.nodes[to as usize].shape;
         self.release(old);
-        self.nodes[to as usize] = Node { frame, shown, laid, text_width, ..Node::default() };
+        self.nodes[to as usize] = Node { frame, shown, laid, text_box, ..Node::default() };
         self.shape_uses[0] += 1;
     }
 
@@ -935,7 +935,11 @@ impl Layout {
     }
 
     pub fn text_width(&self, item: u32) -> f64 {
-        self.nodes.get(item as usize).map_or(INF, |n| n.text_width)
+        self.nodes.get(item as usize).map_or(INF, |n| n.text_box.width)
+    }
+
+    pub fn text_box(&self, item: u32) -> Rect {
+        self.nodes.get(item as usize).map_or(Rect { x: 0.0, y: 0.0, width: INF, height: 0.0 }, |n| n.text_box)
     }
 
     pub fn framed(&self) -> &[u32] {
@@ -1787,8 +1791,9 @@ impl Layout {
         if n.kind == NodeKind::Text {
             let stamp = self.stamp;
             let n = &mut self.nodes[e as usize];
-            if n.text_width != inner.w {
-                n.text_width = inner.w;
+            let place = Rect { x: pad.leading, y: pad.top, width: inner.w, height: inner.h };
+            if n.text_box != place {
+                n.text_box = place;
                 n.retext = stamp;
                 self.moved_node(e);
             }

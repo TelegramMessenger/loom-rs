@@ -219,6 +219,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, Loom
         }
         loom::Texts texts(loom::Fonts::System());
         LoomApp app = AppFor(texts);
+        texts.RightToLeft(FixedTheme().right_to_left);
         renderer->UseTexts(&texts, TextWay(TextWayValue()));
         LoomStatus status = loom_view_create(LOOM_INTERFACE, compiled, &app, &view);
         loom_page_free(compiled);

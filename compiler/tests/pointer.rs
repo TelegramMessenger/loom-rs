@@ -5,7 +5,7 @@ use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::drawing::{Content, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, Text};
 use loom_page::host::{Format, Host};
-use loom_page::layout::TextSize;
+use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::pointer::{
     CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CANCELLED, PHASE_CHANGED,
@@ -50,7 +50,7 @@ impl Host for Measurer {
         matches!(look.content, Content::Image { .. }).then_some((20.0, 20.0))
     }
 
-    fn text_at(&mut self, text: &Text, _: f64, _: (f64, f64), point: (f64, f64)) -> Option<u32> {
+    fn text_at(&mut self, text: &Text, _: Rect, _: (f64, f64), point: (f64, f64)) -> Option<u32> {
         let mut end = 0.0;
         for (k, run) in text.runs.iter().enumerate() {
             end += run.text.chars().count() as f64 * 8.0;

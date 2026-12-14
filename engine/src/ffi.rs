@@ -307,6 +307,7 @@ pub struct LoomText {
     pub truncation: LoomTruncation,
     pub max_lines: u32,
     pub line_height: f64,
+    pub bounds: LoomRect,
 }
 
 pub type LoomFit = u32;
