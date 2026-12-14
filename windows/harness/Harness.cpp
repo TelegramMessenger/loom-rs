@@ -4,6 +4,7 @@
 
 #include <winternl.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -21,6 +22,49 @@ namespace loom::harness
         thread_local std::string error;
         thread_local BoxWay way = BoxWay::Surface;
         thread_local PathWay paths = PathWay::Shape;
+        thread_local SpringWay springs = SpringWay::Expression;
+        thread_local int spring_steps = 0;
+
+        double DwmSeconds()
+        {
+            DWORD session = 0;
+            ProcessIdToSessionId(GetCurrentProcessId(), &session);
+            std::vector<uint8_t> buffer(1 << 20);
+            ULONG needed = 0;
+            NTSTATUS status;
+            while ((status = NtQuerySystemInformation(SystemProcessInformation, buffer.data(), ULONG(buffer.size()), &needed)) ==
+                   NTSTATUS(0xC0000004))
+            {
+                buffer.resize(needed + (64 << 10));
+            }
+            if (status < 0)
+            {
+                return 0;
+            }
+            for (size_t offset = 0;;)
+            {
+                auto const& process = *reinterpret_cast<SYSTEM_PROCESS_INFORMATION const*>(buffer.data() + offset);
+                if (process.ImageName.Buffer && process.ImageName.Length == 14 && _wcsnicmp(process.ImageName.Buffer, L"dwm.exe", 7) == 0 &&
+                    process.SessionId == session)
+                {
+                    auto const* times = reinterpret_cast<LARGE_INTEGER const*>(reinterpret_cast<uint8_t const*>(&process) + 32);
+                    return double(times[1].QuadPart + times[2].QuadPart) / 1e7;
+                }
+                if (process.NextEntryOffset == 0)
+                {
+                    return 0;
+                }
+                offset += process.NextEntryOffset;
+            }
+        }
+
+        double OwnSeconds()
+        {
+            FILETIME created, exited, kernel, user;
+            GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+            auto value = [](FILETIME const& t) { return double((uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime) / 1e7; };
+            return value(kernel) + value(user);
+        }
 
         void MeasureText(void*, LoomText const* text, LoomTextSize* size)
         {
@@ -251,6 +295,9 @@ struct LoomWindowsSession
     LoomView* view = nullptr;
     LoomUpdate const* update = nullptr;
     double now = 0;
+    bool moving = false;
+    double at = 0;
+    bool live = false;
     uint32_t width = 0;
     uint32_t height = 0;
     double scale = 1;
@@ -328,10 +375,12 @@ namespace
         session->page = session->compositor.CreateContainerVisual();
         session->page.Scale({ float(scale), float(scale), 1.0f });
         session->root.Children().InsertAtTop(session->page);
+
         session->graphics = Graphics::Create(session->compositor);
         session->renderer =
             std::make_unique<Renderer>(session->compositor, session->page, scale, way, session->graphics, Materials{}, FolderImages());
         session->renderer->Paths(paths);
+        session->renderer->Springs(springs, spring_steps);
         return session;
     }
 
@@ -339,6 +388,16 @@ namespace
     {
         return Check(loom_view_theme(session.view, &FixedTheme())) &&
             Check(loom_view_resize(session.view, width, height, session.scale)) && loom_windows_update(&session, Now());
+    }
+
+    void Settle()
+    {
+        auto until = GetTickCount64() + 40;
+        while (GetTickCount64() < until)
+        {
+            Pump();
+            Sleep(1);
+        }
     }
 
     void Give(Picture&& picture, LoomWindowsPicture* out)
@@ -408,12 +467,27 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
                 return false;
             }
             session->now = now;
+            session->at = now;
+            if (session->live)
+            {
+                session->renderer->Keep(now);
+            }
+            else
+            {
+                session->renderer->Freeze(now);
+            }
             LARGE_INTEGER start, end, frequency;
             QueryPerformanceCounter(&start);
             session->renderer->Apply(*session->update);
             QueryPerformanceCounter(&end);
             QueryPerformanceFrequency(&frequency);
             session->applied = double(end.QuadPart - start.QuadPart) / double(frequency.QuadPart);
+            bool moving = session->update->moving_until >= now;
+            if (!session->live && (moving || session->moving))
+            {
+                Settle();
+            }
+            session->moving = moving;
             return true;
         },
         false);
@@ -443,7 +517,8 @@ bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* pic
 {
     return Guard(
         [&] {
-            Give(DrawReference(*session->update, session->width, session->height, session->scale, Background, FolderImages()), picture);
+            Sampled sampled(*session->update, session->at);
+            Give(DrawReference(sampled.Update(), session->width, session->height, session->scale, Background, FolderImages()), picture);
             return true;
         },
         false);
@@ -469,6 +544,18 @@ size_t loom_windows_created_count(LoomWindowsSession* session)
     return session->renderer->CreatedCount();
 }
 
+bool loom_windows_seek(LoomWindowsSession* session, double at)
+{
+    return Guard(
+        [&] {
+            session->at = at;
+            session->renderer->Freeze(at);
+            Settle();
+            return true;
+        },
+        false);
+}
+
 void loom_windows_images(LoomString folder)
 {
     SetImageFolder(Wide(folder));
@@ -481,6 +568,8 @@ bool loom_windows_check(LoomWindowsSession* session)
             auto scratch = session->compositor.CreateContainerVisual();
             Renderer fresh(session->compositor, scratch, session->scale, way, session->graphics, Materials{}, FolderImages());
             fresh.Paths(paths);
+            fresh.Springs(springs, spring_steps);
+            fresh.Freeze(session->at);
             auto const& update = *session->update;
             std::vector<LoomChange> changes(update.item_count);
             for (size_t i = 0; i < changes.size(); ++i)
@@ -608,6 +697,189 @@ size_t loom_windows_dwm_private_bytes(void)
         }
         offset += process.NextEntryOffset;
     }
+}
+
+bool loom_windows_play(LoomWindowsSession* session, double seconds, LoomWindowsPlay* play)
+{
+    return Guard(
+        [&] {
+            session->renderer->Run(session->at);
+            auto dwm = DwmSeconds();
+            auto own = OwnSeconds();
+            play->frames = Watch(session->root, seconds);
+            play->dwm_seconds = DwmSeconds() - dwm;
+            play->own_seconds = OwnSeconds() - own;
+            session->renderer->Freeze(session->at);
+            return true;
+        },
+        false);
+}
+
+double loom_windows_now(void)
+{
+    return Now();
+}
+
+double loom_windows_next_frame(void)
+{
+    return Clock::NextFrame();
+}
+
+double loom_windows_refresh_period(void)
+{
+    return Clock::RefreshPeriod();
+}
+
+bool loom_windows_live(LoomWindowsSession* session, double wait)
+{
+    return Guard(
+        [&] {
+            session->live = true;
+            session->renderer->Run(Now());
+            auto until = Now() + wait;
+            while (Now() < until)
+            {
+                Pump();
+                Sleep(1);
+            }
+            return session->renderer->ClockNow().anchored;
+        },
+        false);
+}
+
+size_t loom_windows_probe(LoomWindowsSession* session, uint32_t index, LoomString value, double seconds, LoomWindowsSample* samples,
+    size_t capacity)
+{
+    return Guard(
+        [&]() -> size_t {
+            if (!session->update || index >= session->update->item_count)
+            {
+                error = "no such item";
+                return 0;
+            }
+            auto visual = session->renderer->VisualOf(session->update->items[index].id);
+            if (!visual)
+            {
+                error = "the item has no visual";
+                return 0;
+            }
+            auto& clock = session->renderer->Time();
+            size_t count = 0;
+            ClockProbe probe(session->compositor, [&](ClockSample const& sample) {
+                if (count < capacity)
+                {
+                    samples[count++] = { clock.Media(sample.clock), sample.value };
+                }
+            });
+            probe.Follow(std::string(value.data, value.size), clock.Properties(), visual);
+            auto until = Now() + seconds;
+            while (Now() < until)
+            {
+                Pump();
+                Sleep(1);
+            }
+            probe.Stop();
+            return count;
+        },
+        size_t(0));
+}
+
+bool loom_windows_model(LoomWindowsSession* session, uint32_t index, LoomString what, double at, double* value)
+{
+    return Guard(
+        [&] {
+            if (!session->update || index >= session->update->item_count)
+            {
+                error = "no such item";
+                return false;
+            }
+            Sampled sampled(*session->update, at);
+            auto const& item = sampled.Update().items[index];
+            std::string name(what.data, what.size);
+            LoomStyle plain{};
+            plain.opacity = 1;
+            auto const& style = item.style ? *item.style : plain;
+            if (name == "x")
+            {
+                *value = item.frame.x;
+            }
+            else if (name == "width")
+            {
+                *value = item.frame.width;
+            }
+            else if (name == "offset.x")
+            {
+                *value = style.offset.x;
+            }
+            else if (name == "opacity")
+            {
+                *value = style.opacity;
+            }
+            else
+            {
+                error = "unknown model value " + name;
+                return false;
+            }
+            return true;
+        },
+        false);
+}
+
+size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, double spacing, LoomWindowsSample* errors)
+{
+    return Guard(
+        [&]() -> size_t {
+            auto& clock = session->renderer->Time();
+            auto properties = session->compositor.CreatePropertySet();
+            properties.InsertScalar(L"mark", 0);
+            struct Placed
+            {
+                ClockFrame frame;
+                double seen = std::numeric_limits<double>::quiet_NaN();
+            };
+            std::vector<Placed> placed(count);
+            ClockProbe probe(session->compositor, [&](ClockSample const& sample) {
+                auto number = size_t(std::lround(sample.value));
+                if (number >= 1 && number <= placed.size() && std::isnan(placed[number - 1].seen))
+                {
+                    placed[number - 1].seen = clock.Media(sample.clock);
+                }
+            });
+            probe.Follow("v.mark", clock.Properties(), properties);
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                auto until = Now() + spacing;
+                while (Now() < until)
+                {
+                    Pump();
+                    Sleep(1);
+                }
+                session->renderer->Keep(Now());
+                placed[i].frame = Clock::Frame();
+                properties.InsertScalar(L"mark", float(i + 1));
+            }
+            auto until = Now() + 0.2;
+            while (Now() < until)
+            {
+                Pump();
+                Sleep(1);
+            }
+            probe.Stop();
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                auto const& frame = placed[i].frame;
+                double next = Clock::Seconds(frame.target + frame.period);
+                errors[i] = { placed[i].seen - next, frame.period > 0 ? Clock::Seconds(frame.period) : 0 };
+            }
+            return count;
+        },
+        size_t(0));
+}
+
+void loom_windows_spring_way(uint32_t value, uint32_t steps)
+{
+    springs = SpringWay(value);
+    spring_steps = int(steps);
 }
 
 void loom_windows_box_way(uint32_t value)

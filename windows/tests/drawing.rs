@@ -108,6 +108,36 @@ fn hairlines_the_compositor_draws_are_within_24_of_the_reference() {
     draw_pages("hairlines", compare_near, HAIRLINE_TOLERANCE);
 }
 
+const MOTION_TOLERANCE: u8 = 3;
+const MOMENTS: [f64; 9] = [0.0, 0.02, 0.06, 0.12, 0.2, 0.3, 0.45, 0.7, 3.0];
+
+#[test]
+fn animations_play_as_the_reference_draws_them_at_each_moment() {
+    let mut failures = Vec::new();
+    for page in pages("motion") {
+        let source = fs::read_to_string(&page).unwrap();
+        let stem = page.file_stem().unwrap().to_string_lossy().into_owned();
+        for scale in [1.0, 1.5] {
+            let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{stem}@{scale}: {e}"));
+            session.update(NOW).unwrap();
+            session.set("on", &boolean(true)).unwrap();
+            session.update(NOW + 1.0).unwrap();
+            session.check_against_fresh().unwrap_or_else(|e| panic!("{stem}@{scale}: {e}"));
+            for moment in MOMENTS {
+                session.seek(NOW + 1.0 + moment).unwrap();
+                check_with(
+                    &mut session,
+                    &format!("{stem}@{scale}+{moment}"),
+                    compare_near,
+                    MOTION_TOLERANCE,
+                    &mut failures,
+                );
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 #[test]
 fn turned_and_blurred_items_match_the_reference() {
     let source = fs::read_to_string(root().join("tests/drawing/edges/turned.loom")).unwrap();
@@ -165,6 +195,40 @@ fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
                     &format!("fuzz@{scale}.{step}"),
                     compare_near,
                     ROTATED_GRADIENT_TOLERANCE,
+                    &mut failures,
+                );
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn fuzzed_changes_to_moving_items_leave_the_tree_a_fresh_renderer_builds() {
+    let source = fs::read_to_string(root().join("tests/drawing/fuzz/moving.loom")).unwrap();
+    let mut random = Random(0x2545_f491_4f6c_dd1d);
+    let mut failures = Vec::new();
+    for scale in [1.0, 1.5] {
+        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut now = NOW;
+        for step in 0..200 {
+            let (name, value) = match random.below(5) {
+                0 => ("a", boolean(random.below(2) == 1)),
+                1 => ("b", boolean(random.below(2) == 1)),
+                2 => ("c", boolean(random.below(2) == 1)),
+                3 => ("n", integer(random.below(5) as i64)),
+                _ => ("k", integer(random.below(4) as i64)),
+            };
+            session.set(name, &value).unwrap();
+            now += [0.0, 0.016, 0.05, 0.12, 0.3, 0.8][random.below(6) as usize];
+            session.update(now).unwrap();
+            session.check_against_fresh().unwrap_or_else(|e| panic!("moving@{scale}, step {step}, {name}: {e}"));
+            if step % 25 == 24 {
+                check_with(
+                    &mut session,
+                    &format!("moving@{scale}.{step}"),
+                    compare_near,
+                    MOTION_TOLERANCE,
                     &mut failures,
                 );
             }

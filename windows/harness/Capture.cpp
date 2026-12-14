@@ -90,6 +90,31 @@ namespace loom::harness
         throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT), L"the capture sent no frame in 5 seconds");
     }
 
+    uint64_t Watch(winrt::Windows::UI::Composition::Visual const& visual, double seconds)
+    {
+        auto device = CreateDevice();
+        auto item = Capturing::GraphicsCaptureItem::CreateFromVisual(visual);
+        auto pool = Capturing::Direct3D11CaptureFramePool::CreateFreeThreaded(device.device,
+            winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, item.Size());
+        auto session = pool.CreateCaptureSession(item);
+        session.StartCapture();
+        uint64_t frames = 0;
+        auto until = GetTickCount64() + uint64_t(seconds * 1000);
+        while (GetTickCount64() < until)
+        {
+            Pump();
+            while (auto frame = pool.TryGetNextFrame())
+            {
+                frame.Close();
+                ++frames;
+            }
+            Sleep(1);
+        }
+        session.Close();
+        pool.Close();
+        return frames;
+    }
+
     void SavePng(Picture const& picture, std::wstring const& path)
     {
         auto imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);

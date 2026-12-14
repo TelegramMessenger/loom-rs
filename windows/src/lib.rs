@@ -47,6 +47,34 @@ unsafe extern "C" {
     fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
     fn loom_windows_box_way(way: u32);
     fn loom_windows_path_way(way: u32);
+    fn loom_windows_seek(session: *mut LoomWindowsSession, at: f64) -> bool;
+    fn loom_windows_play(session: *mut LoomWindowsSession, seconds: f64, play: *mut Play) -> bool;
+    fn loom_windows_spring_way(way: u32, steps: u32);
+    fn loom_windows_now() -> f64;
+    fn loom_windows_refresh_period() -> f64;
+    fn loom_windows_next_frame() -> f64;
+    fn loom_windows_live(session: *mut LoomWindowsSession, wait: f64) -> bool;
+    fn loom_windows_probe(
+        session: *mut LoomWindowsSession,
+        index: u32,
+        value: LoomString,
+        seconds: f64,
+        samples: *mut Sample,
+        capacity: usize,
+    ) -> usize;
+    fn loom_windows_model(
+        session: *mut LoomWindowsSession,
+        index: u32,
+        what: LoomString,
+        at: f64,
+        value: *mut f64,
+    ) -> bool;
+    fn loom_windows_anchor_marks(
+        session: *mut LoomWindowsSession,
+        count: u32,
+        spacing: f64,
+        errors: *mut Sample,
+    ) -> usize;
     fn loom_windows_images(folder: LoomString);
     fn loom_windows_dwm_private_bytes() -> usize;
     fn loom_windows_picture_free(picture: *mut RawPicture);
@@ -171,6 +199,45 @@ impl Session {
         check(unsafe { loom_windows_restyle(self.raw.as_ptr(), index, restyle) })
     }
 
+    pub fn seek(&mut self, at: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_seek(self.raw.as_ptr(), at) })
+    }
+
+    pub fn play(&mut self, seconds: f64) -> Result<Play, String> {
+        let mut play = Play::default();
+        check(unsafe { loom_windows_play(self.raw.as_ptr(), seconds, &mut play) })?;
+        Ok(play)
+    }
+
+    pub fn live(&mut self, wait: f64) -> bool {
+        unsafe { loom_windows_live(self.raw.as_ptr(), wait) }
+    }
+
+    pub fn probe(&mut self, index: u32, value: &str, seconds: f64) -> Result<Vec<Sample>, String> {
+        let mut samples = vec![Sample::default(); ((seconds * 1000.0) as usize + 64).max(64)];
+        let count = unsafe {
+            loom_windows_probe(self.raw.as_ptr(), index, text(value), seconds, samples.as_mut_ptr(), samples.len())
+        };
+        if count == 0 {
+            return Err(error());
+        }
+        samples.truncate(count);
+        Ok(samples)
+    }
+
+    pub fn model(&mut self, index: u32, what: &str, at: f64) -> Result<f64, String> {
+        let mut value = 0.0;
+        check(unsafe { loom_windows_model(self.raw.as_ptr(), index, text(what), at, &mut value) })?;
+        Ok(value)
+    }
+
+    pub fn anchor_marks(&mut self, count: u32, spacing: f64) -> Vec<Sample> {
+        let mut errors = vec![Sample::default(); count as usize];
+        let found = unsafe { loom_windows_anchor_marks(self.raw.as_ptr(), count, spacing, errors.as_mut_ptr()) };
+        errors.truncate(found);
+        errors
+    }
+
     pub fn apply_seconds(&self) -> f64 {
         unsafe { loom_windows_apply_seconds(self.raw.as_ptr()) }
     }
@@ -201,6 +268,43 @@ pub enum PathWay {
 
 pub fn set_path_way(way: PathWay) {
     unsafe { loom_windows_path_way(way as u32) };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpringWay {
+    Keys,
+    Expression,
+}
+
+pub fn set_spring_way(way: SpringWay, steps: u32) {
+    unsafe { loom_windows_spring_way(way as u32, steps) };
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sample {
+    pub at: f64,
+    pub value: f64,
+}
+
+pub fn now() -> f64 {
+    unsafe { loom_windows_now() }
+}
+
+pub fn next_frame() -> f64 {
+    unsafe { loom_windows_next_frame() }
+}
+
+pub fn refresh_period() -> f64 {
+    unsafe { loom_windows_refresh_period() }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Play {
+    pub frames: u64,
+    pub dwm_seconds: f64,
+    pub own_seconds: f64,
 }
 
 pub fn dwm_private_bytes() -> usize {

@@ -13,6 +13,17 @@ typedef struct LoomWindowsPicture {
     uint32_t* pixels;
 } LoomWindowsPicture;
 
+typedef struct LoomWindowsPlay {
+    uint64_t frames;
+    double dwm_seconds;
+    double own_seconds;
+} LoomWindowsPlay;
+
+typedef struct LoomWindowsSample {
+    double at;
+    double value;
+} LoomWindowsSample;
+
 typedef struct LoomWindowsRestyle {
     double tilt_x, tilt_y;
     double perspective;
@@ -41,6 +52,17 @@ size_t loom_windows_item_count(LoomWindowsSession* session);
 bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, const LoomWindowsRestyle* restyle);
 void loom_windows_box_way(uint32_t way);
 void loom_windows_path_way(uint32_t way);
+bool loom_windows_seek(LoomWindowsSession* session, double at);
+bool loom_windows_play(LoomWindowsSession* session, double seconds, LoomWindowsPlay* play);
+void loom_windows_spring_way(uint32_t value, uint32_t steps);
+double loom_windows_now(void);
+double loom_windows_refresh_period(void);
+double loom_windows_next_frame(void);
+bool loom_windows_live(LoomWindowsSession* session, double wait);
+size_t loom_windows_probe(LoomWindowsSession* session, uint32_t index, LoomString value, double seconds, LoomWindowsSample* samples,
+    size_t capacity);
+bool loom_windows_model(LoomWindowsSession* session, uint32_t index, LoomString what, double at, double* value);
+size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, double spacing, LoomWindowsSample* errors);
 void loom_windows_images(LoomString folder);
 size_t loom_windows_dwm_private_bytes(void);
 

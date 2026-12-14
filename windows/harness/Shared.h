@@ -30,5 +30,6 @@ namespace loom::harness
     Images const& FolderImages();
 
     Picture Capture(winrt::Windows::UI::Composition::Visual const& visual, uint32_t width, uint32_t height);
+    uint64_t Watch(winrt::Windows::UI::Composition::Visual const& visual, double seconds);
     void SavePng(Picture const& picture, std::wstring const& path);
 }

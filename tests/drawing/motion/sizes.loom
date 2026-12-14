@@ -1,0 +1,19 @@
+title "Sizes"
+state on = false
+
+VStack(spacing: 10) {
+    HStack(spacing: 10) {
+        Rect().frame(width: on ? 80 : 40, height: 30).gradient(colors: ["#e53935", "#1e88e5"], angle: 30).animation(0.4)
+        Rect().frame(width: on ? 80 : 40, height: 30).gradient(type: "radial", colors: ["#ffffff", "#e53935"]).animation(0.4)
+        Rect().frame(width: on ? 80 : 40, height: 30).background("#eeeeee").border("#3949ab", width: 2).cornerRadius(8).animation(0.4)
+    }
+    HStack(spacing: 10) {
+        Rect().frame(width: on ? 80 : 40, height: on ? 40 : 30).background("#ffcc80").cornerRadius(topLeading: 12, topTrailing: 12, bottomLeading: 2, bottomTrailing: 2).animation(0.4)
+        Rect().frame(width: on ? 80 : 40, height: 30).background("#b3e5fc").border("#0277bd", width: 3).animation(.spring)
+        Rect().frame(width: on ? 80 : 40, height: 30).background("#ffffff").cornerRadius(6).shadow(radius: 6).animation(0.4)
+    }
+    HStack(spacing: 10) {
+        Rect().frame(width: on ? 80 : 40, height: 30).background(on ? "#43a047" : "#fdd835").cornerRadius(on ? 15 : 4).animation(0.4)
+        Rect().frame(width: on ? 80 : 40, height: 30).background("#eeeeee").border(on ? "#e53935" : "#00897b", width: on ? 4 : 2).cornerRadius(6).animation(0.4)
+    }
+}.padding(10)

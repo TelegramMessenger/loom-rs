@@ -89,7 +89,7 @@ struct LoomField {
 
 typedef uint32_t LoomProperty;
 enum {
-    LOOM_PROPERTY_FRAME,         // x, y, width, height
+    LOOM_PROPERTY_FRAME,         // x, y, width, height, added to the item's frame
     LOOM_PROPERTY_OPACITY,
     LOOM_PROPERTY_OFFSET,        // x, y
     LOOM_PROPERTY_SCALE,         // x, y

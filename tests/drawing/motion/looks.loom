@@ -1,0 +1,23 @@
+title "Looks"
+state on = false
+
+VStack(spacing: 10) {
+    HStack(spacing: 10) {
+        Rect().frame(width: 40, height: 30).background(on ? "#1e88e5" : "#e53935").animation(0.4)
+        Rect().frame(width: 40, height: 30).background(on ? "#43a047" : "#fdd835").cornerRadius(8).animation(.spring)
+        Rect().frame(width: 40, height: 30).background("#eeeeee").border(on ? "#8e24aa" : "#00897b", width: 3).cornerRadius(6).animation(0.4)
+        Rect().frame(width: 40, height: 30).background("#ffcc80").cornerRadius(on ? 15 : 2).animation(.easeInOut)
+        Rect().frame(width: 40, height: 30).background("#b3e5fc").border("#0277bd", width: on ? 6 : 1).animation(.linear)
+    }
+    HStack(spacing: 16) {
+        Rect().frame(width: 40, height: 30).background("#ffffff").shadow(radius: on ? 10 : 2, x: on ? 4 : 0, y: on ? 6 : 1).animation(0.4)
+        Rect().frame(width: 40, height: 30).background("#ffffff").cornerRadius(8).shadow(radius: on ? 8 : 2).animation(.smooth)
+        Image("icon").foreground("#e53935").keyframes(foreground: ["#e53935", "#1e88e5"], duration: 0.5, restart: on)
+    }
+    HStack(spacing: 10) {
+        Rect("M0 0 L40 0 L40 30 L0 30 Z").frame(width: 40, height: 30).border("#000000", width: 2).keyframes(strokeStart: [0, 0.3], strokeEnd: [0.2, 1], duration: 0.5, restart: on)
+        Rect("M0 15 L40 15").frame(width: 40, height: 30).border(on ? "#e53935" : "#1e88e5", width: on ? 6 : 2).animation(0.4)
+        Rect("M0 0 L40 0 L20 30 Z").frame(width: 40, height: 30).fill("#43a047").keyframes(background: ["#fdd835", "#43a047"], curves: ["bouncy"], duration: 0.6, restart: on)
+        Rect().frame(width: 40, height: 30).background("#ffcc80").keyframes(background: ["#ff0000", "#00ff00"], width: [40, 80], duration: 1, restart: on)
+    }
+}.padding(10)

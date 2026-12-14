@@ -226,6 +226,7 @@ namespace
         window->graphics = Graphics::Create(window->compositor);
         window->renderer = std::make_unique<Renderer>(window->compositor, window->page, double(GetDpiForWindow(window->handle)) / 96.0,
             BoxWay::Surface, window->graphics, Materials{}, FolderImages());
+        window->renderer->Run(Now());
 
         SetWindowLongPtrW(window->handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(window.get()));
         Resize(*window);
@@ -259,11 +260,13 @@ namespace
             {
                 window->dirty = false;
                 LoomUpdate const* update = nullptr;
+                now = Clock::NextFrame();
                 if (loom_view_update(window->view, now, Utc(), &update) != LOOM_OK)
                 {
                     Report("update");
                     return 1;
                 }
+                window->renderer->Keep(now);
                 window->renderer->Apply(*update);
                 window->next = update->next;
                 window->updated = true;

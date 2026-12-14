@@ -1,0 +1,26 @@
+title "Moving"
+state a = false
+state b = false
+state c = false
+state n = 2
+state k = 0
+
+VStack(spacing: 4) {
+    HStack(spacing: k * 2 + 1) {
+        for i in range(n) key i {
+            Rect().frame(width: a ? 30 : 16 + i * 4, height: 12).background(i % 2 == 0 ? (b ? "#1e88e5" : "#e53935") : "#43a047").cornerRadius(c ? 6 : 0).animation(.smooth)
+        }
+    }.opacity(c ? 0.6 : 1).animation(0.3)
+    HStack(spacing: 6) {
+        Rect().frame(width: 20, height: 20).background("#8e24aa").offset(x: a ? 12 : 0, y: b ? 6 : 0).rotation(k * 20).animation(.bouncy)
+        Rect().frame(width: 20, height: 20).background("#fdd835").scale(c ? 1.4 : 1).opacity(a ? 0.3 : 1).animation(duration: 0.4, curve: "easeOut")
+        Rect().frame(width: 30, height: 20).background("#ffffff").border(b ? "#e53935" : "#1e88e5", width: c ? 4 : 2).cornerRadius(a ? 10 : 3).shadow(radius: k * 2 + 2).animation(0.35)
+        if b {
+            Rect().frame(width: 16, height: 16).background("#00acc1").keyframes(x: [0, 10, 0], scale: [1, 1.2, 1], duration: 0.5, repeat: 2, restart: a)
+        }
+    }
+    VStack {
+        Rect().frame(width: a ? 120 : 60, height: 10).gradient(colors: ["#ff0000", "#0000ff"], angle: 20).animation(.snappy)
+        Rect("M0 0 L30 0 L15 20 Z").frame(width: 30, height: 20).fill("#6d4c41").keyframes(background: ["#6d4c41", "#ffcc80"], duration: 0.6, restart: c)
+    }.padding(k).clip(b)
+}.padding(8)
