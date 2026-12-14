@@ -272,7 +272,9 @@ LoomWindowsSession* loom_windows_open(LoomString source, double width, double he
         [&]() -> LoomWindowsSession* {
             auto session = Prepare(width, height, scale);
             LoomPage* page = nullptr;
-            if (!Check(loom_page_compile(source, Text(""), &page)))
+            LoomCompile compile{};
+            compile.source = source;
+            if (!Check(loom_page_compile(&compile, &page)))
             {
                 return nullptr;
             }

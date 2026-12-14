@@ -3,7 +3,6 @@
 use core::ffi::c_void;
 use core::ptr;
 use std::cell::Cell;
-use std::sync::{Mutex, PoisonError};
 
 use loom_engine::ffi::*;
 use loom_engine::*;
@@ -160,12 +159,23 @@ fn app(context: &Cell<u32>, functions: &[LoomString]) -> LoomApp {
     }
 }
 
-static COMPILING: Mutex<()> = Mutex::new(());
+unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> LoomStatus {
+    let libraries = [text(library)];
+    let compile = LoomCompile {
+        source: text(source),
+        name: text(""),
+        prelude: text(""),
+        libraries: libraries.as_ptr(),
+        library_count: 1,
+        context: ptr::null_mut(),
+        module: None,
+    };
+    unsafe { loom_page_compile(&compile, page) }
+}
 
 fn compiled(source: &str) -> *mut LoomPage {
-    let _alone = COMPILING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(source), text(LIBRARY), &mut page) }, LOOM_OK, "{}", error());
+    assert_eq!(unsafe { from_source(source, LIBRARY, &mut page) }, LOOM_OK, "{}", error());
     page
 }
 

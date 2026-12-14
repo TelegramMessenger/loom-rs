@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 6
+#define LOOM_INTERFACE 7
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -879,9 +879,29 @@ bool loom_view_corners(LoomView* view, double now, LoomId item, LoomPoint corner
 // Only in development and tests.
 // -------------------------------------------------------------------------------------------------------------------
 
-// From source. `library` describes the app's functions. An `await` on one that it declares with "timeout": null
-// waits for as long as the view lives, unless the page gives a timeout; on others, a minute.
-LoomStatus loom_page_compile(LoomString source, LoomString library, LoomPage** page);
+// A module a page imports. `id` names it in errors, and is `from` for the modules it imports in turn; empty for its path.
+typedef struct LoomModule {
+    LoomString id;
+    LoomString text;
+} LoomModule;
+
+// A page to compile, with what it may use. A library describes the app's functions, and an `await` on one that it
+// declares with "timeout": null waits for as long as the view lives, unless the page gives a timeout; on others, a
+// minute.
+typedef struct LoomCompile {
+    LoomString source;
+    LoomString name;    // names the page in errors, and is `from` for its own imports; may be empty
+    LoomString prelude; // empty for none
+    const LoomString* libraries;
+    size_t library_count;
+    void* context;
+    // Gives the module that `path` names in the module `from`, or false if there is none. It is called on the thread
+    // that called loom_page_compile, which copies the strings at once. NULL refuses every module.
+    bool (*module)(void* context, LoomString path, LoomString from, LoomModule* module);
+} LoomCompile;
+
+// From source. One page compiles at a time in the process, and none from inside `module`.
+LoomStatus loom_page_compile(const LoomCompile* compile, LoomPage** page);
 
 // A view that plays saved updates instead of running a page. loom_saved_next moves to the next one, false after the last.
 LoomStatus loom_saved_open(uint32_t interface_version, LoomString json, const LoomApp* app, LoomView** view);

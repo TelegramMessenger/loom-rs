@@ -22,9 +22,24 @@ unsafe fn string(s: LoomString) -> String {
 const PAGE: &str = "title \"Meta\"\nmeta version = 3\nmeta tags = [\"a\", \"b\"]\nmeta about = [name: \"x\", size: 1.5]\nstate n = 1\nText(\"\\(n)\")\n";
 
 #[cfg(feature = "compiler")]
+unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> LoomStatus {
+    let libraries = [text(library)];
+    let compile = LoomCompile {
+        source: text(source),
+        name: text(""),
+        prelude: text(""),
+        libraries: libraries.as_ptr(),
+        library_count: 1,
+        context: ptr::null_mut(),
+        module: None,
+    };
+    unsafe { loom_page_compile(&compile, page) }
+}
+
+#[cfg(feature = "compiler")]
 fn compiled(source: &str) -> *mut LoomPage {
     let mut page = ptr::null_mut();
-    assert_eq!(unsafe { loom_page_compile(text(source), text(""), &mut page) }, LOOM_OK, "{}", error());
+    assert_eq!(unsafe { from_source(source, "", &mut page) }, LOOM_OK, "{}", error());
     assert!(!page.is_null());
     page
 }
@@ -59,11 +74,11 @@ fn compiles_and_reads_meta() {
 #[test]
 fn says_where_a_page_is_broken() {
     let mut page = ptr::null_mut();
-    let status = unsafe { loom_page_compile(text("state n = \nText(\"x\")"), text(""), &mut page) };
+    let status = unsafe { from_source("state n = \nText(\"x\")", "", &mut page) };
     assert_eq!(status, LOOM_BAD_PAGE);
     assert!(page.is_null());
     assert!(error().starts_with("2:1 "), "{}", error());
-    let status = unsafe { loom_page_compile(text("Svg(\"x\")"), text(""), &mut page) };
+    let status = unsafe { from_source("Svg(\"x\")", "", &mut page) };
     assert_eq!(status, LOOM_BAD_PAGE);
     assert!(error().contains("`Svg` is planned for later"), "{}", error());
 }
@@ -79,4 +94,145 @@ fn loads_only_whole_pages() {
     }
     assert_eq!(unsafe { loom_page_load(ptr::null(), 4, &mut page) }, LOOM_BAD_CALL);
     assert_eq!(unsafe { loom_page_load(ptr::null(), 0, ptr::null_mut()) }, LOOM_BAD_CALL);
+}
+
+#[cfg(feature = "compiler")]
+struct Modules {
+    files: &'static [(&'static str, &'static str)],
+    asked: std::cell::RefCell<Vec<(String, String)>>,
+    thread: std::thread::ThreadId,
+    elsewhere: std::cell::Cell<bool>,
+    again: std::cell::Cell<Option<LoomStatus>>,
+}
+
+#[cfg(feature = "compiler")]
+impl Modules {
+    fn new(files: &'static [(&'static str, &'static str)]) -> Modules {
+        Modules {
+            files,
+            asked: Default::default(),
+            thread: std::thread::current().id(),
+            elsewhere: Default::default(),
+            again: Default::default(),
+        }
+    }
+}
+
+#[cfg(feature = "compiler")]
+unsafe extern "C" fn module(
+    context: *mut core::ffi::c_void,
+    path: LoomString,
+    from: LoomString,
+    out: *mut LoomModule,
+) -> bool {
+    let modules = unsafe { &*context.cast::<Modules>() };
+    modules.elsewhere.set(modules.elsewhere.get() || std::thread::current().id() != modules.thread);
+    let path = unsafe { string(path) };
+    modules.asked.borrow_mut().push((path.clone(), unsafe { string(from) }));
+    if path == "./again.loom" {
+        let mut page = ptr::null_mut();
+        modules.again.set(Some(unsafe { from_source("Text(\"x\")", "", &mut page) }));
+    }
+    let Some(&(id, source)) =
+        modules.files.iter().find(|f| f.0.trim_start_matches("./") == path.trim_start_matches("./"))
+    else {
+        return false;
+    };
+    unsafe { out.write(LoomModule { id: text(id), text: text(source) }) };
+    true
+}
+
+#[cfg(feature = "compiler")]
+fn compile_all(source: &str, prelude: &str, libraries: &[String], modules: Option<&Modules>) -> (LoomStatus, String) {
+    let libraries: Vec<LoomString> = libraries.iter().map(|l| text(l)).collect();
+    let compile = LoomCompile {
+        source: text(source),
+        name: text("page.loom"),
+        prelude: text(prelude),
+        libraries: libraries.as_ptr(),
+        library_count: libraries.len(),
+        context: modules.map_or(ptr::null_mut(), |m| ptr::from_ref(m).cast_mut().cast()),
+        module: modules.map(|_| module as _),
+    };
+    let mut page = ptr::null_mut();
+    let status = unsafe { loom_page_compile(&compile, &mut page) };
+    let said = error();
+    unsafe { loom_page_free(page) };
+    (status, said)
+}
+
+#[cfg(feature = "compiler")]
+const PAGE_WITH_MODULES: &str = "import geo from \"./geo.loom\"\ntitle \"M\"\nText(\"\\(geo.size)\")\n";
+
+#[cfg(feature = "compiler")]
+#[test]
+fn modules_are_asked_of_the_app_on_its_own_thread() {
+    let modules = Modules::new(&[
+        ("geo.loom", "import unit from \"./unit.loom\"\nexport let size = unit.base * 2\n"),
+        ("unit.loom", "export let base = 6\n"),
+    ]);
+    assert_eq!(compile_all(PAGE_WITH_MODULES, "", &[], Some(&modules)), (LOOM_OK, String::new()));
+    let asked = modules.asked.borrow().clone();
+    assert_eq!(asked, [("./geo.loom".into(), "page.loom".into()), ("./unit.loom".into(), "geo.loom".into())]);
+    assert!(!modules.elsewhere.get());
+
+    let (status, said) = compile_all(PAGE_WITH_MODULES, "", &[], None);
+    assert_eq!(status, LOOM_BAD_PAGE, "{said}");
+    let missing = Modules::new(&[("geo.loom", "import unit from \"./unit.loom\"\nexport let size = 2\n")]);
+    let (status, said) = compile_all(PAGE_WITH_MODULES, "", &[], Some(&missing));
+    assert_eq!(status, LOOM_BAD_PAGE);
+    assert!(said.contains("no module ./unit.loom"), "{said}");
+    let broken = Modules::new(&[("geo.loom", "export let size = \n")]);
+    let (status, said) = compile_all(PAGE_WITH_MODULES, "", &[], Some(&broken));
+    assert_eq!(status, LOOM_BAD_PAGE);
+    assert!(said.starts_with("geo.loom:"), "{said}");
+
+    let inside = Modules::new(&[("again.loom", "export let size = 1\n")]);
+    let page = "import geo from \"./again.loom\"\ntitle \"M\"\nText(\"\\(geo.size)\")\n";
+    assert_eq!(compile_all(page, "", &[], Some(&inside)).0, LOOM_OK);
+    assert_eq!(inside.again.get(), Some(LOOM_BAD_CALL));
+}
+
+#[cfg(feature = "compiler")]
+#[test]
+fn panel_pages_compile_with_their_prelude_and_libraries() {
+    let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler");
+    let mut libraries: Vec<String> = std::fs::read_dir(tests.join("libraries"))
+        .unwrap()
+        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
+        .collect();
+    libraries.sort();
+    let prototype = tests.join("pages/prototype");
+    let prelude = std::fs::read_to_string(prototype.join("prelude.loom")).unwrap();
+    let mut pages = 0;
+    for name in ["tabbed_emoji", "tabbed_gifs", "tabbed_panel", "tabbed_stickers"] {
+        let source = std::fs::read_to_string(prototype.join(format!("{name}.loom"))).unwrap();
+        assert_eq!(compile_all(&source, &prelude, &libraries, None), (LOOM_OK, String::new()), "{name}");
+        let (status, said) = compile_all(&source, "", &libraries, None);
+        assert_eq!(status, LOOM_BAD_PAGE, "{name} needs its prelude: {said}");
+        pages += 1;
+    }
+    assert_eq!(pages, 4);
+    let (status, said) = compile_all("Text(\"x\")", "component (", &[], None);
+    assert_eq!(status, LOOM_BAD_PAGE);
+    assert!(said.starts_with("the prelude:"), "{said}");
+    let (status, said) = compile_all("Text(\"x\")", "", &["{".into()], None);
+    assert_eq!(status, LOOM_BAD_PAGE);
+    assert!(said.starts_with("library 0:"), "{said}");
+}
+
+#[cfg(feature = "compiler")]
+#[test]
+fn pages_compile_on_many_threads_at_once() {
+    let threads: Vec<_> = (0..16)
+        .map(|k| {
+            std::thread::spawn(move || {
+                let source = format!("title \"T{k}\"\nstate n = {k}\nVStack {{ Text(\"\\(n)\") }}\n");
+                compile_all(&source, "", &[], None)
+            })
+        })
+        .collect();
+    for thread in threads {
+        assert_eq!(thread.join().unwrap(), (LOOM_OK, String::new()));
+    }
 }

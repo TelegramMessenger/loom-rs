@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 6;
+pub const LOOM_INTERFACE: u32 = 7;
 
 pub type LoomId = u64;
 
@@ -730,6 +730,25 @@ pub struct LoomApp {
     pub wake: Option<unsafe extern "C" fn(*mut c_void)>,
     pub functions: *const LoomString,
     pub function_count: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomModule {
+    pub id: LoomString,
+    pub text: LoomString,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomCompile {
+    pub source: LoomString,
+    pub name: LoomString,
+    pub prelude: LoomString,
+    pub libraries: *const LoomString,
+    pub library_count: usize,
+    pub context: *mut c_void,
+    pub module: Option<unsafe extern "C" fn(*mut c_void, LoomString, LoomString, *mut LoomModule) -> bool>,
 }
 
 pub type LoomStatus = u32;

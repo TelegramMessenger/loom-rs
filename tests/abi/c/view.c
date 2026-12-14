@@ -48,6 +48,17 @@ static LoomString text(const char* s) {
     return t;
 }
 
+static LoomStatus compile_page(const char* source, const char* library, LoomPage** page) {
+    LoomString libraries[1];
+    LoomCompile compile;
+    memset(&compile, 0, sizeof compile);
+    libraries[0] = text(library);
+    compile.source = text(source);
+    compile.libraries = libraries;
+    compile.library_count = 1;
+    return loom_page_compile(&compile, page);
+}
+
 static int same(LoomString a, const char* b) {
     return a.size == strlen(b) && memcmp(a.data, b, a.size) == 0;
 }
@@ -144,7 +155,7 @@ int loom_abi_view(void) {
     app_calls.functions = functions;
     app_calls.function_count = 3;
 
-    CHECK(loom_page_compile(text(PAGE), text(LIBRARY), &page) == LOOM_OK);
+    CHECK(compile_page(PAGE, LIBRARY, &page) == LOOM_OK);
     CHECK(loom_view_create(LOOM_INTERFACE, page, &app_calls, &view) == LOOM_OK && view != NULL);
     loom_page_free(page);
     CHECK(app.looked_up == 1 && app.strings == 1 && app.formats == 1);

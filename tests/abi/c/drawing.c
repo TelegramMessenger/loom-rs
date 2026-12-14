@@ -36,6 +36,17 @@ static LoomString text(const char* s) {
     return t;
 }
 
+static LoomStatus compile_page(const char* source, const char* library, LoomPage** page) {
+    LoomString libraries[1];
+    LoomCompile compile;
+    memset(&compile, 0, sizeof compile);
+    libraries[0] = text(library);
+    compile.source = text(source);
+    compile.libraries = libraries;
+    compile.library_count = 1;
+    return loom_page_compile(&compile, page);
+}
+
 static int same(LoomString a, const char* b) {
     return a.size == strlen(b) && memcmp(a.data, b, a.size) == 0;
 }
@@ -92,7 +103,7 @@ int loom_abi_drawing(void) {
     theme.fonts = fonts;
     theme.font_count = 1;
 
-    CHECK(loom_page_compile(text(PAGE), text(""), &page) == LOOM_OK);
+    CHECK(compile_page(PAGE, "", &page) == LOOM_OK);
     CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
@@ -167,7 +178,7 @@ int loom_abi_drawing(void) {
 
     theme.colors = colors;
     theme.color_count = 2;
-    CHECK(loom_page_compile(text(SCROLLING), text(""), &page) == LOOM_OK);
+    CHECK(compile_page(SCROLLING, "", &page) == LOOM_OK);
     CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
@@ -261,7 +272,7 @@ int loom_abi_rows(void) {
     theme.colors = colors;
     theme.color_count = 1;
 
-    CHECK(loom_page_compile(text(ROWS), text(""), &page) == LOOM_OK);
+    CHECK(compile_page(ROWS, "", &page) == LOOM_OK);
     CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
@@ -334,7 +345,7 @@ int loom_abi_pointer(void) {
     theme.colors = colors;
     theme.color_count = 1;
 
-    CHECK(loom_page_compile(text(POINTER), text(""), &page) == LOOM_OK);
+    CHECK(compile_page(POINTER, "", &page) == LOOM_OK);
     CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
@@ -465,7 +476,7 @@ int loom_abi_motion(void) {
     theme.colors = colors;
     theme.color_count = 1;
 
-    CHECK(loom_page_compile(text(MOTION), text(""), &page) == LOOM_OK);
+    CHECK(compile_page(MOTION, "", &page) == LOOM_OK);
     CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);

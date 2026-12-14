@@ -168,7 +168,9 @@ namespace
         else
         {
             LoomPage* page = nullptr;
-            status = loom_page_compile(Text(contents), Text(""), &page);
+            LoomCompile compile{};
+            compile.source = Text(contents);
+            status = loom_page_compile(&compile, &page);
             if (status == LOOM_OK)
             {
                 status = loom_view_create(LOOM_INTERFACE, page, &window->app, &window->view);

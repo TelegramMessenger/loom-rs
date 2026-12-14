@@ -715,33 +715,64 @@ pub unsafe extern "C" fn loom_view_corners(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_page_compile(
-    source: LoomString,
-    library: LoomString,
-    page: *mut *mut LoomPage,
-) -> LoomStatus {
+pub unsafe extern "C" fn loom_page_compile(compile: *const LoomCompile, page: *mut *mut LoomPage) -> LoomStatus {
     caught(ptr::null_mut(), LOOM_PAGE_FAILED, || {
         if page.is_null() {
             return fail("no place for the page");
         }
         unsafe { clear(page) };
-        let (Some(source), Some(library)) = (unsafe { bytes(source) }, unsafe { bytes(library) }) else {
-            return fail("no text");
-        };
-        compile_page(source, library, page)
+        if compile.is_null() {
+            return fail("nothing to compile");
+        }
+        compile_page(unsafe { &*compile }, page)
     })
 }
 
 #[cfg(feature = "compiler")]
-fn compile_page(source: &[u8], library: &[u8], page: *mut *mut LoomPage) -> LoomStatus {
-    match page::compile(source, library).and_then(|bytes| Page::load(&bytes)) {
+fn compile_page(what: &LoomCompile, page: *mut *mut LoomPage) -> LoomStatus {
+    if page::compiling() {
+        return fail("loom_page_compile was called from inside its own module callback");
+    }
+    let text = |s: LoomString| unsafe { bytes(s) }.and_then(|b| str::from_utf8(b).ok()).map(str::to_owned);
+    let (Some(source), Some(name), Some(prelude)) = (text(what.source), text(what.name), text(what.prelude)) else {
+        return fail("the source, its name and the prelude must be UTF-8");
+    };
+    if what.libraries.is_null() && what.library_count > 0 {
+        return fail("no libraries");
+    }
+    let listed: &[LoomString] = if what.library_count == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(what.libraries, what.library_count) }
+    };
+    let mut libraries = Vec::with_capacity(listed.len());
+    for &library in listed {
+        let Some(library) = text(library) else { return fail("a library must be UTF-8") };
+        libraries.push(library);
+    }
+    let sources = page::Sources { source, name, prelude, libraries, modules: what.module.is_some() };
+    let string = |s: &str| LoomString { data: s.as_ptr().cast(), size: s.len() };
+    let mut module = |path: &str, from: &str| -> page::Found {
+        let missing = || format!("no module {path}");
+        let callback = what.module.ok_or_else(missing)?;
+        let none = LoomString { data: ptr::null(), size: 0 };
+        let mut found = LoomModule { id: none, text: none };
+        if !unsafe { callback(what.context, string(path), string(from), &mut found) } {
+            return Err(missing());
+        }
+        match (text(found.id), text(found.text)) {
+            (Some(id), Some(source)) => Ok((if id.is_empty() { path.to_owned() } else { id }, source)),
+            _ => Err(format!("the module {path} must be UTF-8")),
+        }
+    };
+    match page::compile(sources, &mut module).and_then(|bytes| Page::load(&bytes)) {
         Ok(compiled) => publish(compiled, page),
         Err(error) => report(LOOM_BAD_PAGE, &error),
     }
 }
 
 #[cfg(not(feature = "compiler"))]
-fn compile_page(_source: &[u8], _library: &[u8], _page: *mut *mut LoomPage) -> LoomStatus {
+fn compile_page(_: &LoomCompile, _: *mut *mut LoomPage) -> LoomStatus {
     fail("this engine was built without the compiler")
 }
 
@@ -824,7 +855,16 @@ mod tests {
         let mut view = ptr::null_mut();
         let app: LoomApp = unsafe { mem::zeroed() };
         unsafe {
-            assert_eq!(loom_page_compile(text("title \"T\"\nText(\"a\").id(\"a\")\n"), text(""), &mut page), LOOM_OK);
+            let compile = LoomCompile {
+                source: text("title \"T\"\nText(\"a\").id(\"a\")\n"),
+                name: text(""),
+                prelude: text(""),
+                libraries: ptr::null(),
+                library_count: 0,
+                context: ptr::null_mut(),
+                module: None,
+            };
+            assert_eq!(loom_page_compile(&compile, &mut page), LOOM_OK);
             assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
             loom_page_free(page);
             assert_eq!(loom_view_resize(view, 100.0, 100.0, 1.0), LOOM_OK);

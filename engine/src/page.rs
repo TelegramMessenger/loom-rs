@@ -87,26 +87,96 @@ impl Page {
 }
 
 #[cfg(feature = "compiler")]
-pub fn compile(source: &[u8], library: &[u8]) -> Result<Vec<u8>, String> {
-    use loom_compiler::libraries::{Libraries, Library};
-    use loom_compiler::{Options, compile};
+pub struct Sources {
+    pub source: String,
+    pub name: String,
+    pub prelude: String,
+    pub libraries: Vec<String>,
+    pub modules: bool,
+}
 
-    let source = std::str::from_utf8(source).map_err(|_| "the page isn't UTF-8".to_string())?.to_owned();
-    let library = std::str::from_utf8(library).map_err(|_| "the library isn't UTF-8".to_string())?.to_owned();
-    let work = move || {
-        let mut libraries = Libraries::standard();
-        if !library.trim().is_empty() {
-            libraries.declare(Library::from_json(&library).map_err(|e| format!("the library: {e}"))?);
+#[cfg(feature = "compiler")]
+pub type Found = Result<(String, String), String>;
+
+#[cfg(feature = "compiler")]
+const STACK: usize = if usize::BITS == 32 { 128 << 20 } else { 256 << 20 };
+
+#[cfg(feature = "compiler")]
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(feature = "compiler")]
+thread_local! {
+    static COMPILING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(feature = "compiler")]
+pub fn compiling() -> bool {
+    COMPILING.get()
+}
+
+#[cfg(feature = "compiler")]
+pub fn compile(sources: Sources, module: &mut dyn FnMut(&str, &str) -> Found) -> Result<Vec<u8>, String> {
+    use std::sync::{PoisonError, mpsc};
+
+    COMPILING.set(true);
+    let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let (ask, asked) = mpsc::channel::<(String, String)>();
+    let (answer, answers) = mpsc::channel::<Found>();
+    let worker = std::thread::Builder::new().stack_size(STACK).spawn(move || work(sources, ask, answers));
+    let outcome = match worker {
+        Ok(worker) => {
+            for (path, from) in asked {
+                if answer.send(module(&path, &from)).is_err() {
+                    break;
+                }
+            }
+            worker.join().unwrap_or_else(|_| Err("the compiler stopped".to_string()))
         }
-        let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
-        compile(&source, &options)
-            .map(|c| file::write(&c.document))
-            .map_err(|e| format!("{}:{} {}", e.line, e.column, e.message))
+        Err(error) => Err(error.to_string()),
     };
-    std::thread::Builder::new()
-        .stack_size(256 << 20)
-        .spawn(work)
-        .map_err(|e| e.to_string())?
-        .join()
-        .map_err(|_| "the compiler stopped".to_string())?
+    drop(alone);
+    COMPILING.set(false);
+    outcome
+}
+
+#[cfg(feature = "compiler")]
+fn work(
+    sources: Sources,
+    ask: std::sync::mpsc::Sender<(String, String)>,
+    answers: std::sync::mpsc::Receiver<Found>,
+) -> Result<Vec<u8>, String> {
+    use loom_compiler::libraries::{Libraries, Library};
+    use loom_compiler::{ModuleSource, Options, Prelude, compile};
+
+    let mut libraries = Libraries::standard();
+    for (k, library) in sources.libraries.iter().enumerate() {
+        if !library.trim().is_empty() {
+            libraries.declare(Library::from_json(library).map_err(|e| format!("library {k}: {e}"))?);
+        }
+    }
+    let prelude = match sources.prelude.trim() {
+        "" => None,
+        _ => Some(
+            Prelude::parse(&sources.prelude)
+                .map_err(|e| format!("the prelude:{}:{} {}", e.line, e.column, e.message))?,
+        ),
+    };
+    let resolve = |path: &str, from: Option<&str>| -> Result<ModuleSource, String> {
+        ask.send((path.to_owned(), from.unwrap_or("").to_owned())).map_err(|e| e.to_string())?;
+        let (id, text) = answers.recv().map_err(|e| e.to_string())??;
+        Ok(ModuleSource { id, text })
+    };
+    let name = (!sources.name.is_empty()).then_some(sources.name.as_str());
+    let options = Options {
+        prelude: prelude.as_ref(),
+        libraries: &libraries,
+        resolver: if sources.modules { Some(&resolve) } else { None },
+        source_id: name,
+        lints: false,
+    };
+    let compiled = compile(&sources.source, &options);
+    compiled.map(|c| file::write(&c.document)).map_err(|e| match e.file.as_deref().or(name) {
+        Some(file) => format!("{file}:{}:{} {}", e.line, e.column, e.message),
+        None => format!("{}:{} {}", e.line, e.column, e.message),
+    })
 }

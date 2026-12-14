@@ -136,9 +136,23 @@ const TEXT_COLOR: [LoomNamedColor; 1] =
 
 unsafe extern "C" fn wake(_: *mut c_void) {}
 
+unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> LoomStatus {
+    let libraries = [text(library)];
+    let compile = LoomCompile {
+        source: text(source),
+        name: text(""),
+        prelude: text(""),
+        libraries: libraries.as_ptr(),
+        library_count: 1,
+        context: ptr::null_mut(),
+        module: None,
+    };
+    unsafe { loom_page_compile(&compile, page) }
+}
+
 fn view_bytes(source: &str, rows: usize) -> (isize, usize) {
     let mut page = ptr::null_mut();
-    let status = unsafe { loom_page_compile(text(source), text(r#"{"name": "app", "functions": []}"#), &mut page) };
+    let status = unsafe { from_source(source, r#"{"name": "app", "functions": []}"#, &mut page) };
     let error = loom_error();
     assert_eq!(
         status,
