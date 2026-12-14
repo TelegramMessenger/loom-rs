@@ -482,10 +482,17 @@ namespace
         renderer.Apply(full);
     }
 
-    void Settle()
+    void Settle(Compositor const& compositor)
     {
         auto until = GetTickCount64() + 40;
         while (GetTickCount64() < until)
+        {
+            Pump();
+            Sleep(1);
+        }
+        auto committed = compositor.RequestCommitAsync();
+        auto deadline = GetTickCount64() + 5000;
+        while (committed.Status() == winrt::Windows::Foundation::AsyncStatus::Started && GetTickCount64() < deadline)
         {
             Pump();
             Sleep(1);
@@ -577,7 +584,7 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
             bool moving = session->update->moving_until >= now;
             if (settles && !session->live && (moving || session->moving))
             {
-                Settle();
+                Settle(session->compositor);
             }
             session->moving = moving;
             return true;
@@ -698,7 +705,7 @@ bool loom_windows_recover(LoomWindowsSession* session)
                 error = "the device was not replaced";
                 return false;
             }
-            Settle();
+            Settle(session->compositor);
             return !session->graphics->Lost();
         },
         false);
@@ -716,7 +723,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
             session->renderer->UseTexts(session->texts.get(), text_way);
             session->renderer->Freeze(session->at);
             ApplyWhole(*session->renderer, *session->update);
-            Settle();
+            Settle(session->compositor);
             return true;
         },
         false);
@@ -743,7 +750,7 @@ bool loom_windows_seek(LoomWindowsSession* session, double at)
         [&] {
             session->at = at;
             session->renderer->Freeze(at);
-            Settle();
+            Settle(session->compositor);
             return true;
         },
         false);
