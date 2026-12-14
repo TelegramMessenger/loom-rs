@@ -2208,3 +2208,93 @@ VStack {{
     view.update(START + 100.0);
     assert_eq!(shown_texts(&view), ["end"]);
 }
+
+#[test]
+fn a_view_with_more_than_64_computed_properties_restyles() {
+    let (mut view, _) = long_view(
+        r#"title "Many"
+state m = 1
+state n = 1
+VStack {
+    Text("many")
+        .padding(m + 1)
+        .paddingH(m + 1)
+        .paddingV(m + 1)
+        .paddingTop(m + 1)
+        .paddingBottom(m + 1)
+        .paddingLeading(m + 1)
+        .paddingTrailing(m + 1)
+        .width(m + 1)
+        .height(m + 1)
+        .minWidth(m + 1)
+        .maxWidth(m + 1)
+        .minHeight(m + 1)
+        .maxHeight(m + 1)
+        .grow(m + 1)
+        .cornerRadius(m + 1)
+        .borderWidth(m + 1)
+        .opacity(n > 1 ? 0.5 : 1)
+        .fontSize(m + 1)
+        .lineLimit(m + 1)
+        .offsetX(m + 1)
+        .offsetY(m + 1)
+        .scale(m + 1)
+        .rotation(m + 1)
+        .aspect(m + 1)
+        .priority(m + 1)
+        .margin(m + 1)
+        .marginH(m + 1)
+        .marginV(m + 1)
+        .marginTop(m + 1)
+        .marginBottom(m + 1)
+        .marginLeading(m + 1)
+        .marginTrailing(m + 1)
+        .lineHeight(m + 1)
+        .lineHeightPoints(m + 1)
+        .zIndex(m + 1)
+        .scaleX(m + 1)
+        .scaleY(m + 1)
+        .pressScale(m + 1)
+        .pressOpacity(m + 1)
+        .spacing(m + 1)
+        .step(m + 1)
+        .rowSpacing(m + 1)
+        .minCellWidth(m + 1)
+        .cellHeight(m + 1)
+        .background(m > 0 ? "text" : "text")
+        .foreground(m > 0 ? "text" : "text")
+        .borderColor(m > 0 ? "text" : "text")
+        .tint(m > 0 ? "text" : "text")
+        .hoverColor(m > 0 ? "text" : "text")
+        .hoverTint(m > 0 ? "text" : "text")
+        .pressTint(m > 0 ? "text" : "text")
+        .offTint(m > 0 ? "text" : "text")
+        .disabledTint(m > 0 ? "text" : "text")
+        .accessibilityLabel("a\(m)")
+        .accessibilityValue("a\(m)")
+        .accessibilityHelp("a\(m)")
+        .tooltip("a\(m)")
+        .cursor("a\(m)")
+        .accessibilityRole("a\(m)")
+        .clip(m > 9)
+        .disabled(m > 9)
+        .monospaced(m > 9)
+        .strikethrough(m > 9)
+        .underline(m > 9)
+        .compact(m > 9)
+        .hidden(m > 9)
+        .pressColor(m > 0 ? "text" : "text")
+        .id("many")
+}
+"#,
+    );
+    view.update(START);
+    let item = named(&view, "many");
+    let node = &view.document().nodes[view.items().node(item) as usize];
+    assert!(node.props.iter().filter(|p| matches!(p.value, PropValue::Expr(_))).count() > 64);
+    let before = view.drawing().unwrap().look_of(item).unwrap().style.clone();
+    view.set(view.slot("n").unwrap(), Value::Int(2));
+    view.update(START + 0.1);
+    assert_eq!(shown_texts(&view), ["many"]);
+    assert_ne!(view.drawing().unwrap().look_of(item).unwrap().style, before);
+}

@@ -1588,7 +1588,7 @@ impl Drawing {
             if !matches!(p.value, PropValue::Expr(_) | PropValue::Binding(_)) {
                 continue;
             }
-            if touched & 1 << k != 0 {
+            if touched & 1 << k.min(63) != 0 {
                 match styling(p.key, path) {
                     _ if plain && p.key == PropKey::Text => text = Some(k),
                     0 => return false,
