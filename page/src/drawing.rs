@@ -1797,8 +1797,6 @@ impl Drawing {
             slot.kids = hash;
         }
         self.hashes = kids;
-        self.touched.sort_unstable();
-        self.touched.dedup();
     }
 
     pub fn exit_owner(&self, items: &Items, item: u32) -> Option<&Animated> {
