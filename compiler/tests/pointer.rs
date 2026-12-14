@@ -759,3 +759,30 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 } }"#,
     touch(&mut page, UP, 1);
     assert_eq!(page.int("n"), 2);
 }
+
+#[test]
+fn a_pinch_that_left_its_view_reads_where_it_is_on_it() {
+    let mut page = Page::open(
+        r#"state px = 0.0
+state py = 0.0
+state shown = false
+VStack(spacing: 0) {
+    if shown { Rect().frame(width: 200, height: 100).id("photo").onMagnify { px = x; py = y } }
+    Rect().frame(width: 200, height: 100).id("other")
+    Text("a")
+    Text("b")
+    Text("c")
+}"#,
+    );
+    let shown = page.view.slot("shown").unwrap();
+    page.view.set(shown, Value::Bool(true));
+    page.update();
+    let photo = page.center("photo");
+    let other = page.center("other");
+    for (at, phase) in [(photo, PHASE_BEGAN), (other, PHASE_CHANGED)] {
+        let p = Pointer { action: MAGNIFY, x: at.0, y: at.1, amount: 0.1, phase, ..Pointer::default() };
+        page.view.pointer(&p);
+        page.update();
+    }
+    assert_eq!((page.get("px"), page.get("py")), (Value::Int(100), Value::Int(150)));
+}
