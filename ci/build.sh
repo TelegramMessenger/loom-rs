@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Builds and tests the engine the way one app builds its Rust code.
 #   RUST     the app's compiler
-#   APP      tdesktop or unigram, for the app's release settings
 #   TESTS    targets the tests run on, here
 #   TARGETS  targets the app ships, built into a combined library and a DLL
 #   STD      "build" when a target needs Rust's standard library built from source, as Windows 7 does
@@ -30,12 +29,7 @@ done
 rustup toolchain install "$RUST" --profile minimal ${components[@]+"${components[@]}"} ${targets[@]+"${targets[@]}"}
 rustc "+$RUST" --version
 
-case "$APP" in
-    tdesktop) profile=(--config "profile.release.opt-level='z'") ;;
-    unigram) profile=(--config "profile.release.opt-level=3") ;;
-    *) echo "unknown app $APP" >&2; exit 1 ;;
-esac
-profile+=(--config "profile.release.lto='thin'" --config "profile.release.codegen-units=1" --config "profile.release.panic='unwind'")
+profile=(--config "profile.release.opt-level=3" --config "profile.release.lto='thin'" --config "profile.release.codegen-units=1" --config "profile.release.panic='unwind'")
 
 for target in $TESTS; do
     echo "::group::Tests, $target"

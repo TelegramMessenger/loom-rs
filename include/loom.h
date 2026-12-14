@@ -904,6 +904,7 @@ typedef struct LoomCompile {
 LoomStatus loom_page_compile(const LoomCompile* compile, LoomPage** page);
 
 // A view that plays saved updates instead of running a page. loom_saved_next moves to the next one, false after the last.
+// Not written yet: loom_saved_open fails with LOOM_BAD_CALL until the conformance tests' form is decided.
 LoomStatus loom_saved_open(uint32_t interface_version, LoomString json, const LoomApp* app, LoomView** view);
 bool loom_saved_next(LoomView* view);
 

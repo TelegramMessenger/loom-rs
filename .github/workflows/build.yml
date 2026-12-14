@@ -33,44 +33,37 @@ jobs:
         include:
           - name: TDesktop, Windows x64
             os: windows-latest
-            app: tdesktop
             rust: 1.96.1
             tests: x86_64-pc-windows-msvc
             targets: x86_64-win7-windows-msvc
             std: build
           - name: TDesktop, Windows x86
             os: windows-latest
-            app: tdesktop
             rust: 1.96.1
             tests: i686-pc-windows-msvc
             targets: i686-win7-windows-msvc
             std: build
           - name: TDesktop, Windows ARM64
             os: windows-11-arm
-            app: tdesktop
             rust: 1.96.1
             tests: aarch64-pc-windows-msvc
             targets: aarch64-pc-windows-msvc
           - name: TDesktop, macOS
             os: macos-latest
-            app: tdesktop
             rust: 1.96.1
             tests: aarch64-apple-darwin x86_64-apple-darwin
             targets: aarch64-apple-darwin x86_64-apple-darwin
           - name: Unigram, Windows x64
             os: windows-latest
-            app: unigram
             rust: 1.99.1
             tests: x86_64-pc-windows-msvc
             targets: x86_64-pc-windows-msvc
           - name: Unigram, Windows ARM64
             os: windows-11-arm
-            app: unigram
             rust: 1.99.1
             tests: aarch64-pc-windows-msvc
             targets: aarch64-pc-windows-msvc
     env:
-      APP: ${{ matrix.app }}
       RUST: ${{ matrix.rust }}
       TESTS: ${{ matrix.tests }}
       TARGETS: ${{ matrix.targets }}
@@ -92,7 +85,6 @@ jobs:
     runs-on: ubuntu-latest
     container: rockylinux:8
     env:
-      APP: tdesktop
       RUST: 1.96.1
       TESTS: x86_64-unknown-linux-gnu
       TARGETS: x86_64-unknown-linux-gnu
