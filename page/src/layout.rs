@@ -653,7 +653,7 @@ struct Node {
     shape: u32,
     parent: u32,
     kids: (u32, u32),
-    version: u64,
+    version: u32,
     cache: [Entry; CACHED],
     cached: u8,
     overflow: bool,
@@ -668,18 +668,35 @@ struct Node {
     needs_place: bool,
     subtree: bool,
     placed: bool,
-    seen: u64,
-    fresh: u64,
-    marked: u64,
-    checked: u64,
-    moved: u64,
-    retext: u64,
+    tick: u32,
+    marks: u8,
     saved: u32,
     scroll: u32,
     listed: bool,
     sticky: Option<Box<Sticky>>,
     lazy: u32,
     row: u64,
+}
+
+const SEEN: u8 = 1;
+const FRESH: u8 = 2;
+const MARKED: u8 = 4;
+const CHECKED: u8 = 8;
+const MOVED: u8 = 16;
+const RETEXT: u8 = 32;
+
+impl Node {
+    fn has(&self, tick: u32, mark: u8) -> bool {
+        self.tick == tick && self.marks & mark != 0
+    }
+
+    fn set(&mut self, tick: u32, mark: u8) {
+        if self.tick != tick {
+            self.tick = tick;
+            self.marks = 0;
+        }
+        self.marks |= mark;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -728,12 +745,8 @@ impl Default for Node {
             needs_place: true,
             subtree: false,
             placed: false,
-            seen: 0,
-            fresh: 0,
-            marked: 0,
-            checked: 0,
-            moved: 0,
-            retext: 0,
+            tick: 0,
+            marks: 0,
             saved: NONE,
             scroll: NONE,
             listed: false,
@@ -801,6 +814,7 @@ pub struct Layout {
     active: bool,
     resized: bool,
     stamp: u64,
+    tick: u32,
     choices: bool,
     root: u32,
     measured_items: u64,
@@ -852,6 +866,7 @@ impl Default for Layout {
             active: false,
             resized: false,
             stamp: 0,
+            tick: 0,
             choices: false,
             root: NONE,
             measured_items: 0,
@@ -1029,6 +1044,14 @@ impl Layout {
         }
         let everything = everything || mem::take(&mut self.rescaled);
         self.stamp += 1;
+        if self.tick == u32::MAX {
+            self.tick = 0;
+            for n in &mut self.nodes {
+                n.tick = 0;
+                n.marks = 0;
+            }
+        }
+        self.tick += 1;
         self.dirty.clear();
         self.saved.clear();
         self.moved.clear();
@@ -1066,7 +1089,7 @@ impl Layout {
                     self.mark(parent);
                 }
             }
-            let version = env.drawing.version(i);
+            let version = env.drawing.version(i) as u32;
             if version != self.nodes[i as usize].version {
                 self.nodes[i as usize].version = version;
                 self.mark(i);
@@ -1123,7 +1146,7 @@ impl Layout {
     }
 
     fn restructure(&mut self, env: &mut Env, root: u32) {
-        let stamp = self.stamp;
+        let tick = self.tick;
         let items = env.items;
         self.spare.clear();
         let mut walk = mem::take(&mut self.walk);
@@ -1175,7 +1198,7 @@ impl Layout {
         let root_node = &mut self.nodes[root as usize];
         root_node.parent = NONE;
         for n in &mut self.nodes {
-            if n.live && n.seen != stamp {
+            if n.live && !n.has(tick, SEEN) {
                 n.live = false;
             }
         }
@@ -1228,7 +1251,7 @@ impl Layout {
             self.nodes.resize_with(i as usize + 1, Node::default);
         }
         let id = items.id(i);
-        let stamp = self.stamp;
+        let tick = self.tick;
         let n = &mut self.nodes[i as usize];
         if !n.live || n.id != id {
             let row = items.is_row(i);
@@ -1243,8 +1266,9 @@ impl Layout {
                 transparent,
                 kind,
                 shape: 0,
-                version: env.drawing.version(i),
-                fresh: stamp,
+                version: env.drawing.version(i) as u32,
+                tick,
+                marks: FRESH,
                 listed,
                 ..Node::default()
             };
@@ -1257,7 +1281,7 @@ impl Layout {
             }
         }
         let n = &mut self.nodes[i as usize];
-        n.seen = stamp;
+        n.set(tick, SEEN);
         if parent != NONE && n.transparent {
             n.parent = parent;
         }
@@ -1265,8 +1289,8 @@ impl Layout {
 
     fn mark(&mut self, e: u32) {
         let n = &mut self.nodes[e as usize];
-        if n.marked != self.stamp {
-            n.marked = self.stamp;
+        if !n.has(self.tick, MARKED) {
+            n.set(self.tick, MARKED);
             self.dirty.push((0, e));
         }
     }
@@ -1287,7 +1311,7 @@ impl Layout {
     fn clear(&mut self, e: u32) {
         let n = &mut self.nodes[e as usize];
         let saved = Saved { entries: n.cache, count: n.cached, overflow: n.overflow };
-        n.saved = if n.fresh == self.stamp || n.cached == 0 {
+        n.saved = if n.has(self.tick, FRESH) || n.cached == 0 {
             NONE
         } else {
             self.saved.push(saved);
@@ -1324,16 +1348,16 @@ impl Layout {
             let mut level = mem::take(&mut levels[depth]);
             level.sort_unstable_by(|a, b| b.cmp(a));
             for x in level.drain(..) {
-                if self.nodes[x as usize].checked == self.stamp {
+                if self.nodes[x as usize].has(self.tick, CHECKED) {
                     continue;
                 }
-                self.nodes[x as usize].checked = self.stamp;
+                self.nodes[x as usize].set(self.tick, CHECKED);
                 let parent = self.nodes[x as usize].parent;
                 if parent == NONE || depth == 0 || self.unchanged(env, x) {
                     continue;
                 }
-                if self.nodes[parent as usize].marked != self.stamp {
-                    self.nodes[parent as usize].marked = self.stamp;
+                if !self.nodes[parent as usize].has(self.tick, MARKED) {
+                    self.nodes[parent as usize].set(self.tick, MARKED);
                     self.clear(parent);
                 }
                 levels[depth - 1].push(parent);
@@ -1545,8 +1569,8 @@ impl Layout {
 
     fn moved_node(&mut self, e: u32) {
         let n = &mut self.nodes[e as usize];
-        if n.moved != self.stamp {
-            n.moved = self.stamp;
+        if !n.has(self.tick, MOVED) {
+            n.set(self.tick, MOVED);
             self.moved.push(e);
         }
     }
@@ -1797,12 +1821,12 @@ impl Layout {
             return Some(());
         }
         if n.kind == NodeKind::Text {
-            let stamp = self.stamp;
+            let tick = self.tick;
             let n = &mut self.nodes[e as usize];
             let place = Rect { x: pad.leading, y: pad.top, width: inner.w, height: inner.h };
             if n.text_box != place {
                 n.text_box = place;
-                n.retext = stamp;
+                n.set(tick, RETEXT);
                 self.moved_node(e);
             }
             return Some(());
@@ -3598,13 +3622,13 @@ impl Layout {
                 moved.push(self.root);
             }
         }
-        let stamp = self.stamp;
+        let tick = self.tick;
         let mut walk = mem::take(&mut self.walk);
         for &m in &moved {
             let mut at = self.nodes[m as usize].parent;
             let mut covered = false;
             while at != NONE {
-                if self.nodes[at as usize].moved == stamp {
+                if self.nodes[at as usize].has(tick, MOVED) {
                     covered = true;
                     break;
                 }
@@ -3653,9 +3677,17 @@ impl Layout {
             width: (x1 - x0) / scale,
             height: (y1 - y0) / scale,
         };
-        if shown != n.shown || n.retext == self.stamp {
+        if shown != n.shown || n.has(self.tick, RETEXT) {
             n.shown = shown;
             self.framed.push(e);
         }
+    }
+}
+
+#[cfg(test)]
+mod sizes {
+    #[test]
+    fn a_node_stays_small() {
+        assert!(size_of::<super::Node>() <= 352, "{}", size_of::<super::Node>());
     }
 }

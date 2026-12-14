@@ -416,7 +416,7 @@ struct Slot {
     pending: u32,
     stamp: u64,
     seen: u64,
-    shown: Option<u64>,
+    shown: u64,
     position: u32,
     kids: u64,
     replaced: bool,
@@ -488,6 +488,7 @@ fn is_visual(kind: NodeKind) -> bool {
 }
 
 const OWN: u16 = 1 << 15;
+const NOT_SHOWN: u64 = 0;
 
 struct Props<'a> {
     places: [u16; KEYS],
@@ -1264,7 +1265,7 @@ impl Drawing {
     }
 
     pub fn position(&self, item: u32, id: u64) -> Option<u32> {
-        self.slots.get(item as usize).filter(|s| s.shown == Some(id)).map(|s| s.position)
+        self.slots.get(item as usize).filter(|s| s.shown == id).map(|s| s.position)
     }
 
     pub fn flag(&mut self, position: u32, what: u32) {
@@ -1378,7 +1379,7 @@ impl Drawing {
         let mut touched = mem::take(&mut self.touched);
         for i in touched.drain(..) {
             let slot = &mut self.slots[i as usize];
-            if slot.pending != 0 && slot.shown == Some(slot.id) {
+            if slot.pending != 0 && slot.shown == slot.id {
                 let what = if slot.pending & CHANGE_ADDED != 0 { CHANGE_ADDED } else { slot.pending };
                 self.changes.push((slot.position, what));
             }
@@ -1392,7 +1393,7 @@ impl Drawing {
                 for &item in list {
                     if let Some(slot) = self.slots.get(item as usize)
                         && slot.look.is_some()
-                        && slot.shown == Some(slot.id)
+                        && slot.shown == slot.id
                     {
                         self.changes.push((slot.position, what));
                     }
@@ -1709,7 +1710,7 @@ impl Drawing {
         if !quiet {
             for e in &self.order {
                 let slot = &self.slots[e.item as usize];
-                if slot.shown != Some(e.id)
+                if slot.shown != e.id
                     && let Some(a) = slot.animated.as_deref()
                     && !a.matched.is_empty()
                     && (parting.moves || a.curve.is_some())
@@ -1729,7 +1730,7 @@ impl Drawing {
             }
             let missing = slot.id != e.id || slot.seen != stamp || slot.replaced || inside_gone;
             if missing {
-                let reported = slot.id == e.id && slot.shown != Some(e.id);
+                let reported = slot.id == e.id && slot.shown != e.id;
                 let matched = slot.id == e.id && self.is_matched(e.item);
                 if matched && !reported {
                     let name = self.slots[e.item as usize].animated.as_deref().map(|a| a.matched.clone());
@@ -1765,7 +1766,7 @@ impl Drawing {
                 }
                 let slot = &mut self.slots[e.item as usize];
                 if slot.id == e.id && !slot.leaving {
-                    slot.shown = None;
+                    slot.shown = NOT_SHOWN;
                 }
             }
             gone.push(missing);
@@ -1786,8 +1787,8 @@ impl Drawing {
         for (e, &hash) in self.order.iter().zip(&kids) {
             let slot = &mut self.slots[e.item as usize];
             slot.replaced = false;
-            if slot.shown != Some(e.id) {
-                slot.shown = Some(e.id);
+            if slot.shown != e.id {
+                slot.shown = e.id;
                 slot.pending = CHANGE_ADDED;
                 self.touched.push(e.item);
             } else if slot.kids != hash {
@@ -1910,7 +1911,7 @@ impl Drawing {
                 let slot = &mut self.slots[item as usize];
                 if slot.id == id {
                     slot.leaving = false;
-                    slot.shown = None;
+                    slot.shown = NOT_SHOWN;
                 }
                 self.released.push(item);
             }
@@ -2083,7 +2084,7 @@ impl Drawing {
                 let slot = &mut self.slots[item as usize];
                 if slot.id == id {
                     slot.leaving = false;
-                    slot.shown = None;
+                    slot.shown = NOT_SHOWN;
                 }
                 self.released.push(item);
             }
