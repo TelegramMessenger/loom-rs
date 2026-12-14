@@ -1307,7 +1307,7 @@ impl Drawing {
         self.pressed = pressed;
         let mut structure = self.structure;
         for &(item, id) in changed {
-            if (item as usize) < items.len() && items.id(item) == id && !items.is_row(item) {
+            if items.has(item) && items.id(item) == id && !items.is_row(item) {
                 self.refresh(document, items, theme, item, false, &mut structure);
             }
         }

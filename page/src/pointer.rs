@@ -329,7 +329,7 @@ fn kind(scene: &Scene, item: u32) -> Option<Kind> {
 }
 
 fn live(scene: &Scene, t: Target) -> bool {
-    (t.item as usize) < scene.items.len() && scene.items.id(t.item) == t.id && scene.drawing.look_of(t.item).is_some()
+    scene.items.has(t.item) && scene.items.id(t.item) == t.id && scene.drawing.look_of(t.item).is_some()
 }
 
 fn interactive(scene: &Scene, item: u32) -> bool {

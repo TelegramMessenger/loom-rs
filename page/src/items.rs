@@ -574,6 +574,10 @@ impl Items {
         self.len() == 0
     }
 
+    pub fn has(&self, item: u32) -> bool {
+        (item as usize) < self.items.len()
+    }
+
     pub fn id(&self, item: u32) -> u64 {
         self.items[item as usize].id
     }

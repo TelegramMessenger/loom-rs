@@ -680,3 +680,24 @@ ZStack {
     page.send(UP, LEFT, (open.0 + 40.0, open.1));
     assert!(page.int("dragged") > 0);
 }
+
+#[test]
+fn an_item_made_after_rows_since_freed_takes_a_tap() {
+    let mut page = Page::open(
+        r#"state rows = map(range(30), i => i)
+state shown = false
+state n = 0
+VStack {
+    for r in rows key r { Rect().frame(width: 10, height: 1) }
+    if shown { Rect().frame(width: 100, height: 50).id("b").onTap { n = n + 1 } }
+}"#,
+    );
+    let (shown, rows) = (page.view.slot("shown").unwrap(), page.view.slot("rows").unwrap());
+    page.view.set(shown, Value::Bool(true));
+    page.update();
+    page.view.set(rows, Value::list(Vec::new()));
+    page.update();
+    let at = page.center("b");
+    page.click(at);
+    assert_eq!(page.int("n"), 1);
+}

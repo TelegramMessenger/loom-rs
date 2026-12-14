@@ -780,7 +780,7 @@ impl View {
         for run in runs.drain(..) {
             let scope = match run.scope {
                 Some(scope) => scope,
-                None if (run.item as usize) < self.items.len() => self.items.scope(run.item).to_vec(),
+                None if self.items.has(run.item) => self.items.scope(run.item).to_vec(),
                 None => continue,
             };
             self.perform(run.action, run.item, &scope, &run.args);
