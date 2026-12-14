@@ -207,6 +207,7 @@ struct Plan {
     fixed: u32,
     key: u32,
     key_mask: u64,
+    key_field: bool,
 }
 
 impl Plan {
@@ -275,7 +276,15 @@ impl Plans {
             if node.kind == NodeKind::ForEach {
                 match node.prop(PropKey::Key) {
                     Some(PropValue::Expr(x)) => {
-                        plan.key = *x as u32;
+                        let item = i32::from(node.locals);
+                        match exprs[*x as usize].code.as_slice() {
+                            [Instr::Local(l)] if *l == item => {}
+                            [Instr::LocalField(l, _)] if *l == item => {
+                                plan.key = *x as u32;
+                                plan.key_field = true;
+                            }
+                            _ => plan.key = *x as u32,
+                        }
                         plan.key_mask = mask(*x);
                         plan.inner_locals = exprs[*x as usize].uses_locals();
                     }
@@ -943,7 +952,16 @@ impl Items {
                 Some(PropValue::Constant(c)) => c.clone(),
                 _ => Value::Null,
             },
-            x => cx.eval(x, &self.buffer),
+            x => {
+                if cx.plans.nodes[node].key_field
+                    && let Value::Record(record) = &self.buffer[n - 2]
+                    && let Some(Instr::LocalField(_, name)) = cx.document.exprs[x as usize].code.first()
+                    && let Some(value) = record.get(name)
+                {
+                    return value.clone();
+                }
+                cx.eval(x, &self.buffer)
+            }
         }
     }
 

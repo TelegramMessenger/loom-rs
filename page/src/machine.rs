@@ -471,7 +471,7 @@ impl Lowering<'_, '_> {
 
     fn grow(&mut self, op: BinaryOp, a: Src, b: Src, at: u32) -> Option<Src> {
         use BinaryOp::*;
-        if !matches!(op, Add | Sub | Mul | Lt | Le | Gt | Ge | Eq | Ne | Or | And) {
+        if !matches!(op, Add | Sub | Mul | Mod | Lt | Le | Gt | Ge | Eq | Ne | Or | And) {
             return None;
         }
         let i = self.sym.len();
@@ -2267,6 +2267,7 @@ fn scalar(op: BinaryOp, x: Scalar, y: Scalar) -> Option<Scalar> {
                 Add => p.checked_add(q).map(Scalar::Int),
                 Sub => p.checked_sub(q).map(Scalar::Int),
                 Mul => p.checked_mul(q).map(Scalar::Int),
+                Mod => p.checked_rem(q).map(Scalar::Int),
                 Lt => Some(Scalar::Bool(p < q)),
                 Le => Some(Scalar::Bool(p <= q)),
                 Gt => Some(Scalar::Bool(p > q)),
@@ -2291,6 +2292,7 @@ fn scalar(op: BinaryOp, x: Scalar, y: Scalar) -> Option<Scalar> {
         Add => Scalar::Double(p + q),
         Sub => Scalar::Double(p - q),
         Mul => Scalar::Double(p * q),
+        Mod if q != 0.0 => Scalar::Double(p % q),
         Lt => Scalar::Bool(p < q),
         Le => Scalar::Bool(at_most(p, q)),
         Gt => Scalar::Bool(p > q),
@@ -2371,6 +2373,7 @@ fn again(it: &mut Iteration, value: Value, steps: &mut i64) -> Result<usize, Val
             }
         }
         EachOp::Count => it.hits += i64::from(value.is_truthy()),
+        EachOp::SortBy => it.keyed.push((value, i - 1)),
         EachOp::Sum => {
             it.acc = match (&it.acc, &value) {
                 (Value::Double(x), Value::Double(y)) => Value::Double(x + y),

@@ -60,6 +60,25 @@ pub fn count(text: &str) -> usize {
     if simple(text) { text.len() } else { clusters(text).len() }
 }
 
+pub(crate) fn holds(text: &str, part: &str) -> bool {
+    const SHORT: usize = 64;
+    if text.len() > SHORT {
+        return text.contains(part);
+    }
+    let (text, part) = (text.as_bytes(), part.as_bytes());
+    let Some((&first, rest)) = part.split_first() else { return true };
+    let mut from = 0;
+    while let Some(p) = text[from..].iter().position(|&b| b == first) {
+        from += p + 1;
+        match text.get(from..from + rest.len()) {
+            Some(next) if next == rest => return true,
+            Some(_) => {}
+            None => return false,
+        }
+    }
+    false
+}
+
 pub(crate) fn scratch<R>(build: impl FnOnce(&mut String) -> R) -> R {
     thread_local! {
         static SCRATCH: RefCell<String> = const { RefCell::new(String::new()) };
@@ -79,6 +98,20 @@ mod tests {
 
     fn split(source: &str) -> Vec<&str> {
         clusters(source).into_iter().map(|(s, e)| &source[s as usize..e as usize]).collect()
+    }
+
+    #[test]
+    fn holds_finds_what_contains_finds() {
+        let texts = ["", "a", "aab", "abcabd", "chen 12", "e\u{301}é", "ééé", &"ab".repeat(40), &"é".repeat(30)];
+        let parts = ["", "a", "b", "ab", "abd", "aab", "n 1", "12", "é", "\u{301}é", "éé", "bab", "ba", "c"];
+        for text in texts {
+            for part in parts {
+                assert_eq!(holds(text, part), text.contains(part), "{text:?} {part:?}");
+            }
+            for end in (0..=text.len()).filter(|&e| text.is_char_boundary(e)) {
+                assert!(holds(text, &text[..end]) && holds(text, &text[end..]));
+            }
+        }
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use crate::host::Host;
 use crate::vm::{self, COLLECTION_LIMIT, STRING_LIMIT, binary, compare, equal, field, sort_order, string, to_int};
@@ -228,15 +229,15 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
                 if matches!(a0, Value::String(_)) && t.bytes().all(stays) {
                     return a0.clone();
                 }
-                text::scratch(|out| {
-                    out.push_str(&t);
+                let mut out: Rc<str> = Rc::from(&*t);
+                if let Some(text) = Rc::get_mut(&mut out) {
                     if f == Upper {
-                        out.make_ascii_uppercase();
+                        text.make_ascii_uppercase();
                     } else {
-                        out.make_ascii_lowercase();
+                        text.make_ascii_lowercase();
                     }
-                    Value::string(out)
-                })
+                }
+                Value::String(out)
             } else if f == Upper {
                 string(upper(&t))
             } else {
@@ -266,7 +267,7 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
             Value::List(l) => l.iter().any(|v| equal(v, a1)),
             Value::String(s) => {
                 let part = a1.as_text();
-                part.is_empty() || s.contains(&*part)
+                text::holds(s, &part)
             }
             Value::Record(r) => r.get(&a1.as_text()).is_some(),
             _ => false,
