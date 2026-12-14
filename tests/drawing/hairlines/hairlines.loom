@@ -1,0 +1,10 @@
+title "Hairlines"
+
+VStack(spacing: 8) {
+    HStack(spacing: 8) {
+        Rect("M0 0 L10 0 L5 8 Z").frame(width: 10, height: 8).border("#000000", width: 1)
+        Rect("M0 0 L10 0 L5 8 Z").frame(width: 10, height: 8).border("#000000", width: 1).lineJoin("round")
+        Rect("M0 0 L10 0 L5 8 Z").frame(width: 10, height: 8).border("#000000", width: 1).lineJoin("bevel")
+        Rect("M0 10 C10 0 30 0 40 10 S70 20 80 10").frame(width: 80, height: 14).border("#1e88e5", width: 1)
+    }
+}.padding(10)

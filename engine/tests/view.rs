@@ -1172,3 +1172,48 @@ fn a_row_whose_size_changed_moves_the_rows_after_it() {
         loom_view_free(view);
     }
 }
+
+#[test]
+fn an_image_s_content_mode_is_its_fit() {
+    let page = compiled(
+        r#"title "Fits"
+VStack {
+    Image("none")
+    Image("fit").contentMode("fit")
+    Image("fill").contentMode("fill")
+    Image("aspectFill").contentMode("aspectFill")
+    Image("stretch").contentMode("stretch")
+    Image("resize").contentMode("resize")
+    Image("slice").contentMode("slice(4)")
+    Image("center").contentMode("center")
+}
+"#,
+    );
+    let woken = Cell::new(0);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app(&woken, &[]), &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let update = update(view, 1.0);
+        let items = core::slice::from_raw_parts(update.items, update.item_count);
+        let fits: Vec<(String, LoomFit)> = items
+            .iter()
+            .filter(|i| i.kind == LOOM_ITEM_IMAGE)
+            .map(|i| (string((*i.as_.image).name), (*i.as_.image).fit))
+            .collect();
+        let expected = [
+            ("none", LOOM_FIT_INSIDE),
+            ("fit", LOOM_FIT_INSIDE),
+            ("fill", LOOM_FIT_FILL),
+            ("aspectFill", LOOM_FIT_FILL),
+            ("stretch", LOOM_FIT_STRETCH),
+            ("resize", LOOM_FIT_STRETCH),
+            ("slice", LOOM_FIT_STRETCH),
+            ("center", LOOM_FIT_CENTER),
+        ];
+        assert_eq!(fits, expected.map(|(n, f)| (n.to_string(), f)));
+        loom_view_free(view);
+    }
+}

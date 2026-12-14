@@ -30,6 +30,12 @@ namespace loom
         Surface,
     };
 
+    enum class PathWay
+    {
+        Shape,
+        Surface,
+    };
+
     struct Graphics
     {
         winrt::com_ptr<ID2D1Factory1> factory;
@@ -46,13 +52,14 @@ namespace loom
     {
     public:
         Renderer(winrt::UIComposition::Compositor const& compositor, winrt::UIComposition::ContainerVisual const& root, double scale,
-            BoxWay way, std::shared_ptr<Graphics> graphics, Materials materials = {});
+            BoxWay way, std::shared_ptr<Graphics> graphics, Materials materials = {}, Images images = {});
         ~Renderer();
 
         Renderer(Renderer const&) = delete;
         Renderer& operator=(Renderer const&) = delete;
 
         void Apply(LoomUpdate const& update);
+        void Paths(PathWay way);
         void Clear();
         std::string Dump() const;
 
@@ -67,6 +74,7 @@ namespace loom
         {
             int base = 0;
             LoomColor color = 0;
+            Holds holds = Holds::Nothing;
             Box box;
             int fill = 0;
             bool split = false;
@@ -164,8 +172,13 @@ namespace loom
         winrt::UIComposition::CompositionBrush TakeShape(Node& node, Box const& box);
         winrt::UIComposition::CompositionBrush TakeFill(Node& node, Plan const& plan);
         winrt::UIComposition::CompositionBrush TakeMasked(Node& node, Plan const& plan);
+        winrt::UIComposition::CompositionBrush TakeImage(Node& node, ImageLook const& image);
+        winrt::UIComposition::ShapeVisual MakePath(Node& node, PathLook const& path, double width, double height, double& pad);
+        winrt::UIComposition::SpriteVisual DrawPath(Node& node, PathLook const& path, double width, double height, double& pad);
+        void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, double pad);
         Shared* Find(Node& node, std::string const& key);
         Shared& Keep(Node& node, std::string const& key, winrt::UIComposition::CompositionBrush const& brush, std::string name);
+        void KeepSurface(Node& node, std::string const& key, winrt::UIComposition::CompositionDrawingSurface const& surface, std::string name);
         void Release(std::string const& key);
         winrt::UIComposition::CompositionDrawingSurface Upload(uint32_t width, uint32_t height, void const* pixels, uint32_t stride);
         winrt::UIComposition::CompositionDrawingSurface DrawSoftware(
@@ -175,9 +188,11 @@ namespace loom
         winrt::UIComposition::ContainerVisual m_root;
         double m_scale;
         BoxWay m_way;
+        PathWay m_paths = PathWay::Shape;
         std::shared_ptr<Graphics> m_graphics;
         ID2D1Factory1* m_factory;
         Materials m_materials;
+        Images m_images;
         LoomId m_top = 0;
         uint64_t m_stamp = 0;
         size_t m_created = 0;

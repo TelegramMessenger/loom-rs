@@ -1026,7 +1026,14 @@ impl Describer<'_> {
                     Some(Value::String(name)) if !name.is_empty() => name.clone(),
                     _ => p.string(PropKey::Image),
                 };
-                (Kind::Image, Content::Image { name, fit: Fit::Inside, tint })
+                let fit = match p.text(PropKey::ContentMode).unwrap_or("") {
+                    "center" => Fit::Center,
+                    "fill" | "aspectFill" => Fit::Fill,
+                    "stretch" | "resize" => Fit::Stretch,
+                    m if m.starts_with("slice") || m.starts_with("nine") || m.starts_with("viewport") => Fit::Stretch,
+                    _ => Fit::Inside,
+                };
+                (Kind::Image, Content::Image { name, fit, tint })
             }
             NodeKind::Toggle | NodeKind::Slider | NodeKind::Progress | NodeKind::Spinner | NodeKind::Segments => {
                 (Kind::Control, Content::Control(self.control(kind)))

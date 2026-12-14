@@ -10,4 +10,8 @@ VStack(spacing: 6) {
         Rect().frame(width: 30, height: 40).fill("#fdd835")
         Rect().frame(width: 30, height: 40).fill("#8e24aa")
     }.cornerRadius(topLeading: 12, topTrailing: 0, bottomLeading: 0, bottomTrailing: 12).clip()
+    HStack(spacing: 8) {
+        Image("photo").frame(width: 60, height: 60).contentMode("fill").cornerRadius(12).clip()
+        Image("photo").frame(width: 60, height: 60).contentMode("fill").cornerRadius(12).clip().shadow(4)
+    }
 }.padding(8)

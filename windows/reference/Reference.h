@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Content.h"
 #include "loom.h"
 
 #include <cstdint>
@@ -14,5 +15,6 @@ namespace loom
         std::vector<uint32_t> pixels;
     };
 
-    Picture DrawReference(LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background);
+    Picture DrawReference(
+        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images = {});
 }

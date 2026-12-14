@@ -1,0 +1,20 @@
+title "Paths"
+
+VStack(spacing: 8) {
+    HStack(spacing: 8) {
+        Rect("M0 0 L40 0 L20 30 Z").frame(width: 40, height: 30).fill("#e53935")
+        Rect("M20 0 L26 14 L40 14 L29 23 L33 38 L20 29 L7 38 L11 23 L0 14 L14 14 Z M20 10 L24 20 L16 20 Z").frame(width: 40, height: 38).fill("#1e88e5").fillRule("evenOdd")
+        Rect("M0 20 C10 0 30 0 40 20 S70 40 80 20").frame(width: 80, height: 30).border("#43a047", width: 3).lineCap("round")
+    }
+    HStack(spacing: 8) {
+        Rect("M2 2 L38 2 L38 28 L2 28 Z").frame(width: 40, height: 30).fill("#fdd835").border("#8e24aa", width: 2).lineJoin("round")
+        Rect("M0 30 L10 0 L20 30 L30 0 L40 30").frame(width: 40, height: 30).border("#000000", width: 4)
+        Rect("M0 30 L10 0 L20 30 L30 0 L40 30").frame(width: 40, height: 30).border("#6d4c41", width: 4).lineJoin("bevel").lineCap("square")
+        Rect("M0 0 L60 0 L60 30").frame(width: 60, height: 30).border("#000000", width: 2).dash([6, 3])
+    }
+    HStack(spacing: 8) {
+        Rect("M20 0 C31 0 40 9 40 20 C40 31 31 40 20 40 C9 40 0 31 0 20 C0 9 9 0 20 0 Z").frame(width: 40, height: 40).border("#e53935", width: 4).stroke(0.7)
+        Rect("M20 0 C31 0 40 9 40 20 C40 31 31 40 20 40 C9 40 0 31 0 20 C0 9 9 0 20 0 Z").frame(width: 40, height: 40).fill("#ffcc80").border("#1e88e5", width: 3).stroke(start: 0.25, end: 0.75).lineCap("round")
+        Rect("M0 20 L60 20").frame(width: 60, height: 40).border("#43a047", width: 6).lineCap("round").dash([pattern: [10, 8], phase: 4])
+    }
+}.padding(10)

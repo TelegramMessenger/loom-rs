@@ -3,8 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SOURCES: [&str; 7] = [
+const SOURCES: [&str; 8] = [
     "renderer/Renderer.cpp",
+    "renderer/Content.cpp",
     "renderer/Box.cpp",
     "renderer/Style.cpp",
     "reference/Reference.cpp",
@@ -88,6 +89,7 @@ fn winui(root: &Path, manifest: &Path, out: &Path) {
         .file(manifest.join("renderer/Renderer.cpp"))
         .file(manifest.join("renderer/Box.cpp"))
         .file(manifest.join("renderer/Style.cpp"))
+        .file(manifest.join("renderer/Content.cpp"))
         .cargo_metadata(false)
         .compile("loom_windows_winui");
 }

@@ -26,6 +26,8 @@ namespace loom::harness
     double Utc();
     std::wstring Wide(LoomString text);
     LoomString Text(std::string_view text);
+    void SetImageFolder(std::wstring folder);
+    Images const& FolderImages();
 
     Picture Capture(winrt::Windows::UI::Composition::Visual const& visual, uint32_t width, uint32_t height);
     void SavePng(Picture const& picture, std::wstring const& path);

@@ -40,6 +40,8 @@ bool loom_windows_check(LoomWindowsSession* session);
 size_t loom_windows_item_count(LoomWindowsSession* session);
 bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, const LoomWindowsRestyle* restyle);
 void loom_windows_box_way(uint32_t way);
+void loom_windows_path_way(uint32_t way);
+void loom_windows_images(LoomString folder);
 size_t loom_windows_dwm_private_bytes(void);
 
 void loom_windows_picture_free(LoomWindowsPicture* picture);

@@ -208,14 +208,15 @@ namespace loom
     {
         return base == other.base && color == other.color && SameLook(box, other.box) && fill == other.fill && split == other.split &&
             masked == other.masked && shadow == other.shadow && blur == other.blur && Material() == other.Material() &&
-            (fill == 0 || Fill() == other.Fill()) && (!shadow || Cast() == other.Cast());
+            (fill == 0 || Fill() == other.Fill()) && (!shadow || Cast() == other.Cast()) && holds == other.holds &&
+            (holds != Holds::Image || Image() == other.Image()) && (holds != Holds::Path || Path() == other.Path());
     }
 
     Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, BoxWay way, std::shared_ptr<Graphics> graphics,
-        Materials materials) :
+        Materials materials, Images images) :
         m_compositor(compositor),
         m_root(root), m_scale(scale), m_way(way), m_graphics(std::move(graphics)), m_factory(m_graphics->factory.get()),
-        m_materials(std::move(materials))
+        m_materials(std::move(materials)), m_images(std::move(images))
     {
     }
 
@@ -269,6 +270,11 @@ namespace loom
         m_names.clear();
         m_visuals = 0;
         m_surfaces = 0;
+    }
+
+    void Renderer::Paths(PathWay way)
+    {
+        m_paths = way;
     }
 
     void Renderer::Apply(LoomUpdate const& update)
@@ -846,7 +852,8 @@ namespace loom
         plan.masked = box.Rounded() && (covers || plan.shadow);
         plan.split = plan.base == 2 && box.Bordered() && covers;
         plan.blur = node.form == 2 ? look.blur : 0;
-        if (plan.base < 2 && !covers && !plan.masked && !box.clips)
+        plan.holds = look.holds;
+        if (plan.base < 2 && !covers && !plan.masked && !box.clips && plan.holds != Holds::Path)
         {
             plan.box.width = 0;
             plan.box.height = 0;
@@ -925,6 +932,31 @@ namespace loom
             Box ring = box;
             ring.background = 0;
             AddSprite(node, TakeLook(node, ring));
+        }
+        if (p.holds == Holds::Image)
+        {
+            if (auto sprite = AddSprite(node, TakeImage(node, p.Image())))
+            {
+                ClipContent(node, sprite, box, 0);
+            }
+        }
+        else if (p.holds == Holds::Path)
+        {
+            double pad = 0;
+            Visual content{ nullptr };
+            if (m_paths == PathWay::Surface)
+            {
+                content = DrawPath(node, p.Path(), node.frame.width, node.frame.height, pad);
+            }
+            else
+            {
+                content = MakePath(node, p.Path(), node.frame.width, node.frame.height, pad);
+            }
+            if (content)
+            {
+                AddDecoration(node, content);
+                ClipContent(node, content, box, pad);
+            }
         }
         if (p.shadow)
         {
@@ -1274,6 +1306,17 @@ namespace loom
         return shared;
     }
 
+    void Renderer::KeepSurface(Node& node, std::string const& key, CompositionDrawingSurface const& surface, std::string name)
+    {
+        auto& shared = m_shared[key];
+        shared.surface = surface;
+        shared.identity = Identity(surface);
+        shared.users = 1;
+        m_names[shared.identity] = std::move(name);
+        node.keys.push_back(key);
+        ++m_surfaces;
+    }
+
     void Renderer::Release(std::string const& key)
     {
         auto found = m_shared.find(key);
@@ -1417,6 +1460,192 @@ namespace loom
         return masked;
     }
 
+    CompositionBrush Renderer::TakeImage(Node& node, ImageLook const& image)
+    {
+        auto bitmap = m_images ? m_images(image.name) : nullptr;
+        if (!bitmap || bitmap->width == 0 || bitmap->height == 0)
+        {
+            return nullptr;
+        }
+        std::string surfaceKey = "S" + image.name;
+        CompositionDrawingSurface surface{ nullptr };
+        if (auto* shared = Find(node, surfaceKey))
+        {
+            surface = shared->surface;
+        }
+        else
+        {
+            surface = Upload(bitmap->width, bitmap->height, bitmap->pixels.data(), bitmap->width * 4);
+            KeepSurface(node, surfaceKey, surface, "image " + image.name);
+        }
+        std::string key = "I" + std::to_string(image.fit) + " " + image.name;
+        CompositionBrush brush{ nullptr };
+        if (auto* shared = Find(node, key))
+        {
+            brush = shared->brush;
+        }
+        else
+        {
+            auto source = m_compositor.CreateSurfaceBrush(surface);
+            ++m_created;
+            switch (image.fit)
+            {
+            case LOOM_FIT_STRETCH:
+                source.Stretch(CompositionStretch::Fill);
+                break;
+            case LOOM_FIT_FILL:
+                source.Stretch(CompositionStretch::UniformToFill);
+                break;
+            case LOOM_FIT_CENTER:
+                source.Stretch(CompositionStretch::None);
+                break;
+            default:
+                source.Stretch(CompositionStretch::Uniform);
+                break;
+            }
+            ImageLook untinted = image;
+            untinted.tint = 0;
+            Keep(node, key, source, "image " + Describe(untinted));
+            brush = source;
+        }
+        if ((image.tint >> 24) == 0)
+        {
+            return brush;
+        }
+        char tint[16];
+        std::snprintf(tint, sizeof tint, "T%08x ", image.tint);
+        std::string tinted = tint + key;
+        if (auto* shared = Find(node, tinted))
+        {
+            return shared->brush;
+        }
+        auto masked = m_compositor.CreateMaskBrush();
+        masked.Source(TakeColor(node, image.tint));
+        masked.Mask(brush);
+        ++m_created;
+        Keep(node, tinted, masked, "tinted " + Describe(image));
+        return masked;
+    }
+
+    ShapeVisual Renderer::MakePath(Node& node, PathLook const& path, double width, double height, double& pad)
+    {
+        bool filled = (path.fill >> 24) != 0;
+        bool stroked = path.Stroked();
+        if (!filled && !stroked)
+        {
+            return nullptr;
+        }
+        pad = stroked ? std::ceil(PathPad(path)) + 1 : 0;
+        auto shapes = m_compositor.CreateShapeVisual();
+        ++m_created;
+        shapes.Offset({ float(-pad), float(-pad), 0 });
+        shapes.Size({ float(width + 2 * pad), float(height + 2 * pad) });
+        auto geometry = PathGeometry(GeometryOf(m_factory, path));
+        auto add = [&](CompositionGeometry const& from) {
+            auto shape = m_compositor.CreateSpriteShape(from);
+            ++m_created;
+            shape.Offset({ float(pad), float(pad) });
+            shapes.Shapes().Append(shape);
+            return shape;
+        };
+        CompositionSpriteShape filling{ nullptr };
+        if (filled)
+        {
+            filling = add(geometry);
+            filling.FillBrush(TakeColor(node, path.fill));
+        }
+        if (stroked)
+        {
+            CompositionSpriteShape line{ nullptr };
+            if (path.Trimmed())
+            {
+                auto trimmed = filled ? PathGeometry(GeometryOf(m_factory, path)) : geometry;
+                trimmed.TrimStart(float(path.from));
+                trimmed.TrimEnd(float(path.to));
+                line = add(trimmed);
+            }
+            else
+            {
+                line = filled ? filling : add(geometry);
+            }
+            line.StrokeBrush(TakeColor(node, path.line));
+            line.StrokeThickness(float(path.width));
+            auto cap = path.end == LOOM_LINE_END_ROUND ? CompositionStrokeCap::Round
+                : path.end == LOOM_LINE_END_SQUARE     ? CompositionStrokeCap::Square
+                                                       : CompositionStrokeCap::Flat;
+            line.StrokeStartCap(cap);
+            line.StrokeEndCap(cap);
+            line.StrokeDashCap(cap);
+            line.StrokeLineJoin(path.join == LOOM_LINE_JOIN_ROUND ? CompositionStrokeLineJoin::Round
+                    : path.join == LOOM_LINE_JOIN_FLAT          ? CompositionStrokeLineJoin::Bevel
+                                                                : CompositionStrokeLineJoin::MiterOrBevel);
+            line.StrokeMiterLimit(10);
+            if (path.Dashed() && !path.Trimmed())
+            {
+                auto dashes = line.StrokeDashArray();
+                dashes.Append(float(path.dash));
+                dashes.Append(float(path.gap));
+                line.StrokeDashOffset(float(path.dash_start));
+            }
+        }
+        Name(node, shapes, "path " + Describe(path));
+        return shapes;
+    }
+
+    SpriteVisual Renderer::DrawPath(Node& node, PathLook const& path, double width, double height, double& pad)
+    {
+        if ((path.fill >> 24) == 0 && !path.Stroked())
+        {
+            return nullptr;
+        }
+        auto margin = uint32_t(std::ceil(PathPad(path) * m_scale)) + 1;
+        pad = margin / m_scale;
+        auto pw = uint32_t(std::max(0l, std::lround(width * m_scale))) + 2 * margin;
+        auto ph = uint32_t(std::max(0l, std::lround(height * m_scale))) + 2 * margin;
+        std::string key = "P" + Describe(path);
+        Put(key, pw);
+        Put(key, ph);
+        CompositionBrush brush{ nullptr };
+        if (auto* found = Find(node, key))
+        {
+            brush = found->brush;
+        }
+        else
+        {
+            auto surface = DrawSoftware(pw, ph, [&](ID2D1RenderTarget* target, ID2D1SolidColorBrush*) {
+                target->SetTransform(D2D1::Matrix3x2F::Translation(float(pad), float(pad)) * D2D1::Matrix3x2F::Scale(float(m_scale), float(m_scale)));
+                loom::DrawPath(target, m_factory, path);
+            });
+            auto source = m_compositor.CreateSurfaceBrush(surface);
+            source.Stretch(CompositionStretch::Fill);
+            source.BitmapInterpolationMode(CompositionBitmapInterpolationMode::NearestNeighbor);
+            ++m_created;
+            auto& shared = Keep(node, key, source, "path " + Describe(path));
+            shared.surface = surface;
+            ++m_surfaces;
+            brush = source;
+        }
+        auto sprite = m_compositor.CreateSpriteVisual();
+        ++m_created;
+        sprite.Offset({ float(-pad), float(-pad), 0 });
+        sprite.Size({ float(pw / m_scale), float(ph / m_scale) });
+        sprite.Brush(brush);
+        return sprite;
+    }
+
+    void Renderer::ClipContent(Node& node, Visual const& visual, Box const& box, double pad)
+    {
+        if (!box.clips || !node.inner)
+        {
+            return;
+        }
+        auto clip = m_compositor.CreateGeometricClip(OuterGeometry(box));
+        ++m_created;
+        clip.Offset({ float(pad), float(pad) });
+        Name(node, clip, "clip " + Describe(box));
+        visual.Clip(clip);
+    }
+
     CompositionDrawingSurface Renderer::DrawSoftware(
         uint32_t width, uint32_t height, std::function<void(ID2D1RenderTarget*, ID2D1SolidColorBrush*)> const& draw)
     {
@@ -1546,6 +1775,10 @@ namespace loom
             {
                 line += " shadow=" + NameOf(shadow);
             }
+        }
+        if (shape)
+        {
+            line += " shapes=" + NameOf(shape);
         }
         if (layer)
         {

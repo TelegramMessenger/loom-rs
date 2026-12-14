@@ -26,6 +26,7 @@ namespace loom
             uint32_t width;
             uint32_t height;
             double scale;
+            Images const& images;
             winrt::com_ptr<IWICImagingFactory> imaging;
             winrt::com_ptr<ID2D1Factory1> factory;
             std::vector<Matrix> matrices;
@@ -111,19 +112,80 @@ namespace loom
                 return brush.as<ID2D1Brush>();
             }
 
+            void DrawImage(ID2D1DeviceContext* context, Look const& look)
+            {
+                auto const& image = look.Image();
+                auto bitmap = images ? images(image.name) : nullptr;
+                if (!bitmap || bitmap->width == 0 || bitmap->height == 0)
+                {
+                    return;
+                }
+                winrt::com_ptr<ID2D1Bitmap> pixels;
+                winrt::check_hresult(context->CreateBitmap(D2D1::SizeU(bitmap->width, bitmap->height), bitmap->pixels.data(), bitmap->width * 4,
+                    D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), pixels.put()));
+                auto place = Placed(image.fit, look.box.width, look.box.height, *bitmap);
+                context->PushAxisAlignedClip(D2D1::RectF(0, 0, float(look.box.width), float(look.box.height)), D2D1_ANTIALIAS_MODE_ALIASED);
+                if ((image.tint >> 24) == 0)
+                {
+                    context->DrawBitmap(pixels.get(), place, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);
+                }
+                else
+                {
+                    winrt::com_ptr<ID2D1SolidColorBrush> tint;
+                    winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(image.tint), tint.put()));
+                    auto mode = context->GetAntialiasMode();
+                    context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+                    context->FillOpacityMask(pixels.get(), tint.get(), D2D1_OPACITY_MASK_CONTENT_GRAPHICS, &place, nullptr);
+                    context->SetAntialiasMode(mode);
+                }
+                context->PopAxisAlignedClip();
+            }
+
+            void DrawContent(ID2D1DeviceContext* context, Look const& look)
+            {
+                if (look.holds == Holds::Nothing)
+                {
+                    return;
+                }
+                bool clips = look.box.clips;
+                if (clips)
+                {
+                    auto shape = OuterPath(factory.get(), look.box);
+                    context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.get()), nullptr);
+                }
+                if (look.holds == Holds::Image)
+                {
+                    DrawImage(context, look);
+                }
+                else
+                {
+                    loom::DrawPath(context, factory.get(), look.Path());
+                }
+                if (clips)
+                {
+                    context->PopLayer();
+                }
+            }
+
             void DrawLook(ID2D1DeviceContext* context, Look const& look)
+            {
+                DrawBox(context, look);
+                DrawContent(context, look);
+            }
+
+            void DrawBox(ID2D1DeviceContext* context, Look const& look)
             {
                 winrt::com_ptr<ID2D1SolidColorBrush> solid;
                 winrt::check_hresult(context->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f), solid.put()));
                 Box box = look.box;
                 if (!look.gradient)
                 {
-                    DrawBox(context, factory.get(), solid.get(), box);
+                    loom::DrawBox(context, factory.get(), solid.get(), box);
                     return;
                 }
                 Box under = box;
                 under.line = 0;
-                DrawBox(context, factory.get(), solid.get(), under);
+                loom::DrawBox(context, factory.get(), solid.get(), under);
                 if (auto brush = FillBrush(context, look))
                 {
                     if (box.Rounded())
@@ -137,7 +199,7 @@ namespace loom
                 }
                 Box ring = box;
                 ring.background = 0;
-                DrawBox(context, factory.get(), solid.get(), ring);
+                loom::DrawBox(context, factory.get(), solid.get(), ring);
             }
 
             void DrawShadow(ID2D1DeviceContext* context, Look const& look, Matrix const& m)
@@ -151,7 +213,7 @@ namespace loom
                 shape.height = look.box.height;
                 std::copy(std::begin(look.box.corners), std::end(look.box.corners), shape.corners);
                 shape.background = 0xff000000u;
-                DrawBox(layer.context.get(), factory.get(), solid.get(), shape);
+                loom::DrawBox(layer.context.get(), factory.get(), solid.get(), shape);
                 auto bitmap = Close(context, layer);
 
                 winrt::com_ptr<ID2D1Effect> shadow;
@@ -267,9 +329,10 @@ namespace loom
         };
     }
 
-    Picture DrawReference(LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background)
+    Picture DrawReference(
+        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images)
     {
-        Drawer drawer{ update, width, height, scale };
+        Drawer drawer{ update, width, height, scale, images };
         drawer.imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
         winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawer.factory.put()));
         drawer.looks.resize(update.item_count);

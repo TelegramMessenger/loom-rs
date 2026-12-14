@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -153,6 +154,20 @@ namespace
             return 1;
         }
 
+        std::error_code failed;
+        for (auto folder = std::filesystem::absolute(Wide(path), failed).parent_path(); !folder.empty(); folder = folder.parent_path())
+        {
+            if (std::filesystem::is_directory(folder / L"images", failed))
+            {
+                SetImageFolder((folder / L"images").wstring());
+                break;
+            }
+            if (folder == folder.parent_path())
+            {
+                break;
+            }
+        }
+
         auto window = std::make_unique<Window>();
         window->controller = Start();
         window->saved = saved;
@@ -210,7 +225,7 @@ namespace
         window->target.Root(window->root);
         window->graphics = Graphics::Create(window->compositor);
         window->renderer = std::make_unique<Renderer>(window->compositor, window->page, double(GetDpiForWindow(window->handle)) / 96.0,
-            BoxWay::Surface, window->graphics);
+            BoxWay::Surface, window->graphics, Materials{}, FolderImages());
 
         SetWindowLongPtrW(window->handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(window.get()));
         Resize(*window);

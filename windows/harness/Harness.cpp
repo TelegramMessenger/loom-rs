@@ -8,6 +8,8 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
 using namespace winrt::Windows::UI::Composition;
@@ -18,6 +20,7 @@ namespace loom::harness
     {
         thread_local std::string error;
         thread_local BoxWay way = BoxWay::Surface;
+        thread_local PathWay paths = PathWay::Shape;
 
         void MeasureText(void*, LoomText const* text, LoomTextSize* size)
         {
@@ -33,11 +36,80 @@ namespace loom::harness
             size->lines = 1;
         }
 
+        struct Folder
+        {
+            std::mutex lock;
+            std::wstring path;
+            std::unordered_map<std::string, std::shared_ptr<Bitmap const>> images;
+        };
+
+        Folder& TheFolder()
+        {
+            static Folder folder;
+            return folder;
+        }
+
+        std::shared_ptr<Bitmap const> Decode(std::wstring const& file)
+        {
+            auto imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
+            winrt::com_ptr<IWICBitmapDecoder> decoder;
+            if (FAILED(imaging->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.put())))
+            {
+                return nullptr;
+            }
+            winrt::com_ptr<IWICBitmapFrameDecode> frame;
+            winrt::check_hresult(decoder->GetFrame(0, frame.put()));
+            winrt::com_ptr<IWICFormatConverter> converter;
+            winrt::check_hresult(imaging->CreateFormatConverter(converter.put()));
+            winrt::check_hresult(
+                converter->Initialize(frame.get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom));
+            auto bitmap = std::make_shared<Bitmap>();
+            winrt::check_hresult(converter->GetSize(&bitmap->width, &bitmap->height));
+            bitmap->pixels.resize(size_t(bitmap->width) * bitmap->height);
+            winrt::check_hresult(converter->CopyPixels(nullptr, bitmap->width * 4, UINT(bitmap->pixels.size() * 4),
+                reinterpret_cast<BYTE*>(bitmap->pixels.data())));
+            return bitmap;
+        }
+
+        std::shared_ptr<Bitmap const> ImageNamed(std::string const& name)
+        {
+            auto& folder = TheFolder();
+            std::lock_guard hold(folder.lock);
+            auto found = folder.images.find(name);
+            if (found != folder.images.end())
+            {
+                return found->second;
+            }
+            std::shared_ptr<Bitmap const> bitmap;
+            if (!folder.path.empty() && name.find_first_of("/\\:") == std::string::npos)
+            {
+                bitmap = Decode(folder.path + L"\\" + Wide(Text(name)) + L".png");
+            }
+            folder.images.emplace(name, bitmap);
+            return bitmap;
+        }
+
+        bool Measure(void*, LoomMeasure const* what, LoomPoint* size)
+        {
+            if (what->kind != LOOM_ITEM_IMAGE || !what->as.image)
+            {
+                return false;
+            }
+            auto bitmap = ImageNamed(std::string(what->as.image->name.data, what->as.image->name.size));
+            if (!bitmap)
+            {
+                return false;
+            }
+            *size = { double(bitmap->width), double(bitmap->height) };
+            return true;
+        }
+
         LoomApp MakeApp()
         {
             LoomApp app;
             std::memset(&app, 0, sizeof app);
             app.measure_text = MeasureText;
+            app.measure = Measure;
             return app;
         }
 
@@ -61,6 +133,23 @@ namespace loom::harness
     LoomString Text(std::string_view text)
     {
         return { text.data(), text.size() };
+    }
+
+    void SetImageFolder(std::wstring path)
+    {
+        auto& folder = TheFolder();
+        std::lock_guard hold(folder.lock);
+        if (folder.path != path)
+        {
+            folder.path = std::move(path);
+            folder.images.clear();
+        }
+    }
+
+    Images const& FolderImages()
+    {
+        static Images const images = ImageNamed;
+        return images;
     }
 
     std::wstring Wide(LoomString text)
@@ -240,7 +329,9 @@ namespace
         session->page.Scale({ float(scale), float(scale), 1.0f });
         session->root.Children().InsertAtTop(session->page);
         session->graphics = Graphics::Create(session->compositor);
-        session->renderer = std::make_unique<Renderer>(session->compositor, session->page, scale, way, session->graphics);
+        session->renderer =
+            std::make_unique<Renderer>(session->compositor, session->page, scale, way, session->graphics, Materials{}, FolderImages());
+        session->renderer->Paths(paths);
         return session;
     }
 
@@ -352,7 +443,7 @@ bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* pic
 {
     return Guard(
         [&] {
-            Give(DrawReference(*session->update, session->width, session->height, session->scale, Background), picture);
+            Give(DrawReference(*session->update, session->width, session->height, session->scale, Background, FolderImages()), picture);
             return true;
         },
         false);
@@ -378,12 +469,18 @@ size_t loom_windows_created_count(LoomWindowsSession* session)
     return session->renderer->CreatedCount();
 }
 
+void loom_windows_images(LoomString folder)
+{
+    SetImageFolder(Wide(folder));
+}
+
 bool loom_windows_check(LoomWindowsSession* session)
 {
     return Guard(
         [&] {
             auto scratch = session->compositor.CreateContainerVisual();
-            Renderer fresh(session->compositor, scratch, session->scale, way, session->graphics);
+            Renderer fresh(session->compositor, scratch, session->scale, way, session->graphics, Materials{}, FolderImages());
+            fresh.Paths(paths);
             auto const& update = *session->update;
             std::vector<LoomChange> changes(update.item_count);
             for (size_t i = 0; i < changes.size(); ++i)
@@ -516,6 +613,11 @@ size_t loom_windows_dwm_private_bytes(void)
 void loom_windows_box_way(uint32_t value)
 {
     way = BoxWay(value);
+}
+
+void loom_windows_path_way(uint32_t value)
+{
+    paths = PathWay(value);
 }
 
 void loom_windows_picture_free(LoomWindowsPicture* picture)

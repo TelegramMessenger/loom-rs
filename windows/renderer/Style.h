@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Box.h"
+#include "Content.h"
 #include "loom.h"
 
 namespace loom
@@ -39,6 +40,8 @@ namespace loom
         Gradient fill;
         std::string material;
         Shadow cast;
+        ImageLook image;
+        PathLook path;
     };
 
     struct Rare
@@ -49,11 +52,21 @@ namespace loom
         Gradient const& Fill() const;
         std::string const& Material() const;
         Shadow const& Cast() const;
+        ImageLook const& Image() const;
+        PathLook const& Path() const;
+    };
+
+    enum class Holds
+    {
+        Nothing,
+        Image,
+        Path,
     };
 
     struct Look : Rare
     {
         Box box;
+        Holds holds = Holds::Nothing;
         double opacity = 1;
         LoomPoint offset{};
         double blur = 0;

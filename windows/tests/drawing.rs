@@ -26,6 +26,11 @@ fn pages(folder: &str) -> Vec<PathBuf> {
     pages
 }
 
+fn open(source: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
+    loom_windows::image_folder(&root().join("tests/drawing/images"));
+    Session::open(source, width, height, scale)
+}
+
 fn output() -> PathBuf {
     let folder = root().join("target/loom-windows");
     fs::create_dir_all(&folder).unwrap();
@@ -43,6 +48,7 @@ fn integer(value: i64) -> LoomValue {
 type Compare = fn(&Picture, &Picture, u8) -> Option<Difference>;
 
 const ROTATED_GRADIENT_TOLERANCE: u8 = 4;
+const HAIRLINE_TOLERANCE: u8 = 24;
 
 fn check(session: &mut Session, name: &str, failures: &mut Vec<String>) {
     check_with(session, name, compare, TOLERANCE, failures);
@@ -72,15 +78,15 @@ fn check_with(session: &mut Session, name: &str, compare: Compare, tolerance: u8
     }
 }
 
-fn draw_pages(folder: &str, compare: Compare) {
+fn draw_pages(folder: &str, compare: Compare, tolerance: u8) {
     let mut failures = Vec::new();
     for page in pages(folder) {
         let source = fs::read_to_string(&page).unwrap();
         let stem = page.file_stem().unwrap().to_string_lossy().into_owned();
         for scale in SCALES {
             let name = format!("{stem}@{scale}");
-            let mut session = Session::open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
-            check_with(&mut session, &name, compare, TOLERANCE, &mut failures);
+            let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
+            check_with(&mut session, &name, compare, tolerance, &mut failures);
             session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
         }
     }
@@ -89,12 +95,17 @@ fn draw_pages(folder: &str, compare: Compare) {
 
 #[test]
 fn pictures_match_the_reference() {
-    draw_pages("pages", compare);
+    draw_pages("pages", compare, TOLERANCE);
 }
 
 #[test]
 fn edges_the_compositor_draws_match_the_reference_within_a_pixel() {
-    draw_pages("edges", compare_near);
+    draw_pages("edges", compare_near, TOLERANCE);
+}
+
+#[test]
+fn hairlines_the_compositor_draws_are_within_24_of_the_reference() {
+    draw_pages("hairlines", compare_near, HAIRLINE_TOLERANCE);
 }
 
 #[test]
@@ -108,7 +119,7 @@ fn turned_and_blurred_items_match_the_reference() {
     ];
     let mut failures = Vec::new();
     for scale in SCALES {
-        let mut session = Session::open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
         assert_eq!(session.item_count(), 7);
         for (index, restyle) in &turns {
             session.restyle(*index, restyle).unwrap();
@@ -136,7 +147,7 @@ fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     let mut failures = Vec::new();
     for scale in [1.0, 1.5] {
-        let mut session = Session::open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
         for step in 0..300 {
             let (name, value) = match random.below(5) {
                 0 => ("a", boolean(random.below(2) == 1)),
@@ -175,7 +186,7 @@ fn changes_draw_what_a_new_view_draws() {
     ];
     let mut failures = Vec::new();
     for scale in SCALES {
-        let mut session = Session::open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
         for (k, (name, value)) in steps.iter().enumerate() {
             session.set(name, value).unwrap();
             session.update(NOW + k as f64 + 1.0).unwrap();
@@ -188,7 +199,7 @@ fn changes_draw_what_a_new_view_draws() {
 #[test]
 fn a_closed_view_frees_its_visuals_and_brushes() {
     let source = fs::read_to_string(root().join("tests/drawing/pages/rectangles.loom")).unwrap();
-    let mut session = Session::open(&source, WIDTH, HEIGHT, 1.0).unwrap();
+    let mut session = open(&source, WIDTH, HEIGHT, 1.0).unwrap();
     let visuals = session.visual_count();
     let brushes = session.brush_count();
     assert!(visuals > 10 && brushes > 5, "{visuals} visuals and {brushes} brushes");
@@ -201,8 +212,36 @@ fn a_closed_view_frees_its_visuals_and_brushes() {
 #[test]
 fn groups_that_draw_nothing_get_no_visual() {
     let source = fs::read_to_string(root().join("tests/drawing/pages/rectangles.loom")).unwrap();
-    let session = Session::open(&source, WIDTH, HEIGHT, 1.0).unwrap();
+    let session = open(&source, WIDTH, HEIGHT, 1.0).unwrap();
     let items = session.item_count();
     let visuals = session.visual_count();
     assert!(visuals + 3 <= items, "{visuals} visuals for {items} items");
+}
+
+#[test]
+fn each_image_is_one_surface_whatever_its_fit_and_tint() {
+    let source = r##"
+title "Shared"
+VStack {
+    HStack {
+        Image("photo").frame(width: 30, height: 30)
+        Image("photo").frame(width: 30, height: 30).contentMode("fill")
+        Image("photo").frame(width: 40, height: 20).contentMode("fill")
+        Image("icon").foreground("#e53935")
+        Image("icon").foreground("#1e88e5")
+        Image("icon").foreground("#e53935")
+    }
+    if !gone {
+        Image("glass")
+    }
+}
+state gone = false
+"##;
+    let mut session = open(source, WIDTH, HEIGHT, 1.0).unwrap();
+    assert_eq!(session.surface_count(), 3);
+    let brushes = session.brush_count();
+    session.set("gone", &boolean(true)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    assert_eq!(session.surface_count(), 2);
+    assert!(session.brush_count() < brushes);
 }

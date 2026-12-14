@@ -59,7 +59,7 @@ namespace loom
     {
         Extra const& Plain()
         {
-            static Extra const plain{ Identity(), {}, {}, {} };
+            static Extra const plain{ Identity(), {}, {}, {}, {}, {} };
             return plain;
         }
     }
@@ -82,6 +82,16 @@ namespace loom
     Shadow const& Rare::Cast() const
     {
         return (extra ? *extra : Plain()).cast;
+    }
+
+    ImageLook const& Rare::Image() const
+    {
+        return (extra ? *extra : Plain()).image;
+    }
+
+    PathLook const& Rare::Path() const
+    {
+        return (extra ? *extra : Plain()).path;
     }
 
     bool Gradient::operator==(Gradient const& other) const
@@ -150,11 +160,6 @@ namespace loom
     {
         Look look;
         look.box = BoxOf(item);
-        auto const* style = item.style;
-        if (!style)
-        {
-            return look;
-        }
         std::shared_ptr<Extra> extra;
         auto rare = [&]() -> Extra& {
             if (!extra)
@@ -164,6 +169,22 @@ namespace loom
             }
             return *extra;
         };
+        if (item.kind == LOOM_ITEM_IMAGE && item.as.image && item.as.image->name.size > 0)
+        {
+            look.holds = Holds::Image;
+            rare().image = ImageOf(*item.as.image);
+        }
+        else if (item.kind == LOOM_ITEM_PATH && item.as.path && item.as.path->step_count > 0)
+        {
+            look.holds = Holds::Path;
+            rare().path = PathOf(*item.as.path);
+        }
+        auto const* style = item.style;
+        if (!style)
+        {
+            look.extra = std::move(extra);
+            return look;
+        }
         if (auto const* gradient = style->gradient; gradient && gradient->stop_count > 0)
         {
             look.gradient = true;

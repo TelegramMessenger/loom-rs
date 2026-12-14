@@ -46,6 +46,8 @@ unsafe extern "C" {
     fn loom_windows_item_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
     fn loom_windows_box_way(way: u32);
+    fn loom_windows_path_way(way: u32);
+    fn loom_windows_images(folder: LoomString);
     fn loom_windows_dwm_private_bytes() -> usize;
     fn loom_windows_picture_free(picture: *mut RawPicture);
     fn loom_windows_save_png(picture: *const RawPicture, path: LoomString) -> bool;
@@ -191,8 +193,23 @@ pub fn set_box_way(way: BoxWay) {
     unsafe { loom_windows_box_way(way as u32) };
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathWay {
+    Shape,
+    Surface,
+}
+
+pub fn set_path_way(way: PathWay) {
+    unsafe { loom_windows_path_way(way as u32) };
+}
+
 pub fn dwm_private_bytes() -> usize {
     unsafe { loom_windows_dwm_private_bytes() }
+}
+
+pub fn image_folder(folder: &Path) {
+    let folder = folder.to_string_lossy();
+    unsafe { loom_windows_images(text(&folder)) }
 }
 
 pub struct Difference {

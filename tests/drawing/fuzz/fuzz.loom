@@ -33,4 +33,11 @@ VStack(spacing: 2) {
             }.padding(b ? 2 : 0).background(k == 2 ? "#eeeeee" : "#00000000").rotation(k == 3 ? 10 : 0)
         }.clip(a)
     }.padding(k).cornerRadius(b ? 6 : 0).border("#1e88e5", width: c ? 1 : 0)
+    HStack(spacing: 2) {
+        Image("photo").frame(width: 20 + n * 2, height: 14).contentMode(a ? "fill" : "fit")
+        if b {
+            Image("icon").frame(width: 12, height: 12).foreground(c ? "#e53935" : "#1e88e5")
+        }
+        Rect("M0 0 L10 0 L5 8 Z").frame(width: 10 + k * 2, height: 8).fill(c ? "#43a047" : "#00000000").border("#000000", width: a ? 2 : 0).stroke(b ? 0.5 : 1)
+    }.cornerRadius(a ? 4 : 0).clip(c).shadow(b && c ? 2 : 0)
 }.padding(6)
