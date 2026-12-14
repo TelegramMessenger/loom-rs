@@ -109,7 +109,7 @@ pub fn plan(record: &Record, theme: &Theme, frame: Rect) -> Option<(Timing, Vec<
     let mut lines: Vec<Line> = Vec::new();
     for (name, property, components) in NUMBERS {
         let Some(list) = record.get(name).and_then(Value::as_list) else { continue };
-        let numbers: Vec<f64> = list.iter().take(MOST).filter_map(Value::as_double).collect();
+        let numbers: Vec<f64> = list.iter().take(MOST).filter_map(Value::as_finite_double).collect();
         if numbers.len() < 2 {
             continue;
         }
@@ -145,7 +145,7 @@ pub fn plan(record: &Record, theme: &Theme, frame: Rect) -> Option<(Timing, Vec<
     let times: Option<Vec<f64>> = record
         .get("times")
         .and_then(Value::as_list)
-        .map(|t| t.iter().filter_map(Value::as_double).map(|v| v.clamp(0.0, 1.0)).collect::<Vec<_>>())
+        .map(|t| t.iter().filter_map(Value::as_finite_double).map(|v| v.clamp(0.0, 1.0)).collect::<Vec<_>>())
         .filter(|t| t.len() == count);
     let repeat = match record.get("repeat") {
         Some(Value::Bool(on)) => {

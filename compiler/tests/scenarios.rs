@@ -2051,3 +2051,26 @@ ScrollView {
     let bottom = drawing.entries().iter().map(|e| layout.frame(e.item)).map(|f| f.y + f.height).fold(0.0, f64::max);
     assert!(bottom >= 2000.0, "the rows end at {bottom}");
 }
+
+#[test]
+fn key_frames_leave_out_numbers_that_are_not_finite() {
+    let (mut view, _) = long_view(
+        r#"title "Frames"
+state xs = []
+state ts = []
+state r = 0
+VStack { Rect().frame(width: 10, height: 10).keyframes(x: xs, times: ts, repeat: r, duration: 1).id("r") }
+"#,
+    );
+    let numbers = |v: [f64; 4]| Value::list(v.into_iter().map(Value::Double).collect());
+    view.set(view.slot("xs").unwrap(), numbers([0.0, f64::NAN, f64::INFINITY, 10.0]));
+    view.set(view.slot("ts").unwrap(), numbers([0.0, f64::NAN, 0.5, 1.0]));
+    view.set(view.slot("r").unwrap(), Value::Double(f64::NAN));
+    view.update(START);
+    let tracks = view.animations().tracks(named(&view, "r"));
+    assert!(!tracks.is_empty());
+    assert!(tracks.iter().all(|t| !t.times.is_nan() && t.duration.is_finite()));
+    for k in tracks.iter().flat_map(|t| &t.keys) {
+        assert!(k.at.is_finite() && k.value.iter().all(|v| v.is_finite()), "{} {:?}", k.at, k.value);
+    }
+}
