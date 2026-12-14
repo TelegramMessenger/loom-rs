@@ -1,12 +1,15 @@
 #include "Shared.h"
 
 #include "Renderer.h"
+#include "Text.h"
 
 #include <windows.ui.composition.interop.h>
 #undef GetCurrentTime
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 #include <winrt/Windows.UI.Composition.Desktop.h>
+#include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Documents.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.h>
@@ -214,7 +217,9 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, Loom
         {
             return;
         }
-        LoomStatus status = loom_view_create(LOOM_INTERFACE, compiled, &FixedApp(), &view);
+        loom::Texts texts(loom::Fonts::System());
+        LoomApp app = AppFor(texts);
+        LoomStatus status = loom_view_create(LOOM_INTERFACE, compiled, &app, &view);
         loom_page_free(compiled);
         if (!Check(status) || !Check(loom_view_theme(view, &FixedTheme())) || !Check(loom_view_resize(view, width, height, host.scale)) ||
             !Check(loom_view_update(view, Now(), Utc(), &update)))
@@ -342,6 +347,97 @@ bool loom_windows_cost_xaml(uint32_t rows, double width, double height, LoomWind
         cost->objects = elements;
         Finish(before, cost);
 
+        source.Close();
+        manager.Close();
+    });
+}
+
+bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes)
+{
+    return Guarded([&] {
+        Texts texts(Fonts::System());
+        for (size_t i = 0; i < count; ++i)
+        {
+            auto const& one = cases[i];
+            LoomRun run{};
+            run.text = one.text;
+            run.font.size = one.size;
+            run.font.weight = one.weight;
+            run.font.flags = one.flags;
+            LoomText text{};
+            text.layout = i + 1;
+            text.max_width = one.max_width;
+            text.runs = &run;
+            text.run_count = 1;
+            text.truncation = one.truncation;
+            text.max_lines = one.max_lines;
+            text.line_height = one.line_height;
+            texts.Measure(text, sizes[i]);
+        }
+    });
+}
+
+bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale)
+{
+    return Guarded([&] {
+        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        auto manager = Xaml::Hosting::WindowsXamlManager::InitializeForCurrentThread();
+        Host host(400, 400);
+        *scale = host.scale;
+        Xaml::Hosting::DesktopWindowXamlSource source;
+        auto native = source.as<IDesktopWindowXamlSourceNative>();
+        winrt::check_hresult(native->AttachToWindow(host.handle));
+        HWND island = nullptr;
+        winrt::check_hresult(native->get_WindowHandle(&island));
+        SetWindowPos(island, nullptr, 0, 0, host.width, host.height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        Xaml::Controls::Canvas canvas;
+        source.Content(canvas);
+        int rendered = 0;
+        auto token = Xaml::Media::CompositionTarget::Rendered([&](auto&&, auto&&) { ++rendered; });
+        while (rendered == 0)
+        {
+            MsgWaitForMultipleObjectsEx(0, nullptr, 5, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            Pump();
+        }
+        Xaml::Media::CompositionTarget::Rendered(token);
+
+        auto fonts = Fonts::System();
+        for (size_t i = 0; i < count; ++i)
+        {
+            auto const& one = cases[i];
+            Xaml::Controls::TextBlock block;
+            block.Text(Wide(one.text));
+            block.FontFamily(Xaml::Media::FontFamily((one.flags & LOOM_FONT_MONOSPACED) ? fonts.monospaced : fonts.family));
+            block.FontSize(one.size);
+            block.FontWeight(winrt::Windows::UI::Text::FontWeight{ uint16_t(one.weight == 0 ? 400 : one.weight) });
+            if (one.flags & LOOM_FONT_ITALIC)
+            {
+                block.FontStyle(winrt::Windows::UI::Text::FontStyle::Italic);
+            }
+            if (one.flags & LOOM_FONT_EVEN_DIGITS)
+            {
+                Xaml::Documents::Typography::SetNumeralAlignment(block, Xaml::FontNumeralAlignment::Tabular);
+            }
+            bool finite = std::isfinite(one.max_width);
+            block.TextWrapping(finite && one.max_lines != 1 ? Xaml::TextWrapping::Wrap : Xaml::TextWrapping::NoWrap);
+            if (one.max_lines > 0)
+            {
+                block.MaxLines(int32_t(one.max_lines));
+                block.TextTrimming(Xaml::TextTrimming::CharacterEllipsis);
+            }
+            if (one.line_height > 0)
+            {
+                block.LineHeight(one.line_height);
+                block.LineStackingStrategy(Xaml::LineStackingStrategy::BlockLineHeight);
+            }
+            canvas.Children().Append(block);
+            block.Measure({ finite ? float(one.max_width) : INFINITY, INFINITY });
+            auto desired = block.DesiredSize();
+            sizes[i] = {};
+            sizes[i].width = desired.Width;
+            sizes[i].height = desired.Height;
+            sizes[i].baseline = block.BaselineOffset();
+        }
         source.Close();
         manager.Close();
     });

@@ -1217,3 +1217,65 @@ VStack {
         loom_view_free(view);
     }
 }
+
+#[derive(Default)]
+struct Layouts {
+    live: std::cell::RefCell<std::collections::BTreeSet<u64>>,
+    stale: Cell<u32>,
+}
+
+unsafe extern "C" fn measure_kept(context: *mut c_void, text: *const LoomText, size: *mut LoomTextSize) {
+    let layouts = unsafe { &*context.cast::<Layouts>() };
+    layouts.live.borrow_mut().insert(unsafe { (*text).layout });
+    unsafe { *size = LoomTextSize { width: 20.0, height: 16.0, baseline: 12.0, last_baseline: 12.0, lines: 1 } };
+}
+
+unsafe extern "C" fn forget_kept(context: *mut c_void, layout: u64) {
+    let layouts = unsafe { &*context.cast::<Layouts>() };
+    if !layouts.live.borrow_mut().remove(&layout) {
+        layouts.stale.set(layouts.stale.get() + 1);
+    }
+}
+
+#[test]
+fn texts_that_change_or_go_are_forgotten() {
+    for leaving in ["", ".transition(.opacity)"] {
+        forgets(&format!(
+            "title \"Texts\"\nstate n = 0\nstate shown = 10\n\nVStack {{\n    for i in range(shown) key i {{\n        \
+             Text(\"Row \\(i) of \\(n)\"){leaving}\n    }}\n}}\n"
+        ));
+    }
+}
+
+fn forgets(source: &str) {
+    let page = compiled(source);
+    let layouts = Layouts::default();
+    let woken = Cell::new(0);
+    let app = LoomApp {
+        context: ptr::from_ref(&layouts).cast_mut().cast(),
+        measure_text: Some(measure_kept),
+        forget_text: Some(forget_kept),
+        wake: None,
+        ..app(&woken, &[])
+    };
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        assert_eq!(layouts.live.borrow().len(), 10);
+        for n in 1..5 {
+            assert_eq!(loom_view_set(view, 1.0 + f64::from(n), text("n"), &int(i64::from(n))), LOOM_OK);
+            update(view, 1.0 + f64::from(n));
+            assert_eq!(layouts.live.borrow().len(), 10, "after {n} changes");
+        }
+        assert_eq!(loom_view_set(view, 6.0, text("shown"), &int(3)), LOOM_OK);
+        update(view, 6.0);
+        update(view, 8.0);
+        assert_eq!(layouts.live.borrow().len(), 3, "texts that went are forgotten");
+        assert_eq!(layouts.stale.get(), 0, "only measured layouts are forgotten");
+        loom_view_free(view);
+    }
+}

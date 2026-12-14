@@ -1,0 +1,31 @@
+size=13 weight=600 | Stickers
+size=15 | Notifications and Sounds
+size=15 weight=500 | Telegram
+size=17 italic | Hello, World
+size=20 weight=700 | Settings
+size=12 | 12:45
+size=15 digits | 0123456789
+size=15 | 0123456789
+size=13 mono | let answer = 42;
+size=15 | Привет, мир
+size=15 | مرحبا بالعالم
+size=15 | 你好，世界
+size=15 | Hello 👋 world 🎉
+size=15 | gjpqy ÀÉÎ
+size=15 width=280 | Telegram is a messaging app with a focus on speed and security. It is super fast, simple and free.
+size=15 width=200 | Telegram is a messaging app with a focus on speed and security. It is super fast, simple and free.
+size=15 width=280 lines=2 | Telegram is a messaging app with a focus on speed and security. It is super fast, simple and free.
+size=15 width=200 lines=1 | Telegram is a messaging app with a focus on speed and security.
+size=15 width=280 height=22 | Telegram is a messaging app with a focus on speed and security. It is super fast, simple and free.
+size=13 width=120 | Supercalifragilisticexpialidocious
+size=15 width=200 lines=1 middle | a-very-long-file-name-that-does-not-fit.pdf
+size=15 width=200 lines=1 start | a-very-long-file-name-that-does-not-fit.pdf
+size=15 weight=400 | Telegram
+size=15 weight=600 | Telegram
+size=15 weight=500 | Telegram
+size=15 weight=300 | Telegram
+size=15 weight=800 | Telegram
+size=15 weight=900 | Telegram
+size=15 weight=200 | Telegram
+size=15 weight=500 italic | Telegram
+size=13 weight=500 mono | let x = 42;

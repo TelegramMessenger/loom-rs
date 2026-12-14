@@ -450,6 +450,7 @@ pub struct Drawing {
     refreshed: Vec<u32>,
     stamp: u64,
     layouts: u64,
+    forgotten: Vec<u64>,
     walk: Vec<u32>,
     depths: Vec<(u32, u32, u8)>,
     gone: Vec<bool>,
@@ -465,6 +466,13 @@ pub struct Drawing {
     swaps: Vec<(u32, Rc<Look>)>,
     ghosts: Vec<(u32, u64, u32, u64)>,
     described: u64,
+}
+
+fn layout_of(look: &Option<Rc<Look>>) -> Option<u64> {
+    match look.as_deref().map(|l| &l.content) {
+        Some(Content::Text(t)) => Some(t.layout),
+        _ => None,
+    }
 }
 
 fn is_visual(kind: NodeKind) -> bool {
@@ -1459,6 +1467,7 @@ impl Drawing {
                             n.layout = if o.same_layout(n) {
                                 o.layout
                             } else {
+                                self.forgotten.push(o.layout);
                                 self.layouts += 1;
                                 self.layouts
                             };
@@ -1492,6 +1501,9 @@ impl Drawing {
                     (old, new) => {
                         *structure |= old.is_some() != new.is_some();
                         slot.version += 1;
+                        if let Some(layout) = layout_of(old) {
+                            self.forgotten.push(layout);
+                        }
                         *old = new.map(Rc::new);
                     }
                 }
@@ -1568,6 +1580,7 @@ impl Drawing {
                     && let Some(run) = t.runs.first_mut()
                 {
                     run.text = new;
+                    self.forgotten.push(t.layout);
                     self.layouts += 1;
                     t.layout = self.layouts;
                 }
@@ -1682,6 +1695,7 @@ impl Drawing {
                 }
                 if !inside_gone && !reported {
                     let slot = &self.slots[e.item as usize];
+                    let layout = if slot.id == e.id { layout_of(&slot.look) } else { None };
                     let leaves = !quiet
                         && slot.id == e.id
                         && !slot.replaced
@@ -1693,6 +1707,9 @@ impl Drawing {
                         self.leave(&old, k as u32, anchor, stamp);
                     } else {
                         self.removed.push(e.id);
+                        if let Some(layout) = layout {
+                            self.forgotten.push(layout);
+                        }
                         if !self.leaving.is_empty() {
                             let anchor = self.anchor(&old, k as u32, stamp);
                             let parent = if e.parent == NO_ITEM { 0 } else { old[e.parent as usize].id };
@@ -2030,7 +2047,16 @@ impl Drawing {
     }
 
     pub fn take_released(&mut self, out: &mut Vec<u32>) {
+        for &item in &self.released {
+            if let Some(layout) = layout_of(&self.slots[item as usize].look) {
+                self.forgotten.push(layout);
+            }
+        }
         out.append(&mut self.released);
+    }
+
+    pub fn forgotten(&mut self) -> std::vec::Drain<'_, u64> {
+        self.forgotten.drain(..)
     }
 
     pub fn appearing(&self, items: &Items, item: u32) -> Option<&str> {

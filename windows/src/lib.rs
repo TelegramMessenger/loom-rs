@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::ptr::NonNull;
 
-use loom_engine::ffi::{LoomString, LoomValue};
+use loom_engine::ffi::{LoomString, LoomTextSize, LoomValue};
 
 #[repr(C)]
 struct LoomWindowsSession {
@@ -35,6 +35,102 @@ pub struct Cost {
 }
 
 #[repr(C)]
+struct RawTextCase {
+    text: LoomString,
+    size: f64,
+    weight: u32,
+    flags: u32,
+    max_width: f64,
+    max_lines: u32,
+    truncation: u32,
+    line_height: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextCase {
+    pub text: String,
+    pub size: f64,
+    pub weight: u32,
+    pub flags: u32,
+    pub max_width: f64,
+    pub max_lines: u32,
+    pub truncation: u32,
+    pub line_height: f64,
+}
+
+impl TextCase {
+    pub fn parse(line: &str) -> Option<TextCase> {
+        let (head, text) = line.split_once(" | ")?;
+        let mut case = TextCase {
+            text: text.to_string(),
+            size: 15.0,
+            weight: 400,
+            flags: 0,
+            max_width: f64::INFINITY,
+            max_lines: 0,
+            truncation: 0,
+            line_height: 0.0,
+        };
+        for word in head.split_whitespace() {
+            match word {
+                "italic" => case.flags |= 1,
+                "mono" => case.flags |= 2,
+                "digits" => case.flags |= 4,
+                "middle" => case.truncation = 1,
+                "start" => case.truncation = 2,
+                _ => match word.split_once('=') {
+                    Some(("size", v)) => case.size = v.parse().ok()?,
+                    Some(("weight", v)) => case.weight = v.parse().ok()?,
+                    Some(("width", v)) => case.max_width = v.parse().ok()?,
+                    Some(("lines", v)) => case.max_lines = v.parse().ok()?,
+                    Some(("height", v)) => case.line_height = v.parse().ok()?,
+                    _ => return None,
+                },
+            }
+        }
+        Some(case)
+    }
+
+    fn raw(&self) -> RawTextCase {
+        RawTextCase {
+            text: text(&self.text),
+            size: self.size,
+            weight: self.weight,
+            flags: self.flags,
+            max_width: self.max_width,
+            max_lines: self.max_lines,
+            truncation: self.truncation,
+            line_height: self.line_height,
+        }
+    }
+}
+
+pub fn text_cases(source: &str) -> Result<Vec<TextCase>, String> {
+    source
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| TextCase::parse(line).ok_or_else(|| format!("not a text case: {line}")))
+        .collect()
+}
+
+pub fn measure_texts(cases: &[TextCase]) -> Result<Vec<LoomTextSize>, String> {
+    let raw: Vec<RawTextCase> = cases.iter().map(TextCase::raw).collect();
+    let mut sizes =
+        vec![LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 }; cases.len()];
+    check(unsafe { loom_windows_measure_texts(raw.as_ptr(), raw.len(), sizes.as_mut_ptr()) })?;
+    Ok(sizes)
+}
+
+pub fn xaml_texts(cases: &[TextCase]) -> Result<(Vec<LoomTextSize>, f64), String> {
+    let raw: Vec<RawTextCase> = cases.iter().map(TextCase::raw).collect();
+    let mut sizes =
+        vec![LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 }; cases.len()];
+    let mut scale = 1.0;
+    check(unsafe { loom_windows_xaml_texts(raw.as_ptr(), raw.len(), sizes.as_mut_ptr(), &mut scale) })?;
+    Ok((sizes, scale))
+}
+
+#[repr(C)]
 struct RawPicture {
     width: u32,
     height: u32,
@@ -61,6 +157,13 @@ unsafe extern "C" {
     fn loom_windows_pump();
     fn loom_windows_cost_loom(source: LoomString, width: f64, height: f64, cost: *mut Cost) -> bool;
     fn loom_windows_cost_xaml(rows: u32, width: f64, height: f64, cost: *mut Cost) -> bool;
+    fn loom_windows_measure_texts(cases: *const RawTextCase, count: usize, sizes: *mut LoomTextSize) -> bool;
+    fn loom_windows_xaml_texts(
+        cases: *const RawTextCase,
+        count: usize,
+        sizes: *mut LoomTextSize,
+        scale: *mut f64,
+    ) -> bool;
     fn loom_windows_capture(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_reference(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_visual_count(session: *mut LoomWindowsSession) -> usize;
@@ -70,6 +173,7 @@ unsafe extern "C" {
     fn loom_windows_apply_seconds(session: *mut LoomWindowsSession) -> f64;
     fn loom_windows_check(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_item_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_text_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
     fn loom_windows_path_way(way: u32);
     fn loom_windows_seek(session: *mut LoomWindowsSession, at: f64) -> bool;
@@ -256,6 +360,10 @@ impl Session {
 
     pub fn item_count(&self) -> usize {
         unsafe { loom_windows_item_count(self.raw.as_ptr()) }
+    }
+
+    pub fn text_count(&self) -> usize {
+        unsafe { loom_windows_text_count(self.raw.as_ptr()) }
     }
 
     pub fn restyle(&mut self, index: u32, restyle: &Restyle) -> Result<(), String> {

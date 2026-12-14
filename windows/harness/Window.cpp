@@ -1,6 +1,7 @@
 #include "Shared.h"
 
 #include "Renderer.h"
+#include "Text.h"
 
 #include <windows.ui.composition.interop.h>
 #include <winrt/Windows.UI.Composition.Desktop.h>
@@ -31,6 +32,7 @@ namespace
         ContainerVisual page{ nullptr };
         std::shared_ptr<Graphics> graphics;
         std::unique_ptr<Renderer> renderer;
+        std::unique_ptr<loom::Texts> texts;
         LoomApp app{};
         LoomView* view = nullptr;
         bool saved = false;
@@ -176,9 +178,17 @@ namespace
         auto window = std::make_unique<Window>();
         window->controller = Start();
         window->saved = saved;
-        window->app = FixedApp();
+        window->texts = std::make_unique<loom::Texts>(loom::Fonts::System());
+        window->app = AppFor(*window->texts);
         window->app.context = window.get();
         window->app.wake = Wake;
+        window->app.measure_text = [](void* context, LoomText const* text, LoomTextSize* size) {
+            MeasureWith(*static_cast<Window*>(context)->texts, text, size);
+        };
+        window->app.text_at = [](void* context, LoomText const* text, LoomPoint size, LoomPoint point) {
+            return TextAtWith(*static_cast<Window*>(context)->texts, text, size, point);
+        };
+        window->app.forget_text = [](void* context, uint64_t layout) { ForgetWith(*static_cast<Window*>(context)->texts, layout); };
 
         LoomStatus status;
         if (saved)

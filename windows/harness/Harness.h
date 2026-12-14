@@ -36,6 +36,17 @@ typedef struct LoomWindowsCost {
     uint64_t objects;
 } LoomWindowsCost;
 
+typedef struct LoomWindowsTextCase {
+    LoomString text;
+    double size;
+    uint32_t weight;
+    uint32_t flags;
+    double max_width;
+    uint32_t max_lines;
+    uint32_t truncation;
+    double line_height;
+} LoomWindowsTextCase;
+
 typedef struct LoomWindowsRestyle {
     double tilt_x, tilt_y;
     double perspective;
@@ -59,6 +70,8 @@ void loom_windows_settles(bool settles);
 void loom_windows_pump(void);
 bool loom_windows_cost_loom(LoomString source, double width, double height, LoomWindowsCost* cost);
 bool loom_windows_cost_xaml(uint32_t rows, double width, double height, LoomWindowsCost* cost);
+bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes);
+bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale);
 bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* picture);
 bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* picture);
 size_t loom_windows_visual_count(LoomWindowsSession* session);
@@ -68,6 +81,7 @@ size_t loom_windows_created_count(LoomWindowsSession* session);
 double loom_windows_apply_seconds(LoomWindowsSession* session);
 bool loom_windows_check(LoomWindowsSession* session);
 size_t loom_windows_item_count(LoomWindowsSession* session);
+size_t loom_windows_text_count(LoomWindowsSession* session);
 bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, const LoomWindowsRestyle* restyle);
 void loom_windows_path_way(uint32_t way);
 bool loom_windows_seek(LoomWindowsSession* session, double at);

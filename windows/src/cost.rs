@@ -5,7 +5,9 @@ mod run {
     use std::process::Command;
 
     use loom_engine::ffi::{LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
-    use loom_windows::{Cost, Session, cost_of_page, cost_of_xaml_rows, set_settles};
+    use loom_windows::{
+        Cost, Session, cost_of_page, cost_of_xaml_rows, measure_texts, set_settles, text_cases, xaml_texts,
+    };
 
     const WIDTH: f64 = 360.0;
     const HEIGHT: f64 = 640.0;
@@ -216,6 +218,54 @@ mod run {
         Ok(())
     }
 
+    fn texts(check: bool) -> Result<(), String> {
+        let path = root().join("tests/text/sizes.txt");
+        let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let cases = text_cases(&source)?;
+        let ours = measure_texts(&cases)?;
+        let (xaml, scale) = xaml_texts(&cases)?;
+        let up = |v: f64| (v * scale - 1e-6).ceil();
+        let near = |v: f64| (v * scale).round();
+        let mut failed = 0;
+        println!("scale {scale}");
+        println!(
+            "{:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>5}  text",
+            "width", "xaml", "height", "xaml", "baseline", "xaml", "lines"
+        );
+        for ((case, o), x) in cases.iter().zip(&ours).zip(&xaml) {
+            let off = (up(o.width) - near(x.width)).abs() > 1.0
+                || (up(o.height) - near(x.height)).abs() > 1.0
+                || (near(o.baseline) - near(x.baseline)).abs() > 1.0;
+            let skipped = case.truncation != 0;
+            if off && !skipped {
+                failed += 1;
+            }
+            let mark = if skipped {
+                "  (ours only)"
+            } else if off {
+                "  OFF"
+            } else {
+                ""
+            };
+            println!(
+                "{:>8.2} {:>8.2} {:>8.2} {:>8.2} {:>8.2} {:>8.2} {:>5}  {}{}",
+                o.width,
+                x.width,
+                o.height,
+                x.height,
+                o.baseline,
+                x.baseline,
+                o.lines,
+                case.text.chars().take(40).collect::<String>(),
+                mark
+            );
+        }
+        if check && failed > 0 {
+            return Err(format!("{failed} texts measure more than a pixel away from XAML"));
+        }
+        Ok(())
+    }
+
     pub fn main() {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let result = match args.first().map(String::as_str) {
@@ -233,7 +283,8 @@ mod run {
                 open(runs, count)
             }
             Some("updates") => updates(),
-            _ => Err("loom-cost open [runs] [rows] | updates | one loom|xaml [rows]".to_string()),
+            Some("texts") => texts(args.get(1).map(String::as_str) == Some("--check")),
+            _ => Err("loom-cost open [runs] [rows] | updates | texts [--check] | one loom|xaml [rows]".to_string()),
         };
         if let Err(error) = result {
             eprintln!("{error}");

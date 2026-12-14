@@ -65,6 +65,8 @@ pub trait Host {
     fn text_at(&mut self, _text: &Text, _max_width: f64, _size: (f64, f64), _point: (f64, f64)) -> Option<u32> {
         None
     }
+
+    fn forget_text(&mut self, _layout: u64) {}
 }
 
 pub struct NoHost;

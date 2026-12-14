@@ -917,6 +917,11 @@ impl View {
                 drawing.leave_until(item, until);
             }
         }
+        if let Some(drawing) = &mut self.drawing {
+            for layout in drawing.0.forgotten() {
+                self.machine.host().forget_text(layout);
+            }
+        }
         self.recheck();
     }
 

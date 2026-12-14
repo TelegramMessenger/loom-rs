@@ -293,6 +293,12 @@ impl Host for AppHost {
         self.runs = runs;
         (run != LOOM_NO_INDEX).then_some(run)
     }
+
+    fn forget_text(&mut self, layout: u64) {
+        if let Some(forget) = self.app.forget_text {
+            unsafe { forget(self.app.context, layout) };
+        }
+    }
 }
 
 pub struct Handle {

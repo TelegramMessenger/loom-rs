@@ -1,6 +1,7 @@
 #include "Shared.h"
 
 #include "Renderer.h"
+#include "Text.h"
 
 #include <winternl.h>
 
@@ -67,18 +68,19 @@ namespace loom::harness
             return value(kernel) + value(user);
         }
 
-        void MeasureText(void*, LoomText const* text, LoomTextSize* size)
+        void MeasureText(void* context, LoomText const* text, LoomTextSize* size)
         {
-            size_t length = 0;
-            for (size_t i = 0; i < text->run_count; ++i)
-            {
-                length += text->runs[i].text.size;
-            }
-            size->width = 9.0 * double(length);
-            size->height = 20;
-            size->baseline = 16;
-            size->last_baseline = 16;
-            size->lines = 1;
+            MeasureWith(*static_cast<loom::Texts*>(context), text, size);
+        }
+
+        uint32_t TextAt(void* context, LoomText const* text, LoomPoint size, LoomPoint point)
+        {
+            return TextAtWith(*static_cast<loom::Texts*>(context), text, size, point);
+        }
+
+        void ForgetText(void* context, uint64_t layout)
+        {
+            ForgetWith(*static_cast<loom::Texts*>(context), layout);
         }
 
         struct Folder
@@ -149,14 +151,6 @@ namespace loom::harness
             return true;
         }
 
-        LoomApp MakeApp()
-        {
-            LoomApp app;
-            std::memset(&app, 0, sizeof app);
-            app.measure_text = MeasureText;
-            app.measure = Measure;
-            return app;
-        }
 
         LoomNamedColor const colors[] = { { { "text", 4 }, 0xff111111u }, { { "accent", 6 }, 0xff2080f0u } };
 
@@ -285,10 +279,45 @@ namespace loom::harness
         }
     }
 
-    LoomApp const& FixedApp()
+    LoomApp AppFor(loom::Texts& texts)
     {
-        static LoomApp const app = MakeApp();
+        LoomApp app;
+        std::memset(&app, 0, sizeof app);
+        app.context = &texts;
+        app.measure_text = MeasureText;
+        app.text_at = TextAt;
+        app.forget_text = ForgetText;
+        app.measure = Measure;
         return app;
+    }
+
+    void MeasureWith(loom::Texts& texts, LoomText const* text, LoomTextSize* size)
+    {
+        try
+        {
+            texts.Measure(*text, *size);
+        }
+        catch (...)
+        {
+            *size = {};
+        }
+    }
+
+    uint32_t TextAtWith(loom::Texts& texts, LoomText const* text, LoomPoint size, LoomPoint point)
+    {
+        try
+        {
+            return texts.At(*text, size, point);
+        }
+        catch (...)
+        {
+            return LOOM_NO_INDEX;
+        }
+    }
+
+    void ForgetWith(loom::Texts& texts, uint64_t layout)
+    {
+        texts.Forget(layout);
     }
 
     LoomTheme const& FixedTheme()
@@ -325,6 +354,8 @@ struct LoomWindowsSession
     ContainerVisual page{ nullptr };
     std::shared_ptr<Graphics> graphics;
     std::unique_ptr<Renderer> renderer;
+    std::unique_ptr<loom::Texts> texts;
+    LoomApp app{};
     LoomView* view = nullptr;
     LoomUpdate const* update = nullptr;
     double now = 0;
@@ -405,6 +436,8 @@ namespace
         session->points_wide = width;
         session->points_high = height;
         session->scale = scale;
+        session->texts = std::make_unique<loom::Texts>(loom::Fonts::System());
+        session->app = AppFor(*session->texts);
         session->compositor = Compositor();
         session->root = session->compositor.CreateSpriteVisual();
         session->root.Size({ float(session->width), float(session->height) });
@@ -480,7 +513,7 @@ LoomWindowsSession* loom_windows_open(LoomString source, double width, double he
             {
                 return nullptr;
             }
-            LoomStatus status = loom_view_create(LOOM_INTERFACE, page, &FixedApp(), &session->view);
+            LoomStatus status = loom_view_create(LOOM_INTERFACE, page, &session->app, &session->view);
             loom_page_free(page);
             if (!Check(status) || !Begin(*session, width, height))
             {
@@ -496,7 +529,7 @@ LoomWindowsSession* loom_windows_open_saved(LoomString json, double width, doubl
     return Guard(
         [&]() -> LoomWindowsSession* {
             auto session = Prepare(width, height, scale);
-            if (!Check(loom_saved_open(LOOM_INTERFACE, json, &FixedApp(), &session->view)) || !Begin(*session, width, height))
+            if (!Check(loom_saved_open(LOOM_INTERFACE, json, &session->app, &session->view)) || !Begin(*session, width, height))
             {
                 return nullptr;
             }
@@ -754,6 +787,11 @@ bool loom_windows_check(LoomWindowsSession* session)
 size_t loom_windows_item_count(LoomWindowsSession* session)
 {
     return session->update ? session->update->item_count : 0;
+}
+
+size_t loom_windows_text_count(LoomWindowsSession* session)
+{
+    return session->texts->Kept();
 }
 
 bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, LoomWindowsRestyle const* restyle)
