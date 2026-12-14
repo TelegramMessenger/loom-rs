@@ -9,8 +9,10 @@ mod page;
 mod view;
 
 use core::ffi::c_void;
+use core::mem::{self, ManuallyDrop};
 use core::ptr;
 use std::cell::RefCell;
+use std::panic::{self, AssertUnwindSafe};
 
 use ffi::*;
 use loom_page::curve::Shape;
@@ -40,6 +42,30 @@ fn fail(error: &str) -> LoomStatus {
     report(LOOM_BAD_CALL, error)
 }
 
+fn caught<T>(view: *mut LoomView, otherwise: T, body: impl FnOnce() -> T) -> T {
+    let payload = match panic::catch_unwind(AssertUnwindSafe(body)) {
+        Ok(result) => return result,
+        Err(payload) => payload,
+    };
+    let said = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+    let error = format!("the engine failed: {}", said.unwrap_or("a panic"));
+    mem::forget(payload);
+    if !view.is_null() {
+        let shell = unsafe { &*view.cast::<Shell>() };
+        if shell.is_home() {
+            shell.fail(&error);
+        }
+    }
+    report(LOOM_PAGE_FAILED, &error);
+    otherwise
+}
+
+unsafe fn free<T>(object: *mut T) {
+    if panic::catch_unwind(AssertUnwindSafe(|| unsafe { ptr::drop_in_place(object) })).is_ok() {
+        drop(unsafe { Box::from_raw(object.cast::<ManuallyDrop<T>>()) });
+    }
+}
+
 unsafe fn bytes<'a>(text: LoomString) -> Option<&'a [u8]> {
     if text.size == 0 {
         Some(&[])
@@ -63,11 +89,13 @@ unsafe fn clear<T>(out: *mut *mut T) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_answer(answer: *mut LoomAnswer, value: *const LoomValue) {
-    if answer.is_null() {
-        return;
-    }
-    let answer = unsafe { &mut *answer.cast::<view::Answer>() };
-    answer.value = unsafe { view::from_app(value) };
+    caught(ptr::null_mut(), (), || {
+        if answer.is_null() {
+            return;
+        }
+        let answer = unsafe { &mut *answer.cast::<view::Answer>() };
+        answer.value = unsafe { view::from_app(value) };
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -80,36 +108,40 @@ pub extern "C" fn loom_error() -> LoomString {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_page_load(data: *const c_void, size: usize, page: *mut *mut LoomPage) -> LoomStatus {
-    if page.is_null() {
-        return fail("no place for the page");
-    }
-    unsafe { clear(page) };
-    if data.is_null() && size > 0 {
-        return fail("no data");
-    }
-    let data: &[u8] = if size == 0 { &[] } else { unsafe { core::slice::from_raw_parts(data.cast(), size) } };
-    match Page::load(data) {
-        Ok(loaded) => publish(loaded, page),
-        Err(error) => report(LOOM_BAD_PAGE, &error),
-    }
+    caught(ptr::null_mut(), LOOM_PAGE_FAILED, || {
+        if page.is_null() {
+            return fail("no place for the page");
+        }
+        unsafe { clear(page) };
+        if data.is_null() && size > 0 {
+            return fail("no data");
+        }
+        let data: &[u8] = if size == 0 { &[] } else { unsafe { core::slice::from_raw_parts(data.cast(), size) } };
+        match Page::load(data) {
+            Ok(loaded) => publish(loaded, page),
+            Err(error) => report(LOOM_BAD_PAGE, &error),
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_page_free(page: *mut LoomPage) {
     if !page.is_null() {
-        drop(unsafe { Box::from_raw(page.cast::<Page>()) });
+        unsafe { free(page.cast::<Page>()) };
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_page_meta(page: *const LoomPage, name: LoomString, value: *mut LoomValue) -> bool {
-    if page.is_null() || value.is_null() {
-        return false;
-    }
-    let page = unsafe { &*page.cast::<Page>() };
-    let Some(found) = unsafe { bytes(name) }.and_then(|name| page.meta(name)) else { return false };
-    unsafe { *value = found };
-    true
+    caught(ptr::null_mut(), false, || {
+        if page.is_null() || value.is_null() {
+            return false;
+        }
+        let page = unsafe { &*page.cast::<Page>() };
+        let Some(found) = unsafe { bytes(name) }.and_then(|name| page.meta(name)) else { return false };
+        unsafe { *value = found };
+        true
+    })
 }
 
 const OTHER_THREAD: &str = "a view belongs to the thread that made it";
@@ -123,6 +155,9 @@ unsafe fn handle<'a>(view: *mut LoomView) -> Result<Guard<'a>, LoomStatus> {
     let shell = unsafe { &*view.cast::<Shell>() };
     if !shell.is_home() {
         return Err(fail(OTHER_THREAD));
+    }
+    if let Some(error) = shell.failure() {
+        return Err(report(LOOM_PAGE_FAILED, &error));
     }
     shell.enter().ok_or_else(|| fail(INSIDE))
 }
@@ -140,29 +175,31 @@ pub unsafe extern "C" fn loom_view_create(
     app: *const LoomApp,
     view: *mut *mut LoomView,
 ) -> LoomStatus {
-    if view.is_null() {
-        return fail("no place for the view");
-    }
-    unsafe { clear(view) };
-    if interface_version != LOOM_INTERFACE {
-        return fail(OTHER_INTERFACE);
-    }
-    if page.is_null() || app.is_null() {
-        return fail("no page or no app");
-    }
-    match unsafe { Handle::create(&*page.cast::<Page>(), &*app) } {
-        Ok(created) => {
-            unsafe { *view = Box::into_raw(Box::new(Shell::new(created))).cast() };
-            report(LOOM_OK, "")
+    caught(ptr::null_mut(), LOOM_PAGE_FAILED, || {
+        if view.is_null() {
+            return fail("no place for the view");
         }
-        Err((status, error)) => report(status, &error),
-    }
+        unsafe { clear(view) };
+        if interface_version != LOOM_INTERFACE {
+            return fail(OTHER_INTERFACE);
+        }
+        if page.is_null() || app.is_null() {
+            return fail("no page or no app");
+        }
+        match unsafe { Handle::create(&*page.cast::<Page>(), &*app) } {
+            Ok(created) => {
+                unsafe { *view = Box::into_raw(Box::new(Shell::new(created))).cast() };
+                report(LOOM_OK, "")
+            }
+            Err((status, error)) => report(status, &error),
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
     if !view.is_null() && unsafe { &*view.cast::<Shell>() }.can_free() {
-        drop(unsafe { Box::from_raw(view.cast::<Shell>()) });
+        unsafe { free(view.cast::<Shell>()) };
     }
 }
 
@@ -197,70 +234,76 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_theme(view: *mut LoomView, theme: *const LoomTheme) -> LoomStatus {
-    if theme.is_null() {
-        return fail("no theme");
-    }
-    let Some(theme) = (unsafe { self::theme(&theme.read_unaligned()) }) else {
-        return fail("a color or a font of the theme isn't valid");
-    };
-    if !theme.colors.contains_key("text") {
-        return fail("the theme has no `text` color");
-    }
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let quiet = !handle.needs_update();
-    handle.set_theme(theme);
-    let app = handle.app();
-    drop(handle);
-    if quiet {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        if theme.is_null() {
+            return fail("no theme");
+        }
+        let Some(theme) = (unsafe { self::theme(&theme.read_unaligned()) }) else {
+            return fail("a color or a font of the theme isn't valid");
+        };
+        if !theme.colors.contains_key("text") {
+            return fail("the theme has no `text` color");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        handle.set_theme(theme);
+        let app = handle.app();
+        drop(handle);
+        if quiet {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_locale(view: *mut LoomView) -> LoomStatus {
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let quiet = !handle.needs_update();
-    handle.locale();
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        handle.locale();
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_resize(view: *mut LoomView, width: f64, height: f64, scale: f64) -> LoomStatus {
-    let valid = width >= 0.0 && height >= 0.0 && scale.is_finite() && scale > 0.0;
-    if !valid {
-        return fail("the size is not a size");
-    }
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let quiet = !handle.needs_update();
-    handle.resize(width, height, scale);
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        let valid = width >= 0.0 && height >= 0.0 && scale.is_finite() && scale > 0.0;
+        if !valid {
+            return fail("the size is not a size");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        handle.resize(width, height, scale);
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_reload(_view: *mut LoomView, _page: *mut LoomPage) -> LoomStatus {
-    fail(NOT_YET)
+pub extern "C" fn loom_view_reload(view: *mut LoomView, _page: *mut LoomPage) -> LoomStatus {
+    caught(view, LOOM_PAGE_FAILED, || fail(NOT_YET))
 }
 
 #[unsafe(no_mangle)]
@@ -270,27 +313,29 @@ pub unsafe extern "C" fn loom_view_update(
     utc: f64,
     update: *mut *const LoomUpdate,
 ) -> LoomStatus {
-    if update.is_null() {
-        return fail("no place for the update");
-    }
-    unsafe { *update = ptr::null() };
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    if !now.is_finite() || !utc.is_finite() {
-        return fail("now or utc isn't a finite number");
-    }
-    unsafe { *update = handle.update(now, utc) };
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        if update.is_null() {
+            return fail("no place for the update");
+        }
+        unsafe { *update = ptr::null() };
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        if !now.is_finite() || !utc.is_finite() {
+            return fail("now or utc isn't a finite number");
+        }
+        unsafe { *update = handle.update(now, utc) };
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_next_event(view: *mut LoomView) -> *const LoomEvent {
-    match unsafe { handle(view) } {
+    caught(view, ptr::null(), || match unsafe { handle(view) } {
         Ok(mut handle) => handle.next_event(),
         Err(_) => ptr::null(),
-    }
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -300,31 +345,33 @@ pub unsafe extern "C" fn loom_view_set(
     name: LoomString,
     value: *const LoomValue,
 ) -> LoomStatus {
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let Some(name) = (unsafe { bytes(name) }).and_then(|b| core::str::from_utf8(b).ok()) else {
-        return fail("the name isn't UTF-8");
-    };
-    let Some(value) = (unsafe { view::from_app(value) }) else {
-        return fail("the value is too big, too deep or not UTF-8");
-    };
-    if !now.is_finite() {
-        return fail("now isn't a finite number");
-    }
-    let quiet = !handle.needs_update();
-    handle.advance(now);
-    if !handle.set(name, value) {
-        return fail("the page has no state of that name");
-    }
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let Some(name) = (unsafe { bytes(name) }).and_then(|b| core::str::from_utf8(b).ok()) else {
+            return fail("the name isn't UTF-8");
+        };
+        let Some(value) = (unsafe { view::from_app(value) }) else {
+            return fail("the value is too big, too deep or not UTF-8");
+        };
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        if !handle.set(name, value) {
+            return fail("the page has no state of that name");
+        }
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -335,29 +382,31 @@ pub unsafe extern "C" fn loom_view_send(
     arguments: *const LoomValue,
     count: usize,
 ) -> LoomStatus {
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let Some(name) = (unsafe { bytes(event) }).and_then(|b| core::str::from_utf8(b).ok()) else {
-        return fail("the event's name isn't UTF-8");
-    };
-    let Some(args) = (unsafe { view::arguments(arguments, count) }) else {
-        return fail("an argument is too big, too deep or not UTF-8");
-    };
-    if !now.is_finite() {
-        return fail("now isn't a finite number");
-    }
-    let quiet = !handle.needs_update();
-    handle.advance(now);
-    handle.send(name, &args);
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let Some(name) = (unsafe { bytes(event) }).and_then(|b| core::str::from_utf8(b).ok()) else {
+            return fail("the event's name isn't UTF-8");
+        };
+        let Some(args) = (unsafe { view::arguments(arguments, count) }) else {
+            return fail("an argument is too big, too deep or not UTF-8");
+        };
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        handle.send(name, &args);
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -368,26 +417,28 @@ pub unsafe extern "C" fn loom_view_answer(
     value: *const LoomValue,
     failed: bool,
 ) -> LoomStatus {
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let Some(value) = (unsafe { view::from_app(value) }) else {
-        return fail("the value is too big, too deep or not UTF-8");
-    };
-    if !now.is_finite() {
-        return fail("now isn't a finite number");
-    }
-    let quiet = !handle.needs_update();
-    handle.advance(now);
-    handle.answer(call, if failed { Err(value) } else { Ok(value) });
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let Some(value) = (unsafe { view::from_app(value) }) else {
+            return fail("the value is too big, too deep or not UTF-8");
+        };
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        handle.answer(call, if failed { Err(value) } else { Ok(value) });
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -397,26 +448,28 @@ pub unsafe extern "C" fn loom_view_deliver(
     subscription: u64,
     value: *const LoomValue,
 ) -> LoomStatus {
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let Some(value) = (unsafe { view::from_app(value) }) else {
-        return fail("the value is too big, too deep or not UTF-8");
-    };
-    if !now.is_finite() {
-        return fail("now isn't a finite number");
-    }
-    let quiet = !handle.needs_update();
-    handle.advance(now);
-    handle.deliver(subscription, value);
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let Some(value) = (unsafe { view::from_app(value) }) else {
+            return fail("the value is too big, too deep or not UTF-8");
+        };
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        handle.deliver(subscription, value);
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -427,54 +480,58 @@ pub unsafe extern "C" fn loom_view_rows_changed(
     changes: *const LoomRowChange,
     count: usize,
 ) -> LoomStatus {
-    if count > 0 && changes.is_null() {
-        return fail("the changes are missing");
-    }
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let edits: Vec<(u64, u64, u64)> = (0..count)
-        .map(|i| {
-            let c = unsafe { changes.add(i).read_unaligned() };
-            (c.first, c.removed, c.added)
-        })
-        .collect();
-    if !now.is_finite() {
-        return fail("now isn't a finite number");
-    }
-    let quiet = !handle.needs_update();
-    handle.advance(now);
-    if let Err(problem) = handle.rows_changed(list, &edits) {
-        return fail(problem);
-    }
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        if count > 0 && changes.is_null() {
+            return fail("the changes are missing");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let edits: Vec<(u64, u64, u64)> = (0..count)
+            .map(|i| {
+                let c = unsafe { changes.add(i).read_unaligned() };
+                (c.first, c.removed, c.added)
+            })
+            .collect();
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        if let Err(problem) = handle.rows_changed(list, &edits) {
+            return fail(problem);
+        }
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_size_changed(view: *mut LoomView, item: LoomId) -> LoomStatus {
-    if item == 0 {
-        return fail("no item has the id 0");
-    }
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let quiet = !handle.needs_update();
-    handle.size_changed(item);
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        if item == 0 {
+            return fail("no item has the id 0");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        handle.size_changed(item);
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -483,42 +540,44 @@ pub unsafe extern "C" fn loom_view_pointer(
     pointer: *const LoomPointer,
     result: *mut LoomPointerResult,
 ) -> LoomStatus {
-    if pointer.is_null() || result.is_null() {
-        return fail("no pointer, or no place for the result");
-    }
-    let p = unsafe { pointer.read_unaligned() };
-    let numbers = [p.position.x, p.position.y, p.wheel.x, p.wheel.y, p.amount, p.time];
-    if numbers.iter().any(|n| !n.is_finite()) {
-        return fail("a pointer's position, wheel, amount or time is not a number");
-    }
-    if p.action > LOOM_POINTER_ROTATE || p.phase > LOOM_PHASE_CANCELLED {
-        return fail("no such pointer action or phase");
-    }
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let quiet = !handle.needs_update();
-    handle.advance(p.time);
-    let r = handle.pointer(&p);
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    unsafe { result.write_unaligned(r) };
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        if pointer.is_null() || result.is_null() {
+            return fail("no pointer, or no place for the result");
+        }
+        let p = unsafe { pointer.read_unaligned() };
+        let numbers = [p.position.x, p.position.y, p.wheel.x, p.wheel.y, p.amount, p.time];
+        if numbers.iter().any(|n| !n.is_finite()) {
+            return fail("a pointer's position, wheel, amount or time is not a number");
+        }
+        if p.action > LOOM_POINTER_ROTATE || p.phase > LOOM_PHASE_CANCELLED {
+            return fail("no such pointer action or phase");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        handle.advance(p.time);
+        let r = handle.pointer(&p);
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        unsafe { result.write_unaligned(r) };
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_key(_view: *mut LoomView, _key: *const LoomKey, _result: *mut LoomKeyResult) -> LoomStatus {
-    fail(NOT_YET)
+pub extern "C" fn loom_view_key(view: *mut LoomView, _key: *const LoomKey, _result: *mut LoomKeyResult) -> LoomStatus {
+    caught(view, LOOM_PAGE_FAILED, || fail(NOT_YET))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_focus(_view: *mut LoomView, _now: f64, _focus: LoomFocus, _item: LoomId) -> LoomStatus {
-    fail(NOT_YET)
+pub extern "C" fn loom_view_focus(view: *mut LoomView, _now: f64, _focus: LoomFocus, _item: LoomId) -> LoomStatus {
+    caught(view, LOOM_PAGE_FAILED, || fail(NOT_YET))
 }
 
 #[unsafe(no_mangle)]
@@ -529,28 +588,30 @@ pub unsafe extern "C" fn loom_view_scrolled(
     at: f64,
     rest: f64,
 ) -> LoomStatus {
-    if !at.is_finite() || !rest.is_finite() {
-        return fail("a scroll position is not a number");
-    }
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    if !now.is_finite() {
-        return fail("now isn't a finite number");
-    }
-    let quiet = !handle.needs_update();
-    handle.advance(now);
-    if !handle.scrolled(scroll, at, rest) {
-        return fail("no scroll has that id");
-    }
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        if !at.is_finite() || !rest.is_finite() {
+            return fail("a scroll position is not a number");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        if !handle.scrolled(scroll, at, rest) {
+            return fail("no scroll has that id");
+        }
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -561,67 +622,73 @@ pub unsafe extern "C" fn loom_view_changed(
     value: *const LoomValue,
     done: bool,
 ) -> LoomStatus {
-    let mut handle = match unsafe { handle(view) } {
-        Ok(handle) => handle,
-        Err(status) => return status,
-    };
-    let Some(value) = (unsafe { view::from_app(value) }) else {
-        return fail("the value is too big, too deep or not UTF-8");
-    };
-    if !now.is_finite() {
-        return fail("now isn't a finite number");
-    }
-    let quiet = !handle.needs_update();
-    handle.advance(now);
-    if let Err(why) = handle.changed(item, value, done) {
-        return fail(why);
-    }
-    let woken = quiet && handle.needs_update();
-    let app = handle.app();
-    drop(handle);
-    if woken {
-        wake(app);
-    }
-    report(LOOM_OK, "")
+    caught(view, LOOM_PAGE_FAILED, || {
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let Some(value) = (unsafe { view::from_app(value) }) else {
+            return fail("the value is too big, too deep or not UTF-8");
+        };
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        if let Err(why) = handle.changed(item, value, done) {
+            return fail(why);
+        }
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_view_do(
-    _view: *mut LoomView,
+    view: *mut LoomView,
     _now: f64,
     _item: LoomId,
     _action: LoomSpokenAction,
     _index: u32,
 ) -> LoomStatus {
-    fail(NOT_YET)
+    caught(view, LOOM_PAGE_FAILED, || fail(NOT_YET))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_find(view: *mut LoomView, name: LoomString) -> LoomId {
-    let Some(name) = unsafe { bytes(name) }.and_then(|b| str::from_utf8(b).ok()) else { return 0 };
-    if name.is_empty() {
-        return 0;
-    }
-    match unsafe { handle(view) } {
-        Ok(handle) => handle.find(name),
-        Err(_) => 0,
-    }
+    caught(view, 0, || {
+        let Some(name) = unsafe { bytes(name) }.and_then(|b| str::from_utf8(b).ok()) else { return 0 };
+        if name.is_empty() {
+            return 0;
+        }
+        match unsafe { handle(view) } {
+            Ok(handle) => handle.find(name),
+            Err(_) => 0,
+        }
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_curve_at(curve: *const LoomCurve, x: f64) -> f64 {
-    if curve.is_null() {
-        return Shape::Linear.at(x);
-    }
-    Shape::from(unsafe { curve.read_unaligned() }).at(x)
+    caught(ptr::null_mut(), x, || {
+        if curve.is_null() {
+            return Shape::Linear.at(x);
+        }
+        Shape::from(unsafe { curve.read_unaligned() }).at(x)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_at(view: *mut LoomView, now: f64, point: LoomPoint) -> LoomId {
-    match unsafe { handle(view) } {
+    caught(view, 0, || match unsafe { handle(view) } {
         Ok(mut handle) => handle.item_at(point.x, point.y, now),
         Err(_) => 0,
-    }
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -631,18 +698,20 @@ pub unsafe extern "C" fn loom_view_corners(
     item: LoomId,
     corners: *mut LoomPoint,
 ) -> bool {
-    if corners.is_null() {
-        return false;
-    }
-    let found = match unsafe { handle(view) } {
-        Ok(mut handle) => handle.corners(item, now),
-        Err(_) => return false,
-    };
-    let Some(found) = found else { return false };
-    for (k, corner) in found.into_iter().enumerate() {
-        unsafe { corners.add(k).write_unaligned(corner) };
-    }
-    true
+    caught(view, false, || {
+        if corners.is_null() {
+            return false;
+        }
+        let found = match unsafe { handle(view) } {
+            Ok(mut handle) => handle.corners(item, now),
+            Err(_) => return false,
+        };
+        let Some(found) = found else { return false };
+        for (k, corner) in found.into_iter().enumerate() {
+            unsafe { corners.add(k).write_unaligned(corner) };
+        }
+        true
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -651,14 +720,16 @@ pub unsafe extern "C" fn loom_page_compile(
     library: LoomString,
     page: *mut *mut LoomPage,
 ) -> LoomStatus {
-    if page.is_null() {
-        return fail("no place for the page");
-    }
-    unsafe { clear(page) };
-    let (Some(source), Some(library)) = (unsafe { bytes(source) }, unsafe { bytes(library) }) else {
-        return fail("no text");
-    };
-    compile_page(source, library, page)
+    caught(ptr::null_mut(), LOOM_PAGE_FAILED, || {
+        if page.is_null() {
+            return fail("no place for the page");
+        }
+        unsafe { clear(page) };
+        let (Some(source), Some(library)) = (unsafe { bytes(source) }, unsafe { bytes(library) }) else {
+            return fail("no text");
+        };
+        compile_page(source, library, page)
+    })
 }
 
 #[cfg(feature = "compiler")]
@@ -681,19 +752,98 @@ pub unsafe extern "C" fn loom_saved_open(
     _app: *const LoomApp,
     view: *mut *mut LoomView,
 ) -> LoomStatus {
-    unsafe { clear(view) };
-    if interface_version != LOOM_INTERFACE {
-        return fail(OTHER_INTERFACE);
-    }
-    fail(NOT_YET)
+    caught(ptr::null_mut(), LOOM_PAGE_FAILED, || {
+        unsafe { clear(view) };
+        if interface_version != LOOM_INTERFACE {
+            return fail(OTHER_INTERFACE);
+        }
+        fail(NOT_YET)
+    })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_saved_next(_view: *mut LoomView) -> bool {
-    false
+    caught(ptr::null_mut(), false, || false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_view_save(_view: *mut LoomView) -> LoomString {
     LoomString { data: "".as_ptr().cast(), size: 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::rc::Rc;
+
+    fn text(s: &str) -> LoomString {
+        LoomString { data: s.as_ptr().cast(), size: s.len() }
+    }
+
+    fn error() -> String {
+        let e = loom_error();
+        String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(e.data.cast::<u8>(), e.size) }).into_owned()
+    }
+
+    struct Loud(Rc<()>);
+
+    impl Drop for Loud {
+        fn drop(&mut self) {
+            panic!("dropping one of {}", Rc::strong_count(&self.0));
+        }
+    }
+
+    #[test]
+    fn freeing_what_panics_keeps_its_memory() {
+        let kept = Rc::new(());
+        unsafe { free(Box::into_raw(Box::new(Loud(kept.clone())))) };
+        assert_eq!(Rc::strong_count(&kept), 1);
+        unsafe { free(Box::into_raw(Box::new(kept.clone()))) };
+        assert_eq!(Rc::strong_count(&kept), 1);
+    }
+
+    #[test]
+    fn every_export_catches_panics() {
+        let source = include_str!("lib.rs");
+        let mut exports = 0;
+        for (at, _) in source.match_indices("extern \"C\" fn loom_") {
+            let name = &source[at + 14..][..source[at + 14..].find('(').unwrap()];
+            let body = &source[at..][source[at..].find("{\n").unwrap()..];
+            let first = body.lines().nth(1).unwrap().trim();
+            let plain = ["loom_error", "loom_view_save", "loom_page_free", "loom_view_free"].contains(&name);
+            assert!(plain || first.starts_with("caught("), "{name} doesn't catch panics");
+            exports += 1;
+        }
+        assert!(exports > 30, "{exports}");
+    }
+
+    #[cfg(feature = "compiler")]
+    #[test]
+    fn a_panic_fails_the_view_for_good() {
+        let mut page = ptr::null_mut();
+        let mut view = ptr::null_mut();
+        let app: LoomApp = unsafe { mem::zeroed() };
+        unsafe {
+            assert_eq!(loom_page_compile(text("title \"T\"\nText(\"a\").id(\"a\")\n"), text(""), &mut page), LOOM_OK);
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_resize(view, 100.0, 100.0, 1.0), LOOM_OK);
+
+            let status = caught(view, LOOM_PAGE_FAILED, || -> LoomStatus {
+                let _inside = handle(view).unwrap();
+                panic!("on purpose");
+            });
+            assert_eq!(status, LOOM_PAGE_FAILED);
+            assert_eq!(error(), "the engine failed: on purpose");
+
+            let mut update = ptr::null();
+            assert_eq!(loom_view_update(view, 1.0, 1.0, &mut update), LOOM_PAGE_FAILED);
+            assert_eq!(error(), "the engine failed: on purpose", "a later call says why, not that the view is busy");
+            assert_eq!(loom_view_resize(view, 100.0, 100.0, 1.0), LOOM_PAGE_FAILED);
+            assert!(loom_view_next_event(view).is_null());
+            loom_view_free(view);
+        }
+        assert_eq!(caught(ptr::null_mut(), 7, || panic!("{}", String::from("owned"))), 7);
+        assert_eq!(error(), "the engine failed: owned");
+    }
 }

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 5
+#define LOOM_INTERFACE 6
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -614,7 +614,8 @@ typedef struct LoomAnswer LoomAnswer;
 // Copies the value. Nothing answered is none.
 void loom_answer(LoomAnswer* answer, const LoomValue* value);
 
-// None of these may call the view; a call made from inside one fails.
+// None of these may call the view; a call made from inside one fails. None may throw or unwind into the engine: that
+// ends the app.
 typedef struct LoomApp {
     void* context;
 
@@ -660,7 +661,7 @@ enum {
     LOOM_OK,
     LOOM_BAD_CALL,    // a mistake in the app, such as the wrong thread
     LOOM_BAD_PAGE,    // a mistake in the page; loom_error says where
-    LOOM_PAGE_FAILED  // a limit or a fault in the engine stopped it, for good
+    LOOM_PAGE_FAILED  // a limit or a fault in the engine stopped it, for good; every later call on the view fails
 };
 
 // The last error of this thread, until the next call.
@@ -699,7 +700,8 @@ typedef struct LoomTheme {
 // A view belongs to the thread that made it.
 typedef struct LoomView LoomView;
 LoomStatus loom_view_create(uint32_t interface_version, LoomPage* page, const LoomApp* app, LoomView** view);
-// Unsubscribes its sources. The calls it waits for are not cancelled one by one.
+// Unsubscribes its sources. The calls it waits for are not cancelled one by one. A view that failed is freed too; if
+// freeing it faults, its memory is kept rather than the app stopped.
 void loom_view_free(LoomView* view);
 
 // All of it, whenever a part of it changes. It must have a `text` color, which text without a color of its own takes.

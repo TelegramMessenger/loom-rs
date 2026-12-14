@@ -1,6 +1,6 @@
 use core::fmt::Write;
 use core::{mem, ptr};
-use std::cell::{Cell, UnsafeCell};
+use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
@@ -28,6 +28,7 @@ const NO_FUNCTION: u32 = u32::MAX;
 pub struct Shell {
     thread: ThreadId,
     busy: Cell<bool>,
+    failure: RefCell<Option<Box<str>>>,
     handle: UnsafeCell<Handle>,
 }
 
@@ -35,7 +36,12 @@ pub struct Guard<'a>(&'a Shell);
 
 impl Shell {
     pub fn new(handle: Handle) -> Shell {
-        Shell { thread: thread::current().id(), busy: Cell::new(false), handle: UnsafeCell::new(handle) }
+        Shell {
+            thread: thread::current().id(),
+            busy: Cell::new(false),
+            failure: RefCell::new(None),
+            handle: UnsafeCell::new(handle),
+        }
     }
 
     pub fn is_home(&self) -> bool {
@@ -44,6 +50,14 @@ impl Shell {
 
     pub fn can_free(&self) -> bool {
         self.is_home() && !self.busy.get()
+    }
+
+    pub fn fail(&self, error: &str) {
+        self.failure.replace(Some(error.into()));
+    }
+
+    pub fn failure(&self) -> Option<String> {
+        self.failure.borrow().as_deref().map(str::to_owned)
     }
 
     pub fn enter(&self) -> Option<Guard<'_>> {
