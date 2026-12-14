@@ -1,0 +1,18 @@
+#pragma once
+
+#include "loom.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace loom
+{
+    struct Picture
+    {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        std::vector<uint32_t> pixels;
+    };
+
+    Picture DrawReference(LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background);
+}

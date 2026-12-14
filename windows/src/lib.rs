@@ -1,0 +1,164 @@
+#![cfg(windows)]
+
+use std::path::Path;
+use std::ptr::NonNull;
+
+use loom_engine::ffi::{LoomString, LoomValue};
+
+#[repr(C)]
+struct LoomWindowsSession {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+struct RawPicture {
+    width: u32,
+    height: u32,
+    pixels: *mut u32,
+}
+
+unsafe extern "C" {
+    fn loom_windows_error() -> LoomString;
+    fn loom_windows_open(source: LoomString, width: f64, height: f64, scale: f64) -> *mut LoomWindowsSession;
+    fn loom_windows_open_saved(json: LoomString, width: f64, height: f64, scale: f64) -> *mut LoomWindowsSession;
+    fn loom_windows_close(session: *mut LoomWindowsSession);
+    fn loom_windows_update(session: *mut LoomWindowsSession, now: f64) -> bool;
+    fn loom_windows_next_saved(session: *mut LoomWindowsSession, now: f64) -> bool;
+    fn loom_windows_set(session: *mut LoomWindowsSession, name: LoomString, value: *const LoomValue) -> bool;
+    fn loom_windows_capture(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
+    fn loom_windows_reference(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
+    fn loom_windows_visual_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_brush_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_picture_free(picture: *mut RawPicture);
+    fn loom_windows_save_png(picture: *const RawPicture, path: LoomString) -> bool;
+    fn loom_windows_run(path: LoomString, saved: bool, exit_after: f64, capture: LoomString) -> i32;
+}
+
+fn text(s: &str) -> LoomString {
+    LoomString { data: s.as_ptr().cast(), size: s.len() }
+}
+
+fn error() -> String {
+    let e = unsafe { loom_windows_error() };
+    if e.data.is_null() {
+        return String::new();
+    }
+    String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(e.data.cast(), e.size) }).into_owned()
+}
+
+fn check(ok: bool) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(error()) }
+}
+
+pub struct Picture {
+    raw: RawPicture,
+}
+
+impl Picture {
+    pub fn width(&self) -> u32 {
+        self.raw.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.raw.height
+    }
+
+    pub fn pixels(&self) -> &[u32] {
+        unsafe { std::slice::from_raw_parts(self.raw.pixels, self.raw.width as usize * self.raw.height as usize) }
+    }
+
+    pub fn save_png(&self, path: &Path) -> Result<(), String> {
+        let path = path.to_str().ok_or("the path is not UTF-8")?;
+        check(unsafe { loom_windows_save_png(&self.raw, text(path)) })
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        unsafe { loom_windows_picture_free(&mut self.raw) };
+    }
+}
+
+pub struct Session {
+    raw: NonNull<LoomWindowsSession>,
+}
+
+impl Session {
+    pub fn open(source: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
+        let raw = unsafe { loom_windows_open(text(source), width, height, scale) };
+        NonNull::new(raw).map(|raw| Session { raw }).ok_or_else(error)
+    }
+
+    pub fn open_saved(json: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
+        let raw = unsafe { loom_windows_open_saved(text(json), width, height, scale) };
+        NonNull::new(raw).map(|raw| Session { raw }).ok_or_else(error)
+    }
+
+    pub fn update(&mut self, now: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_update(self.raw.as_ptr(), now) })
+    }
+
+    pub fn next_saved(&mut self, now: f64) -> bool {
+        unsafe { loom_windows_next_saved(self.raw.as_ptr(), now) }
+    }
+
+    pub fn set(&mut self, name: &str, value: &LoomValue) -> Result<(), String> {
+        check(unsafe { loom_windows_set(self.raw.as_ptr(), text(name), value) })
+    }
+
+    fn picture(
+        &mut self,
+        draw: unsafe extern "C" fn(*mut LoomWindowsSession, *mut RawPicture) -> bool,
+    ) -> Result<Picture, String> {
+        let mut raw = RawPicture { width: 0, height: 0, pixels: std::ptr::null_mut() };
+        check(unsafe { draw(self.raw.as_ptr(), &mut raw) })?;
+        Ok(Picture { raw })
+    }
+
+    pub fn capture(&mut self) -> Result<Picture, String> {
+        self.picture(loom_windows_capture)
+    }
+
+    pub fn reference(&mut self) -> Result<Picture, String> {
+        self.picture(loom_windows_reference)
+    }
+
+    pub fn visual_count(&self) -> usize {
+        unsafe { loom_windows_visual_count(self.raw.as_ptr()) }
+    }
+
+    pub fn brush_count(&self) -> usize {
+        unsafe { loom_windows_brush_count(self.raw.as_ptr()) }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        unsafe { loom_windows_close(self.raw.as_ptr()) };
+    }
+}
+
+pub struct Difference {
+    pub largest: u8,
+    pub pixels: usize,
+}
+
+pub fn compare(a: &Picture, b: &Picture, tolerance: u8) -> Option<Difference> {
+    if a.width() != b.width() || a.height() != b.height() {
+        return Some(Difference { largest: 255, pixels: a.pixels().len().max(b.pixels().len()) });
+    }
+    let mut largest = 0;
+    let mut pixels = 0;
+    for (x, y) in a.pixels().iter().zip(b.pixels()) {
+        let most = x.to_le_bytes().iter().zip(y.to_le_bytes()).map(|(p, q)| p.abs_diff(q)).max().unwrap_or(0);
+        largest = largest.max(most);
+        if most > tolerance {
+            pixels += 1;
+        }
+    }
+    (pixels > 0).then_some(Difference { largest, pixels })
+}
+
+pub fn run(path: &str, saved: bool, exit_after: f64, capture: &str) -> i32 {
+    unsafe { loom_windows_run(text(path), saved, exit_after, text(capture)) }
+}

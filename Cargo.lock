@@ -70,6 +70,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loom-windows"
+version = "0.0.0"
+dependencies = [
+ "cc",
+ "loom-engine",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,353 @@
+#include "Shared.h"
+
+#include "Renderer.h"
+
+#include <cmath>
+#include <cstring>
+#include <memory>
+
+using namespace winrt::Windows::UI::Composition;
+
+namespace loom::harness
+{
+    namespace
+    {
+        thread_local std::string error;
+
+        void MeasureText(void*, LoomText const* text, LoomTextSize* size)
+        {
+            size_t length = 0;
+            for (size_t i = 0; i < text->run_count; ++i)
+            {
+                length += text->runs[i].text.size;
+            }
+            size->width = 9.0 * double(length);
+            size->height = 20;
+            size->baseline = 16;
+            size->last_baseline = 16;
+            size->lines = 1;
+        }
+
+        LoomApp MakeApp()
+        {
+            LoomApp app;
+            std::memset(&app, 0, sizeof app);
+            app.measure_text = MeasureText;
+            return app;
+        }
+
+        LoomNamedColor const colors[] = { { { "text", 4 }, 0xff111111u }, { { "accent", 6 }, 0xff2080f0u } };
+
+        LoomTheme MakeTheme()
+        {
+            LoomTheme theme;
+            std::memset(&theme, 0, sizeof theme);
+            theme.colors = colors;
+            theme.color_count = 2;
+            return theme;
+        }
+    }
+
+    void Fail(std::string message)
+    {
+        error = std::move(message);
+    }
+
+    LoomString Text(std::string_view text)
+    {
+        return { text.data(), text.size() };
+    }
+
+    std::wstring Wide(LoomString text)
+    {
+        int length = MultiByteToWideChar(CP_UTF8, 0, text.data, int(text.size), nullptr, 0);
+        std::wstring wide(size_t(length), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, text.data, int(text.size), wide.data(), length);
+        return wide;
+    }
+
+    winrt::Windows::System::DispatcherQueueController Start()
+    {
+        HRESULT result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (FAILED(result) && result != RPC_E_CHANGED_MODE)
+        {
+            winrt::throw_hresult(result);
+        }
+        if (winrt::Windows::System::DispatcherQueue::GetForCurrentThread())
+        {
+            return nullptr;
+        }
+        DispatcherQueueOptions options{ sizeof(options), DQTYPE_THREAD_CURRENT, DQTAT_COM_STA };
+        winrt::Windows::System::DispatcherQueueController controller{ nullptr };
+        winrt::check_hresult(CreateDispatcherQueueController(options,
+            reinterpret_cast<ABI::Windows::System::IDispatcherQueueController**>(winrt::put_abi(controller))));
+        return controller;
+    }
+
+    void Stop(winrt::Windows::System::DispatcherQueueController& controller)
+    {
+        if (!controller)
+        {
+            return;
+        }
+        auto stopping = controller.ShutdownQueueAsync();
+        while (stopping.Status() == winrt::Windows::Foundation::AsyncStatus::Started)
+        {
+            MsgWaitForMultipleObjectsEx(0, nullptr, 10, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            Pump();
+        }
+        controller = nullptr;
+    }
+
+    void Pump()
+    {
+        MSG message;
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+
+    LoomApp const& FixedApp()
+    {
+        static LoomApp const app = MakeApp();
+        return app;
+    }
+
+    LoomTheme const& FixedTheme()
+    {
+        static LoomTheme const theme = MakeTheme();
+        return theme;
+    }
+
+    double Now()
+    {
+        FILETIME time;
+        GetSystemTimePreciseAsFileTime(&time);
+        uint64_t ticks = (uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+        return double(ticks - 116444736000000000ull) / 1e7;
+    }
+}
+
+using namespace loom;
+using namespace loom::harness;
+
+struct LoomWindowsSession
+{
+    winrt::Windows::System::DispatcherQueueController controller{ nullptr };
+    Compositor compositor{ nullptr };
+    SpriteVisual root{ nullptr };
+    ContainerVisual page{ nullptr };
+    std::unique_ptr<Renderer> renderer;
+    LoomView* view = nullptr;
+    LoomUpdate const* update = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    double scale = 1;
+
+    ~LoomWindowsSession()
+    {
+        renderer.reset();
+        page = nullptr;
+        root = nullptr;
+        compositor = nullptr;
+        if (view)
+        {
+            loom_view_free(view);
+        }
+        try
+        {
+            Stop(controller);
+        }
+        catch (...)
+        {
+        }
+    }
+};
+
+namespace
+{
+    template <typename Body>
+    auto Guard(Body&& body, decltype(body()) failed) -> decltype(body())
+    {
+        try
+        {
+            return body();
+        }
+        catch (winrt::hresult_error const& e)
+        {
+            char buffer[32];
+            std::snprintf(buffer, sizeof buffer, "0x%08x ", uint32_t(e.code()));
+            Fail(buffer + winrt::to_string(e.message()));
+        }
+        catch (std::exception const& e)
+        {
+            Fail(e.what());
+        }
+        return failed;
+    }
+
+    bool Check(LoomStatus status)
+    {
+        if (status == LOOM_OK)
+        {
+            return true;
+        }
+        LoomString text = loom_error();
+        Fail(std::string(text.data, text.size));
+        return false;
+    }
+
+    std::unique_ptr<LoomWindowsSession> Prepare(double width, double height, double scale)
+    {
+        auto session = std::make_unique<LoomWindowsSession>();
+        session->controller = Start();
+        session->width = uint32_t(std::lround(width * scale));
+        session->height = uint32_t(std::lround(height * scale));
+        session->scale = scale;
+        session->compositor = Compositor();
+        session->root = session->compositor.CreateSpriteVisual();
+        session->root.Size({ float(session->width), float(session->height) });
+        session->root.Brush(session->compositor.CreateColorBrush({ 255, 255, 255, 255 }));
+        session->page = session->compositor.CreateContainerVisual();
+        session->page.Scale({ float(scale), float(scale), 1.0f });
+        session->root.Children().InsertAtTop(session->page);
+        session->renderer = std::make_unique<Renderer>(session->compositor, session->page);
+        return session;
+    }
+
+    bool Begin(LoomWindowsSession& session, double width, double height)
+    {
+        return Check(loom_view_theme(session.view, &FixedTheme())) &&
+            Check(loom_view_resize(session.view, width, height, session.scale)) && loom_windows_update(&session, Now());
+    }
+
+    void Give(Picture&& picture, LoomWindowsPicture* out)
+    {
+        out->width = picture.width;
+        out->height = picture.height;
+        out->pixels = new uint32_t[picture.pixels.size()];
+        std::memcpy(out->pixels, picture.pixels.data(), picture.pixels.size() * sizeof(uint32_t));
+    }
+}
+
+extern "C" {
+
+LoomString loom_windows_error(void)
+{
+    return Text(error);
+}
+
+LoomWindowsSession* loom_windows_open(LoomString source, double width, double height, double scale)
+{
+    return Guard(
+        [&]() -> LoomWindowsSession* {
+            auto session = Prepare(width, height, scale);
+            LoomPage* page = nullptr;
+            if (!Check(loom_page_compile(source, Text(""), &page)))
+            {
+                return nullptr;
+            }
+            LoomStatus status = loom_view_create(LOOM_INTERFACE, page, &FixedApp(), &session->view);
+            loom_page_free(page);
+            if (!Check(status) || !Begin(*session, width, height))
+            {
+                return nullptr;
+            }
+            return session.release();
+        },
+        nullptr);
+}
+
+LoomWindowsSession* loom_windows_open_saved(LoomString json, double width, double height, double scale)
+{
+    return Guard(
+        [&]() -> LoomWindowsSession* {
+            auto session = Prepare(width, height, scale);
+            if (!Check(loom_saved_open(LOOM_INTERFACE, json, &FixedApp(), &session->view)) || !Begin(*session, width, height))
+            {
+                return nullptr;
+            }
+            return session.release();
+        },
+        nullptr);
+}
+
+void loom_windows_close(LoomWindowsSession* session)
+{
+    delete session;
+}
+
+bool loom_windows_update(LoomWindowsSession* session, double now)
+{
+    return Guard(
+        [&] {
+            if (!Check(loom_view_update(session->view, now, &session->update)))
+            {
+                return false;
+            }
+            session->renderer->Apply(*session->update);
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_next_saved(LoomWindowsSession* session, double now)
+{
+    return loom_saved_next(session->view) && loom_windows_update(session, now);
+}
+
+bool loom_windows_set(LoomWindowsSession* session, LoomString name, LoomValue const* value)
+{
+    return Check(loom_view_set(session->view, name, value));
+}
+
+bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* picture)
+{
+    return Guard(
+        [&] {
+            Give(Capture(session->root, session->width, session->height), picture);
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* picture)
+{
+    return Guard(
+        [&] {
+            Give(DrawReference(*session->update, session->width, session->height, session->scale, Background), picture);
+            return true;
+        },
+        false);
+}
+
+size_t loom_windows_visual_count(LoomWindowsSession* session)
+{
+    return session->renderer->VisualCount();
+}
+
+size_t loom_windows_brush_count(LoomWindowsSession* session)
+{
+    return session->renderer->BrushCount();
+}
+
+void loom_windows_picture_free(LoomWindowsPicture* picture)
+{
+    delete[] picture->pixels;
+    picture->pixels = nullptr;
+}
+
+bool loom_windows_save_png(LoomWindowsPicture const* picture, LoomString path)
+{
+    return Guard(
+        [&] {
+            Picture copy{ picture->width, picture->height,
+                std::vector<uint32_t>(picture->pixels, picture->pixels + size_t(picture->width) * picture->height) };
+            SavePng(copy, Wide(path));
+            return true;
+        },
+        false);
+}
+}

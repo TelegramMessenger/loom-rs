@@ -1,0 +1,30 @@
+title "Rectangles"
+state rows = 3
+state flip = false
+state wide = false
+
+VStack(spacing: 4) {
+    HStack(spacing: 3) {
+        Rect().frame(width: 20, height: 20).fill("#e53935")
+        Rect().frame(width: 13.3, height: 20).fill("#43a047")
+        Rect().frame(width: 7.7, height: 7.7).fill("#1e88e5")
+        Rect().frame(width: 31, height: 9.5).fill("#00000080")
+    }
+    VStack(spacing: 1.5) {
+        for i in range(rows) key i {
+            HStack(spacing: 2) {
+                Rect().frame(width: wide ? 40 : 18.5, height: 11).fill(flip ? "#fdd835" : "#8e24aa")
+                Rect().frame(width: 6, height: 11).fill(i % 2 == 0 ? "#00acc1" : "#6d4c41")
+            }
+        }
+    }.padding(5.25).background("#eeeeee")
+    HStack {
+        if flip {
+            Rect().frame(width: 25, height: 25).fill("#ff7043")
+            Rect().frame(width: 25, height: 25).fill("#5c6bc0")
+        } else {
+            Rect().frame(width: 25, height: 25).fill("#5c6bc0")
+            Rect().frame(width: 25, height: 25).fill("#ff7043")
+        }
+    }.padding(2.5).background("#00ff0040")
+}.padding(10.4)
