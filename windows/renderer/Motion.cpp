@@ -204,6 +204,17 @@ namespace loom
                 }
                 return image;
             };
+            LoomText* text = nullptr;
+            auto retext = [&]() -> LoomText* {
+                if (!text && item.kind == LOOM_ITEM_TEXT && item.as.text)
+                {
+                    auto& runs = m_runs.emplace_back(item.as.text->runs, item.as.text->runs + item.as.text->run_count);
+                    text = &m_texts.emplace_back(*item.as.text);
+                    text->runs = runs.data();
+                    item.as.text = text;
+                }
+                return text;
+            };
             for (auto const& track : *tracks)
             {
                 std::array<double, 4> v{};
@@ -275,6 +286,14 @@ namespace loom
                     if (auto* i = reimage())
                     {
                         i->tint = ColorFrom(v.data());
+                    }
+                    else if (auto* t = retext())
+                    {
+                        auto* runs = const_cast<LoomRun*>(t->runs);
+                        for (size_t r = 0; r < t->run_count; ++r)
+                        {
+                            runs[r].color = ColorFrom(v.data());
+                        }
                     }
                     break;
                 case LOOM_PROPERTY_BORDER_COLOR:

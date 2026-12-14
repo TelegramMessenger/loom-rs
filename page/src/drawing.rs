@@ -1463,11 +1463,12 @@ impl Drawing {
                 }
                 match (&mut slot.look, look) {
                     (Some(old), Some(mut new)) => {
+                        let mut parted = None;
                         if let (Content::Text(o), Content::Text(n)) = (&old.content, &mut new.content) {
                             n.layout = if o.same_layout(n) {
                                 o.layout
                             } else {
-                                self.forgotten.push(o.layout);
+                                parted = Some(o.layout);
                                 self.layouts += 1;
                                 self.layouts
                             };
@@ -1480,6 +1481,8 @@ impl Drawing {
                             && !o.runs.iter().map(|r| &r.text).eq(n.runs.iter().map(|r| &r.text))
                         {
                             self.swaps.push((i, old.clone()));
+                        } else if let Some(layout) = parted {
+                            self.forgotten.push(layout);
                         }
                         if old.kind != new.kind || !same_content {
                             slot.version += 1;
@@ -1573,14 +1576,17 @@ impl Drawing {
             };
             let differs = matches!(&shared.content, Content::Text(t) if t.runs.first().is_some_and(|r| r.text != new));
             if differs {
-                if slot.animated.as_deref().is_some_and(|a| !a.content.is_empty()) {
+                let swapped = slot.animated.as_deref().is_some_and(|a| !a.content.is_empty());
+                if swapped {
                     self.swaps.push((item, shared.clone()));
                 }
                 if let Content::Text(t) = &mut Rc::make_mut(shared).content
                     && let Some(run) = t.runs.first_mut()
                 {
                     run.text = new;
-                    self.forgotten.push(t.layout);
+                    if !swapped {
+                        self.forgotten.push(t.layout);
+                    }
                     self.layouts += 1;
                     t.layout = self.layouts;
                 }
@@ -1956,9 +1962,11 @@ impl Drawing {
             let slot = &self.slots[item as usize];
             let id = slot.id;
             let Some(entry) = self.order.get(slot.position as usize).filter(|e| e.item == item && e.id == id) else {
+                self.forgotten.extend(layout_of(&Some(look)));
                 continue;
             };
             if still || items.id(item) != id {
+                self.forgotten.extend(layout_of(&Some(look)));
                 continue;
             }
             let parent = match entry.parent {

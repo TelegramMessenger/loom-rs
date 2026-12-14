@@ -49,6 +49,8 @@ namespace loom
         std::deque<LoomShadow> m_shadows;
         std::deque<LoomPath> m_paths;
         std::deque<LoomImage> m_images;
+        std::deque<LoomText> m_texts;
+        std::deque<std::vector<LoomRun>> m_runs;
     };
 
     LoomColor ColorFrom(double const* argb);

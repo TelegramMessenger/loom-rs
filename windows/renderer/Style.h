@@ -86,6 +86,7 @@ namespace loom
 
     Matrix Identity();
     Matrix Translation(double x, double y);
+    LoomPoint ScaleOf(Matrix const& m);
     Matrix Multiply(Matrix const& a, Matrix const& b);
     bool IsIdentity(Matrix const& m);
     bool IsAffine(Matrix const& m);

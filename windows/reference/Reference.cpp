@@ -33,6 +33,7 @@ namespace loom
             winrt::com_ptr<ID2D1Factory1> factory;
             std::vector<Matrix> matrices;
             std::vector<Look> looks;
+            std::vector<LoomPoint> resting;
 
             Target Open()
             {
@@ -143,7 +144,41 @@ namespace loom
                 context->PopAxisAlignedClip();
             }
 
-            void DrawContent(ID2D1DeviceContext* context, Look const& look)
+            void DrawText(ID2D1DeviceContext* context, Look const& look, LoomPoint k)
+            {
+                auto text = look.Text().View(runs);
+                LoomPoint size{ look.box.width, look.box.height };
+                auto ink = texts->InkOf(text, size);
+                double sx = scale * k.x;
+                double sy = scale * k.y;
+                double x0 = std::floor(ink.left * sx) - 1;
+                double y0 = std::floor(ink.top * sy) - 1;
+                double x1 = std::ceil(ink.right * sx) + 1;
+                double y1 = std::ceil(ink.bottom * sy) + 1;
+                if (!(x1 > x0 && y1 > y0) || x1 - x0 > 16384 || y1 - y0 > 16384)
+                {
+                    return;
+                }
+                winrt::com_ptr<ID2D1Bitmap1> local;
+                winrt::check_hresult(context->CreateBitmap(D2D1::SizeU(uint32_t(x1 - x0), uint32_t(y1 - y0)), nullptr, 0,
+                    D2D1::BitmapProperties1(
+                        D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+                    local.put()));
+                winrt::com_ptr<ID2D1Image> target;
+                context->GetTarget(target.put());
+                D2D1_MATRIX_3X2_F saved;
+                context->GetTransform(&saved);
+                context->SetTarget(local.get());
+                context->Clear(D2D1::ColorF(0, 0.0f));
+                context->SetTransform(D2D1::Matrix3x2F::Scale(float(sx), float(sy)) * D2D1::Matrix3x2F::Translation(float(-x0), float(-y0)));
+                texts->Draw(context, text, size, { 0, 0 }, false, images);
+                context->SetTarget(target.get());
+                context->SetTransform(saved);
+                context->DrawBitmap(local.get(), D2D1::RectF(float(x0 / sx), float(y0 / sy), float(x1 / sx), float(y1 / sy)), 1.0f,
+                    D2D1_INTERPOLATION_MODE_LINEAR);
+            }
+
+            void DrawContent(ID2D1DeviceContext* context, Look const& look, LoomPoint k)
             {
                 if (look.holds == Holds::Nothing)
                 {
@@ -163,8 +198,7 @@ namespace loom
                 {
                     if (texts)
                     {
-                        auto text = look.Text().View(runs);
-                        texts->Draw(context, text, { look.box.width, look.box.height }, { 0, 0 }, false, images);
+                        DrawText(context, look, k);
                     }
                 }
                 else
@@ -177,10 +211,10 @@ namespace loom
                 }
             }
 
-            void DrawLook(ID2D1DeviceContext* context, Look const& look)
+            void DrawLook(ID2D1DeviceContext* context, Look const& look, LoomPoint k)
             {
                 DrawBox(context, look);
-                DrawContent(context, look);
+                DrawContent(context, look, k);
             }
 
             void DrawBox(ID2D1DeviceContext* context, Look const& look)
@@ -243,12 +277,12 @@ namespace loom
                 context->SetTransform(saved);
             }
 
-            void DrawFlat(ID2D1DeviceContext* context, Look const& look, Matrix const& m)
+            void DrawFlat(ID2D1DeviceContext* context, Look const& look, Matrix const& m, LoomPoint k)
             {
                 if (IsAffine(m))
                 {
                     context->SetTransform(Flat(m));
-                    DrawLook(context, look);
+                    DrawLook(context, look, k);
                     return;
                 }
                 auto pw = std::lround(look.box.width * scale);
@@ -267,7 +301,7 @@ namespace loom
                 context->SetTarget(local.get());
                 context->Clear(D2D1::ColorF(0, 0.0f));
                 context->SetTransform(D2D1::Matrix3x2F::Scale(float(scale), float(scale)));
-                DrawLook(context, look);
+                DrawLook(context, look, k);
                 context->SetTarget(saved.get());
                 D2D1_MATRIX_4X4_F perspective;
                 for (int i = 0; i < 16; ++i)
@@ -319,7 +353,7 @@ namespace loom
                 {
                     DrawShadow(context, look, m);
                 }
-                DrawFlat(context, look, m);
+                DrawFlat(context, look, m, resting[i]);
                 bool clips = look.box.clips && IsAffine(m) && item.end > i + 1;
                 if (clips)
                 {
@@ -340,13 +374,15 @@ namespace loom
     }
 
     Picture DrawReference(
-        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images, Texts* texts)
+        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images, Texts* texts,
+        LoomUpdate const* rest)
     {
         Drawer drawer{ update, width, height, scale, images, texts };
         drawer.imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
         winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawer.factory.put()));
         drawer.looks.resize(update.item_count);
         drawer.matrices.resize(update.item_count);
+        drawer.resting.assign(update.item_count, LoomPoint{ 1, 1 });
         for (uint32_t i = 0; i < update.item_count; ++i)
         {
             auto const& item = update.items[i];
@@ -354,6 +390,11 @@ namespace loom
             look = LookOf(item);
             auto m = Multiply(look.Transform(), Translation(item.frame.x + look.offset.x, item.frame.y + look.offset.y));
             drawer.matrices[i] = item.parent == LOOM_NO_INDEX ? m : Multiply(m, drawer.matrices[item.parent]);
+            if (look.holds == Holds::Text)
+            {
+                bool same = rest && i < rest->item_count && rest->items[i].id == item.id;
+                drawer.resting[i] = ScaleOf(same ? LookOf(rest->items[i]).Transform() : look.Transform());
+            }
         }
 
         Target page = drawer.Open();

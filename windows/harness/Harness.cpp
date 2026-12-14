@@ -653,7 +653,7 @@ bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* pic
         [&] {
             Sampled sampled(*session->update, session->at);
             Give(DrawReference(sampled.Update(), session->width, session->height, session->scale, Background, FolderImages(),
-                     session->texts.get()),
+                     session->texts.get(), session->update),
                 picture);
             return true;
         },

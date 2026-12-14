@@ -18,5 +18,5 @@ namespace loom
 
     Picture DrawReference(
         LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images = {},
-        Texts* texts = nullptr);
+        Texts* texts = nullptr, LoomUpdate const* rest = nullptr);
 }

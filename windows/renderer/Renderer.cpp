@@ -216,7 +216,8 @@ namespace loom
             masked == other.masked && shadow == other.shadow && blur == other.blur && moving == other.moving && Material() == other.Material() &&
             (fill == 0 || Fill() == other.Fill()) && (!shadow || Cast() == other.Cast()) && holds == other.holds &&
             (holds != Holds::Image || Image() == other.Image()) && (holds != Holds::Path || Path() == other.Path()) &&
-            (holds != Holds::Text || Text() == other.Text());
+            (holds != Holds::Text || (Text() == other.Text() && ScaleOf(Transform()).x == ScaleOf(other.Transform()).x &&
+                                            ScaleOf(Transform()).y == ScaleOf(other.Transform()).y));
     }
 
     Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, std::shared_ptr<Graphics> graphics,
@@ -1863,11 +1864,13 @@ namespace loom
         auto text = look.View(m_runs);
         LoomPoint size{ node.frame.width, node.frame.height };
         auto ink = m_texts->InkOf(text, size);
-        double s = m_scale;
-        double x0 = std::floor(ink.left * s) - 1;
-        double y0 = std::floor(ink.top * s) - 1;
-        double x1 = std::ceil(ink.right * s) + 1;
-        double y1 = std::ceil(ink.bottom * s) + 1;
+        auto k = ScaleOf(node.look.Transform());
+        double sx = m_scale * k.x;
+        double sy = m_scale * k.y;
+        double x0 = std::floor(ink.left * sx) - 1;
+        double y0 = std::floor(ink.top * sy) - 1;
+        double x1 = std::ceil(ink.right * sx) + 1;
+        double y1 = std::ceil(ink.bottom * sy) + 1;
         if (!(x1 > x0 && y1 > y0) || x1 - x0 > 16384 || y1 - y0 > 16384)
         {
             return;
@@ -1897,7 +1900,7 @@ namespace loom
             D2D1_ANTIALIAS_MODE_ALIASED);
         context->Clear(D2D1::ColorF(0, 0.0f));
         context->SetTransform(
-            D2D1::Matrix3x2F::Scale(float(s), float(s)) * D2D1::Matrix3x2F::Translation(float(offset.x - x0), float(offset.y - y0)));
+            D2D1::Matrix3x2F::Scale(float(sx), float(sy)) * D2D1::Matrix3x2F::Translation(float(offset.x - x0), float(offset.y - y0)));
         m_texts->Draw(context.get(), text, size, { 0, 0 }, coverage, m_images);
         context->PopAxisAlignedClip();
         HRESULT ended = interop->EndDraw();
@@ -1917,7 +1920,15 @@ namespace loom
         {
             auto mask = m_compositor.CreateMaskBrush();
             ++m_created;
-            mask.Source(TakeColor(node, look.Color()));
+            if (node.moving && (node.plan.moving & (1u << LOOM_PROPERTY_FOREGROUND)))
+            {
+                node.moving->tint = OwnColor(node, look.Color(), "tint");
+                mask.Source(node.moving->tint);
+            }
+            else
+            {
+                mask.Source(TakeColor(node, look.Color()));
+            }
             mask.Mask(source);
             brush = mask;
         }
@@ -1925,8 +1936,8 @@ namespace loom
         if (auto sprite = AddSprite(node, brush))
         {
             sprite.RelativeSizeAdjustment({ 0, 0 });
-            sprite.Size({ float(pw / s), float(ph / s) });
-            sprite.Offset({ float(x0 / s), float(y0 / s), 0 });
+            sprite.Size({ float(pw / sx), float(ph / sy) });
+            sprite.Offset({ float(x0 / sx), float(y0 / sy), 0 });
         }
     }
 

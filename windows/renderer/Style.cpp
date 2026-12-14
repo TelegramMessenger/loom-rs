@@ -138,6 +138,15 @@ namespace loom
         return m;
     }
 
+    LoomPoint ScaleOf(Matrix const& m)
+    {
+        auto length = [](double a, double b, double c) {
+            double l = std::sqrt(a * a + b * b + c * c);
+            return l > 0.01 && std::isfinite(l) ? l : 1.0;
+        };
+        return { length(m[0], m[1], m[2]), length(m[4], m[5], m[6]) };
+    }
+
     bool FacesFront(Matrix const& m, double width, double height)
     {
         auto project = [&](double x, double y) {

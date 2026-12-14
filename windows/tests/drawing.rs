@@ -124,6 +124,9 @@ fn animations_play_as_the_reference_draws_them_at_each_moment() {
             session.update(NOW + 1.0).unwrap();
             session.check_against_fresh().unwrap_or_else(|e| panic!("{stem}@{scale}: {e}"));
             for moment in MOMENTS {
+                if moment == MOMENTS[MOMENTS.len() - 1] {
+                    session.update(NOW + 1.0 + moment).unwrap();
+                }
                 session.seek(NOW + 1.0 + moment).unwrap();
                 check_with(
                     &mut session,

@@ -1247,6 +1247,40 @@ fn texts_that_change_or_go_are_forgotten() {
     }
 }
 
+#[test]
+fn a_text_that_leaves_keeps_its_layout_until_it_has_gone() {
+    let page = compiled(
+        "title \"Swap\"\nstate n = 0\n\nVStack {\n    Text(\"Row \\(n)\").contentTransition(\"push\").animation(0.5)\n}\n",
+    );
+    let layouts = Layouts::default();
+    let woken = Cell::new(0);
+    let app = LoomApp {
+        context: ptr::from_ref(&layouts).cast_mut().cast(),
+        measure_text: Some(measure_kept),
+        forget_text: Some(forget_kept),
+        wake: None,
+        ..app(&woken, &[])
+    };
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        assert_eq!(layouts.live.borrow().len(), 1);
+        assert_eq!(loom_view_set(view, 2.0, text("n"), &int(1)), LOOM_OK);
+        update(view, 2.0);
+        update(view, 2.2);
+        assert_eq!(layouts.live.borrow().len(), 2, "the old text is still leaving");
+        update(view, 4.0);
+        update(view, 4.1);
+        assert_eq!(layouts.live.borrow().len(), 1, "the old text has gone");
+        assert_eq!(layouts.stale.get(), 0);
+        loom_view_free(view);
+    }
+}
+
 fn forgets(source: &str) {
     let page = compiled(source);
     let layouts = Layouts::default();

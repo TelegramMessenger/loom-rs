@@ -771,7 +771,10 @@ namespace loom
         }
         if (auto const* track = find(LOOM_PROPERTY_FOREGROUND))
         {
-            DriveColor(node, moving.tint, *track, look.holds == Holds::Image ? look.Image().tint : 0);
+            DriveColor(node, moving.tint, *track,
+                look.holds == Holds::Image  ? look.Image().tint
+                : look.holds == Holds::Text ? look.Text().Color()
+                                            : 0);
         }
         auto const* corners = find(LOOM_PROPERTY_CORNERS);
         auto const* widths = find(LOOM_PROPERTY_BORDER_WIDTH);
