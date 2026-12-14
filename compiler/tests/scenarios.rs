@@ -2128,3 +2128,28 @@ VStack(spacing: 0) {
     view.update(START + 1.3);
     assert!(names(&view).is_empty());
 }
+
+#[test]
+fn an_item_that_finishes_leaving_animates_nothing_else() {
+    let (mut view, _) = long_view(
+        r#"title "Expiring"
+meta structuralAnimation = 0.2
+state shown = true
+state w = 10
+on hide() { withAnimation(0.3) { shown = false } }
+VStack(spacing: 0) {
+    if shown { Rect().frame(width: 10, height: 10).transition("opacity").id("a") }
+    Rect().frame(width: w, height: 10).id("grows")
+}
+"#,
+    );
+    view.update(START);
+    view.send("hide", &[]);
+    view.update(START + 0.1);
+    view.update(START + 0.2);
+    view.set(view.slot("w").unwrap(), Value::Int(50));
+    view.update(START + 0.5);
+    let grows = named(&view, "grows");
+    assert_eq!(view.layout().unwrap().frame(grows).width, 50.0);
+    assert!(view.animations().runs(grows).iter().all(|r| r.start < START + 0.5), "the width jumps");
+}

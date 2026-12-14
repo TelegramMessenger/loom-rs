@@ -448,6 +448,7 @@ pub struct Drawing {
     removed: Vec<u64>,
     restructured: bool,
     structure: bool,
+    expired: bool,
     refreshed: Vec<u32>,
     stamp: u64,
     forgotten: Vec<u64>,
@@ -1373,7 +1374,8 @@ impl Drawing {
     }
 
     pub fn finish_parting(&mut self, items: &Items, layout: Option<&Layout>, parting: Parting) {
-        if self.structure || layout.is_some_and(Layout::choices_changed) {
+        let expired = mem::take(&mut self.expired);
+        if self.structure || expired || layout.is_some_and(Layout::choices_changed) {
             self.rebuild(items, layout, parting);
         }
         let mut touched = mem::take(&mut self.touched);
@@ -2111,7 +2113,7 @@ impl Drawing {
                 }
                 self.released.push(item);
             }
-            self.structure = true;
+            self.expired = true;
         }
     }
 
