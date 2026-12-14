@@ -199,6 +199,12 @@ impl Drop for View {
                 self.machine.host().unsubscribe(sub.id);
             }
         }
+        if let Some(drawing) = &mut self.drawing {
+            drawing.0.forget_all();
+            for layout in drawing.0.forgotten() {
+                self.machine.host().forget_text(layout);
+            }
+        }
     }
 }
 

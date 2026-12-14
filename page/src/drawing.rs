@@ -1,5 +1,6 @@
 use std::mem;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::curve::Curve;
 use crate::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
@@ -449,7 +450,6 @@ pub struct Drawing {
     structure: bool,
     refreshed: Vec<u32>,
     stamp: u64,
-    layouts: u64,
     forgotten: Vec<u64>,
     walk: Vec<u32>,
     depths: Vec<(u32, u32, u8)>,
@@ -466,6 +466,12 @@ pub struct Drawing {
     swaps: Vec<(u32, Rc<Look>)>,
     ghosts: Vec<(u32, u64, u32, u64)>,
     described: u64,
+}
+
+static LAYOUTS: AtomicU64 = AtomicU64::new(0);
+
+fn next_layout() -> u64 {
+    LAYOUTS.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 fn layout_of(look: &Option<Rc<Look>>) -> Option<u64> {
@@ -1452,8 +1458,7 @@ impl Drawing {
                 slot.version += 1;
                 slot.look = look.map(|mut l| {
                     if let Content::Text(t) = &mut l.content {
-                        self.layouts += 1;
-                        t.layout = self.layouts;
+                        t.layout = next_layout();
                     }
                     Rc::new(l)
                 });
@@ -1469,8 +1474,7 @@ impl Drawing {
                                 o.layout
                             } else {
                                 parted = Some(o.layout);
-                                self.layouts += 1;
-                                self.layouts
+                                next_layout()
                             };
                         }
                         let same_content = old.content == new.content;
@@ -1587,8 +1591,7 @@ impl Drawing {
                     if !swapped {
                         self.forgotten.push(t.layout);
                     }
-                    self.layouts += 1;
-                    t.layout = self.layouts;
+                    t.layout = next_layout();
                 }
                 slot.version += 1;
                 slot.pending |= CHANGE_CONTENT;
@@ -2061,6 +2064,15 @@ impl Drawing {
             }
         }
         out.append(&mut self.released);
+    }
+
+    pub fn forget_all(&mut self) {
+        for slot in &self.slots {
+            self.forgotten.extend(layout_of(&slot.look));
+        }
+        for (_, look) in &self.swaps {
+            self.forgotten.extend(layout_of(&Some(look.clone())));
+        }
     }
 
     pub fn forgotten(&mut self) -> std::vec::Drain<'_, u64> {

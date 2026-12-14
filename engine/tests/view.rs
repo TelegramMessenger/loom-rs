@@ -1281,6 +1281,41 @@ fn a_text_that_leaves_keeps_its_layout_until_it_has_gone() {
     }
 }
 
+#[test]
+fn views_that_share_texts_keep_their_layouts_apart_and_forget_them_when_freed() {
+    let layouts = Layouts::default();
+    let woken = Cell::new(0);
+    let app = LoomApp {
+        context: ptr::from_ref(&layouts).cast_mut().cast(),
+        measure_text: Some(measure_kept),
+        forget_text: Some(forget_kept),
+        wake: None,
+        ..app(&woken, &[])
+    };
+    let open = || {
+        let page = compiled(
+            "title \"Texts\"\n\nVStack {\n    for i in range(3) key i {\n        Text(\"Row \\(i)\")\n    }\n}\n",
+        );
+        let mut view = ptr::null_mut();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+            assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+            update(view, 1.0);
+        }
+        view
+    };
+    let first = open();
+    let second = open();
+    assert_eq!(layouts.live.borrow().len(), 6, "two views never give the same layout");
+    unsafe { loom_view_free(first) };
+    assert_eq!(layouts.live.borrow().len(), 3, "a freed view forgets its texts");
+    unsafe { loom_view_free(second) };
+    assert!(layouts.live.borrow().is_empty());
+    assert_eq!(layouts.stale.get(), 0);
+}
+
 fn forgets(source: &str) {
     let page = compiled(source);
     let layouts = Layouts::default();

@@ -64,7 +64,7 @@ fn stem(path: &Path) -> String {
 fn a_lost_device_draws_every_surface_again() {
     set_removable_device(true);
     let mut failures = Vec::new();
-    for page in pages(&["pages", "edges"]) {
+    for page in pages(&["pages", "edges", "text"]) {
         let name = format!("lost {}", stem(&page));
         let mut session = open(&fs::read_to_string(&page).unwrap(), 1.5);
         let repaints = session.repaint_count();
@@ -93,7 +93,7 @@ fn a_lost_device_draws_every_surface_again() {
 #[test]
 fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
     let mut failures = Vec::new();
-    for page in pages(&["pages", "edges", "hairlines"]) {
+    for page in pages(&["pages", "edges", "hairlines", "text"]) {
         let tolerance = if page.parent().is_some_and(|folder| folder.ends_with("hairlines")) {
             HAIRLINE_TOLERANCE
         } else {
@@ -157,7 +157,8 @@ fn rows(count: usize) -> String {
              Rect().frame(width: on ? 160 : 120, height: 12).gradient(colors: [\"#ff0000\", \"#0000ff\"], angle: {}).animation(.smooth)\n            \
              Image(\"icon\").frame(width: 16, height: 16).foreground(on ? \"#e53935\" : \"#1e88e5\").animation(0.3)\n            \
              Rect(\"M0 0 L12 0 L6 10 Z\").frame(width: 12, height: 10).fill(\"#6d4c41\").border(\"#000000\", width: 1)\n            \
-             Rect().frame(width: 40, height: 16).background(\"#ffffff\").border(\"#43a047\", width: on ? 3 : 1).cornerRadius(4).animation(.bouncy)\n        \
+             Rect().frame(width: 40, height: 16).background(\"#ffffff\").border(\"#43a047\", width: on ? 3 : 1).cornerRadius(4).animation(.bouncy)\n            \
+             Text(on ? \"Row {i}, on\" : \"Row {i}\").foreground(on ? \"#e53935\" : \"#1e88e5\")\n        \
              }}\n",
             (i as u64).wrapping_mul(2_654_435_761) & 0xffffff,
             i % 90

@@ -626,7 +626,8 @@ typedef struct LoomApp {
     void (*measure_text)(void* context, const LoomText* text, LoomTextSize* size);
     // The run at a point of the text, or LOOM_NO_INDEX.
     uint32_t (*text_at)(void* context, const LoomText* text, LoomPoint size, LoomPoint point);
-    // No text has this layout any more.
+    // No text has this layout any more. A view forgets all of its own as it is freed, so this must still answer then.
+    // Layouts are unique across every view, so views may share one set of texts.
     void (*forget_text)(void* context, uint64_t layout);
     // False when the app has no wish.
     bool (*measure)(void* context, const LoomMeasure* what, LoomPoint* size);
