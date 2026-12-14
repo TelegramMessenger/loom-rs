@@ -8,8 +8,8 @@ use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::pointer::{
-    CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CANCELLED, PHASE_CHANGED,
-    PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, UP, USED, WHEEL,
+    CANCEL, CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CANCELLED, PHASE_CHANGED,
+    PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, TOUCH, UP, USED, WHEEL,
 };
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, Value};
@@ -700,4 +700,23 @@ VStack {
     let at = page.center("b");
     page.click(at);
     assert_eq!(page.int("n"), 1);
+}
+
+#[test]
+fn a_touch_that_ends_leaves_nothing_hovered() {
+    let mut page = Page::open(
+        r#"state on = false
+VStack { Rect().frame(width: 100, height: 50).background("red").hoverColor("text").id("a").onHover { on = hovering } }"#,
+    );
+    let at = page.center("a");
+    for end in [UP, CANCEL] {
+        for action in [DOWN, end] {
+            page.now += 0.01;
+            let p = Pointer { action, kind: TOUCH, id: 3, x: at.0, y: at.1, time: page.now, ..Pointer::default() };
+            page.view.pointer(&p);
+            page.update();
+        }
+        assert_eq!(page.get("on"), Value::Bool(false), "{end}");
+        assert_eq!(page.look("a").flags & IS_HOVERED, 0, "{end}");
+    }
 }

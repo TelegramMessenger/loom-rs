@@ -584,12 +584,17 @@ impl Pointing {
                 self.up(scene, p, runs, &mut result);
                 if p.kind != MOUSE {
                     self.at = None;
+                    self.hits.clear();
                 }
                 self.hover(scene, runs);
             }
             MAGNIFY | ROTATE => self.gesture(scene, p, runs, &mut result),
             CANCEL => {
                 self.cancel(scene, runs);
+                if p.kind != MOUSE {
+                    self.at = None;
+                    self.hits.clear();
+                }
                 self.hover(scene, runs);
             }
             WHEEL => {
