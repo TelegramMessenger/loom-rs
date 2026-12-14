@@ -65,6 +65,12 @@ bool loom_windows_model(LoomWindowsSession* session, uint32_t index, LoomString 
 size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, double spacing, LoomWindowsSample* errors);
 void loom_windows_images(LoomString folder);
 size_t loom_windows_dwm_private_bytes(void);
+void loom_windows_removable_device(bool removable);
+bool loom_windows_rescale(LoomWindowsSession* session, double scale);
+bool loom_windows_lose_device(LoomWindowsSession* session);
+bool loom_windows_recover(LoomWindowsSession* session);
+size_t loom_windows_repaint_count(LoomWindowsSession* session);
+bool loom_windows_reopen(LoomWindowsSession* session);
 
 void loom_windows_picture_free(LoomWindowsPicture* picture);
 bool loom_windows_save_png(const LoomWindowsPicture* picture, LoomString path);

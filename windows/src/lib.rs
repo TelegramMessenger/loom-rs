@@ -53,6 +53,12 @@ unsafe extern "C" {
     fn loom_windows_now() -> f64;
     fn loom_windows_refresh_period() -> f64;
     fn loom_windows_next_frame() -> f64;
+    fn loom_windows_removable_device(removable: bool);
+    fn loom_windows_rescale(session: *mut LoomWindowsSession, scale: f64) -> bool;
+    fn loom_windows_lose_device(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_recover(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_repaint_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_reopen(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_live(session: *mut LoomWindowsSession, wait: f64) -> bool;
     fn loom_windows_probe(
         session: *mut LoomWindowsSession,
@@ -183,6 +189,26 @@ impl Session {
         unsafe { loom_windows_surface_count(self.raw.as_ptr()) }
     }
 
+    pub fn repaint_count(&self) -> usize {
+        unsafe { loom_windows_repaint_count(self.raw.as_ptr()) }
+    }
+
+    pub fn rescale(&mut self, scale: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_rescale(self.raw.as_ptr(), scale) })
+    }
+
+    pub fn lose_device(&mut self) -> bool {
+        unsafe { loom_windows_lose_device(self.raw.as_ptr()) }
+    }
+
+    pub fn reopen(&mut self) -> Result<(), String> {
+        check(unsafe { loom_windows_reopen(self.raw.as_ptr()) })
+    }
+
+    pub fn recover(&mut self) -> Result<(), String> {
+        check(unsafe { loom_windows_recover(self.raw.as_ptr()) })
+    }
+
     pub fn created_count(&self) -> usize {
         unsafe { loom_windows_created_count(self.raw.as_ptr()) }
     }
@@ -274,6 +300,10 @@ pub fn set_path_way(way: PathWay) {
 pub enum SpringWay {
     Keys,
     Expression,
+}
+
+pub fn set_removable_device(removable: bool) {
+    unsafe { loom_windows_removable_device(removable) };
 }
 
 pub fn set_spring_way(way: SpringWay, steps: u32) {

@@ -1,6 +1,9 @@
 #include "Renderer.h"
 
 #include <d2d1effects.h>
+#include <d3d11_4.h>
+#include <d3d11on12.h>
+#include <d3d12.h>
 #include <windows.graphics.effects.interop.h>
 #include <windows.graphics.interop.h>
 #include <winrt/Windows.Graphics.Effects.h>
@@ -223,12 +226,14 @@ namespace loom
     {
         m_linear = m_compositor.CreateLinearEasingFunction();
         m_step = m_compositor.CreateStepEasingFunction();
+        m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) { Repaint(); });
     }
 
     Renderer::~Renderer()
     {
         try
         {
+            m_graphics->composition.RenderingDeviceReplaced(m_replaced);
             Clear();
         }
         catch (...)
@@ -249,6 +254,51 @@ namespace loom
     size_t Renderer::BrushCount() const
     {
         return m_colors.size() + m_shared.size();
+    }
+
+    size_t Renderer::RepaintCount() const
+    {
+        return m_repaints;
+    }
+
+    void Renderer::Rescale(double scale)
+    {
+        if (scale == m_scale)
+        {
+            return;
+        }
+        m_scale = scale;
+        m_blurs.clear();
+        Repaint();
+    }
+
+    void Renderer::Repaint()
+    {
+        ++m_repaints;
+        std::vector<Node*> painted;
+        for (auto& [id, node] : m_nodes)
+        {
+            if (!node.painted)
+            {
+                continue;
+            }
+            painted.push_back(&node);
+            Unbind(node);
+            Unpaint(node);
+        }
+        for (auto* node : painted)
+        {
+            if (node->moving && node->tracks)
+            {
+                Write(*node);
+                Paint(*node);
+                Bind(*node);
+            }
+            else
+            {
+                Paint(*node);
+            }
+        }
     }
 
     size_t Renderer::SurfaceCount() const
@@ -488,6 +538,11 @@ namespace loom
             Bind(node);
         }
         m_rebound.clear();
+        if (m_lost)
+        {
+            m_lost = false;
+            m_lost = !m_graphics->Replace();
+        }
     }
 
     int Renderer::FormOf(Node const& node) const
@@ -1924,7 +1979,16 @@ namespace loom
         auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
-        winrt::check_hresult(interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset));
+        auto lost = [](HRESULT result) {
+            return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
+        };
+        HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
+        if (lost(began))
+        {
+            m_lost = true;
+            return surface;
+        }
+        winrt::check_hresult(began);
         winrt::com_ptr<ID2D1Bitmap> bitmap;
         auto format = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
         HRESULT made = context->CreateBitmap(D2D1::SizeU(width, height), pixels, stride, format, bitmap.put());
@@ -1936,7 +2000,13 @@ namespace loom
             context->PopAxisAlignedClip();
             context->DrawBitmap(bitmap.get(), area, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
-        winrt::check_hresult(interop->EndDraw());
+        HRESULT ended = interop->EndDraw();
+        if (lost(ended) || lost(made))
+        {
+            m_lost = true;
+            return surface;
+        }
+        winrt::check_hresult(ended);
         winrt::check_hresult(made);
         return surface;
     }
@@ -2050,15 +2120,13 @@ namespace loom
         }
     }
 
-    std::shared_ptr<Graphics> Graphics::Create(Compositor const& compositor)
+    std::shared_ptr<Graphics> Graphics::Create(Compositor const& compositor, bool removable)
     {
         auto graphics = std::make_shared<Graphics>();
+        graphics->removable = removable;
         winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, graphics->factory.put()));
         graphics->imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
-        winrt::com_ptr<ID3D11Device> d3d;
-        winrt::check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-            D3D11_SDK_VERSION, d3d.put(), nullptr, nullptr));
-        winrt::check_hresult(graphics->factory->CreateDevice(d3d.as<IDXGIDevice>().get(), graphics->device.put()));
+        graphics->Devices();
         auto interop = compositor.as<winrt::UICompositionInterop::ICompositorInterop>();
 #ifdef WINUI3
         ICompositionGraphicsDevice device{ nullptr };
@@ -2069,5 +2137,79 @@ namespace loom
             reinterpret_cast<winrt::UICompositionInterop::ICompositionGraphicsDevice**>(winrt::put_abi(graphics->composition))));
 #endif
         return graphics;
+    }
+
+    Graphics::~Graphics()
+    {
+        if (auto four = d3d ? d3d.try_as<ID3D11Device4>() : nullptr; four && cookie)
+        {
+            four->UnregisterDeviceRemoved(cookie);
+        }
+    }
+
+    void Graphics::Devices()
+    {
+        if (auto four = d3d ? d3d.try_as<ID3D11Device4>() : nullptr; four && cookie)
+        {
+            four->UnregisterDeviceRemoved(cookie);
+        }
+        cookie = 0;
+        device = nullptr;
+        d3d = nullptr;
+        queue = nullptr;
+        d3d12 = nullptr;
+        if (removable)
+        {
+            winrt::com_ptr<ID3D12Device> twelve;
+            winrt::check_hresult(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(twelve.put())));
+            D3D12_COMMAND_QUEUE_DESC description{};
+            description.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+            winrt::com_ptr<ID3D12CommandQueue> commands;
+            winrt::check_hresult(twelve->CreateCommandQueue(&description, IID_PPV_ARGS(commands.put())));
+            IUnknown* queues[] = { commands.get() };
+            winrt::check_hresult(
+                D3D11On12CreateDevice(twelve.get(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, queues, 1, 0, d3d.put(), nullptr, nullptr));
+            d3d12 = twelve;
+            queue = commands;
+            removable = false;
+        }
+        else
+        {
+            winrt::check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                D3D11_SDK_VERSION, d3d.put(), nullptr, nullptr));
+        }
+        winrt::check_hresult(factory->CreateDevice(d3d.as<IDXGIDevice>().get(), device.put()));
+        if (auto four = d3d.try_as<ID3D11Device4>())
+        {
+            four->RegisterDeviceRemovedEvent(removed.get(), &cookie);
+        }
+    }
+
+    bool Graphics::Lost() const
+    {
+        return d3d && d3d->GetDeviceRemovedReason() != S_OK;
+    }
+
+    bool Graphics::Replace()
+    {
+        try
+        {
+            Devices();
+            auto interop = composition.as<winrt::UICompositionInterop::ICompositionGraphicsDeviceInterop>();
+            winrt::check_hresult(interop->SetRenderingDevice(device.get()));
+            return true;
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+
+    void Graphics::Remove()
+    {
+        if (auto twelve = d3d12.try_as<ID3D12Device5>())
+        {
+            twelve->RemoveDevice();
+        }
     }
 }

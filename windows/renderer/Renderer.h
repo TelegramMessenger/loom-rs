@@ -60,10 +60,23 @@ namespace loom
     {
         winrt::com_ptr<ID2D1Factory1> factory;
         winrt::com_ptr<ID2D1Device> device;
+        winrt::com_ptr<ID3D11Device> d3d;
+        winrt::com_ptr<IUnknown> d3d12;
+        winrt::com_ptr<IUnknown> queue;
         winrt::com_ptr<IWICImagingFactory> imaging;
         winrt::UIComposition::CompositionGraphicsDevice composition{ nullptr };
+        bool removable = false;
+        winrt::handle removed{ CreateEventW(nullptr, FALSE, FALSE, nullptr) };
+        DWORD cookie = 0;
 
-        static std::shared_ptr<Graphics> Create(winrt::UIComposition::Compositor const& compositor);
+        ~Graphics();
+        static std::shared_ptr<Graphics> Create(winrt::UIComposition::Compositor const& compositor, bool removable = false);
+        bool Lost() const;
+        bool Replace();
+        void Remove();
+
+    private:
+        void Devices();
     };
 
     using Materials = std::function<winrt::UIComposition::CompositionBrush(std::string const& name)>;
@@ -79,6 +92,8 @@ namespace loom
         Renderer& operator=(Renderer const&) = delete;
 
         void Apply(LoomUpdate const& update);
+        void Rescale(double scale);
+        void Repaint();
         void Paths(PathWay way);
         void Springs(SpringWay way, int steps);
         void Freeze(double now);
@@ -95,6 +110,7 @@ namespace loom
         size_t BrushCount() const;
         size_t SurfaceCount() const;
         size_t CreatedCount() const;
+        size_t RepaintCount() const;
 
     private:
         struct Plan : Rare
@@ -304,6 +320,9 @@ namespace loom
         std::unordered_map<std::string, Shared> m_shared;
         std::unordered_map<void*, std::string> m_names;
         std::unordered_map<double, winrt::UIComposition::CompositionEffectFactory> m_blurs;
+        winrt::event_token m_replaced{};
+        bool m_lost = false;
+        size_t m_repaints = 0;
         winrt::UIComposition::CompositionEasingFunction m_linear{ nullptr };
         winrt::UIComposition::CompositionEasingFunction m_step{ nullptr };
         std::unordered_map<std::string, winrt::UIComposition::ExpressionAnimation> m_progress;

@@ -17,9 +17,10 @@ const SOURCES: [&str; 11] = [
     "harness/Window.cpp",
 ];
 
-const LIBRARIES: [&str; 11] = [
+const LIBRARIES: [&str; 12] = [
     "windowsapp",
     "d3d11",
+    "d3d12",
     "dxgi",
     "d2d1",
     "dxguid",

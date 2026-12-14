@@ -24,6 +24,7 @@ namespace loom::harness
         thread_local PathWay paths = PathWay::Shape;
         thread_local SpringWay springs = SpringWay::Expression;
         thread_local int spring_steps = 0;
+        thread_local bool removable = false;
 
         double DwmSeconds()
         {
@@ -300,6 +301,8 @@ struct LoomWindowsSession
     bool live = false;
     uint32_t width = 0;
     uint32_t height = 0;
+    double points_wide = 0;
+    double points_high = 0;
     double scale = 1;
     double applied = 0;
     std::vector<LoomItem> items;
@@ -367,6 +370,8 @@ namespace
         session->controller = Start();
         session->width = uint32_t(std::lround(width * scale));
         session->height = uint32_t(std::lround(height * scale));
+        session->points_wide = width;
+        session->points_high = height;
         session->scale = scale;
         session->compositor = Compositor();
         session->root = session->compositor.CreateSpriteVisual();
@@ -376,7 +381,7 @@ namespace
         session->page.Scale({ float(scale), float(scale), 1.0f });
         session->root.Children().InsertAtTop(session->page);
 
-        session->graphics = Graphics::Create(session->compositor);
+        session->graphics = Graphics::Create(session->compositor, removable);
         session->renderer =
             std::make_unique<Renderer>(session->compositor, session->page, scale, way, session->graphics, Materials{}, FolderImages());
         session->renderer->Paths(paths);
@@ -388,6 +393,21 @@ namespace
     {
         return Check(loom_view_theme(session.view, &FixedTheme())) &&
             Check(loom_view_resize(session.view, width, height, session.scale)) && loom_windows_update(&session, Now());
+    }
+
+    void ApplyWhole(Renderer& renderer, LoomUpdate const& update)
+    {
+        std::vector<LoomChange> changes(update.item_count);
+        for (size_t i = 0; i < changes.size(); ++i)
+        {
+            changes[i] = { uint32_t(i), LOOM_CHANGE_ADDED | LOOM_CHANGE_CHILDREN };
+        }
+        LoomUpdate full = update;
+        full.changes = changes.data();
+        full.change_count = changes.size();
+        full.removed = nullptr;
+        full.removed_count = 0;
+        renderer.Apply(full);
     }
 
     void Settle()
@@ -534,6 +554,70 @@ size_t loom_windows_brush_count(LoomWindowsSession* session)
     return session->renderer->BrushCount();
 }
 
+void loom_windows_removable_device(bool value)
+{
+    removable = value;
+}
+
+bool loom_windows_rescale(LoomWindowsSession* session, double scale)
+{
+    return Guard(
+        [&] {
+            session->scale = scale;
+            session->width = uint32_t(std::lround(session->points_wide * scale));
+            session->height = uint32_t(std::lround(session->points_high * scale));
+            session->root.Size({ float(session->width), float(session->height) });
+            session->page.Scale({ float(scale), float(scale), 1.0f });
+            session->renderer->Rescale(scale);
+            return Check(loom_view_resize(session->view, session->points_wide, session->points_high, scale)) &&
+                loom_windows_update(session, session->now);
+        },
+        false);
+}
+
+bool loom_windows_lose_device(LoomWindowsSession* session)
+{
+    session->graphics->Remove();
+    return session->graphics->Lost();
+}
+
+bool loom_windows_recover(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            if (session->graphics->Lost() && !session->graphics->Replace())
+            {
+                error = "the device was not replaced";
+                return false;
+            }
+            Settle();
+            return !session->graphics->Lost();
+        },
+        false);
+}
+
+bool loom_windows_reopen(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            session->renderer.reset();
+            session->renderer = std::make_unique<Renderer>(
+                session->compositor, session->page, session->scale, way, session->graphics, Materials{}, FolderImages());
+            session->renderer->Paths(paths);
+            session->renderer->Springs(springs, spring_steps);
+            session->renderer->Freeze(session->at);
+            ApplyWhole(*session->renderer, *session->update);
+            Settle();
+            return true;
+        },
+        false);
+}
+
+size_t loom_windows_repaint_count(LoomWindowsSession* session)
+{
+    return session->renderer->RepaintCount();
+}
+
 size_t loom_windows_surface_count(LoomWindowsSession* session)
 {
     return session->renderer->SurfaceCount();
@@ -570,18 +654,7 @@ bool loom_windows_check(LoomWindowsSession* session)
             fresh.Paths(paths);
             fresh.Springs(springs, spring_steps);
             fresh.Freeze(session->at);
-            auto const& update = *session->update;
-            std::vector<LoomChange> changes(update.item_count);
-            for (size_t i = 0; i < changes.size(); ++i)
-            {
-                changes[i] = { uint32_t(i), LOOM_CHANGE_ADDED | LOOM_CHANGE_CHILDREN };
-            }
-            LoomUpdate full = update;
-            full.changes = changes.data();
-            full.change_count = changes.size();
-            full.removed = nullptr;
-            full.removed_count = 0;
-            fresh.Apply(full);
+            ApplyWhole(fresh, *session->update);
             auto mine = session->renderer->Dump();
             auto theirs = fresh.Dump();
             if (mine == theirs)

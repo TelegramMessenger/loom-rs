@@ -37,6 +37,7 @@ namespace
         bool dirty = true;
         bool updated = false;
         double next = INFINITY;
+        double retry = INFINITY;
         uint32_t width = 0;
         uint32_t height = 0;
         double scale = 1;
@@ -83,6 +84,10 @@ namespace
         window.scale = double(GetDpiForWindow(window.handle)) / 96.0;
         window.root.Size({ float(window.width), float(window.height) });
         window.page.Scale({ float(window.scale), float(window.scale), 1.0f });
+        if (window.renderer)
+        {
+            window.renderer->Rescale(window.scale);
+        }
         if (loom_view_resize(window.view, window.width / window.scale, window.height / window.scale, window.scale) != LOOM_OK)
         {
             Report("resize");
@@ -236,13 +241,22 @@ namespace
         for (;;)
         {
             double now = Now();
-            double until = window->dirty ? now : window->next;
+            double until = std::min(window->dirty ? now : window->next, window->retry);
             if (exit_after > 0)
             {
                 until = std::min(until, started + exit_after);
             }
             DWORD timeout = std::isinf(until) ? INFINITE : DWORD(std::max(0.0, std::ceil((until - now) * 1000)));
-            MsgWaitForMultipleObjectsEx(0, nullptr, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            HANDLE removed = window->graphics->removed.get();
+            bool signalled = MsgWaitForMultipleObjectsEx(1, &removed, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0;
+            if (signalled || Now() >= window->retry)
+            {
+                window->retry = INFINITY;
+                if (window->graphics->Lost() && !window->graphics->Replace())
+                {
+                    window->retry = Now() + 0.5;
+                }
+            }
 
             MSG message;
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
