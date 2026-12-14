@@ -198,3 +198,28 @@ fn an_update_with_nothing_to_do_allocates_nothing_whatever_the_page() {
         }
     }
 }
+
+const COUNTER: &str = "title \"Counter\"\nstate count = 0\non add() { count += 1 }\n\
+VStack {\n    Text(\"\\(count)\").padding(8).background(\"#ff0000\").cornerRadius(4).id(\"count\")\n    Text(\"still\")\n}\n";
+
+#[test]
+fn a_tap_that_changes_one_text_changes_only_that_text() {
+    let woken = Cell::new(0);
+    unsafe {
+        let view = open(COUNTER, &woken);
+        update(view, 1.0);
+        for tap in 0..20 {
+            let now = 2.0 + f64::from(tap);
+            assert_eq!(loom_view_send(view, now, text("add"), ptr::null(), 0), LOOM_OK);
+            let before = allocations();
+            let changed = update(view, now);
+            let allocated = allocations() - before;
+            assert!(tap < 4 || allocated <= 7, "tap {tap} allocated {allocated} times");
+            let changes = core::slice::from_raw_parts(changed.changes, changed.change_count);
+            assert_eq!(changes.len(), 1, "tap {tap}");
+            assert_ne!(changes[0].what & LOOM_CHANGE_CONTENT, 0, "tap {tap}");
+            assert_eq!(changes[0].what & LOOM_CHANGE_STYLE, 0, "tap {tap}");
+        }
+        loom_view_free(view);
+    }
+}

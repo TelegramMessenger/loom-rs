@@ -1338,7 +1338,8 @@ impl Drawing {
         if self.structure || layout.is_some_and(Layout::choices_changed) {
             self.rebuild(items, layout, parting);
         }
-        for i in mem::take(&mut self.touched) {
+        let mut touched = mem::take(&mut self.touched);
+        for i in touched.drain(..) {
             let slot = &mut self.slots[i as usize];
             if slot.pending != 0 && slot.shown == Some(slot.id) {
                 let what = if slot.pending & CHANGE_ADDED != 0 { CHANGE_ADDED } else { slot.pending };
@@ -1346,6 +1347,7 @@ impl Drawing {
             }
             slot.pending = 0;
         }
+        self.touched = touched;
         if let Some(layout) = layout {
             let lists =
                 [(layout.framed(), CHANGE_FRAME), (layout.extended(), CHANGE_CONTENT), (layout.stuck(), CHANGE_STYLE)];
@@ -1525,7 +1527,10 @@ impl Drawing {
             return false;
         }
         let path = look.kind == Kind::Path;
+        let plain = look.kind == Kind::Text && node.prop(PropKey::Spans).is_none();
         let mut only_placed = true;
+        let mut styled = false;
+        let mut text = None;
         let mut k = 0;
         for p in &node.props {
             if !matches!(p.value, PropValue::Expr(_) | PropValue::Binding(_)) {
@@ -1533,9 +1538,13 @@ impl Drawing {
             }
             if touched & 1 << k != 0 {
                 match styling(p.key, path) {
+                    _ if plain && p.key == PropKey::Text => text = Some(k),
                     0 => return false,
-                    1 => only_placed = false,
-                    _ => {}
+                    1 => {
+                        only_placed = false;
+                        styled = true;
+                    }
+                    _ => styled = true,
                 }
             }
             k += 1;
@@ -1543,8 +1552,36 @@ impl Drawing {
         let state = self.state_of(item, items.id(item));
         self.described += 1;
         let slot = &mut self.slots[i];
-        let Some(look) = slot.look.as_mut() else { return false };
-        let look = Rc::make_mut(look);
+        let Some(shared) = slot.look.as_mut() else { return false };
+        if let Some(k) = text {
+            let new = match items.values(item).get(k) {
+                Some(Value::String(s)) => s.clone(),
+                Some(v) if !v.is_null() => v.text().into(),
+                _ => empty(),
+            };
+            let differs = matches!(&shared.content, Content::Text(t) if t.runs.first().is_some_and(|r| r.text != new));
+            if differs {
+                if slot.animated.as_deref().is_some_and(|a| !a.content.is_empty()) {
+                    self.swaps.push((item, shared.clone()));
+                }
+                if let Content::Text(t) = &mut Rc::make_mut(shared).content
+                    && let Some(run) = t.runs.first_mut()
+                {
+                    run.text = new;
+                    self.layouts += 1;
+                    t.layout = self.layouts;
+                }
+                slot.version += 1;
+                slot.pending |= CHANGE_CONTENT;
+            }
+            if !styled {
+                slot.stamp = self.stamp;
+                self.touched.push(item);
+                self.refreshed.push(item);
+                return true;
+            }
+        }
+        let look = Rc::make_mut(shared);
         if only_placed && let Some(style) = look.style.as_deref_mut() {
             let before = (style.offset, style.scale, style.rotation, style.opacity);
             placed(style, document, items, item);

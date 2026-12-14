@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
+use std::mem;
 use std::ops::Sub;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -166,6 +167,7 @@ struct Run {
     returns: HashMap<String, Value>,
     size: Option<(f64, f64)>,
     closed: Counts,
+    earlier: Vec<View>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -241,7 +243,7 @@ impl Run {
             view.set(slot, value);
         }
         self.closed = self.work();
-        self.view = view;
+        self.earlier.push(mem::replace(&mut self.view, view));
         Ok(())
     }
 
@@ -365,6 +367,7 @@ pub fn time(
             returns: script.returns.clone(),
             size: None,
             closed: Counts::default(),
+            earlier: Vec::new(),
         };
         run.update(START);
         for step in &script.setup {
