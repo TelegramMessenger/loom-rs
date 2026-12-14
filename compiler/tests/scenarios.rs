@@ -2097,3 +2097,34 @@ VStack {{
         assert!(!view.drawing().unwrap().moving(), "{modifiers}");
     }
 }
+
+#[test]
+fn an_item_leaving_after_one_that_left_stays_until_its_exit_ends() {
+    let (mut view, _) = long_view(
+        r#"title "Leaving"
+state a = true
+state b = true
+on hideA() { withAnimation(0.3) { a = false } }
+on hideB() { withAnimation(1) { b = false } }
+VStack(spacing: 0) {
+    if a { Rect().frame(width: 10, height: 10).transition("opacity").id("a") }
+    if b { Rect().frame(width: 10, height: 10).transition("opacity").id("b") }
+    Text("end")
+}
+"#,
+    );
+    let names = |view: &View| {
+        let drawing = view.drawing().unwrap();
+        drawing.entries().iter().map(|e| drawing.look(e).name.to_string()).filter(|n| !n.is_empty()).collect::<Vec<_>>()
+    };
+    view.update(START);
+    view.send("hideA", &[]);
+    view.update(START + 0.1);
+    view.send("hideB", &[]);
+    view.update(START + 0.2);
+    assert_eq!(names(&view), ["a", "b"]);
+    view.update(START + 0.5);
+    assert_eq!(names(&view), ["b"]);
+    view.update(START + 1.3);
+    assert!(names(&view).is_empty());
+}

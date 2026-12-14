@@ -2097,6 +2097,11 @@ impl Drawing {
             }
             let block = self.leaving.remove(k);
             self.removed.push(block.entries[0].1);
+            for other in &mut self.leaving {
+                if other.parent.1 == block.parent.1 && other.after.1 == block.entries[0].1 {
+                    other.after = block.after;
+                }
+            }
             for &(item, id, ..) in &block.entries {
                 let slot = &mut self.slots[item as usize];
                 if slot.id == id {
