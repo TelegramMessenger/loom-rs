@@ -375,7 +375,7 @@ pub struct Items {
     walk: Vec<(u32, bool)>,
     doomed: Vec<u32>,
     buffer: Vec<Value>,
-    headers: Vec<(u32, Option<u64>)>,
+    headers: Vec<(u32, Option<u64>, bool)>,
     spare: Vec<u32>,
     matched: Vec<(u32, bool)>,
     deferring: bool,
@@ -1083,9 +1083,7 @@ impl Items {
         }
         let stays = |i: usize| to[i] != NONE && same(&old.rows[i], &rows[to[i] as usize]);
         let changes = splices(&kept(&to, stays), &to, old.keys.len() as u64, keys.len() as u64);
-        if !changes.is_empty() {
-            self.drop_header(at);
-        }
+        let header = if changes.is_empty() { None } else { self.header_row(at) };
         let built = mem::take(&mut self.items[at as usize].children);
         let numbered = !cx.plans.nodes[self.items[at as usize].node as usize].unnumbered;
         let mut placed: Vec<(u64, u32)> = Vec::with_capacity(built.len());
@@ -1118,6 +1116,9 @@ impl Items {
             }
             walk.push((row, moved));
             placed.push((u64::from(j), row));
+        }
+        if !changes.is_empty() {
+            self.keep_header(at, header, &placed);
         }
         placed.sort_unstable_by_key(|p| p.0);
         self.items[at as usize].children = placed.into_iter().map(|p| p.1).collect();
@@ -1156,8 +1157,8 @@ impl Items {
                     self.build_rows(cx, a, index, index + 1);
                 }
                 self.headers.retain(|h| h.0 != a);
-                if let Some(&(_, h)) = kept.headers.iter().find(|h| h.0 == b) {
-                    self.headers.push((a, h));
+                if let Some(&(_, h, found)) = kept.headers.iter().find(|h| h.0 == b) {
+                    self.headers.push((a, h, found));
                 }
                 self.fill[start..].reverse();
                 self.finish(cx);
@@ -1211,7 +1212,7 @@ impl Items {
 
     fn edit_rows(&mut self, cx: &mut Cx, at: u32, edit: &RowEdit) {
         let Some(old) = self.lazy(at) else { return };
-        self.drop_header(at);
+        let header = self.header_row(at);
         let mut segments = vec![(true, 0, old.len)];
         for &(first, removed, added) in &edit.changes {
             let a = split(&mut segments, first);
@@ -1230,8 +1231,9 @@ impl Items {
         }
         self.prefix(cx, at);
         if !limbo.is_empty() {
-            let lo = placed.iter().map(|p| p.0).min().unwrap_or(0).saturating_sub(NEAR);
-            let hi = placed.iter().map(|p| p.0 + 1).max().unwrap_or(0) + NEAR;
+            let near = |p: &&(u64, u32)| Some(p.1) != header;
+            let lo = placed.iter().filter(near).map(|p| p.0).min().unwrap_or(0).saturating_sub(NEAR);
+            let hi = placed.iter().filter(near).map(|p| p.0 + 1).max().unwrap_or(0) + NEAR;
             let mut budget = MATCHED;
             let mut pos = 0;
             for &(kept, _, len) in &segments {
@@ -1268,6 +1270,7 @@ impl Items {
                 self.walk.push((row, true));
             }
         }
+        self.keep_header(at, header, &placed);
         placed.sort_unstable_by_key(|p| p.0);
         self.items[at as usize].children = placed.into_iter().map(|p| p.1).collect();
         self.items[at as usize].key =
@@ -1287,13 +1290,25 @@ impl Items {
         }
     }
 
+    fn header_row(&self, at: u32) -> Option<u32> {
+        let h = self.header(at)?;
+        self.items[at as usize].children.iter().copied().find(|&r| self.row_index(r) == h)
+    }
+
+    fn keep_header(&mut self, at: u32, row: Option<u32>, placed: &[(u64, u32)]) {
+        self.headers.retain(|h| h.0 != at);
+        if let Some(&(index, _)) = row.and_then(|row| placed.iter().find(|p| p.1 == row)) {
+            self.headers.push((at, Some(index), false));
+        }
+    }
+
     pub fn header(&self, at: u32) -> Option<u64> {
         self.headers.iter().find(|h| h.0 == at).and_then(|h| h.1)
     }
 
     pub fn needs_header(&self, document: &Document, at: u32) -> bool {
         self.lazy(at).is_some()
-            && !self.headers.iter().any(|h| h.0 == at)
+            && !self.headers.iter().any(|h| h.0 == at && h.2)
             && has_sticky(document, &document.nodes[self.items[at as usize].node as usize].children)
     }
 
@@ -1422,7 +1437,7 @@ impl Items {
             changed = true;
         }
         self.headers.retain(|h| h.0 != at);
-        self.headers.push((at, header));
+        self.headers.push((at, header, true));
         if changed || before != self.items[at as usize].children.len() {
             let mut rows = mem::take(&mut self.items[at as usize].children);
             rows.sort_by_key(|&r| self.row_index(r));

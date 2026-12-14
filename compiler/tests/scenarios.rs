@@ -2298,3 +2298,76 @@ VStack {
     assert_eq!(shown_texts(&view), ["many"]);
     assert_ne!(view.drawing().unwrap().look_of(item).unwrap().style, before);
 }
+
+#[test]
+fn an_edit_far_from_the_sticky_header_leaves_it_alone() {
+    let source = r#"title "Headers"
+state chats = []
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id {
+            if c.n % 1500 == 0 {
+                Text("head \(c.n)").frame(height: 30).sticky(true)
+            } else {
+                Text("row \(c.n)").frame(height: 50)
+            }
+        }
+    }
+}
+"#;
+    let (mut view, _, data) = long_view_with(source);
+    data.borrow_mut().insert(9, (0..500).collect());
+    view.set(view.slot("chats").unwrap(), long(9, 500));
+    view.update(START);
+    let scroll = scroll_id(&view);
+    view.scrolled(scroll, 10_000.0, 10_000.0);
+    view.update(START + 1.0);
+    let head = text_id(&view, "head 0");
+    assert!(head.is_some(), "{:?}", shown_texts(&view));
+    let row = text_id(&view, "row 200");
+    assert!(row.is_some());
+    data.borrow_mut().get_mut(&9).unwrap().push(500);
+    view.rows_changed(9, &[(500, 0, 1)]).unwrap();
+    view.update(START + 2.0);
+    assert_eq!(text_id(&view, "head 0"), head, "an append");
+    data.borrow_mut().get_mut(&9).unwrap()[210] = 210;
+    view.rows_changed(9, &[(210, 1, 1)]).unwrap();
+    view.update(START + 3.0);
+    assert_eq!(text_id(&view, "head 0"), head, "a row replaced");
+    assert_eq!(text_id(&view, "row 200"), row);
+    data.borrow_mut().get_mut(&9).unwrap().insert(150, 1500);
+    view.rows_changed(9, &[(150, 0, 1)]).unwrap();
+    view.update(START + 4.0);
+    assert!(text_id(&view, "head 1500").is_some(), "{:?}", shown_texts(&view));
+    assert_eq!(text_id(&view, "head 0"), None);
+}
+
+#[test]
+fn an_edit_far_from_the_sticky_header_of_a_list_in_state_leaves_it_alone() {
+    let (mut view, _) = long_view(
+        r#"title "Headers"
+state chats = map(range(500), i => [id: i, n: i])
+on add() { chats = chats + [[id: 500, n: 500]] }
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id {
+            if c.n % 1500 == 0 {
+                Text("head \(c.n)").frame(height: 30).sticky(true)
+            } else {
+                Text("row \(c.n)").frame(height: 50)
+            }
+        }
+    }
+}
+"#,
+    );
+    view.update(START);
+    let scroll = scroll_id(&view);
+    view.scrolled(scroll, 10_000.0, 10_000.0);
+    view.update(START + 1.0);
+    let head = text_id(&view, "head 0");
+    assert!(head.is_some(), "{:?}", shown_texts(&view));
+    view.send("add", &[]);
+    view.update(START + 2.0);
+    assert_eq!(text_id(&view, "head 0"), head);
+}
