@@ -808,10 +808,12 @@ mod tests {
     use super::*;
     use std::rc::Rc;
 
+    #[cfg(feature = "compiler")]
     fn text(s: &str) -> LoomString {
         LoomString { data: s.as_ptr().cast(), size: s.len() }
     }
 
+    #[cfg(feature = "compiler")]
     fn error() -> String {
         let e = loom_error();
         String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(e.data.cast::<u8>(), e.size) }).into_owned()
