@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use crate::host::Host;
-use crate::vm::{self, COLLECTION_LIMIT, STRING_LIMIT, binary, compare, equal, field, string, to_int};
+use crate::vm::{self, COLLECTION_LIMIT, STRING_LIMIT, binary, compare, equal, field, sort_order, string, to_int};
 use crate::{BinaryOp, Builtin, ColorRef, Value, standard, text};
 
 const REGEX_PATTERN_LIMIT: usize = 128;
@@ -561,7 +561,7 @@ fn sort(args: &[Value], a0: &Value, a1: &Value) -> Value {
     let Some(l) = a0.as_list() else { return Value::Null };
     let mut out = l.to_vec();
     if args.len() <= 1 {
-        out.sort_by(ordered);
+        out.sort_by(sort_order);
         return Value::list(out);
     }
     let name = a1.text();
@@ -586,11 +586,11 @@ fn sort(args: &[Value], a0: &Value, a1: &Value) -> Value {
             });
             return Value::list(out);
         }
-        out.sort_by(|a, b| ordered(&field(a, &name), &field(b, &name)));
+        out.sort_by(|a, b| sort_order(&field(a, &name), &field(b, &name)));
         return Value::list(out);
     }
     let keys: Vec<Value> = l.iter().map(|v| field(v, &name)).collect();
     let mut order: Vec<usize> = (0..l.len()).collect();
-    order.sort_by(|&a, &b| ordered(&keys[a], &keys[b]));
+    order.sort_by(|&a, &b| sort_order(&keys[a], &keys[b]));
     Value::list(order.into_iter().map(|i| l[i].clone()).collect())
 }

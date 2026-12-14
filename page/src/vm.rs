@@ -702,10 +702,7 @@ impl<'a> Walk<'a> {
             EachOp::Sum | EachOp::MinBy | EachOp::MaxBy => std::mem::take(&mut self.acc),
             EachOp::SortBy => {
                 let mut keyed = std::mem::take(&mut self.keyed);
-                keyed.sort_by(|a, b| {
-                    let c = compare(&a.0, &b.0).unwrap_or(0);
-                    if c != 0 { c.cmp(&0) } else { a.1.cmp(&b.1) }
-                });
+                keyed.sort_by(|a, b| sort_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
                 Value::list(keyed.into_iter().map(|(_, i)| self.items[i].clone()).collect())
             }
             EachOp::Any => Value::Bool(false),
@@ -876,6 +873,22 @@ pub fn compare(a: &Value, b: &Value) -> Option<i32> {
             _ => None,
         },
     }
+}
+
+pub fn sort_order(a: &Value, b: &Value) -> std::cmp::Ordering {
+    fn class(v: &Value) -> u8 {
+        match v {
+            Value::String(_) => 1,
+            Value::Int(_) | Value::Bool(_) => 0,
+            Value::Double(d) if !d.is_nan() => 0,
+            _ => 2,
+        }
+    }
+    let (x, y) = (class(a), class(b));
+    if x != y || x == 2 {
+        return x.cmp(&y);
+    }
+    compare(a, b).unwrap_or(0).cmp(&0)
 }
 
 fn integer_double_order(integer: i64, number: f64) -> i32 {
@@ -1086,6 +1099,31 @@ mod tests {
             run_code(vec![Instr::Push(Value::Int(2)), Instr::Push(Value::Int(3)), Instr::Binary(BinaryOp::Add)]);
         assert_eq!(value, Value::Int(5));
         assert_eq!(work, 1);
+    }
+
+    #[test]
+    fn values_of_every_kind_sort_in_a_total_order() {
+        let values = [
+            Value::String("10".into()),
+            Value::String("9".into()),
+            Value::String("a".into()),
+            Value::Double(9.5),
+            Value::Double(f64::NAN),
+            Value::Int(9),
+            Value::Int(10),
+            Value::Bool(true),
+            Value::Null,
+        ];
+        for a in &values {
+            for b in &values {
+                assert_eq!(sort_order(a, b), sort_order(b, a).reverse());
+                for c in &values {
+                    if sort_order(a, b).is_le() && sort_order(b, c).is_le() {
+                        assert!(sort_order(a, c).is_le(), "{a:?} {b:?} {c:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

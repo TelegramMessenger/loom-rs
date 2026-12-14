@@ -1248,10 +1248,7 @@ impl Iteration {
             EachOp::Sum | EachOp::MinBy | EachOp::MaxBy => mem::take(&mut self.acc),
             EachOp::SortBy => {
                 let mut keyed = mem::take(&mut self.keyed);
-                keyed.sort_by(|a, b| {
-                    let c = vm::compare(&a.0, &b.0).unwrap_or(0);
-                    if c != 0 { c.cmp(&0) } else { a.1.cmp(&b.1) }
-                });
+                keyed.sort_by(|a, b| vm::sort_order(&a.0, &b.0).then(a.1.cmp(&b.1)));
                 Value::list(keyed.into_iter().map(|(_, i)| self.items[i].clone()).collect())
             }
             EachOp::Any => Value::Bool(false),
