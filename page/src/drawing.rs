@@ -7,7 +7,7 @@ use crate::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
 use crate::layout::{Layout, whole};
 use crate::look::{Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
 use crate::path::{self, Shape};
-use crate::{Document, NodeKind, PropKey, PropValue, Record, Value};
+use crate::{Document, NodeKind, Prop, PropKey, PropValue, Record, Value};
 
 pub const CHANGE_ADDED: u32 = 1;
 pub const CHANGE_FRAME: u32 = 2;
@@ -466,6 +466,8 @@ pub struct Drawing {
     swaps: Vec<(u32, Rc<Look>)>,
     ghosts: Vec<(u32, u64, u32, u64)>,
     described: u64,
+    climb: Vec<(u32, u32, bool)>,
+    hashes: Vec<u64>,
 }
 
 static LAYOUTS: AtomicU64 = AtomicU64::new(0);
@@ -485,32 +487,51 @@ fn is_visual(kind: NodeKind) -> bool {
     !kind.is_transparent() && kind != NodeKind::Spacer
 }
 
+const OWN: u16 = 1 << 15;
+
 struct Props<'a> {
-    values: [Option<&'a Value>; KEYS],
+    places: [u16; KEYS],
+    props: &'a [Prop],
+    own: &'a [Value],
 }
 
 impl<'a> Props<'a> {
     fn of(document: &'a Document, items: &'a Items, item: u32) -> Props<'a> {
-        let mut values = [None; KEYS];
+        let mut places = [0; KEYS];
         let mut k = 0;
         let own = items.values(item);
-        for p in &document.nodes[items.node(item) as usize].props {
+        let props = &document.nodes[items.node(item) as usize].props[..];
+        for (at, p) in props.iter().enumerate().take(usize::from(OWN) - 1) {
             match &p.value {
-                PropValue::Constant(c) => values[p.key as usize] = Some(c),
+                PropValue::Constant(_) => places[p.key as usize] = at as u16 + 1,
                 PropValue::Expr(_) | PropValue::Binding(_) => {
-                    if let Some(v) = own.get(k) {
-                        values[p.key as usize] = Some(v);
+                    if k < own.len() {
+                        places[p.key as usize] = OWN | (k as u16 + 1);
                     }
                     k += 1;
                 }
                 _ => {}
             }
         }
-        Props { values }
+        Props { places, props, own }
+    }
+
+    fn raw(&self, key: PropKey) -> Option<&'a Value> {
+        let place = self.places[key as usize];
+        if place == 0 {
+            None
+        } else if place & OWN != 0 {
+            self.own.get(usize::from(place & !OWN) - 1)
+        } else {
+            match &self.props.get(usize::from(place) - 1)?.value {
+                PropValue::Constant(c) => Some(c),
+                _ => None,
+            }
+        }
     }
 
     fn get(&self, key: PropKey) -> Option<&'a Value> {
-        self.values[key as usize].filter(|v| !v.is_null())
+        self.raw(key).filter(|v| !v.is_null())
     }
 
     fn number(&self, key: PropKey) -> Option<f64> {
@@ -615,7 +636,7 @@ fn matrix_of(value: &Value) -> Option<[f64; 16]> {
 }
 
 struct Describer<'a> {
-    props: Props<'a>,
+    props: &'a Props<'a>,
     theme: &'a Theme,
     scale: f64,
     context: &'a Context,
@@ -810,7 +831,6 @@ impl Describer<'_> {
     fn runs(&self, base: Font) -> Vec<Run> {
         let p = &self.props;
         let color = self.foreground().unwrap_or_else(|| self.token("text"));
-        let link = self.theme.token("link").or_else(|| self.theme.token("accent")).unwrap_or(0);
         let mut flags = 0;
         if p.truthy(PropKey::Underline) {
             flags |= RUN_UNDERLINE;
@@ -828,7 +848,10 @@ impl Describer<'_> {
             link: empty(),
         };
         match p.get(PropKey::Spans).and_then(Value::as_list) {
-            Some(spans) => spans.iter().filter_map(Value::as_record).map(|r| self.span(r, &plain, link)).collect(),
+            Some(spans) => {
+                let link = self.theme.token("link").or_else(|| self.theme.token("accent")).unwrap_or(0);
+                spans.iter().filter_map(Value::as_record).map(|r| self.span(r, &plain, link)).collect()
+            }
             None => vec![plain(p.string(PropKey::Text))],
         }
     }
@@ -1418,32 +1441,39 @@ impl Drawing {
                 let props = Props::of(document, items, i);
                 let animated = Animated::of(&props);
                 let mut font = FontSpec::default();
+                let mut inherits = true;
                 debug_assert!(FONT_KEYS.is_sorted_by_key(|&k| k as usize));
                 for key in FONT_KEYS {
-                    if let Some(v) = props.values[key as usize] {
+                    if let Some(v) = props.raw(key) {
                         font.take(key, v);
+                        inherits = false;
                     }
                 }
                 let node = &document.nodes[items.node(i) as usize];
                 let kind = node.kind;
                 let state = self.state_of(i, items.id(i));
                 let tap = kind == NodeKind::Button || node.prop(PropKey::OnTap).is_some();
-                let made = Context {
-                    font: font.merged(&inherited.0.font),
-                    foreground: props.get(PropKey::Foreground).cloned().or_else(|| inherited.0.foreground.clone()),
-                    disabled: inherited.0.disabled || props.truthy(PropKey::Disabled),
-                    state: if tap { state } else { inherited.0.state },
-                };
-                let kept = &self.slots[i as usize].context;
-                let context = if made == *inherited.0 {
+                inherits &= !tap && props.get(PropKey::Foreground).is_none() && !props.truthy(PropKey::Disabled);
+                let context = if inherits {
                     inherited
-                } else if made == *kept.0 {
-                    kept.clone()
                 } else {
-                    Shared(Rc::new(made))
+                    let made = Context {
+                        font: font.merged(&inherited.0.font),
+                        foreground: props.get(PropKey::Foreground).cloned().or_else(|| inherited.0.foreground.clone()),
+                        disabled: inherited.0.disabled || props.truthy(PropKey::Disabled),
+                        state: if tap { state } else { inherited.0.state },
+                    };
+                    let kept = &self.slots[i as usize].context;
+                    if made == *inherited.0 {
+                        inherited
+                    } else if made == *kept.0 {
+                        kept.clone()
+                    } else {
+                        Shared(Rc::new(made))
+                    }
                 };
                 let hidden = props.truthy(PropKey::Hidden);
-                let look = Describer { props, theme, scale: self.scale, context: &context.0, state }
+                let look = Describer { props: &props, theme, scale: self.scale, context: &context.0, state }
                     .look(kind, parent == NO_ITEM);
                 (context, look, hidden, animated)
             };
@@ -1624,7 +1654,8 @@ impl Drawing {
             style
         } else {
             let props = Props::of(document, items, item);
-            Describer { props, theme, scale: self.scale, context: &slot.context.0, state }.style(node.kind, look.kind)
+            Describer { props: &props, theme, scale: self.scale, context: &slot.context.0, state }
+                .style(node.kind, look.kind)
         };
         let old = look.style.as_deref();
         if old.map_or(style != Style::default(), |o| *o != style) {
@@ -1646,7 +1677,8 @@ impl Drawing {
         self.order.clear();
         let stamp = self.stamp;
         let root = items.root();
-        let mut walk: Vec<(u32, u32, bool)> = Vec::new();
+        let mut walk = mem::take(&mut self.climb);
+        walk.clear();
         if root != NO_ITEM {
             walk.push((root, NO_ITEM, false));
         }
@@ -1671,6 +1703,7 @@ impl Drawing {
             }
             walk.extend(items.children(item).iter().rev().map(|&c| (c, inner, false)));
         }
+        self.climb = walk;
         self.fresh.clear();
         let quiet = parting.still || self.moving == 0 && !parting.moves;
         if !quiet {
@@ -1742,13 +1775,15 @@ impl Drawing {
         if !self.leaving.is_empty() {
             self.splice(stamp);
         }
-        let mut kids = vec![0u64; self.order.len()];
+        let mut kids = mem::take(&mut self.hashes);
+        kids.clear();
+        kids.resize(self.order.len(), 0);
         for e in &self.order {
             if e.parent != NO_ITEM {
                 kids[e.parent as usize] = mix(kids[e.parent as usize], e.id);
             }
         }
-        for (e, hash) in self.order.iter().zip(kids) {
+        for (e, &hash) in self.order.iter().zip(&kids) {
             let slot = &mut self.slots[e.item as usize];
             slot.replaced = false;
             if slot.shown != Some(e.id) {
@@ -1761,6 +1796,7 @@ impl Drawing {
             }
             slot.kids = hash;
         }
+        self.hashes = kids;
         self.touched.sort_unstable();
         self.touched.dedup();
     }

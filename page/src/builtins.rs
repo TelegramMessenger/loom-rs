@@ -224,9 +224,17 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
         Upper | Lower => {
             let t = a0.as_text();
             if t.is_ascii() && t.len() <= STRING_LIMIT {
+                let stays = |b: u8| if f == Upper { !b.is_ascii_lowercase() } else { !b.is_ascii_uppercase() };
+                if matches!(a0, Value::String(_)) && t.bytes().all(stays) {
+                    return a0.clone();
+                }
                 text::scratch(|out| {
-                    let case = if f == Upper { u8::to_ascii_uppercase } else { u8::to_ascii_lowercase };
-                    out.extend(t.bytes().map(|b| case(&b) as char));
+                    out.push_str(&t);
+                    if f == Upper {
+                        out.make_ascii_uppercase();
+                    } else {
+                        out.make_ascii_lowercase();
+                    }
                     Value::string(out)
                 })
             } else if f == Upper {
@@ -257,10 +265,10 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
         Contains => Value::Bool(match a0 {
             Value::List(l) => l.iter().any(|v| equal(v, a1)),
             Value::String(s) => {
-                let part = a1.text();
-                part.is_empty() || s.contains(part.as_str())
+                let part = a1.as_text();
+                part.is_empty() || s.contains(&*part)
             }
-            Value::Record(r) => r.get(&a1.text()).is_some(),
+            Value::Record(r) => r.get(&a1.as_text()).is_some(),
             _ => false,
         }),
         Join => {

@@ -1,4 +1,3 @@
-use std::collections::BinaryHeap;
 use std::mem;
 use std::rc::Rc;
 
@@ -772,7 +771,7 @@ pub struct Layout {
     flex: Vec<usize>,
     order: Vec<usize>,
     dirty: Vec<(u32, u32)>,
-    queue: BinaryHeap<(u32, u32)>,
+    levels: Vec<Vec<u32>>,
     saved: Vec<Saved>,
     moved: Vec<u32>,
     framed: Vec<u32>,
@@ -823,7 +822,7 @@ impl Default for Layout {
             flex: Vec::new(),
             order: Vec::new(),
             dirty: Vec::new(),
-            queue: BinaryHeap::new(),
+            levels: Vec::new(),
             saved: Vec::new(),
             moved: Vec::new(),
             framed: Vec::new(),
@@ -1314,25 +1313,34 @@ impl Layout {
         for &(_, e) in &dirty {
             self.clear(e);
         }
-        let mut queue = mem::take(&mut self.queue);
-        queue.clear();
-        queue.extend(dirty.drain(..));
-        while let Some((depth, x)) = queue.pop() {
-            if self.nodes[x as usize].checked == self.stamp {
-                continue;
+        let mut levels = mem::take(&mut self.levels);
+        for (depth, e) in dirty.drain(..) {
+            if levels.len() <= depth as usize {
+                levels.resize_with(depth as usize + 1, Vec::new);
             }
-            self.nodes[x as usize].checked = self.stamp;
-            let parent = self.nodes[x as usize].parent;
-            if parent == NONE || self.unchanged(env, x) {
-                continue;
-            }
-            if self.nodes[parent as usize].marked != self.stamp {
-                self.nodes[parent as usize].marked = self.stamp;
-                self.clear(parent);
-            }
-            queue.push((depth - 1, parent));
+            levels[depth as usize].push(e);
         }
-        self.queue = queue;
+        for depth in (0..levels.len()).rev() {
+            let mut level = mem::take(&mut levels[depth]);
+            level.sort_unstable_by(|a, b| b.cmp(a));
+            for x in level.drain(..) {
+                if self.nodes[x as usize].checked == self.stamp {
+                    continue;
+                }
+                self.nodes[x as usize].checked = self.stamp;
+                let parent = self.nodes[x as usize].parent;
+                if parent == NONE || depth == 0 || self.unchanged(env, x) {
+                    continue;
+                }
+                if self.nodes[parent as usize].marked != self.stamp {
+                    self.nodes[parent as usize].marked = self.stamp;
+                    self.clear(parent);
+                }
+                levels[depth - 1].push(parent);
+            }
+            levels[depth] = level;
+        }
+        self.levels = levels;
         self.dirty = dirty;
     }
 
