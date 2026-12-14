@@ -734,3 +734,28 @@ VStack { Rect().frame(width: 100, height: 50).background("red").hoverColor("text
     assert_eq!(page.get("on"), Value::Bool(false));
     assert_eq!(page.look("a").flags & IS_HOVERED, 0);
 }
+
+#[test]
+fn only_the_up_of_the_pointer_and_button_that_pressed_ends_a_press() {
+    let mut page = Page::open(
+        r#"state n = 0
+VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 } }"#,
+    );
+    let at = page.center("a");
+    page.send(DOWN, LEFT, at);
+    page.send(UP, RIGHT, at);
+    assert_eq!(page.int("n"), 0, "the right button's up");
+    page.send(UP, LEFT, at);
+    assert_eq!(page.int("n"), 1);
+    let touch = |page: &mut Page, action, id| {
+        page.now += 0.01;
+        let p = Pointer { action, kind: TOUCH, id, x: at.0, y: at.1, time: page.now, ..Pointer::default() };
+        page.view.pointer(&p);
+        page.update();
+    };
+    touch(&mut page, DOWN, 1);
+    touch(&mut page, UP, 2);
+    assert_eq!(page.int("n"), 1, "another finger's up");
+    touch(&mut page, UP, 1);
+    assert_eq!(page.int("n"), 2);
+}

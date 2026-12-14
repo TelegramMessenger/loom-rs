@@ -789,7 +789,7 @@ impl Pointing {
     }
 
     fn up(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
-        let Some(press) = self.press.take() else { return };
+        let Some(press) = self.press.take_if(|press| press.pointer == p.id && p.button == LEFT) else { return };
         self.set_pressed(None);
         if let Some((t, x, y)) = press.press
             && live(scene, t)
