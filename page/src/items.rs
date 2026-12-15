@@ -409,7 +409,6 @@ pub struct Items {
     prepared: u64,
 }
 
-#[derive(Default)]
 struct Owned {
     at: u32,
     id: u64,
@@ -1134,7 +1133,7 @@ impl Items {
     fn restate(&mut self, cx: &mut Cx, at: u32, rows: Rc<Vec<Value>>) {
         let (Some(o), Some(list)) = (self.owned.iter().position(|o| o.at == at), self.lazy(at)) else { return };
         let keys = self.keys(cx, at, &rows);
-        let old = mem::take(&mut self.owned[o]);
+        let old = self.owned.swap_remove(o);
         let mut to = vec![NONE; old.keys.len()];
         {
             let mut head: Map<&Value, u32> = hash::map(keys.len());
@@ -1195,7 +1194,7 @@ impl Items {
         placed.sort_unstable_by_key(|p| p.0);
         self.items[at as usize].children = placed.into_iter().map(|p| p.1).collect();
         let len = rows.len() as u64;
-        self.owned[o] = Owned { at, id: old.id, rows, keys };
+        self.owned.push(Owned { at, id: old.id, rows, keys });
         let edited = !changes.is_empty();
         if edited {
             self.items[at as usize].key = Value::LongList(Rc::new(LongList { len, version: list.version + 1, ..list }));

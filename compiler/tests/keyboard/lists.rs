@@ -1,3 +1,4 @@
+use loom_page::drawing::Content;
 use loom_page::keys::Taken;
 use loom_page::pointer::{DOWN, Pointer, UP};
 use loom_page::view::{To, WHOLE};
@@ -592,5 +593,28 @@ VStack {
     page.give_rows("rows", (0..500).collect());
     for to in 0..120 {
         scroll(&mut page, 700.0 + 10.0 * to as f64);
+    }
+}
+
+#[test]
+fn a_list_outlives_the_lists_in_its_rows() {
+    let source = "state rows = [1]\nstate n = 1\nScrollView { List { for r in rows key r { for k in range(n) key k { Text(\"\\(r) \\(k)\") } } } }";
+    let mut page = Page::open(source, (400.0, 600.0));
+    let set = |page: &mut Page, name: &str, value: Value| {
+        let slot = page.view.slot(name).unwrap();
+        page.view.set(slot, value);
+        page.update();
+    };
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    for _ in 0..300 {
+        let mut rows: Vec<i64> = (0..random.below(30) as i64).collect();
+        let from = random.below(8).min(rows.len());
+        rows.rotate_left(from);
+        set(&mut page, "rows", Value::list(rows.iter().copied().map(Value::Int).collect()));
+        let n = random.below(4);
+        set(&mut page, "n", Value::Int(n as i64));
+        let drawing = page.view.drawing().unwrap();
+        let texts = drawing.entries().iter().filter(|e| matches!(drawing.look(e).content, Content::Text(_))).count();
+        assert_eq!(texts == 0, rows.is_empty() || n == 0, "{rows:?} {n}");
     }
 }
