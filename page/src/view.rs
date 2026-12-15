@@ -332,6 +332,31 @@ impl State<'_> {
     }
 }
 
+fn scroll_request(to: bool, args: &[Value]) -> Option<(Rc<str>, Aim, bool)> {
+    let id = args.first().and_then(Value::as_str)?;
+    let mut animated = args.get(2);
+    let aim = if to {
+        let row = match args.get(1) {
+            Some(Value::Int(row)) => Some((*row).max(0) as u64),
+            Some(Value::Double(row)) if row.is_finite() => Some(row.max(0.0) as u64),
+            _ => None,
+        };
+        match row {
+            Some(row) => {
+                let edge = args.get(2).and_then(Value::as_str);
+                if edge.is_some() {
+                    animated = args.get(3);
+                }
+                Aim::Row(row, edge.unwrap_or("").into())
+            }
+            None => Aim::Edge(args.get(1).and_then(Value::as_str).unwrap_or("").into()),
+        }
+    } else {
+        Aim::Offset(args.get(1).and_then(Value::as_finite_double)?)
+    };
+    Some((id.into(), aim, animated.is_none_or(Value::is_truthy)))
+}
+
 impl View {
     pub fn new(logic: Arc<Logic>, document: Document) -> View {
         View::with_host(logic, document, Box::new(NoHost))
@@ -513,6 +538,7 @@ impl View {
     fn owes_update(&self) -> bool {
         !self.changed.is_empty()
             || !self.edits.is_empty()
+            || !self.requests.is_empty()
             || self.relabel
             || !self.sized.is_empty()
             || self.retheme
@@ -1032,52 +1058,7 @@ impl View {
         }
     }
 
-    fn take_requests(&mut self) {
-        let [to, offset] = self.logic.scroll;
-        if to == NONE && offset == NONE {
-            return;
-        }
-        let mut i = 0;
-        while i < self.events.len() {
-            let wanted =
-                matches!(&self.events[i], Event::Call { function, .. } if *function == to || *function == offset);
-            if !wanted {
-                i += 1;
-                continue;
-            }
-            let Some(Event::Call { function, args }) = self.events.remove(i) else { continue };
-            let Some(id) = args.first().and_then(Value::as_str) else { continue };
-            let mut animated = args.get(2);
-            let aim = if function == to {
-                match args.get(1) {
-                    Some(Value::Int(row)) => {
-                        let edge = args.get(2).and_then(Value::as_str);
-                        if edge.is_some() {
-                            animated = args.get(3);
-                        }
-                        Aim::Row((*row).max(0) as u64, edge.unwrap_or("").into())
-                    }
-                    Some(Value::Double(row)) if row.is_finite() => {
-                        let edge = args.get(2).and_then(Value::as_str);
-                        if edge.is_some() {
-                            animated = args.get(3);
-                        }
-                        Aim::Row(row.max(0.0) as u64, edge.unwrap_or("").into())
-                    }
-                    other => Aim::Edge(other.and_then(Value::as_str).unwrap_or("").into()),
-                }
-            } else {
-                match args.get(1).and_then(Value::as_finite_double) {
-                    Some(o) => Aim::Offset(o),
-                    None => continue,
-                }
-            };
-            self.requests.push((id.into(), aim, animated.is_none_or(Value::is_truthy)));
-        }
-    }
-
     fn aim(&mut self) {
-        self.take_requests();
         let View { drawing, document, items, machine, requests, logic, slots, work, .. } = self;
         let Some(drawing) = drawing else { return };
         let (drawing, _, layout) = &mut **drawing;
@@ -1493,6 +1474,8 @@ impl View {
             fresh,
             awaits,
             cancelled,
+            drawing,
+            requests,
             ..
         } = self;
         let handlers = &logic.handlers;
@@ -1656,6 +1639,8 @@ impl View {
                             let w = awaits.take_waiting(id);
                             awaits.release(w.and_then(|w| w.key));
                         }
+                    } else if drawing.is_some() && logic.scroll.contains(&function) {
+                        requests.extend(scroll_request(function == logic.scroll[0], &values));
                     } else {
                         events.push_back(Event::Call { function, args: values });
                     }

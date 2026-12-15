@@ -1348,3 +1348,38 @@ fn forgets(source: &str) {
         loom_view_free(view);
     }
 }
+
+const JUMP: &str = r#"
+import scroll
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(20) { Rect().frame(width: 40, height: 60) }
+    }
+}.id("page")
+on down() { scroll.toOffset("page", 300, false) }
+"#;
+
+#[test]
+fn a_handler_that_only_scrolls_wakes_the_app_and_scrolls() {
+    let page = compiled(JUMP);
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_resize(view, 200.0, 200.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        while !loom_view_next_event(view).is_null() {}
+        woken.set(0);
+        assert_eq!(loom_view_send(view, 1.0, text("down"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(woken.get(), 1);
+        while !loom_view_next_event(view).is_null() {}
+        update(view, 1.1);
+        let event = loom_view_next_event(view);
+        assert!(!event.is_null());
+        assert_eq!((*event).kind, LOOM_EVENT_SCROLL);
+        assert_eq!((*event).to, 300.0);
+        loom_view_free(view);
+    }
+}
