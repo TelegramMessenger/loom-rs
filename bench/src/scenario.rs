@@ -13,9 +13,10 @@ use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, compile};
 use loom_page::drawing::{Content, Kind, Look, Text};
 use loom_page::host::{Format, Host};
+use loom_page::keys::Key;
 use loom_page::layout::TextSize;
 use loom_page::look::{Font, NamedFont, Theme};
-use loom_page::view::{Logic, View, Work};
+use loom_page::view::{Event, Logic, View, Work};
 use loom_page::{LongList, Record, Value, file, json};
 
 const START: f64 = 1_750_000_000.0;
@@ -313,6 +314,18 @@ impl Run {
                 let scroll = drawing.entries().iter().find(|e| drawing.look(e).kind == Kind::Scroll);
                 let id = scroll.ok_or("nothing to scroll")?.id;
                 self.view.scrolled(id, self.scrolled, self.scrolled);
+            }
+            "key" => {
+                self.view.key(&Key { name: &step.name, modifiers: 0, field: 0, down: true, repeats: false })?;
+                while self.view.needs_update() {
+                    self.view.update(self.now);
+                    while let Some(event) = self.view.next_event() {
+                        if let Event::Scroll { id, to, .. } = event {
+                            self.view.scrolled(id, to, to);
+                        }
+                    }
+                }
+                return Ok(());
             }
             "deliver" => {
                 let found = self.sources.borrow().iter().rev().find(|s| s.0 == step.name).map(|s| s.1);

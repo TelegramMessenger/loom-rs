@@ -439,7 +439,7 @@ impl Random {
     }
 }
 
-fn says_about(random: &mut Random, n: usize) -> String {
+pub fn says_about(random: &mut Random, n: usize) -> String {
     let s = random.below(4);
     match random.below(22) {
         0 => format!(r#".accessibility("Says \(s{s})")"#),
@@ -470,7 +470,7 @@ fn says_about(random: &mut Random, n: usize) -> String {
     }
 }
 
-fn items(random: &mut Random, depth: usize, out: &mut String) {
+pub fn items(random: &mut Random, depth: usize, out: &mut String) {
     for _ in 0..1 + random.below(3) {
         let n = out.len();
         let s = random.below(4);

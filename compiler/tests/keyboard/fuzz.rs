@@ -1,0 +1,491 @@
+use std::collections::BTreeSet;
+
+use loom_page::NodeKind;
+use loom_page::drawing::{Content, Entry, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES};
+use loom_page::items::NO_ITEM;
+use loom_page::keys::Taken;
+use loom_page::pointer::{CANCEL, DOWN, LEAVE, MOVE, PHASE_BEGAN, PHASE_CHANGED, Pointer, RIGHT, TOUCH, UP, WHEEL};
+use loom_page::view::{Act, Spot, To, WHOLE};
+
+use crate::page::Page;
+use crate::spoken::{Random, items, random_change, says_about, setting};
+
+const SIZE: (f64, f64) = (400.0, 600.0);
+const KEYS: [&str; 18] = [
+    "tab",
+    "tab",
+    "shift+tab",
+    "down",
+    "down",
+    "up",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageDown",
+    "pageUp",
+    "space",
+    "return",
+    "menu",
+    "escape",
+    "cmd+k",
+    "delete",
+];
+
+fn section(random: &mut Random, out: &mut String) {
+    let n = out.len();
+    let (open, close) = match random.below(10) {
+        0 => ("ScrollView { List { for r in rows key r { HStack {".into(), "} } } }.frame(height: 200)"),
+        1 => (
+            "ScrollView { List { for r in rows key r { if r % 5 == 0 { Text(\"head\").sticky() }\nVStack {".into(),
+            "} } } }.frame(height: 200)",
+        ),
+        2 => (
+            "ScrollView { LazyGrid(columns: 3, spacing: 2) { for r in rows key r { VStack {".into(),
+            "}.onTap { log.append(\"tap cell \\(r)\") } } } }.frame(height: 200)",
+        ),
+        3 => (
+            "ScrollView(.horizontal) { List(.horizontal) { for r in rows key r { VStack {".into(),
+            "}.onTap { log.append(\"tap across \\(r)\") } } } }.frame(width: 200, height: 100)",
+        ),
+        4 => ("Pager(selection: $s1) { Button(\"page\") {}".into(), "}.frame(width: 300, height: 150)"),
+        5 => ("ViewThatFits { HStack {".into(), "}\nText(\"short\").onTap { log.append(\"tap short\") } }"),
+        6 => (format!("if s{} != 1 {{ VStack {{", random.below(4)), "}.animation(.spring) }"),
+        7 => (
+            format!("Button(\"go\") {{ ui.focus(\"place{}\") }}.id(\"place{}\")\nVStack {{", random.below(6), n % 6),
+            "}.onFocus { log.append(\"focused \\(focused)\") }",
+        ),
+        _ => ("VStack {".into(), "}"),
+    };
+    out.push_str(&open);
+    out.push('\n');
+    items(random, 2, out);
+    out.push_str(close);
+    if !close.ends_with(") }") && !close.ends_with("\\(focused)\") }") {
+        out.push_str(&says_about(random, n));
+    }
+    out.push('\n');
+}
+
+fn wide_page(random: &mut Random) -> String {
+    let mut body = String::new();
+    for _ in 0..1 + random.below(3) {
+        section(random, &mut body);
+    }
+    let metas = ["", "meta structuralAnimation = 0.2\n", "meta takesTab = true\n"];
+    let handlers = [
+        "",
+        "on key(name, modifiers) { if s0 != 1 { ui.pass() } else { log.append(\"key \" + name) } }\n",
+        "on key(name) { if name == \"k\" { withAnimation(0.3) { s0 = (s0 + 1) % 3 } } else { ui.pass() } }\non keyUp(name) { log.append(\"up \" + name) }\non fieldKey(name, id, send, modifiers) { log.append(\"field \" + name); if s1 != 1 { ui.pass() } }\n",
+    ];
+    let (open, close) = [("ScrollView { VStack {", "} }"), ("VStack {", "}")][random.below(2)];
+    let source = format!(
+        "import ui\n{}state log = []\nstate name = \"\"\nstate on = false\nstate level = 0.5\nstate titles = [\"x\", \"y\"]\nstate rows = [1, 2, 3]\nstate s0 = 0\nstate s1 = 0\nstate s2 = 0\nstate s3 = 0\n{open}\n{body}{close}\n{}",
+        metas[random.below(3)],
+        handlers[random.below(3)],
+    );
+    println!("PAGE\n{source}");
+    source
+}
+
+fn ends(page: &Page, item: u32) -> (f64, f64) {
+    let extent = page.view.layout().unwrap().extent(item).unwrap();
+    (extent.min, extent.max.max(extent.min))
+}
+
+fn keep_inside(page: &mut Page) {
+    for _ in 0..8 {
+        let drawing = page.view.drawing().unwrap();
+        let scrolls = drawing.entries().iter().filter(|e| !drawing.leaving(e) && drawing.look(e).kind == Kind::Scroll);
+        let beyond = scrolls.copied().find_map(|e| {
+            let layout = page.view.layout().unwrap();
+            let (at, rest) = (layout.position(e.item)?, layout.target(e.item)?);
+            let (from, most) = ends(page, e.item);
+            let to = rest.clamp(from, most);
+            ((to - at).abs() > 0.5 || (to - rest).abs() > 0.5).then_some((e.id, to))
+        });
+        let Some((id, to)) = beyond else { return };
+        page.view.scrolled(id, to, to);
+        page.update();
+    }
+}
+
+struct Fuzzed {
+    page: Page,
+    quiet: Option<Page>,
+}
+
+impl Fuzzed {
+    fn both<T: PartialEq + std::fmt::Debug>(&mut self, mut does: impl FnMut(&mut Page) -> T) -> T {
+        let out = does(&mut self.page);
+        if let Some(quiet) = &mut self.quiet {
+            assert_eq!(does(quiet), out, "without a screen reader");
+        }
+        out
+    }
+
+    fn step(&mut self, random: &mut Random) {
+        match random.below(16) {
+            0..=4 => {
+                let key = KEYS[random.below(KEYS.len())];
+                let (down, repeats) = (random.below(8) != 0, random.below(6) == 0);
+                println!("KEY {key} down {down} repeats {repeats}");
+                self.both(|page| {
+                    let taken = page.send(key, page.keyboard, down, repeats);
+                    if matches!(taken, Taken::LeavesForward | Taken::LeavesBack) {
+                        page.keyboard = 0;
+                    }
+                    taken
+                });
+            }
+            5 | 6 => {
+                let (x, y) = (random.below(400) as f64, random.below(600) as f64);
+                let button = if random.below(5) == 0 { RIGHT } else { 0 };
+                let kind = if random.below(5) == 0 { TOUCH } else { 0 };
+                let last = if random.below(6) == 0 { CANCEL } else { UP };
+                println!("CLICK {x} {y} button {button} kind {kind} last {last}");
+                self.both(|page| {
+                    let time = page.now;
+                    let p = Pointer { kind, button, clicks: 1, x, y, time, ..Pointer::default() };
+                    let flags = page.view.pointer(&Pointer { action: DOWN, ..p }).flags;
+                    (flags, page.view.pointer(&Pointer { action: last, ..p }).flags)
+                });
+            }
+            7 => {
+                let (x, y) = (random.below(400) as f64, random.below(600) as f64);
+                let action = [MOVE, DOWN, UP, LEAVE][random.below(4)];
+                println!("POINTER {action} {x} {y}");
+                self.both(|page| {
+                    page.view.pointer(&Pointer { action, clicks: 1, x, y, time: page.now, ..Pointer::default() }).flags
+                });
+            }
+            8 | 9 => {
+                let (x, y) = (random.below(400) as f64, random.below(600) as f64);
+                let by = random.below(600) as f64 - 300.0;
+                let phase = [PHASE_BEGAN, PHASE_CHANGED][random.below(2)];
+                println!("WHEEL {x} {y} by {by}");
+                self.both(|page| {
+                    let time = page.now;
+                    let p = Pointer { action: WHEEL, x, y, dy: by, phase, time, ..Pointer::default() };
+                    page.view.pointer(&p).flags
+                });
+            }
+            10 | 11 => {
+                let (at, to) = (random.below(8), random.below(1500) as f64);
+                println!("SCROLL {at} {to}");
+                self.both(|page| {
+                    let drawing = page.view.drawing().unwrap();
+                    let is_there = |e: &&Entry| !drawing.leaving(e) && drawing.look(e).kind == Kind::Scroll;
+                    let scrolls = drawing.entries().iter().filter(is_there);
+                    let Some(scroll) = scrolls.copied().nth(at) else { return };
+                    let (from, most) = ends(page, scroll.item);
+                    let mut to = to.clamp(from, most);
+                    let drawing = page.view.drawing().unwrap();
+                    if matches!(&drawing.look(&scroll).content, Content::Scroll(s) if s.flags & SCROLL_PAGES != 0) {
+                        let width = page.view.layout().unwrap().frame(scroll.item).width.max(1.0);
+                        to = (to / width).round() * width;
+                    }
+                    page.view.scrolled(scroll.id, to, to);
+                });
+            }
+            12 => {
+                let (at, part) = (random.below(40), [WHOLE, WHOLE, 1][random.below(3)]);
+                println!("FOCUS {at} {part}");
+                self.both(|page| {
+                    let entry = page.view.drawing().unwrap().entries().get(at).copied();
+                    let to = entry.map_or(To::Nothing, |e| To::Item(e.id, part));
+                    let took = page.view.focus(to);
+                    if took != 0 || to == To::Nothing {
+                        page.keyboard = page.takes_keyboard(took);
+                    }
+                    took
+                });
+            }
+            13 if self.quiet.is_none() => {
+                let all = self.page.view.spoken().unwrap().entries();
+                if all.is_empty() {
+                    return;
+                }
+                let said = &all[random.below(all.len())];
+                let act = [Act::Press, Act::Menu, Act::Show, Act::Other(random.below(3) as u32)][random.below(4)];
+                println!("ACT {act:?} {said:?}");
+                let (id, part) = (said.id, said.part);
+                self.page.view.act(id, part, act);
+            }
+            13 => {
+                let size = (200.0 + random.below(300) as f64, 300.0 + random.below(400) as f64);
+                println!("SIZE {size:?}");
+                self.both(|page| page.view.resize(size.0, size.1, 1.0));
+            }
+            _ => {
+                let (name, value) = random_change(random);
+                println!("SET {name} {value:?}");
+                self.both(|page| {
+                    let slot = page.view.slot(name).unwrap();
+                    page.view.set(slot, value.clone());
+                });
+            }
+        }
+    }
+
+    fn settle(&mut self, by: f64) {
+        self.both(|page| {
+            page.now += by;
+            page.update();
+            keep_inside(page);
+            let state = format!("{:?}", page.view.slots());
+            (page.took(), page.keyboard, page.view.focused(), state)
+        });
+        check(&self.page);
+    }
+}
+
+fn check(page: &Page) {
+    let drawing = page.view.drawing().unwrap();
+    assert!(drawing.entries().iter().all(|e| drawing.look_of(e.item).is_some()), "an item has no look");
+    let stops = page.view.stops();
+    let Some(at) = page.view.focused() else {
+        assert_eq!(page.keyboard, 0, "a field has the keyboard, and nothing has focus");
+        return;
+    };
+    let drawing = page.view.drawing().unwrap();
+    assert!(drawing.entries().iter().any(|e| e.id == at.id && !drawing.leaving(e)), "{at:?} is gone");
+    let off = drawing.look_of(at.item).is_some_and(|l| l.flags & IS_DISABLED != 0);
+    assert!(off || stops.contains(&at), "{at:?} isn't a stop");
+    assert!(page.keyboard == 0 || page.keyboard == at.id, "{} has the keyboard, and {at:?} focus", page.keyboard);
+    page.focus();
+}
+
+fn around(page: &mut Page) {
+    let mut ways = Vec::new();
+    let mut walks_rows = false;
+    for (name, end, start) in [("tab", Taken::LeavesForward, To::First), ("shift+tab", Taken::LeavesBack, To::Last)] {
+        let mut seen: Vec<Spot> = Vec::new();
+        page.view.focus(To::Nothing);
+        page.keyboard = 0;
+        let most = 10_000;
+        if page.view.focus(start) != 0 {
+            page.update();
+            loop {
+                let at = page.view.focused().unwrap();
+                assert!(!seen.contains(&at), "{name} came back to {at:?}");
+                assert!(seen.len() < most);
+                is_on_screen(page, at);
+                walks_rows |= keeps_the_arrows(page, at);
+                seen.push(at);
+                if page.key(name) == end {
+                    break;
+                }
+            }
+        }
+        ways.push(seen);
+    }
+    if walks_rows {
+        return;
+    }
+    ways[1].reverse();
+    assert_eq!(ways[0], ways[1], "Tab and Shift-Tab");
+    assert_eq!(ways[0], page.view.stops(), "Tab and the stops");
+}
+
+fn keeps_the_arrows(page: &Page, spot: Spot) -> bool {
+    let (drawing, items) = (page.view.drawing().unwrap(), page.view.items());
+    let mut lists = Vec::new();
+    let mut at = items.parent(spot.item);
+    while at != NO_ITEM {
+        let kind = page.view.document().nodes[items.node(at) as usize].kind;
+        if !items.is_row(at) && matches!(kind, NodeKind::List | NodeKind::Hlist) {
+            lists.push(kind == NodeKind::List && !page.view.layout().unwrap().is_grid(at));
+        }
+        at = items.parent(at);
+    }
+    match &drawing.look_of(spot.item).unwrap().content {
+        Content::Field(_) => !lists.is_empty(),
+        Content::Control(_) => lists.len() > 1 || lists.contains(&false),
+        _ => lists.len() > 1,
+    }
+}
+
+fn is_past_the_end(page: &Page, scroll: u64, from: f64) -> bool {
+    let item = page.view.drawing().unwrap().entries().iter().find(|e| e.id == scroll).unwrap().item;
+    let layout = page.view.layout().unwrap();
+    let rest = ends(page, item).1 - layout.target(item).unwrap();
+    rest < 1.0 && from > 0.0
+}
+
+fn is_on_screen(page: &mut Page, at: Spot) {
+    let drawing = page.view.drawing().unwrap();
+    let entries = drawing.entries();
+    let mut e = entries.iter().position(|e| e.id == at.id).unwrap() as u32;
+    let mut scrolls = Vec::new();
+    while let Some(entry) = entries.get(e as usize) {
+        if let Content::Scroll(s) = &drawing.look(entry).content
+            && entry.id != at.id
+        {
+            scrolls.push((entry.id, s.flags & SCROLL_ACROSS != 0, s.flags & SCROLL_PAGES != 0));
+        }
+        e = entry.parent;
+    }
+    let now = page.now;
+    let place = |page: &mut Page, id| {
+        let c = page.view.corners(id, now).unwrap();
+        (c[0].0, c[0].1, c[2].0, c[2].1)
+    };
+    let own = place(page, at.id);
+    for (scroll, across, pages) in scrolls {
+        let all = place(page, scroll);
+        let side = |c: (f64, f64, f64, f64), across| if across { (c.0, c.2) } else { (c.1, c.3) };
+        let shows = |across| {
+            let ((from, to), (start, end)) = (side(own, across), side(all, across));
+            from < end && to > start || to - from < 1.0 || end - start < 1.0
+        };
+        let cut_off = pages || is_past_the_end(page, scroll, side(own, across).0 - side(all, across).0);
+        assert!(shows(across) || cut_off, "{at:?} at {own:?} doesn't show in {all:?}");
+        if !shows(across) || !shows(!across) {
+            break;
+        }
+    }
+}
+
+#[test]
+fn random_pages_hold_under_any_input() {
+    let mut random = Random(setting("LOOM_FUZZED_SEED", 0xD1B5_4A32_D192_ED03));
+    for _ in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
+        let source = wide_page(&mut random);
+        let quiet = (random.below(2) == 0).then(|| Page::open_quiet(&source, SIZE));
+        let mut fuzzed = Fuzzed { page: Page::open(&source, SIZE), quiet };
+        for _ in 0..40 {
+            for _ in 0..1 + random.below(3) / 2 * random.below(4) {
+                fuzzed.step(&mut random);
+            }
+            fuzzed.settle([0.0, 0.016, 0.1, 1.0][random.below(4)]);
+        }
+        fuzzed.settle(5.0);
+        fuzzed.settle(5.0);
+        if !source.contains("takesTab") && !source.contains("on key") {
+            println!("AROUND");
+            around(&mut fuzzed.page);
+        }
+    }
+}
+
+fn did(page: &mut Page, act: impl FnOnce(&mut Page)) -> BTreeSet<String> {
+    let before = page.view.slots().to_vec();
+    page.took();
+    act(page);
+    let mut out = BTreeSet::new();
+    let after = page.view.slots().to_vec();
+    for name in ["on", "level", "s0"] {
+        let slot = page.view.slot(name).unwrap();
+        if before[slot] != after[slot] {
+            out.insert(format!("sets {name}"));
+        }
+    }
+    let log = page.view.slot("log").unwrap();
+    let said = after[log].as_list().unwrap().iter().skip(before[log].as_list().unwrap().len());
+    out.extend(said.map(|v| v.as_str().unwrap().to_string()).filter(|s| !s.starts_with("focused")));
+    for (slot, value) in before.into_iter().enumerate() {
+        page.view.set(slot, value);
+    }
+    page.update();
+    out.extend(page.took().into_iter().filter(|e| !e.starts_with("scroll")));
+    out
+}
+
+fn by_click(page: &mut Page) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for at in 0..20 * 37 {
+        let (x, y) = ((at % 20 * 20 + at / 20 % 20) as f64 + 0.25, (at / 20 * 16) as f64 + 0.25);
+        let p = Pointer { clicks: 1, x, y, time: page.now, ..Pointer::default() };
+        out.extend(did(page, |page| {
+            page.view.pointer(&Pointer { action: DOWN, ..p });
+            page.view.pointer(&Pointer { action: UP, ..p });
+        }));
+    }
+    out
+}
+
+type Named = (u32, String, u32);
+
+fn named(page: &Page, item: u32, part: u32) -> Named {
+    let items = page.view.items();
+    (items.node(item), format!("{:?}", items.scope(item)), part)
+}
+
+fn focus_again(page: &mut Page, found: &[(Named, usize, &str)], at: usize) -> bool {
+    let (name, from, key) = &found[at];
+    let entries = page.view.drawing().unwrap().entries();
+    let there = entries.iter().find(|e| named(page, e.item, name.2) == *name).map(|e| e.id);
+    match there {
+        Some(id) => _ = page.view.focus(To::Item(id, name.2)),
+        None => {
+            if *from == at || !focus_again(page, found, *from) {
+                return false;
+            }
+            page.send(key, 0, true, false);
+        }
+    }
+    page.update();
+    page.view.focused().is_some_and(|s| named(page, s.item, s.part) == *name)
+}
+
+fn by_key(page: &mut Page) -> BTreeSet<String> {
+    page.view.focus(To::First);
+    page.update();
+    let mut out = did(page, |page| _ = page.send("return", 0, true, false));
+    let first = page.view.focused().map(|s| (named(page, s.item, s.part), 0, ""));
+    let mut found: Vec<(Named, usize, &str)> = first.into_iter().collect();
+    let mut at = 0;
+    while at < found.len() {
+        for key in ["tab", "shift+tab", "up", "down", "left", "right", "home", "end"] {
+            if !focus_again(page, &found, at) {
+                break;
+            }
+            out.extend(did(page, |page| {
+                page.send(key, 0, true, false);
+            }));
+            let now = page.view.focused().map(|s| named(page, s.item, s.part));
+            if let Some(now) = now.filter(|n| found.iter().all(|f| f.0 != *n)) {
+                found.push((now, at, key));
+                out.extend(did(page, |page| _ = page.send("return", 0, true, false)));
+            }
+        }
+        at += 1;
+    }
+    out
+}
+
+#[test]
+fn what_a_click_does_a_key_does_too() {
+    let mut random = Random(setting("LOOM_CLICKED_SEED", 0x9E6C_63D0_876A_68EE));
+    let mut all = 0;
+    for _ in 0..setting("LOOM_CLICKED_ROUNDS", 12) {
+        let source = wide_page(&mut random)
+            .replace("\"none\"", "\"group\"")
+            .replace("\"checkBox\"", "\"button\"")
+            .replace("\"radioButton\"", "\"button\"")
+            .replace(".takesFocus(false)", "")
+            .replace(" \\(x) \\(y)", "")
+            .replace("meta takesTab = true", "")
+            .replace("meta structuralAnimation = 0.2", "");
+        let source = source.split("\non key").next().unwrap();
+        let mut page = Page::open_quiet(source, SIZE);
+        for _ in 0..random.below(8) {
+            let (name, value) = random_change(&mut random);
+            if name == "rows" {
+                continue;
+            }
+            println!("SET {name} {value:?}");
+            let slot = page.view.slot(name).unwrap();
+            page.view.set(slot, value);
+        }
+        page.update();
+        keep_inside(&mut page);
+        let clicked = by_click(&mut page);
+        let keyed = by_key(&mut page);
+        all += clicked.len();
+        let missing: Vec<&String> = clicked.difference(&keyed).filter(|s| *s != "sets on").collect();
+        assert!(missing.is_empty(), "no key does {missing:?}, only {keyed:?}");
+    }
+    println!("CLICKED {all}");
+}

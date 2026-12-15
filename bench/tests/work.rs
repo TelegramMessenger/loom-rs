@@ -36,6 +36,7 @@ fn every_benchmark_does_the_work_it_did() {
     let libraries = libraries(&root).unwrap();
     let mut all = scenarios(&folder(), "");
     all.extend(scenarios(&folder().join("opening"), "opening/"));
+    all.extend(scenarios(&folder().join("keys"), "keys/"));
     let mut counted = BTreeMap::new();
     for (name, path) in all {
         let script = script(&path).unwrap();

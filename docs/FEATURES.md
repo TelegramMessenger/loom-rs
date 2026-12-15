@@ -131,7 +131,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
-| `accessibility`, `accessibilityLabel`, `accessibilityRole`, `accessibilityValue`, `accessibilityHelp`, `accessibilitySelected` | Stage 2 | The prototype compiles them but nothing reads them. |
+| `accessibility`, `accessibilityLabel`, `accessibilityRole`, `accessibilityValue`, `accessibilityHelp`, `accessibilitySelected` | Stage 2 | |
 | `accessibilityAction`, `onAccessibilityAction`, `onAccessibilityPress` | Stage 2 | |
 | `accessibilityUnclippedFrame` | Later | |
 
