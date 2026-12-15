@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 9;
+pub const LOOM_INTERFACE: u32 = 10;
 
 pub type LoomId = u64;
 
@@ -274,6 +274,7 @@ pub type LoomRunFlags = u32;
 pub const LOOM_RUN_UNDERLINE: LoomRunFlags = 1;
 pub const LOOM_RUN_STRIKETHROUGH: LoomRunFlags = 2;
 pub const LOOM_RUN_LINK: LoomRunFlags = 4;
+pub const LOOM_RUN_STARTS_LINK: LoomRunFlags = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

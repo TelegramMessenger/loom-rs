@@ -5,7 +5,8 @@ use super::lists::Waiting;
 use super::{Event, View};
 use crate::document::{PropKey, PropValue};
 use crate::drawing::{
-    Content, ControlKind, Drawing, Entry, IS_DISABLED, Kind, RUN_LINK, SCROLL_ACROSS, SCROLL_PAGES, TAKES_FOCUS, Text,
+    Content, ControlKind, Drawing, Entry, IS_DISABLED, Kind, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES, TAKES_FOCUS,
+    Text,
 };
 use crate::items::NO_ITEM;
 use crate::keys::{Key, Taken};
@@ -63,13 +64,7 @@ fn order(part: u32) -> u32 {
 }
 
 fn links(text: &Text) -> impl Iterator<Item = u32> + '_ {
-    let runs = &text.runs;
-    (0..runs.len())
-        .filter(|&i| {
-            let is_link = runs[i].flags & RUN_LINK != 0;
-            is_link && (i == 0 || runs[i - 1].flags & RUN_LINK == 0 || runs[i - 1].link != runs[i].link)
-        })
-        .map(|i| i as u32)
+    text.runs.iter().enumerate().filter(|(_, r)| r.flags & RUN_STARTS_LINK != 0).map(|(i, _)| i as u32)
 }
 
 fn off_page(drawing: &Drawing, layout: &Layout, e: u32) -> bool {
@@ -317,11 +312,7 @@ impl View {
         let Some(d) = &self.drawing else { return };
         let entries = d.0.entries();
         let spot = |e: &Entry| Spot { item: e.item, id: e.id, part: WHOLE };
-        let link = self.pointing.pressed_link().and_then(|(t, run)| {
-            let Content::Text(text) = &d.0.look_of(t.item)?.content else { return None };
-            let part = links(text).take_while(|&l| l <= run).last()?;
-            Some(Spot { item: t.item, id: t.id, part })
-        });
+        let link = self.pointing.pressed_link().map(|(t, part)| Spot { item: t.item, id: t.id, part });
         let clicked = link.unwrap_or_else(|| {
             let mut at = hit.entry;
             while at != NO_ITEM {

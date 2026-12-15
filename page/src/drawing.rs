@@ -26,6 +26,7 @@ pub const TAKES_FOCUS: u32 = 32;
 pub const RUN_UNDERLINE: u32 = 1;
 pub const RUN_STRIKETHROUGH: u32 = 2;
 pub const RUN_LINK: u32 = 4;
+pub const RUN_STARTS_LINK: u32 = 8;
 
 pub const SCROLL_ACROSS: u32 = 1;
 pub const SCROLL_HIDES_BAR: u32 = 2;
@@ -856,7 +857,15 @@ impl Describer<'_> {
         match p.get(PropKey::Spans).and_then(Value::as_list) {
             Some(spans) => {
                 let link = self.theme.token("link").or_else(|| self.theme.token("accent")).unwrap_or(0);
-                spans.iter().filter_map(Value::as_record).map(|r| self.span(r, &plain, link)).collect()
+                let mut runs: Vec<Run> =
+                    spans.iter().filter_map(Value::as_record).map(|r| self.span(r, &plain, link)).collect();
+                for i in 0..runs.len() {
+                    let goes_on = i > 0 && runs[i - 1].flags & RUN_LINK != 0 && runs[i - 1].link == runs[i].link;
+                    if runs[i].flags & RUN_LINK != 0 && !goes_on {
+                        runs[i].flags |= RUN_STARTS_LINK;
+                    }
+                }
+                runs
             }
             None => vec![plain(p.string(PropKey::Text))],
         }

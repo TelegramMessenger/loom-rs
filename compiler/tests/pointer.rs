@@ -580,6 +580,27 @@ VStack {
 }
 
 #[test]
+fn a_link_of_several_runs_is_one_link() {
+    let mut page = Page::open(
+        r#"state opened = []
+VStack(alignment: .leading) {
+    Text { Span("Read the ").link("https://a.b"); Span("rules").link("https://a.b"); Span("more").link("https://c.d") }.id("text")
+        .onLink { opened.append(url) }
+}"#,
+    );
+    let id = page.entry("text").1;
+    let (x, y) = page.view.corners(id, f64::INFINITY).unwrap()[0];
+    let (first, second) = ((x + 4.0, y + 5.0), (x + 76.0, y + 5.0));
+    let other = (x + 116.0, y + 5.0);
+    for (from, to) in [(first, second), (second, first), (first, other), (other, other)] {
+        page.send(DOWN, LEFT, from);
+        page.send(UP, LEFT, to);
+    }
+    let opened = ["https://a.b", "https://a.b", "https://c.d"].map(Value::string);
+    assert_eq!(page.get("opened"), Value::list(opened.to_vec()));
+}
+
+#[test]
 fn a_link_in_text_runs_on_link_or_the_app_hears_it() {
     let mut page = Page::open(
         r#"state opened = ""

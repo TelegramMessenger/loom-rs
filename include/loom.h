@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 9
+#define LOOM_INTERFACE 10
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -232,7 +232,12 @@ typedef struct LoomFont {
 } LoomFont;
 
 typedef uint32_t LoomRunFlags;
-enum { LOOM_RUN_UNDERLINE = 1, LOOM_RUN_STRIKETHROUGH = 2, LOOM_RUN_LINK = 4 };
+enum {
+    LOOM_RUN_UNDERLINE = 1,
+    LOOM_RUN_STRIKETHROUGH = 2,
+    LOOM_RUN_LINK = 4,
+    LOOM_RUN_STARTS_LINK = 8 // the runs after it are the same link, up to the next with this or the first without a link
+};
 
 // Text in one style, or an image in the line.
 typedef struct LoomRun {

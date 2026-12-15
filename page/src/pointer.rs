@@ -2,7 +2,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::document::{Document, PropKey, PropValue};
-use crate::drawing::{Content, Drawing, IS_DISABLED, Kind, RUN_LINK, SCROLL_ACROSS, SCROLL_PAGES, Style};
+use crate::drawing::{
+    Content, Drawing, IS_DISABLED, Kind, RUN_LINK, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES, Style,
+};
 use crate::host::Host;
 use crate::items::Items;
 use crate::layout::{Layout, number};
@@ -506,7 +508,8 @@ impl Pointing {
         let within = scene.layout.text_box(h.item);
         let run = scene.host.borrow_mut().text_at(text, within, (f.width, f.height), (h.x, h.y))?;
         let r = text.runs.get(run as usize).filter(|r| r.flags & RUN_LINK != 0)?;
-        Some((Target { item: h.item, id: h.id }, run, r.link.clone()))
+        let start = text.runs[..=run as usize].iter().rposition(|r| r.flags & RUN_STARTS_LINK != 0)?;
+        Some((Target { item: h.item, id: h.id }, start as u32, r.link.clone()))
     }
 
     fn first(&self, test: impl Fn(&Hit) -> bool) -> Option<Hit> {
