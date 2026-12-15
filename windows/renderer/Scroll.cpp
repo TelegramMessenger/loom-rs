@@ -82,6 +82,7 @@ namespace loom
             {
                 scroller->Entered(*side, args.RequestId(), false, side->at);
                 side->held = true;
+                scroller->Show(false);
             }
         }
 
@@ -254,6 +255,84 @@ namespace loom
     }
 
     void Scroller::Set(ScrollLook const& look, double width, double height)
+    {
+        m_size = { float(width), float(height) };
+        Lay(look, width, height);
+        Frame();
+    }
+
+    bool Scroller::Barred() const
+    {
+        return m_bars && m_look.Moves() && !(m_look.flags & LOOM_SCROLL_HIDES_BAR);
+    }
+
+    void Scroller::Frame()
+    {
+        if (m_bar && !Barred())
+        {
+            m_area.Children().Remove(m_bar->Root());
+            m_bar.reset();
+        }
+        if (!m_bar && Barred() && m_bars->look.always)
+        {
+            Show(true);
+        }
+        if (m_bar)
+        {
+            m_bar->Set({ Across(), m_size.x, m_size.y, m_look.min, m_look.max, m_look.bar_start, m_look.bar_end, m_look.scale });
+        }
+    }
+
+    void Scroller::Bars(BarKit const* kit)
+    {
+        if (m_bar && kit == m_bars)
+        {
+            m_bar->Restyle();
+        }
+        else if (m_bar)
+        {
+            m_area.Children().Remove(m_bar->Root());
+            m_bar.reset();
+        }
+        m_bars = kit;
+        Frame();
+    }
+
+    void Scroller::Show(bool mouse, bool ended)
+    {
+        if (!Barred())
+        {
+            return;
+        }
+        if (!m_bar)
+        {
+            m_bar = std::make_unique<Bar>(*m_bars, m_content);
+            m_area.Children().InsertAtTop(m_bar->Root());
+            Frame();
+        }
+        m_bar->Show(mouse || m_hovers, m_touch.moving || m_touch.held || m_wheel.moving, ended);
+    }
+
+    void Scroller::Hover(double x, double y)
+    {
+        m_hovers = true;
+        Show(true);
+        if (m_bar)
+        {
+            m_bar->Hover(x, y);
+        }
+    }
+
+    void Scroller::Leave()
+    {
+        m_hovers = false;
+        if (m_bar)
+        {
+            m_bar->Leave();
+        }
+    }
+
+    void Scroller::Lay(ScrollLook const& look, double width, double height)
     {
         auto next = look;
         next.length = look.flags & LOOM_SCROLL_ACROSS ? width : height;
@@ -438,6 +517,7 @@ namespace loom
             return;
         }
         to = std::clamp(to, m_look.min, m_look.max);
+        bool shows = m_touch.moving || m_wheel.moving || std::abs(to - Total()) > 0.01;
         if (m_wheel.moving)
         {
             Send(m_wheel, m_wheel.at);
@@ -445,6 +525,10 @@ namespace loom
         Ends();
         Send(m_touch, to - m_wheel.at * Step());
         m_heard = true;
+        if (shows)
+        {
+            Show(false);
+        }
     }
 
     void Scroller::Fling(double velocity)
@@ -472,6 +556,7 @@ namespace loom
             return;
         }
         side.waits = false;
+        bool shows = moving || side.moving || side.held;
         side.held = false;
         side.moving = moving;
         side.rest = rest;
@@ -480,6 +565,10 @@ namespace loom
         {
             Ends();
             Align();
+        }
+        if (shows)
+        {
+            Show(&side == &m_wheel, &side == &m_touch && !m_hovers);
         }
     }
 

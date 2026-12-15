@@ -1,8 +1,10 @@
 #pragma once
 
+#include "Bar.h"
 #include "UIFlavor.h"
 #include "loom.h"
 
+#include <memory>
 #include <string>
 
 namespace loom
@@ -14,6 +16,8 @@ namespace loom
         double max = 0;
         double length = 0;
         double scale = 1;
+        double bar_start = 0;
+        double bar_end = 0;
 
         bool operator==(ScrollLook const&) const = default;
 
@@ -49,10 +53,18 @@ namespace loom
         void Fling(double velocity);
         void TakeWheel();
         void Notch(double notches);
+        void Bars(BarKit const* kit);
+        void Hover(double x, double y);
+        void Leave();
         bool Heard(double& at, double& rest);
         double At() const;
         double Rest() const;
         std::string Describe() const;
+
+        std::unique_ptr<Bar> const& Shown() const
+        {
+            return m_bar;
+        }
 
     private:
         struct Owner;
@@ -86,6 +98,10 @@ namespace loom
         void Follow();
         void Rests();
         void Align();
+        void Frame();
+        void Lay(ScrollLook const& look, double width, double height);
+        bool Barred() const;
+        void Show(bool mouse, bool ended = false);
         double Step() const;
         double Total() const;
         std::string Filled(std::string text) const;
@@ -99,5 +115,9 @@ namespace loom
         Side m_wheel;
         bool m_takes_wheel = false;
         bool m_heard = false;
+        BarKit const* m_bars = nullptr;
+        std::unique_ptr<Bar> m_bar;
+        winrt::Windows::Foundation::Numerics::float2 m_size{};
+        bool m_hovers = false;
     };
 }

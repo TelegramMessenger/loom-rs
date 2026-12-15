@@ -387,6 +387,7 @@ struct LoomWindowsSession
     ContainerVisual page{ nullptr };
     std::shared_ptr<Graphics> graphics;
     std::unique_ptr<Renderer> renderer;
+    std::optional<BarLook> bars;
     std::unique_ptr<loom::Texts> texts;
     LoomApp app{};
     LoomView* view = nullptr;
@@ -774,6 +775,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
             session->renderer->Paths(paths);
             session->renderer->Springs(springs, spring_steps);
             session->renderer->UseTexts(session->texts.get(), text_way);
+            session->renderer->Bars(session->bars);
             session->renderer->Freeze(session->at);
             ApplyWhole(*session->renderer, *session->update);
             for (auto const& [id, at] : scrolled)
@@ -809,6 +811,52 @@ bool loom_windows_seek(LoomWindowsSession* session, double at)
             session->renderer->Freeze(at);
             Settle(session->compositor);
             return true;
+        },
+        false);
+}
+
+bool loom_windows_bars(LoomWindowsSession* session, bool shows, bool dark, bool always, bool animates)
+{
+    return Guard(
+        [&] {
+            session->bars.reset();
+            if (shows)
+            {
+                session->bars = dark ? BarLook::Dark() : BarLook();
+                session->bars->always = always;
+                session->bars->animates = animates;
+            }
+            session->renderer->Bars(session->bars);
+            Settle(session->compositor);
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_bar_hover(LoomWindowsSession* session, uint32_t index, double x, double y)
+{
+    return Guard(
+        [&] {
+            auto const* item = ScrollAt(session, index);
+            if (item)
+            {
+                session->renderer->ScrollerOf(item->id)->Hover(x, y);
+            }
+            return item != nullptr;
+        },
+        false);
+}
+
+bool loom_windows_bar_leave(LoomWindowsSession* session, uint32_t index)
+{
+    return Guard(
+        [&] {
+            auto const* item = ScrollAt(session, index);
+            if (item)
+            {
+                session->renderer->ScrollerOf(item->id)->Leave();
+            }
+            return item != nullptr;
         },
         false);
 }

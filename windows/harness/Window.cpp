@@ -5,6 +5,7 @@
 
 #include <windows.ui.composition.interop.h>
 #include <winrt/Windows.UI.Composition.Desktop.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include <cmath>
 #include <cstdio>
@@ -243,6 +244,11 @@ namespace
         window->renderer = std::make_unique<Renderer>(window->compositor, window->page, double(GetDpiForWindow(window->handle)) / 96.0,
             window->graphics, Materials{}, FolderImages());
         window->renderer->UseTexts(window->texts.get(), TextWay::Coverage);
+        winrt::Windows::UI::ViewManagement::UISettings settings;
+        BarLook bars;
+        bars.always = !settings.AutoHideScrollBars();
+        bars.animates = settings.AnimationsEnabled();
+        window->renderer->Bars(bars);
         window->renderer->Run(Now());
 
         SetWindowLongPtrW(window->handle, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(window.get()));

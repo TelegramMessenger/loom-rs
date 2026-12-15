@@ -22,6 +22,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -97,6 +98,7 @@ namespace loom
         void Paths(PathWay way);
         void UseTexts(Texts* texts, TextWay way);
         void Springs(SpringWay way, int steps);
+        void Bars(std::optional<BarLook> const& look);
         void Freeze(double now);
         void Run(double now);
         void Keep(double now);
@@ -223,6 +225,11 @@ namespace loom
             bool restage = false;
             std::unique_ptr<Scroller> scroller;
             ScrollLook scroll;
+            std::optional<LoomSticky> sticky;
+            winrt::UIComposition::ContainerVisual pin{ nullptr };
+            winrt::Windows::Foundation::Numerics::float2 stuck{};
+            LoomId sticks_to = 0;
+            bool sticks_across = false;
         };
 
         struct Shared
@@ -239,6 +246,7 @@ namespace loom
         void Place(LoomId host);
         void Collect(Node const& node);
         void Detach(Node& node);
+        void Stick();
         void Write(Node& node);
         void Offset(Node& node);
         double BaseX(Node const& node, double& y) const;
@@ -263,6 +271,7 @@ namespace loom
         void Unpaint(Node& node);
         LoomId HostOf(Node const& node) const;
         winrt::UIComposition::Visual Under(Node const& node) const;
+        winrt::UIComposition::Visual Outer(Node const& node) const;
         winrt::UIComposition::ContainerVisual Holder(Node const& node) const;
         int FormOf(Node const& node) const;
         double PadOf(Node const& node) const;
@@ -345,5 +354,7 @@ namespace loom
         std::vector<size_t> m_links;
         std::vector<bool> m_kept;
         std::vector<LoomId> m_scrolls;
+        std::vector<LoomId> m_stuck;
+        std::unique_ptr<BarKit> m_bars;
     };
 }

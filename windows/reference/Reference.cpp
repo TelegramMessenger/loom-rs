@@ -361,9 +361,15 @@ namespace loom
                     auto shape = OuterPath(factory.get(), look.box);
                     context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.get()), nullptr);
                 }
-                for (uint32_t j = i + 1; j < item.end; j = update.items[j].end)
+                for (bool sticks : { false, true })
                 {
-                    Draw(context, j, false);
+                    for (uint32_t j = i + 1; j < item.end; j = update.items[j].end)
+                    {
+                        if (bool(update.items[j].sticky) == sticks)
+                        {
+                            Draw(context, j, false);
+                        }
+                    }
                 }
                 if (clips)
                 {
@@ -371,6 +377,33 @@ namespace loom
                 }
             }
         };
+    }
+
+    LoomPoint Stuck(LoomUpdate const& update, uint32_t index, Scrolled const& scrolled)
+    {
+        auto const& item = update.items[index];
+        LoomPoint at{ item.frame.x, item.frame.y };
+        if (!item.sticky)
+        {
+            return at;
+        }
+        LoomPoint before{};
+        for (uint32_t i = item.parent; i != LOOM_NO_INDEX; i = update.items[i].parent)
+        {
+            auto const& parent = update.items[i];
+            if (parent.id == item.sticky->scroll)
+            {
+                auto found = scrolled.find(parent.id);
+                double edge = (found == scrolled.end() ? 0 : found->second) + item.sticky->inset;
+                bool across = parent.as.scroll->flags & LOOM_SCROLL_ACROSS;
+                double& along = across ? at.x : at.y;
+                along = std::min(std::max(along, edge - (across ? before.x : before.y)), item.sticky->limit);
+                break;
+            }
+            before.x += parent.frame.x;
+            before.y += parent.frame.y;
+        }
+        return at;
     }
 
     Picture DrawReference(
@@ -388,8 +421,9 @@ namespace loom
             auto const& item = update.items[i];
             auto& look = drawer.looks[i];
             look = LookOf(item);
-            double x = item.frame.x + look.offset.x;
-            double y = item.frame.y + look.offset.y;
+            auto frame = Stuck(update, i, scrolled);
+            double x = frame.x + look.offset.x;
+            double y = frame.y + look.offset.y;
             if (item.parent != LOOM_NO_INDEX && update.items[item.parent].kind == LOOM_ITEM_SCROLL)
             {
                 auto const& scroll = update.items[item.parent];

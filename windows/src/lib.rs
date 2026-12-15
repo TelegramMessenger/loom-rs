@@ -222,6 +222,15 @@ unsafe extern "C" {
     fn loom_windows_recover(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_repaint_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_reopen(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_bars(
+        session: *mut LoomWindowsSession,
+        shows: bool,
+        dark: bool,
+        always: bool,
+        animates: bool,
+    ) -> bool;
+    fn loom_windows_bar_hover(session: *mut LoomWindowsSession, index: u32, x: f64, y: f64) -> bool;
+    fn loom_windows_bar_leave(session: *mut LoomWindowsSession, index: u32) -> bool;
     fn loom_windows_live(session: *mut LoomWindowsSession, wait: f64) -> bool;
     fn loom_windows_probe(
         session: *mut LoomWindowsSession,
@@ -435,6 +444,19 @@ impl Session {
         check(unsafe { loom_windows_scroll_to(self.raw.as_ptr(), index, to) })
     }
 
+    pub fn set_bars(&mut self, bars: Option<Bars>) -> Result<(), String> {
+        let look = bars.unwrap_or_default();
+        check(unsafe { loom_windows_bars(self.raw.as_ptr(), bars.is_some(), look.dark, look.always, look.animates) })
+    }
+
+    pub fn hover(&mut self, index: u32, x: f64, y: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_bar_hover(self.raw.as_ptr(), index, x, y) })
+    }
+
+    pub fn leave(&mut self, index: u32) -> Result<(), String> {
+        check(unsafe { loom_windows_bar_leave(self.raw.as_ptr(), index) })
+    }
+
     pub fn scroll_at(&self, index: u32) -> Result<(f64, f64), String> {
         let (mut at, mut rest) = (0.0, 0.0);
         check(unsafe { loom_windows_scroll_at(self.raw.as_ptr(), index, &mut at, &mut rest) })?;
@@ -558,6 +580,13 @@ pub fn set_spring_way(way: SpringWay, steps: u32) {
 pub struct Sample {
     pub at: f64,
     pub value: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Bars {
+    pub dark: bool,
+    pub always: bool,
+    pub animates: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

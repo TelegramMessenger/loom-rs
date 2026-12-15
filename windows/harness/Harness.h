@@ -117,6 +117,9 @@ bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double 
 bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double* at, double* rest);
 bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
     double seconds, LoomWindowsScrolling* scrolling);
+bool loom_windows_bars(LoomWindowsSession* session, bool shows, bool dark, bool always, bool animates);
+bool loom_windows_bar_hover(LoomWindowsSession* session, uint32_t index, double x, double y);
+bool loom_windows_bar_leave(LoomWindowsSession* session, uint32_t index);
 uint32_t loom_windows_scroll_index(LoomWindowsSession* session, uint32_t nth);
 void loom_windows_images(LoomString folder);
 size_t loom_windows_dwm_private_bytes(void);

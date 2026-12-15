@@ -258,7 +258,12 @@ namespace loom
 
     size_t Renderer::VisualCount() const
     {
-        return m_visuals;
+        size_t bars = 0;
+        for (auto id : m_scrolls)
+        {
+            bars += m_nodes.at(id).scroller->Shown() ? Bar::Visuals : 0;
+        }
+        return m_visuals + bars;
     }
 
     size_t Renderer::BrushCount() const
@@ -341,6 +346,7 @@ namespace loom
         m_names.clear();
         m_controllers.clear();
         m_scrolls.clear();
+        m_stuck.clear();
         m_visuals = 0;
         m_surfaces = 0;
     }
@@ -362,6 +368,20 @@ namespace loom
             }
         }
         return false;
+    }
+
+    void Renderer::Bars(std::optional<BarLook> const& look)
+    {
+        auto old = std::move(m_bars);
+        if (look)
+        {
+            m_bars = old ? std::move(old) : std::make_unique<BarKit>(m_compositor, m_factory, [this](auto const& path) { return PathOf(path); });
+            m_bars->Set(*look);
+        }
+        for (auto id : m_scrolls)
+        {
+            m_nodes.at(id).scroller->Bars(m_bars.get());
+        }
     }
 
     void Renderer::Paths(PathWay way)
@@ -399,13 +419,27 @@ namespace loom
             node->frame = item.frame;
             node->look = LookOf(item);
             node->wants = NeedsVisual(item, node->look);
+            if (item.sticky)
+            {
+                if (!node->sticky)
+                {
+                    m_stuck.push_back(item.id);
+                }
+                node->sticky = *item.sticky;
+            }
+            else if (node->sticky)
+            {
+                std::erase(m_stuck, item.id);
+                node->sticky.reset();
+            }
             if (item.kind == LOOM_ITEM_SCROLL)
             {
                 auto const& scroll = *item.as.scroll;
-                node->scroll = { scroll.flags, scroll.min, scroll.max, 0, m_scale };
+                node->scroll = { scroll.flags, scroll.min, scroll.max, 0, m_scale, scroll.bar_start, scroll.bar_end };
                 if (!node->scroller)
                 {
                     node->scroller = std::make_unique<Scroller>(m_compositor);
+                    node->scroller->Bars(m_bars.get());
                     m_scrolls.push_back(item.id);
                     m_visuals += 2;
                     m_created += 2;
@@ -497,7 +531,7 @@ namespace loom
         {
             auto& node = *m_touched[i];
             int form = FormOf(node);
-            if (node.wants != node.needs || (node.wants && form != node.form))
+            if (node.wants != node.needs || (node.wants && (form != node.form || bool(node.pin) != bool(node.sticky))))
             {
                 if (node.needs)
                 {
@@ -591,6 +625,7 @@ namespace loom
             Bind(node);
         }
         m_rebound.clear();
+        Stick();
         if (m_lost)
         {
             m_lost = false;
@@ -649,6 +684,14 @@ namespace loom
         {
             (node.inner ? node.inner : node.sprite).Children().InsertAtTop(node.scroller->Area());
             node.scroller->Attach(node.visual);
+        }
+        if (node.sticky)
+        {
+            node.pin = m_compositor.CreateContainerVisual();
+            node.pin.Children().InsertAtTop(node.visual);
+            node.sticks_to = 0;
+            ++m_visuals;
+            ++m_created;
         }
         node.painted = false;
         node.hosted = false;
@@ -709,7 +752,8 @@ namespace loom
             node.moving->sized = false;
             node.moving->offsets = false;
         }
-        m_visuals -= node.form == 2 ? 3 : node.form == 1 ? 2 : 1;
+        m_visuals -= (node.form == 2 ? 3 : node.form == 1 ? 2 : 1) + (node.pin ? 1 : 0);
+        node.pin = nullptr;
         node.visual = nullptr;
         node.sprite = nullptr;
         node.inner = nullptr;
@@ -758,6 +802,10 @@ namespace loom
                 std::erase(m_scrolls, next);
                 m_visuals -= 2;
             }
+            if (found->second.sticky)
+            {
+                std::erase(m_stuck, next);
+            }
             m_nodes.erase(found);
         }
     }
@@ -782,6 +830,7 @@ namespace loom
 
     void Renderer::Collect(Node const& node)
     {
+        bool sticks = false;
         for (auto child : node.children)
         {
             auto found = m_nodes.find(child);
@@ -789,13 +838,25 @@ namespace loom
             {
                 continue;
             }
-            if (found->second.needs)
+            if (found->second.sticky)
+            {
+                sticks = true;
+            }
+            else if (found->second.needs)
             {
                 m_wanted.push_back(child);
             }
             else
             {
                 Collect(found->second);
+            }
+        }
+        for (size_t i = 0; sticks && i < node.children.size(); ++i)
+        {
+            auto found = m_nodes.find(node.children[i]);
+            if (found != m_nodes.end() && found->second.parent == node.id && found->second.sticky)
+            {
+                m_wanted.push_back(found->first);
             }
         }
     }
@@ -805,7 +866,7 @@ namespace loom
         auto host = m_nodes.find(node.host);
         if (host != m_nodes.end() && host->second.visual)
         {
-            Holder(host->second).Children().Remove(node.visual);
+            Holder(host->second).Children().Remove(Outer(node));
             std::erase(host->second.placed, node.id);
         }
         node.hosted = false;
@@ -818,6 +879,53 @@ namespace loom
             return nullptr;
         }
         return node.decorations.empty() ? nullptr : node.decorations.back();
+    }
+
+    Visual Renderer::Outer(Node const& node) const
+    {
+        return node.pin ? node.pin : node.visual;
+    }
+
+    void Renderer::Stick()
+    {
+        for (auto id : m_stuck)
+        {
+            auto& node = m_nodes.at(id);
+            auto owner = m_nodes.find(node.sticky->scroll);
+            if (!node.pin || owner == m_nodes.end() || !owner->second.scroller)
+            {
+                continue;
+            }
+            auto const& scroll = owner->second;
+            bool across = scroll.scroll.flags & LOOM_SCROLL_ACROSS;
+            double start = across ? node.frame.x : node.frame.y;
+            double edge = node.sticky->inset - start;
+            for (auto parent = node.parent; parent != 0 && parent != scroll.id;)
+            {
+                auto const& found = m_nodes.at(parent);
+                edge -= across ? found.frame.x : found.frame.y;
+                parent = found.parent;
+            }
+            float2 stuck{ float(edge), float(std::min(node.sticky->limit - start, 1e9)) };
+            bool starts = node.sticks_to != scroll.id || node.sticks_across != across;
+            if (starts || stuck != node.stuck)
+            {
+                node.pin.Properties().InsertVector2(L"stuck", stuck);
+                node.stuck = stuck;
+            }
+            if (starts)
+            {
+                node.pin.StopAnimation(across ? L"Offset.Y" : L"Offset.X");
+                node.pin.Offset({});
+                auto follow = m_compositor.CreateExpressionAnimation(
+                    across ? L"Min(Max(0,p.stuck.X-c.Offset.X),p.stuck.Y)" : L"Min(Max(0,p.stuck.X-c.Offset.Y),p.stuck.Y)");
+                follow.SetReferenceParameter(L"p", node.pin);
+                follow.SetReferenceParameter(L"c", scroll.scroller->Content());
+                node.pin.StartAnimation(across ? L"Offset.X" : L"Offset.Y", follow);
+                node.sticks_to = scroll.id;
+                node.sticks_across = across;
+            }
+        }
     }
 
     void Renderer::Place(LoomId id)
@@ -857,7 +965,7 @@ namespace loom
             }
             if (other->second.stamp != m_stamp)
             {
-                children.Remove(other->second.visual);
+                children.Remove(Outer(other->second));
                 other->second.hosted = false;
                 continue;
             }
@@ -913,11 +1021,12 @@ namespace loom
         for (size_t i = 0; i < m_wanted.size(); ++i)
         {
             auto& child = m_nodes.at(m_wanted[i]);
+            auto outer = Outer(child);
             if (!m_kept[i])
             {
                 if (child.hosted && child.host == id)
                 {
-                    children.Remove(child.visual);
+                    children.Remove(outer);
                 }
                 else if (child.hosted)
                 {
@@ -925,21 +1034,21 @@ namespace loom
                 }
                 if (previous)
                 {
-                    children.InsertAbove(child.visual, previous);
+                    children.InsertAbove(outer, previous);
                 }
                 else if (under)
                 {
-                    children.InsertAbove(child.visual, under);
+                    children.InsertAbove(outer, under);
                 }
                 else
                 {
-                    children.InsertAtBottom(child.visual);
+                    children.InsertAtBottom(outer);
                 }
                 child.hosted = true;
                 child.host = id;
                 m_moved.push_back(child.id);
             }
-            previous = child.visual;
+            previous = outer;
         }
         host.placed.swap(m_wanted);
     }
@@ -2067,6 +2176,10 @@ namespace loom
             {
                 owners[Identity(node.visual)] = id;
             }
+            if (node.scroller && node.scroller->Shown())
+            {
+                owners[Identity(node.scroller->Shown()->Root())] = 0;
+            }
         }
         std::string out;
         for (auto const& visual : m_root.Children())
@@ -2078,12 +2191,16 @@ namespace loom
 
     void Renderer::Dump(Visual const& visual, int depth, std::unordered_map<void*, LoomId> const& owners, std::string& out) const
     {
+        auto owner = owners.find(Identity(visual));
+        if (owner != owners.end() && owner->second == 0)
+        {
+            return;
+        }
         std::string line(size_t(depth) * 2, ' ');
         auto layer = visual.try_as<LayerVisual>();
         auto sprite = visual.try_as<SpriteVisual>();
         auto shape = visual.try_as<ShapeVisual>();
         line += layer ? "layer" : sprite ? "sprite" : shape ? "shape" : "container";
-        auto owner = owners.find(Identity(visual));
         if (owner != owners.end())
         {
             line += " #" + std::to_string(owner->second);
@@ -2158,6 +2275,12 @@ namespace loom
             if (node != m_nodes.end() && node->second.scroller)
             {
                 line += node->second.scroller->Describe();
+            }
+            if (node != m_nodes.end() && node->second.pin)
+            {
+                std::snprintf(text, sizeof text, " sticks to #%llu from %g to %g", node->second.sticks_to, node->second.stuck.x,
+                    node->second.stuck.y);
+                line += text;
             }
         }
         line += '\n';
