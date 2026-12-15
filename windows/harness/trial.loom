@@ -1,0 +1,49 @@
+title "Trial"
+state level = 0.4
+state start = 0.4
+state taps = 0
+state last = "nothing yet"
+state chosen = 3
+ScrollView {
+    VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Last: \(last)")
+            HStack(spacing: 8) {
+                Text("Tap me: \(taps)").padding(10).background("#1e88e5").hoverColor("#42a5f5").cornerRadius(6).cursor("pointingHand")
+                    .tooltip("Counts every tap")
+                    .onTap { taps = taps + 1; last = "tap"; emit("tap", taps) }
+                    .onDoubleTap { last = "double tap"; emit("double") }
+                Text("Hold or right click").padding(10).background("#cfd8dc").cornerRadius(6)
+                    .onLongPress { last = "long press"; emit("long") }
+                    .onMenu { last = "menu"; emit("menu") }
+            }
+            ZStack(alignment: .leading) {
+                Rect().frame(width: 300, height: 30).background("#ffffff")
+                Rect().frame(width: 300, height: 4).background("#cfd8dc").cornerRadius(2)
+                Rect().frame(width: 300 * level, height: 4).background("#1e88e5").cornerRadius(2)
+                Rect().frame(width: 20, height: 20).background("#1e88e5").cornerRadius(10).offset(x: 280 * level)
+            }.frame(width: 300, height: 30).cursor("resizeLeftRight")
+                .onPress { if pressed { start = level } }
+                .onDrag { level = max(0, min(1, start + dx / 280)); emit("slider", level) }
+        }.padding(16).frame(width: 360, alignment: .leading)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                for n in range(20) key n {
+                    Text("\(n)").frame(width: 80, height: 60).background(n == chosen ? "#1e88e5" : "#eceff1").cornerRadius(8)
+                        .onTap { chosen = n; last = "strip \(n)"; emit("strip", n) }
+                }
+            }
+        }.frame(width: 360, height: 60)
+        List(spacing: 0) {
+            for n in range(1000) key n {
+                if n % 10 == 0 {
+                    Text("Section \(n / 10)").frame(width: 360, height: 32).background("#cfd8dc").sticky()
+                        .onTap { last = "section \(n / 10)"; emit("section", n / 10) }
+                } else {
+                    Text("Row \(n)").frame(width: 360, height: 48).background(n % 2 == 0 ? "#f5f7f8" : "#ffffff").hoverColor("#e3f2fd")
+                        .onTap { last = "row \(n)"; emit("row", n) }
+                }
+            }
+        }.padding(top: 12)
+    }
+}

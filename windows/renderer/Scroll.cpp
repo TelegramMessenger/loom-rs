@@ -26,6 +26,8 @@ namespace loom
         constexpr double Slowest = 30;
         constexpr double Farthest = 0.1;
         constexpr double Steep = 6.5;
+        constexpr double Line = 16;
+        constexpr double Nearly = 4;
 
         double Past(double by, double length)
         {
@@ -105,7 +107,9 @@ namespace loom
 
     Scroller::Scroller(Compositor const& compositor) : m_compositor(compositor)
     {
-        m_area = compositor.CreateContainerVisual();
+        auto area = compositor.CreateSpriteVisual();
+        area.Brush(compositor.CreateColorBrush({}));
+        m_area = area;
         m_area.RelativeSizeAdjustment({ 1, 1 });
         m_content = compositor.CreateContainerVisual();
         m_area.Children().InsertAtTop(m_content);
@@ -272,6 +276,7 @@ namespace loom
         {
             m_area.Children().Remove(m_bar->Root());
             m_bar.reset();
+            m_held = BarPart::None;
         }
         if (!m_bar && Barred() && m_bars->look.always)
         {
@@ -316,6 +321,7 @@ namespace loom
     void Scroller::Hover(double x, double y)
     {
         m_hovers = true;
+        m_pointer = { float(x), float(y) };
         Show(true);
         if (m_bar)
         {
@@ -330,6 +336,101 @@ namespace loom
         {
             m_bar->Leave();
         }
+    }
+
+    bool Scroller::Over(double x, double y) const
+    {
+        return m_bar && m_bar->At(x, y, At()) != BarPart::None;
+    }
+
+    bool Scroller::Press(double x, double y)
+    {
+        m_held = m_bar ? m_bar->At(x, y, At()) : BarPart::None;
+        if (m_held == BarPart::None)
+        {
+            return false;
+        }
+        m_pointer = { float(x), float(y) };
+        m_grip = m_bar->Along(x, y);
+        m_dragged = std::clamp(At(), m_look.min, m_look.max);
+        m_bar->Hold(m_held);
+        if (m_held == BarPart::Thumb)
+        {
+            Stop();
+        }
+        else
+        {
+            Nudge();
+        }
+        return true;
+    }
+
+    void Scroller::Drag(double x, double y)
+    {
+        m_pointer = { float(x), float(y) };
+        if (m_held == BarPart::Thumb && m_bar)
+        {
+            double to = Snapped(m_dragged + m_bar->Dragged(m_bar->Along(x, y) - m_grip));
+            if (std::abs(to - Total()) > 0.01)
+            {
+                Jump(to);
+            }
+        }
+    }
+
+    bool Scroller::Repeat()
+    {
+        if (!m_bar || m_held == BarPart::None || m_held == BarPart::Thumb)
+        {
+            return false;
+        }
+        if (m_bar->At(m_pointer.x, m_pointer.y, At()) == m_held)
+        {
+            Nudge();
+        }
+        return true;
+    }
+
+    void Scroller::Nudge()
+    {
+        double page = std::max(Line, m_look.length - m_look.bar_start - m_look.bar_end);
+        double by = m_held == BarPart::Back ? -Line : m_held == BarPart::Forward ? Line : m_held == BarPart::Before ? -page : page;
+        double to = Snapped(std::clamp(At(), m_look.min, m_look.max) + by);
+        if (std::abs(to - Total()) > 0.01)
+        {
+            Jump(to);
+        }
+    }
+
+    void Scroller::Release()
+    {
+        m_held = BarPart::None;
+        if (m_bar)
+        {
+            m_bar->Hold(BarPart::None);
+        }
+    }
+
+    double Scroller::Snapped(double at) const
+    {
+        return std::clamp(std::round(at * m_look.scale) / m_look.scale, m_look.min, m_look.max);
+    }
+
+    bool Scroller::Stop()
+    {
+        if ((!m_touch.moving && !m_wheel.moving) || std::abs(Rest() - At()) < Nearly)
+        {
+            return false;
+        }
+        for (auto* side : { &m_touch, &m_wheel })
+        {
+            if (side->moving && !(m_look.flags & LOOM_SCROLL_PAGES))
+            {
+                side->tracker.TryUpdatePositionBy({});
+                m_stopped = true;
+            }
+        }
+        return true;
     }
 
     void Scroller::Lay(ScrollLook const& look, double width, double height)
@@ -564,6 +665,10 @@ namespace loom
         if (&side == &m_wheel)
         {
             Ends();
+            Align();
+        }
+        else if (!moving && std::exchange(m_stopped, false))
+        {
             Align();
         }
         if (shows)

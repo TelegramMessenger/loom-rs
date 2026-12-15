@@ -11,6 +11,11 @@ name = "loom-window"
 path = "src/main.rs"
 
 [[bin]]
+name = "loom-island"
+path = "src/island.rs"
+required-features = ["winui"]
+
+[[bin]]
 name = "loom-cost"
 path = "src/cost.rs"
 

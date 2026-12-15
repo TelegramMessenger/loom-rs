@@ -39,6 +39,16 @@ namespace loom
         bool operator==(BarFrame const&) const = default;
     };
 
+    enum class BarPart
+    {
+        None,
+        Back,
+        Before,
+        Thumb,
+        After,
+        Forward,
+    };
+
     class BarKit
     {
     public:
@@ -74,6 +84,10 @@ namespace loom
         void Show(bool mouse, bool stays, bool ended = false);
         void Hover(double x, double y);
         void Leave();
+        BarPart At(double x, double y, double at) const;
+        void Hold(BarPart part);
+        double Along(double x, double y) const;
+        double Dragged(double by) const;
 
         static constexpr size_t Visuals = 4;
 
@@ -97,12 +111,15 @@ namespace loom
         double m_x = 0;
         double m_y = 0;
         double m_length = 0;
+        double m_thumb_length = 0;
+        double m_travel = 0;
         bool m_laid = false;
         bool m_fits = false;
         bool m_mouse = false;
         bool m_over = false;
         bool m_stays = false;
         int m_aimed = -1;
+        BarPart m_held = BarPart::None;
         double m_started = 0;
         double m_ends = 0;
     };

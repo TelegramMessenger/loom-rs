@@ -4,7 +4,9 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::NonNull;
 
-use loom_engine::ffi::{LOOM_NO_INDEX, LoomApp, LoomString, LoomTextSize, LoomValue};
+use loom_engine::ffi::{
+    LOOM_NO_INDEX, LoomApp, LoomId, LoomPointer, LoomPointerResult, LoomString, LoomTextSize, LoomValue,
+};
 
 #[repr(C)]
 struct LoomWindowsSession {
@@ -231,6 +233,18 @@ unsafe extern "C" {
     ) -> bool;
     fn loom_windows_bar_hover(session: *mut LoomWindowsSession, index: u32, x: f64, y: f64) -> bool;
     fn loom_windows_bar_leave(session: *mut LoomWindowsSession, index: u32) -> bool;
+    fn loom_windows_point(
+        session: *mut LoomWindowsSession,
+        pointer: *const LoomPointer,
+        result: *mut LoomPointerResult,
+        redirected: *mut LoomId,
+    ) -> bool;
+    fn loom_windows_wheel(session: *mut LoomWindowsSession, pointer: *const LoomPointer) -> bool;
+    fn loom_windows_tick(session: *mut LoomWindowsSession, now: f64) -> f64;
+    fn loom_windows_next_event(session: *mut LoomWindowsSession) -> LoomString;
+    fn loom_windows_cursor(session: *mut LoomWindowsSession) -> u32;
+    fn loom_windows_tooltip(session: *mut LoomWindowsSession) -> LoomString;
+    fn loom_windows_item_id(session: *mut LoomWindowsSession, index: u32) -> LoomId;
     fn loom_windows_live(session: *mut LoomWindowsSession, wait: f64) -> bool;
     fn loom_windows_probe(
         session: *mut LoomWindowsSession,
@@ -277,12 +291,13 @@ fn text(s: &str) -> LoomString {
     LoomString { data: s.as_ptr().cast(), size: s.len() }
 }
 
+fn owned(s: LoomString) -> Option<String> {
+    (!s.data.is_null())
+        .then(|| String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(s.data.cast(), s.size) }).into_owned())
+}
+
 fn error() -> String {
-    let e = unsafe { loom_windows_error() };
-    if e.data.is_null() {
-        return String::new();
-    }
-    String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(e.data.cast(), e.size) }).into_owned()
+    owned(unsafe { loom_windows_error() }).unwrap_or_default()
 }
 
 fn check(ok: bool) -> Result<(), String> {
@@ -455,6 +470,37 @@ impl Session {
 
     pub fn leave(&mut self, index: u32) -> Result<(), String> {
         check(unsafe { loom_windows_bar_leave(self.raw.as_ptr(), index) })
+    }
+
+    pub fn point(&mut self, pointer: &LoomPointer) -> Result<(LoomPointerResult, [LoomId; 2]), String> {
+        let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0 };
+        let mut redirected = [0; 2];
+        check(unsafe { loom_windows_point(self.raw.as_ptr(), pointer, &mut result, redirected.as_mut_ptr()) })?;
+        Ok((result, redirected))
+    }
+
+    pub fn wheel(&mut self, pointer: &LoomPointer) -> Result<(), String> {
+        check(unsafe { loom_windows_wheel(self.raw.as_ptr(), pointer) })
+    }
+
+    pub fn tick(&mut self, now: f64) -> f64 {
+        unsafe { loom_windows_tick(self.raw.as_ptr(), now) }
+    }
+
+    pub fn events(&mut self) -> Vec<String> {
+        std::iter::from_fn(|| owned(unsafe { loom_windows_next_event(self.raw.as_ptr()) })).collect()
+    }
+
+    pub fn cursor(&self) -> u32 {
+        unsafe { loom_windows_cursor(self.raw.as_ptr()) }
+    }
+
+    pub fn tooltip(&self) -> String {
+        owned(unsafe { loom_windows_tooltip(self.raw.as_ptr()) }).unwrap_or_default()
+    }
+
+    pub fn item_id(&self, index: u32) -> LoomId {
+        unsafe { loom_windows_item_id(self.raw.as_ptr(), index) }
     }
 
     pub fn scroll_at(&self, index: u32) -> Result<(f64, f64), String> {

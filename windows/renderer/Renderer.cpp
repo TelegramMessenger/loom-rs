@@ -357,6 +357,17 @@ namespace loom
         return found == m_nodes.end() ? nullptr : found->second.scroller.get();
     }
 
+    void Renderer::ListsOver(LoomId id, std::vector<LoomId>& lists) const
+    {
+        for (auto found = m_nodes.find(id); found != m_nodes.end(); found = m_nodes.find(found->second.parent))
+        {
+            if (found->second.scroller)
+            {
+                lists.push_back(found->first);
+            }
+        }
+    }
+
     bool Renderer::NextScrolled(LoomId& id, double& at, double& rest)
     {
         for (auto next : m_scrolls)

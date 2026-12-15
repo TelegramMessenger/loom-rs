@@ -56,10 +56,31 @@ namespace loom
         void Bars(BarKit const* kit);
         void Hover(double x, double y);
         void Leave();
+        bool Over(double x, double y) const;
+        bool Press(double x, double y);
+        void Drag(double x, double y);
+        bool Repeat();
+        void Release();
+        bool Stop();
         bool Heard(double& at, double& rest);
         double At() const;
         double Rest() const;
         std::string Describe() const;
+
+        bool Across() const
+        {
+            return m_look.flags & LOOM_SCROLL_ACROSS;
+        }
+
+        winrt::Windows::Foundation::Numerics::float2 Size() const
+        {
+            return m_size;
+        }
+
+        winrt::UIInteractions::VisualInteractionSource const& Source() const
+        {
+            return m_touch.source;
+        }
 
         std::unique_ptr<Bar> const& Shown() const
         {
@@ -82,11 +103,6 @@ namespace loom
             int request = 0;
         };
 
-        bool Across() const
-        {
-            return m_look.flags & LOOM_SCROLL_ACROSS;
-        }
-
         winrt::Windows::Foundation::Numerics::float3 Along(double value) const;
         void Begin(Side& side);
         void End(Side& side);
@@ -98,6 +114,8 @@ namespace loom
         void Follow();
         void Rests();
         void Align();
+        void Nudge();
+        double Snapped(double at) const;
         void Frame();
         void Lay(ScrollLook const& look, double width, double height);
         bool Barred() const;
@@ -119,5 +137,10 @@ namespace loom
         std::unique_ptr<Bar> m_bar;
         winrt::Windows::Foundation::Numerics::float2 m_size{};
         bool m_hovers = false;
+        bool m_stopped = false;
+        BarPart m_held = BarPart::None;
+        winrt::Windows::Foundation::Numerics::float2 m_pointer{};
+        double m_grip = 0;
+        double m_dragged = 0;
     };
 }

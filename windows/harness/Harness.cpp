@@ -1,5 +1,6 @@
 #include "Shared.h"
 
+#include "Pointer.h"
 #include "Renderer.h"
 #include "Text.h"
 
@@ -68,101 +69,6 @@ namespace loom::harness
             auto value = [](FILETIME const& t) { return double((uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime) / 1e7; };
             return value(kernel) + value(user);
         }
-
-        void MeasureText(void* context, LoomText const* text, LoomTextSize* size)
-        {
-            MeasureWith(*static_cast<loom::Texts*>(context), text, size);
-        }
-
-        uint32_t TextAt(void* context, LoomText const* text, LoomPoint size, LoomPoint point)
-        {
-            return TextAtWith(*static_cast<loom::Texts*>(context), text, size, point);
-        }
-
-        void ForgetText(void* context, uint64_t layout)
-        {
-            ForgetWith(*static_cast<loom::Texts*>(context), layout);
-        }
-
-        struct Folder
-        {
-            std::mutex lock;
-            std::wstring path;
-            std::unordered_map<std::string, std::shared_ptr<Bitmap const>> images;
-        };
-
-        Folder& TheFolder()
-        {
-            static Folder folder;
-            return folder;
-        }
-
-        std::shared_ptr<Bitmap const> Decode(std::wstring const& file)
-        {
-            auto imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
-            winrt::com_ptr<IWICBitmapDecoder> decoder;
-            if (FAILED(imaging->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.put())))
-            {
-                return nullptr;
-            }
-            winrt::com_ptr<IWICBitmapFrameDecode> frame;
-            winrt::check_hresult(decoder->GetFrame(0, frame.put()));
-            winrt::com_ptr<IWICFormatConverter> converter;
-            winrt::check_hresult(imaging->CreateFormatConverter(converter.put()));
-            winrt::check_hresult(
-                converter->Initialize(frame.get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom));
-            auto bitmap = std::make_shared<Bitmap>();
-            winrt::check_hresult(converter->GetSize(&bitmap->width, &bitmap->height));
-            bitmap->pixels.resize(size_t(bitmap->width) * bitmap->height);
-            winrt::check_hresult(converter->CopyPixels(nullptr, bitmap->width * 4, UINT(bitmap->pixels.size() * 4),
-                reinterpret_cast<BYTE*>(bitmap->pixels.data())));
-            return bitmap;
-        }
-
-        std::shared_ptr<Bitmap const> ImageNamed(std::string const& name)
-        {
-            auto& folder = TheFolder();
-            std::lock_guard hold(folder.lock);
-            auto found = folder.images.find(name);
-            if (found != folder.images.end())
-            {
-                return found->second;
-            }
-            std::shared_ptr<Bitmap const> bitmap;
-            if (!folder.path.empty() && name.find_first_of("/\\:") == std::string::npos)
-            {
-                bitmap = Decode(folder.path + L"\\" + Wide(Text(name)) + L".png");
-            }
-            folder.images.emplace(name, bitmap);
-            return bitmap;
-        }
-
-        bool Measure(void*, LoomMeasure const* what, LoomPoint* size)
-        {
-            if (what->kind != LOOM_ITEM_IMAGE || !what->as.image)
-            {
-                return false;
-            }
-            auto bitmap = ImageNamed(std::string(what->as.image->name.data, what->as.image->name.size));
-            if (!bitmap)
-            {
-                return false;
-            }
-            *size = { double(bitmap->width), double(bitmap->height) };
-            return true;
-        }
-
-
-        LoomNamedColor const colors[] = { { { "text", 4 }, 0xff111111u }, { { "accent", 6 }, 0xff2080f0u } };
-
-        LoomTheme MakeTheme()
-        {
-            LoomTheme theme;
-            std::memset(&theme, 0, sizeof theme);
-            theme.colors = colors;
-            theme.color_count = 2;
-            return theme;
-        }
     }
 
     DWORD DwmProcess()
@@ -200,36 +106,6 @@ namespace loom::harness
     void Fail(std::string message)
     {
         error = std::move(message);
-    }
-
-    LoomString Text(std::string_view text)
-    {
-        return { text.data(), text.size() };
-    }
-
-    void SetImageFolder(std::wstring path)
-    {
-        auto& folder = TheFolder();
-        std::lock_guard hold(folder.lock);
-        if (folder.path != path)
-        {
-            folder.path = std::move(path);
-            folder.images.clear();
-        }
-    }
-
-    Images const& FolderImages()
-    {
-        static Images const images = ImageNamed;
-        return images;
-    }
-
-    std::wstring Wide(LoomString text)
-    {
-        int length = MultiByteToWideChar(CP_UTF8, 0, text.data, int(text.size), nullptr, 0);
-        std::wstring wide(size_t(length), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, text.data, int(text.size), wide.data(), length);
-        return wide;
     }
 
     winrt::Windows::System::DispatcherQueueController Start()
@@ -270,109 +146,9 @@ namespace loom::harness
         controller = nullptr;
     }
 
-    void Pump()
-    {
-        MSG message;
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
-        {
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
-
     uint32_t TextWayValue()
     {
         return uint32_t(text_way);
-    }
-
-    LoomApp AppFor(loom::Texts& texts)
-    {
-        LoomApp app;
-        std::memset(&app, 0, sizeof app);
-        app.context = &texts;
-        app.measure_text = MeasureText;
-        app.text_at = TextAt;
-        app.forget_text = ForgetText;
-        app.measure = Measure;
-        return app;
-    }
-
-    void MeasureWith(loom::Texts& texts, LoomText const* text, LoomTextSize* size)
-    {
-        try
-        {
-            texts.Measure(*text, *size);
-        }
-        catch (...)
-        {
-            *size = {};
-        }
-    }
-
-    uint32_t TextAtWith(loom::Texts& texts, LoomText const* text, LoomPoint size, LoomPoint point)
-    {
-        try
-        {
-            return texts.At(*text, size, point);
-        }
-        catch (...)
-        {
-            return LOOM_NO_INDEX;
-        }
-    }
-
-    bool Hear(LoomView* view, Renderer& renderer, double now)
-    {
-        bool heard = false;
-        LoomId id = 0;
-        double at = 0;
-        double rest = 0;
-        while (renderer.NextScrolled(id, at, rest))
-        {
-            heard |= loom_view_scrolled(view, now, id, at, rest) == LOOM_OK;
-        }
-        return heard;
-    }
-
-    void Obey(LoomView* view, Renderer& renderer)
-    {
-        while (auto const* event = loom_view_next_event(view))
-        {
-            if (event->kind == LOOM_EVENT_SCROLL)
-            {
-                if (auto* scroller = renderer.ScrollerOf(event->item))
-                {
-                    scroller->Jump(event->to);
-                }
-            }
-        }
-    }
-
-    void ForgetWith(loom::Texts& texts, uint64_t layout)
-    {
-        texts.Forget(layout);
-    }
-
-    LoomTheme const& FixedTheme()
-    {
-        static LoomTheme const theme = MakeTheme();
-        return theme;
-    }
-
-    double Now()
-    {
-        LARGE_INTEGER counter, frequency;
-        QueryPerformanceCounter(&counter);
-        QueryPerformanceFrequency(&frequency);
-        return double(counter.QuadPart) / double(frequency.QuadPart);
-    }
-
-    double Utc()
-    {
-        FILETIME time;
-        GetSystemTimePreciseAsFileTime(&time);
-        uint64_t ticks = (uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime;
-        return double(ticks - 116444736000000000ull) / 1e7;
     }
 }
 
@@ -387,6 +163,9 @@ struct LoomWindowsSession
     ContainerVisual page{ nullptr };
     std::shared_ptr<Graphics> graphics;
     std::unique_ptr<Renderer> renderer;
+    std::unique_ptr<Pointers> pointers;
+    std::deque<std::string> events;
+    std::string event;
     std::optional<BarLook> bars;
     std::unique_ptr<loom::Texts> texts;
     LoomApp app{};
@@ -409,6 +188,7 @@ struct LoomWindowsSession
 
     ~LoomWindowsSession()
     {
+        pointers.reset();
         renderer.reset();
         graphics.reset();
         page = nullptr;
@@ -524,6 +304,20 @@ namespace
         return scrolled;
     }
 
+    void Listen(LoomWindowsSession& session)
+    {
+        Obey(session.view, *session.renderer, [&](std::string const& event) { session.events.push_back(event); });
+    }
+
+    Pointers& PointersOf(LoomWindowsSession& session)
+    {
+        if (!session.pointers)
+        {
+            session.pointers = std::make_unique<Pointers>(session.view, *session.renderer, PointerRules{});
+        }
+        return *session.pointers;
+    }
+
     LoomItem const* ScrollAt(LoomWindowsSession* session, uint32_t index)
     {
         if (!session->update || index >= session->update->item_count || session->update->items[index].kind != LOOM_ITEM_SCROLL)
@@ -630,7 +424,7 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
             LARGE_INTEGER start, end, frequency;
             QueryPerformanceCounter(&start);
             session->renderer->Apply(*session->update);
-            Obey(session->view, *session->renderer);
+            Listen(*session);
             QueryPerformanceCounter(&end);
             QueryPerformanceFrequency(&frequency);
             session->applied = double(end.QuadPart - start.QuadPart) / double(frequency.QuadPart);
@@ -769,6 +563,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
     return Guard(
         [&] {
             auto scrolled = ScrolledIn(*session);
+            session->pointers.reset();
             session->renderer.reset();
             session->renderer = std::make_unique<Renderer>(
                 session->compositor, session->page, session->scale, session->graphics, Materials{}, FolderImages());
@@ -859,6 +654,66 @@ bool loom_windows_bar_leave(LoomWindowsSession* session, uint32_t index)
             return item != nullptr;
         },
         false);
+}
+
+bool loom_windows_point(LoomWindowsSession* session, LoomPointer const* pointer, LoomPointerResult* result, LoomId redirected[2])
+{
+    return Guard(
+        [&] {
+            redirected[0] = redirected[1] = 0;
+            *result = PointersOf(*session).Take(*pointer, [&](LoomId list, auto const&) { redirected[redirected[0] != 0] = list; });
+            Listen(*session);
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_wheel(LoomWindowsSession* session, LoomPointer const* pointer)
+{
+    return Guard(
+        [&] {
+            PointersOf(*session).Wheel(*pointer);
+            Listen(*session);
+            return true;
+        },
+        false);
+}
+
+double loom_windows_tick(LoomWindowsSession* session, double now)
+{
+    return Guard(
+        [&] {
+            auto& pointers = PointersOf(*session);
+            pointers.Tick(now);
+            return pointers.Next();
+        },
+        0.0);
+}
+
+LoomString loom_windows_next_event(LoomWindowsSession* session)
+{
+    if (session->events.empty())
+    {
+        return {};
+    }
+    session->event = std::move(session->events.front());
+    session->events.pop_front();
+    return Text(session->event);
+}
+
+LoomCursor loom_windows_cursor(LoomWindowsSession* session)
+{
+    return session->update ? session->update->cursor : LOOM_CURSOR_ARROW;
+}
+
+LoomString loom_windows_tooltip(LoomWindowsSession* session)
+{
+    return session->update ? session->update->tooltip : LoomString{};
+}
+
+LoomId loom_windows_item_id(LoomWindowsSession* session, uint32_t index)
+{
+    return session->update && index < session->update->item_count ? session->update->items[index].id : 0;
 }
 
 uint32_t loom_windows_scroll_index(LoomWindowsSession* session, uint32_t nth)

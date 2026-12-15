@@ -1,0 +1,374 @@
+#include <windows.h>
+#include <unknwn.h>
+
+#include "Stage.h"
+
+#include <commctrl.h>
+#include <winrt/Windows.UI.ViewManagement.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace loom::harness
+{
+    namespace
+    {
+        constexpr UINT WakeMessage = WM_APP + 1;
+        constexpr double TipAway = 8;
+
+        void Report(char const* what)
+        {
+            LoomString text = loom_error();
+            std::fprintf(stderr, "%s: %.*s\n", what, int(text.size), text.data);
+        }
+
+        bool ReadFile(LoomString path, std::string& contents)
+        {
+            std::ifstream file(Wide(path), std::ios::binary);
+            if (!file)
+            {
+                return false;
+            }
+            std::ostringstream stream;
+            stream << file.rdbuf();
+            contents = stream.str();
+            return true;
+        }
+
+        void FindImages(LoomString path)
+        {
+            std::error_code failed;
+            for (auto folder = std::filesystem::absolute(Wide(path), failed).parent_path(); !folder.empty(); folder = folder.parent_path())
+            {
+                if (std::filesystem::is_directory(folder / L"images", failed))
+                {
+                    SetImageFolder((folder / L"images").wstring());
+                    return;
+                }
+                if (folder == folder.parent_path())
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    Stage::~Stage()
+    {
+        Close();
+        if (m_view)
+        {
+            loom_view_free(m_view);
+        }
+    }
+
+    void Stage::Close()
+    {
+        m_pointers.reset();
+        m_renderer.reset();
+        m_graphics.reset();
+    }
+
+    bool Stage::Open(LoomString path, bool saved)
+    {
+        std::string contents;
+        if (!ReadFile(path, contents))
+        {
+            std::fprintf(stderr, "cannot read %.*s\n", int(path.size), path.data);
+            return false;
+        }
+        FindImages(path);
+
+        m_saved = saved;
+        m_texts = std::make_unique<loom::Texts>(loom::Fonts::System());
+        m_app = AppFor(*m_texts);
+        m_app.context = this;
+        m_app.wake = [](void* context) { PostMessageW(static_cast<Stage*>(context)->handle, WakeMessage, 0, 0); };
+        m_app.measure_text = [](void* context, LoomText const* text, LoomTextSize* size) {
+            MeasureWith(*static_cast<Stage*>(context)->m_texts, text, size);
+        };
+        m_app.text_at = [](void* context, LoomText const* text, LoomPoint size, LoomPoint point) {
+            return TextAtWith(*static_cast<Stage*>(context)->m_texts, text, size, point);
+        };
+        m_app.forget_text = [](void* context, uint64_t layout) { ForgetWith(*static_cast<Stage*>(context)->m_texts, layout); };
+
+        LoomStatus status;
+        if (saved)
+        {
+            status = loom_saved_open(LOOM_INTERFACE, Text(contents), &m_app, &m_view);
+        }
+        else
+        {
+            LoomPage* page = nullptr;
+            LoomCompile compile{};
+            compile.source = Text(contents);
+            status = loom_page_compile(&compile, &page);
+            if (status == LOOM_OK)
+            {
+                status = loom_view_create(LOOM_INTERFACE, page, &m_app, &m_view);
+                loom_page_free(page);
+            }
+        }
+        m_texts->RightToLeft(FixedTheme().right_to_left);
+        if (status != LOOM_OK || loom_view_theme(m_view, &FixedTheme()) != LOOM_OK)
+        {
+            Report("open");
+            return false;
+        }
+        return true;
+    }
+
+    bool Stage::Create(HINSTANCE instance, WNDPROC procedure, DWORD style, LoomString path)
+    {
+        WNDCLASSEXW type{ sizeof(type) };
+        type.lpfnWndProc = procedure;
+        type.hInstance = instance;
+        type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        type.lpszClassName = L"LoomWindow";
+        RegisterClassExW(&type);
+
+        UINT dpi = GetDpiForSystem();
+        handle = CreateWindowExW(style, type.lpszClassName, Wide(path).c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT,
+            CW_USEDEFAULT, MulDiv(400, int(dpi), 96), MulDiv(720, int(dpi), 96), nullptr, nullptr, instance, nullptr);
+        if (!handle)
+        {
+            std::fprintf(stderr, "cannot create the window\n");
+            return false;
+        }
+        scale = double(GetDpiForWindow(handle)) / 96.0;
+        return true;
+    }
+
+    void Stage::Draw(winrt::UIComposition::Compositor const& compositor, winrt::UIComposition::ContainerVisual const& page)
+    {
+        m_graphics = Graphics::Create(compositor);
+        m_renderer = std::make_unique<Renderer>(compositor, page, scale, m_graphics, Materials{}, FolderImages());
+        m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
+        winrt::Windows::UI::ViewManagement::UISettings settings;
+        BarLook bars;
+        bars.always = !settings.AutoHideScrollBars();
+        bars.animates = settings.AnimationsEnabled();
+        m_renderer->Bars(bars);
+        m_renderer->Run(Now());
+        m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
+    }
+
+    void Stage::Resize(double width, double height, double next)
+    {
+        scale = next;
+        if (m_renderer)
+        {
+            m_renderer->Rescale(scale);
+        }
+        if (loom_view_resize(m_view, width, height, scale) != LOOM_OK)
+        {
+            Report("resize");
+        }
+        m_dirty = true;
+        HideTip();
+    }
+
+    bool Stage::Handle(UINT message, WPARAM wide)
+    {
+        if (message == WakeMessage)
+        {
+            m_dirty = true;
+            return true;
+        }
+        if (message == WM_KEYDOWN && m_saved && wide == VK_RIGHT)
+        {
+            m_dirty |= loom_saved_next(m_view);
+            return true;
+        }
+        return false;
+    }
+
+    LoomModifiers Stage::Modifiers()
+    {
+        auto down = [](int key, LoomModifiers modifier) { return GetKeyState(key) < 0 ? modifier : 0; };
+        return down(VK_SHIFT, LOOM_SHIFT) | down(VK_CONTROL, LOOM_CONTROL) | down(VK_MENU, LOOM_ALT) | down(VK_LWIN, LOOM_COMMAND) |
+            down(VK_RWIN, LOOM_COMMAND);
+    }
+
+    LoomPointerResult Stage::Point(LoomPointer const& pointer, Redirect const& redirect)
+    {
+        if (!m_pointers)
+        {
+            return {};
+        }
+        if (pointer.action != LOOM_POINTER_MOVE)
+        {
+            HideTip();
+        }
+        if (pointer.action != LOOM_POINTER_MOVE)
+        {
+            Log("pointer " + std::to_string(pointer.kind) + " action " + std::to_string(pointer.action) + " button " +
+                std::to_string(pointer.button) + " at " + std::to_string(pointer.position.x) + " " + std::to_string(pointer.position.y));
+        }
+        return m_pointers->Take(pointer, [&](LoomId list, winrt::UIInteractions::VisualInteractionSource const& source) {
+            if (redirect)
+            {
+                Log("redirect to " + std::to_string(list));
+                redirect(list, source);
+            }
+        });
+    }
+
+    void Stage::Wheel(LoomPointer const& pointer)
+    {
+        if (m_pointers)
+        {
+            HideTip();
+            m_pointers->Wheel(pointer);
+        }
+    }
+
+    void Stage::HideTip()
+    {
+        m_tip_due = INFINITY;
+        if (m_tip)
+        {
+            TTTOOLINFOW tool{ sizeof(tool) };
+            tool.hwnd = handle;
+            SendMessageW(m_tip, TTM_TRACKACTIVATE, FALSE, reinterpret_cast<LPARAM>(&tool));
+        }
+    }
+
+    void Stage::Tip(double now)
+    {
+        if (now < m_tip_due)
+        {
+            return;
+        }
+        m_tip_due = INFINITY;
+        LoomPoint corners[4];
+        if (!loom_view_corners(m_view, now, m_tip_item, corners))
+        {
+            return;
+        }
+        TTTOOLINFOW tool{ sizeof(tool) };
+        tool.uFlags = TTF_TRACK | TTF_ABSOLUTE;
+        tool.hwnd = handle;
+        tool.lpszText = m_tip_text.data();
+        if (!m_tip)
+        {
+            INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_BAR_CLASSES };
+            InitCommonControlsEx(&controls);
+            m_tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0,
+                0, 0, handle, nullptr, GetModuleHandleW(nullptr), nullptr);
+            SendMessageW(m_tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+        }
+        SendMessageW(m_tip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&tool));
+        auto size = DWORD(SendMessageW(m_tip, TTM_GETBUBBLESIZE, 0, reinterpret_cast<LPARAM>(&tool)));
+        auto [left, right] = std::minmax({ corners[0].x, corners[1].x, corners[2].x, corners[3].x });
+        double top = std::min({ corners[0].y, corners[1].y, corners[2].y, corners[3].y });
+        POINT at{ LONG((left + right) / 2 * scale) - LOWORD(size) / 2, LONG((top - TipAway) * scale) - HIWORD(size) };
+        ClientToScreen(handle, &at);
+        SendMessageW(m_tip, TTM_TRACKPOSITION, 0, MAKELPARAM(at.x, at.y));
+        SendMessageW(m_tip, TTM_TRACKACTIVATE, TRUE, reinterpret_cast<LPARAM>(&tool));
+    }
+
+    void Stage::Log(std::string const& text) const
+    {
+        if (logs)
+        {
+            std::printf("%.3f %s\n", Now(), text.c_str());
+            std::fflush(stdout);
+        }
+    }
+
+    bool Stage::Update()
+    {
+        m_dirty = false;
+        LoomUpdate const* update = nullptr;
+        double now = Clock::NextFrame();
+        if (loom_view_update(m_view, now, Utc(), &update) != LOOM_OK)
+        {
+            Report("update");
+            return false;
+        }
+        m_renderer->Keep(now);
+        m_renderer->Apply(*update);
+        Obey(m_view, *m_renderer, [this](std::string const& event) { Log(event); });
+        m_next = update->next;
+        if (update->cursor != cursor)
+        {
+            cursor = update->cursor;
+            if (cursor_changed)
+            {
+                cursor_changed(cursor);
+            }
+        }
+        auto text = Wide(update->tooltip);
+        if (update->tooltip_item != m_tip_item || text != m_tip_text)
+        {
+            HideTip();
+            m_tip_item = update->tooltip_item;
+            m_tip_text = std::move(text);
+            m_tip_due = m_tip_item && !m_tip_text.empty() ? Now() + GetDoubleClickTime() / 1000.0 : INFINITY;
+        }
+        return true;
+    }
+
+    int Stage::Loop(double exit_after, std::function<void()> const& drawn)
+    {
+        double ends = exit_after > 0 ? Now() + exit_after : INFINITY;
+        for (;;)
+        {
+            double now = Now();
+            double until = std::min({ m_dirty ? now : m_next, m_retry, ends, m_pointers->Next(), m_tip_due });
+            DWORD timeout = std::isinf(until) ? INFINITE : DWORD(std::max(0.0, std::ceil((until - now) * 1000)));
+            HANDLE removed = m_graphics->removed.get();
+            bool signalled = MsgWaitForMultipleObjectsEx(1, &removed, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0;
+            if (signalled || Now() >= m_retry)
+            {
+                m_retry = INFINITY;
+                if (m_graphics->Lost() && !m_graphics->Replace())
+                {
+                    m_retry = Now() + 0.5;
+                }
+            }
+
+            MSG message;
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+            {
+                if (message.message == WM_QUIT)
+                {
+                    return int(message.wParam);
+                }
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+
+            now = Now();
+            m_pointers->Tick(now);
+            Tip(now);
+            Hear(m_view, *m_renderer, now, [this](LoomId list, double at, double rest) {
+                if (logs)
+                {
+                    Log("list " + std::to_string(list) + " at " + std::to_string(at) + " rest " + std::to_string(rest));
+                }
+            });
+            Obey(m_view, *m_renderer, [this](std::string const& event) { Log(event); });
+            if (m_dirty || now >= m_next)
+            {
+                if (!Update())
+                {
+                    return 1;
+                }
+                if (drawn)
+                {
+                    drawn();
+                }
+            }
+            if (now >= ends)
+            {
+                ends = INFINITY;
+                DestroyWindow(handle);
+            }
+        }
+    }
+}

@@ -106,6 +106,7 @@ namespace loom
         Clock& Time();
         winrt::UIComposition::Visual VisualOf(LoomId id) const;
         Scroller* ScrollerOf(LoomId id) const;
+        void ListsOver(LoomId id, std::vector<LoomId>& lists) const;
         bool NextScrolled(LoomId& id, double& at, double& rest);
         void Clear();
         std::string Dump() const;

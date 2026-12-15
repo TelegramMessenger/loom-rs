@@ -1,0 +1,347 @@
+#![cfg(windows)]
+
+use loom_engine::ffi::{
+    LOOM_BUTTON_LEFT, LOOM_BUTTON_RIGHT, LOOM_CURSOR_ARROW, LOOM_CURSOR_HAND, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN,
+    LOOM_POINTER_KEEPS, LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_LEAVE, LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE,
+    LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LoomPoint, LoomPointer,
+    LoomPointerResult,
+};
+use loom_windows::{Bars, Push, Session, now};
+
+const WIDTH: f64 = 360.0;
+const HEIGHT: f64 = 600.0;
+const BAR: f64 = WIDTH - 7.0;
+
+const ROWS: &str = r##"ScrollView {
+    List(spacing: 0) {
+        for n in range(100) key n {
+            Text("row \(n)").frame(width: 360, height: 50)
+                .onTap { emit("tap", n) }
+                .onHover { if hovering { emit("over", n) } else { emit("out", n) } }
+        }
+    }
+}
+"##;
+
+struct Hand {
+    session: Session,
+    kind: u32,
+    time: f64,
+}
+
+impl Hand {
+    fn over(source: &str, kind: u32) -> Hand {
+        let mut session = Session::open(source, WIDTH, HEIGHT, 1.0).unwrap();
+        session.set_bars(Some(Bars { dark: false, always: false, animates: true })).unwrap();
+        let time = now();
+        session.update(time).unwrap();
+        Hand { session, kind, time }
+    }
+
+    fn mouse(source: &str) -> Hand {
+        Hand::over(source, LOOM_POINTER_MOUSE)
+    }
+
+    fn send(&mut self, action: u32, button: u32, x: f64, y: f64) -> (LoomPointerResult, [u64; 2]) {
+        self.time = self.time.max(now());
+        let pointer = LoomPointer {
+            action,
+            kind: self.kind,
+            id: 1,
+            button,
+            modifiers: 0,
+            clicks: 0,
+            position: LoomPoint { x, y },
+            wheel: LoomPoint { x: 0.0, y: 0.0 },
+            phase: 0,
+            momentum: false,
+            precise: false,
+            amount: 0.0,
+            time: self.time,
+        };
+        let sent = self.session.point(&pointer).unwrap();
+        self.session.update(self.time).unwrap();
+        sent
+    }
+
+    fn moves(&mut self, x: f64, y: f64) {
+        self.send(LOOM_POINTER_MOVE, LOOM_BUTTON_LEFT, x, y);
+    }
+
+    fn down(&mut self, x: f64, y: f64) -> (LoomPointerResult, [u64; 2]) {
+        self.send(LOOM_POINTER_DOWN, LOOM_BUTTON_LEFT, x, y)
+    }
+
+    fn up(&mut self, x: f64, y: f64) {
+        self.send(LOOM_POINTER_UP, LOOM_BUTTON_LEFT, x, y);
+    }
+
+    fn click(&mut self, x: f64, y: f64) -> Vec<String> {
+        self.down(x, y);
+        self.up(x, y);
+        self.session.events()
+    }
+
+    fn passes(&mut self, seconds: f64) {
+        self.time += seconds;
+        self.session.update(self.time).unwrap();
+    }
+
+    fn at(&self, nth: u32) -> f64 {
+        self.session.scroll_at(self.session.scroll_index(nth).unwrap()).unwrap().0
+    }
+
+    fn list(&self, nth: u32) -> u64 {
+        self.session.item_id(self.session.scroll_index(nth).unwrap())
+    }
+
+    fn fling(&mut self, velocity: f64, seconds: f64) {
+        let list = self.session.scroll_index(0).unwrap();
+        self.session.scroll(list, Push::Fling(velocity), 1, 0.0, seconds).unwrap();
+        self.session.events();
+    }
+}
+
+#[test]
+fn presses_reach_the_page() {
+    let mut hand = Hand::mouse(
+        r#"VStack(spacing: 0) {
+    Rect().frame(width: 100, height: 50).onTap { emit("tap") }.onDoubleTap { emit("double") }
+    Rect().frame(width: 100, height: 50).onTap { emit("other") }.onLongPress { emit("long") }.onMenu { emit("menu") }
+        .cursor("pointingHand").tooltip("What it is")
+    Spacer()
+}.frame(width: 360, height: 600)"#,
+    );
+    let x = WIDTH / 2.0;
+    let first = hand.click(x, 25.0);
+    let second = hand.click(x, 25.0);
+    assert_eq!((first.len(), second.contains(&"double".to_string())), (1, true), "{first:?} {second:?}");
+    hand.passes(1.0);
+    hand.session.events();
+    assert_eq!(hand.click(x, 25.0), ["tap"], "a second later");
+    hand.passes(1.0);
+    hand.click(x, 25.0);
+    hand.passes(1.0);
+    hand.session.events();
+    assert_eq!(hand.click(x + 10.0, 25.0), ["tap"]);
+    assert_eq!(hand.click(x, 25.0), ["tap"], "too far for a double click");
+
+    assert_eq!((hand.session.cursor(), hand.session.tooltip()), (LOOM_CURSOR_ARROW, String::new()));
+    hand.moves(x, 75.0);
+    assert_eq!((hand.session.cursor(), hand.session.tooltip().as_str()), (LOOM_CURSOR_HAND, "What it is"));
+    hand.send(LOOM_POINTER_DOWN, LOOM_BUTTON_RIGHT, x, 75.0);
+    hand.send(LOOM_POINTER_UP, LOOM_BUTTON_RIGHT, x, 75.0);
+    assert_eq!(hand.session.events(), ["menu"]);
+    hand.down(x, 75.0);
+    hand.passes(1.0);
+    hand.up(x, 75.0);
+    assert_eq!(hand.session.events(), ["long"]);
+    hand.send(LOOM_POINTER_LEAVE, LOOM_BUTTON_LEFT, -1.0, 85.0);
+    assert_eq!((hand.session.cursor(), hand.session.tooltip()), (LOOM_CURSOR_ARROW, String::new()));
+}
+
+#[test]
+fn the_arrows_and_the_track_scroll() {
+    let mut hand = Hand::mouse(ROWS);
+    hand.moves(BAR, 300.0);
+    for (y, by) in
+        [(HEIGHT - 6.0, 16.0), (HEIGHT - 6.0, 16.0), (6.0, -16.0), (400.0, 600.0), (400.0, 600.0), (14.0, -600.0)]
+    {
+        let before = hand.at(0);
+        let (result, _) = hand.down(BAR, y);
+        assert_eq!(result.flags, LOOM_POINTER_USED);
+        hand.up(BAR, y);
+        assert_eq!(hand.at(0) - before, by, "pressed at {y}");
+    }
+    hand.down(BAR, HEIGHT - 6.0);
+    let start = hand.at(0);
+    let pressed = hand.time;
+    assert!((hand.session.tick(pressed) - pressed - 0.5).abs() < 0.001);
+    hand.session.tick(pressed + 0.4);
+    assert_eq!(hand.at(0), start, "before it repeats");
+    for i in 0..10 {
+        hand.session.tick(pressed + 0.501 + f64::from(i) * 0.051);
+    }
+    assert_eq!(hand.at(0) - start, 160.0);
+    hand.moves(BAR, 300.0);
+    hand.session.tick(pressed + 2.0);
+    assert_eq!(hand.at(0) - start, 160.0, "held, but not over the arrow");
+    hand.up(BAR, 300.0);
+    assert_eq!(hand.session.tick(pressed + 3.0), f64::INFINITY);
+    assert!(hand.session.events().iter().all(|e| !e.starts_with("tap")));
+}
+
+#[test]
+fn the_track_stops_at_the_pointer() {
+    let mut hand = Hand::mouse(ROWS);
+    hand.moves(BAR, 300.0);
+    hand.down(BAR, 400.0);
+    let pressed = hand.time;
+    for i in 0..20 {
+        hand.session.tick(pressed + 0.501 + f64::from(i) * 0.051);
+    }
+    let at = hand.at(0);
+    assert!(at > 1_800.0 && at < 4_400.0, "{at}");
+    hand.up(BAR, 400.0);
+    hand.down(BAR, 400.0);
+    hand.moves(BAR, 420.0);
+    assert_ne!(hand.at(0), at, "the thumb is under the pointer");
+}
+
+#[test]
+fn the_thumb_follows_the_pointer() {
+    let mut hand = Hand::mouse(ROWS);
+    hand.moves(BAR, 300.0);
+    hand.down(BAR, 30.0);
+    assert_eq!(hand.at(0), 0.0);
+    let room = 598.0 - 24.0 - 69.0;
+    for (x, y) in [(BAR, 130.0), (BAR, 30.5), (-400.0, 280.0), (BAR, 5_000.0), (BAR, -100.0), (BAR, 330.0)] {
+        hand.moves(x, y);
+        let to = ((y - 30.0) / room * 4_400.0).clamp(0.0, 4_400.0);
+        assert!((hand.at(0) - to).abs() < 1.0, "{} at {y}, not {to}", hand.at(0));
+        assert_eq!(hand.at(0).fract(), 0.0);
+    }
+    hand.up(BAR, 330.0);
+    hand.moves(BAR, 100.0);
+    assert!((hand.at(0) - 300.0 / room * 4_400.0).abs() < 1.0, "let go");
+    let events = hand.session.events();
+    assert!(events.iter().all(|e| !e.starts_with("tap") && !e.starts_with("over")), "{events:?}");
+}
+
+#[test]
+fn the_row_under_the_bar_is_not_under_the_pointer() {
+    let mut hand = Hand::mouse(ROWS);
+    hand.moves(100.0, 125.0);
+    assert_eq!(hand.session.events(), ["over 2"]);
+    hand.moves(BAR, 125.0);
+    assert_eq!(hand.session.events(), ["out 2"]);
+    hand.moves(100.0, 175.0);
+    assert_eq!(hand.session.events(), ["over 3"]);
+    hand.down(100.0, 175.0);
+    hand.moves(BAR, 175.0);
+    hand.up(BAR, 175.0);
+    assert!(hand.session.events().contains(&"tap 3".to_string()), "a press that began on the row stays with it");
+    hand.session.set_bars(None).unwrap();
+    hand.moves(BAR, 125.0);
+    assert!(hand.session.events().contains(&"over 2".to_string()), "no bar");
+}
+
+#[test]
+fn a_press_stops_a_moving_list() {
+    let mut hand = Hand::mouse(ROWS);
+    hand.fling(6_000.0, 0.15);
+    let (moving, resting) = hand.session.scroll_at(hand.session.scroll_index(0).unwrap()).unwrap();
+    hand.down(100.0, 300.0);
+    hand.up(100.0, 300.0);
+    let list = hand.session.scroll_index(0).unwrap();
+    hand.session.scroll(list, Push::Fling(0.0), 0, 0.0, 0.5).unwrap();
+    let (at, rest) = hand.session.scroll_at(list).unwrap();
+    assert!(
+        moving > 100.0 && at >= moving && at < resting - 100.0 && at == rest,
+        "{moving} {at} {rest}, not {resting}"
+    );
+    assert!((at - at.round()).abs() < 0.01, "between pixels: {at}");
+    assert!(hand.session.events().iter().all(|e| !e.starts_with("tap")));
+    hand.passes(0.01);
+    let row = ((at + 300.0) / 50.0).floor();
+    assert!(hand.click(100.0, 300.0).contains(&format!("tap {row}")), "the next press taps");
+}
+
+#[test]
+fn a_finger_goes_to_the_list_it_scrolls() {
+    let source = r##"ScrollView {
+    VStack(spacing: 0) {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) { for n in range(20) key n { Rect().frame(width: 100, height: 100).onTap { emit("strip", n) } } }
+        }.frame(width: 360, height: 100)
+        ScrollView(.horizontal) { Rect().frame(width: 100, height: 100) }.frame(width: 360, height: 100)
+        Rect().frame(width: 360, height: 100).onDrag { emit("drag", dx) }
+        Rect().frame(width: 360, height: 2000).onTap { emit("tap") }
+    }
+}"##;
+    let mut hand = Hand::over(source, LOOM_POINTER_TOUCH);
+    let (outer, strip) = (hand.list(0), hand.list(1));
+    for (y, flags, to) in
+        [(50.0, 0, [strip, outer]), (150.0, 0, [outer, 0]), (250.0, LOOM_POINTER_KEEPS, [0, 0]), (400.0, 0, [outer, 0])]
+    {
+        let (result, redirected) = hand.down(50.0, y);
+        assert_eq!((result.flags & LOOM_POINTER_KEEPS, redirected), (flags, to), "touched at {y}");
+        hand.send(LOOM_POINTER_CANCEL, LOOM_BUTTON_LEFT, 50.0, y);
+        assert_eq!(hand.session.events(), Vec::<String>::new(), "the list took it at {y}");
+    }
+    assert_eq!(hand.click(50.0, 400.0), ["tap"], "not moved");
+    hand.down(50.0, 250.0);
+    hand.moves(80.0, 250.0);
+    hand.up(80.0, 250.0);
+    assert!(hand.session.events().contains(&"drag 30".to_string()));
+}
+
+#[test]
+fn a_row_that_swipes_keeps_the_finger_across() {
+    let source =
+        ROWS.replace(".onTap", r#".reveal(trailing: [["id": "pin", "title": "Pin"]]) { emit("pin", n) }.onTap"#);
+    let mut hand = Hand::over(&source, LOOM_POINTER_TOUCH);
+    let (result, redirected) = hand.down(50.0, 100.0);
+    assert_eq!(result.flags & LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_KEEPS_ACROSS);
+    assert_eq!(redirected, [hand.list(0), 0], "it still scrolls down");
+}
+
+#[test]
+fn a_finger_never_presses_the_bar() {
+    let mut hand = Hand::over(ROWS, LOOM_POINTER_TOUCH);
+    assert!(hand.click(BAR, 125.0).contains(&"tap 2".to_string()));
+    assert_eq!(hand.at(0), 0.0);
+}
+
+#[test]
+fn a_bar_is_pressed_where_it_is_drawn() {
+    let source = format!("VStack {{ {ROWS}.frame(width: 360, height: 600).scale(0.5).rotation(90) }}");
+    let mut hand = Hand::mouse(&source);
+    let (x, y) = (WIDTH / 2.0, HEIGHT / 2.0);
+    let on_bar = |along: f64| (x - (along - HEIGHT / 2.0) / 2.0, y + (BAR - WIDTH / 2.0) / 2.0);
+    let (ax, ay) = on_bar(HEIGHT - 6.0);
+    hand.moves(ax, ay);
+    hand.down(ax, ay);
+    hand.up(ax, ay);
+    assert_eq!(hand.at(0), 16.0);
+    assert!(hand.session.events().iter().all(|e| !e.starts_with("tap")));
+}
+
+#[test]
+fn the_page_may_take_the_wheel() {
+    let mut hand = Hand::mouse(ROWS);
+    let list = hand.session.scroll_index(0).unwrap();
+    let mut wheel = LoomPointer {
+        action: LOOM_POINTER_WHEEL,
+        kind: LOOM_POINTER_MOUSE,
+        id: 1,
+        button: LOOM_BUTTON_LEFT,
+        modifiers: 0,
+        clicks: 0,
+        position: LoomPoint { x: 100.0, y: 100.0 },
+        wheel: LoomPoint { x: 0.0, y: 1.0 },
+        phase: 0,
+        momentum: false,
+        precise: false,
+        amount: 0.0,
+        time: hand.time,
+    };
+    hand.session.wheel(&wheel).unwrap();
+    hand.session.scroll(list, Push::Fling(0.0), 0, 0.0, 0.6).unwrap();
+    assert!((hand.at(0) - 90.0).abs() < 1.0, "{}", hand.at(0));
+    wheel.wheel.y = -1.0;
+    wheel.time = now();
+    hand.session.wheel(&wheel).unwrap();
+    hand.session.scroll(list, Push::Fling(0.0), 0, 0.0, 0.6).unwrap();
+    assert!(hand.at(0).abs() < 1.0, "{}", hand.at(0));
+}
+
+#[test]
+fn a_thousand_moves() {
+    let mut hand = Hand::mouse(ROWS);
+    let start = std::time::Instant::now();
+    for i in 0..1_000 {
+        hand.moves(100.0, f64::from(i % 600));
+    }
+    println!("{:.1} us for each move, its update included", start.elapsed().as_secs_f64() * 1_000.0);
+}

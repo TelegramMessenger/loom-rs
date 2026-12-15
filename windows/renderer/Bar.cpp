@@ -40,6 +40,7 @@ namespace loom
         constexpr double WidensAfter = 0.4;
         constexpr double NarrowsAfter = 0.5;
         constexpr double Again = 0.1;
+        constexpr float Pressed = 0.875f;
 
         double Now()
         {
@@ -159,6 +160,7 @@ namespace loom
         {
             arrow = compositor.CreateSpriteShape();
             arrow.FillBrush(kit.thumb);
+            arrow.CenterPoint({ float(Glyph / 2), float(Glyph / 2) - kit.ascent });
             m_wide.Shapes().Append(arrow);
         }
         m_line = compositor.CreateRoundedRectangleGeometry();
@@ -200,6 +202,8 @@ namespace loom
         double thumb = std::max(Shortest, Round(room * viewport / extent));
         double touch = std::max(TouchShortest, Round(m_length * viewport / extent));
         m_fits = range > 0 && room > Shortest && thumb <= room;
+        m_thumb_length = thumb;
+        m_travel = std::max(0.0, room - thumb);
 
         auto point = [&](double a, double b) { return across ? float2{ float(b), float(a) } : float2{ float(a), float(b) }; };
         m_root.Offset({ float(m_x), float(m_y), 0 });
@@ -327,13 +331,64 @@ namespace loom
         double aside = m_frame.across ? y - m_y : x - m_x;
         double along = m_frame.across ? x - m_x : y - m_y;
         bool over = aside >= 0 && aside < Across && along >= 0 && along < m_length;
+        over |= m_held != BarPart::None;
         Widen(over);
         Show(true, false);
-        Aim(!over ? -1 : along < Button ? 0 : along >= m_length - Button ? 1 : -1);
+        if (m_held == BarPart::None)
+        {
+            Aim(!over ? -1 : along < Button ? 0 : along >= m_length - Button ? 1 : -1);
+        }
+    }
+
+    double Bar::Along(double x, double y) const
+    {
+        return m_frame.across ? x - m_x : y - m_y;
+    }
+
+    double Bar::Dragged(double by) const
+    {
+        return m_travel > 0 ? by / m_travel * (m_frame.max - m_frame.min) : 0;
+    }
+
+    BarPart Bar::At(double x, double y, double at) const
+    {
+        double aside = m_frame.across ? y - m_y : x - m_x;
+        double along = Along(x, y);
+        if (!m_mouse || aside < 0 || aside >= Across || along < 0 || along >= m_length)
+        {
+            return BarPart::None;
+        }
+        if (along < Button)
+        {
+            return BarPart::Back;
+        }
+        if (along >= m_length - Button)
+        {
+            return BarPart::Forward;
+        }
+        double thumb = Button + Round(std::clamp((at - m_frame.min) / std::max(0.001, m_frame.max - m_frame.min), 0.0, 1.0) * m_travel);
+        return m_fits && along >= thumb && along < thumb + m_thumb_length ? BarPart::Thumb
+            : along < (m_fits ? thumb : m_length / 2)                     ? BarPart::Before
+                                                                          : BarPart::After;
+    }
+
+    void Bar::Hold(BarPart part)
+    {
+        m_held = part;
+        m_arrows[0].Scale(part == BarPart::Back ? float2{ Pressed, Pressed } : float2{ 1, 1 });
+        m_arrows[1].Scale(part == BarPart::Forward ? float2{ Pressed, Pressed } : float2{ 1, 1 });
+        if (part != BarPart::None)
+        {
+            Aim(part == BarPart::Back ? 0 : part == BarPart::Forward ? 1 : -1);
+        }
     }
 
     void Bar::Leave()
     {
+        if (m_held != BarPart::None)
+        {
+            return;
+        }
         Widen(false);
         Aim(-1);
         if (m_mouse && (m_stays || Now() < m_ends))

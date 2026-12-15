@@ -120,6 +120,13 @@ bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, doub
 bool loom_windows_bars(LoomWindowsSession* session, bool shows, bool dark, bool always, bool animates);
 bool loom_windows_bar_hover(LoomWindowsSession* session, uint32_t index, double x, double y);
 bool loom_windows_bar_leave(LoomWindowsSession* session, uint32_t index);
+bool loom_windows_point(LoomWindowsSession* session, const LoomPointer* pointer, LoomPointerResult* result, LoomId redirected[2]);
+bool loom_windows_wheel(LoomWindowsSession* session, const LoomPointer* pointer);
+double loom_windows_tick(LoomWindowsSession* session, double now);
+LoomString loom_windows_next_event(LoomWindowsSession* session);
+LoomCursor loom_windows_cursor(LoomWindowsSession* session);
+LoomString loom_windows_tooltip(LoomWindowsSession* session);
+LoomId loom_windows_item_id(LoomWindowsSession* session, uint32_t index);
 uint32_t loom_windows_scroll_index(LoomWindowsSession* session, uint32_t nth);
 void loom_windows_images(LoomString folder);
 size_t loom_windows_dwm_private_bytes(void);

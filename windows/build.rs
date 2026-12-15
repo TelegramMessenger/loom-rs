@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SOURCES: [&str; 15] = [
+const SOURCES: [&str; 18] = [
     "renderer/Renderer.cpp",
     "renderer/Text.cpp",
     "renderer/Play.cpp",
@@ -12,16 +12,19 @@ const SOURCES: [&str; 15] = [
     "renderer/Content.cpp",
     "renderer/Scroll.cpp",
     "renderer/Bar.cpp",
+    "renderer/Pointer.cpp",
     "renderer/Box.cpp",
     "renderer/Style.cpp",
     "reference/Reference.cpp",
     "harness/Harness.cpp",
+    "harness/Host.cpp",
+    "harness/Stage.cpp",
     "harness/Capture.cpp",
     "harness/Window.cpp",
     "harness/Cost.cpp",
 ];
 
-const LIBRARIES: [&str; 14] = [
+const LIBRARIES: [&str; 15] = [
     "windowsapp",
     "dwrite",
     "d3d11",
@@ -32,6 +35,7 @@ const LIBRARIES: [&str; 14] = [
     "windowscodecs",
     "CoreMessaging",
     "user32",
+    "comctl32",
     "ole32",
     "ntdll",
     "dwmapi",
@@ -116,9 +120,55 @@ fn winui(root: &Path, manifest: &Path, out: &Path) {
         .file(manifest.join("renderer/Content.cpp"))
         .file(manifest.join("renderer/Scroll.cpp"))
         .file(manifest.join("renderer/Bar.cpp"))
+        .file(manifest.join("renderer/Pointer.cpp"))
         .file(manifest.join("renderer/Text.cpp"))
+        .file(manifest.join("harness/Host.cpp"))
+        .file(manifest.join("harness/Stage.cpp"))
+        .file(manifest.join("harness/Island.cpp"))
         .cargo_metadata(false)
         .compile("loom_windows_winui");
+
+    let target = out.ancestors().nth(3).expect("no target folder");
+    let assembly = registered(&package, manifest, out, target);
+    let link = |argument: String| println!("cargo::rustc-link-arg-bin=loom-island={argument}");
+    link(out.join("loom_windows_winui.lib").display().to_string());
+    for library in LIBRARIES {
+        link(format!("{library}.lib"));
+    }
+    link("/MANIFEST:EMBED".to_string());
+    link(format!("/MANIFESTINPUT:{}", assembly.display()));
+}
+
+fn registered(package: &Path, manifest: &Path, out: &Path, target: &Path) -> PathBuf {
+    let runtime = package.join("runtimes-framework");
+    for entry in fs::read_dir(runtime.join("win-x64/native")).expect("the package has no x64 binaries") {
+        let from = entry.unwrap().path();
+        if from.extension().is_some_and(|extension| extension == "dll") {
+            let to = target.join(from.file_name().unwrap());
+            let size = |path: &Path| fs::metadata(path).map(|data| data.len()).ok();
+            if size(&from) != size(&to) {
+                fs::copy(&from, &to).unwrap_or_else(|error| panic!("{}: {error}", to.display()));
+            }
+        }
+    }
+    let classes = fs::read_to_string(runtime.join("package.appxfragment")).expect("the package has no list of classes");
+    let mut files = String::new();
+    for server in classes.split("<InProcessServer>").skip(1) {
+        let path =
+            server.split("<Path>").nth(1).and_then(|rest| rest.split("</Path>").next()).expect("a server has no path");
+        files += &format!("  <file name=\"{path}\">\n");
+        for class in server.split("ActivatableClassId=\"").skip(1) {
+            let name = class.split('"').next().unwrap();
+            files += &format!(
+                "    <activatableClass name=\"{name}\" threadingModel=\"both\" xmlns=\"urn:schemas-microsoft-com:winrt.v1\"/>\n"
+            );
+        }
+        files += "  </file>\n";
+    }
+    let window = fs::read_to_string(manifest.join("harness/window.manifest")).unwrap();
+    let to = out.join("island.manifest");
+    fs::write(&to, window.replace("</assembly>", &(files + "</assembly>"))).unwrap();
+    to
 }
 
 fn main() {
@@ -142,6 +192,11 @@ fn main() {
     }
     println!("cargo::rustc-link-arg-bin=loom-cost=/MANIFEST:EMBED");
     println!("cargo::rustc-link-arg-bin=loom-cost=/MANIFESTINPUT:{}", manifest.join("harness/cost.manifest").display());
+    println!("cargo::rustc-link-arg-bin=loom-window=/MANIFEST:EMBED");
+    println!(
+        "cargo::rustc-link-arg-bin=loom-window=/MANIFESTINPUT:{}",
+        manifest.join("harness/window.manifest").display()
+    );
 
     if env::var_os("CARGO_FEATURE_WINUI").is_some() {
         winui(&root, &manifest, &PathBuf::from(env::var("OUT_DIR").unwrap()));
