@@ -590,3 +590,85 @@ int loom_abi_motion(void) {
     loom_view_free(view);
     return 0;
 }
+
+static const char* const SPOKEN =
+    "title \"Spoken\"\n"
+    "state on = false\n"
+    "state level = 0.5\n"
+    "state shown = true\n"
+    "VStack {\n"
+    "    Text { Span(\"See \"); Span(\"this\").link(\"a.b\") }\n"
+    "    Toggle(isOn: $on).accessibilityLabel(\"Sounds\")\n"
+    "    Slider(value: $level).accessibilityLabel(\"Volume\")\n"
+    "    if shown { Button(\"Pin\") {}.accessibilityAction([\"Up\", \"Down\"]) {} }\n"
+    "    List { for i in range(3) key i { Text(\"Row \\(i)\") } }\n"
+    "}\n";
+
+static bool says(LoomString said, const char* words) {
+    return said.size == strlen(words) && memcmp(said.data, words, said.size) == 0;
+}
+
+int loom_abi_spoken(void) {
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    const LoomUpdate* update = NULL;
+    int woken = 0;
+    LoomApp app;
+    memset(&app, 0, sizeof app);
+    app.context = &woken;
+    app.wake = wake;
+    app.measure_text = measure_text;
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u}};
+    LoomTheme theme;
+    memset(&theme, 0, sizeof theme);
+    theme.colors = colors;
+    theme.color_count = 1;
+
+    CHECK(compile_page(SPOKEN, "", &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
+    loom_page_free(page);
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
+    CHECK(loom_view_update(view, 1.0, 1.0, &update) == LOOM_OK);
+    CHECK(update->spoken_count == 0 && update->spoken_change_count == 0);
+
+    theme.screen_reader = true;
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_update(view, 2.0, 2.0, &update) == LOOM_OK);
+    CHECK(update->spoken_count == 9 && update->spoken_change_count == 10);
+    const LoomSpoken* all = update->spoken;
+    CHECK(all[0].role == LOOM_ROLE_TEXT && says(all[0].label, "See this") && all[0].part == LOOM_NO_INDEX);
+    CHECK(all[0].parent == LOOM_NO_INDEX && all[0].end == 2);
+    CHECK(all[1].role == LOOM_ROLE_LINK && says(all[1].label, "this") && all[1].part == 1 && all[1].parent == 0);
+    CHECK(all[1].item == all[0].item && (all[1].flags & LOOM_SPOKEN_FOCUSABLE));
+    CHECK(all[2].role == LOOM_ROLE_SWITCH && says(all[2].label, "Sounds"));
+    CHECK(all[2].flags == (LOOM_SPOKEN_PRESS | LOOM_SPOKEN_TOGGLE | LOOM_SPOKEN_FOCUSABLE));
+    CHECK(all[3].role == LOOM_ROLE_SLIDER && (all[3].flags & LOOM_SPOKEN_HAS_VALUE));
+    CHECK(all[3].value == 0.5 && all[3].min == 0 && all[3].max == 1 && fabs(all[3].step - 0.05) < 1e-9);
+    CHECK(all[4].role == LOOM_ROLE_BUTTON && all[4].action_count == 2);
+    CHECK(says(all[4].actions[0], "Up") && says(all[4].actions[1], "Down"));
+    CHECK(all[5].role == LOOM_ROLE_LIST && all[5].end == 9 && all[5].action_count == 0);
+    CHECK(all[7].role == LOOM_ROLE_ROW && all[7].parent == 5 && all[7].place == 2 && all[7].places == 3);
+    CHECK(update->spoken_changes[0].what == LOOM_SPOKEN_CHANGE_ADDED);
+    CHECK(update->spoken_changes[9].index == LOOM_NO_INDEX);
+
+    LoomSpokenGone pin = {all[4].item, all[4].part};
+    LoomValue yes;
+    yes.kind = LOOM_VALUE_BOOL;
+    yes.as.boolean = true;
+    LoomValue no = yes;
+    no.as.boolean = false;
+    CHECK(loom_view_set(view, 3.0, text("on"), &yes) == LOOM_OK);
+    CHECK(loom_view_set(view, 3.0, text("shown"), &no) == LOOM_OK);
+    CHECK(loom_view_update(view, 3.0, 3.0, &update) == LOOM_OK);
+    CHECK(update->spoken_count == 8 && update->spoken_change_count == 2 && update->spoken_removed_count == 1);
+    CHECK(update->spoken_changes[0].index == 2 && update->spoken_changes[0].what == LOOM_SPOKEN_CHANGE_STATE);
+    CHECK(update->spoken_changes[0].flags == LOOM_SPOKEN_ON && (update->spoken[2].flags & LOOM_SPOKEN_ON));
+    CHECK(update->spoken_changes[1].index == LOOM_NO_INDEX);
+    CHECK(update->spoken_changes[1].what == LOOM_SPOKEN_CHANGE_CHILDREN);
+    CHECK(update->spoken_removed[0].item == pin.item && update->spoken_removed[0].part == pin.part);
+    CHECK(loom_view_update(view, 4.0, 4.0, &update) == LOOM_OK);
+    CHECK(update->spoken_count == 8 && update->spoken_change_count == 0 && update->spoken_removed_count == 0);
+    loom_view_free(view);
+    return 0;
+}

@@ -1,0 +1,575 @@
+use std::collections::HashMap;
+
+use loom_compiler::libraries::Libraries;
+use loom_compiler::{Options, compile};
+use loom_page::Value;
+use loom_page::keys;
+use loom_page::look::Theme;
+use loom_page::view::{
+    ADDED, CHILDREN, DISABLED, FOCUSABLE, HAS_VALUE, MENU, NAME, ON, PRESS, Role, SELECTED, STATE, Spoken, TOGGLE,
+    VALUE, View, WHOLE,
+};
+
+use crate::page::Page;
+
+type Key = (u64, u32);
+
+#[derive(Default)]
+pub struct Mirror {
+    had: HashMap<Key, Spoken>,
+    inside: HashMap<Option<Key>, Vec<Key>>,
+}
+
+fn key(s: &Spoken) -> Key {
+    (s.id, s.part)
+}
+
+fn directly_inside(list: &[Spoken], from: usize, to: usize) -> Vec<Key> {
+    let mut out = Vec::new();
+    let mut k = from;
+    while k < to {
+        out.push(key(&list[k]));
+        k = list[k].end as usize;
+    }
+    out
+}
+
+impl Mirror {
+    pub fn follow(&mut self, view: &View) {
+        let Some(speech) = view.spoken() else {
+            assert!(self.had.is_empty());
+            return;
+        };
+        let list = speech.entries();
+        let anew = view.spoken_from_nothing();
+        for (at, (kept, new)) in list.iter().zip(&anew).enumerate() {
+            assert_eq!(kept, new, "{at} isn't as one made from nothing");
+        }
+        assert_eq!(list.len(), anew.len());
+        for gone in speech.gone() {
+            assert!(self.had.remove(gone).is_some(), "{gone:?} is gone, and wasn't there");
+            self.inside.remove(&Some(*gone));
+        }
+        let mut last = None;
+        for change in speech.changes() {
+            assert!(last < Some(change.index), "in order, each once");
+            last = Some(change.index);
+            assert_ne!(change.what, 0);
+            let Some(new) = list.get(change.index as usize) else {
+                assert_eq!((change.index, change.what), (u32::MAX, CHILDREN));
+                self.inside.insert(None, directly_inside(list, 0, list.len()));
+                continue;
+            };
+            let inside = directly_inside(list, change.index as usize + 1, new.end as usize);
+            if change.what == ADDED {
+                assert!(self.had.insert(key(new), new.clone()).is_none(), "{new:?} was there");
+                self.inside.insert(Some(key(new)), inside);
+                continue;
+            }
+            let old = self.had.get_mut(&key(new)).unwrap_or_else(|| panic!("{new:?} changed, and wasn't there"));
+            assert_eq!(change.what & NAME != 0, (&old.label, &old.help) != (&new.label, &new.help));
+            let numbers = |s: &Spoken| (s.value_text.clone(), s.value, s.min, s.max, s.step, s.flags & HAS_VALUE);
+            assert_eq!(change.what & VALUE != 0, numbers(old) != numbers(new));
+            let state = |s: &Spoken| (s.role, s.flags, s.actions.clone());
+            assert_eq!(change.what & STATE != 0, state(old) != state(new));
+            assert_eq!(change.flags, old.flags ^ new.flags);
+            *old = new.clone();
+            let before = self.inside.insert(Some(key(new)), inside.clone()).unwrap();
+            assert_eq!(change.what & CHILDREN != 0, before != inside);
+        }
+        assert_eq!(self.had.len(), list.len());
+        for (at, new) in list.iter().enumerate() {
+            let old = &self.had[&key(new)];
+            let unplaced = |s: &Spoken| {
+                let mut s = s.clone();
+                (s.parent, s.end, s.place, s.places) = (0, 0, 0, 0);
+                s
+            };
+            assert_eq!(unplaced(old), unplaced(new), "changed without a word");
+            let end = new.end as usize;
+            assert!(at < end && end <= list.len());
+            let around = list.get(new.parent as usize);
+            assert!(around.is_none_or(|p| (new.parent as usize) < at && end <= p.end as usize));
+            assert_eq!(self.inside[&Some(key(new))], directly_inside(list, at + 1, end));
+            let inside = directly_inside(list, at + 1, end);
+            assert!(inside.iter().all(|k| list.iter().any(|s| key(s) == *k && s.parent == at as u32)));
+            assert!(new.place <= new.places);
+        }
+        let top = directly_inside(list, 0, list.len());
+        assert_eq!(self.inside.get(&None).cloned().unwrap_or_default(), top);
+        let stops = if list.is_empty() { Vec::new() } else { view.stops() };
+        for stop in stops {
+            let said = list.iter().find(|s| s.id == stop.id && s.part == stop.part);
+            assert!(said.is_some_and(|s| s.flags & FOCUSABLE != 0), "{stop:?} can have focus, and can't be said");
+        }
+        if let Some(spot) = view.focused() {
+            let said = list.iter().find(|s| s.id == spot.id && s.part == spot.part);
+            assert!(
+                said.is_some_and(|s| s.flags & (FOCUSABLE | DISABLED) != 0),
+                "{spot:?} has focus, and can't be said"
+            );
+        }
+    }
+}
+
+fn number(n: f64) -> String {
+    format!("{}", (n * 1e6).round() / 1e6)
+}
+
+pub fn lines(view: &View) -> Vec<String> {
+    let list = view.spoken().map_or(&[][..], |s| s.entries());
+    let mut out = Vec::new();
+    let mut ends: Vec<u32> = Vec::new();
+    for (at, s) in list.iter().enumerate() {
+        while ends.last().is_some_and(|&e| at as u32 >= e) {
+            ends.pop();
+        }
+        let role = match s.role {
+            Role::Group => "Group",
+            Role::Text => "StaticText",
+            Role::Heading => "Heading",
+            Role::Image => "Image",
+            Role::Link => "Link",
+            Role::Button => "Button",
+            Role::CheckBox => "CheckBox",
+            Role::RadioButton => "RadioButton",
+            Role::Switch => "Switch",
+            Role::Slider => "Slider",
+            Role::Progress => "ProgressIndicator",
+            Role::Tab => "Tab",
+            Role::List => "List",
+            Role::Row => "Row",
+            Role::Field => "TextField",
+            Role::Content => "Content",
+        };
+        let mut line = format!("{}AX{role}", "  ".repeat(ends.len()));
+        if !s.label.is_empty() {
+            line += &format!(" {:?}", s.label);
+        }
+        if s.flags & TOGGLE != 0 {
+            line += if s.flags & ON != 0 { " value 1" } else { " value 0" };
+        }
+        if !s.value_text.is_empty() {
+            line += &format!(" value {:?}", s.value_text);
+        } else if s.flags & HAS_VALUE != 0 {
+            line += &format!(" value {}", number(s.value));
+        } else if s.role == Role::Text {
+            line += &format!(" value {:?}", s.label);
+        }
+        if !s.help.is_empty() {
+            line += &format!(" help {:?}", s.help);
+        }
+        if s.flags & DISABLED != 0 {
+            line += " disabled";
+        }
+        if s.flags & SELECTED != 0 {
+            line += " selected";
+        }
+        if s.places > 0 {
+            line += &format!(" {} of {}", s.place, s.places);
+        }
+        let mut does: Vec<String> = Vec::new();
+        for (flag, name) in [(PRESS, "press"), (MENU, "menu")] {
+            if s.flags & flag != 0 {
+                does.push(name.into());
+            }
+        }
+        does.extend(s.actions.iter().map(|a| format!("{a:?}")));
+        if !does.is_empty() {
+            line += &format!(" [{}]", does.join(", "));
+        }
+        out.push(line);
+        ends.push(s.end);
+    }
+    out
+}
+
+fn say(source: &str) -> String {
+    lines(&Page::open(source, (400.0, 600.0)).view).join("\n")
+}
+
+#[track_caller]
+fn says(source: &str, expected: &str) {
+    let expected: Vec<&str> = expected.trim_matches('\n').lines().collect();
+    let cut = expected[0].len() - expected[0].trim_start().len();
+    let expected: Vec<&str> = expected.iter().map(|l| &l[cut.min(l.len())..]).collect();
+    assert_eq!(say(source), expected.join("\n").trim_end());
+}
+
+#[test]
+fn a_label_and_help_on_a_list_are_the_list_s() {
+    says(
+        r#"List { for i in range(2) { Text("Row \(i)") } }.accessibility("Chats", help: "All of them")"#,
+        r#"
+        AXList "Chats" help "All of them"
+          AXRow "Row 0" 1 of 2
+          AXRow "Row 1" 2 of 2
+        "#,
+    );
+}
+
+#[test]
+fn a_row_says_its_words_once_and_what_is_in_it_is_a_child() {
+    says(
+        r#"state on = true
+state tab = 1
+List {
+    for i in range(1) {
+        HStack {
+            Text("Ada")
+            Text { Span("see "); Span("this").link("a.b") }
+            Image("star").accessibilityLabel("Favorite")
+            Toggle(isOn: $on)
+            Progress(value: 0.5).accessibilityLabel("Sent")
+            Button("Call") {}
+        }.onTap { on = false }
+    }
+}"#,
+        r#"
+        AXList
+          AXRow "Ada" value 1 value "see this, Favorite" 1 of 1 [press]
+            AXLink "this" [press]
+            AXProgressIndicator "Sent" value 0.5
+            AXButton "Call" [press]
+        "#,
+    );
+}
+
+#[test]
+fn headers_are_headings_and_rows_count_through_every_for_each() {
+    says(
+        r#"List {
+    Text("Before")
+    for i in range(2) { VStack { if i == 0 { Text("Pinned").sticky() } else { Text("Row \(i)") } } }
+    for i in range(2) { Text("More \(i)") }
+}"#,
+        r#"
+        AXList
+          AXStaticText "Before" value "Before"
+          AXRow "Pinned" 1 of 4
+          AXRow "Row 1" 2 of 4
+          AXRow "More 0" 3 of 4
+          AXRow "More 1" 4 of 4
+        "#,
+    );
+    says(
+        r#"List { for i in range(3) { Text(i == 1 ? "Friends" : "Row \(i)").sticky(i == 1) } }"#,
+        r#"
+        AXList
+          AXRow "Row 0" 1 of 3
+          AXHeading "Friends"
+          AXRow "Row 2" 3 of 3
+        "#,
+    );
+}
+
+#[test]
+fn links_are_children_and_a_text_that_is_one_link_is_that_link() {
+    let source = r#"VStack {
+    Text { Span("Read the "); Span("ter").link("a.b"); Span("ms").link("a.b"); Span(" and "); Span("rules").link("c.d") }
+    Text { Span("  "); Span("Only").link("a.b"); Span(" this").link("a.b") }
+    Text { Span("Tap or "); Span("go").link("a.b") }.onTap {}
+}"#;
+    says(
+        source,
+        r#"
+        AXStaticText "Read the terms and rules" value "Read the terms and rules"
+          AXLink "terms" [press]
+          AXLink "rules" [press]
+        AXLink "Only this" [press]
+        AXButton "Tap or go" [press]
+          AXLink "go" [press]
+        "#,
+    );
+    let page = Page::open(source, (400.0, 600.0));
+    let parts: Vec<u32> = page.view.spoken().unwrap().entries().iter().map(|s| s.part).collect();
+    assert_eq!(parts, [WHOLE, 1, 4, 1, WHOLE, 1]);
+}
+
+#[test]
+fn words_values_and_states_follow_swift() {
+    says(
+        r#"VStack {
+    HStack { Text(" Language "); Text("English"); Text("›") }.onTap {}
+    Button("Next →") {}
+    Button("›") {}
+    HStack { Text("Alerts"); Text("on"); Text("loud") }.onTap {}.accessibility(role: "checkBox", value: true)
+    HStack { Text("Alerts") }.onTap {}.accessibility(role: "checkBox", value: "mixed")
+    HStack { Text("A"); Rect().accessibility("Chosen", role: "radioButton", value: true) }.onTap {}
+    Button("Plain") {}.accessibility("Said", value: "this", help: "why", selected: true)
+    Text("Left").accessibility("Battery", role: "staticTextValue")
+    VStack { Text("Not a button") }.accessibility("Nobody says this")
+    Image("star")
+    Text("")
+    Text("Hidden").hidden()
+}"#,
+        r#"
+        AXButton "Language" value "English" [press]
+        AXButton "Next" [press]
+        AXButton "›" [press]
+        AXCheckBox "Alerts, on, loud" value 1 [press]
+        AXCheckBox "Alerts, mixed" value 1 [press]
+        AXRadioButton "A, Chosen" selected [press]
+        AXButton "Said" value "this" help "why" selected [press]
+        AXStaticText "Battery" value "Left"
+        AXStaticText "Not a button" value "Not a button"
+        "#,
+    );
+}
+
+#[test]
+fn swipes_come_after_the_named_actions() {
+    let source = |disabled: bool| {
+        format!(
+            r#"Text("Chat").onTap {{}}.accessibilityAction(["Up", "Down"]) {{}}
+    .reveal(leading: [["id": "read", "title": "Read"]], trailing: [["id": "mute", "title": "Mute"]]) {{}}.disabled({disabled})"#
+        )
+    };
+    says(&source(false), r#"AXButton "Chat" [press, "Up", "Down", "Read", "Mute"]"#);
+    says(&source(true), r#"AXButton "Chat" disabled"#);
+}
+
+#[test]
+fn a_tab_group_has_tabs_and_scrolls_that_fit_say_nothing() {
+    says(
+        r#"state tab = 1
+VStack {
+    VStack { Segments(titles: ["One", "Two"], binding: $tab); Text("Page") }.accessibility("Pages", role: "tabGroup")
+    Segments(titles: ["Off"], binding: $tab).disabled(true)
+    ScrollView { Text("Fits") }.frame(height: 100)
+    ScrollView { Text("Long"); Rect().frame(height: 900) }.frame(height: 100).accessibilityLabel("Terms")
+}"#,
+        r#"
+        AXGroup "Pages"
+          AXGroup value "Two"
+            AXTab "One" [press]
+            AXTab "Two" selected [press]
+          AXStaticText "Page" value "Page"
+        AXGroup disabled
+          AXRadioButton "Off" disabled
+        AXStaticText "Fits" value "Fits"
+        AXGroup "Terms"
+          AXStaticText "Long" value "Long"
+        "#,
+    );
+}
+
+fn changes(page: &mut Page, set: &[(&str, Value)]) -> Vec<(String, u32, u32)> {
+    for (name, value) in set {
+        let slot = page.view.slot(name).unwrap();
+        page.view.set(slot, value.clone());
+    }
+    page.step();
+    let speech = page.view.spoken().unwrap();
+    let name = |index: u32| speech.entries().get(index as usize).map_or(String::new(), |s| s.label.to_string());
+    let out = speech.changes().iter().map(|c| (name(c.index), c.what, c.flags)).collect();
+    page.update();
+    out
+}
+
+#[test]
+fn a_change_says_what_differs_and_which_flags() {
+    let mut page = Page::open(
+        r#"state on = false
+state name = "Ada"
+state level = 0.5
+state shown = true
+state count = 0
+VStack {
+    HStack { Text(name); Text("\(count) new") }.onTap {}.accessibility(selected: on)
+    Slider(value: $level).accessibilityLabel("Volume")
+    Toggle(isOn: $on).accessibilityLabel("Sounds")
+    if shown { Button("Gone") {} }
+    Rect().frame(width: 10, height: count)
+}"#,
+        (400.0, 600.0),
+    );
+    let one = |name: &str, what, flags| vec![(name.to_owned(), what, flags)];
+    assert_eq!(changes(&mut page, &[("name", Value::string("Bob"))]), one("Bob", NAME, 0));
+    assert_eq!(changes(&mut page, &[("count", Value::Int(2))]), one("Bob", VALUE, 0));
+    assert_eq!(changes(&mut page, &[("level", Value::Double(0.7))]), one("Volume", VALUE, 0));
+    let both = vec![("Bob".into(), STATE, SELECTED), ("Sounds".into(), STATE, ON)];
+    assert_eq!(changes(&mut page, &[("on", Value::Bool(true))]), both);
+    assert_eq!(changes(&mut page, &[("shown", Value::Bool(false))]), one("", CHILDREN, 0));
+    let back = vec![("Gone".into(), ADDED, 0), (String::new(), CHILDREN, 0)];
+    assert_eq!(changes(&mut page, &[("shown", Value::Bool(true))]), back);
+    assert_eq!(changes(&mut page, &[("shown", Value::Bool(true))]), []);
+}
+
+#[test]
+fn rows_that_only_moved_are_not_changes() {
+    let mut page = Page::open(
+        r#"state rows = []
+List { for r in rows { Text("Row \(r)").onTap {} } }"#,
+        (400.0, 600.0),
+    );
+    page.give_rows("rows", (0..50).collect());
+    page.edit_rows(1, 0, &[100]);
+    page.step();
+    let speech = page.view.spoken().unwrap();
+    let rows: Vec<(&str, u64, u64)> = speech.entries()[1..5].iter().map(|s| (&*s.label, s.place, s.places)).collect();
+    assert_eq!(rows, [("Row 0", 1, 51), ("Row 100", 2, 51), ("Row 1", 3, 51), ("Row 2", 4, 51)]);
+    let changes: Vec<(u32, u32)> = speech.changes().iter().map(|c| (c.index, c.what)).collect();
+    assert_eq!(changes, [(0, CHILDREN), (2, ADDED)]);
+    page.update();
+}
+
+#[test]
+fn turning_the_reader_off_takes_everything_away() {
+    let mut page = Page::open(r#"Button("One") {}"#, (400.0, 600.0));
+    page.view.set_theme(Theme::default());
+    page.step();
+    let speech = page.view.spoken().unwrap();
+    assert_eq!((speech.entries().len(), speech.gone().len()), (0, 1));
+    page.step();
+    assert!(page.view.spoken().is_none());
+    page.view.set_theme(Theme { screen_reader: true, ..Theme::default() });
+    page.step();
+    assert_eq!(lines(&page.view), [r#"AXButton "One" [press]"#]);
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+}
+
+fn says_about(random: &mut Random) -> String {
+    let s = random.below(4);
+    match random.below(18) {
+        0 => format!(r#".accessibility("Says \(s{s})")"#),
+        1 => format!(r#".accessibility(role: s{s} == 1 ? "button" : "group")"#),
+        2 => format!(r#".accessibility(role: "checkBox", value: s{s} == 1)"#),
+        3 => format!(r#".accessibility(role: "radioButton", selected: s{s} == 1)"#),
+        4 => format!(r#".accessibility(value: "v\(s{s})", help: s{s} == 1 ? "help" : "")"#),
+        5 => format!(r#".accessibility("", role: s{s} == 0 ? "none" : "heading")"#),
+        6 => ".accessibility(\"\", role: \"groupWithChildren\")".into(),
+        7 => ".accessibility(\"Tabs\", role: \"tabGroup\")".into(),
+        8 => format!(r#".accessibilityAction(s{s} == 1 ? ["a", "b"] : ["c"]) {{}}"#),
+        9 => ".onMenu { log.append(1) }".into(),
+        10 => ".onLongPress { log.append(2) }".into(),
+        11 => ".onTap { log.append(3) }".into(),
+        14 => format!(r#".accessibility(role: s{s} == 1 ? "groupWithChildren" : "button")"#),
+        15 => format!(r#".accessibility(role: s{s} == 1 ? "tabGroup" : "group")"#),
+        12 => format!(".disabled(s{s} == 1)"),
+        13 => format!(".hidden(s{s} == 1)"),
+        _ => String::new(),
+    }
+}
+
+fn items(random: &mut Random, depth: usize, out: &mut String) {
+    for _ in 0..1 + random.below(3) {
+        let s = random.below(4);
+        let (open, close) = match random.below(if depth == 0 { 9 } else { 16 }) {
+            0 => (format!(r#"Button("b\(s{s})") {{}}"#), ""),
+            1 | 2 => (format!(r#"Text(s{s} == 2 ? "" : "t\(s{s})")"#), ""),
+            3 => (
+                format!(r#"Text {{ Span("a"); Span("b").link("c"); Span("\(s{s})").link(s{s} == 0 ? "c" : "e") }}"#),
+                "",
+            ),
+            4 => (r#"Toggle(isOn: $on)"#.into(), ""),
+            5 => (format!("Slider(value: $level, step: s{s} * 0.1)"), ""),
+            6 => ("Segments(titles: titles, binding: $s0)".into(), ""),
+            7 => ("Image(\"star\")".into(), ""),
+            8 => (format!(r#"TextField("Field \(s{s})", text: $name)"#), ""),
+            9 => (format!("if s{s} != 1 {{"), "if"),
+            10 => (format!("for r in range(s{s} + 1) key r {{"), "for"),
+            11 => (format!("ScrollView {{ Rect().frame(height: s{s} * 100);"), "box"),
+            12 => ("ScrollView { List { for r in rows key r {".into(), "list"),
+            _ => (["HStack {", "VStack {"][random.below(2)].into(), "box"),
+        };
+        out.push_str(&open);
+        if !close.is_empty() {
+            out.push('\n');
+            items(random, depth - 1, out);
+            out.push('}');
+        }
+        match close {
+            "if" | "for" => {}
+            "list" => *out += &format!(" }}{} }}.frame(height: 150){}", says_about(random), says_about(random)),
+            "box" if open.starts_with("Scroll") => *out += &format!(".frame(height: 150){}", says_about(random)),
+            _ => *out += &says_about(random),
+        }
+        out.push('\n');
+    }
+}
+
+fn setting(name: &str, default: u64) -> u64 {
+    std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(default)
+}
+
+#[test]
+fn random_pages_say_every_change() {
+    let mut random = Random(setting("LOOM_SPOKEN_SEED", 0x2545_F491_4F6C_DD1D));
+    let rounds = setting("LOOM_SPOKEN_ROUNDS", 300) as usize;
+    let (mut said, mut changed, mut restless) = (0, 0, 0);
+    for _ in 0..rounds {
+        let mut body = String::new();
+        items(&mut random, 3, &mut body);
+        let source = format!(
+            "state log = []\nstate name = \"\"\nstate on = false\nstate level = 0.5\nstate titles = [\"x\", \"y\"]\nstate rows = [1, 2, 3]\nstate s0 = 0\nstate s1 = 0\nstate s2 = 0\nstate s3 = 0\nVStack {{\n{body}}}\n"
+        );
+        println!("PAGE\n{source}");
+        let Some(mut page) = Page::open_at_rest(&source, (400.0, 600.0)) else {
+            restless += 1;
+            continue;
+        };
+        for _ in 0..25 {
+            let (name, value) = match random.below(12) {
+                0 => ("on", Value::Bool(random.below(2) == 0)),
+                1 => ("level", Value::Double(random.below(4) as f64 / 4.0)),
+                2 => ("name", Value::string(["", "Ada"][random.below(2)])),
+                3 => ("titles", Value::list((0..random.below(4)).map(|i| Value::Int(i as i64)).collect())),
+                4 | 5 => {
+                    let mut rows: Vec<i64> = (0..random.below(30) as i64).collect();
+                    let from = random.below(8).min(rows.len());
+                    rows.rotate_left(from);
+                    ("rows", Value::list(rows.into_iter().map(Value::Int).collect()))
+                }
+                6 => {
+                    let name = ["tab", "down", "space", "end"][random.below(4)];
+                    println!("KEY {name}");
+                    page.view.key(&keys::Key { name, modifiers: 0, field: 0, down: true, repeats: false }).unwrap();
+                    if !page.settle() {
+                        restless += 1;
+                        break;
+                    }
+                    continue;
+                }
+                _ => (["s0", "s1", "s2", "s3"][random.below(4)], Value::Int(random.below(3) as i64)),
+            };
+            let slot = page.view.slot(name).unwrap();
+            println!("SET {name} {value:?}");
+            page.view.set(slot, value);
+            page.step();
+            let speech = page.view.spoken().unwrap();
+            changed += speech.changes().len();
+            said += speech.entries().len();
+            if !page.settle() {
+                restless += 1;
+                break;
+            }
+        }
+    }
+    assert!(said > 100 * rounds && changed > 10 * rounds, "{said} said, {changed} changed");
+    assert!(restless < rounds / 10, "{restless} never rest");
+}
+
+#[test]
+fn a_role_that_does_not_exist_is_refused() {
+    let compiled = |role: &str| {
+        let source = format!("Text(\"a\").accessibility(\"b\", role: \"{role}\")");
+        let libraries = Libraries::standard();
+        let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+        compile(&source, &options).map(|_| ()).map_err(|e| e.message)
+    };
+    for role in ["button", "switch", "heading", "none", "tabGroup", "staticTextValue", "sensitive"] {
+        assert_eq!(compiled(role), Ok(()));
+    }
+    assert!(compiled("buton").unwrap_err().starts_with("unknown role \"buton\"; use button, "));
+}

@@ -17,6 +17,8 @@ use loom_page::pointer::{ALT, COMMAND, CONTROL, SHIFT};
 use loom_page::view::{Event, Logic, View, WHOLE};
 use loom_page::{Document, LongList, Value};
 
+use crate::spoken::Mirror;
+
 #[derive(Clone, Default)]
 struct Rows {
     given: Rc<RefCell<Option<Vec<i64>>>>,
@@ -72,6 +74,7 @@ pub struct Page {
     pub moved: Vec<(String, Vec<Value>)>,
     given: Rows,
     log: Vec<String>,
+    mirror: Mirror,
 }
 
 impl Page {
@@ -80,6 +83,17 @@ impl Page {
     }
 
     pub fn open_with(source: &str, size: (f64, f64), before: impl Fn(&mut View)) -> Page {
+        let mut page = Page::unsettled(source, size, before);
+        page.update();
+        page
+    }
+
+    pub fn open_at_rest(source: &str, size: (f64, f64)) -> Option<Page> {
+        let mut page = Page::unsettled(source, size, |_| {});
+        page.settle().then_some(page)
+    }
+
+    fn unsettled(source: &str, size: (f64, f64), before: impl Fn(&mut View)) -> Page {
         let mut libraries = Libraries::standard();
         let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();
         libraries.declare(Library::from_json(&ui).unwrap());
@@ -88,23 +102,30 @@ impl Page {
         let given = Rows::default();
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(given.clone()));
         before(&mut view);
-        view.set_theme(Theme::default());
+        view.set_theme(Theme { screen_reader: true, ..Theme::default() });
         view.resize(size.0, size.1, 1.0);
-        let mut page = Page { view, now: 10.0, keyboard: 0, moved: Vec::new(), given, log: Vec::new() };
-        page.update();
-        page
+        Page { view, now: 10.0, keyboard: 0, moved: Vec::new(), given, log: Vec::new(), mirror: Mirror::default() }
+    }
+
+    pub fn step(&mut self) {
+        self.view.update(self.now);
+        self.mirror.follow(&self.view);
     }
 
     pub fn update(&mut self) {
+        assert!(self.settle(), "the page never rests");
+    }
+
+    pub fn settle(&mut self) -> bool {
         for _ in 0..16 {
             self.events();
-            self.view.update(self.now);
+            self.step();
             self.events();
             if !self.view.needs_update() {
-                return;
+                return true;
             }
         }
-        panic!("the page never rests");
+        false
     }
 
     fn events(&mut self) {

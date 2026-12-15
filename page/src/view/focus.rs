@@ -5,8 +5,8 @@ use super::lists::Waiting;
 use super::{Event, View};
 use crate::document::{PropKey, PropValue};
 use crate::drawing::{
-    Content, ControlKind, Drawing, Entry, IS_DISABLED, Kind, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES, TAKES_FOCUS,
-    Text,
+    Content, Control, ControlKind, Drawing, Entry, IS_DISABLED, Kind, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES,
+    TAKES_FOCUS, Text,
 };
 use crate::items::NO_ITEM;
 use crate::keys::{Key, Taken};
@@ -59,15 +59,19 @@ impl Focus {
 
 type Place = (u32, u32);
 
+pub(super) fn slider_step(c: &Control) -> f64 {
+    if c.step > 0.0 { c.step } else { (c.max - c.min).abs() / SLIDER_STEPS }
+}
+
 fn order(part: u32) -> u32 {
     part.wrapping_add(1)
 }
 
-fn links(text: &Text) -> impl Iterator<Item = u32> + '_ {
+pub(super) fn links(text: &Text) -> impl Iterator<Item = u32> + '_ {
     text.runs.iter().enumerate().filter(|(_, r)| r.flags & RUN_STARTS_LINK != 0).map(|(i, _)| i as u32)
 }
 
-fn off_page(drawing: &Drawing, layout: &Layout, e: u32) -> bool {
+pub(super) fn off_page(drawing: &Drawing, layout: &Layout, e: u32) -> bool {
     let entries = drawing.entries();
     let parent = entries[e as usize].parent;
     if parent == NO_ITEM {
@@ -429,7 +433,7 @@ impl View {
         let Content::Control(c) = &look.content else { return };
         let value = match (c.kind, name) {
             (ControlKind::Slider, _) => {
-                let step = if c.step > 0.0 { c.step } else { (c.max - c.min).abs() / SLIDER_STEPS };
+                let step = slider_step(c);
                 let to = if name == "right" { c.value + step } else { c.value - step };
                 Value::Double(to.clamp(c.min.min(c.max), c.max.max(c.min)))
             }

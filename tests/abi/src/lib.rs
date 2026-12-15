@@ -30,6 +30,7 @@ mod tests {
         fn loom_abi_rows() -> i32;
         fn loom_abi_pointer() -> i32;
         fn loom_abi_motion() -> i32;
+        fn loom_abi_spoken() -> i32;
         fn loom_header_c() -> i32;
         fn loom_header_cpp() -> i32;
     }
@@ -95,8 +96,13 @@ mod tests {
     }
 
     #[test]
+    fn c_reads_what_is_said() {
+        assert_eq!(unsafe { loom_abi_spoken() }, 0, "the check that failed, by its line in tests/abi/c/drawing.c");
+    }
+
+    #[test]
     fn the_header_compiles_as_c_and_cpp() {
-        assert_eq!(unsafe { loom_header_c() }, 11);
-        assert_eq!(unsafe { loom_header_cpp() }, 11);
+        assert_eq!(unsafe { loom_header_c() }, 12);
+        assert_eq!(unsafe { loom_header_cpp() }, 12);
     }
 }

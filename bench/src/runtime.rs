@@ -51,12 +51,13 @@ mod directwrite {
 fn main() -> ExitCode {
     let mut rounds = 5;
     let mut only = None;
-    let mut still = false;
+    let (mut still, mut reader) = (false, false);
     let mut texts: Texts = None;
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     while args.first().is_some_and(|a| a.starts_with("--")) && args.len() > 1 {
-        if args[0] == "--still" {
-            still = true;
+        if args[0] == "--still" || args[0] == "--reader" {
+            still |= args[0] == "--still";
+            reader |= args[0] == "--reader";
             args.remove(0);
             continue;
         }
@@ -79,7 +80,9 @@ fn main() -> ExitCode {
         args.drain(..2);
     }
     let Some((root, paths)) = args.split_first() else {
-        eprintln!("usage: loom-runtime-bench [--rounds n] [--only name] [--still] [--directwrite] root scenario...");
+        eprintln!(
+            "usage: loom-runtime-bench [--rounds n] [--only name] [--still] [--reader] [--directwrite] root scenario..."
+        );
         return ExitCode::from(2);
     };
     let root = PathBuf::from(root);
@@ -97,13 +100,14 @@ fn main() -> ExitCode {
             continue;
         }
         let outcome = script(&path)
-            .and_then(|s| time(&root, &libraries, &s, rounds.max(1), still, texts.clone()).map(|t| (s, t)));
+            .and_then(|s| time(&root, &libraries, &s, rounds.max(1), still, reader, texts.clone()).map(|t| (s, t)));
         match outcome {
             Ok((script, outcome)) => {
                 let (check, work) = (outcome.check, outcome.work);
                 println!(
                     "{name}\t{}\t{}\t{check}",
                     match (still, texts.is_some()) {
+                        _ if reader => "rust-reader",
                         (true, _) => "rust-still",
                         (false, true) => "rust-directwrite",
                         (false, false) => "rust-runtime",

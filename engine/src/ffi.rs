@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 11;
+pub const LOOM_INTERFACE: u32 = 12;
 
 pub type LoomId = u64;
 
@@ -616,15 +616,15 @@ pub const LOOM_SPOKEN_TOGGLE: LoomSpokenFlags = 4;
 pub const LOOM_SPOKEN_ON: LoomSpokenFlags = 8;
 pub const LOOM_SPOKEN_SELECTABLE: LoomSpokenFlags = 16;
 pub const LOOM_SPOKEN_SELECTED: LoomSpokenFlags = 32;
-pub const LOOM_SPOKEN_EXPANDABLE: LoomSpokenFlags = 64;
-pub const LOOM_SPOKEN_EXPANDED: LoomSpokenFlags = 128;
-pub const LOOM_SPOKEN_DISABLED: LoomSpokenFlags = 256;
-pub const LOOM_SPOKEN_HAS_VALUE: LoomSpokenFlags = 512;
+pub const LOOM_SPOKEN_FOCUSABLE: LoomSpokenFlags = 64;
+pub const LOOM_SPOKEN_DISABLED: LoomSpokenFlags = 128;
+pub const LOOM_SPOKEN_HAS_VALUE: LoomSpokenFlags = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LoomSpoken {
     pub item: LoomId,
+    pub part: u32,
     pub parent: u32,
     pub end: u32,
     pub role: LoomRole,
@@ -635,10 +635,33 @@ pub struct LoomSpoken {
     pub value: f64,
     pub min: f64,
     pub max: f64,
+    pub step: f64,
     pub place: u64,
     pub places: u64,
     pub actions: *const LoomString,
     pub action_count: usize,
+}
+
+pub type LoomSpokenChangeFlags = u32;
+pub const LOOM_SPOKEN_CHANGE_ADDED: LoomSpokenChangeFlags = 1;
+pub const LOOM_SPOKEN_CHANGE_NAME: LoomSpokenChangeFlags = 2;
+pub const LOOM_SPOKEN_CHANGE_VALUE: LoomSpokenChangeFlags = 4;
+pub const LOOM_SPOKEN_CHANGE_STATE: LoomSpokenChangeFlags = 8;
+pub const LOOM_SPOKEN_CHANGE_CHILDREN: LoomSpokenChangeFlags = 16;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomSpokenChange {
+    pub index: u32,
+    pub what: LoomSpokenChangeFlags,
+    pub flags: LoomSpokenFlags,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomSpokenGone {
+    pub item: LoomId,
+    pub part: u32,
 }
 
 #[repr(C)]
@@ -652,6 +675,10 @@ pub struct LoomUpdate {
     pub removed_count: usize,
     pub spoken: *const LoomSpoken,
     pub spoken_count: usize,
+    pub spoken_changes: *const LoomSpokenChange,
+    pub spoken_change_count: usize,
+    pub spoken_removed: *const LoomSpokenGone,
+    pub spoken_removed_count: usize,
     pub next: f64,
     pub moving_until: f64,
     pub cursor: LoomCursor,

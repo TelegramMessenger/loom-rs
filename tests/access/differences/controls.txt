@@ -1,14 +1,73 @@
+0. load
+- AXRadioGroup "Filter" value "All" [press, "All", "Unread", "Groups"]
+- AXSlider "Volume" value 0.5 [press, step]
+- AXSlider "Steps" value 0.5 [press, step, "Up", "Down"]
+- AXCheckBox "Sounds" value 0 [press]
++ AXGroup "Filter" value "All"
++   AXRadioButton "All" selected [press]
++   AXRadioButton "Unread" [press]
++   AXRadioButton "Groups" [press]
++ AXSlider "Volume" value 0.5
++ AXSlider "Steps" value 0.5
++ AXSwitch "Sounds" value 0 [press]
++ AXGroup "Hold me" [press]
 2. key right
 - unused key
 + state tab = 1
++ gone AXGroup "Filter" value "All"
++ gone AXRadioButton "All" selected [press]
++ gone AXRadioButton "Unread" [press]
++ AXGroup "Filter" value "Unread"
++   AXRadioButton "All" [press]
++   AXRadioButton "Unread" selected [press]
 3. key end
 - unused key
 + state tab = 2
++ gone AXGroup "Filter" value "Unread"
++ gone AXRadioButton "Unread" selected [press]
++ gone AXRadioButton "Groups" [press]
++ AXGroup "Filter" value "Groups"
++   AXRadioButton "Unread" [press]
++   AXRadioButton "Groups" selected [press]
 4. key space
 + unused key
+6. key right
+- gone AXSlider "Volume" value 0.5 [press, step]
+- gone AXSlider "Steps" value 0.5 [press, step, "Up", "Down"]
+- AXSlider "Volume" value 0.55 [press, step]
+- AXSlider "Steps" value 0.55 [press, step, "Up", "Down"]
++ gone AXSlider "Volume" value 0.5
++ gone AXSlider "Steps" value 0.5
++ AXSlider "Volume" value 0.55
++ AXSlider "Steps" value 0.55
+7. key left
+- gone AXSlider "Volume" value 0.55 [press, step]
+- gone AXSlider "Steps" value 0.55 [press, step, "Up", "Down"]
+- AXSlider "Volume" value 0.5 [press, step]
+- AXSlider "Steps" value 0.5 [press, step, "Up", "Down"]
++ gone AXSlider "Volume" value 0.55
++ gone AXSlider "Steps" value 0.55
++ AXSlider "Volume" value 0.5
++ AXSlider "Steps" value 0.5
+9. key right
+- gone AXSlider "Volume" value 0.5 [press, step]
+- gone AXSlider "Steps" value 0.5 [press, step, "Up", "Down"]
+- AXSlider "Volume" value 0.75 [press, step]
+- AXSlider "Steps" value 0.75 [press, step, "Up", "Down"]
++ gone AXSlider "Volume" value 0.5
++ gone AXSlider "Steps" value 0.5
++ AXSlider "Volume" value 0.75
++ AXSlider "Steps" value 0.75
+11. key space
+- gone AXCheckBox "Sounds" value 0 [press]
+- AXCheckBox "Sounds" value 1 [press]
++ gone AXSwitch "Sounds" value 0 [press]
++ AXSwitch "Sounds" value 1 [press]
 13. key space
 + state log += "long"
 14. key return
 + state log += "long"
 20. click tabs left
 - state tab = 0
+- gone AXRadioGroup "Filter" value "Groups" [press, "All", "Unread", "Groups"]
+- AXRadioGroup "Filter" value "All" [press, "All", "Unread", "Groups"]

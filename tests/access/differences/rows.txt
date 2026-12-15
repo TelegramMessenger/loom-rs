@@ -1,3 +1,10 @@
+0. load
+- AXStaticText "Tap me" value "Tap me" [press]
+- AXButton "Gone" value "off" disabled [press]
+- AXStaticText "Hold" value "Hold"
++ AXButton "Tap me" [press]
++ AXButton "Gone" value "off" disabled
++ AXGroup "Hold" [press]
 3. key space
 + state log += "long"
 8. key tab

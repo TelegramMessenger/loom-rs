@@ -64,17 +64,23 @@ fn deep_page(components: usize, nesting: usize, (open, close): (&str, &str)) -> 
 
 #[test]
 fn the_deepest_views_lay_out_draw_and_take_the_pointer_without_recursing() {
-    play_deep(deep_page(32, 100, ("VStack { ", " }")), 3_000);
+    play_deep(deep_page(32, 100, ("VStack { ", " }")), 3_000, 1);
 }
 
 #[test]
 fn the_deepest_lists_take_the_keyboard_without_recursing() {
-    play_deep(deep_page(16, 40, ("List { if taps >= 0 { ", " } }")), 600);
+    play_deep(deep_page(16, 40, ("List { if taps >= 0 { ", " } }")), 600, 600);
 }
 
-fn play_deep(source: String, least: usize) {
+#[test]
+fn the_deepest_groups_are_said_without_recursing() {
+    play_deep(deep_page(16, 100, ("VStack { ", " }.accessibility(role: \"groupWithChildren\")")), 1_500, 1_500);
+    play_deep(deep_page(16, 100, ("VStack { ", " }.accessibility(role: \"button\")")), 1_500, 2);
+}
+
+fn play_deep(source: String, least: usize, least_said: usize) {
     let compiled = thread::Builder::new()
-        .stack_size(1 << 30)
+        .stack_size(1 << 28)
         .spawn(move || {
             let libraries = Libraries::standard();
             let options =
@@ -90,7 +96,7 @@ fn play_deep(source: String, least: usize) {
             let alone = compiled;
             let document = alone.0;
             let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
-            let mut theme = Theme::default();
+            let mut theme = Theme { screen_reader: true, ..Theme::default() };
             theme.colors.insert("text".into(), 0xff00_0000);
             view.set_theme(theme);
             view.resize(400.0, 600.0, 1.0);
@@ -133,6 +139,10 @@ fn play_deep(source: String, least: usize) {
             let label = view.slot("label").ok_or("no label")?;
             view.set(label, Value::string("a longer leaf"));
             view.update(2.0);
+            let said = view.spoken().ok_or("nothing said")?;
+            if said.entries().len() < least_said || &*said.entries().last().ok_or("no leaf")?.label != "a longer leaf" {
+                return Err(format!("{} said, {:?} last", said.entries().len(), said.entries().last()));
+            }
             let taps = view.slots()[view.slot("taps").ok_or("no taps")?].as_int();
             Ok((depth, taps))
         })

@@ -39,7 +39,7 @@ fn every_benchmark_does_the_work_it_did() {
     let mut counted = BTreeMap::new();
     for (name, path) in all {
         let script = script(&path).unwrap();
-        let outcome = time(&root, &libraries, &script, 0, false, None).unwrap();
+        let outcome = time(&root, &libraries, &script, 0, false, false, None).unwrap();
         if let Some(check) = &script.check {
             assert_eq!(*check, outcome.check, "{name} ends in another state");
         }

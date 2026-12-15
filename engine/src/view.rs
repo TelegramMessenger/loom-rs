@@ -21,6 +21,7 @@ use loom_page::{LongList, Record, Value, file};
 use crate::drawn::{self, Drawn};
 use crate::ffi::*;
 use crate::page::{Page, Storage};
+use crate::spoken::Said;
 
 const STANDARD: [&str; 11] =
     ["audio", "events", "format", "g3d", "haptic", "journal", "motion", "p2d", "scroll", "text", "time"];
@@ -298,6 +299,7 @@ pub struct Handle {
     event: LoomEvent,
     update: LoomUpdate,
     drawn: Drawn,
+    said: Option<Box<Said>>,
     tooltip: Rc<str>,
     storage: Storage,
     _logic: Arc<Logic>,
@@ -407,6 +409,10 @@ fn empty_update() -> LoomUpdate {
         removed_count: 0,
         spoken: core::ptr::null(),
         spoken_count: 0,
+        spoken_changes: core::ptr::null(),
+        spoken_change_count: 0,
+        spoken_removed: core::ptr::null(),
+        spoken_removed_count: 0,
         next: f64::INFINITY,
         moving_until: f64::NEG_INFINITY,
         cursor: LOOM_CURSOR_ARROW,
@@ -493,6 +499,7 @@ impl Handle {
             event: empty_event(),
             update: empty_update(),
             drawn: Drawn::default(),
+            said: None,
             tooltip: drawing::empty(),
             storage: Storage::default(),
             _logic: logic,
@@ -521,6 +528,14 @@ impl Handle {
             self.drawn.update(drawing, self.view.layout(), self.view.animations());
         }
         self.drawn.fill(&mut self.update);
+        match self.view.spoken() {
+            Some(speech) => {
+                let said = self.said.get_or_insert_default();
+                said.update(speech);
+                said.fill(&mut self.update);
+            }
+            None => self.said = None,
+        }
         if let Some(spot) = self.view.focused() {
             self.update.focused = spot.id;
             self.update.focused_part = spot.part;

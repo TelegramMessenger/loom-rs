@@ -7,8 +7,9 @@ use loom_page::view::{To, WHOLE};
 use loom_page::{Value, json};
 
 use crate::page::{Page, root};
+use crate::spoken;
 
-type Step = (String, Vec<String>);
+type Step = (String, Vec<String>, Option<Vec<String>>);
 
 const COMPARED: [&str; 5] = ["call ", "state ", "scroll ", "unused ", "focus "];
 const NEED_LATER: [&str; 1] = ["links"];
@@ -20,10 +21,12 @@ fn swift(name: &str) -> Vec<Step> {
     for line in answers.lines() {
         let starts = |all: &[&str]| all.iter().any(|p| line.starts_with(p));
         if let Some(step) = line.strip_prefix("-- ") {
-            steps.push((step.into(), Vec::new()));
+            steps.push((step.into(), Vec::new(), None));
         } else if starts(&COMPARED) && !starts(&ENGINE_S_OWN) {
             let line = line.split(", with a ring").next().unwrap().split("; ").next().unwrap();
             steps.last_mut().unwrap().1.push(line.into());
+        } else if line.trim_start().starts_with("AX") {
+            steps.last_mut().unwrap().2.get_or_insert_default().push(line.into());
         }
     }
     steps
@@ -58,6 +61,7 @@ fn play(name: &str) -> Vec<Step> {
     let mut source = String::new();
     let mut last: Vec<Value> = Vec::new();
     let mut had = String::new();
+    let mut said = Vec::new();
     let mut steps = Vec::new();
     let mut record = |page: &mut Page, step: &str, after: &str| {
         page.update();
@@ -74,7 +78,10 @@ fn play(name: &str) -> Vec<Step> {
         }
         lines.sort_by_key(|l| l.starts_with("scroll "));
         lines.extend((!after.is_empty()).then(|| after.to_owned()));
-        steps.push((step.to_owned(), lines));
+        let says = spoken::lines(&page.view);
+        let tree = (says != said).then(|| says.clone());
+        said = says;
+        steps.push((step.to_owned(), lines, tree));
     };
     for line in script.lines().map(str::trim).filter(|l| !l.is_empty() && *l != "shortcuts") {
         let words: Vec<&str> = line.split(' ').collect();
@@ -90,7 +97,7 @@ fn play(name: &str) -> Vec<Step> {
             _ => {}
         }
         let page = page.get_or_insert_with(|| {
-            let mut page = Page::open(&source, size);
+            let mut page = Page::open(&source.replace(", role: \"knob\"", ""), size);
             record(&mut page, "load", "");
             page
         });
@@ -124,6 +131,34 @@ fn play(name: &str) -> Vec<Step> {
     steps
 }
 
+fn without(all: &[String], some: &[String]) -> Vec<String> {
+    let mut left = some.to_vec();
+    let mut is_new = |l: &&String| left.iter().position(|s| s == *l).map(|at| left.swap_remove(at)).is_none();
+    all.iter().filter(|l| is_new(l)).cloned().collect()
+}
+
+fn heard(steps: &mut [Step]) {
+    let mut last: Vec<String> = Vec::new();
+    for (_, lines, tree) in steps {
+        let Some(tree) = tree else { continue };
+        lines.extend(without(&last, tree).iter().map(|l| format!("gone {}", l.trim_start())));
+        lines.extend(without(tree, &last));
+        last.clone_from(tree);
+    }
+}
+
+fn is_heard(line: &str) -> bool {
+    line.trim_start().strip_prefix("gone ").unwrap_or(line).trim_start().starts_with("AX")
+}
+
+fn unlike(all: &[String], others: &[String]) -> Vec<String> {
+    let (heard, rest): (Vec<_>, Vec<_>) = all.iter().cloned().partition(|l| is_heard(l));
+    let (others_heard, others_rest): (Vec<_>, Vec<_>) = others.iter().cloned().partition(|l| is_heard(l));
+    let mut out = if rest == others_rest { Vec::new() } else { rest };
+    out.extend(without(&heard, &others_heard));
+    out
+}
+
 fn added(steps: &mut [Step]) {
     let mut last = String::new();
     for line in steps.iter_mut().flat_map(|s| &mut s.1) {
@@ -153,15 +188,18 @@ fn the_keyboard_differs_from_swift_only_where_we_say() {
         let (mut swift, mut engine) = (swift(name), play(name));
         added(&mut swift);
         added(&mut engine);
+        heard(&mut swift);
+        heard(&mut engine);
         assert_eq!(swift.len(), engine.len(), "{name}");
         let mut found = String::new();
-        for (n, ((step, theirs), (mine, ours))) in swift.iter().zip(&engine).enumerate() {
+        for (n, ((step, theirs, _), (mine, ours, _))) in swift.iter().zip(&engine).enumerate() {
             assert_eq!(step, mine, "{name}");
             if theirs != ours && !step.starts_with("do ") {
                 let lines = |sign: &str, all: &[String]| -> String {
                     all.iter().map(|l| format!("{sign} {l}\n")).collect::<String>()
                 };
-                found += &format!("{n}. {step}\n{}{}", lines("-", theirs), lines("+", ours));
+                found +=
+                    &format!("{n}. {step}\n{}{}", lines("-", &unlike(theirs, ours)), lines("+", &unlike(ours, theirs)));
             }
         }
         let path = root().join(format!("tests/access/differences/{name}.txt"));

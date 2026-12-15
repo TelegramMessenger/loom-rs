@@ -6,6 +6,7 @@ mod allocator;
 mod drawn;
 pub mod ffi;
 mod page;
+mod spoken;
 mod view;
 
 use core::ffi::c_void;
@@ -207,7 +208,12 @@ pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
 }
 
 unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
-    let mut out = Theme { dark: theme.dark, less_motion: theme.less_motion, ..Theme::default() };
+    let mut out = Theme {
+        dark: theme.dark,
+        less_motion: theme.less_motion,
+        screen_reader: theme.screen_reader,
+        ..Theme::default()
+    };
     if theme.color_count > 0 {
         if theme.colors.is_null() {
             return None;

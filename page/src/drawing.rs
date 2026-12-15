@@ -455,6 +455,7 @@ pub struct Drawing {
     structure: bool,
     expired: bool,
     refreshed: Vec<u32>,
+    heard: Vec<u32>,
     stamp: u64,
     forgotten: Vec<u64>,
     walk: Vec<u32>,
@@ -1293,6 +1294,15 @@ impl Drawing {
         &self.refreshed
     }
 
+    pub fn take_heard(&mut self) -> Vec<u32> {
+        mem::take(&mut self.heard)
+    }
+
+    pub fn give_heard(&mut self, mut heard: Vec<u32>) {
+        heard.clear();
+        self.heard = heard;
+    }
+
     pub fn look_of(&self, item: u32) -> Option<&Look> {
         self.slots.get(item as usize).and_then(|s| s.look.as_deref())
     }
@@ -1630,6 +1640,9 @@ impl Drawing {
             slot.stamp = stamp;
             self.touched.push(i);
             self.refreshed.push(i);
+            if theme.screen_reader {
+                self.heard.push(i);
+            }
             if all || context_changed {
                 walk.extend(items.children(i).iter().rev());
             }

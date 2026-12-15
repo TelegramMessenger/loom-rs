@@ -33,6 +33,7 @@ pub struct Theme {
     pub fonts: HashMap<Box<str>, NamedFont>,
     pub dark: bool,
     pub less_motion: bool,
+    pub screen_reader: bool,
 }
 
 fn argb(rgba: u32) -> u32 {

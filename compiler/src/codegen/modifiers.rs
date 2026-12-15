@@ -1,3 +1,4 @@
+use loom_page::view::is_role;
 use loom_page::{Prop, PropKey, PropValue, Value};
 
 use super::lint::edit_distance;
@@ -573,6 +574,17 @@ impl Codegen<'_> {
                 props.push(Prop::new(PropKey::Binding, value));
             } else {
                 let value = self.prop_value(e, scope)?;
+                if k == PropKey::AccessibilityRole
+                    && let PropValue::Constant(Value::String(role)) = &value
+                    && !is_role(role)
+                {
+                    return Err(error(
+                        format!(
+                            "unknown role \"{role}\"; use button, checkBox, radioButton, switch, heading, staticText, link, image, slider, progressIndicator, group, groupWithChildren, buttonWithChildren, tabGroup or none"
+                        ),
+                        Some(m.loc),
+                    ));
+                }
                 if (k == PropKey::Prefix || k == PropKey::Suffix)
                     && matches!(&value, PropValue::Constant(Value::String(s)) if s.is_empty())
                 {

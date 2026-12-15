@@ -1,3 +1,6 @@
+0. load
+- AXTextField "Name" value "" [press]
++ AXTextField "Name"
 2. key tab
 - state log += "key tab"
 + focus #name

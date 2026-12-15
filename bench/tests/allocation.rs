@@ -101,13 +101,12 @@ ScrollView {
 }
 "#;
 
-#[test]
-fn an_update_with_nothing_to_do_allocates_nothing() {
+fn idle_allocations(screen_reader: bool) -> usize {
     let libraries = Libraries::standard();
     let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
     let document = compile(LAID_OUT, &options).unwrap().document;
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
-    let mut theme = Theme::default();
+    let mut theme = Theme { screen_reader, ..Theme::default() };
     theme.colors.insert("text".into(), 0xff00_0000);
     view.set_theme(theme);
     view.resize(400.0, 600.0, 1.0);
@@ -118,7 +117,14 @@ fn an_update_with_nothing_to_do_allocates_nothing() {
         while view.next_event().is_some() {}
     }
     assert!(!view.drawing().unwrap().entries().is_empty());
+    assert_eq!(view.spoken().is_some_and(|s| s.entries().len() > 10), screen_reader);
     let before = ALLOCATIONS.with(Cell::get);
     view.update(1.0);
-    assert_eq!(ALLOCATIONS.with(Cell::get) - before, 0);
+    ALLOCATIONS.with(Cell::get) - before
+}
+
+#[test]
+fn an_update_with_nothing_to_do_allocates_nothing() {
+    assert_eq!(idle_allocations(false), 0);
+    assert_eq!(idle_allocations(true), 0);
 }

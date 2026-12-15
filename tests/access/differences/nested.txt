@@ -1,3 +1,9 @@
+0. load
+- AXButton "Ada" value "online, Call" [press]
+- AXCheckBox "Sounds" value 0 [press]
++ AXButton "Ada" value "online" [press]
++   AXButton "Call" [press]
++ AXSwitch "Sounds" value 0 [press]
 3. key tab
 - focus #sounds
 + focus #call

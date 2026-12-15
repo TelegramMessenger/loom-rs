@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 11
+#define LOOM_INTERFACE 12
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -515,29 +515,54 @@ typedef uint32_t LoomSpokenFlags;
 enum {
     LOOM_SPOKEN_PRESS = 1,
     LOOM_SPOKEN_MENU = 2,
-    LOOM_SPOKEN_TOGGLE = 4,
+    LOOM_SPOKEN_TOGGLE = 4, // a switch or a check box, which is on or off
     LOOM_SPOKEN_ON = 8,
-    LOOM_SPOKEN_SELECTABLE = 16,
+    LOOM_SPOKEN_SELECTABLE = 16, // a radio button, a title of segments, or what the page says is selected or not
     LOOM_SPOKEN_SELECTED = 32,
-    LOOM_SPOKEN_EXPANDABLE = 64,
-    LOOM_SPOKEN_EXPANDED = 128,
-    LOOM_SPOKEN_DISABLED = 256,
-    LOOM_SPOKEN_HAS_VALUE = 512
+    LOOM_SPOKEN_FOCUSABLE = 64, // loom_view_focus can bring the keyboard to it
+    LOOM_SPOKEN_DISABLED = 128,
+    LOOM_SPOKEN_HAS_VALUE = 256 // `value`, `min` and `max`
 };
 
-// What a screen reader says about an item.
+// What a screen reader says about an item, or a part of one.
 typedef struct LoomSpoken {
     LoomId item;
+    // The index of a link's first run in a text or of a title in segments, and LOOM_NO_INDEX for the whole item. A text
+    // that is all one link is that link, with its part.
+    uint32_t part;
     uint32_t parent; // its index; LOOM_NO_INDEX for none
-    uint32_t end;
+    uint32_t end; // the index after the last one inside it
     LoomRole role;
     LoomSpokenFlags flags;
     LoomString label, value_text, help;
     double value, min, max;
-    uint64_t place, places; // which row this is, from 1, and of how many; 0 for none
+    double step; // of a slider, by one key
+    // Which row this is, from 1, and of how many, though only those that are built are here; 0 for none, and
+    // for rows inside another row.
+    uint64_t place, places;
     const LoomString* actions; // others it has, by name
     size_t action_count;
 } LoomSpoken;
+
+typedef uint32_t LoomSpokenChangeFlags;
+enum {
+    LOOM_SPOKEN_CHANGE_ADDED = 1, // everything about it
+    LOOM_SPOKEN_CHANGE_NAME = 2, // and `help`
+    LOOM_SPOKEN_CHANGE_VALUE = 4, // in words or in numbers
+    LOOM_SPOKEN_CHANGE_STATE = 8, // `role`, `flags` and `actions`
+    LOOM_SPOKEN_CHANGE_CHILDREN = 16 // which ones are directly inside it, or their order
+};
+
+typedef struct LoomSpokenChange {
+    uint32_t index; // LOOM_NO_INDEX, after all the others, for those directly in the view
+    LoomSpokenChangeFlags what;
+    LoomSpokenFlags flags; // those that differ, with LOOM_SPOKEN_CHANGE_STATE
+} LoomSpokenChange;
+
+typedef struct LoomSpokenGone {
+    LoomId item;
+    uint32_t part;
+} LoomSpokenGone;
 
 // Everything in it can be read until the next update of the view.
 typedef struct LoomUpdate {
@@ -554,6 +579,13 @@ typedef struct LoomUpdate {
     // In reading order. Empty unless a screen reader is on.
     const LoomSpoken* spoken;
     size_t spoken_count;
+    // Since the last update, in the order of `spoken`, each once. A row of which only `place` or `places` changed isn't
+    // here: a new first row moves them all.
+    const LoomSpokenChange* spoken_changes;
+    size_t spoken_change_count;
+    // Every one that is gone, those inside others too. What was inside one and isn't here is now inside another.
+    const LoomSpokenGone* spoken_removed;
+    size_t spoken_removed_count;
 
     double next; // when the page needs another update, if nothing happens before; INFINITY for never
     double moving_until; // when the last animation ends; less than now when none runs

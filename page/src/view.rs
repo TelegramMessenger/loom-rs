@@ -26,8 +26,13 @@ use lists::Lists;
 
 mod focus;
 mod lists;
+mod spoken;
 
 pub use focus::{Spot, To, WHOLE};
+pub use spoken::{
+    ADDED, CHILDREN, Change as SpokenChange, DISABLED, FOCUSABLE, HAS_VALUE, MENU, NAME, ON, PRESS, Role, SELECTABLE,
+    SELECTED, STATE, Speech, Spoken, TOGGLE, VALUE, is_role,
+};
 
 pub struct Logic {
     pub program: Program,
@@ -136,6 +141,7 @@ pub struct View {
     structural: f64,
     runs: Vec<Run>,
     keys: Vec<u32>,
+    speech: Option<Box<Speech>>,
     passed: bool,
     takes_tab: bool,
     focus: Focus,
@@ -433,6 +439,7 @@ impl View {
             structural: document.meta.get("structuralAnimation").and_then(Value::as_finite_double).unwrap_or(0.0),
             runs: Vec::new(),
             keys: Vec::new(),
+            speech: None,
             passed: false,
             takes_tab: document.meta.get("takesTab").is_some_and(Value::is_truthy),
             focus: Focus::default(),
@@ -1068,6 +1075,7 @@ impl View {
             }
         }
         self.settle_focus();
+        self.speak();
         self.recheck();
     }
 

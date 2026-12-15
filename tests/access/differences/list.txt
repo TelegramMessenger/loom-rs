@@ -1,3 +1,32 @@
+0. load
+- AXScrollArea "Row 0"
+-   AXStaticText "Row 0" value "Row 0" [press]
+-   AXStaticText "Row 1" value "Row 1" [press]
+-   AXStaticText "Row 2" value "Row 2" [press]
+-   AXStaticText "Row 3" value "Row 3" [press]
+-   AXStaticText "Row 4" value "Row 4" [press]
+-   AXStaticText "Row 5" value "Row 5" [press]
+-   AXStaticText "Row 6" value "Row 6" [press]
+-   AXStaticText "Row 7" value "Row 7" [press]
+-   AXStaticText "Row 8" value "Row 8" [press]
+-   AXStaticText "Row 9" value "Row 9" [press]
+-   AXStaticText "Row 10" value "Row 10" [press]
+-   AXStaticText "Row 11" value "Row 11" [press]
+-   AXStaticText "Row 12" value "Row 12" [press]
++ AXList
++   AXRow "Row 0" 1 of 1000 [press]
++   AXRow "Row 1" 2 of 1000 [press]
++   AXRow "Row 2" 3 of 1000 [press]
++   AXRow "Row 3" 4 of 1000 [press]
++   AXRow "Row 4" 5 of 1000 [press]
++   AXRow "Row 5" 6 of 1000 [press]
++   AXRow "Row 6" 7 of 1000 [press]
++   AXRow "Row 7" 8 of 1000 [press]
++   AXRow "Row 8" 9 of 1000 [press]
++   AXRow "Row 9" 10 of 1000 [press]
++   AXRow "Row 10" 11 of 1000 [press]
++   AXRow "Row 11" 12 of 1000 [press]
++   AXRow "Row 12" 13 of 1000 [press]
 3. key down
 - unused key
 + focus #row-1
@@ -26,6 +55,9 @@
 10. key tab
 - focus #row-7
 - scroll #list 128
+-   AXStaticText "Row 13" value "Row 13" [press]
+-   AXStaticText "Row 14" value "Row 14" [press]
+-   AXStaticText "Row 15" value "Row 15" [press]
 + focus #top
 11. key tab
 - focus #row-8
@@ -44,6 +76,14 @@
 16. key shift+tab
 - focus #row-15
 - scroll #list 448
+-   AXStaticText "Row 16" value "Row 16" [press]
+-   AXStaticText "Row 17" value "Row 17" [press]
+-   AXStaticText "Row 18" value "Row 18" [press]
+-   AXStaticText "Row 19" value "Row 19" [press]
+-   AXStaticText "Row 20" value "Row 20" [press]
+-   AXStaticText "Row 21" value "Row 21" [press]
+-   AXStaticText "Row 22" value "Row 22" [press]
+-   AXStaticText "Row 23" value "Row 23" [press]
 + focus #row-1
 17. key tab
 - focus #row-16

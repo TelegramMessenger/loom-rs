@@ -172,6 +172,7 @@ impl Host for App {
 }
 
 struct Run {
+    reader: bool,
     view: View,
     now: f64,
     sources: Rc<RefCell<Vec<(String, u64)>>>,
@@ -226,9 +227,9 @@ pub struct Outcome {
     pub work: Counts,
 }
 
-fn theme() -> Theme {
+fn theme(screen_reader: bool) -> Theme {
     let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
-    let mut theme = Theme::default();
+    let mut theme = Theme { screen_reader, ..Theme::default() };
     theme.fonts.insert("body".into(), NamedFont { font: body, line_height: 0.0 });
     theme
 }
@@ -254,7 +255,7 @@ impl Run {
             texts: self.texts.clone(),
         };
         let mut view = View::with_host(self.logic.clone(), document, Box::new(app));
-        view.set_theme(theme());
+        view.set_theme(theme(self.reader));
         if let Some((width, height)) = self.size {
             view.resize(width, height, 1.0);
         }
@@ -348,6 +349,7 @@ pub fn time(
     script: &Script,
     rounds: usize,
     still: bool,
+    reader: bool,
     texts: Texts,
 ) -> Result<Outcome, String> {
     let source = fs::read_to_string(root.join(&script.page)).map_err(|e| format!("{}: {e}", script.page))?;
@@ -375,7 +377,7 @@ pub fn time(
             texts: texts.clone(),
         };
         let mut view = View::with_host(logic.clone(), document.clone(), Box::new(app));
-        view.set_theme(theme());
+        view.set_theme(theme(reader));
         if still && let Some(slot) = view.slot("animated") {
             view.set(slot, Value::Bool(false));
         }
@@ -394,6 +396,7 @@ pub fn time(
             closed: Counts::default(),
             earlier: Vec::new(),
             texts: texts.clone(),
+            reader,
         };
         run.update(START);
         for step in &script.setup {
