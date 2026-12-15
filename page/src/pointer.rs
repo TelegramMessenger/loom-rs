@@ -257,10 +257,21 @@ impl Finder {
             }
             let hit = Hit { entry: e, item: entry.item, id: entry.id, x: lx, y: ly };
             stack.push(Visit::Leave(hit, fx, fy, mark));
-            let mut c = e + 1;
-            while c < entry.end {
-                stack.push(Visit::Enter(c, cx, cy));
-                c = entries[c as usize].end;
+            let mut stays = false;
+            for above in [false, true] {
+                if above && !stays {
+                    break;
+                }
+                let mut c = e + 1;
+                while c < entry.end {
+                    let child = &entries[c as usize];
+                    if scene.layout.sticky(child.item).is_some() == above {
+                        stack.push(Visit::Enter(c, cx, cy));
+                    } else {
+                        stays = true;
+                    }
+                    c = child.end;
+                }
             }
         }
         self.stack = stack;

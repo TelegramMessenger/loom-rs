@@ -879,3 +879,28 @@ fn an_infinite_minimum_fills_what_is_offered_and_stays_finite() {
     assert_eq!(size(&mut page, "tall"), (30.0, 40.0));
     assert_eq!(size(&mut page, "loose"), (50.0, 10.0));
 }
+
+#[test]
+fn a_header_that_stays_is_above_the_rows() {
+    let mut page = Page::open(
+        r#"state tapped = ""
+ScrollView {
+    List(spacing: 0) {
+        for n in range(60) {
+            if n % 20 == 0 {
+                Text("head").frame(width: 400, height: 30).id("h\(n)").sticky().onTap { tapped = "h\(n)" }
+            } else {
+                Text("row").frame(width: 400, height: 50).id("r\(n)").onTap { tapped = "r\(n)" }
+            }
+        }
+    }
+}.id("page")"#,
+    );
+    let scroll = page.entry("page").1;
+    for (to, y, over) in [(0.0, 10.0, "h0"), (200.0, 10.0, "h0"), (200.0, 40.0, "r5"), (1000.0, 10.0, "h20")] {
+        assert!(page.view.scrolled(scroll, to, to));
+        page.update();
+        page.click((50.0, y));
+        assert_eq!(page.get("tapped").as_str(), Some(over), "{y} down, scrolled to {to}");
+    }
+}
