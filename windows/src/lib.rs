@@ -231,6 +231,19 @@ unsafe extern "C" {
         samples: *mut Sample,
         capacity: usize,
     ) -> usize;
+    fn loom_windows_scroll_index(session: *mut LoomWindowsSession, nth: u32) -> u32;
+    fn loom_windows_scroll_to(session: *mut LoomWindowsSession, index: u32, to: f64) -> bool;
+    fn loom_windows_scroll_at(session: *mut LoomWindowsSession, index: u32, at: *mut f64, rest: *mut f64) -> bool;
+    fn loom_windows_scroll_watch(
+        session: *mut LoomWindowsSession,
+        index: u32,
+        velocity: f64,
+        notches: f64,
+        times: u32,
+        gap: f64,
+        seconds: f64,
+        scrolling: *mut Scrolling,
+    ) -> bool;
     fn loom_windows_model(
         session: *mut LoomWindowsSession,
         index: u32,
@@ -413,6 +426,33 @@ impl Session {
         check(unsafe { loom_windows_seek(self.raw.as_ptr(), at) })
     }
 
+    pub fn scroll_index(&self, nth: u32) -> Option<u32> {
+        let index = unsafe { loom_windows_scroll_index(self.raw.as_ptr(), nth) };
+        (index != LOOM_NO_INDEX).then_some(index)
+    }
+
+    pub fn scroll_to(&mut self, index: u32, to: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_scroll_to(self.raw.as_ptr(), index, to) })
+    }
+
+    pub fn scroll_at(&self, index: u32) -> Result<(f64, f64), String> {
+        let (mut at, mut rest) = (0.0, 0.0);
+        check(unsafe { loom_windows_scroll_at(self.raw.as_ptr(), index, &mut at, &mut rest) })?;
+        Ok((at, rest))
+    }
+
+    pub fn scroll(&mut self, index: u32, push: Push, times: u32, gap: f64, seconds: f64) -> Result<Scrolling, String> {
+        let (velocity, notches) = match push {
+            Push::Fling(velocity) => (velocity, 0.0),
+            Push::Wheel(notches) => (0.0, notches),
+        };
+        let mut scrolling = Scrolling::default();
+        check(unsafe {
+            loom_windows_scroll_watch(self.raw.as_ptr(), index, velocity, notches, times, gap, seconds, &mut scrolling)
+        })?;
+        Ok(scrolling)
+    }
+
     pub fn play(&mut self, seconds: f64) -> Result<Play, String> {
         let mut play = Play::default();
         check(unsafe { loom_windows_play(self.raw.as_ptr(), seconds, &mut play) })?;
@@ -518,6 +558,28 @@ pub fn set_spring_way(way: SpringWay, steps: u32) {
 pub struct Sample {
     pub at: f64,
     pub value: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Push {
+    Fling(f64),
+    Wheel(f64),
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Scrolling {
+    pub at: f64,
+    pub rest: f64,
+    pub room: f64,
+    pub behind: f64,
+    pub farthest: f64,
+    pub fastest: f64,
+    pub slowest: f64,
+    pub longest: f64,
+    pub frames: u64,
+    pub updates: u64,
+    pub items: u64,
 }
 
 pub fn now() -> f64 {

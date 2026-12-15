@@ -282,6 +282,7 @@ namespace
             }
 
             now = Now();
+            Hear(window->view, *window->renderer, now);
             if (window->dirty || now >= window->next)
             {
                 window->dirty = false;
@@ -294,6 +295,7 @@ namespace
                 }
                 window->renderer->Keep(now);
                 window->renderer->Apply(*update);
+                Obey(window->view, *window->renderer);
                 window->next = update->next;
                 window->updated = true;
             }

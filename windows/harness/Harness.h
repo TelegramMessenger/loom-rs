@@ -24,6 +24,19 @@ typedef struct LoomWindowsSample {
     double value;
 } LoomWindowsSample;
 
+typedef struct LoomWindowsScrolling {
+    double at, rest;
+    double room;
+    double behind;
+    double farthest;
+    double fastest;
+    double slowest;
+    double longest;
+    uint64_t frames;
+    uint64_t updates;
+    uint64_t items;
+} LoomWindowsScrolling;
+
 typedef struct LoomWindowsCost {
     double build_seconds;
     double draw_seconds;
@@ -100,6 +113,11 @@ size_t loom_windows_probe(LoomWindowsSession* session, uint32_t index, LoomStrin
     size_t capacity);
 bool loom_windows_model(LoomWindowsSession* session, uint32_t index, LoomString what, double at, double* value);
 size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, double spacing, LoomWindowsSample* errors);
+bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double to);
+bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double* at, double* rest);
+bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
+    double seconds, LoomWindowsScrolling* scrolling);
+uint32_t loom_windows_scroll_index(LoomWindowsSession* session, uint32_t nth);
 void loom_windows_images(LoomString folder);
 size_t loom_windows_dwm_private_bytes(void);
 void loom_windows_removable_device(bool removable);

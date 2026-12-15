@@ -14,6 +14,7 @@
 
 namespace loom
 {
+    class Renderer;
     class Texts;
 }
 
@@ -30,6 +31,8 @@ namespace loom::harness
     void MeasureWith(loom::Texts& texts, LoomText const* text, LoomTextSize* size);
     uint32_t TextAtWith(loom::Texts& texts, LoomText const* text, LoomPoint size, LoomPoint point);
     void ForgetWith(loom::Texts& texts, uint64_t layout);
+    bool Hear(LoomView* view, Renderer& renderer, double now);
+    void Obey(LoomView* view, Renderer& renderer);
     LoomTheme const& FixedTheme();
     double Now();
     double Utc();

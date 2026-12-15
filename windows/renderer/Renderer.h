@@ -12,6 +12,7 @@
 #include "Box.h"
 #include "Clock.h"
 #include "Motion.h"
+#include "Scroll.h"
 #include "Style.h"
 #include "UIFlavor.h"
 #include "loom.h"
@@ -102,6 +103,8 @@ namespace loom
         ClockState ClockNow() const;
         Clock& Time();
         winrt::UIComposition::Visual VisualOf(LoomId id) const;
+        Scroller* ScrollerOf(LoomId id) const;
+        bool NextScrolled(LoomId& id, double& at, double& rest);
         void Clear();
         std::string Dump() const;
 
@@ -218,6 +221,8 @@ namespace loom
             std::unique_ptr<Moving> moving;
             Tracks tracks;
             bool restage = false;
+            std::unique_ptr<Scroller> scroller;
+            ScrollLook scroll;
         };
 
         struct Shared
@@ -339,5 +344,6 @@ namespace loom
         std::vector<size_t> m_tails;
         std::vector<size_t> m_links;
         std::vector<bool> m_kept;
+        std::vector<LoomId> m_scrolls;
     };
 }

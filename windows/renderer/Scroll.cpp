@@ -1,0 +1,531 @@
+#include <windows.h>
+#include <unknwn.h>
+
+#include "Scroll.h"
+
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Foundation.Numerics.h>
+#include <winrt/Windows.Foundation.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace loom
+{
+    using namespace winrt::UIComposition;
+    using namespace winrt::UIInteractions;
+    using winrt::Windows::Foundation::Numerics::float3;
+    using winrt::Windows::Foundation::Numerics::float4;
+
+    namespace
+    {
+        constexpr double Notched = 0.15;
+        constexpr double Unit = 32;
+        constexpr double Decay = 2.995732;
+        constexpr double Slowest = 30;
+        constexpr double Farthest = 0.1;
+        constexpr double Steep = 6.5;
+
+        double Past(double by, double length)
+        {
+            return (1 - 2 / (1 + std::exp(2 * Steep * std::max(0.0, by) / length))) * length * Farthest;
+        }
+
+        void Replace(std::string& text, std::string_view from, std::string_view to)
+        {
+            for (size_t at = 0; (at = text.find(from, at)) != std::string::npos; at += to.size())
+            {
+                text.replace(at, from.size(), to);
+            }
+        }
+    }
+
+    struct Scroller::Owner : winrt::implements<Owner, IInteractionTrackerOwner>
+    {
+        Scroller* scroller = nullptr;
+        Side* side = nullptr;
+
+        double Of(float3 const& value) const
+        {
+            return scroller->Across() ? value.x : value.y;
+        }
+
+        void CustomAnimationStateEntered(InteractionTracker const&, InteractionTrackerCustomAnimationStateEnteredArgs const& args)
+        {
+            if (scroller)
+            {
+                scroller->Entered(*side, args.RequestId(), true, side->at);
+            }
+        }
+
+        void IdleStateEntered(InteractionTracker const&, InteractionTrackerIdleStateEnteredArgs const& args)
+        {
+            if (scroller)
+            {
+                scroller->Entered(*side, args.RequestId(), false, side->at);
+            }
+        }
+
+        void InertiaStateEntered(InteractionTracker const&, InteractionTrackerInertiaStateEnteredArgs const& args)
+        {
+            if (scroller)
+            {
+                auto modified = args.ModifiedRestingPosition();
+                scroller->Entered(*side, args.RequestId(), true, Of(modified ? modified.Value() : args.NaturalRestingPosition()));
+            }
+        }
+
+        void InteractingStateEntered(InteractionTracker const&, InteractionTrackerInteractingStateEnteredArgs const& args)
+        {
+            if (scroller)
+            {
+                scroller->Entered(*side, args.RequestId(), false, side->at);
+                side->held = true;
+            }
+        }
+
+        void RequestIgnored(InteractionTracker const&, InteractionTrackerRequestIgnoredArgs const& args)
+        {
+            if (scroller && side->waits && args.RequestId() == side->request)
+            {
+                side->waits = false;
+            }
+        }
+
+        void ValuesChanged(InteractionTracker const&, InteractionTrackerValuesChangedArgs const& args)
+        {
+            if (scroller)
+            {
+                scroller->Moved(*side, args.RequestId(), Of(args.Position()));
+            }
+        }
+    };
+
+    Scroller::Scroller(Compositor const& compositor) : m_compositor(compositor)
+    {
+        m_area = compositor.CreateContainerVisual();
+        m_area.RelativeSizeAdjustment({ 1, 1 });
+        m_content = compositor.CreateContainerVisual();
+        m_area.Children().InsertAtTop(m_content);
+    }
+
+    Scroller::~Scroller()
+    {
+        try
+        {
+            End(m_wheel);
+            End(m_touch);
+        }
+        catch (...)
+        {
+        }
+    }
+
+    float3 Scroller::Along(double value) const
+    {
+        return Across() ? float3{ float(value), 0, 0 } : float3{ 0, float(value), 0 };
+    }
+
+    double Scroller::Step() const
+    {
+        return m_look.length * Notched / Unit;
+    }
+
+    double Scroller::Total() const
+    {
+        return m_touch.at + m_wheel.at * Step();
+    }
+
+    double Scroller::At() const
+    {
+        double total = Total();
+        double at = std::clamp(total, m_look.min, std::max(m_look.min, m_look.max));
+        if (m_look.flags & LOOM_SCROLL_BOUNCES_START)
+        {
+            at -= Past(m_look.min - total, std::max(1.0, m_look.length));
+        }
+        if (m_look.flags & LOOM_SCROLL_BOUNCES_END)
+        {
+            at += Past(total - m_look.max, std::max(1.0, m_look.length));
+        }
+        return at;
+    }
+
+    double Scroller::Rest() const
+    {
+        if (!m_touch.moving && !m_wheel.moving)
+        {
+            return At();
+        }
+        return std::clamp(m_touch.rest + m_wheel.rest * Step(), m_look.min, std::max(m_look.min, m_look.max));
+    }
+
+    std::string Scroller::Filled(std::string text) const
+    {
+        char scale[32];
+        std::snprintf(scale, sizeof scale, "%.6f", m_look.scale);
+        Replace(text, "{y}", m_wheel.tracker ? "(t.Position.Y+w.Position.Y*t.ends.W)" : "t.Position.Y");
+        Replace(text, "{w}", m_wheel.tracker ? "(w.Position.Y*t.ends.W)" : "0");
+        Replace(text, "{scale}", scale);
+        if (Across())
+        {
+            Replace(text, "Position.Y", "Position.X");
+            Replace(text, "PerSecond.Y", "PerSecond.X");
+        }
+        return text;
+    }
+
+    void Scroller::Begin(Side& side)
+    {
+        auto owner = winrt::make_self<Owner>();
+        owner->scroller = this;
+        owner->side = &side;
+        side.owner = owner.as<IInteractionTrackerOwner>();
+        side.tracker = InteractionTracker::CreateWithOwner(m_compositor, side.owner);
+    }
+
+    void Scroller::End(Side& side)
+    {
+        if (!side.tracker)
+        {
+            return;
+        }
+        winrt::get_self<Owner>(side.owner)->scroller = nullptr;
+        bool touch = &side == &m_touch;
+        if (touch)
+        {
+            m_content.StopAnimation(Across() ? L"Offset.X" : L"Offset.Y");
+            m_content.Offset({});
+        }
+        else
+        {
+            side.tracker.StopAnimation(L"MinPosition");
+            side.tracker.StopAnimation(L"MaxPosition");
+        }
+        side.tracker.InteractionSources().RemoveAll();
+        side.tracker.Close();
+        side = {};
+    }
+
+    void Scroller::Listen(Side& side, Visual const& visual, bool wheel)
+    {
+        side.tracker.InteractionSources().RemoveAll();
+        side.source = VisualInteractionSource::Create(visual);
+        if (Across())
+        {
+            side.source.PositionXSourceMode(InteractionSourceMode::EnabledWithInertia);
+        }
+        else
+        {
+            side.source.PositionYSourceMode(InteractionSourceMode::EnabledWithInertia);
+        }
+        if (!wheel)
+        {
+            side.source.PositionXChainingMode(InteractionChainingMode::Never);
+            side.source.PositionYChainingMode(InteractionChainingMode::Never);
+        }
+        side.source.ManipulationRedirectionMode(wheel ? VisualInteractionSourceRedirectionMode::PointerWheelOnly
+                                                      : VisualInteractionSourceRedirectionMode::CapableTouchpadOnly);
+        side.tracker.InteractionSources().Add(side.source);
+    }
+
+    void Scroller::Attach(ContainerVisual const& outer)
+    {
+        m_outer = outer;
+        if (m_wheel.tracker)
+        {
+            Listen(m_wheel, outer, true);
+        }
+    }
+
+    void Scroller::Detach()
+    {
+        if (m_wheel.tracker)
+        {
+            m_wheel.tracker.InteractionSources().RemoveAll();
+            m_wheel.source = nullptr;
+        }
+        m_outer = nullptr;
+        if (auto parent = m_area.Parent())
+        {
+            parent.Children().Remove(m_area);
+        }
+    }
+
+    void Scroller::Set(ScrollLook const& look, double width, double height)
+    {
+        auto next = look;
+        next.length = look.flags & LOOM_SCROLL_ACROSS ? width : height;
+        next.max = std::max(next.min, next.max);
+        if (next == m_look)
+        {
+            return;
+        }
+        auto before = m_look;
+        if ((before.flags & LOOM_SCROLL_ACROSS) != (next.flags & LOOM_SCROLL_ACROSS) || !next.Moves())
+        {
+            End(m_wheel);
+            End(m_touch);
+            m_look = next;
+            if (!next.Moves())
+            {
+                m_heard |= before.Moves();
+                m_touch.at = m_touch.rest = next.min;
+                return;
+            }
+        }
+        double kept = m_touch.tracker ? Total() : std::clamp(0.0, next.min, next.max);
+        m_look = next;
+        bool made = !m_touch.tracker;
+        if (made)
+        {
+            Begin(m_touch);
+            Listen(m_touch, m_area, false);
+        }
+        m_touch.tracker.Properties().InsertVector4(L"ends", { float(next.min), float(next.max), float(next.length), float(Step()) });
+        if (made || before.flags != next.flags)
+        {
+            Follow();
+        }
+        if (made || before.flags != next.flags || before.scale != next.scale)
+        {
+            Rests();
+        }
+        Ends();
+        if (made)
+        {
+            if (kept != 0)
+            {
+                Send(m_touch, kept);
+            }
+            if (m_takes_wheel)
+            {
+                TakeWheel();
+            }
+            return;
+        }
+        if (m_wheel.tracker && before.length != next.length)
+        {
+            double by = m_wheel.at * (before.length - next.length) * Notched / Unit;
+            m_touch.tracker.TryUpdatePositionBy(Along(by));
+            m_touch.at += by;
+            m_touch.rest += by;
+        }
+        double total = Total();
+        if (!m_touch.moving && !m_wheel.moving && (before.min != next.min || before.max != next.max) && (total < next.min || total > next.max))
+        {
+            Jump(std::clamp(total, next.min, next.max));
+        }
+    }
+
+    void Scroller::Ends()
+    {
+        double there = m_wheel.rest * Step();
+        m_touch.tracker.MinPosition(Along(m_look.min - there));
+        m_touch.tracker.MaxPosition(Along(m_look.max - there));
+    }
+
+    void Scroller::Follow()
+    {
+        std::string text = "-Clamp({y},t.ends.X,t.ends.Y)";
+        if (m_look.flags & LOOM_SCROLL_BOUNCES_START)
+        {
+            text += "+(1-2/(1+Pow(2.718282,13*Max(0,t.ends.X-{y})/t.ends.Z)))*t.ends.Z*0.1";
+        }
+        if (m_look.flags & LOOM_SCROLL_BOUNCES_END)
+        {
+            text += "-(1-2/(1+Pow(2.718282,13*Max(0,{y}-t.ends.Y)/t.ends.Z)))*t.ends.Z*0.1";
+        }
+        auto follow = m_compositor.CreateExpressionAnimation(winrt::to_hstring(Filled(text)));
+        follow.SetReferenceParameter(L"t", m_touch.tracker);
+        if (m_wheel.tracker)
+        {
+            follow.SetReferenceParameter(L"w", m_wheel.tracker);
+        }
+        m_content.StartAnimation(Across() ? L"Offset.X" : L"Offset.Y", follow);
+    }
+
+    void Scroller::Rests()
+    {
+        std::string natural = "this.Target.NaturalRestingPosition.Y";
+        auto rests = [&](Side& side, std::string const& within, std::string const& at) {
+            auto value = InteractionTrackerInertiaRestingValue::Create(m_compositor);
+            auto express = [&](std::string const& text) {
+                auto expression = m_compositor.CreateExpressionAnimation(winrt::to_hstring(Filled(text)));
+                expression.SetReferenceParameter(L"t", m_touch.tracker);
+                if (m_wheel.tracker)
+                {
+                    expression.SetReferenceParameter(L"w", m_wheel.tracker);
+                }
+                return expression;
+            };
+            value.Condition(express(within));
+            value.RestingValue(express(at));
+            auto values = winrt::single_threaded_vector<InteractionTrackerInertiaModifier>({ value });
+            if (Across())
+            {
+                side.tracker.ConfigurePositionXInertiaModifiers(values);
+            }
+            else
+            {
+                side.tracker.ConfigurePositionYInertiaModifiers(values);
+            }
+        };
+        bool pages = m_look.flags & LOOM_SCROLL_PAGES;
+        std::string touched = "(" + natural + "+{w})";
+        rests(m_touch, "(" + touched + ">t.ends.X)&&(" + touched + "<t.ends.Y)",
+            pages ? "Round(" + touched + "/t.ends.Z)*t.ends.Z-{w}" : "Round(" + touched + "*{scale})/{scale}-{w}");
+        if (m_wheel.tracker && pages)
+        {
+            std::string turned = "(t.Position.Y+" + natural + "*t.ends.W)";
+            rests(m_wheel, "(" + turned + ">t.ends.X)&&(" + turned + "<t.ends.Y)",
+                "(((this.Target.PositionVelocityInPixelsPerSecond.Y>0)?Ceil(" + turned + "/t.ends.Z):Floor(" + turned +
+                    "/t.ends.Z))*t.ends.Z-t.Position.Y)/t.ends.W");
+        }
+        else if (m_wheel.tracker)
+        {
+            if (Across())
+            {
+                m_wheel.tracker.ConfigurePositionXInertiaModifiers({});
+            }
+            else
+            {
+                m_wheel.tracker.ConfigurePositionYInertiaModifiers({});
+            }
+        }
+    }
+
+    void Scroller::TakeWheel()
+    {
+        m_takes_wheel = true;
+        if (m_wheel.tracker || !m_touch.tracker)
+        {
+            return;
+        }
+        Begin(m_wheel);
+        if (m_outer)
+        {
+            Listen(m_wheel, m_outer, true);
+        }
+        for (auto const& [name, end] : { std::pair{ L"MinPosition", "t.ends.X" }, { L"MaxPosition", "t.ends.Y" } })
+        {
+            std::string edge = std::string("(") + end + "-Clamp(t.Position.Y,t.MinPosition.Y,t.MaxPosition.Y))/t.ends.W";
+            if (Across())
+            {
+                Replace(edge, "Position.Y", "Position.X");
+            }
+            auto bound = m_compositor.CreateExpressionAnimation(winrt::to_hstring(Across() ? "Vector3(" + edge + ",0,0)" : "Vector3(0," + edge + ",0)"));
+            bound.SetReferenceParameter(L"t", m_touch.tracker);
+            m_wheel.tracker.StartAnimation(name, bound);
+        }
+        Follow();
+        Rests();
+    }
+
+    void Scroller::Send(Side& side, double to)
+    {
+        side.request = side.tracker.TryUpdatePosition(Along(to));
+        side.waits = true;
+        side.moving = false;
+        side.at = side.rest = to;
+    }
+
+    void Scroller::Jump(double to)
+    {
+        if (!m_touch.tracker)
+        {
+            return;
+        }
+        to = std::clamp(to, m_look.min, m_look.max);
+        if (m_wheel.moving)
+        {
+            Send(m_wheel, m_wheel.at);
+        }
+        Ends();
+        Send(m_touch, to - m_wheel.at * Step());
+        m_heard = true;
+    }
+
+    void Scroller::Fling(double velocity)
+    {
+        if (m_touch.tracker)
+        {
+            m_touch.tracker.TryUpdatePositionWithAdditionalVelocity(Along(velocity));
+        }
+    }
+
+    void Scroller::Notch(double notches)
+    {
+        TakeWheel();
+        if (m_wheel.tracker)
+        {
+            double start = m_wheel.moving ? 0 : std::copysign(Slowest, notches);
+            m_wheel.tracker.TryUpdatePositionWithAdditionalVelocity(Along(notches * Unit * Decay + start));
+        }
+    }
+
+    void Scroller::Entered(Side& side, int request, bool moving, double rest)
+    {
+        if (side.waits && request != side.request)
+        {
+            return;
+        }
+        side.waits = false;
+        side.held = false;
+        side.moving = moving;
+        side.rest = rest;
+        m_heard = true;
+        if (&side == &m_wheel)
+        {
+            Ends();
+            Align();
+        }
+    }
+
+    void Scroller::Align()
+    {
+        double rest = m_touch.at + m_wheel.rest * Step();
+        if (m_touch.moving || m_touch.held || (m_look.flags & LOOM_SCROLL_PAGES) || rest <= m_look.min || rest >= m_look.max)
+        {
+            return;
+        }
+        double by = std::round(rest * m_look.scale) / m_look.scale - rest;
+        if (std::abs(by) > 0.002)
+        {
+            m_touch.tracker.TryUpdatePositionBy(Along(by));
+            m_touch.at += by;
+            m_touch.rest += by;
+        }
+    }
+
+    void Scroller::Moved(Side& side, int request, double at)
+    {
+        if (side.waits && request != side.request)
+        {
+            return;
+        }
+        side.waits = false;
+        side.at = at;
+        if (!side.moving)
+        {
+            side.rest = at;
+        }
+        m_heard = true;
+    }
+
+    bool Scroller::Heard(double& at, double& rest)
+    {
+        at = At();
+        rest = Rest();
+        return std::exchange(m_heard, false);
+    }
+
+    std::string Scroller::Describe() const
+    {
+        char text[160];
+        std::snprintf(text, sizeof text, " scrolls %g to %g along %g flags %u%s", m_look.min, m_look.max, m_look.length, m_look.flags,
+            m_touch.tracker ? "" : " still");
+        return text;
+    }
+}

@@ -321,6 +321,33 @@ namespace loom::harness
         }
     }
 
+    bool Hear(LoomView* view, Renderer& renderer, double now)
+    {
+        bool heard = false;
+        LoomId id = 0;
+        double at = 0;
+        double rest = 0;
+        while (renderer.NextScrolled(id, at, rest))
+        {
+            heard |= loom_view_scrolled(view, now, id, at, rest) == LOOM_OK;
+        }
+        return heard;
+    }
+
+    void Obey(LoomView* view, Renderer& renderer)
+    {
+        while (auto const* event = loom_view_next_event(view))
+        {
+            if (event->kind == LOOM_EVENT_SCROLL)
+            {
+                if (auto* scroller = renderer.ScrollerOf(event->item))
+                {
+                    scroller->Jump(event->to);
+                }
+            }
+        }
+    }
+
     void ForgetWith(loom::Texts& texts, uint64_t layout)
     {
         texts.Forget(layout);
@@ -483,6 +510,29 @@ namespace
         renderer.Apply(full);
     }
 
+    Scrolled ScrolledIn(LoomWindowsSession const& session)
+    {
+        Scrolled scrolled;
+        for (size_t i = 0; session.update && i < session.update->item_count; ++i)
+        {
+            if (auto const* scroller = session.renderer->ScrollerOf(session.update->items[i].id))
+            {
+                scrolled[session.update->items[i].id] = scroller->At();
+            }
+        }
+        return scrolled;
+    }
+
+    LoomItem const* ScrollAt(LoomWindowsSession* session, uint32_t index)
+    {
+        if (!session->update || index >= session->update->item_count || session->update->items[index].kind != LOOM_ITEM_SCROLL)
+        {
+            error = "no scroll is there";
+            return nullptr;
+        }
+        return &session->update->items[index];
+    }
+
     void Settle(Compositor const& compositor)
     {
         auto until = GetTickCount64() + 40;
@@ -579,6 +629,7 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
             LARGE_INTEGER start, end, frequency;
             QueryPerformanceCounter(&start);
             session->renderer->Apply(*session->update);
+            Obey(session->view, *session->renderer);
             QueryPerformanceCounter(&end);
             QueryPerformanceFrequency(&frequency);
             session->applied = double(end.QuadPart - start.QuadPart) / double(frequency.QuadPart);
@@ -653,7 +704,7 @@ bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* pic
         [&] {
             Sampled sampled(*session->update, session->at);
             Give(DrawReference(sampled.Update(), session->width, session->height, session->scale, Background, FolderImages(),
-                     session->texts.get(), session->update),
+                     session->texts.get(), session->update, ScrolledIn(*session)),
                 picture);
             return true;
         },
@@ -716,6 +767,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
 {
     return Guard(
         [&] {
+            auto scrolled = ScrolledIn(*session);
             session->renderer.reset();
             session->renderer = std::make_unique<Renderer>(
                 session->compositor, session->page, session->scale, session->graphics, Materials{}, FolderImages());
@@ -724,6 +776,10 @@ bool loom_windows_reopen(LoomWindowsSession* session)
             session->renderer->UseTexts(session->texts.get(), text_way);
             session->renderer->Freeze(session->at);
             ApplyWhole(*session->renderer, *session->update);
+            for (auto const& [id, at] : scrolled)
+            {
+                session->renderer->ScrollerOf(id)->Jump(at);
+            }
             Settle(session->compositor);
             return true;
         },
@@ -752,6 +808,150 @@ bool loom_windows_seek(LoomWindowsSession* session, double at)
             session->at = at;
             session->renderer->Freeze(at);
             Settle(session->compositor);
+            return true;
+        },
+        false);
+}
+
+uint32_t loom_windows_scroll_index(LoomWindowsSession* session, uint32_t nth)
+{
+    for (uint32_t i = 0; session->update && i < session->update->item_count; ++i)
+    {
+        if (session->update->items[i].kind == LOOM_ITEM_SCROLL && nth-- == 0)
+        {
+            return i;
+        }
+    }
+    return LOOM_NO_INDEX;
+}
+
+bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double to)
+{
+    return Guard(
+        [&] {
+            auto const* item = ScrollAt(session, index);
+            if (!item)
+            {
+                return false;
+            }
+            auto id = item->id;
+            if (!Check(loom_view_scrolled(session->view, session->now, id, to, to)) || !loom_windows_update(session, session->now))
+            {
+                return false;
+            }
+            session->renderer->ScrollerOf(id)->Jump(to);
+            Settle(session->compositor);
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double* at, double* rest)
+{
+    auto const* item = ScrollAt(session, index);
+    if (!item)
+    {
+        return false;
+    }
+    auto const* scroller = session->renderer->ScrollerOf(item->id);
+    *at = scroller->At();
+    *rest = scroller->Rest();
+    return true;
+}
+
+bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
+    double seconds, LoomWindowsScrolling* scrolling)
+{
+    return Guard(
+        [&] {
+            auto const* item = ScrollAt(session, index);
+            if (!item)
+            {
+                return false;
+            }
+            auto id = item->id;
+            auto content = session->renderer->ScrollerOf(id)->Content();
+            auto properties = content.Properties();
+            std::string axis = item->as.scroll->flags & LOOM_SCROLL_ACROSS ? "X" : "Y";
+            auto tell = [&] {
+                scrolling->items = std::max<uint64_t>(scrolling->items, session->update->item_count);
+                for (size_t i = 0; i < session->update->item_count; ++i)
+                {
+                    auto const& found = session->update->items[i];
+                    if (found.id == id)
+                    {
+                        auto const& s = *found.as.scroll;
+                        double length = s.flags & LOOM_SCROLL_ACROSS ? found.frame.width : found.frame.height;
+                        properties.InsertVector4(L"ready", { s.ready_from <= s.min + 0.5 ? -1e7f : float(s.ready_from),
+                                                             s.ready_to >= s.max + length - 0.5 ? 1e7f : float(s.ready_to), float(length),
+                                                             float(session->renderer->ScrollerOf(id)->At()) });
+                        properties.InsertVector2(L"span", { float(s.min), float(s.max) });
+                    }
+                }
+            };
+            *scrolling = {};
+            scrolling->room = INFINITY;
+            scrolling->farthest = -INFINITY;
+            tell();
+            Settle(session->compositor);
+            std::string shown = "Clamp(-v.Offset." + axis + ",v.span.X,v.span.Y)";
+            auto clock = session->renderer->Time().Properties();
+            double last = NAN;
+            double ticked = 0;
+            ClockProbe room(session->compositor, [&](ClockSample const& sample) { scrolling->room = std::min(scrolling->room, sample.value); });
+            ClockProbe behind(session->compositor, [&](ClockSample const& sample) {
+                scrolling->behind = std::max(scrolling->behind, std::abs(sample.value));
+            });
+            ClockProbe where(session->compositor, [&](ClockSample const& sample) {
+                if (sample.clock - ticked > 0.001 && !std::isnan(last))
+                {
+                    scrolling->fastest = std::max(scrolling->fastest, std::abs(sample.value - last) / (sample.clock - ticked));
+                }
+                scrolling->frames += sample.value != last;
+                last = sample.value;
+                ticked = sample.clock;
+                scrolling->farthest = std::max(scrolling->farthest, sample.value);
+            });
+            room.Follow("Min(" + shown + "-v.ready.X,v.ready.Y-" + shown + "-v.ready.Z)", clock, content);
+            behind.Follow(shown + "-v.ready.W", clock, content);
+            where.Follow("-v.Offset." + axis, clock, content);
+            auto until = Now() + seconds;
+            double next = Now();
+            uint32_t sent = 0;
+            while (Now() < until)
+            {
+                if (sent < times && Now() >= next)
+                {
+                    ++sent;
+                    next += gap;
+                    auto* scroller = session->renderer->ScrollerOf(id);
+                    if (notches != 0)
+                    {
+                        scroller->Notch(notches);
+                    }
+                    else
+                    {
+                        scroller->Fling(velocity);
+                    }
+                }
+                Pump();
+                auto started = Now();
+                if (Hear(session->view, *session->renderer, started))
+                {
+                    if (!loom_windows_update(session, started))
+                    {
+                        return false;
+                    }
+                    tell();
+                    ++scrolling->updates;
+                    scrolling->slowest = std::max(scrolling->slowest, Now() - started);
+                }
+                Sleep(1);
+                scrolling->longest = std::max(scrolling->longest, Now() - started);
+            }
+            auto const* scroller = session->renderer->ScrollerOf(id);
+            scrolling->at = scroller->At();
+            scrolling->rest = scroller->Rest();
             return true;
         },
         false);

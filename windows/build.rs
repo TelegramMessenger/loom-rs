@@ -3,13 +3,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SOURCES: [&str; 13] = [
+const SOURCES: [&str; 14] = [
     "renderer/Renderer.cpp",
     "renderer/Text.cpp",
     "renderer/Play.cpp",
     "renderer/Clock.cpp",
     "renderer/Motion.cpp",
     "renderer/Content.cpp",
+    "renderer/Scroll.cpp",
     "renderer/Box.cpp",
     "renderer/Style.cpp",
     "reference/Reference.cpp",
@@ -112,6 +113,7 @@ fn winui(root: &Path, manifest: &Path, out: &Path) {
         .file(manifest.join("renderer/Box.cpp"))
         .file(manifest.join("renderer/Style.cpp"))
         .file(manifest.join("renderer/Content.cpp"))
+        .file(manifest.join("renderer/Scroll.cpp"))
         .file(manifest.join("renderer/Text.cpp"))
         .cargo_metadata(false)
         .compile("loom_windows_winui");

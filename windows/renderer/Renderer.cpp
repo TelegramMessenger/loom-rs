@@ -280,6 +280,12 @@ namespace loom
         m_scale = scale;
         m_blurs.clear();
         Repaint();
+        for (auto id : m_scrolls)
+        {
+            auto& node = m_nodes.at(id);
+            node.scroll.scale = scale;
+            node.scroller->Set(node.scroll, node.frame.width, node.frame.height);
+        }
     }
 
     void Renderer::Repaint()
@@ -334,8 +340,28 @@ namespace loom
         m_shared.clear();
         m_names.clear();
         m_controllers.clear();
+        m_scrolls.clear();
         m_visuals = 0;
         m_surfaces = 0;
+    }
+
+    Scroller* Renderer::ScrollerOf(LoomId id) const
+    {
+        auto found = m_nodes.find(id);
+        return found == m_nodes.end() ? nullptr : found->second.scroller.get();
+    }
+
+    bool Renderer::NextScrolled(LoomId& id, double& at, double& rest)
+    {
+        for (auto next : m_scrolls)
+        {
+            if (m_nodes.at(next).scroller->Heard(at, rest))
+            {
+                id = next;
+                return true;
+            }
+        }
+        return false;
     }
 
     void Renderer::Paths(PathWay way)
@@ -373,6 +399,18 @@ namespace loom
             node->frame = item.frame;
             node->look = LookOf(item);
             node->wants = NeedsVisual(item, node->look);
+            if (item.kind == LOOM_ITEM_SCROLL)
+            {
+                auto const& scroll = *item.as.scroll;
+                node->scroll = { scroll.flags, scroll.min, scroll.max, 0, m_scale };
+                if (!node->scroller)
+                {
+                    node->scroller = std::make_unique<Scroller>(m_compositor);
+                    m_scrolls.push_back(item.id);
+                    m_visuals += 2;
+                    m_created += 2;
+                }
+            }
             if (item.animation_count > 0 || node->moving)
             {
                 node->tracks = TracksOf(item);
@@ -509,6 +547,10 @@ namespace loom
                 }
                 Write(node);
                 Paint(node);
+                if (node.scroller)
+                {
+                    node.scroller->Set(node.scroll, node.frame.width, node.frame.height);
+                }
                 if (node.restage)
                 {
                     node.restage = false;
@@ -573,7 +615,7 @@ namespace loom
 
     ContainerVisual Renderer::Holder(Node const& node) const
     {
-        return node.inner ? node.inner : node.sprite;
+        return node.scroller ? node.scroller->Content() : node.inner ? node.inner : node.sprite;
     }
 
     void Renderer::Make(LoomId id, Node& node)
@@ -602,6 +644,11 @@ namespace loom
                 ++m_visuals;
                 ++m_created;
             }
+        }
+        if (node.scroller)
+        {
+            (node.inner ? node.inner : node.sprite).Children().InsertAtTop(node.scroller->Area());
+            node.scroller->Attach(node.visual);
         }
         node.painted = false;
         node.hosted = false;
@@ -650,6 +697,10 @@ namespace loom
             Holder(node).Children().RemoveAll();
         }
         node.placed.clear();
+        if (node.scroller)
+        {
+            node.scroller->Detach();
+        }
         if (node.moving)
         {
             Release(node.moving->bound, false);
@@ -701,6 +752,11 @@ namespace loom
             if (found->second.needs)
             {
                 Unmake(found->second);
+            }
+            if (found->second.scroller)
+            {
+                std::erase(m_scrolls, next);
+                m_visuals -= 2;
             }
             m_nodes.erase(found);
         }
@@ -757,7 +813,7 @@ namespace loom
 
     Visual Renderer::Under(Node const& node) const
     {
-        if (node.inner)
+        if (node.inner || node.scroller)
         {
             return nullptr;
         }
@@ -2098,6 +2154,10 @@ namespace loom
                 {
                     line += " [" + play + "]";
                 }
+            }
+            if (node != m_nodes.end() && node->second.scroller)
+            {
+                line += node->second.scroller->Describe();
             }
         }
         line += '\n';

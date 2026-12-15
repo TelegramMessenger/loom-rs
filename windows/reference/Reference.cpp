@@ -375,7 +375,7 @@ namespace loom
 
     Picture DrawReference(
         LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images, Texts* texts,
-        LoomUpdate const* rest)
+        LoomUpdate const* rest, Scrolled const& scrolled)
     {
         Drawer drawer{ update, width, height, scale, images, texts };
         drawer.imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
@@ -388,7 +388,17 @@ namespace loom
             auto const& item = update.items[i];
             auto& look = drawer.looks[i];
             look = LookOf(item);
-            auto m = Multiply(look.Transform(), Translation(item.frame.x + look.offset.x, item.frame.y + look.offset.y));
+            double x = item.frame.x + look.offset.x;
+            double y = item.frame.y + look.offset.y;
+            if (item.parent != LOOM_NO_INDEX && update.items[item.parent].kind == LOOM_ITEM_SCROLL)
+            {
+                auto const& scroll = update.items[item.parent];
+                if (auto found = scrolled.find(scroll.id); found != scrolled.end())
+                {
+                    (scroll.as.scroll->flags & LOOM_SCROLL_ACROSS ? x : y) -= found->second;
+                }
+            }
+            auto m = Multiply(look.Transform(), Translation(x, y));
             drawer.matrices[i] = item.parent == LOOM_NO_INDEX ? m : Multiply(m, drawer.matrices[item.parent]);
             if (look.holds == Holds::Text)
             {
