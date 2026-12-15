@@ -1,7 +1,7 @@
 use std::mem;
 use std::rc::Rc;
 
-use super::lists::Waiting;
+use super::lists::{Step, Waiting};
 use super::{Event, View};
 use crate::document::{PropKey, PropValue};
 use crate::drawing::{
@@ -211,7 +211,7 @@ impl View {
         out
     }
 
-    fn is_reachable(&self, e: u32) -> bool {
+    pub(super) fn is_reachable(&self, e: u32) -> bool {
         let Some(d) = &self.drawing else { return false };
         let entries = d.0.entries();
         let mut at = e;
@@ -250,7 +250,7 @@ impl View {
         })
     }
 
-    fn is_the_app_s(&self, spot: Spot) -> bool {
+    pub(super) fn is_the_app_s(&self, spot: Spot) -> bool {
         let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return false };
         match look.kind {
             Kind::Field => true,
@@ -262,11 +262,19 @@ impl View {
     }
 
     pub(super) fn set_focus(&mut self, to: Option<Spot>) {
-        self.focus.clicked = None;
+        let clicked = self.focus.clicked.take();
         if self.focus.at == to {
+            if clicked.is_some() {
+                self.remember_rows(to);
+            }
             return;
         }
         let old = mem::replace(&mut self.focus.at, to);
+        if self.focus.in_app
+            && let Some(old) = old
+        {
+            self.events.retain(|e| !matches!(e, Event::Focus { id, .. } if *id == old.id));
+        }
         self.focus.moved = true;
         self.remember_rows(to);
         self.focus.in_app = to.is_some_and(|t| self.is_the_app_s(t));
@@ -337,7 +345,8 @@ impl View {
         if key.modifiers & (CONTROL | COMMAND | ALT) != 0 {
             return Taken::Unused;
         }
-        if key.field != 0 {
+        let is_elsewhere = key.field != 0 && self.focus.at.is_none_or(|s| s.id != key.field);
+        if is_elsewhere {
             self.lists.stop_waiting();
         } else if self.lists.is_waiting() {
             return Taken::by(self.lists.wait(key));
@@ -347,44 +356,57 @@ impl View {
             self.remember_click(clicked);
         }
         match self.tab_stop(key.field, forward) {
-            Some(spot) => {
-                self.tab_to(spot, key);
+            Step::To(spot) => {
+                self.tab_to(spot, key, key.field != 0);
                 Taken::Used
             }
-            None => {
+            Step::Unbuilt(rows, row) => {
+                self.ask_for(rows, row, !key.repeats);
+                Taken::by(self.lists.wait(key))
+            }
+            Step::Stay => {
                 self.set_focus(None);
                 if forward { Taken::LeavesForward } else { Taken::LeavesBack }
             }
         }
     }
 
-    fn tab_to(&mut self, spot: Spot, key: &Key) {
+    fn tab_to(&mut self, spot: Spot, key: &Key, had_keyboard: bool) {
         self.set_focus(Some(spot));
         self.show(spot, !key.repeats);
-        if key.field != 0 || self.focus.in_app {
+        if had_keyboard || self.focus.in_app {
             self.send_keyboard(spot.id, Vec::new());
         }
     }
 
-    pub(super) fn play(&mut self, key: &Waiting) {
+    pub(super) fn play(&mut self, key: &Waiting) -> bool {
         let Waiting { name, modifiers, repeats } = *key;
         let key = Key { name, modifiers, field: 0, down: true, repeats };
         if name != "tab" {
             self.focus_takes(&key);
-        } else if let Some(spot) = self.tab_stop(0, modifiers & SHIFT == 0) {
-            self.tab_to(spot, &key);
+            return true;
         }
+        match self.tab_stop(0, modifiers & SHIFT == 0) {
+            Step::To(spot) => self.tab_to(spot, &key, self.focus.in_app),
+            Step::Unbuilt(rows, row) => {
+                self.ask_for(rows, row, !repeats);
+                return false;
+            }
+            Step::Stay => {}
+        }
+        true
     }
 
-    fn tab_stop(&self, field: u64, forward: bool) -> Option<Spot> {
-        let from = if field == 0 {
-            let spot = self.focus.clicked.or(self.focus.at);
-            spot.and_then(|s| Some((self.position(s)?, order(s.part))))
+    fn tab_stop(&self, field: u64, forward: bool) -> Step {
+        let spot = if field == 0 {
+            self.focus.clicked.or(self.focus.at)
         } else {
             let entries = self.drawing.as_ref().map_or(&[][..], |d| d.0.entries());
-            entries.iter().position(|e| e.id == field).map(|e| (e as u32, order(WHOLE)))
+            entries.iter().find(|e| e.id == field).map(|e| Spot { item: e.item, id: e.id, part: WHOLE })
         };
-        self.next_stop(from, forward)
+        let from = spot.and_then(|s| Some((self.position(s)?, order(s.part))));
+        let next = self.next_stop(from, forward);
+        spot.and_then(|s| self.next_row(s, next, forward)).or(next.map(Step::To)).unwrap_or(Step::Stay)
     }
 
     pub(super) fn focus_takes(&mut self, key: &Key) -> bool {

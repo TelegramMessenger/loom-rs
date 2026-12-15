@@ -82,7 +82,15 @@ impl Page {
         Page::open_with(source, size, |_| {})
     }
 
+    pub fn open_quiet(source: &str, size: (f64, f64)) -> Page {
+        Page::open_as(source, size, false, |_| {})
+    }
+
     pub fn open_with(source: &str, size: (f64, f64), before: impl Fn(&mut View)) -> Page {
+        Page::open_as(source, size, true, before)
+    }
+
+    fn open_as(source: &str, size: (f64, f64), screen_reader: bool, before: impl Fn(&mut View)) -> Page {
         let mut libraries = Libraries::standard();
         let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();
         libraries.declare(Library::from_json(&ui).unwrap());
@@ -91,7 +99,7 @@ impl Page {
         let given = Rows::default();
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(given.clone()));
         before(&mut view);
-        view.set_theme(Theme { screen_reader: true, ..Theme::default() });
+        view.set_theme(Theme { screen_reader, ..Theme::default() });
         view.resize(size.0, size.1, 1.0);
         let mut page =
             Page { view, now: 10.0, keyboard: 0, moved: Vec::new(), given, log: Vec::new(), mirror: Mirror::default() };
@@ -208,7 +216,7 @@ impl Page {
         mem::take(&mut self.log)
     }
 
-    fn takes_keyboard(&self, id: u64) -> u64 {
+    pub fn takes_keyboard(&self, id: u64) -> u64 {
         let drawing = self.view.drawing().unwrap();
         let app_s = drawing
             .entries()

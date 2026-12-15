@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use loom_page::drawing::{CHANGE_CONTENT, IS_DISABLED, IS_FOCUSED, TAKES_FOCUS};
-use loom_page::keys::Taken;
+use loom_page::keys::{Key, Taken};
 use loom_page::pointer::{DOWN, FOCUSES, Pointer, UP};
 use loom_page::view::{To, WHOLE};
 use loom_page::{Value, json};
@@ -93,6 +93,20 @@ fn a_page_works_from_end_to_end_with_the_keyboard() {
     page.key("tab");
     page.key("space");
     assert_eq!((page.focus().as_str(), page.moved.pop().unwrap().0.as_str()), ("", ""));
+}
+
+#[test]
+fn keys_typed_before_the_app_moves_the_keyboard_leave_it_where_they_end() {
+    let source = r#"state name = ""
+VStack { TextField("Name", text: $name).id("name"); Button("Next") {}.id("next") }"#;
+    for (then, focus) in [("tab", "next"), ("escape", "")] {
+        let mut page = Page::open(source, SIZE);
+        for key in ["tab", then] {
+            assert_eq!(page.send(key, 0, true, false), Taken::Used);
+        }
+        page.update();
+        assert_eq!((page.focus().as_str(), page.keyboard, page.moved.len()), (focus, 0, 0));
+    }
 }
 
 #[test]
@@ -313,6 +327,48 @@ VStack {
     assert_eq!(page.focus(), "a1");
     set(&mut page, "at", "3");
     assert_eq!(page.focus(), "a2", "what had focus isn't shown any more");
+}
+
+#[test]
+fn focus_leaves_a_list_with_the_page_of_a_pager_it_is_on() {
+    let source = r#"
+state at = 1
+VStack {
+    Pager(selection: $at) {
+        Button("None") {}.id("none")
+        ScrollView { List { for i in range(3) key i { Button("Row") {}.id("row\(i)") } } }
+    }.frame(width: 200, height: 100)
+    Button("After") {}.id("after")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    page.key("down");
+    assert_eq!(page.focus(), "row1");
+    set(&mut page, "at", "0");
+    assert_eq!(page.focus(), "after");
+}
+
+#[test]
+fn a_list_that_is_gone_is_not_asked_to_scroll() {
+    let source = r#"
+state shown = true
+VStack {
+    if shown {
+        ScrollView { List { for i in range(50) key i { Button("Row") {}.id("row\(i)") } } }.frame(height: 100)
+    }
+}
+"#;
+    let mut page = Page::open_quiet(source, SIZE);
+    page.key("tab");
+    page.took();
+    page.view.key(&Key { name: "end", modifiers: 0, field: 0, down: true, repeats: false }).unwrap();
+    page.view.update(page.now);
+    let shown = page.view.slot("shown").unwrap();
+    page.view.set(shown, Value::Bool(false));
+    page.view.update(page.now);
+    page.update();
+    assert!(page.took().iter().all(|e| !e.starts_with("scroll")));
 }
 
 #[test]

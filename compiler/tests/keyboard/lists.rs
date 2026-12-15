@@ -275,6 +275,72 @@ VStack(spacing: 0) {
     assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("r6", "[3 3]"));
 }
 
+fn walk(page: &mut Page, key: &str, most: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    while page.key(key) == Taken::Used && out.len() < most {
+        out.push(page.focus());
+        assert_eq!(page.keyboard != 0, page.focus().starts_with("field"), "{}", page.focus());
+    }
+    out
+}
+
+#[test]
+fn tab_goes_on_to_the_next_row_from_one_that_keeps_the_arrows() {
+    let source = r#"
+state name = ""
+state level = 0.5
+VStack {
+    ScrollView { List {
+        Button("A") {}.id("a")
+        TextField("Search", text: $name).id("field")
+        Button("B") {}.id("b")
+        Button("C") {}.id("c")
+    } }.frame(height: 100)
+    ScrollView(.horizontal) { List(.horizontal) {
+        Slider(value: $level).id("slider")
+        Button("D") {}.id("d")
+    } }.frame(height: 50)
+    ScrollView { List {
+        for i in range(2) key i { VStack { List { Button("Row") {}.id("row\(i)") } } }
+    } }.frame(height: 100)
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    assert_eq!(walk(&mut page, "tab", 9), ["a", "slider", "d", "row0", "row1"]);
+    focus_on(&mut page, "a");
+    page.key("down");
+    assert_eq!(page.focus(), "field");
+    page.keyboard = page.id("field");
+    assert_eq!(walk(&mut page, "tab", 9), ["b", "d", "row1"], "a list is entered where it was left");
+    focus_on(&mut page, "field");
+    page.keyboard = page.id("field");
+    assert_eq!(walk(&mut page, "shift+tab", 9), ["a"]);
+}
+
+#[test]
+fn tab_from_field_to_field_goes_through_rows_that_are_not_built() {
+    let source = r#"
+state rows = []
+state name = ""
+VStack {
+    ScrollView { List { for r in rows key r { TextField("Name", text: $name).id("field\(r)") } } }.frame(height: 100)
+    Button("After") {}.id("after")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.give_rows("rows", (0..100).collect());
+    let mut all: Vec<String> = (0..100).map(|i| format!("field{i}")).collect();
+    let there = walk(&mut page, "tab", 200);
+    assert_eq!(there[..100], all);
+    assert_eq!(there[100..], ["after"]);
+    assert_eq!(page.key("shift+tab"), Taken::Used);
+    assert_eq!(page.focus(), "after");
+    assert_eq!(page.key("shift+tab"), Taken::Used);
+    all.reverse();
+    assert_eq!(page.focus(), all[0]);
+    assert_eq!(walk(&mut page, "shift+tab", 200), all[1..]);
+}
+
 #[test]
 fn all_four_arrows_move_in_a_grid() {
     let source = r#"

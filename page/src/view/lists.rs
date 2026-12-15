@@ -39,7 +39,7 @@ enum Part {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Step {
+pub(super) enum Step {
     To(Spot),
     Unbuilt(u32, u64),
     Stay,
@@ -262,8 +262,10 @@ impl View {
 
     pub(super) fn neighbour(&self, (after, part): (u32, u32)) -> Option<Spot> {
         let held = self.lists.rows.iter().filter(|r| r.holds);
-        let mut lists: Vec<(u32, Option<u32>)> =
-            held.filter_map(|r| Some((self.entry_of(r.list)?, self.entry_of(r.kid)))).collect();
+        let mut lists: Vec<(u32, Option<u32>)> = held
+            .filter_map(|r| Some((self.entry_of(r.list)?, self.entry_of(r.kid))))
+            .filter(|l| self.is_reachable(l.0))
+            .collect();
         lists.sort_unstable_by_key(|l| std::cmp::Reverse(l.0));
         lists.into_iter().find_map(|(list, kid)| {
             if let Some(kid) = kid {
@@ -290,6 +292,59 @@ impl View {
             }
             before
         })
+    }
+
+    fn last_stop(&self, kid: u32) -> Option<Spot> {
+        let end = self.entry(kid)?.end;
+        let mut out = None;
+        self.walk((kid, end), |_, spot| {
+            out = Some(spot);
+            true
+        });
+        out
+    }
+
+    pub(super) fn next_row(&self, from: Spot, next: Option<Spot>, forward: bool) -> Option<Step> {
+        let next = next.and_then(|n| self.position(n));
+        let is_app_s = self.is_the_app_s(from);
+        let (mut no_down, mut no_right) = (is_app_s, is_app_s || self.adjusts(from, "right"));
+        for (list, kid) in self.lists_around(self.position(from)?) {
+            if next.is_some_and(|n| kid <= n && self.entry(kid).is_some_and(|k| n < k.end)) {
+                return None;
+            }
+            let entry = self.entry(list)?;
+            let down = self.kind_of(entry) == NodeKind::List;
+            let right = !down || self.drawing.as_ref()?.2.is_grid(entry.item);
+            if down && no_down || right && no_right {
+                let mut parts = Vec::new();
+                self.parts(list, entry.item, &mut parts);
+                let here = parts.iter().position(|p| matches!(p, Part::Kid(k) if *k == kid))?;
+                let mut ahead = if forward { parts.split_off(here + 1) } else { parts[..here].to_vec() };
+                if !forward {
+                    ahead.reverse();
+                }
+                for part in ahead {
+                    match part {
+                        Part::Unbuilt(rows, first, last) => {
+                            return Some(Step::Unbuilt(rows, if forward { first } else { last - 1 }));
+                        }
+                        Part::Kid(k) => {
+                            if let Some(spot) = if forward { self.first_stop(k) } else { self.last_stop(k) } {
+                                return Some(Step::To(spot));
+                            }
+                        }
+                    }
+                }
+            }
+            no_down |= down;
+            no_right |= right;
+        }
+        None
+    }
+
+    pub(super) fn ask_for(&mut self, rows: u32, row: u64, animated: bool) {
+        let id = self.items.id(rows);
+        self.requests.push((Place::Item(rows, id), Aim::Row(row, "".into()), animated));
     }
 
     fn step(&self, name: &str) -> Option<Step> {
@@ -383,8 +438,7 @@ impl View {
                 true
             }
             Step::Unbuilt(rows, row) => {
-                let id = self.items.id(rows);
-                self.requests.push((Place::Item(rows, id), Aim::Row(row, "".into()), !repeats));
+                self.ask_for(rows, row, !repeats);
                 false
             }
             Step::To(_) | Step::Stay => {
@@ -422,10 +476,7 @@ impl View {
                 break;
             }
             let moved = match key.name {
-                "space" | "return" | "menu" | "tab" => {
-                    self.play(key);
-                    true
-                }
+                "space" | "return" | "menu" | "tab" => self.play(key),
                 name => match adjusted {
                     Some(at) => {
                         self.adjust(at, name);

@@ -1043,7 +1043,7 @@ impl View {
         let still = mem::take(&mut self.still);
         self.animated = mem::take(&mut self.animation);
         let pressing = mem::take(&mut self.pressing);
-        let View { drawing, items, document, animations, clock, animated, restated, structural, .. } = self;
+        let View { drawing, items, document, animations, clock, animated, restated, structural, events, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
             let structural = if *restated { *structural } else { 0.0 };
@@ -1056,6 +1056,10 @@ impl View {
             drawing.take_released(&mut released);
             for item in released.drain(..) {
                 items.release(item);
+            }
+            if drawing.restructured() && !events.is_empty() {
+                let is_drawn = |id| drawing.entries().iter().any(|e| e.id == id);
+                events.retain(|e| !matches!(e, Event::Scroll { id, .. } if !is_drawn(*id)));
             }
             animations.update(&Changes {
                 document,
