@@ -1,4 +1,4 @@
-use crate::curve::{Curve, EASE_IN_OUT, EASE_OUT, Shape, settling};
+use crate::curve::{Curve, EASE_IN_OUT, EASE_OUT, LONGEST, Shape, settling};
 
 pub const FADE: u32 = 6;
 pub const SHIFT: u32 = 7;
@@ -76,7 +76,7 @@ fn side<'a>(text: &'a str, owner: &Owner) -> Side<'a> {
     };
     let soft_kind = matches!(name, "softGrow" | "softGrowHold" | "softShrink" | "nativeSoftGrow" | "nativeSoftShrink");
     let curve = match duration {
-        Some(d) => Curve::timed(named.and_then(Shape::named).unwrap_or(EASE_IN_OUT), d.max(0.0)),
+        Some(d) => Curve::timed(named.and_then(Shape::named).unwrap_or(EASE_IN_OUT), d.clamp(0.0, LONGEST)),
         None if soft_kind => Curve::timed(EASE_IN_OUT, 0.3),
         None => owner.curve.unwrap_or(Curve::timed(EASE_IN_OUT, 0.2)),
     };

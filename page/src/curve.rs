@@ -21,7 +21,7 @@ pub const EASE_IN: Shape = Shape::Bezier(0.42, 0.0, 1.0, 1.0);
 pub const EASE_OUT: Shape = Shape::Bezier(0.0, 0.0, 0.58, 1.0);
 pub const EASE_IN_OUT: Shape = Shape::Bezier(0.42, 0.0, 0.58, 1.0);
 
-const LONGEST: f64 = 10.0;
+pub const LONGEST: f64 = 10.0;
 const CRITICAL_SETTLING: f64 = 9.233413476451585;
 
 impl Shape {
@@ -122,7 +122,7 @@ pub fn timing(value: &Value) -> Option<Shape> {
 
 fn from_record(record: &Record) -> Option<Curve> {
     let number = |key: &str| record.get(key).and_then(Value::as_finite_double);
-    let delay = number("delay").map_or(0.0, |d| d.max(0.0));
+    let delay = number("delay").map_or(0.0, |d| d.clamp(0.0, LONGEST));
     let mut curve = if let Some(response) = number("spring").or_else(|| number("response")) {
         Curve::response(response, number("bounce").unwrap_or(0.0))
     } else if let Some(stiffness) = number("stiffness") {

@@ -2412,3 +2412,32 @@ VStack(spacing: 0) {
     view.update(START + 2.0);
     assert_eq!(names(&view), ["parent"]);
 }
+
+#[test]
+fn an_exit_lasts_ten_seconds_at_most_whatever_it_asks_for() {
+    for modifiers in
+        [r#".transition("grow|shrink/1e9")"#, r#".transition("opacity").animation([duration: 0.3, delay: 1000000])"#]
+    {
+        let (mut view, _) = long_view(&format!(
+            r#"title "For ever"
+state shown = true
+on hide() {{ withAnimation(0.3) {{ shown = false }} }}
+VStack(spacing: 0) {{
+    if shown {{ Rect().frame(width: 10, height: 10){modifiers}.id("card") }}
+    Text("end")
+}}
+"#
+        ));
+        let cards = |view: &View| {
+            let drawing = view.drawing().unwrap();
+            drawing.entries().iter().filter(|e| &*drawing.look(e).name == "card").count()
+        };
+        view.update(START);
+        view.send("hide", &[]);
+        view.update(START + 0.1);
+        assert_eq!(cards(&view), 1, "{modifiers}");
+        assert!(view.next() <= START + 20.2, "{modifiers}");
+        view.update(START + 20.2);
+        assert_eq!(cards(&view), 0, "{modifiers}");
+    }
+}
