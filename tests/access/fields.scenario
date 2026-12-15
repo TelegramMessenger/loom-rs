@@ -1,0 +1,13 @@
+page tests/access/pages/fields.loom
+shortcuts
+focus before
+key tab
+key down
+key tab
+key tab
+focus after
+key space
+key up
+key tab
+focus before
+key shift+tab

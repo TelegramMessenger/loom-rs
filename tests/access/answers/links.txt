@@ -1,0 +1,19 @@
+-- load
+state log = []
+focus nothing; the view has the keyboard
+AXButton "Before" [press]
+AXGroup "Read the terms and the policy first"
+  AXLink "terms" [press]
+  AXLink "policy" [press]
+AXLink "Only a link" [press]
+AXButton "After" [press]
+-- key tab
+focus #before, with a ring; the view has the keyboard
+-- key tab
+focus #after, with a ring; the view has the keyboard
+-- key tab
+focus #before, with a ring; the view has the keyboard
+-- do child text 1
+state log = ["https://t.me/privacy"]
+-- do press only
+state log = ["https://t.me/privacy" "https://t.me"]

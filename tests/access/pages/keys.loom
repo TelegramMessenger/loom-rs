@@ -1,0 +1,10 @@
+import ui
+state log = []
+state pass = false
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(20) { Text("Line \(i)").frame(width: 300, height: 60) }
+    }
+}.id("page")
+on key(name, mods) { log.append([name, mods]); if pass { ui.pass() } }
+on keyUp(name) { log.append("up " + name) }

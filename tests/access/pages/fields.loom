@@ -1,0 +1,12 @@
+import ui
+state log = []
+state name = ""
+state code = ""
+VStack(spacing: 8) {
+    Button("Before") { log.append("before") }.id("before")
+    TextField("Name", text: $name).frame(width: 200, height: 22).onTap { log.append("return") }.id("name")
+    TextField("Code", text: $code).secure(true).frame(width: 200, height: 22).id("code")
+    Button("After") { ui.focus("name") }.id("after")
+}
+on key(name) { log.append("key " + name) }
+on fieldKey(name, id, send, mods) { log.append(id + " " + name); if name == "tab" { ui.pass() } }

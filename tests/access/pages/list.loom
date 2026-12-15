@@ -1,0 +1,12 @@
+state log = []
+VStack(spacing: 8) {
+    Button("Top") { log.append("top") }.id("top")
+    ScrollView {
+        List(spacing: 0) {
+            for i in range(1000) key i {
+                Text("Row \(i)").frame(width: 300, height: 40).onTap { log.append(i) }.id("row-\(i)")
+            }
+        }
+    }.frame(height: 200).id("list")
+    Button("Bottom") { log.append("bottom") }.id("bottom")
+}

@@ -1,0 +1,10 @@
+state log = []
+state shown = true
+state off = false
+VStack(spacing: 8) {
+    Button("One") { log.append(1) }.id("one")
+    Button("Two") { log.append(2) }.id("two")
+    if shown { Button("Three") { log.append(3) }.id("three") }
+    Button("Four") { log.append(4) }.disabled(off).id("four")
+    Button("Five") { log.append(5) }.id("five")
+}

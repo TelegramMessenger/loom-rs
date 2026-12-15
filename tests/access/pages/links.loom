@@ -1,0 +1,8 @@
+state log = []
+VStack(spacing: 8) {
+    Button("Before") { log.append("before") }.id("before")
+    Text("Read the [terms](https://t.me/tos) and the [policy](https://t.me/privacy) first").markdown().id("text")
+    Text("[Only a link](https://t.me)").markdown().id("only")
+    Button("After") { log.append("after") }.id("after")
+}
+on link(url) { log.append(url) }

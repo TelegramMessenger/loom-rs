@@ -1,0 +1,10 @@
+page tests/access/pages/going.loom
+focus three
+set shown false
+key space
+key tab
+focus four
+set off true
+key space
+do press four
+key tab

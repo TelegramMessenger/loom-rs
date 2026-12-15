@@ -1,0 +1,12 @@
+page tests/access/pages/nested.loom
+key tab
+key tab
+key tab
+key space
+key tab
+key tab
+key shift+tab
+do press row
+do press sounds
+click call
+click row left

@@ -1,0 +1,35 @@
+-- load
+state log = []
+focus nothing; the view has the keyboard
+AXStaticText "Settings" value "Settings"
+AXCheckBox "Wi-Fi" value 1 help "Turns it on" [press]
+AXRadioButton "Dark" value 0 selected [press]
+AXStaticText "FILES" value "FILES"
+AXButton "Files, Open" [press]
+AXStaticText "PHOTOS" value "PHOTOS"
+AXButton "Photos, Open" [press]
+AXImage "Favorite"
+AXGroup "Chat" ["Archive"]
+  AXStaticText "Chat" value "Chat"
+  AXButton "Pin" [press]
+AXButton "Wrong" [press]
+-- key tab
+focus #hidden, with a ring; the view has the keyboard
+-- key tab
+focus #inside, with a ring; the view has the keyboard
+-- key tab
+focus #check, with a ring; the view has the keyboard
+-- key tab
+focus #radio, with a ring; the view has the keyboard
+-- key tab
+focus #open1, with a ring; the view has the keyboard
+-- key tab
+focus #open2, with a ring; the view has the keyboard
+-- key tab
+focus #pin, with a ring; the view has the keyboard
+-- key tab
+focus #wrong, with a ring; the view has the keyboard
+-- key tab
+focus #hidden, with a ring; the view has the keyboard
+-- do action group 0
+state log = ["archive"]

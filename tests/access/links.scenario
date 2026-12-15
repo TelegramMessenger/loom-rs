@@ -1,0 +1,6 @@
+page tests/access/pages/links.loom
+key tab
+key tab
+key tab
+do child text 1
+do press only

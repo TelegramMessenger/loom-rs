@@ -1,0 +1,7 @@
+state sent = 0
+state log = []
+VStack(spacing: 8) {
+    Button("Send") { sent += 1 }.id("send")
+    Button("Cancel") { log.append("cancel") }.id("cancel")
+}
+on key(name, mods) { log.append(name) }

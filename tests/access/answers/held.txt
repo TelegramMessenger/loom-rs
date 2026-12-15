@@ -1,0 +1,20 @@
+-- load
+state sent = 0
+state log = []
+focus nothing; the view has the keyboard
+AXButton "Send" [press]
+AXButton "Cancel" [press]
+-- focus send
+focus #send, with a ring; the view has the keyboard
+-- key return
+state sent = 1
+-- key return held
+state sent = 2
+-- key return held
+state sent = 3
+-- key down
+state log = ["down"]
+-- key escape
+focus nothing; the view has the keyboard
+-- key escape
+state log = ["down" "escape"]

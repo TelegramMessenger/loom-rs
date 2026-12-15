@@ -1,0 +1,8 @@
+page tests/access/pages/menus.loom
+size 400 200
+do menu chat-1
+do press chat-1
+focus chat-6
+wait 1
+do show chat-9
+wait 1

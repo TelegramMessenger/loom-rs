@@ -1,0 +1,82 @@
+-- load
+state log = []
+state pass = false
+focus nothing; the view has the keyboard
+AXScrollArea "Line 0"
+  AXStaticText "Line 0" value "Line 0"
+  AXStaticText "Line 1" value "Line 1"
+  AXStaticText "Line 2" value "Line 2"
+  AXStaticText "Line 3" value "Line 3"
+  AXStaticText "Line 4" value "Line 4"
+  AXStaticText "Line 5" value "Line 5"
+  AXStaticText "Line 6" value "Line 6"
+  AXStaticText "Line 7" value "Line 7"
+  AXStaticText "Line 8" value "Line 8"
+  AXStaticText "Line 9" value "Line 9"
+  AXStaticText "Line 10" value "Line 10"
+  AXStaticText "Line 11" value "Line 11"
+  AXStaticText "Line 12" value "Line 12"
+  AXStaticText "Line 13" value "Line 13"
+  AXStaticText "Line 14" value "Line 14"
+  AXStaticText "Line 15" value "Line 15"
+  AXStaticText "Line 16" value "Line 16"
+  AXStaticText "Line 17" value "Line 17"
+  AXStaticText "Line 18" value "Line 18"
+  AXStaticText "Line 19" value "Line 19"
+-- key left
+state log = [["left" []]]
+-- key right
+state log = [["left" []] ["right" []]]
+-- key up
+state log = [["left" []] ["right" []] ["up" []]]
+-- key down
+state log = [["left" []] ["right" []] ["up" []] ["down" []]]
+-- key escape
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []]]
+-- key return
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []]]
+-- key space
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []]]
+-- key delete
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []]]
+-- key forwardDelete
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []]]
+-- key pageUp
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []]]
+-- key pageDown
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []]]
+-- key home
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []]]
+-- key end
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []]]
+-- key a
+unused key
+-- key tab
+-- key ctrl+k
+unused key
+-- key shift+down
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["down" ["shift"]]]
+-- up down
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["down" ["shift"]] "up down"]
+-- set pass true
+state pass = true
+-- key pageDown
+call ui.pass []
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["down" ["shift"]] "up down" ["pageDown" []]]
+scroll #page 276
+-- wait 1
+-- key end
+call ui.pass []
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["down" ["shift"]] "up down" ["pageDown" []] ["end" []]]
+scroll #page 900
+-- wait 1
+-- key home
+call ui.pass []
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["down" ["shift"]] "up down" ["pageDown" []] ["end" []] ["home" []]]
+scroll #page 0
+-- wait 1
+-- key space
+call ui.pass []
+state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["down" ["shift"]] "up down" ["pageDown" []] ["end" []] ["home" []] ["space" []]]
+scroll #page 276
+-- wait 1

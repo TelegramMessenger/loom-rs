@@ -1,0 +1,30 @@
+-- load
+state log = []
+state on = false
+focus nothing; the view has the keyboard
+AXButton "First" [press]
+AXButton "Ada" value "online, Call" [press]
+AXCheckBox "Sounds" value 0 [press]
+AXButton "Last" [press]
+-- key tab
+focus #first, with a ring; the view has the keyboard
+-- key tab
+focus #row, with a ring; the view has the keyboard
+-- key tab
+focus #sounds, with a ring; the view has the keyboard
+-- key space
+state log = ["sounds"]
+-- key tab
+focus #last, with a ring; the view has the keyboard
+-- key tab
+focus #first, with a ring; the view has the keyboard
+-- key shift+tab
+focus #last, with a ring; the view has the keyboard
+-- do press row
+state log = ["sounds" "row"]
+-- do press sounds
+state log = ["sounds" "row" "sounds"]
+-- click call
+state log = ["sounds" "row" "sounds" "call"]
+-- click row left
+state log = ["sounds" "row" "sounds" "call" "row"]

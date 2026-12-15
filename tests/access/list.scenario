@@ -1,0 +1,19 @@
+page tests/access/pages/list.loom
+size 400 300
+key tab
+key tab
+key down
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key shift+tab
+key shift+tab
+focus bottom
+key shift+tab
+key tab

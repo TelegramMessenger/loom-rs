@@ -1,0 +1,14 @@
+state log = []
+state tab = 0
+state level = 0.5
+state on = false
+state checked = false
+VStack(spacing: 8) {
+    Segments(titles: ["All", "Unread", "Groups"], binding: $tab).frame(width: 240, height: 28).accessibilityLabel("Filter").id("tabs")
+    Slider(value: $level).frame(width: 200).accessibilityLabel("Volume").id("slider")
+    Slider(value: $level, step: 0.25).frame(width: 200).accessibilityLabel("Steps").id("steps")
+    Toggle(isOn: $on).accessibilityLabel("Sounds").id("switch")
+    Progress(value: 0.3).frame(width: 200).accessibilityLabel("Sending").id("progress")
+    Rect().frame(width: 40, height: 40).background(.accent).onLongPress { log.append("long") }.accessibilityLabel("Hold me").id("hold")
+    Button("Off") { log.append("off") }.disabled(true).id("off")
+}

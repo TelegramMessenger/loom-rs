@@ -1,0 +1,17 @@
+page tests/access/pages/rows.loom
+key tab
+key tab
+key space
+key tab
+key tab
+key tab
+key tab
+key tab
+key space
+key tab
+key tab
+click quiet
+click gone
+do press text
+do menu more
+do press long

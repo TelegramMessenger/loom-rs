@@ -1,0 +1,22 @@
+-- load
+state log = []
+state shown = true
+state off = false
+focus nothing; the view has the keyboard
+AXButton "One" [press]
+AXButton "Two" [press]
+AXButton "Three" [press]
+AXButton "Four" [press]
+AXButton "Five" [press]
+-- key tab
+focus #one, with a ring; the view has the keyboard
+-- click four
+state log = [4]
+-- key tab
+focus #two, with a ring; the view has the keyboard
+-- key space
+state log = [4 2]
+-- click two
+state log = [4 2 2]
+-- key shift+tab
+focus #one, with a ring; the view has the keyboard

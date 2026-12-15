@@ -1,0 +1,19 @@
+state log = []
+VStack(spacing: 8) {
+    Text("Settings").font(.title).accessibility("Settings", role: "heading").id("heading")
+    Button("Hidden") { log.append("hidden") }.accessibility("Hidden", role: "none").id("hidden")
+    VStack { Button("Inside") { log.append("inside") }.id("inside") }.accessibility("", role: "none").id("nothing")
+    HStack { Text("Wi-Fi") }.onTap { log.append("wifi") }.accessibility("Wi-Fi", role: "checkBox", value: true, help: "Turns it on").id("check")
+    HStack { Text("Dark") }.onTap { log.append("dark") }.accessibility("Dark", role: "radioButton", selected: true).id("radio")
+    Text("FILES")
+    Button("Open") { log.append("open 1") }.id("open1")
+    Text("PHOTOS")
+    Button("Open") { log.append("open 2") }.id("open2")
+    Image("star").id("bare")
+    Image("star").accessibilityLabel("Favorite").id("star")
+    HStack {
+        Text("Chat")
+        Button("Pin") { log.append("pin") }.id("pin")
+    }.accessibility("Chat", role: "groupWithChildren").accessibilityAction("Archive") { log.append("archive") }.id("group")
+    Button("Wrong") { log.append("wrong") }.accessibility("Wrong", role: "knob").id("wrong")
+}

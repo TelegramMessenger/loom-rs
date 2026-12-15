@@ -1,0 +1,11 @@
+page tests/access/pages/roles.loom
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+key tab
+do action group 0

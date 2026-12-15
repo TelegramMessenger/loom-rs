@@ -1,0 +1,21 @@
+page tests/access/pages/controls.loom
+key tab
+key right
+key end
+key space
+key tab
+key right
+key left
+key tab
+key right
+key tab
+key space
+key tab
+key space
+key return
+do more slider
+do less steps
+do action tabs 2
+do press switch
+do press off
+click tabs left

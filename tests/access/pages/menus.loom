@@ -1,0 +1,8 @@
+state log = []
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(12) key i {
+            Text("Chat \(i)").frame(width: 300, height: 60).onTap { log.append("open \(i)") }.onMenu { log.append("menu \(i)") }.id("chat-\(i)")
+        }
+    }
+}.id("chats")

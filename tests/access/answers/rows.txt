@@ -1,0 +1,44 @@
+-- load
+state log = []
+state menuOpen = false
+focus nothing; the view has the keyboard
+AXStaticText "Tap me" value "Tap me" [press]
+AXStaticText "Press me" value "Press me" [press]
+AXButton "Title" value "Subtitle" [press]
+AXButton "Off" disabled
+AXButton "Quiet" [press]
+AXButton "More" help "Shows the rest" [press, menu]
+AXButton "Chats" value "3 unread" help "A folder" [press]
+AXButton "Gone" value "off" disabled [press]
+AXButton [press]
+AXStaticText "Hold" value "Hold"
+-- key tab
+focus #text, with a ring; the view has the keyboard
+-- key tab
+focus #long, with a ring; the view has the keyboard
+-- key space
+-- key tab
+focus #two, with a ring; the view has the keyboard
+-- key tab
+focus #quiet, with a ring; the view has the keyboard
+-- key tab
+focus #more, with a ring; the view has the keyboard
+-- key tab
+focus #row, with a ring; the view has the keyboard
+-- key tab
+focus #gone, with a ring; the view has the keyboard
+-- key space
+state log = ["gone"]
+-- key tab
+focus #bare, with a ring; the view has the keyboard
+-- key tab
+focus #hold, with a ring; the view has the keyboard
+-- click quiet
+state log = ["gone" "quiet"]
+-- click gone
+state log = ["gone" "quiet" "gone"]
+-- do press text
+state log = ["gone" "quiet" "gone" "text"]
+-- do menu more
+state log = ["gone" "quiet" "gone" "text" "menu"]
+-- do press long

@@ -1,0 +1,14 @@
+state log = []
+state menuOpen = false
+VStack(spacing: 8) {
+    Text("Tap me").onTap { log.append("text") }.id("text")
+    Text("Press me").onLongPress { log.append("long") }.id("long")
+    Button { HStack { Text("Title"); Text("Subtitle >") } }.onTap { log.append("two") }.id("two")
+    Button("Off") { log.append("off") }.disabled(true).id("off")
+    Button("Quiet") { log.append("quiet") }.takesFocus(false).id("quiet")
+    Button("More") { menuOpen = true }.onMenu { log.append("menu") }.accessibilityHelp("Shows the rest").id("more")
+    HStack { Text("Row"); Text("3 new") }.accessibility("Chats", value: "3 unread", help: "A folder").onTap { log.append("row") }.id("row")
+    HStack { Text("Gone"); Text("off") }.onTap { log.append("gone") }.disabled(true).id("gone")
+    Rect().frame(width: 40, height: 40).background(.accent).onTap { log.append("bare") }.id("bare")
+    HStack { Text("Hold") }.onLongPress { log.append("hold") }.id("hold")
+}

@@ -1,0 +1,15 @@
+state log = []
+state on = false
+VStack(spacing: 8) {
+    Button("First") { log.append("first") }.id("first")
+    HStack(spacing: 8) {
+        Text("Ada")
+        Text("online")
+        Button("Call") { log.append("call") }.id("call")
+    }.frame(width: 300, height: 40).onTap { log.append("row") }.id("row")
+    HStack(spacing: 8) {
+        Text("Sounds")
+        Toggle(isOn: $on).id("switch")
+    }.frame(width: 300, height: 40).onTap { log.append("sounds") }.id("sounds")
+    Button("Last") { log.append("last") }.id("last")
+}

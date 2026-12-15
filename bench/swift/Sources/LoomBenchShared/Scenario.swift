@@ -50,6 +50,7 @@ public struct Script {
     public var runs = 1
     public var check: String?
     public var size: CGSize?
+    public var shortcuts = false
 
     public init(path: String) throws {
         let text = try String(contentsOfFile: path, encoding: .utf8)
@@ -65,11 +66,14 @@ public struct Script {
             case "runs": runs = Int(parts[1])!
             case "check": check = parts[1]
             case "measure": measuring = true
+            case "shortcuts": shortcuts = true
             case "size" where size == nil && setup.isEmpty:
                 size = CGSize(width: Double(parts[1])!, height: Double(parts[2])!)
             default:
                 let step: Step
-                if parts[0] == "time" || parts[0] == "wait" {
+                if ["key", "up", "click", "focus", "do"].contains(parts[0]) {
+                    step = Step(line: line, verb: parts[0], name: parts.count > 1 ? parts[1] : "", value: .null)
+                } else if parts[0] == "time" || parts[0] == "wait" {
                     step = Step(line: line, verb: parts[0], name: "", value: json(parts[1]))
                 } else {
                     step = Step(line: line, verb: parts[0], name: parts[1], value: parts.count > 2 ? json(parts[2]) : .null)
@@ -112,6 +116,7 @@ public final class ScenarioApp: LoomRuntimeDelegate, LoomFrameDriver {
     public let clock: Clock
     public var log: [String] = []
     public let libraries: LoomLibraries
+    public var onAction: ((String, [Value]) -> Void)?
     private var calls = 0
     private var subscriptions = 0
     private var pending: [String: [(id: Int, call: LoomCall)]] = [:]
@@ -128,7 +133,10 @@ public final class ScenarioApp: LoomRuntimeDelegate, LoomFrameDriver {
                 case .pure:
                     libraries.implement(name) { _ in returns[name] ?? .null }
                 case .action:
-                    libraries.implementAction(name) { [weak self] args, _ in self?.log.append("call \(name) \(val(.list(args)))") }
+                    libraries.implementAction(name) { [weak self] args, _ in
+                        self?.log.append("call \(name) \(val(.list(args)))")
+                        self?.onAction?(name, args)
+                    }
                 case .async:
                     libraries.implementAsync(name) { [weak self] args, call in
                         guard let self else { return }

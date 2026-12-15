@@ -1,0 +1,27 @@
+-- load
+state log = []
+focus nothing; the view has the keyboard
+AXScrollArea "Chat 0"
+  AXStaticText "Chat 0" value "Chat 0" [press, menu]
+  AXStaticText "Chat 1" value "Chat 1" [press, menu]
+  AXStaticText "Chat 2" value "Chat 2" [press, menu]
+  AXStaticText "Chat 3" value "Chat 3" [press, menu]
+  AXStaticText "Chat 4" value "Chat 4" [press, menu]
+  AXStaticText "Chat 5" value "Chat 5" [press, menu]
+  AXStaticText "Chat 6" value "Chat 6" [press, menu]
+  AXStaticText "Chat 7" value "Chat 7" [press, menu]
+  AXStaticText "Chat 8" value "Chat 8" [press, menu]
+  AXStaticText "Chat 9" value "Chat 9" [press, menu]
+  AXStaticText "Chat 10" value "Chat 10" [press, menu]
+  AXStaticText "Chat 11" value "Chat 11" [press, menu]
+-- do menu chat-1
+state log = ["menu 1"]
+-- do press chat-1
+state log = ["menu 1" "open 1"]
+-- focus chat-6
+focus #chat-6, with a ring; the view has the keyboard
+scroll #chats 228
+-- wait 1
+-- do show chat-9
+scroll #chats 400
+-- wait 1

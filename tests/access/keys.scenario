@@ -1,0 +1,29 @@
+page tests/access/pages/keys.loom
+size 400 300
+key left
+key right
+key up
+key down
+key escape
+key return
+key space
+key delete
+key forwardDelete
+key pageUp
+key pageDown
+key home
+key end
+key a
+key tab
+key ctrl+k
+key shift+down
+up down
+set pass true
+key pageDown
+wait 1
+key end
+wait 1
+key home
+wait 1
+key space
+wait 1

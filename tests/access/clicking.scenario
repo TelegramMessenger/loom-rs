@@ -1,0 +1,7 @@
+page tests/access/pages/going.loom
+key tab
+click four
+key tab
+key space
+click two
+key shift+tab
