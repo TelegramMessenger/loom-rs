@@ -96,21 +96,23 @@ impl View {
     }
 
     fn is_own_stop(&self, entry: &Entry) -> bool {
-        let Some(d) = &self.drawing else { return false };
-        let look = d.0.look(entry);
-        look.flags & TAKES_FOCUS != 0
-            && (look.kind != Kind::Text
-                || self.prop_action(entry.item, PropKey::OnTap).is_some()
-                || self.prop_action(entry.item, PropKey::OnLongPress).is_some())
+        self.is_stop(entry, WHOLE)
     }
 
     fn is_stop(&self, entry: &Entry, part: u32) -> bool {
-        if part == WHOLE {
-            return self.is_own_stop(entry);
-        }
+        let Some(d) = &self.drawing else { return false };
+        d.0.look(entry).flags & TAKES_FOCUS != 0 && self.has_part(entry, part)
+    }
+
+    fn has_part(&self, entry: &Entry, part: u32) -> bool {
         let Some(d) = &self.drawing else { return false };
         let look = d.0.look(entry);
-        look.flags & TAKES_FOCUS != 0 && matches!(&look.content, Content::Text(t) if links(t).any(|l| l == part))
+        if part != WHOLE {
+            return matches!(&look.content, Content::Text(t) if links(t).any(|l| l == part));
+        }
+        look.kind != Kind::Text
+            || self.prop_action(entry.item, PropKey::OnTap).is_some()
+            || self.prop_action(entry.item, PropKey::OnLongPress).is_some()
     }
 
     pub(super) fn walk(&self, range: (u32, u32), found: impl FnMut(Place, Spot) -> bool) {
@@ -229,7 +231,7 @@ impl View {
         let Some(e) = self.position(spot) else { return false };
         let Some(d) = &self.drawing else { return false };
         let entry = d.0.entries()[e as usize];
-        (d.0.look(&entry).flags & IS_DISABLED != 0 || self.is_stop(&entry, spot.part)) && self.is_reachable(e)
+        d.0.holds_focus(spot.item) && self.has_part(&entry, spot.part) && self.is_reachable(e)
     }
 
     fn place_after_update(&self, spot: Spot) -> Option<Place> {

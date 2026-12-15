@@ -461,3 +461,34 @@ fn random_pages_keep_focus_where_it_can_be() {
     }
     assert!(moved > 500, "{moved}");
 }
+
+#[test]
+fn a_disabled_item_keeps_focus_only_while_it_could_have_it() {
+    let source = r#"state off = false
+state none = false
+state one = false
+VStack {
+    Button("a") {}.disabled(off).accessibility("a", role: none ? "none" : "button").id("a")
+    Text { Span("b").link("c"); Span(" d").link(one ? "c" : "e") }.disabled(off).id("links")
+    Button("z") {}.id("z")
+}"#;
+    let set = |page: &mut Page, name: &str| {
+        let slot = page.view.slot(name).unwrap();
+        page.view.set(slot, Value::Bool(true));
+        page.update();
+    };
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    set(&mut page, "off");
+    assert_eq!(page.focus(), "a");
+    set(&mut page, "none");
+    assert_eq!(page.focus(), "z");
+    let mut page = Page::open(source, SIZE);
+    for _ in 0..3 {
+        page.key("tab");
+    }
+    set(&mut page, "off");
+    assert_eq!(page.focus(), "links:1");
+    set(&mut page, "one");
+    assert_eq!(page.focus(), "z");
+}

@@ -417,6 +417,7 @@ struct Slot {
     context: Shared,
     look: Option<Rc<Look>>,
     hidden: bool,
+    holds_focus: bool,
     pending: u32,
     stamp: u64,
     seen: u64,
@@ -1296,6 +1297,10 @@ impl Drawing {
         self.slots.get(item as usize).and_then(|s| s.look.as_deref())
     }
 
+    pub fn holds_focus(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.holds_focus)
+    }
+
     pub fn position(&self, item: u32, id: u64) -> Option<u32> {
         self.slots.get(item as usize).filter(|s| s.shown == id).map(|s| s.position)
     }
@@ -1487,8 +1492,8 @@ impl Drawing {
             let inherited =
                 if parent == NO_ITEM { Shared::default() } else { self.slots[parent as usize].context.clone() };
             let fresh = !self.slots[i as usize].live || self.slots[i as usize].id != items.id(i);
-            let (context, look, hidden, animated) = if items.is_row(i) {
-                (inherited, None, false, None)
+            let (context, look, (hidden, holds_focus), animated) = if items.is_row(i) {
+                (inherited, None, (false, false), None)
             } else {
                 self.described += 1;
                 let props = Props::of(document, items, i);
@@ -1531,17 +1536,19 @@ impl Drawing {
                     }
                 };
                 let hidden = props.truthy(PropKey::Hidden);
+                let mut holds_focus = false;
                 let mut look = Describer { props: &props, theme, scale: self.scale, context: &context.0, state }
                     .look(kind, parent == NO_ITEM);
                 if let Some(look) = &mut look {
-                    if !context.0.disabled && !context.0.quiet && takes_focus(node, &props, look, in_row) {
+                    holds_focus = !context.0.quiet && takes_focus(node, &props, look, in_row);
+                    if holds_focus && !context.0.disabled {
                         look.flags |= TAKES_FOCUS;
                     }
                     if self.focused == Some((i, items.id(i))) {
                         look.flags |= IS_FOCUSED;
                     }
                 }
-                (context, look, hidden, animated)
+                (context, look, (hidden, holds_focus), animated)
             };
             let stamp = self.stamp;
             let slot = &mut self.slots[i as usize];
@@ -1612,6 +1619,7 @@ impl Drawing {
                 }
             }
             slot.hidden = hidden;
+            slot.holds_focus = holds_focus;
             let frames = |a: &Option<Box<Animated>>| a.as_deref().and_then(|a| a.keyframes.clone());
             if !fresh && frames(&slot.animated) != frames(&animated) {
                 slot.pending |= CHANGE_ANIMATIONS;
