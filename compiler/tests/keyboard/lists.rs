@@ -1,0 +1,596 @@
+use loom_page::keys::Taken;
+use loom_page::pointer::{DOWN, Pointer, UP};
+use loom_page::view::{To, WHOLE};
+use loom_page::{Value, json};
+
+use crate::page::Page;
+
+const SIZE: (f64, f64) = (300.0, 400.0);
+const CHATS: &str = r#"
+state rows = []
+state log = []
+VStack(spacing: 0) {
+    Button("Top") {}.frame(height: 40).id("top")
+    ScrollView {
+        List(spacing: 0) { for r in rows key r { Text("row \(r)").frame(width: 300, height: 40).onTap { log.append(r) }.id("r\(r)") } }
+    }.frame(height: 320).id("list")
+    Button("Bottom") {}.frame(height: 40).id("bottom")
+}
+"#;
+
+fn chats(count: i64) -> Page {
+    let mut page = Page::open(CHATS, SIZE);
+    page.give_rows("rows", (0..count).collect());
+    page
+}
+
+fn set(page: &mut Page, name: &str, value: &str) {
+    let slot = page.view.slot(name).unwrap();
+    page.view.set(slot, json::read(value.as_bytes(), 1 << 16, 8, false).unwrap());
+    page.update();
+}
+
+fn scroll(page: &mut Page, to: f64) {
+    let id = page.id("list");
+    page.view.scrolled(id, to, to);
+    page.update();
+    page.took();
+}
+
+fn offset(page: &Page) -> f64 {
+    let item = item(page, "list");
+    page.view.layout().unwrap().target(item).unwrap()
+}
+
+fn item(page: &Page, name: &str) -> u32 {
+    let drawing = page.view.drawing().unwrap();
+    drawing.entries().iter().find(|e| &*drawing.look(e).name == name).unwrap_or_else(|| panic!("no {name}")).item
+}
+
+fn shows(page: &Page, name: &str) -> bool {
+    let (start, length, room) = page.view.layout().unwrap().place_in_scroll(item(page, name), false).unwrap();
+    start >= -0.5 && start + length <= room + 0.5
+}
+
+fn focus_on(page: &mut Page, name: &str) {
+    let id = page.id(name);
+    assert_ne!(page.view.focus(To::Item(id, WHOLE)), 0);
+    page.update();
+}
+
+fn click(page: &mut Page, name: &str) {
+    let (id, now) = (page.id(name), page.now);
+    let c = page.view.corners(id, now).unwrap();
+    for action in [DOWN, UP] {
+        let (x, y) = ((c[0].0 + c[2].0) / 2.0, (c[0].1 + c[2].1) / 2.0);
+        page.view.pointer(&Pointer { action, clicks: 1, x, y, time: now, ..Pointer::default() });
+    }
+    page.update();
+}
+
+#[test]
+fn down_reaches_the_last_of_a_thousand_rows() {
+    let mut page = chats(1000);
+    page.key("tab");
+    page.key("tab");
+    for row in 0..1000 {
+        assert_eq!(page.focus(), format!("r{row}"));
+        assert!(shows(&page, &format!("r{row}")), "{row}");
+        assert!(page.view.drawing().unwrap().entries().len() < 80);
+        assert_eq!(page.key("down"), Taken::Used);
+    }
+    assert_eq!(page.focus(), "r999");
+    assert_eq!(page.key("tab"), Taken::Used);
+    assert_eq!(page.focus(), "bottom");
+    page.key("shift+tab");
+    assert_eq!(page.focus(), "r999", "the row that had it");
+    for row in (0..1000).rev() {
+        assert_eq!(page.focus(), format!("r{row}"));
+        page.key("up");
+    }
+    assert_eq!(page.focus(), "r0");
+    page.key("shift+tab");
+    assert_eq!(page.focus(), "top");
+}
+
+#[test]
+fn down_goes_on_into_rows_that_come_later() {
+    let mut page = chats(50);
+    focus_on(&mut page, "r0");
+    let mut given = 50;
+    for row in 1..1000 {
+        page.key("down");
+        assert_eq!(page.focus(), format!("r{row}"));
+        if row + 5 == given && given < 1000 {
+            if given % 100 == 0 {
+                page.give_rows("rows", (0..given + 50).collect());
+            } else {
+                page.edit_rows(given as usize, 0, &(given..given + 50).collect::<Vec<_>>());
+                page.update();
+            }
+            given += 50;
+            assert_eq!(page.focus(), format!("r{row}"));
+        }
+    }
+}
+
+#[test]
+fn home_end_and_the_page_keys_move_in_the_list() {
+    let mut page = chats(1000);
+    focus_on(&mut page, "r0");
+    page.took();
+    page.key("pageDown");
+    assert_eq!((page.focus().as_str(), offset(&page)), ("r7", 0.0), "the last that shows");
+    page.key("pageDown");
+    assert_eq!(page.focus(), "r14");
+    page.key("pageUp");
+    assert_eq!(page.focus(), "r7");
+    page.key("end");
+    assert_eq!((page.focus().as_str(), offset(&page)), ("r999", 1000.0 * 40.0 - 320.0));
+    page.key("home");
+    assert_eq!((page.focus().as_str(), offset(&page)), ("r0", 0.0));
+    assert_eq!(page.key("pageUp"), Taken::Used);
+    assert_eq!(page.focus(), "r0");
+}
+
+#[test]
+fn the_focused_row_stays_however_far_the_list_scrolls() {
+    let mut page = chats(1000);
+    focus_on(&mut page, "r3");
+    let id = page.view.focused().unwrap().id;
+    for to in [2000.0, 30_000.0, 39_680.0, 400.0, 20_000.0] {
+        scroll(&mut page, to);
+        assert_eq!(page.view.focused().unwrap().id, id);
+        assert!(page.view.drawing().unwrap().entries().len() < 80);
+    }
+    page.key("down");
+    assert_eq!(page.focus(), "r4");
+    assert!(shows(&page, "r4"));
+    scroll(&mut page, 20_000.0);
+    page.key("space");
+    assert_eq!(page.get("log"), "[4]");
+    page.key("tab");
+    page.key("shift+tab");
+    assert_eq!(page.focus(), "r4", "Tab comes back to it");
+    assert!(shows(&page, "r4"));
+}
+
+#[test]
+fn keys_before_an_update_are_counted() {
+    let mut page = chats(1000);
+    focus_on(&mut page, "r3");
+    scroll(&mut page, 20_000.0);
+    for _ in 0..100 {
+        assert!(page.press_with("down", 0, true, true));
+    }
+    assert!(page.press_with("return", 0, true, false));
+    assert!(page.press_with("down", 0, true, false));
+    assert!(page.press_with("space", 0, true, false));
+    assert_eq!(page.get("log"), "[]", "not the row it was on");
+    page.update();
+    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("r104", "[103 104]"));
+
+    scroll(&mut page, 20_000.0);
+    page.press_with("up", 0, true, false);
+    page.press_with("tab", 0, true, false);
+    page.update();
+    assert_eq!(page.focus(), "bottom");
+    page.key("shift+tab");
+    assert_eq!(page.focus(), "r103");
+
+    scroll(&mut page, 20_000.0);
+    page.press_with("up", 0, true, false);
+    page.press_with("escape", 0, true, false);
+    page.update();
+    assert_eq!(page.focus(), "");
+}
+
+#[test]
+fn rows_that_change_take_focus_with_them() {
+    let mut page = chats(1000);
+    focus_on(&mut page, "r5");
+    scroll(&mut page, 20_000.0);
+    page.edit_rows(0, 0, &[2000, 2001]);
+    page.update();
+    assert_eq!(page.focus(), "r5");
+    page.edit_rows(500, 10, &[]);
+    page.update();
+    assert_eq!(page.focus(), "r5");
+    page.edit_rows(7, 1, &[]);
+    page.update();
+    assert_eq!(page.focus(), "r6", "the next one, which was built with it or is read again");
+
+    focus_on(&mut page, "top");
+    scroll(&mut page, 4000.0);
+    let name = page.rows()[102];
+    focus_on(&mut page, &format!("r{name}"));
+    let id = page.view.focused().unwrap().id;
+    page.edit_rows(102, 1, &[]);
+    page.edit_rows(0, 0, &[name]);
+    page.update();
+    if page.view.focused().unwrap().id != id {
+        assert_ne!(page.focus(), "", "a row that moved far may be a new one");
+    }
+    page.give_rows("rows", vec![]);
+    assert_eq!(page.focus(), "bottom", "the list is empty");
+}
+
+#[test]
+fn tab_enters_at_the_selected_row_or_the_first_that_shows() {
+    let source = r#"
+state picked = -1
+VStack(spacing: 0) {
+    Button("Top") {}.id("top")
+    ScrollView { List { for r in range(300) key r { Text("row \(r)").frame(width: 200, height: 40).onTap {}.accessibility("", selected: r == picked).id("r\(r)") } } }.frame(height: 200).id("list")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    set(&mut page, "picked", "2");
+    page.key("tab");
+    page.key("tab");
+    assert_eq!(page.focus(), "r2");
+
+    let mut page = Page::open(source, SIZE);
+    scroll(&mut page, 4010.0);
+    page.key("tab");
+    page.key("tab");
+    assert_eq!(page.focus(), "r101", "all of it shows");
+}
+
+#[test]
+fn tab_goes_into_the_row_and_then_out_of_the_list() {
+    let source = r#"
+state log = []
+VStack(spacing: 0) {
+    ScrollView {
+        List {
+            Text("Head").frame(height: 30)
+            for r in range(100) key r {
+                if r % 3 == 1 { Text("plain \(r)").frame(height: 40).id("p\(r)") }
+                else { HStack { Text("row"); Button("i") { log.append(r) }.id("i\(r)"); Button("x") {}.id("x\(r)") }.frame(width: 200, height: 40).onTap {}.id("r\(r)") }
+            }
+        }
+    }.frame(height: 200).id("list")
+    Button("After") {}.id("after")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    let mut went = Vec::new();
+    for key in ["tab", "tab", "down", "down", "up", "tab", "tab", "tab", "shift+tab", "down", "shift+tab", "tab"] {
+        page.key(key);
+        went.push(page.focus());
+    }
+    assert_eq!(went, ["r0", "i0", "r2", "r3", "r2", "i2", "x2", "after", "x2", "r3", "", "r3"]);
+    click(&mut page, "p1");
+    page.key("tab");
+    assert_eq!(page.focus(), "r2", "the first stop after what was clicked");
+    click(&mut page, "r3");
+    page.key("tab");
+    page.key("shift+tab");
+    assert_eq!(page.focus(), "i3", "the middle of the row is a button");
+    page.key("space");
+    page.key("down");
+    page.key("down");
+    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("r6", "[3 3]"));
+}
+
+#[test]
+fn all_four_arrows_move_in_a_grid() {
+    let source = r#"
+state taps = []
+VStack {
+    ScrollView {
+        LazyGrid(columns: 4, spacing: 0) { for r in range(403) key r { Rect().frame(height: 50).onTap { taps.append(r) }.id("g\(r)") } }
+    }.frame(width: 200, height: 200).id("list")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    let mut went = Vec::new();
+    for key in ["tab", "right", "down", "down", "left", "left", "up", "right", "right", "end", "up", "down", "home"] {
+        assert_eq!(page.key(key), Taken::Used);
+        went.push(page.focus());
+    }
+    assert_eq!(went, ["g0", "g1", "g5", "g9", "g8", "g7", "g3", "g4", "g5", "g402", "g398", "g402", "g0"]);
+    page.key("right");
+    page.key("pageDown");
+    assert_eq!(page.focus(), "g13");
+    scroll(&mut page, 4000.0);
+    assert_eq!(page.focus(), "g13");
+    assert!(page.view.drawing().unwrap().entries().len() < 100);
+    page.key("down");
+    assert_eq!((page.focus().as_str(), shows(&page, "g17")), ("g17", true));
+    for _ in 0..200 {
+        page.key("down");
+    }
+    assert_eq!(page.focus(), "g401");
+}
+
+#[test]
+fn a_list_across_uses_left_and_right() {
+    let source = r#"
+state keys = []
+ScrollView {
+    List {
+        for s in range(3) key s {
+            ScrollView(.horizontal) {
+                List(.horizontal) { for r in range(100) key r { Rect().frame(width: 50, height: 50).onTap {}.id("s\(s)-\(r)") } }
+            }.frame(width: 200, height: 50).id("strip\(s)")
+        }
+    }
+}.frame(height: 400).id("list")
+on key(name) { keys.append(name) }
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    for _ in 0..60 {
+        page.key("right");
+    }
+    assert_eq!(page.focus(), "s0-60");
+    page.key("down");
+    assert_eq!(page.focus(), "s1-0");
+    page.key("left");
+    page.key("end");
+    assert_eq!(page.focus(), "s1-99");
+    page.key("up");
+    assert_eq!(page.focus(), "s0-60", "each strip keeps its place");
+    page.key("home");
+    assert_eq!((page.focus().as_str(), page.get("keys").as_str()), ("s0-0", "[]"));
+}
+
+#[test]
+fn a_header_that_sticks_doesn_t_cover_the_row() {
+    let source = r#"
+ScrollView {
+    List { for r in range(200) key r {
+        if r % 10 == 0 { Text("head").frame(width: 200, height: 30).sticky() } else { Text("row").frame(width: 200, height: 40).onTap {}.id("r\(r)") }
+    } }
+}.contentInsets(top: 20, bottom: 10).frame(height: 300).id("list")
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    for _ in 0..60 {
+        page.key("down");
+    }
+    assert_eq!(page.focus(), "r67");
+    for _ in 0..40 {
+        page.key("up");
+        let (start, _, _) = page.view.layout().unwrap().place_in_scroll(item(&page, &page.focus()), false).unwrap();
+        assert!(start >= 29.5, "{} at {start}", page.focus());
+    }
+}
+
+#[test]
+fn arrows_change_sliders_and_segments() {
+    let source = r#"
+state level = 0.9
+state tab = 1
+state log = []
+state off = false
+VStack {
+    Slider(value: $level).id("slider")
+    Slider(value: $level, step: 0.25).disabled(off).id("steps")
+    Segments(titles: ["A", "B", "C"], binding: $tab).id("tabs")
+}
+on key(name) { log.append(name) }
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    for _ in 0..4 {
+        page.key("right");
+    }
+    assert_eq!(page.get("level"), format!("d{:x}", 1.0f64.to_bits()), "it stops at the end");
+    page.key("up");
+    page.key("shift+left");
+    page.key("tab");
+    page.key("left");
+    assert_eq!(page.get("level"), format!("d{:x}", 0.75f64.to_bits()));
+    set(&mut page, "off", "true");
+    assert_eq!(page.key("left"), Taken::Used);
+    assert_eq!(page.get("level"), format!("d{:x}", 0.75f64.to_bits()), "disabled");
+    page.key("tab");
+    let mut went = Vec::new();
+    for key in ["right", "right", "left", "home", "left", "end"] {
+        page.key(key);
+        went.push(page.get("tab"));
+    }
+    assert_eq!(went, ["2", "2", "1", "0", "0", "2"]);
+    assert_eq!(page.get("log"), r#"["up" "left"]"#);
+    for key in ["home", "right", "right", "left"] {
+        assert!(page.press_with(key, 0, true, false));
+    }
+    page.update();
+    assert_eq!(page.get("tab"), "1", "keys before an update are counted");
+}
+
+#[test]
+fn what_takes_focus_scrolls_into_view_in_every_list_around_it() {
+    let source = r#"
+VStack { ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(width: 100, height: 1000)
+        ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 900, height: 50); Button("In") {}.frame(width: 50, height: 50).id("in") } }.frame(width: 200, height: 50).id("across")
+        Rect().frame(width: 100, height: 1000)
+        Text("tall").frame(width: 100, height: 900).onTap {}.id("tall")
+    }
+}.frame(width: 200, height: 300).id("down") }
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    assert_eq!(page.took(), ["scroll #across 750", "scroll #down 758"]);
+    page.key("tab");
+    assert_eq!((page.focus().as_str(), page.took()), ("tall", vec!["scroll #down 2050".to_string()]));
+    let down = page.id("down");
+    page.view.scrolled(down, 2300.0, 2300.0);
+    page.update();
+    page.key("shift+tab");
+    page.key("tab");
+    page.took();
+    page.view.scrolled(down, 2300.0, 2300.0);
+    let tall = page.id("tall");
+    page.view.focus(To::Item(tall, WHOLE));
+    page.update();
+    assert!(page.took().is_empty(), "it fills what shows");
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+}
+
+#[test]
+fn random_keys_scrolls_and_edits_agree_with_the_rows() {
+    let source = r#"
+state rows = []
+state shown = true
+VStack(spacing: 0) {
+    Button("Top") {}.frame(height: 20).id("top")
+    ScrollView {
+        List(spacing: 2) { for r in rows key r {
+            if r % 5 == 0 { Text("head").frame(width: 200, height: 24).sticky(r % 2 == 0) }
+            else if r % 5 == 1 && shown { Text("plain").frame(width: 200, height: 10 + r % 7 * 9) }
+            else { Text("row").frame(width: 200, height: 20 + r % 11 * 5).onTap {}.id("r\(r)") }
+        } }
+    }.frame(height: 360).id("list")
+    Button("Bottom") {}.frame(height: 20).id("bottom")
+}
+"#;
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let (mut arrows, mut kept) = (0, 0);
+    for round in 0..60 {
+        let mut page = Page::open(source, SIZE);
+        let mut next = 1 + random.below(400) as i64;
+        page.give_rows("rows", (0..next).collect());
+        for step in 0..60 {
+            let shown = page.get("shown") == "true";
+            let stops = |row: i64| row % 5 != 0 && (row % 5 != 1 || !shown);
+            let focused = page.focus().strip_prefix('r').map(|r| r.parse::<i64>().unwrap());
+            let rows = page.rows();
+            let at = focused.map(|f| rows.iter().position(|&r| r == f).unwrap());
+            let context = format!("round {round}, step {step}, at {focused:?}");
+            match random.below(12) {
+                0 => _ = page.key(["tab", "shift+tab"][random.below(2)]),
+                1..=5 => {
+                    let key = ["down", "up", "home", "end", "pageDown", "pageUp"][random.below(6)];
+                    let Some(at) = at else {
+                        page.key("tab");
+                        continue;
+                    };
+                    assert_eq!(page.key(key), Taken::Used, "{context}");
+                    let now: i64 = page.focus()[1..].parse().unwrap();
+                    let all: Vec<usize> = (0..rows.len()).filter(|&r| stops(rows[r])).collect();
+                    let here = rows.iter().position(|&r| r == now).unwrap();
+                    let expected = match key {
+                        "down" => all.iter().copied().find(|&r| r > at).unwrap_or(at),
+                        "up" => all.iter().copied().rfind(|&r| r < at).unwrap_or(at),
+                        "home" => all[0],
+                        "end" => all[all.len() - 1],
+                        "pageDown" => {
+                            assert!(here > at || at == all[all.len() - 1], "{context}");
+                            here
+                        }
+                        _ => {
+                            assert!(here < at || at == all[0], "{context}");
+                            here
+                        }
+                    };
+                    assert_eq!(here, expected, "{key}, {context}");
+                    assert!(shows(&page, &format!("r{now}")), "{key}, {context}");
+                    arrows += 1;
+                }
+                6..=8 => {
+                    let most = page.view.layout().unwrap().length(item(&page, "list")).unwrap() - 360.0;
+                    scroll(&mut page, random.below(1000) as f64 / 1000.0 * most.max(0.0));
+                    if let Some(f) = focused {
+                        assert_eq!(page.focus(), format!("r{f}"), "{context}");
+                        kept += 1;
+                    }
+                }
+                9 | 10 => {
+                    let first = random.below(rows.len() + 1);
+                    let removed = random.below(6).min(rows.len() - first);
+                    let added: Vec<i64> = (next..next + random.below(6) as i64).collect();
+                    next += added.len() as i64;
+                    page.edit_rows(first, removed, &added);
+                    page.update();
+                    if let Some(at) = at {
+                        if (first..first + removed).contains(&at) {
+                            assert_ne!(page.focus(), format!("r{}", rows[at]), "{context}");
+                        } else {
+                            assert_eq!(page.focus(), format!("r{}", rows[at]), "{context}");
+                        }
+                    }
+                }
+                _ => set(&mut page, "shown", if shown { "false" } else { "true" }),
+            }
+            if let Some(spot) = page.view.focused() {
+                assert!(page.view.stops().contains(&spot), "{context}");
+            }
+            assert!(page.view.drawing().unwrap().entries().len() < 260, "{context}");
+        }
+    }
+    assert!(arrows > 500 && kept > 300, "{arrows} {kept}");
+}
+
+#[test]
+fn a_list_where_nothing_takes_focus_is_passed() {
+    let source = r#"
+state rows = []
+VStack {
+    Button("Top") {}.id("top")
+    ScrollView { List { for r in rows key r { if r == 0 { Button("Only") {}.id("only") } else { Text("row").frame(height: 40) } } } }.frame(height: 200).id("list")
+    Button("Bottom") {}.id("bottom")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.give_rows("rows", (1..5000).collect());
+    page.key("tab");
+    page.key("tab");
+    assert_eq!(page.focus(), "bottom");
+    page.give_rows("rows", (0..5000).collect());
+    page.key("shift+tab");
+    assert_eq!(page.focus(), "only");
+    page.key("down");
+    page.update();
+    assert_eq!(page.focus(), "only", "nothing near takes it");
+    assert_eq!(page.view.slots()[page.view.slot("rows").unwrap()].as_list().map(|l| l.len()), None);
+    assert!(!matches!(page.view.slots()[page.view.slot("rows").unwrap()], Value::List(_)));
+}
+
+#[test]
+fn the_ends_are_reached_while_rows_are_measured() {
+    let source = r#"
+state rows = []
+VStack {
+    ScrollView { List { for r in rows key r { Rect().frame(width: 200, height: r < 100 ? 10 : 90).id("r\(r)") } } }.frame(height: 300).id("list")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.give_rows("rows", (0..1000).collect());
+    page.key("end");
+    assert!(shows(&page, "r999"));
+    page.key("home");
+    assert!(shows(&page, "r0"));
+}
+
+#[test]
+fn a_header_right_above_the_rows_lets_the_page_rest() {
+    let source = r#"
+state rows = []
+VStack {
+    ScrollView { List { for r in rows key r {
+        if r == 37 { Text("head").frame(width: 200, height: 20).sticky() } else { Rect().frame(width: 200, height: 20).id("r\(r)") }
+    } } }.frame(height: 200).id("list")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.give_rows("rows", (0..500).collect());
+    for to in 0..120 {
+        scroll(&mut page, 700.0 + 10.0 * to as f64);
+    }
+}

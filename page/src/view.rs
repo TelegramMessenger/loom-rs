@@ -22,8 +22,10 @@ use crate::pointer::{DOWN, Pointer, PointerResult, Pointing, Run, Scene};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
 use focus::{Focus, Wanted};
+use lists::Lists;
 
 mod focus;
+mod lists;
 
 pub use focus::{Spot, To, WHOLE};
 
@@ -137,11 +139,13 @@ pub struct View {
     passed: bool,
     takes_tab: bool,
     focus: Focus,
+    lists: Lists,
 }
 
 enum Place {
     Named(Rc<str>),
     Scroll(u64),
+    Item(u32, u64),
 }
 
 #[derive(Default)]
@@ -432,6 +436,7 @@ impl View {
             passed: false,
             takes_tab: document.meta.get("takesTab").is_some_and(Value::is_truthy),
             focus: Focus::default(),
+            lists: Lists::default(),
             logic,
             document,
         };
@@ -559,7 +564,7 @@ impl View {
         !self.changed.is_empty()
             || !self.edits.is_empty()
             || !self.requests.is_empty()
-            || self.drawing.is_some() && self.focus.owes_update()
+            || self.drawing.is_some() && (self.focus.owes_update() || self.lists.is_waiting())
             || self.relabel
             || !self.sized.is_empty()
             || self.retheme
@@ -1142,7 +1147,7 @@ impl View {
             layout.take_windows(windows);
             let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
             for w in windows.drain(..) {
-                items.window(&mut cx, w.item, w.from, w.to, w.keep, w.top);
+                items.window(&mut cx, &w);
             }
             drawing.again(document, items, theme, false);
             drawing.part_texts(items, layout, *still);
@@ -1164,6 +1169,16 @@ impl View {
                         short |= scroll.is_some_and(|s| layout.short_of_rows(s));
                         continue;
                     }
+                    Place::Item(item, id) => {
+                        if items.has(item) && items.id(item) == id {
+                            let mut scroll = layout.scroll_at(item, &aim, animated);
+                            while let Some(s) = scroll {
+                                short |= layout.short_of_rows(s);
+                                scroll = layout.scroll_around(s);
+                            }
+                        }
+                        continue;
+                    }
                 };
                 let env = Env { document, items, drawing, host: machine.host() };
                 let mut scroll = layout.scroll_to(&env, &id, &aim, animated);
@@ -1183,6 +1198,9 @@ impl View {
             if short {
                 layout.again(&mut env);
                 self.settle_rows();
+            }
+            if let Some(drawing) = &mut self.drawing {
+                drawing.2.stop_settling();
             }
         }
         let View { drawing, moves, events, .. } = self;

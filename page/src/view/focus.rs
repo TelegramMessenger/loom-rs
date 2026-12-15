@@ -1,6 +1,7 @@
 use std::mem;
 use std::rc::Rc;
 
+use super::lists::Waiting;
 use super::{Event, View};
 use crate::document::{PropKey, PropValue};
 use crate::drawing::{
@@ -13,6 +14,7 @@ use crate::pointer::{ALT, COMMAND, CONTROL, Run, SHIFT};
 use crate::value::Value;
 
 pub const WHOLE: u32 = u32::MAX;
+const SLIDER_STEPS: f64 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spot {
@@ -86,7 +88,7 @@ impl View {
         self.focus.at
     }
 
-    fn prop_action(&self, item: u32, key: PropKey) -> Option<u32> {
+    pub(super) fn prop_action(&self, item: u32, key: PropKey) -> Option<u32> {
         match self.document.nodes[self.items.node(item) as usize].prop(key) {
             Some(PropValue::Action(a)) => Some(*a as u32),
             _ => None,
@@ -116,8 +118,12 @@ impl View {
         look.flags & TAKES_FOCUS != 0 && matches!(&look.content, Content::Text(t) if links(t).any(|l| l == part))
     }
 
-    fn walk(&self, range: (u32, u32), mut found: impl FnMut(Place, Spot) -> bool) {
-        let Some(d) = &self.drawing else { return };
+    pub(super) fn walk(&self, range: (u32, u32), mut found: impl FnMut(Place, Spot) -> bool) {
+        self.walk_into(range, &mut found);
+    }
+
+    fn walk_into(&self, range: (u32, u32), found: &mut dyn FnMut(Place, Spot) -> bool) -> bool {
+        let Some(d) = &self.drawing else { return true };
         let (drawing, _, layout) = &**d;
         let entries = drawing.entries();
         let mut e = range.0;
@@ -131,18 +137,28 @@ impl View {
             if look.flags & TAKES_FOCUS != 0 {
                 let spot = |part| Spot { item: entry.item, id: entry.id, part };
                 if self.is_own_stop(entry) && !found((e, order(WHOLE)), spot(WHOLE)) {
-                    return;
+                    return false;
                 }
                 if let Content::Text(text) = &look.content {
                     for part in links(text) {
                         if !found((e, order(part)), spot(part)) {
-                            return;
+                            return false;
                         }
                     }
                 }
             }
+            if self.is_list(entry) {
+                if let Some(kid) = self.current_row(e)
+                    && !self.walk_into((kid, entries[kid as usize].end), found)
+                {
+                    return false;
+                }
+                e = entry.end;
+                continue;
+            }
             e += 1;
         }
+        true
     }
 
     pub fn stops(&self) -> Vec<Spot> {
@@ -202,7 +218,7 @@ impl View {
         true
     }
 
-    fn position(&self, spot: Spot) -> Option<u32> {
+    pub(super) fn position(&self, spot: Spot) -> Option<u32> {
         let drawing = &self.drawing.as_ref()?.0;
         let e = drawing.position(spot.item, spot.id)?;
         let entry = drawing.entries().get(e as usize)?;
@@ -239,13 +255,14 @@ impl View {
         }
     }
 
-    fn set_focus(&mut self, to: Option<Spot>) {
+    pub(super) fn set_focus(&mut self, to: Option<Spot>) {
         self.focus.clicked = None;
         if self.focus.at == to {
             return;
         }
         let old = mem::replace(&mut self.focus.at, to);
         self.focus.moved = true;
+        self.remember_rows(to);
         self.focus.in_app = to.is_some_and(|t| self.is_the_app_s(t));
         if old.map(|s| s.id) == to.map(|s| s.id) {
             return;
@@ -268,6 +285,7 @@ impl View {
     }
 
     pub fn focus(&mut self, to: To) -> u64 {
+        self.lists.stop_waiting();
         let spot = match to {
             To::Nothing => {
                 self.set_focus(None);
@@ -282,6 +300,7 @@ impl View {
         };
         let Some(spot) = spot else { return 0 };
         self.set_focus(Some(spot));
+        self.show(spot, true);
         if self.focus.in_app && to != To::Item(spot.id, spot.part) {
             self.send_keyboard(spot.id, Vec::new());
         }
@@ -316,27 +335,75 @@ impl View {
         if key.modifiers & (CONTROL | COMMAND | ALT) != 0 {
             return Taken::Unused;
         }
+        if key.field != 0 {
+            self.lists.stop_waiting();
+        } else if self.lists.is_waiting() {
+            return Taken::by(self.lists.wait(key));
+        }
         let forward = key.modifiers & SHIFT == 0;
-        let from = if key.field == 0 {
+        if let Some(clicked) = self.focus.clicked {
+            self.remember_click(clicked);
+        }
+        match self.tab_stop(key.field, forward) {
+            Some(spot) => {
+                self.tab_to(spot, key);
+                Taken::Used
+            }
+            None => {
+                self.set_focus(None);
+                if forward { Taken::LeavesForward } else { Taken::LeavesBack }
+            }
+        }
+    }
+
+    fn tab_to(&mut self, spot: Spot, key: &Key) {
+        self.set_focus(Some(spot));
+        self.show(spot, !key.repeats);
+        if key.field != 0 || self.focus.in_app {
+            self.send_keyboard(spot.id, Vec::new());
+        }
+    }
+
+    pub(super) fn play(&mut self, key: &Waiting) {
+        let Waiting { name, modifiers, repeats } = *key;
+        let key = Key { name, modifiers, field: 0, down: true, repeats };
+        if name != "tab" {
+            self.focus_takes(&key);
+        } else if let Some(spot) = self.tab_stop(0, modifiers & SHIFT == 0) {
+            self.tab_to(spot, &key);
+        }
+    }
+
+    fn tab_stop(&self, field: u64, forward: bool) -> Option<Spot> {
+        let from = if field == 0 {
             let spot = self.focus.clicked.or(self.focus.at);
             spot.and_then(|s| Some((self.position(s)?, order(s.part))))
         } else {
             let entries = self.drawing.as_ref().map_or(&[][..], |d| d.0.entries());
-            entries.iter().position(|e| e.id == key.field).map(|e| (e as u32, order(WHOLE)))
+            entries.iter().position(|e| e.id == field).map(|e| (e as u32, order(WHOLE)))
         };
-        let Some(spot) = self.next_stop(from, forward) else {
-            self.set_focus(None);
-            return if forward { Taken::LeavesForward } else { Taken::LeavesBack };
-        };
-        self.set_focus(Some(spot));
-        if key.field != 0 || self.focus.in_app {
-            self.send_keyboard(spot.id, Vec::new());
-        }
-        Taken::Used
+        self.next_stop(from, forward)
     }
 
     pub(super) fn focus_takes(&mut self, key: &Key) -> bool {
         let Some(at) = self.focus.at.filter(|_| !self.focus.in_app) else { return false };
+        let is_press = matches!(key.name, "space" | "return" | "menu");
+        if self.lists.is_waiting() && (is_press || key.moves().is_some()) {
+            return self.lists.wait(key);
+        }
+        if let Some(name) = key.moves() {
+            if self.adjusts(at, name) {
+                if self.owes_update() {
+                    return self.lists.wait(key);
+                }
+                self.adjust(at, name);
+                return true;
+            }
+            return match self.move_in_list(name, key.repeats) {
+                Some(false) => self.lists.wait(key),
+                moved => moved.is_some(),
+            };
+        }
         match key.name {
             "space" | "return" if self.can_press(at) => {
                 if !key.repeats {
@@ -349,7 +416,47 @@ impl View {
         }
     }
 
+    pub(super) fn adjusts(&self, spot: Spot, name: &str) -> bool {
+        let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return false };
+        let Content::Control(c) = &look.content else { return false };
+        match c.kind {
+            ControlKind::Slider => matches!(name, "left" | "right"),
+            ControlKind::Segments => matches!(name, "left" | "right" | "home" | "end"),
+            _ => false,
+        }
+    }
+
+    pub(super) fn adjust(&mut self, spot: Spot, name: &str) {
+        let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return };
+        let Content::Control(c) = &look.content else { return };
+        let value = match (c.kind, name) {
+            (ControlKind::Slider, _) => {
+                let step = if c.step > 0.0 { c.step } else { (c.max - c.min).abs() / SLIDER_STEPS };
+                let to = if name == "right" { c.value + step } else { c.value - step };
+                Value::Double(to.clamp(c.min.min(c.max), c.max.max(c.min)))
+            }
+            _ => {
+                let last = (c.titles.len() as i64 - 1).max(0);
+                let at = c.value as i64;
+                Value::Int(match name {
+                    "left" => (at - 1).clamp(0, last),
+                    "right" => (at + 1).clamp(0, last),
+                    "home" => 0,
+                    _ => last,
+                })
+            }
+        };
+        let same = match &value {
+            Value::Int(n) => *n as f64 == c.value,
+            v => v.as_finite_double() == Some(c.value),
+        };
+        if look.flags & IS_DISABLED == 0 && !same {
+            _ = self.changed(spot.id, value, true);
+        }
+    }
+
     pub(super) fn clear_focus(&mut self) -> bool {
+        self.lists.stop_waiting();
         let had = self.focus.at.is_some();
         self.set_focus(None);
         had
@@ -471,7 +578,7 @@ impl View {
     }
 
     pub(super) fn settle_focus(&mut self) {
-        if self.focus.is_idle() {
+        if self.focus.is_idle() && self.lists.is_empty() {
             return;
         }
         if let Some(clicked) = self.focus.clicked
@@ -485,8 +592,12 @@ impl View {
         if let Some(at) = self.focus.at
             && !self.can_hold(at)
         {
+            self.lists.stop_waiting();
             let from = self.place_after_update(at);
-            let next = self.next_stop(from, true).or_else(|| self.next_stop(from, false));
+            let next = from
+                .and_then(|place| self.neighbour(place))
+                .or_else(|| self.next_stop(from, true))
+                .or_else(|| self.next_stop(from, false));
             let clicked = self.focus.clicked;
             let had_keyboard = self.focus.in_app;
             self.set_focus(next);
@@ -502,16 +613,21 @@ impl View {
                     .as_ref()
                     .and_then(|d| d.0.entries().iter().position(|e| d.0.look(e).name == name && !d.0.leaving(e)));
                 if let Some(spot) = named.and_then(|e| self.stop_in(e as u32, WHOLE)) {
+                    self.lists.stop_waiting();
                     self.set_focus(Some(spot));
+                    self.show(spot, true);
                     self.send_keyboard(spot.id, args);
                 }
             }
             Some(Wanted::Back) => {
+                self.lists.stop_waiting();
                 self.set_focus(None);
                 self.send_keyboard(0, Vec::new());
             }
             None => {}
         }
+        self.forget_lists();
+        self.play_waiting();
         if mem::take(&mut self.focus.moved)
             && let Some(d) = &mut self.drawing
         {

@@ -82,6 +82,19 @@ impl Key<'_> {
         })
     }
 
+    pub(crate) fn static_name(&self) -> Option<&'static str> {
+        NAMES.iter().copied().find(|n| *n == self.name)
+    }
+
+    pub(crate) fn is_plain(&self) -> bool {
+        self.modifiers & (SHIFT | CONTROL | COMMAND | ALT) == 0
+    }
+
+    pub(crate) fn moves(&self) -> Option<&'static str> {
+        let name = self.static_name().filter(|_| self.is_plain())?;
+        matches!(name, "left" | "right" | "up" | "down" | "pageUp" | "pageDown" | "home" | "end").then_some(name)
+    }
+
     pub(crate) fn held(&self) -> Value {
         let held = [(SHIFT, "shift"), (COMMAND, "cmd"), (ALT, "option"), (CONTROL, "ctrl")];
         let held = held.into_iter().filter(|m| self.modifiers & m.0 != 0);

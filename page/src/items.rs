@@ -2,6 +2,7 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::hash::{self, Map};
+use crate::layout::Window;
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
 use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
@@ -111,6 +112,17 @@ fn row_has(cx: &mut Cx, list: &[i32], locals: &[Value], key: PropKey, id: Option
     }
 }
 const MATCHED: u64 = 256;
+
+fn place_of(segments: &[(bool, u64, u64)], old: u64) -> u64 {
+    let mut pos = 0;
+    for &(kept, first, len) in segments {
+        if kept && first + len > old {
+            return pos + old.saturating_sub(first);
+        }
+        pos += len;
+    }
+    pos
+}
 
 fn moved_to(segments: &[(bool, u64, u64)], old: u64) -> Option<u64> {
     let mut at = 0;
@@ -362,6 +374,15 @@ impl Cx<'_> {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Pin {
+    list: u32,
+    list_id: u64,
+    row: u32,
+    id: u64,
+    index: u64,
+}
+
 pub struct Items {
     items: Vec<Item>,
     free: Vec<u32>,
@@ -382,6 +403,7 @@ pub struct Items {
     parting: Vec<u32>,
     held: Vec<u32>,
     owned: Vec<Owned>,
+    pinned: Vec<Pin>,
     edits: Vec<RowEdit>,
     eager: bool,
     prepared: u64,
@@ -493,6 +515,7 @@ impl Items {
             parting: Vec::new(),
             held: Vec::new(),
             owned: Vec::new(),
+            pinned: Vec::new(),
             edits: Vec::new(),
             eager: false,
             prepared: 0,
@@ -620,6 +643,55 @@ impl Items {
             Value::LongList(l) if it.lazy => Some(**l),
             _ => None,
         }
+    }
+
+    pub fn pin(&mut self, kept: impl Iterator<Item = (u32, u64)>) {
+        let mut pinned = mem::take(&mut self.pinned);
+        pinned.clear();
+        for (item, id) in kept {
+            if !self.has(item) || self.id(item) != id {
+                continue;
+            }
+            let mut at = item;
+            while at != NO_ITEM {
+                let parent = self.parent(at);
+                if self.is_row(at)
+                    && parent != NO_ITEM
+                    && self.lazy(parent).is_some()
+                    && self.children(parent).contains(&at)
+                {
+                    let index = self.row_index(at);
+                    pinned.push(Pin { list: parent, list_id: self.id(parent), row: at, id: self.id(at), index });
+                }
+                at = parent;
+            }
+        }
+        self.pinned = pinned;
+    }
+
+    pub fn pinned_row(&self, at: u32) -> Option<u64> {
+        let len = self.lazy(at)?.len;
+        let pin = self.pinned.iter().find(|p| p.list == at && p.list_id == self.id(at))?;
+        let here = self.id(pin.row) == pin.id && self.children(at).contains(&pin.row);
+        let index = if here { self.row_index(pin.row) } else { pin.index.min(len.saturating_sub(1)) };
+        (index < len).then_some(index)
+    }
+
+    fn is_pinned(&self, row: u32) -> bool {
+        self.pinned.iter().any(|p| p.row == row && p.id == self.id(row))
+    }
+
+    fn main_run(&self, at: u32) -> (u64, u64) {
+        let mut most = (0, 0);
+        let mut run = (0, 0);
+        for &row in &self.items[at as usize].children {
+            let index = self.row_index(row);
+            run = if run.1 == index && run.0 < run.1 { (run.0, index + 1) } else { (index, index + 1) };
+            if run.1 - run.0 >= most.1 - most.0 {
+                most = run;
+            }
+        }
+        most
     }
 
     pub fn long_len(&self, id: u64) -> Option<u64> {
@@ -1213,6 +1285,7 @@ impl Items {
     fn edit_rows(&mut self, cx: &mut Cx, at: u32, edit: &RowEdit) {
         let Some(old) = self.lazy(at) else { return };
         let header = self.header_row(at);
+        let run = self.main_run(at);
         let mut segments = vec![(true, 0, old.len)];
         for &(first, removed, added) in &edit.changes {
             let a = split(&mut segments, first);
@@ -1232,13 +1305,19 @@ impl Items {
         self.prefix(cx, at);
         if !limbo.is_empty() {
             let span = |(lo, hi): (u64, u64), i: u64| (lo.min(i), hi.max(i + 1));
-            let near = placed.iter().filter(|p| Some(p.1) != header).fold((u64::MAX, 0), |s, p| span(s, p.0));
+            let inside = |row: u32| (run.0..run.1).contains(&self.row_index(row));
+            let near = placed.iter().filter(|p| inside(p.1)).fold((u64::MAX, 0), |s, p| span(s, p.0));
             let (lo, hi) = if near.0 < near.1 {
                 near
             } else {
                 limbo.iter().fold((u64::MAX, 0), |s, &r| span(s, self.row_index(r)))
             };
-            let (lo, hi) = (lo.saturating_sub(NEAR), hi + NEAR);
+            let added: u64 = segments.iter().filter(|s| !s.0).map(|s| s.2).sum();
+            let (lo, hi) = if added <= MATCHED && limbo.iter().any(|&r| self.is_pinned(r)) {
+                (0, u64::MAX)
+            } else {
+                (lo.saturating_sub(NEAR), hi + NEAR)
+            };
             let mut budget = MATCHED;
             let mut pos = 0;
             for &(kept, _, len) in &segments {
@@ -1264,6 +1343,10 @@ impl Items {
             }
         }
         for row in limbo {
+            let was = self.row_index(row);
+            if let Some(pin) = self.pinned.iter_mut().find(|p| p.row == row) {
+                pin.index = place_of(&segments, was);
+            }
             self.remove(row);
         }
         for &(index, row) in &placed {
@@ -1365,7 +1448,9 @@ impl Items {
         None
     }
 
-    pub fn window(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64, keep: (u64, u64), top: u64) {
+    pub fn window(&mut self, cx: &mut Cx, window: &Window) {
+        let Window { item: at, from, to, keep, pin, top } = *window;
+        let pinned = |index: u64| (pin.0..pin.1).contains(&index);
         if self.lazy(at).is_none() {
             return;
         }
@@ -1375,7 +1460,7 @@ impl Items {
         let mut changed = false;
         children.retain(|&row| {
             let index = self.row_index(row);
-            let keep = (keep.0..keep.1).contains(&index) || Some(index) == old;
+            let keep = (keep.0..keep.1).contains(&index) || Some(index) == old || pinned(index);
             if !keep {
                 self.remove(row);
                 changed = true;
@@ -1386,19 +1471,22 @@ impl Items {
         self.items[at as usize].children = children;
         self.prefix(cx, at);
         let start = self.fill.len();
-        let mut index = from;
-        while index < to {
-            if built.binary_search(&index).is_ok() {
-                index += 1;
-                continue;
+        let apart = [(pin.0, pin.1.min(from)), (pin.0.max(to), pin.1)];
+        for (from, to) in [apart[0], (from, to), apart[1]] {
+            let mut index = from;
+            while index < to {
+                if built.binary_search(&index).is_ok() {
+                    index += 1;
+                    continue;
+                }
+                let mut end = index + 1;
+                while end < to && built.binary_search(&end).is_err() {
+                    end += 1;
+                }
+                self.build_rows(cx, at, index, end);
+                changed = true;
+                index = end;
             }
-            let mut end = index + 1;
-            while end < to && built.binary_search(&end).is_err() {
-                end += 1;
-            }
-            self.build_rows(cx, at, index, end);
-            changed = true;
-            index = end;
         }
         if from < to {
             let mut indexes: Vec<u64> = self.items[at as usize].children.iter().map(|&r| self.row_index(r)).collect();
@@ -1414,7 +1502,7 @@ impl Items {
             let mut rows = mem::take(&mut self.items[at as usize].children);
             rows.retain(|&row| {
                 let index = self.row_index(row);
-                let keep = (lo..hi).contains(&index) || Some(index) == old;
+                let keep = (lo..hi).contains(&index) || Some(index) == old || pinned(index);
                 if !keep {
                     self.remove(row);
                     changed = true;
@@ -1428,6 +1516,7 @@ impl Items {
         if let Some(h) = old
             && old != header
             && !(keep.0..keep.1).contains(&h)
+            && !pinned(h)
             && let Some(p) = self.items[at as usize].children.iter().position(|&r| self.row_index(r) == h)
         {
             let row = self.items[at as usize].children.remove(p);
@@ -1527,6 +1616,11 @@ impl Items {
             return;
         }
         self.drop_header(at);
+        let run = self.main_run(at);
+        let (near, far) = mem::take(&mut self.items[at as usize].children)
+            .into_iter()
+            .partition::<Vec<u32>, _>(|&row| (run.0..run.1).contains(&self.row_index(row)));
+        self.items[at as usize].children = near;
         let rows = &self.items[at as usize].children;
         let first = rows.first().map_or(0, |&r| self.row_index(r)).min(new.len.saturating_sub(1));
         let last = rows.last().map_or(0, |&r| self.row_index(r) + 1).min(new.len).max(first + 1).min(new.len);
@@ -1534,6 +1628,26 @@ impl Items {
         list.resize((last - first) as usize, Value::Null);
         self.flag(at, CHILDREN);
         self.reconcile_with(cx, at, list, first as usize);
+        for row in far {
+            self.keep_far(cx, at, row, new, (first, last));
+        }
+    }
+
+    fn keep_far(&mut self, cx: &mut Cx, at: u32, row: u32, list: LongList, built: (u64, u64)) {
+        let index = self.row_index(row);
+        if self.is_pinned(row) && index < list.len && !(built.0..built.1).contains(&index) {
+            let value = self.read(cx, list.id, index, 1).pop().unwrap_or_default();
+            self.prefix(cx, at);
+            if self.row_key(cx, at, value, index as usize) == self.items[row as usize].key {
+                let scope = self.items[row as usize].scope as usize;
+                self.scopes[scope].clone_from(&self.buffer);
+                let place = self.items[at as usize].children.partition_point(|&r| self.row_index(r) < index);
+                self.items[at as usize].children.insert(place, row);
+                self.walk.push((row, true));
+                return;
+            }
+        }
+        self.remove(row);
     }
 
     fn reconcile_with(&mut self, cx: &mut Cx, at: u32, list: Vec<Value>, base: usize) {

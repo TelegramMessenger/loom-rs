@@ -1,0 +1,449 @@
+use std::mem;
+
+use super::focus::{Spot, WHOLE};
+use super::{Place, View};
+use crate::document::{NodeKind, PropKey};
+use crate::drawing::Entry;
+use crate::items::NO_ITEM;
+use crate::keys::Key;
+use crate::layout::{Aim, Rect};
+
+const TRIES: u32 = 4;
+const WAITING: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Waiting {
+    pub(super) name: &'static str,
+    pub(super) modifiers: u32,
+    pub(super) repeats: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Row {
+    list: (u32, u64),
+    kid: (u32, u64),
+    holds: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Lists {
+    rows: Vec<Row>,
+    waiting: Vec<Waiting>,
+    tries: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Part {
+    Kid(u32),
+    Unbuilt(u32, u64, u64),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    To(Spot),
+    Unbuilt(u32, u64),
+    Stay,
+}
+
+struct Way {
+    forward: bool,
+    across: bool,
+    grid: bool,
+    from: Rect,
+    until: Option<f64>,
+}
+
+impl Lists {
+    pub(super) fn is_waiting(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.rows.is_empty() && self.waiting.is_empty()
+    }
+
+    pub(super) fn stop_waiting(&mut self) {
+        self.waiting.clear();
+        self.tries = 0;
+    }
+
+    pub(super) fn wait(&mut self, key: &Key) -> bool {
+        let Some(name) = key.static_name() else { return false };
+        if self.waiting.len() < WAITING {
+            self.waiting.push(Waiting { name, modifiers: key.modifiers, repeats: key.repeats });
+        }
+        true
+    }
+}
+
+impl View {
+    fn entry(&self, e: u32) -> Option<&Entry> {
+        self.drawing.as_ref()?.0.entries().get(e as usize)
+    }
+
+    fn entry_of(&self, (item, id): (u32, u64)) -> Option<u32> {
+        self.position(Spot { item, id, part: WHOLE })
+    }
+
+    fn kind_of(&self, entry: &Entry) -> NodeKind {
+        self.document.nodes[self.items.node(entry.item) as usize].kind
+    }
+
+    pub(super) fn is_list(&self, entry: &Entry) -> bool {
+        matches!(self.kind_of(entry), NodeKind::List | NodeKind::Hlist)
+    }
+
+    fn lists_around(&self, e: u32) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let mut kid = e;
+        std::iter::from_fn(move || {
+            loop {
+                let list = self.entry(kid)?.parent;
+                if list == NO_ITEM {
+                    return None;
+                }
+                let found = (list, kid);
+                kid = list;
+                if self.is_list(self.entry(list)?) {
+                    return Some(found);
+                }
+            }
+        })
+    }
+
+    fn kids(&self, list: u32) -> impl Iterator<Item = u32> + '_ {
+        let end = self.entry(list).map_or(0, |e| e.end);
+        let mut at = list + 1;
+        std::iter::from_fn(move || {
+            while at < end {
+                let entry = self.entry(at)?;
+                let kid = at;
+                at = entry.end;
+                if !self.drawing.as_ref()?.0.leaving(entry) {
+                    return Some(kid);
+                }
+            }
+            None
+        })
+    }
+
+    fn parts(&self, list: u32, item: u32, out: &mut Vec<Part>) {
+        let mut next = 0;
+        let rows = self.items.lazy(item);
+        for &child in self.items.children(item) {
+            if rows.is_some() {
+                let index = self.items.row_index(child);
+                if index > next {
+                    out.push(Part::Unbuilt(item, next, index));
+                }
+                next = index + 1;
+            }
+            let is_drawn = self.drawing.as_ref().is_some_and(|d| d.0.look_of(child).is_some());
+            if self.items.is_row(child) || !is_drawn {
+                self.parts(list, child, out);
+            } else if let Some(e) = self.entry_of((child, self.items.id(child)))
+                && self.entry(e).is_some_and(|entry| entry.parent == list)
+            {
+                out.push(Part::Kid(e));
+            }
+        }
+        if let Some(rows) = rows
+            && next < rows.len
+        {
+            out.push(Part::Unbuilt(item, next, rows.len));
+        }
+    }
+
+    pub(super) fn current_row(&self, list: u32) -> Option<u32> {
+        let entry = self.entry(list)?;
+        if let Some(row) = self.lists.rows.iter().find(|r| r.list == (entry.item, entry.id))
+            && let Some(kid) = self.entry_of(row.kid)
+            && self.entry(kid)?.parent == list
+            && (row.holds || self.first_stop(kid).is_some())
+        {
+            return Some(kid);
+        }
+        let across = self.kind_of(entry) == NodeKind::Hlist;
+        let layout = &self.drawing.as_ref()?.2;
+        let mut nearest = None;
+        for kid in self.kids(list) {
+            let Some(stop) = self.first_stop(kid) else { continue };
+            let selected = |item| {
+                let value = self.items.value_of(&self.document, item, PropKey::AccessibilitySelected);
+                value.is_some_and(|v| v.is_truthy())
+            };
+            let item = self.entry(kid)?.item;
+            if selected(item) || selected(stop.item) {
+                return Some(kid);
+            }
+            let place = layout.place_in_scroll(item, across);
+            let hidden = place.map_or(0.0, |(start, length, room)| (-start).max(start + length - room).max(0.0));
+            let hidden = if hidden <= 0.5 { 0.0 } else { hidden };
+            if nearest.is_none_or(|(_, least)| hidden < least) {
+                nearest = Some((kid, hidden));
+            }
+        }
+        nearest.map(|n| n.0)
+    }
+
+    fn first_stop(&self, kid: u32) -> Option<Spot> {
+        let end = self.entry(kid)?.end;
+        let mut out = None;
+        self.walk((kid, end), |_, spot| {
+            out = Some(spot);
+            false
+        });
+        out
+    }
+
+    pub(super) fn remember_rows(&mut self, spot: Option<Spot>) {
+        for row in &mut self.lists.rows {
+            row.holds = false;
+        }
+        let found = spot.and_then(|s| self.position(s));
+        let around: Vec<(u32, u32)> = found.map_or_else(Vec::new, |e| self.lists_around(e).collect());
+        for (list, kid) in around {
+            self.remember_row(list, kid, true);
+        }
+        self.pin_rows();
+    }
+
+    fn remember_row(&mut self, list: u32, kid: u32, holds: bool) {
+        let pair = |e: Option<&Entry>| e.map(|e| (e.item, e.id));
+        let (Some(list), Some(kid)) = (pair(self.entry(list)), pair(self.entry(kid))) else { return };
+        let row = Row { list, kid, holds };
+        match self.lists.rows.iter_mut().find(|r| r.list == list) {
+            Some(old) => *old = row,
+            None => self.lists.rows.push(row),
+        }
+    }
+
+    fn pin_rows(&mut self) {
+        self.items.pin(self.lists.rows.iter().map(|r| r.kid));
+    }
+
+    pub(super) fn remember_click(&mut self, clicked: Spot) {
+        let Some(e) = self.position(clicked) else { return };
+        let mut around: Vec<(u32, u32)> = self.lists_around(e).collect();
+        if self.entry(e).is_some_and(|entry| self.is_list(entry)) {
+            around.push((e, e));
+        }
+        for (list, kid) in around {
+            let mut chosen = None;
+            for k in self.kids(list) {
+                if self.first_stop(k).is_none() {
+                    continue;
+                }
+                chosen = Some(k);
+                if k >= kid {
+                    break;
+                }
+            }
+            if let Some(chosen) = chosen {
+                self.remember_row(list, chosen, false);
+            }
+        }
+        self.pin_rows();
+    }
+
+    pub(super) fn neighbour(&self, (after, part): (u32, u32)) -> Option<Spot> {
+        let held = self.lists.rows.iter().filter(|r| r.holds);
+        let mut lists: Vec<(u32, Option<u32>)> =
+            held.filter_map(|r| Some((self.entry_of(r.list)?, self.entry_of(r.kid)))).collect();
+        lists.sort_unstable_by_key(|l| std::cmp::Reverse(l.0));
+        lists.into_iter().find_map(|(list, kid)| {
+            if let Some(kid) = kid {
+                let mut inside = None;
+                self.walk((kid, self.entry(kid)?.end), |place, spot| {
+                    let is_next = place > (after, part);
+                    if is_next || inside.is_none() {
+                        inside = Some(spot);
+                    }
+                    !is_next
+                });
+                if inside.is_some() {
+                    return inside;
+                }
+            }
+            let after = kid.unwrap_or(after);
+            let mut before = None;
+            for kid in self.kids(list) {
+                let Some(first) = self.first_stop(kid) else { continue };
+                if kid > after {
+                    return Some(first);
+                }
+                before = Some(first);
+            }
+            before
+        })
+    }
+
+    fn step(&self, name: &str) -> Option<Step> {
+        let at = self.position(self.focused()?)?;
+        let (list, kid) = self.lists_around(at).find(|&(list, _)| {
+            let Some(entry) = self.entry(list) else { return false };
+            let down = self.kind_of(entry) == NodeKind::List;
+            match name {
+                "up" | "down" | "pageUp" | "pageDown" => down,
+                "left" | "right" => !down || self.drawing.as_ref().is_some_and(|d| d.2.is_grid(entry.item)),
+                _ => true,
+            }
+        })?;
+        let layout = &self.drawing.as_ref()?.2;
+        let entry = self.entry(list)?;
+        let item = self.entry(kid)?.item;
+        let across = self.kind_of(entry) == NodeKind::Hlist;
+        let mut parts = Vec::new();
+        self.parts(list, entry.item, &mut parts);
+        let here = parts.iter().position(|p| matches!(p, Part::Kid(k) if *k == kid))?;
+        let from = layout.frame(item);
+        let mut way = Way { forward: true, across, grid: layout.is_grid(entry.item), from, until: None };
+        way.forward = matches!(name, "down" | "right" | "pageDown" | "home");
+        let room = layout.place_in_scroll(item, across).map_or(f64::INFINITY, |p| p.2);
+        match name {
+            "pageDown" => way.until = Some(from.y + room),
+            "pageUp" => way.until = Some(from.y + from.height - room),
+            "left" | "right" | "home" | "end" => way.grid = false,
+            _ => {}
+        }
+        Some(match name {
+            "home" | "end" => self.choose(&parts, &way),
+            _ if way.forward => self.choose(&parts[here + 1..], &way),
+            _ => self.choose(&parts[..here], &way),
+        })
+    }
+
+    fn choose(&self, parts: &[Part], way: &Way) -> Step {
+        let Some(d) = &self.drawing else { return Step::Stay };
+        let middle = |r: &Rect| r.x + r.width / 2.0;
+        let mut best: Option<(Spot, f64, f64)> = None;
+        let mut at = 0;
+        while at < parts.len() {
+            let part = parts[if way.forward { at } else { parts.len() - 1 - at }];
+            at += 1;
+            let kid = match part {
+                Part::Unbuilt(rows, first, last) => {
+                    if best.is_some() && way.until.is_none() {
+                        break;
+                    }
+                    return Step::Unbuilt(rows, if way.forward { first } else { last - 1 });
+                }
+                Part::Kid(kid) => kid,
+            };
+            let Some(entry) = self.entry(kid) else { continue };
+            let f = d.2.frame(entry.item);
+            if way.grid && (f.y - way.from.y).abs() <= 0.5 {
+                continue;
+            }
+            let Some(stop) = self.first_stop(kid) else { continue };
+            let off = (middle(&f) - middle(&way.from)).abs();
+            let same_line = best.is_some_and(|(_, y, _)| (y - f.y).abs() <= 0.5);
+            let past = way
+                .until
+                .is_some_and(|until| if way.forward { f.y + f.height > until + 0.5 } else { f.y < until - 0.5 });
+            match best {
+                Some((_, _, least)) if way.grid && same_line => {
+                    if off < least {
+                        best = Some((stop, f.y, off));
+                    }
+                }
+                Some(_) if way.until.is_none() || past => break,
+                _ => {
+                    best = Some((stop, f.y, off));
+                    if !way.grid && (way.until.is_none() || past) {
+                        break;
+                    }
+                }
+            }
+        }
+        debug_assert!(!way.across || !way.grid);
+        best.map_or(Step::Stay, |b| Step::To(b.0))
+    }
+
+    pub(super) fn move_in_list(&mut self, name: &'static str, repeats: bool) -> Option<bool> {
+        let was = self.focused()?;
+        Some(match self.step(name)? {
+            Step::To(spot) if spot != was => {
+                self.set_focus(Some(spot));
+                self.show(spot, !repeats);
+                true
+            }
+            Step::Unbuilt(rows, row) => {
+                let id = self.items.id(rows);
+                self.requests.push((Place::Item(rows, id), Aim::Row(row, "".into()), !repeats));
+                false
+            }
+            Step::To(_) | Step::Stay => {
+                let key = Key { name, modifiers: 0, field: 0, down: true, repeats };
+                match key.scrolls().filter(|_| !self.lies_ahead(was, name)) {
+                    Some(aim) => _ = self.scroll_by_key(aim, !repeats),
+                    None => self.show(was, !repeats),
+                }
+                true
+            }
+        })
+    }
+
+    fn lies_ahead(&self, spot: Spot, name: &str) -> bool {
+        let place = self.drawing.as_ref().and_then(|d| d.2.place_in_scroll(spot.item, false));
+        place.is_some_and(|(start, length, room)| match name {
+            "pageUp" => start < -0.5,
+            "pageDown" => start + length > room + 0.5,
+            _ => false,
+        })
+    }
+
+    pub(super) fn show(&mut self, spot: Spot, animated: bool) {
+        self.requests.push((Place::Item(spot.item, spot.id), Aim::Near, animated));
+    }
+
+    pub(super) fn play_waiting(&mut self) {
+        let mut waiting = mem::take(&mut self.lists.waiting);
+        let mut done = 0;
+        for key in &waiting {
+            let adjusted = self.focused().filter(|&at| key.modifiers == 0 && self.adjusts(at, key.name));
+            let is_press = matches!(key.name, "space" | "return" | "menu");
+            if (is_press || adjusted.is_some()) && self.owes_update() {
+                self.lists.tries = 0;
+                break;
+            }
+            let moved = match key.name {
+                "space" | "return" | "menu" | "tab" => {
+                    self.play(key);
+                    true
+                }
+                name => match adjusted {
+                    Some(at) => {
+                        self.adjust(at, name);
+                        true
+                    }
+                    None => self.move_in_list(name, key.repeats).unwrap_or(true),
+                },
+            };
+            if !moved {
+                self.lists.tries += 1;
+                if self.lists.tries > TRIES {
+                    done = waiting.len();
+                }
+                break;
+            }
+            self.lists.tries = 0;
+            done += 1;
+        }
+        waiting.drain(..done);
+        if waiting.is_empty() {
+            self.lists.tries = 0;
+        }
+        self.lists.waiting = waiting;
+    }
+
+    pub(super) fn forget_lists(&mut self) {
+        let mut rows = mem::take(&mut self.lists.rows);
+        let had = rows.len();
+        rows.retain(|r| self.entry_of(r.list).is_some() && self.entry_of(r.kid).is_some());
+        let changed = rows.len() != had;
+        self.lists.rows = rows;
+        if changed {
+            self.pin_rows();
+        }
+    }
+}

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::fs;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -14,9 +15,12 @@ use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::pointer::{ALT, COMMAND, CONTROL, SHIFT};
 use loom_page::view::{Event, Logic, View, WHOLE};
-use loom_page::{Document, Value};
+use loom_page::{Document, LongList, Value};
 
-struct Rows;
+#[derive(Clone, Default)]
+struct Rows {
+    given: Rc<RefCell<Option<Vec<i64>>>>,
+}
 
 impl Host for Rows {
     fn subscribe(&mut self, _: u64, _: u32, _: &[Value]) -> Option<Value> {
@@ -40,6 +44,10 @@ impl Host for Rows {
     fn locale(&mut self) {}
 
     fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
+        if let Some(rows) = &*self.given.borrow() {
+            let end = rows.len().min((first + count) as usize);
+            return rows[end.min(first as usize)..end].iter().map(|&r| Value::Int(r)).collect();
+        }
         (first..first + count).map(|r| Value::Int(r as i64)).collect()
     }
 
@@ -62,6 +70,7 @@ pub struct Page {
     pub now: f64,
     pub keyboard: u64,
     pub moved: Vec<(String, Vec<Value>)>,
+    given: Rows,
     log: Vec<String>,
 }
 
@@ -76,17 +85,18 @@ impl Page {
         libraries.declare(Library::from_json(&ui).unwrap());
         let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
         let document: Document = compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document;
-        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Rows));
+        let given = Rows::default();
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(given.clone()));
         before(&mut view);
         view.set_theme(Theme::default());
         view.resize(size.0, size.1, 1.0);
-        let mut page = Page { view, now: 10.0, keyboard: 0, moved: Vec::new(), log: Vec::new() };
+        let mut page = Page { view, now: 10.0, keyboard: 0, moved: Vec::new(), given, log: Vec::new() };
         page.update();
         page
     }
 
     pub fn update(&mut self) {
-        for _ in 0..8 {
+        for _ in 0..16 {
             self.events();
             self.view.update(self.now);
             self.events();
@@ -159,6 +169,24 @@ impl Page {
 
     pub fn get(&self, name: &str) -> String {
         value(&self.view.slots()[self.view.slot(name).unwrap()])
+    }
+
+    pub fn give_rows(&mut self, slot: &str, rows: Vec<i64>) {
+        let len = rows.len() as u64;
+        *self.given.given.borrow_mut() = Some(rows);
+        let slot = self.view.slot(slot).unwrap();
+        self.view.set(slot, Value::LongList(Rc::new(LongList { id: 1, len, version: 0 })));
+        self.update();
+    }
+
+    pub fn edit_rows(&mut self, first: usize, removed: usize, added: &[i64]) {
+        let mut given = self.given.given.borrow_mut();
+        given.as_mut().unwrap().splice(first..first + removed, added.iter().copied());
+        self.view.rows_changed(1, &[(first as u64, removed as u64, added.len() as u64)]).unwrap();
+    }
+
+    pub fn rows(&self) -> Vec<i64> {
+        self.given.given.borrow().clone().unwrap_or_default()
     }
 
     pub fn took(&mut self) -> Vec<String> {

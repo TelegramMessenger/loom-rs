@@ -297,6 +297,9 @@ fn tappable(view: &View) -> Vec<(u32, u32, Vec<Value>)> {
     found
 }
 
+const PRESSED: [&str; 12] =
+    ["tab", "tab", "tab", "down", "down", "up", "right", "left", "home", "end", "pageUp", "pageDown"];
+
 fn play(view: &mut View, random: &mut Random, now: &mut f64, calls: &mut Vec<u64>) -> String {
     let document = view.document();
     let slots = document.state.len();
@@ -740,8 +743,9 @@ fn kept_drawings_equal_drawings_made_again() {
                     view.resize(size.0, size.1, size.2);
                     log.push(format!("resize {size:?}"));
                 } else if step % 5 == 2 {
-                    let key = Key { name: "tab", modifiers: 0, field: 0, down: true, repeats: false };
-                    log.push(format!("tab {:?}", view.key(&key)));
+                    let name = PRESSED[random.below(PRESSED.len())];
+                    let key = Key { name, modifiers: 0, field: 0, down: true, repeats: random.below(2) == 0 };
+                    log.push(format!("{name} {:?}", view.key(&key)));
                 } else {
                     log.push(play(&mut view, &mut random, &mut now, &mut calls));
                 }

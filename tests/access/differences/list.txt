@@ -1,27 +1,50 @@
+3. key down
+- unused key
++ focus #row-1
+4. key tab
+- focus #row-1
++ focus #bottom
+5. key tab
+- focus #row-2
++ focus nothing
++ leaves forward
+6. key tab
+- focus #row-3
++ focus #top
+7. key tab
+- focus #row-4
++ focus #row-1
 8. key tab
 - focus #row-5
 - scroll #list 48
-+ focus #row-5
++ focus #bottom
 9. key tab
 - focus #row-6
 - scroll #list 88
-+ focus #row-6
++ focus nothing
++ leaves forward
 10. key tab
 - focus #row-7
 - scroll #list 128
-+ focus #row-7
++ focus #top
 11. key tab
 - focus #row-8
 - scroll #list 168
-+ focus #row-8
++ focus #row-1
 12. key tab
 - focus #row-9
 - scroll #list 208
-+ focus #row-9
++ focus #bottom
+13. key shift+tab
+- focus #row-8
++ focus #row-1
+14. key shift+tab
+- focus #row-7
++ focus #top
 16. key shift+tab
 - focus #row-15
 - scroll #list 448
-+ focus #row-12
++ focus #row-1
 17. key tab
 - focus #row-16
 - scroll #list 488
