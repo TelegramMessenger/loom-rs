@@ -470,6 +470,7 @@ pub struct Drawing {
     lit: Option<(u32, u64)>,
     pressed: Option<(u32, u64)>,
     focused: Option<(u32, u64)>,
+    tapped_context: Option<Shared>,
     leaving: Vec<Leaving>,
     parted: Vec<u32>,
     returned: Vec<u32>,
@@ -1553,8 +1554,13 @@ impl Drawing {
                         inherited
                     } else if made == *kept.0 {
                         kept.clone()
-                    } else {
+                    } else if !tap {
                         Shared(Rc::new(made))
+                    } else {
+                        match &self.tapped_context {
+                            Some(last) if made == *last.0 => last.clone(),
+                            _ => self.tapped_context.insert(Shared(Rc::new(made))).clone(),
+                        }
                     }
                 };
                 let hidden = props.truthy(PropKey::Hidden);

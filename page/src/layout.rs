@@ -2594,7 +2594,22 @@ impl Layout {
         height
     }
 
-    fn enter_row(&mut self, tag: (u32, u64), mut y: f64, gap: f64, spacing: f64, columns: u64, place: bool) -> f64 {
+    #[inline]
+    fn enter_row(&mut self, tag: (u32, u64), y: f64, gap: f64, spacing: f64, columns: u64, place: bool) -> f64 {
+        match self.open_rows.last_mut() {
+            None if tag.0 == NONE => y + gap,
+            Some(open) if open.region == tag.0 && columns == 1 && tag.1 == open.row + 1 => {
+                if place {
+                    self.measured.push((open.region, open.row, y - open.top));
+                }
+                (open.row, open.top) = (tag.1, y + gap);
+                y + gap
+            }
+            _ => self.enter_any_row(tag, y, gap, spacing, columns, place),
+        }
+    }
+
+    fn enter_any_row(&mut self, tag: (u32, u64), mut y: f64, gap: f64, spacing: f64, columns: u64, place: bool) -> f64 {
         let scale = self.pixels();
         match self.open_rows.last_mut() {
             Some(open) if open.region == tag.0 => {
@@ -2613,7 +2628,6 @@ impl Layout {
                 (open.row, open.top) = (row, y);
                 return y;
             }
-            None if tag.0 == NONE => return y + gap,
             _ => {}
         }
         let mut path = mem::take(&mut self.row_path);
