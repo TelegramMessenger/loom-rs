@@ -812,3 +812,26 @@ VStack(spacing: 0) {
     assert!(page.view.next() > page.now);
     assert!(!page.view.needs_update());
 }
+
+#[test]
+fn an_infinite_minimum_fills_what_is_offered_and_stays_finite() {
+    let mut page = Page::open(
+        r#"VStack(alignment: "leading", spacing: 0) {
+    Rect().frame(width: 20, height: 10, minWidth: "infinity").id("wide")
+    HStack(spacing: 0) {
+        Rect().frame(width: 30, height: 10, minHeight: "infinity").id("tall")
+    }.frame(height: 40)
+    ScrollView(axis: "horizontal") {
+        Rect().frame(width: 50, height: 10, minWidth: "infinity").id("loose")
+    }
+}"#,
+    );
+    let size = |page: &mut Page, name: &str| {
+        let (_, id) = page.entry(name);
+        let c = page.view.corners(id, f64::INFINITY).unwrap();
+        (c[2].0 - c[0].0, c[2].1 - c[0].1)
+    };
+    assert_eq!(size(&mut page, "wide"), (400.0, 10.0));
+    assert_eq!(size(&mut page, "tall"), (30.0, 40.0));
+    assert_eq!(size(&mut page, "loose"), (50.0, 10.0));
+}

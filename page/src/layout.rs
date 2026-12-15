@@ -1756,20 +1756,21 @@ impl Layout {
             None if s.max_height == Some(INF) && p.h.is_finite() => h = h.max(p.h),
             None => {}
         }
-        let held = |v: f64, least: Option<f64>, most: Option<f64>| {
+        let held = |v: f64, least: Option<f64>, most: Option<f64>, offered: f64| {
             let mut v = v;
             if let Some(m) = most
                 && m.is_finite()
             {
                 v = v.min(m);
             }
-            if let Some(m) = least {
-                v = v.max(m);
+            match least {
+                Some(m) if m.is_finite() => v.max(m),
+                Some(_) if offered.is_finite() => v.max(offered),
+                _ => v,
             }
-            v
         };
-        let held_w = |v: f64| held(v, s.min_width, s.max_width);
-        let held_h = |v: f64| held(v, s.min_height, s.max_height);
+        let held_w = |v: f64| held(v, s.min_width, s.max_width, p.w);
+        let held_h = |v: f64| held(v, s.min_height, s.max_height, p.h);
         let scale = self.pixels();
         match s.aspect.filter(|&a| a > 0.0) {
             Some(a) if height.is_none() && (width.is_some() || content.h == 0.0) => {
