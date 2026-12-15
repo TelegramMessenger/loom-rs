@@ -2132,6 +2132,81 @@ VStack(spacing: 0) {
 }
 
 #[test]
+fn an_item_that_left_as_the_one_around_it_starts_to_is_gone() {
+    let (mut view, _) = long_view(
+        r#"title "Both"
+state a = true
+state b = true
+state n = 0
+on hideA() { withAnimation(0.3) { a = false } }
+on hideB() { withAnimation(1) { b = false } }
+VStack(spacing: 0) {
+    if b {
+        VStack(spacing: 0) {
+            if a { VStack { Text("a") }.transition("opacity") }
+            Text("b")
+        }.transition("opacity")
+    }
+    for i in range(n) key i { Text("new") }
+}
+"#,
+    );
+    view.update(START);
+    view.send("hideA", &[]);
+    view.update(START + 0.1);
+    assert_eq!(shown_texts(&view), ["a", "b"]);
+    view.send("hideB", &[]);
+    view.update(START + 0.5);
+    assert_eq!(shown_texts(&view), ["b"]);
+    view.set(view.slot("n").unwrap(), Value::Int(4));
+    view.update(START + 0.6);
+    assert_eq!(shown_texts(&view), ["b", "new", "new", "new", "new"]);
+    view.update(START + 2.0);
+    assert_eq!(shown_texts(&view), ["new"; 4]);
+}
+
+#[test]
+fn an_item_shown_again_while_it_leaves_turns_back() {
+    let (mut view, _) = long_view(
+        r#"title "Back"
+state off = false
+state inner = true
+on flip() { withAnimation(1) { off = !off } }
+on part() { withAnimation(1) { inner = false } }
+VStack(spacing: 0) {
+    VStack(spacing: 0) {
+        Text("a")
+        if inner { Text("b").transition("opacity") }
+    }.transition("opacity").hidden(off).id("box")
+    Text("end")
+}
+"#,
+    );
+    view.update(START);
+    let item = named(&view, "box");
+    let id = view.items().id(item);
+    view.send("part", &[]);
+    view.update(START + 0.1);
+    view.send("flip", &[]);
+    view.update(START + 0.2);
+    assert_eq!(shown_texts(&view), ["a", "b", "end"]);
+    let run =
+        |view: &View| *view.animations().runs(item).iter().find(|r| r.property == loom_page::transition::FADE).unwrap();
+    assert_eq!((run(&view).from[0], run(&view).to[0]), (1.0, 0.0));
+    let faded = run(&view).value(START + 0.5)[0];
+    view.send("flip", &[]);
+    view.update(START + 0.5);
+    assert_eq!(shown_texts(&view), ["a", "end"]);
+    assert_eq!((run(&view).from[0], run(&view).to[0], run(&view).start), (faded, 1.0, START + 0.5));
+    let drawing = view.drawing().unwrap();
+    assert!(drawing.entries().iter().any(|e| e.id == id && !drawing.leaving(e)));
+    assert!(!drawing.removed().contains(&id));
+    view.update(START + 3.0);
+    assert_eq!(shown_texts(&view), ["a", "end"]);
+    assert!(view.animations().runs(item).is_empty());
+}
+
+#[test]
 fn an_item_that_finishes_leaving_animates_nothing_else() {
     let (mut view, _) = long_view(
         r#"title "Expiring"

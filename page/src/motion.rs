@@ -511,6 +511,7 @@ impl Animations {
             && self.tracks.is_empty()
             && c.drawing.ghosts().is_empty()
             && c.drawing.parted().is_empty()
+            && c.drawing.returned().is_empty()
             && c.drawing.matched().is_empty();
         if quiet {
             self.stale = true;
@@ -684,6 +685,32 @@ impl Animations {
             let (keyframes, framed) = self.frames(c, entry, old.keyframes, what);
             touched |= framed;
             self.sent[item as usize] = Some(Sent { id: old.id, parent, values: new, keyframes });
+            if touched {
+                self.changed.push(position);
+            }
+        }
+        for &item in c.drawing.returned() {
+            let Some(sent) = self.sent.get(item as usize).and_then(Option::as_ref) else { continue };
+            let (owner, values) = (sent.id, sent.values);
+            let Some(position) = c.drawing.position(item, owner) else { continue };
+            let first = self.runs.partition_point(|r| r.item < item);
+            let mut touched = false;
+            for r in self.runs[first..].iter_mut().take_while(|r| r.item == item) {
+                let Some(&(_, offset, len)) = PROPERTIES.iter().find(|p| p.0 == r.property) else { continue };
+                let home = read(&values, offset, len);
+                let is_home = (0..4).all(|k| r.components & 1 << k == 0 || same(&r.to[k..=k], &home[k..=k]));
+                if r.dead || is_home {
+                    continue;
+                }
+                r.dead = true;
+                touched = true;
+                if !c.still {
+                    self.made += 1;
+                    let start = now + r.curve.delay;
+                    let turned = Running { id: self.made, from: r.value(now), to: home, start, dead: false, ..*r };
+                    self.fresh.push(turned);
+                }
+            }
             if touched {
                 self.changed.push(position);
             }

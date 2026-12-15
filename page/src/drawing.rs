@@ -472,6 +472,7 @@ pub struct Drawing {
     focused: Option<(u32, u64)>,
     leaving: Vec<Leaving>,
     parted: Vec<u32>,
+    returned: Vec<u32>,
     released: Vec<u32>,
     before: Vec<Entry>,
     matched: Vec<(Rc<str>, u32)>,
@@ -1399,6 +1400,7 @@ impl Drawing {
         self.changes.clear();
         self.removed.clear();
         self.parted.clear();
+        self.returned.clear();
         self.matched.clear();
         self.ghosts.clear();
         self.restructured = false;
@@ -1801,6 +1803,7 @@ impl Drawing {
             walk.extend(items.children(item).iter().rev().map(|&c| (c, inner, false)));
         }
         self.climb = walk;
+        self.take_back(stamp);
         self.fresh.clear();
         let quiet = parting.still || self.moving == 0 && !parting.moves;
         if !quiet {
@@ -1896,6 +1899,44 @@ impl Drawing {
         self.hashes = kids;
     }
 
+    fn take_back(&mut self, stamp: u64) {
+        let mut k = 0;
+        while k < self.leaving.len() {
+            let is_back = |s: &Slot, id| s.id == id && s.leaving && s.seen == stamp;
+            if !self.leaving[k].entries.iter().any(|e| is_back(&self.slots[e.0 as usize], e.1)) {
+                k += 1;
+                continue;
+            }
+            let block = self.leaving.remove(k);
+            let mut back = Vec::with_capacity(block.entries.len());
+            for &(item, id, parent, _) in &block.entries {
+                let slot = &mut self.slots[item as usize];
+                let returns = is_back(slot, id);
+                let around = parent == NO_ITEM || back[parent as usize];
+                back.push(returns);
+                if slot.id == id {
+                    slot.leaving = false;
+                }
+                if returns && around {
+                    slot.pending |= CHANGE_CONTENT | CHANGE_STYLE;
+                    self.touched.push(item);
+                    self.returned.push(item);
+                    continue;
+                }
+                if around {
+                    self.removed.push(id);
+                }
+                if slot.id == id {
+                    slot.shown = NOT_SHOWN;
+                }
+                if !returns {
+                    self.forget(item);
+                    self.released.push(item);
+                }
+            }
+        }
+    }
+
     pub fn exit_owner(&self, items: &Items, item: u32) -> Option<&Animated> {
         let mut at = item;
         loop {
@@ -1957,7 +1998,8 @@ impl Drawing {
             let e = old[j as usize];
             let rel = if j == k { NO_ITEM } else { map[(e.parent - k) as usize] };
             let slot = &self.slots[e.item as usize];
-            let lost = j != k && (rel == NO_ITEM || slot.id != e.id || slot.seen == stamp && !slot.leaving);
+            let there = slot.id == e.id && slot.shown == e.id && (slot.leaving || slot.seen != stamp);
+            let lost = j != k && (rel == NO_ITEM || !there);
             let hidden = !lost && j != k && self.is_matched(e.item);
             if lost || hidden {
                 if hidden {
@@ -2169,6 +2211,10 @@ impl Drawing {
         {
             self.moving -= 1;
         }
+    }
+
+    pub fn returned(&self) -> &[u32] {
+        &self.returned
     }
 
     pub fn parted(&self) -> &[u32] {
