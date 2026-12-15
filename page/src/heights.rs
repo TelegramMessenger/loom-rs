@@ -1,5 +1,6 @@
 const LEAF: usize = 128;
 const GUESS: f64 = 44.0;
+const SAME: f32 = 0.01;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Sum {
@@ -92,7 +93,7 @@ impl Heights {
         let Some((leaf, at)) = self.locate(row) else { return false };
         let new = height.max(0.0) as f32;
         let old = self.leaves[leaf].heights[at];
-        if old.to_bits() == new.to_bits() {
+        if (old - new).abs() <= SAME.max(2.0 * f32::EPSILON * new) {
             return false;
         }
         let mut delta = Sum { height: f64::from(new), measured: 1, rows: 0 };
@@ -112,11 +113,14 @@ impl Heights {
     }
 
     pub fn offset(&self, row: u64, gap: f64) -> f64 {
+        self.offset_by(self.estimate(), row, gap)
+    }
+
+    pub fn offset_by(&self, estimate: f64, row: u64, gap: f64) -> f64 {
         let row = row.min(self.len());
         if row == 0 {
             return 0.0;
         }
-        let estimate = self.estimate();
         if row == self.len() {
             return self.total.weight(estimate, gap);
         }
@@ -127,10 +131,13 @@ impl Heights {
     }
 
     pub fn row_at(&self, y: f64, gap: f64) -> u64 {
+        self.row_at_by(self.estimate(), y, gap)
+    }
+
+    pub fn row_at_by(&self, estimate: f64, y: f64, gap: f64) -> u64 {
         if self.is_empty() || y.is_nan() || y <= 0.0 {
             return 0;
         }
-        let estimate = self.estimate();
         let mut at = 0;
         let mut left = y;
         let mut step = self.tree.len().next_power_of_two();

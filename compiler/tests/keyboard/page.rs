@@ -83,17 +83,6 @@ impl Page {
     }
 
     pub fn open_with(source: &str, size: (f64, f64), before: impl Fn(&mut View)) -> Page {
-        let mut page = Page::unsettled(source, size, before);
-        page.update();
-        page
-    }
-
-    pub fn open_at_rest(source: &str, size: (f64, f64)) -> Option<Page> {
-        let mut page = Page::unsettled(source, size, |_| {});
-        page.settle().then_some(page)
-    }
-
-    fn unsettled(source: &str, size: (f64, f64), before: impl Fn(&mut View)) -> Page {
         let mut libraries = Libraries::standard();
         let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();
         libraries.declare(Library::from_json(&ui).unwrap());
@@ -104,7 +93,10 @@ impl Page {
         before(&mut view);
         view.set_theme(Theme { screen_reader: true, ..Theme::default() });
         view.resize(size.0, size.1, 1.0);
-        Page { view, now: 10.0, keyboard: 0, moved: Vec::new(), given, log: Vec::new(), mirror: Mirror::default() }
+        let mut page =
+            Page { view, now: 10.0, keyboard: 0, moved: Vec::new(), given, log: Vec::new(), mirror: Mirror::default() };
+        page.update();
+        page
     }
 
     pub fn step(&mut self) {
@@ -113,19 +105,15 @@ impl Page {
     }
 
     pub fn update(&mut self) {
-        assert!(self.settle(), "the page never rests");
-    }
-
-    pub fn settle(&mut self) -> bool {
         for _ in 0..16 {
             self.events();
             self.step();
             self.events();
             if !self.view.needs_update() {
-                return true;
+                return;
             }
         }
-        false
+        panic!("the page never rests");
     }
 
     fn events(&mut self) {

@@ -507,7 +507,7 @@ fn setting(name: &str, default: u64) -> u64 {
 fn random_pages_say_every_change() {
     let mut random = Random(setting("LOOM_SPOKEN_SEED", 0x2545_F491_4F6C_DD1D));
     let rounds = setting("LOOM_SPOKEN_ROUNDS", 300) as usize;
-    let (mut said, mut changed, mut restless) = (0, 0, 0);
+    let (mut said, mut changed) = (0, 0);
     for _ in 0..rounds {
         let mut body = String::new();
         items(&mut random, 3, &mut body);
@@ -515,10 +515,7 @@ fn random_pages_say_every_change() {
             "state log = []\nstate name = \"\"\nstate on = false\nstate level = 0.5\nstate titles = [\"x\", \"y\"]\nstate rows = [1, 2, 3]\nstate s0 = 0\nstate s1 = 0\nstate s2 = 0\nstate s3 = 0\nVStack {{\n{body}}}\n"
         );
         println!("PAGE\n{source}");
-        let Some(mut page) = Page::open_at_rest(&source, (400.0, 600.0)) else {
-            restless += 1;
-            continue;
-        };
+        let mut page = Page::open(&source, (400.0, 600.0));
         for _ in 0..25 {
             let (name, value) = match random.below(12) {
                 0 => ("on", Value::Bool(random.below(2) == 0)),
@@ -535,10 +532,7 @@ fn random_pages_say_every_change() {
                     let name = ["tab", "down", "space", "end"][random.below(4)];
                     println!("KEY {name}");
                     page.view.key(&keys::Key { name, modifiers: 0, field: 0, down: true, repeats: false }).unwrap();
-                    if !page.settle() {
-                        restless += 1;
-                        break;
-                    }
+                    page.update();
                     continue;
                 }
                 _ => (["s0", "s1", "s2", "s3"][random.below(4)], Value::Int(random.below(3) as i64)),
@@ -550,14 +544,10 @@ fn random_pages_say_every_change() {
             let speech = page.view.spoken().unwrap();
             changed += speech.changes().len();
             said += speech.entries().len();
-            if !page.settle() {
-                restless += 1;
-                break;
-            }
+            page.update();
         }
     }
     assert!(said > 100 * rounds && changed > 10 * rounds, "{said} said, {changed} changed");
-    assert!(restless < rounds / 10, "{restless} never rest");
 }
 
 #[test]

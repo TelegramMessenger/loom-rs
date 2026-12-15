@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
 
@@ -76,6 +77,7 @@ pub enum Paged {
 }
 
 const ANCHORS: usize = 3;
+const NO_ROW: u64 = u64::MAX;
 const PAGE_OVERLAP: f64 = 24.0;
 const NEAR: f64 = 8.0;
 
@@ -714,15 +716,24 @@ pub struct Window {
 }
 
 struct Region {
+    key: u64,
     item: u32,
     id: u64,
+    node: u32,
     list: LongList,
     heights: Heights,
     host: u32,
+    parent: (u32, u64),
     start: f64,
     placed: u64,
     columns: u64,
     free: bool,
+}
+
+struct OpenRow {
+    region: u32,
+    row: u64,
+    top: f64,
 }
 
 impl Default for Node {
@@ -802,6 +813,10 @@ pub struct Layout {
     moves: Vec<Move>,
     bounced: Vec<(u32, i64)>,
     regions: Vec<Region>,
+    unbuilt: HashMap<(u64, u64, u32), Region>,
+    last_region: u64,
+    open_rows: Vec<OpenRow>,
+    row_path: Vec<(u32, u64)>,
     measured: Vec<(u32, u64, f64)>,
     region_rows: Vec<u64>,
     rescaled: bool,
@@ -855,6 +870,10 @@ impl Default for Layout {
             moves: Vec::new(),
             bounced: Vec::new(),
             regions: Vec::new(),
+            unbuilt: HashMap::new(),
+            last_region: 0,
+            open_rows: Vec::new(),
+            row_path: Vec::new(),
             measured: Vec::new(),
             region_rows: Vec::new(),
             rescaled: false,
@@ -1175,7 +1194,7 @@ impl Layout {
                 }
                 if n.transparent {
                     if let Some(list) = items.lazy(c) {
-                        let r = self.region(c, items.id(c), list, i);
+                        let r = self.region(c, items, list, i, (region, row));
                         flat.extend(items.children(c).iter().rev().map(|&x| (x, r, items.row_index(x))));
                     } else {
                         flat.extend(items.children(c).iter().rev().map(|&x| (x, region, row)));
@@ -1212,7 +1231,8 @@ impl Layout {
         }
     }
 
-    fn region(&mut self, item: u32, id: u64, list: LongList, host: u32) -> u32 {
+    fn region(&mut self, item: u32, items: &Items, list: LongList, host: u32, parent: (u32, u64)) -> u32 {
+        let (id, node) = (items.id(item), items.node(item));
         let found = self.regions.iter().position(|r| !r.free && r.item == item && r.id == id);
         let r = match found {
             Some(r) => r,
@@ -1221,11 +1241,14 @@ impl Layout {
                     Some(r) => r,
                     None => {
                         self.regions.push(Region {
+                            key: 0,
                             item,
                             id,
+                            node,
                             list,
                             heights: Heights::default(),
                             host,
+                            parent,
                             start: 0.0,
                             placed: 0,
                             columns: 1,
@@ -1234,23 +1257,104 @@ impl Layout {
                         self.regions.len() - 1
                     }
                 };
-                let heights = Heights::new(list.len);
-                self.regions[r] =
-                    Region { item, id, list, heights, host, start: 0.0, placed: 0, columns: 1, free: false };
+                let known = match self.regions.get(parent.0 as usize) {
+                    Some(p) => self.unbuilt.remove(&(p.key, parent.1, node)),
+                    None => None,
+                };
+                let (key, columns, mut heights) = match known {
+                    Some(known) => (known.key, known.columns, known.heights),
+                    None => {
+                        self.last_region += 1;
+                        (self.last_region, 1, Heights::default())
+                    }
+                };
+                let lines = list.len.div_ceil(columns);
+                heights.remove(lines, heights.len().saturating_sub(lines));
+                heights.insert(heights.len(), lines - heights.len());
+                self.regions[r] = Region {
+                    key,
+                    item,
+                    id,
+                    node,
+                    list,
+                    heights,
+                    host,
+                    parent,
+                    start: 0.0,
+                    placed: 0,
+                    columns,
+                    free: false,
+                };
                 self.mark(host);
                 return r as u32;
             }
         };
         let region = &mut self.regions[r];
         region.host = host;
+        if region.parent != parent {
+            region.parent = parent;
+            self.mark(host);
+        }
+        let region = &mut self.regions[r];
         if region.list != list {
-            if region.list.id != list.id || region.heights.len() != list.len.div_ceil(region.columns) {
+            let replaced = region.list.id != list.id || region.heights.len() != list.len.div_ceil(region.columns);
+            if replaced {
                 region.heights = Heights::new(list.len.div_ceil(region.columns));
             }
             region.list = list;
+            let key = region.key;
             self.mark(host);
+            if replaced {
+                self.forget(vec![key]);
+            }
         }
         r as u32
+    }
+
+    fn forget(&mut self, mut keys: Vec<u64>) {
+        while !keys.is_empty() && !self.unbuilt.is_empty() {
+            keys.sort_unstable();
+            let mut inside = Vec::new();
+            self.unbuilt.retain(|at, region| {
+                let gone = keys.binary_search(&at.0).is_ok();
+                if gone {
+                    inside.push(region.key);
+                }
+                !gone
+            });
+            keys = inside;
+        }
+    }
+
+    fn put_away(&mut self, env: &Env) {
+        let mut dead = Vec::new();
+        for (r, region) in self.regions.iter().enumerate() {
+            let there = self.nodes.get(region.item as usize).is_some_and(|n| n.live && n.id == region.id);
+            if !region.free && (!there || env.items.lazy(region.item).is_none()) {
+                dead.push((r as u32, false));
+            }
+        }
+        for k in 0..dead.len() {
+            let mut at = self.regions[dead[k].0 as usize].parent;
+            while at.0 != NONE && at.1 != NO_ROW && dead.binary_search_by_key(&at.0, |d| d.0).is_ok() {
+                at = self.regions[at.0 as usize].parent;
+            }
+            dead[k].1 = at.0 != NONE && at.1 != NO_ROW;
+        }
+        let mut gone = Vec::new();
+        for &(r, kept) in &dead {
+            let region = &mut self.regions[r as usize];
+            region.free = true;
+            let (key, parent, node) = (region.key, region.parent, region.node);
+            let heights = mem::take(&mut region.heights);
+            if kept {
+                let region = Region { heights, ..*region };
+                self.unbuilt.insert((self.regions[parent.0 as usize].key, parent.1, node), region);
+            } else {
+                gone.push(key);
+            }
+        }
+        self.forget(gone);
     }
 
     fn ensure(&mut self, env: &mut Env, i: u32, parent: u32) {
@@ -2435,43 +2539,14 @@ impl Layout {
         let sizes = self.batch(env, e, p)?;
         let mut y = 0.0;
         let mut most = 0.0f64;
-        let mut current = (NONE, 0);
-        let mut top = 0.0;
+        self.open_rows.clear();
         let (mut first, mut last) = (f64::NAN, f64::NAN);
         let mut hosted = false;
         for (i, a) in sizes.iter().enumerate() {
             let c = self.kid(e, i);
             let tag = (self.nodes[c as usize].lazy, self.nodes[c as usize].row);
             hosted |= tag.0 != NONE;
-            if i > 0 {
-                if tag != current && current.0 != NONE {
-                    if place {
-                        self.measured.push((current.0, current.1, y - top));
-                    }
-                    if tag.0 != current.0 {
-                        y += self.rows_after(current.0, current.1, spacing);
-                    }
-                }
-                y += spacing;
-            }
-            if tag.0 != NONE && tag != current {
-                let heights = &self.regions[tag.0 as usize].heights;
-                if tag.0 != current.0 {
-                    let start = y;
-                    y += heights.offset(tag.1, spacing);
-                    if place {
-                        let stamp = self.stamp;
-                        let region = &mut self.regions[tag.0 as usize];
-                        region.start = start;
-                        region.host = e;
-                        region.placed = stamp;
-                    }
-                } else if tag.1 > current.1 + 1 {
-                    y += heights.offset(tag.1, spacing) - heights.offset(current.1 + 1, spacing);
-                }
-                top = y;
-            }
-            current = tag;
+            y = self.enter_row(tag, y, if i > 0 { spacing } else { 0.0 }, spacing, 1, place);
             let (main, cross) = if across { (a.w, a.h) } else { (a.h, a.w) };
             if place {
                 let cross = if width.is_finite() { width } else { cross };
@@ -2488,12 +2563,7 @@ impl Layout {
             y += main;
             most = most.max(cross);
         }
-        if current.0 != NONE {
-            if place {
-                self.measured.push((current.0, current.1, y - top));
-            }
-            y += self.rows_after(current.0, current.1, spacing);
-        }
+        y = self.enter_row((NONE, 0), y, 0.0, spacing, 1, place);
         if !hosted {
             y += self.unbuilt_rows(env.items, e, y, spacing, place);
         }
@@ -2517,9 +2587,80 @@ impl Layout {
                 region.start = start + height;
                 region.placed = stamp;
             }
-            height += region.heights.offset(region.heights.len(), spacing);
+            if region.parent.0 == NONE {
+                height += region.heights.offset(region.heights.len(), spacing);
+            }
         }
         height
+    }
+
+    fn enter_row(&mut self, tag: (u32, u64), mut y: f64, gap: f64, spacing: f64, columns: u64, place: bool) -> f64 {
+        let scale = self.pixels();
+        match self.open_rows.last_mut() {
+            Some(open) if open.region == tag.0 => {
+                let row = tag.1 / columns;
+                if row == open.row {
+                    return y + gap;
+                }
+                if place {
+                    self.measured.push((open.region, open.row, y - open.top));
+                }
+                y += gap;
+                if row > open.row + 1 {
+                    let heights = &self.regions[tag.0 as usize].heights;
+                    y = whole(y + heights.offset(row, spacing) - heights.offset(open.row + 1, spacing), scale);
+                }
+                (open.row, open.top) = (row, y);
+                return y;
+            }
+            None if tag.0 == NONE => return y + gap,
+            _ => {}
+        }
+        let mut path = mem::take(&mut self.row_path);
+        path.clear();
+        let mut at = tag;
+        while at.0 != NONE {
+            path.push((at.0, at.1 / columns));
+            at = self.regions[at.0 as usize].parent;
+        }
+        path.reverse();
+        let shared = self.open_rows.iter().zip(&path).take_while(|(o, p)| (o.region, o.row) == **p).count();
+        let mut left = None;
+        while self.open_rows.len() > shared
+            && let Some(open) = self.open_rows.pop()
+        {
+            if place {
+                self.measured.push((open.region, open.row, y - open.top));
+            }
+            if self.open_rows.len() == shared && path.get(shared).is_some_and(|p| p.0 == open.region) {
+                left = Some(open.row);
+            } else {
+                y = whole(y + self.rows_after(open.region, open.row, spacing), scale);
+            }
+        }
+        y += gap;
+        for &(region, row) in &path[shared..] {
+            let stamp = self.stamp;
+            let r = &mut self.regions[region as usize];
+            if r.columns != columns {
+                r.columns = columns;
+                r.heights = Heights::new(r.list.len.div_ceil(columns));
+            }
+            if let Some(last) = left.take() {
+                if row > last + 1 {
+                    y = whole(y + r.heights.offset(row, spacing) - r.heights.offset(last + 1, spacing), scale);
+                }
+            } else {
+                if place {
+                    r.start = y;
+                    r.placed = stamp;
+                }
+                y = whole(y + r.heights.offset(row, spacing), scale);
+            }
+            self.open_rows.push(OpenRow { region, row, top: y });
+        }
+        self.row_path = path;
+        y
     }
 
     fn rows_after(&self, region: u32, row: u64, spacing: f64) -> f64 {
@@ -2561,7 +2702,7 @@ impl Layout {
         }
         let mut y = 0.0;
         let mut k = 0;
-        let mut current = (NONE, 0);
+        self.open_rows.clear();
         while k < sizes.len() {
             let c = self.kid(e, k);
             let region = self.nodes[c as usize].lazy;
@@ -2579,34 +2720,8 @@ impl Layout {
                 }
                 end += 1;
             }
-            if current.0 != NONE && tag.0 != current.0 {
-                y += self.rows_after(current.0, current.1, row_spacing);
-            }
-            if k > 0 {
-                y += row_spacing;
-            }
-            if region != NONE {
-                let r = region as usize;
-                if self.regions[r].columns != columns_of as u64 {
-                    self.regions[r].columns = columns_of as u64;
-                    self.regions[r].heights = Heights::new(self.regions[r].list.len.div_ceil(columns_of as u64));
-                }
-                let heights = &self.regions[r].heights;
-                if tag.0 != current.0 {
-                    let start = y;
-                    y += heights.offset(tag.1, row_spacing);
-                    if place {
-                        let stamp = self.stamp;
-                        let region = &mut self.regions[r];
-                        region.start = start;
-                        region.host = e;
-                        region.placed = stamp;
-                    }
-                } else if tag.1 > current.1 + 1 {
-                    y += heights.offset(tag.1, row_spacing) - heights.offset(current.1 + 1, row_spacing);
-                }
-            }
-            current = tag;
+            let row = (region, self.nodes[c as usize].row);
+            y = self.enter_row(row, y, if k > 0 { row_spacing } else { 0.0 }, row_spacing, columns_of as u64, place);
             let h = if spans {
                 sizes[k].h
             } else if s.cell_height > 0.0 {
@@ -2624,16 +2739,11 @@ impl Layout {
                     let cw = if self.shape(c).width.is_none() { room } else { a.w.min(room) };
                     self.put(c, origin.0 + x, origin.1 + y, cw, a.h);
                 }
-                if region != NONE {
-                    self.measured.push((region, tag.1, h));
-                }
             }
             y += h;
             k = end;
         }
-        if current.0 != NONE {
-            y += self.rows_after(current.0, current.1, row_spacing);
-        }
+        y = self.enter_row((NONE, 0), y, 0.0, row_spacing, columns_of as u64, place);
         self.sizes = sizes;
         Some(Answer::of(w, y.max(0.0)))
     }
@@ -3069,6 +3179,7 @@ impl Layout {
     }
 
     fn follow_regions(&mut self, env: &mut Env) {
+        self.put_away(env);
         let measured = mem::take(&mut self.measured);
         let mut rows = mem::take(&mut self.region_rows);
         for r in 0..self.regions.len() {
@@ -3077,12 +3188,6 @@ impl Layout {
                 continue;
             }
             let item = region.item;
-            let live = self.nodes.get(item as usize).is_some_and(|n| n.live && n.id == region.id);
-            if !live || env.items.lazy(item).is_none() {
-                self.regions[r].free = true;
-                self.regions[r].heights = Heights::default();
-                continue;
-            }
             let host = region.host;
             if host == NONE || !self.in_tree(host) {
                 continue;
@@ -3111,10 +3216,7 @@ impl Layout {
                     let s = &self.scrolls[self.nodes[scroll as usize].scroll as usize];
                     self.shapes[self.nodes[scroll as usize].shape as usize].bottom && s.held
                 };
-                let heights = &self.regions[r].heights;
-                let lines = heights.len();
-                let line = heights.row_at(rest - top, spacing);
-                let before = if bottom { heights.offset(lines, spacing) } else { heights.offset(line, spacing) };
+                let estimate = self.regions[r].heights.estimate();
                 let mut changed = false;
                 let mut last = u64::MAX;
                 for &row in env.items.children(item) {
@@ -3130,8 +3232,9 @@ impl Layout {
                     self.remark.push(host);
                 }
                 let heights = &self.regions[r].heights;
-                let after = if bottom { heights.offset(lines, spacing) } else { heights.offset(line, spacing) };
-                if scrolled && (bottom || rest - top > 0.5) { rest + after - before } else { rest }
+                let line = if bottom { heights.len() } else { heights.row_at_by(estimate, rest - top, spacing) };
+                let moved = heights.offset(line, spacing) - heights.offset_by(estimate, line, spacing);
+                if scrolled && (bottom || rest - top > 0.5) { rest + moved } else { rest }
             } else {
                 rest
             };
@@ -3207,6 +3310,13 @@ impl Layout {
         }
     }
 
+    fn row_holds(&self, row: (u32, u64), mut at: (u32, u64)) -> bool {
+        while at.0 != NONE && at.0 != row.0 {
+            at = self.regions[at.0 as usize].parent;
+        }
+        at == row
+    }
+
     fn row_place(&self, scroll: u32, r: usize, row: u64) -> Option<(f64, f64, bool)> {
         let region = self.regions.get(r).filter(|g| !g.free)?;
         let host = region.host;
@@ -3219,7 +3329,7 @@ impl Layout {
         for i in 0..self.count(host) {
             let c = self.kid(host, i);
             let n = &self.nodes[c as usize];
-            if n.lazy == r as u32 && n.row == row && n.placed {
+            if n.placed && self.row_holds((r as u32, row), (n.lazy, n.row)) {
                 let a = pick(self.within(c, scroll));
                 let b = a + if across { n.frame.width } else { n.frame.height };
                 span = Some(span.map_or((a, b), |s| (s.0.min(a), s.1.max(b))));
@@ -3354,12 +3464,41 @@ impl Layout {
                     region.heights.insert(line, edit.len.div_ceil(columns).saturating_sub(line));
                 }
                 region.list = LongList { len: edit.len, version: region.list.version + 1, ..region.list };
-                let host = region.host;
+                let (host, key) = (region.host, region.key);
                 if host != NONE {
                     self.remark.push(host);
                 }
+                self.move_rows(r as u32, key, &edit.changes);
             }
         }
+    }
+
+    fn move_rows(&mut self, region: u32, key: u64, changes: &[(u64, u64, u64)]) {
+        let moved = |mut row: u64| {
+            for &(first, removed, added) in changes {
+                if row >= first && row != NO_ROW {
+                    row = if row < first + removed { NO_ROW } else { row - removed + added };
+                }
+            }
+            row
+        };
+        for inner in &mut self.regions {
+            if !inner.free && inner.parent.0 == region {
+                inner.parent.1 = moved(inner.parent.1);
+            }
+        }
+        let inside: Vec<(u64, u64, u32)> = self.unbuilt.keys().filter(|at| at.0 == key).copied().collect();
+        let rows: Vec<Region> = inside.iter().filter_map(|at| self.unbuilt.remove(at)).collect();
+        let mut gone = Vec::new();
+        for (at, inner) in inside.iter().zip(rows) {
+            match moved(at.1) {
+                NO_ROW => gone.push(inner.key),
+                row => {
+                    self.unbuilt.insert((key, row, at.2), inner);
+                }
+            }
+        }
+        self.forget(gone);
     }
 
     pub fn take_windows(&mut self, into: &mut Vec<Window>) {
@@ -3561,7 +3700,8 @@ impl Layout {
             Aim::Row(row, a) => {
                 let r = (0..self.regions.len()).find(|&r| {
                     let g = &self.regions[r];
-                    !g.free && (g.host == e || g.item == e || (scroll == e && self.owner(g.host) == e))
+                    let outer = g.parent.0 == NONE;
+                    !g.free && (g.item == e || (outer && (g.host == e || (scroll == e && self.owner(g.host) == e))))
                 })?;
                 let (start, length, exact) = self.row_place(scroll, r, *row)?;
                 if !exact {
