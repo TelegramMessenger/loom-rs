@@ -108,12 +108,23 @@ struct Scrolling {
     extent: Extent,
     at: f64,
     rest: f64,
+    sent: bool,
     held: bool,
     selected: i64,
     revealed: Option<(Rc<str>, f64)>,
     shift: f64,
     anchors: Anchors,
     aimed: Option<(usize, u64, Rc<str>, Motion)>,
+}
+
+impl Scrolling {
+    fn near(&self, viewport: f64) -> f64 {
+        if self.sent {
+            return self.rest;
+        }
+        let ahead = if viewport > 0.0 { viewport } else { 0.0 };
+        self.rest.clamp(self.at - ahead, self.at + ahead)
+    }
 }
 
 pub struct Env<'a> {
@@ -2932,6 +2943,7 @@ impl Layout {
             extent: Extent::default(),
             at: 0.0,
             rest: 0.0,
+            sent: false,
             held: true,
             selected: 0,
             revealed: None,
@@ -3065,6 +3077,7 @@ impl Layout {
             return;
         }
         s.rest = to;
+        s.sent = true;
         if motion == Motion::Jump {
             s.at = to;
         }
@@ -3215,15 +3228,17 @@ impl Layout {
             let scroll = self.owner(host);
             let scrolled = scroll != NONE
                 && self.nodes[scroll as usize].kind == if across { NodeKind::Hscroll } else { NodeKind::Scroll };
-            let (rest, viewport, top) = if scrolled {
+            let (rest, viewport, top, behind) = if scrolled {
                 let s = &self.scrolls[self.nodes[scroll as usize].scroll as usize];
                 let f = self.nodes[scroll as usize].frame;
                 let at = self.within(host, scroll);
                 let start = self.regions[r].start
                     + if across { self.shape(host).padding.leading } else { self.shape(host).padding.top };
-                (s.rest, if across { f.width } else { f.height }, if across { at.0 } else { at.1 } + start)
+                let viewport = if across { f.width } else { f.height };
+                let near = s.near(viewport);
+                (near, viewport, if across { at.0 } else { at.1 } + start, (near - s.at).max(0.0))
             } else {
-                (0.0, if across { self.width } else { self.height }, 0.0)
+                (0.0, if across { self.width } else { self.height }, 0.0, 0.0)
             };
             let rest = if self.regions[r].placed == self.stamp {
                 let bottom = scrolled && {
@@ -3291,7 +3306,7 @@ impl Layout {
                 || rows.windows(2).any(|w| w[1] != w[0] + 1);
             let sticks = scrolled && !across && columns == 1;
             if !covered || stray || !pin_built || (sticks && env.items.needs_header(env.document, item)) {
-                let top = if sticks { row(rest + self.shape(scroll).inset_top) } else { u64::MAX };
+                let top = if sticks { row(rest - behind + self.shape(scroll).inset_top) } else { u64::MAX };
                 self.windows.push(Window { item, from: build.0, to: build.1, keep, pin, top });
             }
             if scrolled && let (Some(&a), Some(&b)) = (rows.first(), rows.last()) {
@@ -3438,9 +3453,10 @@ impl Layout {
         let viewport = if self.nodes[item as usize].kind == NodeKind::Hscroll { f.width } else { f.height };
         let e = s.extent;
         let length = e.max + viewport;
-        let early = e.ready_from > e.min + 0.5 && s.rest - viewport < e.ready_from;
-        let late = e.ready_to < length - 0.5 && s.rest + 2.0 * viewport > e.ready_to;
-        let far = e.ready_from < s.rest - 2.0 * viewport || e.ready_to > s.rest + 3.0 * viewport;
+        let near = s.near(viewport);
+        let early = e.ready_from > e.min + 0.5 && near - viewport < e.ready_from;
+        let late = e.ready_to < length - 0.5 && near + 2.0 * viewport > e.ready_to;
+        let far = e.ready_from < near - 2.0 * viewport || e.ready_to > near + 3.0 * viewport;
         early || late || far
     }
 
@@ -3836,6 +3852,7 @@ impl Layout {
         }
         s.at = at;
         s.rest = rest;
+        s.sent = false;
         let item = s.item;
         let shape = self.shapes[self.nodes[item as usize].shape as usize];
         if shape.bottom && self.nodes[item as usize].kind == NodeKind::Scroll {

@@ -1599,6 +1599,31 @@ ScrollView {
 }
 
 #[test]
+fn a_fling_keeps_the_rows_it_passes() {
+    let (mut view, _) = long_view(CHATS);
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 1000));
+    view.update(START);
+    let id = scroll_id(&view);
+    let viewport = view.layout().unwrap().frame(view.layout().unwrap().scroll_item(id).unwrap()).height;
+    for (from, rest) in [(0.0, 30000.0), (30000.0, 200.0), (200.0, 1400.0)] {
+        for step in 0..=100 {
+            let at = from + (rest - from) * step as f64 / 100.0;
+            view.scrolled(id, at, rest);
+            view.update(START + 1.0);
+            let e = scroll_extent(&view);
+            assert!(
+                e.ready_from <= at && e.ready_to >= at + viewport,
+                "at {at}, resting at {rest}: {} to {}",
+                e.ready_from,
+                e.ready_to
+            );
+            assert!(shown_texts(&view).len() < 80, "{} rows at {at}", shown_texts(&view).len());
+        }
+    }
+}
+
+#[test]
 fn what_is_on_screen_stays_still() {
     let (mut view, _) = long_view(
         r#"title "Still"
