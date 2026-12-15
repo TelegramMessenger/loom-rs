@@ -327,6 +327,12 @@ pub struct Look {
     pub swipe: Option<Box<Swipe>>,
 }
 
+impl Look {
+    pub fn swipes(&self) -> impl Iterator<Item = &SwipeAction> {
+        self.swipe.iter().flat_map(|s| s.leading.iter().chain(&s.trailing))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Animated {
     pub transition: Rc<str>,
@@ -802,6 +808,10 @@ impl Describer<'_> {
 
     fn swipe(&self) -> Option<Swipe> {
         let r = self.props.get(PropKey::Reveal)?.as_record()?;
+        let runs = |p: &Prop| p.key == PropKey::OnReveal && matches!(p.value, PropValue::Action(_));
+        if !self.props.props.iter().any(runs) {
+            return None;
+        }
         let actions = |key: &str| -> Vec<SwipeAction> {
             let Some(list) = r.get(key).and_then(Value::as_list) else { return Vec::new() };
             list.iter()
@@ -1147,7 +1157,7 @@ impl Describer<'_> {
             name: p.string(PropKey::Id),
             style: (style != Style::default()).then(|| Box::new(style)),
             content,
-            swipe: self.swipe().map(Box::new),
+            swipe: if look == Kind::Field { None } else { self.swipe().map(Box::new) },
         })
     }
 }

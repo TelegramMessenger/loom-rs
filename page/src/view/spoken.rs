@@ -165,7 +165,7 @@ fn is_state(role: Role) -> bool {
 }
 
 #[derive(Default)]
-struct Facts {
+pub(super) struct Facts {
     label: Option<Rc<str>>,
     named: Option<Named>,
     holds_tabs: bool,
@@ -174,6 +174,7 @@ struct Facts {
     selected: Option<bool>,
     names: Vec<Rc<str>>,
     taps: bool,
+    presses: bool,
     holds: bool,
     changes: bool,
     menu: bool,
@@ -182,7 +183,7 @@ struct Facts {
 }
 
 impl Facts {
-    fn of(document: &Document, items: &Items, item: u32) -> Facts {
+    pub(super) fn of(document: &Document, items: &Items, item: u32) -> Facts {
         let mut facts = Facts::default();
         let node = &document.nodes[items.node(item) as usize];
         facts.taps = node.kind == NodeKind::Button;
@@ -198,7 +199,8 @@ impl Facts {
                 }
                 PropValue::Action(_) => {
                     match p.key {
-                        PropKey::OnTap | PropKey::OnAccessibilityPress => facts.taps = true,
+                        PropKey::OnTap => facts.taps = true,
+                        PropKey::OnAccessibilityPress => facts.presses = true,
                         PropKey::OnLongPress => facts.holds = true,
                         PropKey::OnChange => facts.changes = true,
                         PropKey::OnMenu => facts.menu = true,
@@ -238,8 +240,12 @@ impl Facts {
         facts
     }
 
+    pub(super) fn actions(&self) -> impl Iterator<Item = (usize, &Rc<str>)> {
+        self.names.iter().enumerate().filter(|(_, name)| !name.is_empty())
+    }
+
     fn acts(&self) -> bool {
-        self.taps || self.holds
+        self.taps || self.holds || self.presses
     }
 
     fn role(&self) -> Option<Role> {
@@ -542,8 +548,7 @@ impl Speech {
         };
         let tapped = around.map_or(NO_INDEX, |o| o.tapped);
         let is_under = gatherer != NO_INDEX && !exposed;
-        let has_actions = !facts.names.is_empty()
-            || look.swipe.as_deref().is_some_and(|s| !s.leading.is_empty() || !s.trailing.is_empty());
+        let has_actions = facts.actions().next().is_some() || look.swipes().next().is_some();
         let says_state = facts.role().is_some_and(is_state);
         let gives_state = !facts.acts()
             && tapped != NO_INDEX
@@ -588,7 +593,7 @@ impl Speech {
                     Role::Heading
                 } else if is_row {
                     Role::Row
-                } else if facts.taps {
+                } else if facts.taps || facts.presses {
                     Role::Button
                 } else if is_text {
                     Role::Text
@@ -857,10 +862,8 @@ impl Speech {
             said.role = role;
         }
         if !is_disabled {
-            said.actions.extend(facts.names.iter().cloned());
-            if let Some(swipe) = look.swipe.as_deref() {
-                said.actions.extend(swipe.leading.iter().chain(&swipe.trailing).map(|a| a.title.clone()));
-            }
+            said.actions.extend(facts.actions().map(|(_, name)| name.clone()));
+            said.actions.extend(look.swipes().map(|a| a.title.clone()));
         }
         said.flags = flags;
     }

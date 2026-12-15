@@ -22,3 +22,5 @@
 + leaves forward
 13. click gone
 - state log += "gone"
+16. do press long
++ state log += "long"

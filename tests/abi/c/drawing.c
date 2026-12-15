@@ -596,11 +596,12 @@ static const char* const SPOKEN =
     "state on = false\n"
     "state level = 0.5\n"
     "state shown = true\n"
+    "state did = -1\n"
     "VStack {\n"
-    "    Text { Span(\"See \"); Span(\"this\").link(\"a.b\") }\n"
+    "    Text { Span(\"See \"); Span(\"this\").link(\"a.b\") }.accessibilityHelp(\"\\(did)\")\n"
     "    Toggle(isOn: $on).accessibilityLabel(\"Sounds\")\n"
     "    Slider(value: $level).accessibilityLabel(\"Volume\")\n"
-    "    if shown { Button(\"Pin\") {}.accessibilityAction([\"Up\", \"Down\"]) {} }\n"
+    "    if shown { Button(\"Pin\") {}.accessibilityAction([\"Up\", \"Down\"]) { did = action } }\n"
     "    List { for i in range(3) key i { Text(\"Row \\(i)\") } }\n"
     "}\n";
 
@@ -653,6 +654,27 @@ int loom_abi_spoken(void) {
     CHECK(update->spoken_changes[9].index == LOOM_NO_INDEX);
 
     LoomSpokenGone pin = {all[4].item, all[4].part};
+    LoomSpokenGone link = {all[1].item, all[1].part};
+    LoomSpokenGone sounds = {all[2].item, all[2].part};
+    woken = 0;
+    CHECK(loom_view_do(view, 2.5, pin.item, pin.part, LOOM_DO_OTHER, 1) == LOOM_OK);
+    CHECK(woken == 1);
+    CHECK(loom_view_do(view, 2.5, sounds.item, sounds.part, LOOM_DO_PRESS, 0) == LOOM_OK);
+    CHECK(loom_view_do(view, 2.5, link.item, link.part, LOOM_DO_PRESS, 0) == LOOM_OK);
+    CHECK(loom_view_do(view, 2.5, pin.item, pin.part, LOOM_DO_SHOW, 0) == LOOM_OK);
+    const LoomEvent* event = loom_view_next_event(view);
+    CHECK(event && event->kind == LOOM_EVENT_NAMED && says(event->name, "link"));
+    CHECK(says(event->arguments[0].as.string, "a.b") && loom_view_next_event(view) == NULL);
+    CHECK(loom_view_update(view, 2.5, 2.5, &update) == LOOM_OK);
+    CHECK((update->spoken[2].flags & LOOM_SPOKEN_ON) && update->spoken[3].value == 0.5);
+    CHECK(says(update->spoken[0].help, "1"));
+    CHECK(loom_view_do(view, 2.5, sounds.item, sounds.part, LOOM_DO_PRESS, 0) == LOOM_OK);
+    CHECK(loom_view_update(view, 2.6, 2.6, &update) == LOOM_OK);
+    CHECK(!(update->spoken[2].flags & LOOM_SPOKEN_ON));
+    CHECK(loom_view_do(view, 2.6, 12345, LOOM_NO_INDEX, LOOM_DO_PRESS, 0) == LOOM_OK);
+    CHECK(loom_view_do(view, 2.6, pin.item, pin.part, LOOM_DO_OTHER, 9) == LOOM_OK);
+    CHECK(loom_view_do(view, 2.6, pin.item, pin.part, 4, 0) == LOOM_BAD_CALL);
+    CHECK(loom_view_do(view, NAN, pin.item, pin.part, LOOM_DO_PRESS, 0) == LOOM_BAD_CALL);
     LoomValue yes;
     yes.kind = LOOM_VALUE_BOOL;
     yes.as.boolean = true;
@@ -667,6 +689,7 @@ int loom_abi_spoken(void) {
     CHECK(update->spoken_changes[1].index == LOOM_NO_INDEX);
     CHECK(update->spoken_changes[1].what == LOOM_SPOKEN_CHANGE_CHILDREN);
     CHECK(update->spoken_removed[0].item == pin.item && update->spoken_removed[0].part == pin.part);
+    CHECK(loom_view_do(view, 3.5, pin.item, pin.part, LOOM_DO_PRESS, 0) == LOOM_OK);
     CHECK(loom_view_update(view, 4.0, 4.0, &update) == LOOM_OK);
     CHECK(update->spoken_count == 8 && update->spoken_change_count == 0 && update->spoken_removed_count == 0);
     loom_view_free(view);

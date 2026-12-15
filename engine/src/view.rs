@@ -15,7 +15,7 @@ use loom_page::layout::{Motion, Rect, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
 use loom_page::pointer::Pointer;
-use loom_page::view::{Event, Logic, To, View};
+use loom_page::view::{Act, Event, Logic, To, View};
 use loom_page::{LongList, Record, Value, file};
 
 use crate::drawn::{self, Drawn};
@@ -581,6 +581,10 @@ impl Handle {
 
     pub fn focus(&mut self, to: To) -> LoomId {
         self.view.focus(to)
+    }
+
+    pub fn act(&mut self, item: LoomId, part: u32, act: Act) {
+        self.view.act(item, part, act);
     }
 
     pub fn changed(&mut self, item: LoomId, value: Value, done: bool) -> Result<(), &'static str> {

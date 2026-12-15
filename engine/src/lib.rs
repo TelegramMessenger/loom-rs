@@ -19,7 +19,7 @@ use ffi::*;
 use loom_page::curve::Shape;
 use loom_page::keys::Key;
 use loom_page::look::{Font, NamedFont, Theme};
-use loom_page::view::To;
+use loom_page::view::{Act, To};
 use page::Page;
 use view::{Guard, Handle, Shell};
 
@@ -727,14 +727,40 @@ pub unsafe extern "C" fn loom_view_changed(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_do(
+pub unsafe extern "C" fn loom_view_do(
     view: *mut LoomView,
-    _now: f64,
-    _item: LoomId,
-    _action: LoomSpokenAction,
-    _index: u32,
+    now: f64,
+    item: LoomId,
+    part: u32,
+    action: LoomSpokenAction,
+    index: u32,
 ) -> LoomStatus {
-    caught(view, LOOM_PAGE_FAILED, || fail(NOT_YET))
+    caught(view, LOOM_PAGE_FAILED, || {
+        let act = match action {
+            LOOM_DO_PRESS => Act::Press,
+            LOOM_DO_MENU => Act::Menu,
+            LOOM_DO_SHOW => Act::Show,
+            LOOM_DO_OTHER => Act::Other(index),
+            _ => return fail("no such action"),
+        };
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        handle.act(item, part, act);
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]

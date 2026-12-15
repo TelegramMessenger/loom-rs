@@ -468,13 +468,15 @@ impl View {
         let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return false };
         match &look.content {
             Content::Control(c) => {
-                c.kind == ControlKind::Switch || self.prop_action(spot.item, PropKey::OnTap).is_some()
+                c.kind == ControlKind::Switch
+                    || self.prop_action(spot.item, PropKey::OnTap).is_some()
+                    || self.prop_action(spot.item, PropKey::OnLongPress).is_some()
             }
             _ => true,
         }
     }
 
-    fn press(&mut self, spot: Spot) {
+    pub(super) fn press(&mut self, spot: Spot) {
         let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return };
         if look.flags & IS_DISABLED != 0 {
             return;
@@ -500,7 +502,7 @@ impl View {
         }
     }
 
-    fn run_one(&mut self, run: Run) {
+    pub(super) fn run_one(&mut self, run: Run) {
         let mut runs = mem::take(&mut self.runs);
         runs.push(run);
         self.perform_runs(&mut runs);
@@ -547,7 +549,7 @@ impl View {
         None
     }
 
-    fn open_menu(&mut self, spot: Spot, repeats: bool) -> bool {
+    pub(super) fn open_menu(&mut self, spot: Spot, repeats: bool) -> bool {
         let found = self.around(spot.item, |view, item| {
             let menu = view.handles(item, PropKey::OnMenu);
             let named = view.prop_action(item, PropKey::OnAccessibilityAction).is_some();

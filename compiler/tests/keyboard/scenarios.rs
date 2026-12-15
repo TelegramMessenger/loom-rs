@@ -3,7 +3,7 @@ use std::fs;
 use loom_compiler::dump::value;
 use loom_page::keys::Taken;
 use loom_page::pointer::{DOWN, Pointer, UP};
-use loom_page::view::{To, WHOLE};
+use loom_page::view::{Act, MENU, PRESS, Spoken, To, WHOLE};
 use loom_page::{Value, json};
 
 use crate::page::{Page, root};
@@ -11,7 +11,7 @@ use crate::spoken;
 
 type Step = (String, Vec<String>, Option<Vec<String>>);
 
-const COMPARED: [&str; 5] = ["call ", "state ", "scroll ", "unused ", "focus "];
+const COMPARED: [&str; 6] = ["call ", "state ", "scroll ", "unused ", "not done", "focus "];
 const NEED_LATER: [&str; 1] = ["links"];
 const ENGINE_S_OWN: [&str; 3] = ["call ui.pass ", "call ui.focus ", "call ui.returnFocus "];
 
@@ -36,6 +36,36 @@ fn focus(page: &Page) -> String {
     let Some(spot) = page.view.focused() else { return "focus nothing".into() };
     let name = &page.view.drawing().unwrap().look_of(spot.item).unwrap().name;
     if spot.part == WHOLE { format!("focus #{name}") } else { format!("focus #{name} link {}", spot.part) }
+}
+
+fn act(page: &mut Page, words: &[&str]) -> &'static str {
+    let id = page.id(words[1]);
+    let all = page.view.spoken().unwrap().entries();
+    let Some(at) = all.iter().position(|s| s.id == id) else { return "not said" };
+    let nth = words.get(2).map_or(0, |n| n.parse::<usize>().unwrap());
+    let is_inside = |s: &&Spoken| s.parent == at as u32;
+    let inside = all.iter().filter(is_inside).nth(nth).filter(|_| words.len() > 2);
+    let (said, act) = match words[0] {
+        "press" => (&all[at], Act::Press),
+        "menu" => (&all[at], Act::Menu),
+        "show" => (&all[at], Act::Show),
+        "child" => (inside.unwrap(), Act::Press),
+        "action" if all[at].actions.is_empty() => (inside.unwrap(), Act::Press),
+        "action" => (&all[at], Act::Other(nth as u32)),
+        way => {
+            let to = all[at].value + if way == "more" { all[at].step } else { -all[at].step };
+            page.view.changed(id, Value::Double(to), true).unwrap();
+            return "";
+        }
+    };
+    let offered = match act {
+        Act::Press => said.flags & PRESS != 0,
+        Act::Menu => said.flags & MENU != 0,
+        _ => true,
+    };
+    let part = said.part;
+    page.view.act(id, part, act);
+    if offered { "" } else { "not done" }
 }
 
 fn click(page: &mut Page, id: &str, side: Option<&&str>) {
@@ -123,7 +153,7 @@ fn play(name: &str) -> Vec<Step> {
                 page.keyboard = 0;
             }
             "click" => click(page, words[1], words.get(2)),
-            "do" => {}
+            "do" => after = act(page, &words[1..]),
             verb => panic!("can't {verb}: {line}"),
         }
         record(page, line, after);
@@ -194,7 +224,7 @@ fn the_keyboard_differs_from_swift_only_where_we_say() {
         let mut found = String::new();
         for (n, ((step, theirs, _), (mine, ours, _))) in swift.iter().zip(&engine).enumerate() {
             assert_eq!(step, mine, "{name}");
-            if theirs != ours && !step.starts_with("do ") {
+            if theirs != ours {
                 let lines = |sign: &str, all: &[String]| -> String {
                     all.iter().map(|l| format!("{sign} {l}\n")).collect::<String>()
                 };

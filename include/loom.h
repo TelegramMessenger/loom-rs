@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 12
+#define LOOM_INTERFACE 13
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -922,10 +922,15 @@ LoomStatus loom_view_scrolled(LoomView* view, double now, LoomId scroll, double 
 LoomStatus loom_view_changed(LoomView* view, double now, LoomId item, const LoomValue* value, bool done);
 
 typedef uint32_t LoomSpokenAction;
-enum { LOOM_DO_PRESS, LOOM_DO_MENU, LOOM_DO_EXPAND, LOOM_DO_COLLAPSE, LOOM_DO_SHOW, LOOM_DO_OTHER };
+enum { LOOM_DO_PRESS, LOOM_DO_MENU, LOOM_DO_SHOW, LOOM_DO_OTHER };
 
-// From a screen reader. `index` is the action's, when it is another.
-LoomStatus loom_view_do(LoomView* view, double now, LoomId item, LoomSpokenAction action, uint32_t index);
+// From a screen reader, to an entry of the last update's `spoken`, by its `item` and `part`. A press does what a click or
+// Return does, or opens the link, or chooses the title. Showing it scrolls every list around it, by LOOM_EVENT_SCROLL, as
+// far as it takes to have it in view; the last row that is in `spoken`, shown, brings the ones after it. `index` is the
+// action's in `actions`, when it is another. A slider is set with loom_view_changed, and focus moves with
+// loom_view_focus. What the entry doesn't offer, and an entry that is gone by now, are ignored, and that is LOOM_OK.
+LoomStatus loom_view_do(LoomView* view, double now, LoomId item, uint32_t part, LoomSpokenAction action,
+                        uint32_t index);
 
 // ---- Questions, about what is on screen at `now` ----
 

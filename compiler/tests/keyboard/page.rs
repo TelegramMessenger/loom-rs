@@ -200,6 +200,10 @@ impl Page {
         self.given.given.borrow().clone().unwrap_or_default()
     }
 
+    pub fn did(&self) -> bool {
+        !self.log.is_empty()
+    }
+
     pub fn took(&mut self) -> Vec<String> {
         mem::take(&mut self.log)
     }

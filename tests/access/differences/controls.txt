@@ -67,6 +67,33 @@
 + state log += "long"
 14. key return
 + state log += "long"
+15. do more slider
+- gone AXSlider "Volume" value 0.75 [press, step]
+- gone AXSlider "Steps" value 0.75 [press, step, "Up", "Down"]
+- AXSlider "Volume" value 0.8 [press, step]
+- AXSlider "Steps" value 0.8 [press, step, "Up", "Down"]
++ gone AXSlider "Volume" value 0.75
++ gone AXSlider "Steps" value 0.75
++ AXSlider "Volume" value 0.8
++ AXSlider "Steps" value 0.8
+16. do less steps
+- gone AXSlider "Volume" value 0.8 [press, step]
+- gone AXSlider "Steps" value 0.8 [press, step, "Up", "Down"]
+- AXSlider "Volume" value 0.55 [press, step]
+- AXSlider "Steps" value 0.55 [press, step, "Up", "Down"]
++ gone AXSlider "Volume" value 0.8
++ gone AXSlider "Steps" value 0.8
++ AXSlider "Volume" value 0.55
++ AXSlider "Steps" value 0.55
+17. do action tabs 2
+- state tab = 2
+- gone AXRadioGroup "Filter" value "All" [press, "All", "Unread", "Groups"]
+- AXRadioGroup "Filter" value "Groups" [press, "All", "Unread", "Groups"]
+18. do press switch
+- gone AXCheckBox "Sounds" value 1 [press]
+- AXCheckBox "Sounds" value 0 [press]
++ gone AXSwitch "Sounds" value 1 [press]
++ AXSwitch "Sounds" value 0 [press]
 20. click tabs left
 - state tab = 0
 - gone AXRadioGroup "Filter" value "Groups" [press, "All", "Unread", "Groups"]

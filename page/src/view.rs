@@ -24,10 +24,12 @@ use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm
 use focus::{Focus, Wanted};
 use lists::Lists;
 
+mod act;
 mod focus;
 mod lists;
 mod spoken;
 
+pub use act::Act;
 pub use focus::{Spot, To, WHOLE};
 pub use spoken::{
     ADDED, CHILDREN, Change as SpokenChange, DISABLED, FOCUSABLE, HAS_VALUE, MENU, NAME, ON, PRESS, Role, SELECTABLE,
@@ -689,6 +691,14 @@ impl View {
         }
     }
 
+    fn binding(&self, item: u32) -> Option<usize> {
+        let node = &self.document.nodes[self.items.node(item) as usize];
+        node.props.iter().find_map(|p| match p.value {
+            PropValue::Binding(s) if p.key == PropKey::Binding => Some(s as usize),
+            _ => None,
+        })
+    }
+
     pub fn changed(&mut self, id: u64, value: Value, done: bool) -> Result<(), &'static str> {
         let d = self.drawing.as_ref().ok_or("no item has that id")?;
         let drawing = &d.0;
@@ -704,9 +714,10 @@ impl View {
             _ => None,
         };
         let scope = self.items.scope(item).to_vec();
-        if let Some(swipe) = &look.swipe {
+        let is_control = matches!(look.content, Content::Control(_));
+        if look.swipes().next().is_some() && (!is_control || value.as_str().is_some()) {
             let chosen = value.as_str().ok_or("a swipe action is its id, a string")?;
-            if !swipe.leading.iter().chain(&swipe.trailing).any(|a| &*a.id == chosen) {
+            if !look.swipes().any(|a| &*a.id == chosen) {
                 return Err("the row has no swipe action with that id");
             }
             if let Some(a) = action(PropKey::OnReveal) {
@@ -714,10 +725,7 @@ impl View {
             }
             return Ok(());
         }
-        let binding = node.props.iter().find_map(|p| match p.value {
-            PropValue::Binding(s) if p.key == PropKey::Binding => Some(s as usize),
-            _ => None,
-        });
+        let binding = self.binding(item);
         let (value, switch, field) = match &look.content {
             Content::Control(c) => match c.kind {
                 ControlKind::Switch => match value {
@@ -1310,10 +1318,7 @@ impl View {
             Some(PropValue::Action(a)) => Some(*a as u32),
             _ => None,
         };
-        let binding = node.props.iter().find_map(|p| match p.value {
-            PropValue::Binding(s) if p.key == PropKey::Binding => Some(s as usize),
-            _ => None,
-        });
+        let binding = self.binding(item);
         let on_change = match node.prop(PropKey::OnChange) {
             Some(PropValue::Action(a)) => Some(*a as u32),
             _ => None,

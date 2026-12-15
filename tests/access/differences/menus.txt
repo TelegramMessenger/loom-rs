@@ -25,3 +25,6 @@
 +   AXButton "Chat 9" [press, menu]
 +   AXButton "Chat 10" [press, menu]
 +   AXButton "Chat 11" [press, menu]
+5. do show chat-9
+- scroll #chats 400
++ scroll #chats 408

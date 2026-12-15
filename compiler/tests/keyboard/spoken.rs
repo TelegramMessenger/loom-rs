@@ -428,10 +428,10 @@ fn turning_the_reader_off_takes_everything_away() {
     assert_eq!(lines(&page.view), [r#"AXButton "One" [press]"#]);
 }
 
-struct Random(u64);
+pub struct Random(pub u64);
 
 impl Random {
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -439,9 +439,9 @@ impl Random {
     }
 }
 
-fn says_about(random: &mut Random) -> String {
+fn says_about(random: &mut Random, n: usize) -> String {
     let s = random.below(4);
-    match random.below(18) {
+    match random.below(22) {
         0 => format!(r#".accessibility("Says \(s{s})")"#),
         1 => format!(r#".accessibility(role: s{s} == 1 ? "button" : "group")"#),
         2 => format!(r#".accessibility(role: "checkBox", value: s{s} == 1)"#),
@@ -450,10 +450,18 @@ fn says_about(random: &mut Random) -> String {
         5 => format!(r#".accessibility("", role: s{s} == 0 ? "none" : "heading")"#),
         6 => ".accessibility(\"\", role: \"groupWithChildren\")".into(),
         7 => ".accessibility(\"Tabs\", role: \"tabGroup\")".into(),
-        8 => format!(r#".accessibilityAction(s{s} == 1 ? ["a", "b"] : ["c"]) {{}}"#),
-        9 => ".onMenu { log.append(1) }".into(),
-        10 => ".onLongPress { log.append(2) }".into(),
-        11 => ".onTap { log.append(3) }".into(),
+        8 => format!(
+            r#".accessibilityAction(s{s} == 1 ? ["a", "", "b"] : ["c"]) {{ log.append("named {n} \(action)") }}"#
+        ),
+        9 => format!(r#".onMenu {{ log.append("menu {n} \(x) \(y)") }}"#),
+        10 => format!(r#".onLongPress {{ log.append("hold {n}") }}"#),
+        11 => format!(r#".onTap {{ log.append("tap {n} \(x) \(y)") }}"#),
+        16 => format!(r#".onTap {{ log.append("tap {n}"); s{s} = (s{s} + 1) % 3 }}"#),
+        17 => format!(r#".onAccessibilityPress {{ log.append("press {n}") }}"#),
+        18 => format!(
+            r#".reveal(leading: [["id": "l{n}", "title": "L"]], trailing: [["id": "t{n}", "title": "T"]]) {{ log.append("swipe {n} \(action)") }}"#
+        ),
+        19 => ".takesFocus(false)".into(),
         14 => format!(r#".accessibility(role: s{s} == 1 ? "groupWithChildren" : "button")"#),
         15 => format!(r#".accessibility(role: s{s} == 1 ? "tabGroup" : "group")"#),
         12 => format!(".disabled(s{s} == 1)"),
@@ -464,9 +472,10 @@ fn says_about(random: &mut Random) -> String {
 
 fn items(random: &mut Random, depth: usize, out: &mut String) {
     for _ in 0..1 + random.below(3) {
+        let n = out.len();
         let s = random.below(4);
         let (open, close) = match random.below(if depth == 0 { 9 } else { 16 }) {
-            0 => (format!(r#"Button("b\(s{s})") {{}}"#), ""),
+            0 => (format!(r#"Button("b\(s{s})") {{ log.append("button {n}") }}"#), ""),
             1 | 2 => (format!(r#"Text(s{s} == 2 ? "" : "t\(s{s})")"#), ""),
             3 => (
                 format!(r#"Text {{ Span("a"); Span("b").link("c"); Span("\(s{s})").link(s{s} == 0 ? "c" : "e") }}"#),
@@ -491,16 +500,47 @@ fn items(random: &mut Random, depth: usize, out: &mut String) {
         }
         match close {
             "if" | "for" => {}
-            "list" => *out += &format!(" }}{} }}.frame(height: 150){}", says_about(random), says_about(random)),
-            "box" if open.starts_with("Scroll") => *out += &format!(".frame(height: 150){}", says_about(random)),
-            _ => *out += &says_about(random),
+            "list" => {
+                *out += &format!(" }}{} }}.frame(height: 150){}", says_about(random, n), says_about(random, n + 1))
+            }
+            "box" if open.starts_with("Scroll") => *out += &format!(".frame(height: 150){}", says_about(random, n)),
+            _ if ["TextField", "Segments", "Slider", "Toggle"].iter().any(|k| open.starts_with(k)) => {
+                *out += &says_about(random, n).replace(" \\(x) \\(y)", "")
+            }
+            _ => *out += &says_about(random, n),
         }
         out.push('\n');
     }
 }
 
-fn setting(name: &str, default: u64) -> u64 {
+pub fn setting(name: &str, default: u64) -> u64 {
     std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(default)
+}
+
+pub fn random_page(random: &mut Random) -> String {
+    let mut body = String::new();
+    items(random, 3, &mut body);
+    let source = format!(
+        "state log = []\nstate name = \"\"\nstate on = false\nstate level = 0.5\nstate titles = [\"x\", \"y\"]\nstate rows = [1, 2, 3]\nstate s0 = 0\nstate s1 = 0\nstate s2 = 0\nstate s3 = 0\nVStack {{\n{body}}}\n"
+    );
+    println!("PAGE\n{source}");
+    source
+}
+
+pub fn random_change(random: &mut Random) -> (&'static str, Value) {
+    match random.below(11) {
+        0 => ("on", Value::Bool(random.below(2) == 0)),
+        1 => ("level", Value::Double(random.below(4) as f64 / 4.0)),
+        2 => ("name", Value::string(["", "Ada"][random.below(2)])),
+        3 => ("titles", Value::list((0..random.below(4)).map(|i| Value::Int(i as i64)).collect())),
+        4 | 5 => {
+            let mut rows: Vec<i64> = (0..random.below(30) as i64).collect();
+            let from = random.below(8).min(rows.len());
+            rows.rotate_left(from);
+            ("rows", Value::list(rows.into_iter().map(Value::Int).collect()))
+        }
+        _ => (["s0", "s1", "s2", "s3"][random.below(4)], Value::Int(random.below(3) as i64)),
+    }
 }
 
 #[test]
@@ -509,34 +549,17 @@ fn random_pages_say_every_change() {
     let rounds = setting("LOOM_SPOKEN_ROUNDS", 300) as usize;
     let (mut said, mut changed) = (0, 0);
     for _ in 0..rounds {
-        let mut body = String::new();
-        items(&mut random, 3, &mut body);
-        let source = format!(
-            "state log = []\nstate name = \"\"\nstate on = false\nstate level = 0.5\nstate titles = [\"x\", \"y\"]\nstate rows = [1, 2, 3]\nstate s0 = 0\nstate s1 = 0\nstate s2 = 0\nstate s3 = 0\nVStack {{\n{body}}}\n"
-        );
-        println!("PAGE\n{source}");
+        let source = random_page(&mut random);
         let mut page = Page::open(&source, (400.0, 600.0));
         for _ in 0..25 {
-            let (name, value) = match random.below(12) {
-                0 => ("on", Value::Bool(random.below(2) == 0)),
-                1 => ("level", Value::Double(random.below(4) as f64 / 4.0)),
-                2 => ("name", Value::string(["", "Ada"][random.below(2)])),
-                3 => ("titles", Value::list((0..random.below(4)).map(|i| Value::Int(i as i64)).collect())),
-                4 | 5 => {
-                    let mut rows: Vec<i64> = (0..random.below(30) as i64).collect();
-                    let from = random.below(8).min(rows.len());
-                    rows.rotate_left(from);
-                    ("rows", Value::list(rows.into_iter().map(Value::Int).collect()))
-                }
-                6 => {
-                    let name = ["tab", "down", "space", "end"][random.below(4)];
-                    println!("KEY {name}");
-                    page.view.key(&keys::Key { name, modifiers: 0, field: 0, down: true, repeats: false }).unwrap();
-                    page.update();
-                    continue;
-                }
-                _ => (["s0", "s1", "s2", "s3"][random.below(4)], Value::Int(random.below(3) as i64)),
-            };
+            if random.below(12) == 0 {
+                let name = ["tab", "down", "space", "end"][random.below(4)];
+                println!("KEY {name}");
+                page.view.key(&keys::Key { name, modifiers: 0, field: 0, down: true, repeats: false }).unwrap();
+                page.update();
+                continue;
+            }
+            let (name, value) = random_change(&mut random);
             let slot = page.view.slot(name).unwrap();
             println!("SET {name} {value:?}");
             page.view.set(slot, value);

@@ -548,6 +548,29 @@ List {
 }
 
 #[test]
+fn only_what_runs_its_swipe_actions_has_them() {
+    let mut page = Page::open(
+        r#"state on = false
+state name = ""
+state ran = ""
+VStack {
+    Toggle(isOn: $on).id("toggle").reveal(trailing: [["id": "pin", "title": "Pin"]]) { ran = action }
+    TextField("Name", text: $name).id("field").reveal(trailing: [["id": "pin", "title": "Pin"]]) { ran = action }
+    Text("Plain").id("plain").reveal(trailing: [["id": "pin", "title": "Pin"]])
+}"#,
+    );
+    assert!(page.look("toggle").swipe.is_some());
+    assert!(page.look("field").swipe.is_none() && page.look("plain").swipe.is_none());
+    let (toggle, field) = (page.entry("toggle").1, page.entry("field").1);
+    page.view.changed(toggle, Value::Bool(true), true).unwrap();
+    page.view.changed(toggle, Value::string("pin"), true).unwrap();
+    page.view.changed(field, Value::string("pin"), false).unwrap();
+    page.update();
+    assert_eq!((page.get("on"), page.get("ran")), (Value::Bool(true), Value::string("pin")));
+    assert_eq!(page.get("name"), Value::string("pin"));
+}
+
+#[test]
 fn the_app_changes_controls_and_fields() {
     let mut page = Page::open(
         r#"state on = false
