@@ -1,0 +1,17 @@
+4. key space
++ unused key
+6. key right
+- state level = d3fe199999999999a
++ unused key
+7. key left
+- state level = d3fe0000000000000
++ unused key
+9. key right
+- state level = d3fe8000000000000
++ unused key
+13. key space
++ state log += "long"
+14. key return
++ state log += "long"
+20. click tabs left
+- state tab = 0

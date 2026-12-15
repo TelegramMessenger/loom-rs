@@ -1,0 +1,15 @@
+2. set shown false
+- state shown = false
++ state shown = false
++ focus #four
+3. key space
+- state log += 3
++ state log += 4
+4. key tab
+- focus #one
++ focus #five
+7. key space
+- state log += 4
+9. key tab
+- focus #one
++ focus #five

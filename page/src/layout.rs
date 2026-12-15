@@ -3581,6 +3581,10 @@ impl Layout {
         self.shapes[n.shape as usize].selection.clamp(0, last)
     }
 
+    pub fn selected_child(&self, item: u32) -> Option<u32> {
+        (self.count(item) > 0).then(|| self.kid(item, self.selected(item) as usize))
+    }
+
     pub fn listed(&self) -> &[u32] {
         &self.listed
     }

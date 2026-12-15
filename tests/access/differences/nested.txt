@@ -1,0 +1,15 @@
+3. key tab
+- focus #sounds
++ focus #call
+4. key space
+- state log += "sounds"
++ state log += "call"
+5. key tab
+- focus #last
++ focus #sounds
+6. key tab
+- focus #first
++ focus #last
+7. key shift+tab
+- focus #last
++ focus #sounds

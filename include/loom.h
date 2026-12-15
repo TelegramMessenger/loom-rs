@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 8
+#define LOOM_INTERFACE 9
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -439,7 +439,7 @@ enum {
     LOOM_IS_HOVERED = 4,
     LOOM_IS_PRESSED = 8,
     LOOM_IS_FOCUSED = 16,
-    LOOM_TAKES_FOCUS = 32,
+    LOOM_TAKES_FOCUS = 32, // the keyboard can reach it, or a link in it
     LOOM_IS_ON_MODEL = 64 // drawn on a 3D model, with everything in it, and nowhere else
 };
 
@@ -553,7 +553,10 @@ typedef struct LoomUpdate {
     double next; // when the page needs another update, if nothing happens before; INFINITY for never
     double moving_until; // when the last animation ends; less than now when none runs
     LoomCursor cursor;
+    // What has focus, 0 for nothing, and which part of it, as in loom_view_focus. The app draws the ring, around
+    // loom_view_corners; none is needed around its own controls.
     LoomId focused;
+    uint32_t focused_part;
     LoomId tooltip_item;
     LoomString tooltip;
 } LoomUpdate;
@@ -730,7 +733,9 @@ enum {
     LOOM_EVENT_CALL,   // the page calls one of the app's functions; unless `call` is 0, it waits for loom_view_answer
     LOOM_EVENT_NAMED,  // the page reports something; "link" with its URL is a link the page leaves to the app
     LOOM_EVENT_SCROLL, // a list should scroll
-    LOOM_EVENT_FOCUS,  // one of the app's own controls should have the keyboard, or the app itself when `item` is 0
+    LOOM_EVENT_FOCUS,  // the keyboard should go to `item` when it is one of the app's own controls, to the page when it
+                       // is another item, and back to the app when it is 0; the arguments are those of `ui.focus`
+                       // after the id
     LOOM_EVENT_CANCEL, // the page stopped waiting for `call`, so the app can stop what it started
     LOOM_EVENT_FAILED  // an `await` with no `catch` failed and its handler stopped; `function` is the app's function
                        // that failed, or LOOM_NO_INDEX, and the one argument is the error
@@ -825,7 +830,8 @@ enum {
     LOOM_POINTER_USED = 1,
     LOOM_POINTER_KEEPS = 2, // until it is up: the app should not scroll with it
     LOOM_POINTER_KEEPS_ACROSS = 4, // the same, if it moves sideways
-    LOOM_POINTER_KEEPS_DOWN = 8 // or up and down
+    LOOM_POINTER_KEEPS_DOWN = 8, // or up and down
+    LOOM_POINTER_FOCUSES = 16 // this press should bring the keyboard to the page
 };
 
 typedef struct LoomPointerResult {
@@ -842,7 +848,7 @@ typedef struct LoomKey {
     // case. No other key is sent, and none that types a character with AltGr.
     LoomString name;
     LoomModifiers modifiers;
-    LoomId field; // of the page, that has the keyboard; 0 for the page itself
+    LoomId field; // or control of the app's own on the page, that has the keyboard; 0 for the page itself
     bool down;
     bool repeats;
     double time; // on the clock of `now`
@@ -861,7 +867,11 @@ LoomStatus loom_view_key(LoomView* view, const LoomKey* key, LoomKeyResult* resu
 typedef uint32_t LoomFocus;
 enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST };
 
-LoomStatus loom_view_focus(LoomView* view, double now, LoomFocus focus, LoomId item);
+// When the keyboard comes to the page, with LOOM_FOCUS_FIRST or LOOM_FOCUS_LAST for Tab and Shift-Tab; when one of the
+// app's own controls on it gets the keyboard, or a screen reader moves there, with its `item`; and to clear it. `part` is
+// the index of a link's first run in a text, and LOOM_NO_INDEX for the whole item. `focused` is what took focus, 0 when
+// nothing did, and can be NULL: the app goes past a page where nothing does.
+LoomStatus loom_view_focus(LoomView* view, double now, LoomFocus focus, LoomId item, uint32_t part, LoomId* focused);
 
 // Where the app has a list now, and where it will come to rest.
 LoomStatus loom_view_scrolled(LoomView* view, double now, LoomId scroll, double at, double rest);

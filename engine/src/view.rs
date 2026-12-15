@@ -10,12 +10,12 @@ use std::thread::{self, ThreadId};
 use loom_page::curve::Curve;
 use loom_page::drawing::{self, Look, Text};
 use loom_page::host::{DateStyle, Format, Host};
-use loom_page::keys::Key;
+use loom_page::keys::{Key, Taken};
 use loom_page::layout::{Motion, Rect, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
 use loom_page::pointer::Pointer;
-use loom_page::view::{Event, Logic, View};
+use loom_page::view::{Event, Logic, To, View};
 use loom_page::{LongList, Record, Value, file};
 
 use crate::drawn::{self, Drawn};
@@ -24,7 +24,7 @@ use crate::page::{Page, Storage};
 
 const STANDARD: [&str; 11] =
     ["audio", "events", "format", "g3d", "haptic", "journal", "motion", "p2d", "scroll", "text", "time"];
-const ENGINE: [&str; 1] = ["ui.pass"];
+const ENGINE: [&str; 3] = ["ui.pass", "ui.focus", "ui.returnFocus"];
 const NO_FUNCTION: u32 = u32::MAX;
 
 pub struct Shell {
@@ -411,6 +411,7 @@ fn empty_update() -> LoomUpdate {
         moving_until: f64::NEG_INFINITY,
         cursor: LOOM_CURSOR_ARROW,
         focused: 0,
+        focused_part: LOOM_NO_INDEX,
         tooltip_item: 0,
         tooltip: LoomString { data: "".as_ptr().cast(), size: 0 },
     }
@@ -520,6 +521,10 @@ impl Handle {
             self.drawn.update(drawing, self.view.layout(), self.view.animations());
         }
         self.drawn.fill(&mut self.update);
+        if let Some(spot) = self.view.focused() {
+            self.update.focused = spot.id;
+            self.update.focused_part = spot.part;
+        }
         let pointing = self.view.pointing();
         self.update.cursor = pointing.cursor();
         self.tooltip = pointing.tooltip().map_or_else(drawing::empty, |t| t.1.clone());
@@ -551,7 +556,16 @@ impl Handle {
     }
 
     pub fn key(&mut self, key: &Key) -> Result<LoomKeyResult, &'static str> {
-        Ok(if self.view.key(key)? { LOOM_KEY_USED } else { LOOM_KEY_UNUSED })
+        Ok(match self.view.key(key)? {
+            Taken::Unused => LOOM_KEY_UNUSED,
+            Taken::Used => LOOM_KEY_USED,
+            Taken::LeavesForward => LOOM_KEY_LEAVES_FORWARD,
+            Taken::LeavesBack => LOOM_KEY_LEAVES_BACK,
+        })
+    }
+
+    pub fn focus(&mut self, to: To) -> LoomId {
+        self.view.focus(to)
     }
 
     pub fn changed(&mut self, item: LoomId, value: Value, done: bool) -> Result<(), &'static str> {
@@ -656,6 +670,11 @@ impl Handle {
                     out.to = to;
                     (out.duration, out.curve) = glide(motion);
                     Vec::new()
+                }
+                Event::Focus { id, args } => {
+                    out.kind = LOOM_EVENT_FOCUS;
+                    out.item = id;
+                    args
                 }
                 Event::Failed { function, error } => {
                     out.kind = LOOM_EVENT_FAILED;

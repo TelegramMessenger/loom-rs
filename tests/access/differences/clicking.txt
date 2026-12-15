@@ -1,0 +1,6 @@
+3. key tab
+- focus #two
++ focus #five
+4. key space
+- state log += 2
++ state log += 5

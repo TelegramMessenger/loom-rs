@@ -13,6 +13,7 @@ use loom_page::drawing::{
 };
 use loom_page::host::{Format, Host};
 use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
+use loom_page::keys::Key;
 use loom_page::layout::{Env, Extent, Layout, Rect, Sticky, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Event, Logic, View};
@@ -714,6 +715,7 @@ fn kept_drawings_equal_drawings_made_again() {
     let documents = documents();
     let mut random = Random(0x2545_F491_4F6C_DD1D);
     let mut drawn = 0;
+    let mut focused = 0;
     for _ in 0..rounds {
         for (path, document) in &documents {
             let mut view = View::with_host(Arc::new(Logic::prepare(document)), document.clone(), Box::new(Measurer));
@@ -737,6 +739,9 @@ fn kept_drawings_equal_drawings_made_again() {
                     );
                     view.resize(size.0, size.1, size.2);
                     log.push(format!("resize {size:?}"));
+                } else if step % 5 == 2 {
+                    let key = Key { name: "tab", modifiers: 0, field: 0, down: true, repeats: false };
+                    log.push(format!("tab {:?}", view.key(&key)));
                 } else {
                     log.push(play(&mut view, &mut random, &mut now, &mut calls));
                 }
@@ -762,6 +767,11 @@ fn kept_drawings_equal_drawings_made_again() {
                 let kept = view.drawing().unwrap();
                 let kept_layout = view.layout().unwrap();
                 drawn += kept.entries().len();
+                if let Some(spot) = view.focused() {
+                    focused += 1;
+                    let at = kept.entries().iter().filter(|e| !kept.leaving(e)).position(|e| e.id == spot.id).unwrap();
+                    made.focus(made.entries().get(at).map(|e| (e.item, e.id)));
+                }
                 if let Err(failure) = same_drawing(kept, &made)
                     .and_then(|_| {
                         let history = settled_by_history(view.items(), view.document());
@@ -775,6 +785,7 @@ fn kept_drawings_equal_drawings_made_again() {
         }
     }
     assert!(drawn > 10_000, "only {drawn} items drawn");
+    assert!(focused > 100, "only {focused} drawings with focus");
 }
 
 const LONG_PAGES: [&str; 4] = [

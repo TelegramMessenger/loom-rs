@@ -81,6 +81,8 @@ pub struct Handlers {
     pub(crate) sleep: u32,
     pub(crate) cancel_awaits: u32,
     pub(crate) pass: u32,
+    pub(crate) focus: u32,
+    pub(crate) return_focus: u32,
     by_name: HashMap<Box<str>, u32>,
 }
 
@@ -260,6 +262,8 @@ impl Handlers {
             sleep: function("time.sleep"),
             cancel_awaits: function("time.cancelAwaits"),
             pass: function("ui.pass"),
+            focus: function("ui.focus"),
+            return_focus: function("ui.returnFocus"),
             by_name,
         }
     }

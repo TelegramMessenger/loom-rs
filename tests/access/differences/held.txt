@@ -1,0 +1,7 @@
+3. key return held
+- state sent = 2
+4. key return held
+- state sent = 3
+6. key escape
+- focus nothing
++ state log += "escape"

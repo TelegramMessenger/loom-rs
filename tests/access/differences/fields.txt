@@ -1,0 +1,24 @@
+2. key tab
+- state log += "key tab"
++ focus #name
+3. key down
+- state log += "key down"
++ state log += "name down"
+4. key tab
+- state log += "key tab"
++ state log += "name tab"
++ focus #code
+5. key tab
+- state log += "key tab"
++ state log += "code tab"
++ focus #after
+6. focus after
+- focus #after
+9. key tab
+- state log += "name tab"
++ state log += "name tab"
++ focus #code
+11. key shift+tab
+- state log += "key tab"
++ focus nothing
++ leaves back

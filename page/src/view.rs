@@ -5,11 +5,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
-use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting, SCROLL_ACROSS};
+use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Plans, RowEdit, slot_bit};
-use crate::keys::{self, Key as Press};
+use crate::keys::{self, Key as Press, Taken};
 use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
 use crate::library::{self, Environment};
 use crate::limits::{
@@ -18,9 +18,14 @@ use crate::limits::{
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::motion::{Animations, Changes};
-use crate::pointer::{Pointer, PointerResult, Pointing, Run, Scene};
+use crate::pointer::{DOWN, Pointer, PointerResult, Pointing, Run, Scene};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
+use focus::{Focus, Wanted};
+
+mod focus;
+
+pub use focus::{Spot, To, WHOLE};
 
 pub struct Logic {
     pub program: Program,
@@ -70,6 +75,7 @@ pub enum Event {
     Cancel { call: u64, function: u32 },
     Failed { function: u32, error: Value },
     Scroll { id: u64, to: f64, motion: Motion },
+    Focus { id: u64, args: Vec<Value> },
 }
 
 #[derive(Clone, Copy)]
@@ -129,6 +135,8 @@ pub struct View {
     runs: Vec<Run>,
     keys: u64,
     passed: bool,
+    takes_tab: bool,
+    focus: Focus,
 }
 
 enum Place {
@@ -422,6 +430,8 @@ impl View {
             runs: Vec::new(),
             keys: 0,
             passed: false,
+            takes_tab: document.meta.get("takesTab").is_some_and(Value::is_truthy),
+            focus: Focus::default(),
             logic,
             document,
         };
@@ -549,6 +559,7 @@ impl View {
         !self.changed.is_empty()
             || !self.edits.is_empty()
             || !self.requests.is_empty()
+            || self.drawing.is_some() && self.focus.owes_update()
             || self.relabel
             || !self.sized.is_empty()
             || self.retheme
@@ -651,12 +662,19 @@ impl View {
         };
         self.perform_runs(&mut runs);
         self.runs = runs;
-        if let Some(url) = self.pointing.take_link()
-            && !self.send("link", &[Value::String(url.clone())])
-        {
-            self.events.push_back(Event::Named { name: "link".into(), args: vec![Value::String(url)] });
+        if p.action == DOWN {
+            self.click();
+        }
+        if let Some(url) = self.pointing.take_link() {
+            self.follow_link(url);
         }
         result
+    }
+
+    fn follow_link(&mut self, url: Rc<str>) {
+        if !self.send("link", &[Value::String(url.clone())]) {
+            self.events.push_back(Event::Named { name: "link".into(), args: vec![Value::String(url)] });
+        }
     }
 
     pub fn changed(&mut self, id: u64, value: Value, done: bool) -> Result<(), &'static str> {
@@ -736,23 +754,34 @@ impl View {
         self.send(name, args) && !self.passed
     }
 
-    pub fn key(&mut self, key: &Press) -> Result<bool, &'static str> {
+    pub fn key(&mut self, key: &Press) -> Result<Taken, &'static str> {
         let bit = keys::bit(key.name).ok_or("no key has that name")?;
         if !key.down {
             let told = self.keys & bit != 0;
             self.keys &= !bit;
-            return Ok(told && self.send_taking("keyUp", &[Value::string(key.name)]));
+            return Ok(Taken::by(told && self.send_taking("keyUp", &[Value::string(key.name)])));
         }
         if key.field != 0 {
-            return Ok(key.is_for_field() && self.field_key(key));
+            return Ok(match key.name {
+                _ if key.is_for_field() && self.field_key(key) => Taken::Used,
+                "tab" => self.tab(key),
+                _ => Taken::Unused,
+            });
         }
-        if key.is_for_page() {
+        if self.focus_takes(key) {
+            return Ok(Taken::Used);
+        }
+        if key.is_for_page(self.takes_tab) {
             self.keys |= bit;
             if self.send_taking("key", &[Value::string(key.name), key.held()]) {
-                return Ok(true);
+                return Ok(Taken::Used);
             }
         }
-        Ok(key.scrolls().is_some_and(|aim| self.scroll_by_key(aim, !key.repeats)))
+        Ok(match key.name {
+            "tab" => self.tab(key),
+            "escape" => Taken::by(self.clear_focus()),
+            _ => Taken::by(key.scrolls().is_some_and(|aim| self.scroll_by_key(aim, !key.repeats))),
+        })
     }
 
     fn field_key(&mut self, key: &Press) -> bool {
@@ -778,15 +807,8 @@ impl View {
     }
 
     fn scroll_by_key(&mut self, aim: Aim, animated: bool) -> bool {
-        let Some(d) = &self.drawing else { return false };
-        let (drawing, _, layout) = &**d;
-        let scroll = drawing.entries().iter().find(|e| {
-            matches!(&drawing.look(e).content, Content::Scroll(s) if s.flags & SCROLL_ACROSS == 0)
-                && !drawing.leaving(e)
-                && layout.overflows(e.item)
-        });
-        let Some(scroll) = scroll else { return false };
-        self.requests.push((Place::Scroll(scroll.id), aim, animated));
+        let Some(scroll) = self.scroll_for_keys() else { return false };
+        self.requests.push((Place::Scroll(scroll), aim, animated));
         true
     }
 
@@ -1038,6 +1060,7 @@ impl View {
                 self.machine.host().forget_text(layout);
             }
         }
+        self.settle_focus();
         self.recheck();
     }
 
@@ -1554,6 +1577,7 @@ impl View {
             drawing,
             requests,
             passed,
+            focus,
             ..
         } = self;
         let handlers = &logic.handlers;
@@ -1719,6 +1743,12 @@ impl View {
                         }
                     } else if function == handlers.pass {
                         *passed = true;
+                    } else if function == handlers.focus {
+                        if let Some(name) = values.first().map(Value::text) {
+                            focus.wanted = Some(Wanted::Item(name.into(), values[1..].to_vec()));
+                        }
+                    } else if function == handlers.return_focus {
+                        focus.wanted = Some(Wanted::Back);
                     } else if drawing.is_some() && logic.scroll.contains(&function) {
                         requests.extend(scroll_request(function == logic.scroll[0], &values));
                     } else {

@@ -7,7 +7,7 @@ use crate::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
 use crate::layout::{Layout, whole};
 use crate::look::{Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
 use crate::path::{self, Shape};
-use crate::{Document, NodeKind, Prop, PropKey, PropValue, Record, Value};
+use crate::{Document, Node, NodeKind, Prop, PropKey, PropValue, Record, Value};
 
 pub const CHANGE_ADDED: u32 = 1;
 pub const CHANGE_FRAME: u32 = 2;
@@ -20,6 +20,7 @@ pub const IS_DISABLED: u32 = 2;
 pub const IS_HOVERED: u32 = 4;
 pub const IS_PRESSED: u32 = 8;
 pub const PRESS_OPACITY: f64 = 0.6;
+pub const IS_FOCUSED: u32 = 16;
 pub const TAKES_FOCUS: u32 = 32;
 
 pub const RUN_UNDERLINE: u32 = 1;
@@ -390,6 +391,8 @@ struct Context {
     font: FontSpec,
     foreground: Option<Value>,
     disabled: bool,
+    quiet: bool,
+    tapped: bool,
     state: u32,
 }
 
@@ -457,6 +460,7 @@ pub struct Drawing {
     gone: Vec<bool>,
     lit: Option<(u32, u64)>,
     pressed: Option<(u32, u64)>,
+    focused: Option<(u32, u64)>,
     leaving: Vec<Leaving>,
     parted: Vec<u32>,
     released: Vec<u32>,
@@ -1126,9 +1130,6 @@ impl Describer<'_> {
             flags |= IS_DISABLED;
         }
         flags |= self.state;
-        if p.truthy(PropKey::TakesFocus) || look == Kind::Field {
-            flags |= TAKES_FOCUS;
-        }
         Some(Look {
             kind: look,
             flags,
@@ -1137,6 +1138,27 @@ impl Describer<'_> {
             content,
             swipe: self.swipe().map(Box::new),
         })
+    }
+}
+
+fn takes_focus(node: &Node, props: &Props, look: &Look, in_row: bool) -> bool {
+    let acts = |key| matches!(node.prop(key), Some(PropValue::Action(_)));
+    let tapped = acts(PropKey::OnTap) || acts(PropKey::OnLongPress);
+    let is_the_row_s = in_row
+        && (node.kind == NodeKind::Toggle
+            || matches!(props.text(PropKey::AccessibilityRole), Some("checkBox" | "radioButton")));
+    if is_the_row_s {
+        return false;
+    }
+    match &look.content {
+        Content::Field(_) => true,
+        Content::Control(c) if matches!(c.kind, ControlKind::Progress | ControlKind::Spinner) => tapped,
+        Content::Control(_) => {
+            tapped || acts(PropKey::OnChange) || matches!(node.prop(PropKey::Binding), Some(PropValue::Binding(_)))
+        }
+        Content::Text(t) => tapped || t.runs.iter().any(|r| r.flags & RUN_LINK != 0),
+        Content::Content { .. } => tapped || props.truthy(PropKey::TakesFocus),
+        _ => tapped || node.kind == NodeKind::Button,
     }
 }
 
@@ -1277,6 +1299,25 @@ impl Drawing {
                 }
             }
             Err(at) => self.changes.insert(at, (position, what)),
+        }
+    }
+
+    pub fn focus(&mut self, to: Option<(u32, u64)>) {
+        let old = mem::replace(&mut self.focused, to);
+        if old == to {
+            return;
+        }
+        for (spot, on) in [(old, false), (to, true)] {
+            let Some((item, id)) = spot else { continue };
+            let Some(slot) = self.slots.get_mut(item as usize).filter(|s| s.id == id) else { continue };
+            let Some(look) = &mut slot.look else { continue };
+            if (look.flags & IS_FOCUSED != 0) == on {
+                continue;
+            }
+            Rc::make_mut(look).flags ^= IS_FOCUSED;
+            if let Some(position) = self.position(item, id) {
+                self.flag(position, CHANGE_CONTENT);
+            }
         }
     }
 
@@ -1456,7 +1497,10 @@ impl Drawing {
                 let kind = node.kind;
                 let state = self.state_of(i, items.id(i));
                 let tap = kind == NodeKind::Button || node.prop(PropKey::OnTap).is_some();
-                inherits &= !tap && props.get(PropKey::Foreground).is_none() && !props.truthy(PropKey::Disabled);
+                let quiet = props.text(PropKey::AccessibilityRole) == Some("none");
+                inherits &=
+                    !tap && !quiet && props.get(PropKey::Foreground).is_none() && !props.truthy(PropKey::Disabled);
+                let in_row = inherited.0.tapped;
                 let context = if inherits {
                     inherited
                 } else {
@@ -1464,6 +1508,8 @@ impl Drawing {
                         font: font.merged(&inherited.0.font),
                         foreground: props.get(PropKey::Foreground).cloned().or_else(|| inherited.0.foreground.clone()),
                         disabled: inherited.0.disabled || props.truthy(PropKey::Disabled),
+                        quiet: quiet || inherited.0.quiet,
+                        tapped: tap || in_row,
                         state: if tap { state } else { inherited.0.state },
                     };
                     let kept = &self.slots[i as usize].context;
@@ -1476,8 +1522,16 @@ impl Drawing {
                     }
                 };
                 let hidden = props.truthy(PropKey::Hidden);
-                let look = Describer { props: &props, theme, scale: self.scale, context: &context.0, state }
+                let mut look = Describer { props: &props, theme, scale: self.scale, context: &context.0, state }
                     .look(kind, parent == NO_ITEM);
+                if let Some(look) = &mut look {
+                    if !context.0.disabled && !context.0.quiet && takes_focus(node, &props, look, in_row) {
+                        look.flags |= TAKES_FOCUS;
+                    }
+                    if self.focused == Some((i, items.id(i))) {
+                        look.flags |= IS_FOCUSED;
+                    }
+                }
                 (context, look, hidden, animated)
             };
             let stamp = self.stamp;

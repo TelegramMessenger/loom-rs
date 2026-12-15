@@ -22,6 +22,20 @@ const NAMES: [&str; 15] = [
     "menu",
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taken {
+    Unused,
+    Used,
+    LeavesForward,
+    LeavesBack,
+}
+
+impl Taken {
+    pub(crate) fn by(used: bool) -> Taken {
+        if used { Taken::Used } else { Taken::Unused }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Key<'a> {
     pub name: &'a str,
@@ -46,8 +60,8 @@ impl Key<'_> {
         self.name.len() == 1 && self.modifiers & (CONTROL | COMMAND) == 0
     }
 
-    pub(crate) fn is_for_page(&self) -> bool {
-        !self.types() && !matches!(self.name, "tab" | "menu")
+    pub(crate) fn is_for_page(&self, takes_tab: bool) -> bool {
+        !self.types() && self.name != "menu" && (takes_tab || self.name != "tab")
     }
 
     pub(crate) fn is_for_field(&self) -> bool {

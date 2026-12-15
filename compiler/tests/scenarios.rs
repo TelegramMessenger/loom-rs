@@ -44,12 +44,12 @@ const RUN: [&str; 19] = [
 const TIMED: [&str; 6] = ["counter", "debounce", "feed", "frames", "list", "typing"];
 const START: f64 = 1_750_000_000.0;
 const DIFFERENCES: [(&str, &str); 1] = [("emit", "emit deep [9]")];
-const ENGINE_S_OWN: &str = "call ui.pass []";
+const ENGINE_S_OWN: [&str; 3] = ["call ui.pass ", "call ui.focus ", "call ui.returnFocus "];
 const COMPARED: [&str; 9] =
     ["-- ", "state ", "call ", "emit ", "animation ", "subscribe ", "unsubscribe ", "await ", "cancel "];
 
 fn compared(line: &str) -> bool {
-    line != ENGINE_S_OWN && COMPARED.iter().any(|p| line.starts_with(p))
+    !ENGINE_S_OWN.iter().any(|p| line.starts_with(p)) && COMPARED.iter().any(|p| line.starts_with(p))
         || line.starts_with(|c: char| c == ' ' || c.is_ascii_digit())
 }
 
@@ -498,7 +498,7 @@ impl Run {
                     let (name, number) = found.unwrap_or_else(|| panic!("cancel of an unknown call {call}"));
                     format!("cancel {name} #{number}")
                 }
-                Event::Failed { .. } | Event::Scroll { .. } => continue,
+                Event::Failed { .. } | Event::Scroll { .. } | Event::Focus { .. } => continue,
             };
             calls.log.push(line);
         }

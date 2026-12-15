@@ -1,0 +1,196 @@
+use std::fs;
+use std::mem;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use loom_compiler::dump::value;
+use loom_compiler::libraries::{Libraries, Library};
+use loom_compiler::{Options, compile};
+use loom_page::drawing::{Content, IS_FOCUSED, Look, Text};
+use loom_page::host::{Format, Host};
+use loom_page::keys::{Key, Taken};
+use loom_page::layout::TextSize;
+use loom_page::look::Theme;
+use loom_page::pointer::{ALT, COMMAND, CONTROL, SHIFT};
+use loom_page::view::{Event, Logic, View, WHOLE};
+use loom_page::{Document, Value};
+
+struct Rows;
+
+impl Host for Rows {
+    fn subscribe(&mut self, _: u64, _: u32, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn unsubscribe(&mut self, _: u64) {}
+
+    fn call(&mut self, _: u32, _: &[Value]) -> Value {
+        Value::Null
+    }
+
+    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
+        None
+    }
+
+    fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn locale(&mut self) {}
+
+    fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
+        (first..first + count).map(|r| Value::Int(r as i64)).collect()
+    }
+
+    fn measure_text(&mut self, text: &Text, _: f64) -> TextSize {
+        let length: usize = text.runs.iter().map(|r| r.text.chars().count()).sum();
+        TextSize { width: length as f64 * 8.0, height: 19.2, baseline: 16.0, last_baseline: 16.0, lines: 1 }
+    }
+
+    fn measure(&mut self, look: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
+        matches!(look.content, Content::Field(_)).then_some((100.0, 22.0))
+    }
+}
+
+pub fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+pub struct Page {
+    pub view: View,
+    pub now: f64,
+    pub keyboard: u64,
+    pub moved: Vec<(String, Vec<Value>)>,
+    log: Vec<String>,
+}
+
+impl Page {
+    pub fn open(source: &str, size: (f64, f64)) -> Page {
+        Page::open_with(source, size, |_| {})
+    }
+
+    pub fn open_with(source: &str, size: (f64, f64), before: impl Fn(&mut View)) -> Page {
+        let mut libraries = Libraries::standard();
+        let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();
+        libraries.declare(Library::from_json(&ui).unwrap());
+        let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+        let document: Document = compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document;
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Rows));
+        before(&mut view);
+        view.set_theme(Theme::default());
+        view.resize(size.0, size.1, 1.0);
+        let mut page = Page { view, now: 10.0, keyboard: 0, moved: Vec::new(), log: Vec::new() };
+        page.update();
+        page
+    }
+
+    pub fn update(&mut self) {
+        for _ in 0..8 {
+            self.events();
+            self.view.update(self.now);
+            self.events();
+            if !self.view.needs_update() {
+                return;
+            }
+        }
+        panic!("the page never rests");
+    }
+
+    fn events(&mut self) {
+        while let Some(event) = self.view.next_event() {
+            match event {
+                Event::Call { function, args } => {
+                    let name = self.view.document().functions[function as usize].clone();
+                    self.log.push(format!("call {name} {}", value(&Value::list(args))));
+                }
+                Event::Scroll { id, to, .. } => {
+                    let drawing = self.view.drawing().unwrap();
+                    let name = drawing.entries().iter().find(|e| e.id == id).map(|e| drawing.look(e).name.clone());
+                    self.log.push(format!("scroll #{} {to}", name.unwrap()));
+                    self.view.scrolled(id, to, to);
+                }
+                Event::Focus { id, args } => {
+                    self.keyboard = self.takes_keyboard(id);
+                    let name = self.view.drawing().unwrap().entries().iter().find(|e| e.id == id).map(|e| e.item);
+                    let name = name.map(|i| self.view.drawing().unwrap().look_of(i).unwrap().name.to_string());
+                    self.moved.push((name.unwrap_or_default(), args));
+                }
+                event => self.log.push(format!("{event:?}")),
+            }
+        }
+    }
+
+    pub fn press_with(&mut self, name: &str, field: u64, down: bool, repeats: bool) -> bool {
+        self.send(name, field, down, repeats) == Taken::Used
+    }
+
+    pub fn send(&mut self, name: &str, field: u64, down: bool, repeats: bool) -> Taken {
+        let mut parts: Vec<&str> = name.split('+').collect();
+        let name = parts.pop().unwrap();
+        let modifiers = parts.iter().fold(0, |m, p| {
+            m | match *p {
+                "shift" => SHIFT,
+                "ctrl" => CONTROL,
+                "cmd" => COMMAND,
+                "option" => ALT,
+                _ => panic!("no modifier {p}"),
+            }
+        });
+        self.view.key(&Key { name, modifiers, field, down, repeats }).unwrap()
+    }
+
+    pub fn press(&mut self, name: &str) -> bool {
+        let used = self.press_with(name, 0, true, false);
+        self.update();
+        used
+    }
+
+    pub fn release(&mut self, name: &str) -> bool {
+        let used = self.press_with(name, 0, false, false);
+        self.update();
+        used
+    }
+
+    pub fn id(&self, name: &str) -> u64 {
+        let drawing = self.view.drawing().unwrap();
+        drawing.entries().iter().find(|e| &*drawing.look(e).name == name).unwrap_or_else(|| panic!("no {name}")).id
+    }
+
+    pub fn get(&self, name: &str) -> String {
+        value(&self.view.slots()[self.view.slot(name).unwrap()])
+    }
+
+    pub fn took(&mut self) -> Vec<String> {
+        mem::take(&mut self.log)
+    }
+
+    fn takes_keyboard(&self, id: u64) -> u64 {
+        let drawing = self.view.drawing().unwrap();
+        let app_s = drawing
+            .entries()
+            .iter()
+            .find(|e| e.id == id)
+            .is_some_and(|e| matches!(drawing.look(e).content, Content::Field(_) | Content::Content { .. }));
+        if app_s { id } else { 0 }
+    }
+
+    pub fn key(&mut self, name: &str) -> Taken {
+        let taken = self.send(name, self.keyboard, true, false);
+        self.update();
+        taken
+    }
+
+    pub fn focus(&self) -> String {
+        let Some(spot) = self.view.focused() else { return String::new() };
+        let drawing = self.view.drawing().unwrap();
+        let look = drawing.look_of(spot.item).unwrap();
+        assert_ne!(look.flags & IS_FOCUSED, 0);
+        let focused = drawing.entries().iter().filter(|e| drawing.look(e).flags & IS_FOCUSED != 0).count();
+        assert_eq!(focused, 1);
+        match spot.part {
+            WHOLE => look.name.to_string(),
+            part => format!("{}:{part}", look.name),
+        }
+    }
+}

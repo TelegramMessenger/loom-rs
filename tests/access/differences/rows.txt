@@ -1,0 +1,17 @@
+3. key space
++ state log += "long"
+8. key tab
+- focus #gone
++ focus #bare
+9. key space
+- state log += "gone"
++ state log += "bare"
+10. key tab
+- focus #bare
++ focus #hold
+11. key tab
+- focus #hold
++ focus nothing
++ leaves forward
+13. click gone
+- state log += "gone"

@@ -18,6 +18,7 @@ use ffi::*;
 use loom_page::curve::Shape;
 use loom_page::keys::Key;
 use loom_page::look::{Font, NamedFont, Theme};
+use loom_page::view::To;
 use page::Page;
 use view::{Guard, Handle, Shell};
 
@@ -612,8 +613,43 @@ pub unsafe extern "C" fn loom_view_key(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_focus(view: *mut LoomView, _now: f64, _focus: LoomFocus, _item: LoomId) -> LoomStatus {
-    caught(view, LOOM_PAGE_FAILED, || fail(NOT_YET))
+pub unsafe extern "C" fn loom_view_focus(
+    view: *mut LoomView,
+    now: f64,
+    focus: LoomFocus,
+    item: LoomId,
+    part: u32,
+    focused: *mut LoomId,
+) -> LoomStatus {
+    caught(view, LOOM_PAGE_FAILED, || {
+        let to = match focus {
+            LOOM_FOCUS_NONE => To::Nothing,
+            LOOM_FOCUS_ITEM => To::Item(item, part),
+            LOOM_FOCUS_FIRST => To::First,
+            LOOM_FOCUS_LAST => To::Last,
+            _ => return fail("no such focus"),
+        };
+        if !now.is_finite() {
+            return fail("now isn't a finite number");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        handle.advance(now);
+        let took = handle.focus(to);
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        if !focused.is_null() {
+            unsafe { focused.write_unaligned(took) };
+        }
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]

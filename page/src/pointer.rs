@@ -39,6 +39,7 @@ pub const USED: u32 = 1;
 pub const KEEPS: u32 = 2;
 pub const KEEPS_ACROSS: u32 = 4;
 pub const KEEPS_DOWN: u32 = 8;
+pub const FOCUSES: u32 = 16;
 
 pub const CURSOR_ARROW: u32 = 0;
 pub const CURSOR_HAND: u32 = 1;
@@ -469,6 +470,28 @@ impl Pointing {
         self.finder.place(scene, e as u32)
     }
 
+    pub fn under(&self) -> Option<Hit> {
+        self.hits.first().copied()
+    }
+
+    pub fn pressed_link(&self) -> Option<(Target, u32)> {
+        self.press.as_ref().and_then(|p| p.link)
+    }
+
+    fn focuses(&self, scene: &Scene) -> bool {
+        let says = |h: &Hit| {
+            let takes = scene.items.value_of(scene.document, h.item, PropKey::TakesFocus);
+            takes.filter(|v| !v.is_null()).map(|v| v.is_truthy())
+        };
+        let top = self.first(|h| says(h) == Some(false) || control(scene, h.item, false));
+        let app_s = |h: &Hit| match kind(scene, h.item) {
+            Some(Kind::Field) => true,
+            Some(Kind::Content) => says(h) == Some(true),
+            _ => false,
+        };
+        !self.hits.is_empty() && !self.hits.first().is_some_and(app_s) && top.is_none_or(|h| says(&h) != Some(false))
+    }
+
     pub fn take_link(&mut self) -> Option<Rc<str>> {
         self.unhandled.take()
     }
@@ -576,6 +599,9 @@ impl Pointing {
                     self.menu(scene, p, runs, &mut result);
                 } else if p.button == LEFT {
                     self.down(scene, p, runs, &mut result);
+                }
+                if self.focuses(scene) {
+                    result.flags |= FOCUSES;
                 }
                 if p.kind != MOUSE {
                     result.scroll = self.scroll_under(scene, None);

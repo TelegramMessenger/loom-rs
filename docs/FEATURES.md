@@ -200,7 +200,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `time` | `tick`, `now`, `frame`, `sleep`, `cancelAwaits`, `tzOffset`, `dateParts` | Stage 2 | |
 | `motion` | `reduced` | Stage 2 | |
 | `scroll` | `to`, `toOffset` | Stage 2 | |
-| `ui` | `pass` | Stage 2 | The app can add its own functions to `ui`, but not replace this one. |
+| `ui` | `pass`, `focus`, `returnFocus` | Stage 2 | The app can add its own functions to `ui`, but not replace these. |
 | `events` | `send` | Later | Messages between pages. |
 | `journal` | `print` | Later | |
 | `g3d` | `pick`, `position`, `play`, `stop`, `setSpeed`, `setTime`, `clips`, `setCamera` | Later | |

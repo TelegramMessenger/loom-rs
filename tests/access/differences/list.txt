@@ -1,0 +1,28 @@
+8. key tab
+- focus #row-5
+- scroll #list 48
++ focus #row-5
+9. key tab
+- focus #row-6
+- scroll #list 88
++ focus #row-6
+10. key tab
+- focus #row-7
+- scroll #list 128
++ focus #row-7
+11. key tab
+- focus #row-8
+- scroll #list 168
++ focus #row-8
+12. key tab
+- focus #row-9
+- scroll #list 208
++ focus #row-9
+16. key shift+tab
+- focus #row-15
+- scroll #list 448
++ focus #row-12
+17. key tab
+- focus #row-16
+- scroll #list 488
++ focus #bottom

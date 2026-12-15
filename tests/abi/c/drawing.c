@@ -456,6 +456,31 @@ int loom_abi_pointer(void) {
     key.name = text("up");
     key.time = NAN;
     CHECK(loom_view_key(view, &key, &used) == LOOM_BAD_CALL);
+
+    key.time = 1750000000.0;
+    key.modifiers = 0;
+    LoomId first = 0, last = 0, focused = 0;
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    woken = 0;
+    CHECK(loom_view_focus(view, 1750000000.0, LOOM_FOCUS_LAST, 0, 0, &last) == LOOM_OK && last != 0 && woken == 1);
+    CHECK(loom_view_focus(view, 1750000000.0, LOOM_FOCUS_FIRST, 0, 0, &first) == LOOM_OK && first != last);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    CHECK(update->focused == first && update->focused_part == LOOM_NO_INDEX);
+    for (size_t i = 0; i < update->item_count; ++i) {
+        CHECK(((update->items[i].flags & LOOM_IS_FOCUSED) != 0) == (update->items[i].id == first));
+    }
+    key.name = text("tab");
+    key.modifiers = LOOM_SHIFT;
+    CHECK(loom_view_key(view, &key, &used) == LOOM_OK && used == LOOM_KEY_LEAVES_BACK);
+    CHECK(loom_view_focus(view, 1750000000.0, LOOM_FOCUS_ITEM, last, LOOM_NO_INDEX, &focused) == LOOM_OK);
+    CHECK(focused == last);
+    key.modifiers = 0;
+    CHECK(loom_view_key(view, &key, &used) == LOOM_OK && used == LOOM_KEY_LEAVES_FORWARD);
+    CHECK(loom_view_focus(view, 1750000000.0, LOOM_FOCUS_ITEM, 1234567, 0, &focused) == LOOM_OK && focused == 0);
+    CHECK(loom_view_focus(view, 1750000000.0, LOOM_FOCUS_NONE, 0, 0, NULL) == LOOM_OK);
+    CHECK(loom_view_focus(view, 1750000000.0, 99, 0, 0, &focused) == LOOM_BAD_CALL);
+    CHECK(loom_view_focus(view, NAN, LOOM_FOCUS_NONE, 0, 0, &focused) == LOOM_BAD_CALL);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK && update->focused == 0);
     loom_view_free(view);
     return 0;
 }
