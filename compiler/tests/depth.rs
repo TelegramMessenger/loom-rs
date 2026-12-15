@@ -6,6 +6,7 @@ use std::thread;
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::host::NoHost;
+use loom_page::keys::Key;
 use loom_page::look::Theme;
 use loom_page::pointer::{DOWN, LEFT, MOUSE, Pointer, UP};
 use loom_page::view::{Logic, View};
@@ -48,7 +49,7 @@ struct Alone(Document);
 
 unsafe impl Send for Alone {}
 
-fn deep_page(components: usize, nesting: usize) -> String {
+fn deep_page(components: usize, nesting: usize, (open, close): (&str, &str)) -> String {
     let mut page = String::from("title \"Deep\"\nstate taps = 0\nstate label = \"leaf\"\n");
     for c in 0..components {
         let inner = if c + 1 == components {
@@ -56,15 +57,22 @@ fn deep_page(components: usize, nesting: usize) -> String {
         } else {
             format!("Level{}()", c + 1)
         };
-        page +=
-            &format!("component Level{c}() {{\n{}{inner}{}\n}}\n", "VStack { ".repeat(nesting), " }".repeat(nesting));
+        page += &format!("component Level{c}() {{\n{}{inner}{}\n}}\n", open.repeat(nesting), close.repeat(nesting));
     }
     page + "Level0()\n"
 }
 
 #[test]
 fn the_deepest_views_lay_out_draw_and_take_the_pointer_without_recursing() {
-    let source = deep_page(32, 100);
+    play_deep(deep_page(32, 100, ("VStack { ", " }")), 3_000);
+}
+
+#[test]
+fn the_deepest_lists_take_the_keyboard_without_recursing() {
+    play_deep(deep_page(16, 40, ("List { if taps >= 0 { ", " } }")), 600);
+}
+
+fn play_deep(source: String, least: usize) {
     let compiled = thread::Builder::new()
         .stack_size(1 << 30)
         .spawn(move || {
@@ -104,6 +112,12 @@ fn the_deepest_views_lay_out_draw_and_take_the_pointer_without_recursing() {
             if view.item_at(x, y, f64::INFINITY) != leaf {
                 return Err("the leaf isn't at its own center".to_string());
             }
+            for name in ["tab", "down", "up", "home", "end", "pageDown"] {
+                view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false })?;
+                if view.focused().map(|s| s.id) != Some(leaf) {
+                    return Err(format!("{name} left the leaf"));
+                }
+            }
             for action in [DOWN, UP] {
                 view.pointer(&Pointer {
                     action,
@@ -126,6 +140,6 @@ fn the_deepest_views_lay_out_draw_and_take_the_pointer_without_recursing() {
         .join()
         .unwrap_or_else(|_| Err("the stack overflowed".to_string()));
     let (depth, taps) = outcome.unwrap();
-    assert!(depth > 3_000, "only {depth} deep");
+    assert!(depth > least, "only {depth} deep");
     assert_eq!(taps, Some(1));
 }

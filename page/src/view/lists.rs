@@ -127,29 +127,34 @@ impl View {
     }
 
     fn parts(&self, list: u32, item: u32, out: &mut Vec<Part>) {
-        let mut next = 0;
-        let rows = self.items.lazy(item);
-        for &child in self.items.children(item) {
+        let mut within = vec![(item, 0, 0)];
+        while let Some((at, k, next)) = within.last_mut() {
+            let rows = self.items.lazy(*at);
+            let Some(&child) = self.items.children(*at).get(*k) else {
+                if let Some(rows) = rows
+                    && *next < rows.len
+                {
+                    out.push(Part::Unbuilt(*at, *next, rows.len));
+                }
+                within.pop();
+                continue;
+            };
+            *k += 1;
             if rows.is_some() {
                 let index = self.items.row_index(child);
-                if index > next {
-                    out.push(Part::Unbuilt(item, next, index));
+                if index > *next {
+                    out.push(Part::Unbuilt(*at, *next, index));
                 }
-                next = index + 1;
+                *next = index + 1;
             }
             let is_drawn = self.drawing.as_ref().is_some_and(|d| d.0.look_of(child).is_some());
             if self.items.is_row(child) || !is_drawn {
-                self.parts(list, child, out);
+                within.push((child, 0, 0));
             } else if let Some(e) = self.entry_of((child, self.items.id(child)))
                 && self.entry(e).is_some_and(|entry| entry.parent == list)
             {
                 out.push(Part::Kid(e));
             }
-        }
-        if let Some(rows) = rows
-            && next < rows.len
-        {
-            out.push(Part::Unbuilt(item, next, rows.len));
         }
     }
 
@@ -158,7 +163,7 @@ impl View {
         if let Some(row) = self.lists.rows.iter().find(|r| r.list == (entry.item, entry.id))
             && let Some(kid) = self.entry_of(row.kid)
             && self.entry(kid)?.parent == list
-            && (row.holds || self.first_stop(kid).is_some())
+            && (row.holds || self.any_stop(kid).is_some())
         {
             return Some(kid);
         }
@@ -166,7 +171,7 @@ impl View {
         let layout = &self.drawing.as_ref()?.2;
         let mut nearest = None;
         for kid in self.kids(list) {
-            let Some(stop) = self.first_stop(kid) else { continue };
+            let Some(stop) = self.any_stop(kid) else { continue };
             let selected = |item| {
                 let value = self.items.value_of(&self.document, item, PropKey::AccessibilitySelected);
                 value.is_some_and(|v| v.is_truthy())
@@ -183,6 +188,16 @@ impl View {
             }
         }
         nearest.map(|n| n.0)
+    }
+
+    fn any_stop(&self, kid: u32) -> Option<Spot> {
+        let end = self.entry(kid)?.end;
+        let mut out = None;
+        self.walk_rows((kid, end), false, |_, spot| {
+            out = Some(spot);
+            false
+        });
+        out
     }
 
     fn first_stop(&self, kid: u32) -> Option<Spot> {

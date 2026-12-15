@@ -118,16 +118,24 @@ impl View {
         look.flags & TAKES_FOCUS != 0 && matches!(&look.content, Content::Text(t) if links(t).any(|l| l == part))
     }
 
-    pub(super) fn walk(&self, range: (u32, u32), mut found: impl FnMut(Place, Spot) -> bool) {
-        self.walk_into(range, &mut found);
+    pub(super) fn walk(&self, range: (u32, u32), found: impl FnMut(Place, Spot) -> bool) {
+        self.walk_rows(range, true, found);
     }
 
-    fn walk_into(&self, range: (u32, u32), found: &mut dyn FnMut(Place, Spot) -> bool) -> bool {
-        let Some(d) = &self.drawing else { return true };
+    pub(super) fn walk_rows(&self, range: (u32, u32), only_current: bool, mut found: impl FnMut(Place, Spot) -> bool) {
+        let Some(d) = &self.drawing else { return };
         let (drawing, _, layout) = &**d;
         let entries = drawing.entries();
+        let end = range.1.min(entries.len() as u32);
         let mut e = range.0;
-        while e < range.1.min(entries.len() as u32) {
+        let mut lists: Vec<(u32, u32)> = Vec::new();
+        loop {
+            while let Some((_, after)) = lists.pop_if(|l| e >= l.0) {
+                e = after;
+            }
+            if e >= end {
+                return;
+            }
             let entry = &entries[e as usize];
             if drawing.leaving(entry) || off_page(drawing, layout, e) {
                 e = entry.end;
@@ -137,28 +145,25 @@ impl View {
             if look.flags & TAKES_FOCUS != 0 {
                 let spot = |part| Spot { item: entry.item, id: entry.id, part };
                 if self.is_own_stop(entry) && !found((e, order(WHOLE)), spot(WHOLE)) {
-                    return false;
+                    return;
                 }
                 if let Content::Text(text) = &look.content {
                     for part in links(text) {
                         if !found((e, order(part)), spot(part)) {
-                            return false;
+                            return;
                         }
                     }
                 }
             }
-            if self.is_list(entry) {
-                if let Some(kid) = self.current_row(e)
-                    && !self.walk_into((kid, entries[kid as usize].end), found)
-                {
-                    return false;
-                }
-                e = entry.end;
-                continue;
-            }
-            e += 1;
+            e = if !only_current || !self.is_list(entry) {
+                e + 1
+            } else if let Some(kid) = self.current_row(e) {
+                lists.push((entries[kid as usize].end, entry.end));
+                kid
+            } else {
+                entry.end
+            };
         }
-        true
     }
 
     pub fn stops(&self) -> Vec<Spot> {
