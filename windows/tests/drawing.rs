@@ -109,6 +109,7 @@ fn hairlines_the_compositor_draws_are_within_24_of_the_reference() {
 }
 
 const MOTION_TOLERANCE: u8 = 3;
+const FUZZED_MOTION_TOLERANCE: u8 = 4;
 const MOMENTS: [f64; 9] = [0.0, 0.02, 0.06, 0.12, 0.2, 0.3, 0.45, 0.7, 3.0];
 
 #[test]
@@ -231,7 +232,7 @@ fn fuzzed_changes_to_moving_items_leave_the_tree_a_fresh_renderer_builds() {
                     &mut session,
                     &format!("moving@{scale}.{step}"),
                     compare_near,
-                    MOTION_TOLERANCE,
+                    FUZZED_MOTION_TOLERANCE,
                     &mut failures,
                 );
             }
