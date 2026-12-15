@@ -59,6 +59,24 @@ fn a_field_without_an_id_takes_the_one_around_it() {
 }
 
 #[test]
+fn signs_and_function_keys_have_names() {
+    let mut page = Page::open(FIELDS, (400.0, 600.0));
+    for key in ["f1", "f12", "insert", "ctrl++", "ctrl+?", "cmd+\u{e9}"] {
+        assert!(page.press(key), "{key}");
+    }
+    assert!(page.release("+") && !page.release("+"));
+    assert!(!page.press(".") && !page.press("shift+?"), "typed, so the app's");
+    let code = page.id("code");
+    assert!(page.press_with("ctrl+-", code, true, false) && !page.press_with("f1", code, true, false));
+    let log = "\"key f1\" \"key f12\" \"key insert\" \"key +\" \"key ?\" \"key \\u{e9}\" \"up +\"";
+    assert_eq!(page.get("log"), format!("[{log} [\"-\" \"code\" false [\"ctrl\"]]]"));
+    for name in ["", "f0", "f13", "ab", "A", "\u{416}", "\n", " "] {
+        let key = Key { name, modifiers: 0, field: 0, down: true, repeats: false };
+        assert!(page.view.key(&key).is_err(), "{name:?}");
+    }
+}
+
+#[test]
 fn a_key_let_go_is_told_once_to_the_page_that_heard_it_pressed() {
     let mut page = Page::open(FIELDS, (400.0, 600.0));
     assert!(!page.release("down"));
@@ -78,7 +96,7 @@ fn a_key_let_go_is_told_once_to_the_page_that_heard_it_pressed() {
 #[test]
 fn a_key_with_no_name_of_loom_s_is_refused() {
     let mut page = Page::open(FIELDS, (400.0, 600.0));
-    for name in ["", "backspace", "A", "é", "Return", "f1", "ab", "["] {
+    for name in ["", "backspace", "A", "É", "Return", "F1", "ab", "\t"] {
         assert!(page.view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false }).is_err(), "{name}");
     }
     assert_eq!(page.get("log"), "[]");

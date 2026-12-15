@@ -4,7 +4,7 @@ use crate::layout::Aim;
 use crate::pointer::{ALT, COMMAND, CONTROL, SHIFT};
 use crate::value::Value;
 
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 28] = [
     "return",
     "space",
     "tab",
@@ -20,6 +20,19 @@ const NAMES: [&str; 15] = [
     "delete",
     "forwardDelete",
     "menu",
+    "insert",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
+    "f12",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,19 +58,23 @@ pub struct Key<'a> {
     pub repeats: bool,
 }
 
-pub(crate) fn bit(name: &str) -> Option<u64> {
-    let at = match (NAMES.iter().position(|n| *n == name), name.as_bytes()) {
-        (Some(at), _) => at,
-        (None, &[c @ b'a'..=b'z']) => NAMES.len() + usize::from(c - b'a'),
-        (None, &[c @ b'0'..=b'9']) => NAMES.len() + 26 + usize::from(c - b'0'),
-        _ => return None,
-    };
-    Some(1 << at)
+pub(crate) fn code(name: &str) -> Option<u32> {
+    if let Some(at) = NAMES.iter().position(|n| *n == name) {
+        return Some(u32::from(char::MAX) + 1 + at as u32);
+    }
+    let mut chars = name.chars();
+    let c = chars.next().filter(|_| chars.next().is_none())?;
+    let is_key = !c.is_control() && !c.is_whitespace() && !c.is_uppercase();
+    is_key.then_some(u32::from(c))
 }
 
 impl Key<'_> {
+    fn is_character(&self) -> bool {
+        self.name.chars().nth(1).is_none()
+    }
+
     fn types(&self) -> bool {
-        self.name.len() == 1 && self.modifiers & (CONTROL | COMMAND) == 0
+        self.is_character() && self.modifiers & (CONTROL | COMMAND) == 0
     }
 
     pub(crate) fn is_for_page(&self, takes_tab: bool) -> bool {
@@ -65,10 +82,10 @@ impl Key<'_> {
     }
 
     pub(crate) fn is_for_field(&self) -> bool {
-        match self.name.len() {
-            1 => !self.types(),
-            _ => matches!(self.name, "up" | "down" | "tab" | "escape" | "pageUp" | "pageDown"),
+        if self.is_character() {
+            return !self.types();
         }
+        matches!(self.name, "up" | "down" | "tab" | "escape" | "pageUp" | "pageDown")
     }
 
     pub(crate) fn scrolls(&self) -> Option<Aim> {

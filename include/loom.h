@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 10
+#define LOOM_INTERFACE 11
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -836,7 +836,9 @@ enum {
     LOOM_POINTER_KEEPS = 2, // until it is up: the app should not scroll with it
     LOOM_POINTER_KEEPS_ACROSS = 4, // the same, if it moves sideways
     LOOM_POINTER_KEEPS_DOWN = 8, // or up and down
-    LOOM_POINTER_FOCUSES = 16 // this press should bring the keyboard to the page
+    // This press should bring the keyboard to the page. The press itself moves no focus: the app calls loom_view_focus
+    // if it does give the page the keyboard, and can leave it where it is.
+    LOOM_POINTER_FOCUSES = 16
 };
 
 typedef struct LoomPointerResult {
@@ -848,9 +850,11 @@ typedef struct LoomPointerResult {
 LoomStatus loom_view_pointer(LoomView* view, const LoomPointer* pointer, LoomPointerResult* result);
 
 typedef struct LoomKey {
-    // "return", "space", "tab", "escape", "left", "right", "up", "down", "pageUp", "pageDown", "home", "end", "delete"
-    // for Backspace, "forwardDelete" for Delete, "menu" for the menu key and Shift-F10, or a letter or digit in lower
-    // case. No other key is sent, and none that types a character with AltGr.
+    // "return", "space", "tab", "escape", "left", "right", "up", "down", "pageUp", "pageDown", "home", "end", "insert",
+    // "delete" for Backspace, "forwardDelete" for Delete, "menu" for the menu key and Shift-F10, "f1" to "f12", a letter
+    // or digit in lower case, or for any other key the character it types, such as "+" or "?". When the layout's letters
+    // aren't Latin, a letter is the one the key has in a Latin layout, so that shortcuts work in every language. A key
+    // let go has the name it was pressed with. No other key is sent, and none that types a character with AltGr.
     LoomString name;
     LoomModifiers modifiers;
     LoomId field; // or control of the app's own on the page, that has the keyboard; 0 for the page itself
@@ -867,6 +871,7 @@ enum {
     LOOM_KEY_LEAVES_BACK
 };
 
+// The app takes its own shortcuts first, such as Ctrl-Tab. Tab moves the focus only alone or with Shift.
 LoomStatus loom_view_key(LoomView* view, const LoomKey* key, LoomKeyResult* result);
 
 typedef uint32_t LoomFocus;

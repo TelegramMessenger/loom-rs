@@ -135,7 +135,7 @@ pub struct View {
     pressing: bool,
     structural: f64,
     runs: Vec<Run>,
-    keys: u64,
+    keys: Vec<u32>,
     passed: bool,
     takes_tab: bool,
     focus: Focus,
@@ -432,7 +432,7 @@ impl View {
             pressing: false,
             structural: document.meta.get("structuralAnimation").and_then(Value::as_finite_double).unwrap_or(0.0),
             runs: Vec::new(),
-            keys: 0,
+            keys: Vec::new(),
             passed: false,
             takes_tab: document.meta.get("takesTab").is_some_and(Value::is_truthy),
             focus: Focus::default(),
@@ -760,10 +760,10 @@ impl View {
     }
 
     pub fn key(&mut self, key: &Press) -> Result<Taken, &'static str> {
-        let bit = keys::bit(key.name).ok_or("no key has that name")?;
+        let code = keys::code(key.name).ok_or("no key has that name")?;
+        let held = self.keys.iter().position(|&k| k == code);
         if !key.down {
-            let told = self.keys & bit != 0;
-            self.keys &= !bit;
+            let told = held.map(|at| self.keys.swap_remove(at)).is_some();
             return Ok(Taken::by(told && self.send_taking("keyUp", &[Value::string(key.name)])));
         }
         if key.field != 0 {
@@ -777,7 +777,9 @@ impl View {
             return Ok(Taken::Used);
         }
         if key.is_for_page(self.takes_tab) {
-            self.keys |= bit;
+            if held.is_none() {
+                self.keys.push(code);
+            }
             if self.send_taking("key", &[Value::string(key.name), key.held()]) {
                 return Ok(Taken::Used);
             }

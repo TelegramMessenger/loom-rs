@@ -136,10 +136,12 @@ impl Page {
     }
 
     pub fn send(&mut self, name: &str, field: u64, down: bool, repeats: bool) -> Taken {
-        let mut parts: Vec<&str> = name.split('+').collect();
-        let name = parts.pop().unwrap();
-        let modifiers = parts.iter().fold(0, |m, p| {
-            m | match *p {
+        let (held, name) = match name.strip_suffix('+') {
+            Some(held) => (held, "+"),
+            None => name.rsplit_once('+').unwrap_or(("", name)),
+        };
+        let modifiers = held.split('+').filter(|p| !p.is_empty()).fold(0, |m, p| {
+            m | match p {
                 "shift" => SHIFT,
                 "ctrl" => CONTROL,
                 "cmd" => COMMAND,
