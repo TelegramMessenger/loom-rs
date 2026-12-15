@@ -838,7 +838,7 @@ mod tests {
 
     #[test]
     fn every_export_catches_panics() {
-        let source = include_str!("lib.rs");
+        let source = include_str!("lib.rs").replace("\r\n", "\n");
         let mut exports = 0;
         for (at, _) in source.match_indices("extern \"C\" fn loom_") {
             let name = &source[at + 14..][..source[at + 14..].find('(').unwrap()];
