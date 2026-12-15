@@ -2371,3 +2371,44 @@ ScrollView {
     view.update(START + 2.0);
     assert_eq!(text_id(&view, "head 0"), head);
 }
+
+#[test]
+fn an_item_leaving_goes_with_a_parent_that_changes_kind() {
+    let (mut view, _) = long_view(
+        r#"title "Replaced"
+state path = "M0 0L10 0L10 10Z"
+state shown = true
+on hide() { withAnimation(1) { shown = false } }
+on plain() { path = "" }
+VStack(spacing: 0) {
+    Rect(path) {
+        if shown { Rect().frame(width: 10, height: 10).transition("opacity").id("child") }
+        Text("kept")
+    }.frame(width: 20, height: 20).id("parent")
+}
+"#,
+    );
+    let names = |view: &View| {
+        let drawing = view.drawing().unwrap();
+        drawing.entries().iter().map(|e| drawing.look(e).name.to_string()).filter(|n| !n.is_empty()).collect::<Vec<_>>()
+    };
+    view.update(START);
+    let parent = view
+        .drawing()
+        .unwrap()
+        .entries()
+        .iter()
+        .find(|e| &*view.drawing().unwrap().look(e).name == "parent")
+        .unwrap()
+        .id;
+    view.send("hide", &[]);
+    view.update(START + 0.1);
+    assert_eq!(names(&view), ["parent", "child"]);
+    view.send("plain", &[]);
+    view.update(START + 0.2);
+    assert!(view.drawing().unwrap().removed().contains(&parent));
+    assert_eq!(names(&view), ["parent"]);
+    assert_eq!(shown_texts(&view), ["kept"]);
+    view.update(START + 2.0);
+    assert_eq!(names(&view), ["parent"]);
+}

@@ -1897,7 +1897,8 @@ impl Drawing {
     }
 
     fn live(&self, (item, id): (u32, u64), stamp: u64) -> bool {
-        item == NO_ITEM || self.slots.get(item as usize).is_some_and(|s| s.id == id && s.seen == stamp && !s.leaving)
+        item == NO_ITEM
+            || self.slots.get(item as usize).is_some_and(|s| s.id == id && s.seen == stamp && !s.leaving && !s.replaced)
     }
 
     fn splice(&mut self, stamp: u64) {
