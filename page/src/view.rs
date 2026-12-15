@@ -5,10 +5,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
-use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
+use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting, SCROLL_ACROSS};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Plans, RowEdit, slot_bit};
+use crate::keys::{self, Key as Press};
 use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
 use crate::library::{self, Environment};
 use crate::limits::{
@@ -110,7 +111,7 @@ pub struct View {
     retheme: bool,
     size: Option<(f64, f64, f64)>,
     relayout: bool,
-    requests: Vec<(Rc<str>, Aim, bool)>,
+    requests: Vec<(Place, Aim, bool)>,
     moves: Vec<Move>,
     bounced: Vec<(u32, i64)>,
     windows: Vec<Window>,
@@ -126,6 +127,13 @@ pub struct View {
     pressing: bool,
     structural: f64,
     runs: Vec<Run>,
+    keys: u64,
+    passed: bool,
+}
+
+enum Place {
+    Named(Rc<str>),
+    Scroll(u64),
 }
 
 #[derive(Default)]
@@ -332,7 +340,7 @@ impl State<'_> {
     }
 }
 
-fn scroll_request(to: bool, args: &[Value]) -> Option<(Rc<str>, Aim, bool)> {
+fn scroll_request(to: bool, args: &[Value]) -> Option<(Place, Aim, bool)> {
     let id = args.first().and_then(Value::as_str)?;
     let mut animated = args.get(2);
     let aim = if to {
@@ -354,7 +362,7 @@ fn scroll_request(to: bool, args: &[Value]) -> Option<(Rc<str>, Aim, bool)> {
     } else {
         Aim::Offset(args.get(1).and_then(Value::as_finite_double)?)
     };
-    Some((id.into(), aim, animated.is_none_or(Value::is_truthy)))
+    Some((Place::Named(id.into()), aim, animated.is_none_or(Value::is_truthy)))
 }
 
 impl View {
@@ -412,6 +420,8 @@ impl View {
             pressing: false,
             structural: document.meta.get("structuralAnimation").and_then(Value::as_finite_double).unwrap_or(0.0),
             runs: Vec::new(),
+            keys: 0,
+            passed: false,
             logic,
             document,
         };
@@ -719,6 +729,65 @@ impl View {
             self.perform(a, item, &scope, &point.unwrap_or_default());
         }
         Ok(())
+    }
+
+    fn send_taking(&mut self, name: &str, args: &[Value]) -> bool {
+        self.passed = false;
+        self.send(name, args) && !self.passed
+    }
+
+    pub fn key(&mut self, key: &Press) -> Result<bool, &'static str> {
+        let bit = keys::bit(key.name).ok_or("no key has that name")?;
+        if !key.down {
+            let told = self.keys & bit != 0;
+            self.keys &= !bit;
+            return Ok(told && self.send_taking("keyUp", &[Value::string(key.name)]));
+        }
+        if key.field != 0 {
+            return Ok(key.is_for_field() && self.field_key(key));
+        }
+        if key.is_for_page() {
+            self.keys |= bit;
+            if self.send_taking("key", &[Value::string(key.name), key.held()]) {
+                return Ok(true);
+            }
+        }
+        Ok(key.scrolls().is_some_and(|aim| self.scroll_by_key(aim, !key.repeats)))
+    }
+
+    fn field_key(&mut self, key: &Press) -> bool {
+        if self.logic.handlers.handler("fieldKey").is_none() {
+            return false;
+        }
+        let Some(d) = &self.drawing else { return false };
+        let field = d.0.entries().iter().find(|e| e.id == key.field);
+        let Some(field) = field.filter(|e| matches!(d.0.look(e).content, Content::Field(_))) else { return false };
+        let mut item = field.item;
+        let id = loop {
+            if item == NO_ITEM {
+                return false;
+            }
+            let id = self.items.value_of(&self.document, item, PropKey::Id).map_or_else(String::new, |v| v.text());
+            if !id.is_empty() {
+                break id;
+            }
+            item = self.items.parent(item);
+        };
+        let args = [Value::string(key.name), Value::string(&id), Value::Bool(false), key.held()];
+        self.send_taking("fieldKey", &args)
+    }
+
+    fn scroll_by_key(&mut self, aim: Aim, animated: bool) -> bool {
+        let Some(d) = &self.drawing else { return false };
+        let (drawing, _, layout) = &**d;
+        let scroll = drawing.entries().iter().find(|e| {
+            matches!(&drawing.look(e).content, Content::Scroll(s) if s.flags & SCROLL_ACROSS == 0)
+                && !drawing.leaving(e)
+                && layout.overflows(e.item)
+        });
+        let Some(scroll) = scroll else { return false };
+        self.requests.push((Place::Scroll(scroll.id), aim, animated));
+        true
     }
 
     pub fn pointing(&self) -> &Pointing {
@@ -1064,7 +1133,15 @@ impl View {
         let (drawing, _, layout) = &mut **drawing;
         if !requests.is_empty() {
             let mut short = false;
-            for (id, aim, animated) in requests.drain(..) {
+            for (place, aim, animated) in requests.drain(..) {
+                let id = match place {
+                    Place::Named(id) => id,
+                    Place::Scroll(id) => {
+                        let scroll = layout.scroll_item(id).and_then(|e| layout.scroll_at(e, &aim, animated));
+                        short |= scroll.is_some_and(|s| layout.short_of_rows(s));
+                        continue;
+                    }
+                };
                 let env = Env { document, items, drawing, host: machine.host() };
                 let mut scroll = layout.scroll_to(&env, &id, &aim, animated);
                 if scroll.is_none()
@@ -1476,6 +1553,7 @@ impl View {
             cancelled,
             drawing,
             requests,
+            passed,
             ..
         } = self;
         let handlers = &logic.handlers;
@@ -1639,6 +1717,8 @@ impl View {
                             let w = awaits.take_waiting(id);
                             awaits.release(w.and_then(|w| w.key));
                         }
+                    } else if function == handlers.pass {
+                        *passed = true;
                     } else if drawing.is_some() && logic.scroll.contains(&function) {
                         requests.extend(scroll_request(function == logic.scroll[0], &values));
                     } else {

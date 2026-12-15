@@ -1,0 +1,16 @@
+{
+  "functions" : [
+    {
+      "access" : "public",
+      "kind" : "action",
+      "name" : "ui.pass",
+      "optional" : 0,
+      "parameters" : [
+
+      ],
+      "summary" : "In `on key`, `on keyUp` and `on fieldKey`: the page doesn't take the key."
+    }
+  ],
+  "name" : "ui",
+  "summary" : "The keyboard. The app adds its own functions to this library."
+}

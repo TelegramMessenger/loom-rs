@@ -64,6 +64,7 @@ pub struct Move {
 pub enum Aim {
     Edge(Rc<str>),
     Offset(f64),
+    Page(f64),
     Row(u64, Rc<str>),
 }
 
@@ -74,6 +75,7 @@ pub enum Paged {
 }
 
 const ANCHORS: usize = 3;
+const PAGE_OVERLAP: f64 = 24.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Anchors {
@@ -3471,6 +3473,10 @@ impl Layout {
         self.scroll_at(e, aim, animated)
     }
 
+    pub fn scroll_item(&self, id: u64) -> Option<u32> {
+        (0..self.scrolls.len()).find(|&k| self.scrolls[k].id == id && self.live_scroll(k)).map(|k| self.scrolls[k].item)
+    }
+
     pub fn scroll_at(&mut self, e: u32, aim: &Aim, animated: bool) -> Option<u32> {
         if e as usize >= self.nodes.len() {
             return None;
@@ -3496,7 +3502,14 @@ impl Layout {
         self.scrolls[k].aimed = None;
         let to = match aim {
             Aim::Offset(o) if scroll == e => o.clamp(0.0, max),
-            Aim::Offset(_) => return None,
+            Aim::Page(pages) if scroll == e => {
+                let shape = &self.shapes[n.shape as usize];
+                let (viewport, insets) =
+                    if across { (n.frame.width, 0.0) } else { (n.frame.height, shape.inset_top + shape.inset_bottom) };
+                let page = (viewport - insets - PAGE_OVERLAP).max(1.0);
+                (self.scrolls[k].rest + pages * page).clamp(0.0, max)
+            }
+            Aim::Offset(_) | Aim::Page(_) => return None,
             Aim::Edge(a) if scroll == e => {
                 if matches!(&**a, "bottom" | "trailing" | "end") {
                     max

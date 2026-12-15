@@ -44,11 +44,13 @@ const RUN: [&str; 19] = [
 const TIMED: [&str; 6] = ["counter", "debounce", "feed", "frames", "list", "typing"];
 const START: f64 = 1_750_000_000.0;
 const DIFFERENCES: [(&str, &str); 1] = [("emit", "emit deep [9]")];
+const ENGINE_S_OWN: &str = "call ui.pass []";
 const COMPARED: [&str; 9] =
     ["-- ", "state ", "call ", "emit ", "animation ", "subscribe ", "unsubscribe ", "await ", "cancel "];
 
 fn compared(line: &str) -> bool {
-    COMPARED.iter().any(|p| line.starts_with(p)) || line.starts_with(|c: char| c == ' ' || c.is_ascii_digit())
+    line != ENGINE_S_OWN && COMPARED.iter().any(|p| line.starts_with(p))
+        || line.starts_with(|c: char| c == ' ' || c.is_ascii_digit())
 }
 
 fn number_timers(lines: &mut [String]) {

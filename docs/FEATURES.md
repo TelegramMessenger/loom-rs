@@ -200,6 +200,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `time` | `tick`, `now`, `frame`, `sleep`, `cancelAwaits`, `tzOffset`, `dateParts` | Stage 2 | |
 | `motion` | `reduced` | Stage 2 | |
 | `scroll` | `to`, `toOffset` | Stage 2 | |
+| `ui` | `pass` | Stage 2 | The app can add its own functions to `ui`, but not replace this one. |
 | `events` | `send` | Later | Messages between pages. |
 | `journal` | `print` | Later | |
 | `g3d` | `pick`, `position`, `play`, `stop`, `setSpeed`, `setTime`, `clips`, `setCamera` | Later | |
@@ -208,7 +209,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `audio` | All 16 | Left out | Audio. |
 | `haptic` | `tap`, `pattern` | Left out | Force Touch. |
 
-The rest of what a page imports, such as `ui` or the chats, comes from the app.
+The rest of what a page imports, such as the rest of `ui` or the chats, comes from the app.
 
 ## What the prototype does today
 

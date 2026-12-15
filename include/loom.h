@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 7
+#define LOOM_INTERFACE 8
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -837,9 +837,12 @@ typedef struct LoomPointerResult {
 LoomStatus loom_view_pointer(LoomView* view, const LoomPointer* pointer, LoomPointerResult* result);
 
 typedef struct LoomKey {
-    LoomString name; // Loom's, such as "return", "left" or "a"
+    // "return", "space", "tab", "escape", "left", "right", "up", "down", "pageUp", "pageDown", "home", "end", "delete"
+    // for Backspace, "forwardDelete" for Delete, "menu" for the menu key and Shift-F10, or a letter or digit in lower
+    // case. No other key is sent, and none that types a character with AltGr.
+    LoomString name;
     LoomModifiers modifiers;
-    LoomId field; // that has the keyboard; 0 for the page
+    LoomId field; // of the page, that has the keyboard; 0 for the page itself
     bool down;
     bool repeats;
     double time; // on the clock of `now`

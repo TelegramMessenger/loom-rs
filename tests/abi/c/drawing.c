@@ -319,7 +319,9 @@ int loom_abi_rows(void) {
 
 static const char* const POINTER =
     "title \"Pointer\"\n"
+    "import ui\n"
     "state on = false\n"
+    "on key(name, modifiers) { if name == \"up\" { ui.pass() } else { emit(\"pressed\", name, modifiers) } }\n"
     "VStack {\n"
     "    Rect().frame(width: 100, height: 40).id(\"button\").cursor(\"pointingHand\").tooltip(\"Tap\")\n"
     "        .onTap { emit(\"tapped\", x) }.onMagnify { emit(\"pinched\", magnification) }\n"
@@ -433,6 +435,27 @@ int loom_abi_pointer(void) {
     CHECK(loom_view_pointer(view, &pointer, &result) != LOOM_OK);
     CHECK(loom_view_pointer(view, NULL, &result) != LOOM_OK);
     CHECK(loom_view_pointer(view, &pointer, NULL) != LOOM_OK);
+
+    LoomKey key;
+    memset(&key, 0, sizeof key);
+    key.name = text("down");
+    key.modifiers = LOOM_SHIFT;
+    key.down = true;
+    key.time = 1750000000.0;
+    LoomKeyResult used = LOOM_KEY_UNUSED;
+    CHECK(loom_view_key(view, &key, &used) == LOOM_OK && used == LOOM_KEY_USED);
+    event = loom_view_next_event(view);
+    CHECK(event != NULL && same(event->name, "pressed") && same(event->arguments[0].as.string, "down"));
+    CHECK(event->arguments[1].as.items.size == 1 && same(event->arguments[1].as.items.data[0].as.string, "shift"));
+    key.name = text("up");
+    CHECK(loom_view_key(view, &key, &used) == LOOM_OK && used == LOOM_KEY_UNUSED);
+    CHECK(loom_view_next_event(view) == NULL);
+    CHECK(loom_view_key(view, NULL, &used) == LOOM_BAD_CALL && loom_view_key(view, &key, NULL) == LOOM_BAD_CALL);
+    key.name = text("backspace");
+    CHECK(loom_view_key(view, &key, &used) == LOOM_BAD_CALL);
+    key.name = text("up");
+    key.time = NAN;
+    CHECK(loom_view_key(view, &key, &used) == LOOM_BAD_CALL);
     loom_view_free(view);
     return 0;
 }

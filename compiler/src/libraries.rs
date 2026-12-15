@@ -89,7 +89,9 @@ pub struct Libraries {
     async_functions: HashMap<String, Function>,
 }
 
-const STANDARD: [&str; 11] = [
+const UI: &str = include_str!("../libraries/ui.json");
+
+const STANDARD: [&str; 12] = [
     include_str!("../libraries/format.json"),
     include_str!("../libraries/text.json"),
     include_str!("../libraries/time.json"),
@@ -101,6 +103,7 @@ const STANDARD: [&str; 11] = [
     include_str!("../libraries/journal.json"),
     include_str!("../libraries/scroll.json"),
     include_str!("../libraries/haptic.json"),
+    UI,
 ];
 
 impl Libraries {
@@ -113,7 +116,12 @@ impl Libraries {
         out
     }
 
-    pub fn declare(&mut self, library: Library) {
+    pub fn declare(&mut self, mut library: Library) {
+        if library.name == "ui" {
+            let engine = Library::from_json(UI).expect("the standard libraries are valid manifests");
+            library.functions.retain(|f| engine.functions.iter().all(|e| e.name != f.name));
+            library.functions.extend(engine.functions);
+        }
         if let Some(old) = self.libraries.get(&library.name) {
             for f in &old.functions {
                 if f.kind == FunctionKind::Async {
@@ -162,7 +170,17 @@ mod tests {
         let libraries = Libraries::standard();
         let tick = libraries.function_of_kind("time.tick", FunctionKind::Source).unwrap();
         assert_eq!(tick.arity(), 1..=4);
-        assert!(libraries.has_library("journal") && !libraries.has_library("ui"));
+        assert!(libraries.has_library("journal") && !libraries.has_library("app"));
+    }
+
+    #[test]
+    fn the_app_s_ui_keeps_the_engine_s_functions() {
+        let text = r#"{"name": "ui", "functions": [{"name": "pass", "parameters": ["key"]}, {"name": "menu", "parameters": []}]}"#;
+        let mut libraries = Libraries::standard();
+        libraries.declare(Library::from_json(text).unwrap());
+        let pass = libraries.function_of_kind("ui.pass", FunctionKind::Action).unwrap();
+        assert_eq!(pass.arity(), 0..=0);
+        assert!(libraries.function("ui.menu").is_some());
     }
 
     #[test]

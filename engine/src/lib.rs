@@ -16,6 +16,7 @@ use std::panic::{self, AssertUnwindSafe};
 
 use ffi::*;
 use loom_page::curve::Shape;
+use loom_page::keys::Key;
 use loom_page::look::{Font, NamedFont, Theme};
 use page::Page;
 use view::{Guard, Handle, Shell};
@@ -572,8 +573,42 @@ pub unsafe extern "C" fn loom_view_pointer(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_key(view: *mut LoomView, _key: *const LoomKey, _result: *mut LoomKeyResult) -> LoomStatus {
-    caught(view, LOOM_PAGE_FAILED, || fail(NOT_YET))
+pub unsafe extern "C" fn loom_view_key(
+    view: *mut LoomView,
+    key: *const LoomKey,
+    result: *mut LoomKeyResult,
+) -> LoomStatus {
+    caught(view, LOOM_PAGE_FAILED, || {
+        if key.is_null() || result.is_null() {
+            return fail("no key, or no place for the result");
+        }
+        let k = unsafe { key.read_unaligned() };
+        if !k.time.is_finite() {
+            return fail("a key's time is not a number");
+        }
+        let Some(name) = unsafe { bytes(k.name) }.and_then(|b| str::from_utf8(b).ok()) else {
+            return fail("a key's name isn't UTF-8");
+        };
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        handle.advance(k.time);
+        let key = Key { name, modifiers: k.modifiers, field: k.field, down: k.down, repeats: k.repeats };
+        let used = match handle.key(&key) {
+            Ok(used) => used,
+            Err(problem) => return fail(problem),
+        };
+        let woken = quiet && handle.needs_update();
+        let app = handle.app();
+        drop(handle);
+        unsafe { result.write_unaligned(used) };
+        if woken {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]

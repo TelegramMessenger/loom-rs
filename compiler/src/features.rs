@@ -110,6 +110,7 @@ mod tests {
             "`p2d` is left out of this engine: Physics."
         );
         assert_eq!(library("ui", "focus").map(|f| f.name), None);
-        assert!(is_library("time") && !is_library("ui"));
+        assert_eq!(library("ui", "pass").unwrap().status, Status::Stage2);
+        assert!(is_library("time") && is_library("ui") && !is_library("app"));
     }
 }

@@ -80,6 +80,7 @@ pub struct Handlers {
     pub(crate) exclusive: Box<[bool]>,
     pub(crate) sleep: u32,
     pub(crate) cancel_awaits: u32,
+    pub(crate) pass: u32,
     by_name: HashMap<Box<str>, u32>,
 }
 
@@ -258,6 +259,7 @@ impl Handlers {
             exclusive: document.actions.iter().map(|a| a.exclusive).collect(),
             sleep: function("time.sleep"),
             cancel_awaits: function("time.cancelAwaits"),
+            pass: function("ui.pass"),
             by_name,
         }
     }

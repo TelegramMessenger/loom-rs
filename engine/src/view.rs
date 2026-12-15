@@ -10,6 +10,7 @@ use std::thread::{self, ThreadId};
 use loom_page::curve::Curve;
 use loom_page::drawing::{self, Look, Text};
 use loom_page::host::{DateStyle, Format, Host};
+use loom_page::keys::Key;
 use loom_page::layout::{Motion, Rect, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::Theme;
@@ -23,6 +24,7 @@ use crate::page::{Page, Storage};
 
 const STANDARD: [&str; 11] =
     ["audio", "events", "format", "g3d", "haptic", "journal", "motion", "p2d", "scroll", "text", "time"];
+const ENGINE: [&str; 1] = ["ui.pass"];
 const NO_FUNCTION: u32 = u32::MAX;
 
 pub struct Shell {
@@ -456,6 +458,10 @@ impl Handle {
         let document = file::read(page.bytes()).map_err(|e| (LOOM_BAD_PAGE, e.to_string()))?;
         let mut functions = Vec::with_capacity(document.functions.len());
         for name in &document.functions {
+            if ENGINE.contains(&&**name) {
+                functions.push(NO_FUNCTION);
+                continue;
+            }
             match offered.iter().position(|o| *o == &**name) {
                 Some(i) => functions.push(i as u32),
                 None if STANDARD.iter().any(|l| name.split_once('.').is_some_and(|(library, _)| library == *l)) => {
@@ -542,6 +548,10 @@ impl Handle {
         };
         let r = self.view.pointer(&p);
         LoomPointerResult { flags: r.flags, item: r.item, scroll: r.scroll }
+    }
+
+    pub fn key(&mut self, key: &Key) -> Result<LoomKeyResult, &'static str> {
+        Ok(if self.view.key(key)? { LOOM_KEY_USED } else { LOOM_KEY_UNUSED })
     }
 
     pub fn changed(&mut self, item: LoomId, value: Value, done: bool) -> Result<(), &'static str> {
