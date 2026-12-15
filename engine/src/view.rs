@@ -507,7 +507,7 @@ impl Handle {
     pub fn update(&mut self, now: f64, utc: f64) -> *const LoomUpdate {
         self.view.time_of_day(now, utc);
         self.view.update(now);
-        self.view.take_animation();
+        self.view.take_shown_animation();
         let moving_until = self.view.animations().moving_until();
         self.update = LoomUpdate { next: self.view.next(), moving_until, ..empty_update() };
         if let Some(drawing) = self.view.drawing() {

@@ -507,6 +507,10 @@ impl View {
     }
 
     pub fn needs_update(&self) -> bool {
+        self.owes_update() || self.next() < self.reported
+    }
+
+    fn owes_update(&self) -> bool {
         !self.changed.is_empty()
             || !self.edits.is_empty()
             || self.relabel
@@ -515,7 +519,6 @@ impl View {
             || self.relayout
             || self.pointing.needs_restyle()
             || self.unsettled()
-            || self.next() < self.reported
     }
 
     fn unsettled(&self) -> bool {
@@ -580,7 +583,7 @@ impl View {
     }
 
     pub fn next(&self) -> f64 {
-        if self.unsettled() {
+        if self.owes_update() {
             return self.clock.now;
         }
         let leaves = self.drawing.as_ref().map_or(f64::INFINITY, |d| d.0.leaves_until());
@@ -1335,6 +1338,10 @@ impl View {
             stack.extend(self.items.children(item).iter().rev());
         }
         false
+    }
+
+    pub fn take_shown_animation(&mut self) -> f64 {
+        mem::take(&mut self.animated)
     }
 
     pub fn take_animation(&mut self) -> f64 {

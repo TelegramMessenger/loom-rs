@@ -786,3 +786,29 @@ VStack(spacing: 0) {
     }
     assert_eq!((page.get("px"), page.get("py")), (Value::Int(100), Value::Int(150)));
 }
+
+#[test]
+fn what_a_handler_changes_at_the_end_of_an_update_asks_for_the_next_one() {
+    let mut page = Page::open(
+        r#"state shown = true
+state hovered = 0
+on hide() { shown = false }
+VStack(spacing: 0) {
+    if shown { Rect().frame(width: 100, height: 50).id("a") }
+    Rect().frame(width: 100, height: 50).background("red").id("b").onHover { hovered = hovered + 1 }
+    Text("\(hovered)").id("t")
+}"#,
+    );
+    let at = page.center("a");
+    page.send(MOVE, 0, at);
+    assert_eq!(page.int("hovered"), 0);
+    assert!(page.view.next() > page.now);
+    page.view.send("hide", &[]);
+    page.now += 0.01;
+    page.view.update(page.now);
+    assert_eq!(page.int("hovered"), 1);
+    assert!(page.view.next() <= page.now);
+    page.view.update(page.now);
+    assert!(page.view.next() > page.now);
+    assert!(!page.view.needs_update());
+}
