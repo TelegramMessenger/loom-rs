@@ -77,14 +77,14 @@ const ANCHORS: usize = 3;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Anchors {
-    list: [(u32, u64, f64); ANCHORS],
+    list: [(u32, u64, f64, u64); ANCHORS],
     len: usize,
 }
 
 impl Anchors {
-    fn push(&mut self, node: u32, id: u64, y: f64) {
+    fn push(&mut self, node: u32, id: u64, y: f64, row: u64) {
         if self.len < ANCHORS {
-            self.list[self.len] = (node, id, y);
+            self.list[self.len] = (node, id, y, row);
             self.len += 1;
         }
     }
@@ -2431,9 +2431,11 @@ impl Layout {
         let mut current = (NONE, 0);
         let mut top = 0.0;
         let (mut first, mut last) = (f64::NAN, f64::NAN);
+        let mut hosted = false;
         for (i, a) in sizes.iter().enumerate() {
             let c = self.kid(e, i);
             let tag = (self.nodes[c as usize].lazy, self.nodes[c as usize].row);
+            hosted |= tag.0 != NONE;
             if i > 0 {
                 if tag != current && current.0 != NONE {
                     if place {
@@ -2485,9 +2487,32 @@ impl Layout {
             }
             y += self.rows_after(current.0, current.1, spacing);
         }
+        if !hosted {
+            y += self.unbuilt_rows(env.items, e, y, spacing, place);
+        }
         let cross = if width.is_finite() { width } else { most };
         self.sizes = sizes;
         Some(if across { Answer::of(y, cross) } else { Answer { w: cross, h: y, first, last } })
+    }
+
+    fn unbuilt_rows(&mut self, items: &Items, host: u32, start: f64, spacing: f64, place: bool) -> f64 {
+        let stamp = self.stamp;
+        let mut height = 0.0;
+        for region in &mut self.regions {
+            if region.free || region.host != host || region.heights.is_empty() {
+                continue;
+            }
+            let live = self.nodes.get(region.item as usize).is_some_and(|n| n.live && n.id == region.id);
+            if !live || items.lazy(region.item).is_none() {
+                continue;
+            }
+            if place {
+                region.start = start + height;
+                region.placed = stamp;
+            }
+            height += region.heights.offset(region.heights.len(), spacing);
+        }
+        height
     }
 
     fn rows_after(&self, region: u32, row: u64, spacing: f64) -> f64 {
@@ -2843,14 +2868,14 @@ impl Layout {
             let n = &self.nodes[c as usize];
             if matches!(n.kind, NodeKind::List | NodeKind::Vstack) && n.kids.1 > 0 {
                 found = Anchors::default();
-                found.push(c, n.id, base_y + n.frame.y);
+                found.push(c, n.id, base_y + n.frame.y, n.row);
                 at = c;
                 continue;
             }
             found = Anchors::default();
             for &k in kids[first..].iter().take(ANCHORS) {
                 let n = &self.nodes[k as usize];
-                found.push(k, n.id, base_y + n.frame.y);
+                found.push(k, n.id, base_y + n.frame.y, n.row);
             }
             return found;
         }
@@ -2939,13 +2964,18 @@ impl Layout {
             let mut shifted = 0.0;
             let anchors = self.scrolls[k].anchors;
             if still && anchors.len > 0 {
-                let found = anchors.list[..anchors.len].iter().find(|&&(a, id, _)| {
+                let kept = |&&(a, id, ..): &&(u32, u64, f64, u64)| {
                     self.nodes.get(a as usize).is_some_and(|n| n.live && n.id == id)
                         && self.in_tree(a)
                         && self.inside(a, e)
-                        && !self.was_inserted(env, a)
-                });
-                let d = found.map_or(0.0, |&(a, _, y)| self.within(a, e).1 - y);
+                };
+                let in_place = |a: &&(u32, u64, f64, u64)| kept(a) && self.nodes[a.0 as usize].row == a.3;
+                let list = &anchors.list[..anchors.len];
+                let found = list
+                    .iter()
+                    .find(|a| kept(a) && !self.was_inserted(env, a.0))
+                    .or_else(|| list.iter().find(in_place));
+                let d = found.map_or(0.0, |&(a, _, y, _)| self.within(a, e).1 - y);
                 if d.abs() > 1e-6 {
                     let s = &mut self.scrolls[k];
                     s.shift += d;

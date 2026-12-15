@@ -2441,3 +2441,39 @@ VStack(spacing: 0) {{
         assert_eq!(cards(&view), 0, "{modifiers}");
     }
 }
+
+#[test]
+fn a_list_replaced_whole_while_scrolled_builds_the_rows_on_screen() {
+    let (mut view, reads, data) = long_view_with(CHATS);
+    data.borrow_mut().insert(9, (0..1000).collect());
+    view.set(view.slot("chats").unwrap(), long(9, 1000));
+    view.update(START);
+    let id = scroll_id(&view);
+    view.scrolled(id, 10000.0, 10000.0);
+    view.update(START + 1.0);
+    let top = |view: &mut View, text: &str| {
+        text_id(view, text).and_then(|id| view.corners(id, f64::INFINITY)).map(|c| c[0].1)
+    };
+    let on_screen = |view: &mut View| {
+        shown_texts(view).iter().filter(|t| top(view, t).is_some_and(|y| (0.0..600.0).contains(&y))).count()
+    };
+    let before = text_id(&view, "row 200");
+    assert_eq!(top(&mut view, "row 200"), Some(0.0));
+    reads.borrow_mut().clear();
+    view.rows_changed(9, &[(0, 1000, 1000)]).unwrap();
+    view.update(START + 2.0);
+    assert!(!view.needs_update());
+    assert_eq!(text_id(&view, "row 200"), before);
+    assert_eq!(top(&mut view, "row 200"), Some(0.0));
+    assert_eq!(on_screen(&mut view), 12);
+    data.borrow_mut().insert(9, (5000..6000).collect());
+    view.rows_changed(9, &[(0, 1000, 1000)]).unwrap();
+    let mut now = START + 3.0;
+    while view.needs_update() && now < START + 4.0 {
+        view.update(now);
+        now += 0.1;
+    }
+    assert!(!view.needs_update());
+    assert_eq!(text_id(&view, "row 200"), None);
+    assert_eq!(on_screen(&mut view), 12);
+}

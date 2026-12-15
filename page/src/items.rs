@@ -1231,9 +1231,14 @@ impl Items {
         }
         self.prefix(cx, at);
         if !limbo.is_empty() {
-            let near = |p: &&(u64, u32)| Some(p.1) != header;
-            let lo = placed.iter().filter(near).map(|p| p.0).min().unwrap_or(0).saturating_sub(NEAR);
-            let hi = placed.iter().filter(near).map(|p| p.0 + 1).max().unwrap_or(0) + NEAR;
+            let span = |(lo, hi): (u64, u64), i: u64| (lo.min(i), hi.max(i + 1));
+            let near = placed.iter().filter(|p| Some(p.1) != header).fold((u64::MAX, 0), |s, p| span(s, p.0));
+            let (lo, hi) = if near.0 < near.1 {
+                near
+            } else {
+                limbo.iter().fold((u64::MAX, 0), |s, &r| span(s, self.row_index(r)))
+            };
+            let (lo, hi) = (lo.saturating_sub(NEAR), hi + NEAR);
             let mut budget = MATCHED;
             let mut pos = 0;
             for &(kept, _, len) in &segments {
