@@ -592,7 +592,7 @@ impl<'a> Codegen<'a> {
         for (name, e, l) in &file.state {
             self.check_pixel_state(name, e, *l)?;
             if let Some(ty) = file.state_types.get(name)
-                && !(self.is_pixel_state(name) && matches!(e, Ast::Literal(Value::Int(_) | Value::Double(_))))
+                && !(self.is_pixel_state(name) && pixels::is_number_literal(e))
             {
                 self.require_type(e, ty, &global, Some(*l), 0)?;
             }

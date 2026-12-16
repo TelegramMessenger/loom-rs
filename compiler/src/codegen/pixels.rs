@@ -40,6 +40,15 @@ pub(super) fn is_whole(t: &LoomType) -> bool {
     matches!(t.unwrapped(), LoomType::Named(n) if n == "int")
 }
 
+/// A number written in the page, `12` or `-1`, which a `state x: px` may start from.
+pub(crate) fn is_number_literal(e: &Ast) -> bool {
+    match e {
+        Ast::Literal(Value::Int(_) | Value::Double(_)) => true,
+        Ast::Unary(loom_page::UnaryOp::Neg, x) => is_number_literal(x),
+        _ => false,
+    }
+}
+
 /// Whether `12px` is written anywhere in the expression.
 pub(crate) fn mentions_pixels(e: &Ast) -> bool {
     match e {
