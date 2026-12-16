@@ -33,6 +33,18 @@ pub fn parse(source: &str) -> Result<FileAst> {
     Parser::new(tokens, false).file(false)
 }
 
+pub fn syntax_errors(source: &str, in_prelude: bool) -> Vec<CompileError> {
+    let (tokens, errors) = Lexer::new(source, 0, 1).tokens_and_errors();
+    let mut parser = Parser::new(tokens, false);
+    parser.errors = Some(errors);
+    let failure = parser.file(in_prelude).err();
+    let mut errors = parser.errors.unwrap_or_default();
+    errors.extend(failure);
+    errors.sort_by_key(|e| (e.line, e.column));
+    errors.dedup_by_key(|e| (e.line, e.column));
+    errors
+}
+
 pub struct Parser {
     tokens: Vec<Token>,
     p: usize,
@@ -42,6 +54,7 @@ pub struct Parser {
     module_aliases: BTreeSet<String>,
     enum_names: BTreeSet<String>,
     depth: usize,
+    errors: Option<Vec<CompileError>>,
 }
 
 fn is_named(name: &str) -> bool {
@@ -67,6 +80,57 @@ impl Parser {
             module_aliases: BTreeSet::new(),
             enum_names: BTreeSet::new(),
             depth: 0,
+            errors: None,
+        }
+    }
+
+    fn recover(&mut self, error: CompileError, start: usize, depth: usize) -> Result<()> {
+        let failed = self.p;
+        let at_end = self.at_eof();
+        let Some(errors) = &mut self.errors else { return Err(error) };
+        if !at_end || errors.is_empty() {
+            errors.push(error);
+        }
+        self.depth = depth;
+        let mut open: Vec<&str> = Vec::new();
+        self.p = start;
+        while !self.at_eof() {
+            if self.p > start && self.p >= failed && !open.contains(&"{") && self.begins_a_line() {
+                return Ok(());
+            }
+            match self.tok().kind {
+                TokenKind::Symbol(symbol @ ("(" | "[" | "{")) => open.push(symbol),
+                TokenKind::Symbol(")") if open.last() == Some(&"(") => _ = open.pop(),
+                TokenKind::Symbol("]") if open.last() == Some(&"[") => _ = open.pop(),
+                TokenKind::Symbol("}") => {
+                    open.truncate(open.iter().rposition(|s| *s == "{").map_or(0, |i| i + 1));
+                    if open.pop().is_none() {
+                        return Ok(());
+                    }
+                }
+                _ => {}
+            }
+            self.next();
+        }
+        Ok(())
+    }
+
+    fn begins_a_line(&self) -> bool {
+        let before = &self.tokens[self.p - 1];
+        self.current_ident().is_some()
+            && !self.is_symbol_at(":", 1)
+            && self.loc().line > before.loc.line
+            && match before.kind {
+                TokenKind::Symbol(symbol) => matches!(symbol, ")" | "]" | "}" | "{" | "("),
+                _ => true,
+            }
+    }
+
+    fn next_declaration(&mut self, start: usize) {
+        self.p = start;
+        self.next();
+        while !self.at_eof() && (self.loc().column > 1 || self.current_ident().is_none()) {
+            self.next();
         }
     }
 
@@ -181,196 +245,211 @@ impl Parser {
         let mut handler_names = BTreeSet::new();
         let mut function_names = BTreeSet::new();
         while !self.at_eof() {
-            if self.is_ident("export")
-                && self
-                    .peek_ident(1)
-                    .is_some_and(|k| ["type", "enum", "func", "async", "component", "let"].contains(&k))
-            {
-                self.next();
-                continue;
-            }
-            if self.is_ident("exclusive")
-                && self.peek_ident(1) == Some("on")
-                && self.peek_ident(2).is_some()
-                && (self.is_symbol_at("(", 3) || self.is_symbol_at("{", 3))
-            {
-                self.next();
-                self.handler(&mut f, &mut handler_names, true)?;
-            } else if self.is_ident("on")
-                && self.peek_ident(1).is_some()
-                && (self.is_symbol_at("(", 2) || self.is_symbol_at("{", 2))
-            {
-                self.handler(&mut f, &mut handler_names, false)?;
-            } else if self.is_ident("meta") && self.peek_ident(1).is_some() && self.is_symbol_at("=", 2) {
-                self.next();
-                let l = self.loc();
-                let key = self.ident()?;
-                self.expect("=")?;
-                if f.meta.iter().any(|m| m.key == key) {
-                    return Err(self.error(format!("duplicate meta {key}")));
-                }
-                let value = self.expr()?;
-                f.meta.push(Meta { key, value, loc: l });
-            } else if (self.is_ident("type") || self.is_ident("enum")) && self.peek_ident(1).is_some() {
-                let is_enum = self.is_ident("enum");
-                self.next();
-                let l = self.loc();
-                let name = self.ident()?;
-                if f.types.contains_key(&name) || LoomType::is_builtin(&name) {
-                    return Err(self.error(format!("duplicate type {name}")));
-                }
-                let declaration = self.type_declaration(is_enum, l)?;
-                f.types.insert(name.clone(), declaration);
-                if is_enum {
-                    self.enum_names.insert(name);
-                }
-            } else if self.is_ident("async")
-                && self.peek_ident(1) == Some("func")
-                && self.peek_ident(2).is_some()
-                && self.is_symbol_at("(", 3)
-            {
-                self.next();
-                self.function(&mut f, &mut function_names, true)?;
-            } else if self.is_ident("func")
-                && self.peek_ident(1).is_some()
-                && (self.is_symbol_at("(", 2) || self.is_symbol_at("<", 2))
-            {
-                self.function(&mut f, &mut function_names, false)?;
-            } else if self.is_ident("voxels") && self.peek_ident(1).is_some() && self.is_symbol_at("(", 2) {
-                self.next();
-                let l = self.loc();
-                let name = self.ident()?;
-                let args = self.labelled_args()?;
-                if f.voxels.iter().any(|v| v.name == name) {
-                    return Err(self.error(format!("voxels {name} is declared twice")));
-                }
-                f.voxels.push(Asset { keyword: "voxels".into(), name, args, loc: l });
-            } else if let Some(keyword) = self.current_ident().filter(|k| GAME_ASSETS.contains(k)).map(str::to_owned)
-                && self.peek_ident(1).is_some()
-                && self.is_symbol_at("(", 2)
-            {
-                self.next();
-                let l = self.loc();
-                let name = self.ident()?;
-                let args = self.labelled_args()?;
-                if f.game_assets.iter().any(|a| a.keyword == keyword && a.name == name) {
-                    return Err(self.error(format!("{keyword} {name} is declared twice")));
-                }
-                f.game_assets.push(Asset { keyword, name, args, loc: l });
-            } else if self.is_ident("import") {
-                self.next();
-                let l = self.loc();
-                let mut alias = None;
-                if self.current_ident().is_some() {
-                    let name = self.ident()?;
-                    if !name.chars().all(|c| c.is_alphabetic() || c.is_numeric() || c == '_' || is_mark(c)) {
-                        return Err(self.error(format!("bad import name {name}")));
-                    }
-                    if !self.is_ident("from") {
-                        if self.module_aliases.contains(&name) {
-                            return Err(self.error(format!("duplicate import name {name}")));
-                        }
-                        f.imports.insert(name.clone());
-                        self.imports.insert(name);
-                        continue;
-                    }
-                    self.next();
-                    if self.imports.contains(&name) || !self.module_aliases.insert(name.clone()) {
-                        return Err(self.error(format!("duplicate import name {name}")));
-                    }
-                    alias = Some(name);
-                }
-                let TokenKind::String(path) = &self.tok().kind else {
-                    return Err(self.error("expected library name or relative module path"));
-                };
-                let path = path.clone();
-                self.next();
-                f.module_imports.push(ModuleImport { path, alias, loc: l });
-            } else if self.is_ident("title") && !self.is_symbol_at("(", 1) {
-                self.next();
-                let TokenKind::String(s) = &self.tok().kind else {
-                    return Err(self.error("expected title string"));
-                };
-                f.title = s.clone();
-                self.next();
-            } else if self.is_ident("state") || self.is_ident("let") || self.is_ident("var") {
-                let is_constant = self.is_ident("let");
-                self.next();
-                let l = self.loc();
-                let name = self.ident()?;
-                if is_constant {
-                    f.constant_names.insert(name.clone());
-                }
-                if self.is_symbol(":") {
-                    self.next();
-                    let declared = self.type_name()?;
-                    f.state_types.insert(name.clone(), declared);
-                }
-                self.expect("=")?;
-                let value = self.expr()?;
-                f.state.push((name.clone(), value, l));
-                if self.is_ident("from") {
-                    self.next();
-                    let cl = self.loc();
-                    if !self.is_qualified_call(0, false) {
-                        return Err(self.error("expected library.source(…) after from"));
-                    }
-                    let (call, args) = self.qualified_call()?;
-                    f.sources.push(Source { slot: name, call, args, loc: cl });
-                }
-            } else if self.is_ident("shader") && self.peek_ident(1).is_some() {
-                let mut l = self.loc();
-                self.next();
-                let name = self.ident()?;
-                let TokenKind::String(source) = &self.tok().kind else {
-                    return Err(self.error(format!("expected \"\"\" Metal source \"\"\" after shader {name}")));
-                };
-                let source = source.clone();
-                l.line = self.tok().content_line;
-                self.next();
-                if f.shaders.iter().any(|s| s.name == name) {
-                    return Err(self.error(format!("shader {name} is declared twice")));
-                }
-                f.shaders.push(Shader { name, source, loc: l });
-            } else if self.is_ident("component") {
-                self.next();
-                let declaration = self.loc();
-                let name = self.ident()?;
-                if !allowing_component_overrides && f.components.contains_key(&name) {
-                    return Err(Self::error_at(format!("duplicate component {name}"), declaration));
-                }
-                let mut params: Vec<(String, Option<Expr>)> = Vec::new();
-                let mut annotations = BTreeMap::new();
-                if self.is_symbol("(") {
-                    self.next();
-                    while !self.is_symbol(")") {
-                        let parameter = self.ident()?;
-                        if self.is_symbol(":") {
-                            self.next();
-                            annotations.insert(parameter.clone(), self.type_name()?);
-                        }
-                        let mut default = None;
-                        if self.is_symbol("=") {
-                            self.next();
-                            default = Some(self.expr()?);
-                        }
-                        if params.iter().any(|(n, _)| *n == parameter) {
-                            return Err(self.error(format!("duplicate parameter {parameter}")));
-                        }
-                        params.push((parameter, default));
-                        self.comma_or(")")?;
-                    }
-                    self.expect(")")?;
-                }
-                let body = self.view_block()?;
-                f.components.insert(name.clone(), Component { name, params, body, param_types: annotations });
-            } else {
-                let root = self.view()?;
-                f.roots.push(root);
+            let start = self.p;
+            let result =
+                self.declaration(&mut f, &mut handler_names, &mut function_names, allowing_component_overrides);
+            if let Err(error) = result {
+                self.recover(error, start, 0)?;
+                self.next_declaration(start);
             }
         }
         f.spans = std::mem::take(&mut self.spans);
         Ok(f)
+    }
+
+    fn declaration(
+        &mut self,
+        f: &mut FileAst,
+        handler_names: &mut BTreeSet<String>,
+        function_names: &mut BTreeSet<String>,
+        allowing_component_overrides: bool,
+    ) -> Result<()> {
+        if self.is_ident("export")
+            && self.peek_ident(1).is_some_and(|k| ["type", "enum", "func", "async", "component", "let"].contains(&k))
+        {
+            self.next();
+            return Ok(());
+        }
+        if self.is_ident("exclusive")
+            && self.peek_ident(1) == Some("on")
+            && self.peek_ident(2).is_some()
+            && (self.is_symbol_at("(", 3) || self.is_symbol_at("{", 3))
+        {
+            self.next();
+            self.handler(f, handler_names, true)?;
+        } else if self.is_ident("on")
+            && self.peek_ident(1).is_some()
+            && (self.is_symbol_at("(", 2) || self.is_symbol_at("{", 2))
+        {
+            self.handler(f, handler_names, false)?;
+        } else if self.is_ident("meta") && self.peek_ident(1).is_some() && self.is_symbol_at("=", 2) {
+            self.next();
+            let l = self.loc();
+            let key = self.ident()?;
+            self.expect("=")?;
+            if f.meta.iter().any(|m| m.key == key) {
+                return Err(self.error(format!("duplicate meta {key}")));
+            }
+            let value = self.expr()?;
+            f.meta.push(Meta { key, value, loc: l });
+        } else if (self.is_ident("type") || self.is_ident("enum")) && self.peek_ident(1).is_some() {
+            let is_enum = self.is_ident("enum");
+            self.next();
+            let l = self.loc();
+            let name = self.ident()?;
+            if f.types.contains_key(&name) || LoomType::is_builtin(&name) {
+                return Err(self.error(format!("duplicate type {name}")));
+            }
+            let declaration = self.type_declaration(is_enum, l)?;
+            f.types.insert(name.clone(), declaration);
+            if is_enum {
+                self.enum_names.insert(name);
+            }
+        } else if self.is_ident("async")
+            && self.peek_ident(1) == Some("func")
+            && self.peek_ident(2).is_some()
+            && self.is_symbol_at("(", 3)
+        {
+            self.next();
+            self.function(f, function_names, true)?;
+        } else if self.is_ident("func")
+            && self.peek_ident(1).is_some()
+            && (self.is_symbol_at("(", 2) || self.is_symbol_at("<", 2))
+        {
+            self.function(f, function_names, false)?;
+        } else if self.is_ident("voxels") && self.peek_ident(1).is_some() && self.is_symbol_at("(", 2) {
+            self.next();
+            let l = self.loc();
+            let name = self.ident()?;
+            let args = self.labelled_args()?;
+            if f.voxels.iter().any(|v| v.name == name) {
+                return Err(self.error(format!("voxels {name} is declared twice")));
+            }
+            f.voxels.push(Asset { keyword: "voxels".into(), name, args, loc: l });
+        } else if let Some(keyword) = self.current_ident().filter(|k| GAME_ASSETS.contains(k)).map(str::to_owned)
+            && self.peek_ident(1).is_some()
+            && self.is_symbol_at("(", 2)
+        {
+            self.next();
+            let l = self.loc();
+            let name = self.ident()?;
+            let args = self.labelled_args()?;
+            if f.game_assets.iter().any(|a| a.keyword == keyword && a.name == name) {
+                return Err(self.error(format!("{keyword} {name} is declared twice")));
+            }
+            f.game_assets.push(Asset { keyword, name, args, loc: l });
+        } else if self.is_ident("import") {
+            self.next();
+            let l = self.loc();
+            let mut alias = None;
+            if self.current_ident().is_some() {
+                let name = self.ident()?;
+                if !name.chars().all(|c| c.is_alphabetic() || c.is_numeric() || c == '_' || is_mark(c)) {
+                    return Err(self.error(format!("bad import name {name}")));
+                }
+                if !self.is_ident("from") {
+                    if self.module_aliases.contains(&name) {
+                        return Err(self.error(format!("duplicate import name {name}")));
+                    }
+                    f.imports.insert(name.clone());
+                    self.imports.insert(name);
+                    return Ok(());
+                }
+                self.next();
+                if self.imports.contains(&name) || !self.module_aliases.insert(name.clone()) {
+                    return Err(self.error(format!("duplicate import name {name}")));
+                }
+                alias = Some(name);
+            }
+            let TokenKind::String(path) = &self.tok().kind else {
+                return Err(self.error("expected library name or relative module path"));
+            };
+            let path = path.clone();
+            self.next();
+            f.module_imports.push(ModuleImport { path, alias, loc: l });
+        } else if self.is_ident("title") && !self.is_symbol_at("(", 1) {
+            self.next();
+            let TokenKind::String(s) = &self.tok().kind else {
+                return Err(self.error("expected title string"));
+            };
+            f.title = s.clone();
+            self.next();
+        } else if self.is_ident("state") || self.is_ident("let") || self.is_ident("var") {
+            let is_constant = self.is_ident("let");
+            self.next();
+            let l = self.loc();
+            let name = self.ident()?;
+            if is_constant {
+                f.constant_names.insert(name.clone());
+            }
+            if self.is_symbol(":") {
+                self.next();
+                let declared = self.type_name()?;
+                f.state_types.insert(name.clone(), declared);
+            }
+            self.expect("=")?;
+            let value = self.expr()?;
+            f.state.push((name.clone(), value, l));
+            if self.is_ident("from") {
+                self.next();
+                let cl = self.loc();
+                if !self.is_qualified_call(0, false) {
+                    return Err(self.error("expected library.source(…) after from"));
+                }
+                let (call, args) = self.qualified_call()?;
+                f.sources.push(Source { slot: name, call, args, loc: cl });
+            }
+        } else if self.is_ident("shader") && self.peek_ident(1).is_some() {
+            let mut l = self.loc();
+            self.next();
+            let name = self.ident()?;
+            let TokenKind::String(source) = &self.tok().kind else {
+                return Err(self.error(format!("expected \"\"\" Metal source \"\"\" after shader {name}")));
+            };
+            let source = source.clone();
+            l.line = self.tok().content_line;
+            self.next();
+            if f.shaders.iter().any(|s| s.name == name) {
+                return Err(self.error(format!("shader {name} is declared twice")));
+            }
+            f.shaders.push(Shader { name, source, loc: l });
+        } else if self.is_ident("component") {
+            self.next();
+            let declaration = self.loc();
+            let name = self.ident()?;
+            if !allowing_component_overrides && f.components.contains_key(&name) {
+                return Err(Self::error_at(format!("duplicate component {name}"), declaration));
+            }
+            let mut params: Vec<(String, Option<Expr>)> = Vec::new();
+            let mut annotations = BTreeMap::new();
+            if self.is_symbol("(") {
+                self.next();
+                while !self.is_symbol(")") {
+                    let parameter = self.ident()?;
+                    if self.is_symbol(":") {
+                        self.next();
+                        annotations.insert(parameter.clone(), self.type_name()?);
+                    }
+                    let mut default = None;
+                    if self.is_symbol("=") {
+                        self.next();
+                        default = Some(self.expr()?);
+                    }
+                    if params.iter().any(|(n, _)| *n == parameter) {
+                        return Err(self.error(format!("duplicate parameter {parameter}")));
+                    }
+                    params.push((parameter, default));
+                    self.comma_or(")")?;
+                }
+                self.expect(")")?;
+            }
+            let body = self.view_block()?;
+            f.components.insert(name.clone(), Component { name, params, body, param_types: annotations });
+        } else {
+            let root = self.view()?;
+            f.roots.push(root);
+        }
+        Ok(())
     }
 
     fn labelled_args(&mut self) -> Result<Vec<(Option<String>, Expr)>> {
@@ -463,51 +542,65 @@ impl Parser {
             return Ok(());
         }
         if self.is_symbol("{") {
-            let (saved_p, saved_depth) = (self.p, self.depth);
-            let pure_failure = match self.pure_function_block() {
-                Ok((bindings, body)) => {
-                    if !bindings.is_empty() {
-                        f.func_bindings.insert(name.clone(), bindings);
-                    }
-                    f.functions.push(PureFunction { name, params, body, loc: l });
-                    return Ok(());
-                }
-                Err(failure) => failure,
-            };
-            (self.p, self.depth) = (saved_p, saved_depth);
-            let (action_body, action_failure) = match self.action_block() {
-                Ok(body) => (Some(body), None),
-                Err(failure) => (None, Some(failure)),
-            };
-            if let Some(stmts) = action_body {
-                let pure_builtin_call =
-                    matches!(stmts.as_slice(), [Stmt::CallAction { name: called, .. }] if is_named(called));
-                if !pure_builtin_call {
-                    if !generics.is_empty() {
-                        return Err(self.error("type parameters need a pure function"));
-                    }
-                    f.action_functions
-                        .insert(name.clone(), ActionFunction { name, params, body: stmts, is_async: false, loc: l });
-                    return Ok(());
-                }
-            }
-            (self.p, self.depth) = (saved_p, saved_depth);
-            self.next();
-            let attempt = self.expr().and_then(|body| self.expect("}").map(|_| body));
-            return match attempt {
-                Ok(body) => {
-                    f.functions.push(PureFunction { name, params, body, loc: l });
-                    Ok(())
-                }
-                Err(failure) => {
-                    Err(furthest(action_failure.into_iter().chain(Some(pure_failure)).chain(Some(failure)).collect()))
-                }
-            };
+            let errors = self.errors.take();
+            let result = self.function_body(f, name, params, generics, l);
+            self.errors = errors;
+            return result;
         }
         self.expect("=")?;
         let body = self.expr()?;
         f.functions.push(PureFunction { name, params, body, loc: l });
         Ok(())
+    }
+
+    fn function_body(
+        &mut self,
+        f: &mut FileAst,
+        name: String,
+        params: Vec<String>,
+        generics: BTreeSet<String>,
+        l: Location,
+    ) -> Result<()> {
+        let (saved_p, saved_depth) = (self.p, self.depth);
+        let pure_failure = match self.pure_function_block() {
+            Ok((bindings, body)) => {
+                if !bindings.is_empty() {
+                    f.func_bindings.insert(name.clone(), bindings);
+                }
+                f.functions.push(PureFunction { name, params, body, loc: l });
+                return Ok(());
+            }
+            Err(failure) => failure,
+        };
+        (self.p, self.depth) = (saved_p, saved_depth);
+        let (action_body, action_failure) = match self.action_block() {
+            Ok(body) => (Some(body), None),
+            Err(failure) => (None, Some(failure)),
+        };
+        if let Some(stmts) = action_body {
+            let pure_builtin_call =
+                matches!(stmts.as_slice(), [Stmt::CallAction { name: called, .. }] if is_named(called));
+            if !pure_builtin_call {
+                if !generics.is_empty() {
+                    return Err(self.error("type parameters need a pure function"));
+                }
+                f.action_functions
+                    .insert(name.clone(), ActionFunction { name, params, body: stmts, is_async: false, loc: l });
+                return Ok(());
+            }
+        }
+        (self.p, self.depth) = (saved_p, saved_depth);
+        self.next();
+        let attempt = self.expr().and_then(|body| self.expect("}").map(|_| body));
+        match attempt {
+            Ok(body) => {
+                f.functions.push(PureFunction { name, params, body, loc: l });
+                Ok(())
+            }
+            Err(failure) => {
+                Err(furthest(action_failure.into_iter().chain(Some(pure_failure)).chain(Some(failure)).collect()))
+            }
+        }
     }
 
     fn pure_function_block(&mut self) -> Result<(Vec<PureBinding>, Expr)> {
@@ -593,7 +686,11 @@ impl Parser {
             if self.at_eof() {
                 return Err(self.error("unexpected end of file, expected '}'"));
             }
-            out.push(self.view()?);
+            let (start, depth) = (self.p, self.depth);
+            match self.view() {
+                Ok(view) => out.push(view),
+                Err(error) => self.recover(error, start, depth)?,
+            }
         }
         self.next();
         Ok(out)
@@ -772,7 +869,11 @@ impl Parser {
             if self.at_eof() {
                 return Err(self.error("unexpected end of file in action"));
             }
-            out.push(self.statement()?);
+            let (start, depth) = (self.p, self.depth);
+            match self.statement() {
+                Ok(statement) => out.push(statement),
+                Err(error) => self.recover(error, start, depth)?,
+            }
         }
         self.next();
         Ok(out)

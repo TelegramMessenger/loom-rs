@@ -29,14 +29,17 @@ fn search(table: &'static [Feature], name: &str) -> Option<&'static Feature> {
     table.binary_search_by(|f| f.name.cmp(name)).ok().map(|i| &table[i])
 }
 
-pub fn find(kind: Kind, name: &str) -> Option<&'static Feature> {
-    let table = match kind {
+pub fn all(kind: Kind) -> &'static [Feature] {
+    match kind {
         Kind::Language => LANGUAGE,
         Kind::View => VIEWS,
         Kind::Modifier => MODIFIERS,
         Kind::Function => FUNCTIONS,
-    };
-    search(table, name)
+    }
+}
+
+pub fn find(kind: Kind, name: &str) -> Option<&'static Feature> {
+    search(all(kind), name)
 }
 
 pub fn library(library: &str, function: &str) -> Option<&'static Feature> {

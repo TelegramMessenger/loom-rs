@@ -175,6 +175,10 @@ impl Libraries {
         self.libraries.insert(library.name.clone(), library);
     }
 
+    pub fn all(&self) -> impl Iterator<Item = &Library> {
+        self.libraries.values()
+    }
+
     pub fn has_library(&self, name: &str) -> bool {
         self.libraries.contains_key(name)
     }

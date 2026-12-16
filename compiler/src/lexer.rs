@@ -44,6 +44,7 @@ pub struct Lexer<'a> {
     pub(crate) line: u32,
     pub(crate) col: u32,
     u16: u64,
+    one_line_strings: bool,
 }
 
 enum Region {
@@ -56,7 +57,7 @@ enum Region {
 
 impl<'a> Lexer<'a> {
     pub fn new(source: &'a str, offset_base: u64, line: u32) -> Self {
-        Lexer { source, chars: clusters(source), i: 0, line, col: 1, u16: offset_base }
+        Lexer { source, chars: clusters(source), i: 0, line, col: 1, u16: offset_base, one_line_strings: false }
     }
 
     fn at(&self, k: usize) -> &'a str {
@@ -209,145 +210,189 @@ impl<'a> Lexer<'a> {
     pub fn tokens(&mut self) -> Result<Vec<Token>, CompileError> {
         let mut produced = Vec::with_capacity(self.chars.len() / 3 + 1);
         loop {
-            self.skip_trivia();
-            let loc = Location { line: self.line, column: self.col, offset: self.u16 };
-            if self.i >= self.chars.len() {
-                produced.push(Token::new(TokenKind::Eof, loc, self.u16));
+            let token = self.token()?;
+            let ended = token.kind == TokenKind::Eof;
+            produced.push(token);
+            if ended {
                 return Ok(produced);
             }
-            let c = self.current();
-            if Self::is_identifier_start(c) {
-                let mut s = String::new();
-                while self.i < self.chars.len() && Self::is_identifier_part(self.current()) {
-                    s.push_str(self.current());
-                    self.advance();
-                }
-                produced.push(Token::new(TokenKind::Ident(s), loc, self.u16));
-            } else if is_number(c) {
-                let mut s = String::new();
-                let mut is_int = true;
-                while self.i < self.chars.len() {
-                    let d = self.current();
-                    let continues = is_number(d)
-                        || d == "_"
-                        || (d == "." && is_int && self.i + 1 < self.chars.len() && is_number(self.at(self.i + 1)));
-                    if !continues {
-                        break;
+        }
+    }
+
+    pub fn tokens_and_errors(&mut self) -> (Vec<Token>, Vec<CompileError>) {
+        let start = (self.i, self.line, self.col, self.u16);
+        if let Ok(tokens) = self.tokens() {
+            return (tokens, Vec::new());
+        }
+        (self.i, self.line, self.col, self.u16) = start;
+        self.one_line_strings = true;
+        let mut produced = Vec::with_capacity(self.chars.len() / 3 + 1);
+        let mut errors = Vec::new();
+        loop {
+            self.skip_trivia();
+            let before = (self.i, self.line, self.col, self.u16);
+            match self.token() {
+                Ok(token) => {
+                    let ended = token.kind == TokenKind::Eof;
+                    produced.push(token);
+                    if ended {
+                        return (produced, errors);
                     }
-                    if d == "." {
-                        is_int = false;
-                    }
-                    if d != "_" {
-                        s.push_str(d);
-                    }
-                    self.advance();
                 }
-                let Some(v) = parse_double(&s) else {
-                    return Err(self.error(format!("bad number {s}"), loc));
-                };
-                if self.is(self.i, "%") && self.is_percent_end(self.i + 1) {
+                Err(error) => {
+                    errors.push(error);
+                    (self.i, self.line, self.col, self.u16) = before;
+                    let loc = Location { line: self.line, column: self.col, offset: self.u16 };
+                    let raw = self.at_raw_quote();
+                    let quoted = self.is(self.i, "\"");
                     self.advance();
-                    s.push('%');
-                    produced.push(Token::new(TokenKind::String(s), loc, self.u16));
-                    continue;
-                }
-                if self.is(self.i, "p")
-                    && self.is(self.i + 1, "x")
-                    && !(self.i + 2 < self.chars.len() && Self::is_identifier_part(self.at(self.i + 2)))
-                {
-                    self.advance();
-                    self.advance();
-                    produced.push(Token::new(TokenKind::Pixels(v), loc, self.u16));
-                    continue;
-                }
-                produced.push(Token::new(TokenKind::Number(v, is_int), loc, self.u16));
-            } else if self.at_raw_quote() {
-                self.advance();
-                self.advance();
-                self.advance();
-                if self.i < self.chars.len() && Self::is_newline(self.current()) {
-                    self.advance();
-                }
-                let content_line = self.line;
-                let mut s = String::new();
-                loop {
-                    if self.i >= self.chars.len() {
-                        return Err(self.error("unterminated \"\"\" string".into(), loc));
-                    }
-                    if self.at_raw_quote() {
+                    while quoted && self.i < self.chars.len() && (raw || !Self::is_newline(self.current())) {
                         self.advance();
-                        self.advance();
-                        self.advance();
-                        break;
                     }
-                    let d = self.current();
-                    s.push_str(if d == OPEN || d == CLOSE { " " } else { d });
-                    self.advance();
+                    if quoted {
+                        produced.push(Token::new(TokenKind::String(String::new()), loc, self.u16));
+                    }
                 }
-                let mut token = Token::new(TokenKind::String(s), loc, self.u16);
-                token.content_line = content_line;
-                produced.push(token);
-            } else if c == "\"" {
-                self.advance();
-                let mut s = String::new();
-                let mut interpolations = Vec::new();
-                loop {
-                    if self.i >= self.chars.len() {
-                        return Err(self.error("unterminated string".into(), loc));
-                    }
-                    let d = self.current();
-                    if d == "\"" {
-                        self.advance();
-                        break;
-                    }
-                    if d == "\\" && self.i + 1 < self.chars.len() {
-                        let n = self.at(self.i + 1);
-                        self.advance();
-                        self.advance();
-                        match n {
-                            "n" => s.push('\n'),
-                            "t" => s.push('\t'),
-                            "(" => {
-                                interpolations.push(Location { line: self.line, column: self.col, offset: self.u16 });
-                                let start = self.i;
-                                if !self.scan_interpolation() {
-                                    return Err(self.error("unterminated string".into(), loc));
-                                }
-                                s.push_str(OPEN);
-                                for k in start..self.i {
-                                    s.push_str(self.at(k));
-                                }
-                                s.push_str(CLOSE);
-                                self.advance();
-                            }
-                            _ => s.push_str(n),
-                        }
-                        continue;
-                    }
-                    s.push_str(d);
-                    self.advance();
-                }
-                let mut token = Token::new(TokenKind::String(s), loc, self.u16);
-                token.interpolations = interpolations;
-                produced.push(token);
-            } else {
-                let matched = SYMBOLS.iter().copied().find(|symbol| {
-                    let mut k = self.i;
-                    symbol.chars().all(|ch| {
-                        let mut buffer = [0; 4];
-                        let found = self.is(k, ch.encode_utf8(&mut buffer));
-                        k += 1;
-                        found
-                    })
-                });
-                let Some(matched) = matched else {
-                    return Err(self.error(format!("unexpected character '{c}'"), loc));
-                };
-                for _ in 0..matched.len() {
-                    self.advance();
-                }
-                produced.push(Token::new(TokenKind::Symbol(matched), loc, self.u16));
             }
+        }
+    }
+
+    fn token(&mut self) -> Result<Token, CompileError> {
+        self.skip_trivia();
+        let loc = Location { line: self.line, column: self.col, offset: self.u16 };
+        if self.i >= self.chars.len() {
+            return Ok(Token::new(TokenKind::Eof, loc, self.u16));
+        }
+        let c = self.current();
+        if Self::is_identifier_start(c) {
+            let mut s = String::new();
+            while self.i < self.chars.len() && Self::is_identifier_part(self.current()) {
+                s.push_str(self.current());
+                self.advance();
+            }
+            Ok(Token::new(TokenKind::Ident(s), loc, self.u16))
+        } else if is_number(c) {
+            let mut s = String::new();
+            let mut is_int = true;
+            while self.i < self.chars.len() {
+                let d = self.current();
+                let continues = is_number(d)
+                    || d == "_"
+                    || (d == "." && is_int && self.i + 1 < self.chars.len() && is_number(self.at(self.i + 1)));
+                if !continues {
+                    break;
+                }
+                if d == "." {
+                    is_int = false;
+                }
+                if d != "_" {
+                    s.push_str(d);
+                }
+                self.advance();
+            }
+            let Some(v) = parse_double(&s) else {
+                return Err(self.error(format!("bad number {s}"), loc));
+            };
+            if self.is(self.i, "%") && self.is_percent_end(self.i + 1) {
+                self.advance();
+                s.push('%');
+                return Ok(Token::new(TokenKind::String(s), loc, self.u16));
+            }
+            if self.is(self.i, "p")
+                && self.is(self.i + 1, "x")
+                && !(self.i + 2 < self.chars.len() && Self::is_identifier_part(self.at(self.i + 2)))
+            {
+                self.advance();
+                self.advance();
+                return Ok(Token::new(TokenKind::Pixels(v), loc, self.u16));
+            }
+            Ok(Token::new(TokenKind::Number(v, is_int), loc, self.u16))
+        } else if self.at_raw_quote() {
+            self.advance();
+            self.advance();
+            self.advance();
+            if self.i < self.chars.len() && Self::is_newline(self.current()) {
+                self.advance();
+            }
+            let content_line = self.line;
+            let mut s = String::new();
+            loop {
+                if self.i >= self.chars.len() {
+                    return Err(self.error("unterminated \"\"\" string".into(), loc));
+                }
+                if self.at_raw_quote() {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    break;
+                }
+                let d = self.current();
+                s.push_str(if d == OPEN || d == CLOSE { " " } else { d });
+                self.advance();
+            }
+            let mut token = Token::new(TokenKind::String(s), loc, self.u16);
+            token.content_line = content_line;
+            Ok(token)
+        } else if c == "\"" {
+            self.advance();
+            let mut s = String::new();
+            let mut interpolations = Vec::new();
+            loop {
+                if self.i >= self.chars.len() || (self.one_line_strings && Self::is_newline(self.current())) {
+                    return Err(self.error("unterminated string".into(), loc));
+                }
+                let d = self.current();
+                if d == "\"" {
+                    self.advance();
+                    break;
+                }
+                if d == "\\" && self.i + 1 < self.chars.len() {
+                    let n = self.at(self.i + 1);
+                    self.advance();
+                    self.advance();
+                    match n {
+                        "n" => s.push('\n'),
+                        "t" => s.push('\t'),
+                        "(" => {
+                            interpolations.push(Location { line: self.line, column: self.col, offset: self.u16 });
+                            let start = self.i;
+                            if !self.scan_interpolation() {
+                                return Err(self.error("unterminated string".into(), loc));
+                            }
+                            s.push_str(OPEN);
+                            for k in start..self.i {
+                                s.push_str(self.at(k));
+                            }
+                            s.push_str(CLOSE);
+                            self.advance();
+                        }
+                        _ => s.push_str(n),
+                    }
+                    continue;
+                }
+                s.push_str(d);
+                self.advance();
+            }
+            let mut token = Token::new(TokenKind::String(s), loc, self.u16);
+            token.interpolations = interpolations;
+            Ok(token)
+        } else {
+            let matched = SYMBOLS.iter().copied().find(|symbol| {
+                let mut k = self.i;
+                symbol.chars().all(|ch| {
+                    let mut buffer = [0; 4];
+                    let found = self.is(k, ch.encode_utf8(&mut buffer));
+                    k += 1;
+                    found
+                })
+            });
+            let Some(matched) = matched else {
+                return Err(self.error(format!("unexpected character '{c}'"), loc));
+            };
+            for _ in 0..matched.len() {
+                self.advance();
+            }
+            Ok(Token::new(TokenKind::Symbol(matched), loc, self.u16))
         }
     }
 
@@ -440,6 +485,18 @@ mod tests {
         let tokens = Lexer::new("\"e\u{301}😀\" x\r\n  y", 0, 1).tokens().unwrap();
         assert_eq!(tokens[1].loc, Location { line: 1, column: 6, offset: 7 });
         assert_eq!(tokens[2].loc, Location { line: 2, column: 3, offset: 12 });
+    }
+
+    #[test]
+    fn mistakes_are_stepped_over() {
+        use TokenKind::*;
+        let (tokens, errors) = Lexer::new("a # b \"c\nd \"e\"", 0, 1).tokens_and_errors();
+        let kinds: Vec<TokenKind> = tokens.into_iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            [Ident("a".into()), Ident("b".into()), String("".into()), Ident("d".into()), String("e".into()), Eof]
+        );
+        assert_eq!(errors.iter().map(|e| (e.line, e.column)).collect::<Vec<_>>(), [(1, 3), (1, 7)]);
     }
 
     #[test]
