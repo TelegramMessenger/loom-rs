@@ -72,36 +72,55 @@ namespace loom::harness
         }
     }
 
+    namespace
+    {
+        template <typename Read>
+        auto OfDwm(Read&& read) -> decltype(read(std::declval<SYSTEM_PROCESS_INFORMATION const&>()))
+        {
+            DWORD session = 0;
+            ProcessIdToSessionId(GetCurrentProcessId(), &session);
+            std::vector<uint8_t> buffer(1 << 20);
+            ULONG needed = 0;
+            NTSTATUS status;
+            while ((status = NtQuerySystemInformation(SystemProcessInformation, buffer.data(), ULONG(buffer.size()), &needed)) ==
+                   NTSTATUS(0xC0000004))
+            {
+                buffer.resize(needed + (64 << 10));
+            }
+            if (status < 0)
+            {
+                return {};
+            }
+            for (size_t offset = 0;;)
+            {
+                auto const& process = *reinterpret_cast<SYSTEM_PROCESS_INFORMATION const*>(buffer.data() + offset);
+                if (process.ImageName.Buffer && process.ImageName.Length == 14 &&
+                    _wcsnicmp(process.ImageName.Buffer, L"dwm.exe", 7) == 0 && process.SessionId == session)
+                {
+                    return read(process);
+                }
+                if (process.NextEntryOffset == 0)
+                {
+                    return {};
+                }
+                offset += process.NextEntryOffset;
+            }
+        }
+    }
+
     DWORD DwmProcess()
     {
-        DWORD session = 0;
-        ProcessIdToSessionId(GetCurrentProcessId(), &session);
-        std::vector<uint8_t> buffer(1 << 20);
-        ULONG needed = 0;
-        NTSTATUS status;
-        while ((status = NtQuerySystemInformation(SystemProcessInformation, buffer.data(), ULONG(buffer.size()), &needed)) ==
-               NTSTATUS(0xC0000004))
-        {
-            buffer.resize(needed + (64 << 10));
-        }
-        if (status < 0)
-        {
-            return 0;
-        }
-        for (size_t offset = 0;;)
-        {
-            auto const& process = *reinterpret_cast<SYSTEM_PROCESS_INFORMATION const*>(buffer.data() + offset);
-            if (process.ImageName.Buffer && process.ImageName.Length == 14 && _wcsnicmp(process.ImageName.Buffer, L"dwm.exe", 7) == 0 &&
-                process.SessionId == session)
-            {
-                return DWORD(reinterpret_cast<uintptr_t>(process.UniqueProcessId));
-            }
-            if (process.NextEntryOffset == 0)
-            {
-                return 0;
-            }
-            offset += process.NextEntryOffset;
-        }
+        return OfDwm([](auto const& process) { return DWORD(reinterpret_cast<uintptr_t>(process.UniqueProcessId)); });
+    }
+
+    uint64_t DwmCycles()
+    {
+        constexpr size_t CycleTime = 24;
+        return OfDwm([](auto const& process) {
+            uint64_t cycles = 0;
+            std::memcpy(&cycles, reinterpret_cast<uint8_t const*>(&process) + CycleTime, sizeof cycles);
+            return cycles;
+        });
     }
 
     void Fail(std::string message)
@@ -829,7 +848,7 @@ bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double*
 }
 
 bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
-    double seconds, bool updates, LoomWindowsScrolling* scrolling, LoomWindowsSample* samples, size_t* count)
+    double seconds, double busy, bool updates, LoomWindowsScrolling* scrolling, LoomWindowsSample* samples, size_t* count)
 {
     return Guard(
         [&] {
@@ -921,7 +940,7 @@ bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, doub
                     ++scrolling->updates;
                     scrolling->slowest = std::max(scrolling->slowest, Now() - started);
                 }
-                Sleep(1);
+                Sleep(DWORD(std::max(1.0, busy * 1000)));
                 scrolling->longest = std::max(scrolling->longest, Now() - started);
             }
             auto const* scroller = session->renderer->ScrollerOf(id);
@@ -1083,34 +1102,7 @@ double loom_windows_apply_seconds(LoomWindowsSession* session)
 
 size_t loom_windows_dwm_private_bytes(void)
 {
-    DWORD session = 0;
-    ProcessIdToSessionId(GetCurrentProcessId(), &session);
-    std::vector<uint8_t> buffer(1 << 20);
-    ULONG needed = 0;
-    NTSTATUS status;
-    while ((status = NtQuerySystemInformation(SystemProcessInformation, buffer.data(), ULONG(buffer.size()), &needed)) ==
-           NTSTATUS(0xC0000004))
-    {
-        buffer.resize(needed + (64 << 10));
-    }
-    if (status < 0)
-    {
-        return 0;
-    }
-    for (size_t offset = 0;;)
-    {
-        auto const& process = *reinterpret_cast<SYSTEM_PROCESS_INFORMATION const*>(buffer.data() + offset);
-        if (process.ImageName.Buffer && process.ImageName.Length == 14 && _wcsnicmp(process.ImageName.Buffer, L"dwm.exe", 7) == 0 &&
-            process.SessionId == session)
-        {
-            return process.PagefileUsage;
-        }
-        if (process.NextEntryOffset == 0)
-        {
-            return 0;
-        }
-        offset += process.NextEntryOffset;
-    }
+    return OfDwm([](auto const& process) { return size_t(process.PagefileUsage); });
 }
 
 bool loom_windows_play(LoomWindowsSession* session, double seconds, LoomWindowsPlay* play)

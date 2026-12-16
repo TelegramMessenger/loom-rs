@@ -39,6 +39,25 @@ pub struct Cost {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScrollCost {
+    pub seconds: f64,
+    pub thread_seconds: f64,
+    pub process_seconds: f64,
+    pub dwm_seconds: f64,
+    pub at: f64,
+    pub slowest: f64,
+    pub updates: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pushes {
+    pub count: u32,
+    pub gap: f64,
+    pub seconds: f64,
+}
+
+#[repr(C)]
 struct RawTextCase {
     text: LoomString,
     size: f64,
@@ -187,7 +206,27 @@ unsafe extern "C" {
     fn loom_windows_next(session: *mut LoomWindowsSession) -> f64;
     fn loom_windows_settles(settles: bool);
     fn loom_windows_pump();
-    fn loom_windows_cost_loom(source: LoomString, width: f64, height: f64, cost: *mut Cost) -> bool;
+    fn loom_windows_cost_loom(
+        source: LoomString,
+        width: f64,
+        height: f64,
+        pushes: u32,
+        gap: f64,
+        seconds: f64,
+        cost: *mut Cost,
+        scrolled: *mut ScrollCost,
+    ) -> bool;
+    fn loom_windows_cost_list(
+        rows: u32,
+        width: f64,
+        height: f64,
+        pushes: u32,
+        step: f64,
+        gap: f64,
+        seconds: f64,
+        cost: *mut Cost,
+        scrolled: *mut ScrollCost,
+    ) -> bool;
     fn loom_windows_cost_xaml(rows: u32, texts: bool, width: f64, height: f64, cost: *mut Cost) -> bool;
     fn loom_windows_measure_texts(cases: *const RawTextCase, count: usize, sizes: *mut LoomTextSize) -> bool;
     fn loom_windows_xaml_texts(
@@ -271,6 +310,7 @@ unsafe extern "C" {
         times: u32,
         gap: f64,
         seconds: f64,
+        busy: f64,
         updates: bool,
         scrolling: *mut Scrolling,
         samples: *mut Sample,
@@ -541,6 +581,18 @@ impl Session {
     }
 
     pub fn scroll(&mut self, index: u32, push: Push, times: u32, gap: f64, seconds: f64) -> Result<Scrolling, String> {
+        self.scroll_busy(index, push, times, gap, seconds, 0.0)
+    }
+
+    pub fn scroll_busy(
+        &mut self,
+        index: u32,
+        push: Push,
+        times: u32,
+        gap: f64,
+        seconds: f64,
+        busy: f64,
+    ) -> Result<Scrolling, String> {
         let (velocity, notches) = match push {
             Push::Fling(velocity) => (velocity, 0.0),
             Push::Wheel(notches) => (0.0, notches),
@@ -555,6 +607,7 @@ impl Session {
                 times,
                 gap,
                 seconds,
+                busy,
                 false,
                 &mut scrolling,
                 core::ptr::null_mut(),
@@ -577,6 +630,7 @@ impl Session {
                 0,
                 0.0,
                 seconds,
+                0.0,
                 true,
                 &mut scrolling,
                 samples.as_mut_ptr(),
@@ -667,10 +721,26 @@ pub fn set_settles(settles: bool) {
     unsafe { loom_windows_settles(settles) };
 }
 
-pub fn cost_of_page(source: &str, width: f64, height: f64) -> Result<Cost, String> {
-    let mut cost = Cost::default();
-    check(unsafe { loom_windows_cost_loom(text(source), width, height, &mut cost) })?;
-    Ok(cost)
+pub fn cost_of_page(source: &str, width: f64, height: f64, pushes: Pushes) -> Result<(Cost, ScrollCost), String> {
+    let (mut cost, mut scrolled) = (Cost::default(), ScrollCost::default());
+    let Pushes { count, gap, seconds } = pushes;
+    check(unsafe {
+        loom_windows_cost_loom(text(source), width, height, count, gap, seconds, &mut cost, &mut scrolled)
+    })?;
+    Ok((cost, scrolled))
+}
+
+pub fn cost_of_xaml_list(
+    rows: u32,
+    width: f64,
+    height: f64,
+    step: f64,
+    pushes: Pushes,
+) -> Result<(Cost, ScrollCost), String> {
+    let (mut cost, mut scrolled) = (Cost::default(), ScrollCost::default());
+    let Pushes { count, gap, seconds } = pushes;
+    check(unsafe { loom_windows_cost_list(rows, width, height, count, step, gap, seconds, &mut cost, &mut scrolled) })?;
+    Ok((cost, scrolled))
 }
 
 pub fn cost_of_xaml_rows(rows: u32, texts: bool, width: f64, height: f64) -> Result<Cost, String> {

@@ -7,12 +7,12 @@ mod run {
     use std::time::Instant;
 
     use loom_engine::ffi::{
-        LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomFont, LoomPoint, LoomRect, LoomRun, LoomString, LoomText, LoomTextSize,
-        LoomValue, LoomValueAs,
+        LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE, LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomFont, LoomPoint, LoomPointer,
+        LoomRect, LoomRun, LoomString, LoomText, LoomTextSize, LoomValue, LoomValueAs,
     };
     use loom_windows::{
-        Cost, Session, TextWay, Texts, cost_of_page, cost_of_xaml_rows, measure_texts, set_settles, set_text_way,
-        text_cases, xaml_texts,
+        Cost, KeyPress, Push, Pushes, ScrollCost, Session, TextWay, Texts, cost_of_page, cost_of_xaml_list,
+        cost_of_xaml_rows, measure_texts, set_settles, set_text_way, text_cases, xaml_texts,
     };
 
     const WIDTH: f64 = 360.0;
@@ -45,6 +45,153 @@ mod run {
         )
     }
 
+    fn list(count: usize) -> String {
+        let rows =
+            text_rows(count).replace("VStack(spacing: 0) {\n    for", "ScrollView {\n    List(spacing: 0) {\n    for");
+        rows + "}\n"
+    }
+
+    fn scrolled(kind: &str, count: usize, rate: f64) -> Result<(Cost, ScrollCost), String> {
+        const NOTCH: f64 = 0.15 * HEIGHT;
+        let pushes = Pushes { count: (4.0 * rate) as u32, gap: 1.0 / rate, seconds: 5.0 };
+        match kind {
+            "loom" => cost_of_page(&list(count), WIDTH, HEIGHT, pushes),
+            "list" => cost_of_xaml_list(count as u32, WIDTH, HEIGHT, NOTCH, pushes),
+            _ => Err(format!("no such kind: {kind}")),
+        }
+    }
+
+    fn scroll_fields((cost, scrolled): &(Cost, ScrollCost)) -> [f64; 13] {
+        [
+            scrolled.at,
+            scrolled.thread_seconds * 1000.0 / scrolled.seconds,
+            scrolled.process_seconds * 1000.0 / scrolled.seconds,
+            scrolled.dwm_seconds * 1000.0 / scrolled.seconds,
+            scrolled.slowest * 1000.0,
+            scrolled.updates as f64,
+            (cost.build_seconds + cost.draw_seconds) * 1000.0,
+            cost.total_seconds * 1000.0,
+            cost.private_bytes as f64 / 1_048_576.0,
+            cost.gpu_bytes as f64 / 1_048_576.0,
+            cost.dwm_bytes as f64 / 1_048_576.0,
+            cost.dwm_gpu_bytes as f64 / 1_048_576.0,
+            cost.objects as f64,
+        ]
+    }
+
+    const SCROLL_NAMES: [&str; 13] = [
+        "went",
+        "UI ms/s",
+        "process ms/s",
+        "DWM ms/s",
+        "slowest ms",
+        "updates",
+        "open ms",
+        "frame ms",
+        "own MB",
+        "GPU MB",
+        "DWM MB",
+        "DWM GPU MB",
+        "objects",
+    ];
+
+    fn sample<const N: usize>(args: &[&str]) -> Result<[f64; N], String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let output = Command::new(&exe).args(args).output().map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success() {
+            return Err(format!("{args:?}: {}{}", text, String::from_utf8_lossy(&output.stderr)));
+        }
+        let values: Vec<f64> = text.split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        values.try_into().map_err(|_| format!("{args:?}: {text}"))
+    }
+
+    fn scroll(runs: usize, count: usize) -> Result<(), String> {
+        for rate in ["4", "20"] {
+            let mut results = [Vec::new(), Vec::new()];
+            for _ in 0..runs {
+                for (kind, result) in ["loom", "list"].into_iter().zip(&mut results) {
+                    result.push(sample::<13>(&["scroll-one", kind, &count.to_string(), rate])?);
+                }
+            }
+            println!("{count} rows, {rate} notches a second, median of {runs} fresh processes each");
+            println!("{:<14} {:>12} {:>12}", "", "loom", "ListView");
+            for (field, name) in SCROLL_NAMES.iter().enumerate() {
+                let [loom, list] =
+                    results.each_ref().map(|r| median(&mut r.iter().map(|r| r[field]).collect::<Vec<_>>()));
+                println!("{name:<14} {loom:>12.2} {list:>12.2}");
+            }
+        }
+        Ok(())
+    }
+
+    fn input(count: usize) -> Result<(), String> {
+        set_settles(false);
+        let source = list(count).replace(
+            ".padding(6)",
+            ".padding(6).background(\"#ffffff\").hoverColor(\"#eeeeee\").onTap { emit(\"row\", i) }",
+        );
+        let mut session = Session::open(&source, WIDTH, HEIGHT, 1.5)?;
+        let mut times = Vec::new();
+        for i in 0..1000u32 {
+            let time = loom_windows::now();
+            let at = LoomPoint { x: 40.0 + f64::from(i % 300), y: f64::from(i * 7 % 630) + 3.0 };
+            let start = Instant::now();
+            session.point(&LoomPointer {
+                kind: LOOM_POINTER_MOUSE,
+                action: LOOM_POINTER_MOVE,
+                position: at,
+                time,
+                ..unsafe { std::mem::zeroed() }
+            })?;
+            session.update(time)?;
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            loom_windows::pump();
+        }
+        report("the mouse over rows", &mut times);
+        let mut times = Vec::new();
+        session.keyboard(true, loom_windows::now())?;
+        for step in 0..count + 1 {
+            let time = loom_windows::now();
+            let (key, scan) = if step == 0 { (0x09, 0x0f) } else { (0x28, 0x50) };
+            let start = Instant::now();
+            session.key(&KeyPress {
+                key,
+                scan,
+                extended: step > 0,
+                down: true,
+                repeats: step > 1,
+                modifiers: 0,
+                time,
+            })?;
+            session.update(time)?;
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            loom_windows::pump();
+        }
+        report("Down held through rows", &mut times);
+        Ok(())
+    }
+
+    fn report(name: &str, times: &mut [f64]) {
+        times.sort_by(f64::total_cmp);
+        let at = |share: f64| times[((times.len() - 1) as f64 * share) as usize];
+        println!("{name}: median {:.3} ms, 95% {:.3} ms, slowest {:.3} ms", at(0.5), at(0.95), at(1.0));
+    }
+
+    fn busy(count: usize) -> Result<(), String> {
+        set_settles(false);
+        println!("{:>8} {:>8} {:>10} {:>8}", "points/s", "busy ms", "ready left", "items");
+        for velocity in [2_000.0, 4_000.0, 8_000.0, 15_000.0] {
+            for busy in [0.0, 0.016, 0.05, 0.1, 0.2, 0.5] {
+                let mut session = Session::open(&list(count), WIDTH, HEIGHT, 1.5)?;
+                let index = session.scroll_index(0).ok_or("no list")?;
+                let moved = session.scroll_busy(index, Push::Fling(velocity), 1, 0.0, 4.0, busy)?;
+                println!("{velocity:>8} {:>8} {:>10.0} {:>8}", busy * 1000.0, moved.room, moved.items);
+            }
+        }
+        Ok(())
+    }
+
     fn median(values: &mut [f64]) -> f64 {
         values.sort_by(f64::total_cmp);
         values[values.len() / 2]
@@ -52,15 +199,16 @@ mod run {
 
     fn one(kind: &str, count: usize) -> Result<Cost, String> {
         match kind {
-            "loom" => cost_of_page(&rows(count), WIDTH, HEIGHT),
+            "loom" => cost_of_page(&rows(count), WIDTH, HEIGHT, Pushes::default()).map(|c| c.0),
             "xaml" => cost_of_xaml_rows(count as u32, false, WIDTH, HEIGHT),
             "loom-text-a" | "loom-text-b" => {
                 set_text_way(if kind == "loom-text-a" { TextWay::Color } else { TextWay::Coverage });
-                cost_of_page(&text_rows(count), WIDTH, HEIGHT)
+                cost_of_page(&text_rows(count), WIDTH, HEIGHT, Pushes::default()).map(|c| c.0)
             }
             "xaml-text" => cost_of_xaml_rows(count as u32, true, WIDTH, HEIGHT),
             path if path.ends_with(".loom") => {
-                cost_of_page(&fs::read_to_string(path).map_err(|e| e.to_string())?, WIDTH, HEIGHT)
+                let source = fs::read_to_string(path).map_err(|e| e.to_string())?;
+                cost_of_page(&source, WIDTH, HEIGHT, Pushes::default()).map(|c| c.0)
             }
             _ => Err(format!("no such kind: {kind}")),
         }
@@ -389,11 +537,24 @@ mod run {
                 let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
                 open(runs, count, &["loom-text-b", "loom-text-a", "xaml-text"])
             }
+            Some("scroll") => {
+                let runs = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(7);
+                let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
+                scroll(runs, count)
+            }
+            Some("scroll-one") => {
+                let kind = args.get(1).map(String::as_str).unwrap_or("loom");
+                let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
+                let rate = args.get(3).and_then(|r| r.parse().ok()).unwrap_or(4.0);
+                scrolled(kind, count, rate).map(|cost| println!("{}", scroll_fields(&cost).map(|v| v.to_string()).join(" ")))
+            }
+            Some("input") => input(args.get(1).and_then(|c| c.parse().ok()).unwrap_or(1000)),
+            Some("busy") => busy(args.get(1).and_then(|c| c.parse().ok()).unwrap_or(1000)),
             Some("updates") => updates(),
             Some("texts") => texts(args.get(1).map(String::as_str) == Some("--check")),
             Some("measuring") => measuring(args.get(1).and_then(|c| c.parse().ok()).unwrap_or(2000)),
             _ => Err(
-                "loom-cost open [runs] [rows] | open-texts [runs] [rows] | updates | texts [--check] | measuring [count] | one KIND [rows]"
+                "loom-cost open [runs] [rows] | open-texts [runs] [rows] | scroll [runs] [rows] | input [rows] | busy [rows] | updates | texts [--check] | measuring [count] | one KIND [rows]"
                     .to_string(),
             ),
         };

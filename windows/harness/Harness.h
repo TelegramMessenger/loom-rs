@@ -59,6 +59,16 @@ typedef struct LoomWindowsCost {
     uint64_t objects;
 } LoomWindowsCost;
 
+typedef struct LoomWindowsScrollCost {
+    double seconds;
+    double thread_seconds;
+    double process_seconds;
+    double dwm_seconds;
+    double at;
+    double slowest;
+    uint64_t updates;
+} LoomWindowsScrollCost;
+
 typedef struct LoomWindowsTextCase {
     LoomString text;
     double size;
@@ -91,7 +101,10 @@ bool loom_windows_resize(LoomWindowsSession* session, double width, double heigh
 double loom_windows_next(LoomWindowsSession* session);
 void loom_windows_settles(bool settles);
 void loom_windows_pump(void);
-bool loom_windows_cost_loom(LoomString source, double width, double height, LoomWindowsCost* cost);
+bool loom_windows_cost_loom(LoomString source, double width, double height, uint32_t pushes, double gap, double seconds,
+    LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled);
+bool loom_windows_cost_list(uint32_t rows, double width, double height, uint32_t pushes, double step, double gap, double seconds,
+    LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled);
 bool loom_windows_cost_xaml(uint32_t rows, bool texts, double width, double height, LoomWindowsCost* cost);
 bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes);
 bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale);
@@ -126,7 +139,7 @@ size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, do
 bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double to);
 bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double* at, double* rest);
 bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
-    double seconds, bool updates, LoomWindowsScrolling* scrolling, LoomWindowsSample* samples, size_t* count);
+    double seconds, double busy, bool updates, LoomWindowsScrolling* scrolling, LoomWindowsSample* samples, size_t* count);
 bool loom_windows_bars(LoomWindowsSession* session, bool shows, bool dark, bool always, bool animates);
 bool loom_windows_bar_hover(LoomWindowsSession* session, uint32_t index, double x, double y);
 bool loom_windows_bar_leave(LoomWindowsSession* session, uint32_t index);

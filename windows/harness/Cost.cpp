@@ -8,9 +8,11 @@
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 #include <winrt/Windows.UI.Composition.Desktop.h>
 #include <winrt/Windows.UI.Text.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Documents.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
+#include <winrt/Windows.UI.Xaml.Markup.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.h>
 
@@ -18,7 +20,11 @@
 #include <pdhmsg.h>
 #include <psapi.h>
 
+#include <intrin.h>
+
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -86,6 +92,8 @@ namespace
         int64_t dwm_gpu = GpuBytes(DwmProcess());
     };
 
+    std::function<void()> pumped;
+
     void Wait(double seconds)
     {
         auto until = Now() + seconds;
@@ -93,6 +101,10 @@ namespace
         {
             MsgWaitForMultipleObjectsEx(0, nullptr, 5, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             Pump();
+            if (pumped)
+            {
+                pumped();
+            }
         }
     }
 
@@ -181,9 +193,73 @@ namespace
     }
 }
 
-bool loom_windows_cost_loom(LoomString source, double width, double height, LoomWindowsCost* cost)
+namespace
+{
+    uint64_t ThreadCycles()
+    {
+        ULONG64 cycles = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &cycles);
+        return cycles;
+    }
+
+    uint64_t OwnCycles()
+    {
+        ULONG64 cycles = 0;
+        QueryProcessCycleTime(GetCurrentProcess(), &cycles);
+        return cycles;
+    }
+
+    double CycleSeconds()
+    {
+        static double const seconds = [] {
+            auto start = Now();
+            auto first = __rdtsc();
+            Sleep(50);
+            return (Now() - start) / double(__rdtsc() - first);
+        }();
+        return seconds;
+    }
+
+    struct Spent
+    {
+        double at = Now();
+        uint64_t thread = ThreadCycles();
+        uint64_t own = OwnCycles();
+        uint64_t dwm = DwmCycles();
+    };
+
+    template <typename Body>
+    void Pushes(uint32_t pushes, double gap, double seconds, LoomWindowsScrollCost* cost, Body&& push)
+    {
+        CycleSeconds();
+        Wait(2.0);
+        Spent rest;
+        Wait(1.0);
+        Spent before;
+        double still = before.at - rest.at;
+        for (uint32_t i = 0; i < pushes; ++i)
+        {
+            push(i);
+            Wait(gap);
+        }
+        Wait(std::max(0.0, seconds - pushes * gap));
+        Spent after;
+        double share = (after.at - before.at) / still;
+        auto net = [&](uint64_t from, uint64_t start, uint64_t end) {
+            return (double(end - start) - double(start - from) * share) * CycleSeconds();
+        };
+        cost->seconds = after.at - before.at;
+        cost->thread_seconds = net(rest.thread, before.thread, after.thread);
+        cost->process_seconds = net(rest.own, before.own, after.own);
+        cost->dwm_seconds = net(rest.dwm, before.dwm, after.dwm);
+    }
+}
+
+bool loom_windows_cost_loom(LoomString source, double width, double height, uint32_t pushes, double gap, double seconds,
+    LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled)
 {
     *cost = {};
+    *scrolled = {};
     bool done = false;
     bool ran = Guarded([&] {
         auto controller = Start();
@@ -221,6 +297,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, Loom
         LoomApp app = AppFor(texts);
         texts.RightToLeft(FixedTheme().right_to_left);
         renderer->UseTexts(&texts, TextWay(TextWayValue()));
+        renderer->Bars(BarLook{});
         LoomStatus status = loom_view_create(LOOM_INTERFACE, compiled, &app, &view);
         loom_page_free(compiled);
         if (!Check(status) || !Check(loom_view_theme(view, &FixedTheme())) || !Check(loom_view_resize(view, width, height, host.scale)) ||
@@ -242,7 +319,38 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, Loom
         cost->draw_seconds = drawn - built;
         cost->total_seconds = end - start;
         cost->objects = renderer->VisualCount();
+        if (pushes > 0)
+        {
+            LoomId list = 0;
+            for (size_t i = 0; i < update->item_count; ++i)
+            {
+                if (update->items[i].kind == LOOM_ITEM_SCROLL)
+                {
+                    list = update->items[i].id;
+                }
+            }
+            auto next = update->next;
+            pumped = [&] {
+                auto now = Now();
+                if (Hear(view, *renderer, now) || now >= next)
+                {
+                    if (loom_view_update(view, now, Utc(), &update) == LOOM_OK)
+                    {
+                        renderer->Apply(*update);
+                        next = update->next;
+                        ++scrolled->updates;
+                        scrolled->slowest = std::max(scrolled->slowest, Now() - now);
+                    }
+                }
+            };
+            auto* scroller = renderer->ScrollerOf(list);
+            winrt::check_bool(scroller != nullptr);
+            Pushes(pushes, gap, seconds, scrolled, [&](uint32_t) { scroller->Notch(1); });
+            scrolled->at = scroller->At();
+            cost->objects = renderer->VisualCount();
+        }
         Finish(before, cost);
+        pumped = {};
 
         renderer.reset();
         graphics.reset();
@@ -469,6 +577,137 @@ bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, Loo
             sizes[i].height = desired.Height;
             sizes[i].baseline = block.BaselineOffset();
         }
+        source.Close();
+        manager.Close();
+    });
+}
+
+bool loom_windows_cost_list(uint32_t rows, double width, double height, uint32_t pushes, double step, double gap, double seconds,
+    LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled)
+{
+    *cost = {};
+    *scrolled = {};
+    return Guarded([&] {
+        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        auto manager = Xaml::Hosting::WindowsXamlManager::InitializeForCurrentThread();
+        Host host(width, height);
+        cost->scale = host.scale;
+        Xaml::Hosting::DesktopWindowXamlSource source;
+        auto native = source.as<IDesktopWindowXamlSourceNative>();
+        winrt::check_hresult(native->AttachToWindow(host.handle));
+        HWND island = nullptr;
+        winrt::check_hresult(native->get_WindowHandle(&island));
+        SetWindowPos(island, nullptr, 0, 0, host.width, host.height, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+        Xaml::Controls::Grid grid;
+        grid.Background(Xaml::Media::SolidColorBrush(winrt::Windows::UI::Color{ 255, 255, 255, 255 }));
+        source.Content(grid);
+        int rendered = 0;
+        auto token = Xaml::Media::CompositionTarget::Rendered([&](auto&&, auto&&) { ++rendered; });
+        auto frame = [&] {
+            rendered = 0;
+            while (rendered == 0)
+            {
+                MsgWaitForMultipleObjectsEx(0, nullptr, 1, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                Pump();
+            }
+        };
+        auto compositor = Xaml::Hosting::ElementCompositionPreview::GetElementVisual(grid).Compositor();
+        frame();
+        Commit(compositor);
+        Wait(1.0);
+        Before before;
+
+        auto start = Now();
+        auto view = Xaml::Markup::XamlReader::Load(LR"(
+<ListView xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+          FontFamily="Segoe UI" SelectionMode="None">
+    <ListView.ItemContainerStyle>
+        <Style TargetType="ListViewItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+        </Style>
+    </ListView.ItemContainerStyle>
+    <ListView.ItemContainerTransitions>
+        <TransitionCollection />
+    </ListView.ItemContainerTransitions>
+    <ListView.ItemTemplate>
+        <DataTemplate>
+            <StackPanel Orientation="Horizontal" Spacing="8" Padding="6">
+                <Border Width="40" Height="40" Background="#5c6bc0" CornerRadius="20" />
+                <StackPanel Width="200" Spacing="2">
+                    <TextBlock FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    <TextBlock FontSize="14" Foreground="#707579" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                </StackPanel>
+                <Border Width="28" Height="18" Background="#1e88e5" CornerRadius="9" BorderBrush="#ffffff" BorderThickness="1.5" />
+            </StackPanel>
+        </DataTemplate>
+    </ListView.ItemTemplate>
+</ListView>)")
+                        .as<Xaml::Controls::ListView>();
+        view.ContainerContentChanging([](auto&&, Xaml::Controls::ContainerContentChangingEventArgs const& args) {
+            if (args.InRecycleQueue())
+            {
+                return;
+            }
+            auto row = args.ItemContainer().ContentTemplateRoot().as<Xaml::Controls::StackPanel>();
+            auto lines = row.Children().GetAt(1).as<Xaml::Controls::StackPanel>().Children();
+            auto number = winrt::to_hstring(args.ItemIndex());
+            lines.GetAt(0).as<Xaml::Controls::TextBlock>().Text(L"Name " + number);
+            lines.GetAt(1).as<Xaml::Controls::TextBlock>().Text(L"Message number " + number + L", a line long enough to be cut at the edge");
+            args.Handled(true);
+        });
+        std::vector<winrt::Windows::Foundation::IInspectable> items;
+        items.reserve(rows);
+        for (uint32_t i = 0; i < rows; ++i)
+        {
+            items.push_back(winrt::box_value(int32_t(i)));
+        }
+        view.ItemsSource(winrt::single_threaded_vector(std::move(items)));
+        grid.Children().Append(view);
+        auto built = Now();
+        frame();
+        auto drawn = Now();
+        Commit(compositor);
+        auto end = Now();
+        cost->build_seconds = built - start;
+        cost->draw_seconds = drawn - built;
+        cost->total_seconds = end - start;
+
+        auto find = [](auto&& self, Xaml::DependencyObject const& from) -> Xaml::Controls::ScrollViewer {
+            if (auto found = from.try_as<Xaml::Controls::ScrollViewer>())
+            {
+                return found;
+            }
+            for (int32_t i = 0; i < Xaml::Media::VisualTreeHelper::GetChildrenCount(from); ++i)
+            {
+                if (auto found = self(self, Xaml::Media::VisualTreeHelper::GetChild(from, i)))
+                {
+                    return found;
+                }
+            }
+            return nullptr;
+        };
+        auto count = [](auto&& self, Xaml::DependencyObject const& from) -> uint64_t {
+            uint64_t total = 1;
+            for (int32_t i = 0; i < Xaml::Media::VisualTreeHelper::GetChildrenCount(from); ++i)
+            {
+                total += self(self, Xaml::Media::VisualTreeHelper::GetChild(from, i));
+            }
+            return total;
+        };
+        auto scroller = find(find, view);
+        winrt::check_bool(scroller != nullptr);
+        if (pushes > 0)
+        {
+            auto layout = view.LayoutUpdated([&](auto&&, auto&&) { ++scrolled->updates; });
+            Pushes(pushes, gap, seconds, scrolled, [&](uint32_t i) { scroller.ChangeView(nullptr, step * (i + 1), nullptr); });
+            view.LayoutUpdated(layout);
+            scrolled->at = scroller.VerticalOffset();
+        }
+        cost->objects = count(count, view);
+        Xaml::Media::CompositionTarget::Rendered(token);
+        Finish(before, cost);
         source.Close();
         manager.Close();
     });
