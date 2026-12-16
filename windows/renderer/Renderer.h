@@ -334,7 +334,7 @@ namespace loom
         void PaintText(Node& node, TextLook const& look);
         bool Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked);
         std::shared_ptr<Title const> TitleOf(std::string const& title);
-        void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, double pad);
+        void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, LoomPoint at);
         Shared* Find(Node& node, std::string const& key);
         Shared& Keep(Node& node, std::string const& key, winrt::UIComposition::CompositionBrush const& brush, std::string name);
         void KeepSurface(Node& node, std::string const& key, winrt::UIComposition::CompositionDrawingSurface const& surface, std::string name);

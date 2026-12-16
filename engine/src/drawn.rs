@@ -134,6 +134,23 @@ fn same_rect(a: &LoomRect, b: &LoomRect) -> bool {
     a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
 }
 
+const ZERO: LoomRect = LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
+
+fn bounds(parts: &mut Parts) -> Option<&mut LoomRect> {
+    match parts {
+        Parts::Image(i) => Some(&mut i.bounds),
+        Parts::Control(c) => Some(&mut c.0.bounds),
+        Parts::Field(f) => Some(&mut f.bounds),
+        Parts::Content(c) => Some(&mut c.bounds),
+        _ => None,
+    }
+}
+
+fn edges(stored: &mut Stored) -> Option<[f64; 4]> {
+    let (width, height) = (stored.width, stored.height);
+    bounds(&mut stored.parts).map(|b| [b.x, b.y, width - b.x - b.width, height - b.y - b.height])
+}
+
 pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Vec<LoomRun>) -> LoomText {
     runs.clear();
     runs.extend(t.runs.iter().map(|r| LoomRun {
@@ -161,7 +178,7 @@ pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Ve
         },
         max_lines: t.max_lines,
         line_height: t.line_height,
-        bounds: within.map_or(LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }, rect),
+        bounds: within.map_or(ZERO, rect),
     }
 }
 
@@ -198,6 +215,7 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
                 Fit::Center => LOOM_FIT_CENTER,
             },
             tint: *tint,
+            bounds: ZERO,
         }),
         Content::Path(p) => {
             let points: Vec<LoomPoint> = p.points_in(width, height).into_iter().map(point).collect();
@@ -246,6 +264,7 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
                 titles: ptr::null(),
                 title_count: titles.len(),
                 tint: c.tint,
+                bounds: ZERO,
             };
             Parts::Control(Box::new((control, titles)))
         }
@@ -258,8 +277,11 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
             max_lines: f.max_lines,
             max_length: f.max_length,
             secret: f.secret,
+            bounds: ZERO,
         })),
-        Content::Content { name, tint } => Parts::Content(LoomContent { name: string(name), tint: *tint }),
+        Content::Content { name, tint } => {
+            Parts::Content(LoomContent { name: string(name), tint: *tint, bounds: ZERO })
+        }
         Content::Scroll(s) => Parts::Scroll(LoomScroll {
             flags: s.flags,
             min: 0.0,
@@ -464,6 +486,7 @@ impl Drawn {
                 self.stored.resize_with(slot + 1, || None);
             }
             let look = drawing.shared_look(entry);
+            let before = self.stored[slot].as_deref_mut().and_then(edges);
             if what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0 {
                 self.stored[slot] = Some(store(entry.id, look, f.width, f.height));
             } else if let Some(stored) = &mut self.stored[slot]
@@ -496,6 +519,15 @@ impl Drawn {
                         }
                     }
                 }
+                if let (Some(l), Some(b)) = (layout, bounds(&mut stored.parts)) {
+                    *b = rect(l.content_box(entry.item));
+                    let after = edges(stored);
+                    let differs = |(a, b): (&f64, &f64)| (a - b).abs() > 1e-6;
+                    if what & CHANGE_ADDED == 0 && before.zip(after).is_some_and(|(a, b)| a.iter().zip(&b).any(differs))
+                    {
+                        what |= CHANGE_CONTENT;
+                    }
+                }
             }
             self.changes
                 .push(LoomChange { index: at, what: if what & CHANGE_ADDED != 0 { CHANGE_ADDED } else { what } });
@@ -521,6 +553,9 @@ impl Drawn {
                         } else {
                             t.max_width = f64::INFINITY;
                         }
+                    }
+                    if let (Some(l), Some(b)) = (layout, bounds(&mut stored.parts)) {
+                        *b = rect(l.content_box(entry.item));
                     }
                     *slot = Some(stored);
                 }

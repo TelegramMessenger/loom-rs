@@ -1255,6 +1255,55 @@ VStack {
     }
 }
 
+#[test]
+fn what_the_app_draws_goes_inside_its_padding() {
+    let page = compiled(
+        r#"title "Inside"
+state pad = 4
+state wide = 100
+state name = ""
+on pads() { pad = 10 }
+on widens() { wide = 150 }
+VStack {
+    Image("a").padding(h: pad, v: 6).frame(width: wide, height: 40).id("image")
+    TextField("", text: $name).padding(h: pad, v: 6).frame(width: wide, height: 40).id("field")
+    Slider(0.5).padding(h: pad, v: 6).frame(width: wide, height: 40).id("slider")
+}
+"#,
+    );
+    let woken = Cell::new(0);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app(&woken, &[]), &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        let ids = ["image", "field", "slider"].map(|name| loom_view_find(view, text(name)));
+        let check = |update: &LoomUpdate, x: f64, width: f64, what: Option<LoomChangeFlags>| {
+            for id in ids {
+                let (at, item) = item(update, id);
+                let b = match item.kind {
+                    LOOM_ITEM_IMAGE => (*item.as_.image).bounds,
+                    LOOM_ITEM_FIELD => (*item.as_.field).bounds,
+                    _ => (*item.as_.control).bounds,
+                };
+                assert_eq!((b.x, b.y, b.width, b.height), (x, 6.0, width, 28.0));
+                let changes = core::slice::from_raw_parts(update.changes, update.change_count);
+                let change =
+                    changes.iter().find(|c| c.index == at).map(|c| c.what & (LOOM_CHANGE_FRAME | LOOM_CHANGE_CONTENT));
+                assert!(what.is_none() || change == what, "{change:?}");
+            }
+        };
+        check(update(view, 1.5), 4.0, 92.0, None);
+        assert_eq!(loom_view_send(view, 2.0, text("widens"), ptr::null(), 0), LOOM_OK);
+        check(update(view, 2.0), 4.0, 142.0, Some(LOOM_CHANGE_FRAME));
+        assert_eq!(loom_view_send(view, 3.0, text("pads"), ptr::null(), 0), LOOM_OK);
+        check(update(view, 3.0), 10.0, 130.0, Some(LOOM_CHANGE_FRAME | LOOM_CHANGE_CONTENT));
+        loom_view_free(view);
+    }
+}
+
 #[derive(Default)]
 struct Layouts {
     live: std::cell::RefCell<std::collections::BTreeSet<u64>>,

@@ -186,7 +186,7 @@ namespace loom
         if (item.kind == LOOM_ITEM_IMAGE && item.as.image && item.as.image->name.size > 0)
         {
             look.holds = Holds::Image;
-            rare().image = ImageOf(*item.as.image);
+            rare().image = ImageOf(*item.as.image, item.frame);
         }
         else if (item.kind == LOOM_ITEM_PATH && item.as.path && item.as.path->step_count > 0)
         {

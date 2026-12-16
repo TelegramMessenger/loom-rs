@@ -231,10 +231,12 @@ namespace loom
     {
     }
 
-    void ControlPicture::Take(LoomControl const& control, LoomItemFlags flags)
+    void ControlPicture::Take(LoomItem const& item)
     {
-        bool disabled = flags & LOOM_IS_DISABLED;
-        bool hovered = flags & LOOM_IS_HOVERED;
+        auto const& control = *item.as.control;
+        bool disabled = item.flags & LOOM_IS_DISABLED;
+        bool hovered = item.flags & LOOM_IS_HOVERED;
+        m_edges = EdgesOf(control.bounds, item.frame);
         if (control.kind != m_kind)
         {
             m_built = false;
@@ -677,6 +679,9 @@ namespace loom
 
     void ControlPicture::Draw(double width, double height)
     {
+        m_root.Offset({ float(m_edges.left), float(m_edges.top), 0 });
+        width = std::max(0.0, width - m_edges.left - m_edges.right);
+        height = std::max(0.0, height - m_edges.top - m_edges.bottom);
         bool fresh = !m_built;
         if (fresh)
         {
@@ -715,7 +720,7 @@ namespace loom
         {
             m_scale = 0;
             m_retitles = true;
-            Draw(m_width, m_height);
+            Draw(m_width + m_edges.left + m_edges.right, m_height + m_edges.top + m_edges.bottom);
         }
     }
 

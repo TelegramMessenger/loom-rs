@@ -22,11 +22,24 @@ namespace loom
 
     using Images = std::function<std::shared_ptr<Bitmap const>(std::string const& name)>;
 
+    struct Edges
+    {
+        double left = 0;
+        double top = 0;
+        double right = 0;
+        double bottom = 0;
+
+        bool operator==(Edges const& other) const = default;
+    };
+
+    Edges EdgesOf(LoomRect const& bounds, LoomRect const& frame);
+
     struct ImageLook
     {
         std::string name;
         LoomFit fit = LOOM_FIT_INSIDE;
         LoomColor tint = 0;
+        Edges edges;
 
         bool operator==(ImageLook const& other) const = default;
     };
@@ -53,7 +66,7 @@ namespace loom
         bool operator==(PathLook const& other) const;
     };
 
-    ImageLook ImageOf(LoomImage const& image);
+    ImageLook ImageOf(LoomImage const& image, LoomRect const& frame);
     PathLook PathOf(LoomPath const& path);
     std::string Describe(ImageLook const& image);
     std::string Describe(PathLook const& path);

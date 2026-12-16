@@ -3,6 +3,7 @@
 #include "Box.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace loom
@@ -66,9 +67,15 @@ namespace loom
             dash_start == other.dash_start;
     }
 
-    ImageLook ImageOf(LoomImage const& image)
+    Edges EdgesOf(LoomRect const& bounds, LoomRect const& frame)
     {
-        return { std::string(image.name.data, image.name.size), image.fit, image.tint };
+        auto even = [](double value) { return std::round(value * 1024) / 1024; };
+        return { even(bounds.x), even(bounds.y), even(frame.width - bounds.x - bounds.width), even(frame.height - bounds.y - bounds.height) };
+    }
+
+    ImageLook ImageOf(LoomImage const& image, LoomRect const& frame)
+    {
+        return { std::string(image.name.data, image.name.size), image.fit, image.tint, EdgesOf(image.bounds, frame) };
     }
 
     PathLook PathOf(LoomPath const& path)

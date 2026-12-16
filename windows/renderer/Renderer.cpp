@@ -681,7 +681,7 @@ namespace loom
                 {
                     node->control = std::make_unique<ControlPicture>(*m_control_kit);
                 }
-                node->control->Take(*item.as.control, item.flags);
+                node->control->Take(item);
             }
             if (item.animation_count > 0 || node->moving)
             {
@@ -1507,7 +1507,10 @@ namespace loom
         {
             if (auto sprite = AddSprite(node, TakeImage(node, p.Image())))
             {
-                ClipContent(node, sprite, box, 0);
+                auto const& edges = p.Image().edges;
+                sprite.Offset({ float(edges.left), float(edges.top), 0 });
+                sprite.Size({ float(-edges.left - edges.right), float(-edges.top - edges.bottom) });
+                ClipContent(node, sprite, box, { -edges.left, -edges.top });
             }
         }
         else if (p.holds == Holds::Text)
@@ -1529,7 +1532,7 @@ namespace loom
             if (content)
             {
                 AddDecoration(node, content);
-                ClipContent(node, content, box, pad);
+                ClipContent(node, content, box, { pad, pad });
             }
         }
         if (p.shadow)
@@ -2262,7 +2265,7 @@ namespace loom
         return sprite;
     }
 
-    void Renderer::ClipContent(Node& node, Visual const& visual, Box const& box, double pad)
+    void Renderer::ClipContent(Node& node, Visual const& visual, Box const& box, LoomPoint at)
     {
         if (!box.clips || !node.inner)
         {
@@ -2270,7 +2273,7 @@ namespace loom
         }
         auto clip = m_compositor.CreateGeometricClip(OuterGeometry(box));
         ++m_created;
-        clip.Offset({ float(pad), float(pad) });
+        clip.Offset({ float(at.x), float(at.y) });
         Name(node, clip, "clip " + Describe(box));
         visual.Clip(clip);
     }

@@ -615,6 +615,32 @@ fn measured(kind: NodeKind) -> bool {
     )
 }
 
+fn draws_inside(kind: NodeKind) -> bool {
+    !matches!(
+        kind,
+        NodeKind::Vstack
+            | NodeKind::Hstack
+            | NodeKind::Zstack
+            | NodeKind::Grid
+            | NodeKind::Wrap
+            | NodeKind::Button
+            | NodeKind::Fits
+            | NodeKind::Group
+            | NodeKind::Conditional
+            | NodeKind::ForEach
+            | NodeKind::Bind
+            | NodeKind::List
+            | NodeKind::Hlist
+            | NodeKind::Scroll
+            | NodeKind::Hscroll
+            | NodeKind::Spacer
+            | NodeKind::Divider
+            | NodeKind::Rect
+            | NodeKind::Circle
+            | NodeKind::Svg
+    )
+}
+
 fn template_of(items: &Items, item: u32) -> u32 {
     if items.is_row(item) { NONE } else { items.node(item) }
 }
@@ -991,6 +1017,17 @@ impl Layout {
 
     pub fn text_box(&self, item: u32) -> Rect {
         self.nodes.get(item as usize).map_or(Rect { x: 0.0, y: 0.0, width: INF, height: 0.0 }, |n| n.text_box)
+    }
+
+    pub fn content_box(&self, item: u32) -> Rect {
+        let Some(n) = self.nodes.get(item as usize) else { return Rect::default() };
+        let pad = self.shapes[n.shape as usize].padding;
+        Rect {
+            x: pad.leading,
+            y: pad.top,
+            width: (n.shown.width - pad.h()).max(0.0),
+            height: (n.shown.height - pad.v()).max(0.0),
+        }
     }
 
     pub fn framed(&self) -> &[u32] {
@@ -1945,7 +1982,7 @@ impl Layout {
             }
             return Some(());
         }
-        if n.kind == NodeKind::Text {
+        if draws_inside(n.kind) && (n.kind == NodeKind::Text || self.count(e) == 0) {
             let tick = self.tick;
             let n = &mut self.nodes[e as usize];
             let place = Rect { x: pad.leading, y: pad.top, width: inner.w, height: inner.h };

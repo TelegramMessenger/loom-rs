@@ -75,6 +75,7 @@ namespace loom
         void Find(LoomPointer const& pointer);
         LoomPointerResult Route(LoomPointer pointer, Redirect const& redirect);
         bool Within(LoomPointer const& pointer, LoomId item, double width, double height, LoomPoint& at) const;
+        bool Within(LoomPointer const& pointer, LoomId item, ControlPicture const& control, LoomPoint& at) const;
         bool Place(LoomPointer const& pointer, Over& over) const;
         void Grab(LoomPointer const& pointer, LoomPointerResult& result);
         void Hold(LoomPointer const& pointer);

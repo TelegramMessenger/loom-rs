@@ -58,6 +58,19 @@ namespace loom
         return true;
     }
 
+    bool Pointers::Within(LoomPointer const& pointer, LoomId item, ControlPicture const& control, LoomPoint& at) const
+    {
+        auto const& around = control.Around();
+        auto size = control.Size();
+        if (!Within(pointer, item, size.x + around.left + around.right, size.y + around.top + around.bottom, at))
+        {
+            return false;
+        }
+        at.x -= around.left;
+        at.y -= around.top;
+        return true;
+    }
+
     bool Pointers::Place(LoomPointer const& pointer, Over& over) const
     {
         auto const* scroller = m_renderer.ScrollerOf(over.list);
@@ -182,7 +195,7 @@ namespace loom
     {
         auto* control = m_grip.item || pointer.button != LOOM_BUTTON_LEFT ? nullptr : m_renderer.ControlOf(result.item);
         LoomPoint at{};
-        if (!control || !control->Changes() || !Within(pointer, result.item, control->Size().x, control->Size().y, at))
+        if (!control || !control->Changes() || !Within(pointer, result.item, *control, at))
         {
             return;
         }
@@ -215,7 +228,7 @@ namespace loom
         bool ends = pointer.action == LOOM_POINTER_UP && pointer.button == LOOM_BUTTON_LEFT;
         bool cancels = pointer.action == LOOM_POINTER_CANCEL;
         LoomPoint at{};
-        if (control && control->Changes() && !cancels && !Within(pointer, m_grip.item, control->Size().x, control->Size().y, at))
+        if (control && control->Changes() && !cancels && !Within(pointer, m_grip.item, *control, at))
         {
             cancels = true;
         }
@@ -238,7 +251,8 @@ namespace loom
         }
         double along = control->Along(at.x);
         m_grip.moves |= std::abs(at.x - m_grip.x) >= Moves;
-        bool inside = at.x >= 0 && at.y >= 0 && at.x < control->Size().x && at.y < control->Size().y;
+        auto const& around = control->Around();
+        bool inside = at.x >= -around.left && at.y >= -around.top && at.x < control->Size().x + around.right && at.y < control->Size().y + around.bottom;
         LoomValue value{};
         if (control->Kind() == LOOM_CONTROL_SLIDER)
         {
@@ -306,7 +320,7 @@ namespace loom
         }
         m_titled = control ? item : 0;
         LoomPoint at{};
-        if (control && Within(pointer, item, control->Size().x, control->Size().y, at))
+        if (control && Within(pointer, item, *control, at))
         {
             control->Hover(control->Titled(at.x));
         }

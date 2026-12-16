@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 13;
+pub const LOOM_INTERFACE: u32 = 15;
 
 pub type LoomId = u64;
 
@@ -323,6 +323,7 @@ pub struct LoomImage {
     pub name: LoomString,
     pub fit: LoomFit,
     pub tint: LoomColor,
+    pub bounds: LoomRect,
 }
 
 pub type LoomPathStep = u8;
@@ -380,6 +381,7 @@ pub struct LoomControl {
     pub titles: *const LoomString,
     pub title_count: usize,
     pub tint: LoomColor,
+    pub bounds: LoomRect,
 }
 
 #[repr(C)]
@@ -393,6 +395,7 @@ pub struct LoomFieldItem {
     pub max_lines: u32,
     pub max_length: u32,
     pub secret: bool,
+    pub bounds: LoomRect,
 }
 
 #[repr(C)]
@@ -400,6 +403,7 @@ pub struct LoomFieldItem {
 pub struct LoomContent {
     pub name: LoomString,
     pub tint: LoomColor,
+    pub bounds: LoomRect,
 }
 
 pub type LoomScrollFlags = u32;

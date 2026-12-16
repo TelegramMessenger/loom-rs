@@ -236,6 +236,11 @@ namespace loom
                     if (has(1)) item.frame.y += v[1];
                     if (has(2)) item.frame.width += v[2];
                     if (has(3)) item.frame.height += v[3];
+                    if (auto* i = has(2) || has(3) ? reimage() : nullptr)
+                    {
+                        i->bounds.width += has(2) ? v[2] : 0;
+                        i->bounds.height += has(3) ? v[3] : 0;
+                    }
                     break;
                 case LOOM_PROPERTY_OPACITY:
                     put(restyle().opacity, 0);

@@ -272,3 +272,26 @@ fn a_new_scale_and_a_new_renderer_draw_the_same() {
     hand.session.reopen().unwrap();
     assert_eq!(hand.session.capture().unwrap().pixels(), before);
 }
+
+const PADDED: &str = r##"state on = false
+state level = 0
+state tab = 0
+VStack(spacing: 0, alignment: .leading) {
+    Toggle(isOn: $on).padding(top: 10, leading: 100).background("#eeeeee").onChange { emit("on", newValue) }
+    Slider(value: $level).padding(h: 40, v: 8).frame(width: 298).background("#dddddd").onChange { emit("level", newValue) }
+    Segments(titles: ["One", "Two"], binding: $tab).padding(leading: 100).frame(width: 300).onChange { emit("tab", newValue) }
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading)
+"##;
+
+#[test]
+fn a_control_goes_inside_its_padding() {
+    let mut hand = Hand::over(PADDED, LOOM_POINTER_MOUSE, Controls::default());
+    assert_eq!(hand.click(120.0, 20.0), ["on true"]);
+    assert!(hand.blue(104.0, 20.0));
+    assert!(!hand.blue(60.0, 20.0));
+    assert_eq!(hand.click(40.0 + 9.0 + 100.0, 54.0), ["level 0.5"]);
+    assert!(hand.blue(45.0, 54.0) && !hand.blue(30.0, 54.0));
+    assert_eq!(hand.click(250.0, 86.0), ["tab 1"]);
+    assert_eq!(hand.click(150.0, 86.0), ["tab 0"]);
+}

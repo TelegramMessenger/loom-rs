@@ -126,8 +126,16 @@ namespace loom
                 winrt::com_ptr<ID2D1Bitmap> pixels;
                 winrt::check_hresult(context->CreateBitmap(D2D1::SizeU(bitmap->width, bitmap->height), bitmap->pixels.data(), bitmap->width * 4,
                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), pixels.put()));
-                auto place = Placed(image.fit, look.box.width, look.box.height, *bitmap);
-                context->PushAxisAlignedClip(D2D1::RectF(0, 0, float(look.box.width), float(look.box.height)), D2D1_ANTIALIAS_MODE_ALIASED);
+                auto const& edges = image.edges;
+                double wide = std::max(0.0, look.box.width - edges.left - edges.right);
+                double high = std::max(0.0, look.box.height - edges.top - edges.bottom);
+                auto place = Placed(image.fit, wide, high, *bitmap);
+                place.left += float(edges.left);
+                place.right += float(edges.left);
+                place.top += float(edges.top);
+                place.bottom += float(edges.top);
+                context->PushAxisAlignedClip(D2D1::RectF(float(edges.left), float(edges.top), float(edges.left + wide), float(edges.top + high)),
+                    D2D1_ANTIALIAS_MODE_ALIASED);
                 if ((image.tint >> 24) == 0)
                 {
                     context->DrawBitmap(pixels.get(), place, 1.0f, D2D1_INTERPOLATION_MODE_LINEAR);

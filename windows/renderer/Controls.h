@@ -109,7 +109,7 @@ namespace loom
             return m_root;
         }
 
-        void Take(LoomControl const& control, LoomItemFlags flags);
+        void Take(LoomItem const& item);
         void Draw(double width, double height);
         void Restyle();
         void Redraw();
@@ -139,6 +139,11 @@ namespace loom
         LoomPoint Size() const
         {
             return { m_width, m_height };
+        }
+
+        Edges const& Around() const
+        {
+            return m_edges;
         }
 
         std::vector<Glide> const& Glides() const
@@ -189,6 +194,7 @@ namespace loom
         double m_max = 0;
         double m_step = 0;
         LoomColor m_tint = 0;
+        Edges m_edges;
         bool m_disabled = false;
         bool m_hovered = false;
         std::vector<std::string> m_titles;

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 13
+#define LOOM_INTERFACE 15
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -278,6 +278,7 @@ typedef struct LoomImage {
     LoomString name;
     LoomFit fit;
     LoomColor tint; // for an image that takes a color
+    LoomRect bounds; // where it goes in its item: the frame less its padding; zero when measuring
 } LoomImage;
 
 typedef uint8_t LoomPathStep;
@@ -316,6 +317,7 @@ typedef struct LoomControl {
     const LoomString* titles; // of segments
     size_t title_count;
     LoomColor tint;
+    LoomRect bounds; // as of an image
 } LoomControl;
 
 typedef struct LoomFieldItem {
@@ -327,11 +329,13 @@ typedef struct LoomFieldItem {
     uint32_t max_lines;
     uint32_t max_length; // 0 for any
     bool secret;
+    LoomRect bounds; // as of an image
 } LoomFieldItem;
 
 typedef struct LoomContent {
     LoomString name;
     LoomColor tint;
+    LoomRect bounds; // as of an image
 } LoomContent;
 
 typedef uint32_t LoomScrollFlags;

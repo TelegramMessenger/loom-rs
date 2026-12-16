@@ -15,4 +15,9 @@ VStack(spacing: 8) {
         Image("photo").frame(width: 50, height: 50).background("#eeeeee").border("#000000", width: 2)
         Image("missing").frame(width: 20, height: 20).background("#43a047")
     }
+    HStack(spacing: 8) {
+        Image("photo").padding(h: 12, v: 4).background("#b2dfdb")
+        Image("icon").foreground("#8e24aa").padding(8).background("#f3e5f5").cornerRadius(12)
+        Image("photo").padding(top: 2, leading: 20).frame(width: 70, height: 50).contentMode("fill").background("#ffccbc").cornerRadius(10).clip()
+    }
 }.padding(10)
