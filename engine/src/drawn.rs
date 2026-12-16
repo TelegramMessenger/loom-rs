@@ -1,4 +1,4 @@
-use core::ptr;
+use core::{mem, ptr};
 use std::rc::Rc;
 
 use loom_page::Value;
@@ -481,12 +481,20 @@ pub struct Drawn {
     changes: Vec<LoomChange>,
     removed: Vec<u64>,
     seen: u64,
+    reloaded: bool,
 }
 
 impl Drawn {
+    pub fn reload(&mut self) {
+        self.reloaded = true;
+    }
+
     pub fn update(&mut self, drawing: &Drawing, layout: Option<&Layout>, animations: &Animations) {
         self.changes.clear();
         self.removed.clear();
+        if mem::take(&mut self.reloaded) {
+            self.removed.extend(self.items.iter().filter(|i| i.parent == LOOM_NO_INDEX).map(|i| i.id));
+        }
         self.removed.extend_from_slice(drawing.removed());
         let entries = drawing.entries();
         let frame = |item: u32| layout.map_or(Rect::default(), |l| l.frame(item));

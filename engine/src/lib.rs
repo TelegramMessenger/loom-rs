@@ -316,8 +316,26 @@ pub unsafe extern "C" fn loom_view_resize(view: *mut LoomView, width: f64, heigh
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn loom_view_reload(view: *mut LoomView, _page: *mut LoomPage) -> LoomStatus {
-    caught(view, LOOM_PAGE_FAILED, || fail(NOT_YET))
+pub unsafe extern "C" fn loom_view_reload(view: *mut LoomView, page: *mut LoomPage) -> LoomStatus {
+    caught(view, LOOM_PAGE_FAILED, || {
+        if page.is_null() {
+            return fail("no page");
+        }
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        let quiet = !handle.needs_update();
+        if let Err((status, error)) = handle.reload(unsafe { &*page.cast::<Page>() }) {
+            return report(status, &error);
+        }
+        let app = handle.app();
+        drop(handle);
+        if quiet {
+            wake(app);
+        }
+        report(LOOM_OK, "")
+    })
 }
 
 #[unsafe(no_mangle)]

@@ -774,7 +774,11 @@ LoomStatus loom_view_locale(LoomView* view);
 // scale, and gets edges on its own pixels. A length in the page, `v` points, is `round(|v| * scale - 0.01)` pixels with
 // its sign, and never 0 unless `v` is.
 LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);
-// Another version of the same page, keeping what it remembers.
+// Another version of the view's page, for an app that shows a page as it is edited. A state that isn't at its first value
+// keeps the value if the new page has a state of that name with the same kind of value; every other state starts at the
+// new page's first value, so the app sets its own again. The theme and the size stay. The calls the page waits for are
+// cancelled, its subscriptions end and its timers stop. The next update says that every item was removed and the new
+// page's were added, and `item` and the other ids go on counting. A page that doesn't load leaves the view as it was.
 LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 
 // Runs the page up to `now` and lays it out. `now` is in seconds on any clock that only goes forward, such as the

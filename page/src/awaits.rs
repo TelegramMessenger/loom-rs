@@ -45,6 +45,10 @@ pub(crate) struct Awaits {
 }
 
 impl Awaits {
+    pub fn number_after(&mut self, other: &Awaits) {
+        self.calls_made = other.calls_made;
+    }
+
     pub fn is_running(&self, key: Key) -> bool {
         self.exclusive.contains(&key)
     }

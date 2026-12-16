@@ -201,7 +201,15 @@ int loom_abi_view(void) {
     CHECK(same(event->arguments[0].as.string, "offline"));
     CHECK(loom_view_next_event(view) == NULL);
 
-    loom_view_free(view);
+    CHECK(loom_view_reload(view, NULL) == LOOM_BAD_CALL);
+    CHECK(compile_page(PAGE, LIBRARY, &page) == LOOM_OK);
+    CHECK(loom_view_reload(view, page) == LOOM_OK);
+    loom_page_free(page);
     CHECK(app.unsubscribed == 1);
+    CHECK(loom_view_update(view, 1750000002.0, 1750000002.0, &update) == LOOM_OK && update != NULL);
+    CHECK(loom_view_set(view, 1750000002.0, text("n"), &five) == LOOM_OK);
+
+    loom_view_free(view);
+    CHECK(app.unsubscribed == 2);
     return 0;
 }

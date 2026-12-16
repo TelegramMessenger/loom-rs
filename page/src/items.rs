@@ -521,6 +521,10 @@ impl Items {
         }
     }
 
+    pub fn number_after(&mut self, other: &Items) {
+        self.ids = other.ids;
+    }
+
     pub fn defer(&mut self) {
         self.deferring = true;
     }

@@ -1568,3 +1568,170 @@ fn a_handler_that_only_scrolls_wakes_the_app_and_scrolls() {
         loom_view_free(view);
     }
 }
+
+const RELOADED: &str = "title \"Reloads\"\nimport app\nstate n = 0\nstate word = \"a\"\nstate left = 1\nstate timer = \"\"\n\
+state feed = 0 from app.feed(\"news\")\n\
+on wait() { let v = await app.fetch(n)\n emit(\"got\", v) }\n\
+on tick() { timer = every(1) { emit(\"tick\") } }\n\
+VStack {\n    Text(\"\\(n) \\(word) \\(left) \\(timer == \"\")\").id(\"text\")\n    Text(\"more\")\n}\n";
+
+const EDITED: &str = "title \"Reloads\"\nimport app\nstate added = 5\nstate left = 2\nstate timer = \"\"\nstate word = 3\nstate n = 1\n\
+state feed = 0 from app.feed(\"sport\")\n\
+on again() { app.ping(added) }\n\
+VStack {\n    Text(\"\\(n) \\(word) \\(left) \\(timer == \"\") \\(added)\").id(\"text\")\n}\n";
+
+struct Reloads {
+    feeds: Feeds,
+    layouts: Layouts,
+}
+
+unsafe extern "C" fn reload_subscribe(
+    context: *mut c_void,
+    subscription: u64,
+    _: u32,
+    arguments: *const LoomValue,
+    count: usize,
+    _: *mut LoomAnswer,
+) {
+    let feeds = unsafe { &(*context.cast::<Reloads>()).feeds };
+    let topic = unsafe { string(core::slice::from_raw_parts(arguments, count)[0].as_.string) };
+    feeds.log.borrow_mut().push(format!("subscribe {subscription} {topic}"));
+}
+
+unsafe extern "C" fn reload_unsubscribe(context: *mut c_void, subscription: u64) {
+    let feeds = unsafe { &(*context.cast::<Reloads>()).feeds };
+    feeds.log.borrow_mut().push(format!("unsubscribe {subscription}"));
+}
+
+unsafe extern "C" fn reload_measure(context: *mut c_void, text: *const LoomText, size: *mut LoomTextSize) {
+    let layouts = unsafe { &raw const (*context.cast::<Reloads>()).layouts };
+    unsafe { measure_kept(layouts.cast_mut().cast(), text, size) };
+}
+
+unsafe extern "C" fn reload_forget(context: *mut c_void, layout: u64) {
+    let layouts = unsafe { &raw const (*context.cast::<Reloads>()).layouts };
+    unsafe { forget_kept(layouts.cast_mut().cast(), layout) };
+}
+
+unsafe fn shown_text(update: &LoomUpdate, id: LoomId) -> String {
+    let text = unsafe { &*item(update, id).1.as_.text };
+    let runs = unsafe { core::slice::from_raw_parts(text.runs, text.run_count) };
+    runs.iter().map(|r| unsafe { string(r.text) }).collect()
+}
+
+#[test]
+fn a_reloaded_view_goes_on_where_it_was() {
+    let context = Reloads { feeds: Feeds::default(), layouts: Layouts::default() };
+    let functions = [text("app.feed"), text("app.ping"), text("app.fetch")];
+    let woken = Cell::new(0);
+    let app = LoomApp {
+        context: ptr::from_ref(&context).cast_mut().cast(),
+        subscribe: Some(reload_subscribe),
+        unsubscribe: Some(reload_unsubscribe),
+        measure_text: Some(reload_measure),
+        forget_text: Some(reload_forget),
+        wake: None,
+        ..app(&woken, &functions)
+    };
+    let mut view = ptr::null_mut();
+    unsafe {
+        let page = compiled(RELOADED);
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &LoomTheme { screen_reader: true, ..theme(false) }), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 10.0);
+        let old = loom_view_find(view, text("text"));
+        assert_eq!(shown_text(first, old), "0 a 1 true");
+        let roots: Vec<u64> = core::slice::from_raw_parts(first.items, first.item_count)
+            .iter()
+            .filter(|i| i.parent == LOOM_NO_INDEX)
+            .map(|i| i.id)
+            .collect();
+        let spoken = first.spoken_count;
+        assert!(spoken > 0);
+        let last = core::slice::from_raw_parts(first.items, first.item_count).iter().map(|i| i.id).max().unwrap();
+
+        assert_eq!(loom_view_set(view, 10.0, text("n"), &int(7)), LOOM_OK);
+        let b = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("b") } };
+        assert_eq!(loom_view_set(view, 10.0, text("word"), &b), LOOM_OK);
+        assert_eq!(loom_view_send(view, 10.0, text("tick"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 10.0, text("wait"), ptr::null(), 0), LOOM_OK);
+        let waited = *loom_view_next_event(view);
+        assert_eq!((waited.kind, waited.function), (LOOM_EVENT_CALL, 2));
+
+        let page = compiled(EDITED);
+        assert_eq!(loom_view_reload(view, page), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        let cancel = *loom_view_next_event(view);
+        assert_eq!((cancel.kind, cancel.function, cancel.call), (LOOM_EVENT_CANCEL, 2, waited.call));
+        assert!(loom_view_next_event(view).is_null());
+
+        let after = update(view, 10.5);
+        let new = loom_view_find(view, text("text"));
+        assert!(new > last, "ids are never used again");
+        assert_eq!(shown_text(after, new), "7 3 2 true 5");
+        assert_eq!(core::slice::from_raw_parts(after.removed, after.removed_count), roots);
+        assert_eq!(after.change_count, after.item_count);
+        for change in core::slice::from_raw_parts(after.changes, after.change_count) {
+            assert_eq!(change.what, LOOM_CHANGE_ADDED);
+        }
+        assert_eq!(after.spoken_removed_count, spoken);
+        assert_eq!(after.next, f64::INFINITY, "the timer has stopped");
+        assert_eq!(*context.feeds.log.borrow(), ["subscribe 1 news", "unsubscribe 1", "subscribe 2 sport"]);
+        assert_eq!(context.layouts.live.borrow().len(), 1, "the old texts are forgotten");
+        assert_eq!(context.layouts.stale.get(), 0);
+        let again = update(view, 11.0);
+        assert_eq!((again.removed_count, again.spoken_removed_count, again.change_count), (0, 0, 0));
+        let root = (*again.items).id;
+
+        assert_eq!(loom_view_answer(view, 11.0, waited.call, &int(1), false), LOOM_OK, "a late answer is dropped");
+        assert_eq!(loom_view_send(view, 11.0, text("again"), ptr::null(), 0), LOOM_OK);
+        let page = compiled(RELOADED);
+        assert_eq!(loom_view_reload(view, page), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_reload(view, page), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        let ping = *loom_view_next_event(view);
+        assert_eq!((ping.kind, ping.function), (LOOM_EVENT_CALL, 1), "an unread event is kept");
+        assert!(loom_view_next_event(view).is_null());
+        let twice = update(view, 12.0);
+        assert_eq!(*core::slice::from_raw_parts(twice.removed, twice.removed_count), [root]);
+        assert_eq!(shown_text(twice, loom_view_find(view, text("text"))), "7 a 1 true");
+        assert_eq!(loom_view_send(view, 12.0, text("wait"), ptr::null(), 0), LOOM_OK);
+        assert_ne!((*loom_view_next_event(view)).call, waited.call);
+        loom_view_free(view);
+        assert!(context.layouts.live.borrow().is_empty());
+    }
+}
+
+#[test]
+fn a_page_that_can_not_load_leaves_the_view_as_it_was() {
+    let woken = Cell::new(0);
+    let functions = [text("app.ping")];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    unsafe {
+        let page = compiled(PAGE);
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_send(view, 0.0, text("add"), &int(5), 1), LOOM_OK);
+        while !loom_view_next_event(view).is_null() {}
+        let other = compiled(FETCH);
+        assert_eq!(loom_view_reload(view, other), LOOM_BAD_PAGE);
+        assert_eq!(error(), "the page uses app.fetch, which the app doesn't have");
+        assert_eq!(loom_view_reload(view, ptr::null_mut()), LOOM_BAD_CALL);
+        loom_page_free(other);
+        assert_eq!(loom_view_send(view, 0.0, text("add"), &int(1), 1), LOOM_OK);
+        assert_eq!((*(*loom_view_next_event(view)).arguments).as_.integer, 6);
+
+        update(view, 1.0);
+        woken.set(0);
+        let page = compiled(PAGE);
+        assert_eq!(loom_view_reload(view, page), LOOM_OK, "{}", error());
+        assert_eq!(woken.get(), 1);
+        assert_eq!(loom_view_set(view, 1.0, text("count"), &int(2)), LOOM_OK);
+        assert_eq!(woken.get(), 1, "an update is already due");
+        loom_page_free(page);
+        loom_view_free(view);
+    }
+}

@@ -1226,3 +1226,92 @@ fn rows_that_read_their_number_follow_it_and_the_others_are_left() {
     assert_eq!(shown_texts(&view), ["0:0", "1:1", "2:2", "3:3", "0:0", "10:1", "20:2", "30:3", "0", "1", "2", "3"]);
     assert_eq!(view.work().rows - before, 4 + 4 + 1);
 }
+
+fn finish_reading(view: &mut View) {
+    while view.next_event().is_some() {}
+}
+
+#[test]
+fn a_reloaded_page_is_one_opened_with_its_values() {
+    let rounds: usize =
+        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(1, |n: usize| (n / 4000).max(1));
+    let documents = documents();
+    let mut random = Random(0x1F3D_5B79_97B5_D3F1);
+    let mut kept = 0;
+    for _ in 0..rounds {
+        for (at, (path, document)) in documents.iter().enumerate() {
+            let open = |document: &Document| {
+                View::drawn(Arc::new(Logic::prepare(document)), document.clone(), Box::new(Measurer), theme(false))
+            };
+            let mut view = open(document);
+            let (width, height) = (200.0 + random.below(400) as f64, 300.0 + random.below(600) as f64);
+            view.resize(width, height, 1.5);
+            let mut log = Vec::new();
+            let mut now = 1_750_000_000.0;
+            let mut calls = Vec::new();
+            view.update(now);
+            for step in 0..12 {
+                log.push(play(&mut view, &mut random, &mut now, &mut calls));
+                view.update(now);
+                finish_reading(&mut view);
+                if step % 4 != 3 {
+                    continue;
+                }
+                let to = if random.below(2) == 0 { at } else { random.below(documents.len()) };
+                let (next_path, next) = &documents[to];
+                log.push(format!("reload {}", next_path.display()));
+                for _ in 0..6.min(view.slots().len()) {
+                    let slot = random.below(view.slots().len());
+                    let next = mutate(&mut random, &view.slots()[slot]);
+                    log.push(format!("set {} {}", view.document().state[slot].name, print(&next)));
+                    view.set(slot, next);
+                }
+                view.update(now);
+                finish_reading(&mut view);
+                let last = view.drawing().unwrap().entries().iter().map(|e| e.id).max().unwrap_or(0);
+                let before: Vec<(Rc<str>, Value, Value)> = view
+                    .document()
+                    .state
+                    .iter()
+                    .zip(view.slots())
+                    .map(|(s, v)| (s.name.clone(), s.initial.clone(), v.clone()))
+                    .collect();
+                view.reload(Arc::new(Logic::prepare(next)), next.clone(), Box::new(Measurer));
+                let mut opened = next.clone();
+                for (slot, state) in next.state.iter().enumerate() {
+                    let value = view.slots()[slot].clone();
+                    let was = before.iter().find(|b| b.0 == state.name);
+                    if value != state.initial {
+                        kept += 1;
+                        assert!(
+                            was.is_some_and(|b| b.2 == value && b.1 != value),
+                            "{}: {}",
+                            path.display(),
+                            state.name
+                        );
+                    }
+                    opened.state[slot].initial = value;
+                }
+                let mut fresh = open(&opened);
+                fresh.resize(width, height, 1.5);
+                now += 0.25;
+                view.update(now);
+                fresh.update(now);
+                let moving = [&view, &fresh].map(|v| v.animations().moving_until());
+                assert!(moving[0] <= moving[1], "{}\nafter {}", path.display(), log.join("\n"));
+                let (made, made_layout) = (fresh.drawing().unwrap(), fresh.layout().unwrap());
+                let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+                assert!(drawing.entries().iter().all(|e| e.id > last), "an item of the old page came back");
+                let history = settled_by_history(view.items(), view.document());
+                if let Err(failure) =
+                    same_drawing(drawing, made).and_then(|_| same_frames(drawing, layout, made, made_layout, &history))
+                {
+                    panic!("{}\nafter {}\n{failure}", path.display(), log.join("\n"));
+                }
+                finish_reading(&mut view);
+                calls.clear();
+            }
+        }
+    }
+    assert!(kept > 80, "only {kept} values kept");
+}

@@ -148,9 +148,17 @@ fn handle_of(value: &Value) -> Option<u64> {
     value.as_str()?.strip_prefix("loom-timer:")?.parse().ok()
 }
 
+pub(crate) fn is_handle(value: &Value) -> bool {
+    handle_of(value).is_some()
+}
+
 impl Clock {
     pub fn new() -> Clock {
         Clock { now: 0.0, utc: 0.0, started: false, entries: Vec::new(), timers: Vec::new(), handles: 0, order: 0 }
+    }
+
+    pub fn number_after(&mut self, other: &Clock) {
+        self.handles = other.handles;
     }
 
     fn add(&mut self, after: f64, interval: f64, what: Due) {

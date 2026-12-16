@@ -1,3 +1,5 @@
+use core::mem;
+
 use loom_page::view::Speech;
 
 use crate::ffi::{LoomSpoken, LoomSpokenChange, LoomSpokenGone, LoomString, LoomUpdate};
@@ -8,6 +10,7 @@ pub struct Said {
     actions: Vec<LoomString>,
     changes: Vec<LoomSpokenChange>,
     removed: Vec<LoomSpokenGone>,
+    reloaded: bool,
 }
 
 fn string(s: &str) -> LoomString {
@@ -15,9 +18,16 @@ fn string(s: &str) -> LoomString {
 }
 
 impl Said {
+    pub fn reload(&mut self) {
+        self.reloaded = true;
+    }
+
     pub fn update(&mut self, speech: &Speech) {
         self.changes.clear();
         self.removed.clear();
+        if mem::take(&mut self.reloaded) {
+            self.removed.extend(self.list.iter().map(|s| LoomSpokenGone { item: s.item, part: s.part }));
+        }
         if !speech.edited() {
             return;
         }

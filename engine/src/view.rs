@@ -3,7 +3,7 @@ use core::{mem, ptr};
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::thread::{self, ThreadId};
 
@@ -16,7 +16,7 @@ use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DE
 use loom_page::look::Theme;
 use loom_page::pointer::Pointer;
 use loom_page::view::{Act, Event, Logic, To, View};
-use loom_page::{LongList, Record, Value, file};
+use loom_page::{Document, LongList, Record, Value, file};
 
 use crate::drawn::{self, Drawn};
 use crate::ffi::*;
@@ -137,6 +137,19 @@ fn write_key(out: &mut String, v: &Value) {
 }
 
 impl AppHost {
+    fn new(app: LoomApp, functions: Box<[u32]>) -> AppHost {
+        AppHost {
+            app,
+            functions,
+            storage: Storage::default(),
+            strings: HashMap::new(),
+            formats: HashMap::new(),
+            dated: HashMap::new(),
+            key: String::new(),
+            runs: Vec::new(),
+        }
+    }
+
     fn function(&self, function: u32) -> Option<u32> {
         self.functions.get(function as usize).copied().filter(|&f| f != NO_FUNCTION)
     }
@@ -295,6 +308,7 @@ impl Host for AppHost {
 pub struct Handle {
     view: View,
     app: LoomApp,
+    offered: Offered,
     functions: Box<[u32]>,
     event: LoomEvent,
     update: LoomUpdate,
@@ -448,8 +462,40 @@ fn empty_event() -> LoomEvent {
     }
 }
 
+type Offered = Rc<[Box<str>]>;
+type Refusal = (LoomStatus, String);
+
+thread_local! {
+    static OFFERED: RefCell<Vec<Weak<[Box<str>]>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn shared(names: &[&str]) -> Offered {
+    OFFERED.with_borrow_mut(|lists| {
+        lists.retain(|l| l.strong_count() > 0);
+        let is_same = |l: &Offered| l.iter().map(|n| &**n).eq(names.iter().copied());
+        lists.iter().filter_map(Weak::upgrade).find(is_same).unwrap_or_else(|| {
+            let list: Offered = names.iter().map(|&n| n.into()).collect();
+            lists.push(Rc::downgrade(&list));
+            list
+        })
+    })
+}
+
+fn open(page: &Page, offered: &[Box<str>]) -> Result<(Document, Box<[u32]>), Refusal> {
+    let document = file::read(page.bytes()).map_err(|e| (LOOM_BAD_PAGE, e.to_string()))?;
+    let is_standard = |name: &str| name.split_once('.').is_some_and(|(library, _)| STANDARD.contains(&library));
+    let function = |name: &Rc<str>| match offered.iter().position(|o| **o == **name) {
+        _ if ENGINE.contains(&&**name) => Ok(NO_FUNCTION),
+        Some(i) => Ok(i as u32),
+        None if is_standard(name) => Ok(NO_FUNCTION),
+        None => Err((LOOM_BAD_PAGE, format!("the page uses {name}, which the app doesn't have"))),
+    };
+    let functions = document.functions.iter().map(function).collect::<Result<_, _>>()?;
+    Ok((document, functions))
+}
+
 impl Handle {
-    pub unsafe fn create(page: &Page, app: &LoomApp) -> Result<Handle, (LoomStatus, String)> {
+    pub unsafe fn create(page: &Page, app: &LoomApp) -> Result<Handle, Refusal> {
         let offered: Vec<&str> = if app.function_count == 0 {
             Vec::new()
         } else if app.functions.is_null() {
@@ -462,38 +508,16 @@ impl Handle {
                 .collect::<Option<_>>()
                 .ok_or((LOOM_BAD_CALL, "a function's name isn't UTF-8".to_string()))?
         };
-        let document = file::read(page.bytes()).map_err(|e| (LOOM_BAD_PAGE, e.to_string()))?;
-        let mut functions = Vec::with_capacity(document.functions.len());
-        for name in &document.functions {
-            if ENGINE.contains(&&**name) {
-                functions.push(NO_FUNCTION);
-                continue;
-            }
-            match offered.iter().position(|o| *o == &**name) {
-                Some(i) => functions.push(i as u32),
-                None if STANDARD.iter().any(|l| name.split_once('.').is_some_and(|(library, _)| library == *l)) => {
-                    functions.push(NO_FUNCTION)
-                }
-                None => return Err((LOOM_BAD_PAGE, format!("the page uses {name}, which the app doesn't have"))),
-            }
-        }
+        let offered = shared(&offered);
+        let (document, functions) = open(page, &offered)?;
         let logic = page.logic();
         let app = LoomApp { functions: core::ptr::null(), function_count: 0, ..*app };
-        let functions: Box<[u32]> = functions.into();
-        let host = AppHost {
-            app,
-            functions: functions.clone(),
-            storage: Storage::default(),
-            strings: HashMap::new(),
-            formats: HashMap::new(),
-            dated: HashMap::new(),
-            key: String::new(),
-            runs: Vec::new(),
-        };
+        let host = AppHost::new(app, functions.clone());
         let view = View::drawn(logic.clone(), document, Box::new(host), Theme::default());
         Ok(Handle {
             view,
             app,
+            offered,
             functions,
             event: empty_event(),
             update: empty_update(),
@@ -503,6 +527,21 @@ impl Handle {
             storage: Storage::default(),
             _logic: logic,
         })
+    }
+
+    pub fn reload(&mut self, page: &Page) -> Result<(), Refusal> {
+        let (document, functions) = open(page, &self.offered)?;
+        let logic = page.logic();
+        let host = AppHost::new(self.app(), functions.clone());
+        self.view.reload(logic.clone(), document, Box::new(host));
+        self.functions =
+            if self.view.has_events() { functions.iter().chain(&self.functions).copied().collect() } else { functions };
+        self.drawn.reload();
+        if let Some(said) = &mut self.said {
+            said.reload();
+        }
+        self._logic = logic;
+        Ok(())
     }
 
     pub fn app(&self) -> LoomApp {

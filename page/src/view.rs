@@ -27,6 +27,7 @@ use lists::Lists;
 mod act;
 mod focus;
 mod lists;
+mod reload;
 mod spoken;
 
 pub use act::Act;
@@ -242,6 +243,10 @@ impl Drop for View {
     }
 }
 
+fn first_values(document: &Document) -> Vec<Value> {
+    document.state.iter().map(|s| s.initial.clone()).collect()
+}
+
 fn same(old: &Value, new: &Value) -> bool {
     match (old, new) {
         (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b) || a == b,
@@ -397,19 +402,20 @@ impl View {
     }
 
     pub fn with_host(logic: Arc<Logic>, document: Document, host: Box<dyn Host>) -> View {
-        View::open(logic, document, host, Items::new())
+        let slots = first_values(&document);
+        View::open(logic, document, host, Items::new(), slots)
     }
 
     pub fn drawn(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
         let mut items = Items::new();
         items.defer();
-        let mut view = View::open(logic, document, host, items);
+        let slots = first_values(&document);
+        let mut view = View::open(logic, document, host, items, slots);
         view.set_theme(theme);
         view
     }
 
-    fn open(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, items: Items) -> View {
-        let slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
+    fn open(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, items: Items, slots: Vec<Value>) -> View {
         let mut machine = Machine::new(&logic.program);
         machine.allow(APP_EXPRESSION_STEPS);
         machine.set_host(Box::new(Environment::new(&document.functions, host)));
@@ -588,6 +594,10 @@ impl View {
         set_local(&mut w.locals, local, value);
         self.locals = w.locals;
         self.run_at(start, w.key);
+    }
+
+    pub fn has_events(&self) -> bool {
+        !self.events.is_empty()
     }
 
     pub fn next_event(&mut self) -> Option<Event> {
