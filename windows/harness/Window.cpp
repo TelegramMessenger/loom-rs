@@ -165,7 +165,7 @@ namespace
             PostQuitMessage(0);
             return 0;
         default:
-            if (window && window->stage->Handle(message, wide))
+            if (window && window->stage->Handle(message, wide, long_))
             {
                 return 0;
             }
@@ -174,13 +174,14 @@ namespace
         return DefWindowProcW(handle, message, wide, long_);
     }
 
-    int Run(LoomString path, bool saved, double exit_after, LoomString capture)
+    int Run(LoomString path, bool saved, bool controls, double exit_after, LoomString capture)
     {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         EnableMouseInPointer(TRUE);
 
         auto window = std::make_unique<Window>();
         auto& stage = *window->stage;
+        stage.controls = controls;
         window->controller = Start();
         if (!stage.Open(path, saved) || !stage.Create(GetModuleHandleW(nullptr), Procedure, WS_EX_NOREDIRECTIONBITMAP, path))
         {
@@ -219,11 +220,11 @@ namespace
     }
 }
 
-extern "C" int loom_windows_run(LoomString path, bool saved, double exit_after, LoomString capture)
+extern "C" int loom_windows_run(LoomString path, bool saved, bool controls, double exit_after, LoomString capture)
 {
     try
     {
-        return Run(path, saved, exit_after, capture);
+        return Run(path, saved, controls, exit_after, capture);
     }
     catch (winrt::hresult_error const& e)
     {

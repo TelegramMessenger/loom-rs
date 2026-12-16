@@ -20,7 +20,8 @@ namespace loom::harness
     uint32_t TextAtWith(loom::Texts& texts, LoomText const* text, LoomPoint size, LoomPoint point);
     void ForgetWith(loom::Texts& texts, uint64_t layout);
     bool Hear(LoomView* view, Renderer& renderer, double now, std::function<void(LoomId, double, double)> const& moved = {});
-    void Obey(LoomView* view, Renderer& renderer, std::function<void(std::string const&)> const& heard = {});
+    void Obey(LoomView* view, Renderer& renderer, std::function<void(std::string const&)> const& heard = {},
+        std::function<void(LoomId)> const& focused = {});
     LoomTheme const& FixedTheme();
     double Now();
     double Utc();

@@ -12,6 +12,7 @@
 #include "Box.h"
 #include "Clock.h"
 #include "Motion.h"
+#include "Ring.h"
 #include "Scroll.h"
 #include "Style.h"
 #include "UIFlavor.h"
@@ -99,6 +100,7 @@ namespace loom
         void UseTexts(Texts* texts, TextWay way);
         void Springs(SpringWay way, int steps);
         void Bars(std::optional<BarLook> const& look);
+        void Focused(std::optional<RingLook> const& look);
         void Freeze(double now);
         void Run(double now);
         void Keep(double now);
@@ -248,6 +250,9 @@ namespace loom
         void Collect(Node const& node);
         void Detach(Node& node);
         void Stick();
+        void Encircle();
+        void HideRing();
+        void Encircled(Node const& node, LoomRect const& room, LoomPoint at, bool row);
         void Write(Node& node);
         void Offset(Node& node);
         double BaseX(Node const& node, double& y) const;
@@ -357,5 +362,11 @@ namespace loom
         std::vector<LoomId> m_scrolls;
         std::vector<LoomId> m_stuck;
         std::unique_ptr<BarKit> m_bars;
+        std::unique_ptr<Ring> m_ring;
+        std::vector<RingBox> m_boxes;
+        std::vector<LoomRect> m_lines;
+        LoomId m_focused = 0;
+        uint32_t m_focused_part = LOOM_NO_INDEX;
+        LoomId m_ring_top = 0;
     };
 }

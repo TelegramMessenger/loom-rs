@@ -222,7 +222,7 @@ namespace loom::harness
         return heard;
     }
 
-    void Obey(LoomView* view, Renderer& renderer, std::function<void(std::string const&)> const& heard)
+    void Obey(LoomView* view, Renderer& renderer, std::function<void(std::string const&)> const& heard, std::function<void(LoomId)> const& focused)
     {
         while (auto const* event = loom_view_next_event(view))
         {
@@ -232,6 +232,10 @@ namespace loom::harness
                 {
                     scroller->Go(event->to, event->duration, event->curve);
                 }
+            }
+            else if (event->kind == LOOM_EVENT_FOCUS && focused)
+            {
+                focused(event->item);
             }
             else if (event->kind == LOOM_EVENT_NAMED && heard)
             {

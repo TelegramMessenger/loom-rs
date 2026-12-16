@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Host.h"
+#include "Keyboard.h"
 #include "Pointer.h"
 #include "Renderer.h"
 #include "Text.h"
@@ -27,7 +28,9 @@ namespace loom::harness
         void Resize(double width, double height, double scale);
         void Close();
         int Loop(double exit_after, std::function<void()> const& drawn);
-        bool Handle(UINT message, WPARAM wide);
+        bool Handle(UINT message, WPARAM wide, LPARAM long_);
+        bool Key(KeyPress const& press);
+        void Active(bool active);
         LoomPointerResult Point(LoomPointer const& pointer, Redirect const& redirect = {});
         void Wheel(LoomPointer const& pointer);
 
@@ -36,11 +39,22 @@ namespace loom::harness
         HWND handle = nullptr;
         double scale = 1;
         bool logs = false;
+        bool controls = false;
         LoomCursor cursor = LOOM_CURSOR_ARROW;
         std::function<void(LoomCursor)> cursor_changed;
 
     private:
+        enum class Spot
+        {
+            Before,
+            Page,
+            After,
+        };
+
         bool Update();
+        void Hold(Spot spot);
+        void Tab(bool forward);
+        void Events();
         void Log(std::string const& text) const;
         void Tip(double now);
         void HideTip();
@@ -48,6 +62,10 @@ namespace loom::harness
         std::shared_ptr<Graphics> m_graphics;
         std::unique_ptr<Renderer> m_renderer;
         std::unique_ptr<Pointers> m_pointers;
+        std::unique_ptr<Keyboard> m_keyboard;
+        winrt::UIComposition::SpriteVisual m_controls[2]{ nullptr, nullptr };
+        Spot m_spot = Spot::Page;
+        bool m_active = false;
         std::unique_ptr<loom::Texts> m_texts;
         LoomApp m_app{};
         LoomView* m_view = nullptr;

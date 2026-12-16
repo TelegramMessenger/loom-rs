@@ -28,6 +28,8 @@ namespace loom
             (1u << LOOM_PROPERTY_BORDER_WIDTH) | (1u << LOOM_PROPERTY_CORNERS);
         constexpr uint32_t LookBits = BoxBits | (1u << LOOM_PROPERTY_FOREGROUND) | (1u << LOOM_PROPERTY_SHADOW) | (1u << LOOM_PROPERTY_STROKE);
         constexpr uint32_t SizeBit = 1u << LOOM_PROPERTY_FRAME;
+        constexpr double RowInset = 1;
+        constexpr double RowSlack = 0.5;
 
         winrt::Windows::UI::Color ToColor(LoomColor color)
         {
@@ -291,6 +293,7 @@ namespace loom
             node.scroll.scale = scale;
             node.scroller->Set(node.scroll, node.frame.width, node.frame.height);
         }
+        Encircle();
     }
 
     void Renderer::Repaint()
@@ -339,6 +342,11 @@ namespace loom
         {
             m_root.Children().Remove(top->second.visual);
         }
+        if (m_ring)
+        {
+            HideRing();
+        }
+        m_focused = 0;
         m_top = 0;
         m_nodes.clear();
         m_colors.clear();
@@ -347,7 +355,7 @@ namespace loom
         m_controllers.clear();
         m_scrolls.clear();
         m_stuck.clear();
-        m_visuals = 0;
+        m_visuals = m_ring ? 1 : 0;
         m_surfaces = 0;
     }
 
@@ -393,6 +401,140 @@ namespace loom
         {
             m_nodes.at(id).scroller->Bars(m_bars.get());
         }
+    }
+
+    void Renderer::Focused(std::optional<RingLook> const& look)
+    {
+        if (look)
+        {
+            if (!m_ring)
+            {
+                m_ring = std::make_unique<Ring>(m_compositor, m_factory, [this](auto const& path) { return PathOf(path); });
+                ++m_visuals;
+                ++m_created;
+            }
+            m_ring->Color(*look);
+        }
+        else if (m_ring)
+        {
+            HideRing();
+            m_ring.reset();
+            --m_visuals;
+        }
+        Encircle();
+    }
+
+    void Renderer::HideRing()
+    {
+        if (auto parent = m_ring->Root().Parent())
+        {
+            parent.Children().Remove(m_ring->Root());
+            m_ring->Follow(nullptr);
+        }
+    }
+
+    void Renderer::Encircle()
+    {
+        if (!m_ring)
+        {
+            return;
+        }
+        auto found = m_nodes.find(m_focused);
+        if (found == m_nodes.end())
+        {
+            HideRing();
+            return;
+        }
+        auto const& node = found->second;
+        Node const* anchor = node.needs ? &node : nullptr;
+        Node const* list = nullptr;
+        Node const* top = &node;
+        LoomPoint at{};
+        LoomPoint place{};
+        for (auto parent = m_nodes.find(node.parent); parent != m_nodes.end(); parent = m_nodes.find(top->parent))
+        {
+            place.x += top->frame.x;
+            place.y += top->frame.y;
+            if (!anchor)
+            {
+                at.x += top->frame.x;
+                at.y += top->frame.y;
+                anchor = parent->second.needs ? &parent->second : nullptr;
+            }
+            top = &parent->second;
+            if (top->scroller)
+            {
+                list = top;
+                break;
+            }
+        }
+        auto parent = list ? list->scroller->Content() : m_root;
+        if (!anchor)
+        {
+            HideRing();
+            return;
+        }
+        auto const& root = m_ring->Root();
+        if (root.Parent() != parent || (!list && m_ring_top != m_top))
+        {
+            if (auto old = root.Parent())
+            {
+                old.Children().Remove(root);
+            }
+            parent.Children().InsertAtTop(root);
+            m_ring_top = m_top;
+        }
+        m_ring->Follow(anchor == list ? nullptr : anchor == &node ? node.sprite : Holder(*anchor));
+
+        LoomRect room{ -place.x, -place.y, top->frame.width, top->frame.height };
+        bool across = list && (list->scroll.flags & LOOM_SCROLL_ACROSS);
+        if (list)
+        {
+            (across ? room.x : room.y) += list->scroll.min;
+            (across ? room.width : room.height) += list->scroll.max - list->scroll.min;
+        }
+        bool row = !across && room.x >= -RowSlack && room.x + room.width <= node.frame.width + RowSlack;
+        Encircled(node, room, at, row);
+    }
+
+    void Renderer::Encircled(Node const& node, LoomRect const& room, LoomPoint at, bool row)
+    {
+        m_lines.clear();
+        bool words = m_focused_part != LOOM_NO_INDEX && m_texts && node.look.holds == Holds::Text;
+        if (words)
+        {
+            m_texts->Words(node.look.Text().View(m_runs), { node.frame.width, node.frame.height }, m_focused_part, m_lines);
+        }
+        bool links = !m_lines.empty();
+        if (!links)
+        {
+            m_lines.push_back({ 0, 0, node.frame.width, node.frame.height });
+        }
+        double grows = row && !links ? -RowInset : Ring::Around(m_scale);
+        m_boxes.clear();
+        for (auto const& line : m_lines)
+        {
+            double left = std::min(line.x, std::max(line.x - grows, room.x));
+            double top = std::min(line.y, std::max(line.y - grows, room.y));
+            double right = std::max(line.x + line.width, std::min(line.x + line.width + grows, room.x + room.width));
+            double bottom = std::max(line.y + line.height, std::min(line.y + line.height + grows, room.y + room.height));
+            if (grows < 0)
+            {
+                left = line.x - grows;
+                top = line.y - grows;
+                right = line.x + line.width + grows;
+                bottom = line.y + line.height + grows;
+            }
+            RingBox box{ left + at.x, top + at.y, right - left, bottom - top };
+            for (int i = 0; i < 4 && !links; ++i)
+            {
+                double corner = Clamp(node.look.box, i);
+                box.corners[i] = corner > 0 ? std::max(0.0, corner + grows) : 0;
+            }
+            m_boxes.push_back(box);
+        }
+        bool sized = !links && node.needs && node.moving && (node.moving->looks & SizeBit);
+        m_ring->Set(m_boxes, m_scale, sized);
     }
 
     void Renderer::Paths(PathWay way)
@@ -637,6 +779,9 @@ namespace loom
         }
         m_rebound.clear();
         Stick();
+        m_focused = update.focused;
+        m_focused_part = update.focused_part;
+        Encircle();
         if (m_lost)
         {
             m_lost = false;
@@ -2360,8 +2505,17 @@ namespace loom
         }
         else
         {
-            winrt::check_hresult(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
-                D3D11_SDK_VERSION, d3d.put(), nullptr, nullptr));
+            auto create = [&](D3D_DRIVER_TYPE type) {
+                return D3D11CreateDevice(
+                    nullptr, type, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, d3d.put(), nullptr, nullptr);
+            };
+            bool first = !composition;
+            auto created = create(D3D_DRIVER_TYPE_HARDWARE);
+            if (FAILED(created) && first)
+            {
+                created = create(D3D_DRIVER_TYPE_WARP);
+            }
+            winrt::check_hresult(created);
         }
         winrt::check_hresult(factory->CreateDevice(d3d.as<IDXGIDevice>().get(), device.put()));
         if (auto four = d3d.try_as<ID3D11Device4>())

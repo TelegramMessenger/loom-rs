@@ -5,7 +5,8 @@ use std::path::Path;
 use std::ptr::NonNull;
 
 use loom_engine::ffi::{
-    LOOM_NO_INDEX, LoomApp, LoomId, LoomPointer, LoomPointerResult, LoomString, LoomTextSize, LoomValue,
+    LOOM_NO_INDEX, LoomApp, LoomFocus, LoomId, LoomKeyResult, LoomModifiers, LoomPointer, LoomPointerResult,
+    LoomString, LoomTextSize, LoomValue,
 };
 
 #[repr(C)]
@@ -240,6 +241,11 @@ unsafe extern "C" {
         redirected: *mut LoomId,
     ) -> bool;
     fn loom_windows_wheel(session: *mut LoomWindowsSession, pointer: *const LoomPointer) -> bool;
+    fn loom_windows_key(session: *mut LoomWindowsSession, key: *const KeyPress, result: *mut LoomKeyResult) -> bool;
+    fn loom_windows_key_name(key: *const KeyPress, layout: u64) -> LoomString;
+    fn loom_windows_enter(session: *mut LoomWindowsSession, from: LoomFocus, now: f64, took: *mut bool) -> bool;
+    fn loom_windows_keyboard(session: *mut LoomWindowsSession, has: bool, now: f64) -> bool;
+    fn loom_windows_focused(session: *mut LoomWindowsSession, part: *mut u32) -> LoomId;
     fn loom_windows_tick(session: *mut LoomWindowsSession, now: f64) -> f64;
     fn loom_windows_next_event(session: *mut LoomWindowsSession) -> LoomString;
     fn loom_windows_cursor(session: *mut LoomWindowsSession) -> u32;
@@ -287,7 +293,7 @@ unsafe extern "C" {
     fn loom_windows_dwm_private_bytes() -> usize;
     fn loom_windows_picture_free(picture: *mut RawPicture);
     fn loom_windows_save_png(picture: *const RawPicture, path: LoomString) -> bool;
-    fn loom_windows_run(path: LoomString, saved: bool, exit_after: f64, capture: LoomString) -> i32;
+    fn loom_windows_run(path: LoomString, saved: bool, controls: bool, exit_after: f64, capture: LoomString) -> i32;
 }
 
 fn text(s: &str) -> LoomString {
@@ -486,6 +492,28 @@ impl Session {
         check(unsafe { loom_windows_wheel(self.raw.as_ptr(), pointer) })
     }
 
+    pub fn key(&mut self, key: &KeyPress) -> Result<LoomKeyResult, String> {
+        let mut result = 0;
+        check(unsafe { loom_windows_key(self.raw.as_ptr(), key, &mut result) })?;
+        Ok(result)
+    }
+
+    pub fn enter(&mut self, from: LoomFocus, now: f64) -> Result<bool, String> {
+        let mut took = false;
+        check(unsafe { loom_windows_enter(self.raw.as_ptr(), from, now, &mut took) })?;
+        Ok(took)
+    }
+
+    pub fn keyboard(&mut self, has: bool, now: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_keyboard(self.raw.as_ptr(), has, now) })
+    }
+
+    pub fn focused(&self) -> (LoomId, Option<u32>) {
+        let mut part = 0;
+        let item = unsafe { loom_windows_focused(self.raw.as_ptr(), &mut part) };
+        (item, (part != LOOM_NO_INDEX).then_some(part))
+    }
+
     pub fn tick(&mut self, now: f64) -> f64 {
         unsafe { loom_windows_tick(self.raw.as_ptr(), now) }
     }
@@ -666,6 +694,24 @@ pub struct Sample {
     pub value: f64,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct KeyPress {
+    pub key: u32,
+    pub scan: u32,
+    pub modifiers: LoomModifiers,
+    pub extended: bool,
+    pub down: bool,
+    pub repeats: bool,
+    pub time: f64,
+}
+
+impl KeyPress {
+    pub fn name(&self, layout: u64) -> String {
+        owned(unsafe { loom_windows_key_name(self, layout) }).unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Bars {
     pub dark: bool,
@@ -777,6 +823,6 @@ pub fn compare_near(a: &Picture, b: &Picture, tolerance: u8) -> Option<Differenc
     (pixels > 0).then_some(Difference { largest, pixels })
 }
 
-pub fn run(path: &str, saved: bool, exit_after: f64, capture: &str) -> i32 {
-    unsafe { loom_windows_run(text(path), saved, exit_after, text(capture)) }
+pub fn run(path: &str, saved: bool, controls: bool, exit_after: f64, capture: &str) -> i32 {
+    unsafe { loom_windows_run(text(path), saved, controls, exit_after, text(capture)) }
 }

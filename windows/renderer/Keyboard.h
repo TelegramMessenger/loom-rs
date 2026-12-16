@@ -1,0 +1,52 @@
+#pragma once
+
+#include "Renderer.h"
+#include "loom.h"
+
+#include <windows.h>
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace loom
+{
+    struct KeyPress
+    {
+        uint32_t key = 0;
+        uint32_t scan = 0;
+        bool extended = false;
+        bool down = false;
+        bool repeats = false;
+        LoomModifiers modifiers = 0;
+        double time = 0;
+    };
+
+    std::string NameOfKey(KeyPress const& press, HKL layout);
+
+    class Keyboard
+    {
+    public:
+        Keyboard(LoomView* view, Renderer& renderer, RingLook const& look = {});
+
+        void Look(RingLook const& look);
+        bool Enter(LoomFocus from, double now);
+        void Have(bool has, double now);
+        LoomKeyResult Press(KeyPress const& press, HKL layout);
+
+        bool Has() const
+        {
+            return m_has;
+        }
+
+    private:
+        LoomKeyResult Send(std::string const& name, KeyPress const& press);
+
+        LoomView* m_view;
+        Renderer& m_renderer;
+        RingLook m_look;
+        bool m_has = false;
+        std::vector<std::pair<uint32_t, std::string>> m_down;
+    };
+}

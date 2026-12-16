@@ -1,5 +1,6 @@
 #include "Shared.h"
 
+#include "Keyboard.h"
 #include "Pointer.h"
 #include "Renderer.h"
 #include "Text.h"
@@ -164,6 +165,7 @@ struct LoomWindowsSession
     std::shared_ptr<Graphics> graphics;
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<Pointers> pointers;
+    std::unique_ptr<Keyboard> keyboard;
     std::deque<std::string> events;
     std::string event;
     std::optional<BarLook> bars;
@@ -188,6 +190,7 @@ struct LoomWindowsSession
 
     ~LoomWindowsSession()
     {
+        keyboard.reset();
         pointers.reset();
         renderer.reset();
         graphics.reset();
@@ -306,7 +309,9 @@ namespace
 
     void Listen(LoomWindowsSession& session)
     {
-        Obey(session.view, *session.renderer, [&](std::string const& event) { session.events.push_back(event); });
+        Obey(
+            session.view, *session.renderer, [&](std::string const& event) { session.events.push_back(event); },
+            [&](LoomId item) { session.events.push_back("focus " + std::to_string(item)); });
     }
 
     Pointers& PointersOf(LoomWindowsSession& session)
@@ -316,6 +321,20 @@ namespace
             session.pointers = std::make_unique<Pointers>(session.view, *session.renderer, PointerRules{});
         }
         return *session.pointers;
+    }
+
+    Keyboard& KeyboardOf(LoomWindowsSession& session)
+    {
+        if (!session.keyboard)
+        {
+            session.keyboard = std::make_unique<Keyboard>(session.view, *session.renderer);
+        }
+        return *session.keyboard;
+    }
+
+    KeyPress PressOf(LoomWindowsKey const& key)
+    {
+        return { key.key, key.scan, key.extended, key.down, key.repeats, key.modifiers, key.time };
     }
 
     LoomItem const* ScrollAt(LoomWindowsSession* session, uint32_t index)
@@ -563,6 +582,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
     return Guard(
         [&] {
             auto scrolled = ScrolledIn(*session);
+            session->keyboard.reset();
             session->pointers.reset();
             session->renderer.reset();
             session->renderer = std::make_unique<Renderer>(
@@ -677,6 +697,52 @@ bool loom_windows_wheel(LoomWindowsSession* session, LoomPointer const* pointer)
             return true;
         },
         false);
+}
+
+bool loom_windows_key(LoomWindowsSession* session, LoomWindowsKey const* key, LoomKeyResult* result)
+{
+    return Guard(
+        [&] {
+            *result = KeyboardOf(*session).Press(PressOf(*key), GetKeyboardLayout(0));
+            Listen(*session);
+            return true;
+        },
+        false);
+}
+
+LoomString loom_windows_key_name(LoomWindowsKey const* key, uint64_t layout)
+{
+    static std::string name;
+    name = NameOfKey(PressOf(*key), reinterpret_cast<HKL>(uintptr_t(layout)));
+    return Text(name);
+}
+
+bool loom_windows_enter(LoomWindowsSession* session, LoomFocus from, double now, bool* took)
+{
+    return Guard(
+        [&] {
+            *took = KeyboardOf(*session).Enter(from, now);
+            Listen(*session);
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_keyboard(LoomWindowsSession* session, bool has, double now)
+{
+    return Guard(
+        [&] {
+            KeyboardOf(*session).Have(has, now);
+            Listen(*session);
+            return true;
+        },
+        false);
+}
+
+LoomId loom_windows_focused(LoomWindowsSession* session, uint32_t* part)
+{
+    *part = session->update ? session->update->focused_part : LOOM_NO_INDEX;
+    return session->update ? session->update->focused : 0;
 }
 
 double loom_windows_tick(LoomWindowsSession* session, double now)

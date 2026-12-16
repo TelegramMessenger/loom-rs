@@ -81,6 +81,7 @@ namespace loom
 
         void Measure(LoomText const& text, LoomTextSize& size);
         uint32_t At(LoomText const& text, LoomPoint size, LoomPoint point);
+        void Words(LoomText const& text, LoomPoint size, uint32_t run, std::vector<LoomRect>& lines);
         void Forget(uint64_t layout);
         bool Colored(LoomText const& text);
         TextInk InkOf(LoomText const& text, LoomPoint size);

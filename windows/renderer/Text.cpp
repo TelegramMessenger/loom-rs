@@ -667,6 +667,51 @@ namespace loom
         }
     }
 
+    void Texts::Words(LoomText const& text, LoomPoint size, uint32_t run, std::vector<LoomRect>& lines)
+    {
+        auto& made = Make(text);
+        if (run >= made.spans.size() || run >= text.run_count)
+        {
+            return;
+        }
+        size_t last = run + 1;
+        while (last < text.run_count && (text.runs[last].flags & LOOM_RUN_LINK) && !(text.runs[last].flags & LOOM_RUN_STARTS_LINK))
+        {
+            ++last;
+        }
+        uint32_t start = made.spans[run].start;
+        uint32_t length = made.spans[last - 1].start + made.spans[last - 1].length - start;
+        auto origin = Origin(made, text, size);
+        UINT32 count = 0;
+        std::vector<DWRITE_HIT_TEST_METRICS> parts(8);
+        auto result = made.layout->HitTestTextRange(start, length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
+        if (result == E_NOT_SUFFICIENT_BUFFER)
+        {
+            parts.resize(count);
+            result = made.layout->HitTestTextRange(start, length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
+        }
+        winrt::check_hresult(result);
+        for (UINT32 i = 0; i < count; ++i)
+        {
+            auto const& part = parts[i];
+            if (part.isTrimmed || part.width <= 0)
+            {
+                continue;
+            }
+            double left = part.left;
+            double right = left + part.width;
+            auto* line = lines.empty() ? nullptr : &lines.back();
+            if (line && std::abs(line->y - part.top) < 0.5 && left <= line->x + line->width + 0.5 && right >= line->x - 0.5)
+            {
+                double end = std::max(right, line->x + line->width);
+                line->x = std::min(line->x, left);
+                line->width = end - line->x;
+                continue;
+            }
+            lines.push_back({ left, part.top, part.width, part.height });
+        }
+    }
+
     void Texts::Forget(uint64_t layout)
     {
         m_kept.erase(layout);

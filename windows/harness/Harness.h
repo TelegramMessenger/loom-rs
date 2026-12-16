@@ -8,6 +8,16 @@ extern "C" {
 
 typedef struct LoomWindowsSession LoomWindowsSession;
 
+typedef struct LoomWindowsKey {
+    uint32_t key;
+    uint32_t scan;
+    LoomModifiers modifiers;
+    bool extended;
+    bool down;
+    bool repeats;
+    double time;
+} LoomWindowsKey;
+
 typedef struct LoomWindowsPicture {
     uint32_t width, height;
     uint32_t* pixels;
@@ -122,6 +132,11 @@ bool loom_windows_bar_hover(LoomWindowsSession* session, uint32_t index, double 
 bool loom_windows_bar_leave(LoomWindowsSession* session, uint32_t index);
 bool loom_windows_point(LoomWindowsSession* session, const LoomPointer* pointer, LoomPointerResult* result, LoomId redirected[2]);
 bool loom_windows_wheel(LoomWindowsSession* session, const LoomPointer* pointer);
+bool loom_windows_key(LoomWindowsSession* session, const LoomWindowsKey* key, LoomKeyResult* result);
+LoomString loom_windows_key_name(const LoomWindowsKey* key, uint64_t layout);
+bool loom_windows_enter(LoomWindowsSession* session, LoomFocus from, double now, bool* took);
+bool loom_windows_keyboard(LoomWindowsSession* session, bool has, double now);
+LoomId loom_windows_focused(LoomWindowsSession* session, uint32_t* part);
 double loom_windows_tick(LoomWindowsSession* session, double now);
 LoomString loom_windows_next_event(LoomWindowsSession* session);
 LoomCursor loom_windows_cursor(LoomWindowsSession* session);
@@ -140,7 +155,7 @@ bool loom_windows_reopen(LoomWindowsSession* session);
 void loom_windows_picture_free(LoomWindowsPicture* picture);
 bool loom_windows_save_png(const LoomWindowsPicture* picture, LoomString path);
 
-int loom_windows_run(LoomString path, bool saved, double exit_after, LoomString capture);
+int loom_windows_run(LoomString path, bool saved, bool controls, double exit_after, LoomString capture);
 
 #ifdef __cplusplus
 }

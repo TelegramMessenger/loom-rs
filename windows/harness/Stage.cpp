@@ -18,6 +18,8 @@ namespace loom::harness
     {
         constexpr UINT WakeMessage = WM_APP + 1;
         constexpr double TipAway = 8;
+        constexpr double ControlHeight = 24;
+        constexpr double ControlGap = 4;
 
         void Report(char const* what)
         {
@@ -67,6 +69,7 @@ namespace loom::harness
 
     void Stage::Close()
     {
+        m_keyboard.reset();
         m_pointers.reset();
         m_renderer.reset();
         m_graphics.reset();
@@ -154,6 +157,16 @@ namespace loom::harness
         m_renderer->Bars(bars);
         m_renderer->Run(Now());
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
+        m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
+        for (auto& control : m_controls)
+        {
+            if (controls)
+            {
+                control = compositor.CreateSpriteVisual();
+                page.Children().InsertAtTop(control);
+            }
+        }
+        Hold(controls ? Spot::Before : Spot::Page);
     }
 
     void Stage::Resize(double width, double height, double next)
@@ -163,6 +176,16 @@ namespace loom::harness
         {
             m_renderer->Rescale(scale);
         }
+        if (controls && m_controls[0])
+        {
+            height = std::max(0.0, height - ControlHeight - ControlGap);
+            float wide = float(std::max(0.0, (width - ControlGap) / 2));
+            for (int i = 0; i < 2; ++i)
+            {
+                m_controls[i].Offset({ float(i * (wide + ControlGap)), float(height + ControlGap), 0 });
+                m_controls[i].Size({ wide, float(ControlHeight) });
+            }
+        }
         if (loom_view_resize(m_view, width, height, scale) != LOOM_OK)
         {
             Report("resize");
@@ -171,7 +194,7 @@ namespace loom::harness
         HideTip();
     }
 
-    bool Stage::Handle(UINT message, WPARAM wide)
+    bool Stage::Handle(UINT message, WPARAM wide, LPARAM long_)
     {
         if (message == WakeMessage)
         {
@@ -183,7 +206,104 @@ namespace loom::harness
             m_dirty |= loom_saved_next(m_view);
             return true;
         }
-        return false;
+        if (message == WM_SETFOCUS || message == WM_KILLFOCUS)
+        {
+            Active(message == WM_SETFOCUS);
+            return false;
+        }
+        bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+        if (!down && message != WM_KEYUP && message != WM_SYSKEYUP)
+        {
+            return false;
+        }
+        KeyPress press;
+        press.key = uint32_t(wide);
+        press.scan = uint32_t(long_ >> 16) & 0xff;
+        press.extended = long_ & (1 << 24);
+        press.down = down;
+        press.repeats = down && (long_ & (1 << 30));
+        press.modifiers = Modifiers();
+        press.time = Now();
+        return Key(press);
+    }
+
+    bool Stage::Key(KeyPress const& press)
+    {
+        if (!m_keyboard)
+        {
+            return false;
+        }
+        if (press.down)
+        {
+            HideTip();
+        }
+        bool tab = press.down && press.key == VK_TAB && (press.modifiers & ~LoomModifiers(LOOM_SHIFT)) == 0;
+        if (m_spot != Spot::Page)
+        {
+            if (tab)
+            {
+                Tab(!(press.modifiers & LOOM_SHIFT));
+            }
+            return tab;
+        }
+        auto result = m_keyboard->Press(press, GetKeyboardLayout(0));
+        Log("key " + NameOfKey(press, GetKeyboardLayout(0)) + (press.down ? " down" : " up") + " result " + std::to_string(result));
+        if (result == LOOM_KEY_LEAVES_FORWARD || result == LOOM_KEY_LEAVES_BACK)
+        {
+            Tab(result == LOOM_KEY_LEAVES_FORWARD);
+            return true;
+        }
+        return result == LOOM_KEY_USED;
+    }
+
+    void Stage::Active(bool active)
+    {
+        m_active = active;
+        Hold(m_spot);
+    }
+
+    void Stage::Hold(Spot spot)
+    {
+        m_spot = spot;
+        if (m_keyboard)
+        {
+            m_keyboard->Have(m_active && spot == Spot::Page, Now());
+        }
+        for (int i = 0; i < 2 && m_controls[i]; ++i)
+        {
+            bool has = m_active && spot == (i == 0 ? Spot::Before : Spot::After);
+            auto color = has ? winrt::Windows::UI::Color{ 255, 0x1e, 0x88, 0xe5 } : winrt::Windows::UI::Color{ 255, 0xcf, 0xd8, 0xdc };
+            m_controls[i].Brush(m_controls[i].Compositor().CreateColorBrush(color));
+        }
+    }
+
+    void Stage::Tab(bool forward)
+    {
+        int at = int(m_spot);
+        for (int tries = 0; tries < 3; ++tries)
+        {
+            at = (at + (forward ? 1 : 2)) % 3;
+            if (Spot(at) != Spot::Page && controls)
+            {
+                Hold(Spot(at));
+                return;
+            }
+            if (Spot(at) == Spot::Page && m_keyboard->Enter(forward ? LOOM_FOCUS_FIRST : LOOM_FOCUS_LAST, Now()))
+            {
+                Hold(Spot::Page);
+                return;
+            }
+        }
+    }
+
+    void Stage::Events()
+    {
+        Obey(
+            m_view, *m_renderer, [this](std::string const& event) { Log(event); },
+            [this](LoomId item) {
+                Log("focus " + std::to_string(item));
+                Hold(item != 0 || !controls ? Spot::Page : Spot::Before);
+            });
     }
 
     LoomModifiers Stage::Modifiers()
@@ -208,13 +328,18 @@ namespace loom::harness
             Log("pointer " + std::to_string(pointer.kind) + " action " + std::to_string(pointer.action) + " button " +
                 std::to_string(pointer.button) + " at " + std::to_string(pointer.position.x) + " " + std::to_string(pointer.position.y));
         }
-        return m_pointers->Take(pointer, [&](LoomId list, winrt::UIInteractions::VisualInteractionSource const& source) {
+        auto result = m_pointers->Take(pointer, [&](LoomId list, winrt::UIInteractions::VisualInteractionSource const& source) {
             if (redirect)
             {
                 Log("redirect to " + std::to_string(list));
                 redirect(list, source);
             }
         });
+        if (result.flags & LOOM_POINTER_FOCUSES)
+        {
+            Hold(Spot::Page);
+        }
+        return result;
     }
 
     void Stage::Wheel(LoomPointer const& pointer)
@@ -255,8 +380,8 @@ namespace loom::harness
         tool.lpszText = m_tip_text.data();
         if (!m_tip)
         {
-            INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_BAR_CLASSES };
-            InitCommonControlsEx(&controls);
+            INITCOMMONCONTROLSEX classes{ sizeof(classes), ICC_BAR_CLASSES };
+            InitCommonControlsEx(&classes);
             m_tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TRANSPARENT, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0,
                 0, 0, handle, nullptr, GetModuleHandleW(nullptr), nullptr);
             SendMessageW(m_tip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
@@ -292,7 +417,7 @@ namespace loom::harness
         }
         m_renderer->Keep(now);
         m_renderer->Apply(*update);
-        Obey(m_view, *m_renderer, [this](std::string const& event) { Log(event); });
+        Events();
         m_next = update->next;
         if (update->cursor != cursor)
         {
@@ -352,7 +477,7 @@ namespace loom::harness
                     Log("list " + std::to_string(list) + " at " + std::to_string(at) + " rest " + std::to_string(rest));
                 }
             });
-            Obey(m_view, *m_renderer, [this](std::string const& event) { Log(event); });
+            Events();
             if (m_dirty || now >= m_next)
             {
                 if (!Update())
