@@ -286,6 +286,7 @@ fn units_are_checked() {
         "state w: px = -1\nRect().frame(width: w < 0px ? 1px : w, height: 1)",
         "func f(x: px, n) = n == 0 ? x + 1px : f(x, n - 1)\nRect().frame(width: f(2px, 2), height: 1)",
         "Rect().frame(width: round(12px * 0.5), height: ceil(7px / 2))",
+        "let share = 0.3\nstate w: px = 0\nRect().frame(width: floor(w * (1 - share)), height: 1)",
     ];
     for source in fine {
         if let Err(e) = compiled(source, true) {

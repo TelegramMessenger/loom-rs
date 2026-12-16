@@ -273,8 +273,15 @@ impl Codegen<'_> {
                         return ty;
                     }
                 }
-                if scope.module() == 0 {
-                    self.file.state_types.get(name).cloned().unwrap_or(LoomType::Unknown)
+                if scope.module() != 0 {
+                    LoomType::Unknown
+                } else if let Some(ty) = self.file.state_types.get(name) {
+                    ty.clone()
+                } else if self.pixels
+                    && self.file.constant_names.contains(name)
+                    && let Some((_, value, _)) = self.file.state.iter().find(|s| s.0 == *name)
+                {
+                    self.type_of(value, &Scope::root(0), depth + 1)
                 } else {
                     LoomType::Unknown
                 }
@@ -359,6 +366,9 @@ impl Codegen<'_> {
                     }
                     Add if a == named("string") || b == named("string") => named("string"),
                     Div => named("double"),
+                    Add | Sub | Mul if self.pixels && a != b && self.is_number(&a) && self.is_number(&b) => {
+                        named("double")
+                    }
                     _ => {
                         if a == b {
                             a
