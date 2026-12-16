@@ -1,0 +1,846 @@
+#include "Presenter.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+
+namespace loom
+{
+    using namespace winrt::UIXaml;
+    using namespace winrt::UIControls;
+    using namespace winrt::UIXamlInput;
+
+    using winrt::UIHosting::ElementCompositionPreview;
+    using winrt::UIMedia::VisualTreeHelper;
+
+    namespace
+    {
+        constexpr double Soon = 1.0 / 30;
+        constexpr double Longest = 86400;
+
+        LoomNamedColor const PlainLight[] = { { { "text", 4 }, 0xff1b1b1bu } };
+        LoomNamedColor const PlainDark[] = { { { "text", 4 }, 0xffffffffu } };
+
+        double Now()
+        {
+            LARGE_INTEGER counter, frequency;
+            QueryPerformanceCounter(&counter);
+            QueryPerformanceFrequency(&frequency);
+            return double(counter.QuadPart) / double(frequency.QuadPart);
+        }
+
+        double Utc()
+        {
+            FILETIME time;
+            GetSystemTimePreciseAsFileTime(&time);
+            uint64_t ticks = (uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+            return double(ticks - 116444736000000000ull) / 1e7;
+        }
+
+        LoomModifiers Modifiers()
+        {
+            auto down = [](int key, LoomModifiers modifier) { return GetKeyState(key) < 0 ? modifier : 0; };
+            return down(VK_SHIFT, LOOM_SHIFT) | down(VK_CONTROL, LOOM_CONTROL) | down(VK_MENU, LOOM_ALT) | down(VK_LWIN, LOOM_COMMAND) |
+                down(VK_RWIN, LOOM_COMMAND);
+        }
+    }
+
+    LoomString OwnedTheme::Own(LoomString text)
+    {
+        auto const& kept = strings.emplace_back(text.data, text.size);
+        return { kept.data(), kept.size() };
+    }
+
+    void OwnedTheme::Set(LoomTheme const& from)
+    {
+        strings.clear();
+        colors.assign(from.colors, from.colors + from.color_count);
+        fonts.assign(from.fonts, from.fonts + from.font_count);
+        for (auto& color : colors)
+        {
+            color.name = Own(color.name);
+        }
+        for (auto& font : fonts)
+        {
+            font.name = Own(font.name);
+            font.font.family = Own(font.font.family);
+        }
+        theme = from;
+        theme.colors = colors.data();
+        theme.fonts = fonts.data();
+    }
+
+    Presenter::Presenter(Panel const& host) : m_host(winrt::get_abi(host))
+    {
+    }
+
+    Presenter::~Presenter()
+    {
+        try
+        {
+            Close();
+            Stop();
+            if (m_rooted)
+            {
+                m_rooted.Changed(m_root_changes);
+            }
+        }
+        catch (...)
+        {
+        }
+    }
+
+    Panel Presenter::Host() const
+    {
+        Panel host{ nullptr };
+        winrt::copy_from_abi(host, m_host);
+        return host;
+    }
+
+    void Presenter::Begin()
+    {
+        auto host = Host();
+        host.Background(winrt::UIMedia::SolidColorBrush(winrt::Windows::UI::Color{}));
+        host.FlowDirection(FlowDirection::LeftToRight);
+        host.TabFocusNavigation(KeyboardNavigationMode::Once);
+
+        m_page = Border();
+        m_page.IsHitTestVisible(false);
+        host.Children().Append(m_page);
+        m_keys = UserControl();
+        m_keys.IsHitTestVisible(false);
+        m_keys.IsTabStop(false);
+        m_keys.UseSystemFocusVisuals(false);
+        host.Children().Append(m_keys);
+
+        host.Loaded([this](auto const&, auto const&) { Entered(); });
+        host.Unloaded([this](auto const&, auto const&) { Left(); });
+
+        auto pointed = winrt::box_value(PointerEventHandler([this](auto const&, PointerRoutedEventArgs const& args) { Pointed(args); }));
+        host.AddHandler(UIElement::PointerPressedEvent(), pointed, true);
+        host.AddHandler(UIElement::PointerMovedEvent(), pointed, true);
+        host.AddHandler(UIElement::PointerReleasedEvent(), pointed, true);
+        auto away = [this](LoomPointerAction action) {
+            return winrt::box_value(PointerEventHandler([this, action](auto const&, PointerRoutedEventArgs const& args) { Away(args, action); }));
+        };
+        host.AddHandler(UIElement::PointerExitedEvent(), away(LOOM_POINTER_LEAVE), true);
+        host.AddHandler(UIElement::PointerCanceledEvent(), away(LOOM_POINTER_CANCEL), true);
+        host.AddHandler(UIElement::PointerCaptureLostEvent(), away(LOOM_POINTER_CANCEL), true);
+
+        host.KeyDown([this](auto const&, KeyRoutedEventArgs const& args) { Pressed(args, true); });
+        host.KeyUp([this](auto const&, KeyRoutedEventArgs const& args) { Pressed(args, false); });
+        host.GettingFocus([this](auto const&, GettingFocusEventArgs const& args) { Arriving(args); });
+        m_got = m_keys.GotFocus(winrt::auto_revoke, [this](auto const&, auto const&) { Hold(true); });
+        m_lost = m_keys.LostFocus(winrt::auto_revoke, [this](auto const&, auto const&) { Hold(false); });
+        m_shown = m_keys.BringIntoViewRequested(
+            winrt::auto_revoke, [](auto const&, BringIntoViewRequestedEventArgs const& args) { args.Handled(true); });
+    }
+
+    LoomApp Presenter::Wrapped()
+    {
+        LoomApp app = m_app;
+        app.context = this;
+        if (m_app.call)
+        {
+            app.call = [](void* context, uint32_t function, LoomValue const* arguments, size_t count, LoomAnswer* answer) {
+                auto const& to = static_cast<Presenter*>(context)->m_app;
+                to.call(to.context, function, arguments, count, answer);
+            };
+        }
+        if (m_app.subscribe)
+        {
+            app.subscribe = [](void* context, uint64_t subscription, uint32_t function, LoomValue const* arguments, size_t count,
+                                LoomAnswer* answer) {
+                auto const& to = static_cast<Presenter*>(context)->m_app;
+                to.subscribe(to.context, subscription, function, arguments, count, answer);
+            };
+        }
+        if (m_app.unsubscribe)
+        {
+            app.unsubscribe = [](void* context, uint64_t subscription) {
+                auto const& to = static_cast<Presenter*>(context)->m_app;
+                to.unsubscribe(to.context, subscription);
+            };
+        }
+        if (m_app.read_rows)
+        {
+            app.read_rows = [](void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer) {
+                auto const& to = static_cast<Presenter*>(context)->m_app;
+                to.read_rows(to.context, list, first, count, answer);
+            };
+        }
+        if (m_app.string)
+        {
+            app.string = [](void* context, LoomString key, LoomValue const* arguments, size_t count, LoomAnswer* answer) {
+                auto const& to = static_cast<Presenter*>(context)->m_app;
+                to.string(to.context, key, arguments, count, answer);
+            };
+        }
+        if (m_app.format)
+        {
+            app.format = [](void* context, LoomFormat format, LoomValue const* arguments, size_t count, LoomAnswer* answer) {
+                auto const& to = static_cast<Presenter*>(context)->m_app;
+                to.format(to.context, format, arguments, count, answer);
+            };
+        }
+        app.measure_text = [](void* context, LoomText const* text, LoomTextSize* size) {
+            try
+            {
+                static_cast<Presenter*>(context)->m_texts->Measure(*text, *size);
+            }
+            catch (...)
+            {
+                *size = {};
+            }
+        };
+        app.text_at = [](void* context, LoomText const* text, LoomPoint size, LoomPoint point) -> uint32_t {
+            try
+            {
+                return static_cast<Presenter*>(context)->m_texts->At(*text, size, point);
+            }
+            catch (...)
+            {
+                return LOOM_NO_INDEX;
+            }
+        };
+        app.forget_text = [](void* context, uint64_t layout) { static_cast<Presenter*>(context)->m_texts->Forget(layout); };
+        app.measure = [](void* context, LoomMeasure const* what, LoomPoint* size) {
+            auto const& here = *static_cast<Presenter*>(context);
+            if (what->kind == LOOM_ITEM_IMAGE && here.m_owner.image && what->as.image)
+            {
+                LoomPixels pixels{};
+                if (!here.m_owner.image(here.m_owner.context, what->as.image->name, &pixels) || !pixels.pixels)
+                {
+                    return false;
+                }
+                *size = { double(pixels.width), double(pixels.height) };
+                return true;
+            }
+            return here.m_app.measure && here.m_app.measure(here.m_app.context, what, size);
+        };
+        app.wake = [](void* context) { static_cast<Presenter*>(context)->Wake(); };
+        return app;
+    }
+
+    Images Presenter::ImagesOf()
+    {
+        if (!m_owner.image)
+        {
+            return {};
+        }
+        return [this](std::string const& name) -> std::shared_ptr<Bitmap const> {
+            LoomPixels pixels{};
+            if (!m_owner.image(m_owner.context, { name.data(), name.size() }, &pixels) || !pixels.pixels)
+            {
+                return nullptr;
+            }
+            auto bitmap = std::make_shared<Bitmap>();
+            bitmap->width = pixels.width;
+            bitmap->height = pixels.height;
+            bitmap->pixels.resize(size_t(pixels.width) * pixels.height);
+            for (uint32_t row = 0; row < pixels.height; ++row)
+            {
+                std::memcpy(bitmap->pixels.data() + size_t(row) * pixels.width,
+                    static_cast<uint8_t const*>(pixels.pixels) + size_t(row) * pixels.stride, size_t(pixels.width) * 4);
+            }
+            return bitmap;
+        };
+    }
+
+    LoomStatus Presenter::Open(LoomPage* page, LoomApp const& app, LoomPresenterApp const& owner, LoomView** view)
+    {
+        Close();
+        m_app = app;
+        m_owner = owner;
+        m_texts = std::make_unique<Texts>(Fonts::System());
+        auto wrapped = Wrapped();
+        auto status = loom_view_create(LOOM_INTERFACE, page, &wrapped, &m_view);
+        if (status != LOOM_OK)
+        {
+            m_view = nullptr;
+            m_texts.reset();
+            return status;
+        }
+        ++m_opened;
+        m_failed = false;
+
+        auto compositor = ElementCompositionPreview::GetElementVisual(m_page).Compositor();
+        m_devices = Devices::For(compositor);
+        m_root = compositor.CreateContainerVisual();
+        m_root.RelativeSizeAdjustment({ 1, 1 });
+        ElementCompositionPreview::SetElementChildVisual(m_page, m_root);
+        m_scale = ScaleNow();
+        m_width = m_height = 0;
+        m_renderer = std::make_unique<Renderer>(compositor, m_root, m_scale, m_devices->Shared(), Materials{}, ImagesOf());
+        m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
+        m_renderer->Listen([this] { Plan(); });
+        m_renderer->Run(Now());
+        m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
+        m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
+        status = ApplyTheme();
+        if (status != LOOM_OK)
+        {
+            Close();
+            return status;
+        }
+        *view = m_view;
+        Host().InvalidateMeasure();
+        return LOOM_OK;
+    }
+
+    void Presenter::Close()
+    {
+        if (!m_view)
+        {
+            return;
+        }
+        ++m_opened;
+        HideTip();
+        Stop();
+        Cursor(LOOM_CURSOR_ARROW);
+        m_keyboard.reset();
+        m_pointers.reset();
+        m_renderer.reset();
+        loom_view_free(std::exchange(m_view, nullptr));
+        m_texts.reset();
+        Devices::Release(std::move(m_devices));
+        ElementCompositionPreview::SetElementChildVisual(m_page, nullptr);
+        m_root = nullptr;
+        m_next = INFINITY;
+        m_tip_item = 0;
+        m_tip_text.clear();
+        m_natural = {};
+        m_held = 0;
+        m_keys.IsTabStop(false);
+        m_app = {};
+        m_owner = {};
+    }
+
+    LoomStatus Presenter::Theme(LoomTheme const& theme)
+    {
+        m_theme.Set(theme);
+        m_themed = true;
+        return m_view ? ApplyTheme() : LoomStatus(LOOM_OK);
+    }
+
+    LoomStatus Presenter::ApplyTheme()
+    {
+        auto host = Host();
+        LoomTheme theme = m_theme.theme;
+        if (!m_themed)
+        {
+            theme.dark = host.ActualTheme() == ElementTheme::Dark;
+            theme.colors = theme.dark ? PlainDark : PlainLight;
+            theme.color_count = 1;
+        }
+        winrt::Windows::UI::ViewManagement::UISettings settings;
+        bool animates = settings.AnimationsEnabled();
+        theme.less_motion = theme.less_motion || !animates;
+        auto around = VisualTreeHelper::GetParent(host).try_as<FrameworkElement>();
+        theme.right_to_left = theme.right_to_left || (around && around.FlowDirection() == FlowDirection::RightToLeft);
+        m_texts->RightToLeft(theme.right_to_left);
+        auto bars = theme.dark ? BarLook::Dark() : BarLook{};
+        bars.always = !settings.AutoHideScrollBars();
+        bars.animates = animates;
+        m_renderer->Bars(bars);
+        m_keyboard->Look(theme.dark ? RingLook::Dark() : RingLook{});
+        auto status = loom_view_theme(m_view, &theme);
+        Wake();
+        return status;
+    }
+
+    double Presenter::ScaleNow() const
+    {
+        auto root = Host().XamlRoot();
+        return root && root.RasterizationScale() > 0 ? root.RasterizationScale() : 1;
+    }
+
+    void Presenter::Entered()
+    {
+        m_loaded = true;
+        Rooted();
+        if (m_view)
+        {
+            ApplyTheme();
+            Host().InvalidateMeasure();
+        }
+    }
+
+    void Presenter::Left()
+    {
+        m_loaded = false;
+        HideTip();
+        Stop();
+        Rooted();
+    }
+
+    void Presenter::Rooted()
+    {
+        if (m_rooted)
+        {
+            m_rooted.Changed(m_root_changes);
+        }
+        m_rooted = m_loaded ? Host().XamlRoot() : nullptr;
+        if (m_rooted)
+        {
+            m_root_changes = m_rooted.Changed([this](auto const&, auto const&) {
+                if (m_view && ScaleNow() != m_scale)
+                {
+                    Host().InvalidateMeasure();
+                }
+            });
+        }
+    }
+
+    void Presenter::Resize(double width, double height, double scale)
+    {
+        if (width == m_width && height == m_height && scale == m_scale)
+        {
+            return;
+        }
+        if (scale != m_scale)
+        {
+            m_renderer->Rescale(scale);
+        }
+        m_width = width;
+        m_height = height;
+        m_scale = scale;
+        loom_view_resize(m_view, width, height, scale);
+        HideTip();
+        Wake();
+    }
+
+    winrt::Windows::Foundation::Size Presenter::Measure(winrt::Windows::Foundation::Size available)
+    {
+        for (auto const& child : Host().Children())
+        {
+            child.Measure({ 0, 0 });
+        }
+        m_fits_across = std::isinf(available.Width);
+        m_fits_down = std::isinf(available.Height);
+        if (m_view && (m_fits_across || m_fits_down))
+        {
+            Resize(available.Width, available.Height, ScaleNow());
+            if (m_dirty && !m_failed)
+            {
+                Update();
+            }
+        }
+        return { m_fits_across ? float(m_natural.x) : available.Width, m_fits_down ? float(m_natural.y) : available.Height };
+    }
+
+    winrt::Windows::Foundation::Size Presenter::Arrange(winrt::Windows::Foundation::Size size)
+    {
+        winrt::Windows::Foundation::Rect all{ 0, 0, size.Width, size.Height };
+        m_page.Arrange(all);
+        m_keys.Arrange(all);
+        if (m_view)
+        {
+            Resize(m_fits_across ? INFINITY : size.Width, m_fits_down ? INFINITY : size.Height, ScaleNow());
+            Plan();
+        }
+        return size;
+    }
+
+    void Presenter::Wake()
+    {
+        m_dirty = true;
+        Plan();
+    }
+
+    void Presenter::Refresh()
+    {
+        if (m_view)
+        {
+            Wake();
+        }
+    }
+
+    void Presenter::Plan()
+    {
+        if (!m_view || !m_loaded || m_failed || m_renders)
+        {
+            return;
+        }
+        m_renders = true;
+        m_frames = winrt::UIMedia::CompositionTarget::Rendering([this](auto const&, auto const&) { Frame(); });
+    }
+
+    void Presenter::Stop()
+    {
+        if (std::exchange(m_renders, false))
+        {
+            winrt::UIMedia::CompositionTarget::Rendering(m_frames);
+        }
+        if (m_timer)
+        {
+            m_timer.Stop();
+        }
+    }
+
+    void Presenter::Frame()
+    {
+        if (!m_view || m_width == 0 || m_height == 0)
+        {
+            Stop();
+            return;
+        }
+        double now = Now();
+        m_pointers->Tick(now);
+        ShowTip(now);
+        LoomId list = 0;
+        double at = 0;
+        double rest = 0;
+        bool moved = false;
+        while (m_renderer->NextScrolled(list, at, rest))
+        {
+            loom_view_scrolled(m_view, now, list, at, rest);
+            moved = true;
+        }
+        if (!Events())
+        {
+            return;
+        }
+        if ((m_dirty || now >= m_next) && (!Update() || !Events()))
+        {
+            return;
+        }
+        double until = std::min({ m_next, m_pointers->Next(), m_tip_due });
+        if (m_dirty || moved || until <= now + Soon)
+        {
+            return;
+        }
+        Stop();
+        if (std::isinf(until))
+        {
+            return;
+        }
+        if (!m_timer)
+        {
+            m_timer = DispatcherTimer();
+            m_timer.Tick([this](auto const&, auto const&) {
+                m_timer.Stop();
+                Plan();
+            });
+        }
+        std::chrono::duration<double> wait(std::min(until - now - Soon / 2, Longest));
+        m_timer.Interval(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(wait));
+        m_timer.Start();
+    }
+
+    bool Presenter::Update()
+    {
+        m_dirty = false;
+        LoomUpdate const* update = nullptr;
+        double now = Clock::NextFrame();
+        if (loom_view_update(m_view, now, Utc(), &update) != LOOM_OK)
+        {
+            m_failed = true;
+            m_next = INFINITY;
+            Stop();
+            return false;
+        }
+        m_renderer->Keep(now);
+        m_renderer->Apply(*update);
+        m_next = update->next;
+        Reach(*update);
+        Cursor(update->cursor);
+        Tip(*update);
+        if (update->item_count)
+        {
+            auto const& frame = update->items[0].frame;
+            bool grew = (m_fits_across && frame.width != m_natural.x) || (m_fits_down && frame.height != m_natural.y);
+            m_natural = { frame.width, frame.height };
+            if (grew)
+            {
+                Host().InvalidateMeasure();
+            }
+        }
+        return true;
+    }
+
+    void Presenter::Reach(LoomUpdate const& update)
+    {
+        if (!update.change_count && !update.removed_count)
+        {
+            return;
+        }
+        bool takes = std::any_of(update.items, update.items + update.item_count,
+            [](LoomItem const& item) { return (item.flags & LOOM_TAKES_FOCUS) && !(item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED)); });
+        if (takes != m_keys.IsTabStop() && (takes || !m_keyboard->Has()))
+        {
+            m_keys.IsTabStop(takes);
+        }
+    }
+
+    bool Presenter::Events()
+    {
+        auto opened = m_opened;
+        while (auto const* event = loom_view_next_event(m_view))
+        {
+            if (event->kind == LOOM_EVENT_SCROLL)
+            {
+                if (auto* scroller = m_renderer->ScrollerOf(event->item))
+                {
+                    scroller->Go(event->to, event->duration, event->curve);
+                }
+                continue;
+            }
+            if (event->kind == LOOM_EVENT_FOCUS && event->item != 0)
+            {
+                Focus(event->item);
+            }
+            else if (m_owner.event)
+            {
+                m_owner.event(m_owner.context, event);
+            }
+            if (opened != m_opened)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    LoomPointer Presenter::PointerOf(winrt::UIInput::PointerPoint const& point) const
+    {
+        LoomPointer pointer{};
+#ifdef WINUI3
+        auto kind = point.PointerDeviceType();
+#else
+        auto kind = point.PointerDevice().PointerDeviceType();
+#endif
+        pointer.kind = kind == winrt::UIPointerKind::Touch ? LOOM_POINTER_TOUCH
+            : kind == winrt::UIPointerKind::Pen            ? LOOM_POINTER_PEN
+                                                           : LOOM_POINTER_MOUSE;
+        pointer.id = point.PointerId();
+        pointer.modifiers = Modifiers();
+        pointer.position = { point.Position().X, point.Position().Y };
+        double now = Now();
+        double then = double(point.Timestamp()) / 1e6;
+        pointer.time = then <= now && now - then < 1 ? then : now;
+        return pointer;
+    }
+
+    void Presenter::Pointed(PointerRoutedEventArgs const& args)
+    {
+        if (!m_view)
+        {
+            return;
+        }
+        using Kind = winrt::UIInput::PointerUpdateKind;
+        auto host = Host();
+        auto point = args.GetCurrentPoint(host);
+        auto pointer = PointerOf(point);
+        auto kind = point.Properties().PointerUpdateKind();
+        bool right = kind == Kind::RightButtonPressed || kind == Kind::RightButtonReleased;
+        bool middle = kind == Kind::MiddleButtonPressed || kind == Kind::MiddleButtonReleased;
+        bool down = kind == Kind::LeftButtonPressed || kind == Kind::RightButtonPressed || kind == Kind::MiddleButtonPressed;
+        bool up = kind == Kind::LeftButtonReleased || kind == Kind::RightButtonReleased || kind == Kind::MiddleButtonReleased;
+        pointer.button = right ? LOOM_BUTTON_RIGHT : middle ? LOOM_BUTTON_MIDDLE : LOOM_BUTTON_LEFT;
+        if (pointer.kind == LOOM_POINTER_TOUCH)
+        {
+            pointer.action = down ? LOOM_POINTER_DOWN : up ? LOOM_POINTER_UP : LOOM_POINTER_MOVE;
+        }
+        else if (down || up)
+        {
+            auto held = std::exchange(m_held, down ? m_held | 1u << pointer.button : m_held & ~(1u << pointer.button));
+            pointer.action = held == m_held ? LOOM_POINTER_MOVE : down ? LOOM_POINTER_DOWN : LOOM_POINTER_UP;
+        }
+        if (pointer.action != LOOM_POINTER_MOVE)
+        {
+            HideTip();
+        }
+        bool ours = !args.Handled();
+        bool mouse = ours && pointer.kind == LOOM_POINTER_MOUSE;
+        if (mouse && pointer.action == LOOM_POINTER_DOWN)
+        {
+            host.CapturePointer(args.Pointer());
+        }
+        auto result = m_pointers->Take(pointer,
+            [&](LoomId, winrt::UIInteractions::VisualInteractionSource const& source) { source.TryRedirectForManipulation(point); });
+        if (mouse && pointer.action == LOOM_POINTER_UP && !point.IsInContact())
+        {
+            host.ReleasePointerCapture(args.Pointer());
+        }
+        if (ours && (result.flags & LOOM_POINTER_FOCUSES))
+        {
+            m_enters = LOOM_FOCUS_NONE;
+            m_keys.IsTabStop(true);
+            m_keys.Focus(FocusState::Pointer);
+        }
+        if (ours && (result.flags & LOOM_POINTER_USED))
+        {
+            args.Handled(true);
+        }
+        Plan();
+    }
+
+    void Presenter::Away(PointerRoutedEventArgs const& args, LoomPointerAction action)
+    {
+        if (!m_view)
+        {
+            return;
+        }
+        auto host = Host();
+        auto pointer = PointerOf(args.GetCurrentPoint(host));
+        if (action == LOOM_POINTER_LEAVE && args.OriginalSource() != host)
+        {
+            auto const& at = pointer.position;
+            if (at.x >= 0 && at.y >= 0 && at.x < host.ActualWidth() && at.y < host.ActualHeight())
+            {
+                return;
+            }
+        }
+        pointer.action = action;
+        if (action == LOOM_POINTER_CANCEL && pointer.kind != LOOM_POINTER_TOUCH)
+        {
+            m_held = 0;
+        }
+        HideTip();
+        m_pointers->Take(pointer);
+        Plan();
+    }
+
+    void Presenter::Pressed(KeyRoutedEventArgs const& args, bool down)
+    {
+        if (!m_view || !m_keyboard->Has())
+        {
+            return;
+        }
+        auto status = args.KeyStatus();
+        KeyPress press;
+        press.key = uint32_t(args.Key());
+        press.scan = status.ScanCode;
+        press.extended = status.IsExtendedKey;
+        press.down = down;
+        press.repeats = down && status.WasKeyDown;
+        press.modifiers = Modifiers();
+        press.time = Now();
+        if (down)
+        {
+            HideTip();
+        }
+        if (m_keyboard->Press(press, GetKeyboardLayout(0)) == LOOM_KEY_USED)
+        {
+            args.Handled(true);
+        }
+        Plan();
+    }
+
+    void Presenter::Arriving(GettingFocusEventArgs const& args)
+    {
+        m_enters = LOOM_FOCUS_NONE;
+        auto direction = args.Direction();
+        bool back = direction == FocusNavigationDirection::Previous;
+        if (args.FocusState() != FocusState::Keyboard || (!back && direction != FocusNavigationDirection::Next))
+        {
+            return;
+        }
+        auto host = Host().as<DependencyObject>();
+        for (auto from = args.OldFocusedElement(); from; from = VisualTreeHelper::GetParent(from))
+        {
+            if (from == host)
+            {
+                return;
+            }
+        }
+        m_enters = back ? LOOM_FOCUS_LAST : LOOM_FOCUS_FIRST;
+        if (args.NewFocusedElement() != m_keys && m_keys.IsTabStop())
+        {
+            args.TrySetNewFocusedElement(m_keys);
+        }
+    }
+
+    void Presenter::Hold(bool has)
+    {
+        if (!m_view)
+        {
+            return;
+        }
+        auto enters = std::exchange(m_enters, LOOM_FOCUS_NONE);
+        if (!has || enters == LOOM_FOCUS_NONE || !m_keyboard->Enter(enters, Now()))
+        {
+            m_keyboard->Have(has, Now());
+        }
+        Plan();
+    }
+
+    void Presenter::Focus(LoomId)
+    {
+        if (!m_keyboard->Has())
+        {
+            m_enters = LOOM_FOCUS_NONE;
+            m_keys.IsTabStop(true);
+            m_keys.Focus(FocusState::Programmatic);
+        }
+    }
+
+    void Presenter::Cursor(LoomCursor cursor)
+    {
+        if (cursor == m_cursor)
+        {
+            return;
+        }
+        m_cursor = cursor;
+#ifdef WINUI3
+        using Shape = winrt::UIInput::InputSystemCursorShape;
+#else
+        using Shape = winrt::Windows::UI::Core::CoreCursorType;
+#endif
+        constexpr Shape shapes[] = { Shape::Arrow, Shape::Hand, Shape::IBeam, Shape::SizeWestEast, Shape::SizeNorthSouth };
+        auto shape = shapes[cursor < std::size(shapes) ? cursor : 0];
+#ifdef WINUI3
+        Host().as<IUIElementProtected>().ProtectedCursor(winrt::UIInput::InputSystemCursor::Create(shape));
+#else
+        winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread().PointerCursor(winrt::Windows::UI::Core::CoreCursor(shape, 0));
+#endif
+    }
+
+    void Presenter::Tip(LoomUpdate const& update)
+    {
+        std::string_view text(update.tooltip.data, update.tooltip.size);
+        if (update.tooltip_item == m_tip_item && text == m_tip_text)
+        {
+            return;
+        }
+        HideTip();
+        m_tip_item = update.tooltip_item;
+        m_tip_text = text;
+        m_tip_due = m_tip_item && !m_tip_text.empty() ? Now() + GetDoubleClickTime() / 1000.0 : INFINITY;
+    }
+
+    void Presenter::HideTip()
+    {
+        m_tip_due = INFINITY;
+        if (m_tip && m_tip.IsOpen())
+        {
+            m_tip.IsOpen(false);
+        }
+    }
+
+    void Presenter::ShowTip(double now)
+    {
+        if (now < m_tip_due)
+        {
+            return;
+        }
+        m_tip_due = INFINITY;
+        LoomPoint corners[4];
+        if (!loom_view_corners(m_view, now, m_tip_item, corners))
+        {
+            return;
+        }
+        if (!m_tip)
+        {
+            m_tip = ToolTip();
+            m_tip.Placement(Primitives::PlacementMode::Top);
+            ToolTipService::SetToolTip(m_page, m_tip);
+        }
+        auto [left, right] = std::minmax({ corners[0].x, corners[1].x, corners[2].x, corners[3].x });
+        auto [top, bottom] = std::minmax({ corners[0].y, corners[1].y, corners[2].y, corners[3].y });
+        m_tip.PlacementRect(winrt::Windows::Foundation::Rect{ float(left), float(top), float(right - left), float(bottom - top) });
+        m_tip.Content(winrt::box_value(winrt::to_hstring(m_tip_text)));
+        m_tip.IsOpen(true);
+    }
+}

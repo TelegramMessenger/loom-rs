@@ -1,0 +1,57 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+
+namespace Loom
+{
+    public static class Program
+    {
+        [STAThread]
+        private static void Main(string[] args)
+        {
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            Application.Start(_ =>
+            {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+                new App(args);
+            });
+        }
+    }
+
+    public partial class App : Application
+    {
+        private readonly IReadOnlyList<string> _arguments;
+        private MainWindow _window;
+
+        public App(IReadOnlyList<string> arguments)
+        {
+            _arguments = arguments;
+            InitializeComponent();
+            UnhandledException += OnUnhandledException;
+        }
+
+        protected override void OnLaunched(LaunchActivatedEventArgs args)
+        {
+            var check = _arguments.Count > 0 ? _arguments[0] : string.Empty;
+            _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? "Pages/trial.loom" : check);
+            _window.Activate();
+
+            if (check == "--check")
+            {
+                new Check(_window).Start(check => check.Trial());
+            }
+            else if (check == "--open")
+            {
+                var times = int.Parse(_arguments[1]);
+                new Check(_window).Start(check => check.Openings(times));
+            }
+        }
+
+        private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+        {
+            Check.Log("UNHANDLED " + e.Exception);
+        }
+    }
+}

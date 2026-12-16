@@ -4,6 +4,7 @@
 #include "UIFlavor.h"
 #include "loom.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -30,7 +31,7 @@ namespace loom
     class Scroller
     {
     public:
-        explicit Scroller(winrt::UIComposition::Compositor const& compositor);
+        explicit Scroller(winrt::UIComposition::Compositor const& compositor, std::function<void()> const* news = nullptr);
         ~Scroller();
 
         Scroller(Scroller const&) = delete;
@@ -48,6 +49,7 @@ namespace loom
 
         void Attach(winrt::UIComposition::ContainerVisual const& outer);
         void Detach();
+        void Through(winrt::UIComposition::Visual const& wheel, winrt::UIComposition::Visual const& touch);
         void Set(ScrollLook const& look, double width, double height);
         void Jump(double to);
         void Go(double to, double duration, LoomCurve const& curve);
@@ -122,6 +124,7 @@ namespace loom
         void Lay(ScrollLook const& look, double width, double height);
         bool Barred() const;
         void Show(bool mouse, bool ended = false);
+        void Tell();
         double Step() const;
         double Total() const;
         std::string Filled(std::string text) const;
@@ -130,6 +133,9 @@ namespace loom
         winrt::UIComposition::ContainerVisual m_area{ nullptr };
         winrt::UIComposition::ContainerVisual m_content{ nullptr };
         winrt::UIComposition::ContainerVisual m_outer{ nullptr };
+        winrt::UIComposition::Visual m_wheel_through{ nullptr };
+        winrt::UIComposition::Visual m_touch_through{ nullptr };
+        std::function<void()> const* m_news;
         ScrollLook m_look;
         Side m_touch;
         Side m_wheel;

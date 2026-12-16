@@ -1,0 +1,128 @@
+#pragma once
+
+#include "XamlFlavor.h"
+
+#include "Devices.h"
+#include "Keyboard.h"
+#include "Pointer.h"
+#include "Renderer.h"
+#include "Text.h"
+#include "loom_presenter.h"
+
+#include <cmath>
+#include <deque>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace loom
+{
+    struct OwnedTheme
+    {
+        std::deque<std::string> strings;
+        std::vector<LoomNamedColor> colors;
+        std::vector<LoomNamedFont> fonts;
+        LoomTheme theme{};
+
+        void Set(LoomTheme const& from);
+
+    private:
+        LoomString Own(LoomString text);
+    };
+
+    class Presenter
+    {
+    public:
+        explicit Presenter(winrt::UIControls::Panel const& host);
+        ~Presenter();
+
+        Presenter(Presenter const&) = delete;
+        Presenter& operator=(Presenter const&) = delete;
+
+        void Begin();
+        LoomStatus Open(LoomPage* page, LoomApp const& app, LoomPresenterApp const& owner, LoomView** view);
+        LoomStatus Theme(LoomTheme const& theme);
+        void Refresh();
+        void Close();
+
+        winrt::Windows::Foundation::Size Measure(winrt::Windows::Foundation::Size available);
+        winrt::Windows::Foundation::Size Arrange(winrt::Windows::Foundation::Size size);
+
+    private:
+        winrt::UIControls::Panel Host() const;
+        LoomApp Wrapped();
+        Images ImagesOf();
+        LoomStatus ApplyTheme();
+        double ScaleNow() const;
+        void Resize(double width, double height, double scale);
+        void Entered();
+        void Left();
+        void Rooted();
+
+        void Wake();
+        void Plan();
+        void Stop();
+        void Frame();
+        bool Update();
+        bool Events();
+        void Reach(LoomUpdate const& update);
+
+        LoomPointer PointerOf(winrt::UIInput::PointerPoint const& point) const;
+        void Pointed(winrt::UIXamlInput::PointerRoutedEventArgs const& args);
+        void Away(winrt::UIXamlInput::PointerRoutedEventArgs const& args, LoomPointerAction action);
+        void Pressed(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down);
+        void Arriving(winrt::UIXamlInput::GettingFocusEventArgs const& args);
+        void Hold(bool has);
+        void Focus(LoomId item);
+        void Cursor(LoomCursor cursor);
+
+        void Tip(LoomUpdate const& update);
+        void ShowTip(double now);
+        void HideTip();
+
+        void* m_host;
+        winrt::UIControls::Border m_page{ nullptr };
+        winrt::UIControls::UserControl m_keys{ nullptr };
+        winrt::UIXaml::UIElement::GotFocus_revoker m_got;
+        winrt::UIXaml::UIElement::LostFocus_revoker m_lost;
+        winrt::UIXaml::UIElement::BringIntoViewRequested_revoker m_shown;
+        winrt::UIComposition::ContainerVisual m_root{ nullptr };
+        winrt::UIXaml::DispatcherTimer m_timer{ nullptr };
+        winrt::UIXaml::XamlRoot m_rooted{ nullptr };
+        winrt::event_token m_root_changes{};
+        winrt::event_token m_frames{};
+        bool m_renders = false;
+        bool m_loaded = false;
+
+        LoomApp m_app{};
+        LoomPresenterApp m_owner{};
+        OwnedTheme m_theme;
+        bool m_themed = false;
+        LoomView* m_view = nullptr;
+        uint64_t m_opened = 0;
+
+        std::shared_ptr<Devices> m_devices;
+        std::unique_ptr<Texts> m_texts;
+        std::unique_ptr<Renderer> m_renderer;
+        std::unique_ptr<Pointers> m_pointers;
+        std::unique_ptr<Keyboard> m_keyboard;
+
+        bool m_dirty = false;
+        bool m_failed = false;
+        double m_next = INFINITY;
+        double m_width = 0;
+        double m_height = 0;
+        double m_scale = 0;
+        bool m_fits_across = false;
+        bool m_fits_down = false;
+        LoomPoint m_natural{};
+        uint32_t m_held = 0;
+        LoomFocus m_enters = LOOM_FOCUS_NONE;
+        LoomCursor m_cursor = LOOM_CURSOR_ARROW;
+
+        winrt::UIControls::ToolTip m_tip{ nullptr };
+        LoomId m_tip_item = 0;
+        std::string m_tip_text;
+        double m_tip_due = INFINITY;
+    };
+}

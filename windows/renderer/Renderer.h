@@ -110,6 +110,7 @@ namespace loom
         Scroller* ScrollerOf(LoomId id) const;
         void ListsOver(LoomId id, std::vector<LoomId>& lists) const;
         bool NextScrolled(LoomId& id, double& at, double& rest);
+        void Listen(std::function<void()> scrolled);
         void Clear();
         std::string Dump() const;
 
@@ -360,6 +361,7 @@ namespace loom
         std::vector<size_t> m_links;
         std::vector<bool> m_kept;
         std::vector<LoomId> m_scrolls;
+        std::function<void()> m_scrolled;
         std::vector<LoomId> m_stuck;
         std::unique_ptr<BarKit> m_bars;
         std::unique_ptr<Ring> m_ring;

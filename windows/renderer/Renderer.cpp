@@ -389,6 +389,11 @@ namespace loom
         return false;
     }
 
+    void Renderer::Listen(std::function<void()> scrolled)
+    {
+        m_scrolled = std::move(scrolled);
+    }
+
     void Renderer::Bars(std::optional<BarLook> const& look)
     {
         auto old = std::move(m_bars);
@@ -591,7 +596,7 @@ namespace loom
                 node->scroll = { scroll.flags, scroll.min, scroll.max, 0, m_scale, scroll.bar_start, scroll.bar_end };
                 if (!node->scroller)
                 {
-                    node->scroller = std::make_unique<Scroller>(m_compositor);
+                    node->scroller = std::make_unique<Scroller>(m_compositor, &m_scrolled);
                     node->scroller->Bars(m_bars.get());
                     m_scrolls.push_back(item.id);
                     m_visuals += 2;

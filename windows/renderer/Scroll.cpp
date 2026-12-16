@@ -107,7 +107,7 @@ namespace loom
         }
     };
 
-    Scroller::Scroller(Compositor const& compositor) : m_compositor(compositor)
+    Scroller::Scroller(Compositor const& compositor, std::function<void()> const* news) : m_compositor(compositor), m_news(news)
     {
         auto area = compositor.CreateSpriteVisual();
         area.Brush(compositor.CreateColorBrush({}));
@@ -242,7 +242,7 @@ namespace loom
         m_outer = outer;
         if (m_wheel.tracker)
         {
-            Listen(m_wheel, outer, true);
+            Listen(m_wheel, m_wheel_through ? m_wheel_through : outer, true);
         }
     }
 
@@ -257,6 +257,29 @@ namespace loom
         if (auto parent = m_area.Parent())
         {
             parent.Children().Remove(m_area);
+        }
+    }
+
+    void Scroller::Through(Visual const& wheel, Visual const& touch)
+    {
+        m_wheel_through = wheel;
+        m_touch_through = touch;
+        if (m_wheel.tracker && m_outer)
+        {
+            Listen(m_wheel, wheel ? wheel : m_outer, true);
+        }
+        if (m_touch.tracker)
+        {
+            Listen(m_touch, touch ? touch : m_area, false);
+        }
+    }
+
+    void Scroller::Tell()
+    {
+        m_heard = true;
+        if (m_news && *m_news)
+        {
+            (*m_news)();
         }
     }
 
@@ -452,7 +475,10 @@ namespace loom
             m_look = next;
             if (!next.Moves())
             {
-                m_heard |= before.Moves();
+                if (before.Moves())
+                {
+                    Tell();
+                }
                 m_touch.at = m_touch.rest = next.min;
                 return;
             }
@@ -463,7 +489,7 @@ namespace loom
         if (made)
         {
             Begin(m_touch);
-            Listen(m_touch, m_area, false);
+            Listen(m_touch, m_touch_through ? m_touch_through : m_area, false);
         }
         m_touch.tracker.Properties().InsertVector4(L"ends", { float(next.min), float(next.max), float(next.length), float(Step()) });
         if (made || before.flags != next.flags)
@@ -588,7 +614,7 @@ namespace loom
         Begin(m_wheel);
         if (m_outer)
         {
-            Listen(m_wheel, m_outer, true);
+            Listen(m_wheel, m_wheel_through ? m_wheel_through : m_outer, true);
         }
         for (auto const& [name, end] : { std::pair{ L"MinPosition", "t.ends.X" }, { L"MaxPosition", "t.ends.Y" } })
         {
@@ -628,7 +654,7 @@ namespace loom
         }
         Ends();
         Send(m_touch, to - m_wheel.at * Step());
-        m_heard = true;
+        Tell();
         if (shows)
         {
             Show(false);
@@ -694,7 +720,7 @@ namespace loom
         m_touch.moving = true;
         m_touch.glides = true;
         m_touch.rest = to - there;
-        m_heard = true;
+        Tell();
         Show(false);
     }
 
@@ -727,7 +753,7 @@ namespace loom
         side.held = false;
         side.moving = moving;
         side.rest = rest;
-        m_heard = true;
+        Tell();
         if (&side == &m_wheel)
         {
             Ends();
@@ -771,7 +797,7 @@ namespace loom
         {
             side.rest = at;
         }
-        m_heard = true;
+        Tell();
     }
 
     bool Scroller::Heard(double& at, double& rest)

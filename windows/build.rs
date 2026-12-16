@@ -1,22 +1,12 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-const SOURCES: [&str; 20] = [
-    "renderer/Renderer.cpp",
-    "renderer/Text.cpp",
-    "renderer/Play.cpp",
-    "renderer/Clock.cpp",
-    "renderer/Motion.cpp",
-    "renderer/Content.cpp",
-    "renderer/Scroll.cpp",
-    "renderer/Bar.cpp",
-    "renderer/Pointer.cpp",
-    "renderer/Keyboard.cpp",
-    "renderer/Ring.cpp",
-    "renderer/Box.cpp",
-    "renderer/Style.cpp",
+mod toolchain;
+
+use toolchain::{LIBRARIES, RENDERER, compiler, experiences, project};
+
+const SOURCES: [&str; 7] = [
     "reference/Reference.cpp",
     "harness/Harness.cpp",
     "harness/Host.cpp",
@@ -26,106 +16,21 @@ const SOURCES: [&str; 20] = [
     "harness/Cost.cpp",
 ];
 
-const LIBRARIES: [&str; 15] = [
-    "windowsapp",
-    "dwrite",
-    "d3d11",
-    "d3d12",
-    "dxgi",
-    "d2d1",
-    "dxguid",
-    "windowscodecs",
-    "CoreMessaging",
-    "user32",
-    "comctl32",
-    "ole32",
-    "ntdll",
-    "dwmapi",
-    "pdh",
-];
+fn winui(root: &Path, manifest: &Path, out: &Path) {
+    let package = experiences();
+    let projection = out.join("winui");
+    project(&[package.join("metadata/10.0.18362.0")], &projection);
 
-const WINUI_PACKAGE: &str = "microsoft.windowsappsdk.interactiveexperiences/2.7.0";
-
-fn compiler(root: &Path, manifest: &Path) -> cc::Build {
-    let mut build = cc::Build::new();
+    let mut build = compiler(root, manifest);
+    for source in RENDERER {
+        build.file(manifest.join("renderer").join(source));
+    }
     build
-        .cpp(true)
-        .std("c++20")
-        .flag("/EHsc")
-        .flag("/permissive-")
-        .flag("/bigobj")
-        .flag("/utf-8")
-        .define("WINRT_LEAN_AND_MEAN", None)
-        .define("NOMINMAX", None)
-        .define("WIN32_LEAN_AND_MEAN", None)
-        .define("UNICODE", None)
-        .define("_UNICODE", None)
-        .include(root.join("include"))
-        .include(manifest.join("renderer"))
         .include(manifest.join("reference"))
         .include(manifest.join("harness"))
-        .warnings(true)
-        .warnings_into_errors(true);
-    build
-}
-
-fn sdk() -> (PathBuf, String) {
-    let root = env::var_os("WindowsSdkDir")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10"));
-    let version = fs::read_dir(root.join("bin"))
-        .expect("the Windows SDK is not installed")
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with("10.") && root.join("bin").join(name).join(r"x64\cppwinrt.exe").exists())
-        .max()
-        .expect("no Windows SDK has cppwinrt.exe");
-    (root, version)
-}
-
-fn winui(root: &Path, manifest: &Path, out: &Path) {
-    let package = env::var_os("LOOM_WINAPPSDK").map(PathBuf::from).unwrap_or_else(|| {
-        PathBuf::from(env::var_os("USERPROFILE").expect("USERPROFILE is not set"))
-            .join(".nuget/packages")
-            .join(WINUI_PACKAGE)
-    });
-    let metadata = package.join("metadata/10.0.18362.0");
-    assert!(
-        metadata.exists(),
-        "{} is missing: set LOOM_WINAPPSDK to the InteractiveExperiences package",
-        metadata.display()
-    );
-    println!("cargo::rerun-if-env-changed=LOOM_WINAPPSDK");
-
-    let (sdk, version) = sdk();
-    let projection = out.join("winui");
-    let status = Command::new(sdk.join("bin").join(&version).join(r"x64\cppwinrt.exe"))
-        .arg("-in")
-        .arg(&version)
-        .arg("-in")
-        .arg(&metadata)
-        .arg("-out")
-        .arg(&projection)
-        .status()
-        .expect("cppwinrt.exe did not start");
-    assert!(status.success(), "cppwinrt.exe failed");
-
-    compiler(root, manifest)
         .include(&projection)
         .include(package.join("include"))
         .define("WINUI3", None)
-        .file(manifest.join("renderer/Renderer.cpp"))
-        .file(manifest.join("renderer/Play.cpp"))
-        .file(manifest.join("renderer/Clock.cpp"))
-        .file(manifest.join("renderer/Motion.cpp"))
-        .file(manifest.join("renderer/Box.cpp"))
-        .file(manifest.join("renderer/Style.cpp"))
-        .file(manifest.join("renderer/Content.cpp"))
-        .file(manifest.join("renderer/Scroll.cpp"))
-        .file(manifest.join("renderer/Bar.cpp"))
-        .file(manifest.join("renderer/Pointer.cpp"))
-        .file(manifest.join("renderer/Keyboard.cpp"))
-        .file(manifest.join("renderer/Ring.cpp"))
-        .file(manifest.join("renderer/Text.cpp"))
         .file(manifest.join("harness/Host.cpp"))
         .file(manifest.join("harness/Stage.cpp"))
         .file(manifest.join("harness/Island.cpp"))
@@ -187,6 +92,10 @@ fn main() {
     }
 
     let mut build = compiler(&root, &manifest);
+    build.include(manifest.join("reference")).include(manifest.join("harness"));
+    for source in RENDERER {
+        build.file(manifest.join("renderer").join(source));
+    }
     for source in SOURCES {
         build.file(manifest.join(source));
     }

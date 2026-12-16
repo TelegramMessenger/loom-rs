@@ -1,0 +1,65 @@
+use std::env;
+use std::path::PathBuf;
+
+#[path = "../toolchain.rs"]
+mod toolchain;
+
+use toolchain::{LIBRARIES, RENDERER, compiler, experiences, packages, project};
+
+const WINUI: &str = "microsoft.windowsappsdk.winui/2.7.0";
+const RESOURCES: &str =
+    "microsoft.windowsappsdk.foundation/2.7.0/metadata/Microsoft.Windows.ApplicationModel.Resources.winmd";
+const WEBVIEW: &str = "microsoft.web.webview2/1.0.4129.50";
+
+const SOURCES: [&str; 3] = ["Element.cpp", "Presenter.cpp", "Devices.cpp"];
+
+const EXPORTS: [&str; 5] = [
+    "loom_presenter_create",
+    "loom_presenter_open",
+    "loom_presenter_theme",
+    "loom_presenter_refresh",
+    "loom_presenter_close",
+];
+
+fn main() {
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let windows = manifest.join("..");
+    let root = windows.join("..");
+    for path in [root.join("include/loom.h"), windows.join("renderer"), windows.join("toolchain.rs"), manifest.clone()]
+    {
+        println!("cargo::rerun-if-changed={}", path.display());
+    }
+    if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
+        return;
+    }
+
+    let mut build = compiler(&root, &windows);
+    build.include(&manifest);
+    if env::var_os("CARGO_FEATURE_WINUI").is_some() {
+        let package = experiences();
+        let projection = PathBuf::from(env::var("OUT_DIR").unwrap()).join("projection");
+        project(
+            &[
+                package.join("metadata/10.0.18362.0"),
+                packages().join(WINUI).join("metadata"),
+                packages().join(RESOURCES),
+                packages().join(WEBVIEW).join("lib/Microsoft.Web.WebView2.Core.winmd"),
+            ],
+            &projection,
+        );
+        build.include(&projection).include(package.join("include")).define("WINUI3", None);
+    }
+    for source in RENDERER {
+        build.file(windows.join("renderer").join(source));
+    }
+    for source in SOURCES {
+        build.file(manifest.join(source));
+    }
+    build.compile("loom_presenter_native");
+    for library in LIBRARIES {
+        println!("cargo::rustc-link-lib={library}");
+    }
+    for name in EXPORTS {
+        println!("cargo::rustc-link-arg-cdylib=/EXPORT:{name}");
+    }
+}

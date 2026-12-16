@@ -1,0 +1,30 @@
+#pragma once
+
+#include "loom.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct LoomPresenter LoomPresenter;
+
+typedef struct LoomPixels {
+    const void* pixels;
+    uint32_t width, height, stride;
+} LoomPixels;
+
+typedef struct LoomPresenterApp {
+    void* context;
+    void (*event)(void* context, const LoomEvent* event);
+    bool (*image)(void* context, LoomString name, LoomPixels* pixels);
+} LoomPresenterApp;
+
+LoomStatus loom_presenter_create(LoomPresenter** presenter, void** element);
+LoomStatus loom_presenter_open(LoomPresenter* presenter, LoomPage* page, const LoomApp* app, const LoomPresenterApp* host, LoomView** view);
+LoomStatus loom_presenter_theme(LoomPresenter* presenter, const LoomTheme* theme);
+void loom_presenter_refresh(LoomPresenter* presenter);
+void loom_presenter_close(LoomPresenter* presenter);
+
+#ifdef __cplusplus
+}
+#endif

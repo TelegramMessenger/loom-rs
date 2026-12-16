@@ -1,0 +1,86 @@
+#include "Presenter.h"
+
+namespace
+{
+    struct Element : winrt::UIControls::PanelT<Element, winrt::non_agile>
+    {
+        Element() : presenter(static_cast<winrt::UIControls::Panel const&>(*this))
+        {
+        }
+
+        winrt::hstring GetRuntimeClassName() const
+        {
+            return winrt::hstring(winrt::name_of<winrt::UIControls::Panel>());
+        }
+
+        winrt::Windows::Foundation::Size MeasureOverride(winrt::Windows::Foundation::Size const& available)
+        {
+            return presenter.Measure(available);
+        }
+
+        winrt::Windows::Foundation::Size ArrangeOverride(winrt::Windows::Foundation::Size const& size)
+        {
+            return presenter.Arrange(size);
+        }
+
+        loom::Presenter presenter;
+    };
+
+    loom::Presenter& Of(LoomPresenter* presenter)
+    {
+        return *reinterpret_cast<loom::Presenter*>(presenter);
+    }
+
+    template <typename Body> LoomStatus Guarded(Body const& body) noexcept
+    {
+        try
+        {
+            return body();
+        }
+        catch (...)
+        {
+            return LOOM_PAGE_FAILED;
+        }
+    }
+}
+
+extern "C"
+{
+    LoomStatus loom_presenter_create(LoomPresenter** presenter, void** element)
+    {
+        return Guarded([&] {
+            auto made = winrt::make_self<Element>();
+            made->presenter.Begin();
+            *presenter = reinterpret_cast<LoomPresenter*>(&made->presenter);
+            *element = winrt::detach_abi(made.as<winrt::Windows::Foundation::IInspectable>());
+            return LoomStatus(LOOM_OK);
+        });
+    }
+
+    LoomStatus loom_presenter_open(
+        LoomPresenter* presenter, LoomPage* page, LoomApp const* app, LoomPresenterApp const* host, LoomView** view)
+    {
+        return Guarded([&] { return Of(presenter).Open(page, *app, host ? *host : LoomPresenterApp{}, view); });
+    }
+
+    LoomStatus loom_presenter_theme(LoomPresenter* presenter, LoomTheme const* theme)
+    {
+        return Guarded([&] { return Of(presenter).Theme(*theme); });
+    }
+
+    void loom_presenter_refresh(LoomPresenter* presenter)
+    {
+        Guarded([&] {
+            Of(presenter).Refresh();
+            return LoomStatus(LOOM_OK);
+        });
+    }
+
+    void loom_presenter_close(LoomPresenter* presenter)
+    {
+        Guarded([&] {
+            Of(presenter).Close();
+            return LoomStatus(LOOM_OK);
+        });
+    }
+}
