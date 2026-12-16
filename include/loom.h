@@ -969,9 +969,6 @@ typedef struct LoomModule {
     LoomString text;
 } LoomModule;
 
-// A page to compile, with what it may use. A library describes the app's functions, and an `await` on one that it
-// declares with "timeout": null waits for as long as the view lives, unless the page gives a timeout; on others, a
-// minute.
 typedef uint32_t LoomCompileFlags;
 enum {
     // Pixel lengths, `12px`: points rounded to whole pixels at the view's scale, so that a page calculates as the
@@ -979,6 +976,9 @@ enum {
     LOOM_COMPILE_PIXELS = 1,
 };
 
+// A page to compile, with what it may use. A library describes the app's functions, and an `await` on one that it
+// declares with "timeout": null waits for as long as the view lives, unless the page gives a timeout; on others, a
+// minute.
 typedef struct LoomCompile {
     LoomString source;
     LoomString name;    // names the page in errors, and is `from` for its own imports; may be empty

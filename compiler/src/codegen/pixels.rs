@@ -1,12 +1,3 @@
-//! Pixel lengths, the compiler switch for apps whose pages calculate as their widgets do.
-//!
-//! `12px` is 12 points rounded to whole pixels at the view's scale, so a value stays in points and
-//! layout doesn't change. Each different length a page writes is a hidden state slot that the view
-//! sets when its scale changes, so `width - 12px` is two loads and a subtraction. Where both sides
-//! are lengths, division and comparison work on the pixel counts, and `floor`, `round` and `ceil`
-//! round in pixels; these read the scale from one more hidden slot. What depends on a length runs
-//! again when the scale changes.
-
 use loom_page::{BinaryOp, Builtin, Instr, Value};
 
 use super::exprs::location_of;
@@ -40,7 +31,6 @@ pub(super) fn is_whole(t: &LoomType) -> bool {
     matches!(t.unwrapped(), LoomType::Named(n) if n == "int")
 }
 
-/// A number written in the page, `12` or `-1`, which a `state x: px` may start from.
 pub(crate) fn is_number_literal(e: &Ast) -> bool {
     match e {
         Ast::Literal(Value::Int(_) | Value::Double(_)) => true,
@@ -49,7 +39,6 @@ pub(crate) fn is_number_literal(e: &Ast) -> bool {
     }
 }
 
-/// Whether `12px` is written anywhere in the expression.
 pub(crate) fn mentions_pixels(e: &Ast) -> bool {
     match e {
         Ast::Call(name, args, _) => name == PX_CALL || args.iter().any(mentions_pixels),
@@ -65,7 +54,6 @@ pub(crate) fn mentions_pixels(e: &Ast) -> bool {
     }
 }
 
-/// Whether the expression names one of these lengths.
 pub(crate) fn names_any(e: &Ast, names: &std::collections::HashSet<String>) -> bool {
     match e {
         Ast::Ident(name, _) => names.contains(name),
@@ -116,7 +104,6 @@ impl Codegen<'_> {
         Ok(())
     }
 
-    /// `floor`, `round` and `ceil` of a length round in pixels.
     pub(super) fn emit_pixel_rounding(
         &mut self,
         name: &str,
@@ -148,8 +135,6 @@ impl Codegen<'_> {
         Ok(true)
     }
 
-    /// Arithmetic and comparisons with lengths: checks the units, and divides and compares lengths
-    /// by their pixel counts. Returns false when neither side is a length.
     pub(super) fn emit_pixel_binary(
         &mut self,
         op: BinaryOp,
@@ -210,7 +195,6 @@ impl Codegen<'_> {
         }
     }
 
-    /// `op` of the pixel counts of both sides.
     fn emit_pixel_counts(
         &mut self,
         op: BinaryOp,
@@ -229,7 +213,6 @@ impl Codegen<'_> {
         Ok(())
     }
 
-    /// Part of a pixel can't go where a length goes.
     pub(super) fn check_pixel_value(&self, e: &Ast, scope: &Scope) -> Result<()> {
         if self.pixels && is_part(&self.type_of(e, scope, 0)) {
             return Err(error(
@@ -240,7 +223,6 @@ impl Codegen<'_> {
         Ok(())
     }
 
-    /// A state keeps its value through a scale change, so it starts from a number, never a length.
     pub(super) fn check_pixel_state(&self, name: &str, e: &Ast, l: Location) -> Result<()> {
         if self.pixels && mentions_pixels(e) {
             return Err(error(
@@ -258,7 +240,6 @@ impl Codegen<'_> {
         self.file.state_types.get(name).is_some_and(is_px)
     }
 
-    /// The hidden slots of a page with lengths: its scale, then each length it writes.
     pub(super) fn scale_state(&self) -> Vec<loom_page::StateSlot> {
         if !self.uses_pixels {
             return Vec::new();

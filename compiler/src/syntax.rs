@@ -10,7 +10,6 @@ pub struct Location {
     pub offset: u64,
 }
 
-/// The call a pixel length `12px` is parsed into; no page can write the name.
 pub const PX_CALL: &str = "#px";
 
 #[derive(Clone, Debug)]

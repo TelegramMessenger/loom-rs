@@ -21,7 +21,6 @@ pub struct Options<'a> {
     pub resolver: Option<Resolver<'a>>,
     pub source_id: Option<&'a str>,
     pub lints: bool,
-    /// Pixel lengths, `12px`, for apps whose pages calculate in whole pixels as their widgets do.
     pub pixels: bool,
 }
 

@@ -333,7 +333,6 @@ pub struct Look {
     pub style: Option<Box<Style>>,
     pub content: Content,
     pub swipe: Option<Box<Swipe>>,
-    /// The app's own modifiers, each a list of its name and arguments.
     pub app: Vec<Value>,
 }
 

@@ -124,7 +124,6 @@ impl Page {
         entry.unwrap_or_else(|| panic!("no {name}")).item
     }
 
-    /// The width and height of an item in whole pixels at the page's scale.
     fn pixels(&self, name: &str) -> (f64, f64) {
         let frame = self.view.layout().unwrap().frame(self.item(name));
         ((frame.width * self.scale).round(), (frame.height * self.scale).round())
@@ -352,8 +351,6 @@ VStack(alignment: .leading, spacing: 0) {{
     )
 }
 
-/// Moving 180 cells after a width change, with lengths and with the same arithmetic in points.
-/// `cargo test --release -p loom-compiler --test pixels -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn a_grid_with_lengths_costs_what_one_in_points_costs() {

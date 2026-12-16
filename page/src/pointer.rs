@@ -458,8 +458,6 @@ pub struct Pointing {
 }
 
 impl Pointing {
-    /// The app's hold time and drag distance, 0 for the engine's own, whether a press keeps the hover
-    /// and whether hover reaches the parents.
     pub fn set_gestures(
         &mut self,
         hold_time: f64,
@@ -500,7 +498,6 @@ impl Pointing {
         self.lit
     }
 
-    /// The hovered item, then its parents that take hover when the app asks for them.
     pub fn lit_all(&self) -> &[Target] {
         &self.lit_all
     }

@@ -45,7 +45,6 @@ pub struct Library {
     pub name: String,
     pub summary: String,
     pub functions: Vec<Function>,
-    /// Modifiers of the app's own: the item carries their values to the app, which decides what they do.
     pub modifiers: Vec<Function>,
 }
 
@@ -180,7 +179,6 @@ impl Libraries {
         self.libraries.contains_key(name)
     }
 
-    /// The modifier of the app's own that one of these libraries declares under that name.
     pub fn modifier<'a>(&'a self, name: &str, mut imported: impl FnMut(&str) -> bool) -> Option<&'a Function> {
         self.libraries.values().filter(|l| imported(&l.name)).find_map(|l| l.modifiers.iter().find(|m| m.name == name))
     }

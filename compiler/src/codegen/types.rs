@@ -236,7 +236,6 @@ impl Codegen<'_> {
         }
     }
 
-    /// The type of a module's `let`, when pixel lengths are on.
     fn module_constant_type(&self, name: &str, scope: &Scope, depth: usize) -> Option<LoomType> {
         if !self.pixels {
             return None;

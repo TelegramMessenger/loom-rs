@@ -59,11 +59,8 @@ impl Logic {
 
 const OSCILLATION: f64 = 0.25;
 
-/// The hidden state a page compiled with pixel lengths reads its scale from.
 pub const SCALE_SLOT: &str = "#scale";
 
-/// The start of the name of a hidden state that holds one length a page writes, `#px:12` for `12px`,
-/// set to its whole pixels in points when the scale changes.
 pub const LENGTH_SLOT: &str = "#px:";
 const ROW_PASSES: usize = 4;
 
@@ -483,7 +480,6 @@ impl View {
         view
     }
 
-    /// A page with pixel lengths is built once its scale is known, so its sizes aren't worked out twice.
     fn build_items_now(&mut self) {
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };

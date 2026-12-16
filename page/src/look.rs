@@ -34,14 +34,9 @@ pub struct Theme {
     pub dark: bool,
     pub less_motion: bool,
     pub screen_reader: bool,
-    /// Seconds a press must last to become a hold; 0 for [`crate::pointer::LONG_PRESS`].
     pub hold_time: f64,
-    /// Points a press must move to become a drag; 0 for [`crate::pointer::DRAG_START`].
     pub drag_distance: f64,
-    /// What is pressed stays hovered until the release, wherever the pointer goes.
     pub hover_keeps_press: bool,
-    /// A hovered item's parents that take hover themselves are hovered too, as Qt keeps a widget
-    /// hovered while the pointer is over its children.
     pub hover_includes_parents: bool,
 }
 

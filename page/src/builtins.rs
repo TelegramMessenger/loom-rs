@@ -201,17 +201,14 @@ pub(crate) fn ask(host: &mut dyn Host, f: Builtin, args: &[Value]) -> Value {
     }
 }
 
-/// The view's scale as the pixel functions take it, the last argument the compiler gives them.
 fn scale_of(v: &Value) -> f64 {
     v.as_finite_double().filter(|s| *s > 0.0).unwrap_or(1.0)
 }
 
-/// Whole pixels of a length that already is whole pixels in points, or that is part of a pixel.
 fn pixels(v: f64, scale: f64) -> f64 {
     (v * scale).round()
 }
 
-/// A pixel function of the compiler's, of `v` at the view's scale.
 pub fn pixel_number(f: Builtin, v: &Value, scale: &Value) -> Value {
     use Builtin::*;
     const EPSILON: f64 = 0.000_001;
