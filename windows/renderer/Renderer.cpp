@@ -2057,11 +2057,6 @@ namespace loom
 
     CompositionBrush Renderer::TakeImage(Node& node, ImageLook const& image)
     {
-        auto bitmap = m_images ? m_images(image.name) : nullptr;
-        if (!bitmap || bitmap->width == 0 || bitmap->height == 0)
-        {
-            return nullptr;
-        }
         std::string surfaceKey = "S" + image.name;
         CompositionDrawingSurface surface{ nullptr };
         if (auto* shared = Find(node, surfaceKey))
@@ -2070,6 +2065,11 @@ namespace loom
         }
         else
         {
+            auto bitmap = m_images ? m_images(image.name) : nullptr;
+            if (!bitmap || bitmap->width == 0 || bitmap->height == 0)
+            {
+                return nullptr;
+            }
             surface = Upload(bitmap->width, bitmap->height, bitmap->pixels.data(), bitmap->width * 4);
             KeepSurface(node, surfaceKey, surface, "image " + image.name);
         }

@@ -97,6 +97,21 @@ namespace loom
             return 0.05;
         }
 
+        double ProgressAt(Track const& track, double now)
+        {
+            double p = (now - track.start) / track.duration;
+            if (p <= 0)
+            {
+                return 0;
+            }
+            if (p >= track.times)
+            {
+                return 1;
+            }
+            double part = p - std::floor(p);
+            return (track.reverses && std::fmod(std::floor(p), 2) == 1 ? 1 - part : part) * Inner;
+        }
+
         std::string MatrixText(Matrix const& m)
         {
             std::string text = "Matrix4x4(";
@@ -124,20 +139,26 @@ namespace loom
 
     void Renderer::Rebind()
     {
+        std::vector<Node*> playing;
         for (auto& [id, node] : m_nodes)
         {
             if (node.needs && node.moving && !node.moving->bound.empty())
             {
+                playing.push_back(&node);
                 Unbind(node);
-                Write(node);
-                Paint(node);
-                Bind(node);
             }
+        }
+        for (auto* node : playing)
+        {
+            Write(*node);
+            Paint(*node);
+            Bind(*node);
         }
     }
 
     void Renderer::Freeze(double now)
     {
+        m_now = now;
         if (m_clock.Hold(now))
         {
             Rebind();
@@ -146,6 +167,7 @@ namespace loom
 
     void Renderer::Keep(double now)
     {
+        m_now = now;
         if (m_clock.Keep(now))
         {
             Rebind();
@@ -170,6 +192,7 @@ namespace loom
 
     void Renderer::Run(double now)
     {
+        m_now = now;
         if (m_clock.Run(now))
         {
             Rebind();
@@ -215,6 +238,7 @@ namespace loom
             target.StartAnimation(property, animation);
             auto controller = target.TryGetAnimationController(property);
             controller.Pause();
+            controller.Progress(float(ProgressAt(track, m_now)));
             controller.StartAnimation(L"Progress", Progress(track));
             ++m_created;
             return {};
@@ -233,6 +257,7 @@ namespace loom
         if (fresh)
         {
             entry.controller.Pause();
+            entry.controller.Progress(float(ProgressAt(track, m_now)));
             entry.controller.StartAnimation(L"Progress", Progress(track));
         }
         return key;

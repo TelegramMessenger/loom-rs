@@ -294,6 +294,7 @@ namespace loom
     {
         m_origin = now;
         m_held = false;
+        m_marks.clear();
         if (m_lead <= 0)
         {
             m_lead = RefreshPeriod();

@@ -346,6 +346,7 @@ namespace loom
         winrt::UIComposition::Compositor m_compositor;
         winrt::UIComposition::ContainerVisual m_root;
         double m_scale;
+        double m_now = 0;
         PathWay m_paths = PathWay::Shape;
         Texts* m_texts = nullptr;
         TextWay m_text_way = TextWay::Coverage;

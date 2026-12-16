@@ -204,3 +204,44 @@ fn a_closed_view_frees_what_it_held() {
     assert!(grown < 1_048_576.0, "{cycles} closed views left {:.2} MB behind", grown / 1_048_576.0);
     session.check_against_fresh().unwrap();
 }
+
+#[test]
+fn items_that_moved_together_stay_where_they_are_after_the_clock_starts_again() {
+    let source = r##"title "Clock"
+state on = false
+VStack(spacing: 8, alignment: .leading) {
+    Rect().frame(width: 40, height: 40).background("#c00000").offset(x: on ? 200 : 0).animation(duration: 0.5)
+    Rect().frame(width: 40, height: 40).background("#0000c0").offset(x: on ? 200 : 0).animation(duration: 0.5)
+}.frame(width: 320, height: 200)
+"##;
+    let mut session = open(source, 1.0);
+    session.update(NOW).unwrap();
+    session.set("on", &boolean(true)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    for later in [1.2, 3.0, 70.0, 70.2, 140.0] {
+        session.update(NOW + later).unwrap();
+        let wrong = differs(&mut session, "clock-again", MOTION_TOLERANCE);
+        assert!(wrong.is_none(), "{later} s: {}", wrong.unwrap());
+    }
+}
+
+#[test]
+fn a_moving_item_that_changes_does_not_show_its_start_again() {
+    let source = r##"title "Change"
+state on = false
+state dim = false
+VStack(spacing: 8, alignment: .leading) {
+    Rect().frame(width: 40, height: 40).background("#c00000").opacity(dim ? 0.5 : 1).offset(x: on ? 200 : 0).animation(duration: 1, curve: "linear")
+    Rect().frame(width: 40, height: 40).background("#0000c0").cornerRadius(dim ? 10 : 0).offset(x: on ? 200 : 0).animation(duration: 2, curve: "linear")
+}.frame(width: 320, height: 200)
+"##;
+    let mut session = open(source, 1.0);
+    session.update(NOW).unwrap();
+    session.set("on", &boolean(true)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    session.update(NOW + 1.5).unwrap();
+    session.set("dim", &boolean(true)).unwrap();
+    session.update(NOW + 1.6).unwrap();
+    let wrong = differs(&mut session, "change", MOTION_TOLERANCE);
+    assert!(wrong.is_none(), "{}", wrong.unwrap());
+}

@@ -403,6 +403,10 @@ namespace loom
 
     void Presenter::Left()
     {
+        if (Host().IsLoaded())
+        {
+            return;
+        }
         m_loaded = false;
         HideTip();
         Stop();
