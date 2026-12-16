@@ -1,0 +1,12 @@
+[package]
+name = "loom-server"
+description = "Shows mistakes, completes and explains .loom pages in an editor."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+loom-compiler = { path = "../../compiler" }
+loom-page = { path = "../../page" }

@@ -1,7 +1,7 @@
 {
   "name": "loom",
   "displayName": "Loom",
-  "description": "Loom pages",
+  "description": "Colors, checks, completes and explains Loom pages",
   "version": "0.1.0",
   "publisher": "telegram",
   "license": "MIT",
@@ -9,6 +9,8 @@
   "engines": {
     "vscode": "^1.80.0"
   },
+  "main": "./extension.js",
+  "activationEvents": [],
   "categories": [
     "Programming Languages"
   ],
@@ -31,6 +33,26 @@
         "scopeName": "source.loom",
         "path": "./syntaxes/loom.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Loom",
+      "properties": {
+        "loom.server": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "markdownDescription": "The path of `loom-server`. When it is empty, the one beside the extension runs, or the one in `target/release` of an open folder."
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Without trust, pages are only colored: the language server is a program that the workspace can name.",
+      "restrictedConfigurations": [
+        "loom.server"
+      ]
+    }
   }
 }
