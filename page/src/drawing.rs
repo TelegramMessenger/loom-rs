@@ -420,6 +420,7 @@ impl Default for Shared {
 struct Slot {
     id: u64,
     live: bool,
+    buried: bool,
     context: Shared,
     look: Option<Rc<Look>>,
     hidden: bool,
@@ -475,6 +476,7 @@ pub struct Drawing {
     parted: Vec<u32>,
     returned: Vec<u32>,
     released: Vec<u32>,
+    buried: Vec<u32>,
     before: Vec<Entry>,
     matched: Vec<(Rc<str>, u32)>,
     fresh: Vec<Rc<str>>,
@@ -1381,11 +1383,13 @@ impl Drawing {
         pressed: Option<(u32, u64)>,
         changed: &[(u32, u64)],
     ) {
+        self.clear_buried();
         self.lit = lit;
         self.pressed = pressed;
         let mut structure = self.structure;
         for &(item, id) in changed {
-            if items.has(item) && items.id(item) == id && !items.is_row(item) {
+            let gone = self.slots.get(item as usize).is_some_and(|s| s.id == id && !s.live);
+            if !gone && items.has(item) && items.id(item) == id && !items.is_row(item) {
                 self.refresh(document, items, theme, item, false, &mut structure);
             }
         }
@@ -1398,6 +1402,7 @@ impl Drawing {
     }
 
     pub fn prepare(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
+        self.clear_buried();
         self.changes.clear();
         self.removed.clear();
         self.parted.clear();
@@ -1587,6 +1592,7 @@ impl Drawing {
                 slot.live = true;
                 slot.pending = CHANGE_ADDED;
                 slot.version += 1;
+                debug_assert!(slot.look.is_none());
                 slot.look = look.map(|mut l| {
                     if let Content::Text(t) = &mut l.content {
                         t.layout = next_layout();
@@ -1843,7 +1849,6 @@ impl Drawing {
                 }
                 if !inside_gone && !reported {
                     let slot = &self.slots[e.item as usize];
-                    let layout = if slot.id == e.id { layout_of(&slot.look) } else { None };
                     let leaves = !quiet
                         && slot.id == e.id
                         && !slot.replaced
@@ -1855,9 +1860,6 @@ impl Drawing {
                         self.leave(&old, k as u32, anchor, stamp);
                     } else {
                         self.removed.push(e.id);
-                        if let Some(layout) = layout {
-                            self.forgotten.push(layout);
-                        }
                         if !self.leaving.is_empty() {
                             let anchor = self.anchor(&old, k as u32, stamp);
                             let parent = if e.parent == NO_ITEM { 0 } else { old[e.parent as usize].id };
@@ -2208,6 +2210,7 @@ impl Drawing {
             return true;
         }
         self.forget(item);
+        self.bury(item);
         false
     }
 
@@ -2265,15 +2268,34 @@ impl Drawing {
     }
 
     pub fn take_released(&mut self, out: &mut Vec<u32>) {
-        for &item in &self.released {
-            if let Some(layout) = layout_of(&self.slots[item as usize].look) {
-                self.forgotten.push(layout);
-            }
+        for k in 0..self.released.len() {
+            self.bury(self.released[k]);
         }
         out.append(&mut self.released);
     }
 
+    fn bury(&mut self, item: u32) {
+        if let Some(slot) = self.slots.get_mut(item as usize)
+            && !slot.buried
+        {
+            slot.live = false;
+            slot.buried = true;
+            self.forgotten.extend(layout_of(&slot.look));
+            self.buried.push(item);
+        }
+    }
+
+    fn clear_buried(&mut self) {
+        for item in self.buried.drain(..) {
+            let slot = &mut self.slots[item as usize];
+            if mem::take(&mut slot.buried) {
+                slot.look = None;
+            }
+        }
+    }
+
     pub fn forget_all(&mut self) {
+        self.clear_buried();
         for slot in &self.slots {
             self.forgotten.extend(layout_of(&slot.look));
         }

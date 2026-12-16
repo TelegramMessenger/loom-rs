@@ -1316,6 +1316,50 @@ fn views_that_share_texts_keep_their_layouts_apart_and_forget_them_when_freed() 
     assert_eq!(layouts.stale.get(), 0);
 }
 
+#[test]
+fn texts_of_rows_that_scroll_away_are_forgotten() {
+    let page = compiled(
+        "title \"Texts\"\nScrollView {\n    List(spacing: 0) {\n        for i in range(1000) key i {\n            \
+         HStack { Text(\"Row \\(i)\") }\n        }\n    }\n}\n",
+    );
+    let layouts = Layouts::default();
+    let woken = Cell::new(0);
+    let app = LoomApp {
+        context: ptr::from_ref(&layouts).cast_mut().cast(),
+        measure_text: Some(measure_kept),
+        forget_text: Some(forget_kept),
+        wake: None,
+        ..app(&woken, &[])
+    };
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 1.0);
+        let list = core::slice::from_raw_parts(first.items, first.item_count)
+            .iter()
+            .find(|i| i.kind == LOOM_ITEM_SCROLL)
+            .unwrap()
+            .id;
+        for step in 0..400 {
+            let (now, at) = (1.0 + 0.01 * f64::from(step), 40.0 * f64::from(step));
+            assert_eq!(loom_view_scrolled(view, now, list, at, at + 200.0), LOOM_OK);
+            let shown = update(view, now);
+            let texts = core::slice::from_raw_parts(shown.items, shown.item_count)
+                .iter()
+                .filter(|i| i.kind == LOOM_ITEM_TEXT)
+                .count();
+            let live = layouts.live.borrow().len();
+            assert!(live <= texts, "{live} layouts for {texts} texts after {step} steps");
+        }
+        assert_eq!(layouts.stale.get(), 0);
+        loom_view_free(view);
+    }
+    assert!(layouts.live.borrow().is_empty());
+}
+
 fn forgets(source: &str) {
     let page = compiled(source);
     let layouts = Layouts::default();
