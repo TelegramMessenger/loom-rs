@@ -208,10 +208,13 @@ pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
 }
 
 unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
+    let positive = |value: f64| if value.is_finite() && value > 0.0 { value } else { 0.0 };
     let mut out = Theme {
         dark: theme.dark,
         less_motion: theme.less_motion,
         screen_reader: theme.screen_reader,
+        hold_time: positive(theme.hold_time),
+        drag_distance: positive(theme.drag_distance),
         ..Theme::default()
     };
     if theme.color_count > 0 {

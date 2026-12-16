@@ -444,9 +444,25 @@ pub struct Pointing {
     unhandled: Option<Rc<str>>,
     pinch: Option<Option<Target>>,
     turn: Option<Option<Target>>,
+    hold_time: f64,
+    drag_distance: f64,
 }
 
 impl Pointing {
+    /// The app's hold time and drag distance, 0 for the engine's own.
+    pub fn set_gestures(&mut self, hold_time: f64, drag_distance: f64) {
+        self.hold_time = hold_time;
+        self.drag_distance = drag_distance;
+    }
+
+    fn hold_time(&self) -> f64 {
+        if self.hold_time > 0.0 { self.hold_time } else { LONG_PRESS }
+    }
+
+    fn drag_distance(&self) -> f64 {
+        if self.drag_distance > 0.0 { self.drag_distance } else { DRAG_START }
+    }
+
     pub fn next(&self) -> f64 {
         match &self.press {
             Some(Press { long: Some((_, due)), held: false, .. }) => *due,
@@ -792,7 +808,7 @@ impl Pointing {
                 press.tap = Some(t);
                 result.flags |= USED;
                 if handles(scene, h.item, PropKey::OnLongPress) {
-                    press.long = Some((t, p.time + LONG_PRESS));
+                    press.long = Some((t, p.time + self.hold_time()));
                 }
                 if flag(scene, h.item, PropKey::TapOnPress)
                     && let Some(a) = action(scene, h.item, PropKey::OnTap)
@@ -814,6 +830,7 @@ impl Pointing {
     }
 
     fn track(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
+        let drag_start = self.drag_distance();
         let Some(press) = &mut self.press else { return };
         if press.pointer != p.id {
             return;
@@ -823,7 +840,7 @@ impl Pointing {
             press.long = None;
         }
         if let Some((t, gx, gy)) = press.drag {
-            if !press.dragging && (dx * dx + dy * dy).sqrt() >= DRAG_START && live(scene, t) {
+            if !press.dragging && (dx * dx + dy * dy).sqrt() >= drag_start && live(scene, t) {
                 press.dragging = true;
                 press.tap = None;
                 press.long = None;

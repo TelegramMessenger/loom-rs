@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 16;
+pub const LOOM_INTERFACE: u32 = 17;
 
 pub type LoomId = u64;
 
@@ -824,6 +824,8 @@ pub struct LoomTheme {
     pub right_to_left: bool,
     pub less_motion: bool,
     pub screen_reader: bool,
+    pub hold_time: f64,
+    pub drag_distance: f64,
 }
 
 #[repr(C)]

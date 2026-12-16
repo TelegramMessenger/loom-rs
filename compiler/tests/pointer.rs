@@ -62,6 +62,15 @@ impl Host for Measurer {
     }
 }
 
+fn test_theme() -> Theme {
+    let mut theme = Theme::default();
+    let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
+    theme.fonts.insert("body".into(), NamedFont { font: body, line_height: 0.0 });
+    theme.colors.insert("text".into(), 0xff00_0000);
+    theme.colors.insert("red".into(), 0xffff_0000);
+    theme
+}
+
 struct Page {
     view: View,
     now: f64,
@@ -73,16 +82,16 @@ impl Page {
         let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
         let document: Document = compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document;
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
-        let mut theme = Theme::default();
-        let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
-        theme.fonts.insert("body".into(), NamedFont { font: body, line_height: 0.0 });
-        theme.colors.insert("text".into(), 0xff00_0000);
-        theme.colors.insert("red".into(), 0xffff_0000);
-        view.set_theme(theme);
+        view.set_theme(test_theme());
         view.resize(400.0, 600.0, 1.0);
         let mut page = Page { view, now: 10.0 };
         page.update();
         page
+    }
+
+    fn gestures(&mut self, hold_time: f64, drag_distance: f64) {
+        self.view.set_theme(Theme { hold_time, drag_distance, ..test_theme() });
+        self.update();
     }
 
     fn update(&mut self) {
@@ -272,6 +281,49 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.
     page.wait(0.5);
     page.send(UP, LEFT, at);
     assert_eq!((page.int("taps"), page.int("held")), (1, 1), "moved away and back");
+}
+
+#[test]
+fn the_app_sets_how_long_a_hold_takes() {
+    let mut page = Page::open(
+        r#"state taps = 0
+state held = 0
+VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.onLongPress { held = held + 1 } }"#,
+    );
+    page.gestures(0.5, 0.0);
+    let at = page.center("a");
+    page.send(DOWN, LEFT, at);
+    page.wait(0.4);
+    assert_eq!(page.int("held"), 0, "the engine's 0.35 s passed, the app's 0.5 s didn't");
+    page.wait(0.15);
+    assert_eq!(page.int("held"), 1);
+    page.send(UP, LEFT, at);
+    assert_eq!((page.int("taps"), page.int("held")), (0, 1));
+    page.gestures(0.0, 0.0);
+    page.send(DOWN, LEFT, at);
+    page.wait(0.4);
+    assert_eq!(page.int("held"), 2, "0 brings the engine's own back");
+}
+
+#[test]
+fn the_app_sets_how_far_a_press_moves_to_drag() {
+    let mut page = Page::open(
+        r#"state taps = 0
+state moved = 0
+VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.onDrag { moved = dx } }"#,
+    );
+    page.gestures(0.0, 10.0);
+    let at = page.center("a");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0 + 6.0, at.1));
+    assert_eq!(page.int("moved"), 0, "past the engine's 3 points, short of the app's 10");
+    page.send(UP, LEFT, (at.0 + 6.0, at.1));
+    assert_eq!(page.int("taps"), 1, "so it is still a tap");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0 + 12.0, at.1));
+    assert_eq!(page.int("moved"), 12);
+    page.send(UP, LEFT, (at.0 + 12.0, at.1));
+    assert_eq!(page.int("taps"), 1, "a drag never taps");
 }
 
 #[test]

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 16
+#define LOOM_INTERFACE 17
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -752,6 +752,8 @@ typedef struct LoomTheme {
     bool right_to_left;
     bool less_motion;
     bool screen_reader;
+    double hold_time;     // seconds a press must last to become a hold; 0 for the engine's 0.35
+    double drag_distance; // points a press must move to become a drag; 0 for the engine's 3
 } LoomTheme;
 
 // A view belongs to the thread that made it.

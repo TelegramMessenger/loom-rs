@@ -34,6 +34,10 @@ pub struct Theme {
     pub dark: bool,
     pub less_motion: bool,
     pub screen_reader: bool,
+    /// Seconds a press must last to become a hold; 0 for [`crate::pointer::LONG_PRESS`].
+    pub hold_time: f64,
+    /// Points a press must move to become a drag; 0 for [`crate::pointer::DRAG_START`].
+    pub drag_distance: f64,
 }
 
 fn argb(rgba: u32) -> u32 {
