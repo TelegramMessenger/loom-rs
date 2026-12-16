@@ -754,6 +754,7 @@ typedef struct LoomTheme {
     bool screen_reader;
     double hold_time;     // seconds a press must last to become a hold; 0 for the engine's 0.35
     double drag_distance; // points a press must move to become a drag; 0 for the engine's 3
+    bool hover_keeps_press; // what is pressed stays hovered until the release, wherever the pointer goes
 } LoomTheme;
 
 // A view belongs to the thread that made it.

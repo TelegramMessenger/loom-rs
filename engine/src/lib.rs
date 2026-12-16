@@ -215,6 +215,7 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
         screen_reader: theme.screen_reader,
         hold_time: positive(theme.hold_time),
         drag_distance: positive(theme.drag_distance),
+        hover_keeps_press: theme.hover_keeps_press,
         ..Theme::default()
     };
     if theme.color_count > 0 {

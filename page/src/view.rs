@@ -1371,7 +1371,7 @@ impl View {
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
-        self.pointing.set_gestures(theme.hold_time, theme.drag_distance);
+        self.pointing.set_gestures(theme.hold_time, theme.drag_distance, theme.hover_keeps_press);
         let reduced = theme.less_motion;
         let was = self.drawing.as_ref().is_some_and(|d| d.1.less_motion);
         match &mut self.drawing {

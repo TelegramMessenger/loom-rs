@@ -826,6 +826,7 @@ pub struct LoomTheme {
     pub screen_reader: bool,
     pub hold_time: f64,
     pub drag_distance: f64,
+    pub hover_keeps_press: bool,
 }
 
 #[repr(C)]

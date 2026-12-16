@@ -38,6 +38,8 @@ pub struct Theme {
     pub hold_time: f64,
     /// Points a press must move to become a drag; 0 for [`crate::pointer::DRAG_START`].
     pub drag_distance: f64,
+    /// What is pressed stays hovered until the release, wherever the pointer goes.
+    pub hover_keeps_press: bool,
 }
 
 fn argb(rgba: u32) -> u32 {

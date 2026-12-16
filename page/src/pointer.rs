@@ -446,13 +446,15 @@ pub struct Pointing {
     turn: Option<Option<Target>>,
     hold_time: f64,
     drag_distance: f64,
+    hover_keeps_press: bool,
 }
 
 impl Pointing {
-    /// The app's hold time and drag distance, 0 for the engine's own.
-    pub fn set_gestures(&mut self, hold_time: f64, drag_distance: f64) {
+    /// The app's hold time and drag distance, 0 for the engine's own, and whether a press keeps the hover.
+    pub fn set_gestures(&mut self, hold_time: f64, drag_distance: f64, hover_keeps_press: bool) {
         self.hold_time = hold_time;
         self.drag_distance = drag_distance;
+        self.hover_keeps_press = hover_keeps_press;
     }
 
     fn hold_time(&self) -> f64 {
@@ -712,13 +714,15 @@ impl Pointing {
         }
         self.cursor = cursor;
         self.tooltip = tooltip;
-        let lit = self
-            .first(|h| {
+        let held = self.press.as_ref().and_then(|p| p.tap).filter(|_| self.hover_keeps_press);
+        let lit = held.or_else(|| {
+            self.first(|h| {
                 !disabled(scene, h.item)
                     && (scene.items.value_of(scene.document, h.item, PropKey::HoverColor).is_some()
                         || interactive(scene, h.item))
             })
-            .map(|h| Target { item: h.item, id: h.id });
+            .map(|h| Target { item: h.item, id: h.id })
+        });
         self.set_lit(lit);
         if let Some(t) = self.pressed
             && !live(scene, t)

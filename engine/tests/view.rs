@@ -478,6 +478,7 @@ fn theme(less_motion: bool) -> LoomTheme {
         screen_reader: false,
         hold_time: 0.0,
         drag_distance: 0.0,
+        hover_keeps_press: false,
     }
 }
 

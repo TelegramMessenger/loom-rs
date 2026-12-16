@@ -452,6 +452,29 @@ VStack {
 }
 
 #[test]
+fn the_app_can_keep_the_hover_on_what_is_pressed() {
+    let source = r#"state n = 0
+VStack {
+    Rect().frame(width: 100, height: 50).id("a").hoverColor(.red).onTap { n = n + 1 }
+    Rect().frame(width: 100, height: 50).id("b").hoverColor(.red).onTap { n = n + 1 }
+}"#;
+    let hovered = |page: &Page, name: &str| page.look(name).flags & IS_HOVERED != 0;
+    for keeps in [false, true] {
+        let mut page = Page::open(source);
+        page.view.set_theme(Theme { hover_keeps_press: keeps, ..test_theme() });
+        page.update();
+        let (a, b) = (page.center("a"), page.center("b"));
+        page.send(MOVE, LEFT, a);
+        page.send(DOWN, LEFT, a);
+        page.send(MOVE, LEFT, b);
+        assert_eq!((hovered(&page, "a"), hovered(&page, "b")), (keeps, !keeps), "keeps {keeps}");
+        page.send(UP, LEFT, b);
+        page.send(MOVE, LEFT, b);
+        assert_eq!((hovered(&page, "a"), hovered(&page, "b")), (false, true), "after the release, keeps {keeps}");
+    }
+}
+
+#[test]
 fn a_menu_opens_on_the_right_button() {
     let mut page = Page::open(
         r#"state n = 0
