@@ -478,7 +478,7 @@ pub struct Drawing {
     walk: Vec<u32>,
     depths: Vec<(u32, u32, u8)>,
     gone: Vec<bool>,
-    lit: Option<(u32, u64)>,
+    lit: Vec<(u32, u64)>,
     pressed: Option<(u32, u64)>,
     focused: Option<(u32, u64)>,
     tapped_context: Option<Shared>,
@@ -1385,7 +1385,7 @@ impl Drawing {
 
     fn state_of(&self, item: u32, id: u64) -> u32 {
         let mut state = 0;
-        if self.lit == Some((item, id)) {
+        if self.lit.contains(&(item, id)) {
             state |= IS_HOVERED;
         }
         if self.pressed == Some((item, id)) {
@@ -1399,12 +1399,13 @@ impl Drawing {
         document: &Document,
         items: &Items,
         theme: &Theme,
-        lit: Option<(u32, u64)>,
+        lit: impl Iterator<Item = (u32, u64)>,
         pressed: Option<(u32, u64)>,
         changed: &[(u32, u64)],
     ) {
         self.clear_buried();
-        self.lit = lit;
+        self.lit.clear();
+        self.lit.extend(lit);
         self.pressed = pressed;
         let mut structure = self.structure;
         for &(item, id) in changed {

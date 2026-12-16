@@ -828,6 +828,7 @@ pub struct LoomTheme {
     pub hold_time: f64,
     pub drag_distance: f64,
     pub hover_keeps_press: bool,
+    pub hover_includes_parents: bool,
 }
 
 #[repr(C)]

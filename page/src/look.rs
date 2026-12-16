@@ -40,6 +40,9 @@ pub struct Theme {
     pub drag_distance: f64,
     /// What is pressed stays hovered until the release, wherever the pointer goes.
     pub hover_keeps_press: bool,
+    /// A hovered item's parents that take hover themselves are hovered too, as Qt keeps a widget
+    /// hovered while the pointer is over its children.
+    pub hover_includes_parents: bool,
 }
 
 fn argb(rgba: u32) -> u32 {

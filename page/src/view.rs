@@ -1163,7 +1163,8 @@ impl View {
                 drawing.prepare(document, items, theme, retheme);
                 let changed: Vec<(u32, u64)> = pointing.restyled().iter().map(|t| (t.item, t.id)).collect();
                 let pair = |t: Option<crate::pointer::Target>| t.map(|t| (t.item, t.id));
-                drawing.restyle(document, items, theme, pair(pointing.lit()), pair(pointing.pressed()), &changed);
+                let lit = pointing.lit_all().iter().map(|t| (t.item, t.id));
+                drawing.restyle(document, items, theme, lit, pair(pointing.pressed()), &changed);
                 drawing.part_texts(items, layout, *still);
                 layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
             }
@@ -1371,7 +1372,12 @@ impl View {
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
-        self.pointing.set_gestures(theme.hold_time, theme.drag_distance, theme.hover_keeps_press);
+        self.pointing.set_gestures(
+            theme.hold_time,
+            theme.drag_distance,
+            theme.hover_keeps_press,
+            theme.hover_includes_parents,
+        );
         let reduced = theme.less_motion;
         let was = self.drawing.as_ref().is_some_and(|d| d.1.less_motion);
         match &mut self.drawing {

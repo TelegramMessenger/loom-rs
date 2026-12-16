@@ -475,6 +475,49 @@ VStack {
 }
 
 #[test]
+fn the_app_can_keep_the_parents_of_what_is_hovered_hovered() {
+    let source = r#"state n = 0
+state on = true
+VStack {
+    HStack(spacing: 0) {
+        Rect().frame(width: 140, height: 40).id("text")
+        ZStack {
+            ZStack {
+                Toggle($on).id("switch")
+            }.frame(width: 50, height: 30).id("plain")
+        }.frame(width: 60, height: 40).id("part").hoverColor(.red).onTap { n = n + 1 }
+    }.id("row").hoverColor(.red).onTap { n = n + 1 }
+    Rect().frame(width: 200, height: 40).id("below")
+}"#;
+    let hovered = |page: &Page| {
+        ["row", "text", "part", "plain", "switch"]
+            .into_iter()
+            .filter(|name| page.look(name).flags & IS_HOVERED != 0)
+            .collect::<Vec<_>>()
+    };
+    for parents in [false, true] {
+        let mut page = Page::open(source);
+        page.view.set_theme(Theme { hover_includes_parents: parents, ..test_theme() });
+        page.update();
+        let (text, switch, below) = (page.center("text"), page.center("switch"), page.center("below"));
+        let (_, part) = page.entry("part");
+        let corner = page.view.corners(part, f64::INFINITY).unwrap()[0];
+        let part = (corner.0 + 2.0, corner.1 + 2.0);
+
+        page.send(MOVE, LEFT, text);
+        assert_eq!(hovered(&page), ["row"], "on the row, parents {parents}");
+        page.send(MOVE, LEFT, part);
+        let expected: &[&str] = if parents { &["row", "part"] } else { &["part"] };
+        assert_eq!(hovered(&page), expected, "on the part, parents {parents}");
+        page.send(MOVE, LEFT, switch);
+        let expected: &[&str] = if parents { &["row", "part", "switch"] } else { &["switch"] };
+        assert_eq!(hovered(&page), expected, "on the switch, parents {parents}");
+        page.send(MOVE, LEFT, below);
+        assert!(hovered(&page).is_empty(), "away, parents {parents}");
+    }
+}
+
+#[test]
 fn a_menu_opens_on_the_right_button() {
     let mut page = Page::open(
         r#"state n = 0

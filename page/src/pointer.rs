@@ -6,7 +6,7 @@ use crate::drawing::{
     Content, Drawing, IS_DISABLED, Kind, RUN_LINK, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES, Style,
 };
 use crate::host::Host;
-use crate::items::Items;
+use crate::items::{Items, NO_ITEM};
 use crate::layout::{Layout, number};
 use crate::motion::Animations;
 use crate::value::Value;
@@ -360,6 +360,11 @@ fn interactive(scene: &Scene, item: u32) -> bool {
             && (action(scene, item, PropKey::OnTap).is_some() || action(scene, item, PropKey::OnLongPress).is_some()))
 }
 
+fn hoverable(scene: &Scene, item: u32) -> bool {
+    !disabled(scene, item)
+        && (scene.items.value_of(scene.document, item, PropKey::HoverColor).is_some() || interactive(scene, item))
+}
+
 fn handles(scene: &Scene, item: u32, key: PropKey) -> bool {
     !disabled(scene, item) && action(scene, item, key).is_some()
 }
@@ -447,14 +452,25 @@ pub struct Pointing {
     hold_time: f64,
     drag_distance: f64,
     hover_keeps_press: bool,
+    hover_includes_parents: bool,
+    lit_all: Vec<Target>,
+    lit_next: Vec<Target>,
 }
 
 impl Pointing {
-    /// The app's hold time and drag distance, 0 for the engine's own, and whether a press keeps the hover.
-    pub fn set_gestures(&mut self, hold_time: f64, drag_distance: f64, hover_keeps_press: bool) {
+    /// The app's hold time and drag distance, 0 for the engine's own, whether a press keeps the hover
+    /// and whether hover reaches the parents.
+    pub fn set_gestures(
+        &mut self,
+        hold_time: f64,
+        drag_distance: f64,
+        hover_keeps_press: bool,
+        hover_includes_parents: bool,
+    ) {
         self.hold_time = hold_time;
         self.drag_distance = drag_distance;
         self.hover_keeps_press = hover_keeps_press;
+        self.hover_includes_parents = hover_includes_parents;
     }
 
     fn hold_time(&self) -> f64 {
@@ -482,6 +498,11 @@ impl Pointing {
 
     pub fn lit(&self) -> Option<Target> {
         self.lit
+    }
+
+    /// The hovered item, then its parents that take hover when the app asks for them.
+    pub fn lit_all(&self) -> &[Target] {
+        &self.lit_all
     }
 
     pub fn pressed(&self) -> Option<Target> {
@@ -599,12 +620,33 @@ impl Pointing {
         self.hits.iter().copied().find(|h| h.item == t.item && h.id == t.id)
     }
 
-    fn set_lit(&mut self, t: Option<Target>) {
-        if self.lit != t {
-            self.restyled.extend(self.lit);
-            self.restyled.extend(t);
-            self.lit = t;
+    fn set_lit(&mut self, scene: &Scene, t: Option<Target>) {
+        let mut all = std::mem::take(&mut self.lit_next);
+        all.clear();
+        if let Some(t) = t {
+            all.push(t);
+            if self.hover_includes_parents {
+                let entries = scene.drawing.entries();
+                let entry = self
+                    .hit_of(t)
+                    .map(|h| h.entry as usize)
+                    .or_else(|| entries.iter().position(|e| e.item == t.item && e.id == t.id));
+                let mut parent = entry.map_or(NO_ITEM, |e| entries[e].parent);
+                while let Some(e) = entries.get(parent as usize) {
+                    if hoverable(scene, e.item) {
+                        all.push(Target { item: e.item, id: e.id });
+                    }
+                    parent = e.parent;
+                }
+            }
         }
+        if self.lit_all != all {
+            self.restyled.extend(self.lit_all.iter().copied());
+            self.restyled.extend(all.iter().copied());
+            std::mem::swap(&mut self.lit_all, &mut all);
+        }
+        self.lit_next = all;
+        self.lit = t;
     }
 
     fn set_pressed(&mut self, t: Option<Target>) {
@@ -715,15 +757,8 @@ impl Pointing {
         self.cursor = cursor;
         self.tooltip = tooltip;
         let held = self.press.as_ref().and_then(|p| p.tap).filter(|_| self.hover_keeps_press);
-        let lit = held.or_else(|| {
-            self.first(|h| {
-                !disabled(scene, h.item)
-                    && (scene.items.value_of(scene.document, h.item, PropKey::HoverColor).is_some()
-                        || interactive(scene, h.item))
-            })
-            .map(|h| Target { item: h.item, id: h.id })
-        });
-        self.set_lit(lit);
+        let lit = held.or_else(|| self.first(|h| hoverable(scene, h.item)).map(|h| Target { item: h.item, id: h.id }));
+        self.set_lit(scene, lit);
         if let Some(t) = self.pressed
             && !live(scene, t)
         {

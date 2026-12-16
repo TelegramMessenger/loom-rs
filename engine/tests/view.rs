@@ -479,6 +479,7 @@ fn theme(less_motion: bool) -> LoomTheme {
         hold_time: 0.0,
         drag_distance: 0.0,
         hover_keeps_press: false,
+        hover_includes_parents: false,
     }
 }
 
