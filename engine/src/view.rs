@@ -680,8 +680,12 @@ impl Handle {
 
     pub fn set(&mut self, name: &str, value: Value) -> bool {
         let Some(slot) = self.view.slot(name) else { return false };
-        self.view.set(slot, value);
+        self.view.give(slot, value);
         true
+    }
+
+    pub fn watch(&mut self, names: Box<[Rc<str>]>) {
+        self.view.watch(names);
     }
 
     pub fn next_event(&mut self) -> *const LoomEvent {
@@ -702,6 +706,11 @@ impl Handle {
                     out.kind = LOOM_EVENT_NAMED;
                     out.name = self.storage.string(&name);
                     args
+                }
+                Event::State { name, value } => {
+                    out.kind = LOOM_EVENT_STATE;
+                    out.name = self.storage.string(&name);
+                    vec![value]
                 }
                 Event::Await { call, function, args } => {
                     let Some(&to) = self.functions.get(function as usize).filter(|&&f| f != NO_FUNCTION) else {

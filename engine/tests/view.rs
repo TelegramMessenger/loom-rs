@@ -1735,3 +1735,85 @@ fn a_page_that_can_not_load_leaves_the_view_as_it_was() {
         loom_view_free(view);
     }
 }
+
+const WATCHED: &str = r#"
+import app
+state on = true
+state count = 0
+state word = "a"
+state list = [1, 2]
+state own = 0
+on add { count = count + 1; count = count + 1; emit("added", count); count = count + 1 }
+on both { on = !on; own = own + 1; word = word + "b"; emit("did") }
+on push { list.append(3) }
+on ask { word = "asked"; app.ping(1) }
+Text("\(count) \(on) \(word) \(own)")
+"#;
+
+#[test]
+fn the_app_hears_of_the_states_it_watches() {
+    let woken = Cell::new(0);
+    let functions = [text("app.ping")];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    unsafe {
+        let page = compiled(WATCHED);
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        let events = || {
+            let mut out = Vec::new();
+            loop {
+                let event = loom_view_next_event(view);
+                let Some(event) = event.as_ref() else { return out };
+                let mut said = format!("{} {}", event.kind, string(event.name));
+                for value in core::slice::from_raw_parts(event.arguments, event.argument_count) {
+                    said += &match value.kind {
+                        LOOM_VALUE_BOOL => format!(" {}", value.as_.boolean),
+                        LOOM_VALUE_INT => format!(" {}", value.as_.integer),
+                        LOOM_VALUE_STRING => format!(" {}", string(value.as_.string)),
+                        LOOM_VALUE_ITEMS => format!(" list of {}", value.as_.items.size),
+                        kind => panic!("{kind}"),
+                    };
+                }
+                out.push(said);
+            }
+        };
+        let send = |name: &str| assert_eq!(loom_view_send(view, 0.0, text(name), ptr::null(), 0), LOOM_OK);
+
+        send("add");
+        assert_eq!(events(), ["1 added 2"]);
+
+        let names = ["word", "count", "on", "list", "nothing"].map(text);
+        assert_eq!(loom_view_watch(view, names.as_ptr(), names.len()), LOOM_OK, "{}", error());
+        assert_eq!(events(), [""; 0]);
+        send("add");
+        assert_eq!(events(), ["6 count 5", "1 added 5", "6 count 6"]);
+        send("both");
+        assert_eq!(events(), ["6 on false", "6 word ab", "1 did"]);
+        send("push");
+        send("push");
+        assert_eq!(events(), ["6 list list of 4"]);
+        send("ask");
+        assert_eq!(events(), ["6 word asked", "0  1"]);
+
+        assert_eq!(loom_view_set(view, 0.0, text("count"), &int(9)), LOOM_OK);
+        assert_eq!(events(), [""; 0], "the app did it");
+        send("push");
+        let two = [int(1), int(2)];
+        let items = LoomValueItems { data: two.as_ptr(), size: 2 };
+        let list = LoomValue { kind: LOOM_VALUE_ITEMS, as_: LoomValueAs { items } };
+        assert_eq!(loom_view_set(view, 0.0, text("list"), &list), LOOM_OK);
+        assert_eq!(events(), [""; 0], "the app's value is the last one");
+
+        send("add");
+        assert_eq!(loom_view_reload(view, page), LOOM_OK, "{}", error());
+        assert_eq!(events(), ["6 count 11", "1 added 11", "6 count 12"], "unread changes are kept");
+        send("both");
+        assert_eq!(events(), ["6 on true", "6 word askedb", "1 did"], "it goes on watching");
+
+        assert_eq!(loom_view_watch(view, ptr::null(), 0), LOOM_OK);
+        send("add");
+        assert_eq!(events(), ["1 added 14"]);
+        loom_page_free(page);
+        loom_view_free(view);
+    }
+}

@@ -23,12 +23,14 @@ use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, Sou
 use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
 use focus::{Focus, Wanted};
 use lists::Lists;
+use watch::Watch;
 
 mod act;
 mod focus;
 mod lists;
 mod reload;
 mod spoken;
+mod watch;
 
 pub use act::Act;
 pub use focus::{Spot, To, WHOLE};
@@ -85,6 +87,7 @@ pub struct Work {
 pub enum Event {
     Call { function: u32, args: Vec<Value> },
     Named { name: Rc<str>, args: Vec<Value> },
+    State { name: Rc<str>, value: Value },
     Await { call: u64, function: u32, args: Vec<Value> },
     Cancel { call: u64, function: u32 },
     Failed { function: u32, error: Value },
@@ -155,6 +158,7 @@ pub struct View {
     takes_tab: bool,
     focus: Focus,
     lists: Lists,
+    watch: Option<Box<Watch>>,
 }
 
 enum Place {
@@ -268,14 +272,24 @@ struct State<'a> {
     dirty: &'a mut [bool],
     changed: &'a mut Vec<u32>,
     fresh: &'a mut [u64],
+    watch: &'a mut Option<Box<Watch>>,
 }
 
 impl State<'_> {
     fn mark(&mut self, slot: usize) {
         time::mark(self.fresh, slot);
+        if let Some(watch) = self.watch {
+            watch.touch(slot);
+        }
         if !self.dirty[slot] {
             self.dirty[slot] = true;
             self.changed.push(slot as u32);
+        }
+    }
+
+    fn report(&mut self, document: &Document, events: &mut VecDeque<Event>) {
+        if let Some(watch) = self.watch {
+            watch.report(document, self.slots, events);
         }
     }
 
@@ -478,6 +492,7 @@ impl View {
             takes_tab: document.meta.get("takesTab").is_some_and(Value::is_truthy),
             focus: Focus::default(),
             lists: Lists::default(),
+            watch: None,
             logic,
             document,
         };
@@ -512,8 +527,8 @@ impl View {
     }
 
     pub fn set(&mut self, slot: usize, value: Value) -> bool {
-        let View { slots, dirty, changed, fresh, .. } = self;
-        State { slots, dirty, changed, fresh }.set(slot, value)
+        let View { slots, dirty, changed, fresh, watch, .. } = self;
+        State { slots, dirty, changed, fresh, watch }.set(slot, value)
     }
 
     pub fn send(&mut self, name: &str, args: &[Value]) -> bool {
@@ -602,6 +617,9 @@ impl View {
     }
 
     pub fn next_event(&mut self) -> Option<Event> {
+        if self.events.is_empty() {
+            self.report_states();
+        }
         self.events.pop_front()
     }
 
@@ -658,7 +676,7 @@ impl View {
         self.edits.push(RowEdit { list, changes: changes.to_vec(), len });
         for s in 0..self.slots.len() {
             if let Some(v) = with_len(&self.slots[s], list, len) {
-                self.set(s, v);
+                self.give(s, v);
             }
         }
         Ok(())
@@ -735,6 +753,7 @@ impl View {
 
     fn follow_link(&mut self, url: Rc<str>) {
         if !self.send("link", &[Value::String(url.clone())]) {
+            self.report_states();
             self.events.push_back(Event::Named { name: "link".into(), args: vec![Value::String(url)] });
         }
     }
@@ -1312,13 +1331,13 @@ impl View {
 
     fn publish(&mut self, scrolled: Option<u32>, guarded: bool) -> bool {
         let now = self.clock.now;
-        let View { drawing, document, items, slots, dirty, changed, fresh, published, .. } = self;
+        let View { drawing, document, items, slots, dirty, changed, fresh, published, watch, .. } = self;
         let Some(drawing) = drawing else { return false };
         let layout = &drawing.2;
         if layout.listed().is_empty() {
             return false;
         }
-        let mut state = State { slots, dirty, changed, fresh };
+        let mut state = State { slots, dirty, changed, fresh, watch };
         let mut wrote_any = false;
         let mut runs = Vec::new();
         for &item in layout.listed() {
@@ -1693,11 +1712,12 @@ impl View {
             requests,
             passed,
             focus,
+            watch,
             ..
         } = self;
         let handlers = &logic.handlers;
         let (program, exprs) = (&logic.program, &document.exprs[..]);
-        let mut state = State { slots, dirty, changed, fresh };
+        let mut state = State { slots, dirty, changed, fresh, watch };
         let (mut pc, mut base, mut mark, mut depth) = (start, 0usize, 0usize, 0usize);
         let mut steps = 0i64;
         frames.clear();
@@ -1812,6 +1832,7 @@ impl View {
                         values.push(eval!(a));
                     }
                     if handler == NONE {
+                        state.report(document, events);
                         events.push_back(Event::Named { name: names[name as usize].clone(), args: values });
                     } else if depth < HANDLER_DEPTH {
                         let entry = handlers.entries[handler as usize];
@@ -1867,6 +1888,7 @@ impl View {
                     } else if drawing.is_some() && logic.scroll.contains(&function) {
                         requests.extend(scroll_request(function == logic.scroll[0], &values));
                     } else {
+                        state.report(document, events);
                         events.push_back(Event::Call { function, args: values });
                     }
                 }
@@ -1989,6 +2011,7 @@ impl View {
                         remaining: count,
                         function: branches.first().map_or(NONE, |b| b.function),
                     });
+                    state.report(document, events);
                     for (branch, (b, args)) in branches.iter().zip(arguments).enumerate() {
                         let sleep = b.function == handlers.sleep;
                         let call = awaits.call(id, branch, b.function, sleep);

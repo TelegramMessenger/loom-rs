@@ -371,6 +371,27 @@ pub unsafe extern "C" fn loom_view_next_event(view: *mut LoomView) -> *const Loo
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn loom_view_watch(view: *mut LoomView, names: *const LoomString, count: usize) -> LoomStatus {
+    caught(view, LOOM_PAGE_FAILED, || {
+        let mut handle = match unsafe { handle(view) } {
+            Ok(handle) => handle,
+            Err(status) => return status,
+        };
+        if names.is_null() && count != 0 {
+            return fail("no names");
+        }
+        let given = if count == 0 { &[] } else { unsafe { core::slice::from_raw_parts(names, count) } };
+        let read = |name: &LoomString| {
+            let bytes = unsafe { bytes(*name) }?;
+            core::str::from_utf8(bytes).ok().map(std::rc::Rc::from)
+        };
+        let Some(names) = given.iter().map(read).collect() else { return fail("a name isn't UTF-8") };
+        handle.watch(names);
+        report(LOOM_OK, "")
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_set(
     view: *mut LoomView,
     now: f64,

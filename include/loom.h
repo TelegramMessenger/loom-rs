@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 17
+#define LOOM_INTERFACE 18
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -798,8 +798,9 @@ enum {
                        // is another item, and back to the app when it is 0; the arguments are those of `ui.focus`
                        // after the id
     LOOM_EVENT_CANCEL, // the page stopped waiting for `call`, so the app can stop what it started
-    LOOM_EVENT_FAILED  // an `await` with no `catch` failed and its handler stopped; `function` is the app's function
+    LOOM_EVENT_FAILED, // an `await` with no `catch` failed and its handler stopped; `function` is the app's function
                        // that failed, or LOOM_NO_INDEX, and the one argument is the error
+    LOOM_EVENT_STATE   // the page changed the state `name`, which the app watches; the one argument is its value
 };
 
 typedef struct LoomEvent {
@@ -824,6 +825,11 @@ const LoomEvent* loom_view_next_event(LoomView* view);
 // ---- Data ----
 
 LoomStatus loom_view_set(LoomView* view, double now, LoomString name, const LoomValue* value);
+// The states the app wants to hear about, instead of those it named before. When the page changes one, with an action, a
+// `$binding` or a source, there is a LOOM_EVENT_STATE, but not when loom_view_set does. Several changes in a row are one
+// event with the last value, which comes before any event or call that the page makes after them. A name that the page
+// has no state for does nothing. A view that is reloaded goes on watching the same names.
+LoomStatus loom_view_watch(LoomView* view, const LoomString* names, size_t count);
 LoomStatus loom_view_send(LoomView* view, double now, LoomString event, const LoomValue* arguments, size_t count);
 // The answer to a call the page waits for. One that comes after its LOOM_EVENT_CANCEL is dropped.
 LoomStatus loom_view_answer(LoomView* view, double now, uint64_t call, const LoomValue* value, bool failed);

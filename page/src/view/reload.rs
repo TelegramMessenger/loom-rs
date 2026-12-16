@@ -21,6 +21,7 @@ fn is_alike(a: &Value, b: &Value) -> bool {
 
 impl View {
     pub fn reload(&mut self, logic: Arc<Logic>, document: Document, host: Box<dyn Host>) {
+        self.report_states();
         let slots = self.slots_for(&document);
         let mut items = Items::new();
         items.number_after(&self.items);
@@ -31,6 +32,7 @@ impl View {
         view.clock.number_after(&self.clock);
         view.awaits.number_after(&self.awaits);
         view.subscribed = self.subscribed;
+        view.watch_as(self.watch.take());
         view.events = self.last_events(view.document.functions.len() as u32);
         if let Some(drawing) = &mut self.drawing {
             view.set_theme(mem::take(&mut drawing.1));
@@ -85,7 +87,7 @@ impl View {
                 *function = function.saturating_add(functions);
                 true
             }
-            Event::Named { .. } => true,
+            Event::Named { .. } | Event::State { .. } => true,
             Event::Scroll { .. } | Event::Focus { .. } => false,
         });
         events

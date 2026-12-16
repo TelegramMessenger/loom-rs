@@ -209,6 +209,13 @@ int loom_abi_view(void) {
     CHECK(loom_view_update(view, 1750000002.0, 1750000002.0, &update) == LOOM_OK && update != NULL);
     CHECK(loom_view_set(view, 1750000002.0, text("n"), &five) == LOOM_OK);
 
+    LoomString const watched[] = { text("n"), text("missing") };
+    CHECK(loom_view_watch(view, NULL, 1) == LOOM_BAD_CALL);
+    CHECK(loom_view_watch(view, watched, 2) == LOOM_OK);
+    CHECK(loom_view_set(view, 1750000002.0, text("n"), &five) == LOOM_OK);
+    CHECK(loom_view_next_event(view) == NULL);
+    CHECK(loom_view_watch(view, NULL, 0) == LOOM_OK);
+
     loom_view_free(view);
     CHECK(app.unsubscribed == 2);
     return 0;

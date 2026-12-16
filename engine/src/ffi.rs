@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 17;
+pub const LOOM_INTERFACE: u32 = 18;
 
 pub type LoomId = u64;
 
@@ -847,6 +847,7 @@ pub const LOOM_EVENT_SCROLL: LoomEventKind = 2;
 pub const LOOM_EVENT_FOCUS: LoomEventKind = 3;
 pub const LOOM_EVENT_CANCEL: LoomEventKind = 4;
 pub const LOOM_EVENT_FAILED: LoomEventKind = 5;
+pub const LOOM_EVENT_STATE: LoomEventKind = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
