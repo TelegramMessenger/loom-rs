@@ -5,16 +5,23 @@ using System.Text;
 
 namespace Loom
 {
-    public sealed unsafe class LoomPage
+    public sealed unsafe partial class LoomPage
     {
         private LoomPage(nint handle)
         {
             Handle = handle;
         }
 
-        internal nint Handle { get; }
+        internal nint Handle { get; private set; }
 
         public static LoomPage Compile(string path, string prelude = null)
+        {
+            var page = new LoomPage(Build(path, prelude));
+            page.OnCompiled(path, prelude);
+            return page;
+        }
+
+        private static nint Build(string path, string prelude)
         {
             var source = Read(path);
             var common = prelude == null ? [] : Read(prelude);
@@ -31,9 +38,11 @@ namespace Loom
 
                 nint page;
                 var status = LoomNative.loom_page_compile(&compile, &page);
-                return status == LoomStatus.Ok ? new LoomPage(page) : throw new InvalidDataException(LoomNative.loom_error().ToString());
+                return status == LoomStatus.Ok ? page : throw new InvalidDataException(LoomNative.loom_error().ToString());
             }
         }
+
+        partial void OnCompiled(string path, string prelude);
 
         private static byte[] Read(string path) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, path));
     }

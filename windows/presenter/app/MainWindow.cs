@@ -110,6 +110,13 @@ namespace Loom
             }
         }
 
+        public void Open(string page)
+        {
+            var view = new TestView(LoomPage.Compile(page, "Pages/unigram.prelude.loom"), Contents);
+            view.Said += OnSaid;
+            Presenter.Open(view);
+        }
+
         public void Put(FrameworkElement page)
         {
             Grid.SetColumn(page, 1);

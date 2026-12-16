@@ -496,6 +496,87 @@ namespace Loom
             Ui(() => settings.InAppSounds = false);
         }
 
+#if DEBUG
+        public void Reload()
+        {
+            var folder = AppContext.BaseDirectory;
+            var page = Path.Combine(folder, "Views", "Notifications.loom");
+            var exceptions = Path.Combine(folder, "Views", "Exceptions.loom");
+            var fields = Path.Combine(folder, "Pages", "fields.loom");
+            var prelude = Path.Combine(folder, "Pages", "unigram.prelude.loom");
+            var settings = _window.Settings;
+
+            void Save(string path, string from, string to)
+            {
+                var text = File.ReadAllText(path);
+                Right($"there is a {from}", text.Contains(from), "there isn't");
+                File.WriteAllText(path, text.Replace(from, to));
+                Thread.Sleep(700);
+            }
+
+            string Mistake() => Ui(() => _window.Presenter.Mistake);
+
+            Log("a page");
+            Click(200, 307);
+            Right("a check box is off", !Ui(() => settings.InAppSounds), "it is on");
+            _input.Move(5, 5);
+            Shot("before");
+            Save(page, "VStack(spacing: 16)", "VStack(spacing: 40)");
+            Shot("spaced");
+            Save(page, "VStack(spacing: 40)", "VStack(spacing: 16)");
+            Shot("after");
+            Right("no mistake is shown", Mistake() == null, Mistake());
+            Save(page, "inAppSounds = !inAppSounds; emit(\"inAppSounds\", inAppSounds)", "emit(\"contactJoined\", false)");
+            Click(200, 307);
+            Right("the new page is the one that is pressed", !Ui(() => settings.IsContactEnabled || settings.InAppSounds), "it isn't");
+
+            Log("a mistake");
+            Save(page, "Section(header: \"Events\")", "Sektion(header: \"Events\")");
+            Shot("mistake");
+            Log(Mistake());
+            Right("the mistake has its line", Mistake()?.Contains("Notifications.loom:") == true, Mistake());
+            Ui(() => settings.IsContactEnabled = true);
+            Click(200, 307);
+            Right("the old page still works", !Ui(() => settings.IsContactEnabled), "it doesn't");
+            Save(page, "Sektion(", "Section(");
+            Right("it goes away", Mistake() == null, Mistake());
+            Click(200, 128);
+            Right("another page opens", Ui(() => _window.Presenter.View is ExceptionsLoom { IsOpen: true }), "it doesn't");
+
+            Log("a list");
+            _input.Move(_left + 200, 400);
+            _input.Wheel(-60);
+            Thread.Sleep(800);
+            Click(200, 400);
+            var chat = Heard().Last();
+            Shot("list");
+            Save(exceptions, "lineLimit(1)", "lineLimit(1).color(.danger)");
+            Shot("list after");
+            Expect("the same chat is there", () => Click(200, 400), chat);
+
+            Log("the prelude");
+            Ui(() => _window.OpenSettings());
+            Thread.Sleep(400);
+            Shot("prelude");
+            Save(prelude, "cornerRadius", "opacity(0.5).cornerRadius");
+            Shot("prelude after");
+            Right("no mistake is shown", Mistake() == null, Mistake());
+
+            Log("typing");
+            Ui(() => _window.Open("Pages/fields.loom"));
+            Thread.Sleep(400);
+            Expect("typing", () => { Click(60, 76); _input.Type("hello"); }, "name hello");
+            Save(fields, "TextField(\"Name\", text: $name).padding(h: 10, v: 8)", "TextField(\"Name\", text: $name).padding(h: 10, v: 16)");
+            Shot("typed");
+            Expect("going on", () => _input.Type(" you"), "name hello you");
+            Save(fields, "name = \"From the page\"", "for i in range(1000000000) { name = \"\\(i)\" }");
+            Expect("a handler that never ends is stopped, and the page goes on", () => { Click(30, 30); Click(60, 76); }, "name focus true");
+            Save(fields, "for i in range(1000000000) { name = \"\\(i)\" }", "name = \"From the page\"");
+            Expect("and the page as it was", () => Click(30, 30), "set");
+            Shot("last");
+        }
+#endif
+
         private static IEnumerable<DependencyObject> Inside(DependencyObject from)
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)

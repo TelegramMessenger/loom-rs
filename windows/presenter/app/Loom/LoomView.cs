@@ -17,7 +17,7 @@ namespace Loom
         bool Measure(LoomMeasure* what, out LoomPoint size);
     }
 
-    public abstract unsafe class LoomView
+    public abstract unsafe partial class LoomView
     {
         private readonly LoomArena _arena = new();
 
@@ -65,12 +65,15 @@ namespace Loom
             }
 
             _view = view;
+            Opened();
             OnOpened();
+            OnUpdate();
         }
 
         internal void Close()
         {
             OnClosing();
+            Closed();
             _view = 0;
             LoomNative.loom_presenter_close(_presenter.Handle);
             _handle.Free();
@@ -78,7 +81,15 @@ namespace Loom
             _presenter = null;
         }
 
+        partial void Opened();
+
+        partial void Closed();
+
         protected virtual void OnOpened()
+        {
+        }
+
+        protected virtual void OnUpdate()
         {
         }
 

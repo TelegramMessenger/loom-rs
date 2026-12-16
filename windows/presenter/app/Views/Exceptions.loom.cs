@@ -17,8 +17,12 @@ namespace Loom.Views
 
         protected override void OnOpened()
         {
-            SetChats(_items.Count);
             _items.CollectionChanged += OnCollectionChanged;
+        }
+
+        protected override void OnUpdate()
+        {
+            SetChats(_items.Count);
         }
 
         protected override void OnClosing()

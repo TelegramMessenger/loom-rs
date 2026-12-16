@@ -17,7 +17,6 @@ namespace Loom.Views
         protected override void OnOpened()
         {
             _viewModel.PropertyChanged += OnPropertyChanged;
-            Update();
         }
 
         protected override void OnClosing()
@@ -27,10 +26,10 @@ namespace Loom.Views
 
         private void OnPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            Update();
+            OnUpdate();
         }
 
-        private void Update()
+        protected override void OnUpdate()
         {
             var scopes = BeginScopes(_viewModel.Scopes.Count);
 

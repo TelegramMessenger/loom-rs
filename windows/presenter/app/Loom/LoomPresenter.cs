@@ -6,7 +6,7 @@ namespace Loom
 {
     public readonly record struct LoomTextStyle(string Name, string Family, double Size, uint Weight = 400, double LineHeight = 0);
 
-    public sealed unsafe class LoomPresenter : IDisposable
+    public sealed unsafe partial class LoomPresenter : IDisposable
     {
         private LoomView _view;
 
