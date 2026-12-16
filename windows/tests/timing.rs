@@ -49,6 +49,17 @@ fn the_clock_maps_each_mark_to_the_target_time_of_its_frame() {
     );
 }
 
+#[test]
+fn the_next_frame_is_never_in_the_past() {
+    for _ in 0..100 {
+        let before = now();
+        let next = next_frame();
+        assert!(next >= before, "{} ms behind", (before - next) * 1000.0);
+        assert!(next - now() < 0.2, "{} ms ahead", (next - now()) * 1000.0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 struct Case {
     name: &'static str,
     item: &'static str,

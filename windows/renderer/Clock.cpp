@@ -185,7 +185,9 @@ namespace loom
         {
             return Seconds(Qpc());
         }
-        return Seconds(frame.target + frame.period);
+        int64_t next = frame.target + frame.period;
+        int64_t late = Qpc() - next;
+        return Seconds(late <= 0 ? next : next + (late / frame.period + 1) * frame.period);
     }
 
     ClockFrame Clock::Frame()
