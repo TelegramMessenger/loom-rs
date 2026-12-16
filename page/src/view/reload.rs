@@ -2,11 +2,12 @@ use std::collections::VecDeque;
 use std::mem;
 use std::sync::Arc;
 
-use super::{Event, LENGTH_SLOT, Logic, SCALE_SLOT, View, cancel_calls, same};
+use super::{Event, LENGTH_SLOT, Logic, Place, SCALE_SLOT, View, cancel_calls, same};
 use crate::host::Host;
 use crate::items::Items;
+use crate::layout::Aim;
 use crate::time::is_handle;
-use crate::{Document, Value};
+use crate::{Document, PropKey, Value};
 
 fn is_alike(a: &Value, b: &Value) -> bool {
     let is_number = |v: &Value| matches!(v, Value::Int(_) | Value::Double(_));
@@ -39,7 +40,22 @@ impl View {
             view.resize(width, height, scale);
         }
         view.still = true;
+        view.requests = self.resting();
+        view.focus.wanted = self.keep_focus();
         *self = view;
+    }
+
+    fn resting(&self) -> Vec<(Place, Aim, bool)> {
+        let Some(drawing) = &self.drawing else { return Vec::new() };
+        let mut out = Vec::new();
+        for (item, order, aim) in drawing.2.resting() {
+            let place = match self.items.value_of(&self.document, item, PropKey::Id).map(|v| v.text()) {
+                Some(id) if !id.is_empty() => Place::Named(id.into()),
+                _ => Place::Ordered(order),
+            };
+            out.push((place, aim, false));
+        }
+        out
     }
 
     fn slots_for(&self, document: &Document) -> Vec<Value> {

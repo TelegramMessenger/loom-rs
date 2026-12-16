@@ -159,6 +159,7 @@ pub struct View {
 
 enum Place {
     Named(Rc<str>),
+    Ordered(usize),
     Scroll(u64),
     Item(u32, u64),
 }
@@ -1236,6 +1237,11 @@ impl View {
             for (place, aim, animated) in requests.drain(..) {
                 let id = match place {
                     Place::Named(id) => id,
+                    Place::Ordered(order) => {
+                        let scroll = layout.landmark(order).and_then(|e| layout.scroll_at(e, &aim, animated));
+                        short |= scroll.is_some_and(|s| layout.short_of_rows(s));
+                        continue;
+                    }
                     Place::Scroll(id) => {
                         let scroll = layout.scroll_item(id).and_then(|e| layout.scroll_at(e, &aim, animated));
                         short |= scroll.is_some_and(|s| layout.short_of_rows(s));

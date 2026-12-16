@@ -1238,6 +1238,7 @@ fn a_reloaded_page_is_one_opened_with_its_values() {
     let documents = documents();
     let mut random = Random(0x1F3D_5B79_97B5_D3F1);
     let mut kept = 0;
+    let mut scrolled = 0;
     for _ in 0..rounds {
         for (at, (path, document)) in documents.iter().enumerate() {
             let open = |document: &Document| {
@@ -1303,9 +1304,13 @@ fn a_reloaded_page_is_one_opened_with_its_values() {
                 let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
                 assert!(drawing.entries().iter().all(|e| e.id > last), "an item of the old page came back");
                 let history = settled_by_history(view.items(), view.document());
-                if let Err(failure) =
+                let was_scrolled = drawing.entries().iter().any(|e| layout.target(e.item).is_some_and(|t| t > 0.5));
+                scrolled += usize::from(was_scrolled);
+                if let Err(failure) = if was_scrolled || view.focused().is_some() {
+                    Ok(())
+                } else {
                     same_drawing(drawing, made).and_then(|_| same_frames(drawing, layout, made, made_layout, &history))
-                {
+                } {
                     panic!("{}\nafter {}\n{failure}", path.display(), log.join("\n"));
                 }
                 finish_reading(&mut view);
@@ -1313,5 +1318,167 @@ fn a_reloaded_page_is_one_opened_with_its_values() {
             }
         }
     }
+    assert!(scrolled > 2, "only {scrolled} pages scrolled");
     assert!(kept > 80, "only {kept} values kept");
+}
+
+fn compiled(source: &str) -> Document {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    compile(source, &options).unwrap().document
+}
+
+fn visible(view: &View, height: f64) -> Vec<(i64, f64)> {
+    let Some((scroll, _)) = the_scroll(view) else { return Vec::new() };
+    let rows = on_screen(view, scroll);
+    rows.into_iter().filter(|&(_, y, h)| y + h > 0.0 && y < height).map(|(id, y, _)| (id, y)).collect()
+}
+
+fn same_rows(a: &[(i64, f64)], b: &[(i64, f64)]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() < 0.01)
+}
+
+#[test]
+fn a_reloaded_list_shows_the_same_rows() {
+    let mut random = Random(0x6A09_E667_F3BC_C909);
+    let rounds: usize =
+        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(4, |n: usize| (n / 500).max(4));
+    for round in 0..rounds {
+        for (page, source) in LONG_PAGES.iter().enumerate() {
+            let source = if round % 4 < 2 { source.to_string() } else { source.replace(".id(\"list\")", "") };
+            let document = compiled(&source);
+            let logic = Arc::new(Logic::prepare(&document));
+            let data: Shared = Rc::default();
+            data.borrow_mut().insert(1, (0..1000).collect());
+            let host = || Box::new(LongHost { data: Rc::clone(&data) });
+            let mut view = View::drawn(logic.clone(), document.clone(), host(), theme(false));
+            view.resize(400.0, 700.0, 1.0);
+            let rows = if round % 2 == 0 { long_value(1, 1000, 0) } else { state_rows(&data.borrow()[&1]) };
+            let slot = view.slot("chats").unwrap();
+            view.set(slot, rows);
+            view.update(1.0);
+            finish_reading(&mut view);
+            for step in 0..6 {
+                let (item, id) = the_scroll(&view).unwrap();
+                let max = view.layout().unwrap().extent(item).unwrap().max;
+                let to = if step == 5 { max } else { random.below(max as usize) as f64 };
+                view.scrolled(id, to, to);
+                let now = 2.0 + f64::from(step);
+                view.update(now);
+                while let Some(event) = view.next_event() {
+                    if let Event::Scroll { id, to, .. } = event {
+                        view.scrolled(id, to, to);
+                    }
+                }
+                view.update(now);
+                finish_reading(&mut view);
+                let before = visible(&view, 700.0);
+                assert!(!before.is_empty());
+                view.reload(logic.clone(), document.clone(), host());
+                view.update(now + 0.5);
+                let after = visible(&view, 700.0);
+                assert!(same_rows(&before, &after), "page {page}, {source}\n{before:?}\n{after:?}");
+                let (item, id) = the_scroll(&view).unwrap();
+                let at = view.layout().unwrap().position(item).unwrap();
+                let mut told = None;
+                while let Some(event) = view.next_event() {
+                    if let Event::Scroll { id: of, to, motion } = event {
+                        assert_eq!((of, motion), (id, loom_page::layout::Motion::Jump));
+                        told = Some(to);
+                    }
+                }
+                assert!(at < 0.5 || told == Some(at), "the app is told {told:?} and the page is at {at}");
+            }
+        }
+    }
+}
+
+const KEPT_PAGE: &str = r#"import ui
+title "Kept"
+state chats = []
+state word = ""
+state opened = []
+on jump() { ui.focus("word") }
+VStack {
+    HStack { Text("new") }.hidden(true)
+    ScrollView(.horizontal) { HStack { for i in range(40) { Text("tab \(i)").frame(width: 50, height: 20) } } }.frame(height: 20)
+    TextField("Search", text: $word).id("word")
+    ScrollView {
+        List {
+            for c in chats key c.id { Text("row \(c.id)").frame(height: 30).id("row \(c.id)").onTap { opened.append(c.id) } }
+        }
+    }.frame(height: 500)
+}
+"#;
+
+#[test]
+fn a_reloaded_page_keeps_its_focus_and_strips() {
+    let data: Shared = Rc::default();
+    data.borrow_mut().insert(1, (0..1000).collect());
+    let host = || Box::new(LongHost { data: Rc::clone(&data) });
+    let document = compiled(KEPT_PAGE);
+    let edited = compiled(&KEPT_PAGE.replace(".hidden(true)", "").replace("height: 30", "height: 36"));
+    let logic = [&document, &edited].map(|d| Arc::new(Logic::prepare(d)));
+    let mut view = View::drawn(logic[0].clone(), document, host(), theme(false));
+    view.resize(400.0, 700.0, 1.0);
+    view.set(view.slot("chats").unwrap(), long_value(1, 1000, 0));
+    view.update(1.0);
+    let scrolls = |view: &View| -> Vec<(u32, u64)> {
+        let layout = view.layout().unwrap();
+        let entries = view.drawing().unwrap().entries();
+        entries.iter().filter(|e| layout.extent(e.item).is_some()).map(|e| (e.item, e.id)).collect()
+    };
+    let found = scrolls(&view);
+    view.scrolled(found[0].1, 333.0, 333.0);
+    view.scrolled(found[1].1, 15_010.0, 15_010.0);
+    view.update(2.0);
+    let name = |view: &View| view.focused().map(|s| view.drawing().unwrap().look_of(s.item).unwrap().name.to_string());
+    let row = |view: &View, name: &str| {
+        let drawing = view.drawing().unwrap();
+        drawing.entries().iter().find(|e| &*drawing.look(e).name == name).map_or(0, |e| e.id)
+    };
+    let id = row(&view, "row 505");
+    assert_eq!(view.focus(loom_page::view::To::Item(id, loom_page::view::WHOLE)), id);
+    view.update(2.5);
+    finish_reading(&mut view);
+
+    view.reload(logic[1].clone(), edited.clone(), host());
+    view.update(3.0);
+    assert_eq!(name(&view).as_deref(), Some("row 505"));
+    let found = scrolls(&view);
+    let layout = view.layout().unwrap();
+    assert_eq!(layout.position(found[0].0), Some(333.0));
+    let rows = on_screen(&view, found[1].0);
+    let top = rows.iter().find(|r| r.1 + r.2 > 0.0).unwrap();
+    assert_eq!((top.0, top.1), (500, -10.0), "the row at the top stays there, whatever the rows above it became");
+    let mut told = Vec::new();
+    while let Some(event) = view.next_event() {
+        told.push(event);
+    }
+    assert_eq!(told.len(), 2, "two scrolls, and the keyboard stays with the page: {told:?}");
+    assert!(view.drawing().unwrap().look_of(view.focused().unwrap().item).is_some_and(|l| l.flags != 0));
+
+    view.send("jump", &[]);
+    view.update(4.0);
+    finish_reading(&mut view);
+    assert_eq!(name(&view).as_deref(), Some("word"));
+    view.set(view.slot("word").unwrap(), Value::string("typed"));
+    view.reload(logic[0].clone(), compiled(KEPT_PAGE), host());
+    view.update(5.0);
+    assert_eq!(name(&view).as_deref(), Some("word"));
+    let field = row(&view, "word");
+    let mut keyboard = None;
+    while let Some(event) = view.next_event() {
+        if let Event::Focus { id, args } = event {
+            keyboard = Some((id, args.len()));
+        }
+    }
+    assert_eq!(keyboard, Some((field, 0)), "the keyboard goes to the new field");
+    assert_eq!(view.slots()[view.slot("word").unwrap()], Value::string("typed"));
+
+    let without = compiled(&KEPT_PAGE.replace(".id(\"word\")", ""));
+    view.reload(Arc::new(Logic::prepare(&without)), without, host());
+    view.update(6.0);
+    assert!(view.focused().is_none());
 }

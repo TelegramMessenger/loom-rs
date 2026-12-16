@@ -776,9 +776,11 @@ LoomStatus loom_view_locale(LoomView* view);
 LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);
 // Another version of the view's page, for an app that shows a page as it is edited. A state that isn't at its first value
 // keeps the value if the new page has a state of that name with the same kind of value; every other state starts at the
-// new page's first value, so the app sets its own again. The theme and the size stay. The calls the page waits for are
-// cancelled, its subscriptions end and its timers stop. The next update says that every item was removed and the new
-// page's were added, and `item` and the other ids go on counting. A page that doesn't load leaves the view as it was.
+// new page's first value, so the app sets its own again. The theme and the size stay, and so does where each list is
+// scrolled, by its `id` or its order on the page. The focus goes to the item with the same `id`, or nowhere. The calls
+// the page waits for are cancelled, its subscriptions end and its timers stop. The next update says that every item was
+// removed and the new page's were added, and `item` and the other ids go on counting. A page that doesn't load leaves
+// the view as it was.
 LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 
 // Runs the page up to `now` and lays it out. `now` is in seconds on any clock that only goes forward, such as the

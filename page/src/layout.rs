@@ -67,6 +67,7 @@ pub enum Aim {
     Offset(f64),
     Page(f64),
     Row(u64, Rc<str>),
+    Inside(usize, u64, f64),
     Near,
 }
 
@@ -114,7 +115,7 @@ struct Scrolling {
     revealed: Option<(Rc<str>, f64)>,
     shift: f64,
     anchors: Anchors,
-    aimed: Option<(usize, u64, Rc<str>, Motion)>,
+    aimed: Option<(usize, u64, Rc<str>, f64, Motion)>,
 }
 
 impl Scrolling {
@@ -3446,7 +3447,7 @@ impl Layout {
             self.stop_settling();
         }
         for k in 0..self.scrolls.len() {
-            let Some((r, row, edge, motion)) = self.scrolls[k].aimed.clone() else { continue };
+            let Some((r, row, edge, inside, motion)) = self.scrolls[k].aimed.clone() else { continue };
             if !self.live_scroll(k) {
                 self.scrolls[k].aimed = None;
                 continue;
@@ -3461,7 +3462,7 @@ impl Layout {
             }
             let laid = !self.remark.contains(&self.regions[r].host);
             let max = if laid { self.scrolls[k].extent.max } else { f64::INFINITY };
-            let to = self.aim_span(k, scroll, start, length, &edge, max).unwrap_or(self.scrolls[k].rest);
+            let to = self.aim_span(k, scroll, start + inside, length, &edge, max).unwrap_or(self.scrolls[k].rest);
             let sending = self.moves.iter().any(|m| m.item == scroll);
             if sending || (to - self.scrolls[k].rest).abs() > 0.5 {
                 self.go(k, to, motion);
@@ -3762,6 +3763,14 @@ impl Layout {
                 (self.scrolls[k].rest + pages * page).clamp(0.0, max)
             }
             Aim::Offset(_) | Aim::Page(_) | Aim::Near => return None,
+            &Aim::Inside(nth, row, inside) => {
+                let r = self.regions_of(e, scroll).nth(nth)?;
+                let (start, length, exact) = self.row_place(scroll, r, row)?;
+                if !exact {
+                    self.scrolls[k].aimed = Some((r, row, "top".into(), inside, motion));
+                }
+                self.aim_span(k, scroll, start + inside, length, "top", max)?
+            }
             Aim::Edge(a) if scroll == e => {
                 self.settling = Some((e, n.id, aim.clone(), animated));
                 if matches!(&**a, "bottom" | "trailing" | "end") { max } else { 0.0 }
@@ -3773,20 +3782,80 @@ impl Layout {
                 self.aim_span(k, scroll, start, length, a, max)?
             }
             Aim::Row(row, a) => {
-                let r = (0..self.regions.len()).find(|&r| {
-                    let g = &self.regions[r];
-                    let outer = g.parent.0 == NONE;
-                    !g.free && (g.item == e || (outer && (g.host == e || (scroll == e && self.owner(g.host) == e))))
-                })?;
+                let r = self.regions_of(e, scroll).next()?;
                 let (start, length, exact) = self.row_place(scroll, r, *row)?;
                 if !exact {
-                    self.scrolls[k].aimed = Some((r, *row, a.clone(), motion));
+                    self.scrolls[k].aimed = Some((r, *row, a.clone(), 0.0, motion));
                 }
                 self.aim_span(k, scroll, start, length, a, max).unwrap_or(self.scrolls[k].rest)
             }
         };
         self.go(k, to, motion);
         Some(scroll)
+    }
+
+    fn regions_of(&self, e: u32, scroll: u32) -> impl Iterator<Item = usize> + '_ {
+        (0..self.regions.len()).filter(move |&r| {
+            let g = &self.regions[r];
+            let outer = g.parent.0 == NONE;
+            !g.free && (g.item == e || (outer && (g.host == e || (scroll == e && self.owner(g.host) == e))))
+        })
+    }
+
+    fn landmarks(&self) -> Vec<u32> {
+        let mut found = Vec::new();
+        let mut walk = Vec::new();
+        if self.root != NONE {
+            walk.push(self.root);
+        }
+        while let Some(e) = walk.pop() {
+            let is_host = self.regions.iter().any(|g| !g.free && g.host == e && g.parent.0 == NONE);
+            if self.kind(e).is_scroll() || is_host {
+                found.push(e);
+            }
+            let kids = (0..self.count(e)).rev().map(|i| self.kid(e, i));
+            walk.extend(kids.filter(|&c| self.nodes[c as usize].lazy == NONE && !self.nodes[c as usize].lost));
+        }
+        found
+    }
+
+    pub fn landmark(&self, order: usize) -> Option<u32> {
+        self.landmarks().get(order).copied()
+    }
+
+    pub fn resting(&self) -> Vec<(u32, usize, Aim)> {
+        let landmarks = self.landmarks();
+        let order = |e: u32| landmarks.iter().position(|&l| l == e);
+        let mut out = Vec::new();
+        for &e in &landmarks {
+            let n = &self.nodes[e as usize];
+            let shape = &self.shapes[n.shape as usize];
+            let Some(s) = self.scrolls.get(n.scroll as usize).filter(|s| s.id == n.id && !s.free) else { continue };
+            if shape.pager || (shape.bottom && s.held) || !self.in_tree(e) {
+                continue;
+            }
+            let at = s.at.clamp(0.0, s.extent.max.max(0.0));
+            let top = at + if n.kind == NodeKind::Hscroll { 0.0 } else { shape.inset_top };
+            let hosts = landmarks.iter().copied().filter(|&h| h != e && self.owner(h) == e);
+            let mut rows = hosts.filter_map(|host| {
+                self.regions_of(host, e).enumerate().filter_map(|(nth, r)| self.row_under(e, host, nth, r, top)).last()
+            });
+            let (place, aim) = rows.next_back().unwrap_or((e, Aim::Offset(at)));
+            out.extend(order(place).map(|order| (place, order, aim)));
+        }
+        out
+    }
+
+    fn row_under(&self, scroll: u32, host: u32, nth: usize, r: usize, top: f64) -> Option<(u32, Aim)> {
+        let region = &self.regions[r];
+        let (first, ..) = self.row_place(scroll, r, 0)?;
+        if top <= first {
+            return None;
+        }
+        let row = region.heights.row_at(top - first, self.row_gap(host)) * region.columns.max(1);
+        let row = row.min(region.list.len - 1);
+        let (start, ..) = self.row_place(scroll, r, row)?;
+        Some((host, Aim::Inside(nth, row, top - start)))
     }
 
     fn show(&mut self, e: u32, animated: bool) -> Option<u32> {

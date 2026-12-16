@@ -34,6 +34,7 @@ pub enum To {
 
 pub(super) enum Wanted {
     Item(Rc<str>, Vec<Value>),
+    Kept(Rc<str>, u32, bool),
     Back,
 }
 
@@ -603,6 +604,18 @@ impl View {
         entries.iter().find(|e| scrolls(e)).map(|e| e.id)
     }
 
+    fn named(&self, name: &str) -> Option<u32> {
+        let drawing = &self.drawing.as_ref()?.0;
+        let is_it = |e: &Entry| !name.is_empty() && *drawing.look(e).name == *name && !drawing.leaving(e);
+        drawing.entries().iter().position(is_it).map(|e| e as u32)
+    }
+
+    pub(super) fn keep_focus(&self) -> Option<Wanted> {
+        let at = self.focus.at?;
+        let look = self.drawing.as_ref()?.0.look_of(at.item)?;
+        Some(Wanted::Kept(look.name.clone(), at.part, self.focus.in_app))
+    }
+
     pub(super) fn settle_focus(&mut self) {
         if self.focus.is_idle() && self.lists.is_empty() {
             return;
@@ -633,12 +646,16 @@ impl View {
             }
         }
         match self.focus.wanted.take() {
+            Some(Wanted::Kept(name, part, had_keyboard)) => {
+                let named = self.named(&name);
+                let spot = named.and_then(|e| self.stop_in(e, part).or_else(|| self.stop_in(e, WHOLE)));
+                self.set_focus(spot);
+                if had_keyboard || self.focus.in_app {
+                    self.send_keyboard(spot.map_or(0, |s| s.id), Vec::new());
+                }
+            }
             Some(Wanted::Item(name, args)) => {
-                let named = self
-                    .drawing
-                    .as_ref()
-                    .and_then(|d| d.0.entries().iter().position(|e| d.0.look(e).name == name && !d.0.leaving(e)));
-                if let Some(spot) = named.and_then(|e| self.stop_in(e as u32, WHOLE)) {
+                if let Some(spot) = self.named(&name).and_then(|e| self.stop_in(e, WHOLE)) {
                     self.lists.stop_waiting();
                     self.set_focus(Some(spot));
                     self.show(spot, true);
