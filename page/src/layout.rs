@@ -3355,17 +3355,18 @@ impl Layout {
         let across = self.nodes[scroll as usize].kind == NodeKind::Hscroll;
         let pick = |p: (f64, f64)| if across { p.0 } else { p.1 };
         let mut span: Option<(f64, f64)> = None;
+        let laid = !self.remark.contains(&host);
         for i in 0..self.count(host) {
             let c = self.kid(host, i);
             let n = &self.nodes[c as usize];
-            if n.placed && self.row_holds((r as u32, row), (n.lazy, n.row)) {
+            if laid && n.placed && self.row_holds((r as u32, row), (n.lazy, n.row)) {
                 let a = pick(self.within(c, scroll));
                 let b = a + if across { n.frame.width } else { n.frame.height };
                 span = Some(span.map_or((a, b), |s| (s.0.min(a), s.1.max(b))));
             }
         }
         if let Some((a, b)) = span {
-            return Some((a, b - a, !self.remark.contains(&host)));
+            return Some((a, b - a, !self.windows.iter().any(|w| w.item == region.item)));
         }
         let line = row / region.columns.max(1);
         let padding = self.shape(host).padding;
@@ -3375,7 +3376,7 @@ impl Layout {
         Some((top + heights.offset(line, self.row_gap(host)), length, false))
     }
 
-    fn aim_span(&self, k: usize, scroll: u32, start: f64, length: f64, edge: &str) -> Option<f64> {
+    fn aim_span(&self, k: usize, scroll: u32, start: f64, length: f64, edge: &str, max: f64) -> Option<f64> {
         let n = &self.nodes[scroll as usize];
         let s = &self.scrolls[k];
         let (viewport, lo, hi) = if n.kind == NodeKind::Hscroll {
@@ -3393,7 +3394,7 @@ impl Layout {
             _ if start + length > current + lo + visible => (start - lo).min(start + length - visible - lo),
             _ => return None,
         };
-        Some(to.clamp(0.0, s.extent.max))
+        Some(to.clamp(0.0, max))
     }
 
     fn reaim(&mut self) {
@@ -3417,8 +3418,11 @@ impl Layout {
             if exact {
                 self.scrolls[k].aimed = None;
             }
-            let to = self.aim_span(k, scroll, start, length, &edge).unwrap_or(self.scrolls[k].rest);
-            if (to - self.scrolls[k].rest).abs() > 0.5 {
+            let laid = !self.remark.contains(&self.regions[r].host);
+            let max = if laid { self.scrolls[k].extent.max } else { f64::INFINITY };
+            let to = self.aim_span(k, scroll, start, length, &edge, max).unwrap_or(self.scrolls[k].rest);
+            let sending = self.moves.iter().any(|m| m.item == scroll);
+            if sending || (to - self.scrolls[k].rest).abs() > 0.5 {
                 self.go(k, to, motion);
             }
         }
@@ -3725,7 +3729,7 @@ impl Layout {
                 let (x, y) = self.within(e, scroll);
                 let f = self.nodes[e as usize].frame;
                 let (start, length) = if across { (x, f.width) } else { (y, f.height) };
-                self.aim_span(k, scroll, start, length, a)?
+                self.aim_span(k, scroll, start, length, a, max)?
             }
             Aim::Row(row, a) => {
                 let r = (0..self.regions.len()).find(|&r| {
@@ -3737,7 +3741,7 @@ impl Layout {
                 if !exact {
                     self.scrolls[k].aimed = Some((r, *row, a.clone(), motion));
                 }
-                self.aim_span(k, scroll, start, length, a).unwrap_or(self.scrolls[k].rest)
+                self.aim_span(k, scroll, start, length, a, max).unwrap_or(self.scrolls[k].rest)
             }
         };
         self.go(k, to, motion);

@@ -2579,3 +2579,43 @@ fn a_list_replaced_whole_while_scrolled_builds_the_rows_on_screen() {
     assert_eq!(text_id(&view, "row 200"), None);
     assert_eq!(on_screen(&mut view), 12);
 }
+
+#[test]
+fn scrolling_to_a_row_past_taller_ones_lands_on_it() {
+    let source = r#"import scroll
+title "Rows"
+on jump(n, edge) { scroll.to("rows", n, edge) }
+ScrollView {
+    List(spacing: 0) {
+        for n in range(1000) key n { Text("row \(n)").frame(height: 40 + n % 7 * 13 + (n > 500 ? 60 : 0)) }
+    }.id("rows")
+}
+"#;
+    for (row, edge) in [(700, "top"), (20, "top"), (970, "top"), (998, "top"), (990, "bottom"), (510, "center")] {
+        let (mut view, _, _) = long_view_with(source);
+        view.update(START);
+        while view.next_event().is_some() {}
+        view.send("jump", &[Value::Int(row), Value::string(edge)]);
+        view.update(START + 1.0);
+        let mut to = None;
+        while let Some(e) = view.next_event() {
+            if let Event::Scroll { to: target, .. } = e {
+                to = Some(target);
+            }
+        }
+        let to = to.unwrap();
+        let item = text_item(&view, &format!("row {row}")).unwrap_or_else(|| panic!("row {row} isn't built"));
+        let frame = view.layout().unwrap().exact_frame(item);
+        let extent = scroll_extent(&view);
+        let want = match edge {
+            "top" => frame.y.min(extent.max),
+            "center" => frame.y - (600.0 - frame.height) / 2.0,
+            _ => frame.y + frame.height - 600.0,
+        };
+        assert!((to - want).abs() < 0.01, "to {to}, and row {row} is at {frame:?}");
+        assert!(
+            extent.ready_from <= to - 600.0 && extent.ready_to >= (to + 1200.0).min(extent.max + 600.0),
+            "{extent:?} for {to}"
+        );
+    }
+}
