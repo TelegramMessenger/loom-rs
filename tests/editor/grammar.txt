@@ -1,0 +1,93 @@
+title "Settings" //comment
+    title = storage.type.title
+    Settings = string.quoted.double
+    //comment = comment.line.double-slash
+Text(title: title).font(.title)
+    title = variable.other.enummember
+    Text = entity.name.type
+    font = entity.name.function
+state scopes: [Scope] = []
+    state = storage.type
+    scopes = variable.other
+    Scope = entity.name.type
+state count: int? = 3
+    int = support.type.primitive
+    3 = constant.numeric
+state state = 1
+    state = variable.other
+type Scope { name: string, icon: Icon }
+    Scope = entity.name.type
+    icon = variable.other.property
+    string = support.type.primitive
+    Icon = entity.name.type
+enum Kind { none, some(int) }
+    Kind = entity.name.type
+    none = variable.other.enummember
+component Row(title, kind: Kind = .none, size = f(1, 2), last) { content }
+    Row = entity.name.type.component
+    last = variable.parameter
+    none = variable.other.enummember
+    content = variable.language.content
+func twice<T>(x: T, n: number) -> [T] { return x }
+    twice = entity.name.function
+    n = variable.parameter
+    return = keyword.control
+    number = support.type.primitive
+on refresh(count) { items = [] }
+    on = storage.type.handler
+    refresh = entity.name.function
+VStack(spacing: 8) { if a == b { Text("x") } else { Spacer() } }
+    VStack = entity.name.type
+    spacing = variable.parameter.label
+    if = keyword.control
+    else = keyword.control
+    == = keyword.operator
+for item, i in items key item.id { Text(item.name) }
+    for = keyword.control
+    i = variable.other
+    in = keyword.control
+    key = keyword.control
+    name = variable.other.property
+Text(key: key, id: id).padding(top: 11)
+    key = none
+    id = none
+    top = variable.parameter.label
+Text("a \(f("b)") + 1) c").bold()
+    + = keyword.operator
+    c = string.quoted.double
+    bold = entity.name.function
+Text("a\n")
+    \n = constant.character.escape
+Rect().frame(width: 12px, height: 50%)
+    px = keyword.other.unit
+    % = keyword.other.unit
+x = 50 % 2
+    % = keyword.operator
+CheckBox(isOn: $sounds).onTap { emit("sounds", !sounds) }
+    $ = keyword.operator.binding
+    sounds = none
+    emit = keyword.control
+    onTap = entity.name.function
+x = all ? .one : .two
+    all = none
+    one = variable.other.enummember
+    two = variable.other.enummember
+after(0.5) { animate { open = true } }
+    after = keyword.control
+    animate = keyword.control
+    true = constant.language
+let x = after ? 1 : 2
+    after = none
+x = """⏎a "b" \(c)⏎""" + 1
+    + = keyword.operator
+/* a⏎ b */ x = nil
+    nil = constant.language
+Text("x")⏎    .padding(8)⏎    .color(on ? .text : .accent)
+    padding = entity.name.function
+    on = none
+    accent = variable.other.enummember
+import chat⏎import rows from "./rows.loom"
+    chat = entity.name.namespace
+    from = keyword.control.import
+x = chat.load(1)
+    load = entity.name.function
