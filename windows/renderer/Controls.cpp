@@ -46,6 +46,16 @@ namespace loom
         constexpr double MarkWide = 16;
         constexpr double MarkHigh = 3;
         constexpr double MarkUp = 1;
+        constexpr double Boxed = 20;
+        constexpr double BoxCorner = 4;
+        constexpr float TickLine = 1.1667f;
+        constexpr double Chosen = 12;
+        constexpr float ChosenHovered = 14.0f / 12;
+        constexpr float ChosenPressed = 10.0f / 12;
+        constexpr double Choosing = 10;
+        constexpr float ChoosingStarts = 0.4f;
+        constexpr double Ticks = 0.3167;
+        constexpr double Unticks = 0.0667;
         constexpr double Faster = 0.083;
         constexpr double Fast = 0.167;
         constexpr double Normal = 0.25;
@@ -91,6 +101,8 @@ namespace loom
         look.track = { 0x72000000, 0x51000000 };
         look.text = { 0xe4000000, 0x5c000000 };
         look.edge = { 0x29000000, 0x0f000000 };
+        look.dot_edge = { 0x66000000, 0x14ffffff };
+        look.mark_pressed = 0xb3ffffff;
         look.thumb = 0xffffffff;
         look.line = 0x72000000;
         look.frame = 0x06000000;
@@ -113,6 +125,8 @@ namespace loom
         look.track = { 0x8bffffff, 0x3fffffff };
         look.text = { 0xffffffff, 0x5dffffff };
         look.edge = { 0x18ffffff, 0x12ffffff };
+        look.dot_edge = { 0x23000000, 0x14ffffff };
+        look.mark_pressed = 0x80000000;
         look.thumb = 0xff454545;
         look.line = 0x8bffffff;
         look.frame = 0x19000000;
@@ -139,6 +153,9 @@ namespace loom
         {
         case LOOM_CONTROL_SWITCH:
             return { SwitchWide, SwitchHigh };
+        case LOOM_CONTROL_CHECK_BOX:
+        case LOOM_CONTROL_RADIO_BUTTON:
+            return { Boxed, Boxed };
         case LOOM_CONTROL_SLIDER:
             return { wide, SliderHigh };
         case LOOM_CONTROL_PROGRESS:
@@ -159,7 +176,8 @@ namespace loom
         }
     }
 
-    ControlKit::ControlKit(Compositor const& made, Titles titles) : compositor(made), m_draw(std::move(titles))
+    ControlKit::ControlKit(Compositor const& made, ID2D1Factory1* factory, Paths const& paths, Titles titles)
+        : compositor(made), m_draw(std::move(titles))
     {
         auto rounded = [&](double at, double width, double height, double radius) {
             auto geometry = compositor.CreateRoundedRectangleGeometry();
@@ -172,23 +190,42 @@ namespace loom
         body = rounded(0, SwitchWide, SwitchHigh, SwitchHigh / 2);
         thumb = rounded((ThumbRoom - ThumbOuter + 1) / 2, ThumbOuter - 1, ThumbOuter - 1, 9.5);
         mark = rounded(0, MarkWide, MarkHigh, MarkHigh / 2);
-        dot = compositor.CreateEllipseGeometry();
-        dot.Center({ float(ThumbRoom / 2), float(ThumbRoom / 2) });
-        dot.Radius({ float(Dot / 2), float(Dot / 2) });
+        auto ellipse = [&](double room, double radius) {
+            auto geometry = compositor.CreateEllipseGeometry();
+            geometry.Center({ float(room / 2), float(room / 2) });
+            geometry.Radius({ float(radius), float(radius) });
+            return geometry;
+        };
+        dot = ellipse(ThumbRoom, Dot / 2);
+        box = rounded(0.5, Boxed - 1, Boxed - 1, BoxCorner);
+        circle = ellipse(Boxed, Boxed / 2 - 0.5);
+        chosen = ellipse(Boxed, Chosen / 2 - 0.5);
+        choosing = ellipse(Boxed, Choosing / 2);
+        winrt::com_ptr<ID2D1PathGeometry> path;
+        winrt::com_ptr<ID2D1GeometrySink> sink;
+        winrt::check_hresult(factory->CreatePathGeometry(path.put()));
+        winrt::check_hresult(path->Open(sink.put()));
+        sink->BeginFigure({ 5.575f, 10.588f }, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddLine({ 8.542f, 13.555f });
+        sink->AddLine({ 14.473f, 7.568f });
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        winrt::check_hresult(sink->Close());
+        tick = paths(path);
         linear = compositor.CreateLinearEasingFunction();
         settles = compositor.CreateCubicBezierEasingFunction({ 0, 0 }, { 0, 1 });
         slides = compositor.CreateCubicBezierEasingFunction({ 0.1f, 0.9f }, { 0.2f, 1 });
+        draws = compositor.CreateCubicBezierEasingFunction({ 0.55f, 0 }, { 0, 1 });
     }
 
-    CompositionLinearGradientBrush ControlKit::Edge(double top, double bottom)
+    CompositionLinearGradientBrush ControlKit::Edge(double top, double bottom, std::array<LoomColor, 2> const& colors, bool below)
     {
         auto brush = compositor.CreateLinearGradientBrush();
         brush.MappingMode(CompositionMappingMode::Absolute);
-        double from = look.edge_below ? bottom : top;
+        double from = below ? bottom : top;
         brush.StartPoint({ 0, float(from) });
-        brush.EndPoint({ 0, float(from + (look.edge_below ? -3 : 3)) });
-        brush.ColorStops().Append(compositor.CreateColorGradientStop(0.33f, ToColor(look.edge[0])));
-        brush.ColorStops().Append(compositor.CreateColorGradientStop(1, ToColor(look.edge[1])));
+        brush.EndPoint({ 0, float(from + (below ? -3 : 3)) });
+        brush.ColorStops().Append(compositor.CreateColorGradientStop(0.33f, ToColor(colors[0])));
+        brush.ColorStops().Append(compositor.CreateColorGradientStop(1, ToColor(colors[1])));
         return brush;
     }
 
@@ -196,8 +233,10 @@ namespace loom
     {
         look = next;
         m_brushes.clear();
-        thumb_edge = Edge((ThumbRoom - ThumbOuter) / 2, (ThumbRoom + ThumbOuter) / 2);
-        tile_edge = Edge(0, SegmentHigh);
+        thumb_edge = Edge((ThumbRoom - ThumbOuter) / 2, (ThumbRoom + ThumbOuter) / 2, look.edge, look.edge_below);
+        tile_edge = Edge(0, SegmentHigh, look.edge, look.edge_below);
+        double dot_top = (Boxed - Chosen) / 2;
+        dot_edge = { Edge(dot_top, Boxed - dot_top, look.dot_edge, true), Edge(dot_top, Boxed - dot_top, look.edge, look.edge_below) };
     }
 
     CompositionColorBrush ControlKit::Brush(LoomColor color)
@@ -270,7 +309,7 @@ namespace loom
     {
         double low = m_min;
         double high = m_max;
-        if (m_kind == LOOM_CONTROL_SWITCH)
+        if (Flips())
         {
             low = 0;
             high = 1;
@@ -330,7 +369,9 @@ namespace loom
 
     int ControlPicture::State() const
     {
-        return m_disabled ? Disabled : m_pressed >= 0 ? Pressed : m_hovered ? Hovered : Rests;
+        bool pressed = m_pressed >= 0 || (m_row & LOOM_IS_PRESSED);
+        bool hovered = m_hovered || (m_row & LOOM_IS_HOVERED);
+        return m_disabled || (m_row & LOOM_IS_DISABLED) ? Disabled : pressed ? Pressed : hovered ? Hovered : Rests;
     }
 
     double ControlPicture::Snapped(double value) const
@@ -371,7 +412,9 @@ namespace loom
         m_moves = nullptr;
         m_first = nullptr;
         m_second = nullptr;
+        m_tick = nullptr;
         m_gripped = -1;
+        m_ticked = -1;
         m_slides = false;
         auto const& compositor = m_kit.compositor;
         switch (m_kind)
@@ -394,6 +437,28 @@ namespace loom
                 { knob_off.visual, L"Opacity", -1, 1, true },
                 { knob_on.visual, L"Opacity", 1, 0, true },
             };
+            break;
+        }
+        case LOOM_CONTROL_CHECK_BOX:
+        {
+            Add(Boxed, Boxed, { m_kit.box }, m_root).shapes[0].StrokeThickness(1);
+            m_tick = compositor.CreatePathGeometry(m_kit.tick);
+            auto shape = Add(Boxed, Boxed, { m_tick }, m_root).shapes[0];
+            shape.StrokeThickness(TickLine);
+            shape.StrokeStartCap(CompositionStrokeCap::Round);
+            shape.StrokeEndCap(CompositionStrokeCap::Round);
+            shape.StrokeLineJoin(CompositionStrokeLineJoin::Round);
+            break;
+        }
+        case LOOM_CONTROL_RADIO_BUTTON:
+        {
+            Add(Boxed, Boxed, { m_kit.circle }, m_root).shapes[0].StrokeThickness(1);
+            for (auto const& geometry : { m_kit.chosen, m_kit.choosing })
+            {
+                auto shape = Add(Boxed, Boxed, { geometry }, m_root).shapes[0];
+                shape.CenterPoint({ float(Boxed / 2), float(Boxed / 2) });
+            }
+            m_shown[1].shapes[0].StrokeThickness(1);
             break;
         }
         case LOOM_CONTROL_SLIDER:
@@ -471,6 +536,13 @@ namespace loom
             m_glides[0].from = at.x;
             break;
         }
+        case LOOM_CONTROL_CHECK_BOX:
+        case LOOM_CONTROL_RADIO_BUTTON:
+            for (auto const& shown : m_shown)
+            {
+                shown.visual.Offset({ float(Snapped((w - Boxed) / 2)), float(Snapped((h - Boxed) / 2)), 0 });
+            }
+            break;
         case LOOM_CONTROL_SLIDER:
         {
             double travel = std::max(0.0, w - Thumb);
@@ -584,6 +656,28 @@ namespace loom
             fill(2, 0, m_kit.Brush(look.knob_off[m_disabled]));
             fill(3, 0, m_kit.Brush(look.knob_on[m_disabled]));
             break;
+        case LOOM_CONTROL_CHECK_BOX:
+        case LOOM_CONTROL_RADIO_BUTTON:
+        {
+            bool on = m_part >= 0.5;
+            bool faint = state == Pressed || state == Disabled;
+            fill(0, 0, on ? accent : m_kit.Brush(look.hollow[size_t(state)]));
+            line(0, 0, on ? accent : m_kit.Brush(look.hollow_line[faint]));
+            if (m_kind == LOOM_CONTROL_CHECK_BOX)
+            {
+                line(1, 0, m_kit.Brush(state == Pressed ? look.mark_pressed : look.knob_on[state == Disabled]));
+            }
+            else
+            {
+                auto mark = m_kit.Brush(look.knob_on[0]);
+                fill(1, 0, mark);
+                line(1, 0, m_kit.dot_edge[state == Disabled]);
+                fill(2, 0, mark);
+                m_shown[1].visual.Opacity(on ? 1.0f : 0.0f);
+                m_shown[2].visual.Opacity(!on && state == Pressed ? 1.0f : 0.0f);
+            }
+            break;
+        }
         case LOOM_CONTROL_SLIDER:
             fill(0, 0, m_kit.Brush(look.track[m_disabled]));
             fill(0, 1, accent);
@@ -674,6 +768,73 @@ namespace loom
                 shape.StopAnimation(L"Scale");
                 shape.Scale({ to, to });
             }
+        }
+        else if (m_kind == LOOM_CONTROL_RADIO_BUTTON)
+        {
+            auto put = [&](CompositionSpriteShape const& shape, float to, double seconds) {
+                if (moves && seconds > 0)
+                {
+                    run(shape, L"Scale", { to, to }, seconds);
+                    return;
+                }
+                shape.StopAnimation(L"Scale");
+                shape.Scale({ to, to });
+            };
+            put(m_shown[1].shapes[0], state == Pressed ? ChosenPressed : state == Rests ? 1 : ChosenHovered, state == Disabled ? Fast : Normal);
+            put(m_shown[2].shapes[0], state == Pressed ? 1 : ChoosingStarts, state == Pressed ? Fast : 0);
+        }
+    }
+
+    void ControlPicture::Tick(bool animates)
+    {
+        int on = m_part >= 0.5;
+        if (!Follows() || on == m_ticked)
+        {
+            return;
+        }
+        animates = animates && m_ticked >= 0 && m_kit.look.animates;
+        m_ticked = on;
+        Restyle();
+        if (m_kind != LOOM_CONTROL_CHECK_BOX)
+        {
+            return;
+        }
+        auto const& visual = m_shown[1].visual;
+        visual.StopAnimation(L"Opacity");
+        m_tick.StopAnimation(L"TrimStart");
+        m_tick.StopAnimation(L"TrimEnd");
+        m_tick.TrimStart(0);
+        m_tick.TrimEnd(1);
+        visual.Opacity(float(on));
+        if (!animates)
+        {
+            return;
+        }
+        auto run = [&](CompositionObject const& target, wchar_t const* property, float from, CompositionEasingFunction const& easing) {
+            auto animation = m_kit.compositor.CreateScalarKeyFrameAnimation();
+            animation.InsertKeyFrame(0, from);
+            animation.InsertKeyFrame(1, 1 - from, easing);
+            animation.Duration(Span(on ? Ticks : Unticks));
+            target.StartAnimation(property, animation);
+        };
+        if (on)
+        {
+            run(m_tick, L"TrimEnd", 0, m_kit.draws);
+            return;
+        }
+        run(m_tick, L"TrimStart", 0, m_kit.linear);
+        auto steps = m_kit.compositor.CreateStepEasingFunction();
+        steps.IsFinalStepSingleFrame(true);
+        run(visual, L"Opacity", 1, steps);
+    }
+
+    void ControlPicture::Follow(LoomItemFlags row)
+    {
+        row &= LOOM_IS_HOVERED | LOOM_IS_PRESSED | LOOM_IS_DISABLED;
+        if (row != m_row)
+        {
+            m_row = row;
+            Restyle();
         }
     }
 
@@ -776,6 +937,7 @@ namespace loom
             Put(glide, part);
         }
         m_slides = false;
+        Tick(false);
     }
 
     void ControlPicture::Slide(double part)
@@ -794,6 +956,7 @@ namespace loom
             animation.Duration(Span(glide.fades ? Faster : Slides));
             glide.target.StartAnimation(glide.property, animation);
         }
+        Tick(true);
     }
 
     void ControlPicture::Press(int part)

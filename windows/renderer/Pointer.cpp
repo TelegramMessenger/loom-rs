@@ -261,13 +261,14 @@ namespace loom
                 Turn(*control, along + m_grip.by, pointer.time);
             }
         }
-        else if (control->Kind() == LOOM_CONTROL_SWITCH)
+        else if (control->Flips())
         {
+            bool slides = m_grip.moves && !control->Follows();
             double part = std::clamp(m_grip.part + along - m_grip.along, 0.0, 1.0);
             bool was = m_grip.part >= 0.5;
             if (ends)
             {
-                bool on = m_grip.moves ? part >= 0.5 : inside != was;
+                bool on = slides ? part >= 0.5 : control->Kind() == LOOM_CONTROL_RADIO_BUTTON ? inside || was : inside != was;
                 m_renderer.Expect(m_grip.item, on);
                 if (on != was)
                 {
@@ -276,9 +277,13 @@ namespace loom
                     Tell(value, pointer.time);
                 }
             }
-            else if (m_grip.moves)
+            else if (slides)
             {
                 control->Drag(part);
+            }
+            else if (control->Follows())
+            {
+                control->Press(inside ? 0 : -1);
             }
         }
         else

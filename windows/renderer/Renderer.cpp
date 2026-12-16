@@ -367,6 +367,7 @@ namespace loom
         m_controllers.clear();
         m_scrolls.clear();
         m_stuck.clear();
+        m_followers.clear();
         m_visuals = m_ring ? 1 : 0;
         m_surfaces = 0;
     }
@@ -455,7 +456,8 @@ namespace loom
     {
         if (!m_control_kit)
         {
-            m_control_kit = std::make_unique<ControlKit>(m_compositor, [this](std::string const& title) { return TitleOf(title); });
+            m_control_kit = std::make_unique<ControlKit>(
+                m_compositor, m_factory, [this](auto const& path) { return PathOf(path); }, [this](std::string const& title) { return TitleOf(title); });
             m_control_kit->scale = m_scale;
         }
         m_control_kit->Set(look);
@@ -626,6 +628,7 @@ namespace loom
         m_what.clear();
         m_dirty.clear();
         m_moved.clear();
+        bool follows = false;
         for (size_t k = 0; k < update.change_count; ++k)
         {
             auto const& change = update.changes[k];
@@ -682,7 +685,14 @@ namespace loom
                     node->control = std::make_unique<ControlPicture>(*m_control_kit);
                 }
                 node->control->Take(item);
+                if (node->control->Follows() && std::find(m_followers.begin(), m_followers.end(), item.id) == m_followers.end())
+                {
+                    m_followers.push_back(item.id);
+                    follows = true;
+                }
             }
+            follows |= node->flags != item.flags;
+            node->flags = item.flags;
             if (item.animation_count > 0 || node->moving)
             {
                 node->tracks = TracksOf(item);
@@ -751,6 +761,10 @@ namespace loom
         for (size_t k = 0; k < update.removed_count; ++k)
         {
             Erase(update.removed[k]);
+        }
+        if (follows)
+        {
+            FollowRows();
         }
 
         m_touched.clear();
@@ -1057,6 +1071,20 @@ namespace loom
         }
     }
 
+    void Renderer::FollowRows()
+    {
+        for (auto id : m_followers)
+        {
+            auto const& node = m_nodes.at(id);
+            LoomItemFlags row = 0;
+            for (auto found = m_nodes.find(node.parent); found != m_nodes.end(); found = m_nodes.find(found->second.parent))
+            {
+                row |= found->second.flags;
+            }
+            node.control->Follow(row);
+        }
+    }
+
     void Renderer::Erase(LoomId id)
     {
         auto top = m_nodes.find(id);
@@ -1102,6 +1130,10 @@ namespace loom
             if (found->second.sticky)
             {
                 std::erase(m_stuck, next);
+            }
+            if (found->second.control && found->second.control->Follows())
+            {
+                std::erase(m_followers, next);
             }
             m_nodes.erase(found);
         }

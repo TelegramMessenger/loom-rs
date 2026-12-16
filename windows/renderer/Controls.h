@@ -5,6 +5,7 @@
 #include "loom.h"
 
 #include <array>
+#include <d2d1_1.h>
 #include <functional>
 #include <memory>
 #include <string>
@@ -25,6 +26,8 @@ namespace loom
         std::array<LoomColor, 2> track;
         std::array<LoomColor, 2> text;
         std::array<LoomColor, 2> edge;
+        std::array<LoomColor, 2> dot_edge;
+        LoomColor mark_pressed = 0;
         LoomColor thumb = 0;
         LoomColor line = 0;
         LoomColor frame = 0;
@@ -58,7 +61,9 @@ namespace loom
     class ControlKit
     {
     public:
-        ControlKit(winrt::UIComposition::Compositor const& compositor, Titles titles);
+        using Paths = std::function<winrt::UIComposition::CompositionPath(winrt::com_ptr<ID2D1PathGeometry> const&)>;
+
+        ControlKit(winrt::UIComposition::Compositor const& compositor, ID2D1Factory1* factory, Paths const& paths, Titles titles);
 
         void Set(ControlLook const& look);
         winrt::UIComposition::CompositionColorBrush Brush(LoomColor color);
@@ -73,14 +78,21 @@ namespace loom
         winrt::UIComposition::CompositionRoundedRectangleGeometry thumb{ nullptr };
         winrt::UIComposition::CompositionRoundedRectangleGeometry mark{ nullptr };
         winrt::UIComposition::CompositionEllipseGeometry dot{ nullptr };
+        winrt::UIComposition::CompositionRoundedRectangleGeometry box{ nullptr };
+        winrt::UIComposition::CompositionEllipseGeometry circle{ nullptr };
+        winrt::UIComposition::CompositionEllipseGeometry chosen{ nullptr };
+        winrt::UIComposition::CompositionEllipseGeometry choosing{ nullptr };
+        winrt::UIComposition::CompositionPath tick{ nullptr };
+        std::array<winrt::UIComposition::CompositionLinearGradientBrush, 2> dot_edge{ nullptr, nullptr };
         winrt::UIComposition::CompositionLinearGradientBrush thumb_edge{ nullptr };
         winrt::UIComposition::CompositionLinearGradientBrush tile_edge{ nullptr };
         winrt::UIComposition::CompositionEasingFunction linear{ nullptr };
         winrt::UIComposition::CompositionEasingFunction settles{ nullptr };
         winrt::UIComposition::CompositionEasingFunction slides{ nullptr };
+        winrt::UIComposition::CompositionEasingFunction draws{ nullptr };
 
     private:
-        winrt::UIComposition::CompositionLinearGradientBrush Edge(double top, double bottom);
+        winrt::UIComposition::CompositionLinearGradientBrush Edge(double top, double bottom, std::array<LoomColor, 2> const& colors, bool below);
 
         Titles m_draw;
         std::unordered_map<LoomColor, winrt::UIComposition::CompositionColorBrush> m_brushes;
@@ -117,6 +129,7 @@ namespace loom
 
         void Press(int part);
         void Hover(int part);
+        void Follow(LoomItemFlags row);
         void Drag(double part);
         void Expect(double part);
         void Settle();
@@ -129,6 +142,16 @@ namespace loom
         bool Changes() const
         {
             return !m_disabled && m_kind != LOOM_CONTROL_PROGRESS && m_kind != LOOM_CONTROL_SPINNER;
+        }
+
+        bool Flips() const
+        {
+            return m_kind == LOOM_CONTROL_SWITCH || Follows();
+        }
+
+        bool Follows() const
+        {
+            return m_kind == LOOM_CONTROL_CHECK_BOX || m_kind == LOOM_CONTROL_RADIO_BUTTON;
         }
 
         double Value() const
@@ -180,6 +203,7 @@ namespace loom
         void Arrange();
         void Retitle();
         void Grip();
+        void Tick(bool animates);
         void Place(double part);
         void Slide(double part);
         void Put(Glide const& glide, double part);
@@ -197,6 +221,8 @@ namespace loom
         Edges m_edges;
         bool m_disabled = false;
         bool m_hovered = false;
+        LoomItemFlags m_row = 0;
+        int m_ticked = -1;
         std::vector<std::string> m_titles;
         double m_width = -1;
         double m_height = -1;
@@ -212,6 +238,7 @@ namespace loom
         std::vector<Glide> m_glides;
         std::vector<Label> m_labels;
         winrt::UIComposition::ContainerVisual m_moves{ nullptr };
+        winrt::UIComposition::CompositionPathGeometry m_tick{ nullptr };
         winrt::UIComposition::CompositionRoundedRectangleGeometry m_first{ nullptr };
         winrt::UIComposition::CompositionRoundedRectangleGeometry m_second{ nullptr };
         std::vector<Shown> m_shown;

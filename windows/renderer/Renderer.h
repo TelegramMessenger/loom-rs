@@ -244,6 +244,7 @@ namespace loom
             std::unique_ptr<Scroller> scroller;
             ScrollLook scroll;
             std::unique_ptr<ControlPicture> control;
+            LoomItemFlags flags = 0;
             winrt::UIComposition::Visual guest{ nullptr };
             std::optional<LoomSticky> sticky;
             winrt::UIComposition::ContainerVisual pin{ nullptr };
@@ -285,6 +286,7 @@ namespace loom
         void Unbind(Node& node);
         void Loosen(Node& node);
         void DriveControl(Node& node);
+        void FollowRows();
         void Bind(Node& node);
         int SpringSteps(LoomCurve const& curve, double distance, double precision);
         bool DriveSpring(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, Use const& use, double a,
@@ -393,6 +395,7 @@ namespace loom
         std::vector<LoomId> m_scrolls;
         std::function<void()> m_scrolled;
         std::vector<LoomId> m_stuck;
+        std::vector<LoomId> m_followers;
         std::unique_ptr<BarKit> m_bars;
         std::unique_ptr<ControlKit> m_control_kit;
         std::vector<LoomId> m_expected;
