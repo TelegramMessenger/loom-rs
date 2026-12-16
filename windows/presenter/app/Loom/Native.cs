@@ -218,6 +218,7 @@ namespace Loom
         public void* Swipe;
         public void* Animations;
         public nuint AnimationCount;
+        public LoomValue* Modifiers;
         public void* As;
 
         public readonly LoomContent* Content => Kind == LoomItemKind.Content ? (LoomContent*)As : null;
@@ -320,6 +321,10 @@ namespace Loom
         public byte RightToLeft;
         public byte LessMotion;
         public byte ScreenReader;
+        public double HoldTime;
+        public double DragDistance;
+        public byte HoverKeepsPress;
+        public byte HoverIncludesParents;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -332,6 +337,7 @@ namespace Loom
         public nuint LibraryCount;
         public void* Context;
         public void* Module;
+        public uint Flags;
     }
 
     internal static unsafe partial class LoomNative
