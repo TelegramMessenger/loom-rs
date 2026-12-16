@@ -5,7 +5,14 @@ using System.Runtime.CompilerServices;
 
 namespace Loom.Views
 {
-    public sealed record NotificationsChat(long Id, string Title, bool IsMuted);
+    public sealed class NotificationsChat(long id, string title, bool isMuted)
+    {
+        public long Id { get; } = id;
+
+        public string Title { get; } = title;
+
+        public bool IsMuted { get; } = isMuted;
+    }
 
     public sealed class NotificationsScope
     {

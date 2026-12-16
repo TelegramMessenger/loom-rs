@@ -1,0 +1,33 @@
+<UserControl x:Class="Loom.Twin.NotificationsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:twin="using:Loom.Twin"
+             xmlns:views="using:Loom.Views">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
+        <twin:SpacedPanel Spacing="16" Top="16" MaxWidth="1048">
+            <twin:HeaderedControl ItemsSource="{x:Bind ViewModel.Scopes}">
+                <twin:HeaderedControl.ItemTemplate>
+                    <DataTemplate x:DataType="views:NotificationsScope">
+                        <twin:SettingsButton Content="{x:Bind Title}" Description="{x:Bind ExceptionsCount}" Glyph="{x:Bind Glyph}" IsChevronVisible="True" BorderThickness="1" CornerRadius="4" Style="{StaticResource SettingsButtonStyle}" />
+                    </DataTemplate>
+                </twin:HeaderedControl.ItemTemplate>
+            </twin:HeaderedControl>
+            <twin:HeaderedControl Header="In-app notifications" Footer="Hover your cursor on a chat to preview the latest message.">
+                <CheckBox Content="In-App Sounds" IsChecked="{x:Bind ViewModel.InAppSounds, Mode=TwoWay}" Style="{StaticResource SettingsCheckBoxStyle}" />
+                <CheckBox Content="In-App Preview" IsChecked="{x:Bind ViewModel.InAppPreview, Mode=TwoWay}" Style="{StaticResource SettingsCheckBoxStyle}" />
+            </twin:HeaderedControl>
+            <twin:HeaderedControl Header="Events">
+                <CheckBox Content="Contact joined Telegram" IsChecked="{x:Bind ViewModel.IsContactEnabled, Mode=TwoWay}" Style="{StaticResource SettingsCheckBoxStyle}" />
+                <CheckBox Content="Pinned Messages" IsChecked="{x:Bind ViewModel.IsPinnedEnabled, Mode=TwoWay}" Style="{StaticResource SettingsCheckBoxStyle}" />
+            </twin:HeaderedControl>
+            <twin:HeaderedControl Header="Badge Counter">
+                <CheckBox Content="Include Muted Chats" IsChecked="{x:Bind ViewModel.IncludeMutedChats, Mode=TwoWay}" Style="{StaticResource SettingsCheckBoxStyle}" />
+                <CheckBox Content="Include Muted Chats in Folder Counters" IsChecked="{x:Bind ViewModel.IncludeMutedChatsInFolderCounters, Mode=TwoWay}" Style="{StaticResource SettingsCheckBoxStyle}" />
+                <CheckBox Content="Count Unread Messages" IsChecked="{x:Bind ViewModel.CountUnreadMessages, Mode=TwoWay}" Style="{StaticResource SettingsCheckBoxStyle}" />
+            </twin:HeaderedControl>
+            <twin:HeaderedControl Footer="Undo all custom notification settings for your contacts, groups and channels.">
+                <twin:SettingsButton Content="Reset All Notifications" Glyph="&#xE72C;" Foreground="#C42B1C" Style="{StaticResource SettingsButtonStyle}" />
+            </twin:HeaderedControl>
+        </twin:SpacedPanel>
+    </ScrollViewer>
+</UserControl>

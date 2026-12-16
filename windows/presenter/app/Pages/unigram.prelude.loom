@@ -1,13 +1,13 @@
 component Section(header = "", footer = "") {
     VStack(alignment: .leading, spacing: 0) {
-        if header != "" { Text(l10n(header)).font(.subtitle).padding(leading: 12, bottom: 8) }
+        if header != "" { Text(l10n(header)).font(.subtitle).padding(bottom: 8) }
         VStack(spacing: 3) { content }.fillWidth()
         if footer != "" { Text(l10n(footer)).font(.caption).color(.secondary).padding(top: 8) }
     }.padding(top: 16)
 }
 
 component SettingsRow(enabled = true) {
-    HStack(spacing: 0) { content }.padding(1).fillWidth().frame(minHeight: 48).background(.card).hoverColor(.cardOver).pressColor(.cardPressed).cornerRadius(4).border(.cardLine, width: 1).disabled(!enabled)
+    HStack(spacing: 0) { content }.padding(1).fillWidth().frame(minHeight: 48).background(.card).hoverColor(.cardOver).pressColor(.cardPressed).cornerRadius(4).border(.cardLine, width: 1).colorAnimation(duration: 0.083).disabled(!enabled)
 }
 
 component SettingsText(title, description = "", tint = .text, enabled = true) {

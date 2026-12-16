@@ -23,6 +23,8 @@ namespace Loom
         private readonly MainWindow _window;
         private readonly List<string> _said = new();
         private Input _input;
+
+        public Input Input => _input;
         private const double Switch = 36;
         private const double RowSwitch = 302;
         private const double RowSlider = 200;
@@ -52,7 +54,7 @@ namespace Loom
                 {
                     Thread.Sleep(1500);
                     _input = new Input(Ui(() => WinRT.Interop.WindowNative.GetWindowHandle(_window)));
-                    _left = Ui(() => _window.Presenter.Element.TransformToVisual(_window.Root).TransformPoint(default).X);
+                    _left = Ui(() => _window.Presenter?.Element.TransformToVisual(_window.Root).TransformPoint(default).X ?? 180);
                     Log($"scale {_input.Scale}, the page is at {_left}");
                     run(this);
                     Log(_failed == 0 ? "ALL RIGHT" : $"{_failed} WRONG");
@@ -451,6 +453,11 @@ namespace Loom
             _input.Click(36, 103);
             Thread.Sleep(400);
             Shot("ends");
+
+            Ui(() => _window.Root.FlowDirection = FlowDirection.RightToLeft);
+            Thread.Sleep(500);
+            Shot("mirrored");
+            Expect("a press in a window from right to left", () => _input.Click(200, 67), "check 0 true");
         }
 
         public void Settings()
@@ -684,7 +691,7 @@ namespace Loom
             _failed += right ? 0 : 1;
         }
 
-        private void Shot(string name)
+        public void Shot(string name)
         {
             var (x, y) = _input.Screen(0, 0);
             var (right, bottom) = _input.Screen(620, 850);
@@ -697,7 +704,7 @@ namespace Loom
             bitmap.Save(Path.Combine(AppContext.BaseDirectory, $"check-{name}.png"));
         }
 
-        private T Ui<T>(Func<T> act)
+        public T Ui<T>(Func<T> act)
         {
             var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
             _window.DispatcherQueue.TryEnqueue(() =>

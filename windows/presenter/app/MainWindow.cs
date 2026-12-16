@@ -13,14 +13,14 @@ namespace Loom
             new("body", "Segoe UI Variable Text", 14),
             new("subtitle", "Segoe UI Variable Text", 14, 600),
             new("caption", "Segoe UI Variable Small", 12),
-            new("icon", "Segoe Fluent Icons", 16),
-            new("iconSmall", "Segoe Fluent Icons", 12)
+            new("icon", "Segoe Fluent Icons", 25),
+            new("iconSmall", "Segoe Fluent Icons", 16)
         ];
 
         private readonly LoomPage _page;
         private readonly TextBlock _said = new() { TextWrapping = TextWrapping.Wrap };
 
-        public MainWindow(string page, bool settings)
+        public MainWindow(string page, bool settings, bool empty = false)
         {
             Title = "Loom";
             ToolTipService.SetToolTip(Before, "A tooltip of XAML's");
@@ -65,7 +65,10 @@ namespace Loom
                 _page = LoomPage.Compile(page, "Pages/unigram.prelude.loom");
             }
 
-            Show();
+            if (!empty)
+            {
+                Show();
+            }
         }
 
         public Grid Root { get; }
@@ -84,14 +87,18 @@ namespace Loom
 
         public void Say(string text) => Said?.Invoke(text);
 
-        public void Show()
+        public void Show(NotificationsScope scope = null)
         {
             Presenter = new LoomPresenter();
             Grid.SetColumn(Presenter.Element, 1);
             Root.Children.Insert(1, Presenter.Element);
             Theme(false);
 
-            if (Settings != null)
+            if (scope != null)
+            {
+                OnExceptionsRequested(this, scope);
+            }
+            else if (Settings != null)
             {
                 OpenSettings();
             }
@@ -101,6 +108,12 @@ namespace Loom
                 view.Said += OnSaid;
                 Presenter.Open(view);
             }
+        }
+
+        public void Put(FrameworkElement page)
+        {
+            Grid.SetColumn(page, 1);
+            Root.Children.Insert(1, page);
         }
 
         public void Hide()

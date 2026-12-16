@@ -36,11 +36,27 @@ namespace Loom
         {
             var check = _arguments.Count > 0 ? _arguments[0] : string.Empty;
             var named = check is "--controls" or "--fields" or "--contents" or "--rows" ? check[2..] : check == "--open" && _arguments.Count > 2 ? _arguments[2] : "trial";
-            var settings = check == "--settings" || named == "settings";
-            _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? named == "rows" ? "Views/Rows.loom" : $"Pages/{named}.loom" : check, settings);
+            var measures = check == "--measure";
+            var settings = check == "--settings" || named == "settings" || measures;
+            _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? named == "rows" ? "Views/Rows.loom" : $"Pages/{named}.loom" : check, settings, measures);
             _window.Activate();
 
-            if (check == "--check")
+            if (measures)
+            {
+                var twin = _arguments[1] == "xaml";
+                if (twin)
+                {
+                    Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Twin/Styles.xaml") });
+                }
+                else
+                {
+                    LoomPages.Get("Notifications");
+                    LoomPages.Get("Exceptions");
+                }
+
+                new Check(_window).Start(new Twin.Measure(_window, twin).Run);
+            }
+            else if (check == "--check")
             {
                 new Check(_window).Start(check => check.Trial());
             }
