@@ -606,6 +606,8 @@ fn measured(kind: NodeKind) -> bool {
             | NodeKind::Image
             | NodeKind::Media
             | NodeKind::Toggle
+            | NodeKind::CheckBox
+            | NodeKind::RadioButton
             | NodeKind::Spinner
             | NodeKind::Slider
             | NodeKind::Progress
@@ -2060,7 +2062,7 @@ impl Layout {
             NodeKind::Image => asked(Answer::of(0.0, 0.0)),
             NodeKind::Media if self.shape(e).height.is_none() => asked(Answer::of(0.0, 0.0)),
             NodeKind::Toggle => asked(Answer::of(44.0, 24.0)),
-            NodeKind::Spinner => asked(Answer::of(20.0, 20.0)),
+            NodeKind::CheckBox | NodeKind::RadioButton | NodeKind::Spinner => asked(Answer::of(20.0, 20.0)),
             NodeKind::Slider => asked(Answer::of(fill_w(160.0), 22.0)),
             NodeKind::Progress => asked(Answer::of(fill_w(160.0), 6.0)),
             NodeKind::Segments => {
@@ -2147,6 +2149,8 @@ impl Layout {
             self.kind(c),
             NodeKind::Image
                 | NodeKind::Toggle
+                | NodeKind::CheckBox
+                | NodeKind::RadioButton
                 | NodeKind::Spinner
                 | NodeKind::Circle
                 | NodeKind::Media

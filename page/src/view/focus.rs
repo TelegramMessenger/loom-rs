@@ -490,7 +490,7 @@ impl View {
         let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return false };
         match &look.content {
             Content::Control(c) => {
-                c.kind == ControlKind::Switch
+                c.kind.flips()
                     || self.prop_action(spot.item, PropKey::OnTap).is_some()
                     || self.prop_action(spot.item, PropKey::OnLongPress).is_some()
             }
@@ -510,7 +510,7 @@ impl View {
                     self.open_link(spot, url);
                 }
             }
-            Content::Control(c) if c.kind == ControlKind::Switch => {
+            Content::Control(c) if c.kind.flips() => {
                 let on = c.value == 0.0;
                 _ = self.changed(spot.id, Value::Bool(on), false);
             }

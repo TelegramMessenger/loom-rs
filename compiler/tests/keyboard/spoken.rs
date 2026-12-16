@@ -318,6 +318,25 @@ fn words_values_and_states_follow_swift() {
 }
 
 #[test]
+fn check_boxes_and_radio_buttons_say_what_they_are() {
+    says(
+        r#"state on = true
+VStack {
+    CheckBox(isOn: $on).accessibilityLabel("Own")
+    RadioButton(isOn: $on).accessibilityLabel("One")
+    HStack { CheckBox(value: on); Text("Sounds") }.onTap {}
+    HStack { RadioButton(value: !on); Text("Banners") }.onTap {}
+}"#,
+        r#"
+        AXCheckBox "Own" value 1 [press]
+        AXRadioButton "One" selected [press]
+        AXCheckBox "Sounds" value 1 [press]
+        AXRadioButton "Banners" [press]
+        "#,
+    );
+}
+
+#[test]
 fn swipes_come_after_the_named_actions() {
     let source = |disabled: bool| {
         format!(
@@ -481,7 +500,7 @@ pub fn items(random: &mut Random, depth: usize, out: &mut String) {
                 format!(r#"Text {{ Span("a"); Span("b").link("c"); Span("\(s{s})").link(s{s} == 0 ? "c" : "e") }}"#),
                 "",
             ),
-            4 => (r#"Toggle(isOn: $on)"#.into(), ""),
+            4 => (format!("{}(isOn: $on)", ["Toggle", "CheckBox", "RadioButton"][n % 3]), ""),
             5 => (format!("Slider(value: $level, step: s{s} * 0.1)"), ""),
             6 => ("Segments(titles: titles, binding: $s0)".into(), ""),
             7 => ("Image(\"star\")".into(), ""),
@@ -504,7 +523,10 @@ pub fn items(random: &mut Random, depth: usize, out: &mut String) {
                 *out += &format!(" }}{} }}.frame(height: 150){}", says_about(random, n), says_about(random, n + 1))
             }
             "box" if open.starts_with("Scroll") => *out += &format!(".frame(height: 150){}", says_about(random, n)),
-            _ if ["TextField", "Segments", "Slider", "Toggle"].iter().any(|k| open.starts_with(k)) => {
+            _ if ["TextField", "Segments", "Slider", "Toggle", "CheckBox", "RadioButton"]
+                .iter()
+                .any(|k| open.starts_with(k)) =>
+            {
                 *out += &says_about(random, n).replace(" \\(x) \\(y)", "")
             }
             _ => *out += &says_about(random, n),

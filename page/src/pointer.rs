@@ -349,7 +349,7 @@ fn live(scene: &Scene, t: Target) -> bool {
 fn only_shows(scene: &Scene, item: u32) -> bool {
     let node = &scene.document.nodes[scene.items.node(item) as usize];
     let acts = [PropKey::OnTap, PropKey::OnLongPress, PropKey::OnChange].iter();
-    matches!(node.kind, NodeKind::Toggle | NodeKind::Progress | NodeKind::Spinner)
+    (node.kind.flips() || matches!(node.kind, NodeKind::Progress | NodeKind::Spinner))
         && !matches!(node.prop(PropKey::Binding), Some(PropValue::Binding(_)))
         && !acts.copied().any(|key| action(scene, item, key).is_some())
 }

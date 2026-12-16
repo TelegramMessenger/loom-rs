@@ -255,6 +255,8 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
                     ControlKind::Progress => LOOM_CONTROL_PROGRESS,
                     ControlKind::Spinner => LOOM_CONTROL_SPINNER,
                     ControlKind::Segments => LOOM_CONTROL_SEGMENTS,
+                    ControlKind::CheckBox => LOOM_CONTROL_CHECK_BOX,
+                    ControlKind::RadioButton => LOOM_CONTROL_RADIO_BUTTON,
                 },
                 look: string(&c.look),
                 value: c.value,

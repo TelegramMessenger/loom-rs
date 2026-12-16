@@ -412,7 +412,10 @@ fn items(random: &mut Random, depth: usize, count: &mut usize, out: &mut String)
             2 => _ = writeln!(out, r#"Text("t").id("i{n}")"#),
             3 => _ = writeln!(out, r#"TextField("", text: $name).frame(width: 40, height: 20).id("i{n}")"#),
             4 => _ = writeln!(out, r#"Text {{ Span("a"); Span("b").link("c{n}"); Span("d").link("e") }}.id("i{n}")"#),
-            5 => _ = writeln!(out, r#"Toggle(isOn: $on).id("i{n}")"#),
+            5 => {
+                let kind = ["Toggle", "CheckBox", "RadioButton"][n % 3];
+                _ = writeln!(out, r#"{kind}(isOn: $on).id("i{n}")"#);
+            }
             6 => _ = writeln!(out, r#"Text("t").onTap {{ s{s} = (s{s} + 1) % 3 }}.id("i{n}")"#),
             7 => {
                 _ = writeln!(out, "if s{s} != 1 {{");

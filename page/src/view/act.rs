@@ -48,7 +48,9 @@ impl View {
         let Some(action) = self.prop_action(spot.item, PropKey::OnAccessibilityPress) else {
             return self.press(spot);
         };
-        if let Some((ControlKind::Switch, value)) = control
+        if let Some((kind, value)) = control
+            && kind.flips()
+            && (kind != ControlKind::RadioButton || value == 0.0)
             && let Some(slot) = self.binding(spot.item)
         {
             let on = Value::Bool(value == 0.0);

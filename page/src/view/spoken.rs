@@ -552,7 +552,7 @@ impl Speech {
         let says_state = facts.role().is_some_and(is_state);
         let gives_state = !facts.acts()
             && tapped != NO_INDEX
-            && (says_state || matches!(&look.content, Content::Control(c) if c.kind == ControlKind::Switch));
+            && (says_state || matches!(&look.content, Content::Control(c) if c.kind.flips()));
         let mut gathers = Gathers::Words;
         let default;
         let mut is_spoken = facts.acts() || has_actions;
@@ -562,6 +562,8 @@ impl Speech {
                 is_spoken = !gives_state;
                 default = match c.kind {
                     ControlKind::Switch => Role::Switch,
+                    ControlKind::CheckBox => Role::CheckBox,
+                    ControlKind::RadioButton => Role::RadioButton,
                     ControlKind::Slider => Role::Slider,
                     ControlKind::Segments => Role::Group,
                     _ => Role::Progress,
@@ -652,7 +654,8 @@ impl Speech {
                 Content::Control(c) => c.value != 0.0,
                 _ => facts.value.as_ref().map_or(facts.selected == Some(true), Value::is_truthy),
             };
-            (facts.role().filter(|&r| is_state(r)).unwrap_or(Role::Switch), own)
+            let shown = Some(default).filter(|&r| is_state(r)).unwrap_or(Role::Switch);
+            (facts.role().filter(|&r| is_state(r)).unwrap_or(shown), own)
         });
         let mut spoken = around_spoken;
         if is_spoken {
@@ -801,7 +804,7 @@ impl Speech {
     fn describe(&self, said: &mut Spoken, facts: &Facts, look: &Look, menu: bool) {
         let is_disabled = look.flags & IS_DISABLED != 0;
         let mut flags = 0;
-        let switches = matches!(&look.content, Content::Control(c) if c.kind == ControlKind::Switch && facts.changes);
+        let switches = matches!(&look.content, Content::Control(c) if c.kind.flips() && facts.changes);
         if !is_disabled && (facts.acts() && said.role != Role::Field || switches || said.role == Role::Link) {
             flags |= PRESS;
         }
@@ -821,7 +824,10 @@ impl Speech {
         match &look.content {
             Content::Control(c) => {
                 match c.kind {
-                    ControlKind::Switch => {
+                    ControlKind::RadioButton => {
+                        flags |= SELECTABLE | if c.value != 0.0 { SELECTED } else { 0 };
+                    }
+                    ControlKind::Switch | ControlKind::CheckBox => {
                         flags |= TOGGLE | if c.value != 0.0 { ON } else { 0 };
                     }
                     ControlKind::Slider | ControlKind::Progress => {

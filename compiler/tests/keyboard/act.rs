@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use loom_page::Value;
-use loom_page::drawing::{Content, Look};
+use loom_page::drawing::{Content, ControlKind, Look};
 use loom_page::keys::Taken;
 use loom_page::look::Theme;
 use loom_page::pointer::{DOWN, LEFT, Pointer, RIGHT, UP};
@@ -33,6 +33,13 @@ fn look(page: &Page, id: u64) -> &Look {
 
 fn is_control(page: &Page, id: u64) -> bool {
     matches!(look(page, id).content, Content::Control(_))
+}
+
+fn radio(page: &Page, id: u64) -> Option<bool> {
+    match &look(page, id).content {
+        Content::Control(c) if c.kind == ControlKind::RadioButton => Some(c.value != 0.0),
+        _ => None,
+    }
 }
 
 fn is_the_app_s(page: &Page, id: u64) -> bool {
@@ -191,10 +198,11 @@ impl Pair {
         let before = log(&self.read).len();
         let state = |page: &Page| format!("{:?} {}", page.view.slots(), page.moved.len());
         let had = state(&self.read);
+        let radio = radio(&self.usual, id);
         self.read.view.act(id, part, what);
         self.read.update();
         let did = self.read.did() || had != state(&self.read);
-        let is_chosen = part != WHOLE && said.flags & SELECTED != 0;
+        let is_chosen = part != WHOLE && said.flags & SELECTED != 0 || radio == Some(true);
         assert!(did || is_chosen, "{what:?} is offered, and did nothing");
         let last = log(&self.read).get(before..).and_then(|l| l.last().cloned()).unwrap_or_default();
         let has_keyboard = takes_focus && !is_the_app_s(&self.usual, id);
@@ -205,6 +213,10 @@ impl Pair {
             Act::Press if part != WHOLE && is_control => {
                 usual.view.changed(id, Value::Int(i64::from(part)), true).unwrap();
                 Some("title")
+            }
+            Act::Press if radio.is_some() && (by_click || !has_keyboard) => {
+                usual.view.changed(id, Value::Bool(true), true).unwrap();
+                Some("switch")
             }
             Act::Press if said.flags & TOGGLE != 0 && is_control && (by_click || !has_keyboard) => {
                 usual.view.changed(id, Value::Bool(said.flags & ON == 0), true).unwrap();

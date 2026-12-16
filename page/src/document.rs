@@ -53,6 +53,7 @@ node_kinds! {
     SearchField = "searchField", TokenField = "tokenField", FireTimer = "fireTimer", TimePicker = "timePicker",
     Waveform = "waveform", ColorPicker = "colorPicker", CodeField = "codeField", Chart = "chart",
     ChartPreview = "chartPreview", ChartLegend = "chartLegend", StoryRing = "storyRing",
+    CheckBox = "checkBox", RadioButton = "radioButton",
 }
 
 prop_keys! {
@@ -130,6 +131,8 @@ impl NodeKind {
             "Divider" => Divider,
             "Button" => Button,
             "Toggle" => Toggle,
+            "CheckBox" => CheckBox,
+            "RadioButton" => RadioButton,
             "TextField" => TextField,
             "Slider" => Slider,
             "Progress" | "ProgressBar" => Progress,
@@ -167,6 +170,10 @@ impl NodeKind {
             "StoryRing" => StoryRing,
             _ => return None,
         })
+    }
+
+    pub fn flips(self) -> bool {
+        matches!(self, NodeKind::Toggle | NodeKind::CheckBox | NodeKind::RadioButton)
     }
 
     pub fn is_field_input(self) -> bool {

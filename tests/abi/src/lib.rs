@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn the_header_compiles_as_c_and_cpp() {
-        assert_eq!(unsafe { loom_header_c() }, 15);
-        assert_eq!(unsafe { loom_header_cpp() }, 15);
+        assert_eq!(unsafe { loom_header_c() }, 16);
+        assert_eq!(unsafe { loom_header_cpp() }, 16);
     }
 }

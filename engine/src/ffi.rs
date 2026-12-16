@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 15;
+pub const LOOM_INTERFACE: u32 = 16;
 
 pub type LoomId = u64;
 
@@ -368,6 +368,8 @@ pub const LOOM_CONTROL_SLIDER: LoomControlKind = 1;
 pub const LOOM_CONTROL_PROGRESS: LoomControlKind = 2;
 pub const LOOM_CONTROL_SPINNER: LoomControlKind = 3;
 pub const LOOM_CONTROL_SEGMENTS: LoomControlKind = 4;
+pub const LOOM_CONTROL_CHECK_BOX: LoomControlKind = 5;
+pub const LOOM_CONTROL_RADIO_BUTTON: LoomControlKind = 6;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

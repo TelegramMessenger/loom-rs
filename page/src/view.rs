@@ -740,9 +740,10 @@ impl View {
         let binding = self.binding(item);
         let (value, switch, field) = match &look.content {
             Content::Control(c) => match c.kind {
-                ControlKind::Switch => match value {
+                ControlKind::RadioButton if c.value != 0.0 || matches!(value, Value::Bool(false)) => return Ok(()),
+                kind if kind.flips() => match value {
                     Value::Bool(b) => (Value::Bool(b), true, false),
-                    _ => return Err("a switch takes true or false"),
+                    _ => return Err("a switch, a check box or a radio button takes true or false"),
                 },
                 ControlKind::Slider => {
                     let n = value.as_finite_double().ok_or("a slider takes a number")?;
@@ -752,7 +753,7 @@ impl View {
                     let n = value.as_int().filter(|&n| n >= 0 && (n as usize) < c.titles.len().max(1));
                     (Value::Int(n.ok_or("segments take the index of one of their titles")?), false, false)
                 }
-                ControlKind::Progress | ControlKind::Spinner => return Err("the user can't change that item"),
+                _ => return Err("the user can't change that item"),
             },
             Content::Field(f) => {
                 let text = value.as_str().ok_or("a field takes a string")?;

@@ -48,6 +48,10 @@ pub(super) fn binding_advice(kind: Option<NodeKind>, label: &str) -> String {
     );
     let tail = match kind {
         Some(NodeKind::Toggle) => "; pass the value and change it in an action: Toggle(value: item.on).onTap { … }",
+        Some(NodeKind::CheckBox) => "; pass the value and change it in an action: CheckBox(value: item.on).onTap { … }",
+        Some(NodeKind::RadioButton) => {
+            "; pass the value and change it in an action: RadioButton(value: item.on).onTap { … }"
+        }
         Some(NodeKind::Slider) => {
             "; pass the value and change it in an action: Slider(item.level).onChange { … newValue … }"
         }
@@ -926,7 +930,7 @@ impl Codegen<'_> {
                 | (K::SearchField, "text")
                 | (K::TokenField, "text")
                 | (K::Slider, "value")
-                | (K::Toggle, "isOn")
+                | (K::Toggle | K::CheckBox | K::RadioButton, "isOn")
                 | (K::CodeField, "code")
                 | (_, "binding") => {
                     let value = self.binding_slot(e, loc, Some(scope), Some(binding_advice(Some(kind), label)))?;

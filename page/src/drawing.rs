@@ -98,6 +98,14 @@ pub enum ControlKind {
     Progress,
     Spinner,
     Segments,
+    CheckBox,
+    RadioButton,
+}
+
+impl ControlKind {
+    pub fn flips(self) -> bool {
+        matches!(self, ControlKind::Switch | ControlKind::CheckBox | ControlKind::RadioButton)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1004,23 +1012,16 @@ impl Describer<'_> {
         let p = &self.props;
         let value = p.get(PropKey::Binding).or_else(|| p.get(PropKey::Value));
         let number = value.and_then(Value::as_finite_double).unwrap_or(0.0);
-        let (control, look) = match kind {
-            NodeKind::Toggle => (ControlKind::Switch, ""),
-            NodeKind::Slider => (ControlKind::Slider, ""),
-            NodeKind::Spinner => (ControlKind::Spinner, ""),
-            NodeKind::Segments => (ControlKind::Segments, ""),
-            _ => (ControlKind::Progress, ""),
+        let control = match kind {
+            NodeKind::Toggle => ControlKind::Switch,
+            NodeKind::CheckBox => ControlKind::CheckBox,
+            NodeKind::RadioButton => ControlKind::RadioButton,
+            NodeKind::Slider => ControlKind::Slider,
+            NodeKind::Spinner => ControlKind::Spinner,
+            NodeKind::Segments => ControlKind::Segments,
+            _ => ControlKind::Progress,
         };
-        let value = match kind {
-            NodeKind::Toggle => {
-                if value.is_some_and(Value::is_truthy) {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
-            _ => number,
-        };
+        let value = if control.flips() { f64::from(value.is_some_and(Value::is_truthy)) } else { number };
         let titles = p
             .get(PropKey::Steps)
             .and_then(Value::as_list)
@@ -1036,7 +1037,7 @@ impl Describer<'_> {
             .unwrap_or_default();
         Control {
             kind: control,
-            look: look.into(),
+            look: "".into(),
             value,
             min: p.number(PropKey::MinValue).unwrap_or(0.0),
             max: p.number(PropKey::MaxValue).unwrap_or(1.0),
@@ -1104,9 +1105,13 @@ impl Describer<'_> {
                 };
                 (Kind::Image, Content::Image { name, fit, tint })
             }
-            NodeKind::Toggle | NodeKind::Slider | NodeKind::Progress | NodeKind::Spinner | NodeKind::Segments => {
-                (Kind::Control, Content::Control(self.control(kind)))
-            }
+            NodeKind::Toggle
+            | NodeKind::CheckBox
+            | NodeKind::RadioButton
+            | NodeKind::Slider
+            | NodeKind::Progress
+            | NodeKind::Spinner
+            | NodeKind::Segments => (Kind::Control, Content::Control(self.control(kind))),
             NodeKind::TextField | NodeKind::SearchField => (Kind::Field, Content::Field(self.field(kind))),
             NodeKind::Scroll | NodeKind::Hscroll => {
                 let mut flags = SCROLL_BOUNCES_START | SCROLL_BOUNCES_END;
@@ -1170,8 +1175,7 @@ fn takes_focus(node: &Node, props: &Props, look: &Look, in_row: bool) -> bool {
     let acts = |key| matches!(node.prop(key), Some(PropValue::Action(_)));
     let tapped = acts(PropKey::OnTap) || acts(PropKey::OnLongPress);
     let is_the_row_s = in_row
-        && (node.kind == NodeKind::Toggle
-            || matches!(props.text(PropKey::AccessibilityRole), Some("checkBox" | "radioButton")));
+        && (node.kind.flips() || matches!(props.text(PropKey::AccessibilityRole), Some("checkBox" | "radioButton")));
     if is_the_row_s {
         return false;
     }

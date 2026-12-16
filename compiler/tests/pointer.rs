@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
-use loom_page::drawing::{Content, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, Text};
+use loom_page::drawing::{Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
@@ -933,4 +933,45 @@ VStack {
         page.send(UP, LEFT, at);
     }
     assert_eq!(page.int("heard"), 0);
+}
+
+#[test]
+fn only_the_page_turns_a_radio_button_off() {
+    let mut page = Page::open(
+        r#"state box = false
+state one = false
+state changes = 0
+VStack {
+    CheckBox(isOn: $box).id("box").onChange { changes = changes + 1 }
+    RadioButton(isOn: $one).id("one").onChange { changes = changes + 10 }
+    HStack { RadioButton(value: one).id("shown") }.id("row").onTap { one = !one }
+    Button("off") { one = false }.id("off")
+}"#,
+    );
+    let kind = |page: &Page, name: &str| match page.look(name).content {
+        Content::Control(c) => c.kind,
+        _ => panic!("{name} is no control"),
+    };
+    assert_eq!(kind(&page, "box"), ControlKind::CheckBox);
+    assert_eq!(kind(&page, "one"), ControlKind::RadioButton);
+
+    let mut change = |name: &str, on: bool| {
+        let id = page.entry(name).1;
+        page.view.changed(id, Value::Bool(on), true).unwrap();
+        page.update();
+        (page.get("box"), page.get("one"), page.int("changes"))
+    };
+    let (yes, no) = (Value::Bool(true), Value::Bool(false));
+    assert_eq!(change("box", true), (yes.clone(), no.clone(), 1));
+    assert_eq!(change("box", false), (no.clone(), no.clone(), 2));
+    assert_eq!(change("one", true), (no.clone(), yes.clone(), 12));
+    assert_eq!(change("one", true), (no.clone(), yes.clone(), 12));
+    assert_eq!(change("one", false), (no.clone(), yes, 12));
+
+    let off = page.center("off");
+    page.click(off);
+    assert_eq!(page.get("one"), no);
+    let shown = page.center("shown");
+    page.click(shown);
+    assert_eq!(page.get("one"), Value::Bool(true));
 }
