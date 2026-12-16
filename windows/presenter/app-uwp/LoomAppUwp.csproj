@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="14.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)..\..\..\target\app-uwp\obj\</BaseIntermediateOutputPath>
+    <AppxPackageDir>$(MSBuildThisFileDirectory)..\..\..\target\app-uwp\package\</AppxPackageDir>
+  </PropertyGroup>
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">x64</Platform>
+    <ProjectGuid>{3D5E0B7C-52A1-4C0B-9E42-6F1C7A9B2D10}</ProjectGuid>
+    <OutputType>AppContainerExe</OutputType>
+    <RootNamespace>Loom</RootNamespace>
+    <AssemblyName>LoomAppUwp</AssemblyName>
+    <DefaultLanguage>en-US</DefaultLanguage>
+    <TargetPlatformIdentifier>UAP</TargetPlatformIdentifier>
+    <TargetPlatformVersion>10.0.26100.0</TargetPlatformVersion>
+    <TargetPlatformMinVersion>10.0.18362.0</TargetPlatformMinVersion>
+    <MinimumVisualStudioVersion>14</MinimumVisualStudioVersion>
+    <ProjectTypeGuids>{A5A43C5B-DE2A-4C0C-9213-0A381AF9435A};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
+    <LangVersion>14.0</LangVersion>
+    <AppxPackageSigningEnabled>False</AppxPackageSigningEnabled>
+    <AppxBundle>Never</AppxBundle>
+    <GenerateAppInstallerFile>False</GenerateAppInstallerFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PlatformTarget>x64</PlatformTarget>
+    <OutputPath>..\..\..\target\app-uwp\bin\$(Platform)\$(Configuration)\</OutputPath>
+    <DefineConstants>TRACE;NETFX_CORE;WINDOWS_UWP</DefineConstants>
+    <LoomTarget Condition="'$(LoomTarget)' == ''">$(MSBuildThisFileDirectory)..\..\..\target\uwp\release\</LoomTarget>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <DefineConstants>$(DefineConstants);DEBUG</DefineConstants>
+    <UseDotNetNativeToolchain>false</UseDotNetNativeToolchain>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <Optimize>true</Optimize>
+    <DebugType>pdbonly</DebugType>
+    <UseDotNetNativeToolchain>true</UseDotNetNativeToolchain>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LoomLegacy>true</LoomLegacy>
+    <LoomRoot>$(MSBuildThisFileDirectory)..\app</LoomRoot>
+    <LoomCompile>$(MSBuildThisFileDirectory)..\..\..\target\release\loom-compile.exe</LoomCompile>
+    <LoomPrelude>..\app\Pages\unigram.prelude.loom</LoomPrelude>
+    <LoomStrings>..\app\Views\Strings.xml</LoomStrings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETCore.UniversalWindowsPlatform">
+      <Version>6.2.14</Version>
+    </PackageReference>
+    <PackageReference Include="System.Memory">
+      <Version>4.6.3</Version>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <LoomPage Include="..\app\Views\Notifications.loom" />
+    <LoomPage Include="..\app\Views\Exceptions.loom" />
+    <LoomPage Include="..\app\Views\Kinds.loom" />
+  </ItemGroup>
+  <ItemGroup>
+    <ApplicationDefinition Include="App.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </ApplicationDefinition>
+    <Compile Include="App.xaml.cs" />
+    <Compile Include="Check.cs" />
+    <Compile Include="MainPage.cs" />
+    <Compile Include="..\app\Loom\LoomArena.cs" Link="Loom\LoomArena.cs" />
+    <Compile Include="..\app\Loom\LoomArgument.cs" Link="Loom\LoomArgument.cs" />
+    <Compile Include="..\app\Loom\LoomPage.cs" Link="Loom\LoomPage.cs" />
+    <Compile Include="..\app\Loom\LoomPageAttribute.cs" Link="Loom\LoomPageAttribute.cs" />
+    <Compile Include="..\app\Loom\LoomPresenter.cs" Link="Loom\LoomPresenter.cs" />
+    <Compile Include="..\app\Loom\LoomView.cs" Link="Loom\LoomView.cs" />
+    <Compile Include="..\app\Loom\Native.cs" Link="Loom\Native.cs" />
+    <Compile Include="..\app\Loom\Legacy\LoomNative.cs" Link="Loom\Legacy\LoomNative.cs" />
+    <Compile Include="..\app\Loom\Legacy\LoomView.cs" Link="Loom\Legacy\LoomView.cs" />
+    <Compile Include="..\app\Views\Exceptions.loom.cs" Link="Views\Exceptions.loom.cs" />
+    <Compile Include="..\app\Views\Kinds.loom.cs" Link="Views\Kinds.loom.cs" />
+    <Compile Include="..\app\Views\KindsCheck.cs" Link="Views\KindsCheck.cs" />
+    <Compile Include="..\app\Views\Look.cs" Link="Views\Look.cs" />
+    <Compile Include="..\app\Views\Notifications.loom.cs" Link="Views\Notifications.loom.cs" />
+    <Compile Include="..\app\Views\NotificationsViewModel.cs" Link="Views\NotificationsViewModel.cs" />
+    <Compile Include="..\app\Views\Strings.cs" Link="Views\Strings.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <AppxManifest Include="Package.appxmanifest">
+      <SubType>Designer</SubType>
+    </AppxManifest>
+    <Content Include="Properties\Default.rd.xml" />
+    <Content Include="Assets\*.png" />
+    <Content Include="..\app\Views\Strings.xml" Link="Views\Strings.xml" />
+    <Content Include="$(LoomTarget)loom_presenter.dll" Link="loom_presenter.dll" />
+  </ItemGroup>
+  <Import Project="..\..\generator\Loom.targets" />
+  <Import Project="$(MSBuildExtensionsPath)\Microsoft\WindowsXaml\v$(VisualStudioVersion)\Microsoft.Windows.UI.Xaml.CSharp.targets" />
+</Project>

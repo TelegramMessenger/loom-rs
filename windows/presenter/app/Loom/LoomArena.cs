@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Loom
@@ -39,7 +38,7 @@ namespace Loom
             while (_block != position.Block)
             {
                 var previous = *(byte**)_block;
-                NativeMemory.Free(_block);
+                LoomNative.Free(_block);
                 _block = previous;
                 _size = *(nuint*)(_block + 8);
             }
@@ -61,8 +60,8 @@ namespace Loom
 
             if (_used + size > _size)
             {
-                _size = Math.Max(BlockSize, size + Header);
-                var block = (byte*)NativeMemory.Alloc(_size);
+                _size = size + Header > BlockSize ? size + Header : BlockSize;
+                var block = (byte*)LoomNative.Alloc(_size);
                 *(byte**)block = _block;
                 *(nuint*)(block + 8) = _size;
                 _block = block;
@@ -92,7 +91,11 @@ namespace Loom
 
             var size = Encoding.UTF8.GetByteCount(text);
             var data = (byte*)Alloc((nuint)size);
-            Encoding.UTF8.GetBytes(text, new Span<byte>(data, size));
+            fixed (char* characters = text)
+            {
+                Encoding.UTF8.GetBytes(characters, text.Length, data, size);
+            }
+
             return new LoomString { Data = data, Size = (nuint)size };
         }
 
@@ -106,7 +109,7 @@ namespace Loom
         public void Dispose()
         {
             Reset();
-            NativeMemory.Free(_first);
+            LoomNative.Free(_first);
             _first = _block = null;
             _used = _size = 0;
         }

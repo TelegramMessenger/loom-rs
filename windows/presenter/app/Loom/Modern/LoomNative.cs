@@ -1,0 +1,90 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace Loom
+{
+    internal static unsafe partial class LoomNative
+    {
+        private const string Library = "loom_presenter";
+
+        public static void* Alloc(nuint size) => NativeMemory.Alloc(size);
+
+        public static void Free(void* block) => NativeMemory.Free(block);
+
+        public static LoomStatus Create(out nint presenter, out object element)
+        {
+            nint made, shown;
+            var status = loom_presenter_create(&made, &shown);
+            presenter = made;
+            element = null;
+            if (status != LoomStatus.Ok)
+            {
+                return status;
+            }
+
+            element = WinRT.MarshalInspectable<object>.FromAbi(shown);
+            Marshal.Release(shown);
+            return status;
+        }
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_page_compile(LoomCompile* compile, nint* page);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_page_load(void* data, nuint size, nint* page);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_rows_changed(nint view, double now, ulong list, LoomRowChange* changes, nuint count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial void loom_answer(LoomAnswer* answer, LoomValue* value);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_set(nint view, double now, LoomString name, LoomValue* value);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_watch(nint view, LoomString* names, nuint count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_send(nint view, double now, LoomString name, LoomValue* arguments, nuint count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_reload(nint view, nint page);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_changed(nint view, double now, ulong item, LoomValue* value, byte done);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomString loom_error();
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_create(nint* presenter, nint* element);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_open(nint presenter, nint page, LoomApp* app, LoomPresenterApp* host, nint* view);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_theme(nint presenter, LoomTheme* theme);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial void loom_presenter_refresh(nint presenter);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial void loom_presenter_close(nint presenter);
+    }
+}

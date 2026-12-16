@@ -67,7 +67,7 @@ namespace Loom
         {
             if (!_pages.TryGetValue(path, out var page))
             {
-#if DEBUG
+#if DEBUG && !LOOM_LEGACY
                 _pages[path] = page = LoomPage.Compile(path, prelude);
 #else
                 _pages[path] = page = LoomPage.Load(Path.ChangeExtension(path, ".loomp"));

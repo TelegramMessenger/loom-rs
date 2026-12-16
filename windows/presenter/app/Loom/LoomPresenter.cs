@@ -1,10 +1,25 @@
 using System;
 using System.Runtime.InteropServices;
+#if LOOM_LEGACY
+using Windows.UI.Xaml.Controls;
+#else
 using Microsoft.UI.Xaml.Controls;
+#endif
 
 namespace Loom
 {
-    public readonly record struct LoomTextStyle(string Name, string Family, double Size, uint Weight = 400, double LineHeight = 0);
+    public readonly struct LoomTextStyle(string name, string family, double size, uint weight = 400, double lineHeight = 0)
+    {
+        public string Name { get; } = name;
+
+        public string Family { get; } = family;
+
+        public double Size { get; } = size;
+
+        public uint Weight { get; } = weight;
+
+        public double LineHeight { get; } = lineHeight;
+    }
 
     public sealed unsafe partial class LoomPresenter : IDisposable
     {
@@ -12,15 +27,13 @@ namespace Loom
 
         public LoomPresenter()
         {
-            nint presenter, element;
-            if (LoomNative.loom_presenter_create(&presenter, &element) != LoomStatus.Ok)
+            if (LoomNative.Create(out var presenter, out var element) != LoomStatus.Ok)
             {
                 throw new InvalidOperationException("The presenter could not be made.");
             }
 
             Handle = presenter;
-            Element = WinRT.MarshalInspectable<Panel>.FromAbi(element);
-            Marshal.Release(element);
+            Element = (Panel)element;
         }
 
         internal nint Handle { get; }

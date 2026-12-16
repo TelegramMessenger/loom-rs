@@ -2,7 +2,6 @@ using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Loom
@@ -46,16 +45,9 @@ namespace Loom
             _handle = GCHandle.Alloc(this);
 
             var context = (void*)GCHandle.ToIntPtr(_handle);
-            var app = new LoomApp { Context = context, ReadRows = &ReadRows, String = &String };
-            var host = new LoomPresenterApp { Context = context, Event = &Event };
-
-            if (Contents != null)
-            {
-                app.Measure = &Measure;
-                host.Make = &Make;
-                host.Change = &Change;
-                host.Drop = &Drop;
-            }
+            var app = new LoomApp { Context = context };
+            var host = new LoomPresenterApp { Context = context };
+            Connect(&app, &host, Contents != null);
 
             nint view;
             if (LoomNative.loom_presenter_open(presenter.Handle, Page.Handle, &app, &host, &view) != LoomStatus.Ok)
@@ -84,6 +76,8 @@ namespace Loom
             _arena.Dispose();
             _presenter = null;
         }
+
+        static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents);
 
         partial void Opened();
 
@@ -225,73 +219,44 @@ namespace Loom
             if (_view != 0)
             {
                 var value = LoomValue.From(_arena.String(text));
-                LoomNative.loom_view_changed(_view, Now, item, &value, done);
+                LoomNative.loom_view_changed(_view, Now, item, &value, done ? (byte)1 : (byte)0);
                 LoomNative.loom_presenter_refresh(_presenter.Handle);
             }
 
             _arena.Reset();
         }
 
-        private static LoomView Of(void* context) => (LoomView)GCHandle.FromIntPtr((nint)context).Target;
-
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Event(void* context, LoomEvent* e)
+        private void Hear(LoomEvent* e)
         {
-            var view = Of(context);
-            if (!view.Handle(in *e))
+            if (!Handle(in *e))
             {
-                view.OnEvent(in *e);
+                OnEvent(in *e);
             }
         }
 
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void ReadRows(void* context, ulong list, ulong first, ulong count, LoomAnswer* answer)
+        private void AnswerRows(ulong list, ulong first, ulong count, LoomAnswer* answer)
         {
-            var view = Of(context);
-            var mark = view._arena.Mark();
-            var value = view.OnRows(list, first, count);
+            var mark = _arena.Mark();
+            var value = OnRows(list, first, count);
             LoomNative.loom_answer(answer, &value);
-            view._arena.Rewind(mark);
+            _arena.Rewind(mark);
         }
 
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void String(void* context, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        private void AnswerString(LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
-            var view = Of(context);
             var text = Localize(key.ToString(), count == 1 && arguments[0].Kind == LoomValueKind.Int ? arguments[0].Integer : null);
-            if (text != null)
+            if (text == null)
             {
-                var mark = view._arena.Mark();
-                var value = LoomValue.From(view._arena.String(text));
-                LoomNative.loom_answer(answer, &value);
-                view._arena.Rewind(mark);
+                return;
             }
+
+            var mark = _arena.Mark();
+            var value = LoomValue.From(_arena.String(text));
+            LoomNative.loom_answer(answer, &value);
+            _arena.Rewind(mark);
         }
 
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static nint Make(void* context, LoomItem* item)
-        {
-            var view = Of(context);
-            var made = view.Contents.Make(view, item);
-            return made == null ? 0 : WinRT.MarshalInspectable<object>.FromManaged(made);
-        }
-
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Change(void* context, LoomItem* item)
-        {
-            var view = Of(context);
-            view.Contents.Change(view, item);
-        }
-
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Drop(void* context, ulong item)
-        {
-            var view = Of(context);
-            view.Contents.Drop(view, item);
-        }
-
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static byte Measure(void* context, LoomMeasure* what, LoomPoint* size) => Of(context).Contents.Measure(what, out *size) ? (byte)1 : (byte)0;
+        private static LoomView Of(void* context) => (LoomView)GCHandle.FromIntPtr((nint)context).Target;
     }
 
     public abstract class LoomView<T> : LoomView where T : class

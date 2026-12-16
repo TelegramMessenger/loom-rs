@@ -33,6 +33,7 @@
     <LoomStrings>Views\Strings.xml</LoomStrings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Loom\Legacy\*.cs" />
     <LoomPage Include="Views\Notifications.loom" />
     <LoomPage Include="Views\Exceptions.loom" />
     <LoomPage Include="Views\Kinds.loom" />

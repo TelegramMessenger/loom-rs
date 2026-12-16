@@ -8,15 +8,6 @@ namespace Loom
 {
     public sealed class MainWindow : Window
     {
-        private static readonly LoomTextStyle[] _fonts =
-        [
-            new("body", "Segoe UI Variable Text", 14),
-            new("subtitle", "Segoe UI Variable Text", 14, 600),
-            new("caption", "Segoe UI Variable Small", 12),
-            new("icon", "Segoe Fluent Icons", 25),
-            new("iconSmall", "Segoe Fluent Icons", 16)
-        ];
-
         private readonly LoomPage _page;
         private readonly TextBlock _said = new() { TextWrapping = TextWrapping.Wrap };
 
@@ -146,21 +137,7 @@ namespace Loom
             Theme(dark);
         }
 
-        private void Theme(bool dark)
-        {
-            Presenter?.Theme(dark,
-            [
-                ("text", dark ? 0xffffffff : 0xff111111),
-                ("secondary", dark ? 0xff9d9d9d : 0xff666666),
-                ("disabled", dark ? 0x5dffffffu : 0x5c000000u),
-                ("danger", dark ? 0xffff99a4 : 0xffc42b1c),
-                ("card", dark ? 0x0dffffff : 0xb3ffffff),
-                ("cardOver", dark ? 0x15ffffffu : 0x80f9f9f9),
-                ("cardPressed", dark ? 0x08ffffffu : 0x4df9f9f9),
-                ("cardLine", dark ? 0x19000000u : 0x0f000000u),
-                ("accent", 0xff2080f0)
-            ], _fonts);
-        }
+        private void Theme(bool dark) => Presenter?.Theme(dark, Look.Colors(dark), Look.Fonts);
 
         public void OpenSettings() => Presenter.Open(new NotificationsLoom(Settings));
 

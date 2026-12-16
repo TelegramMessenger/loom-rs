@@ -25,7 +25,7 @@ namespace Loom
 
         public static LoomString Constant(ReadOnlySpan<byte> text) => new() { Data = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(text)), Size = (nuint)text.Length };
 
-        public override readonly string ToString() => Encoding.UTF8.GetString(Span);
+        public override readonly string ToString() => Size == 0 ? string.Empty : Encoding.UTF8.GetString(Data, (int)Size);
     }
 
     public enum LoomValueKind : uint
@@ -277,13 +277,13 @@ namespace Loom
         public void* MeasureText;
         public void* TextAt;
         public void* ForgetText;
-        public delegate* unmanaged[Cdecl]<void*, LoomMeasure*, LoomPoint*, byte> Measure;
-        public delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void> Call;
-        public delegate* unmanaged[Cdecl]<void*, ulong, uint, LoomValue*, nuint, LoomAnswer*, void> Subscribe;
-        public delegate* unmanaged[Cdecl]<void*, ulong, void> Unsubscribe;
-        public delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, LoomAnswer*, void> ReadRows;
-        public delegate* unmanaged[Cdecl]<void*, LoomString, LoomValue*, nuint, LoomAnswer*, void> String;
-        public delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void> Format;
+        public void* Measure;
+        public void* Call;
+        public void* Subscribe;
+        public void* Unsubscribe;
+        public void* ReadRows;
+        public void* String;
+        public void* Format;
         public void* Wake;
         public LoomString* Functions;
         public nuint FunctionCount;
@@ -302,11 +302,11 @@ namespace Loom
     public unsafe struct LoomPresenterApp
     {
         public void* Context;
-        public delegate* unmanaged[Cdecl]<void*, LoomEvent*, void> Event;
-        public delegate* unmanaged[Cdecl]<void*, LoomString, LoomPixels*, byte> Image;
-        public delegate* unmanaged[Cdecl]<void*, LoomItem*, nint> Make;
-        public delegate* unmanaged[Cdecl]<void*, LoomItem*, void> Change;
-        public delegate* unmanaged[Cdecl]<void*, ulong, void> Drop;
+        public void* Event;
+        public void* Image;
+        public void* Make;
+        public void* Change;
+        public void* Drop;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -361,70 +361,5 @@ namespace Loom
         public void* Context;
         public void* Module;
         public uint Flags;
-    }
-
-    internal static unsafe partial class LoomNative
-    {
-        private const string Library = "loom_presenter";
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_page_compile(LoomCompile* compile, nint* page);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_page_load(void* data, nuint size, nint* page);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_rows_changed(nint view, double now, ulong list, LoomRowChange* changes, nuint count);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial void loom_answer(LoomAnswer* answer, LoomValue* value);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_set(nint view, double now, LoomString name, LoomValue* value);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_watch(nint view, LoomString* names, nuint count);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_send(nint view, double now, LoomString name, LoomValue* arguments, nuint count);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_reload(nint view, nint page);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_changed(nint view, double now, ulong item, LoomValue* value, [MarshalAs(UnmanagedType.U1)] bool done);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomString loom_error();
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_presenter_create(nint* presenter, nint* element);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_presenter_open(nint presenter, nint page, LoomApp* app, LoomPresenterApp* host, nint* view);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_presenter_theme(nint presenter, LoomTheme* theme);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial void loom_presenter_refresh(nint presenter);
-
-        [LibraryImport(Library)]
-        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial void loom_presenter_close(nint presenter);
     }
 }

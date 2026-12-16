@@ -1,0 +1,78 @@
+using System.Runtime.InteropServices;
+
+namespace Loom
+{
+    public abstract unsafe partial class LoomView
+    {
+        private static readonly EventCallback _event = Event;
+        private static readonly RowsCallback _readRows = ReadRows;
+        private static readonly StringCallback _string = String;
+        private static readonly MakeCallback _make = Make;
+        private static readonly ChangeCallback _change = Change;
+        private static readonly DropCallback _drop = Drop;
+        private static readonly MeasureCallback _measure = Measure;
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void EventCallback(void* context, void* e);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void RowsCallback(void* context, ulong list, ulong first, ulong count, void* answer);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void StringCallback(void* context, LoomString key, void* arguments, nuint count, void* answer);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate nint MakeCallback(void* context, void* item);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void ChangeCallback(void* context, void* item);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void DropCallback(void* context, ulong item);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate byte MeasureCallback(void* context, void* what, void* size);
+
+        static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents)
+        {
+            app->ReadRows = (void*)Marshal.GetFunctionPointerForDelegate(_readRows);
+            app->String = (void*)Marshal.GetFunctionPointerForDelegate(_string);
+            host->Event = (void*)Marshal.GetFunctionPointerForDelegate(_event);
+
+            if (hasContents)
+            {
+                app->Measure = (void*)Marshal.GetFunctionPointerForDelegate(_measure);
+                host->Make = (void*)Marshal.GetFunctionPointerForDelegate(_make);
+                host->Change = (void*)Marshal.GetFunctionPointerForDelegate(_change);
+                host->Drop = (void*)Marshal.GetFunctionPointerForDelegate(_drop);
+            }
+        }
+
+        private static void Event(void* context, void* e) => Of(context).Hear((LoomEvent*)e);
+
+        private static void ReadRows(void* context, ulong list, ulong first, ulong count, void* answer) => Of(context).AnswerRows(list, first, count, (LoomAnswer*)answer);
+
+        private static void String(void* context, LoomString key, void* arguments, nuint count, void* answer) => Of(context).AnswerString(key, (LoomValue*)arguments, count, (LoomAnswer*)answer);
+
+        private static nint Make(void* context, void* item)
+        {
+            var view = Of(context);
+            var made = view.Contents.Make(view, (LoomItem*)item);
+            return made == null ? 0 : Marshal.GetIUnknownForObject(made);
+        }
+
+        private static void Change(void* context, void* item)
+        {
+            var view = Of(context);
+            view.Contents.Change(view, (LoomItem*)item);
+        }
+
+        private static void Drop(void* context, ulong item)
+        {
+            var view = Of(context);
+            view.Contents.Drop(view, item);
+        }
+
+        private static byte Measure(void* context, void* what, void* size) => Of(context).Contents.Measure((LoomMeasure*)what, out *(LoomPoint*)size) ? (byte)1 : (byte)0;
+    }
+}

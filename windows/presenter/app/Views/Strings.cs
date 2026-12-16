@@ -13,13 +13,12 @@ namespace Loom.Views
 
         public static string Get(string key, long? count)
         {
-            if (count is not long number)
+            if (count is long number)
             {
-                return _strings.GetValueOrDefault(key);
+                key += number switch { 0 => "_zero", 1 => "_one", _ => "_other" };
             }
 
-            var form = _strings.GetValueOrDefault(number switch { 0 => key + "_zero", 1 => key + "_one", _ => key + "_other" });
-            return form?.Replace("%1$d", number.ToString());
+            return _strings.TryGetValue(key, out var text) ? text.Replace("%1$d", count?.ToString()) : null;
         }
     }
 }

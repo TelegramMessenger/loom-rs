@@ -1,4 +1,4 @@
-#if DEBUG
+#if DEBUG && !LOOM_LEGACY
 using System;
 using System.Collections.Generic;
 using System.IO;
