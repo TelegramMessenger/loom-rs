@@ -333,7 +333,7 @@ pub struct Look {
     pub style: Option<Box<Style>>,
     pub content: Content,
     pub swipe: Option<Box<Swipe>>,
-    pub app: Vec<Value>,
+    pub app: Option<Rc<Vec<Value>>>,
 }
 
 impl Look {
@@ -549,8 +549,13 @@ impl<'a> Props<'a> {
         Props { places, app, props, own }
     }
 
-    fn app(&self) -> Vec<Value> {
-        self.app.iter().filter_map(|&place| self.at(place)).filter(|v| !v.is_null()).cloned().collect()
+    fn app(&self) -> Option<Rc<Vec<Value>>> {
+        if self.app.is_empty() {
+            return None;
+        }
+        let app: Vec<_> =
+            self.app.iter().filter_map(|&place| self.at(place)).filter(|v| !v.is_null()).cloned().collect();
+        (!app.is_empty()).then(|| Rc::new(app))
     }
 
     fn raw(&self, key: PropKey) -> Option<&'a Value> {
@@ -1093,7 +1098,7 @@ impl Describer<'_> {
                 style: None,
                 content: Content::None,
                 swipe: None,
-                app: Vec::new(),
+                app: None,
             });
         }
         let p = &self.props;

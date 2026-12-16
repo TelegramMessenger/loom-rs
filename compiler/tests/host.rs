@@ -129,8 +129,7 @@ fn the_app_s_own_modifiers_reach_the_look() {
     view.resize(100.0, 100.0, 1.0);
     view.update(1.0);
     let drawing = view.drawing().unwrap();
-    let apps: Vec<_> =
-        drawing.entries().iter().map(|e| drawing.look(e).app.clone()).filter(|a| !a.is_empty()).collect();
+    let apps: Vec<_> = drawing.entries().iter().filter_map(|e| drawing.look(e).app.as_deref().cloned()).collect();
     let list = |names: &[&str]| Value::List(Rc::new(names.iter().map(|n| Value::string(n)).collect()));
     assert_eq!(apps, [vec![list(&["ripple", "windowBgOver"]), list(&["ripple"])]]);
 }

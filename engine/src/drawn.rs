@@ -317,9 +317,9 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
         keys: Vec::new(),
         modifiers: None,
     });
-    if !stored.look.app.is_empty() {
+    if let Some(app) = &stored.look.app {
         let mut storage = Storage::default();
-        let value = storage.value(&Value::List(Rc::new(stored.look.app.clone())));
+        let value = storage.value(&Value::List(app.clone()));
         stored.modifiers = Some(Box::new((storage, value)));
     }
     if let Some(w) = &stored.look.swipe {
