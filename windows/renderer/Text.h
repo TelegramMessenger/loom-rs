@@ -92,6 +92,8 @@ namespace loom
         size_t Kept() const;
         Fonts const& Families() const;
 
+        std::wstring FamilyOf(LoomFont const& font) const;
+
     private:
         struct Span
         {

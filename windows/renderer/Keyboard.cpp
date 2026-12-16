@@ -251,6 +251,7 @@ namespace loom
         LoomKey key{};
         key.name = { name.data(), name.size() };
         key.modifiers = press.modifiers;
+        key.field = press.field;
         key.down = press.down;
         key.repeats = press.repeats;
         key.time = press.time;

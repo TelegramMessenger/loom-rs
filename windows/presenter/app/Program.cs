@@ -35,7 +35,8 @@ namespace Loom
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
             var check = _arguments.Count > 0 ? _arguments[0] : string.Empty;
-            _window = new MainWindow(check == "--controls" || _arguments.Count > 2 ? "Pages/controls.loom" : check.StartsWith("--") || check.Length == 0 ? "Pages/trial.loom" : check);
+            var named = check is "--controls" or "--fields" ? check[2..] : check == "--open" && _arguments.Count > 2 ? _arguments[2] : "trial";
+            _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? $"Pages/{named}.loom" : check);
             _window.Activate();
 
             if (check == "--check")
@@ -46,10 +47,14 @@ namespace Loom
             {
                 new Check(_window).Start(check => check.Controls());
             }
+            else if (check == "--fields")
+            {
+                new Check(_window).Start(check => check.Fields());
+            }
             else if (check == "--open")
             {
                 var times = int.Parse(_arguments[1]);
-                new Check(_window).Start(check => check.Openings(times, _arguments.Count > 2 ? "flip" : "tap 1"));
+                new Check(_window).Start(check => check.Openings(times, named switch { "controls" => "flip", "fields" => "set", _ => "tap 1" }));
             }
         }
 

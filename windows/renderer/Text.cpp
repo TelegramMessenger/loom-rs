@@ -861,22 +861,24 @@ namespace loom
         return kept.back();
     }
 
+    std::wstring Texts::FamilyOf(LoomFont const& font) const
+    {
+        if (font.flags & LOOM_FONT_MONOSPACED)
+        {
+            return m_fonts.monospaced;
+        }
+        return font.family.size > 0 ? Wide(font.family) : m_fonts.family;
+    }
+
     winrt::com_ptr<IDWriteTextLayout> Texts::Build(
         LoomText const& text, std::wstring const& string, std::vector<Span> const& spans, double width, bool wrap) const
     {
-        auto family = [&](LoomFont const& font) {
-            if (font.flags & LOOM_FONT_MONOSPACED)
-            {
-                return m_fonts.monospaced;
-            }
-            return font.family.size > 0 ? Wide(font.family) : m_fonts.family;
-        };
         LoomFont first{};
         if (text.run_count > 0)
         {
             first = text.runs[0].font;
         }
-        auto firstFamily = family(first);
+        auto firstFamily = FamilyOf(first);
         auto firstFace = FaceOf(firstFamily, Weight(first), Style(first));
         bool backwards = StartsRightToLeft(string, m_right_to_left);
         auto key = std::make_tuple(firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, backwards, float(text.line_height));
@@ -910,7 +912,7 @@ namespace loom
             {
                 continue;
             }
-            auto runFamily = family(run.font);
+            auto runFamily = FamilyOf(run.font);
             auto runWeight = FaceOf(runFamily, Weight(run.font), Style(run.font)).weight;
             if (runFamily != firstFamily || PointsOf(run.font) != PointsOf(first) || runWeight != firstFace.weight ||
                 Style(run.font) != Style(first))

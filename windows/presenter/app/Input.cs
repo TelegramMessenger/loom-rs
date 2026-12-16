@@ -65,6 +65,18 @@ namespace Loom
             Thread.Sleep(120);
         }
 
+        public void Type(string text)
+        {
+            foreach (var one in text)
+            {
+                var inputs = new[] { new Typed { Type = 1, Scan = one, Flags = 4 }, new Typed { Type = 1, Scan = one, Flags = 6 } };
+                SendInput(2, inputs, Marshal.SizeOf<Typed>());
+                Thread.Sleep(40);
+            }
+
+            Thread.Sleep(200);
+        }
+
         public void Key(params int[] keys)
         {
             foreach (var key in keys)
@@ -124,6 +136,22 @@ namespace Loom
             public int Left, Top, Right, Bottom;
         }
 
+        [StructLayout(LayoutKind.Explicit, Size = 40)]
+        private struct Typed
+        {
+            [FieldOffset(0)]
+            public int Type;
+
+            [FieldOffset(8)]
+            public ushort Key;
+
+            [FieldOffset(10)]
+            public ushort Scan;
+
+            [FieldOffset(12)]
+            public int Flags;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         private struct Touch
         {
@@ -159,6 +187,9 @@ namespace Loom
 
         [DllImport("user32")]
         private static extern void keybd_event(byte key, byte scan, uint flags, nint extra);
+
+        [DllImport("user32", SetLastError = true)]
+        private static extern uint SendInput(uint count, Typed[] inputs, int size);
 
         [DllImport("user32")]
         private static extern uint MapVirtualKey(uint code, uint type);

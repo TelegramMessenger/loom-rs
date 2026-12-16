@@ -3,7 +3,9 @@
 #include "XamlFlavor.h"
 
 #include "Devices.h"
+#include "Fields.h"
 #include "Keyboard.h"
+#include "Overlay.h"
 #include "Pointer.h"
 #include "Renderer.h"
 #include "Text.h"
@@ -70,10 +72,15 @@ namespace loom
         LoomPointer PointerOf(winrt::UIInput::PointerPoint const& point) const;
         void Pointed(winrt::UIXamlInput::PointerRoutedEventArgs const& args);
         void Away(winrt::UIXamlInput::PointerRoutedEventArgs const& args, LoomPointerAction action);
+        KeyPress PressOf(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down) const;
         void Pressed(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down);
+        void Typing(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down);
         void Arriving(winrt::UIXamlInput::GettingFocusEventArgs const& args);
         void Hold(bool has);
         void Focus(LoomId item);
+        void Take();
+        Fields& Guests();
+        void Edits(LoomId item, bool has);
         void Cursor(LoomCursor cursor);
 
         void Tip(LoomUpdate const& update);
@@ -82,6 +89,7 @@ namespace loom
 
         void* m_host;
         winrt::UIControls::Border m_page{ nullptr };
+        winrt::UIControls::Canvas m_over{ nullptr };
         winrt::UIControls::UserControl m_keys{ nullptr };
         winrt::UIXaml::UIElement::GotFocus_revoker m_got;
         winrt::UIXaml::UIElement::LostFocus_revoker m_lost;
@@ -106,6 +114,13 @@ namespace loom
         std::unique_ptr<Renderer> m_renderer;
         std::unique_ptr<Pointers> m_pointers;
         std::unique_ptr<Keyboard> m_keyboard;
+        std::unique_ptr<Overlay> m_overlay;
+        std::unique_ptr<Fields> m_fields;
+        std::vector<uint32_t> m_guests;
+        LoomId m_editing = 0;
+        bool m_dark = false;
+        bool m_right_to_left = false;
+        LoomColor m_accent = 0;
 
         bool m_dirty = false;
         bool m_failed = false;

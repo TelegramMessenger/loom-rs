@@ -1,0 +1,46 @@
+title "Fields"
+import ui
+state name = ""
+state note = ""
+state code = ""
+state secret = ""
+state query = ""
+state rows = []
+state edits = ""
+state turned = false
+state shown = true
+on fieldKey(key, id, send, mods) { if key == "escape" && id != "query" { emit("escape", id) } else { ui.pass() } }
+VStack(spacing: 8, alignment: .leading) {
+    HStack(spacing: 8) {
+        Text("set").padding(8).background("#cfd8dc").onTap { name = "From the page"; emit("set") }.id("set")
+        Text("focus").padding(8).background("#cfd8dc").onTap { ui.focus("note") }.id("focus")
+        Text("turn").padding(8).background("#cfd8dc").onTap { withAnimation(1) { turned = !turned } emit("turn") }.id("turn")
+        Text("hide").padding(8).background("#cfd8dc").onTap { shown = !shown; emit("hide") }.id("hide")
+    }
+    TextField("Name", text: $name).padding(h: 10, v: 8).background("#eceff1").cornerRadius(8).frame(width: 320)
+        .onFocus { emit("name focus", focused) }.onChange { emit("name", newValue) }.onTap { emit("name return", name) }.id("name")
+    TextField("Note", text: $note).lineLimit(4).padding(h: 10, v: 8).background("#eceff1").cornerRadius(8).frame(width: 320)
+        .onChange { emit("note", newValue) }.onTap { emit("note return", note) }.id("note")
+    HStack(spacing: 8) {
+        TextField("Five", text: $code).limit(5).padding(h: 10, v: 8).background("#fff9c4").frame(width: 100).onChange { emit("code", newValue) }.id("code")
+        TextField("Secret", text: $secret).secure(true).padding(h: 10, v: 8).background("#ffe0b2").frame(width: 100).onChange { emit("secret", newValue) }.id("secret")
+        if shown {
+            TextField("Upper", text: $edits).padding(h: 10, v: 8).background("#c8e6c9").frame(width: 100)
+                .rotation(turned ? 10 : 0).onChange { edits = upper(newValue); emit("upper", edits) }.id("upper")
+        }
+    }
+    SearchField("Search", text: $query).frame(width: 320).onChange { emit("query", newValue) }.id("query")
+    TextField("Disabled", text: $name).padding(h: 10, v: 8).background("#eceff1").frame(width: 320).disabled(true).id("disabled")
+    ScrollView {
+        List(spacing: 0) {
+            for n in range(200) key n {
+                HStack(spacing: 8) {
+                    Text("Row \(n)").frame(width: 70, alignment: .leading)
+                    TextField("Field \(n)", text: $query).padding(h: 8, v: 4).background("#ffffff").frame(width: 200).onChange { emit("row", n, newValue) }.id("row\(n)")
+                }.padding(h: 12).frame(width: 340, height: 44, alignment: .leading).background(n % 2 == 0 ? "#c5e1f5" : "#f5f5f5")
+            }
+        }
+    }.frame(width: 340, height: 300).id("list")
+    Text("last").padding(8).background("#cfd8dc").onTap { emit("last") }.id("last")
+    Spacer()
+}.padding(16).frame(width: 372, alignment: .topLeading)

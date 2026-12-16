@@ -31,6 +31,7 @@
     <None Include="$(LoomTarget)loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(LoomTarget)loom_presenter.pdb" Link="loom_presenter.pdb" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(LoomTarget)loom_presenter.pdb')" />
     <None Include="Pages\controls.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\harness\trial.loom" Link="Pages\trial.loom" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

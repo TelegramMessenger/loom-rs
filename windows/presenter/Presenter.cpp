@@ -143,6 +143,8 @@ namespace loom
 
         host.KeyDown([this](auto const&, KeyRoutedEventArgs const& args) { Pressed(args, true); });
         host.KeyUp([this](auto const&, KeyRoutedEventArgs const& args) { Pressed(args, false); });
+        host.PreviewKeyDown([this](auto const&, KeyRoutedEventArgs const& args) { Typing(args, true); });
+        host.PreviewKeyUp([this](auto const&, KeyRoutedEventArgs const& args) { Typing(args, false); });
         host.GettingFocus([this](auto const&, GettingFocusEventArgs const& args) { Arriving(args); });
         m_got = m_keys.GotFocus(winrt::auto_revoke, [this](auto const&, auto const&) { Hold(true); });
         m_lost = m_keys.LostFocus(winrt::auto_revoke, [this](auto const&, auto const&) { Hold(false); });
@@ -219,7 +221,7 @@ namespace loom
         };
         app.forget_text = [](void* context, uint64_t layout) { static_cast<Presenter*>(context)->m_texts->Forget(layout); };
         app.measure = [](void* context, LoomMeasure const* what, LoomPoint* size) {
-            auto const& here = *static_cast<Presenter*>(context);
+            auto& here = *static_cast<Presenter*>(context);
             if (what->kind == LOOM_ITEM_IMAGE && here.m_owner.image && what->as.image)
             {
                 LoomPixels pixels{};
@@ -236,6 +238,10 @@ namespace loom
             }
             try
             {
+                if (what->kind == LOOM_ITEM_FIELD && what->as.field)
+                {
+                    return here.Guests().Measure(*what->as.field, what->max_width, *size);
+                }
                 if (what->kind != LOOM_ITEM_CONTROL || !what->as.control)
                 {
                     return false;
@@ -328,6 +334,19 @@ namespace loom
         HideTip();
         Stop();
         Cursor(LOOM_CURSOR_ARROW);
+        m_fields.reset();
+        m_overlay.reset();
+        m_guests.clear();
+        m_editing = 0;
+        if (m_over)
+        {
+            uint32_t index = 0;
+            if (Host().Children().IndexOf(m_over, index))
+            {
+                Host().Children().RemoveAt(index);
+            }
+            m_over = nullptr;
+        }
         m_keyboard.reset();
         m_pointers.reset();
         m_renderer.reset();
@@ -375,6 +394,13 @@ namespace loom
         m_renderer->Bars(bars);
         m_keyboard->Look(theme.dark ? RingLook::Dark() : RingLook{});
         auto accent = AccentOf(theme, settings);
+        m_dark = theme.dark;
+        m_right_to_left = theme.right_to_left;
+        m_accent = accent;
+        if (m_fields)
+        {
+            m_fields->Theme(m_dark, m_right_to_left, m_accent);
+        }
         auto controls = theme.dark ? ControlLook::Dark(accent) : ControlLook::Light(accent);
         controls.animates = animates;
         controls.right_to_left = theme.right_to_left;
@@ -472,6 +498,10 @@ namespace loom
     {
         winrt::Windows::Foundation::Rect all{ 0, 0, size.Width, size.Height };
         m_page.Arrange(all);
+        if (m_over)
+        {
+            m_over.Arrange(all);
+        }
         m_keys.Arrange(all);
         if (m_view)
         {
@@ -536,6 +566,10 @@ namespace loom
             loom_view_scrolled(m_view, now, list, at, rest);
             moved = true;
         }
+        if (m_overlay)
+        {
+            m_overlay->Settle();
+        }
         if (!Events())
         {
             return;
@@ -583,6 +617,14 @@ namespace loom
         m_renderer->Apply(*update);
         m_next = update->next;
         Reach(*update);
+        bool changed = update->change_count || update->removed_count;
+        if (changed ? !m_guests.empty() || (m_fields && m_fields->Any()) : m_fields && m_fields->Stale())
+        {
+            Guests();
+            m_overlay->Begin();
+            m_fields->Apply(*update, m_guests);
+            m_overlay->End();
+        }
         Cursor(update->cursor);
         Tip(*update);
         if (update->item_count)
@@ -604,8 +646,17 @@ namespace loom
         {
             return;
         }
-        bool takes = std::any_of(update.items, update.items + update.item_count,
-            [](LoomItem const& item) { return (item.flags & LOOM_TAKES_FOCUS) && !(item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED)); });
+        bool takes = false;
+        m_guests.clear();
+        for (uint32_t i = 0; i < update.item_count; ++i)
+        {
+            auto const& item = update.items[i];
+            takes |= (item.flags & LOOM_TAKES_FOCUS) && !(item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED));
+            if (item.kind == LOOM_ITEM_FIELD)
+            {
+                m_guests.push_back(i);
+            }
+        }
         if (takes != m_keys.IsTabStop() && (takes || !m_keyboard->Has()))
         {
             m_keys.IsTabStop(takes);
@@ -625,11 +676,11 @@ namespace loom
                 }
                 continue;
             }
-            if (event->kind == LOOM_EVENT_FOCUS && event->item != 0)
+            if (event->kind == LOOM_EVENT_FOCUS)
             {
                 Focus(event->item);
             }
-            else if (m_owner.event)
+            if ((event->kind != LOOM_EVENT_FOCUS || event->item == 0) && m_owner.event)
             {
                 m_owner.event(m_owner.context, event);
             }
@@ -741,12 +792,8 @@ namespace loom
         Plan();
     }
 
-    void Presenter::Pressed(KeyRoutedEventArgs const& args, bool down)
+    KeyPress Presenter::PressOf(KeyRoutedEventArgs const& args, bool down) const
     {
-        if (!m_view || !m_keyboard->Has())
-        {
-            return;
-        }
         auto status = args.KeyStatus();
         KeyPress press;
         press.key = uint32_t(args.Key());
@@ -756,11 +803,40 @@ namespace loom
         press.repeats = down && status.WasKeyDown;
         press.modifiers = Modifiers();
         press.time = Now();
+        return press;
+    }
+
+    void Presenter::Pressed(KeyRoutedEventArgs const& args, bool down)
+    {
+        if (!m_view || !m_keyboard->Has())
+        {
+            return;
+        }
         if (down)
         {
             HideTip();
         }
-        if (m_keyboard->Press(press, GetKeyboardLayout(0)) == LOOM_KEY_USED)
+        if (m_keyboard->Press(PressOf(args, down), GetKeyboardLayout(0)) == LOOM_KEY_USED)
+        {
+            args.Handled(true);
+        }
+        Plan();
+    }
+
+    void Presenter::Typing(KeyRoutedEventArgs const& args, bool down)
+    {
+        if (!m_view || !m_editing)
+        {
+            return;
+        }
+        if (down)
+        {
+            HideTip();
+        }
+        auto press = PressOf(args, down);
+        press.field = m_editing;
+        auto result = m_keyboard->Press(press, GetKeyboardLayout(0));
+        if (result == LOOM_KEY_USED || (result == LOOM_KEY_UNUSED && down && m_fields->Press(m_editing, press.key, press.modifiers, press.repeats)))
         {
             args.Handled(true);
         }
@@ -805,14 +881,85 @@ namespace loom
         Plan();
     }
 
-    void Presenter::Focus(LoomId)
+    void Presenter::Focus(LoomId item)
     {
-        if (!m_keyboard->Has())
+        bool edits = std::exchange(m_editing, 0) != 0;
+        if (item && m_fields && m_fields->Has(item))
         {
-            m_enters = LOOM_FOCUS_NONE;
-            m_keys.IsTabStop(true);
-            m_keys.Focus(FocusState::Programmatic);
+            if (!m_fields->Focus(item))
+            {
+                m_over.UpdateLayout();
+                m_fields->Focus(item);
+            }
         }
+        else if (edits || (item && !m_keyboard->Has()))
+        {
+            Take();
+        }
+    }
+
+    void Presenter::Take()
+    {
+        m_enters = LOOM_FOCUS_NONE;
+        m_keys.IsTabStop(true);
+        m_keys.Focus(FocusState::Programmatic);
+    }
+
+    Fields& Presenter::Guests()
+    {
+        if (m_fields)
+        {
+            return *m_fields;
+        }
+        m_over = Canvas();
+        m_over.BringIntoViewRequested([this](auto const&, BringIntoViewRequestedEventArgs const& args) {
+            args.Handled(true);
+            if (m_view && m_editing)
+            {
+                loom_view_focus(m_view, Now(), LOOM_FOCUS_ITEM, m_editing, LOOM_NO_INDEX, nullptr);
+                Plan();
+            }
+        });
+        Host().Children().InsertAt(1, m_over);
+        m_overlay = std::make_unique<Overlay>(m_over, *m_renderer);
+        Fields::Calls calls;
+        calls.changed = [this](LoomId item, std::string const& text, bool done) {
+            LoomValue value{};
+            value.kind = LOOM_VALUE_STRING;
+            value.as.string = { text.data(), text.size() };
+            loom_view_changed(m_view, Now(), item, &value, done);
+            Wake();
+        };
+        calls.focused = [this](LoomId item, bool has) { Edits(item, has); };
+        calls.yields = [this] {
+            m_editing = 0;
+            Take();
+        };
+        calls.wakes = [this] { Wake(); };
+        m_fields = std::make_unique<Fields>(m_over, *m_overlay, *m_texts, std::move(calls));
+        m_fields->Theme(m_dark, m_right_to_left, m_accent);
+        return *m_fields;
+    }
+
+    void Presenter::Edits(LoomId item, bool has)
+    {
+        if (has)
+        {
+            m_editing = item;
+            loom_view_focus(m_view, Now(), LOOM_FOCUS_ITEM, item, LOOM_NO_INDEX, nullptr);
+        }
+        else if (m_editing == item)
+        {
+            auto root = Host().XamlRoot();
+            auto now = root ? FocusManager::GetFocusedElement(root) : nullptr;
+            if (now && m_fields->Owns(now))
+            {
+                return;
+            }
+            m_editing = 0;
+            loom_view_focus(m_view, Now(), LOOM_FOCUS_NONE, 0, LOOM_NO_INDEX, nullptr);
+        }
+        Plan();
     }
 
     void Presenter::Cursor(LoomCursor cursor)

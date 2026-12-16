@@ -231,6 +231,154 @@ namespace Loom
             Log($"{(Process.GetCurrentProcess().TotalProcessorTime - spent).TotalMilliseconds:0} ms in 3 s, with a spinner");
         }
 
+        public void Fields()
+        {
+            Shot("fields");
+
+            Log("typing");
+            Expect("a click on a field", () => Click(60, 76), "name focus true");
+            Expect("typing in it", () => _input.Type("hello"), "name hello");
+            Expect("Return", () => { Click(60, 76); _input.Key(0x11, 'A'); _input.Type("one two"); _input.Key(13); }, "name return one two");
+            Expect("Backspace", () => _input.Key(8), "name one tw");
+            Shot("typed");
+            Expect("a letter not in ASCII", () => _input.Type("\u00e9\U0001F600"), "name one tw\u00e9\U0001F600");
+            Once("a key of the page's", () => _input.Key(27), "escape name");
+            Expect("the page sets the text", () => Click(30, 30), "set");
+            Right("it is there", Ui(() => Boxes().Any(x => x.Text == "From the page")), "it is not");
+            Shot("set");
+
+            Log("keyboard");
+            Click(60, 76);
+            Expect("Tab goes on", () => { _input.Key(9); _input.Type("a"); }, "note a");
+            Once("Shift Return adds a line", () => { _input.Key(0x10, 13); Thread.Sleep(200); }, "note a\n");
+            var high = Ui(() => Editing()?.ActualHeight ?? 0);
+            Expect("a third line", () => { _input.Type("b"); _input.Key(0x10, 13); _input.Type("c"); }, "note a\nb\nc");
+            Thread.Sleep(200);
+            var higher = Ui(() => Editing()?.ActualHeight ?? 0);
+            Right("the field grows", higher > high + 10, $"{high} then {higher}");
+            Expect("Return in it", () => _input.Key(13), "note return a\nb\nc");
+            Shot("lines");
+            for (int i = 0; i < 4; i++)
+            {
+                _input.Key(0x10, 13);
+            }
+
+            Thread.Sleep(200);
+            var highest = Ui(() => Editing()?.ActualHeight ?? 0);
+            Right("it stops at four", highest > higher && highest < higher + 30, $"{higher} then {highest}");
+            Shot("scrolled");
+            Expect("the limit", () => { _input.Key(9); _input.Type("1234567"); }, "code 12345");
+            Right("no more than five", Ui(() => (Editing() as TextBox)?.Text) == "12345", Ui(() => (Editing() as TextBox)?.Text));
+            Expect("a secret", () => { _input.Key(9); _input.Type("pw"); }, "secret pw");
+            Expect("the page changes what is typed", () => { _input.Key(9); _input.Type("ab"); }, "upper AB");
+            Right("the field shows it", Ui(() => (Editing() as TextBox)?.Text) == "AB", Ui(() => (Editing() as TextBox)?.Text));
+            Expect("Tab to the search", () => { _input.Key(9); _input.Type("x"); }, "query x");
+            Expect("Escape clears it", () => _input.Key(27), "query");
+            Shot("search");
+            _input.Key(9);
+            Right("Tab goes into the list", Ui(() => (Editing() as TextBox)?.PlaceholderText) == "Field 0", "another field");
+            Expect("typing there", () => _input.Type("r"), "row 0 r");
+            _input.Key(0x10, 9);
+            Right("and back", Ui(() => Editing()?.ActualWidth) > 250, "not the search");
+            Ui(() => _window.After.Focus(FocusState.Programmatic));
+            _input.Key(0x10, 9);
+            Shot("after");
+            Right("Shift Tab from after goes to the last item", Focused() is UserControl, Focused()?.ToString());
+            Expect("Return presses it", () => _input.Key(13), "last");
+            _input.Key(9);
+            Right("Tab leaves the page", Focused() == _window.After, Focused()?.ToString());
+            _input.Key(0x10, 9);
+            _input.Key(0x10, 9);
+            Right("Shift Tab twice comes to a field", Ui(() => Editing()) != null, Focused()?.ToString());
+            Shot("back");
+            Ui(() => _window.Before.Focus(FocusState.Programmatic));
+
+            Log("focus");
+            Expect("the page moves the keyboard", () => { Click(80, 30); _input.Type("z"); }, "note");
+            Expect("a click elsewhere ends it", () => { Click(60, 76); Ui(() => _window.Before.Focus(FocusState.Programmatic)); Thread.Sleep(200); }, "name focus false");
+
+            Log("turned and gone");
+            Click(135, 30);
+            Thread.Sleep(1300);
+            Shot("turned");
+            Expect("a click on a turned field", () => { Find("AB"); _input.Type("c"); }, "upper ");
+            Click(185, 30);
+            Thread.Sleep(300);
+            Right("the field is gone", Ui(() => Boxes().All(x => !x.Text.StartsWith("AB"))), "it is there");
+            Shot("gone");
+
+            Log("in the list");
+            var list = Ui(() => ListTop());
+            _input.Move(_left + 150, list + 150);
+            _input.Wheel(-5);
+            Shot("rows");
+            Expect("the wheel over a field, then typing", () => { Click(150, list + 176); _input.Type("q"); }, "row ");
+            _input.Wheel(-20);
+            Shot("away");
+            Expect("typing far from sight", () => _input.Type("w"), "row ");
+            Thread.Sleep(600);
+            Shot("returned");
+            _input.Move(_left + 250, list + 150);
+            _input.Wheel(-120);
+            Expect("typing after the list went very far", () => _input.Type("v"), "row ");
+            Right("it is still edited", Ui(() => Editing()) != null, "nothing is");
+            Once("a finger on a field scrolls", () => _input.Drag(_left + 150, list + 220, _left + 150, list + 60), null);
+            Shot("finger");
+            Expect("a finger's tap on a field", () => { _input.Tap(_left + 60, 76); _input.Type("t"); }, "name ");
+
+            Log("theme");
+            Ui(() => _window.Presenter.Theme(true, [("text", 0xffffffff), ("accent", 0xff4cc2ff)]));
+            Thread.Sleep(300);
+            Shot("dark");
+
+            Log("at rest");
+            Ui(() => _window.Before.Focus(FocusState.Programmatic));
+            Thread.Sleep(1500);
+            var before = Process.GetCurrentProcess().TotalProcessorTime;
+            Thread.Sleep(3000);
+            var spent = (Process.GetCurrentProcess().TotalProcessorTime - before).TotalMilliseconds;
+            Right("it rests", spent < 60, $"{spent:0} ms in 3 s");
+        }
+
+        private static IEnumerable<DependencyObject> Inside(DependencyObject from)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+            {
+                var child = VisualTreeHelper.GetChild(from, i);
+                yield return child;
+                foreach (var next in Inside(child))
+                {
+                    yield return next;
+                }
+            }
+        }
+
+        private IEnumerable<TextBox> Boxes() => Inside(_window.Presenter.Element).OfType<TextBox>();
+
+        private Control Editing()
+        {
+            var focused = FocusManager.GetFocusedElement(_window.Root.XamlRoot);
+            return focused is TextBox or PasswordBox ? (Control)focused : null;
+        }
+
+        private void Find(string text)
+        {
+            var (x, y) = Ui(() =>
+            {
+                var box = Boxes().First(x => x.Text == text);
+                var at = box.TransformToVisual(_window.Presenter.Element).TransformPoint(new Windows.Foundation.Point((float)box.ActualWidth / 2, (float)box.ActualHeight / 2));
+                return ((double)at.X, (double)at.Y);
+            });
+            Click(x, y);
+        }
+
+        private double ListTop()
+        {
+            var box = Boxes().First(x => x.PlaceholderText.StartsWith("Field "));
+            var lane = VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(box))) as UIElement;
+            return lane.TransformToVisual(_window.Presenter.Element).TransformPoint(default).Y;
+        }
+
         public void Openings(int times, string said)
         {
             void Measure(string name)
@@ -271,7 +419,7 @@ namespace Loom
             took.Sort();
             Log($"opening took {took[took.Count / 2]:0.0} ms, at most {took[^1]:0.0}");
             Shot("opened");
-            Expect("a click", () => Click(said == "flip" ? 30 : 60, said == "flip" ? 30 : 60), said);
+            Expect("a click", () => Click(said == "tap 1" ? 60 : 30, said == "tap 1" ? 60 : 30), said);
         }
 
         private void OnSaid(string text)

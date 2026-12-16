@@ -21,6 +21,7 @@ namespace loom
         bool repeats = false;
         LoomModifiers modifiers = 0;
         double time = 0;
+        LoomId field = 0;
     };
 
     std::string NameOfKey(KeyPress const& press, HKL layout);
