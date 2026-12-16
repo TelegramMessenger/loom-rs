@@ -34,6 +34,7 @@ namespace Loom
             Root.Children.Add(After);
             Content = Root;
 
+            Contents.Pressed += Say;
             AppWindow.Resize(new Windows.Graphics.SizeInt32(700, 900));
             _page = LoomPage.Compile(page);
             Show();
@@ -47,11 +48,15 @@ namespace Loom
 
         public LoomPresenter Presenter { get; private set; }
 
+        public Contents Contents { get; } = new();
+
         public event Action<string> Said;
+
+        public void Say(string text) => Said?.Invoke(text);
 
         public void Show()
         {
-            Presenter = new LoomPresenter();
+            Presenter = new LoomPresenter { Contents = Contents };
             Presenter.Received += OnReceived;
             Grid.SetColumn(Presenter.Element, 1);
             Root.Children.Insert(1, Presenter.Element);

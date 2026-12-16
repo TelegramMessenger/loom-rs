@@ -8,6 +8,17 @@ namespace Loom
 {
     public unsafe delegate void LoomEventHandler(LoomPresenter sender, LoomEvent* e);
 
+    public unsafe interface ILoomContents
+    {
+        object Make(LoomPresenter presenter, LoomItem* item);
+
+        void Change(LoomPresenter presenter, LoomItem* item);
+
+        void Drop(LoomPresenter presenter, ulong item);
+
+        bool Measure(LoomMeasure* what, out LoomPoint size);
+    }
+
     public sealed unsafe class LoomPresenter : IDisposable
     {
         private readonly nint _presenter;
@@ -30,6 +41,8 @@ namespace Loom
 
         public Panel Element { get; }
 
+        public ILoomContents Contents { get; set; }
+
         public event LoomEventHandler Received;
 
         public static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
@@ -41,6 +54,13 @@ namespace Loom
 
             var app = new LoomApp { Context = (void*)GCHandle.ToIntPtr(_handle) };
             var host = new LoomPresenterApp { Context = app.Context, Event = &OnEvent };
+            if (Contents != null)
+            {
+                app.Measure = &OnMeasure;
+                host.Make = &OnMake;
+                host.Change = &OnChange;
+                host.Drop = &OnDrop;
+            }
 
             nint view;
             if (LoomNative.loom_presenter_open(_presenter, page.Handle, &app, &host, &view) != LoomStatus.Ok)
@@ -81,6 +101,18 @@ namespace Loom
             }
         }
 
+        public void Changed(ulong item, string text, bool done)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+            fixed (byte* data = bytes)
+            {
+                var value = LoomValue.From(new LoomString { Data = data, Size = (nuint)bytes.Length });
+                LoomNative.loom_view_changed(_view, Now, item, &value, done);
+            }
+
+            LoomNative.loom_presenter_refresh(_presenter);
+        }
+
         public void Theme(bool dark, ReadOnlySpan<(string Name, uint Color)> colors)
         {
             var names = new byte[colors.Length][];
@@ -108,8 +140,38 @@ namespace Loom
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void OnEvent(void* context, LoomEvent* e)
         {
-            var presenter = (LoomPresenter)GCHandle.FromIntPtr((nint)context).Target;
+            var presenter = Of(context);
             presenter.Received?.Invoke(presenter, e);
+        }
+
+        private static LoomPresenter Of(void* context) => (LoomPresenter)GCHandle.FromIntPtr((nint)context).Target;
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static nint OnMake(void* context, LoomItem* item)
+        {
+            var presenter = Of(context);
+            var made = presenter.Contents.Make(presenter, item);
+            return made == null ? 0 : WinRT.MarshalInspectable<object>.FromManaged(made);
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void OnChange(void* context, LoomItem* item)
+        {
+            var presenter = Of(context);
+            presenter.Contents.Change(presenter, item);
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void OnDrop(void* context, ulong item)
+        {
+            var presenter = Of(context);
+            presenter.Contents.Drop(presenter, item);
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static byte OnMeasure(void* context, LoomMeasure* what, LoomPoint* size)
+        {
+            return Of(context).Contents.Measure(what, out *size) ? (byte)1 : (byte)0;
         }
     }
 }

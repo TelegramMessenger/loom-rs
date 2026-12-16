@@ -942,6 +942,10 @@ namespace loom
         {
             (node.inner ? node.inner : node.sprite).Children().InsertAtTop(node.control->Root());
         }
+        if (node.guest)
+        {
+            (node.inner ? node.inner : node.sprite).Children().InsertAtTop(node.guest);
+        }
         if (node.sticky)
         {
             node.pin = m_compositor.CreateContainerVisual();
@@ -1005,6 +1009,10 @@ namespace loom
         {
             (node.inner ? node.inner : node.sprite).Children().Remove(node.control->Root());
         }
+        if (node.guest)
+        {
+            (node.inner ? node.inner : node.sprite).Children().Remove(node.guest);
+        }
         if (node.moving)
         {
             Release(node.moving->bound, false);
@@ -1019,6 +1027,34 @@ namespace loom
         node.sprite = nullptr;
         node.inner = nullptr;
         node.form = 0;
+    }
+
+    void Renderer::Give(LoomId id, Visual const& visual, LoomRect const& at)
+    {
+        auto found = m_nodes.find(id);
+        if (found == m_nodes.end())
+        {
+            return;
+        }
+        auto& node = found->second;
+        if (node.guest != visual)
+        {
+            auto holder = node.inner ? node.inner : node.sprite.as<ContainerVisual>();
+            if (node.guest && holder)
+            {
+                holder.Children().Remove(node.guest);
+            }
+            node.guest = visual;
+            if (visual && holder)
+            {
+                holder.Children().InsertAtTop(visual);
+            }
+        }
+        if (visual)
+        {
+            visual.Offset({ float(at.x), float(at.y), 0 });
+            visual.Size({ float(at.width), float(at.height) });
+        }
     }
 
     void Renderer::Erase(LoomId id)

@@ -120,6 +120,7 @@ namespace loom
         Scroller* ScrollerOf(LoomId id) const;
         ControlPicture* ControlOf(LoomId id) const;
         void Expect(LoomId id, double part);
+        void Give(LoomId id, winrt::UIComposition::Visual const& visual, LoomRect const& at);
         Passage PassageOf(LoomId id) const;
         void ListsOver(LoomId id, std::vector<LoomId>& lists) const;
         bool NextScrolled(LoomId& id, double& at, double& rest);
@@ -243,6 +244,7 @@ namespace loom
             std::unique_ptr<Scroller> scroller;
             ScrollLook scroll;
             std::unique_ptr<ControlPicture> control;
+            winrt::UIComposition::Visual guest{ nullptr };
             std::optional<LoomSticky> sticky;
             winrt::UIComposition::ContainerVisual pin{ nullptr };
             winrt::Windows::Foundation::Numerics::float2 stuck{};

@@ -212,13 +212,17 @@ namespace loom
         return lane.content;
     }
 
-    void Overlay::Place(Guest& guest, LoomUpdate const& update, uint32_t index)
+    void Overlay::Place(Guest& guest, LoomUpdate const& update, uint32_t index, LoomRect const* inside)
     {
         std::vector<Follow::Link> links;
         auto spot = Find(update, index, links);
         auto const& item = update.items[index];
         auto const& element = guest.element;
-        auto const& frame = spot.frame;
+        auto frame = spot.frame;
+        if (inside)
+        {
+            frame = { frame.x + inside->x, frame.y + inside->y, inside->width, inside->height };
+        }
         if (!guest.placed || !Same(frame, guest.frame))
         {
             Canvas::SetLeft(element, frame.x);

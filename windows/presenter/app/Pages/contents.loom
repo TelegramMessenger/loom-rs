@@ -1,0 +1,41 @@
+title "Contents"
+import ui
+state kind = "paint"
+state shown = true
+state wide = false
+state turned = false
+state text = ""
+state tint = "#1e88e5"
+VStack(spacing: 8, alignment: .leading) {
+    HStack(spacing: 8) {
+        Text("name").padding(8).background("#cfd8dc").onTap { kind = kind == "paint" ? "button" : "paint"; emit("name", kind) }.id("name")
+        Text("hide").padding(8).background("#cfd8dc").onTap { shown = !shown; emit("hide") }.id("hide")
+        Text("wide").padding(8).background("#cfd8dc").onTap { withAnimation(0.5) { wide = !wide } emit("wide") }.id("wide")
+        Text("turn").padding(8).background("#cfd8dc").onTap { withAnimation(0.5) { turned = !turned } emit("turn") }.id("turn")
+        Text("tint").padding(8).background("#cfd8dc").onTap { tint = "#e53935"; emit("tint") }.id("tint")
+    }
+    HStack(spacing: 8) {
+        Media("paint").padding(8).frame(width: 120, height: 56).background("#eceff1").cornerRadius(16).clip().foreground(tint).id("drawing")
+        Media("button").padding(8).frame(width: wide ? 200 : 120, height: 56).background("#eceff1").cornerRadius(16).rotation(turned ? 10 : 0).takesFocus(true).id("element")
+    }
+    HStack(spacing: 8) {
+        Media(kind).frame(width: 120, height: 40).takesFocus(true).id("either")
+        if shown { Media("pair").frame(width: 200, height: 40).takesFocus(true).id("pair") }
+    }
+    Media("measured").id("measured")
+    TextField("Replaced", text: $text).frame(width: 328, height: 36).onChange { emit("text", newValue) }.id("replaced")
+    TextField("Plain", text: $text).padding(h: 10, v: 8).background("#eceff1").frame(width: 328).onChange { emit("plain", newValue) }.id("plain")
+    ScrollView {
+        List(spacing: 0) {
+            for n in range(200) key n {
+                HStack(spacing: 8) {
+                    Text("Row \(n)").frame(width: 70, alignment: .leading)
+                    Media("button").frame(width: 100, height: 32).id("row\(n)")
+                    Media("paint").frame(width: 80, height: 32).foreground("#43a047")
+                }.padding(h: 12).frame(width: 340, height: 44, alignment: .leading).background(n % 2 == 0 ? "#c5e1f5" : "#f5f5f5")
+            }
+        }
+    }.frame(width: 340, height: 240).id("list")
+    Text("last").padding(8).background("#cfd8dc").onTap { emit("last") }.id("last")
+    Spacer()
+}.padding(16).frame(width: 372, alignment: .topLeading)

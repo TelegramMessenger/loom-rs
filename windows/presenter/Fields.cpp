@@ -305,14 +305,14 @@ namespace loom
         m_overlay.Remove(field.guest);
     }
 
-    void Fields::Apply(LoomUpdate const& update, std::vector<uint32_t> const& items)
+    void Fields::Apply(LoomUpdate const& update, std::vector<uint32_t> const& items, Contents const* replaced)
     {
         m_stale = false;
         ++m_stamp;
         for (auto index : items)
         {
             auto const& item = update.items[index];
-            if (item.kind != LOOM_ITEM_FIELD)
+            if (item.kind != LOOM_ITEM_FIELD || (replaced && replaced->Has(item.id)))
             {
                 continue;
             }

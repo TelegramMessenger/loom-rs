@@ -52,7 +52,7 @@ namespace loom
         Overlay& operator=(Overlay const&) = delete;
 
         void Begin();
-        void Place(Guest& guest, LoomUpdate const& update, uint32_t index);
+        void Place(Guest& guest, LoomUpdate const& update, uint32_t index, LoomRect const* inside = nullptr);
         void Remove(Guest& guest);
         void End();
         void Settle();

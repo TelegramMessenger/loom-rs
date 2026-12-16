@@ -17,6 +17,9 @@ typedef struct LoomPresenterApp {
     void* context;
     void (*event)(void* context, const LoomEvent* event);
     bool (*image)(void* context, LoomString name, LoomPixels* pixels);
+    void* (*make)(void* context, const LoomItem* item);
+    void (*change)(void* context, const LoomItem* item);
+    void (*drop)(void* context, LoomId item);
 } LoomPresenterApp;
 
 LoomStatus loom_presenter_create(LoomPresenter** presenter, void** element);

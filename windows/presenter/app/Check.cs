@@ -340,6 +340,61 @@ namespace Loom
             Right("it rests", spent < 60, $"{spent:0} ms in 3 s");
         }
 
+        public void Contents()
+        {
+            var contents = _window.Contents;
+            Shot("contents");
+            Log($"{Ui(() => contents.Alive)} made");
+
+            Log("pressing");
+            Expect("a click on an element", () => Click(204, 86), "pressed element");
+            Expect("the page turns it", () => Click(190, 30), "turn");
+            Thread.Sleep(700);
+            Shot("turned");
+            Expect("a click on it turned", () => Click(160, 79), "pressed element");
+            Click(190, 30);
+            Expect("the page widens it", () => Click(132, 30), "wide");
+            Thread.Sleep(700);
+            Expect("a click where it has grown", () => Click(325, 86), "pressed element");
+            Shot("wide");
+            Expect("a new tint", () => Click(245, 30), "tint");
+
+            Log("by name");
+            Expect("a new name", () => Click(35, 30), "name button");
+            Expect("a click on what came", () => Click(76, 142), "pressed either");
+            Shot("named");
+            Expect("the old name", () => Click(35, 30), "name paint");
+
+            Log("keyboard");
+            Click(204, 86);
+            Expect("Tab goes past the drawing to the pair", () => { _input.Key(9); _input.Key(9); _input.Key(32); }, "pressed one");
+            Expect("Tab inside it", () => { _input.Key(9); _input.Key(32); }, "pressed two");
+            Expect("Tab to the app's field", () => { _input.Key(9); _input.Type("ab"); }, "text ab");
+            Right("the page's field has it", Ui(() => Boxes().Count(x => x.Text == "ab")) == 2, "it has not");
+            Expect("Tab to the page's field", () => { _input.Key(9); _input.Type("c"); }, "plain abc");
+            Right("the app's field has it", Ui(() => Boxes().Count(x => x.Text == "abc")) == 2, "it has not");
+            Expect("Shift Tab goes back into the pair", () => { _input.Key(0x10, 9); _input.Key(0x10, 9); _input.Key(32); }, "pressed two");
+
+            Log("coming and going");
+            var before = Ui(() => contents.Alive);
+            Expect("the page hides it", () => Click(82, 30), "hide");
+            Thread.Sleep(400);
+            Right("the app is told", Ui(() => contents.Alive) == before - 1, $"{before} then {Ui(() => contents.Alive)}");
+
+            Log("in the list");
+            _input.Move(_left + 150, 420);
+            _input.Wheel(-5);
+            Shot("rows");
+            Expect("a click in a row", () => Click(150, 400), "pressed row");
+            _input.Wheel(-100);
+            Shot("far");
+            Log($"{Ui(() => contents.Alive)} made of {Ui(() => contents.Made)}");
+            Right("only those near are kept", Ui(() => contents.Alive) < 120, $"{Ui(() => contents.Alive)}");
+            Ui(() => _window.Presenter.Close());
+            Right("closing drops them all", Ui(() => contents.Alive) == 0, $"{Ui(() => contents.Alive)} left");
+            Right("and no XAML is left", Ui(() => Boxes().Any()) == false, "there is");
+        }
+
         private static IEnumerable<DependencyObject> Inside(DependencyObject from)
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)

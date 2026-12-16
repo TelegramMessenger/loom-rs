@@ -128,6 +128,100 @@ namespace Loom
         public LoomCurve Curve;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomPoint
+    {
+        public double X;
+        public double Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomRect
+    {
+        public double X;
+        public double Y;
+        public double Width;
+        public double Height;
+    }
+
+    public enum LoomItemKind : uint
+    {
+        Group,
+        Text,
+        Image,
+        Path,
+        Control,
+        Field,
+        Content,
+        Scroll,
+        Scene
+    }
+
+    [Flags]
+    public enum LoomItemFlags : uint
+    {
+        Leaving = 1,
+        Disabled = 2,
+        Hovered = 4,
+        Pressed = 8,
+        Focused = 16,
+        TakesFocus = 32,
+        OnModel = 64
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomContent
+    {
+        public LoomString Name;
+        public uint Tint;
+        public LoomRect Bounds;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomFieldItem
+    {
+        public LoomString Text;
+        public LoomString Placeholder;
+        public LoomString Look;
+        public LoomFont Font;
+        public uint Color;
+        public uint MaxLines;
+        public uint MaxLength;
+        public byte Secret;
+        public LoomRect Bounds;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct LoomItem
+    {
+        public ulong Id;
+        public uint Parent;
+        public uint End;
+        public LoomItemKind Kind;
+        public LoomItemFlags Flags;
+        public LoomRect Frame;
+        public LoomString Name;
+        public void* Style;
+        public void* Sticky;
+        public void* Swipe;
+        public void* Animations;
+        public nuint AnimationCount;
+        public void* As;
+
+        public readonly LoomContent* Content => Kind == LoomItemKind.Content ? (LoomContent*)As : null;
+
+        public readonly LoomFieldItem* Field => Kind == LoomItemKind.Field ? (LoomFieldItem*)As : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct LoomMeasure
+    {
+        public LoomItemKind Kind;
+        public void* As;
+        public double MaxWidth;
+        public double MaxHeight;
+    }
+
     public struct LoomAnswer
     {
     }
@@ -139,7 +233,7 @@ namespace Loom
         public void* MeasureText;
         public void* TextAt;
         public void* ForgetText;
-        public void* Measure;
+        public delegate* unmanaged[Cdecl]<void*, LoomMeasure*, LoomPoint*, byte> Measure;
         public delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void> Call;
         public delegate* unmanaged[Cdecl]<void*, ulong, uint, LoomValue*, nuint, LoomAnswer*, void> Subscribe;
         public delegate* unmanaged[Cdecl]<void*, ulong, void> Unsubscribe;
@@ -166,6 +260,9 @@ namespace Loom
         public void* Context;
         public delegate* unmanaged[Cdecl]<void*, LoomEvent*, void> Event;
         public delegate* unmanaged[Cdecl]<void*, LoomString, LoomPixels*, byte> Image;
+        public delegate* unmanaged[Cdecl]<void*, LoomItem*, nint> Make;
+        public delegate* unmanaged[Cdecl]<void*, LoomItem*, void> Change;
+        public delegate* unmanaged[Cdecl]<void*, ulong, void> Drop;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -232,6 +329,10 @@ namespace Loom
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_view_set(nint view, double now, LoomString name, LoomValue* value);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_changed(nint view, double now, ulong item, LoomValue* value, [MarshalAs(UnmanagedType.U1)] bool done);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

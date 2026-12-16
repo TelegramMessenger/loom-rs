@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Contents.h"
 #include "Overlay.h"
 #include "Text.h"
 
@@ -31,7 +32,7 @@ namespace loom
         Fields& operator=(Fields const&) = delete;
 
         void Theme(bool dark, bool right_to_left, LoomColor accent);
-        void Apply(LoomUpdate const& update, std::vector<uint32_t> const& items);
+        void Apply(LoomUpdate const& update, std::vector<uint32_t> const& items, Contents const* replaced);
         bool Measure(LoomFieldItem const& field, double max_width, LoomPoint& size);
 
         bool Has(LoomId id) const

@@ -79,7 +79,7 @@ namespace loom
         void Hold(bool has);
         void Focus(LoomId item);
         void Take();
-        Fields& Guests();
+        void Guests();
         void Edits(LoomId item, bool has);
         void Cursor(LoomCursor cursor);
 
@@ -115,9 +115,11 @@ namespace loom
         std::unique_ptr<Pointers> m_pointers;
         std::unique_ptr<Keyboard> m_keyboard;
         std::unique_ptr<Overlay> m_overlay;
+        std::unique_ptr<Contents> m_contents;
         std::unique_ptr<Fields> m_fields;
         std::vector<uint32_t> m_guests;
         LoomId m_editing = 0;
+        bool m_backwards = false;
         bool m_dark = false;
         bool m_right_to_left = false;
         LoomColor m_accent = 0;
