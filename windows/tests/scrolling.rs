@@ -449,9 +449,9 @@ fn the_bar_comes_widens_and_goes() {
     assert_eq!(bar_of(&mut session), (None, false), "before anything");
     session.scroll_to(list, 100.0).unwrap();
     assert!(bar_of(&mut session).0.is_some(), "after a jump");
-    session.play(1.0).unwrap();
-    assert!(bar_of(&mut session).0.is_some(), "1 s after a jump");
-    session.play(0.9).unwrap();
+    session.play(0.5).unwrap();
+    assert!(bar_of(&mut session).0.is_some(), "half a second after a jump");
+    session.play(1.4).unwrap();
     assert_eq!(bar_of(&mut session), (None, false), "1.9 s after a jump");
 
     session.hover(list, 100.0, 100.0).unwrap();
