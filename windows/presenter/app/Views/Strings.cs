@@ -1,28 +1,25 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Xml.Linq;
 
 namespace Loom.Views
 {
     internal static class Strings
     {
-        private static readonly Dictionary<string, string> _strings = new()
-        {
-            ["InAppNotifications"] = "In-app notifications",
-            ["InAppPreviewInfo"] = "Hover your cursor on a chat to preview the latest message.",
-            ["InAppSounds"] = "In-App Sounds",
-            ["InAppPreview"] = "In-App Preview",
-            ["Events"] = "Events",
-            ["ContactJoined"] = "Contact joined Telegram",
-            ["PinnedMessages"] = "Pinned Messages",
-            ["BadgeNumber"] = "Badge Counter",
-            ["BadgeNumberMutedChats"] = "Include Muted Chats",
-            ["BadgeNumberMutedChatsFolders"] = "Include Muted Chats in Folder Counters",
-            ["BadgeNumberUnread"] = "Count Unread Messages",
-            ["UndoAllCustom"] = "Undo all custom notification settings for your contacts, groups and channels.",
-            ["ResetAllNotifications"] = "Reset All Notifications",
-            ["NotificationsOn"] = "On",
-            ["NotificationsOff"] = "Off"
-        };
+        private static readonly Dictionary<string, string> _strings = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Views", "Strings.xml"))
+            .Root.Elements("string").ToDictionary(x => (string)x.Attribute("name"), x => x.Value);
 
-        public static string Get(string key, long? count) => _strings.GetValueOrDefault(key);
+        public static string Get(string key, long? count)
+        {
+            if (count is not long number)
+            {
+                return _strings.GetValueOrDefault(key);
+            }
+
+            var form = _strings.GetValueOrDefault(number switch { 0 => key + "_zero", 1 => key + "_one", _ => key + "_other" });
+            return form?.Replace("%1$d", number.ToString());
+        }
     }
 }

@@ -57,8 +57,14 @@ namespace Loom
 
             if (settings)
             {
-                LoomView.Strings = Strings.Get;
+                LoomView.Localize = Strings.Get;
                 Settings = new NotificationsViewModel();
+                Settings.ExceptionsRequested += OnExceptionsRequested;
+
+                foreach (var scope in Settings.Scopes)
+                {
+                    scope.ChatRequested += OnChatRequested;
+                }
             }
             else
             {
@@ -96,7 +102,7 @@ namespace Loom
 
             if (scope != null)
             {
-                OnExceptionsRequested(this, scope);
+                OnExceptionsRequested(scope);
             }
             else if (Settings != null)
             {
@@ -156,21 +162,11 @@ namespace Loom
             ], _fonts);
         }
 
-        public void OpenSettings()
-        {
-            var view = new NotificationsLoom(Settings);
-            view.ExceptionsRequested += OnExceptionsRequested;
-            Presenter.Open(view);
-        }
+        public void OpenSettings() => Presenter.Open(new NotificationsLoom(Settings));
 
-        private void OnExceptionsRequested(object sender, NotificationsScope scope)
-        {
-            var view = new ExceptionsLoom(scope.Chats);
-            view.ChatRequested += OnChatRequested;
-            Presenter.Open(view);
-        }
+        private void OnExceptionsRequested(NotificationsScope scope) => Presenter.Open(new ExceptionsLoom(scope));
 
-        private void OnChatRequested(object sender, long chatId) => OnSaid($"chat {chatId}");
+        private void OnChatRequested(long chatId) => OnSaid($"chat {chatId}");
 
         private void OnSaid(string text)
         {

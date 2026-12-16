@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -33,6 +34,10 @@ namespace Loom.Views
 
         public ObservableCollection<NotificationsChat> Chats { get; } = new();
 
+        public event Action<long> ChatRequested;
+
+        public void Open(long chatId) => ChatRequested?.Invoke(chatId);
+
         public string ExceptionsCount => Chats.Count == 0 ? "No exceptions" : Chats.Count == 1 ? "1 exception" : $"{Chats.Count} exceptions";
     }
 
@@ -47,6 +52,8 @@ namespace Loom.Views
         private bool _countUnreadMessages = true;
 
         public event PropertyChangedEventHandler PropertyChanged;
+
+        public event Action<NotificationsScope> ExceptionsRequested;
 
         public IReadOnlyList<NotificationsScope> Scopes { get; } =
         [
@@ -68,6 +75,8 @@ namespace Loom.Views
         public bool IncludeMutedChatsInFolderCounters { get => _includeMutedChatsInFolderCounters; set => Set(ref _includeMutedChatsInFolderCounters, value); }
 
         public bool CountUnreadMessages { get => _countUnreadMessages; set => Set(ref _countUnreadMessages, value); }
+
+        public void OpenExceptions(int scope) => ExceptionsRequested?.Invoke(Scopes[scope]);
 
         public void Reset()
         {

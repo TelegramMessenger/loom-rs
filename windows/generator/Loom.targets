@@ -1,0 +1,50 @@
+<Project>
+  <PropertyGroup>
+    <LoomRoot Condition="'$(LoomRoot)' == ''">$(MSBuildProjectDirectory)</LoomRoot>
+    <LoomContinues>ErrorAndStop</LoomContinues>
+    <LoomContinues Condition="'$(DesignTimeBuild)' == 'true'">WarnAndContinue</LoomContinues>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <LoomPage>
+      <Generator>MSBuild:Compile</Generator>
+    </LoomPage>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Loom.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Private="false" GlobalPropertiesToRemove="Platform;RuntimeIdentifier;SelfContained" />
+    <AvailableItemName Include="LoomPage" />
+    <AdditionalDesignTimeBuildInput Include="@(LoomPage);$(LoomPrelude)" ContentSensitive="true" />
+    <UpToDateCheckInput Include="@(LoomPage);$(LoomPrelude)" />
+    <CompilerVisibleProperty Include="LoomPrelude" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LoomPage" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LoomStrings" />
+    <AdditionalFiles Include="$(LoomStrings)" LoomStrings="true" Condition="'$(LoomStrings)' != ''" />
+  </ItemGroup>
+
+  <Target Name="FindLoomPages">
+    <PropertyGroup>
+      <LoomOutput>$(IntermediateOutputPath)loom\</LoomOutput>
+      <LoomArguments>--contract --root "$(LoomRoot)" --out "$(LoomOutput.TrimEnd('\'))"</LoomArguments>
+      <LoomArguments Condition="'$(LoomPrelude)' != ''">$(LoomArguments) --prelude "$(LoomPrelude)"</LoomArguments>
+    </PropertyGroup>
+    <ItemGroup>
+      <LoomContract Include="$(LoomOutput)%(LoomPage.RelativeDir)%(LoomPage.Filename).contract" LoomPage="%(LoomPage.Identity)" />
+      <LoomCompiled Include="$(LoomOutput)%(LoomPage.RelativeDir)%(LoomPage.Filename).loomp" Link="%(LoomPage.RelativeDir)%(LoomPage.Filename).loomp" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CompileLoomPages" DependsOnTargets="FindLoomPages" BeforeTargets="MarkupCompilePass1;BeforeCompile;AssignTargetPaths;GenerateMSBuildEditorConfigFileShouldRun"
+          Inputs="@(LoomPage);$(LoomPrelude);@(LoomModule);$(LoomCompile)" Outputs="@(LoomPage->'$(LoomOutput)%(RelativeDir)%(Filename).contract')">
+    <Exec Command="&quot;$(LoomCompile)&quot; $(LoomArguments) @(LoomPage->'&quot;%(Identity)&quot;', ' ')" ContinueOnError="$(LoomContinues)" />
+  </Target>
+
+  <Target Name="UseLoomPages" DependsOnTargets="CompileLoomPages" BeforeTargets="MarkupCompilePass1;BeforeCompile;AssignTargetPaths;GenerateMSBuildEditorConfigFileShouldRun">
+    <ItemGroup>
+      <AdditionalFiles Include="@(LoomContract)" />
+      <Content Include="@(LoomCompiled)" CopyToOutputDirectory="PreserveNewest" />
+      <None Include="@(LoomPage)" CopyToOutputDirectory="PreserveNewest" Condition="'$(Configuration)' == 'Debug'" />
+      <FileWrites Include="@(LoomContract);@(LoomCompiled)" />
+    </ItemGroup>
+  </Target>
+</Project>

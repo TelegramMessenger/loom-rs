@@ -50,8 +50,8 @@ namespace Loom
                 }
                 else
                 {
-                    LoomPages.Get("Notifications");
-                    LoomPages.Get("Exceptions");
+                    LoomPages.Get("Views/Notifications.loom", "Pages/unigram.prelude.loom");
+                    LoomPages.Get("Views/Exceptions.loom", "Pages/unigram.prelude.loom");
                 }
 
                 new Check(_window).Start(new Twin.Measure(_window, twin).Run);

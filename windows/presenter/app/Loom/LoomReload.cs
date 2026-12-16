@@ -169,7 +169,7 @@ namespace Loom
                 var status = LoomNative.loom_view_reload(_view, page.Handle);
                 if (status == LoomStatus.Ok)
                 {
-                    OnUpdate();
+                    Update();
                     LoomNative.loom_presenter_refresh(presenter.Handle);
                 }
                 else if (status == LoomStatus.PageFailed)

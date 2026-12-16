@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -25,7 +26,7 @@ namespace Loom
         private GCHandle _handle;
         private nint _view;
 
-        public static Func<string, long?, string> Strings { get; set; } = (key, count) => key;
+        public static Func<string, long?, string> Localize { get; set; } = (key, count) => key;
 
         public bool IsOpen => _view != 0;
 
@@ -66,13 +67,16 @@ namespace Loom
 
             _view = view;
             Opened();
+            Watch();
+            Listen();
             OnOpened();
-            OnUpdate();
+            Update();
         }
 
         internal void Close()
         {
             OnClosing();
+            Release();
             Closed();
             _view = 0;
             LoomNative.loom_presenter_close(_presenter.Handle);
@@ -85,11 +89,29 @@ namespace Loom
 
         partial void Closed();
 
-        protected virtual void OnOpened()
+        internal virtual void Listen()
         {
         }
 
-        protected virtual void OnUpdate()
+        protected virtual void Release()
+        {
+        }
+
+        protected virtual void Watch()
+        {
+        }
+
+        protected virtual void Update()
+        {
+        }
+
+        protected virtual void Update(string property)
+        {
+        }
+
+        protected virtual bool Handle(in LoomEvent e) => false;
+
+        protected virtual void OnOpened()
         {
         }
 
@@ -124,6 +146,43 @@ namespace Loom
             }
 
             _arena.Reset();
+        }
+
+        protected void Set(ReadOnlySpan<byte> name, ulong list, ref ulong size, int count, bool isReplaced)
+        {
+            size = (ulong)count;
+            Set(name, LoomValue.Long(list, size));
+
+            if (isReplaced && count > 0)
+            {
+                Edit(list, new LoomRowChange { First = 0, Removed = size, Added = size });
+            }
+        }
+
+        protected void Send(ReadOnlySpan<byte> name, LoomValue* values, int count)
+        {
+            if (_view != 0)
+            {
+                fixed (byte* data = name)
+                {
+                    LoomNative.loom_view_send(_view, Now, new LoomString { Data = data, Size = (nuint)name.Length }, values, (nuint)count);
+                }
+
+                LoomNative.loom_presenter_refresh(_presenter.Handle);
+            }
+
+            _arena.Reset();
+        }
+
+        protected void Watch(LoomString* names, int count) => LoomNative.loom_view_watch(_view, names, (nuint)count);
+
+        private void Edit(ulong list, LoomRowChange change)
+        {
+            if (_view != 0)
+            {
+                LoomNative.loom_view_rows_changed(_view, Now, list, &change, 1);
+                LoomNative.loom_presenter_refresh(_presenter.Handle);
+            }
         }
 
         protected void RowsChanged(ulong list, NotifyCollectionChangedEventArgs args, ref ulong size, int count)
@@ -176,7 +235,14 @@ namespace Loom
         private static LoomView Of(void* context) => (LoomView)GCHandle.FromIntPtr((nint)context).Target;
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Event(void* context, LoomEvent* e) => Of(context).OnEvent(in *e);
+        private static void Event(void* context, LoomEvent* e)
+        {
+            var view = Of(context);
+            if (!view.Handle(in *e))
+            {
+                view.OnEvent(in *e);
+            }
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void ReadRows(void* context, ulong list, ulong first, ulong count, LoomAnswer* answer)
@@ -192,7 +258,7 @@ namespace Loom
         private static void String(void* context, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
             var view = Of(context);
-            var text = Strings(key.ToString(), count == 1 && arguments[0].Kind == LoomValueKind.Int ? arguments[0].Integer : null);
+            var text = Localize(key.ToString(), count == 1 && arguments[0].Kind == LoomValueKind.Int ? arguments[0].Integer : null);
             if (text != null)
             {
                 var mark = view._arena.Mark();
@@ -226,5 +292,33 @@ namespace Loom
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static byte Measure(void* context, LoomMeasure* what, LoomPoint* size) => Of(context).Contents.Measure(what, out *size) ? (byte)1 : (byte)0;
+    }
+
+    public abstract class LoomView<T> : LoomView where T : class
+    {
+        protected LoomView(T viewModel)
+        {
+            ViewModel = viewModel;
+        }
+
+        public T ViewModel { get; }
+
+        internal override void Listen()
+        {
+            if (ViewModel is INotifyPropertyChanged changes)
+            {
+                changes.PropertyChanged += OnPropertyChanged;
+            }
+        }
+
+        protected override void Release()
+        {
+            if (ViewModel is INotifyPropertyChanged changes)
+            {
+                changes.PropertyChanged -= OnPropertyChanged;
+            }
+        }
+
+        private void OnPropertyChanged(object sender, PropertyChangedEventArgs e) => Update(e.PropertyName);
     }
 }

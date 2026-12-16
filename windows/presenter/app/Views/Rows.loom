@@ -4,7 +4,7 @@ state choice = 0
 VStack {
     Section(header: "Check boxes") {
         for on, i in checks key i {
-            SettingsCheckBox(title: "Check box \(i)", selected: on).onTap { checks[i] = !checks[i]; emit("check", i, checks[i]) }
+            SettingsCheckBoxItem(title: "Check box \(i)", selected: on).onTap { checks[i] = !checks[i]; emit("check", i, checks[i]) }
         }
     }
     Section(header: "Radio buttons", footer: "Only one at a time.") {
@@ -15,7 +15,7 @@ VStack {
     Section {
         SettingsButton(title: "Plain").onTap { emit("plain") }
         SettingsButton(title: "Disabled", icon: "", description: "With a description", enabled: false)
-        SettingsCheckBox(title: "Disabled", selected: true, enabled: false)
+        SettingsCheckBoxItem(title: "Disabled", selected: true, enabled: false)
         SettingsRadioButton(title: "Disabled", selected: true, enabled: false)
     }
     Spacer()

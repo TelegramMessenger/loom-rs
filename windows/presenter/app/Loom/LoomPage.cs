@@ -21,6 +21,18 @@ namespace Loom
             return page;
         }
 
+        public static LoomPage Load(string path)
+        {
+            var file = Read(path);
+
+            fixed (byte* data = file)
+            {
+                nint page;
+                var status = LoomNative.loom_page_load(data, (nuint)file.Length, &page);
+                return status == LoomStatus.Ok ? new LoomPage(page) : throw new InvalidDataException(LoomNative.loom_error().ToString());
+            }
+        }
+
         private static nint Build(string path, string prelude)
         {
             var source = Read(path);
@@ -51,11 +63,15 @@ namespace Loom
     {
         private static readonly Dictionary<string, LoomPage> _pages = new();
 
-        public static LoomPage Get(string name)
+        public static LoomPage Get(string path, string prelude = null)
         {
-            if (!_pages.TryGetValue(name, out var page))
+            if (!_pages.TryGetValue(path, out var page))
             {
-                _pages[name] = page = LoomPage.Compile($"Views/{name}.loom", "Pages/unigram.prelude.loom");
+#if DEBUG
+                _pages[path] = page = LoomPage.Compile(path, prelude);
+#else
+                _pages[path] = page = LoomPage.Load(Path.ChangeExtension(path, ".loomp"));
+#endif
             }
 
             return page;

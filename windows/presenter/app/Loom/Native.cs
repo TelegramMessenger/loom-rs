@@ -23,6 +23,8 @@ namespace Loom
 
         public readonly bool Is(ReadOnlySpan<byte> text) => Span.SequenceEqual(text);
 
+        public static LoomString Constant(ReadOnlySpan<byte> text) => new() { Data = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(text)), Size = (nuint)text.Length };
+
         public override readonly string ToString() => Encoding.UTF8.GetString(Span);
     }
 
@@ -85,6 +87,26 @@ namespace Loom
 
         public static LoomValue Long(ulong id, ulong size) => new() { Kind = LoomValueKind.LongList, LongList = new LoomLongList { Id = id, Size = size } };
 
+        public readonly bool ToBoolean() => Kind == LoomValueKind.Bool && Boolean != 0;
+
+        public readonly long ToInt64() => Kind switch
+        {
+            LoomValueKind.Int => Integer,
+            LoomValueKind.Number => (long)Number,
+            _ => 0
+        };
+
+        public readonly double ToDouble() => Kind switch
+        {
+            LoomValueKind.Int => Integer,
+            LoomValueKind.Number => Number,
+            _ => 0
+        };
+
+        public readonly string ToText() => Kind == LoomValueKind.String ? String.ToString() : null;
+
+        public readonly bool IsText(ReadOnlySpan<byte> text) => Kind == LoomValueKind.String && String.Is(text);
+
         public override readonly string ToString() => Kind switch
         {
             LoomValueKind.Bool => Boolean != 0 ? "true" : "false",
@@ -122,7 +144,8 @@ namespace Loom
         Scroll,
         Focus,
         Cancel,
-        Failed
+        Failed,
+        State
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -350,6 +373,10 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_page_load(void* data, nuint size, nint* page);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_view_rows_changed(nint view, double now, ulong list, LoomRowChange* changes, nuint count);
 
         [LibraryImport(Library)]
@@ -359,6 +386,14 @@ namespace Loom
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_view_set(nint view, double now, LoomString name, LoomValue* value);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_watch(nint view, LoomString* names, nuint count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_send(nint view, double now, LoomString name, LoomValue* arguments, nuint count);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

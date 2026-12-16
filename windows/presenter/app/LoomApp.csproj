@@ -27,6 +27,16 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
   </ItemGroup>
+  <PropertyGroup>
+    <LoomCompile>$(LoomTarget)loom-compile.exe</LoomCompile>
+    <LoomPrelude>Pages\unigram.prelude.loom</LoomPrelude>
+    <LoomStrings>Views\Strings.xml</LoomStrings>
+  </PropertyGroup>
+  <ItemGroup>
+    <LoomPage Include="Views\Notifications.loom" />
+    <LoomPage Include="Views\Exceptions.loom" />
+    <LoomPage Include="Views\Kinds.loom" />
+  </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <AssemblyMetadata Include="LoomSource" Value="$(MSBuildProjectDirectory)" />
   </ItemGroup>
@@ -37,7 +47,9 @@
     <None Include="Pages\controls.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\unigram.prelude.loom" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Views\*.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Views\Rows.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Views\Strings.xml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\harness\trial.loom" Link="Pages\trial.loom" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="..\..\generator\Loom.targets" />
 </Project>

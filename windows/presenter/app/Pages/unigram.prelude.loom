@@ -30,7 +30,11 @@ component SettingsButton(title, icon = "", description = "", tint = .text, chevr
     }
 }
 
-component SettingsCheckBox(title, selected, description = "", enabled = true) {
+component SettingsCheckBox(title, isOn, description = "", enabled = true) {
+    SettingsCheckBoxItem(title: title, selected: isOn, description: description, enabled: enabled).onTap { isOn = !isOn }
+}
+
+component SettingsCheckBoxItem(title, selected, description = "", enabled = true) {
     SettingsRow(enabled: enabled) {
         CheckBox(value: selected).padding(leading: 18, trailing: 20)
         SettingsText(title: title, description: description, enabled: enabled)

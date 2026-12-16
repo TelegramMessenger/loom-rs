@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="InAppNotifications">In-app notifications</string>
+    <string name="InAppPreviewInfo">Hover your cursor on a chat to preview the latest message.</string>
+    <string name="InAppSounds">In-App Sounds</string>
+    <string name="InAppPreview">In-App Preview</string>
+    <string name="Events">Events</string>
+    <string name="ContactJoined">Contact joined Telegram</string>
+    <string name="PinnedMessages">Pinned Messages</string>
+    <string name="BadgeNumber">Badge Counter</string>
+    <string name="BadgeNumberMutedChats">Include Muted Chats</string>
+    <string name="BadgeNumberMutedChatsFolders">Include Muted Chats in Folder Counters</string>
+    <string name="BadgeNumberUnread">Count Unread Messages</string>
+    <string name="UndoAllCustom">Undo all custom notification settings for your contacts, groups and channels.</string>
+    <string name="ResetAllNotifications">Reset All Notifications</string>
+    <string name="NotificationsOn">On</string>
+    <string name="NotificationsOff">Off</string>
+    <string name="Exception_zero">No exceptions</string>
+    <string name="Exception_one">%1$d exception</string>
+    <string name="Exception_other">%1$d exceptions</string>
+</resources>
