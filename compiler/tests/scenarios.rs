@@ -1816,6 +1816,7 @@ title "Rows"
 state chats = []
 on jump(n, edge) { scroll.to("chats", n, edge) }
 on leap(n) { scroll.to("chats", n, false) }
+on land(n) { scroll.to("chats", n, "top", false) }
 ScrollView {
     List(spacing: 0) {
         for c in chats key c.id { Text("row \(c.n)").frame(height: 30 + c.n % 3 * 20) }
@@ -1848,6 +1849,16 @@ ScrollView {
     }
     let y = view.layout().unwrap().exact_frame(text_item(&view, "row 20").unwrap()).y;
     assert_eq!(scrolls, [(y, Motion::Jump)]);
+    view.send("land", &[Value::Int(300)]);
+    view.update(START + 1.7);
+    let mut motions = Vec::new();
+    while let Some(e) = view.next_event() {
+        if let Event::Scroll { motion, .. } = e {
+            motions.push(motion);
+        }
+    }
+    assert_eq!(motions, [Motion::Jump], "an edge and then animated");
+    assert!(shown_texts(&view).contains(&"row 300".to_string()));
 
     view.send("jump", &[Value::Int(999), Value::string("bottom")]);
     view.update(START + 2.0);
