@@ -391,6 +391,18 @@ impl View {
     }
 
     pub fn with_host(logic: Arc<Logic>, document: Document, host: Box<dyn Host>) -> View {
+        View::open(logic, document, host, Items::new())
+    }
+
+    pub fn drawn(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
+        let mut items = Items::new();
+        items.defer();
+        let mut view = View::open(logic, document, host, items);
+        view.set_theme(theme);
+        view
+    }
+
+    fn open(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, items: Items) -> View {
         let slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
         let mut machine = Machine::new(&logic.program);
         machine.allow(APP_EXPRESSION_STEPS);
@@ -408,7 +420,7 @@ impl View {
             frames: Vec::new(),
             marks: Vec::new(),
             work: 0,
-            items: Items::new(),
+            items,
             clock: Clock::new(),
             subscriptions: Vec::new(),
             fresh: vec![0; time::words(document.state.len())],

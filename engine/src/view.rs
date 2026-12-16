@@ -490,8 +490,7 @@ impl Handle {
             key: String::new(),
             runs: Vec::new(),
         };
-        let mut view = View::with_host(logic.clone(), document, Box::new(host));
-        view.set_theme(Theme::default());
+        let view = View::drawn(logic.clone(), document, Box::new(host), Theme::default());
         Ok(Handle {
             view,
             app,

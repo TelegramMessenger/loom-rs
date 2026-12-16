@@ -255,8 +255,7 @@ impl Run {
             rows: self.rows.clone(),
             texts: self.texts.clone(),
         };
-        let mut view = View::with_host(self.logic.clone(), document, Box::new(app));
-        view.set_theme(theme(self.reader));
+        let mut view = View::drawn(self.logic.clone(), document, Box::new(app), theme(self.reader));
         if let Some((width, height)) = self.size {
             view.resize(width, height, 1.0);
         }
@@ -389,8 +388,7 @@ pub fn time(
             rows: rows.clone(),
             texts: texts.clone(),
         };
-        let mut view = View::with_host(logic.clone(), document.clone(), Box::new(app));
-        view.set_theme(theme(reader));
+        let mut view = View::drawn(logic.clone(), document.clone(), Box::new(app), theme(reader));
         if still && let Some(slot) = view.slot("animated") {
             view.set(slot, Value::Bool(false));
         }

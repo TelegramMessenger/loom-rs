@@ -150,7 +150,7 @@ unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> 
     unsafe { loom_page_compile(&compile, page) }
 }
 
-fn view_bytes(source: &str, rows: usize) -> (isize, usize) {
+fn view_bytes(source: &str, rows: Option<usize>) -> (isize, usize) {
     let mut page = ptr::null_mut();
     let status = unsafe { from_source(source, r#"{"name": "app", "functions": []}"#, &mut page) };
     let error = loom_error();
@@ -186,7 +186,7 @@ fn view_bytes(source: &str, rows: usize) -> (isize, usize) {
         less_motion: false,
         screen_reader: false,
     };
-    let records: Vec<Vec<LoomField>> = (0..rows).map(fields).collect();
+    let records: Vec<Vec<LoomField>> = (0..rows.unwrap_or(0)).map(fields).collect();
     let list: Vec<LoomValue> = records
         .iter()
         .map(|f| LoomValue {
@@ -207,7 +207,9 @@ fn view_bytes(source: &str, rows: usize) -> (isize, usize) {
         assert_eq!(loom_view_theme(view, &theme), LOOM_OK);
         assert_eq!(loom_view_resize(view, 400.0, 800.0, 1.0), LOOM_OK);
         assert_eq!(loom_view_update(view, 1.0, 1.0, &mut update), LOOM_OK);
-        assert_eq!(loom_view_set(view, 1.0, text("chats"), &value), LOOM_OK);
+        if rows.is_some() {
+            assert_eq!(loom_view_set(view, 1.0, text("chats"), &value), LOOM_OK);
+        }
         assert_eq!(loom_view_update(view, 2.0, 2.0, &mut update), LOOM_OK);
         while !loom_view_next_event(view).is_null() {}
     }
@@ -220,9 +222,9 @@ fn view_bytes(source: &str, rows: usize) -> (isize, usize) {
 #[test]
 fn what_a_view_costs_in_memory() {
     let eager = page("VStack");
-    let (empty, _) = view_bytes(&eager, 0);
-    let (all, drawn) = view_bytes(&eager, 1000);
-    let (lazy, shown) = view_bytes(&page("List"), 1000);
+    let (empty, _) = view_bytes(&eager, Some(0));
+    let (all, drawn) = view_bytes(&eager, Some(1000));
+    let (lazy, shown) = view_bytes(&page("List"), Some(1000));
     println!(
         "a view of 1,000 rows built: {all} bytes, {drawn} items drawn, {} an item",
         (all - empty) / drawn as isize
@@ -230,4 +232,20 @@ fn what_a_view_costs_in_memory() {
     println!("a view of 1,000 rows in a List: {lazy} bytes, {shown} items drawn");
     println!("an empty view: {empty} bytes");
     assert!(lazy < all / 4);
+}
+
+#[test]
+fn a_list_that_is_full_at_the_start_builds_only_what_is_near() {
+    let opened = |rows: usize| {
+        let source = format!(
+            "title \"Rows\"\nstate rows = range({rows})\nScrollView {{\n    List {{\n        for i in rows key i {{\n            \
+             HStack {{ Rect().frame(width: 40, height: 40).fill(\"red\") }}.padding(6)\n        }}\n    }}\n}}\n"
+        );
+        view_bytes(&source, None)
+    };
+    let (few, shown) = opened(100);
+    let (many, as_many) = opened(10_000);
+    println!("a view opened with 100 rows: {few} bytes, with 10,000: {many} bytes");
+    assert_eq!(shown, as_many);
+    assert!(many - few < 9_900 * 100);
 }
