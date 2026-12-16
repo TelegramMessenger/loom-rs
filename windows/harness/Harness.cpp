@@ -763,7 +763,7 @@ bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double*
 }
 
 bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
-    double seconds, LoomWindowsScrolling* scrolling)
+    double seconds, bool updates, LoomWindowsScrolling* scrolling, LoomWindowsSample* samples, size_t* count)
 {
     return Guard(
         [&] {
@@ -805,7 +805,13 @@ bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, doub
             ClockProbe behind(session->compositor, [&](ClockSample const& sample) {
                 scrolling->behind = std::max(scrolling->behind, std::abs(sample.value));
             });
+            size_t capacity = samples ? *count : 0;
+            size_t taken = 0;
             ClockProbe where(session->compositor, [&](ClockSample const& sample) {
+                if (taken < capacity)
+                {
+                    samples[taken++] = { sample.clock, sample.value };
+                }
                 if (sample.clock - ticked > 0.001 && !std::isnan(last))
                 {
                     scrolling->fastest = std::max(scrolling->fastest, std::abs(sample.value - last) / (sample.clock - ticked));
@@ -839,7 +845,7 @@ bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, doub
                 }
                 Pump();
                 auto started = Now();
-                if (Hear(session->view, *session->renderer, started))
+                if (Hear(session->view, *session->renderer, started) || std::exchange(updates, false))
                 {
                     if (!loom_windows_update(session, started))
                     {
@@ -855,6 +861,10 @@ bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, doub
             auto const* scroller = session->renderer->ScrollerOf(id);
             scrolling->at = scroller->At();
             scrolling->rest = scroller->Rest();
+            if (samples)
+            {
+                *count = taken;
+            }
             return true;
         },
         false);

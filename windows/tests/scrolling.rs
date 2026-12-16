@@ -3,8 +3,13 @@
 use std::fs;
 use std::path::Path;
 
-use loom_engine::ffi::{LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Bars, Picture, Push, Session, compare_near, set_settles};
+use loom_engine::ffi::{
+    LOOM_BUTTON_LEFT, LOOM_CURVE_BEZIER, LOOM_POINTER_DOWN, LOOM_POINTER_MOUSE, LOOM_POINTER_UP, LOOM_VALUE_INT,
+    LOOM_VALUE_NUMBER, LoomCurve, LoomPoint, LoomPointer, LoomValue, LoomValueAs,
+};
+use loom_engine::loom_curve_at;
+use loom_page::curve::Curve;
+use loom_windows::{Bars, Picture, Push, Sample, Session, compare_near, set_settles};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
@@ -540,4 +545,187 @@ fn a_list_without_a_bar_has_none() {
     hidden.hover(list, 100.0, 100.0).unwrap();
     hidden.scroll_to(list, 500.0).unwrap();
     assert_eq!((bar_of(&mut hidden).0, hidden.visual_count()), (None, visuals));
+}
+
+const GLIDES: &str = r##"title "Glides"
+import scroll
+on jump(n) { scroll.to("rows", n, "top") }
+on leap(to) { scroll.toOffset("rows", to) }
+ScrollView {
+    List(spacing: 0) {
+        for n in range(1000) key n {
+            Text("row \(n)").frame(height: 50).background(n % 3 == 0 ? "#eceff1" : "#ffffff")
+        }
+    }
+}.id("rows")
+"##;
+
+const STRIP: &str = r##"title "Strip"
+import scroll
+on leap(to) { scroll.toOffset("strip", to) }
+ScrollView(.horizontal) {
+    HStack(spacing: 0) {
+        for n in range(40) key n {
+            Text("\(n)").frame(width: 60, height: 60).background(n % 3 == 0 ? "#eceff1" : "#ffffff")
+        }
+    }
+}.id("strip")
+"##;
+
+const TURNED: &str = r##"title "Turned"
+state page = 0
+on turn(to) { page = to }
+Pager(selection: $page) {
+    for n in range(12) key n {
+        Text("\(n)").frame(width: 360, height: 600).background(n % 2 == 0 ? "#ffcdd2" : "#c8e6c9")
+    }
+}
+"##;
+
+const TICK: f64 = 0.0005;
+const EASE: LoomCurve = LoomCurve { kind: LOOM_CURVE_BEZIER, values: [0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0] };
+
+fn off(samples: &[Sample], from: f64, to: f64, seconds: f64, curve: &LoomCurve) -> f64 {
+    let first = samples.iter().rposition(|s| (s.value - from).abs() < 0.001).map_or(0, |i| i + 1);
+    let start = samples[first.saturating_sub(1)].at;
+    let error = |t0: f64| {
+        samples[first..]
+            .iter()
+            .map(|s| {
+                let model = |at: f64| from + (to - from) * unsafe { loom_curve_at(curve, (at - t0) / seconds) };
+                let (a, b) = (model(s.at - TICK), model(s.at + TICK));
+                (a.min(b) - s.value).max(s.value - a.max(b)).max(0.0)
+            })
+            .fold(0.0, f64::max)
+    };
+    (0..=4000).map(|i| error(start - 0.02 + f64::from(i) * 1e-5)).fold(f64::INFINITY, f64::min)
+}
+
+fn lively(source: &str, scale: f64) -> (Session, u32) {
+    let mut session = open(source, scale);
+    session.update(loom_windows::now()).unwrap();
+    assert!(session.live(1.0), "the clock did not anchor");
+    let list = session.scroll_index(0).unwrap();
+    (session, list)
+}
+
+fn leap(session: &mut Session, to: f64) {
+    session.send("leap", &[LoomValue { kind: LOOM_VALUE_NUMBER, as_: LoomValueAs { number: to } }]).unwrap();
+}
+
+#[test]
+fn a_page_scrolls_its_list_along_the_curve() {
+    let (mut session, list) = lively(GLIDES, 1.0);
+    for (to, from) in [(400.0, 0.0), (30_000.0, 29_400.0), (29_900.0, 30_000.0), (200.0, 800.0)] {
+        leap(&mut session, to);
+        let (moved, samples) = session.glide(list, 0.8).unwrap();
+        let worst = off(&samples, from, to, 0.35, &EASE);
+        println!("to {to}: off by {worst:.4}, {moved:?}");
+        assert!(worst < 0.1, "off by {worst} on the way to {to}");
+        assert!(moved.at == to && moved.rest == to && moved.room >= 0.0, "{moved:?}");
+    }
+    leap(&mut session, 0.0);
+    let (top, _) = session.glide(list, 0.8).unwrap();
+    assert!(top.at == 0.0 && top.rest == 0.0, "{top:?}");
+    session.send("jump", &[integer(700)]).unwrap();
+    let (moved, samples) = session.glide(list, 0.8).unwrap();
+    println!("to a row: {moved:?}");
+    assert!(moved.at == 35_000.0 && moved.room >= 0.0, "{moved:?}");
+    assert!(samples.iter().all(|s| s.value == 0.0 || (34_400.0..=35_003.0).contains(&s.value)));
+    assert!(differs(&mut session, "glided").is_none());
+}
+
+#[test]
+fn a_strip_and_a_pager_spring() {
+    let spring = LoomCurve::from(Curve::spring(3.0, 1000.0, 500.0).shape);
+    for (source, event, targets, length, seconds) in
+        [(STRIP, "leap", [200.0, 1_500.0, 2_040.0], 0.0, 0.35), (TURNED, "turn", [1.0, 5.0, 11.0], 360.0, 0.4)]
+    {
+        let (mut session, list) = lively(source, 1.5);
+        let mut at: f64 = 0.0;
+        for target in targets {
+            let to = if length > 0.0 { target * length } else { target };
+            let value = if length > 0.0 {
+                integer(target as i64)
+            } else {
+                LoomValue { kind: LOOM_VALUE_NUMBER, as_: LoomValueAs { number: target } }
+            };
+            session.send(event, &[value]).unwrap();
+            let (moved, samples) = session.glide(list, 0.8).unwrap();
+            let from = at.max(to - WIDTH);
+            let worst = off(&samples, from, to, seconds, &spring);
+            println!("{event} {target}: off by {worst:.4}, {moved:?}");
+            assert!(worst < 0.1, "off by {worst} on the way to {to}");
+            assert!((moved.at - to).abs() < 0.01 && moved.room >= 0.0, "{moved:?}");
+            assert!(moved.farthest <= to + 0.01, "{moved:?}");
+            at = to;
+        }
+    }
+}
+
+#[test]
+fn a_move_gives_way() {
+    let (mut session, list) = lively(GLIDES, 1.0);
+    leap(&mut session, 500.0);
+    let (half, _) = session.glide(list, 0.1).unwrap();
+    assert!(half.at > 50.0 && half.at < 499.0 && half.rest == 500.0, "{half:?}");
+    leap(&mut session, 100.0);
+    let (back, samples) = session.glide(list, 0.8).unwrap();
+    assert!(samples.windows(2).all(|w| (w[1].value - w[0].value).abs() < 60.0), "the second move jumped");
+    assert_eq!((back.at, back.rest), (100.0, 100.0));
+
+    leap(&mut session, 600.0);
+    session.glide(list, 0.08).unwrap();
+    let mut hand = LoomPointer {
+        action: LOOM_POINTER_DOWN,
+        kind: LOOM_POINTER_MOUSE,
+        id: 1,
+        button: LOOM_BUTTON_LEFT,
+        modifiers: 0,
+        clicks: 0,
+        position: LoomPoint { x: 100.0, y: 100.0 },
+        wheel: LoomPoint { x: 0.0, y: 0.0 },
+        phase: 0,
+        momentum: false,
+        precise: false,
+        amount: 0.0,
+        time: loom_windows::now(),
+    };
+    session.point(&hand).unwrap();
+    let (stopped, _) = session.glide(list, 0.5).unwrap();
+    assert!(stopped.at < 599.0 && stopped.at == stopped.rest, "{stopped:?}");
+    assert!((stopped.at - stopped.at.round()).abs() < 0.01, "{stopped:?}");
+    hand.action = LOOM_POINTER_UP;
+    session.point(&hand).unwrap();
+
+    leap(&mut session, 100.0);
+    session.glide(list, 0.8).unwrap();
+    leap(&mut session, 700.0);
+    session.glide(list, 0.05).unwrap();
+    let turned = session.scroll(list, Push::Wheel(1.0), 1, 0.0, 1.5).unwrap();
+    assert!((turned.at - 790.0).abs() < 1.5 && (turned.at - turned.at.round()).abs() < 0.01, "{turned:?}");
+
+    session.set_bars(Some(Bars { animates: false, ..Bars::default() })).unwrap();
+    leap(&mut session, 200.0);
+    let (jumped, samples) = session.glide(list, 0.3).unwrap();
+    assert!((jumped.at - 200.0).abs() < 0.01, "{jumped:?}");
+    let still = |s: &Sample| (s.value - 200.0).abs() < 0.01 || (s.value - turned.at).abs() < 0.01;
+    assert!(samples.iter().all(still), "it moved without animations");
+}
+
+#[test]
+fn a_move_finds_a_row_of_unknown_height() {
+    let source = GLIDES.replace("height: 50", "width: 360, height: 40 + n % 7 * 13 + (n > 500 ? 60 : 0)");
+    for target in [700, 20, 970] {
+        let found = source.replace("n % 3 == 0 ? \"#eceff1\"", &format!("n == {target} ? \"#1e88e5\""));
+        let (mut session, list) = lively(&found, 1.0);
+        session.send("jump", &[integer(target)]).unwrap();
+        let (moved, _) = session.glide(list, 1.0).unwrap();
+        println!("{target}: {moved:?}");
+        assert!(moved.room >= 0.0 && moved.at == moved.rest, "{moved:?}");
+        let drawn = session.capture().unwrap();
+        let blue = drawn.pixels()[(2 * drawn.width() + 180) as usize] & 0xff_ffff;
+        assert_eq!(blue, 0x1e_88e5, "row {target} isn't at the top");
+        assert!(differs(&mut session, &format!("row-{target}")).is_none());
+    }
 }

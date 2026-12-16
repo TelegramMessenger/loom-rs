@@ -22,6 +22,9 @@ path = "src/cost.rs"
 [dependencies]
 loom-engine = { path = "../engine", features = ["compiler"] }
 
+[dev-dependencies]
+loom-page = { path = "../page" }
+
 [build-dependencies]
 cc = "1"
 

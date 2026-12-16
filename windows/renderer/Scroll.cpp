@@ -28,6 +28,8 @@ namespace loom
         constexpr double Steep = 6.5;
         constexpr double Line = 16;
         constexpr double Nearly = 4;
+        constexpr int Steps = 32;
+        constexpr double Slope = 1e-4;
 
         double Past(double by, double length)
         {
@@ -57,7 +59,7 @@ namespace loom
         {
             if (scroller)
             {
-                scroller->Entered(*side, args.RequestId(), true, side->at);
+                scroller->Entered(*side, args.RequestId(), true, side->rest);
             }
         }
 
@@ -608,6 +610,7 @@ namespace loom
         side.request = side.tracker.TryUpdatePosition(Along(to));
         side.waits = true;
         side.moving = false;
+        side.glides = false;
         side.at = side.rest = to;
     }
 
@@ -630,6 +633,69 @@ namespace loom
         {
             Show(false);
         }
+    }
+
+    void Scroller::Go(double to, double duration, LoomCurve const& curve)
+    {
+        if (!m_touch.tracker)
+        {
+            return;
+        }
+        to = Snapped(to);
+        double from = Total();
+        double by = std::clamp(to - from, -m_look.length, m_look.length);
+        if (duration <= 0 || std::abs(by) < 0.01 || curve.kind == LOOM_CURVE_HOLD || (m_bars && !m_bars->look.animates))
+        {
+            Jump(to);
+            return;
+        }
+        if (m_wheel.moving || by != to - from)
+        {
+            Jump(to - by);
+        }
+        Ends();
+        double there = m_wheel.at * Step();
+        auto animation = m_compositor.CreateVector3KeyFrameAnimation();
+        animation.Duration(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<double>(duration)));
+        auto linear = m_compositor.CreateLinearEasingFunction();
+        if (curve.kind == LOOM_CURVE_BEZIER)
+        {
+            animation.InsertKeyFrame(1, Along(to - there),
+                m_compositor.CreateCubicBezierEasingFunction(
+                    { float(curve.values[0]), float(curve.values[1]) }, { float(curve.values[2]), float(curve.values[3]) }));
+        }
+        else
+        {
+            animation.SetVector3Parameter(L"to", Along(to - there));
+            double before = 0;
+            double slope = loom_curve_at(&curve, Slope) / Slope;
+            for (int i = 1; curve.kind == LOOM_CURVE_SPRING && i <= Steps; ++i)
+            {
+                double x = std::min(double(i) / Steps, 1 - 2 * Slope);
+                double after = loom_curve_at(&curve, x);
+                double next = (loom_curve_at(&curve, x + Slope) - loom_curve_at(&curve, x - Slope)) / (2 * Slope);
+                double third = 3 * Steps * (after - before);
+                CompositionEasingFunction easing = linear;
+                if (std::abs(third) > 1e-6)
+                {
+                    easing = m_compositor.CreateCubicBezierEasingFunction(
+                        { 1.0f / 3, float(slope / third) }, { 2.0f / 3, float(1 - next / third) });
+                }
+                auto name = L"f" + std::to_wstring(i);
+                animation.SetScalarParameter(name, float(after));
+                animation.InsertExpressionKeyFrame(float(x), L"Lerp(this.StartingValue,to," + name + L")", easing);
+                before = after;
+                slope = next;
+            }
+            animation.InsertKeyFrame(1, Along(to - there), linear);
+        }
+        m_touch.request = m_touch.tracker.TryUpdatePositionWithAnimation(animation);
+        m_touch.waits = true;
+        m_touch.moving = true;
+        m_touch.glides = true;
+        m_touch.rest = to - there;
+        m_heard = true;
+        Show(false);
     }
 
     void Scroller::Fling(double velocity)
@@ -667,7 +733,7 @@ namespace loom
             Ends();
             Align();
         }
-        else if (!moving && std::exchange(m_stopped, false))
+        else if (!moving && (std::exchange(side.glides, false) | std::exchange(m_stopped, false)))
         {
             Align();
         }

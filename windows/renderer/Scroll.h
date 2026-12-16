@@ -50,6 +50,7 @@ namespace loom
         void Detach();
         void Set(ScrollLook const& look, double width, double height);
         void Jump(double to);
+        void Go(double to, double duration, LoomCurve const& curve);
         void Fling(double velocity);
         void TakeWheel();
         void Notch(double notches);
@@ -99,6 +100,7 @@ namespace loom
             double rest = 0;
             bool moving = false;
             bool held = false;
+            bool glides = false;
             bool waits = false;
             int request = 0;
         };

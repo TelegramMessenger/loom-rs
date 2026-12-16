@@ -76,6 +76,7 @@ version = "0.0.0"
 dependencies = [
  "cc",
  "loom-engine",
+ "loom-page",
 ]
 
 [[package]]

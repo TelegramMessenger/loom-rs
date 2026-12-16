@@ -230,7 +230,7 @@ namespace loom::harness
             {
                 if (auto* scroller = renderer.ScrollerOf(event->item))
                 {
-                    scroller->Jump(event->to);
+                    scroller->Go(event->to, event->duration, event->curve);
                 }
             }
             else if (event->kind == LOOM_EVENT_NAMED && heard)

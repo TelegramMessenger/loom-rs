@@ -265,7 +265,10 @@ unsafe extern "C" {
         times: u32,
         gap: f64,
         seconds: f64,
+        updates: bool,
         scrolling: *mut Scrolling,
+        samples: *mut Sample,
+        count: *mut usize,
     ) -> bool;
     fn loom_windows_model(
         session: *mut LoomWindowsSession,
@@ -516,9 +519,44 @@ impl Session {
         };
         let mut scrolling = Scrolling::default();
         check(unsafe {
-            loom_windows_scroll_watch(self.raw.as_ptr(), index, velocity, notches, times, gap, seconds, &mut scrolling)
+            loom_windows_scroll_watch(
+                self.raw.as_ptr(),
+                index,
+                velocity,
+                notches,
+                times,
+                gap,
+                seconds,
+                false,
+                &mut scrolling,
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+            )
         })?;
         Ok(scrolling)
+    }
+
+    pub fn glide(&mut self, index: u32, seconds: f64) -> Result<(Scrolling, Vec<Sample>), String> {
+        let mut scrolling = Scrolling::default();
+        let mut samples = vec![Sample::default(); (seconds * 1000.0) as usize + 64];
+        let mut count = samples.len();
+        check(unsafe {
+            loom_windows_scroll_watch(
+                self.raw.as_ptr(),
+                index,
+                0.0,
+                0.0,
+                0,
+                0.0,
+                seconds,
+                true,
+                &mut scrolling,
+                samples.as_mut_ptr(),
+                &mut count,
+            )
+        })?;
+        samples.truncate(count);
+        Ok((scrolling, samples))
     }
 
     pub fn play(&mut self, seconds: f64) -> Result<Play, String> {
