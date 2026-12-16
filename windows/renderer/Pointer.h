@@ -41,6 +41,20 @@ namespace loom
         }
 
     private:
+        struct Grip
+        {
+            LoomId item = 0;
+            uint32_t pointer = 0;
+            bool moves = false;
+            double x = 0;
+            double along = 0;
+            double part = 0;
+            double by = 0;
+            double before = 0;
+            double value = 0;
+            int title = -1;
+        };
+
         struct Over
         {
             LoomId list = 0;
@@ -59,7 +73,14 @@ namespace loom
 
         LoomPointerResult Send(LoomPointer const& pointer);
         void Find(LoomPointer const& pointer);
+        LoomPointerResult Route(LoomPointer pointer, Redirect const& redirect);
+        bool Within(LoomPointer const& pointer, LoomId item, double width, double height, LoomPoint& at) const;
         bool Place(LoomPointer const& pointer, Over& over) const;
+        void Grab(LoomPointer const& pointer, LoomPointerResult& result);
+        void Hold(LoomPointer const& pointer);
+        void Turn(ControlPicture& control, double part, double time);
+        void Tell(LoomValue const& value, double time);
+        void Title(LoomPointer const& pointer, LoomId item);
         void Hover();
         void Leave();
         uint32_t Count(LoomPointer const& pointer);
@@ -80,5 +101,7 @@ namespace loom
         int m_pressed = 0;
         bool m_swallows = false;
         uint32_t m_swallowed = 0;
+        Grip m_grip;
+        LoomId m_titled = 0;
     };
 }

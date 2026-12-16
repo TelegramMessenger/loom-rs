@@ -11,7 +11,7 @@ const RESOURCES: &str =
     "microsoft.windowsappsdk.foundation/2.7.0/metadata/Microsoft.Windows.ApplicationModel.Resources.winmd";
 const WEBVIEW: &str = "microsoft.web.webview2/1.0.4129.50";
 
-const SOURCES: [&str; 4] = ["Element.cpp", "Presenter.cpp", "Devices.cpp", "Natives.cpp"];
+const SOURCES: [&str; 3] = ["Element.cpp", "Presenter.cpp", "Devices.cpp"];
 
 const EXPORTS: [&str; 5] = [
     "loom_presenter_create",

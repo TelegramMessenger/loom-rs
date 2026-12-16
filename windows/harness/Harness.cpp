@@ -188,6 +188,7 @@ struct LoomWindowsSession
     std::deque<std::string> events;
     std::string event;
     std::optional<BarLook> bars;
+    std::optional<ControlLook> controls;
     std::unique_ptr<loom::Texts> texts;
     LoomApp app{};
     LoomView* view = nullptr;
@@ -610,6 +611,10 @@ bool loom_windows_reopen(LoomWindowsSession* session)
             session->renderer->Springs(springs, spring_steps);
             session->renderer->UseTexts(session->texts.get(), text_way);
             session->renderer->Bars(session->bars);
+            if (session->controls)
+            {
+                session->renderer->Controls(*session->controls);
+            }
             session->renderer->Freeze(session->at);
             ApplyWhole(*session->renderer, *session->update);
             for (auto const& [id, at] : scrolled)
@@ -661,6 +666,25 @@ bool loom_windows_bars(LoomWindowsSession* session, bool shows, bool dark, bool 
                 session->bars->animates = animates;
             }
             session->renderer->Bars(session->bars);
+            Settle(session->compositor);
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_controls(LoomWindowsSession* session, bool dark, bool animates, bool right_to_left)
+{
+    bool first = !session->controls;
+    session->controls = dark ? ControlLook::Dark(0xff2080f0) : ControlLook::Light(0xff2080f0);
+    session->controls->animates = animates;
+    session->controls->right_to_left = right_to_left;
+    if (first)
+    {
+        return loom_windows_reopen(session);
+    }
+    return Guard(
+        [&] {
+            session->renderer->Controls(*session->controls);
             Settle(session->compositor);
             return true;
         },

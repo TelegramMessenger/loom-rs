@@ -17,6 +17,7 @@ namespace loom::harness
 {
     LoomApp AppFor(loom::Texts& texts);
     void MeasureWith(loom::Texts& texts, LoomText const* text, LoomTextSize* size);
+    bool MeasureWith(loom::Texts& texts, LoomMeasure const* what, LoomPoint* size);
     uint32_t TextAtWith(loom::Texts& texts, LoomText const* text, LoomPoint size, LoomPoint point);
     void ForgetWith(loom::Texts& texts, uint64_t layout);
     bool Hear(LoomView* view, Renderer& renderer, double now, std::function<void(LoomId, double, double)> const& moved = {});

@@ -285,6 +285,10 @@ namespace loom
             return;
         }
         m_scale = scale;
+        if (m_control_kit)
+        {
+            m_control_kit->scale = scale;
+        }
         m_blurs.clear();
         Repaint();
         for (auto id : m_scrolls)
@@ -299,6 +303,10 @@ namespace loom
     void Renderer::Repaint()
     {
         ++m_repaints;
+        if (m_control_kit)
+        {
+            m_control_kit->ForgetTitles();
+        }
         std::vector<Node*> painted;
         for (auto& [id, node] : m_nodes)
         {
@@ -307,20 +315,24 @@ namespace loom
                 continue;
             }
             painted.push_back(&node);
-            Unbind(node);
+            Loosen(node);
             Unpaint(node);
         }
         for (auto* node : painted)
         {
-            if (node->moving && node->tracks)
+            bool moves = node->moving && node->tracks;
+            if (moves)
             {
                 Write(*node);
-                Paint(*node);
-                Bind(*node);
             }
-            else
+            Paint(*node);
+            if (node->control)
             {
-                Paint(*node);
+                node->control->Redraw();
+            }
+            if (moves)
+            {
+                Bind(*node);
             }
         }
     }
@@ -381,6 +393,21 @@ namespace loom
         return { node.visual, node.pin, { float(node.written.x - offset.x), float(node.written.y - offset.y), 0 }, PadOf(node) };
     }
 
+    ControlPicture* Renderer::ControlOf(LoomId id) const
+    {
+        auto found = m_nodes.find(id);
+        return found == m_nodes.end() ? nullptr : found->second.control.get();
+    }
+
+    void Renderer::Expect(LoomId id, double part)
+    {
+        if (auto* control = ControlOf(id))
+        {
+            control->Expect(part);
+            m_expected.push_back(id);
+        }
+    }
+
     void Renderer::ListsOver(LoomId id, std::vector<LoomId>& lists) const
     {
         for (auto found = m_nodes.find(id); found != m_nodes.end(); found = m_nodes.find(found->second.parent))
@@ -421,6 +448,35 @@ namespace loom
         for (auto id : m_scrolls)
         {
             m_nodes.at(id).scroller->Bars(m_bars.get());
+        }
+    }
+
+    void Renderer::Controls(ControlLook const& look)
+    {
+        if (!m_control_kit)
+        {
+            m_control_kit = std::make_unique<ControlKit>(m_compositor, [this](std::string const& title) { return TitleOf(title); });
+            m_control_kit->scale = m_scale;
+        }
+        m_control_kit->Set(look);
+        for (auto& [id, node] : m_nodes)
+        {
+            if (!node.control || !node.needs)
+            {
+                continue;
+            }
+            bool moves = node.moving && node.tracks;
+            if (moves)
+            {
+                Loosen(node);
+                Write(node);
+                Paint(node);
+            }
+            node.control->Redraw();
+            if (moves)
+            {
+                Bind(node);
+            }
         }
     }
 
@@ -619,6 +675,14 @@ namespace loom
                     m_created += 2;
                 }
             }
+            if (item.kind == LOOM_ITEM_CONTROL && m_control_kit)
+            {
+                if (!node->control)
+                {
+                    node->control = std::make_unique<ControlPicture>(*m_control_kit);
+                }
+                node->control->Take(*item.as.control, item.flags);
+            }
             if (item.animation_count > 0 || node->moving)
             {
                 node->tracks = TracksOf(item);
@@ -751,10 +815,14 @@ namespace loom
             {
                 if (node.restage)
                 {
-                    Unbind(node);
+                    Loosen(node);
                 }
                 Write(node);
                 Paint(node);
+                if (node.control)
+                {
+                    node.control->Draw(node.frame.width, node.frame.height);
+                }
                 if (node.scroller)
                 {
                     node.scroller->Set(node.scroll, node.frame.width, node.frame.height);
@@ -793,12 +861,20 @@ namespace loom
                 continue;
             }
             auto& node = found->second;
-            Unbind(node);
+            Loosen(node);
             Write(node);
             Paint(node);
             Bind(node);
         }
         m_rebound.clear();
+        for (auto id : m_expected)
+        {
+            if (auto* control = ControlOf(id))
+            {
+                control->Settle();
+            }
+        }
+        m_expected.clear();
         Stick();
         m_focused = update.focused;
         m_focused_part = update.focused_part;
@@ -862,6 +938,10 @@ namespace loom
             (node.inner ? node.inner : node.sprite).Children().InsertAtTop(node.scroller->Area());
             node.scroller->Attach(node.visual);
         }
+        if (node.control)
+        {
+            (node.inner ? node.inner : node.sprite).Children().InsertAtTop(node.control->Root());
+        }
         if (node.sticky)
         {
             node.pin = m_compositor.CreateContainerVisual();
@@ -920,6 +1000,10 @@ namespace loom
         if (node.scroller)
         {
             node.scroller->Detach();
+        }
+        if (node.control)
+        {
+            (node.inner ? node.inner : node.sprite).Children().Remove(node.control->Root());
         }
         if (node.moving)
         {
@@ -2205,56 +2289,15 @@ namespace loom
         }
         auto text = look.View(m_runs);
         LoomPoint size{ node.frame.width, node.frame.height };
-        auto ink = m_texts->InkOf(text, size);
-        auto k = ScaleOf(node.look.Transform());
-        double sx = m_scale * k.x;
-        double sy = m_scale * k.y;
-        double x0 = std::floor(ink.left * sx) - 1;
-        double y0 = std::floor(ink.top * sy) - 1;
-        double x1 = std::ceil(ink.right * sx) + 1;
-        double y1 = std::ceil(ink.bottom * sy) + 1;
-        if (!(x1 > x0 && y1 > y0) || x1 - x0 > 16384 || y1 - y0 > 16384)
-        {
-            return;
-        }
-        auto pw = uint32_t(x1 - x0);
-        auto ph = uint32_t(y1 - y0);
         bool coverage = m_text_way == TextWay::Coverage && look.OneColor() && !m_texts->Colored(text);
-        auto format = coverage ? winrt::GraphicsDirectX::DirectXPixelFormat::A8UIntNormalized
-                               : winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
-        auto surface = m_graphics->composition.CreateDrawingSurface(
-            { float(pw), float(ph) }, format, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
-        ++m_created;
-        auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
-        winrt::com_ptr<ID2D1DeviceContext> context;
-        POINT offset{};
-        auto lost = [](HRESULT result) {
-            return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
-        };
-        HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
-        if (lost(began))
+        Inked inked;
+        if (!Ink(text, size, ScaleOf(node.look.Transform()), coverage, inked))
         {
-            m_lost = true;
             return;
         }
-        winrt::check_hresult(began);
-        context->PushAxisAlignedClip(D2D1::RectF(float(offset.x), float(offset.y), float(offset.x + pw), float(offset.y + ph)),
-            D2D1_ANTIALIAS_MODE_ALIASED);
-        context->Clear(D2D1::ColorF(0, 0.0f));
-        context->SetTransform(
-            D2D1::Matrix3x2F::Scale(float(sx), float(sy)) * D2D1::Matrix3x2F::Translation(float(offset.x - x0), float(offset.y - y0)));
-        m_texts->Draw(context.get(), text, size, { 0, 0 }, coverage, m_images);
-        context->PopAxisAlignedClip();
-        HRESULT ended = interop->EndDraw();
-        if (lost(ended))
-        {
-            m_lost = true;
-            return;
-        }
-        winrt::check_hresult(ended);
         auto id = std::to_string(node.id);
-        KeepSurface(node, "T" + id, surface, "text " + id);
-        auto source = m_compositor.CreateSurfaceBrush(surface);
+        KeepSurface(node, "T" + id, inked.surface, "text " + id);
+        auto source = m_compositor.CreateSurfaceBrush(inked.surface);
         ++m_created;
         source.Stretch(CompositionStretch::Fill);
         CompositionBrush brush = source;
@@ -2278,9 +2321,83 @@ namespace loom
         if (auto sprite = AddSprite(node, brush))
         {
             sprite.RelativeSizeAdjustment({ 0, 0 });
-            sprite.Size({ float(pw / sx), float(ph / sy) });
-            sprite.Offset({ float(x0 / sx), float(y0 / sy), 0 });
+            sprite.Size({ float(inked.width), float(inked.height) });
+            sprite.Offset({ float(inked.x), float(inked.y), 0 });
         }
+    }
+
+    std::shared_ptr<Title const> Renderer::TitleOf(std::string const& name)
+    {
+        auto title = std::make_shared<Title>();
+        if (!m_texts || m_lost)
+        {
+            return title;
+        }
+        LoomTextSize measured{};
+        auto const& text = m_texts->Title(name, measured);
+        title->width = measured.width;
+        title->height = measured.height;
+        title->colored = m_text_way != TextWay::Coverage || m_texts->Colored(text);
+        Inked inked;
+        if (Ink(text, { measured.width, measured.height }, { 1, 1 }, !title->colored, inked))
+        {
+            title->brush = m_compositor.CreateSurfaceBrush(inked.surface);
+            title->brush.Stretch(CompositionStretch::Fill);
+            title->at = { float(inked.x), float(inked.y) };
+            title->size = { float(inked.width), float(inked.height) };
+        }
+        return title;
+    }
+
+    bool Renderer::Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked)
+    {
+        auto ink = m_texts->InkOf(text, size);
+        double sx = m_scale * stretch.x;
+        double sy = m_scale * stretch.y;
+        double x0 = std::floor(ink.left * sx) - 1;
+        double y0 = std::floor(ink.top * sy) - 1;
+        double x1 = std::ceil(ink.right * sx) + 1;
+        double y1 = std::ceil(ink.bottom * sy) + 1;
+        if (!(x1 > x0 && y1 > y0) || x1 - x0 > 16384 || y1 - y0 > 16384)
+        {
+            return false;
+        }
+        auto pw = uint32_t(x1 - x0);
+        auto ph = uint32_t(y1 - y0);
+        auto format = coverage ? winrt::GraphicsDirectX::DirectXPixelFormat::A8UIntNormalized
+                               : winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
+        auto surface = m_graphics->composition.CreateDrawingSurface(
+            { float(pw), float(ph) }, format, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
+        ++m_created;
+        auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
+        winrt::com_ptr<ID2D1DeviceContext> context;
+        POINT offset{};
+        auto lost = [](HRESULT result) {
+            return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
+        };
+        HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
+        if (lost(began))
+        {
+            m_lost = true;
+            return false;
+        }
+        winrt::check_hresult(began);
+        context->PushAxisAlignedClip(D2D1::RectF(float(offset.x), float(offset.y), float(offset.x + pw), float(offset.y + ph)),
+            D2D1_ANTIALIAS_MODE_ALIASED);
+        context->Clear(D2D1::ColorF(0, 0.0f));
+        context->SetTransform(
+            D2D1::Matrix3x2F::Scale(float(sx), float(sy)) * D2D1::Matrix3x2F::Translation(float(offset.x - x0), float(offset.y - y0)));
+        m_texts->Draw(context.get(), text, size, { 0, 0 }, coverage, m_images);
+        context->PopAxisAlignedClip();
+        HRESULT ended = interop->EndDraw();
+        if (lost(ended))
+        {
+            m_lost = true;
+            return false;
+        }
+        winrt::check_hresult(ended);
+        inked = { surface, x0 / sx, y0 / sy, pw / sx, ph / sy };
+        return true;
     }
 
     CompositionDrawingSurface Renderer::DrawSoftware(

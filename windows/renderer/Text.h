@@ -11,6 +11,7 @@
 #include <map>
 #include <tuple>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -80,6 +81,7 @@ namespace loom
         explicit Texts(Fonts fonts);
 
         void Measure(LoomText const& text, LoomTextSize& size);
+        LoomText const& Title(std::string_view title, LoomTextSize& size);
         uint32_t At(LoomText const& text, LoomPoint size, LoomPoint point);
         void Words(LoomText const& text, LoomPoint size, uint32_t run, std::vector<LoomRect>& lines);
         void Forget(uint64_t layout);
@@ -115,6 +117,12 @@ namespace loom
             TextInk ink;
         };
 
+        struct Named
+        {
+            LoomRun run{};
+            LoomText text{};
+        };
+
         Made& Make(LoomText const& text);
         winrt::com_ptr<IDWriteTextLayout> Build(
             LoomText const& text, std::wstring const& string, std::vector<Span> const& spans, double width, bool wrap) const;
@@ -133,5 +141,6 @@ namespace loom
         std::wstring m_locale;
         bool m_right_to_left = false;
         std::unordered_map<uint64_t, std::vector<Made>> m_kept;
+        std::unordered_map<std::string, Named> m_titles;
     };
 }

@@ -11,6 +11,7 @@
 
 #include "Box.h"
 #include "Clock.h"
+#include "Controls.h"
 #include "Motion.h"
 #include "Ring.h"
 #include "Scroll.h"
@@ -108,6 +109,7 @@ namespace loom
         void UseTexts(Texts* texts, TextWay way);
         void Springs(SpringWay way, int steps);
         void Bars(std::optional<BarLook> const& look);
+        void Controls(ControlLook const& look);
         void Focused(std::optional<RingLook> const& look);
         void Freeze(double now);
         void Run(double now);
@@ -116,6 +118,8 @@ namespace loom
         Clock& Time();
         winrt::UIComposition::Visual VisualOf(LoomId id) const;
         Scroller* ScrollerOf(LoomId id) const;
+        ControlPicture* ControlOf(LoomId id) const;
+        void Expect(LoomId id, double part);
         Passage PassageOf(LoomId id) const;
         void ListsOver(LoomId id, std::vector<LoomId>& lists) const;
         bool NextScrolled(LoomId& id, double& at, double& rest);
@@ -238,11 +242,21 @@ namespace loom
             bool restage = false;
             std::unique_ptr<Scroller> scroller;
             ScrollLook scroll;
+            std::unique_ptr<ControlPicture> control;
             std::optional<LoomSticky> sticky;
             winrt::UIComposition::ContainerVisual pin{ nullptr };
             winrt::Windows::Foundation::Numerics::float2 stuck{};
             LoomId sticks_to = 0;
             bool sticks_across = false;
+        };
+
+        struct Inked
+        {
+            winrt::UIComposition::CompositionDrawingSurface surface{ nullptr };
+            double x = 0;
+            double y = 0;
+            double width = 0;
+            double height = 0;
         };
 
         struct Shared
@@ -267,6 +281,8 @@ namespace loom
         void Offset(Node& node);
         double BaseX(Node const& node, double& y) const;
         void Unbind(Node& node);
+        void Loosen(Node& node);
+        void DriveControl(Node& node);
         void Bind(Node& node);
         int SpringSteps(LoomCurve const& curve, double distance, double precision);
         bool DriveSpring(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, Use const& use, double a,
@@ -316,6 +332,8 @@ namespace loom
         winrt::UIComposition::ShapeVisual MakePath(Node& node, PathLook const& path, double width, double height, double& pad);
         winrt::UIComposition::SpriteVisual DrawPath(Node& node, PathLook const& path, double width, double height, double& pad);
         void PaintText(Node& node, TextLook const& look);
+        bool Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked);
+        std::shared_ptr<Title const> TitleOf(std::string const& title);
         void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, double pad);
         Shared* Find(Node& node, std::string const& key);
         Shared& Keep(Node& node, std::string const& key, winrt::UIComposition::CompositionBrush const& brush, std::string name);
@@ -373,6 +391,8 @@ namespace loom
         std::function<void()> m_scrolled;
         std::vector<LoomId> m_stuck;
         std::unique_ptr<BarKit> m_bars;
+        std::unique_ptr<ControlKit> m_control_kit;
+        std::vector<LoomId> m_expected;
         std::unique_ptr<Ring> m_ring;
         std::vector<RingBox> m_boxes;
         std::vector<LoomRect> m_lines;

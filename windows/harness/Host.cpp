@@ -83,7 +83,12 @@ namespace loom::harness
             return bitmap;
         }
 
-        bool Measure(void*, LoomMeasure const* what, LoomPoint* size)
+        bool Measure(void* context, LoomMeasure const* what, LoomPoint* size)
+        {
+            return MeasureWith(*static_cast<loom::Texts*>(context), what, size);
+        }
+
+        bool MeasureImage(LoomMeasure const* what, LoomPoint* size)
         {
             if (what->kind != LOOM_ITEM_IMAGE || !what->as.image)
             {
@@ -190,6 +195,23 @@ namespace loom::harness
         catch (...)
         {
             *size = {};
+        }
+    }
+
+    bool MeasureWith(loom::Texts& texts, LoomMeasure const* what, LoomPoint* size)
+    {
+        if (what->kind != LOOM_ITEM_CONTROL || !what->as.control)
+        {
+            return MeasureImage(what, size);
+        }
+        try
+        {
+            *size = ControlSize(*what->as.control, texts, what->max_width);
+            return true;
+        }
+        catch (...)
+        {
+            return false;
         }
     }
 

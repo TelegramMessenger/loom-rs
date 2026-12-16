@@ -21,6 +21,20 @@ namespace loom
         LoomNamedColor const PlainLight[] = { { { "text", 4 }, 0xff1b1b1bu } };
         LoomNamedColor const PlainDark[] = { { { "text", 4 }, 0xffffffffu } };
 
+        LoomColor AccentOf(LoomTheme const& theme, winrt::Windows::UI::ViewManagement::UISettings const& settings)
+        {
+            for (size_t i = 0; i < theme.color_count; ++i)
+            {
+                if (std::string_view(theme.colors[i].name.data, theme.colors[i].name.size) == "accent")
+                {
+                    return theme.colors[i].color;
+                }
+            }
+            using winrt::Windows::UI::ViewManagement::UIColorType;
+            auto color = settings.GetColorValue(theme.dark ? UIColorType::AccentLight2 : UIColorType::AccentDark1);
+            return LoomColor(color.A) << 24 | LoomColor(color.R) << 16 | LoomColor(color.G) << 8 | color.B;
+        }
+
         double Now()
         {
             LARGE_INTEGER counter, frequency;
@@ -107,8 +121,6 @@ namespace loom
         m_page = Border();
         m_page.IsHitTestVisible(false);
         host.Children().Append(m_page);
-        m_over = Canvas();
-        host.Children().Append(m_over);
         m_keys = UserControl();
         m_keys.IsHitTestVisible(false);
         m_keys.IsTabStop(false);
@@ -224,7 +236,12 @@ namespace loom
             }
             try
             {
-                return here.m_natives && here.m_natives->Measure(*what, *size);
+                if (what->kind != LOOM_ITEM_CONTROL || !what->as.control)
+                {
+                    return false;
+                }
+                *size = ControlSize(*what->as.control, *here.m_texts, what->max_width);
+                return true;
             }
             catch (...)
             {
@@ -288,7 +305,6 @@ namespace loom
         m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
         m_renderer->Listen([this] { Plan(); });
         m_renderer->Run(Now());
-        m_natives = std::make_unique<Natives>(m_over, *m_renderer, [this](LoomId item, LoomValue const& value) { Changed(item, value); });
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
         m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
         status = ApplyTheme();
@@ -314,7 +330,6 @@ namespace loom
         Cursor(LOOM_CURSOR_ARROW);
         m_keyboard.reset();
         m_pointers.reset();
-        m_natives.reset();
         m_renderer.reset();
         loom_view_free(std::exchange(m_view, nullptr));
         m_texts.reset();
@@ -359,7 +374,11 @@ namespace loom
         bars.animates = animates;
         m_renderer->Bars(bars);
         m_keyboard->Look(theme.dark ? RingLook::Dark() : RingLook{});
-        m_natives->Theme(theme.dark, theme.right_to_left);
+        auto accent = AccentOf(theme, settings);
+        auto controls = theme.dark ? ControlLook::Dark(accent) : ControlLook::Light(accent);
+        controls.animates = animates;
+        controls.right_to_left = theme.right_to_left;
+        m_renderer->Controls(controls);
         auto status = loom_view_theme(m_view, &theme);
         Wake();
         return status;
@@ -449,7 +468,6 @@ namespace loom
     {
         winrt::Windows::Foundation::Rect all{ 0, 0, size.Width, size.Height };
         m_page.Arrange(all);
-        m_over.Arrange(all);
         m_keys.Arrange(all);
         if (m_view)
         {
@@ -514,7 +532,6 @@ namespace loom
             loom_view_scrolled(m_view, now, list, at, rest);
             moved = true;
         }
-        m_natives->Settle();
         if (!Events())
         {
             return;
@@ -523,9 +540,8 @@ namespace loom
         {
             return;
         }
-        bool plays = m_natives->Play(now);
         double until = std::min({ m_next, m_pointers->Next(), m_tip_due });
-        if (m_dirty || moved || plays || until <= now + Soon)
+        if (m_dirty || moved || until <= now + Soon)
         {
             return;
         }
@@ -561,7 +577,6 @@ namespace loom
         }
         m_renderer->Keep(now);
         m_renderer->Apply(*update);
-        m_natives->Apply(*update);
         m_next = update->next;
         Reach(*update);
         Cursor(update->cursor);
@@ -683,7 +698,7 @@ namespace loom
         {
             host.ReleasePointerCapture(args.Pointer());
         }
-        if ((ours || m_natives->Has(result.item)) && (result.flags & LOOM_POINTER_FOCUSES))
+        if (ours && (result.flags & LOOM_POINTER_FOCUSES))
         {
             m_enters = LOOM_FOCUS_NONE;
             m_keys.IsTabStop(true);
@@ -794,12 +809,6 @@ namespace loom
             m_keys.IsTabStop(true);
             m_keys.Focus(FocusState::Programmatic);
         }
-    }
-
-    void Presenter::Changed(LoomId item, LoomValue const& value)
-    {
-        loom_view_changed(m_view, Now(), item, &value, false);
-        Wake();
     }
 
     void Presenter::Cursor(LoomCursor cursor)

@@ -1,0 +1,827 @@
+#include <windows.h>
+#include <unknwn.h>
+
+#include "Controls.h"
+
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.UI.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace loom
+{
+    using namespace winrt::UIComposition;
+    using winrt::Windows::Foundation::TimeSpan;
+    using winrt::Windows::Foundation::Numerics::float2;
+    using winrt::Windows::Foundation::Numerics::float3;
+
+    namespace
+    {
+        constexpr double SwitchWide = 40;
+        constexpr double SwitchHigh = 20;
+        constexpr double KnobCell = 20;
+        constexpr double KnobCorner = 7;
+        constexpr double SliderLong = 160;
+        constexpr double SliderHigh = 32;
+        constexpr double TrackHigh = 4;
+        constexpr double Thumb = 18;
+        constexpr double ThumbOuter = 22;
+        constexpr double ThumbRoom = 24;
+        constexpr double Dot = 12;
+        constexpr float DotRests = 0.86f;
+        constexpr float DotHovered = 1.167f;
+        constexpr float DotPressed = 0.71f;
+        constexpr double BarHigh = 3;
+        constexpr double BarTrack = 1;
+        constexpr double Ring = 80;
+        constexpr double RingRadius = 35;
+        constexpr double RingLine = 7.5;
+        constexpr double Turn = 2;
+        constexpr double SegmentHigh = 32;
+        constexpr double SegmentPad = 12;
+        constexpr double SegmentCorner = 4;
+        constexpr double MarkWide = 16;
+        constexpr double MarkHigh = 3;
+        constexpr double MarkUp = 1;
+        constexpr double Faster = 0.083;
+        constexpr double Fast = 0.167;
+        constexpr double Normal = 0.25;
+        constexpr double Slides = 0.367;
+
+        enum
+        {
+            Rests,
+            Hovered,
+            Pressed,
+            Disabled,
+        };
+
+        TimeSpan Span(double seconds)
+        {
+            return std::chrono::duration_cast<TimeSpan>(std::chrono::duration<double>(seconds));
+        }
+
+        winrt::Windows::UI::Color ToColor(LoomColor c)
+        {
+            return { uint8_t(c >> 24), uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c) };
+        }
+
+        LoomColor Faded(LoomColor color, double by)
+        {
+            return (color & 0xffffffu) | uint32_t(std::lround(double(color >> 24) * by)) << 24;
+        }
+
+        bool Mirrors(LoomControlKind kind)
+        {
+            return kind == LOOM_CONTROL_SWITCH || kind == LOOM_CONTROL_SLIDER || kind == LOOM_CONTROL_PROGRESS;
+        }
+    }
+
+    ControlLook ControlLook::Light(LoomColor accent)
+    {
+        ControlLook look;
+        look.accent = { accent, Faded(accent, 0.9), Faded(accent, 0.8), 0x37000000 };
+        look.hollow = { 0x06000000, 0x0f000000, 0x18000000, 0x00ffffff };
+        look.hollow_line = { 0x72000000, 0x37000000 };
+        look.knob_off = { 0x9e000000, 0x5c000000 };
+        look.knob_on = { 0xffffffff, 0xffffffff };
+        look.track = { 0x72000000, 0x51000000 };
+        look.text = { 0xe4000000, 0x5c000000 };
+        look.edge = { 0x29000000, 0x0f000000 };
+        look.thumb = 0xffffffff;
+        look.line = 0x72000000;
+        look.frame = 0x06000000;
+        look.frame_line = 0x0f000000;
+        look.tile = 0xb3ffffff;
+        look.hovered = 0x09000000;
+        look.pressed = 0x06000000;
+        look.edge_below = true;
+        return look;
+    }
+
+    ControlLook ControlLook::Dark(LoomColor accent)
+    {
+        ControlLook look;
+        look.accent = { accent, Faded(accent, 0.9), Faded(accent, 0.8), 0x28ffffff };
+        look.hollow = { 0x19000000, 0x0bffffff, 0x12ffffff, 0x00ffffff };
+        look.hollow_line = { 0x8bffffff, 0x28ffffff };
+        look.knob_off = { 0xc5ffffff, 0x5dffffff };
+        look.knob_on = { 0xff000000, 0x87ffffff };
+        look.track = { 0x8bffffff, 0x3fffffff };
+        look.text = { 0xffffffff, 0x5dffffff };
+        look.edge = { 0x18ffffff, 0x12ffffff };
+        look.thumb = 0xff454545;
+        look.line = 0x8bffffff;
+        look.frame = 0x19000000;
+        look.frame_line = 0x12ffffff;
+        look.tile = 0x0fffffff;
+        look.hovered = 0x0fffffff;
+        look.pressed = 0x0affffff;
+        return look;
+    }
+
+    std::array<LoomColor, 4> ControlLook::Tinted(LoomColor tint) const
+    {
+        if (!tint)
+        {
+            return accent;
+        }
+        return { tint, Faded(tint, 0.9), Faded(tint, 0.8), accent[Disabled] };
+    }
+
+    LoomPoint ControlSize(LoomControl const& control, Texts& texts, double max_width)
+    {
+        double wide = std::isfinite(max_width) ? max_width : SliderLong;
+        switch (control.kind)
+        {
+        case LOOM_CONTROL_SWITCH:
+            return { SwitchWide, SwitchHigh };
+        case LOOM_CONTROL_SLIDER:
+            return { wide, SliderHigh };
+        case LOOM_CONTROL_PROGRESS:
+            return { wide, BarHigh };
+        case LOOM_CONTROL_SEGMENTS:
+        {
+            double widest = 0;
+            for (size_t i = 0; i < control.title_count; ++i)
+            {
+                LoomTextSize size{};
+                texts.Title({ control.titles[i].data, control.titles[i].size }, size);
+                widest = std::max(widest, std::ceil(size.width));
+            }
+            return { (widest + 2 * SegmentPad) * double(std::max<size_t>(control.title_count, 1)), SegmentHigh };
+        }
+        default:
+            return { KnobCell, KnobCell };
+        }
+    }
+
+    ControlKit::ControlKit(Compositor const& made, Titles titles) : compositor(made), m_draw(std::move(titles))
+    {
+        auto rounded = [&](double at, double width, double height, double radius) {
+            auto geometry = compositor.CreateRoundedRectangleGeometry();
+            geometry.Offset({ float(at), float(at) });
+            geometry.Size({ float(width), float(height) });
+            geometry.CornerRadius({ float(radius), float(radius) });
+            return geometry;
+        };
+        outline = rounded(0.5, SwitchWide - 1, SwitchHigh - 1, SwitchHigh / 2 - 0.5);
+        body = rounded(0, SwitchWide, SwitchHigh, SwitchHigh / 2);
+        thumb = rounded((ThumbRoom - ThumbOuter + 1) / 2, ThumbOuter - 1, ThumbOuter - 1, 9.5);
+        mark = rounded(0, MarkWide, MarkHigh, MarkHigh / 2);
+        dot = compositor.CreateEllipseGeometry();
+        dot.Center({ float(ThumbRoom / 2), float(ThumbRoom / 2) });
+        dot.Radius({ float(Dot / 2), float(Dot / 2) });
+        linear = compositor.CreateLinearEasingFunction();
+        settles = compositor.CreateCubicBezierEasingFunction({ 0, 0 }, { 0, 1 });
+        slides = compositor.CreateCubicBezierEasingFunction({ 0.1f, 0.9f }, { 0.2f, 1 });
+    }
+
+    CompositionLinearGradientBrush ControlKit::Edge(double top, double bottom)
+    {
+        auto brush = compositor.CreateLinearGradientBrush();
+        brush.MappingMode(CompositionMappingMode::Absolute);
+        double from = look.edge_below ? bottom : top;
+        brush.StartPoint({ 0, float(from) });
+        brush.EndPoint({ 0, float(from + (look.edge_below ? -3 : 3)) });
+        brush.ColorStops().Append(compositor.CreateColorGradientStop(0.33f, ToColor(look.edge[0])));
+        brush.ColorStops().Append(compositor.CreateColorGradientStop(1, ToColor(look.edge[1])));
+        return brush;
+    }
+
+    void ControlKit::Set(ControlLook const& next)
+    {
+        look = next;
+        m_brushes.clear();
+        thumb_edge = Edge((ThumbRoom - ThumbOuter) / 2, (ThumbRoom + ThumbOuter) / 2);
+        tile_edge = Edge(0, SegmentHigh);
+    }
+
+    CompositionColorBrush ControlKit::Brush(LoomColor color)
+    {
+        auto& brush = m_brushes.try_emplace(color, nullptr).first->second;
+        if (!brush)
+        {
+            brush = compositor.CreateColorBrush(ToColor(color));
+        }
+        return brush;
+    }
+
+    std::shared_ptr<Title const> ControlKit::TitleOf(std::string const& title)
+    {
+        auto& kept = m_titles[title];
+        auto made = kept.lock();
+        if (!made && m_draw)
+        {
+            made = m_draw(title);
+            kept = made;
+        }
+        return made;
+    }
+
+    void ControlKit::ForgetTitles()
+    {
+        m_titles.clear();
+    }
+
+    ControlPicture::ControlPicture(ControlKit& kit) : m_kit(kit), m_root(kit.compositor.CreateContainerVisual())
+    {
+    }
+
+    void ControlPicture::Take(LoomControl const& control, LoomItemFlags flags)
+    {
+        bool disabled = flags & LOOM_IS_DISABLED;
+        bool hovered = flags & LOOM_IS_HOVERED;
+        if (control.kind != m_kind)
+        {
+            m_built = false;
+            m_kind = control.kind;
+        }
+        m_restyles |= disabled != m_disabled || hovered != m_hovered || control.tint != m_tint;
+        m_disabled = disabled;
+        m_hovered = hovered;
+        m_tint = control.tint;
+        m_value = control.value;
+        m_min = control.min;
+        m_max = control.max;
+        m_step = control.step;
+        bool same = control.title_count == m_titles.size();
+        for (size_t i = 0; same && i < m_titles.size(); ++i)
+        {
+            same = m_titles[i] == std::string_view(control.titles[i].data, control.titles[i].size);
+        }
+        if (!same)
+        {
+            m_titles.clear();
+            for (size_t i = 0; i < control.title_count; ++i)
+            {
+                m_titles.emplace_back(control.titles[i].data, control.titles[i].size);
+            }
+            m_retitles = true;
+        }
+    }
+
+    void ControlPicture::Map(double& by, double& from) const
+    {
+        double low = m_min;
+        double high = m_max;
+        if (m_kind == LOOM_CONTROL_SWITCH)
+        {
+            low = 0;
+            high = 1;
+        }
+        else if (m_kind == LOOM_CONTROL_SEGMENTS)
+        {
+            low = 0;
+            high = double(m_titles.size()) - 1;
+        }
+        bool fixed = high == low || m_kind == LOOM_CONTROL_SPINNER;
+        by = fixed ? 0 : 1 / (high - low);
+        from = fixed ? 0 : -low / (high - low);
+    }
+
+    double ControlPicture::PartOf(double value) const
+    {
+        double by = 0;
+        double from = 0;
+        Map(by, from);
+        return std::clamp(value * by + from, 0.0, 1.0);
+    }
+
+    double ControlPicture::ValueOf(double part) const
+    {
+        double value = m_min + std::clamp(part, 0.0, 1.0) * (m_max - m_min);
+        if (m_step > 0)
+        {
+            value = m_min + std::round((value - m_min) / m_step) * m_step;
+        }
+        return std::clamp(value, std::min(m_min, m_max), std::max(m_min, m_max));
+    }
+
+    double ControlPicture::Part() const
+    {
+        return PartOf(m_value);
+    }
+
+    double ControlPicture::Along(double x) const
+    {
+        if (m_kit.look.right_to_left)
+        {
+            x = m_width - x;
+        }
+        return m_kind == LOOM_CONTROL_SWITCH ? (x - (m_width - SwitchWide) / 2) / KnobCell : (x - Thumb / 2) / std::max(1.0, m_width - Thumb);
+    }
+
+    int ControlPicture::Titled(double x) const
+    {
+        if (m_titles.empty() || x < 0 || x >= m_width)
+        {
+            return -1;
+        }
+        int count = int(m_titles.size());
+        int at = std::min(count - 1, int(x / m_width * count));
+        return m_kit.look.right_to_left ? count - 1 - at : at;
+    }
+
+    int ControlPicture::State() const
+    {
+        return m_disabled ? Disabled : m_pressed >= 0 ? Pressed : m_hovered ? Hovered : Rests;
+    }
+
+    double ControlPicture::Snapped(double value) const
+    {
+        return std::round(value * m_kit.scale) / m_kit.scale;
+    }
+
+    CompositionRoundedRectangleGeometry ControlPicture::Rounded(double width, double height, double radius) const
+    {
+        auto geometry = m_kit.compositor.CreateRoundedRectangleGeometry();
+        geometry.Size({ float(width), float(height) });
+        geometry.CornerRadius({ float(radius), float(radius) });
+        return geometry;
+    }
+
+    ControlPicture::Shown ControlPicture::Add(
+        double width, double height, std::initializer_list<CompositionGeometry> geometries, ContainerVisual const& parent)
+    {
+        Shown shown;
+        shown.visual = m_kit.compositor.CreateShapeVisual();
+        shown.visual.Size({ float(width), float(height) });
+        for (auto const& geometry : geometries)
+        {
+            shown.shapes.push_back(m_kit.compositor.CreateSpriteShape(geometry));
+            shown.visual.Shapes().Append(shown.shapes.back());
+        }
+        parent.Children().InsertAtTop(shown.visual);
+        m_shown.push_back(shown);
+        return shown;
+    }
+
+    void ControlPicture::Build()
+    {
+        m_root.Children().RemoveAll();
+        m_shown.clear();
+        m_glides.clear();
+        m_labels.clear();
+        m_moves = nullptr;
+        m_first = nullptr;
+        m_second = nullptr;
+        m_gripped = -1;
+        m_slides = false;
+        auto const& compositor = m_kit.compositor;
+        switch (m_kind)
+        {
+        case LOOM_CONTROL_SWITCH:
+        {
+            auto off = Add(SwitchWide, SwitchHigh, { m_kit.outline }, m_root);
+            off.shapes[0].StrokeThickness(1);
+            auto on = Add(SwitchWide, SwitchHigh, { m_kit.body }, m_root);
+            m_first = Rounded(Dot, Dot, KnobCorner);
+            m_first.Offset({ 4, 4 });
+            m_moves = compositor.CreateContainerVisual();
+            m_root.Children().InsertAtTop(m_moves);
+            auto knob_off = Add(KnobCell, KnobCell, { m_first }, m_moves);
+            auto knob_on = Add(KnobCell, KnobCell, { m_first }, m_moves);
+            m_glides = {
+                { m_moves, L"Offset.X", KnobCell, 0 },
+                { off.visual, L"Opacity", -1, 1, true },
+                { on.visual, L"Opacity", 1, 0, true },
+                { knob_off.visual, L"Opacity", -1, 1, true },
+                { knob_on.visual, L"Opacity", 1, 0, true },
+            };
+            break;
+        }
+        case LOOM_CONTROL_SLIDER:
+        {
+            m_first = Rounded(0, TrackHigh, TrackHigh / 2);
+            m_second = Rounded(0, TrackHigh, TrackHigh / 2);
+            Add(0, TrackHigh, { m_first, m_second }, m_root);
+            m_moves = compositor.CreateContainerVisual();
+            m_root.Children().InsertAtTop(m_moves);
+            auto thumb = Add(ThumbRoom, ThumbRoom, { m_kit.thumb, m_kit.dot }, m_moves);
+            thumb.shapes[0].StrokeThickness(1);
+            thumb.shapes[1].CenterPoint({ float(ThumbRoom / 2), float(ThumbRoom / 2) });
+            thumb.shapes[1].Scale({ DotRests, DotRests });
+            break;
+        }
+        case LOOM_CONTROL_PROGRESS:
+            m_first = Rounded(0, BarTrack, BarTrack / 2);
+            m_second = Rounded(0, BarHigh, BarHigh / 2);
+            Add(0, BarHigh, { m_first, m_second }, m_root);
+            break;
+        case LOOM_CONTROL_SEGMENTS:
+            m_first = Rounded(0, SegmentHigh, SegmentCorner);
+            m_second = Rounded(0, SegmentHigh, SegmentCorner);
+            Add(0, SegmentHigh, { m_first, m_second }, m_root).shapes[0].StrokeThickness(1);
+            m_moves = compositor.CreateContainerVisual();
+            m_root.Children().InsertAtTop(m_moves);
+            Add(0, SegmentHigh, { Rounded(0, 0, SegmentCorner), m_kit.mark }, m_moves).shapes[0].StrokeThickness(1);
+            break;
+        default:
+        {
+            auto geometry = compositor.CreateEllipseGeometry();
+            geometry.Radius({ float(RingRadius), float(RingRadius) });
+            auto ring = Add(Ring, Ring, { geometry }, m_root);
+            auto& shape = ring.shapes[0];
+            shape.Offset({ float(Ring / 2), float(Ring / 2) });
+            shape.StrokeThickness(float(RingLine));
+            shape.StrokeStartCap(CompositionStrokeCap::Round);
+            shape.StrokeEndCap(CompositionStrokeCap::Round);
+            auto runs = [&](CompositionObject const& target, wchar_t const* property, float start, float middle, float end) {
+                auto animation = compositor.CreateScalarKeyFrameAnimation();
+                animation.InsertKeyFrame(0, start);
+                animation.InsertKeyFrame(0.5f, middle, m_kit.linear);
+                animation.InsertKeyFrame(1, end, m_kit.linear);
+                animation.Duration(Span(Turn));
+                animation.IterationBehavior(AnimationIterationBehavior::Forever);
+                target.StartAnimation(property, animation);
+            };
+            runs(geometry, L"TrimStart", 0, 0, 0.5f);
+            runs(geometry, L"TrimEnd", 0.0001f, 0.5f, 0.5f);
+            runs(shape, L"RotationAngleInDegrees", 0, 450, 900);
+            break;
+        }
+        }
+        m_built = true;
+        m_restyles = true;
+        m_retitles = true;
+    }
+
+    void ControlPicture::Arrange()
+    {
+        double w = m_width;
+        double h = m_height;
+        bool mirrored = m_kit.look.right_to_left && Mirrors(m_kind);
+        m_root.Size({ float(w), float(h) });
+        m_root.CenterPoint({ float(w / 2), 0, 0 });
+        m_root.Scale({ mirrored ? -1.0f : 1.0f, 1, 1 });
+        switch (m_kind)
+        {
+        case LOOM_CONTROL_SWITCH:
+        {
+            float3 at{ float(Snapped((w - SwitchWide) / 2)), float(Snapped((h - SwitchHigh) / 2)), 0 };
+            m_shown[0].visual.Offset(at);
+            m_shown[1].visual.Offset(at);
+            m_moves.Offset(at);
+            m_glides[0].from = at.x;
+            break;
+        }
+        case LOOM_CONTROL_SLIDER:
+        {
+            double travel = std::max(0.0, w - Thumb);
+            m_shown[0].visual.Size({ float(w), float(TrackHigh) });
+            m_shown[0].visual.Offset({ 0, float(Snapped((h - TrackHigh) / 2)), 0 });
+            m_first.Size({ float(w), float(TrackHigh) });
+            m_moves.Offset({ 0, float(Snapped((h - ThumbRoom) / 2)), 0 });
+            m_glides = {
+                { m_second, L"Size.X", travel, Thumb / 2 },
+                { m_moves, L"Offset.X", travel, (Thumb - ThumbRoom) / 2 },
+            };
+            break;
+        }
+        case LOOM_CONTROL_PROGRESS:
+            m_shown[0].visual.Size({ float(w), float(BarHigh) });
+            m_shown[0].visual.Offset({ 0, float(Snapped((h - BarHigh) / 2)), 0 });
+            m_first.Offset({ 0, float((BarHigh - BarTrack) / 2) });
+            m_first.Size({ float(w), float(BarTrack) });
+            m_glides = { { m_second, L"Size.X", w, 0 } };
+            break;
+        case LOOM_CONTROL_SEGMENTS:
+        {
+            size_t count = std::max<size_t>(m_titles.size(), 1);
+            double cell = w / double(count);
+            auto size = [&](CompositionRoundedRectangleGeometry const& geometry, double width) {
+                geometry.Offset({ 0.5f, 0.5f });
+                geometry.Size({ float(std::max(0.0, width - 1)), float(std::max(0.0, h - 1)) });
+            };
+            size(m_first, w);
+            size(m_second, cell);
+            m_shown[0].visual.Size({ float(w), float(h) });
+            auto& tile = m_shown[1];
+            size(tile.shapes[0].Geometry().as<CompositionRoundedRectangleGeometry>(), cell);
+            tile.visual.Size({ float(cell), float(h) });
+            tile.shapes[1].Offset({ float((cell - MarkWide) / 2), float(h - MarkHigh - MarkUp) });
+            double travel = w - cell;
+            m_glides = { { m_moves, L"Offset.X", m_kit.look.right_to_left ? -travel : travel, m_kit.look.right_to_left ? travel : 0 } };
+            m_retitles = true;
+            break;
+        }
+        default:
+        {
+            float k = float(std::min(w, h) / Ring);
+            m_shown[0].visual.Scale({ k, k, 1 });
+            m_shown[0].visual.Offset({ float((w - Ring * k) / 2), float((h - Ring * k) / 2), 0 });
+            break;
+        }
+        }
+    }
+
+    void ControlPicture::Retitle()
+    {
+        m_retitles = false;
+        if (m_kind != LOOM_CONTROL_SEGMENTS)
+        {
+            return;
+        }
+        for (auto const& label : m_labels)
+        {
+            if (label.visual)
+            {
+                m_root.Children().Remove(label.visual);
+            }
+        }
+        m_labels.clear();
+        double cell = m_width / double(std::max<size_t>(m_titles.size(), 1));
+        for (size_t i = 0; i < m_titles.size(); ++i)
+        {
+            Label label;
+            label.title = m_kit.TitleOf(m_titles[i]);
+            if (label.title && label.title->brush)
+            {
+                auto const& title = *label.title;
+                size_t place = m_kit.look.right_to_left ? m_titles.size() - 1 - i : i;
+                label.visual = m_kit.compositor.CreateSpriteVisual();
+                label.visual.Brush(title.brush);
+                if (!title.colored)
+                {
+                    label.brush = m_kit.compositor.CreateMaskBrush();
+                    label.brush.Mask(title.brush);
+                    label.brush.Source(m_kit.Brush(m_kit.look.text[m_disabled]));
+                    label.visual.Brush(label.brush);
+                }
+                label.visual.Size(title.size);
+                label.visual.Offset({ float(Snapped(cell * double(place) + (cell - title.width) / 2)) + title.at.x,
+                    float(Snapped((m_height - title.height) / 2)) + title.at.y, 0 });
+                m_root.Children().InsertAtTop(label.visual);
+            }
+            m_labels.push_back(std::move(label));
+        }
+    }
+
+    void ControlPicture::Restyle()
+    {
+        m_restyles = false;
+        if (!m_built)
+        {
+            return;
+        }
+        auto const& look = m_kit.look;
+        int state = State();
+        auto accent = m_kit.Brush(look.Tinted(m_tint)[size_t(state)]);
+        auto fill = [&](size_t visual, size_t shape, CompositionBrush const& brush) { m_shown[visual].shapes[shape].FillBrush(brush); };
+        auto line = [&](size_t visual, size_t shape, CompositionBrush const& brush) { m_shown[visual].shapes[shape].StrokeBrush(brush); };
+        switch (m_kind)
+        {
+        case LOOM_CONTROL_SWITCH:
+            fill(0, 0, m_kit.Brush(look.hollow[size_t(state)]));
+            line(0, 0, m_kit.Brush(look.hollow_line[m_disabled]));
+            fill(1, 0, accent);
+            fill(2, 0, m_kit.Brush(look.knob_off[m_disabled]));
+            fill(3, 0, m_kit.Brush(look.knob_on[m_disabled]));
+            break;
+        case LOOM_CONTROL_SLIDER:
+            fill(0, 0, m_kit.Brush(look.track[m_disabled]));
+            fill(0, 1, accent);
+            fill(1, 0, m_kit.Brush(look.thumb));
+            line(1, 0, m_kit.thumb_edge);
+            fill(1, 1, accent);
+            break;
+        case LOOM_CONTROL_PROGRESS:
+            fill(0, 0, m_kit.Brush(look.line));
+            fill(0, 1, m_kit.Brush(look.Tinted(m_tint)[Rests]));
+            break;
+        case LOOM_CONTROL_SEGMENTS:
+        {
+            fill(0, 0, m_kit.Brush(look.frame));
+            line(0, 0, m_kit.Brush(look.frame_line));
+            int lit = m_disabled ? -1 : m_pressed >= 0 ? m_pressed : m_hovered ? m_over : -1;
+            if (lit >= 0 && !m_titles.empty())
+            {
+                int count = int(m_titles.size());
+                int place = look.right_to_left ? count - 1 - lit : lit;
+                m_shown[0].shapes[1].Offset({ float(m_width / count * place), 0 });
+            }
+            fill(0, 1, lit >= 0 ? m_kit.Brush(m_pressed >= 0 ? look.pressed : look.hovered) : nullptr);
+            fill(1, 0, m_kit.Brush(look.tile));
+            line(1, 0, m_kit.tile_edge);
+            fill(1, 1, m_kit.Brush(look.Tinted(m_tint)[m_disabled ? Disabled : Rests]));
+            for (auto const& label : m_labels)
+            {
+                if (label.brush)
+                {
+                    label.brush.Source(m_kit.Brush(look.text[m_disabled]));
+                }
+            }
+            break;
+        }
+        default:
+            line(0, 0, accent);
+            break;
+        }
+        Grip();
+    }
+
+    void ControlPicture::Grip()
+    {
+        int state = State();
+        bool on = m_kind == LOOM_CONTROL_SWITCH && m_part >= 0.5;
+        int grip = state * 2 + on;
+        if (grip == m_gripped)
+        {
+            return;
+        }
+        bool first = m_gripped < 0;
+        m_gripped = grip;
+        auto run = [&](CompositionObject const& target, wchar_t const* property, float2 to, double seconds) {
+            auto animation = m_kit.compositor.CreateVector2KeyFrameAnimation();
+            animation.InsertKeyFrame(1, to, m_kit.settles);
+            animation.Duration(Span(seconds));
+            target.StartAnimation(property, animation);
+        };
+        bool moves = !first && m_kit.look.animates;
+        if (m_kind == LOOM_CONTROL_SWITCH)
+        {
+            float2 size = state == Pressed ? float2{ 17, 14 } : state == Hovered ? float2{ 14, 14 } : float2{ 12, 12 };
+            float2 at = state == Pressed ? float2{ on ? 0.0f : 3.0f, 3 } : state == Hovered ? float2{ 3, 3 } : float2{ 4, 4 };
+            if (moves)
+            {
+                run(m_first, L"Size", size, state == Disabled ? Normal : Faster);
+                run(m_first, L"Offset", at, state == Disabled ? Normal : Faster);
+            }
+            else
+            {
+                m_first.StopAnimation(L"Size");
+                m_first.StopAnimation(L"Offset");
+                m_first.Size(size);
+                m_first.Offset(at);
+            }
+        }
+        else if (m_kind == LOOM_CONTROL_SLIDER)
+        {
+            float to = state == Pressed ? DotPressed : state == Rests ? DotRests : DotHovered;
+            auto const& shape = m_shown[1].shapes[1];
+            if (moves)
+            {
+                run(shape, L"Scale", { to, to }, state == Rests || state == Disabled ? Fast : Normal);
+            }
+            else
+            {
+                shape.StopAnimation(L"Scale");
+                shape.Scale({ to, to });
+            }
+        }
+    }
+
+    void ControlPicture::Draw(double width, double height)
+    {
+        bool fresh = !m_built;
+        if (fresh)
+        {
+            Build();
+        }
+        if (fresh || width != m_width || height != m_height || m_scale != m_kit.scale || (m_retitles && m_kind == LOOM_CONTROL_SEGMENTS))
+        {
+            m_width = width;
+            m_height = height;
+            m_scale = m_kit.scale;
+            Arrange();
+            if (!m_dragged)
+            {
+                m_part = Part();
+            }
+            Place(m_part);
+            m_restyles = true;
+        }
+        else
+        {
+            Settle();
+        }
+        if (m_retitles)
+        {
+            Retitle();
+        }
+        if (m_restyles)
+        {
+            Restyle();
+        }
+    }
+
+    void ControlPicture::Redraw()
+    {
+        if (m_built)
+        {
+            m_scale = 0;
+            m_retitles = true;
+            Draw(m_width, m_height);
+        }
+    }
+
+    void ControlPicture::Settle()
+    {
+        double part = Part();
+        if (m_dragged || !m_built || part == m_part)
+        {
+            return;
+        }
+        Slide(part);
+    }
+
+    void ControlPicture::Rest()
+    {
+        if (m_built && !m_dragged)
+        {
+            Place(Part());
+        }
+    }
+
+    void ControlPicture::Put(Glide const& glide, double part)
+    {
+        float value = float(glide.by * part + glide.from);
+        if (m_slides)
+        {
+            glide.target.StopAnimation(glide.property);
+        }
+        if (auto visual = glide.target.try_as<Visual>())
+        {
+            if (glide.fades)
+            {
+                visual.Opacity(value);
+            }
+            else
+            {
+                auto at = visual.Offset();
+                visual.Offset({ value, at.y, 0 });
+            }
+        }
+        else
+        {
+            auto geometry = glide.target.as<CompositionRoundedRectangleGeometry>();
+            geometry.Size({ value, geometry.Size().y });
+        }
+    }
+
+    void ControlPicture::Place(double part)
+    {
+        m_part = part;
+        for (auto const& glide : m_glides)
+        {
+            Put(glide, part);
+        }
+        m_slides = false;
+    }
+
+    void ControlPicture::Slide(double part)
+    {
+        if (m_kind == LOOM_CONTROL_SLIDER || !m_kit.look.animates)
+        {
+            Place(part);
+            return;
+        }
+        m_part = part;
+        m_slides = true;
+        for (auto const& glide : m_glides)
+        {
+            auto animation = m_kit.compositor.CreateScalarKeyFrameAnimation();
+            animation.InsertKeyFrame(1, float(glide.by * part + glide.from), glide.fades ? m_kit.linear : m_kit.slides);
+            animation.Duration(Span(glide.fades ? Faster : Slides));
+            glide.target.StartAnimation(glide.property, animation);
+        }
+    }
+
+    void ControlPicture::Press(int part)
+    {
+        if (part != m_pressed)
+        {
+            m_pressed = part;
+            Restyle();
+        }
+    }
+
+    void ControlPicture::Hover(int part)
+    {
+        if (part != m_over)
+        {
+            m_over = part;
+            Restyle();
+        }
+    }
+
+    void ControlPicture::Drag(double part)
+    {
+        m_dragged = true;
+        Place(std::clamp(part, 0.0, 1.0));
+        Grip();
+    }
+
+    void ControlPicture::Expect(double part)
+    {
+        m_dragged = false;
+        if (part != m_part)
+        {
+            Slide(part);
+        }
+    }
+}

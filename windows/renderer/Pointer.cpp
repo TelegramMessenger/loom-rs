@@ -13,6 +13,9 @@ namespace loom
     {
         constexpr double RepeatsAfter = 0.5;
         constexpr double RepeatsEvery = 0.05;
+        constexpr double Moves = 4;
+        constexpr double ThumbReach = 11;
+        constexpr double ThumbTravel = 18;
     }
 
     PointerRules PointerRules::System()
@@ -35,11 +38,10 @@ namespace loom
         return result;
     }
 
-    bool Pointers::Place(LoomPointer const& pointer, Over& over) const
+    bool Pointers::Within(LoomPointer const& pointer, LoomId item, double width, double height, LoomPoint& at) const
     {
-        auto const* scroller = m_renderer.ScrollerOf(over.list);
         LoomPoint corners[4];
-        if (!scroller || !loom_view_corners(m_view, pointer.time, over.list, corners))
+        if (!loom_view_corners(m_view, pointer.time, item, corners))
         {
             return false;
         }
@@ -51,8 +53,21 @@ namespace loom
         {
             return false;
         }
-        over.x = (from.x * high.y - from.y * high.x) / area * scroller->Size().x;
-        over.y = (wide.x * from.y - wide.y * from.x) / area * scroller->Size().y;
+        at.x = (from.x * high.y - from.y * high.x) / area * width;
+        at.y = (wide.x * from.y - wide.y * from.x) / area * height;
+        return true;
+    }
+
+    bool Pointers::Place(LoomPointer const& pointer, Over& over) const
+    {
+        auto const* scroller = m_renderer.ScrollerOf(over.list);
+        LoomPoint at{};
+        if (!scroller || !Within(pointer, over.list, scroller->Size().x, scroller->Size().y, at))
+        {
+            return false;
+        }
+        over.x = at.x;
+        over.y = at.y;
         return true;
     }
 
@@ -143,7 +158,176 @@ namespace loom
         }
     }
 
+    void Pointers::Tell(LoomValue const& value, double time)
+    {
+        loom_view_changed(m_view, time, m_grip.item, &value, false);
+    }
+
+    void Pointers::Turn(ControlPicture& control, double part, double time)
+    {
+        double next = control.ValueOf(part);
+        if (next == m_grip.value)
+        {
+            return;
+        }
+        m_grip.value = next;
+        m_renderer.Expect(m_grip.item, control.PartOf(next));
+        LoomValue value{};
+        value.kind = LOOM_VALUE_NUMBER;
+        value.as.number = next;
+        Tell(value, time);
+    }
+
+    void Pointers::Grab(LoomPointer const& pointer, LoomPointerResult& result)
+    {
+        auto* control = m_grip.item || pointer.button != LOOM_BUTTON_LEFT ? nullptr : m_renderer.ControlOf(result.item);
+        LoomPoint at{};
+        if (!control || !control->Changes() || !Within(pointer, result.item, control->Size().x, control->Size().y, at))
+        {
+            return;
+        }
+        result.flags |= LOOM_POINTER_USED | LOOM_POINTER_KEEPS_ACROSS;
+        m_grip = {};
+        m_grip.item = result.item;
+        m_grip.pointer = pointer.id;
+        m_grip.x = at.x;
+        m_grip.along = control->Along(at.x);
+        m_grip.part = control->Part();
+        m_grip.before = m_grip.value = control->Value();
+        m_grip.title = control->Titled(at.x);
+        control->Press(control->Kind() == LOOM_CONTROL_SEGMENTS ? m_grip.title : 0);
+        if (control->Kind() != LOOM_CONTROL_SLIDER)
+        {
+            return;
+        }
+        double by = m_grip.part - m_grip.along;
+        m_grip.by = std::abs(by) * (control->Size().x - ThumbTravel) <= ThumbReach ? by : 0;
+        if (pointer.kind != LOOM_POINTER_TOUCH)
+        {
+            m_grip.moves = true;
+            Turn(*control, m_grip.along + m_grip.by, pointer.time);
+        }
+    }
+
+    void Pointers::Hold(LoomPointer const& pointer)
+    {
+        auto* control = m_renderer.ControlOf(m_grip.item);
+        bool ends = pointer.action == LOOM_POINTER_UP && pointer.button == LOOM_BUTTON_LEFT;
+        bool cancels = pointer.action == LOOM_POINTER_CANCEL;
+        LoomPoint at{};
+        if (control && control->Changes() && !cancels && !Within(pointer, m_grip.item, control->Size().x, control->Size().y, at))
+        {
+            cancels = true;
+        }
+        if (!control || !control->Changes() || cancels)
+        {
+            if (control)
+            {
+                control->Press(-1);
+                if (control->Kind() == LOOM_CONTROL_SLIDER && control->Changes())
+                {
+                    Turn(*control, control->PartOf(m_grip.before), pointer.time);
+                }
+                else
+                {
+                    m_renderer.Expect(m_grip.item, control->Part());
+                }
+            }
+            m_grip = {};
+            return;
+        }
+        double along = control->Along(at.x);
+        m_grip.moves |= std::abs(at.x - m_grip.x) >= Moves;
+        bool inside = at.x >= 0 && at.y >= 0 && at.x < control->Size().x && at.y < control->Size().y;
+        LoomValue value{};
+        if (control->Kind() == LOOM_CONTROL_SLIDER)
+        {
+            if (m_grip.moves || ends)
+            {
+                Turn(*control, along + m_grip.by, pointer.time);
+            }
+        }
+        else if (control->Kind() == LOOM_CONTROL_SWITCH)
+        {
+            double part = std::clamp(m_grip.part + along - m_grip.along, 0.0, 1.0);
+            bool was = m_grip.part >= 0.5;
+            if (ends)
+            {
+                bool on = m_grip.moves ? part >= 0.5 : inside != was;
+                m_renderer.Expect(m_grip.item, on);
+                if (on != was)
+                {
+                    value.kind = LOOM_VALUE_BOOL;
+                    value.as.boolean = on;
+                    Tell(value, pointer.time);
+                }
+            }
+            else if (m_grip.moves)
+            {
+                control->Drag(part);
+            }
+        }
+        else
+        {
+            int title = inside ? control->Titled(at.x) : -1;
+            bool stays = title == m_grip.title && title >= 0;
+            if (ends && stays && title != int(std::lround(control->Value())))
+            {
+                m_renderer.Expect(m_grip.item, control->PartOf(title));
+                value.kind = LOOM_VALUE_INT;
+                value.as.integer = title;
+                Tell(value, pointer.time);
+            }
+            else
+            {
+                control->Press(stays ? title : -1);
+            }
+        }
+        if (ends)
+        {
+            control->Press(-1);
+            m_grip = {};
+        }
+    }
+
+    void Pointers::Title(LoomPointer const& pointer, LoomId item)
+    {
+        auto* control = m_renderer.ControlOf(item);
+        if (control && control->Kind() != LOOM_CONTROL_SEGMENTS)
+        {
+            control = nullptr;
+        }
+        if (m_titled && (!control || item != m_titled))
+        {
+            if (auto* before = m_renderer.ControlOf(m_titled))
+            {
+                before->Hover(-1);
+            }
+        }
+        m_titled = control ? item : 0;
+        LoomPoint at{};
+        if (control && Within(pointer, item, control->Size().x, control->Size().y, at))
+        {
+            control->Hover(control->Titled(at.x));
+        }
+    }
+
     LoomPointerResult Pointers::Take(LoomPointer pointer, Redirect const& redirect)
+    {
+        auto result = Route(pointer, redirect);
+        if (m_grip.item && pointer.id == m_grip.pointer && pointer.action != LOOM_POINTER_DOWN)
+        {
+            Hold(pointer);
+            result.flags |= LOOM_POINTER_USED;
+        }
+        if (pointer.kind != LOOM_POINTER_TOUCH)
+        {
+            Title(pointer, pointer.action == LOOM_POINTER_LEAVE ? 0 : result.item);
+        }
+        return result;
+    }
+
+    LoomPointerResult Pointers::Route(LoomPointer pointer, Redirect const& redirect)
     {
         bool touch = pointer.kind == LOOM_POINTER_TOUCH;
         bool ends = pointer.action == LOOM_POINTER_UP || pointer.action == LOOM_POINTER_CANCEL;
@@ -257,6 +441,7 @@ namespace loom
         pointer.clicks = Count(pointer);
         ++m_pressed;
         auto result = Send(pointer);
+        Grab(pointer, result);
         if (touch)
         {
             Scroll(result, redirect);

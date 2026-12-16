@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Picture, Session, compare_near, dwm_private_bytes, set_removable_device};
+use loom_windows::{Controls, Picture, Session, compare_near, dwm_private_bytes, set_removable_device};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
@@ -86,6 +86,13 @@ fn a_lost_device_draws_every_surface_again() {
     assert!(session.repaint_count() > repaints, "a change after the loss did not draw again");
     session.check_against_fresh().unwrap();
     failures.extend(differs(&mut session, "lost while changing", TOLERANCE));
+
+    let mut session = open("Segments(titles: [\"One\", \"Two\"], selected: 1).frame(width: 200)", 1.5);
+    session.set_controls(Controls::default()).unwrap();
+    let before = session.capture().unwrap();
+    assert!(session.lose_device());
+    session.recover().unwrap();
+    assert!(compare_near(&session.capture().unwrap(), &before, 0).is_none(), "the titles of a control are not back");
     set_removable_device(false);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

@@ -535,6 +535,39 @@ namespace loom
         }
     }
 
+    void Renderer::Loosen(Node& node)
+    {
+        auto sets = [](Tracks const& tracks) {
+            return tracks && std::any_of(tracks->begin(), tracks->end(), [](Track const& track) { return track.property == LOOM_PROPERTY_VALUE; });
+        };
+        bool driven = node.control && node.moving && (sets(node.moving->tracks) || sets(node.tracks));
+        Unbind(node);
+        if (driven)
+        {
+            node.control->Rest();
+        }
+    }
+
+    void Renderer::DriveControl(Node& node)
+    {
+        auto const& control = *node.control;
+        double by = 0;
+        double from = 0;
+        control.Map(by, from);
+        for (auto const& track : *node.moving->tracks)
+        {
+            if (track.property != LOOM_PROPERTY_VALUE || !(track.components & 1))
+            {
+                continue;
+            }
+            for (auto const& glide : control.Glides())
+            {
+                Drive(node, glide.target, glide.property, { &track, 0 }, glide.by * by, glide.by * from + glide.from,
+                    glide.by * control.Part() + glide.from);
+            }
+        }
+    }
+
     void Renderer::Bind(Node& node)
     {
         auto& moving = *node.moving;
@@ -742,6 +775,10 @@ namespace loom
         if (moving.looks != 0)
         {
             BindLooks(node, uses[FW].track ? &uses[FW] : nullptr, uses[FH].track ? &uses[FH] : nullptr);
+        }
+        if (node.control)
+        {
+            DriveControl(node);
         }
     }
 

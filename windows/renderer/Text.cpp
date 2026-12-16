@@ -456,6 +456,25 @@ namespace loom
         size = Make(text).size;
     }
 
+    LoomText const& Texts::Title(std::string_view title, LoomTextSize& size)
+    {
+        auto [found, fresh] = m_titles.try_emplace(std::string(title));
+        auto& named = found->second;
+        if (fresh)
+        {
+            named.run.text = { found->first.data(), found->first.size() };
+            named.run.font = { {}, 14, 400, 0 };
+            named.run.color = 0xff000000;
+            named.text.layout = ~uint64_t(0) - m_titles.size();
+            named.text.max_width = INFINITY;
+            named.text.runs = &named.run;
+            named.text.run_count = 1;
+            named.text.max_lines = 1;
+        }
+        Measure(named.text, size);
+        return named.text;
+    }
+
     uint32_t Texts::At(LoomText const& text, LoomPoint size, LoomPoint point)
     {
         auto& made = Make(text);
