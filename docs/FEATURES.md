@@ -36,6 +36,7 @@ Why a feature is left out:
 | `async`, `await`, `all`, `race`, `try`, `catch` and `exclusive` | Stage 2 | The prototype refuses them. |
 | Generic functions, enum payloads and `match` | Stage 2 | The prototype refuses them. |
 | Page tests: `*.test.loom` and `*.mock.loom` | Stage 2 |  |
+| Modifiers of the app's own, declared in its library next to its functions | Stage 2 | Not in Swift Loom. The compiler checks them and the item carries their values to the app, as INTERFACE.md says. |
 | Trust levels `user` and `untrusted` | Left out | Pages compile as `app`: both apps run only their own pages. |
 | `shader` | Left out | Metal. |
 | `voxels`, `pixels`, `tilemap`, `spritesheet` | Left out | Game assets. |

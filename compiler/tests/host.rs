@@ -89,6 +89,50 @@ fn texts(view: &View) -> Vec<String> {
         .collect()
 }
 
+const LOOK: &str =
+    r#"{"name": "look", "functions": [], "modifiers": [{"name": "ripple", "parameters": ["color"], "optional": 1}]}"#;
+
+fn with_look(source: &str) -> Result<loom_page::Document, String> {
+    let mut libraries = Libraries::standard();
+    libraries.declare(Library::from_json(LOOK).unwrap());
+    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    compile(source, &options).map(|c| c.document).map_err(|e| e.to_string())
+}
+
+#[test]
+fn the_app_s_own_modifiers_are_checked() {
+    let rect = |m: &str| format!("import look\nRect().frame(width: 10, height: 10){m}\n");
+    for fine in [".ripple()", ".ripple(.windowBgOver)", ".ripple(color: \"windowBgOver\")"] {
+        assert!(with_look(&rect(fine)).is_ok(), "{fine}: {:?}", with_look(&rect(fine)).err());
+    }
+    for (wrong, what) in [
+        (".ripple(\"a\", \"b\")", "ripple(color?)"),
+        (".ripple(size: 1)", "ripple(color?)"),
+        (".ripple { }", "values, not actions"),
+    ] {
+        let e = with_look(&rect(wrong)).unwrap_err();
+        assert!(e.contains(what), "{wrong}: {e}");
+    }
+    let e = with_look("Rect().ripple()\n").unwrap_err();
+    assert!(e.contains("unknown modifier .ripple"), "{e}");
+}
+
+#[test]
+fn the_app_s_own_modifiers_reach_the_look() {
+    let document =
+        with_look("import look\nRect().frame(width: 10, height: 10).ripple(.windowBgOver).ripple()\n").unwrap();
+    let asked = Rc::new(RefCell::new(Asked::default()));
+    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(App(asked)));
+    view.set_theme(loom_page::look::Theme::default());
+    view.resize(100.0, 100.0, 1.0);
+    view.update(1.0);
+    let drawing = view.drawing().unwrap();
+    let apps: Vec<_> =
+        drawing.entries().iter().map(|e| drawing.look(e).app.clone()).filter(|a| !a.is_empty()).collect();
+    let list = |names: &[&str]| Value::List(Rc::new(names.iter().map(|n| Value::string(n)).collect()));
+    assert_eq!(apps, [vec![list(&["ripple", "windowBgOver"]), list(&["ripple"])]]);
+}
+
 #[test]
 fn the_view_calls_the_app() {
     let (mut view, asked) = view("state n = 1\non bump() { n += 1 }\nVStack {\n    Text(\"\\(api.lookup(n))\")\n}");

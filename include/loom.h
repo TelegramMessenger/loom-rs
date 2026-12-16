@@ -474,6 +474,7 @@ typedef struct LoomItem {
     const LoomSwipe* swipe;
     const LoomAnimation* animations;
     size_t animation_count;
+    const LoomValue* modifiers; // the app's own, in the page's order: a list of [name, arguments...]; null for none
     union { // by kind
         const LoomText* text;
         const LoomImage* image;
@@ -491,7 +492,7 @@ enum {
     LOOM_CHANGE_ADDED = 1, // everything about it
     LOOM_CHANGE_FRAME = 2,
     LOOM_CHANGE_STYLE = 4, // and `sticky`
-    LOOM_CHANGE_CONTENT = 8, // `as`, `flags` and `swipe`
+    LOOM_CHANGE_CONTENT = 8, // `as`, `flags`, `swipe` and `modifiers`
     LOOM_CHANGE_ANIMATIONS = 16,
     LOOM_CHANGE_CHILDREN = 32 // which items are directly inside it, or their order
 };

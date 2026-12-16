@@ -333,6 +333,8 @@ pub struct Look {
     pub style: Option<Box<Style>>,
     pub content: Content,
     pub swipe: Option<Box<Swipe>>,
+    /// The app's own modifiers, each a list of its name and arguments.
+    pub app: Vec<Value>,
 }
 
 impl Look {
@@ -518,6 +520,7 @@ const NOT_SHOWN: u64 = 0;
 
 struct Props<'a> {
     places: [u16; KEYS],
+    app: Vec<u16>,
     props: &'a [Prop],
     own: &'a [Value],
 }
@@ -525,6 +528,7 @@ struct Props<'a> {
 impl<'a> Props<'a> {
     fn of(document: &'a Document, items: &'a Items, item: u32) -> Props<'a> {
         let mut places = [0; KEYS];
+        let mut app = Vec::new();
         let mut k = 0;
         let own = items.values(item);
         let props = &document.nodes[items.node(item) as usize].props[..];
@@ -539,12 +543,22 @@ impl<'a> Props<'a> {
                 }
                 _ => {}
             }
+            if p.key == PropKey::AppModifier && places[p.key as usize] != 0 {
+                app.push(places[p.key as usize]);
+            }
         }
-        Props { places, props, own }
+        Props { places, app, props, own }
+    }
+
+    fn app(&self) -> Vec<Value> {
+        self.app.iter().filter_map(|&place| self.at(place)).filter(|v| !v.is_null()).cloned().collect()
     }
 
     fn raw(&self, key: PropKey) -> Option<&'a Value> {
-        let place = self.places[key as usize];
+        self.at(self.places[key as usize])
+    }
+
+    fn at(&self, place: u16) -> Option<&'a Value> {
         if place == 0 {
             None
         } else if place & OWN != 0 {
@@ -1080,6 +1094,7 @@ impl Describer<'_> {
                 style: None,
                 content: Content::None,
                 swipe: None,
+                app: Vec::new(),
             });
         }
         let p = &self.props;
@@ -1167,6 +1182,7 @@ impl Describer<'_> {
             style: (style != Style::default()).then(|| Box::new(style)),
             content,
             swipe: if look == Kind::Field { None } else { self.swipe().map(Box::new) },
+            app: p.app(),
         })
     }
 }
@@ -1639,7 +1655,11 @@ impl Drawing {
                             if old.style != new.style {
                                 slot.pending |= CHANGE_STYLE;
                             }
-                            if !same_content || old.flags != new.flags || old.name != new.name || old.swipe != new.swipe
+                            if !same_content
+                                || old.flags != new.flags
+                                || old.name != new.name
+                                || old.swipe != new.swipe
+                                || old.app != new.app
                             {
                                 slot.pending |= CHANGE_CONTENT;
                             }

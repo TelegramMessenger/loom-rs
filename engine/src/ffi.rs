@@ -572,6 +572,7 @@ pub struct LoomItem {
     pub swipe: *const LoomSwipe,
     pub animations: *const LoomAnimation,
     pub animation_count: usize,
+    pub modifiers: *const LoomValue,
     pub as_: LoomItemAs,
 }
 

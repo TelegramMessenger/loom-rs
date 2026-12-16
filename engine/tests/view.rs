@@ -14,7 +14,7 @@ const LIBRARY: &str = r#"{"name": "app", "functions": [
     {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"},
     {"name": "app.forever", "parameters": ["n"], "optional": 0, "kind": "async", "access": "app", "summary": "x",
      "timeout": null}
-]}"#;
+], "modifiers": [{"name": "ripple", "parameters": ["color"], "optional": 1}]}"#;
 
 const WORDS: &str = "title \"Words\"\nimport app\nstate n = 1\n\
 on look() { emit(\"seen\", app.lookup(n)) }\n\
@@ -668,6 +668,56 @@ unsafe fn press(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, 
     let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0 };
     assert_eq!(unsafe { loom_view_pointer(view, &pointer, &mut result) }, LOOM_OK, "{}", error());
     result.item
+}
+
+const RIPPLES: &str = "title \"Ripples\"\nimport app\nstate on = false\non flip() { on = !on }\n\
+VStack(spacing: 0) {\n    Rect().frame(width: 100, height: 20).id(\"plain\").ripple()\n\
+    Rect().frame(width: 100, height: 20).id(\"tab\").ripple(on ? \"lightButtonBgOver\" : \"windowBgOver\")\n\
+    Rect().frame(width: 100, height: 20).id(\"none\")\n}\n";
+
+unsafe fn modifiers(item: &LoomItem) -> Vec<Vec<String>> {
+    if item.modifiers.is_null() {
+        return Vec::new();
+    }
+    let list = unsafe { &*item.modifiers };
+    assert_eq!(list.kind, LOOM_VALUE_ITEMS);
+    let list = unsafe { core::slice::from_raw_parts(list.as_.items.data, list.as_.items.size) };
+    list.iter()
+        .map(|m| {
+            assert_eq!(m.kind, LOOM_VALUE_ITEMS);
+            let values = unsafe { core::slice::from_raw_parts(m.as_.items.data, m.as_.items.size) };
+            values.iter().map(|v| unsafe { string(v.as_.string) }).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn carries_the_app_s_own_modifiers() {
+    let page = compiled(RIPPLES);
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 1.0);
+        let find = |name: &str| loom_view_find(view, text(name));
+        let (plain, tab, none) = (find("plain"), find("tab"), find("none"));
+        assert_eq!(modifiers(item(first, plain).1), [["ripple"]]);
+        assert_eq!(modifiers(item(first, tab).1), [["ripple", "windowBgOver"]]);
+        assert!(item(first, none).1.modifiers.is_null());
+
+        assert_eq!(loom_view_send(view, 0.0, text("flip"), ptr::null(), 0), LOOM_OK);
+        let flipped = update(view, 2.0);
+        let (at, changed) = item(flipped, tab);
+        assert_eq!(modifiers(changed), [["ripple", "lightButtonBgOver"]]);
+        let changes = core::slice::from_raw_parts(flipped.changes, flipped.change_count);
+        assert!(changes.iter().any(|c| c.index == at && c.what & LOOM_CHANGE_CONTENT != 0), "the app hears of it");
+        assert_eq!(modifiers(item(flipped, plain).1), [["ripple"]]);
+        loom_view_free(view);
+    }
 }
 
 #[test]

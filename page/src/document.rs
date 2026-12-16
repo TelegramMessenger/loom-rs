@@ -116,6 +116,7 @@ prop_keys! {
     TakesFocus = "takesFocus", Controlled = "controlled", SecretField = "secretField", BlocksPaging = "blocksPaging",
     SwallowsScroll = "swallowsScroll", SecretText = "secretText", ContentInsets = "contentInsets",
     ScrollerInsets = "scrollerInsets", OnLook = "onLook", BendsBottom = "bendsBottom",
+    AppModifier = "appModifier",
 }
 
 impl NodeKind {
@@ -219,10 +220,13 @@ impl PropKey {
         if let Some(&(_, key)) = PROP_ALIASES.iter().find(|(alias, _)| *alias == name) {
             return Some(key);
         }
-        PropKey::ALL
-            .iter()
-            .copied()
-            .find(|k| k.name() == name && !k.is_slot_target() && *k != PropKey::MenuPoint && *k != PropKey::TapPoint)
+        PropKey::ALL.iter().copied().find(|k| {
+            k.name() == name
+                && !k.is_slot_target()
+                && *k != PropKey::MenuPoint
+                && *k != PropKey::TapPoint
+                && *k != PropKey::AppModifier
+        })
     }
 
     pub fn aliases() -> &'static [(&'static str, PropKey)] {
@@ -231,7 +235,7 @@ impl PropKey {
 
     pub fn is_internal(self) -> bool {
         use PropKey::*;
-        matches!(self, Binding | Condition | Items | Key | MenuPoint | TapPoint) || self.is_slot_target()
+        matches!(self, Binding | Condition | Items | Key | MenuPoint | TapPoint | AppModifier) || self.is_slot_target()
     }
 
     pub fn is_slot_target(self) -> bool {
@@ -243,6 +247,7 @@ impl PropKey {
         !matches!(
             self,
             Elastic
+                | AppModifier
                 | HitThrough
                 | StripWheel
                 | SecretField

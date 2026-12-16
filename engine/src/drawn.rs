@@ -1,6 +1,7 @@
 use core::ptr;
 use std::rc::Rc;
 
+use loom_page::Value;
 use loom_page::curve::Shape;
 use loom_page::drawing::{
     Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit, GradientKind, Kind,
@@ -12,6 +13,7 @@ use loom_page::look::Font;
 use loom_page::motion::{Animations, Running};
 
 use crate::ffi::*;
+use crate::page::Storage;
 
 fn string(s: &str) -> LoomString {
     LoomString { data: s.as_ptr().cast(), size: s.len() }
@@ -49,6 +51,7 @@ struct Stored {
     parts: Parts,
     animations: Vec<LoomAnimation>,
     keys: Vec<LoomKeyFrame>,
+    modifiers: Option<Box<(Storage, LoomValue)>>,
 }
 
 struct Rare {
@@ -312,7 +315,13 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
         look,
         animations: Vec::new(),
         keys: Vec::new(),
+        modifiers: None,
     });
+    if !stored.look.app.is_empty() {
+        let mut storage = Storage::default();
+        let value = storage.value(&Value::List(Rc::new(stored.look.app.clone())));
+        stored.modifiers = Some(Box::new((storage, value)));
+    }
     if let Some(w) = &stored.look.swipe {
         let action = |a: &SwipeAction| LoomSwipeAction {
             id: string(&a.id),
@@ -460,6 +469,7 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem 
         swipe: stored.swipe.as_ref().map_or(ptr::null(), |s| &s.0),
         animations: if stored.animations.is_empty() { ptr::null() } else { stored.animations.as_ptr() },
         animation_count: stored.animations.len(),
+        modifiers: stored.modifiers.as_ref().map_or(ptr::null(), |m| &m.1),
         as_,
     }
 }

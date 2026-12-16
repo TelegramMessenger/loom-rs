@@ -3,7 +3,7 @@ use loom_page::{Prop, PropKey, PropValue, Value};
 
 use super::lint::edit_distance;
 use super::{Codegen, Result, Scope, error, refuse};
-use crate::features::Kind;
+use crate::features::{self, Kind};
 use crate::syntax::{Arg, ArgValue, Expr as Ast, Location, Modifier, Stmt};
 
 const REVEAL_LABELS: [&str; 9] =
@@ -285,7 +285,37 @@ fn labelled_fields(m: &Modifier, allowed: &[&str], message: &str) -> Result<Vec<
 }
 
 impl Codegen<'_> {
+    fn app_modifier(&mut self, m: &Modifier, props: &mut Vec<Prop>, scope: &Scope) -> Result<bool> {
+        if features::find(Kind::Modifier, &m.name).is_some() || PropKey::named(&m.name).is_some() {
+            return Ok(false);
+        }
+        let module = scope.module();
+        let imports = self.modules.as_ref().and_then(|ms| ms.imports.get(&module)).unwrap_or(&self.file.imports);
+        let Some(declared) = self.libraries.modifier(&m.name, |library| imports.contains(library)).cloned() else {
+            return Ok(false);
+        };
+        if !declared.arity().contains(&m.args.len()) {
+            return Err(error(format!(".{} takes {}", m.name, declared.signature()), Some(m.loc)));
+        }
+        let mut list = vec![Ast::Literal(Value::string(&m.name))];
+        for (a, parameter) in m.args.iter().zip(&declared.parameters) {
+            if a.label.as_ref().is_some_and(|l| l != parameter) {
+                return Err(error(format!(".{} takes {}", m.name, declared.signature()), Some(m.loc)));
+            }
+            let ArgValue::Expr(e) = &a.value else {
+                return Err(error(format!(".{} takes values, not actions", m.name), Some(m.loc)));
+            };
+            list.push(e.clone());
+        }
+        let value = self.prop_value(&Ast::List(list), scope)?;
+        props.push(Prop::new(PropKey::AppModifier, value));
+        Ok(true)
+    }
+
     pub(super) fn modifier(&mut self, m: &Modifier, props: &mut Vec<Prop>, scope: &Scope) -> Result<()> {
+        if self.app_modifier(m, props, scope)? {
+            return Ok(());
+        }
         refuse(Kind::Modifier, &m.name, Some(m.loc))?;
         match m.name.as_str() {
             "onMove" => return Err(error(".onMove applies to a for loop", Some(m.loc))),

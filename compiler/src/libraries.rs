@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::RangeInclusive;
 
+use loom_page::PropKey;
 use loom_page::{Value, json};
+
+use crate::features::{self, Kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FunctionKind {
@@ -42,6 +45,8 @@ pub struct Library {
     pub name: String,
     pub summary: String,
     pub functions: Vec<Function>,
+    /// Modifiers of the app's own: the item carries their values to the app, which decides what they do.
+    pub modifiers: Vec<Function>,
 }
 
 impl Library {
@@ -78,7 +83,33 @@ impl Library {
             let waits = matches!(f.get("timeout"), Some(Value::Null));
             functions.push(Function { name: full, parameters, optional, kind, waits });
         }
-        Ok(Library { name, summary, functions })
+        let mut modifiers = Vec::new();
+        for m in record.get("modifiers").and_then(Value::as_list).unwrap_or_default() {
+            let m = m.as_record().ok_or("each modifier is a JSON object")?;
+            let modifier_name = text(m.get("name"), "a modifier's name")?;
+            if features::find(Kind::Modifier, &modifier_name).is_some() || PropKey::named(&modifier_name).is_some() {
+                return Err(format!(".{modifier_name} is a modifier of the language"));
+            }
+            let parameters = match m.get("parameters") {
+                None => Vec::new(),
+                Some(list) => list
+                    .as_list()
+                    .ok_or(format!("{modifier_name}: parameters must be a list"))?
+                    .iter()
+                    .map(|p| p.as_str().map(str::to_owned).ok_or(format!("{modifier_name}: parameters are text")))
+                    .collect::<Result<Vec<_>, _>>()?,
+            };
+            let optional =
+                m.get("optional").and_then(Value::as_int).unwrap_or(0).clamp(0, parameters.len() as i64) as usize;
+            modifiers.push(Function {
+                name: modifier_name,
+                parameters,
+                optional,
+                kind: FunctionKind::Pure,
+                waits: false,
+            });
+        }
+        Ok(Library { name, summary, functions, modifiers })
     }
 }
 
@@ -149,6 +180,11 @@ impl Libraries {
         self.libraries.contains_key(name)
     }
 
+    /// The modifier of the app's own that one of these libraries declares under that name.
+    pub fn modifier<'a>(&'a self, name: &str, mut imported: impl FnMut(&str) -> bool) -> Option<&'a Function> {
+        self.libraries.values().filter(|l| imported(&l.name)).find_map(|l| l.modifiers.iter().find(|m| m.name == name))
+    }
+
     pub fn function(&self, name: &str) -> Option<&Function> {
         self.functions.get(name)
     }
@@ -164,6 +200,20 @@ impl Libraries {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_library_declares_modifiers_of_the_app_s_own() {
+        let text = r#"{"name": "look", "functions": [], "modifiers": [{"name": "ripple", "parameters": ["color"], "optional": 1}]}"#;
+        let mut libraries = Libraries::standard();
+        libraries.declare(Library::from_json(text).unwrap());
+        let ripple = libraries.modifier("ripple", |l| l == "look").unwrap();
+        assert_eq!((ripple.arity(), ripple.signature()), (0..=1, "ripple(color?)".into()));
+        assert!(libraries.modifier("ripple", |_| false).is_none(), "only when the page imports it");
+        for taken in ["padding", "opacity", "hoverColor", "onTap"] {
+            let text = format!(r#"{{"name": "look", "functions": [], "modifiers": [{{"name": "{taken}"}}]}}"#);
+            assert_eq!(Library::from_json(&text), Err(format!(".{taken} is a modifier of the language")));
+        }
+    }
 
     #[test]
     fn the_standard_libraries_load() {
