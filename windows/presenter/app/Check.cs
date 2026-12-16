@@ -138,7 +138,101 @@ namespace Loom
             Right("it rests", spent < 60, $"{spent:0} ms in 3 s");
         }
 
-        public void Openings(int times)
+        public void Controls()
+        {
+            Shot("controls");
+            foreach (var one in Ui(() => Natives<Control>().Select(x => $"{x.GetType().Name} {x.ActualWidth:0.#} x {x.ActualHeight:0.#} at {Center(x)}").Take(14).ToList()))
+            {
+                Log(one);
+            }
+
+            Log("values");
+            Once("a click on a switch", () => Press(() => Switch(0)), "on true");
+            Right("the other switches follow", Ui(() => Switch(1).IsOn && Switch(2).IsOn && Switch(3).IsOn), "one is off");
+            Expect("the page turns them off", () => Click(30, 30), "flip false");
+            Right("they are off", Ui(() => !Switch(0).IsOn && !Switch(1).IsOn), "one is on");
+            var seen = new HashSet<double>();
+            Click(80, 30, 0);
+            for (int i = 0; i < 40; i++)
+            {
+                seen.Add(Ui(() => Math.Round(Natives<Slider>()[0].Value, 2)));
+                Thread.Sleep(30);
+            }
+
+            Right("a slider is animated", seen.Count > 6 && Ui(() => Natives<Slider>()[0].Value) == 1, string.Join(" ", seen));
+            Right("the progress too", Ui(() => Natives<ProgressBar>()[0].Value) == 1, Ui(() => Natives<ProgressBar>()[0].Value).ToString());
+            Expect("a drag of a slider", () =>
+            {
+                var (x, y) = Ui(() => Center(Natives<Slider>()[0]));
+                _input.Move(x, y);
+                _input.Button(true);
+                _input.Move(x - 20, y);
+                _input.Move(x - 40, y);
+                _input.Button(false);
+            }, "top 0.2");
+            Right("the progress follows a drag", Ui(() => Math.Abs(Natives<ProgressBar>()[0].Value - Natives<Slider>()[0].Value)) < 0.001, "it does not");
+            Once("a click on a segment", () => Press(() => Natives<ToggleButton>()[1]), "tab 1");
+            Right("only it is chosen", Ui(() => Natives<ToggleButton>().Take(3).Count(x => x.IsChecked == true)) == 1, "not one");
+            Once("a disabled switch", () => Press(() => Switch(3)), null);
+
+            Log("turned and moved");
+            Click(130, 30);
+            Thread.Sleep(1200);
+            Shot("turned");
+            Log($"turned: {Ui(() => Center(Switch(1)))}");
+            Once("a click on a turned switch", () => Press(() => Switch(1)), "turned");
+            var before = Ui(() => Center(Switch(2)));
+            Click(180, 30, 0);
+            Thread.Sleep(400);
+            Shot("moving");
+            Log($"moving: {before} to {Ui(() => Center(Switch(2)))}");
+            Thread.Sleep(900);
+            var after = Ui(() => Center(Switch(2)));
+            Right("a switch moves with its row", Math.Abs(after.X - before.X - 150) < 1, $"{before} to {after}");
+            Once("a click on a moved switch", () => Press(() => Switch(2)), "moved");
+
+            Log("in the list");
+            Once("a click on a row's switch", () => Press(() => Switch(5)), "switch 1 true");
+            Once("a click on the row", () => Click(40, 440), "row");
+            Expect("the wheel over a switch, then a click", () =>
+            {
+                var (x, y) = Ui(() => Center(Switch(6)));
+                _input.Move(x, y);
+                _input.Wheel(-5);
+                Shot("rows");
+                Once("a click on a switch", () => _input.Click(x, y), "switch");
+            }, "switch");
+            Expect("a finger on a switch scrolls", () =>
+            {
+                var (x, y) = Ui(() => Center(Natives<ToggleSwitch>().Last(InView)));
+                var was = Ui(() => Center(Natives<ToggleSwitch>().Last(InView)));
+                _input.Drag(x, y, x, y - 150);
+                Shot("finger");
+                _input.Tap(x, y - 100);
+            }, "switch");
+            Log(string.Join(", ", Heard()));
+            _input.Move(_left + 100, 600);
+            for (int i = 0; i < 6; i++)
+            {
+                _input.Wheel(-20);
+                Shot($"far{i}");
+                Log($"{Ui(() => Natives<ToggleSwitch>().Count)} switches, {Ui(() => Natives<ToggleSwitch>().Count(x => x.Visibility == Visibility.Visible))} shown");
+            }
+
+            Once("a click far down", () => { var (x, y) = Ui(() => Center(Natives<ToggleSwitch>().First(InView))); _input.Click(x, y); }, "switch");
+            var (a, b) = Ui(() => Center(Natives<ToggleSwitch>().First(InView)));
+            _input.Move(a, b);
+            Once("a press on a moving list", () => { _input.Spin(-20); Shot("spinning"); _input.Button(true); _input.Button(false); Thread.Sleep(800); }, null);
+
+            Log("at rest");
+            Ui(() => _window.Root.Children.OfType<StackPanel>().First().Visibility = Visibility.Visible);
+            Thread.Sleep(1500);
+            var spent = Process.GetCurrentProcess().TotalProcessorTime;
+            Thread.Sleep(3000);
+            Log($"{(Process.GetCurrentProcess().TotalProcessorTime - spent).TotalMilliseconds:0} ms in 3 s, with a spinner");
+        }
+
+        public void Openings(int times, string said)
         {
             void Measure(string name)
             {
@@ -178,7 +272,7 @@ namespace Loom
             took.Sort();
             Log($"opening took {took[took.Count / 2]:0.0} ms, at most {took[^1]:0.0}");
             Shot("opened");
-            Expect("a click", () => Click(60, 60), "tap 1");
+            Expect("a click", () => Click(said == "flip" ? 30 : 60, said == "flip" ? 30 : 60), said);
         }
 
         private void OnSaid(string text)
@@ -187,6 +281,64 @@ namespace Loom
             {
                 _said.Add(text);
             }
+        }
+
+        private List<T> Natives<T>() where T : FrameworkElement
+        {
+            var found = new List<T>();
+            void Walk(DependencyObject from)
+            {
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+                {
+                    var child = VisualTreeHelper.GetChild(from, i);
+                    if (child is T one)
+                    {
+                        found.Add(one);
+                    }
+
+                    Walk(child);
+                }
+            }
+
+            Walk(_window.Presenter.Element);
+            return found.OrderBy(x => x.Visibility).ThenBy(x => Math.Round(Center(x).Y / 4)).ThenBy(x => Center(x).X).ToList();
+        }
+
+        private ToggleSwitch Switch(int index) => Natives<ToggleSwitch>()[index];
+
+        private (double X, double Y) Center(FrameworkElement element)
+        {
+            var at = element.TransformToVisual(_window.Root).TransformPoint(new(element.ActualWidth / 2, element.ActualHeight / 2));
+            return (Math.Round(at.X, 1), Math.Round(at.Y, 1));
+        }
+
+        private bool InView(FrameworkElement element) => element.Visibility == Visibility.Visible && Center(element).Y is > 440 and < 660;
+
+        private void Press(Func<FrameworkElement> element)
+        {
+            var (x, y) = Ui(() => Center(element()));
+            _input.Click(x, y);
+        }
+
+        private List<string> Heard()
+        {
+            lock (_said)
+            {
+                return _said.ToList();
+            }
+        }
+
+        private void Once(string what, Action act, string said)
+        {
+            lock (_said)
+            {
+                _said.Clear();
+            }
+
+            act();
+            var heard = Heard();
+            var right = said == null ? heard.Count == 0 : heard.Count == 1 && heard[0].StartsWith(said);
+            Right(what, right, $"expected {said ?? "nothing"} once, heard {string.Join(", ", heard)}");
         }
 
         private object Focused() => Ui(() => FocusManager.GetFocusedElement(_window.Root.XamlRoot));

@@ -441,9 +441,14 @@ namespace loom
         return std::clamp(std::round(at * m_look.scale) / m_look.scale, m_look.min, m_look.max);
     }
 
+    bool Scroller::Rushes() const
+    {
+        return (m_touch.moving || m_wheel.moving) && std::abs(Rest() - At()) >= Nearly;
+    }
+
     bool Scroller::Stop()
     {
-        if ((!m_touch.moving && !m_wheel.moving) || std::abs(Rest() - At()) < Nearly)
+        if (!Rushes())
         {
             return false;
         }

@@ -59,6 +59,12 @@ namespace Loom
             Thread.Sleep(700);
         }
 
+        public void Spin(int notches)
+        {
+            mouse_event(0x800, 0, 0, notches * 120, 0);
+            Thread.Sleep(120);
+        }
+
         public void Key(params int[] keys)
         {
             foreach (var key in keys)

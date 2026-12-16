@@ -52,6 +52,7 @@ namespace winrt
     using UIPointerKind = Windows::Devices::Input::PointerDeviceType;
 #endif
     namespace UIControls = UIXaml::Controls;
+    namespace UIPrimitives = UIXaml::Controls::Primitives;
     namespace UIXamlInput = UIXaml::Input;
     namespace UIHosting = UIXaml::Hosting;
     namespace UIMedia = UIXaml::Media;

@@ -83,6 +83,14 @@ namespace loom
 
     using Materials = std::function<winrt::UIComposition::CompositionBrush(std::string const& name)>;
 
+    struct Passage
+    {
+        winrt::UIComposition::Visual visual{ nullptr };
+        winrt::UIComposition::Visual pin{ nullptr };
+        winrt::Windows::Foundation::Numerics::float3 base{};
+        double pad = 0;
+    };
+
     class Renderer
     {
     public:
@@ -108,6 +116,7 @@ namespace loom
         Clock& Time();
         winrt::UIComposition::Visual VisualOf(LoomId id) const;
         Scroller* ScrollerOf(LoomId id) const;
+        Passage PassageOf(LoomId id) const;
         void ListsOver(LoomId id, std::vector<LoomId>& lists) const;
         bool NextScrolled(LoomId& id, double& at, double& rest);
         void Listen(std::function<void()> scrolled);

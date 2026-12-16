@@ -4,6 +4,7 @@
 
 #include "Devices.h"
 #include "Keyboard.h"
+#include "Natives.h"
 #include "Pointer.h"
 #include "Renderer.h"
 #include "Text.h"
@@ -74,6 +75,7 @@ namespace loom
         void Arriving(winrt::UIXamlInput::GettingFocusEventArgs const& args);
         void Hold(bool has);
         void Focus(LoomId item);
+        void Changed(LoomId item, LoomValue const& value);
         void Cursor(LoomCursor cursor);
 
         void Tip(LoomUpdate const& update);
@@ -82,6 +84,7 @@ namespace loom
 
         void* m_host;
         winrt::UIControls::Border m_page{ nullptr };
+        winrt::UIControls::Canvas m_over{ nullptr };
         winrt::UIControls::UserControl m_keys{ nullptr };
         winrt::UIXaml::UIElement::GotFocus_revoker m_got;
         winrt::UIXaml::UIElement::LostFocus_revoker m_lost;
@@ -104,6 +107,7 @@ namespace loom
         std::shared_ptr<Devices> m_devices;
         std::unique_ptr<Texts> m_texts;
         std::unique_ptr<Renderer> m_renderer;
+        std::unique_ptr<Natives> m_natives;
         std::unique_ptr<Pointers> m_pointers;
         std::unique_ptr<Keyboard> m_keyboard;
 

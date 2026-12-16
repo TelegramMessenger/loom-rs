@@ -365,6 +365,22 @@ namespace loom
         return found == m_nodes.end() ? nullptr : found->second.scroller.get();
     }
 
+    Passage Renderer::PassageOf(LoomId id) const
+    {
+        auto found = m_nodes.find(id);
+        if (found == m_nodes.end() || !found->second.visual)
+        {
+            return {};
+        }
+        auto const& node = found->second;
+        auto const& offset = node.look.offset;
+        if (!node.tracks && !node.turned && !node.pin && node.opacity == 1 && offset.x == 0 && offset.y == 0)
+        {
+            return {};
+        }
+        return { node.visual, node.pin, { float(node.written.x - offset.x), float(node.written.y - offset.y), 0 }, PadOf(node) };
+    }
+
     void Renderer::ListsOver(LoomId id, std::vector<LoomId>& lists) const
     {
         for (auto found = m_nodes.find(id); found != m_nodes.end(); found = m_nodes.find(found->second.parent))

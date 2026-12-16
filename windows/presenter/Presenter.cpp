@@ -107,6 +107,8 @@ namespace loom
         m_page = Border();
         m_page.IsHitTestVisible(false);
         host.Children().Append(m_page);
+        m_over = Canvas();
+        host.Children().Append(m_over);
         m_keys = UserControl();
         m_keys.IsHitTestVisible(false);
         m_keys.IsTabStop(false);
@@ -216,7 +218,18 @@ namespace loom
                 *size = { double(pixels.width), double(pixels.height) };
                 return true;
             }
-            return here.m_app.measure && here.m_app.measure(here.m_app.context, what, size);
+            if (here.m_app.measure && here.m_app.measure(here.m_app.context, what, size))
+            {
+                return true;
+            }
+            try
+            {
+                return here.m_natives && here.m_natives->Measure(*what, *size);
+            }
+            catch (...)
+            {
+                return false;
+            }
         };
         app.wake = [](void* context) { static_cast<Presenter*>(context)->Wake(); };
         return app;
@@ -275,6 +288,7 @@ namespace loom
         m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
         m_renderer->Listen([this] { Plan(); });
         m_renderer->Run(Now());
+        m_natives = std::make_unique<Natives>(m_over, *m_renderer, [this](LoomId item, LoomValue const& value) { Changed(item, value); });
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
         m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
         status = ApplyTheme();
@@ -300,6 +314,7 @@ namespace loom
         Cursor(LOOM_CURSOR_ARROW);
         m_keyboard.reset();
         m_pointers.reset();
+        m_natives.reset();
         m_renderer.reset();
         loom_view_free(std::exchange(m_view, nullptr));
         m_texts.reset();
@@ -344,6 +359,7 @@ namespace loom
         bars.animates = animates;
         m_renderer->Bars(bars);
         m_keyboard->Look(theme.dark ? RingLook::Dark() : RingLook{});
+        m_natives->Theme(theme.dark, theme.right_to_left);
         auto status = loom_view_theme(m_view, &theme);
         Wake();
         return status;
@@ -433,6 +449,7 @@ namespace loom
     {
         winrt::Windows::Foundation::Rect all{ 0, 0, size.Width, size.Height };
         m_page.Arrange(all);
+        m_over.Arrange(all);
         m_keys.Arrange(all);
         if (m_view)
         {
@@ -497,6 +514,7 @@ namespace loom
             loom_view_scrolled(m_view, now, list, at, rest);
             moved = true;
         }
+        m_natives->Settle();
         if (!Events())
         {
             return;
@@ -505,8 +523,9 @@ namespace loom
         {
             return;
         }
+        bool plays = m_natives->Play(now);
         double until = std::min({ m_next, m_pointers->Next(), m_tip_due });
-        if (m_dirty || moved || until <= now + Soon)
+        if (m_dirty || moved || plays || until <= now + Soon)
         {
             return;
         }
@@ -542,6 +561,7 @@ namespace loom
         }
         m_renderer->Keep(now);
         m_renderer->Apply(*update);
+        m_natives->Apply(*update);
         m_next = update->next;
         Reach(*update);
         Cursor(update->cursor);
@@ -663,7 +683,7 @@ namespace loom
         {
             host.ReleasePointerCapture(args.Pointer());
         }
-        if (ours && (result.flags & LOOM_POINTER_FOCUSES))
+        if ((ours || m_natives->Has(result.item)) && (result.flags & LOOM_POINTER_FOCUSES))
         {
             m_enters = LOOM_FOCUS_NONE;
             m_keys.IsTabStop(true);
@@ -774,6 +794,12 @@ namespace loom
             m_keys.IsTabStop(true);
             m_keys.Focus(FocusState::Programmatic);
         }
+    }
+
+    void Presenter::Changed(LoomId item, LoomValue const& value)
+    {
+        loom_view_changed(m_view, Now(), item, &value, false);
+        Wake();
     }
 
     void Presenter::Cursor(LoomCursor cursor)

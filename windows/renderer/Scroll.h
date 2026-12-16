@@ -65,6 +65,7 @@ namespace loom
         bool Repeat();
         void Release();
         bool Stop();
+        bool Rushes() const;
         bool Heard(double& at, double& rest);
         double At() const;
         double Rest() const;

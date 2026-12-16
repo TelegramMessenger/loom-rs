@@ -1,0 +1,48 @@
+title "Controls"
+state on = false
+state level = 0.25
+state tab = 0
+state turned = false
+state moved = false
+state flipped = []
+state slid = -1
+state slide = 0
+component Row(n) {
+    HStack(spacing: 12) {
+        Text("Row \(n)").frame(width: 80, alignment: .leading)
+        Slider(n == slid ? slide : (n % 10) / 10).frame(width: 140).onChange { slid = n; slide = newValue; emit("level", n, newValue) }
+        Toggle(value: contains(flipped, n) != (n % 2 == 0)).onChange {
+            if contains(flipped, n) { flipped = filter(flipped, f => f != n) } else { flipped.append(n) }
+            emit("switch", n, newValue)
+        }
+    }.padding(h: 16).frame(width: 360, height: 48, alignment: .leading).background(n % 2 == 0 ? "#80c5e1f5" : "#80ffffff")
+        .onTap { emit("row", n) }
+}
+VStack(spacing: 0, alignment: .leading) {
+    VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 12) {
+            Text("flip").padding(8).background("#cfd8dc").onTap { on = !on; emit("flip", on) }
+            Text("slide").padding(8).background("#cfd8dc").onTap { withAnimation(1) { level = level > 0.5 ? 0 : 1 } emit("slide") }
+            Text("turn").padding(8).background("#cfd8dc").onTap { withAnimation(1) { turned = !turned } emit("turn") }
+            Text("move").padding(8).background("#cfd8dc").onTap { withAnimation(1) { moved = !moved } emit("move") }
+        }
+        HStack(spacing: 12) {
+            Toggle(isOn: $on).onChange { emit("on", newValue) }
+            Slider(value: $level).frame(width: 160).onChange { emit("top", newValue) }
+            Spinner()
+        }
+        Progress(value: level).frame(width: 300)
+        Segments(titles: ["One", "Two", "Three"], binding: $tab).frame(width: 300).onChange { emit("tab", newValue) }
+        HStack(spacing: 12) {
+            HStack { Toggle(isOn: $on).onChange { emit("turned", newValue) } }.padding(4).background("#ffe0b2").rotation(turned ? 90 : 0)
+            HStack { Toggle(isOn: $on).onChange { emit("moved", newValue) } }.padding(4).background("#c8e6c9").offset(x: moved ? 150 : 0)
+        }
+        Toggle(isOn: $on).disabled(true)
+    }.padding(16).frame(width: 360, alignment: .leading)
+    ScrollView {
+        List(spacing: 0) {
+            for n in range(1000) key n { Row(n: n) }
+        }
+    }.frame(width: 360, height: 400)
+    Spacer()
+}
