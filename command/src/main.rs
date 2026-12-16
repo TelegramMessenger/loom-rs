@@ -54,15 +54,25 @@ fn arguments() -> Result<Arguments, String> {
     Ok(parsed)
 }
 
+fn plain(path: &Path) -> String {
+    let text = path.display().to_string();
+    text.strip_prefix(r"\\?\").filter(|p| !p.starts_with("UNC")).map(str::to_owned).unwrap_or(text)
+}
+
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn report(kind: &str, error: &CompileError, path: &Path, source: &str) {
-    let file = error.file.clone().unwrap_or_else(|| path.display().to_string());
+fn report(kind: &str, error: &CompileError, path: &Path, prelude: Option<&Path>, source: &str) {
+    let other = match (&error.file, prelude) {
+        (Some(module), _) => Some(PathBuf::from(module)),
+        (None, Some(prelude)) if error.in_prelude => Some(prelude.to_path_buf()),
+        _ => None,
+    };
+    let file = plain(other.as_deref().unwrap_or(path));
     eprintln!("{file}:{}:{}: {kind}: {}", error.line, error.column, error.message);
-    let text = match &error.file {
-        Some(module) => fs::read_to_string(module).unwrap_or_default(),
+    let text = match &other {
+        Some(other) => fs::read_to_string(other).unwrap_or_default(),
         None => source.to_owned(),
     };
     if let Some(excerpt) = error.excerpt(&text, 96) {
@@ -112,12 +122,12 @@ fn compile_page(
     let compiled = match compile(&source, &options) {
         Ok(compiled) => compiled,
         Err(error) => {
-            report("error", &error, path, &source);
+            report("error", &error, path, arguments.prelude.as_deref(), &source);
             return Err(String::new());
         }
     };
     for warning in &compiled.warnings {
-        report("warning", warning, path, &source);
+        report("warning", warning, path, arguments.prelude.as_deref(), &source);
     }
     let output = arguments.output.clone().unwrap_or_else(|| path.with_extension("loomp"));
     fs::write(&output, file::write(&compiled.document)).map_err(|e| format!("{}: {e}", output.display()))?;
@@ -139,7 +149,7 @@ fn run() -> Result<bool, String> {
             match Prelude::parse(&source) {
                 Ok(prelude) => Some(prelude),
                 Err(error) => {
-                    report("error", &error, path, &source);
+                    report("error", &error, path, None, &source);
                     return Ok(false);
                 }
             }

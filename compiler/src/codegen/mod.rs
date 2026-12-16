@@ -322,7 +322,9 @@ pub struct Compiled {
 
 fn error(message: impl Into<String>, loc: Option<Location>) -> CompileError {
     let loc = loc.unwrap_or_default();
-    CompileError::new(message, loc.line, loc.column)
+    let mut e = CompileError::new(message, loc.line, loc.column);
+    e.origin = loc.offset / PRELUDE_BASE;
+    e
 }
 
 fn refuse(kind: Kind, name: &str, loc: Option<Location>) -> Result<()> {
@@ -409,7 +411,7 @@ pub(crate) fn compile(
     codegen.pixels = pixels;
     codegen.scale_slot = codegen.file.state.len() as i32;
     codegen.pixel_lets = pixel_lets;
-    let document = codegen.run()?;
+    let document = codegen.run().map_err(|e| codegen.placed(e))?;
     Ok(Compiled { document, warnings: codegen.warnings })
 }
 
@@ -464,6 +466,18 @@ impl<'a> Codegen<'a> {
             lengths: Vec::new(),
             pixel_lets: HashMap::new(),
         }
+    }
+
+    fn placed(&self, mut e: CompileError) -> CompileError {
+        match e.origin {
+            0 => {}
+            1 => e.in_prelude = true,
+            n if e.file.is_none() => {
+                e.file = self.modules.as_ref().and_then(|m| m.sources.get(&(n as i32 - 1)).cloned());
+            }
+            _ => {}
+        }
+        e
     }
 
     fn pure_declaration(&self, name: &str) -> Option<&PureFunction> {
@@ -731,7 +745,7 @@ impl<'a> Codegen<'a> {
                 }
             }
         }
-        pure_functions.sort_by_key(|f| f.loc.offset);
+        pure_functions.sort_by_key(|f| (f.loc.offset >= PRELUDE_BASE, f.loc.offset % PRELUDE_BASE));
         for af in self.resolved_action_functions.values() {
             if Builtin::named(&af.name).is_some() || EachOp::named(&af.name).is_some() {
                 return Err(error(format!("func {} has the name of a built-in function", af.name), Some(af.loc)));

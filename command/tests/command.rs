@@ -56,3 +56,21 @@ fn keeps_modules_inside_the_source_folder() {
     let (ok, _, stderr) = run(&["--root".as_ref(), folder.as_os_str(), page.as_os_str()]);
     assert!(ok, "{stderr}");
 }
+
+#[test]
+fn says_which_file_an_error_is_in() {
+    let folder = folder("prelude");
+    let prelude = folder.join("shared.loom");
+    fs::write(&prelude, "component Box(title) {\n    VStack {\n        Text(titel)\n    }\n}\n").unwrap();
+    fs::write(folder.join("modules/rows.loom"), "\n\nexport component Row(title) { Text(titel) }\n").unwrap();
+    let page = folder.join("page.loom");
+    fs::write(&page, "Box(title: \"a\")\n").unwrap();
+    let (ok, _, stderr) = run(&["--prelude".as_ref(), prelude.as_os_str(), page.as_os_str()]);
+    assert!(!ok);
+    assert!(stderr.contains("shared.loom:3:14: error: "), "{stderr}");
+    assert!(stderr.contains("3 |         Text(titel)"), "{stderr}");
+    fs::write(&page, "import rows from \"./modules/rows.loom\"\nrows.Row(title: \"a\")\n").unwrap();
+    let (ok, _, stderr) = run(&[page.as_os_str()]);
+    assert!(!ok);
+    assert!(stderr.contains("rows.loom:3:36: error: ") && !stderr.contains(r"\\?\"), "{stderr}");
+}

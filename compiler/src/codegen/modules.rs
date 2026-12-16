@@ -108,8 +108,8 @@ impl From<CompileError> for Failure {
     }
 }
 
-fn parse_module(source: &str) -> std::result::Result<FileAst, Failure> {
-    let tokens = Lexer::new(source, PRELUDE_BASE, 1).tokens()?;
+fn parse_module(source: &str, id: i32) -> std::result::Result<FileAst, Failure> {
+    let tokens = Lexer::new(source, PRELUDE_BASE * (id as u64 + 1), 1).tokens()?;
     let file = Parser::new(tokens, false).file(false)?;
     if !is_module(&file) {
         return Err(Failure::Message(
@@ -423,7 +423,7 @@ impl Linker<'_> {
         self.graph.sources.insert(id, input.id.clone());
         self.stack.push(input.id.clone());
         let result = (|| {
-            let file = match parse_module(&input.text) {
+            let file = match parse_module(&input.text, id) {
                 Ok(file) => file,
                 Err(Failure::Compile(mut e)) => {
                     e.file = Some(input.id.clone());

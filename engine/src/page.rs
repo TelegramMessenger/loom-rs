@@ -147,7 +147,7 @@ fn work(
     answers: std::sync::mpsc::Receiver<Found>,
 ) -> Result<Vec<u8>, String> {
     use loom_compiler::libraries::{Libraries, Library};
-    use loom_compiler::{ModuleSource, Options, Prelude, compile};
+    use loom_compiler::{CompileError, ModuleSource, Options, Prelude, compile};
 
     let mut libraries = Libraries::standard();
     for (k, library) in sources.libraries.iter().enumerate() {
@@ -177,7 +177,8 @@ fn work(
         pixels: sources.pixels,
     };
     let compiled = compile(&sources.source, &options);
-    compiled.map(|c| file::write(&c.document)).map_err(|e| match e.file.as_deref().or(name) {
+    let file_of = |e: &CompileError| if e.in_prelude { Some("the prelude".to_owned()) } else { e.file.clone() };
+    compiled.map(|c| file::write(&c.document)).map_err(|e| match file_of(&e).as_deref().or(name) {
         Some(file) => format!("{file}:{}:{} {}", e.line, e.column, e.message),
         None => format!("{}:{} {}", e.line, e.column, e.message),
     })
