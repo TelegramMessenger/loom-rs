@@ -1,5 +1,7 @@
 #include "Presenter.h"
 
+#include <memory>
+
 namespace
 {
     struct Element : winrt::UIControls::PanelT<Element, winrt::non_agile>
@@ -23,6 +25,19 @@ namespace
             return presenter.Arrange(size);
         }
 
+        static void final_release(std::unique_ptr<Element>&& self)
+        {
+            self->AddRef();
+            if (GetCurrentThreadId() == self->thread)
+            {
+                return;
+            }
+            auto queue = self->queue;
+            queue.TryEnqueue([made = self.release()] { delete made; });
+        }
+
+        winrt::UIDispatching::DispatcherQueue queue = winrt::UIDispatching::DispatcherQueue::GetForCurrentThread();
+        DWORD thread = GetCurrentThreadId();
         loom::Presenter presenter;
     };
 
