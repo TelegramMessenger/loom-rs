@@ -1,0 +1,18 @@
+title "NotificationsExceptions"
+
+state chats = []
+
+ScrollView {
+    List {
+        for chat in chats key chat.id {
+            HStack(spacing: 12) {
+                Image("chat:\(chat.id)").frame(width: 36, height: 36).cornerRadius(18)
+                VStack(spacing: 2, alignment: .leading) {
+                    Text(chat.title).lineLimit(1)
+                    Text(l10n(chat.muted ? "NotificationsOff" : "NotificationsOn")).font(.caption).color(.secondary)
+                }
+                Spacer()
+            }.padding(h: 16, v: 8).onTap { emit("open", chat.id) }
+        }
+    }
+}

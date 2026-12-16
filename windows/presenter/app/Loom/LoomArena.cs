@@ -1,0 +1,114 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Loom
+{
+    public sealed unsafe class LoomArena : IDisposable
+    {
+        private const int BlockSize = 4 * 1024;
+        private const int Header = 16;
+
+        private byte* _first;
+        private byte* _block;
+        private nuint _used;
+        private nuint _size;
+
+        public readonly struct Position
+        {
+            internal readonly byte* Block;
+            internal readonly nuint Used;
+
+            internal Position(byte* block, nuint used)
+            {
+                Block = block;
+                Used = used;
+            }
+        }
+
+        public Position Mark() => new(_block, _used);
+
+        public void Rewind(Position position)
+        {
+            if (position.Block == null)
+            {
+                Reset();
+                return;
+            }
+
+            while (_block != position.Block)
+            {
+                var previous = *(byte**)_block;
+                NativeMemory.Free(_block);
+                _block = previous;
+                _size = *(nuint*)(_block + 8);
+            }
+
+            _used = position.Used;
+        }
+
+        public void Reset()
+        {
+            if (_first != null)
+            {
+                Rewind(new Position(_first, Header));
+            }
+        }
+
+        public void* Alloc(nuint size)
+        {
+            size = (size + 7) & ~(nuint)7;
+
+            if (_used + size > _size)
+            {
+                _size = Math.Max(BlockSize, size + Header);
+                var block = (byte*)NativeMemory.Alloc(_size);
+                *(byte**)block = _block;
+                *(nuint*)(block + 8) = _size;
+                _block = block;
+                _used = Header;
+
+                if (_first == null)
+                {
+                    _first = block;
+                }
+            }
+
+            var result = _block + _used;
+            _used += size;
+            return result;
+        }
+
+        public LoomValue* Values(int count) => (LoomValue*)Alloc((nuint)(count * sizeof(LoomValue)));
+
+        public LoomField* Fields(int count) => (LoomField*)Alloc((nuint)(count * sizeof(LoomField)));
+
+        public LoomString String(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return default;
+            }
+
+            var size = Encoding.UTF8.GetByteCount(text);
+            var data = (byte*)Alloc((nuint)size);
+            Encoding.UTF8.GetBytes(text, new Span<byte>(data, size));
+            return new LoomString { Data = data, Size = (nuint)size };
+        }
+
+        public LoomString String(ReadOnlySpan<byte> text)
+        {
+            var data = (byte*)Alloc((nuint)text.Length);
+            text.CopyTo(new Span<byte>(data, text.Length));
+            return new LoomString { Data = data, Size = (nuint)text.Length };
+        }
+
+        public void Dispose()
+        {
+            Reset();
+            NativeMemory.Free(_first);
+            _first = _block = null;
+            _used = _size = 0;
+        }
+    }
+}

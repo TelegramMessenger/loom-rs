@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Loom.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -393,6 +394,99 @@ namespace Loom
             Ui(() => _window.Presenter.Close());
             Right("closing drops them all", Ui(() => contents.Alive) == 0, $"{Ui(() => contents.Alive)} left");
             Right("and no XAML is left", Ui(() => Boxes().Any()) == false, "there is");
+        }
+
+        public void SettingsRows()
+        {
+            void Burst(string name, Action act)
+            {
+                var (x, y) = _input.Screen(_left + 10, 60);
+                var shots = new List<(double, Bitmap)>();
+                act();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (watch.ElapsedMilliseconds < 600)
+                {
+                    var bitmap = new Bitmap(40, 280);
+                    using var graphics = Graphics.FromImage(bitmap);
+                    graphics.CopyFromScreen(x, y, 0, 0, bitmap.Size);
+                    shots.Add((watch.Elapsed.TotalMilliseconds, bitmap));
+                    Thread.Sleep(5);
+                }
+
+                using var strip = new Bitmap(40 * shots.Count, 280);
+                using (var graphics = Graphics.FromImage(strip))
+                {
+                    for (int i = 0; i < shots.Count; i++)
+                    {
+                        graphics.DrawImageUnscaled(shots[i].Item2, i * 40, 0);
+                        shots[i].Item2.Dispose();
+                    }
+                }
+
+                strip.Save(Path.Combine(AppContext.BaseDirectory, $"check-{name}.png"));
+                Log($"{name}: {string.Join(" ", shots.Select(shot => (int)shot.Item1))}");
+            }
+
+            _input.Move(5, 5);
+            Thread.Sleep(400);
+            Shot("rests");
+            _input.Move(_left + 200, 120);
+            Thread.Sleep(400);
+            Shot("hovers");
+            _input.Button(true);
+            Thread.Sleep(300);
+            Shot("presses");
+            Burst("ticks", () => _input.Button(false));
+            Thread.Sleep(300);
+            Shot("ticked");
+            Burst("unticks", () => _input.Click(_left + 200, 120));
+            _input.Move(_left + 200, 260);
+            _input.Button(true);
+            Thread.Sleep(300);
+            Shot("chooses");
+            Burst("chosen", () => _input.Button(false));
+            Thread.Sleep(300);
+            Expect("a press on the box itself", () => Click(44, 70), "check 0 false");
+            Expect("a press on a circle", () => Click(44, 330), "radio 2");
+            _input.Click(36, 103);
+            Thread.Sleep(400);
+            Shot("ends");
+        }
+
+        public void Settings()
+        {
+            var settings = _window.Settings;
+            Shot("start");
+            Right("the page has the app's values", Ui(() => _window.Presenter.View is NotificationsLoom { IsOpen: true }), "it isn't open");
+
+            Click(200, 307);
+            Right("a check box reaches the view model", !Ui(() => settings.InAppSounds), "it doesn't");
+            Thread.Sleep(400);
+            Shot("flipped");
+            Ui(() => settings.InAppSounds = true);
+            Thread.Sleep(400);
+            Shot("set back");
+
+            Click(200, 128);
+            Right("a row opens another page", Ui(() => _window.Presenter.View is ExceptionsLoom { IsOpen: true }), "it doesn't");
+            Shot("exceptions");
+            Expect("a click on a chat", () => Click(200, 80), "chat 2");
+            _input.Move(_left + 200, 400);
+            _input.Wheel(-60);
+            Shot("far");
+            Ui(() => { for (int i = 0; i < 10; i++) settings.Scopes[1].Chats.RemoveAt(0); });
+            Thread.Sleep(400);
+            Shot("ten gone");
+            Ui(() => settings.Scopes[1].Chats.Clear());
+            Thread.Sleep(400);
+            Shot("empty");
+            Ui(() => _window.OpenSettings());
+            Thread.Sleep(400);
+            Shot("back");
+            var before = Ui(() => _window.Presenter.View);
+            Ui(() => _window.Presenter.Close());
+            Right("closing closes the view", !Ui(() => before.IsOpen), "it doesn't");
+            Ui(() => settings.InAppSounds = false);
         }
 
         private static IEnumerable<DependencyObject> Inside(DependencyObject from)

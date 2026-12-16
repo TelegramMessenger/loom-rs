@@ -17,15 +17,15 @@ namespace Loom
 
         public int Alive => _made.Count;
 
-        public object Make(LoomPresenter presenter, LoomItem* item)
+        public object Make(LoomView view, LoomItem* item)
         {
             var content = item->Content;
-            object made = content == null ? Replaced(presenter, item) : content->Name.ToString() switch
+            object made = content == null ? Replaced(view, item) : content->Name.ToString() switch
             {
                 "button" => Press(item->Name.ToString()),
                 "pair" => Pair(),
                 "measured" => new Slider { Width = double.NaN },
-                "paint" => Paint(presenter, content->Tint),
+                "paint" => Paint(view, content->Tint),
                 _ => null
             };
 
@@ -38,7 +38,7 @@ namespace Loom
             return made;
         }
 
-        public void Change(LoomPresenter presenter, LoomItem* item)
+        public void Change(LoomView view, LoomItem* item)
         {
             if (_made[item->Id] is SpriteVisual paint)
             {
@@ -50,11 +50,11 @@ namespace Loom
             }
         }
 
-        public void Drop(LoomPresenter presenter, ulong item)
+        public void Drop(LoomView view, ulong item)
         {
-            if (_made.Remove(item, out var made) && made is Visual visual)
+            if (_made.Remove(item, out var made) && made is Visual drawing)
             {
-                visual.Dispose();
+                drawing.Dispose();
             }
         }
 
@@ -66,9 +66,9 @@ namespace Loom
 
         private static Windows.UI.Color ColorOf(uint color) => Windows.UI.Color.FromArgb((byte)(color >> 24), (byte)(color >> 16), (byte)(color >> 8), (byte)color);
 
-        private static SpriteVisual Paint(LoomPresenter presenter, uint tint)
+        private static SpriteVisual Paint(LoomView view, uint tint)
         {
-            var compositor = ElementCompositionPreview.GetElementVisual(presenter.Element).Compositor;
+            var compositor = ElementCompositionPreview.GetElementVisual(view.Presenter.Element).Compositor;
             var paint = compositor.CreateSpriteVisual();
             paint.Brush = compositor.CreateColorBrush(ColorOf(tint));
             return paint;
@@ -89,7 +89,7 @@ namespace Loom
             return pair;
         }
 
-        private static TextBox Replaced(LoomPresenter presenter, LoomItem* item)
+        private static TextBox Replaced(LoomView view, LoomItem* item)
         {
             if (!item->Name.Is("replaced"u8))
             {
@@ -98,7 +98,7 @@ namespace Loom
 
             var id = item->Id;
             var box = new TextBox { Text = item->Field->Text.ToString(), PlaceholderText = "The app's own" };
-            box.TextChanged += (sender, args) => presenter.Changed(id, ((TextBox)sender).Text, false);
+            box.TextChanged += (sender, args) => view.Changed(id, ((TextBox)sender).Text, false);
             return box;
         }
 

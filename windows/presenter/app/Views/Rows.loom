@@ -1,0 +1,22 @@
+state checks = [true, false]
+state choice = 0
+
+VStack {
+    Section(header: "Check boxes") {
+        for on, i in checks key i {
+            SettingsCheckBox(title: "Check box \(i)", selected: on).onTap { checks[i] = !checks[i]; emit("check", i, checks[i]) }
+        }
+    }
+    Section(header: "Radio buttons", footer: "Only one at a time.") {
+        for i in range(3) key i {
+            SettingsRadioButton(title: "Radio button \(i)", selected: choice == i, description: i == 2 ? "With a description" : "").onTap { choice = i; emit("radio", i) }
+        }
+    }
+    Section {
+        SettingsButton(title: "Plain").onTap { emit("plain") }
+        SettingsButton(title: "Disabled", icon: "", description: "With a description", enabled: false)
+        SettingsCheckBox(title: "Disabled", selected: true, enabled: false)
+        SettingsRadioButton(title: "Disabled", selected: true, enabled: false)
+    }
+    Spacer()
+}.padding(h: 16)

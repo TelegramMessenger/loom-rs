@@ -35,8 +35,9 @@ namespace Loom
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
             var check = _arguments.Count > 0 ? _arguments[0] : string.Empty;
-            var named = check is "--controls" or "--fields" or "--contents" ? check[2..] : check == "--open" && _arguments.Count > 2 ? _arguments[2] : "trial";
-            _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? $"Pages/{named}.loom" : check);
+            var named = check is "--controls" or "--fields" or "--contents" or "--rows" ? check[2..] : check == "--open" && _arguments.Count > 2 ? _arguments[2] : "trial";
+            var settings = check == "--settings" || named == "settings";
+            _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? named == "rows" ? "Views/Rows.loom" : $"Pages/{named}.loom" : check, settings);
             _window.Activate();
 
             if (check == "--check")
@@ -54,6 +55,14 @@ namespace Loom
             else if (check == "--contents")
             {
                 new Check(_window).Start(check => check.Contents());
+            }
+            else if (check == "--rows")
+            {
+                new Check(_window).Start(check => check.SettingsRows());
+            }
+            else if (check == "--settings")
+            {
+                new Check(_window).Start(check => check.Settings());
             }
             else if (check == "--open")
             {

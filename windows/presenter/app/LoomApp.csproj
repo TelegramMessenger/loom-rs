@@ -33,6 +33,8 @@
     <None Include="Pages\contents.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\controls.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\unigram.prelude.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Views\*.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\harness\trial.loom" Link="Pages\trial.loom" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

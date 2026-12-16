@@ -1,0 +1,47 @@
+component Section(header = "", footer = "") {
+    VStack(alignment: .leading, spacing: 0) {
+        if header != "" { Text(l10n(header)).font(.subtitle).padding(leading: 12, bottom: 8) }
+        VStack(spacing: 3) { content }.fillWidth()
+        if footer != "" { Text(l10n(footer)).font(.caption).color(.secondary).padding(top: 8) }
+    }.padding(top: 16)
+}
+
+component SettingsRow(enabled = true) {
+    HStack(spacing: 0) { content }.padding(1).fillWidth().frame(minHeight: 48).background(.card).hoverColor(.cardOver).pressColor(.cardPressed).cornerRadius(4).border(.cardLine, width: 1).disabled(!enabled)
+}
+
+component SettingsText(title, description = "", tint = .text, enabled = true) {
+    VStack(alignment: .leading, spacing: 2) {
+        Text(title).color(enabled ? tint : .disabled)
+        if description != "" { Text(description).font(.caption).color(enabled ? .secondary : .disabled) }
+    }.padding(top: 11, bottom: 12, trailing: 12)
+}
+
+component SettingsButton(title, icon = "", description = "", tint = .text, chevron = true, enabled = true) {
+    SettingsRow(enabled: enabled) {
+        if icon != "" {
+            HStack { Text(icon).font(.icon).color(enabled ? tint : .disabled).frame(width: 24, height: 24) }.padding(leading: 16, trailing: 18)
+        } else {
+            Rect().frame(width: 16, height: 1)
+        }
+        SettingsText(title: title, description: description, tint: tint, enabled: enabled)
+        Spacer()
+        if chevron { Text("").font(.iconSmall).color(enabled ? .text : .disabled).padding(trailing: 16) }
+    }
+}
+
+component SettingsCheckBox(title, selected, description = "", enabled = true) {
+    SettingsRow(enabled: enabled) {
+        CheckBox(value: selected).padding(leading: 18, trailing: 20)
+        SettingsText(title: title, description: description, enabled: enabled)
+        Spacer()
+    }
+}
+
+component SettingsRadioButton(title, selected, description = "", enabled = true) {
+    SettingsRow(enabled: enabled) {
+        RadioButton(value: selected).padding(leading: 18, trailing: 20)
+        SettingsText(title: title, description: description, enabled: enabled)
+        Spacer()
+    }
+}

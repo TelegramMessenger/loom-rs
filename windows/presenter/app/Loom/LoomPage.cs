@@ -1,29 +1,32 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
 namespace Loom
 {
-    public sealed unsafe class LoomPage : IDisposable
+    public sealed unsafe class LoomPage
     {
-        internal nint Handle { get; private set; }
-
         private LoomPage(nint handle)
         {
             Handle = handle;
         }
 
-        public static LoomPage Compile(string path)
+        internal nint Handle { get; }
+
+        public static LoomPage Compile(string path, string prelude = null)
         {
-            var source = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, path));
+            var source = Read(path);
+            var common = prelude == null ? [] : Read(prelude);
             var name = Encoding.UTF8.GetBytes(Path.GetFileName(path));
 
-            fixed (byte* text = source, title = name)
+            fixed (byte* text = source, title = name, shared = common)
             {
                 var compile = new LoomCompile
                 {
                     Source = new LoomString { Data = text, Size = (nuint)source.Length },
-                    Name = new LoomString { Data = title, Size = (nuint)name.Length }
+                    Name = new LoomString { Data = title, Size = (nuint)name.Length },
+                    Prelude = new LoomString { Data = shared, Size = (nuint)common.Length }
                 };
 
                 nint page;
@@ -32,13 +35,21 @@ namespace Loom
             }
         }
 
-        public void Dispose()
+        private static byte[] Read(string path) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, path));
+    }
+
+    public static class LoomPages
+    {
+        private static readonly Dictionary<string, LoomPage> _pages = new();
+
+        public static LoomPage Get(string name)
         {
-            if (Handle != 0)
+            if (!_pages.TryGetValue(name, out var page))
             {
-                LoomNative.loom_page_free(Handle);
-                Handle = 0;
+                _pages[name] = page = LoomPage.Compile($"Views/{name}.loom", "Pages/unigram.prelude.loom");
             }
+
+            return page;
         }
     }
 }

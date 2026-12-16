@@ -79,6 +79,12 @@ namespace Loom
 
         public static LoomValue From(LoomString value) => new() { Kind = LoomValueKind.String, String = value };
 
+        public static LoomValue List(LoomValue* items, int count) => new() { Kind = LoomValueKind.Items, Items = new LoomValues { Data = items, Size = (nuint)count } };
+
+        public static LoomValue Fields(LoomField* fields, int count) => new() { Kind = LoomValueKind.Record, Record = new LoomFields { Data = fields, Size = (nuint)count } };
+
+        public static LoomValue Long(ulong id, ulong size) => new() { Kind = LoomValueKind.LongList, LongList = new LoomLongList { Id = id, Size = size } };
+
         public override readonly string ToString() => Kind switch
         {
             LoomValueKind.Bool => Boolean != 0 ? "true" : "false",
@@ -94,6 +100,12 @@ namespace Loom
     {
         public LoomString Name;
         public LoomValue Value;
+
+        public LoomField(LoomString name, LoomValue value)
+        {
+            Name = name;
+            Value = value;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -222,6 +234,14 @@ namespace Loom
         public double MaxHeight;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomRowChange
+    {
+        public ulong First;
+        public ulong Removed;
+        public ulong Added;
+    }
+
     public struct LoomAnswer
     {
     }
@@ -324,7 +344,11 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial void loom_page_free(nint page);
+        public static partial LoomStatus loom_view_rows_changed(nint view, double now, ulong list, LoomRowChange* changes, nuint count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial void loom_answer(LoomAnswer* answer, LoomValue* value);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
