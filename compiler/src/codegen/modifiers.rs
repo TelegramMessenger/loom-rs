@@ -4,7 +4,7 @@ use loom_page::{Prop, PropKey, PropValue, Value};
 use super::lint::edit_distance;
 use super::{Codegen, Result, Scope, error, refuse};
 use crate::features::{self, Kind};
-use crate::syntax::{Arg, ArgValue, Expr as Ast, Location, Modifier, Stmt};
+use crate::syntax::{Arg, ArgValue, Expr as Ast, Location, LoomType, Modifier, Stmt};
 
 const REVEAL_LABELS: [&str; 9] =
     ["leading", "trailing", "trailingInset", "style", "surface", "surfaceRadius", "surfaceInset", "edge", "drag"];
@@ -677,7 +677,26 @@ impl Codegen<'_> {
         for (i, name) in names.iter().enumerate() {
             inner.set_local(name, scope.local_count() + i as i32);
         }
+        if self.notes.is_some() {
+            for name in names {
+                inner.set_type(name, event_value(key, name));
+            }
+        }
         inner.set_local_count(scope.local_count() + names.len() as i32);
         inner
     }
+}
+
+fn event_value(key: PropKey, name: &str) -> Option<LoomType> {
+    let ty = match name {
+        "ended" | "hovering" | "focused" | "animated" | "pressed" | "cancelled" | "locked" | "momentum" | "precise" => {
+            "bool"
+        }
+        "dx" | "dy" | "x" | "y" | "t" | "magnification" | "degrees" | "position" => "double",
+        "value" if key == PropKey::OnScrub => "double",
+        "url" | "action" | "direction" | "text" | "phase" => "string",
+        "from" | "to" | "index" => "int",
+        _ => return None,
+    };
+    Some(LoomType::Named(ty.into()))
 }

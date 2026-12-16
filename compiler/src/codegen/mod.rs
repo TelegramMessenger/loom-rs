@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use loom_page::{Action, Builtin, Document, EachOp, Expr, Instr, Node, NodeKind, Record, Source, StateSlot, Value};
 
+use crate::contract::{Contract, Notes};
 use crate::features::{self, Kind, Status};
 use crate::libraries::{FunctionKind, Libraries};
 use crate::syntax::{ActionFunction, Expr as Ast, FileAst, Location, LoomType, PureBinding, PureFunction, View};
@@ -313,6 +314,7 @@ pub(crate) struct Codegen<'a> {
     uses_pixels: bool,
     lengths: Vec<f64>,
     pixel_lets: HashMap<String, Ast>,
+    notes: Option<Notes>,
 }
 
 pub struct Compiled {
@@ -359,6 +361,38 @@ pub(crate) fn compile(
     lints: bool,
     pixels: bool,
 ) -> Result<Compiled> {
+    let mut codegen = codegen(source, prelude, libraries, resolver, source_id, lints, pixels)?;
+    let document = codegen.run().map_err(|e| codegen.placed(e))?;
+    Ok(Compiled { document, warnings: codegen.warnings })
+}
+
+pub(crate) fn contract(
+    source: &str,
+    prelude: Option<&Prelude>,
+    libraries: &Libraries,
+    resolver: Option<Resolver>,
+    source_id: Option<&str>,
+    pixels: bool,
+) -> Result<Contract> {
+    let mut codegen = codegen(source, prelude, libraries, resolver, source_id, false, pixels)?;
+    codegen.notes = Some(Notes::default());
+    let document = codegen.run().map_err(|e| codegen.placed(e))?;
+    let notes = codegen.notes.take().unwrap_or_default();
+    codegen.notes = Some(Notes::default());
+    let global = Scope::root(0);
+    let type_of = |name: &str| codegen.type_of(&Ast::Ident(name.to_owned(), Location::default()), &global, 0);
+    Ok(Contract::new(&codegen.file, &document, notes, type_of))
+}
+
+fn codegen<'a>(
+    source: &str,
+    prelude: Option<&Prelude>,
+    libraries: &'a Libraries,
+    resolver: Option<Resolver>,
+    source_id: Option<&str>,
+    lints: bool,
+    pixels: bool,
+) -> Result<Codegen<'a>> {
     let tokens = Lexer::new(source, 0, 1).tokens()?;
     let mut file = Parser::new(tokens, false).file(false)?;
     let mut pixel_lets = HashMap::new();
@@ -411,8 +445,7 @@ pub(crate) fn compile(
     codegen.pixels = pixels;
     codegen.scale_slot = codegen.file.state.len() as i32;
     codegen.pixel_lets = pixel_lets;
-    let document = codegen.run().map_err(|e| codegen.placed(e))?;
-    Ok(Compiled { document, warnings: codegen.warnings })
+    Ok(codegen)
 }
 
 impl<'a> Codegen<'a> {
@@ -465,6 +498,7 @@ impl<'a> Codegen<'a> {
             uses_pixels: false,
             lengths: Vec::new(),
             pixel_lets: HashMap::new(),
+            notes: None,
         }
     }
 
@@ -922,7 +956,7 @@ impl<'a> Codegen<'a> {
     }
 }
 
-fn written_slots(actions: &[Action]) -> HashSet<i32> {
+pub(crate) fn written_slots(actions: &[Action]) -> HashSet<i32> {
     use loom_page::{ActionOp, TimerTarget};
     fn visit(ops: &[ActionOp], written: &mut HashSet<i32>) {
         for op in ops {

@@ -976,6 +976,7 @@ impl Parser {
             }));
         };
         let name = name.clone();
+        let l = self.loc();
         self.next();
         let mut args = Vec::new();
         while self.is_symbol(",") {
@@ -983,7 +984,7 @@ impl Parser {
             args.push(self.expr()?);
         }
         self.expect(")")?;
-        Ok(Stmt::Emit(name, args))
+        Ok(Stmt::Emit(name, args, l))
     }
 
     #[inline(never)]

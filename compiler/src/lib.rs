@@ -1,6 +1,7 @@
 //! Turns Loom source into a compiled page.
 
 mod codegen;
+pub mod contract;
 pub mod dump;
 mod error;
 pub mod features;
@@ -22,6 +23,10 @@ pub struct Options<'a> {
     pub source_id: Option<&'a str>,
     pub lints: bool,
     pub pixels: bool,
+}
+
+pub fn contract(source: &str, options: &Options) -> Result<contract::Contract, CompileError> {
+    codegen::contract(source, options.prelude, options.libraries, options.resolver, options.source_id, options.pixels)
 }
 
 pub fn compile(source: &str, options: &Options) -> Result<Compiled, CompileError> {

@@ -471,6 +471,11 @@ impl Codegen<'_> {
             return Err(error(format!("unknown function {name}{}", conversion_hint(name)), Some(l)));
         };
         refuse(Kind::Function, name, Some(l))?;
+        if let Some((key, arguments)) = args.split_first()
+            && matches!(f, Builtin::L10n | Builtin::L10nPlural)
+        {
+            self.note_string(key, arguments.len(), scope, l);
+        }
         if f == Builtin::JsonDecode {
             return self.emit_json_decode(args, scope, code, l);
         }
@@ -849,7 +854,7 @@ impl Codegen<'_> {
         }
     }
 
-    fn resolved(&self, e: &Ast, scope: &Scope, depth: usize) -> (Ast, Scope) {
+    pub(super) fn resolved(&self, e: &Ast, scope: &Scope, depth: usize) -> (Ast, Scope) {
         if depth >= 16 {
             return (e.clone(), scope.clone());
         }

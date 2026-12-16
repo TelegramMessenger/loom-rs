@@ -21,7 +21,44 @@ fn list(t: LoomType) -> LoomType {
 
 impl Codegen<'_> {
     pub(super) fn checks_types(&self) -> bool {
-        !self.file.types.is_empty() || !self.file.state_types.is_empty() || !self.file.function_types.is_empty()
+        self.notes.is_some()
+            || !self.file.types.is_empty()
+            || !self.file.state_types.is_empty()
+            || !self.file.function_types.is_empty()
+    }
+
+    pub(super) fn infers_types(&self) -> bool {
+        self.pixels || self.notes.is_some()
+    }
+
+    pub(super) fn note_event(&mut self, name: &str, args: &[Ast], scope: &Scope, loc: Location) {
+        if self.notes.is_some() {
+            let types = args.iter().map(|a| self.type_of(a, scope, 0)).collect();
+            if let Some(notes) = &mut self.notes {
+                let loc = notes.in_page(loc);
+                notes.events.push((name.to_owned(), types, loc));
+            }
+        }
+    }
+
+    pub(super) fn note_string(&mut self, key: &Ast, arguments: usize, scope: &Scope, loc: Location) {
+        if self.notes.is_none() {
+            return;
+        }
+        let (key, scope) = self.resolved(key, scope, 0);
+        match &key {
+            Ast::Literal(Value::String(key)) if !key.is_empty() => {
+                if let Some(notes) = &mut self.notes {
+                    let loc = notes.in_page(loc);
+                    notes.strings.push((key.to_string(), arguments, loc));
+                }
+            }
+            Ast::Ternary(_, a, b) => {
+                self.note_string(a, arguments, &scope, loc);
+                self.note_string(b, arguments, &scope, loc);
+            }
+            _ => {}
+        }
     }
 
     pub(super) fn declaration(&self, ty: &LoomType) -> Option<TypeShape> {
@@ -107,6 +144,9 @@ impl Codegen<'_> {
         loc: Option<Location>,
         depth: usize,
     ) -> Result<()> {
+        if self.notes.is_some() {
+            return Ok(());
+        }
         if depth >= 128 {
             return Err(error("typed expression is too deeply nested", loc));
         }
@@ -237,7 +277,7 @@ impl Codegen<'_> {
     }
 
     fn module_constant_type(&self, name: &str, scope: &Scope, depth: usize) -> Option<LoomType> {
-        if !self.pixels {
+        if !self.infers_types() {
             return None;
         }
         let modules = self.modules.as_ref()?;
@@ -276,8 +316,8 @@ impl Codegen<'_> {
                     LoomType::Unknown
                 } else if let Some(ty) = self.file.state_types.get(name) {
                     ty.clone()
-                } else if self.pixels
-                    && self.file.constant_names.contains(name)
+                } else if self.infers_types()
+                    && (self.notes.is_some() || self.file.constant_names.contains(name))
                     && let Some((_, value, _)) = self.file.state.iter().find(|s| s.0 == *name)
                 {
                     self.type_of(value, &Scope::root(0), depth + 1)
@@ -365,7 +405,7 @@ impl Codegen<'_> {
                     }
                     Add if a == named("string") || b == named("string") => named("string"),
                     Div => named("double"),
-                    Add | Sub | Mul if self.pixels && a != b && self.is_number(&a) && self.is_number(&b) => {
+                    Add | Sub | Mul if self.infers_types() && a != b && self.is_number(&a) && self.is_number(&b) => {
                         named("double")
                     }
                     _ => {
@@ -395,7 +435,7 @@ impl Codegen<'_> {
         if name == crate::syntax::PX_CALL {
             return px();
         }
-        if self.pixels {
+        if self.infers_types() {
             let units: Vec<LoomType> = arguments.iter().map(infer).collect();
             let lengths = !units.is_empty() && units.iter().all(is_length);
             match name {
@@ -433,7 +473,7 @@ impl Codegen<'_> {
             }
         }
         let user = self.pure_declaration(&symbol).is_some();
-        if self.pixels
+        if self.infers_types()
             && let Some(function) = self.pure_declaration(&symbol)
             && function.params.len() == arguments.len()
         {

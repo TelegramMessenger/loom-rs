@@ -74,3 +74,30 @@ fn says_which_file_an_error_is_in() {
     assert!(!ok);
     assert!(stderr.contains("rows.loom:3:36: error: ") && !stderr.contains(r"\\?\"), "{stderr}");
 }
+
+#[test]
+fn writes_the_contracts_of_several_pages() {
+    let folder = folder("contracts");
+    fs::create_dir_all(folder.join("pages")).unwrap();
+    for name in ["a", "b"] {
+        fs::write(folder.join(format!("pages/{name}.loom")), format!("state {name} = 1\nText(\"\\({name})\")\n"))
+            .unwrap();
+    }
+    let out = folder.join("out");
+    let pages = [folder.join("pages/a.loom"), folder.join("pages/b.loom")];
+    let (ok, _, stderr) = run(&[
+        "--contract".as_ref(),
+        "--root".as_ref(),
+        folder.as_os_str(),
+        "--out".as_ref(),
+        out.as_os_str(),
+        pages[0].as_os_str(),
+        pages[1].as_os_str(),
+    ]);
+    assert!(ok, "{stderr}");
+    for name in ["a", "b"] {
+        let contract = fs::read_to_string(out.join(format!("pages/{name}.contract"))).unwrap();
+        assert!(contract.contains(&format!("\"name\":\"{name}\"")), "{contract}");
+        assert!(out.join(format!("pages/{name}.loomp")).exists());
+    }
+}

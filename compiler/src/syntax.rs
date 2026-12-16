@@ -47,7 +47,7 @@ pub enum Stmt {
     Remove(String, Expr, Location),
     SetField(String, Expr, String, Expr, Location),
     SetIndex(String, Expr, Expr, Location),
-    Emit(String, Vec<Expr>),
+    Emit(String, Vec<Expr>, Location),
     Animate(f64, Vec<Stmt>),
     Timer { kind: TimerKind, key: Option<Expr>, delay: Expr, binding: TimerBinding, body: Vec<Stmt>, loc: Location },
     CancelTimer(String, Location),

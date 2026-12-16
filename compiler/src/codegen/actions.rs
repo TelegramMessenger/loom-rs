@@ -160,7 +160,8 @@ impl Codegen<'_> {
                         expr: self.expr_ref(e, &scope)?,
                     });
                 }
-                Stmt::Emit(name, args) => {
+                Stmt::Emit(name, args, loc) => {
+                    self.note_event(name, args, &scope, *loc);
                     let args = args.iter().map(|a| self.expr_ref(a, &scope)).collect::<Result<Vec<_>>>()?;
                     ops.push(ActionOp::Emit { name: name.as_str().into(), args });
                 }

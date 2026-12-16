@@ -196,7 +196,7 @@ fn collect_free(names: &[&str], stmts: &[Stmt], bound: &HashSet<String>, found: 
                 collect_free_expr(names, a, &bound, found);
                 collect_free_expr(names, b, &bound, found);
             }
-            Stmt::Emit(_, args) | Stmt::Host(_, args, _) | Stmt::CallAction { args, .. } => {
+            Stmt::Emit(_, args, _) | Stmt::Host(_, args, _) | Stmt::CallAction { args, .. } => {
                 args.iter().for_each(|a| collect_free_expr(names, a, &bound, found));
             }
             Stmt::Await { args, timeout, .. } => {
@@ -384,10 +384,10 @@ impl Codegen<'_> {
         let inner = scope.child();
         let base = scope.local_count();
         inner.set_local(item, base);
-        if self.checks_types() || self.pixels {
+        if self.checks_types() || self.infers_types() {
             inner.set_type(item, self.type_of(items, scope, 0).element().cloned());
         }
-        if self.pixels
+        if self.infers_types()
             && let Some(index) = index
         {
             inner.set_type(index, Some(LoomType::Named("int".into())));
@@ -839,7 +839,17 @@ impl Codegen<'_> {
         if let Some(children) = children {
             inner.set_slots(Some(Rc::new(slots_for(children, scope, loc)?)));
         }
+        let user = self.notes.as_mut().map(|n| {
+            let user = n.user;
+            if loc.offset < PRELUDE_BASE {
+                n.user = Some(loc);
+            }
+            user
+        });
         let mut out = self.views(&comp.body, &inner)?;
+        if let (Some(notes), Some(user)) = (&mut self.notes, user) {
+            notes.user = user;
+        }
         if let Some(slots) = inner.slots_in_scope()
             && let Some(name) = slots.unused.borrow().iter().next()
         {
@@ -1079,6 +1089,15 @@ impl Codegen<'_> {
         self.views(&body, &inner)
     }
 
+    fn bound_type(&self, props: &[Prop]) -> Option<LoomType> {
+        let bound = props.iter().find_map(|p| match (p.key, &p.value) {
+            (PropKey::Binding, PropValue::Binding(slot)) => Some(*slot),
+            _ => None,
+        })?;
+        let (name, _, loc) = self.file.state.get(bound as usize)?;
+        Some(self.type_of(&Ast::Ident(name.clone(), *loc), &Scope::root(0), 0))
+    }
+
     pub(super) fn action_prop(
         &mut self,
         key: PropKey,
@@ -1094,6 +1113,9 @@ impl Codegen<'_> {
         };
         if free.is_empty() {
             let action_scope = self.action_scope(key, scope);
+            if key == PropKey::OnChange && self.notes.is_some() {
+                action_scope.set_type("newValue", self.bound_type(props));
+            }
             let action = self.action(stmts, &action_scope, exclusive)?;
             props.push(Prop::new(key, PropValue::Action(action)));
             return Ok(());

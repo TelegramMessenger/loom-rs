@@ -133,7 +133,7 @@ fn stmt(s: &Stmt) -> String {
             format!("(setField {} {} {} {} {})", esc(n), expr(i), esc(f), expr(v), loc(l))
         }
         Stmt::SetIndex(n, i, v, l) => format!("(setIndex {} {} {} {})", esc(n), expr(i), expr(v), loc(l)),
-        Stmt::Emit(n, a) => format!("(emit {} {})", esc(n), list(a)),
+        Stmt::Emit(n, a, _) => format!("(emit {} {})", esc(n), list(a)),
         Stmt::Animate(d, b) => format!("(animate {:x} {})", d.to_bits(), block(b)),
         Stmt::Timer { kind, key, delay, binding, body, loc: l } => {
             let target = match binding {

@@ -27,7 +27,7 @@ fn stmt_needs_cps(s: &Stmt) -> bool {
         | Stmt::Append(_, e, _)
         | Stmt::Remove(_, e, _) => contains_await(e),
         Stmt::SetIndex(_, i, e, _) | Stmt::SetField(_, i, _, e, _) => contains_await(i) || contains_await(e),
-        Stmt::Emit(_, args) | Stmt::Host(_, args, _) => args.iter().any(contains_await),
+        Stmt::Emit(_, args, _) | Stmt::Host(_, args, _) => args.iter().any(contains_await),
         Stmt::Animate(_, inner) => needs_cps(inner),
         Stmt::IfElse(c, t, o) => contains_await(c) || needs_cps(t) || needs_cps(o),
         Stmt::Timer { key, delay, body, .. } => {
@@ -659,17 +659,18 @@ impl Codegen<'_> {
                         expr: self.expr_ref(e, &scope)?,
                     });
                 }
-                Stmt::Emit(name, args) => {
+                Stmt::Emit(name, args, loc) => {
                     if args.iter().any(contains_await) {
                         let (pre, args) = self.lower_operands(args)?;
                         ops.extend(self.compile_lowered(
-                            stmts(pre, Stmt::Emit(name.clone(), args)),
+                            stmts(pre, Stmt::Emit(name.clone(), args, *loc)),
                             &scope,
                             tail,
                             ctx,
                         )?);
                         return Ok(ops);
                     }
+                    self.note_event(name, args, &scope, *loc);
                     let args = args.iter().map(|a| self.expr_ref(a, &scope)).collect::<Result<Vec<_>>>()?;
                     ops.push(ActionOp::Emit { name: name.as_str().into(), args });
                 }

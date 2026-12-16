@@ -4,10 +4,10 @@ use std::process::ExitCode;
 
 use loom_compiler::dump::dump;
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{CompileError, ModuleSource, Options, Prelude, compile};
+use loom_compiler::{CompileError, ModuleSource, Options, Prelude, compile, contract};
 use loom_page::file;
 
-const USAGE: &str = "usage: loom-compile [--library manifest.json]... [--prelude prelude.loom] [--root folder] [--pixels] [--dump] [-o page.loomp] page.loom...";
+const USAGE: &str = "usage: loom-compile [--library manifest.json]... [--prelude prelude.loom] [--root folder] [--pixels] [--dump] [--contract] [--out folder | -o page.loomp] page.loom...";
 const MODULE_BYTES: u64 = 1 << 20;
 
 struct Arguments {
@@ -15,6 +15,8 @@ struct Arguments {
     prelude: Option<PathBuf>,
     root: Option<PathBuf>,
     output: Option<PathBuf>,
+    folder: Option<PathBuf>,
+    contract: bool,
     dump: bool,
     pixels: bool,
     pages: Vec<PathBuf>,
@@ -26,6 +28,8 @@ fn arguments() -> Result<Arguments, String> {
         prelude: None,
         root: None,
         output: None,
+        folder: None,
+        contract: false,
         dump: false,
         pixels: false,
         pages: Vec::new(),
@@ -38,6 +42,8 @@ fn arguments() -> Result<Arguments, String> {
             Some("--prelude") => parsed.prelude = Some(value("--prelude")?),
             Some("--root") => parsed.root = Some(value("--root")?),
             Some("-o") => parsed.output = Some(value("-o")?),
+            Some("--out") => parsed.folder = Some(value("--out")?),
+            Some("--contract") => parsed.contract = true,
             Some("--dump") => parsed.dump = true,
             Some("--pixels") => parsed.pixels = true,
             Some("-h" | "--help") => return Err(String::new()),
@@ -50,6 +56,9 @@ fn arguments() -> Result<Arguments, String> {
     }
     if parsed.output.is_some() && parsed.pages.len() > 1 {
         return Err("-o takes one page".into());
+    }
+    if parsed.output.is_some() && parsed.folder.is_some() {
+        return Err("-o and --out don't go together".into());
     }
     Ok(parsed)
 }
@@ -129,8 +138,20 @@ fn compile_page(
     for warning in &compiled.warnings {
         report("warning", warning, path, arguments.prelude.as_deref(), &source);
     }
-    let output = arguments.output.clone().unwrap_or_else(|| path.with_extension("loomp"));
-    fs::write(&output, file::write(&compiled.document)).map_err(|e| format!("{}: {e}", output.display()))?;
+    let output = match (&arguments.output, &arguments.folder) {
+        (Some(output), _) => output.clone(),
+        (None, Some(folder)) => folder.join(page.strip_prefix(&root).unwrap_or(&page)).with_extension("loomp"),
+        (None, None) => path.with_extension("loomp"),
+    };
+    let write = |path: &Path, bytes: &[u8]| {
+        let folder = path.parent().map_or(Ok(()), fs::create_dir_all);
+        folder.and_then(|_| fs::write(path, bytes)).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    if arguments.contract {
+        let contract = contract(&source, &options).map_err(|e| format!("{}: {e}", path.display()))?;
+        write(&output.with_extension("contract"), contract.json(&plain(&page)).as_bytes())?;
+    }
+    write(&output, &file::write(&compiled.document))?;
     if arguments.dump {
         println!("{}", dump(&compiled.document, &[]));
     }
