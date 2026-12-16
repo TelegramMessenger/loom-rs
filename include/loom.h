@@ -972,6 +972,13 @@ typedef struct LoomModule {
 // A page to compile, with what it may use. A library describes the app's functions, and an `await` on one that it
 // declares with "timeout": null waits for as long as the view lives, unless the page gives a timeout; on others, a
 // minute.
+typedef uint32_t LoomCompileFlags;
+enum {
+    // Pixel lengths, `12px`: points rounded to whole pixels at the view's scale, so that a page calculates as the
+    // app's widgets do. Off, `12px` doesn't compile, and pages compile to the same bytes either way.
+    LOOM_COMPILE_PIXELS = 1,
+};
+
 typedef struct LoomCompile {
     LoomString source;
     LoomString name;    // names the page in errors, and is `from` for its own imports; may be empty
@@ -982,6 +989,7 @@ typedef struct LoomCompile {
     // Gives the module that `path` names in the module `from`, or false if there is none. It is called on the thread
     // that called loom_page_compile, which copies the strings at once. NULL refuses every module.
     bool (*module)(void* context, LoomString path, LoomString from, LoomModule* module);
+    LoomCompileFlags flags;
 } LoomCompile;
 
 // From source. One page compiles at a time in the process, and none from inside `module`.

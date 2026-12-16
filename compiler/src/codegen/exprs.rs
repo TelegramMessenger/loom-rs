@@ -65,6 +65,7 @@ fn conversion_hint(name: &str) -> &'static str {
 
 impl Codegen<'_> {
     pub(super) fn prop_value(&mut self, e: &Ast, scope: &Scope) -> Result<PropValue> {
+        self.check_pixel_value(e, scope)?;
         let count = self.exprs.len();
         let mut code = Vec::new();
         if let Some(value) = self.constant_into(e, scope, &mut code)? {
@@ -162,6 +163,8 @@ impl Codegen<'_> {
                     code.push(Instr::Local(local));
                 } else if let Some((ast, s)) = scope.lookup_param(name) {
                     self.emit(&ast, &s, code)?;
+                } else if let Some(length) = self.pixel_lets.get(name).filter(|_| scope.module() == 0).cloned() {
+                    self.emit(&length, &Scope::root(0), code)?;
                 } else if let Some(&slot) = self.slots.get(name).filter(|_| scope.module() == 0) {
                     code.push(Instr::Slot(slot));
                 } else if !self.emit_module_constant(name, scope, code)? {
@@ -228,6 +231,9 @@ impl Codegen<'_> {
             Ast::Binary(op, a, b) => {
                 if self.checks_types() && matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
                     self.check_enum_comparison(a, b, scope)?;
+                }
+                if self.emit_pixel_binary(*op, a, b, scope, code)? {
+                    return self.check_length(code);
                 }
                 self.emit(a, scope, code)?;
                 self.emit(b, scope, code)?;
@@ -320,6 +326,12 @@ impl Codegen<'_> {
     }
 
     fn emit_call(&mut self, name: &str, args: &[Ast], scope: &Scope, code: &mut Vec<Instr>, l: Location) -> Result<()> {
+        if name == crate::syntax::PX_CALL {
+            return self.emit_pixels(args, l, code);
+        }
+        if self.emit_pixel_rounding(name, args, scope, code, l)? {
+            return Ok(());
+        }
         if name == "cubicBezier" {
             if args.len() != 4 {
                 return Err(error("cubicBezier takes 4 numbers: cubicBezier(x1, y1, x2, y2)", Some(l)));
@@ -788,6 +800,7 @@ impl Codegen<'_> {
                     && self.inline_shape(a, module, nodes)
                     && self.inline_shape(b, module, nodes)
             }
+            Ast::Call(name, _, _) if name == crate::syntax::PX_CALL => true,
             Ast::Call(name, args, _) => {
                 let symbol = self.symbol(name, module);
                 let user = self.user_functions.contains_key(&symbol)

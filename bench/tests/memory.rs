@@ -124,7 +124,8 @@ struct Measured {
 
 fn measure(source: &str, rows: usize) -> Measured {
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(source, &options).unwrap().document;
     let logic = Arc::new(Logic::prepare(&document));
     let data = {
@@ -170,7 +171,8 @@ fn measure(source: &str, rows: usize) -> Measured {
 #[test]
 fn a_dropped_view_frees_everything() {
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(&page("VStack"), &options).unwrap().document;
     let logic = Arc::new(Logic::prepare(&document));
     let data = chats(1000);
@@ -201,7 +203,8 @@ fn a_dropped_view_frees_everything() {
 #[test]
 fn a_dropped_benchmark_view_frees_everything() {
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let source =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/benchmarks/built.loom")).unwrap();
     let document = compile(&source, &options).unwrap().document;

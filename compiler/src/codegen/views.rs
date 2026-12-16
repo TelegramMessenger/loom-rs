@@ -384,8 +384,13 @@ impl Codegen<'_> {
         let inner = scope.child();
         let base = scope.local_count();
         inner.set_local(item, base);
-        if self.checks_types() {
+        if self.checks_types() || self.pixels {
             inner.set_type(item, self.type_of(items, scope, 0).element().cloned());
+        }
+        if self.pixels
+            && let Some(index) = index
+        {
+            inner.set_type(index, Some(LoomType::Named("int".into())));
         }
         inner.set_local(index.unwrap_or("@index"), base + 1);
         inner.set_local_count(base + 2);

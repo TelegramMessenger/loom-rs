@@ -14,7 +14,8 @@ fn view(body: &str) -> View {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
     libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let source = format!("title \"Awaits\"\nimport api\nimport time\n{body}\nText(\"x\")\n");
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.update(START);

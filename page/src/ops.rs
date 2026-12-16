@@ -60,6 +60,7 @@ builtins! {
     MergeRecord = "mergeRecord", RegexExtract = "regexExtract", RegexFindAll = "regexFindAll", ParseInt = "parseInt",
     ParseDouble = "parseDouble",
     RemoveAt = "removeAt", IndexOf = "indexOf",
+    PxFloor = "#pxFloor", PxRound = "#pxRound", PxCeil = "#pxCeil", PxCount = "#pxCount",
 }
 
 impl Builtin {
@@ -144,7 +145,8 @@ mod tests {
 
     #[test]
     fn names_and_aliases() {
-        assert_eq!(Builtin::ALL.len(), 69);
+        assert_eq!(Builtin::ALL.len(), 73);
+        assert_eq!(Builtin::named("#pxFloor"), Some(Builtin::PxFloor));
         assert_eq!(Builtin::named("len"), Some(Builtin::Count));
         assert_eq!(Builtin::named("indexOf"), Some(Builtin::IndexOf));
         assert_eq!(Builtin::named("map"), None);

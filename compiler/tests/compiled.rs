@@ -33,7 +33,7 @@ fn libraries() -> Libraries {
 }
 
 fn compiled(source: &str, prelude: Option<&Prelude>, libraries: &Libraries) -> Result<String, String> {
-    let options = Options { prelude, libraries, resolver: None, source_id: None, lints: true };
+    let options = Options { prelude, libraries, resolver: None, source_id: None, lints: true, pixels: false };
     match compile(source, &options) {
         Ok(c) => Ok(dump(&c.document, &c.warnings)),
         Err(e) => Err(format!("{}:{} {}", e.line, e.column, e.message)),

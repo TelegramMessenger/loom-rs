@@ -3,6 +3,7 @@ use std::collections::{BTreeSet, HashMap};
 use loom_page::{BinaryOp, UnaryOp, Value};
 
 use super::exprs::substitute;
+use super::pixels::{is_length, is_px, is_whole, part, px};
 use super::{Codegen, Result, Scope, error};
 use crate::syntax::{Expr as Ast, FunctionTypes, Location, LoomType, TypeShape};
 
@@ -235,6 +236,18 @@ impl Codegen<'_> {
         }
     }
 
+    /// The type of a module's `let`, when pixel lengths are on.
+    fn module_constant_type(&self, name: &str, scope: &Scope, depth: usize) -> Option<LoomType> {
+        if !self.pixels {
+            return None;
+        }
+        let modules = self.modules.as_ref()?;
+        let key = modules.symbol(name, scope.module());
+        let (expression, _) = modules.constants.get(&key)?;
+        let origin = Scope::root(modules.origins.get(&key).copied().unwrap_or(0));
+        Some(self.type_of(expression, &origin, depth + 1))
+    }
+
     pub(super) fn type_of(&self, e: &Ast, scope: &Scope, depth: usize) -> LoomType {
         if depth >= 64 {
             return LoomType::Unknown;
@@ -247,6 +260,18 @@ impl Codegen<'_> {
                 }
                 if let Some((value, origin)) = scope.lookup_param(name) {
                     return self.type_of(&value, &origin, depth + 1);
+                }
+                if scope.lookup_local(name).is_none() {
+                    if scope.module() == 0
+                        && let Some(length) = self.pixel_lets.get(name)
+                    {
+                        return self.type_of(length, &Scope::root(0), depth + 1);
+                    }
+                    if !(scope.module() == 0 && self.slots.contains_key(name))
+                        && let Some(ty) = self.module_constant_type(name, scope, depth)
+                    {
+                        return ty;
+                    }
                 }
                 if scope.module() == 0 {
                     self.file.state_types.get(name).cloned().unwrap_or(LoomType::Unknown)
@@ -266,6 +291,13 @@ impl Codegen<'_> {
                 if items[1..].iter().all(|i| infer(i) == element) { list(element) } else { list(LoomType::Unknown) }
             }
             Ast::Field(base, field, _) => {
+                if let Ast::Ident(prefix, _) = &**base
+                    && scope.lookup_local(prefix).is_none()
+                    && scope.lookup_param(prefix).is_none()
+                    && let Some(ty) = self.module_constant_type(&format!("{prefix}.{field}"), scope, depth)
+                {
+                    return ty;
+                }
                 if let Some(enumeration) = self.enum_reference(base, scope) {
                     return if field == "allCases" { list(named(&enumeration)) } else { named(&enumeration) };
                 }
@@ -302,6 +334,20 @@ impl Codegen<'_> {
             Ast::Binary(op, left, right) => {
                 let (a, b) = (infer(left), infer(right));
                 use BinaryOp::*;
+                if self.pixels && (is_length(&a) || is_length(&b)) {
+                    match op {
+                        Add | Sub if is_length(&a) && is_length(&b) => {
+                            return if is_px(&a) && is_px(&b) { px() } else { part() };
+                        }
+                        Mul if is_length(&a) != is_length(&b) => {
+                            let (length, number) = if is_length(&a) { (&a, &b) } else { (&b, &a) };
+                            return if is_px(length) && is_whole(number) { px() } else { part() };
+                        }
+                        Div if is_length(&a) && is_length(&b) => return named("double"),
+                        Div if is_length(&a) => return part(),
+                        _ => {}
+                    }
+                }
                 match op {
                     Eq | Ne | Lt | Le | Gt | Ge | And | Or => named("bool"),
                     Coalesce => {
@@ -331,8 +377,30 @@ impl Codegen<'_> {
         }
     }
 
+    fn is_number(&self, ty: &LoomType) -> bool {
+        matches!(ty.unwrapped(), LoomType::Named(n) if matches!(n.as_str(), "int" | "double" | "number"))
+    }
+
     fn call_type(&self, name: &str, arguments: &[Ast], scope: &Scope, depth: usize) -> LoomType {
         let infer = |x: &Ast| self.type_of(x, scope, depth + 1);
+        if name == crate::syntax::PX_CALL {
+            return px();
+        }
+        if self.pixels {
+            let units: Vec<LoomType> = arguments.iter().map(infer).collect();
+            let lengths = !units.is_empty() && units.iter().all(is_length);
+            match name {
+                "floor" | "round" | "ceil" if units.len() == 1 && lengths => return px(),
+                "min" | "max" | "clamp" | "abs" if lengths => {
+                    return if units.iter().all(is_px) { px() } else { part() };
+                }
+                "range" => return list(named("int")),
+                "min" | "max" | "clamp" | "abs" if !units.is_empty() && units.iter().all(|u| self.is_number(u)) => {
+                    return if units.iter().all(is_whole) { named("int") } else { named("double") };
+                }
+                _ => {}
+            }
+        }
         if let Some((enumeration, member)) = self.enum_constructor(name, scope) {
             if member == "from" {
                 return optional(named(&enumeration));
@@ -356,6 +424,23 @@ impl Codegen<'_> {
             }
         }
         let user = self.pure_declaration(&symbol).is_some();
+        if self.pixels
+            && let Some(function) = self.pure_declaration(&symbol)
+            && function.params.len() == arguments.len()
+        {
+            let origin = Scope::root(self.origin(&symbol));
+            for (parameter, argument) in function.params.iter().zip(arguments) {
+                origin.set_param(parameter, argument.clone(), scope.clone());
+            }
+            if let Some(types) = self.file.function_types.get(&symbol) {
+                origin.set_local_types(types.parameters.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+            }
+            let body = function.body.clone();
+            let ty = self.type_of(&body, &origin, depth + 1);
+            if ty != LoomType::Unknown {
+                return ty;
+            }
+        }
         match name {
             "mergeRecord" => arguments.first().map_or(named("record"), infer),
             "jsonDecode" => {

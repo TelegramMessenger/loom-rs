@@ -37,6 +37,7 @@ Why a feature is left out:
 | Generic functions, enum payloads and `match` | Stage 2 | The prototype refuses them. |
 | Page tests: `*.test.loom` and `*.mock.loom` | Stage 2 |  |
 | Modifiers of the app's own, declared in its library next to its functions | Stage 2 | Not in Swift Loom. The compiler checks them and the item carries their values to the app, as INTERFACE.md says. |
+| Pixel lengths, 12px, behind a compiler switch | Stage 2 | Not in Swift Loom. Off by default; INTERFACE.md says what they are. |
 | Trust levels `user` and `untrusted` | Left out | Pages compile as `app`: both apps run only their own pages. |
 | `shader` | Left out | Metal. |
 | `voxels`, `pixels`, `tilemap`, `spritesheet` | Left out | Game assets. |

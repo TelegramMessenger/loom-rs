@@ -786,7 +786,11 @@ pub struct LoomCompile {
     pub library_count: usize,
     pub context: *mut c_void,
     pub module: Option<unsafe extern "C" fn(*mut c_void, LoomString, LoomString, *mut LoomModule) -> bool>,
+    pub flags: LoomCompileFlags,
 }
+
+pub type LoomCompileFlags = u32;
+pub const LOOM_COMPILE_PIXELS: LoomCompileFlags = 1;
 
 pub type LoomStatus = u32;
 pub const LOOM_OK: LoomStatus = 0;

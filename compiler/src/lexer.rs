@@ -8,6 +8,7 @@ use crate::text::{clusters, is_letter, is_number, is_whitespace};
 pub enum TokenKind {
     Ident(String),
     Number(f64, bool),
+    Pixels(f64),
     String(String),
     Symbol(&'static str),
     Eof,
@@ -248,6 +249,15 @@ impl<'a> Lexer<'a> {
                     self.advance();
                     s.push('%');
                     produced.push(Token::new(TokenKind::String(s), loc, self.u16));
+                    continue;
+                }
+                if self.is(self.i, "p")
+                    && self.is(self.i + 1, "x")
+                    && !(self.i + 2 < self.chars.len() && Self::is_identifier_part(self.at(self.i + 2)))
+                {
+                    self.advance();
+                    self.advance();
+                    produced.push(Token::new(TokenKind::Pixels(v), loc, self.u16));
                     continue;
                 }
                 produced.push(Token::new(TokenKind::Number(v, is_int), loc, self.u16));

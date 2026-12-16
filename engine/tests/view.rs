@@ -169,6 +169,7 @@ unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> 
         library_count: 1,
         context: ptr::null_mut(),
         module: None,
+        flags: 0,
     };
     unsafe { loom_page_compile(&compile, page) }
 }

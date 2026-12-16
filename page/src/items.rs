@@ -529,6 +529,10 @@ impl Items {
         self.eager
     }
 
+    pub fn built(&self) -> bool {
+        self.root != NO_ITEM
+    }
+
     pub fn recycle(&mut self, mut holds: impl FnMut(u32) -> bool) {
         for item in self.parting.drain(..) {
             if holds(item) { self.held.push(item) } else { self.free.push(item) }

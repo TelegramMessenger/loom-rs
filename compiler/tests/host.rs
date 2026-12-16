@@ -72,7 +72,8 @@ fn view(body: &str) -> (View, Rc<RefCell<Asked>>) {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
     libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let source = format!("title \"Host\"\nimport api\n{body}\n");
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
     let asked = Rc::new(RefCell::new(Asked::default()));
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(App(asked.clone())));
@@ -95,7 +96,8 @@ const LOOK: &str =
 fn with_look(source: &str) -> Result<loom_page::Document, String> {
     let mut libraries = Libraries::standard();
     libraries.declare(Library::from_json(LOOK).unwrap());
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     compile(source, &options).map(|c| c.document).map_err(|e| e.to_string())
 }
 
@@ -219,7 +221,8 @@ fn text_reads_digits_in_every_script() {
 #[test]
 fn the_old_formatters_name_their_replacements() {
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let refused = |body: &str| match compile(&format!("title \"Old\"\nimport format\n{body}\n"), &options) {
         Ok(_) => panic!("{body} compiled"),
         Err(e) => e.to_string(),

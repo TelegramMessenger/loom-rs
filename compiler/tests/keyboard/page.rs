@@ -94,7 +94,14 @@ impl Page {
         let mut libraries = Libraries::standard();
         let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();
         libraries.declare(Library::from_json(&ui).unwrap());
-        let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+        let options = Options {
+            prelude: None,
+            libraries: &libraries,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
         let document: Document = compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document;
         let given = Rows::default();
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(given.clone()));

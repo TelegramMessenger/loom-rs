@@ -168,7 +168,8 @@ fn play(random: &mut Random, kind: &str, spacing: f64, checked: bool) {
     source.push_str(&format!("}} }}.frame(width: 300, height: {VIEWPORT})\n"));
     println!("PAGE\n{source}");
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(&source, &options).unwrap().document;
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     view.set_theme(Theme::default());

@@ -79,7 +79,7 @@ mod tests {
     #[test]
     fn every_built_in_is_listed() {
         let aliases = ["len", "string", "tr", "sorted", "reversed", "where", "length", "colour", "hsla", "substr"];
-        let names = Builtin::ALL.iter().map(|b| b.name()).chain(aliases);
+        let names = Builtin::ALL.iter().map(|b| b.name()).filter(|n| !n.starts_with('#')).chain(aliases);
         let missing: Vec<&str> = names.filter(|n| find(Kind::Function, n).is_none()).collect();
         assert!(missing.is_empty(), "{missing:?}");
         let each = ["map", "filter", "sum", "sortBy", "any", "all", "count", "find", "first", "findIndex"];

@@ -167,6 +167,7 @@ fn options<'a>(page: &'a Page, corpus: &'a Libraries, standard: &'a Libraries) -
         resolver: None,
         source_id: None,
         lints: false,
+        pixels: false,
     }
 }
 
@@ -244,7 +245,8 @@ fn mutated_pages_run_the_same_on_both_interpreters() {
 #[test]
 fn integer_arithmetic_stays_integer_on_both_interpreters() {
     let standard = Libraries::standard();
-    let options = Options { prelude: None, libraries: &standard, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &standard, resolver: None, source_id: None, lints: false, pixels: false };
     let source = "title \"Sums\"\nstate n = 3\nfunc gap() = 8 - 15 + 14\nText(\"x\").frame(width: gap(), height: n * 2 - 1 + n)\n";
     let document = compile(source, &options).unwrap().document;
     let program = Program::prepare(&document.exprs);

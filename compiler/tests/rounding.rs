@@ -61,6 +61,7 @@ fn documents() -> Vec<(PathBuf, Document)> {
                 resolver: None,
                 source_id: None,
                 lints: false,
+                pixels: false,
             };
             if let Ok(result) = compile(&fs::read_to_string(&path).unwrap(), &options) {
                 documents.push((path, result.document));
@@ -255,7 +256,8 @@ fn every_page_is_on_whole_pixels_at_every_scale() {
 
 fn page(source: &str) -> Document {
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     compile(source, &options).unwrap().document
 }
 

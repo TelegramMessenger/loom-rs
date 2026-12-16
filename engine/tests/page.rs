@@ -32,6 +32,7 @@ unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> 
         library_count: 1,
         context: ptr::null_mut(),
         module: None,
+        flags: 0,
     };
     unsafe { loom_page_compile(&compile, page) }
 }
@@ -153,6 +154,7 @@ fn compile_all(source: &str, prelude: &str, libraries: &[String], modules: Optio
         library_count: libraries.len(),
         context: modules.map_or(ptr::null_mut(), |m| ptr::from_ref(m).cast_mut().cast()),
         module: modules.map(|_| module as _),
+        flags: 0,
     };
     let mut page = ptr::null_mut();
     let status = unsafe { loom_page_compile(&compile, &mut page) };

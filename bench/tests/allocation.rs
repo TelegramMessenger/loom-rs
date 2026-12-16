@@ -55,7 +55,8 @@ VStack(spacing: n * 2) {
 #[test]
 fn numbers_bools_and_null_allocate_nothing() {
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(PAGE, &options).unwrap().document;
     let program = Program::prepare(&document.exprs);
     let mut machine = Machine::new(&program);
@@ -103,7 +104,8 @@ ScrollView {
 
 fn idle_allocations(screen_reader: bool) -> usize {
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(LAID_OUT, &options).unwrap().document;
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     let mut theme = Theme { screen_reader, ..Theme::default() };

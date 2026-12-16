@@ -123,7 +123,14 @@ pub fn load(folder: &Path) -> Result<Vec<Benchmark>, String> {
         let name = text(entry, "name").ok_or("a benchmark has no name")?;
         let page = text(entry, "page").ok_or(format!("{name}: no page"))?;
         let source = fs::read_to_string(folder.join(&page)).map_err(|e| format!("{page}: {e}"))?;
-        let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+        let options = Options {
+            prelude: None,
+            libraries: &libraries,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
         let document = compile(&source, &options).map_err(|e| format!("{page}: {e}"))?.document;
         let parts = field(entry, "parts").and_then(Value::as_int).unwrap_or(1);
         let setup = text(entry, "setup").map(|h| handler(&document, &h).map(|a| (a, parts))).transpose()?;

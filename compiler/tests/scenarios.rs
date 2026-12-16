@@ -131,6 +131,7 @@ fn every_scenario_page_compiles() {
                 resolver: None,
                 source_id: None,
                 lints: false,
+                pixels: false,
             };
             if let Err(error) = compile(&source, &options) {
                 failures.push(format!("{}: {error}", path.display()));
@@ -462,7 +463,14 @@ impl Run {
     fn load_source(script: &Script, source: &str, libraries: &Libraries) -> Run {
         let prelude =
             script.prelude.as_ref().map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
-        let options = Options { prelude: prelude.as_ref(), libraries, resolver: None, source_id: None, lints: false };
+        let options = Options {
+            prelude: prelude.as_ref(),
+            libraries,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
         let document: Document = compile(source, &options).unwrap().document;
         let names = document.functions.iter().map(|f| f.to_string()).collect();
         let calls = Rc::new(RefCell::new(Calls::default()));
@@ -714,7 +722,8 @@ fn handlers_run_in_a_small_stack() {
          on spin() {{ for i in range(200000) {{ emit(\"deep\", 0) }} }}\n{tree}\n"
     );
     let libraries = libraries();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(&source, &options).unwrap().document;
     let logic = Arc::new(Logic::prepare(&document));
     let bytes = loom_page::file::write(&document);
@@ -1367,7 +1376,8 @@ impl Following {
 #[test]
 fn scrolls_follow_the_page_and_the_app() {
     let libraries = libraries();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(FOLLOWING, &options).unwrap().document;
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.resize(400.0, 800.0, 1.0);
@@ -1445,7 +1455,8 @@ VStack {
 }
 "#;
     let libraries = libraries();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(source, &options).unwrap().document;
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.resize(400.0, 800.0, 1.0);
@@ -1470,7 +1481,8 @@ fn long_view(source: &str) -> (View, Reads) {
 
 fn long_view_with(source: &str) -> (View, Reads, Data) {
     let libraries = libraries();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(source, &options).unwrap().document;
     let rows = Rc::default();
     let data = Data::default();

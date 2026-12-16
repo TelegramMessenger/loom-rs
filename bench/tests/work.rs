@@ -72,7 +72,8 @@ fn page(rows: usize) -> String {
 
 fn settled(rows: usize) -> View {
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(&page(rows), &options).unwrap().document;
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     view.set_theme(Theme::default());

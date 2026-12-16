@@ -83,8 +83,14 @@ fn play_deep(source: String, least: usize, least_said: usize) {
         .stack_size(1 << 28)
         .spawn(move || {
             let libraries = Libraries::standard();
-            let options =
-                Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+            let options = Options {
+                prelude: None,
+                libraries: &libraries,
+                resolver: None,
+                source_id: None,
+                lints: false,
+                pixels: false,
+            };
             Alone(compile(&source, &options).unwrap().document)
         })
         .unwrap()

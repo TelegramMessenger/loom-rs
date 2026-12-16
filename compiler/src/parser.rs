@@ -1299,6 +1299,11 @@ impl Parser {
                 self.next();
                 Ok(Expr::Literal(if is_int && v < 9e15 { Value::Int(v as i64) } else { Value::Double(v) }))
             }
+            TokenKind::Pixels(v) => {
+                let v = *v;
+                self.next();
+                Ok(Expr::Call(crate::syntax::PX_CALL.into(), vec![Expr::Literal(Value::Double(v))], l))
+            }
             TokenKind::String(_) => self.string_literal(l),
             TokenKind::Ident(_) if self.is_qualified_call(0, false) && !self.is_method_call() => {
                 let (name, args) = self.qualified_call()?;

@@ -70,6 +70,7 @@ fn compiled(source: &str) -> *mut LoomPage {
         library_count: 0,
         context: ptr::null_mut(),
         module: None,
+        flags: 0,
     };
     let mut page = ptr::null_mut();
     assert_eq!(unsafe { loom_page_compile(&compile, &mut page) }, LOOM_OK, "{}", error());

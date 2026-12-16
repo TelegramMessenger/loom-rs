@@ -112,6 +112,7 @@ enum Op {
     JumpIfFalse { cond: Src, to: u32 },
     ReturnIfFalse { cond: Src, src: Src },
     Call1 { f: Builtin, dst: u16, src: Src },
+    Pixel { f: Builtin, dst: u16, a: Src, scale: Src },
     Call { f: Builtin, first: u16, count: u8 },
     Ask { f: Builtin, first: u16, count: u8 },
     Host { function: u32, first: u16, count: u8 },
@@ -808,6 +809,17 @@ impl Lowering<'_, '_> {
                 self.push(Op::Ask { f: *f, first, count: n as u8 });
                 self.push_reg(first);
             }
+            Instr::Call(f, argc)
+                if matches!(f, Builtin::PxFloor | Builtin::PxRound | Builtin::PxCeil | Builtin::PxCount)
+                    && *argc == 2
+                    && self.sym.len() >= 2 =>
+            {
+                let scale = self.pop();
+                let a = self.pop();
+                let dst = self.top();
+                self.push(Op::Pixel { f: *f, dst, a, scale });
+                self.push_reg(dst);
+            }
             Instr::Call(f, argc) => {
                 let n = (*argc as usize).min(self.sym.len());
                 if n == 1 {
@@ -990,6 +1002,7 @@ fn highest(op: &Op, program: &Program) -> usize {
         | Op::Ge { dst, a, b }
         | Op::Eq { dst, a, b }
         | Op::Ne { dst, a, b } => (*dst as usize).max(reg(a)).max(reg(b)),
+        Op::Pixel { dst, a, scale, .. } => (*dst as usize).max(reg(a)).max(reg(scale)),
         Op::JumpIfFalse { cond, .. } => reg(cond),
         Op::ReturnIfFalse { cond, src } => reg(cond).max(reg(src)),
         Op::Call { first, count, .. } | Op::Ask { first, count, .. } | Op::Host { first, count, .. } => {
@@ -1688,6 +1701,10 @@ fn exec(
                     call(f, std::slice::from_ref(cx.get(src, regs)), &mut steps, code.after[code.origin[pc] as usize]);
                 put(&mut regs[dst as usize], v);
                 check!();
+            }
+            Op::Pixel { f, dst, a, scale } => {
+                let v = builtins::pixel_number(f, cx.get(a, regs), cx.get(scale, regs));
+                put(&mut regs[dst as usize], v);
             }
             Op::Call { f, first, count } => {
                 let first = first as usize;

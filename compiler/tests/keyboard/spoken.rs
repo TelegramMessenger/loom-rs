@@ -600,7 +600,14 @@ fn a_role_that_does_not_exist_is_refused() {
     let compiled = |role: &str| {
         let source = format!("Text(\"a\").accessibility(\"b\", role: \"{role}\")");
         let libraries = Libraries::standard();
-        let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+        let options = Options {
+            prelude: None,
+            libraries: &libraries,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
         compile(&source, &options).map(|_| ()).map_err(|e| e.message)
     };
     for role in ["button", "switch", "heading", "none", "tabGroup", "staticTextValue", "sensitive"] {

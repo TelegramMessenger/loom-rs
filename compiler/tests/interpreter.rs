@@ -79,7 +79,7 @@ struct Answers {
 }
 
 fn answers(source: &str, prelude: Option<&Prelude>, libraries: &Libraries) -> Option<Answers> {
-    let options = Options { prelude, libraries, resolver: None, source_id: None, lints: false };
+    let options = Options { prelude, libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(source, &options).ok()?.document;
     let initial: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
     let mut out = Vec::new();

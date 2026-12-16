@@ -154,6 +154,7 @@ fn documents() -> Vec<(PathBuf, Document)> {
                 resolver: None,
                 source_id: None,
                 lints: false,
+                pixels: false,
             };
             if let Ok(result) = compile(&fs::read_to_string(&path).unwrap(), &options) {
                 documents.push((path, result.document));
@@ -981,8 +982,14 @@ fn long_lists_follow_the_app() {
     let mut held = 0;
     for round in 0..rounds {
         for (p, source) in LONG_PAGES.iter().enumerate() {
-            let options =
-                Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+            let options = Options {
+                prelude: None,
+                libraries: &libraries,
+                resolver: None,
+                source_id: None,
+                lints: false,
+                pixels: false,
+            };
             let document = compile(source, &options).unwrap().document;
             let data: Shared = Rc::default();
             let host = LongHost { data: Rc::clone(&data) };
@@ -1205,7 +1212,8 @@ fn rows_that_read_their_number_follow_it_and_the_others_are_left() {
                   List { for m, i in rows key m { VStack { let n = i * 10\n Text(\"\\(n):\\(m)\") } } }\n    \
                   List { for m in rows key m { Text(\"\\(m)\") } }\n}\n";
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(source, &options).unwrap_or_else(|e| panic!("{e}")).document;
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.set_theme(theme(false));

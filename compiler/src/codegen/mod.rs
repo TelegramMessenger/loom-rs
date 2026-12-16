@@ -4,6 +4,7 @@ mod exprs;
 mod lint;
 mod modifiers;
 mod modules;
+mod pixels;
 mod scene3d;
 mod types;
 mod views;
@@ -307,6 +308,11 @@ pub(crate) struct Codegen<'a> {
     panel_3d: bool,
     fold_exceeded: bool,
     constant_scope: Scope,
+    pixels: bool,
+    scale_slot: i32,
+    uses_pixels: bool,
+    lengths: Vec<f64>,
+    pixel_lets: HashMap<String, Ast>,
 }
 
 pub struct Compiled {
@@ -349,9 +355,27 @@ pub(crate) fn compile(
     resolver: Option<Resolver>,
     source_id: Option<&str>,
     lints: bool,
+    pixels: bool,
 ) -> Result<Compiled> {
     let tokens = Lexer::new(source, 0, 1).tokens()?;
     let mut file = Parser::new(tokens, false).file(false)?;
+    let mut pixel_lets = HashMap::new();
+    if pixels {
+        let mut names = HashSet::new();
+        loop {
+            let found = file.state.iter().find(|(name, e, _)| {
+                !names.contains(name)
+                    && file.constant_names.contains(name)
+                    && (pixels::mentions_pixels(e) || pixels::names_any(e, &names))
+            });
+            let Some((name, _, _)) = found else { break };
+            names.insert(name.clone());
+        }
+        let (lets, state): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut file.state).into_iter().partition(|(name, _, _)| names.contains(name));
+        file.state = state;
+        pixel_lets = lets.into_iter().map(|(name, e, _)| (name, e)).collect();
+    }
     let mut graph: Option<ModuleGraph> = None;
     if let Some(first) = file.module_imports.first() {
         let builtin_only = file.module_imports.iter().all(|m| m.path.starts_with("loom:"));
@@ -382,6 +406,9 @@ pub(crate) fn compile(
     }
     let mut codegen = Codegen::new(file, libraries, graph, lints);
     codegen.prelude_components = prelude_components;
+    codegen.pixels = pixels;
+    codegen.scale_slot = codegen.file.state.len() as i32;
+    codegen.pixel_lets = pixel_lets;
     let document = codegen.run()?;
     Ok(Compiled { document, warnings: codegen.warnings })
 }
@@ -431,6 +458,11 @@ impl<'a> Codegen<'a> {
             panel_3d: false,
             fold_exceeded: false,
             constant_scope: Scope::root(0),
+            pixels: false,
+            scale_slot: 0,
+            uses_pixels: false,
+            lengths: Vec::new(),
+            pixel_lets: HashMap::new(),
         }
     }
 
@@ -534,6 +566,9 @@ impl<'a> Codegen<'a> {
         if let Some(modules) = self.modules.clone() {
             for name in &modules.ordered_constants {
                 let Some((expression, loc)) = modules.constants.get(name) else { continue };
+                if self.pixels && pixels::mentions_pixels(expression) {
+                    continue;
+                }
                 let scope = Scope::root(modules.origins.get(name).copied().unwrap_or(0));
                 let Some(value) = self.constant(expression, &scope)? else {
                     let message = if self.fold_exceeded {
@@ -555,7 +590,10 @@ impl<'a> Codegen<'a> {
         }
         let mut state = Vec::new();
         for (name, e, l) in &file.state {
-            if let Some(ty) = file.state_types.get(name) {
+            self.check_pixel_state(name, e, *l)?;
+            if let Some(ty) = file.state_types.get(name)
+                && !(self.is_pixel_state(name) && matches!(e, Ast::Literal(Value::Int(_) | Value::Double(_))))
+            {
                 self.require_type(e, ty, &global, Some(*l), 0)?;
             }
             let Some(v) = self.constant(e, &global)? else {
@@ -626,6 +664,7 @@ impl<'a> Codegen<'a> {
         }
         let mut exprs = std::mem::take(&mut self.exprs);
         Expr::link(&mut exprs);
+        state.extend(self.scale_state());
         Ok(Document {
             title: file.title.as_str().into(),
             state,

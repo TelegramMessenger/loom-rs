@@ -93,6 +93,7 @@ pub struct Sources {
     pub prelude: String,
     pub libraries: Vec<String>,
     pub modules: bool,
+    pub pixels: bool,
 }
 
 #[cfg(feature = "compiler")]
@@ -173,6 +174,7 @@ fn work(
         resolver: if sources.modules { Some(&resolve) } else { None },
         source_id: name,
         lints: false,
+        pixels: sources.pixels,
     };
     let compiled = compile(&sources.source, &options);
     compiled.map(|c| file::write(&c.document)).map_err(|e| match e.file.as_deref().or(name) {

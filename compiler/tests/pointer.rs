@@ -79,7 +79,14 @@ struct Page {
 impl Page {
     fn open(source: &str) -> Page {
         let libraries = Libraries::standard();
-        let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+        let options = Options {
+            prelude: None,
+            libraries: &libraries,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
         let document: Document = compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document;
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
         view.set_theme(test_theme());

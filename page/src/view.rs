@@ -58,6 +58,13 @@ impl Logic {
 }
 
 const OSCILLATION: f64 = 0.25;
+
+/// The hidden state a page compiled with pixel lengths reads its scale from.
+pub const SCALE_SLOT: &str = "#scale";
+
+/// The start of the name of a hidden state that holds one length a page writes, `#px:12` for `12px`,
+/// set to its whole pixels in points when the scale changes.
+pub const LENGTH_SLOT: &str = "#px:";
 const ROW_PASSES: usize = 4;
 
 struct Published {
@@ -138,6 +145,8 @@ pub struct View {
     animations: Animations,
     still: bool,
     restated: bool,
+    scale_slot: Option<usize>,
+    length_slots: Vec<(usize, f64)>,
     animated: f64,
     pressing: bool,
     structural: f64,
@@ -448,6 +457,13 @@ impl View {
             animations: Animations::default(),
             still: false,
             restated: false,
+            scale_slot: document.state.iter().position(|s| &*s.name == SCALE_SLOT),
+            length_slots: document
+                .state
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| Some((i, s.name.strip_prefix(LENGTH_SLOT)?.parse().ok()?)))
+                .collect(),
             animated: 0.0,
             pressing: false,
             structural: document.meta.get("structuralAnimation").and_then(Value::as_finite_double).unwrap_or(0.0),
@@ -461,10 +477,23 @@ impl View {
             logic,
             document,
         };
-        let View { logic, document, slots, machine, work, items, .. } = &mut view;
+        if view.scale_slot.is_none() {
+            view.build_items_now();
+        }
+        view
+    }
+
+    /// A page with pixel lengths is built once its scale is known, so its sizes aren't worked out twice.
+    fn build_items_now(&mut self) {
+        let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.build(&mut cx);
-        view
+    }
+
+    fn build_waiting_items(&mut self) {
+        if self.scale_slot.is_some() && !self.items.built() {
+            self.build_items_now();
+        }
     }
 
     pub fn document(&self) -> &Document {
@@ -1026,6 +1055,7 @@ impl View {
     }
 
     fn run_update(&mut self, now: f64) {
+        self.build_waiting_items();
         self.run_to(now);
         if let Some(drawing) = &self.drawing {
             let (drawing, _, layout) = &**drawing;
@@ -1413,6 +1443,22 @@ impl View {
 
     pub fn resize(&mut self, width: f64, height: f64, scale: f64) {
         self.size = Some((width, height, scale));
+        if let Some(slot) = self.scale_slot {
+            let scale = if scale > 0.0 && scale.is_finite() { scale } else { 1.0 };
+            let built = self.items.built();
+            let values = std::iter::once((slot, scale))
+                .chain(self.length_slots.iter().map(|&(slot, points)| (slot, crate::layout::whole(points, scale))));
+            for (slot, value) in values.collect::<Vec<_>>() {
+                if built {
+                    self.set(slot, Value::Double(value));
+                } else {
+                    self.slots[slot] = Value::Double(value);
+                }
+            }
+            if !built {
+                self.build_items_now();
+            }
+        }
         if let Some(drawing) = &mut self.drawing {
             self.retheme |= drawing.0.rescale(scale);
         }

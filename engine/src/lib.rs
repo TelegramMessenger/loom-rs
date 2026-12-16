@@ -859,7 +859,14 @@ fn compile_page(what: &LoomCompile, page: *mut *mut LoomPage) -> LoomStatus {
         let Some(library) = text(library) else { return fail("a library must be UTF-8") };
         libraries.push(library);
     }
-    let sources = page::Sources { source, name, prelude, libraries, modules: what.module.is_some() };
+    let sources = page::Sources {
+        source,
+        name,
+        prelude,
+        libraries,
+        modules: what.module.is_some(),
+        pixels: what.flags & LOOM_COMPILE_PIXELS != 0,
+    };
     let string = |s: &str| LoomString { data: s.as_ptr().cast(), size: s.len() };
     let mut module = |path: &str, from: &str| -> page::Found {
         let missing = || format!("no module {path}");
@@ -974,6 +981,7 @@ mod tests {
                 library_count: 0,
                 context: ptr::null_mut(),
                 module: None,
+                flags: 0,
             };
             assert_eq!(loom_page_compile(&compile, &mut page), LOOM_OK);
             assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());

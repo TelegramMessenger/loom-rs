@@ -10,7 +10,8 @@ const START: f64 = 1_750_000_000.0;
 fn view(body: &str) -> View {
     let source = format!("title \"Time\"\nimport time\n{body}\nText(\"x\")\n");
     let libraries = Libraries::standard();
-    let options = Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false };
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.update(START);

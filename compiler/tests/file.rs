@@ -35,6 +35,7 @@ fn compiled_pages() -> Vec<(String, Vec<u8>, String)> {
                 resolver: None,
                 source_id: None,
                 lints: false,
+                pixels: false,
             };
             let source = fs::read_to_string(&path).unwrap();
             let lines: Vec<&str> = source.split('\n').collect();

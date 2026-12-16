@@ -10,6 +10,9 @@ pub struct Location {
     pub offset: u64,
 }
 
+/// The call a pixel length `12px` is parsed into; no page can write the name.
+pub const PX_CALL: &str = "#px";
+
 #[derive(Clone, Debug)]
 pub enum Expr {
     Literal(Value),
@@ -195,7 +198,7 @@ pub enum LoomType {
 
 impl LoomType {
     pub const BUILTINS: &[&str] =
-        &["string", "int", "double", "number", "bool", "value", "any", "record", "date", "fn"];
+        &["string", "int", "double", "number", "bool", "value", "any", "record", "date", "fn", "px"];
 
     pub fn is_builtin(name: &str) -> bool {
         LoomType::BUILTINS.contains(&name)

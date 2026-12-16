@@ -365,7 +365,7 @@ pub fn time(
     texts: Texts,
 ) -> Result<Outcome, String> {
     let source = fs::read_to_string(root.join(&script.page)).map_err(|e| format!("{}: {e}", script.page))?;
-    let options = Options { prelude: None, libraries, resolver: None, source_id: None, lints: false };
+    let options = Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let mut document = compile(&source, &options).map_err(|e| format!("{}: {e}", script.page))?.document;
     if still {
         let kept =

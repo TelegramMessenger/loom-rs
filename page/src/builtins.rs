@@ -14,6 +14,7 @@ pub fn cost(f: Builtin, args: &[Value]) -> i64 {
     match f {
         DateParse | DateFormat | DateDayRange => 256,
         First | Last | IsEmpty | Abs | Round | Floor | Ceil | Fixed | Hex | Compact => 0,
+        PxFloor | PxRound | PxCeil | PxCount => 0,
         RegexMatches | RegexExtract | RegexFindAll => {
             let (Some(text), Some(pattern)) =
                 (args.first().and_then(Value::as_str), args.get(1).and_then(Value::as_str))
@@ -200,12 +201,43 @@ pub(crate) fn ask(host: &mut dyn Host, f: Builtin, args: &[Value]) -> Value {
     }
 }
 
+/// The view's scale as the pixel functions take it, the last argument the compiler gives them.
+fn scale_of(v: &Value) -> f64 {
+    v.as_finite_double().filter(|s| *s > 0.0).unwrap_or(1.0)
+}
+
+/// Whole pixels of a length that already is whole pixels in points, or that is part of a pixel.
+fn pixels(v: f64, scale: f64) -> f64 {
+    (v * scale).round()
+}
+
+/// A pixel function of the compiler's, of `v` at the view's scale.
+pub fn pixel_number(f: Builtin, v: &Value, scale: &Value) -> Value {
+    use Builtin::*;
+    const EPSILON: f64 = 0.000_001;
+    let scale = scale_of(scale);
+    let Some(v) = v.as_finite_double() else { return Value::Null };
+    Value::Double(match f {
+        PxFloor => (v * scale + EPSILON).floor() / scale,
+        PxRound => (v * scale).round() / scale,
+        PxCeil => (v * scale - EPSILON).ceil() / scale,
+        PxCount => pixels(v, scale),
+        _ => return Value::Null,
+    })
+}
+
+fn pixel(f: Builtin, args: &[Value]) -> Value {
+    let null = Value::Null;
+    pixel_number(f, args.first().unwrap_or(&null), args.last().unwrap_or(&null))
+}
+
 pub fn call(f: Builtin, args: &[Value]) -> Value {
     use Builtin::*;
     let null = Value::Null;
     let a0 = args.first().unwrap_or(&null);
     let a1 = args.get(1).unwrap_or(&null);
     match f {
+        PxFloor | PxRound | PxCeil | PxCount => pixel(f, args),
         Count => Value::Int(match a0 {
             Value::List(l) => l.len() as i64,
             Value::String(s) => text::count(s) as i64,

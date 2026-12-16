@@ -21,8 +21,18 @@ pub struct Options<'a> {
     pub resolver: Option<Resolver<'a>>,
     pub source_id: Option<&'a str>,
     pub lints: bool,
+    /// Pixel lengths, `12px`, for apps whose pages calculate in whole pixels as their widgets do.
+    pub pixels: bool,
 }
 
 pub fn compile(source: &str, options: &Options) -> Result<Compiled, CompileError> {
-    codegen::compile(source, options.prelude, options.libraries, options.resolver, options.source_id, options.lints)
+    codegen::compile(
+        source,
+        options.prelude,
+        options.libraries,
+        options.resolver,
+        options.source_id,
+        options.lints,
+        options.pixels,
+    )
 }

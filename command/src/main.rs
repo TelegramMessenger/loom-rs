@@ -7,7 +7,7 @@ use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{CompileError, ModuleSource, Options, Prelude, compile};
 use loom_page::file;
 
-const USAGE: &str = "usage: loom-compile [--library manifest.json]... [--prelude prelude.loom] [--root folder] [--dump] [-o page.loomp] page.loom...";
+const USAGE: &str = "usage: loom-compile [--library manifest.json]... [--prelude prelude.loom] [--root folder] [--pixels] [--dump] [-o page.loomp] page.loom...";
 const MODULE_BYTES: u64 = 1 << 20;
 
 struct Arguments {
@@ -16,12 +16,20 @@ struct Arguments {
     root: Option<PathBuf>,
     output: Option<PathBuf>,
     dump: bool,
+    pixels: bool,
     pages: Vec<PathBuf>,
 }
 
 fn arguments() -> Result<Arguments, String> {
-    let mut parsed =
-        Arguments { libraries: Vec::new(), prelude: None, root: None, output: None, dump: false, pages: Vec::new() };
+    let mut parsed = Arguments {
+        libraries: Vec::new(),
+        prelude: None,
+        root: None,
+        output: None,
+        dump: false,
+        pixels: false,
+        pages: Vec::new(),
+    };
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().map(PathBuf::from).ok_or(format!("{name} needs a path"));
@@ -31,6 +39,7 @@ fn arguments() -> Result<Arguments, String> {
             Some("--root") => parsed.root = Some(value("--root")?),
             Some("-o") => parsed.output = Some(value("-o")?),
             Some("--dump") => parsed.dump = true,
+            Some("--pixels") => parsed.pixels = true,
             Some("-h" | "--help") => return Err(String::new()),
             Some(flag) if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
             _ => parsed.pages.push(PathBuf::from(arg)),
@@ -92,7 +101,14 @@ fn compile_page(
     };
     let id = page.to_string_lossy().into_owned();
     let resolver = |p: &str, importer: Option<&str>| resolve(&root, p, importer);
-    let options = Options { prelude, libraries, resolver: Some(&resolver), source_id: Some(&id), lints: true };
+    let options = Options {
+        prelude,
+        libraries,
+        resolver: Some(&resolver),
+        source_id: Some(&id),
+        lints: true,
+        pixels: arguments.pixels,
+    };
     let compiled = match compile(&source, &options) {
         Ok(compiled) => compiled,
         Err(error) => {
