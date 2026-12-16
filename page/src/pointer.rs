@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::document::{Document, PropKey, PropValue};
+use crate::document::{Document, NodeKind, PropKey, PropValue};
 use crate::drawing::{
     Content, Drawing, IS_DISABLED, Kind, RUN_LINK, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES, Style,
 };
@@ -346,8 +346,16 @@ fn live(scene: &Scene, t: Target) -> bool {
     scene.items.has(t.item) && scene.items.id(t.item) == t.id && scene.drawing.look_of(t.item).is_some()
 }
 
+fn only_shows(scene: &Scene, item: u32) -> bool {
+    let node = &scene.document.nodes[scene.items.node(item) as usize];
+    let acts = [PropKey::OnTap, PropKey::OnLongPress, PropKey::OnChange].iter();
+    matches!(node.kind, NodeKind::Toggle | NodeKind::Progress | NodeKind::Spinner)
+        && !matches!(node.prop(PropKey::Binding), Some(PropValue::Binding(_)))
+        && !acts.copied().any(|key| action(scene, item, key).is_some())
+}
+
 fn interactive(scene: &Scene, item: u32) -> bool {
-    matches!(kind(scene, item), Some(Kind::Control | Kind::Field))
+    (matches!(kind(scene, item), Some(Kind::Control | Kind::Field)) && !only_shows(scene, item))
         || (!disabled(scene, item)
             && (action(scene, item, PropKey::OnTap).is_some() || action(scene, item, PropKey::OnLongPress).is_some()))
 }
@@ -742,6 +750,9 @@ impl Pointing {
     fn down(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
         if self.press.is_some() {
             self.cancel(scene, runs);
+        }
+        if self.hits.first().is_some_and(|h| only_shows(scene, h.item)) {
+            result.item = self.first(|h| !only_shows(scene, h.item)).map_or(0, |h| h.id);
         }
         let link = self.link_at(scene);
         let tap = if link.is_some() { None } else { self.first(|h| interactive(scene, h.item)) };

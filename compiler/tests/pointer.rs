@@ -904,3 +904,33 @@ ScrollView {
         assert_eq!(page.get("tapped").as_str(), Some(over), "{y} down, scrolled to {to}");
     }
 }
+
+#[test]
+fn a_control_that_only_shows_leaves_the_press_to_its_row() {
+    let mut page = Page::open(
+        r#"state on = false
+state own = true
+state heard = 0
+VStack {
+    HStack { Toggle(value: on).id("shown") }.id("row").onTap { on = !on }
+    HStack { Toggle(isOn: $own).id("bound") }.onTap { heard = heard + 1 }
+    HStack { Toggle(value: own).onChange { heard = heard + 10 }.id("listens") }.onTap { heard = heard + 1 }
+}"#,
+    );
+    let at = page.center("shown");
+    page.send(MOVE, 0, at);
+    assert_ne!(page.look("row").flags & IS_HOVERED, 0);
+    assert_eq!(page.look("shown").flags & IS_HOVERED, 0);
+    let row = page.entry("row").1;
+    assert_eq!(page.send(DOWN, LEFT, at).item, row);
+    page.send(UP, LEFT, at);
+    assert!(matches!(page.get("on"), Value::Bool(true)));
+
+    for name in ["bound", "listens"] {
+        let at = page.center(name);
+        let id = page.entry(name).1;
+        assert_eq!(page.send(DOWN, LEFT, at).item, id);
+        page.send(UP, LEFT, at);
+    }
+    assert_eq!(page.int("heard"), 0);
+}

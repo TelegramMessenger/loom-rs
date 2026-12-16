@@ -880,7 +880,9 @@ enum {
 
 typedef struct LoomPointerResult {
     LoomPointerFlags flags;
-    LoomId item; // a control or field the app draws, when it takes the pointer, else the topmost item under it
+    // A control or field the app draws, when it takes the pointer, else the topmost item under it. A press goes past a
+    // control that only shows a value.
+    LoomId item;
     LoomId scroll; // what the wheel, or a finger, should scroll
 } LoomPointerResult;
 
