@@ -171,3 +171,42 @@ fn every_page_has_a_contract() {
     }
     assert!(pages > 50, "only {pages} pages");
 }
+
+#[test]
+fn a_component_changes_the_state_it_was_given() {
+    let parts = "component Inner(on) { Text(\"\").onTap { on = !on } }
+component Row(isOn) { Inner(on: isOn) }
+component Count(level, names) { Text(\"\").onTap { level += 1; names.append(\"a\"); emit(\"went\", level) } }
+";
+    let page = format!(
+        "{parts}state isOn = \"\"\nstate a = true\nstate n = 1\nstate l = [\"\"]\nVStack {{ Row(isOn: $a); Count(level: $n, names: $l) }}"
+    );
+    let found = contract_of(&page);
+    let changed: Vec<_> = found.states.iter().filter(|s| s.changed_by_page).map(|s| s.name.as_str()).collect();
+    assert_eq!(changed, ["a", "n", "l"]);
+
+    let wrong = |page: &str| {
+        compile(
+            page,
+            &Options {
+                prelude: None,
+                libraries: &Libraries::standard(),
+                resolver: None,
+                source_id: None,
+                lints: false,
+                pixels: false,
+            },
+        )
+        .err()
+        .unwrap()
+        .message
+    };
+    assert_eq!(
+        wrong("component Row(isOn) { Text(\"\").onTap { isOn = !isOn } }\nstate a = true\nRow(isOn: a)"),
+        "isOn was given a value, and only a $state can be changed"
+    );
+    assert_eq!(
+        wrong("component Row(isOn) { Text(\"\").onTap { isOn = \"\" } }\nstate a: bool = true\nRow(isOn: $a)"),
+        "expected bool, got string"
+    );
+}

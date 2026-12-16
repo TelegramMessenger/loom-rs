@@ -36,8 +36,14 @@ impl Codegen<'_> {
     }
 
     pub(super) fn slot(&self, name: &str, l: Location, scope: &Scope) -> Result<i32> {
+        if let Some(bound) = bound_state(name, scope) {
+            return self.slots.get(&bound).copied().ok_or_else(|| error(format!("unknown state {bound}"), Some(l)));
+        }
         match self.slots.get(name) {
             Some(&s) if scope.module() == 0 => Ok(s),
+            _ if scope.lookup_param(name).is_some() => {
+                Err(error(format!("{name} was given a value, and only a $state can be changed"), Some(l)))
+            }
             _ => Err(error(format!("unknown state {name}"), Some(l))),
         }
     }
@@ -80,7 +86,7 @@ impl Codegen<'_> {
                 }
                 Stmt::Assign(name, e, l) => {
                     if scope.lookup_local(name).is_none()
-                        && let Some(ty) = file.state_types.get(name)
+                        && let Some(ty) = file.state_types.get(&target(name, &scope))
                     {
                         self.require_type(e, ty, &scope, Some(*l), 0)?;
                     }
@@ -95,7 +101,7 @@ impl Codegen<'_> {
                 }
                 Stmt::Compound(name, op, e, l) => {
                     let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *l)), Box::new(e.clone()));
-                    if let (Some(ty), None) = (file.state_types.get(name), scope.lookup_local(name)) {
+                    if let (Some(ty), None) = (file.state_types.get(&target(name, &scope)), scope.lookup_local(name)) {
                         self.require_type(&combined, ty, &scope, Some(*l), 0)?;
                     }
                     if let Some(local) = scope.lookup_mutable(name) {
@@ -106,13 +112,13 @@ impl Codegen<'_> {
                     }
                 }
                 Stmt::Toggle(name, l) => {
-                    if let Some(ty) = file.state_types.get(name) {
+                    if let Some(ty) = file.state_types.get(&target(name, &scope)) {
                         self.require_type(&Ast::Literal(Value::Bool(false)), ty, &scope, Some(*l), 0)?;
                     }
                     ops.push(ActionOp::Toggle { slot: self.slot(name, *l, &scope)? });
                 }
                 Stmt::Append(name, e, l) => {
-                    if let Some(element) = file.state_types.get(name).and_then(|t| t.element()) {
+                    if let Some(element) = file.state_types.get(&target(name, &scope)).and_then(|t| t.element()) {
                         self.require_type(e, element, &scope, Some(*l), 0)?;
                     }
                     let slot = self.slot(name, *l, &scope)?;
@@ -123,7 +129,7 @@ impl Codegen<'_> {
                     ops.push(ActionOp::Remove { slot, index: self.expr_ref(e, &scope)? });
                 }
                 Stmt::SetIndex(name, i, e, l) => {
-                    if let Some(ty) = file.state_types.get(name) {
+                    if let Some(ty) = file.state_types.get(&target(name, &scope)) {
                         if let Some(element) = ty.element() {
                             self.require_type(e, element, &scope, Some(*l), 0)?;
                         } else if let Some(TypeShape::Record(fields)) = self.declaration(ty) {
@@ -142,7 +148,7 @@ impl Codegen<'_> {
                     ops.push(ActionOp::SetIndex { slot, index, expr: self.expr_ref(e, &scope)? });
                 }
                 Stmt::SetField(name, i, f, e, l) => {
-                    if let Some(ty) = file.state_types.get(name) {
+                    if let Some(ty) = file.state_types.get(&target(name, &scope)) {
                         let target = ty.element().unwrap_or(ty);
                         if let Some(TypeShape::Record(fields)) = self.declaration(target) {
                             let Some(expected) = fields.get(f) else {
@@ -236,4 +242,17 @@ impl Codegen<'_> {
         let ops = self.action_ops(body, &scope)?;
         Ok((ActionOp::Timer { kind, key, delay, target, ops }, scope))
     }
+}
+
+fn bound_state(name: &str, scope: &Scope) -> Option<String> {
+    let (value, scope) = scope.lookup_param(name)?;
+    match value {
+        Ast::Binding(state, _) => Some(state),
+        Ast::Ident(next, _) => bound_state(&next, &scope),
+        _ => None,
+    }
+}
+
+fn target(name: &str, scope: &Scope) -> String {
+    bound_state(name, scope).unwrap_or_else(|| name.to_string())
 }
