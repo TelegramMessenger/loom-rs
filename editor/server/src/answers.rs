@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -16,7 +17,8 @@ pub struct Around {
     prelude: Option<(PathBuf, Rc<Names>)>,
     modules: Vec<(String, PathBuf, Rc<Names>)>,
     libraries: Libraries,
-    keys: Vec<(String, String)>,
+    keys: OnceCell<Vec<(String, String)>>,
+    project: Project,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,8 +77,8 @@ impl Around {
                 modules.push((name.name.clone(), path, Rc::new(Names::read(&text))));
             }
         }
-        let (libraries, keys) = (project.libraries(), project.keys());
-        Around { path: path.to_path_buf(), names, prelude, modules, libraries, keys }
+        let (libraries, keys, project) = (project.libraries(), OnceCell::new(), project.clone());
+        Around { path: path.to_path_buf(), names, prelude, modules, libraries, keys, project }
     }
 
     pub fn complete(&self, offset: u64) -> Vec<Item> {
@@ -107,7 +109,8 @@ impl Around {
     fn in_string(&self, before: &[&Token]) -> Vec<Item> {
         let Some(call) = call(before) else { return Vec::new() };
         if matches!(call.name, "l10n" | "tr" | "l10nPlural") && call.position == 0 {
-            return self.keys.iter().map(|(key, text)| item(key, Icon::Text, text, "")).collect();
+            let keys = self.keys.get_or_init(|| self.project.keys());
+            return keys.iter().map(|(key, text)| item(key, Icon::Text, text, "")).collect();
         }
         let values = self.values(&call).into_iter().filter(|v| v.starts_with('"'));
         values.map(|v| item(v.trim_matches('"'), Icon::Value, "", "")).collect()
@@ -634,7 +637,7 @@ func half(n) = n / 2
     fn around(text: &str) -> Around {
         let mut around = Around::new(&Files::default(), Path::new("page.loom"), text, &Project::default());
         around.prelude = Some((PathBuf::from("prelude.loom"), Rc::new(Names::read(PRELUDE))));
-        around.keys = vec![("InAppSounds".into(), "In-App Sounds".into())];
+        around.keys = vec![("InAppSounds".into(), "In-App Sounds".into())].into();
         around
     }
 
