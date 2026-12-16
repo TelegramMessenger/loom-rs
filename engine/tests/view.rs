@@ -590,6 +590,43 @@ fn sends_what_moves_and_where_it_is() {
     }
 }
 
+const LEVELS: &str = "title \"Levels\"\nstate level = 0.25\nstate on = false\non slide() { withAnimation(0.4) { level = 0.75; on = true } }\n\
+on jump() { level = 0 }\nVStack {\n    Slider(value: $level).id(\"slider\")\n    Progress(value: level).id(\"progress\")\n    Toggle(isOn: $on).id(\"switch\")\n}\n";
+
+#[test]
+fn the_value_of_a_control_is_animated() {
+    let page = compiled(LEVELS);
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        let ids = ["slider", "progress", "switch"].map(|name| loom_view_find(view, text(name)));
+
+        assert_eq!(loom_view_send(view, 0.0, text("slide"), ptr::null(), 0), LOOM_OK);
+        let slid = update(view, 2.0);
+        for (id, from, to) in [(ids[0], 0.25, 0.75), (ids[1], 0.25, 0.75), (ids[2], 0.0, 1.0)] {
+            let control = item(slid, id).1;
+            assert_eq!((*control.as_.control).value, to);
+            let [animation] = animations(control) else { panic!("one animation") };
+            assert_eq!((animation.property, animation.components), (LOOM_PROPERTY_VALUE, 1));
+            assert_eq!((animation.start, animation.duration), (2.0, 0.4));
+            let [first, last] = keys(animation) else { panic!("two keys") };
+            assert_eq!((first.value[0], last.value[0]), (from, to));
+        }
+
+        assert!(update(view, 5.0).moving_until < 5.0);
+        assert_eq!(loom_view_send(view, 0.0, text("jump"), ptr::null(), 0), LOOM_OK);
+        let jumped = update(view, 6.0);
+        assert!(animations(item(jumped, ids[0]).1).is_empty(), "a change without animation is at once");
+        loom_view_free(view);
+    }
+}
+
 const LEAVES: &str = "title \"Leaves\"\nstate shown = true\n\
 on hide() { withAnimation(0.3) { shown = false } }\non show() { shown = true }\n\
 VStack(spacing: 0) {\n    if shown {\n        VStack { Rect().frame(width: 10, height: 10).transition(.pop).id(\"badge\") }\n\

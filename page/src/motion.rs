@@ -1,5 +1,7 @@
 use crate::curve::{Curve, DEFAULT, EASE_OUT};
-use crate::drawing::{CHANGE_ADDED, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style};
+use crate::drawing::{
+    CHANGE_ADDED, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style,
+};
 use crate::items::{Items, NO_ITEM};
 use crate::keyframes::{self, ALL, Track};
 use crate::layout::{Layout, Rect};
@@ -19,11 +21,12 @@ pub const BORDER_COLOR: u32 = 12;
 pub const BORDER_WIDTH: u32 = 13;
 pub const SHADOW: u32 = 14;
 pub const BLUR: u32 = 15;
+pub const VALUE: u32 = 17;
 
 const COLOR: usize = 0;
 const FRAMED: [(u32, usize, usize); 2] = [(FRAME, 0, 4), (CORNERS, 12, 4)];
 
-const PROPERTIES: [(u32, usize, usize); 15] = [
+const PROPERTIES: [(u32, usize, usize); 16] = [
     (FRAME, 0, 4),
     (OPACITY, 4, 1),
     (OFFSET, 5, 2),
@@ -39,8 +42,9 @@ const PROPERTIES: [(u32, usize, usize); 15] = [
     (FADE, 24, 1),
     (SHIFT, 25, 2),
     (GROW, 27, 2),
+    (VALUE, 29, 1),
 ];
-const SIZE: usize = 29;
+const SIZE: usize = 30;
 const PRESSED: std::ops::Range<usize> = 24..29;
 
 type Values = [f64; SIZE];
@@ -138,6 +142,9 @@ fn read(values: &Values, offset: usize, len: usize) -> [f64; 4] {
 
 fn values(look: &Look, frame: Rect) -> Values {
     let mut v = [0.0; SIZE];
+    if let Content::Control(control) = &look.content {
+        v[29] = control.value;
+    }
     v[..4].copy_from_slice(&[frame.x, frame.y, frame.width, frame.height]);
     let Some(s) = look.style.as_deref() else {
         for k in [4, 7, 8, 24, 27, 28] {
@@ -553,6 +560,8 @@ impl Animations {
         for &(position, what) in c.drawing.changes() {
             let entry = &entries[position as usize];
             let item = entry.item;
+            let styled = what & CHANGE_STYLE != 0
+                || what & CHANGE_CONTENT != 0 && matches!(c.drawing.look(entry).content, Content::Control(_));
             let parent = if entry.parent == NO_ITEM { 0 } else { entries[entry.parent as usize].id };
             if self.sent.len() <= item as usize {
                 self.sent.resize_with(item as usize + 1, || None);
@@ -572,7 +581,7 @@ impl Animations {
             if !fresh
                 && level.is_none()
                 && animated.is_none()
-                && what & CHANGE_STYLE == 0
+                && !styled
                 && (idle || !self.moving(item))
                 && let Some(old) = self.sent[item as usize].as_mut()
                 && old.keyframes.is_none()
@@ -584,7 +593,7 @@ impl Animations {
                 continue;
             }
             let new = match self.sent[item as usize].as_ref() {
-                Some(old) if !fresh && what & CHANGE_STYLE == 0 => {
+                Some(old) if !fresh && !styled => {
                     let mut new = old.values;
                     reframe(&mut new, c.drawing.look(entry), c.layout.frame(item));
                     new
@@ -623,7 +632,7 @@ impl Animations {
                 _ => (None, None),
             };
             let mut touched = false;
-            let properties: &[_] = if what & CHANGE_STYLE == 0 { &FRAMED } else { &PROPERTIES };
+            let properties: &[_] = if !styled { &FRAMED } else { &PROPERTIES };
             for &(property, offset, len) in properties {
                 let width = if len == COLOR { 1 } else { len };
                 if same(&old.values[offset..offset + width], &new[offset..offset + width]) {
