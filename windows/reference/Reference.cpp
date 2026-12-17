@@ -64,6 +64,27 @@ namespace loom
                 return bitmap;
             }
 
+            winrt::com_ptr<ID2D1LinearGradientBrush> ShadeBrush(ID2D1DeviceContext* context, Look const& look)
+            {
+                auto const& shade = look.Edge();
+                double size = shade.Upright() ? look.box.height : look.box.width;
+                float start = float(shade.Start().At(size));
+                float end = float(shade.End().At(size));
+                std::vector<D2D1_GRADIENT_STOP> stops;
+                for (auto const& stop : shade.stops)
+                {
+                    stops.push_back({ float(stop.at), ColorOf(stop.color) });
+                }
+                winrt::com_ptr<ID2D1GradientStopCollection> collection;
+                winrt::check_hresult(context->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), collection.put()));
+                winrt::com_ptr<ID2D1LinearGradientBrush> brush;
+                winrt::check_hresult(context->CreateLinearGradientBrush(
+                    shade.Upright() ? D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, start), D2D1::Point2F(0, end))
+                                    : D2D1::LinearGradientBrushProperties(D2D1::Point2F(start, 0), D2D1::Point2F(end, 0)),
+                    collection.get(), brush.put()));
+                return brush;
+            }
+
             winrt::com_ptr<ID2D1Brush> FillBrush(ID2D1DeviceContext* context, Look const& look)
             {
                 auto const& gradient = look.Fill();
@@ -230,15 +251,16 @@ namespace loom
                 winrt::com_ptr<ID2D1SolidColorBrush> solid;
                 winrt::check_hresult(context->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f), solid.put()));
                 Box box = look.box;
-                if (!look.gradient)
+                if (!look.gradient && !box.shaded)
                 {
                     loom::DrawBox(context, factory.get(), solid.get(), box);
                     return;
                 }
                 Box under = box;
                 under.line = 0;
+                under.shaded = false;
                 loom::DrawBox(context, factory.get(), solid.get(), under);
-                if (auto brush = FillBrush(context, look))
+                if (auto brush = look.gradient ? FillBrush(context, look) : nullptr)
                 {
                     if (box.Inside())
                     {
@@ -252,6 +274,11 @@ namespace loom
                     {
                         context->FillRectangle(D2D1::RectF(0, 0, float(box.width), float(box.height)), brush.get());
                     }
+                }
+                if (box.shaded && box.Bordered())
+                {
+                    context->FillGeometry(RingPath(factory.get(), box).get(), ShadeBrush(context, look).get());
+                    return;
                 }
                 Box ring = box;
                 ring.background = 0;

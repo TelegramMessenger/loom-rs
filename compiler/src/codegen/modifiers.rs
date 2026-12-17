@@ -13,7 +13,7 @@ const SWIPE_DRAG_FIELDS: [&str; 4] = ["phase", "progress", "velocity", "translat
 const LOAD_MORE_LABELS: [&str; 6] = ["id", "threshold", "hasMore", "loading", "token", "enabled"];
 const CORNER_LABELS: [&str; 7] =
     ["topLeading", "topTrailing", "bottomLeading", "bottomTrailing", "all", "curve", "clamp"];
-const COLOR_MODIFIERS: [&str; 11] = [
+const COLOR_MODIFIERS: [&str; 13] = [
     "color",
     "foreground",
     "background",
@@ -25,6 +25,8 @@ const COLOR_MODIFIERS: [&str; 11] = [
     "pressTint",
     "borderColor",
     "border",
+    "hoverBorder",
+    "pressBorder",
 ];
 const COLOR_LABELS: [&str; 4] = ["opacity", "alpha", "light", "dark"];
 

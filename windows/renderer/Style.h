@@ -24,6 +24,27 @@ namespace loom
         bool operator==(Gradient const& other) const;
     };
 
+    struct Along
+    {
+        double share = 0;
+        double points = 0;
+
+        double At(double size) const;
+    };
+
+    struct Shade
+    {
+        LoomEdge from = LOOM_EDGE_TOP;
+        double length = 0;
+        bool share = false;
+        std::vector<LoomStop> stops;
+
+        bool Upright() const;
+        Along Start() const;
+        Along End() const;
+        bool operator==(Shade const& other) const;
+    };
+
     struct Shadow
     {
         LoomColor color = 0;
@@ -39,6 +60,7 @@ namespace loom
     {
         Matrix matrix{};
         Gradient fill;
+        Shade shade;
         std::string material;
         Shadow cast;
         ImageLook image;
@@ -52,6 +74,7 @@ namespace loom
 
         Matrix const& Transform() const;
         Gradient const& Fill() const;
+        Shade const& Edge() const;
         std::string const& Material() const;
         Shadow const& Cast() const;
         ImageLook const& Image() const;

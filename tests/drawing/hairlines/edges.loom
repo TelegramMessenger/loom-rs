@@ -1,0 +1,16 @@
+title "Edges"
+
+VStack(spacing: 8) {
+    HStack(spacing: 8) {
+        Rect().frame(width: 60, height: 40).fill("#ffffff").cornerRadius(8).border(.edgeTop, width: 3, background: .inner)
+        Rect().frame(width: 60, height: 40).fill("#ffffff").cornerRadius(8).border(.edgeBottom, width: 3)
+        Rect().frame(width: 60, height: 40).cornerRadius(8).border(.edgeLeft, width: 3)
+        Rect().frame(width: 60, height: 40).border(.edgeRight, width: 3)
+    }
+    HStack(spacing: 8) {
+        Rect().frame(width: 60, height: 40).fill("#ffffff").cornerRadius(topLeading: 12).border(.edgeTop, width: 2)
+        Rect().frame(width: 60, height: 40).fill("#ffffff").border(.edgeBottom, top: 2, bottom: 6)
+        Rect().frame(width: 60, height: 40).gradient(colors: ["#fdd835", "#43a047"], angle: 0).cornerRadius(8).border(.edgeBottom, width: 4, background: .inner)
+        Rect().frame(width: 60, height: 40).border(.edgeTop, width: 2, opacity: 0.5)
+    }
+}.padding(10)

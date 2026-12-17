@@ -134,6 +134,7 @@ namespace loom
         stroke = nullptr;
         trim = nullptr;
         gradient = nullptr;
+        shade = nullptr;
         paths.clear();
     }
 
@@ -981,6 +982,21 @@ namespace loom
                 put(L"StartPoint.X", L"StartPoint.Y", fill.start.x, fill.start.y);
                 put(L"EndPoint.X", L"EndPoint.Y", fill.end.x, fill.end.y);
             }
+        }
+        if (moving.shade && box.shaded)
+        {
+            auto const& shade = look.Edge();
+            bool upright = shade.Upright();
+            auto const* use = upright ? tall : wide;
+            double size = upright ? box.height : box.width;
+            auto put = [&](wchar_t const* name, Along const& along) {
+                if (use && along.share != 0)
+                {
+                    Drive(node, moving.shade, name, *use, along.share, along.At(size), along.At(size));
+                }
+            };
+            put(upright ? L"StartPoint.Y" : L"StartPoint.X", shade.Start());
+            put(upright ? L"EndPoint.Y" : L"EndPoint.X", shade.End());
         }
         if (moving.trim && path)
         {

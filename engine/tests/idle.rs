@@ -77,8 +77,11 @@ fn compiled(source: &str) -> *mut LoomPage {
     page
 }
 
-const TEXT: [LoomNamedColor; 1] =
-    [LoomNamedColor { name: LoomString { data: b"text".as_ptr().cast(), size: 4 }, color: 0xff00_0000 }];
+const TEXT: [LoomNamedColor; 1] = [LoomNamedColor {
+    name: LoomString { data: b"text".as_ptr().cast(), size: 4 },
+    color: 0xff00_0000,
+    gradient: std::ptr::null(),
+}];
 
 fn theme() -> LoomTheme {
     LoomTheme {

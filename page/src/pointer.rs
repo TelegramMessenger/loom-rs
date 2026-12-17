@@ -362,7 +362,10 @@ fn interactive(scene: &Scene, item: u32) -> bool {
 
 fn hoverable(scene: &Scene, item: u32) -> bool {
     !disabled(scene, item)
-        && (scene.items.value_of(scene.document, item, PropKey::HoverColor).is_some() || interactive(scene, item))
+        && ([PropKey::HoverColor, PropKey::HoverBorder]
+            .iter()
+            .any(|&key| scene.items.value_of(scene.document, item, key).is_some())
+            || interactive(scene, item))
 }
 
 fn handles(scene: &Scene, item: u32, key: PropKey) -> bool {

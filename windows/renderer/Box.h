@@ -17,6 +17,7 @@ namespace loom
         LoomColor line = 0;
         bool clips = false;
         bool inside = false;
+        bool shaded = false;
 
         bool Rounded() const;
         bool Bordered() const;

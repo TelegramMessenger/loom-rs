@@ -1,0 +1,9 @@
+title "Edges"
+state on = false
+
+VStack(spacing: 8) {
+    Rect().frame(width: 60, height: on ? 60 : 30).border(.edgeBottom, width: 4).animation(0.4)
+    Rect().frame(width: 60, height: on ? 40 : 20).border(.edgeTop, width: 4).animation(0.4)
+    Rect().frame(width: on ? 120 : 60, height: 20).border(.edgeRight, width: 4).animation(0.4)
+    Rect().frame(width: on ? 120 : 60, height: 20).border(.edgeLeft, top: 4, bottom: 2).animation(0.4)
+}.padding(10)

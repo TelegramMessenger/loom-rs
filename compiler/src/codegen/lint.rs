@@ -3,13 +3,15 @@ use loom_page::{BinaryOp, ColorRef, NodeKind, Prop, PropKey, PropValue, Value};
 use super::{Codegen, PRELUDE_BASE, Scope, error};
 use crate::syntax::{ArgValue, Expr as Ast, Location, Modifier};
 
-const THEME_COLOR_KEYS: [PropKey; 10] = [
+const THEME_COLOR_KEYS: [PropKey; 12] = [
     PropKey::Background,
     PropKey::Foreground,
     PropKey::Tint,
     PropKey::BorderColor,
     PropKey::PressColor,
     PropKey::HoverColor,
+    PropKey::HoverBorder,
+    PropKey::PressBorder,
     PropKey::HoverTint,
     PropKey::PressTint,
     PropKey::OffTint,

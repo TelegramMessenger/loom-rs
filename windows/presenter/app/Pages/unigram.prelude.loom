@@ -7,7 +7,7 @@ component Section(header = "", footer = "") {
 }
 
 component SettingsRow(enabled = true) {
-    HStack(spacing: 0) { content }.padding(1).fillWidth().frame(minHeight: 48).background(.card).hoverColor(.cardOver).pressColor(.cardPressed).cornerRadius(4).border(.cardLine, width: 1).colorAnimation(duration: 0.083).disabled(!enabled)
+    HStack(spacing: 0) { content }.padding(1).fillWidth().frame(minHeight: 48).background(.card).hoverColor(.cardOver).pressColor(.cardPressed).cornerRadius(4).border(.cardLine, width: 1, background: .inner).hoverBorder(.cardLineOver).pressBorder(.cardLinePressed).colorAnimation(duration: 0.083).disabled(!enabled)
 }
 
 component SettingsText(title, description = "", tint = .text, enabled = true) {

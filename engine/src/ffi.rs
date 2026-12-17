@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 20;
+pub const LOOM_INTERFACE: u32 = 21;
 
 pub type LoomId = u64;
 
@@ -207,6 +207,22 @@ pub struct LoomShadow {
     pub y: f64,
 }
 
+pub type LoomEdge = u32;
+pub const LOOM_EDGE_TOP: LoomEdge = 0;
+pub const LOOM_EDGE_BOTTOM: LoomEdge = 1;
+pub const LOOM_EDGE_LEFT: LoomEdge = 2;
+pub const LOOM_EDGE_RIGHT: LoomEdge = 3;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomEdgeGradient {
+    pub from: LoomEdge,
+    pub share: bool,
+    pub length: f64,
+    pub stops: *const LoomStop,
+    pub stop_count: usize,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LoomBorder {
@@ -218,6 +234,7 @@ pub struct LoomBorder {
     pub dash: f64,
     pub gap: f64,
     pub background_inside: bool,
+    pub gradient: *const LoomEdgeGradient,
 }
 
 #[repr(C)]
@@ -809,6 +826,7 @@ pub struct LoomPage {
 pub struct LoomNamedColor {
     pub name: LoomString,
     pub color: LoomColor,
+    pub gradient: *const LoomEdgeGradient,
 }
 
 #[repr(C)]

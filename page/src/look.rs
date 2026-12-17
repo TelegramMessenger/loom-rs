@@ -27,9 +27,33 @@ pub struct NamedFont {
     pub line_height: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EdgeGradient {
+    pub from: Edge,
+    pub length: f64,
+    pub share: bool,
+    pub stops: Vec<(f64, u32)>,
+}
+
+impl EdgeGradient {
+    fn recolored(&self, with: impl Fn(u32) -> u32) -> Rc<EdgeGradient> {
+        let stops = self.stops.iter().map(|&(at, color)| (at, with(color))).collect();
+        Rc::new(EdgeGradient { stops, ..*self })
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Theme {
     pub colors: HashMap<Box<str>, u32>,
+    pub gradients: HashMap<Box<str>, Rc<EdgeGradient>>,
     pub fonts: HashMap<Box<str>, NamedFont>,
     pub dark: bool,
     pub less_motion: bool,
@@ -91,6 +115,31 @@ impl Theme {
             return Some(0);
         }
         self.resolve(&ColorRef::parse(text)?)
+    }
+
+    pub fn gradient(&self, value: &Value) -> Option<Rc<EdgeGradient>> {
+        if self.gradients.is_empty() {
+            return None;
+        }
+        self.shade(&ColorRef::parse(value.as_str()?)?)
+    }
+
+    fn shade(&self, color: &ColorRef) -> Option<Rc<EdgeGradient>> {
+        match color {
+            ColorRef::Rgba(_) => None,
+            ColorRef::Token(name) => {
+                if self.colors.contains_key(&**name) {
+                    return self.gradients.get(&**name).cloned();
+                }
+                let scaled = |end: &str, factor: f64| {
+                    let base = self.gradients.get(name.strip_suffix(end)?)?;
+                    Some(base.recolored(|c| brightness(c, factor)))
+                };
+                scaled(".darker", 0.85).or_else(|| scaled(".lighter", 1.15))
+            }
+            ColorRef::Themed(light, dark) => self.shade(if self.dark { dark } else { light }),
+            ColorRef::Alpha(base, opacity) => Some(self.shade(base)?.recolored(|c| with_alpha(c, *opacity))),
+        }
     }
 
     pub fn font(&self, spec: &FontSpec) -> (Font, f64) {

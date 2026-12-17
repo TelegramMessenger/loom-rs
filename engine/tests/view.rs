@@ -464,8 +464,11 @@ const MOVES: &str = "title \"Moves\"\nimport motion\nstate tall = false\nstate r
 on grow() { withAnimation(0.4) { tall = !tall } }\non jump() { tall = !tall }\non check() { emit(\"reduced\", reduce) }\n\
 VStack(spacing: 0) {\n    Rect().frame(width: 100, height: tall ? 100 : 20).id(\"top\")\n    Rect().frame(width: 100, height: 20).id(\"below\")\n}\n";
 
-const TEXT: [LoomNamedColor; 1] =
-    [LoomNamedColor { name: LoomString { data: b"text".as_ptr().cast(), size: 4 }, color: 0xff00_0000 }];
+const TEXT: [LoomNamedColor; 1] = [LoomNamedColor {
+    name: LoomString { data: b"text".as_ptr().cast(), size: 4 },
+    color: 0xff00_0000,
+    gradient: std::ptr::null(),
+}];
 
 fn theme(less_motion: bool) -> LoomTheme {
     LoomTheme {
@@ -519,6 +522,52 @@ unsafe fn emitted(view: *mut LoomView) -> bool {
     let event = unsafe { &*loom_view_next_event(view) };
     assert_eq!(unsafe { string(event.name) }, "reduced");
     unsafe { (*event.arguments).as_.boolean }
+}
+
+#[test]
+fn a_border_gets_the_gradient_of_its_color() {
+    let page =
+        compiled("title \"Edge\"\nVStack { Rect().frame(width: 20, height: 20).border(.text, width: 2).id(\"a\") }\n");
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    let stops = [LoomStop { at: 0.33, color: 0xff11_1111 }, LoomStop { at: 1.0, color: 0xff22_2222 }];
+    let good = LoomEdgeGradient {
+        from: LOOM_EDGE_BOTTOM,
+        share: false,
+        length: 3.0,
+        stops: stops.as_ptr(),
+        stop_count: stops.len(),
+    };
+    let themed = |view, gradient: &LoomEdgeGradient| {
+        let colors = [LoomNamedColor { gradient, ..TEXT[0] }];
+        unsafe { loom_view_theme(view, &LoomTheme { colors: colors.as_ptr(), ..theme(false) }) }
+    };
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        for bad in [
+            LoomEdgeGradient { from: 4, ..good },
+            LoomEdgeGradient { length: 0.0, ..good },
+            LoomEdgeGradient { length: f64::NAN, ..good },
+            LoomEdgeGradient { stop_count: 0, ..good },
+            LoomEdgeGradient { stops: ptr::null(), ..good },
+        ] {
+            assert_eq!(themed(view, &bad), LOOM_BAD_CALL);
+        }
+        assert_eq!(themed(view, &good), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 1.0);
+        let border = &*(*item(first, loom_view_find(view, text("a"))).1.style).border;
+        let drawn = &*border.gradient;
+        assert_eq!((border.color, drawn.from, drawn.share, drawn.length), (0xff00_0000, LOOM_EDGE_BOTTOM, false, 3.0));
+        let drawn = core::slice::from_raw_parts(drawn.stops, drawn.stop_count);
+        assert_eq!(
+            drawn.iter().map(|s| (s.at, s.color)).collect::<Vec<_>>(),
+            [(0.33, 0xff11_1111), (1.0, 0xff22_2222)]
+        );
+        loom_view_free(view);
+    }
 }
 
 #[test]

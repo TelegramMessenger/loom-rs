@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 20
+#define LOOM_INTERFACE 21
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -172,11 +172,24 @@ typedef struct LoomShadow {
     double opacity, radius, x, y;
 } LoomShadow;
 
+typedef uint32_t LoomEdge;
+enum { LOOM_EDGE_TOP, LOOM_EDGE_BOTTOM, LOOM_EDGE_LEFT, LOOM_EDGE_RIGHT };
+
+// Colors that run from one edge of an item towards the one across. Past the length, the last color goes on.
+typedef struct LoomEdgeGradient {
+    LoomEdge from;
+    bool share;    // the length is a fraction of the way across, and not points
+    double length; // above 0
+    const LoomStop* stops; // `at` is a fraction of the length
+    size_t stop_count;
+} LoomEdgeGradient;
+
 typedef struct LoomBorder {
     LoomColor color;
     double left, top, right, bottom; // inside the frame
     double dash, gap;
     bool background_inside; // the background, its gradient and its material stop at the border, and not under it
+    const LoomEdgeGradient* gradient; // drawn in place of the color; null for none
 } LoomBorder;
 
 // A point of the item, measured from its anchor, goes through these in order: `matrix`, `tilt`, `perspective`,
@@ -737,6 +750,7 @@ bool loom_page_meta(const LoomPage* page, LoomString name, LoomValue* value);
 typedef struct LoomNamedColor {
     LoomString name;
     LoomColor color;
+    const LoomEdgeGradient* gradient; // what a border draws for the name, and anything else draws the color; null for none
 } LoomNamedColor;
 
 typedef struct LoomNamedFont {

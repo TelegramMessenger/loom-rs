@@ -74,6 +74,11 @@ namespace loom
         return (extra ? *extra : Plain()).fill;
     }
 
+    Shade const& Rare::Edge() const
+    {
+        return (extra ? *extra : Plain()).shade;
+    }
+
     std::string const& Rare::Material() const
     {
         return (extra ? *extra : Plain()).material;
@@ -103,6 +108,36 @@ namespace loom
     {
         return kind == other.kind && start.x == other.start.x && start.y == other.start.y && end.x == other.end.x &&
             end.y == other.end.y && stops.size() == other.stops.size() &&
+            std::equal(stops.begin(), stops.end(), other.stops.begin(),
+                [](LoomStop const& a, LoomStop const& b) { return a.at == b.at && a.color == b.color; });
+    }
+
+    double Along::At(double size) const
+    {
+        return share * size + points;
+    }
+
+    bool Shade::Upright() const
+    {
+        return from == LOOM_EDGE_TOP || from == LOOM_EDGE_BOTTOM;
+    }
+
+    Along Shade::Start() const
+    {
+        return { from == LOOM_EDGE_BOTTOM || from == LOOM_EDGE_RIGHT ? 1.0 : 0.0, 0 };
+    }
+
+    Along Shade::End() const
+    {
+        auto end = Start();
+        double way = end.share == 1 ? -length : length;
+        (share ? end.share : end.points) += way;
+        return end;
+    }
+
+    bool Shade::operator==(Shade const& other) const
+    {
+        return from == other.from && length == other.length && share == other.share && stops.size() == other.stops.size() &&
             std::equal(stops.begin(), stops.end(), other.stops.begin(),
                 [](LoomStop const& a, LoomStop const& b) { return a.at == b.at && a.color == b.color; });
     }
@@ -212,6 +247,15 @@ namespace loom
             fill.start = gradient->start;
             fill.end = gradient->end;
             fill.stops.assign(gradient->stops, gradient->stops + gradient->stop_count);
+        }
+        if (look.box.shaded)
+        {
+            auto const& gradient = *style->border->gradient;
+            auto& shade = rare().shade;
+            shade.from = gradient.from;
+            shade.length = gradient.length;
+            shade.share = gradient.share;
+            shade.stops.assign(gradient.stops, gradient.stops + gradient.stop_count);
         }
         if (style->material.size > 0)
         {

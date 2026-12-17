@@ -310,10 +310,28 @@ namespace Loom
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    public struct LoomNamedColor
+    public unsafe struct LoomNamedColor
     {
         public LoomString Name;
         public uint Color;
+        public LoomNativeGradient* Gradient;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomStop
+    {
+        public double At;
+        public uint Color;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct LoomNativeGradient
+    {
+        public LoomEdge From;
+        public byte Share;
+        public double Length;
+        public LoomStop* Stops;
+        public nuint StopCount;
     }
 
     [StructLayout(LayoutKind.Sequential)]

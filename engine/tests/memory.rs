@@ -131,8 +131,11 @@ fn fields(i: usize) -> Vec<LoomField> {
     ]
 }
 
-const TEXT_COLOR: [LoomNamedColor; 1] =
-    [LoomNamedColor { name: LoomString { data: b"text".as_ptr().cast(), size: 4 }, color: 0xff00_0000 }];
+const TEXT_COLOR: [LoomNamedColor; 1] = [LoomNamedColor {
+    name: LoomString { data: b"text".as_ptr().cast(), size: 4 },
+    color: 0xff00_0000,
+    gradient: std::ptr::null(),
+}];
 
 unsafe extern "C" fn wake(_: *mut c_void) {}
 

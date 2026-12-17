@@ -16,7 +16,7 @@ namespace Loom.Views
             new("typed", "Segoe UI, Loom Icons", 16)
         ];
 
-        public static (string Name, uint Color)[] Colors(bool dark) =>
+        public static LoomThemeColor[] Colors(bool dark) =>
         [
             ("text", dark ? 0xffffffff : 0xff111111),
             ("secondary", dark ? 0xff9d9d9d : 0xff666666),
@@ -26,6 +26,9 @@ namespace Loom.Views
             ("cardOver", dark ? 0x15ffffffu : 0x80f9f9f9),
             ("cardPressed", dark ? 0x08ffffffu : 0x4df9f9f9),
             ("cardLine", dark ? 0x19000000u : 0x0f000000u),
+            new("cardLineOver", dark ? 0x12ffffffu : 0x0f000000u, new(dark ? LoomEdge.Top : LoomEdge.Bottom, 3, false,
+                (0.33, dark ? 0x18ffffffu : 0x29000000u), (1, dark ? 0x12ffffffu : 0x0f000000u))),
+            ("cardLinePressed", dark ? 0x12ffffffu : 0x0f000000u),
             ("accent", 0xff2080f0)
         ];
     }

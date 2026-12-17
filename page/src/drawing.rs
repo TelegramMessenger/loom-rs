@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::curve::Curve;
 use crate::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
 use crate::layout::{Layout, whole};
-use crate::look::{Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
+use crate::look::{EdgeGradient, Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
 use crate::path::{self, Shape};
 use crate::{Document, Node, NodeKind, Prop, PropKey, PropValue, Record, Value};
 
@@ -123,6 +123,8 @@ pub struct Border {
     pub dash: f64,
     pub gap: f64,
     pub background_inside: bool,
+    pub gradient: Option<Rc<EdgeGradient>>,
+    pub at_once: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -732,16 +734,31 @@ impl Describer<'_> {
     }
 
     fn border(&self) -> Option<Border> {
-        let color = self.color(PropKey::BorderColor).unwrap_or_else(|| self.token("separator"));
+        let (hovered, pressed) = (self.state != 0, self.state & IS_PRESSED != 0);
+        let versions = [(PropKey::PressBorder, pressed), (PropKey::HoverBorder, hovered), (PropKey::BorderColor, true)];
+        let found = versions.iter().filter(|v| v.1).find_map(|&(key, _)| {
+            let value = self.props.get(key)?;
+            Some((self.theme.color(value)?, self.theme.gradient(value)))
+        });
+        let (color, gradient) = found.unwrap_or_else(|| (self.token("separator"), None));
+        let at_once = gradient.is_some() || versions[..2].iter().any(|v| self.props.get(v.0).is_some());
         let (dash, gap, _) = self.props.get(PropKey::Dash).map(dashes).unwrap_or_default();
         let background_inside = self.props.text(PropKey::BorderBackground) == Some("inner");
         if let Some(Value::Record(r)) = self.props.get(PropKey::BorderSides) {
             let side = |k: &str| whole(number_of(r, &[k]).unwrap_or(0.0).max(0.0), self.scale, self.halves_up);
             let widths = [side("leading"), side("top"), side("trailing"), side("bottom")];
-            return widths.iter().any(|&w| w > 0.0).then_some(Border { color, widths, dash, gap, background_inside });
+            return widths.iter().any(|&w| w > 0.0).then_some(Border {
+                color,
+                widths,
+                dash,
+                gap,
+                background_inside,
+                gradient,
+                at_once,
+            });
         }
         let width = whole(self.props.number(PropKey::BorderWidth).unwrap_or(0.0), self.scale, self.halves_up);
-        (width > 0.0).then_some(Border { color, widths: [width; 4], dash, gap, background_inside })
+        (width > 0.0).then_some(Border { color, widths: [width; 4], dash, gap, background_inside, gradient, at_once })
     }
 
     fn shadow(&self) -> Option<Shadow> {
@@ -825,7 +842,10 @@ impl Describer<'_> {
         if pressed {
             if let Some(k) = p.number(PropKey::PressScale) {
                 s.grow = (k, k);
-            } else if p.get(PropKey::PressColor).is_none() && p.get(PropKey::HoverColor).is_none() {
+            } else if [PropKey::PressColor, PropKey::HoverColor, PropKey::PressBorder, PropKey::HoverBorder]
+                .iter()
+                .all(|&key| p.get(key).is_none())
+            {
                 s.fade = p.number(PropKey::PressOpacity).unwrap_or(PRESS_OPACITY).clamp(0.0, 1.0);
             }
         }
@@ -1231,7 +1251,9 @@ fn styling(key: PropKey, path: bool) -> u8 {
         | PropKey::CornerRadius
         | PropKey::Corners
         | PropKey::Gradient
+        | PropKey::HoverBorder
         | PropKey::HoverColor
+        | PropKey::PressBorder
         | PropKey::PressColor
         | PropKey::PressOpacity
         | PropKey::PressScale

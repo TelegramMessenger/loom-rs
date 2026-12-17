@@ -205,6 +205,7 @@ namespace loom
             winrt::UIComposition::CompositionSpriteShape stroke{ nullptr };
             winrt::UIComposition::CompositionGeometry trim{ nullptr };
             winrt::UIComposition::CompositionGradientBrush gradient{ nullptr };
+            winrt::UIComposition::CompositionLinearGradientBrush shade{ nullptr };
             std::vector<std::pair<winrt::UIComposition::CompositionPathGeometry, Edge>> paths;
 
             void Forget();
@@ -339,6 +340,7 @@ namespace loom
         winrt::UIComposition::CompositionColorBrush TakeColor(Node& node, LoomColor color);
         void ReleaseColor(LoomColor color);
         winrt::UIComposition::CompositionBrush TakeFill(Node& node, Plan const& plan);
+        winrt::UIComposition::CompositionBrush TakeShade(Node& node, Plan const& plan);
         winrt::UIComposition::CompositionBrush TakeImage(Node& node, ImageLook const& image);
         winrt::UIComposition::ShapeVisual MakePath(Node& node, PathLook const& path, double width, double height, double& pad);
         winrt::UIComposition::SpriteVisual DrawPath(Node& node, PathLook const& path, double width, double height, double& pad);

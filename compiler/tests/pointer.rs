@@ -6,7 +6,8 @@ use loom_compiler::{Options, compile};
 use loom_page::drawing::{Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
-use loom_page::look::{Font, NamedFont, Theme};
+use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
+use loom_page::motion::BACKGROUND;
 use loom_page::pointer::{
     CANCEL, CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CANCELLED, PHASE_CHANGED,
     PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, TOUCH, UP, USED, WHEEL,
@@ -456,6 +457,49 @@ VStack {
     assert_eq!(page.look("a").flags & IS_HOVERED, 0);
     page.send(UP, LEFT, b);
     assert!(page.look("b").style.as_ref().is_none_or(|s| s.fade == 1.0));
+}
+
+#[test]
+fn a_border_has_a_hover_and_a_press_version() {
+    let mut page = Page::open(
+        r##"state n = 0
+VStack {
+    Rect().frame(width: 100, height: 50).id("a").background("#101010").hoverColor("#202020").border("#0000ff", width: 1).hoverBorder(.edge).pressBorder(.red).colorAnimation(duration: 0.5).onTap { n = n + 1 }
+    Rect().frame(width: 100, height: 50).id("b").border("#0000ff", width: 1).hoverBorder(.edge, opacity: 0.5)
+    Rect().frame(width: 100, height: 50).id("c").background(.edge).onTap { n = n + 1 }
+}"##,
+    );
+    let mut theme = test_theme();
+    let stops = vec![(0.33, 0xff11_1111), (1.0, 0xff22_2222)];
+    let edge = EdgeGradient { from: Edge::Bottom, length: 3.0, share: false, stops };
+    theme.colors.insert("edge".into(), 0xff22_2222);
+    theme.gradients.insert("edge".into(), edge.clone().into());
+    page.view.set_theme(theme);
+    page.update();
+    let border = |page: &Page, name: &str| {
+        let border = page.look(name).style.unwrap().border.unwrap();
+        (border.color, border.gradient.as_deref().cloned())
+    };
+    let playing = |page: &Page, name: &str| -> Vec<u32> {
+        page.view.animations().runs(page.entry(name).0).iter().map(|r| r.property).collect()
+    };
+    assert_eq!(page.look("c").style.unwrap().background, 0xff22_2222, "anything but a border has the one color");
+    assert_eq!(border(&page, "a"), (0xff00_00ff, None));
+    let a = page.center("a");
+    page.send(MOVE, LEFT, a);
+    assert_eq!(border(&page, "a"), (0xff22_2222, Some(edge)));
+    assert_eq!(playing(&page, "a"), [BACKGROUND], "the border switches at once");
+    page.send(DOWN, LEFT, a);
+    assert_eq!(border(&page, "a"), (0xffff_0000, None));
+    assert_eq!(page.look("a").style.unwrap().fade, 1.0);
+    page.send(UP, LEFT, a);
+    let b = page.center("b");
+    page.send(MOVE, LEFT, b);
+    assert_eq!(border(&page, "a"), (0xff00_00ff, None));
+    assert_eq!(playing(&page, "a"), [BACKGROUND]);
+    let (color, gradient) = border(&page, "b");
+    assert_eq!(color, 0x8022_2222);
+    assert_eq!(gradient.unwrap().stops, [(0.33, 0x8011_1111), (1.0, 0x8022_2222)]);
 }
 
 #[test]

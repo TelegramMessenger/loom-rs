@@ -23,6 +23,8 @@ namespace loom
     {
         std::deque<std::string> strings;
         std::vector<LoomNamedColor> colors;
+        std::deque<LoomEdgeGradient> gradients;
+        std::deque<std::vector<LoomStop>> stops;
         std::vector<LoomNamedFont> fonts;
         LoomTheme theme{};
 

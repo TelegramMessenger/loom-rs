@@ -9,7 +9,7 @@ use loom_page::drawing::{
 };
 use loom_page::keyframes::Track;
 use loom_page::layout::{Layout, Rect};
-use loom_page::look::Font;
+use loom_page::look::{Edge, Font};
 use loom_page::motion::{Animations, Running};
 
 use crate::ffi::*;
@@ -58,6 +58,8 @@ struct Rare {
     gradient: LoomGradient,
     stops: Vec<LoomStop>,
     border: LoomBorder,
+    edge: LoomEdgeGradient,
+    edge_stops: Vec<LoomStop>,
     shadow: LoomShadow,
     matrix: [f64; 16],
 }
@@ -379,7 +381,16 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
                     dash: 0.0,
                     gap: 0.0,
                     background_inside: false,
+                    gradient: ptr::null(),
                 },
+                edge: LoomEdgeGradient {
+                    from: LOOM_EDGE_TOP,
+                    share: false,
+                    length: 0.0,
+                    stops: ptr::null(),
+                    stop_count: 0,
+                },
+                edge_stops: Vec::new(),
                 shadow: LoomShadow { color: 0, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 },
                 matrix: [0.0; 16],
             }));
@@ -402,6 +413,21 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
             }
             if let Some(b) = &style.border {
                 let [left, top, right, bottom] = b.widths;
+                if let Some(g) = &b.gradient {
+                    r.edge_stops = g.stops.iter().map(|&(at, color)| LoomStop { at, color }).collect();
+                    r.edge = LoomEdgeGradient {
+                        from: match g.from {
+                            Edge::Top => LOOM_EDGE_TOP,
+                            Edge::Bottom => LOOM_EDGE_BOTTOM,
+                            Edge::Left => LOOM_EDGE_LEFT,
+                            Edge::Right => LOOM_EDGE_RIGHT,
+                        },
+                        share: g.share,
+                        length: g.length,
+                        stops: r.edge_stops.as_ptr(),
+                        stop_count: r.edge_stops.len(),
+                    };
+                }
                 r.border = LoomBorder {
                     color: b.color,
                     left,
@@ -411,6 +437,7 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
                     dash: b.dash,
                     gap: b.gap,
                     background_inside: b.background_inside,
+                    gradient: if b.gradient.is_some() { &raw const r.edge } else { ptr::null() },
                 };
             }
             if let Some(h) = &style.shadow {

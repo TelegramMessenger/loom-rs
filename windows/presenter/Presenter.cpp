@@ -68,11 +68,19 @@ namespace loom
     void OwnedTheme::Set(LoomTheme const& from)
     {
         strings.clear();
+        gradients.clear();
+        stops.clear();
         colors.assign(from.colors, from.colors + from.color_count);
         fonts.assign(from.fonts, from.fonts + from.font_count);
         for (auto& color : colors)
         {
             color.name = Own(color.name);
+            if (color.gradient)
+            {
+                auto& gradient = gradients.emplace_back(*color.gradient);
+                gradient.stops = stops.emplace_back(gradient.stops, gradient.stops + gradient.stop_count).data();
+                color.gradient = &gradient;
+            }
         }
         for (auto& font : fonts)
         {

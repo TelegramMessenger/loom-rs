@@ -73,6 +73,7 @@
     <Compile Include="..\app\Loom\LoomPage.cs" Link="Loom\LoomPage.cs" />
     <Compile Include="..\app\Loom\LoomPageAttribute.cs" Link="Loom\LoomPageAttribute.cs" />
     <Compile Include="..\app\Loom\LoomPresenter.cs" Link="Loom\LoomPresenter.cs" />
+    <Compile Include="..\app\Loom\LoomThemeColor.cs" Link="Loom\LoomThemeColor.cs" />
     <Compile Include="..\app\Loom\LoomView.cs" Link="Loom\LoomView.cs" />
     <Compile Include="..\app\Loom\Native.cs" Link="Loom\Native.cs" />
     <Compile Include="..\app\Loom\Legacy\LoomNative.cs" Link="Loom\Legacy\LoomNative.cs" />

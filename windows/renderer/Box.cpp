@@ -121,7 +121,7 @@ namespace loom
 
     bool Box::Bordered() const
     {
-        return (line >> 24) != 0 && (border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0);
+        return (shaded || (line >> 24) != 0) && (border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0);
     }
 
     bool Box::Inside() const
@@ -162,6 +162,7 @@ namespace loom
                 box.border[2] = border->right;
                 box.border[3] = border->bottom;
                 box.inside = border->background_inside;
+                box.shaded = border->gradient && border->gradient->stop_count > 0;
             }
         }
         return box;
@@ -171,7 +172,7 @@ namespace loom
     {
         return a.width == b.width && a.height == b.height && std::equal(a.corners, a.corners + 4, b.corners) &&
             std::equal(a.border, a.border + 4, b.border) && a.background == b.background && a.line == b.line && a.clips == b.clips &&
-            a.inside == b.inside;
+            a.inside == b.inside && a.shaded == b.shaded;
     }
 
     winrt::com_ptr<ID2D1PathGeometry> OuterPath(ID2D1Factory* factory, Box const& box, bool stable)

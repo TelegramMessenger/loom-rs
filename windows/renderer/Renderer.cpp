@@ -217,7 +217,7 @@ namespace loom
     {
         return base == other.base && color == other.color && SameLook(box, other.box) && fill == other.fill &&
             masked == other.masked && shadow == other.shadow && blur == other.blur && moving == other.moving && Material() == other.Material() &&
-            (fill == 0 || Fill() == other.Fill()) && (!shadow || Cast() == other.Cast()) && holds == other.holds &&
+            (fill == 0 || Fill() == other.Fill()) && (!box.shaded || Edge() == other.Edge()) && (!shadow || Cast() == other.Cast()) && holds == other.holds &&
             (holds != Holds::Image || Image() == other.Image()) && (holds != Holds::Path || Path() == other.Path()) &&
             (holds != Holds::Text || (Text() == other.Text() && ScaleOf(Transform()).x == ScaleOf(other.Transform()).x &&
                                             ScaleOf(Transform()).y == ScaleOf(other.Transform()).y));
@@ -1797,10 +1797,10 @@ namespace loom
             }
             shapes = nullptr;
         };
-        bool lines = moves(LOOM_PROPERTY_BORDER_COLOR);
+        bool lines = moves(LOOM_PROPERTY_BORDER_COLOR) && !box.shaded;
         bool filled = box.background || moves(LOOM_PROPERTY_BACKGROUND);
         bool stroked = uniform && box.UniformBorder() && (box.Bordered() || widths);
-        if (stroked && !p.fill && p.Material().empty() && !lines && ((box.line >> 24) == 255 || !filled))
+        if (stroked && !p.fill && p.Material().empty() && !lines && ((!box.shaded && (box.line >> 24) == 255) || !filled))
         {
             double width = box.border[0];
             auto inset = InsetOf(box, width, moving);
@@ -1809,7 +1809,7 @@ namespace loom
             {
                 both.FillBrush(moves(LOOM_PROPERTY_BACKGROUND) ? (moving->fill = OwnColor(node, box.background, "fill")) : TakeColor(node, box.background));
             }
-            both.StrokeBrush(TakeColor(node, box.line));
+            both.StrokeBrush(box.shaded ? TakeShade(node, p) : TakeColor(node, box.line));
             both.StrokeThickness(float(width));
             both.StrokeMiterLimit(10);
             if (moving)
@@ -1855,8 +1855,12 @@ namespace loom
         }
         if (box.Bordered() || widths || lines)
         {
-            CompositionColorBrush brush{ nullptr };
-            if (lines)
+            CompositionBrush brush{ nullptr };
+            if (box.shaded)
+            {
+                brush = TakeShade(node, p);
+            }
+            else if (lines)
             {
                 brush = moving->line = OwnColor(node, box.line, "line");
             }
@@ -2144,6 +2148,60 @@ namespace loom
             return brush;
         }
         Keep(node, key, brush, "gradient " + name);
+        return brush;
+    }
+
+    CompositionBrush Renderer::TakeShade(Node& node, Plan const& plan)
+    {
+        auto const& shade = plan.Edge();
+        bool upright = shade.Upright();
+        double size = upright ? plan.box.height : plan.box.width;
+        auto point = [&](Along const& along) {
+            float at = float(along.At(size));
+            return upright ? float2{ 0, at } : float2{ at, 0 };
+        };
+        auto start = point(shade.Start());
+        auto end = point(shade.End());
+        bool own = (plan.moving & SizeBit) && (shade.Start().share != 0 || shade.End().share != 0);
+        std::string key = "B";
+        Put(key, start);
+        Put(key, end);
+        for (auto const& stop : shade.stops)
+        {
+            Put(key, stop.at);
+            Put(key, stop.color);
+        }
+        if (auto* shared = own ? nullptr : Find(node, key))
+        {
+            return shared->brush;
+        }
+        auto brush = m_compositor.CreateLinearGradientBrush();
+        brush.MappingMode(CompositionMappingMode::Absolute);
+        brush.StartPoint(start);
+        brush.EndPoint(end);
+        auto stops = brush.ColorStops();
+        for (auto const& stop : shade.stops)
+        {
+            stops.Append(m_compositor.CreateColorGradientStop(float(stop.at), ToColor(stop.color)));
+            ++m_created;
+        }
+        ++m_created;
+        char name[160];
+        int used = std::snprintf(name, sizeof name, "shade %g,%g to %g,%g", start.x, start.y, end.x, end.y);
+        for (auto const& stop : shade.stops)
+        {
+            if (used > 0 && size_t(used) < sizeof name)
+            {
+                used += std::snprintf(name + used, sizeof name - size_t(used), " %g:%08x", stop.at, stop.color);
+            }
+        }
+        if (own)
+        {
+            node.moving->shade = brush;
+            Name(node, brush, std::string("own ") + name);
+            return brush;
+        }
+        Keep(node, key, brush, name);
         return brush;
     }
 

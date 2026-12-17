@@ -14,11 +14,12 @@ use core::mem::{self, ManuallyDrop};
 use core::ptr;
 use std::cell::RefCell;
 use std::panic::{self, AssertUnwindSafe};
+use std::rc::Rc;
 
 use ffi::*;
 use loom_page::curve::Shape;
 use loom_page::keys::Key;
-use loom_page::look::{Font, NamedFont, Theme};
+use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
 use loom_page::view::{Act, To};
 use page::Page;
 use view::{Guard, Handle, Shell};
@@ -207,6 +208,24 @@ pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
     }
 }
 
+unsafe fn edge_gradient(from: &LoomEdgeGradient) -> Option<EdgeGradient> {
+    let edge = match from.from {
+        LOOM_EDGE_TOP => Edge::Top,
+        LOOM_EDGE_BOTTOM => Edge::Bottom,
+        LOOM_EDGE_LEFT => Edge::Left,
+        LOOM_EDGE_RIGHT => Edge::Right,
+        _ => return None,
+    };
+    if from.stops.is_null() || from.stop_count == 0 || !(from.length.is_finite() && from.length > 0.0) {
+        return None;
+    }
+    let stops = (0..from.stop_count).map(|i| {
+        let stop = unsafe { from.stops.add(i).read_unaligned() };
+        stop.at.is_finite().then_some((stop.at.clamp(0.0, 1.0), stop.color))
+    });
+    Some(EdgeGradient { from: edge, length: from.length, share: from.share, stops: stops.collect::<Option<_>>()? })
+}
+
 unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
     let positive = |value: f64| if value.is_finite() && value > 0.0 { value } else { 0.0 };
     let mut out = Theme {
@@ -228,6 +247,10 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
             let c = unsafe { theme.colors.add(i).read_unaligned() };
             let name = core::str::from_utf8(unsafe { bytes(c.name) }?).ok()?;
             out.colors.insert(name.into(), c.color);
+            if !c.gradient.is_null() {
+                let gradient = unsafe { edge_gradient(&c.gradient.read_unaligned()) }?;
+                out.gradients.insert(name.into(), Rc::new(gradient));
+            }
         }
     }
     if theme.font_count > 0 {

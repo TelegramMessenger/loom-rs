@@ -58,7 +58,7 @@ namespace Loom
 
         public void Dispose() => Close();
 
-        public void Theme(bool dark, ReadOnlySpan<(string Name, uint Color)> colors, ReadOnlySpan<LoomTextStyle> fonts = default)
+        public void Theme(bool dark, ReadOnlySpan<LoomThemeColor> colors, ReadOnlySpan<LoomTextStyle> fonts = default)
         {
             using var arena = new LoomArena();
             var named = (LoomNamedColor*)arena.Alloc((nuint)(colors.Length * sizeof(LoomNamedColor)));
@@ -67,6 +67,11 @@ namespace Loom
             for (int i = 0; i < colors.Length; i++)
             {
                 named[i] = new LoomNamedColor { Name = arena.String(colors[i].Name), Color = colors[i].Color };
+
+                if (colors[i].Gradient is { } gradient)
+                {
+                    named[i].Gradient = Copy(arena, gradient);
+                }
             }
 
             for (int i = 0; i < fonts.Length; i++)
@@ -90,6 +95,28 @@ namespace Loom
             };
 
             LoomNative.loom_presenter_theme(Handle, &theme);
+        }
+
+        private static LoomNativeGradient* Copy(LoomArena arena, LoomEdgeGradient gradient)
+        {
+            var copy = (LoomNativeGradient*)arena.Alloc((nuint)sizeof(LoomNativeGradient));
+            var stops = (LoomStop*)arena.Alloc((nuint)(gradient.Stops.Length * sizeof(LoomStop)));
+
+            for (int i = 0; i < gradient.Stops.Length; i++)
+            {
+                stops[i] = new LoomStop { At = gradient.Stops[i].At, Color = gradient.Stops[i].Color };
+            }
+
+            *copy = new LoomNativeGradient
+            {
+                From = gradient.From,
+                Share = gradient.Share ? (byte)1 : (byte)0,
+                Length = gradient.Length,
+                Stops = stops,
+                StopCount = (nuint)gradient.Stops.Length
+            };
+
+            return copy;
         }
     }
 }

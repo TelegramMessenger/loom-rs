@@ -103,7 +103,14 @@ namespace loom::harness
             return true;
         }
 
-        LoomNamedColor const colors[] = { { { "text", 4 }, 0xff111111u }, { { "accent", 6 }, 0xff2080f0u } };
+        LoomStop const edgeStops[] = { { 0.33, 0xc0e53935u }, { 1.0, 0x601e88e5u } };
+        LoomEdgeGradient const fromTop{ LOOM_EDGE_TOP, false, 8, edgeStops, 2 };
+        LoomEdgeGradient const fromBottom{ LOOM_EDGE_BOTTOM, false, 8, edgeStops, 2 };
+        LoomEdgeGradient const fromLeft{ LOOM_EDGE_LEFT, true, 0.5, edgeStops, 2 };
+        LoomEdgeGradient const fromRight{ LOOM_EDGE_RIGHT, true, 1, edgeStops, 2 };
+        LoomNamedColor const colors[] = { { { "text", 4 }, 0xff111111u }, { { "accent", 6 }, 0xff2080f0u },
+            { { "edgeTop", 7 }, 0xff1e88e5u, &fromTop }, { { "edgeBottom", 10 }, 0xff1e88e5u, &fromBottom },
+            { { "edgeLeft", 8 }, 0xff1e88e5u, &fromLeft }, { { "edgeRight", 9 }, 0xff1e88e5u, &fromRight } };
 
         std::string Said(LoomValue const& value)
         {
@@ -129,7 +136,7 @@ namespace loom::harness
             LoomTheme theme;
             std::memset(&theme, 0, sizeof theme);
             theme.colors = colors;
-            theme.color_count = 2;
+            theme.color_count = std::size(colors);
             static LoomNamedFont const icon{ Text("icon"), { Text("Loom Icons"), 24, 400, 0 }, 0 };
             theme.fonts = &icon;
             theme.font_count = 1;

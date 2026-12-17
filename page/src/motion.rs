@@ -133,6 +133,9 @@ fn color(c: u32) -> [f64; 4] {
 
 fn read(values: &Values, offset: usize, len: usize) -> [f64; 4] {
     if len == COLOR {
+        if values[offset].is_nan() {
+            return [f64::NAN; 4];
+        }
         return color(values[offset] as u32);
     }
     let mut out = [0.0; 4];
@@ -163,7 +166,7 @@ fn values(look: &Look, frame: Rect) -> Values {
     v[12..16].copy_from_slice(&s.corners_in(frame.width, frame.height));
     v[16] = f64::from(s.background);
     if let Some(b) = &s.border {
-        v[17] = f64::from(b.color);
+        v[17] = if b.at_once { f64::NAN } else { f64::from(b.color) };
         let w = b.widths;
         v[18] = if w.iter().all(|x| *x == w[0]) { w[0] } else { f64::NAN };
     }
