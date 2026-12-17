@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use loom_page::{Document, PropKey, PropValue, Record, Value, json};
 
+use crate::libraries::FunctionKind;
 use crate::syntax::{FileAst, Location, LoomType, TypeShape};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -12,6 +13,9 @@ pub struct Contract {
     pub events: Vec<Event>,
     pub handlers: Vec<Handler>,
     pub strings: Vec<Text>,
+    pub functions: Vec<Function>,
+    pub libraries: Vec<String>,
+    pub modules: Vec<Module>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -52,6 +56,7 @@ pub struct Event {
 pub struct Handler {
     pub name: String,
     pub parameters: Vec<String>,
+    pub types: Vec<LoomType>,
     pub place: Place,
 }
 
@@ -62,11 +67,41 @@ pub struct Text {
     pub place: Place,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Function {
+    pub name: String,
+    pub kind: FunctionKind,
+    pub arguments: Vec<LoomType>,
+    pub state: Option<String>,
+    pub place: Place,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Module {
+    pub path: String,
+    pub place: Place,
+}
+
+pub(crate) struct Call {
+    pub name: String,
+    pub kind: FunctionKind,
+    pub arguments: Vec<LoomType>,
+    pub state: Option<String>,
+    pub within: Option<String>,
+    pub loc: Location,
+}
+
 #[derive(Default)]
 pub(crate) struct Notes {
     pub user: Option<Location>,
     pub events: Vec<(String, Vec<LoomType>, Location)>,
     pub strings: Vec<(String, usize, Location)>,
+    pub calls: Vec<Call>,
+    pub within: Option<String>,
+    pub applied: BTreeSet<String>,
+    pub handler: Vec<Option<LoomType>>,
+    pub handlers: Vec<Vec<LoomType>>,
+    pub modules: Vec<(String, Location)>,
 }
 
 impl Notes {
@@ -90,6 +125,7 @@ impl Contract {
         file: &FileAst,
         document: &Document,
         notes: Notes,
+        libraries: Vec<String>,
         type_of: impl Fn(&str) -> LoomType,
     ) -> Contract {
         let mut changed = crate::codegen::written_slots(&document.actions);
@@ -128,6 +164,24 @@ impl Contract {
                 *place = loc.into();
             }
         }
+        let mut functions: Vec<Function> = Vec::new();
+        for Call { name, kind, arguments, state, within, loc } in notes.calls {
+            if within.is_some_and(|f| !notes.applied.contains(&f)) {
+                continue;
+            }
+            let same = |f: &&mut Function| {
+                f.name == name && f.kind == kind && f.state == state && f.arguments.len() == arguments.len()
+            };
+            match functions.iter_mut().find(same) {
+                Some(function) => {
+                    for (known, found) in function.arguments.iter_mut().zip(arguments) {
+                        *known = merged(known, found);
+                    }
+                }
+                None => functions.push(Function { name, kind, arguments, state, place: loc.into() }),
+            }
+        }
+        functions.sort_by(|a, b| a.name.cmp(&b.name));
         Contract {
             title: file.title.clone(),
             states: states
@@ -147,9 +201,18 @@ impl Contract {
             handlers: file
                 .handlers
                 .iter()
-                .map(|h| Handler { name: h.name.clone(), parameters: h.params.clone(), place: h.loc.into() })
+                .zip(notes.handlers)
+                .map(|(h, types)| Handler {
+                    name: h.name.clone(),
+                    parameters: h.params.clone(),
+                    types,
+                    place: h.loc.into(),
+                })
                 .collect(),
             strings: strings.into_iter().map(|((key, arguments), place)| Text { key, arguments, place }).collect(),
+            functions,
+            libraries,
+            modules: notes.modules.into_iter().map(|(path, loc)| Module { path, place: loc.into() }).collect(),
         }
     }
 
@@ -187,18 +250,36 @@ impl Contract {
         });
         let handlers = self.handlers.iter().map(|h| {
             let parameters = Value::list(h.parameters.iter().map(|p| text(p)).collect());
-            placed(vec![("name", text(&h.name)), ("parameters", parameters)], h.place)
+            let types = Value::list(h.types.iter().map(ty).collect());
+            placed(vec![("name", text(&h.name)), ("parameters", parameters), ("types", types)], h.place)
         });
         let strings = self
             .strings
             .iter()
             .map(|s| placed(vec![("key", text(&s.key)), ("arguments", Value::Int(s.arguments as i64))], s.place));
+        let functions = self.functions.iter().map(|f| {
+            let kind = match f.kind {
+                FunctionKind::Pure => "pure",
+                FunctionKind::Action => "action",
+                FunctionKind::Async => "async",
+                FunctionKind::Source => "source",
+            };
+            let arguments = Value::list(f.arguments.iter().map(ty).collect());
+            let mut fields = vec![("name", text(&f.name)), ("kind", text(kind)), ("arguments", arguments)];
+            fields.extend(f.state.as_ref().map(|s| ("state", text(s))));
+            placed(fields, f.place)
+        });
+        let libraries = self.libraries.iter().map(|l| text(l));
+        let modules = self.modules.iter().map(|m| placed(vec![("path", text(&m.path))], m.place));
         let sections = [
             ("states", states.collect::<Vec<_>>()),
             ("types", types.collect()),
             ("events", events.collect()),
             ("handlers", handlers.collect()),
             ("strings", strings.collect()),
+            ("functions", functions.collect()),
+            ("libraries", libraries.collect()),
+            ("modules", modules.collect()),
         ];
         let mut out = String::from("{\n");
         out += &format!(
@@ -215,7 +296,7 @@ impl Contract {
     }
 }
 
-fn merged(known: &LoomType, found: LoomType) -> LoomType {
+pub(crate) fn merged(known: &LoomType, found: LoomType) -> LoomType {
     let number = |t: &LoomType| matches!(t, LoomType::Named(n) if matches!(n.as_str(), "int" | "double" | "number"));
     match (known, found) {
         (a, b) if *a == b => b,

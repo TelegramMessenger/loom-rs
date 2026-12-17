@@ -425,10 +425,14 @@ impl Codegen<'_> {
             for a in args {
                 self.emit(a, scope, code)?;
             }
+            if let Some(notes) = &mut self.notes {
+                notes.applied.insert(resolved);
+            }
             code.push(Instr::Apply(index, arity as u8));
             return Ok(());
         }
         if name.contains('.') {
+            self.note_call(name, args, FunctionKind::Pure, None, scope, l);
             let index = self.host_function(name, args.len(), FunctionKind::Pure, l, scope.module())?;
             for a in args {
                 self.emit(a, scope, code)?;

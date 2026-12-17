@@ -377,11 +377,17 @@ pub(crate) fn contract(
     let mut codegen = codegen(source, prelude, libraries, resolver, source_id, false, pixels)?;
     codegen.notes = Some(Notes::default());
     let document = codegen.run().map_err(|e| codegen.placed(e))?;
-    let notes = codegen.notes.take().unwrap_or_default();
+    let mut notes = codegen.notes.take().unwrap_or_default();
     codegen.notes = Some(Notes::default());
+    let own = Libraries::standard();
+    notes.calls.retain(|c| own.function(&c.name).is_none());
+    notes.modules = codegen.file.module_imports.iter().map(|m| (m.path.clone(), m.loc)).collect();
+    let mut imported = codegen.file.imports.clone();
+    imported.extend(codegen.modules.iter().flat_map(|m| m.imports.values().flatten().cloned()));
+    imported.retain(|name| libraries.library(name) != own.library(name));
     let global = Scope::root(0);
     let type_of = |name: &str| codegen.type_of(&Ast::Ident(name.to_owned(), Location::default()), &global, 0);
-    Ok(Contract::new(&codegen.file, &document, notes, type_of))
+    Ok(Contract::new(&codegen.file, &document, notes, imported.into_iter().collect(), type_of))
 }
 
 fn codegen<'a>(
@@ -676,6 +682,7 @@ impl<'a> Codegen<'a> {
             if sources.iter().any(|x| x.slot == slot) {
                 return Err(error(format!("state {} already has a source", s.slot), Some(s.loc)));
             }
+            self.note_call(&s.call, &s.args, FunctionKind::Source, Some(&s.slot), &global, s.loc);
             let function = self.host_function(&s.call, s.args.len(), FunctionKind::Source, s.loc, 0)?;
             let args = s.args.iter().map(|a| self.expr_ref(a, &global)).collect::<Result<Vec<_>>>()?;
             sources.push(Source { slot, function, args });
@@ -703,7 +710,14 @@ impl<'a> Codegen<'a> {
                 scope.set_local(p, i as i32);
             }
             scope.set_local_count(h.params.len() as i32);
+            if let Some(notes) = &mut self.notes {
+                notes.handler = vec![None; h.params.len()];
+            }
             let action = self.action(&h.body, &scope, h.exclusive)?;
+            if let Some(notes) = &mut self.notes {
+                let found = std::mem::take(&mut notes.handler);
+                notes.handlers.push(found.into_iter().map(|t| t.unwrap_or(LoomType::Unknown)).collect());
+            }
             handlers.push(loom_page::Handler { name: h.name.as_str().into(), parameters: h.params.len(), action });
         }
         if !self.dynamic_repeat_warnings.is_empty() {
@@ -815,6 +829,9 @@ impl<'a> Codegen<'a> {
         for f in pure_functions.iter().filter(|f| !higher_order(&f.name)) {
             let Some(&(index, _)) = self.user_functions.get(&f.name) else { continue };
             let index = index as usize;
+            if let Some(notes) = &mut self.notes {
+                notes.within = Some(f.name.clone());
+            }
             let code = self.function_code(f)?;
             self.exprs[index] = Expr::new(code);
             if self.exprs[index].code.len() > CODE_LIMIT {
@@ -823,6 +840,9 @@ impl<'a> Codegen<'a> {
                 self.inline_enabled = true;
                 self.exprs[index] = Expr::new(code?);
             }
+        }
+        if let Some(notes) = &mut self.notes {
+            notes.within = None;
         }
         Ok(())
     }

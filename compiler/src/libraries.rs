@@ -179,6 +179,10 @@ impl Libraries {
         self.libraries.values()
     }
 
+    pub fn library(&self, name: &str) -> Option<&Library> {
+        self.libraries.get(name)
+    }
+
     pub fn has_library(&self, name: &str) -> bool {
         self.libraries.contains_key(name)
     }

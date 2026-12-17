@@ -5,6 +5,8 @@ use loom_page::{BinaryOp, UnaryOp, Value};
 use super::exprs::substitute;
 use super::pixels::{is_length, is_px, is_whole, part, px};
 use super::{Codegen, Result, Scope, error};
+use crate::contract::{Call, merged};
+use crate::libraries::FunctionKind;
 use crate::syntax::{Expr as Ast, FunctionTypes, Location, LoomType, TypeShape};
 
 fn named(name: &str) -> LoomType {
@@ -38,6 +40,46 @@ impl Codegen<'_> {
                 let loc = notes.in_page(loc);
                 notes.events.push((name.to_owned(), types, loc));
             }
+        }
+    }
+
+    pub(super) fn note_call(
+        &mut self,
+        name: &str,
+        args: &[Ast],
+        kind: FunctionKind,
+        state: Option<&str>,
+        scope: &Scope,
+        loc: Location,
+    ) {
+        if self.notes.is_some() {
+            let arguments = args.iter().map(|a| self.type_of(a, scope, 0)).collect();
+            if let Some(notes) = &mut self.notes {
+                notes.calls.push(Call {
+                    name: name.to_owned(),
+                    kind,
+                    arguments,
+                    state: state.map(str::to_owned),
+                    within: notes.within.clone(),
+                    loc: notes.in_page(loc),
+                });
+            }
+        }
+    }
+
+    pub(super) fn note_parameter(&mut self, value: &Ast, target: &str, added: bool, scope: &Scope) {
+        if self.notes.as_ref().is_none_or(|n| n.handler.is_empty()) {
+            return;
+        }
+        let (Ast::Ident(name, _), origin) = self.resolved(value, scope, 0) else { return };
+        let Some(index) = origin.lookup_local(&name) else { return };
+        let whole = self.type_of(&Ast::Ident(target.to_owned(), Location::default()), scope, 0);
+        let ty = if added { whole.element().cloned().unwrap_or(LoomType::Unknown) } else { whole };
+        if let Some(known) = self.notes.as_mut().and_then(|n| n.handler.get_mut(index as usize)) {
+            *known = Some(match known.take() {
+                Some(before) => merged(&before, ty),
+                None => ty,
+            });
         }
     }
 

@@ -85,6 +85,7 @@ impl Codegen<'_> {
                     scope = inner;
                 }
                 Stmt::Assign(name, e, l) => {
+                    self.note_parameter(e, name, false, &scope);
                     if scope.lookup_local(name).is_none()
                         && let Some(ty) = file.state_types.get(&target(name, &scope))
                     {
@@ -118,6 +119,7 @@ impl Codegen<'_> {
                     ops.push(ActionOp::Toggle { slot: self.slot(name, *l, &scope)? });
                 }
                 Stmt::Append(name, e, l) => {
+                    self.note_parameter(e, name, true, &scope);
                     if let Some(element) = file.state_types.get(&target(name, &scope)).and_then(|t| t.element()) {
                         self.require_type(e, element, &scope, Some(*l), 0)?;
                     }
@@ -189,6 +191,7 @@ impl Codegen<'_> {
                     ops.push(ActionOp::IfElse { cond, then, otherwise: self.action_ops(o, &scope)? });
                 }
                 Stmt::Host(name, args, l) => {
+                    self.note_call(name, args, FunctionKind::Action, None, &scope, *l);
                     let function = self.host_function(name, args.len(), FunctionKind::Action, *l, scope.module())?;
                     let args = args.iter().map(|a| self.expr_ref(a, &scope)).collect::<Result<Vec<_>>>()?;
                     ops.push(ActionOp::Host { function, args });

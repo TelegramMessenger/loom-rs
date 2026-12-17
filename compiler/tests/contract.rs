@@ -1,15 +1,23 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use loom_compiler::contract::{Contract, Event, Handler, Place, Shape, State, Text, Type};
-use loom_compiler::libraries::{Libraries, Library};
+use loom_compiler::contract::{Contract, Event, Function, Handler, Place, Shape, State, Text, Type};
+use loom_compiler::libraries::{FunctionKind, Libraries, Library};
 use loom_compiler::syntax::LoomType;
-use loom_compiler::{Options, Prelude, compile, contract};
+use loom_compiler::{ModuleSource, Options, Prelude, compile, contract};
 
 const PRELUDE: &str = "component Titled(title, count = 0) {\n    Text(l10n(title))\n    VStack { content }\n}\n";
 
+const ICONS: &str = r#"{"name": "icons", "functions": [
+    {"name": "named", "parameters": ["name", "size"], "optional": 1},
+    {"name": "rows", "parameters": ["columns", "cell"], "kind": "source"},
+    {"name": "show", "parameters": ["id"], "kind": "action"},
+    {"name": "find", "parameters": ["text"], "kind": "async"}
+]}"#;
+
 fn contract_of(source: &str) -> Contract {
-    let libraries = Libraries::standard();
+    let mut libraries = Libraries::standard();
+    libraries.declare(Library::from_json(ICONS).unwrap());
     let prelude = Prelude::parse(PRELUDE).unwrap();
     let options = Options {
         prelude: Some(&prelude),
@@ -113,13 +121,115 @@ VStack {
     );
     assert_eq!(
         found.handlers,
-        [Handler { name: "refresh".into(), parameters: vec!["count".into(), "all".into()], place: at(14, 4) }]
+        [Handler {
+            name: "refresh".into(),
+            parameters: vec!["count".into(), "all".into()],
+            types: vec![LoomType::Unknown; 2],
+            place: at(14, 4)
+        }]
     );
     let text = |key: &str, arguments: usize, place: Place| Text { key: key.into(), arguments, place };
     assert_eq!(
         found.strings,
         [text("Closed", 0, at(16, 5)), text("Hidden", 1, at(16, 52)), text("Open", 0, at(16, 5))]
     );
+}
+
+#[test]
+fn it_says_what_the_page_calls() {
+    let page = r#"import format
+import icons
+import scroll
+import ui
+type Row { id: int, icon: string }
+type Data { rows: [Row], empty: bool }
+func mark(row: Row) -> string = icons.named(row.icon, 12)
+func unused(x) = icons.named(x)
+state data: Data = ["rows": [], "empty": true] from icons.rows(8, 1.5)
+state found = ""
+VStack {
+    Text(mark(data.rows[0]))
+    Text(icons.named("a", 12.5))
+    Text(icons.named(found))
+    Text(format.number(1)).onTap { icons.show(3); ui.focus("a") }
+    Text("").onTap { found = await icons.find(found) }
+}
+"#;
+    let found = contract_of(page);
+    let function = |name: &str, kind, arguments: &[&str], state: Option<&str>, place: Place| Function {
+        name: name.into(),
+        kind,
+        arguments: arguments.iter().map(|a| named(a)).collect(),
+        state: state.map(str::to_owned),
+        place,
+    };
+    assert_eq!(
+        found.functions,
+        [
+            function("icons.find", FunctionKind::Async, &["string"], None, at(16, 30)),
+            function("icons.named", FunctionKind::Pure, &["string", "double"], None, at(7, 33)),
+            function("icons.named", FunctionKind::Pure, &["string"], None, at(14, 10)),
+            function("icons.rows", FunctionKind::Source, &["int", "double"], Some("data"), at(9, 53)),
+            function("icons.show", FunctionKind::Action, &["int"], None, at(15, 36)),
+        ]
+    );
+    assert_eq!(found.libraries, ["icons"]);
+    assert_eq!(found.modules, []);
+}
+
+#[test]
+fn a_function_too_long_to_inline_has_arguments_of_its_own_types() {
+    let body = vec!["icons.named(x, n)"; 40].join(" + ");
+    let page = format!("import icons\nfunc long(x, n: int) -> string = {body}\nText(long(\"a\", 1))\n");
+    let found = contract_of(&page);
+    let arguments: Vec<_> = found.functions.iter().map(|f| f.arguments.clone()).collect();
+    assert_eq!(arguments, [vec![LoomType::Unknown, named("int")]]);
+}
+
+#[test]
+fn a_handler_s_parameters_have_the_types_of_the_states_they_go_to() {
+    let page = r#"type Chat { id: int }
+state docked = false
+state width = 1.5
+state chats: [Chat] = []
+state names = [""]
+state any = []
+on dock(value) { docked = value }
+on size(w, h) { if h { width = w } }
+on add(chat, name) { chats.append(chat); withAnimation { names = name } }
+on mixed(x) { docked = x; width = x }
+on last(x) { let x = 1; width = x }
+on every(x) { any = x }
+Text("")
+"#;
+    let found = contract_of(page);
+    let types = |name: &str| found.handlers.iter().find(|h| h.name == name).unwrap().types.clone();
+    assert_eq!(types("dock"), [named("bool")]);
+    assert_eq!(types("size"), [named("double"), LoomType::Unknown]);
+    assert_eq!(types("add"), [named("Chat"), list(named("string"))]);
+    assert_eq!(types("mixed"), [LoomType::Unknown]);
+    assert_eq!(types("last"), [LoomType::Unknown]);
+    assert_eq!(types("every"), [list(LoomType::Unknown)]);
+}
+
+#[test]
+fn it_says_what_the_page_imports() {
+    let text = "import icons\ncomponent Part() { Text(icons.named(\"b\")) }\n";
+    let resolve = |_: &str, _: Option<&str>| Ok(ModuleSource { id: "parts.loom".into(), text: text.into() });
+    let mut libraries = Libraries::standard();
+    libraries.declare(Library::from_json(ICONS).unwrap());
+    let options = Options {
+        prelude: None,
+        libraries: &libraries,
+        resolver: Some(&resolve),
+        source_id: Some("page.loom"),
+        lints: false,
+        pixels: false,
+    };
+    let found = contract("import format\nimport \"./parts.loom\"\nPart()\n", &options).unwrap();
+    assert_eq!(found.libraries, ["icons"]);
+    assert_eq!(found.modules.iter().map(|m| m.path.as_str()).collect::<Vec<_>>(), ["./parts.loom"]);
+    assert_eq!(found.functions.len(), 1);
 }
 
 fn files(folder: &Path, extension: &str) -> Vec<PathBuf> {
@@ -165,7 +275,7 @@ fn every_page_has_a_contract() {
             let found = contract(&source, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             assert!(found.states.len() <= compiled.document.state.len(), "{}", path.display());
             let json = loom_page::json::parse(&found.json("page.loom")).unwrap();
-            assert_eq!(json.as_record().unwrap().len(), 8);
+            assert_eq!(json.as_record().unwrap().len(), 11);
             pages += 1;
         }
     }

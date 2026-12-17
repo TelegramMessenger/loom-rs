@@ -260,6 +260,7 @@ impl Codegen<'_> {
             if !function.contains('.') || call_args.iter().any(contains_await) {
                 return Err(error(format!("expected a library async call in await {name}"), Some(loc)));
             }
+            self.note_call(function, call_args, FunctionKind::Async, None, scope, *call_loc);
             let index =
                 self.host_function(function, call_args.len(), FunctionKind::Async, *call_loc, scope.module())?;
             let args = call_args.iter().map(|a| self.expr_ref(a, scope)).collect::<Result<Vec<_>>>()?;
@@ -579,6 +580,7 @@ impl Codegen<'_> {
                         )?);
                         return Ok(ops);
                     }
+                    self.note_parameter(e, name, false, &scope);
                     ops.push(self.assignment(name, e, &scope, *loc)?);
                 }
                 Stmt::Compound(name, op, e, loc) => {
@@ -607,6 +609,7 @@ impl Codegen<'_> {
                         )?);
                         return Ok(ops);
                     }
+                    self.note_parameter(e, name, true, &scope);
                     let slot = self.slot(name, *loc, &scope)?;
                     ops.push(ActionOp::Append { slot, expr: self.expr_ref(e, &scope)? });
                 }
@@ -685,6 +688,7 @@ impl Codegen<'_> {
                         )?);
                         return Ok(ops);
                     }
+                    self.note_call(name, args, FunctionKind::Action, None, &scope, *loc);
                     let function = self.host_function(name, args.len(), FunctionKind::Action, *loc, 0)?;
                     let args = args.iter().map(|a| self.expr_ref(a, &scope)).collect::<Result<Vec<_>>>()?;
                     ops.push(ActionOp::Host { function, args });
@@ -799,6 +803,7 @@ impl Codegen<'_> {
         loc: Location,
     ) -> Result<ActionOp> {
         let waits = self.waits(function);
+        self.note_call(function, args, FunctionKind::Async, None, scope, loc);
         let function = self.host_function(function, args.len(), FunctionKind::Async, loc, 0)?;
         let args = args.iter().map(|a| self.expr_ref(a, scope)).collect::<Result<Vec<_>>>()?;
         let timeout = match timeout {
