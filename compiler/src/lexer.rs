@@ -415,8 +415,7 @@ impl<'a> Lexer<'a> {
                 while self.i + 1 < self.chars.len() && !(self.is(self.i, "*") && self.is(self.i + 1, "/")) {
                     self.advance();
                 }
-                if self.i + 1 < self.chars.len() {
-                    self.advance();
+                for _ in self.i..self.chars.len().min(self.i + 2) {
                     self.advance();
                 }
                 continue;
@@ -468,6 +467,15 @@ mod tests {
         assert_eq!(kinds("(50%)")[1], String("50%".into()));
         assert_eq!(kinds("50% /* c */)")[0], String("50%".into()));
         assert_eq!(kinds("50%x")[1], Symbol("%"));
+    }
+
+    #[test]
+    fn an_unfinished_comment_goes_to_the_end() {
+        use TokenKind::*;
+        for source in ["a /* b", "a /* b *", "a /*", "a /* }", "a /* e\u{301}", "a /* b */", "a /**/", "a /*/"] {
+            assert_eq!(kinds(source), [Ident("a".into()), Eof], "{source}");
+        }
+        assert_eq!(kinds("/* b */ a"), [Ident("a".into()), Eof]);
     }
 
     #[test]
