@@ -37,6 +37,7 @@
     <LoomPage Include="Views\Notifications.loom" />
     <LoomPage Include="Views\Exceptions.loom" />
     <LoomPage Include="Views\Kinds.loom" />
+    <LoomPage Include="Views\Text.loom" />
   </ItemGroup>
   <ItemGroup>
     <None Include="$(LoomTarget)loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />
@@ -44,6 +45,7 @@
     <None Include="Pages\contents.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\controls.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\tests\fonts\icons.ttf" Link="Views\icons.ttf" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\unigram.prelude.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Views\Rows.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Views\Strings.xml" CopyToOutputDirectory="PreserveNewest" />

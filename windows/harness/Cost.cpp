@@ -9,6 +9,7 @@
 #include <winrt/Windows.UI.Composition.Desktop.h>
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Documents.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
@@ -503,6 +504,7 @@ bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, 
             run.font.size = one.size;
             run.font.weight = one.weight;
             run.font.flags = one.flags;
+            run.font.family = one.family;
             LoomText text{};
             text.layout = i + 1;
             text.max_width = one.max_width;
@@ -511,18 +513,20 @@ bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, 
             text.truncation = one.truncation;
             text.max_lines = one.max_lines;
             text.line_height = one.line_height;
+            texts.Enlarge(one.text_scale);
             texts.Measure(text, sizes[i]);
         }
     });
 }
 
-bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale)
+bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale, double* text_scale)
 {
     return Guarded([&] {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         auto manager = Xaml::Hosting::WindowsXamlManager::InitializeForCurrentThread();
         Host host(400, 400);
         *scale = host.scale;
+        *text_scale = winrt::Windows::UI::ViewManagement::UISettings().TextScaleFactor();
         Xaml::Hosting::DesktopWindowXamlSource source;
         auto native = source.as<IDesktopWindowXamlSourceNative>();
         winrt::check_hresult(native->AttachToWindow(host.handle));
@@ -566,7 +570,7 @@ bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, Loo
             }
             if (one.line_height > 0)
             {
-                block.LineHeight(one.line_height);
+                block.LineHeight(one.line_height * TextPoints(one.size, *text_scale) / one.size);
                 block.LineStackingStrategy(Xaml::LineStackingStrategy::BlockLineHeight);
             }
             canvas.Children().Append(block);

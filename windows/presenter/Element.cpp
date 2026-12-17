@@ -1,6 +1,11 @@
 #include "Presenter.h"
 
+#include <algorithm>
+#include <iterator>
 #include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace
 {
@@ -61,6 +66,16 @@ namespace
 
 extern "C"
 {
+    LoomStatus loom_presenter_fonts(LoomString folder, LoomString const* files, size_t count)
+    {
+        return Guarded([&] {
+            auto wide = [](LoomString text) { return std::wstring(winrt::to_hstring(std::string_view(text.data, text.size))); };
+            std::vector<std::wstring> paths;
+            std::transform(files, files + count, std::back_inserter(paths), wide);
+            return LoomStatus(loom::Fonts::Use(wide(folder), paths) ? LOOM_OK : LOOM_BAD_CALL);
+        });
+    }
+
     LoomStatus loom_presenter_create(LoomPresenter** presenter, void** element)
     {
         return Guarded([&] {

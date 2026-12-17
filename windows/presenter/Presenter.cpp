@@ -384,7 +384,15 @@ namespace loom
             theme.colors = theme.dark ? PlainDark : PlainLight;
             theme.color_count = 1;
         }
-        winrt::Windows::UI::ViewManagement::UISettings settings;
+        auto const& settings = m_settings;
+        if (m_texts->Enlarge(settings.TextScaleFactor()))
+        {
+            m_renderer->Repaint();
+            if (m_fields)
+            {
+                m_fields->Enlarge();
+            }
+        }
         bool animates = settings.AnimationsEnabled();
         theme.less_motion = theme.less_motion || !animates;
         auto around = VisualTreeHelper::GetParent(host).try_as<FrameworkElement>();
@@ -426,6 +434,16 @@ namespace loom
     {
         m_loaded = true;
         Rooted();
+        m_text_changes = m_settings.TextScaleFactorChanged(winrt::auto_revoke,
+            [this, host = winrt::make_weak(Host()), queue = winrt::UIDispatching::DispatcherQueue::GetForCurrentThread()](auto const&, auto const&) {
+                queue.TryEnqueue(winrt::UIDispatching::DispatcherQueuePriority::Low, [this, host] {
+                    auto kept = host.get();
+                    if (kept && m_view)
+                    {
+                        ApplyTheme();
+                    }
+                });
+            });
         if (m_view)
         {
             ApplyTheme();
@@ -440,6 +458,7 @@ namespace loom
             return;
         }
         m_loaded = false;
+        m_text_changes.revoke();
         HideTip();
         Stop();
         Rooted();

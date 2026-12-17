@@ -68,6 +68,7 @@ namespace Loom
             await Task.Delay(500);
             await ClickAsync(200, 290);
             Right("the callbacks survive a collection", settings.InAppSounds, "they don't");
+            page.OpenText();
         }
 
         private void Right(string what, bool isRight, string otherwise)

@@ -1,0 +1,15 @@
+title "Text"
+state typed = ""
+component Line() {
+    HStack { content }.frame(height: 60)
+}
+VStack(spacing: 0, alignment: .leading) {
+    Line { Text("").font(.fileIcon) }
+    Line { Text("Notifications").font(.body) }
+    Line { Text("Notifications").font(.subtitle) }
+    Line { Text("Notifications").font(.caption) }
+    Line { Text("Notifications").fontSize(24) }
+    Line { Text(" and ").font(.mixed) }
+    Line { TextField("", text: $typed).font(.typed).padding(v: 4).frame(width: 180) }
+    Spacer()
+}.padding(leading: 10)

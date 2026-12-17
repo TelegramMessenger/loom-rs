@@ -65,6 +65,22 @@ namespace Loom
 
         public static string Folder { get; set; } = AppContext.BaseDirectory;
 
+        public static unsafe void UseFonts(params string[] files)
+        {
+            using var arena = new LoomArena();
+            var paths = (LoomString*)arena.Alloc((nuint)(files.Length * sizeof(LoomString)));
+
+            for (int i = 0; i < files.Length; i++)
+            {
+                paths[i] = arena.String(files[i]);
+            }
+
+            if (LoomNative.loom_presenter_fonts(arena.String(Folder), paths, (nuint)files.Length) != LoomStatus.Ok)
+            {
+                throw new FileNotFoundException($"A font is missing or can't be read: {string.Join(", ", files)}");
+            }
+        }
+
         public static LoomPage Get(string path, string prelude = null)
         {
             if (!_pages.TryGetValue(path, out var page))

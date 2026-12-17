@@ -155,9 +155,14 @@ namespace loom
         }
     }
 
+    void Fields::Enlarge()
+    {
+        m_lines.clear();
+    }
+
     void Fields::Dress(Control const& box, LoomFont const& font) const
     {
-        box.FontFamily(winrt::UIMedia::FontFamily(m_texts.FamilyOf(font)));
+        box.FontFamily(winrt::UIMedia::FontFamily(m_texts.XamlFamilyOf(font)));
         box.FontSize(font.size > 0 ? font.size : 15);
         box.FontWeight({ uint16_t(font.weight ? font.weight : 400) });
         box.FontStyle(font.flags & LOOM_FONT_ITALIC ? winrt::Windows::UI::Text::FontStyle::Italic : winrt::Windows::UI::Text::FontStyle::Normal);

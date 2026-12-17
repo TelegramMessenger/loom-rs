@@ -398,6 +398,70 @@ namespace Loom
             Right("and no XAML is left", Ui(() => Boxes().Any()) == false, "there is");
         }
 
+        public void Text()
+        {
+            const int Line = TextTwin.LineHeight;
+            const int Wide = 210;
+
+            Ui(() =>
+            {
+                var column = TextTwin.Create();
+                Grid.SetColumn(column, 1);
+                _window.Root.Children.Add(column);
+                ((Microsoft.UI.Windowing.OverlappedPresenter)_window.AppWindow.Presenter).IsAlwaysOnTop = true;
+                _window.Presenter.Open(new TextLoom(new TextViewModel()));
+            });
+
+            Rectangle Ink(double left, int line)
+            {
+                var (x, y) = _input.Screen(left, line * Line);
+                var (right, bottom) = _input.Screen(left + Wide, line * Line + Line);
+                using var bitmap = new Bitmap(right - x, bottom - y);
+                using (var graphics = Graphics.FromImage(bitmap))
+                {
+                    graphics.CopyFromScreen(x, y, 0, 0, bitmap.Size);
+                }
+
+                var ink = Rectangle.Empty;
+                for (int i = 0; i < bitmap.Width; i++)
+                {
+                    for (int j = 0; j < bitmap.Height; j++)
+                    {
+                        if (bitmap.GetPixel(i, j).G < 160)
+                        {
+                            ink = ink.IsEmpty ? new Rectangle(i, j, 1, 1) : Rectangle.Union(ink, new Rectangle(i, j, 1, 1));
+                        }
+                    }
+                }
+
+                return ink;
+            }
+
+            void Compare(string when)
+            {
+                Thread.Sleep(1500);
+                Log($"{when}: Windows says {Ui(() => new Windows.UI.ViewManagement.UISettings().TextScaleFactor)}");
+                Shot($"text-{when}");
+                for (int i = 0; i < TextTwin.Lines.Length; i++)
+                {
+                    var ours = Ink(_left, i);
+                    var theirs = Ink(_left + TextTwin.Aside, i);
+                    var same = !theirs.IsEmpty && Math.Abs(ours.Width - theirs.Width) <= 1 && Math.Abs(ours.Height - theirs.Height) <= 1;
+                    Right($"{when}, line {i} is {ours.Width} by {ours.Height}", same, $"XAML's is {theirs.Width} by {theirs.Height}");
+                }
+            }
+
+            using var changed = new AutoResetEvent(false);
+            var settings = Ui(() => new Windows.UI.ViewManagement.UISettings());
+            Ui(() => settings.TextScaleFactorChanged += (_, _) => changed.Set());
+            Compare("start");
+            Log("waiting for another text size");
+            for (int i = 1; changed.WaitOne(60000); i++)
+            {
+                Compare($"change {i}");
+            }
+        }
+
         public void SettingsRows()
         {
             void Burst(string name, Action act)

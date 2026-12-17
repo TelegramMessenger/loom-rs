@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <mutex>
 #include <vector>
 
 namespace loom
@@ -87,13 +88,46 @@ namespace loom
             float m_height;
         };
 
-        winrt::com_ptr<IDWriteFactory3> Factory()
+        winrt::com_ptr<IDWriteFactory5> Factory()
         {
-            winrt::com_ptr<IDWriteFactory3> factory;
+            winrt::com_ptr<IDWriteFactory5> factory;
             winrt::check_hresult(
-                DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory3), reinterpret_cast<IUnknown**>(factory.put())));
+                DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory5), reinterpret_cast<IUnknown**>(factory.put())));
             return factory;
         }
+
+        std::mutex files_lock;
+        std::shared_ptr<FontFiles const> files_in_use;
+
+        bool Holds(IDWriteFontCollection* collection, std::wstring const& name)
+        {
+            UINT32 index = 0;
+            BOOL exists = FALSE;
+            return SUCCEEDED(collection->FindFamilyName(name.c_str(), &index, &exists)) && exists;
+        }
+
+        std::vector<std::wstring> Split(std::wstring const& names)
+        {
+            std::vector<std::wstring> each;
+            for (size_t from = 0; from <= names.size();)
+            {
+                size_t to = std::min(names.find(L',', from), names.size());
+                size_t first = names.find_first_not_of(L' ', from);
+                if (first < to)
+                {
+                    each.push_back(names.substr(first, names.find_last_not_of(L' ', to - 1) - first + 1));
+                }
+                from = to + 1;
+            }
+            return each;
+        }
+
+        constexpr DWRITE_GLYPH_IMAGE_FORMATS Painted = DWRITE_GLYPH_IMAGE_FORMATS_COLR | DWRITE_GLYPH_IMAGE_FORMATS_SVG |
+            DWRITE_GLYPH_IMAGE_FORMATS_PNG | DWRITE_GLYPH_IMAGE_FORMATS_JPEG | DWRITE_GLYPH_IMAGE_FORMATS_TIFF |
+            DWRITE_GLYPH_IMAGE_FORMATS_PREMULTIPLIED_B8G8R8A8;
+
+        constexpr DWRITE_GLYPH_IMAGE_FORMATS Pictures = DWRITE_GLYPH_IMAGE_FORMATS_PNG | DWRITE_GLYPH_IMAGE_FORMATS_JPEG |
+            DWRITE_GLYPH_IMAGE_FORMATS_TIFF | DWRITE_GLYPH_IMAGE_FORMATS_PREMULTIPLIED_B8G8R8A8;
 
         DWRITE_FONT_WEIGHT Weight(LoomFont const& font)
         {
@@ -105,15 +139,15 @@ namespace loom
             return (font.flags & LOOM_FONT_ITALIC) ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
         }
 
-        float PointsOf(LoomFont const& font)
+        double SizeAsked(LoomFont const& font)
         {
-            return font.size > 0 ? float(font.size) : 15.0f;
+            return font.size > 0 ? font.size : 15.0;
         }
 
         class Probe final : public IDWriteTextRenderer
         {
         public:
-            explicit Probe(IDWriteFactory2* factory) : m_factory(factory) {}
+            explicit Probe(IDWriteFactory4* factory) : m_factory(factory) {}
 
             struct Line
             {
@@ -187,14 +221,32 @@ namespace loom
                 {
                     Measure(x, y, run);
                 }
-                if (colored)
+                if (colored != bounds)
                 {
                     return S_OK;
                 }
-                winrt::com_ptr<IDWriteColorGlyphRunEnumerator> layers;
-                if (m_factory->TranslateColorGlyphRun(x, y, run, description, mode, nullptr, 0, layers.put()) == S_OK)
+                winrt::com_ptr<IDWriteColorGlyphRunEnumerator1> layers;
+                if (m_factory->TranslateColorGlyphRun({ x, y }, run, description, Painted, mode, nullptr, 0, layers.put()) != S_OK)
                 {
-                    colored = true;
+                    return S_OK;
+                }
+                colored = true;
+                BOOL more = FALSE;
+                while (bounds && SUCCEEDED(layers->MoveNext(&more)) && more)
+                {
+                    DWRITE_COLOR_GLYPH_RUN1 const* layer = nullptr;
+                    if (FAILED(layers->GetCurrentRun(&layer)))
+                    {
+                        break;
+                    }
+                    if (layer->glyphImageFormat & Pictures)
+                    {
+                        MeasurePictures(layer->baselineOriginX, layer->baselineOriginY, &layer->glyphRun, layer->glyphImageFormat);
+                    }
+                    else
+                    {
+                        Measure(layer->baselineOriginX, layer->baselineOriginY, &layer->glyphRun);
+                    }
                 }
                 return S_OK;
             }
@@ -275,8 +327,44 @@ namespace loom
                 }
             }
 
+            void MeasurePictures(float x, float y, DWRITE_GLYPH_RUN const* run, DWRITE_GLYPH_IMAGE_FORMATS format)
+            {
+                winrt::com_ptr<IDWriteFontFace4> face;
+                if (!run->fontFace || FAILED(run->fontFace->QueryInterface(face.put())))
+                {
+                    return;
+                }
+                bool rtl = (run->bidiLevel & 1) != 0;
+                float pen = x;
+                for (UINT32 i = 0; i < run->glyphCount; ++i)
+                {
+                    float advance = run->glyphAdvances ? run->glyphAdvances[i] : 0;
+                    float shift = run->glyphOffsets ? run->glyphOffsets[i].advanceOffset : 0;
+                    float rise = run->glyphOffsets ? run->glyphOffsets[i].ascenderOffset : 0;
+                    float origin = rtl ? pen - advance - shift : pen + shift;
+                    pen += rtl ? -advance : advance;
+                    DWRITE_GLYPH_IMAGE_DATA image{};
+                    void* held = nullptr;
+                    if (FAILED(face->GetGlyphImageData(run->glyphIndices[i], UINT32(std::lround(run->fontEmSize)), format, &image, &held)))
+                    {
+                        continue;
+                    }
+                    if (image.pixelsPerEm > 0)
+                    {
+                        float k = run->fontEmSize / float(image.pixelsPerEm);
+                        float l = origin - float(image.horizontalLeftOrigin.x) * k;
+                        float t = y - rise - float(image.horizontalLeftOrigin.y) * k;
+                        Add(l, t, l + float(image.pixelSize.width) * k, t + float(image.pixelSize.height) * k);
+                    }
+                    if (held)
+                    {
+                        face->ReleaseGlyphImageData(held);
+                    }
+                }
+            }
+
         private:
-            IDWriteFactory2* m_factory;
+            IDWriteFactory4* m_factory;
         };
 
         D2D1_COLOR_F ColorOf(LoomColor color)
@@ -405,12 +493,43 @@ namespace loom
         auto factory = Factory();
         winrt::com_ptr<IDWriteFontCollection> collection;
         winrt::check_hresult(factory->GetSystemFontCollection(collection.put()));
-        auto has = [&](wchar_t const* name) {
-            UINT32 index = 0;
-            BOOL exists = FALSE;
-            return SUCCEEDED(collection->FindFamilyName(name, &index, &exists)) && exists;
-        };
-        return { L"Segoe UI", has(L"Cascadia Mono") ? L"Cascadia Mono" : L"Consolas" };
+        std::lock_guard lock(files_lock);
+        return { L"Segoe UI", Holds(collection.get(), L"Cascadia Mono") ? L"Cascadia Mono" : L"Consolas", files_in_use };
+    }
+
+    bool Fonts::Use(std::wstring const& folder, std::vector<std::wstring> const& files)
+    {
+        auto factory = Factory();
+        auto made = std::make_shared<FontFiles>();
+        for (auto const& path : files)
+        {
+            winrt::com_ptr<IDWriteFontFile> file;
+            winrt::com_ptr<IDWriteFontSetBuilder1> builder;
+            winrt::com_ptr<IDWriteFontSet> set;
+            FontFile font{ path };
+            auto full = folder + (folder.empty() || folder.back() == L'\\' || folder.back() == L'/' ? L"" : L"\\") + path;
+            winrt::check_hresult(factory->CreateFontSetBuilder(builder.put()));
+            if (FAILED(factory->CreateFontFileReference(full.c_str(), nullptr, file.put())) || FAILED(builder->AddFontFile(file.get())))
+            {
+                return false;
+            }
+            winrt::check_hresult(builder->CreateFontSet(set.put()));
+            winrt::check_hresult(factory->CreateFontCollectionFromFontSet(set.get(), font.collection.put()));
+            made->push_back(std::move(font));
+        }
+        std::lock_guard lock(files_lock);
+        files_in_use = std::move(made);
+        return true;
+    }
+
+    double TextPoints(double points, double text_scale)
+    {
+        if (text_scale == 1 || points <= 0)
+        {
+            return points;
+        }
+        double from = std::max(points, 1.0);
+        return from + std::max(18 - std::exp(1.0) * std::log(from), 0.0) * (text_scale - 1);
     }
 
     Texts::Texts(Fonts fonts) : m_factory(Factory()), m_fonts(std::move(fonts))
@@ -436,6 +555,17 @@ namespace loom
         }
     }
 
+    bool Texts::Enlarge(double text_scale)
+    {
+        if (m_text_scale == text_scale)
+        {
+            return false;
+        }
+        m_text_scale = text_scale;
+        m_kept.clear();
+        return true;
+    }
+
     size_t Texts::Kept() const
     {
         size_t count = 0;
@@ -444,11 +574,6 @@ namespace loom
             count += made.size();
         }
         return count;
-    }
-
-    Fonts const& Texts::Families() const
-    {
-        return m_fonts;
     }
 
     void Texts::Measure(LoomText const& text, LoomTextSize& size)
@@ -542,12 +667,13 @@ namespace loom
 
     TextInk Texts::InkOf(LoomText const& text, LoomPoint size)
     {
+        bool colored = Colored(text);
         auto& made = Make(text);
         auto* layout = made.layout.get();
         if (!made.inked)
         {
             Probe probe(m_factory.get());
-            probe.colored = true;
+            probe.colored = colored;
             probe.bounds = true;
             winrt::check_hresult(layout->Draw(nullptr, &probe, 0, 0));
             made.inked = true;
@@ -870,6 +996,92 @@ namespace loom
         return font.family.size > 0 ? Wide(font.family) : m_fonts.family;
     }
 
+    std::wstring Texts::XamlFamilyOf(LoomFont const& font) const
+    {
+        std::wstring names;
+        for (auto const& family : FamiliesOf(FamilyOf(font)).all)
+        {
+            names += names.empty() ? L"" : L", ";
+            names += family.file.empty() ? family.name : L"ms-appx:///" + family.file + L"#" + family.name;
+        }
+        return names;
+    }
+
+    bool Texts::Find(std::wstring const& name, Family& family) const
+    {
+        family.name = name;
+        if (m_fonts.files)
+        {
+            for (auto const& file : *m_fonts.files)
+            {
+                if (Holds(file.collection.get(), name))
+                {
+                    family.file = file.path;
+                    std::replace(family.file.begin(), family.file.end(), L'\\', L'/');
+                    family.collection = file.collection;
+                    return true;
+                }
+            }
+        }
+        family.collection = m_collection;
+        return Holds(m_collection.get(), name);
+    }
+
+    winrt::com_ptr<IDWriteFontFallback> Texts::FallbackTo(std::vector<Family> const& families) const
+    {
+        winrt::com_ptr<IDWriteFontFallbackBuilder> builder;
+        winrt::com_ptr<IDWriteFontFallback> otherwise;
+        winrt::com_ptr<IDWriteFontFallback> made;
+        winrt::check_hresult(m_factory->CreateFontFallbackBuilder(builder.put()));
+        DWRITE_UNICODE_RANGE const all{ 0, 0x10ffff };
+        for (size_t i = 1; i < families.size(); ++i)
+        {
+            wchar_t const* name = families[i].name.c_str();
+            winrt::check_hresult(builder->AddMapping(&all, 1, &name, 1, families[i].collection.get()));
+        }
+        winrt::check_hresult(m_factory->GetSystemFontFallback(otherwise.put()));
+        winrt::check_hresult(builder->AddMappings(otherwise.get()));
+        winrt::check_hresult(builder->CreateFontFallback(made.put()));
+        return made;
+    }
+
+    Texts::Families const& Texts::FamiliesOf(std::wstring const& names) const
+    {
+        auto [found, fresh] = m_families.try_emplace(names);
+        auto& families = found->second;
+        if (fresh)
+        {
+            auto each = Split(names);
+            for (auto const& name : each)
+            {
+                Family family;
+                if (Find(name, family))
+                {
+                    families.all.push_back(std::move(family));
+                }
+            }
+            if (families.all.empty())
+            {
+                families.all.push_back({ each.empty() ? m_fonts.family : each.front(), {}, m_collection });
+            }
+            if (families.all.size() > 1)
+            {
+                families.fallback = FallbackTo(families.all);
+            }
+        }
+        return families;
+    }
+
+    float Texts::PointsOf(LoomFont const& font) const
+    {
+        return float(TextPoints(SizeAsked(font), m_text_scale));
+    }
+
+    double Texts::Growth(LoomFont const& font) const
+    {
+        return TextPoints(SizeAsked(font), m_text_scale) / SizeAsked(font);
+    }
+
     winrt::com_ptr<IDWriteTextLayout> Texts::Build(
         LoomText const& text, std::wstring const& string, std::vector<Span> const& spans, double width, bool wrap) const
     {
@@ -879,20 +1091,23 @@ namespace loom
             first = text.runs[0].font;
         }
         auto firstFamily = FamilyOf(first);
+        auto fallback = FamiliesOf(firstFamily).fallback;
+        double line_height = text.line_height * Growth(first);
         auto firstFace = FaceOf(firstFamily, Weight(first), Style(first));
         bool backwards = StartsRightToLeft(string, m_right_to_left);
-        auto key = std::make_tuple(firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, backwards, float(text.line_height));
+        auto key = std::make_tuple(firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, backwards, float(line_height));
         auto& format = m_formats[key];
         if (!format)
         {
-            winrt::check_hresult(m_factory->CreateTextFormat(firstFamily.c_str(), nullptr, firstFace.weight, Style(first),
+            auto const& family = FamiliesOf(firstFamily).First();
+            winrt::check_hresult(m_factory->CreateTextFormat(family.name.c_str(), family.collection.get(), firstFace.weight, Style(first),
                 DWRITE_FONT_STRETCH_NORMAL, PointsOf(first), m_locale.c_str(), format.put()));
             winrt::check_hresult(format->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP));
             winrt::check_hresult(format->SetReadingDirection(
                 backwards ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT));
-            if (text.line_height > 0)
+            if (line_height > 0)
             {
-                float height = float(text.line_height);
+                float height = float(line_height);
                 winrt::check_hresult(format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, height, height * firstFace.rise));
             }
         }
@@ -917,7 +1132,13 @@ namespace loom
             if (runFamily != firstFamily || PointsOf(run.font) != PointsOf(first) || runWeight != firstFace.weight ||
                 Style(run.font) != Style(first))
             {
-                winrt::check_hresult(layout->SetFontFamilyName(runFamily.c_str(), range));
+                auto const& families = FamiliesOf(runFamily);
+                winrt::check_hresult(layout->SetFontCollection(families.First().collection.get(), range));
+                winrt::check_hresult(layout->SetFontFamilyName(families.First().name.c_str(), range));
+                if (!fallback)
+                {
+                    fallback = families.fallback;
+                }
                 winrt::check_hresult(layout->SetFontSize(PointsOf(run.font), range));
                 winrt::check_hresult(layout->SetFontWeight(runWeight, range));
                 winrt::check_hresult(layout->SetFontStyle(Style(run.font), range));
@@ -940,9 +1161,14 @@ namespace loom
             if (run.image.size > 0)
             {
                 winrt::com_ptr<IDWriteInlineObject> image;
-                image.attach(new Inline(float(run.image_size.x), float(run.image_size.y)));
+                double growth = Growth(run.font);
+                image.attach(new Inline(float(run.image_size.x * growth), float(run.image_size.y * growth)));
                 winrt::check_hresult(layout->SetInlineObject(image.get(), range));
             }
+        }
+        if (fallback)
+        {
+            winrt::check_hresult(layout.as<IDWriteTextLayout2>()->SetFontFallback(fallback.get()));
         }
         return layout;
     }
@@ -979,9 +1205,9 @@ namespace loom
         }
     }
 
-    Texts::Face Texts::FaceOf(std::wstring const& family, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const
+    Texts::Face Texts::FaceOf(std::wstring const& names, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const
     {
-        auto key = std::make_tuple(family, int(weight), int(style));
+        auto key = std::make_tuple(names, int(weight), int(style));
         auto found = m_faces.find(key);
         if (found != m_faces.end())
         {
@@ -991,8 +1217,9 @@ namespace loom
         UINT32 index = 0;
         BOOL exists = FALSE;
         winrt::com_ptr<IDWriteFontFamily> fonts;
-        if (SUCCEEDED(m_collection->FindFamilyName(family.c_str(), &index, &exists)) && exists &&
-            SUCCEEDED(m_collection->GetFontFamily(index, fonts.put())))
+        auto const& family = FamiliesOf(names).First();
+        if (SUCCEEDED(family.collection->FindFamilyName(family.name.c_str(), &index, &exists)) && exists &&
+            SUCCEEDED(family.collection->GetFontFamily(index, fonts.put())))
         {
             winrt::com_ptr<IDWriteFont> below;
             winrt::com_ptr<IDWriteFont> above;

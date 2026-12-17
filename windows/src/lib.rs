@@ -67,6 +67,8 @@ struct RawTextCase {
     max_lines: u32,
     truncation: u32,
     line_height: f64,
+    family: LoomString,
+    text_scale: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +81,8 @@ pub struct TextCase {
     pub max_lines: u32,
     pub truncation: u32,
     pub line_height: f64,
+    pub family: String,
+    pub text_scale: f64,
 }
 
 impl TextCase {
@@ -93,6 +97,8 @@ impl TextCase {
             max_lines: 0,
             truncation: 0,
             line_height: 0.0,
+            family: String::new(),
+            text_scale: 1.0,
         };
         for word in head.split_whitespace() {
             match word {
@@ -124,6 +130,8 @@ impl TextCase {
             max_lines: self.max_lines,
             truncation: self.truncation,
             line_height: self.line_height,
+            family: text(&self.family),
+            text_scale: self.text_scale,
         }
     }
 }
@@ -172,13 +180,22 @@ pub fn measure_texts(cases: &[TextCase]) -> Result<Vec<LoomTextSize>, String> {
     Ok(sizes)
 }
 
-pub fn xaml_texts(cases: &[TextCase]) -> Result<(Vec<LoomTextSize>, f64), String> {
+pub fn use_fonts(folder: &Path, files: &[&str]) -> Result<(), String> {
+    let folder = folder.to_string_lossy();
+    let files: Vec<LoomString> = files.iter().map(|file| text(file)).collect();
+    check(unsafe { loom_windows_use_fonts(text(&folder), files.as_ptr(), files.len()) })
+}
+
+pub fn xaml_texts(cases: &[TextCase]) -> Result<(Vec<LoomTextSize>, f64, f64), String> {
     let raw: Vec<RawTextCase> = cases.iter().map(TextCase::raw).collect();
     let mut sizes =
         vec![LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 }; cases.len()];
     let mut scale = 1.0;
-    check(unsafe { loom_windows_xaml_texts(raw.as_ptr(), raw.len(), sizes.as_mut_ptr(), &mut scale) })?;
-    Ok((sizes, scale))
+    let mut text_scale = 1.0;
+    check(unsafe {
+        loom_windows_xaml_texts(raw.as_ptr(), raw.len(), sizes.as_mut_ptr(), &mut scale, &mut text_scale)
+    })?;
+    Ok((sizes, scale, text_scale))
 }
 
 #[repr(C)]
@@ -234,7 +251,10 @@ unsafe extern "C" {
         count: usize,
         sizes: *mut LoomTextSize,
         scale: *mut f64,
+        text_scale: *mut f64,
     ) -> bool;
+    fn loom_windows_use_fonts(folder: LoomString, files: *const LoomString, count: usize) -> bool;
+    fn loom_windows_enlarge(session: *mut LoomWindowsSession, text_scale: f64) -> bool;
     fn loom_windows_capture(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_reference(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_visual_count(session: *mut LoomWindowsSession) -> usize;
@@ -458,6 +478,10 @@ impl Session {
 
     pub fn rescale(&mut self, scale: f64) -> Result<(), String> {
         check(unsafe { loom_windows_rescale(self.raw.as_ptr(), scale) })
+    }
+
+    pub fn enlarge(&mut self, text_scale: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_enlarge(self.raw.as_ptr(), text_scale) })
     }
 
     pub fn lose_device(&mut self) -> bool {

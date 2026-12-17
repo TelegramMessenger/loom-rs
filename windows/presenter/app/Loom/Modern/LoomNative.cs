@@ -69,6 +69,10 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_fonts(LoomString folder, LoomString* files, nuint count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_presenter_create(nint* presenter, nint* element);
 
         [LibraryImport(Library)]

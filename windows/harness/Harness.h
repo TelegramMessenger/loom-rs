@@ -78,6 +78,8 @@ typedef struct LoomWindowsTextCase {
     uint32_t max_lines;
     uint32_t truncation;
     double line_height;
+    LoomString family;
+    double text_scale;
 } LoomWindowsTextCase;
 
 typedef struct LoomWindowsRestyle {
@@ -107,7 +109,7 @@ bool loom_windows_cost_list(uint32_t rows, double width, double height, uint32_t
     LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled);
 bool loom_windows_cost_xaml(uint32_t rows, bool texts, double width, double height, LoomWindowsCost* cost);
 bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes);
-bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale);
+bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale, double* text_scale);
 bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* picture);
 bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* picture);
 size_t loom_windows_visual_count(LoomWindowsSession* session);
@@ -119,6 +121,8 @@ bool loom_windows_check(LoomWindowsSession* session);
 size_t loom_windows_item_count(LoomWindowsSession* session);
 size_t loom_windows_text_count(LoomWindowsSession* session);
 uint32_t loom_windows_text_at(LoomWindowsSession* session, LoomString name, double x, double y);
+bool loom_windows_use_fonts(LoomString folder, const LoomString* files, size_t count);
+bool loom_windows_enlarge(LoomWindowsSession* session, double text_scale);
 void* loom_windows_texts_open(LoomApp* app);
 size_t loom_windows_texts_kept(void* texts);
 void loom_windows_texts_close(void* texts);

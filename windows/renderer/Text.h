@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <tuple>
 #include <string>
 #include <string_view>
@@ -17,13 +18,25 @@
 
 namespace loom
 {
+    struct FontFile
+    {
+        std::wstring path;
+        winrt::com_ptr<IDWriteFontCollection1> collection;
+    };
+
+    using FontFiles = std::vector<FontFile>;
+
     struct Fonts
     {
         std::wstring family;
         std::wstring monospaced;
+        std::shared_ptr<FontFiles const> files;
 
         static Fonts System();
+        static bool Use(std::wstring const& folder, std::vector<std::wstring> const& files);
     };
+
+    double TextPoints(double points, double text_scale);
 
     struct TextInk
     {
@@ -89,12 +102,27 @@ namespace loom
         TextInk InkOf(LoomText const& text, LoomPoint size);
         void Draw(ID2D1DeviceContext* context, LoomText const& text, LoomPoint size, D2D1_POINT_2F at, bool coverage, Images const& images);
         void RightToLeft(bool value);
+        bool Enlarge(double text_scale);
         size_t Kept() const;
-        Fonts const& Families() const;
 
-        std::wstring FamilyOf(LoomFont const& font) const;
+        std::wstring XamlFamilyOf(LoomFont const& font) const;
 
     private:
+        struct Family
+        {
+            std::wstring name;
+            std::wstring file;
+            winrt::com_ptr<IDWriteFontCollection> collection;
+        };
+
+        struct Families
+        {
+            std::vector<Family> all;
+            winrt::com_ptr<IDWriteFontFallback> fallback;
+
+            Family const& First() const { return all.front(); }
+        };
+
         struct Span
         {
             uint32_t start = 0;
@@ -126,6 +154,12 @@ namespace loom
         };
 
         Made& Make(LoomText const& text);
+        std::wstring FamilyOf(LoomFont const& font) const;
+        Families const& FamiliesOf(std::wstring const& names) const;
+        bool Find(std::wstring const& name, Family& family) const;
+        winrt::com_ptr<IDWriteFontFallback> FallbackTo(std::vector<Family> const& families) const;
+        float PointsOf(LoomFont const& font) const;
+        double Growth(LoomFont const& font) const;
         winrt::com_ptr<IDWriteTextLayout> Build(
             LoomText const& text, std::wstring const& string, std::vector<Span> const& spans, double width, bool wrap) const;
         bool Fits(IDWriteTextLayout* layout, LoomText const& text, double width) const;
@@ -133,15 +167,17 @@ namespace loom
         LoomTextSize SizeOf(IDWriteTextLayout* layout, LoomText const& text) const;
         double OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width) const;
         D2D1_POINT_2F Origin(Made const& made, LoomText const& text, LoomPoint size) const;
-        Face FaceOf(std::wstring const& family, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const;
+        Face FaceOf(std::wstring const& names, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const;
 
-        winrt::com_ptr<IDWriteFactory3> m_factory;
+        winrt::com_ptr<IDWriteFactory5> m_factory;
         winrt::com_ptr<IDWriteFontCollection> m_collection;
+        mutable std::unordered_map<std::wstring, Families> m_families;
         mutable std::map<std::tuple<std::wstring, int, int>, Face> m_faces;
         mutable std::map<std::tuple<std::wstring, int, int, float, bool, bool, float>, winrt::com_ptr<IDWriteTextFormat>> m_formats;
         Fonts m_fonts;
         std::wstring m_locale;
         bool m_right_to_left = false;
+        double m_text_scale = 1;
         std::unordered_map<uint64_t, std::vector<Made>> m_kept;
         std::unordered_map<std::string, Named> m_titles;
     };

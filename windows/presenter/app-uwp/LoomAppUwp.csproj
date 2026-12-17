@@ -58,6 +58,7 @@
     <LoomPage Include="..\app\Views\Notifications.loom" />
     <LoomPage Include="..\app\Views\Exceptions.loom" />
     <LoomPage Include="..\app\Views\Kinds.loom" />
+    <LoomPage Include="..\app\Views\Text.loom" />
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App.xaml">
@@ -83,6 +84,8 @@
     <Compile Include="..\app\Views\Notifications.loom.cs" Link="Views\Notifications.loom.cs" />
     <Compile Include="..\app\Views\NotificationsViewModel.cs" Link="Views\NotificationsViewModel.cs" />
     <Compile Include="..\app\Views\Strings.cs" Link="Views\Strings.cs" />
+    <Compile Include="..\app\Views\Text.loom.cs" Link="Views\Text.loom.cs" />
+    <Compile Include="..\app\Views\TextTwin.cs" Link="Views\TextTwin.cs" />
   </ItemGroup>
   <ItemGroup>
     <AppxManifest Include="Package.appxmanifest">
@@ -91,6 +94,7 @@
     <Content Include="Properties\Default.rd.xml" />
     <Content Include="Assets\*.png" />
     <Content Include="..\app\Views\Strings.xml" Link="Views\Strings.xml" />
+    <Content Include="..\..\..\tests\fonts\icons.ttf" Link="Views\icons.ttf" />
     <Content Include="$(LoomTarget)loom_presenter.dll" Link="loom_presenter.dll" />
   </ItemGroup>
   <Import Project="..\..\generator\Loom.targets" />

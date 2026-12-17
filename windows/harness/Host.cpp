@@ -130,6 +130,9 @@ namespace loom::harness
             std::memset(&theme, 0, sizeof theme);
             theme.colors = colors;
             theme.color_count = 2;
+            static LoomNamedFont const icon{ Text("icon"), { Text("Loom Icons"), 24, 400, 0 }, 0 };
+            theme.fonts = &icon;
+            theme.font_count = 1;
             return theme;
         }
     }

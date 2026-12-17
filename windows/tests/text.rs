@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use loom_engine::ffi::{LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
-use loom_windows::{Session, measure_texts, text_cases};
+use loom_windows::{Session, TextCase, compare_near, measure_texts, text_cases, use_fonts};
 
+const TOLERANCE: u8 = 2;
 const NOW: f64 = 1_750_000_000.0;
 
 fn root() -> PathBuf {
@@ -49,6 +50,97 @@ fn forgotten_texts_are_freed() {
         session.update(now).unwrap();
     }
     assert_eq!(session.text_count(), first, "layouts of texts that changed are kept");
+}
+
+fn case(family: &str, text: &str, size: f64, text_scale: f64) -> TextCase {
+    let line = format!("size={size} | {text}");
+    TextCase { family: family.into(), text_scale, ..TextCase::parse(&line).unwrap() }
+}
+
+fn widths(cases: &[TextCase]) -> Vec<f64> {
+    measure_texts(cases).unwrap().iter().map(|size| size.width).collect()
+}
+
+#[test]
+fn fonts_come_from_files() {
+    let fonts = root().join("tests/fonts");
+    use_fonts(&fonts, &["icons.ttf"]).unwrap();
+    assert!(use_fonts(&fonts, &["missing.ttf"]).is_err(), "a missing file is no error");
+
+    let icon = measure_texts(&[case("Loom Icons", "\u{e001}", 20.0, 1.0)]).unwrap()[0];
+    assert_eq!((icon.width, icon.height, icon.baseline), (20.0, 20.0, 16.0), "the icon's size");
+
+    let sizes = widths(&[
+        case("", "Ab", 20.0, 1.0),
+        case("Loom Icons, Segoe UI", "Ab\u{e002}", 20.0, 1.0),
+        case("Segoe UI, Loom Icons", "Ab\u{e002}", 20.0, 1.0),
+        case("No Such Font, Segoe UI, Loom Icons", "Ab\u{e002}", 20.0, 1.0),
+    ]);
+    for (i, width) in sizes[1..].iter().enumerate() {
+        assert!((width - sizes[0] - 40.0).abs() < 0.01, "list {i} is {width} wide, and the letters are {}", sizes[0]);
+    }
+
+    for (name, icon, part) in [("bell", "\u{e001}", 0.391), ("picture", "\u{e003}", 1.0)] {
+        for scale in [1.0, 1.5] {
+            let page = format!(
+                "title \"Icons\"\n\nHStack(spacing: 8) {{ Text(\"{icon}\").font(.icon).color(\"#ff0000\"); Text(\"Icon\") }}\n"
+            );
+            let mut session = Session::open(&page, 200.0, 60.0, scale).unwrap();
+            session.update(NOW).unwrap();
+            let drawn = session.capture().unwrap();
+            assert!(compare_near(&drawn, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
+            let red = drawn
+                .pixels()
+                .iter()
+                .map(|pixel| f64::from((pixel >> 16 & 0xff) as u8) - f64::from((pixel >> 8 & 0xff) as u8))
+                .sum::<f64>()
+                / 255.0;
+            let whole = 24.0 * 24.0 * scale * scale * part;
+            assert!((red - whole).abs() < whole * 0.1, "{red} pixels of red at {scale}, and the {name} has {whole}");
+        }
+    }
+}
+
+#[test]
+fn larger_text_follows_the_system() {
+    let cases = |text_scale| {
+        [1.0, 8.0, 12.0, 14.0, 15.0, 20.0, 46.0, 900.0].map(|size: f64| {
+            let grown = size + (18.0 - std::f64::consts::E * size.ln()).max(0.0) * (text_scale - 1.0);
+            (case("", "Telegram", size, text_scale), case("", "Telegram", grown, 1.0))
+        })
+    };
+    for text_scale in [1.0, 1.5, 2.25] {
+        for (larger, plain) in cases(text_scale) {
+            let sizes = widths(&[larger.clone(), plain]);
+            assert!((sizes[0] - sizes[1]).abs() < 0.01, "{} at {text_scale} is {sizes:?}", larger.size);
+        }
+    }
+    let tall = |text_scale| {
+        let line = TextCase { line_height: 20.0, ..case("", "Telegram", 14.0, text_scale) };
+        measure_texts(&[line]).unwrap()[0].height
+    };
+    assert_eq!(tall(1.0), 20.0);
+    assert!((tall(1.5) - 27.73).abs() < 0.01, "a line of 20 is {} at 150%", tall(1.5));
+}
+
+#[test]
+fn a_page_changes_with_the_text_size() {
+    let page = "title \"Sizes\"\n\nVStack(spacing: 4) {\n    Text(\"Notifications and Sounds\")\n    \
+        Text(\"A longer text that needs a second line when it grows\").fontSize(12)\n    \
+        Button(\"Reset\") { }\n}\n";
+    for scale in [1.0, 1.5] {
+        let mut session = Session::open(page, 260.0, 200.0, scale).unwrap();
+        session.update(NOW).unwrap();
+        let before = session.capture().unwrap();
+        session.enlarge(1.5).unwrap();
+        let larger = session.capture().unwrap();
+        assert!(compare_near(&before, &larger, TOLERANCE).is_some(), "nothing grew");
+        assert!(compare_near(&larger, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
+        session.check_against_fresh().unwrap();
+        session.enlarge(1.0).unwrap();
+        assert!(compare_near(&before, &session.capture().unwrap(), TOLERANCE).is_none(), "it doesn't go back");
+        session.check_against_fresh().unwrap();
+    }
 }
 
 fn runs_across(session: &Session, name: &str, y: f64, from: f64, to: f64) -> Vec<Option<u32>> {

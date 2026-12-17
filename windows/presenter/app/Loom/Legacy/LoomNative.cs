@@ -43,6 +43,9 @@ namespace Loom
         public static extern LoomString loom_error();
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern LoomStatus loom_presenter_fonts(LoomString folder, void* files, nuint count);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern LoomStatus loom_presenter_create(out nint presenter, [MarshalAs(UnmanagedType.IInspectable)] out object element);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

@@ -34,10 +34,12 @@ namespace Loom
 
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
+            LoomPages.UseFonts("Views/icons.ttf");
+
             var check = _arguments.Count > 0 ? _arguments[0] : string.Empty;
             var named = check is "--controls" or "--fields" or "--contents" or "--rows" ? check[2..] : check == "--open" && _arguments.Count > 2 ? _arguments[2] : "trial";
             var measures = check == "--measure";
-            var settings = check is "--settings" or "--reload" || named == "settings" || measures;
+            var settings = check is "--settings" or "--reload" or "--text" || named == "settings" || measures;
             _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? named == "rows" ? "Views/Rows.loom" : $"Pages/{named}.loom" : check, settings, measures);
             _window.Activate();
 
@@ -71,6 +73,10 @@ namespace Loom
             else if (check == "--contents")
             {
                 new Check(_window).Start(check => check.Contents());
+            }
+            else if (check == "--text")
+            {
+                new Check(_window).Start(check => check.Text());
             }
             else if (check == "--rows")
             {

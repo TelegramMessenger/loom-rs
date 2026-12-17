@@ -7,10 +7,12 @@
 
 #include <winternl.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -572,6 +574,35 @@ bool loom_windows_rescale(LoomWindowsSession* session, double scale)
             session->renderer->Rescale(scale);
             return Check(loom_view_resize(session->view, session->points_wide, session->points_high, scale)) &&
                 loom_windows_update(session, session->now);
+        },
+        false);
+}
+
+bool loom_windows_use_fonts(LoomString folder, LoomString const* files, size_t count)
+{
+    return Guard(
+        [&] {
+            std::vector<std::wstring> names;
+            std::transform(files, files + count, std::back_inserter(names), Wide);
+            if (!loom::Fonts::Use(Wide(folder), names))
+            {
+                error = "a font file could not be read";
+                return false;
+            }
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_enlarge(LoomWindowsSession* session, double text_scale)
+{
+    return Guard(
+        [&] {
+            if (session->texts->Enlarge(text_scale))
+            {
+                session->renderer->Repaint();
+            }
+            return Check(loom_view_theme(session->view, &FixedTheme())) && loom_windows_update(session, session->now);
         },
         false);
 }

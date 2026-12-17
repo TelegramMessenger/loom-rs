@@ -10,7 +10,10 @@ namespace Loom.Views
             new("subtitle", "Segoe UI Variable Text", 14, 600),
             new("caption", "Segoe UI Variable Small", 12),
             new("icon", "Segoe Fluent Icons", 25),
-            new("iconSmall", "Segoe Fluent Icons", 16)
+            new("iconSmall", "Segoe Fluent Icons", 16),
+            new("fileIcon", "Loom Icons", 24),
+            new("mixed", "Loom Icons, Segoe UI", 16),
+            new("typed", "Segoe UI, Loom Icons", 16)
         ];
 
         public static (string Name, uint Color)[] Colors(bool dark) =>

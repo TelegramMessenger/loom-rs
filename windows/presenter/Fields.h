@@ -32,6 +32,7 @@ namespace loom
         Fields& operator=(Fields const&) = delete;
 
         void Theme(bool dark, bool right_to_left, LoomColor accent);
+        void Enlarge();
         void Apply(LoomUpdate const& update, std::vector<uint32_t> const& items, Contents const* replaced);
         bool Measure(LoomFieldItem const& field, double max_width, LoomPoint& size);
 

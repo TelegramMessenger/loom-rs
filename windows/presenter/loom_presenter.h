@@ -22,6 +22,7 @@ typedef struct LoomPresenterApp {
     void (*drop)(void* context, LoomId item);
 } LoomPresenterApp;
 
+LoomStatus loom_presenter_fonts(LoomString folder, const LoomString* files, size_t count);
 LoomStatus loom_presenter_create(LoomPresenter** presenter, void** element);
 LoomStatus loom_presenter_open(LoomPresenter* presenter, LoomPage* page, const LoomApp* app, const LoomPresenterApp* host, LoomView** view);
 LoomStatus loom_presenter_theme(LoomPresenter* presenter, const LoomTheme* theme);

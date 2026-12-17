@@ -400,13 +400,16 @@ mod run {
     fn texts(check: bool) -> Result<(), String> {
         let path = root().join("tests/text/sizes.txt");
         let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let cases = text_cases(&source)?;
+        let mut cases = text_cases(&source)?;
+        let (xaml, scale, text_scale) = xaml_texts(&cases)?;
+        for case in &mut cases {
+            case.text_scale = text_scale;
+        }
         let ours = measure_texts(&cases)?;
-        let (xaml, scale) = xaml_texts(&cases)?;
         let up = |v: f64| (v * scale - 1e-6).ceil();
         let near = |v: f64| (v * scale).round();
         let mut failed = 0;
-        println!("scale {scale}");
+        println!("scale {scale}, text {text_scale}");
         println!(
             "{:>8} {:>8} {:>8} {:>8} {:>8} {:>8} {:>5}  text",
             "width", "xaml", "height", "xaml", "baseline", "xaml", "lines"

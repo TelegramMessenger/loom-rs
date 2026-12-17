@@ -13,7 +13,8 @@ const WEBVIEW: &str = "microsoft.web.webview2/1.0.4129.50";
 
 const SOURCES: [&str; 6] = ["Element.cpp", "Presenter.cpp", "Overlay.cpp", "Contents.cpp", "Fields.cpp", "Devices.cpp"];
 
-const EXPORTS: [&str; 5] = [
+const EXPORTS: [&str; 6] = [
+    "loom_presenter_fonts",
     "loom_presenter_create",
     "loom_presenter_open",
     "loom_presenter_theme",
