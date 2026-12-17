@@ -167,6 +167,7 @@ namespace loom
         LoomTextSize SizeOf(IDWriteTextLayout* layout, LoomText const& text) const;
         double OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width) const;
         D2D1_POINT_2F Origin(Made const& made, LoomText const& text, LoomPoint size) const;
+        static winrt::com_ptr<IDWriteFont> Closest(Family const& family, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style);
         Face FaceOf(std::wstring const& names, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const;
 
         winrt::com_ptr<IDWriteFactory5> m_factory;

@@ -80,6 +80,12 @@ fn fonts_come_from_files() {
         assert!((width - sizes[0] - 40.0).abs() < 0.01, "list {i} is {width} wide, and the letters are {}", sizes[0]);
     }
 
+    let heading = |family: &str| TextCase { weight: 600, ..case(family, "Notifications", 20.0, 1.0) };
+    let sizes =
+        widths(&[heading("Segoe UI"), heading("Loom Icons, Segoe UI"), case("Segoe UI", "Notifications", 20.0, 1.0)]);
+    assert!((sizes[0] - sizes[1]).abs() < 0.01, "semibold is {} wide, and {} after another font", sizes[0], sizes[1]);
+    assert!(sizes[0] > sizes[2] + 1.0, "semibold is as wide as regular");
+
     for (name, icon, part) in [("bell", "\u{e001}", 0.391), ("picture", "\u{e003}", 1.0)] {
         for scale in [1.0, 1.5] {
             let page = format!(

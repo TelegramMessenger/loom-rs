@@ -1205,6 +1205,42 @@ namespace loom
         }
     }
 
+    winrt::com_ptr<IDWriteFont> Texts::Closest(Family const& family, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style)
+    {
+        UINT32 index = 0;
+        BOOL exists = FALSE;
+        winrt::com_ptr<IDWriteFontFamily> fonts;
+        if (FAILED(family.collection->FindFamilyName(family.name.c_str(), &index, &exists)) || !exists ||
+            FAILED(family.collection->GetFontFamily(index, fonts.put())))
+        {
+            return nullptr;
+        }
+        winrt::com_ptr<IDWriteFont> below;
+        winrt::com_ptr<IDWriteFont> above;
+        for (int pass = 0; pass < 2 && !below && !above; ++pass)
+        {
+            for (UINT32 i = 0; i < fonts->GetFontCount(); ++i)
+            {
+                winrt::com_ptr<IDWriteFont> font;
+                if (FAILED(fonts->GetFont(i, font.put())) || font->GetSimulations() != DWRITE_FONT_SIMULATIONS_NONE ||
+                    font->GetStretch() != DWRITE_FONT_STRETCH_NORMAL || (pass == 0 && font->GetStyle() != style))
+                {
+                    continue;
+                }
+                auto has = font->GetWeight();
+                if (has <= weight && (!below || has > below->GetWeight()))
+                {
+                    below = font;
+                }
+                if (has > weight && (!above || has < above->GetWeight()))
+                {
+                    above = font;
+                }
+            }
+        }
+        return below ? below : above;
+    }
+
     Texts::Face Texts::FaceOf(std::wstring const& names, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const
     {
         auto key = std::make_tuple(names, int(weight), int(style));
@@ -1214,46 +1250,25 @@ namespace loom
             return found->second;
         }
         Face face{ weight, 0.8f };
-        UINT32 index = 0;
-        BOOL exists = FALSE;
-        winrt::com_ptr<IDWriteFontFamily> fonts;
-        auto const& family = FamiliesOf(names).First();
-        if (SUCCEEDED(family.collection->FindFamilyName(family.name.c_str(), &index, &exists)) && exists &&
-            SUCCEEDED(family.collection->GetFontFamily(index, fonts.put())))
+        auto const& families = FamiliesOf(names);
+        if (auto chosen = Closest(families.First(), weight, style))
         {
-            winrt::com_ptr<IDWriteFont> below;
-            winrt::com_ptr<IDWriteFont> above;
-            for (int pass = 0; pass < 2 && !below && !above; ++pass)
+            DWRITE_FONT_METRICS metrics{};
+            chosen->GetMetrics(&metrics);
+            face.weight = chosen->GetWeight();
+            if (metrics.ascent + metrics.descent > 0)
             {
-                for (UINT32 i = 0; i < fonts->GetFontCount(); ++i)
-                {
-                    winrt::com_ptr<IDWriteFont> font;
-                    if (FAILED(fonts->GetFont(i, font.put())) || font->GetSimulations() != DWRITE_FONT_SIMULATIONS_NONE ||
-                        font->GetStretch() != DWRITE_FONT_STRETCH_NORMAL || (pass == 0 && font->GetStyle() != style))
-                    {
-                        continue;
-                    }
-                    auto has = font->GetWeight();
-                    if (has <= weight && (!below || has > below->GetWeight()))
-                    {
-                        below = font;
-                    }
-                    if (has > weight && (!above || has < above->GetWeight()))
-                    {
-                        above = font;
-                    }
-                }
+                face.rise = float(metrics.ascent) / float(metrics.ascent + metrics.descent);
             }
-            auto chosen = below ? below : above;
-            if (chosen)
+        }
+        for (auto const& family : families.all)
+        {
+            auto font = Closest(family, weight, style);
+            BOOL letters = FALSE;
+            if (font && SUCCEEDED(font->HasCharacter(L'x', &letters)) && letters)
             {
-                DWRITE_FONT_METRICS metrics{};
-                chosen->GetMetrics(&metrics);
-                face.weight = chosen->GetWeight();
-                if (metrics.ascent + metrics.descent > 0)
-                {
-                    face.rise = float(metrics.ascent) / float(metrics.ascent + metrics.descent);
-                }
+                face.weight = font->GetWeight();
+                break;
             }
         }
         m_faces.emplace(std::move(key), face);
