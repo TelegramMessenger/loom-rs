@@ -2,7 +2,7 @@
 
 Every Loom view, modifier, function and statement, and what the engine does with it.
 
-The list is of Loom at commit `6ee56622`, 12 December 2026. That is the fixed version we start from: later changes to Loom aren't in it.
+The list is of Loom at commit `6ee56622`, 12 December 2026. That is the fixed version we start from: later changes to Loom aren't in it, except for names that Swift has gained since, which say "newer Loom" in their notes. They are here so that a page that uses one of the views or modifiers gets an error with its status.
 
 ## Statuses
 
@@ -38,6 +38,7 @@ Why a feature is left out:
 | Page tests: `*.test.loom` and `*.mock.loom` | Stage 2 |  |
 | Modifiers of the app's own, declared in its library next to its functions | Stage 2 | Not in Swift Loom. The compiler checks them and the item carries their values to the app, as INTERFACE.md says. |
 | Pixel lengths, 12px, behind a compiler switch | Stage 2 | Not in Swift Loom. Off by default; INTERFACE.md says what they are. |
+| `inline for …` | Later | Newer Loom. It repeats a block while compiling, for each item of a literal list. Only Swift's kits for settings pages and forms need it. |
 | Trust levels `user` and `untrusted` | Left out | Pages compile as `app`: both apps run only their own pages. |
 | `shader` | Left out | Metal. |
 | `voxels`, `pixels`, `tilemap`, `spritesheet` | Left out | Game assets. |
@@ -58,6 +59,7 @@ The whole language is in stage 2. It costs little next to views, and a page that
 | `Media` | Stage 2 | A box the app fills, by name: its own drawing, such as a Direct2D or Direct3D surface, or one of its own controls. |
 | `Scene3D`, `Model`, `Mesh`, `Light` | Stage 2 |  |
 | `StepSlider`, `TimePicker`, `ColorPicker` | Later | |
+| `KeyEntry` | Later | Newer Loom. An invisible text field whose text the page draws itself. |
 | `TokenField`, `CodeField` | Later | The app's own text field, like `TextField`. |
 | `Svg` | Later | |
 | `Particles` | Later | |
@@ -82,6 +84,9 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `align`, `alignSelf`, `justify`, `spacing`, `hidden`, `offset`, `offsetX`, `offsetY`, `zIndex`, `id` | Stage 2 | |
 | `geometryBinding` | Stage 2 | Made from `.geometry($size)`. |
 | `pixelCenter`, `ceilShares` | Later | They choose which pixel a centred child or a flexible child's share lands on, to match another renderer pixel for pixel. The engine's own rounding to whole pixels comes after them. |
+| `alignsOverflow` | Later | Newer Loom. It aligns a child that is larger than its stack. |
+| `pixelSnap` | Left out | Newer Loom. It turns rounding to whole pixels off, and the engine lays out in whole pixels. |
+| `layoutDirection`, `flipsForRightToLeft` | Left out | Newer Loom. Neither app lays its pages out from right to left. |
 
 ### Text
 
@@ -94,6 +99,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `markdown`, `selectable`, `firstLineIndent`, `secretText` | Later | |
 | `counter`, `roll`, `counterCount`, `counterKerned`, `counterReversed` | Later | |
 | `smoothFonts`, `strikeStyle` | Left out | Core Text. |
+| `fontFeatures` | Later | Newer Loom. OpenType features. |
 
 ### Surfaces and colours
 
@@ -109,6 +115,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `svg`, `rasterize` | Later | `svg` is made from `Svg(…)`. |
 | `glass`, `glassGroup` | Left out | Liquid Glass. Each app draws its own materials, from the item's style. |
 | `shader`, `animated` | Left out | Metal. |
+| `alphaMorphology`, `sampling` | Left out | Newer Loom. Metal and Core Animation. |
 | `preventsCapture` | Left out | Windows protects whole windows from screen capture, not parts of one. |
 
 ### Animation
@@ -117,6 +124,8 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | --- | --- | --- |
 | `animation`, `transition`, `keyframes`, `matchedGeometry`, `colorAnimation`, `contentTransition` | Stage 2 | `contentTransition` plays on a `Text`: `push`, `pushDown` and `pushUp` slide, and the rest fade, `textMorph` included. On a container it comes later. |
 | `speed`, `timeOffset`, `beginTime`, `scrub` | Later | |
+| `keyframes(offset: …)`, `keyframes(settle: …)`, `keyframes(phase: …)` | Later | Newer Loom. They start partway in, ease back when stopped, and play in step with every other item. |
+| `contentTransition("stream", …)`, `contentTransition("pushNumeric", …)` | Later | Newer Loom. They reveal a changed text bit by bit, and slide a number up or down as it grows or shrinks. |
 | An update from the app that animates | Later | Not in Swift Loom either. An item with its own `.animation` already animates when its size or place changes, so a message bubble can grow. But what it pushes away jumps, unless it has an `.animation` too: `withAnimation` is only for the page's own actions, and `meta structuralAnimation` only for rows that come, go or move. The app needs a way to say that an update animates, such as a message being edited. |
 | A resize of the page that animates | Later | Today the whole page jumps to its new size, also what has its own `.animation`. That is right while a window is dragged. But when the app changes the page's size at once, as when a side panel opens, it needs a way to say that this resize animates. |
 
@@ -130,7 +139,10 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `hoverColor`, `pressColor`, `hoverBorder`, `pressBorder`, `pressOpacity`, `pressScale`, `hoverImage`, `pressImage`, `hoverTint`, `pressTint`, `cursor`, `tooltip` | Stage 2 | |
 | `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds` | Later | |
 | `hitThrough`, `aboveNatives`, `belowNatives` | Later | They depend on how each app puts its own controls in a page. |
+| `focusable`, `busy` | Later | Newer Loom. `focusable(false)` keeps an item out of the Tab order. A `busy` control takes no clicks and keys without looking disabled. |
+| `dragThreshold`, `onTextAction` | Later | Newer Loom. How far the mouse goes before a drag starts, for one item, and clicks on parts of a text that the app drew. |
 | `onLook` | Left out | Pointer lock, for games. |
+| `pointerTransform` | Left out | Newer Loom. Core Animation. |
 
 ### Accessibility
 
@@ -139,6 +151,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `accessibility`, `accessibilityLabel`, `accessibilityRole`, `accessibilityValue`, `accessibilityHelp`, `accessibilitySelected` | Stage 2 | |
 | `accessibilityAction`, `onAccessibilityAction`, `onAccessibilityPress` | Stage 2 | |
 | `accessibilityUnclippedFrame` | Later | |
+| `accessibilityAdjustable` | Later | Newer Loom. A screen reader can raise and lower the value of any item, as it does a slider's. |
 
 ### Lists and scrolling
 
@@ -195,6 +208,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | --- | --- | --- |
 | Every built-in function, with its other names: `count` (`len`), `str` (`string`), `upper`, `lower`, `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed`, `clamp`, `contains`, `join`, `l10n` (`tr`), `l10nPlural`, `plural`, `range`, `first`, `last`, `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice`, `filterEq` (`where`), `keys`, `trim`, `isEmpty`, `hex`, `compact`, `utf16` (`length`), `color` (`colour`), `hsl` (`hsla`), `substring` (`substr`), `padStart`, `padEnd`, `sin`, `cos`, `tan`, `atan2`, `pow`, `sqrt`, `random`, `unique`, `zip`, `chunk`, `split`, `replace`, `startsWith`, `endsWith`, `format`, `mergeRecord`, `parseInt`, `parseDouble`, `removeAt`, `indexOf`, `regexMatches`, `regexExtract`, `regexFindAll`, `sha256`, `uuid`, `base64`, `base64Decode`, `jsonParse`, `jsonEncode`, `jsonDecode`, `dateParse`, `dateFormat`, `dateDayRange`, `cubicBezier` | Stage 2 | The prototype refuses `cubicBezier`, the regular expressions, JSON, dates, `sha256`, `uuid`, `base64`, `base64Decode` and the `format…` functions. |
 | The functions that take a lambda: `map`, `filter`, `sortBy`, `any`, `all`, `find` (`first`), `findIndex`, `minBy`, `maxBy`, `reduce`, `groupBy` | Stage 2 | The prototype has `map`, `filter`, `sortBy`, `any`, `all` and `find`. |
+| `darker`, `lighter`, `mix`, `oklch`, `oklchToRGB`, `log` | Later | Newer Loom. Colors made from other colors, and the logarithm. |
 
 ### Loom's libraries
 
