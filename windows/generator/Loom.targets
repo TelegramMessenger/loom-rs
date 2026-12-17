@@ -59,7 +59,7 @@
     <ItemGroup>
       <AdditionalFiles Include="@(LoomSource->'$(LoomOutput)%(Contract)')" LoomPage="%(LoomSource.Path)" />
       <Content Include="@(LoomSource->'$(LoomOutput)%(Compiled)')" Link="%(LoomSource.Compiled)" CopyToOutputDirectory="PreserveNewest" />
-      <None Include="@(LoomPage)" CopyToOutputDirectory="PreserveNewest" Condition="'$(LoomReload)' == 'true'" />
+      <None Include="@(LoomPage);$(LoomPrelude)" CopyToOutputDirectory="PreserveNewest" Condition="'$(LoomReload)' == 'true'" />
       <FileWrites Include="@(LoomSource->'$(LoomOutput)%(Contract)');@(LoomSource->'$(LoomOutput)%(Compiled)')" />
     </ItemGroup>
   </Target>
