@@ -55,6 +55,10 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_size_changed(nint view, ulong item);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial void loom_answer(LoomAnswer* answer, LoomValue* value);
 
         [LibraryImport(Library)]

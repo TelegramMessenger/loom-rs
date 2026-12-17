@@ -214,6 +214,15 @@ namespace Loom
             }
         }
 
+        public void SizeChanged(ulong item)
+        {
+            if (_view != 0)
+            {
+                LoomNative.loom_view_size_changed(_view, item);
+                LoomNative.loom_presenter_refresh(_presenter.Handle);
+            }
+        }
+
         public void Changed(ulong item, string text, bool done)
         {
             if (_view != 0)

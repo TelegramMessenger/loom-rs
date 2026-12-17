@@ -24,6 +24,9 @@ namespace Loom
         public static extern LoomStatus loom_view_rows_changed(nint view, double now, ulong list, void* changes, nuint count);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern LoomStatus loom_view_size_changed(nint view, ulong item);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern void loom_answer(void* answer, void* value);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

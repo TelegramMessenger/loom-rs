@@ -10,6 +10,8 @@ namespace Loom
     public sealed unsafe class Contents : ILoomContents
     {
         private readonly Dictionary<ulong, object> _made = new();
+        private double _height = 32;
+        private ulong _measured;
 
         public event Action<string> Pressed;
 
@@ -20,6 +22,11 @@ namespace Loom
         public object Make(LoomView view, LoomItem* item)
         {
             var content = item->Content;
+            if (content != null && content->Name.Is("measured"u8))
+            {
+                _measured = item->Id;
+            }
+
             object made = content == null ? Replaced(view, item) : content->Name.ToString() switch
             {
                 "button" => Press(item->Name.ToString()),
@@ -60,8 +67,14 @@ namespace Loom
 
         public bool Measure(LoomMeasure* what, out LoomPoint size)
         {
-            size = new LoomPoint { X = 200, Y = 32 };
+            size = new LoomPoint { X = 200, Y = _height };
             return what->Kind == LoomItemKind.Content && ((LoomContent*)what->As)->Name.Is("measured"u8);
+        }
+
+        public void Grow(LoomView view, double by)
+        {
+            _height += by;
+            view.SizeChanged(_measured);
         }
 
         private static Windows.UI.Color ColorOf(uint color) => Windows.UI.Color.FromArgb((byte)(color >> 24), (byte)(color >> 16), (byte)(color >> 8), (byte)color);

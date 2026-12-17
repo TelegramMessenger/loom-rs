@@ -378,6 +378,16 @@ namespace Loom
             Right("the app's field has it", Ui(() => Boxes().Count(x => x.Text == "abc")) == 2, "it has not");
             Expect("Shift Tab goes back into the pair", () => { _input.Key(0x10, 9); _input.Key(0x10, 9); _input.Key(32); }, "pressed two");
 
+            Log("its size");
+            double Top() => Ui(() => Boxes().Where(x => x.Text == "abc").Min(x => Canvas.GetTop(x)));
+            var top = Top();
+            Ui(() => contents.Grow(_window.Presenter.View, 28));
+            Thread.Sleep(300);
+            Right("what is below moves down", Top() == top + 28, $"{top} then {Top()}");
+            Ui(() => contents.Grow(_window.Presenter.View, -28));
+            Thread.Sleep(300);
+            Right("and back", Top() == top, $"{top} then {Top()}");
+
             Log("coming and going");
             var before = Ui(() => contents.Alive);
             Expect("the page hides it", () => Click(82, 30), "hide");
