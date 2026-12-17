@@ -18,8 +18,9 @@ typedef struct LoomPresenterApp {
     void (*event)(void* context, const LoomEvent* event);
     bool (*image)(void* context, LoomString name, LoomPixels* pixels);
     void* (*make)(void* context, const LoomItem* item);
-    void (*change)(void* context, const LoomItem* item);
+    bool (*change)(void* context, const LoomItem* item);
     void (*drop)(void* context, LoomId item);
+    void (*playable)(void* context, LoomId item, bool playable);
 } LoomPresenterApp;
 
 LoomStatus loom_presenter_fonts(LoomString folder, const LoomString* files, size_t count);

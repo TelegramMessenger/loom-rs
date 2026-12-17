@@ -307,6 +307,7 @@ namespace Loom
         public void* Make;
         public void* Change;
         public void* Drop;
+        public void* Playable;
     }
 
     [StructLayout(LayoutKind.Sequential)]

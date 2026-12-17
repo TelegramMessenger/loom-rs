@@ -10,6 +10,7 @@ namespace Loom
     public sealed unsafe class Contents : ILoomContents
     {
         private readonly Dictionary<ulong, object> _made = new();
+        private readonly HashSet<ulong> _playing = new();
         private double _height = 32;
         private ulong _measured;
 
@@ -19,7 +20,11 @@ namespace Loom
 
         public int Alive => _made.Count;
 
-        public object Make(LoomView view, LoomItem* item)
+        public int Playing => _playing.Count;
+
+        public int Told { get; private set; }
+
+        public nint Make(LoomView view, LoomItem* item)
         {
             var content = item->Content;
             if (content != null && content->Name.Is("measured"u8))
@@ -32,7 +37,7 @@ namespace Loom
                 "button" => Press(item->Name.ToString()),
                 "pair" => Pair(),
                 "measured" => new Slider { Width = double.NaN },
-                "paint" => Paint(view, content->Tint),
+                "paint" or "other paint" => Paint(view, content->Tint),
                 _ => null
             };
 
@@ -42,23 +47,46 @@ namespace Loom
                 _made.Add(item->Id, made);
             }
 
-            return made;
+            return LoomView.ToNative(made);
         }
 
-        public void Change(LoomView view, LoomItem* item)
+        public bool Change(LoomView view, LoomItem* item)
         {
             if (_made[item->Id] is SpriteVisual paint)
             {
+                if (!item->Content->Name.Is("paint"u8) && !item->Content->Name.Is("other paint"u8))
+                {
+                    return false;
+                }
+
                 ((CompositionColorBrush)paint.Brush).Color = ColorOf(item->Content->Tint);
             }
             else if (_made[item->Id] is TextBox box && box.Text != item->Field->Text.ToString())
             {
                 box.Text = item->Field->Text.ToString();
             }
+            else if (_made[item->Id] is Button)
+            {
+                return item->Content->Name.Is("button"u8);
+            }
+
+            return true;
+        }
+
+        public void Playable(LoomView view, ulong item, bool playable)
+        {
+            Told++;
+
+            if (playable ? !_made.ContainsKey(item) || !_playing.Add(item) : !_playing.Remove(item))
+            {
+                throw new InvalidOperationException($"{item} was told twice");
+            }
         }
 
         public void Drop(LoomView view, ulong item)
         {
+            _playing.Remove(item);
+
             if (_made.Remove(item, out var made) && made is Visual drawing)
             {
                 drawing.Dispose();

@@ -8,11 +8,13 @@ namespace Loom
 {
     public unsafe interface ILoomContents
     {
-        object Make(LoomView view, LoomItem* item);
+        nint Make(LoomView view, LoomItem* item);
 
-        void Change(LoomView view, LoomItem* item);
+        bool Change(LoomView view, LoomItem* item);
 
         void Drop(LoomView view, ulong item);
+
+        void Playable(LoomView view, ulong item, bool playable);
 
         bool Measure(LoomMeasure* what, out LoomPoint size);
     }

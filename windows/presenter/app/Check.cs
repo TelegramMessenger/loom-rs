@@ -367,6 +367,22 @@ namespace Loom
             Expect("a click on what came", () => Click(76, 142), "pressed either");
             Shot("named");
             Expect("the old name", () => Click(35, 30), "name paint");
+            var made = Ui(() => contents.Made);
+            Expect("a name the app can take", () => Click(292, 30), "swap other paint");
+            Right("what it drew stays", Ui(() => contents.Made) == made, $"{Ui(() => contents.Made) - made} made");
+            Expect("and back", () => Click(292, 30), "swap paint");
+
+            Log("on screen");
+            var playing = Ui(() => contents.Playing);
+            Right("only what shows plays", playing >= 16 && playing <= 18, $"{playing} of {Ui(() => contents.Alive)}");
+            var element = Ui(() => _window.Presenter.Element);
+            var place = Ui(() => _window.Root.Children.IndexOf(element));
+            Ui(() => _window.Root.Children.Remove(element));
+            Thread.Sleep(300);
+            Right("nothing plays outside the window", Ui(() => contents.Playing) == 0, $"{Ui(() => contents.Playing)}");
+            Ui(() => _window.Root.Children.Insert(place, element));
+            Thread.Sleep(300);
+            Right("and the same again inside", Ui(() => contents.Playing) == playing, $"{Ui(() => contents.Playing)}, not {playing}");
 
             Log("keyboard");
             Click(204, 86);
@@ -403,6 +419,11 @@ namespace Loom
             Shot("far");
             Log($"{Ui(() => contents.Alive)} made of {Ui(() => contents.Made)}");
             Right("only those near are kept", Ui(() => contents.Alive) < 120, $"{Ui(() => contents.Alive)}");
+            playing = Ui(() => contents.Playing);
+            Right("fewer play", playing >= 16 && playing <= 36, $"{playing}");
+            var told = Ui(() => contents.Told);
+            Thread.Sleep(500);
+            Right("nothing is told at rest", Ui(() => contents.Told) == told, $"{Ui(() => contents.Told) - told} told");
             Ui(() => _window.Presenter.Close());
             Right("closing drops them all", Ui(() => contents.Alive) == 0, $"{Ui(() => contents.Alive)} left");
             Right("and no XAML is left", Ui(() => Boxes().Any()) == false, "there is");

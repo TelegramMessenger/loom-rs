@@ -89,6 +89,7 @@ namespace loom
         void Focus(LoomId item);
         void Take();
         void Guests();
+        void Watch();
         void Edits(LoomId item, bool has);
         void Cursor(LoomCursor cursor);
 

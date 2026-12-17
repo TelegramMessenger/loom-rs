@@ -28,6 +28,7 @@ namespace loom
 
         void Theme(bool right_to_left);
         void Apply(LoomUpdate const& update, std::vector<uint32_t> const& items);
+        void Watch(double width, double height, bool shown);
 
         bool Any() const
         {
@@ -51,11 +52,25 @@ namespace loom
             winrt::UIXaml::UIElement::LostFocus_revoker lost;
             bool made = false;
             bool takes_focus = false;
+            bool plays = false;
+            uint32_t list = LOOM_NO_INDEX;
+            LoomRect place{};
             uint64_t stamp = 0;
+        };
+
+        struct List
+        {
+            uint32_t index = 0;
+            uint32_t around = LOOM_NO_INDEX;
+            LoomId id = 0;
+            LoomRect place{};
+            bool across = false;
+            double at = 0;
         };
 
         std::unique_ptr<Content> Make(LoomItem const& item, std::string name);
         void Drop(Content& content);
+        uint32_t Around(LoomUpdate const& update, uint32_t index, LoomRect& place);
         winrt::UIXaml::FrameworkElement ElementOf(LoomId id) const;
 
         winrt::UIControls::Canvas m_root;
@@ -64,6 +79,7 @@ namespace loom
         LoomPresenterApp m_owner;
         Calls m_calls;
         std::unordered_map<LoomId, std::unique_ptr<Content>> m_contents;
+        std::vector<List> m_lists;
         uint64_t m_stamp = 0;
         bool m_right_to_left = false;
     };

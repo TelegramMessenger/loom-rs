@@ -10,6 +10,7 @@ namespace Loom
         private static readonly MakeCallback _make = Make;
         private static readonly ChangeCallback _change = Change;
         private static readonly DropCallback _drop = Drop;
+        private static readonly PlayableCallback _playable = Playable;
         private static readonly MeasureCallback _measure = Measure;
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -25,10 +26,13 @@ namespace Loom
         private delegate nint MakeCallback(void* context, void* item);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate void ChangeCallback(void* context, void* item);
+        private delegate byte ChangeCallback(void* context, void* item);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate void DropCallback(void* context, ulong item);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void PlayableCallback(void* context, ulong item, byte playable);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate byte MeasureCallback(void* context, void* what, void* size);
@@ -45,8 +49,11 @@ namespace Loom
                 host->Make = (void*)Marshal.GetFunctionPointerForDelegate(_make);
                 host->Change = (void*)Marshal.GetFunctionPointerForDelegate(_change);
                 host->Drop = (void*)Marshal.GetFunctionPointerForDelegate(_drop);
+                host->Playable = (void*)Marshal.GetFunctionPointerForDelegate(_playable);
             }
         }
+
+        public static nint ToNative(object value) => value == null ? 0 : Marshal.GetIUnknownForObject(value);
 
         private static void Event(void* context, void* e) => Of(context).Hear((LoomEvent*)e);
 
@@ -57,20 +64,25 @@ namespace Loom
         private static nint Make(void* context, void* item)
         {
             var view = Of(context);
-            var made = view.Contents.Make(view, (LoomItem*)item);
-            return made == null ? 0 : Marshal.GetIUnknownForObject(made);
+            return view.Contents.Make(view, (LoomItem*)item);
         }
 
-        private static void Change(void* context, void* item)
+        private static byte Change(void* context, void* item)
         {
             var view = Of(context);
-            view.Contents.Change(view, (LoomItem*)item);
+            return view.Contents.Change(view, (LoomItem*)item) ? (byte)1 : (byte)0;
         }
 
         private static void Drop(void* context, ulong item)
         {
             var view = Of(context);
             view.Contents.Drop(view, item);
+        }
+
+        private static void Playable(void* context, ulong item, byte playable)
+        {
+            var view = Of(context);
+            view.Contents.Playable(view, item, playable != 0);
         }
 
         private static byte Measure(void* context, void* what, void* size) => Of(context).Contents.Measure((LoomMeasure*)what, out *(LoomPoint*)size) ? (byte)1 : (byte)0;

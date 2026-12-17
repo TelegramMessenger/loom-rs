@@ -15,10 +15,13 @@ namespace Loom
             {
                 app->Measure = (delegate* unmanaged[Cdecl]<void*, LoomMeasure*, LoomPoint*, byte>)&Measure;
                 host->Make = (delegate* unmanaged[Cdecl]<void*, LoomItem*, nint>)&Make;
-                host->Change = (delegate* unmanaged[Cdecl]<void*, LoomItem*, void>)&Change;
+                host->Change = (delegate* unmanaged[Cdecl]<void*, LoomItem*, byte>)&Change;
                 host->Drop = (delegate* unmanaged[Cdecl]<void*, ulong, void>)&Drop;
+                host->Playable = (delegate* unmanaged[Cdecl]<void*, ulong, byte, void>)&Playable;
             }
         }
+
+        public static nint ToNative(object value) => LoomNative.ToNative(value);
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Event(void* context, LoomEvent* e) => Of(context).Hear(e);
@@ -33,14 +36,14 @@ namespace Loom
         private static nint Make(void* context, LoomItem* item)
         {
             var view = Of(context);
-            return LoomNative.ToNative(view.Contents.Make(view, item));
+            return view.Contents.Make(view, item);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Change(void* context, LoomItem* item)
+        private static byte Change(void* context, LoomItem* item)
         {
             var view = Of(context);
-            view.Contents.Change(view, item);
+            return view.Contents.Change(view, item) ? (byte)1 : (byte)0;
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -48,6 +51,13 @@ namespace Loom
         {
             var view = Of(context);
             view.Contents.Drop(view, item);
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void Playable(void* context, ulong item, byte playable)
+        {
+            var view = Of(context);
+            view.Contents.Playable(view, item, playable != 0);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

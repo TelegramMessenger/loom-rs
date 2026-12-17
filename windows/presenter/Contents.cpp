@@ -1,5 +1,8 @@
 #include "Contents.h"
 
+#include "Scroll.h"
+
+#include <algorithm>
 #include <utility>
 
 namespace loom
@@ -22,6 +25,16 @@ namespace loom
                 }
             }
             return false;
+        }
+
+        constexpr double LeastSlack = 200;
+
+        bool Meets(LoomRect const& place, double width, double height, bool loosely)
+        {
+            double across = loosely ? std::max(LeastSlack, width / 2) : 0;
+            double down = loosely ? std::max(LeastSlack, height / 2) : 0;
+            return place.width > 0 && place.height > 0 && place.x < width + across && place.x + place.width > -across &&
+                place.y < height + down && place.y + place.height > -down;
         }
     }
 
@@ -110,6 +123,7 @@ namespace loom
     void Contents::Apply(LoomUpdate const& update, std::vector<uint32_t> const& items)
     {
         ++m_stamp;
+        m_lists.clear();
         size_t change = 0;
         for (auto index : items)
         {
@@ -117,10 +131,18 @@ namespace loom
             auto const& named = item.kind == LOOM_ITEM_FIELD ? item.as.field->look : item.as.content->name;
             std::string_view name(named.data, named.size);
             auto& content = m_contents[item.id];
-            if (content && content->name != name)
+            bool renamed = content && content->name != name;
+            if (renamed)
             {
-                Drop(*content);
-                content.reset();
+                if (content->made && m_owner.change && m_owner.change(m_owner.context, &item))
+                {
+                    content->name = name;
+                }
+                else
+                {
+                    Drop(*content);
+                    content.reset();
+                }
             }
             bool fresh = !content;
             if (fresh)
@@ -138,13 +160,15 @@ namespace loom
             {
                 m_renderer.Give(item.id, content->visual, bounds);
             }
+            content->place = bounds;
+            content->list = m_owner.playable && content->made ? Around(update, index, content->place) : LOOM_NO_INDEX;
             while (change < update.change_count && update.changes[change].index < index)
             {
                 ++change;
             }
             bool changed = change < update.change_count && update.changes[change].index == index &&
                 (update.changes[change].what & (LOOM_CHANGE_CONTENT | LOOM_CHANGE_FRAME));
-            if (!fresh && changed && content->made && m_owner.change)
+            if (!fresh && !renamed && changed && content->made && m_owner.change)
             {
                 m_owner.change(m_owner.context, &item);
             }
@@ -158,6 +182,76 @@ namespace loom
             }
             Drop(*it->second);
             it = m_contents.erase(it);
+        }
+    }
+
+    uint32_t Contents::Around(LoomUpdate const& update, uint32_t index, LoomRect& place)
+    {
+        auto at = index;
+        while (at != LOOM_NO_INDEX)
+        {
+            auto const& item = update.items[at];
+            if (at != index && item.kind == LOOM_ITEM_SCROLL)
+            {
+                break;
+            }
+            place.x += item.frame.x;
+            place.y += item.frame.y;
+            if (item.sticky)
+            {
+                place.height += std::max(0.0, item.sticky->limit - item.frame.y);
+            }
+            at = item.parent;
+        }
+        if (at == LOOM_NO_INDEX)
+        {
+            return LOOM_NO_INDEX;
+        }
+        auto known = std::find_if(m_lists.begin(), m_lists.end(), [&](List const& list) { return list.index == at; });
+        if (known != m_lists.end())
+        {
+            return uint32_t(known - m_lists.begin());
+        }
+        auto const& item = update.items[at];
+        List list{ .index = at, .id = item.id, .across = (item.as.scroll->flags & LOOM_SCROLL_ACROSS) != 0 };
+        list.place = { 0, 0, item.frame.width, item.frame.height };
+        list.around = Around(update, at, list.place);
+        m_lists.push_back(list);
+        return uint32_t(m_lists.size() - 1);
+    }
+
+    void Contents::Watch(double width, double height, bool shown)
+    {
+        if (!m_owner.playable)
+        {
+            return;
+        }
+        for (auto& list : m_lists)
+        {
+            auto const* scroller = m_renderer.ScrollerOf(list.id);
+            list.at = scroller ? scroller->At() : 0;
+        }
+        for (auto& [id, content] : m_contents)
+        {
+            if (!content->made)
+            {
+                continue;
+            }
+            auto place = content->place;
+            bool plays = shown;
+            for (auto i = content->list; plays && i != LOOM_NO_INDEX; i = m_lists[i].around)
+            {
+                auto const& list = m_lists[i];
+                (list.across ? place.x : place.y) -= list.at;
+                plays = Meets(place, list.place.width, list.place.height, content->plays);
+                place.x += list.place.x;
+                place.y += list.place.y;
+            }
+            plays = plays && Meets(place, width, height, content->plays);
+            if (std::exchange(content->plays, plays) != plays)
+            {
+                m_owner.playable(m_owner.context, id, plays);
+            }
         }
     }
 

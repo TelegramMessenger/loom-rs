@@ -6,6 +6,7 @@ state wide = false
 state turned = false
 state text = ""
 state tint = "#1e88e5"
+state drawn = "paint"
 VStack(spacing: 8, alignment: .leading) {
     HStack(spacing: 8) {
         Text("name").padding(8).background("#cfd8dc").onTap { kind = kind == "paint" ? "button" : "paint"; emit("name", kind) }.id("name")
@@ -13,9 +14,10 @@ VStack(spacing: 8, alignment: .leading) {
         Text("wide").padding(8).background("#cfd8dc").onTap { withAnimation(0.5) { wide = !wide } emit("wide") }.id("wide")
         Text("turn").padding(8).background("#cfd8dc").onTap { withAnimation(0.5) { turned = !turned } emit("turn") }.id("turn")
         Text("tint").padding(8).background("#cfd8dc").onTap { tint = "#e53935"; emit("tint") }.id("tint")
+        Text("swap").padding(8).background("#cfd8dc").onTap { drawn = drawn == "paint" ? "other paint" : "paint"; emit("swap", drawn) }.id("swap")
     }
     HStack(spacing: 8) {
-        Media("paint").padding(8).frame(width: 120, height: 56).background("#eceff1").cornerRadius(16).clip().foreground(tint).id("drawing")
+        Media(drawn).padding(8).frame(width: 120, height: 56).background("#eceff1").cornerRadius(16).clip().foreground(tint).id("drawing")
         Media("button").padding(8).frame(width: wide ? 200 : 120, height: 56).background("#eceff1").cornerRadius(16).rotation(turned ? 10 : 0).takesFocus(true).id("element")
     }
     HStack(spacing: 8) {

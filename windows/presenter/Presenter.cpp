@@ -473,6 +473,7 @@ namespace loom
             return;
         }
         m_loaded = false;
+        Watch();
         m_text_changes.revoke();
         HideTip();
         Stop();
@@ -598,6 +599,10 @@ namespace loom
         m_pointers->Tick(now);
         ShowTip(now);
         bool moved = Hear(now);
+        if (moved)
+        {
+            Watch();
+        }
         if (m_overlay)
         {
             m_overlay->Settle();
@@ -751,6 +756,7 @@ namespace loom
             m_fields->Apply(*update, m_guests, m_contents.get());
             m_overlay->End();
         }
+        Watch();
         Cursor(update->cursor);
         Tip(*update);
         if (update->item_count)
@@ -1100,6 +1106,14 @@ namespace loom
             };
             m_contents = std::make_unique<Contents>(m_over, *m_overlay, *m_renderer, m_owner, std::move(passed));
             m_contents->Theme(m_right_to_left);
+        }
+    }
+
+    void Presenter::Watch()
+    {
+        if (m_contents)
+        {
+            m_contents->Watch(m_width, m_height, m_loaded);
         }
     }
 
