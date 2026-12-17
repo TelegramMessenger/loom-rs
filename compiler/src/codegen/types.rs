@@ -194,6 +194,10 @@ impl Codegen<'_> {
         }
         match (expected, e) {
             (LoomType::Optional(_), Ast::Literal(Value::Null)) => return Ok(()),
+            (LoomType::Optional(_), Ast::Ternary(_, yes, no)) => {
+                self.require_type(yes, expected, scope, loc, depth + 1)?;
+                return self.require_type(no, expected, scope, loc, depth + 1);
+            }
             (LoomType::Optional(ty), _) => {
                 if !matches!(self.type_of(e, scope, 0), LoomType::Optional(_)) {
                     return self.require_type(e, ty, scope, loc, depth + 1);

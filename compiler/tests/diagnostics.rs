@@ -23,3 +23,20 @@ fn a_block_in_a_color_is_an_error_at_its_modifier() {
     }
     assert!(compiled("VStack {\n    Rect().background(.accent, opacity: 0.5)\n}").is_ok());
 }
+
+#[test]
+fn either_branch_can_be_nil_for_an_optional_type() {
+    let page = |value: &str| {
+        format!(
+            "type Row {{ title: string, footer: string? }}\n\
+             component Cell(row: Row) {{ Text(row.footer ?? row.title) }}\n\
+             state on = true\n\
+             VStack {{\n    let a: string? = {value}\n    Text(a ?? \"\")\n    Cell(row: [\"title\": \"a\", \"footer\": {value}])\n}}"
+        )
+    };
+    for value in ["on ? \"x\" : nil", "on ? nil : \"x\"", "on ? nil : on ? \"x\" : nil", "on ? \"x\" : \"y\"", "nil"] {
+        assert!(compiled(&page(value)).is_ok(), "{value}");
+    }
+    let error = compiled(&page("on ? 3 : nil")).err().unwrap();
+    assert_eq!(error.message, "expected string, got int");
+}
