@@ -167,6 +167,11 @@ impl Theme {
             Some(false) => font.flags &= !MONOSPACED,
             None => {}
         }
+        match spec.italic {
+            Some(true) => font.flags |= ITALIC,
+            Some(false) => font.flags &= !ITALIC,
+            None => {}
+        }
         if spec.digits == Some(true) {
             font.flags |= EVEN_DIGITS;
         }
@@ -210,6 +215,7 @@ pub struct FontSpec {
     pub size: Option<f64>,
     pub weight: Option<u32>,
     pub monospaced: Option<bool>,
+    pub italic: Option<bool>,
     pub digits: Option<bool>,
     pub design: Option<Rc<str>>,
     pub line_height: Option<LineHeight>,
@@ -237,6 +243,7 @@ impl FontSpec {
                 Value::String(s) if &**s == "digits" => self.digits = Some(true),
                 v => self.monospaced = Some(v.is_truthy()),
             },
+            PropKey::Italic => self.italic = Some(value.is_truthy()),
             PropKey::LineHeight => self.line_height = value.as_finite_double().map(LineHeight::Multiple),
             PropKey::LineHeightPoints => self.line_height = value.as_finite_double().map(LineHeight::Points),
             _ => return false,
@@ -251,6 +258,7 @@ impl FontSpec {
             size: self.size.or(if own_style { None } else { parent.size }),
             weight: self.weight.or(if own_style { None } else { parent.weight }),
             monospaced: self.monospaced.or(parent.monospaced),
+            italic: self.italic.or(parent.italic),
             digits: if self.monospaced.is_none() { self.digits.or(parent.digits) } else { self.digits },
             design: self.design.clone().or_else(|| parent.design.clone()),
             line_height: self.line_height.or(parent.line_height),

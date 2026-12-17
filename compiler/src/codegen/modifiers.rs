@@ -344,7 +344,6 @@ impl Codegen<'_> {
                 props.push(Prop::new(PropKey::FontWeight, PropValue::Constant(Value::string("bold"))));
                 return Ok(());
             }
-            "italic" => return Ok(()),
             "onSwipeDrag" => {
                 let mut args =
                     vec![Arg { label: Some("drag".into()), value: ArgValue::Expr(Ast::Literal(Value::Bool(true))) }];

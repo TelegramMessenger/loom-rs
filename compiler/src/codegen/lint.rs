@@ -18,13 +18,14 @@ const THEME_COLOR_KEYS: [PropKey; 12] = [
     PropKey::DisabledTint,
 ];
 
-const KEPT_ON_TRANSPARENT: [PropKey; 9] = [
+const KEPT_ON_TRANSPARENT: [PropKey; 10] = [
     PropKey::Foreground,
     PropKey::Font,
     PropKey::FontSize,
     PropKey::FontWeight,
     PropKey::FontDesign,
     PropKey::Monospaced,
+    PropKey::Italic,
     PropKey::Hidden,
     PropKey::AboveNatives,
     PropKey::BelowNatives,

@@ -604,7 +604,7 @@ impl<'a> Props<'a> {
     }
 }
 
-const FONT_KEYS: [PropKey; 7] = [
+const FONT_KEYS: [PropKey; 8] = [
     PropKey::Font,
     PropKey::FontSize,
     PropKey::FontWeight,
@@ -612,6 +612,7 @@ const FONT_KEYS: [PropKey; 7] = [
     PropKey::LineHeight,
     PropKey::LineHeightPoints,
     PropKey::FontDesign,
+    PropKey::Italic,
 ];
 
 pub fn empty() -> Rc<str> {
@@ -951,8 +952,10 @@ impl Describer<'_> {
         if let Some(s) = r.get("size").and_then(font_size) {
             run.font.size = s.clamp(1.0, 200.0);
         }
-        if on("italic") {
-            run.font.flags |= ITALIC;
+        match r.get("italic") {
+            Some(v) if v.is_truthy() => run.font.flags |= ITALIC,
+            Some(_) => run.font.flags &= !ITALIC,
+            None => {}
         }
         if on("mono") {
             run.font.flags |= MONOSPACED;

@@ -149,6 +149,7 @@ pub const MODIFIERS: &[(&str, &str)] = &[
     ("hoverImage", "(name)"),
     ("hoverTint", COLOR),
     ("id", "(name)"),
+    ("italic", FLAG),
     ("justify", "(.start|.center|.end|.spaceBetween)"),
     ("keyframes", "(x: , y: , scale: , rotation: , opacity: , duration: , curve: , repeat: )"),
     ("limit", "(count)"),

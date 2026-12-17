@@ -117,7 +117,7 @@ prop_keys! {
     SwallowsScroll = "swallowsScroll", SecretText = "secretText", ContentInsets = "contentInsets",
     ScrollerInsets = "scrollerInsets", OnLook = "onLook", BendsBottom = "bendsBottom",
     AppModifier = "appModifier", BorderBackground = "borderBackground",
-    HoverBorder = "hoverBorder", PressBorder = "pressBorder",
+    HoverBorder = "hoverBorder", PressBorder = "pressBorder", Italic = "italic",
 }
 
 impl NodeKind {
