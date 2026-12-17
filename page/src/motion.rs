@@ -402,7 +402,8 @@ impl Animations {
         let kept = if restart { None } else { self.tracks(item).first().map(|t| t.start) };
         self.tracks.retain(|t| t.item != item);
         if let Some(Value::Record(r)) = &record
-            && let Some((timing, planned)) = keyframes::plan(r, c.theme, c.layout.frame(item))
+            && let Some((timing, planned)) =
+                keyframes::plan(r, c.theme, c.drawing.look(entry).style.as_deref(), c.layout.frame(item))
         {
             for p in planned {
                 self.made += 1;

@@ -1,7 +1,8 @@
 use crate::curve::{Shape, timing};
+use crate::drawing::Style;
 use crate::layout::Rect;
 use crate::look::Theme;
-use crate::motion::{BACKGROUND, BLUR, FRAME, OFFSET, OPACITY, ROTATION, SCALE, SHADOW};
+use crate::motion::{BACKGROUND, BLUR, CORNERS, FRAME, OFFSET, OPACITY, ROTATION, SCALE, SHADOW};
 use crate::{Record, Value};
 
 pub const FOREGROUND: u32 = 11;
@@ -101,11 +102,32 @@ fn color(c: u32) -> [f64; 4] {
     [c >> 24, (c >> 16) & 255, (c >> 8) & 255, c & 255].map(|v| f64::from(v) / 255.0)
 }
 
+fn corners(lines: &[Line], style: &Style, frame: Rect) -> Option<Line> {
+    let sizes: Vec<&Line> = lines.iter().filter(|l| l.property == FRAME).collect();
+    let count = sizes.first()?.values.len();
+    if sizes.iter().any(|l| l.values.len() != count) || style.corners.iter().any(|c| *c != style.corners[0]) {
+        return None;
+    }
+    let values: Vec<[f64; 4]> = (0..count)
+        .map(|k| {
+            let added = |side: usize| sizes.iter().map(|l| l.values[k][side]).sum::<f64>();
+            style.corners_in((frame.width + added(2)).max(0.0), (frame.height + added(3)).max(0.0))
+        })
+        .collect();
+    let still = style.corners_in(frame.width, frame.height);
+    (values.iter().any(|v| *v != still)).then(|| Line {
+        name: sizes[0].name,
+        property: CORNERS,
+        components: ALL,
+        values,
+    })
+}
+
 fn curve_of(value: Option<&Value>) -> Option<Shape> {
     value.and_then(timing)
 }
 
-pub fn plan(record: &Record, theme: &Theme, frame: Rect) -> Option<(Timing, Vec<Planned>)> {
+pub fn plan(record: &Record, theme: &Theme, style: Option<&Style>, frame: Rect) -> Option<(Timing, Vec<Planned>)> {
     let mut lines: Vec<Line> = Vec::new();
     for (name, property, components) in NUMBERS {
         let Some(list) = record.get(name).and_then(Value::as_list) else { continue };
@@ -127,6 +149,9 @@ pub fn plan(record: &Record, theme: &Theme, frame: Rect) -> Option<(Timing, Vec<
             })
             .collect();
         lines.push(Line { name, property, components, values });
+    }
+    if let Some(line) = style.and_then(|s| corners(&lines, s, frame)) {
+        lines.push(line);
     }
     for (name, alias, property) in COLORS {
         let Some(list) = record.get(name).or_else(|| record.get(alias)).and_then(Value::as_list) else { continue };
