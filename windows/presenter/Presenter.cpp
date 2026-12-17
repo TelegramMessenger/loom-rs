@@ -135,6 +135,10 @@ namespace loom
         m_keys.UseSystemFocusVisuals(false);
         host.Children().Append(m_keys);
 
+        m_scroll = ElementCompositionPreview::GetElementVisual(m_page).Compositor().CreatePropertySet();
+        m_scroll.InsertVector3(L"Translation", {});
+        m_scroll.InsertScalar(L"start", 0);
+
         host.Loaded([this](auto const&, auto const&) { Entered(); });
         host.Unloaded([this](auto const&, auto const&) { Left(); });
 
@@ -357,6 +361,8 @@ namespace loom
             }
             m_over = nullptr;
         }
+        Track(nullptr);
+        m_restore = NAN;
         m_keyboard.reset();
         m_pointers.reset();
         m_renderer.reset();
@@ -590,15 +596,7 @@ namespace loom
         double now = Now();
         m_pointers->Tick(now);
         ShowTip(now);
-        LoomId list = 0;
-        double at = 0;
-        double rest = 0;
-        bool moved = false;
-        while (m_renderer->NextScrolled(list, at, rest))
-        {
-            loom_view_scrolled(m_view, now, list, at, rest);
-            moved = true;
-        }
+        bool moved = Hear(now);
         if (m_overlay)
         {
             m_overlay->Settle();
@@ -610,6 +608,14 @@ namespace loom
         if ((m_dirty || now >= m_next) && (!Update() || !Events()))
         {
             return;
+        }
+        if (Restore())
+        {
+            moved |= Hear(now);
+            if (!Update() || !Events())
+            {
+                return;
+            }
         }
         double until = std::min({ m_next, m_pointers->Next(), m_tip_due });
         if (m_dirty || moved || until <= now + Soon)
@@ -632,6 +638,87 @@ namespace loom
         std::chrono::duration<double> wait(std::min(until - now - Soon / 2, Longest));
         m_timer.Interval(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(wait));
         m_timer.Start();
+    }
+
+    bool Presenter::Hear(double now)
+    {
+        LoomId list = 0;
+        double at = 0;
+        double rest = 0;
+        bool moved = false;
+        while (m_renderer->NextScrolled(list, at, rest))
+        {
+            loom_view_scrolled(m_view, now, list, at, rest);
+            moved = true;
+        }
+        return moved;
+    }
+
+    winrt::UIComposition::CompositionPropertySet const& Presenter::Scroll() const
+    {
+        return m_scroll;
+    }
+
+    double Presenter::Scrolled() const
+    {
+        if (!std::isnan(m_restore))
+        {
+            return m_restore;
+        }
+        auto* scroller = m_list ? m_renderer->ScrollerOf(m_list) : nullptr;
+        return scroller ? std::max(0.0, scroller->At() - m_list_start) : 0;
+    }
+
+    void Presenter::ScrollTo(double position)
+    {
+        if (m_view)
+        {
+            m_restore = std::max(0.0, position);
+            Wake();
+        }
+    }
+
+    bool Presenter::Restore()
+    {
+        auto* scroller = !std::isnan(m_restore) && m_list ? m_renderer->ScrollerOf(m_list) : nullptr;
+        if (!scroller)
+        {
+            return false;
+        }
+        scroller->Jump(m_list_start + std::exchange(m_restore, NAN));
+        return true;
+    }
+
+    void Presenter::Track(LoomItem const* list)
+    {
+        auto* scroller = list ? m_renderer->ScrollerOf(list->id) : nullptr;
+        winrt::UIComposition::ContainerVisual content{ nullptr };
+        if (scroller)
+        {
+            content = scroller->Content();
+        }
+        double start = scroller ? list->as.scroll->min : 0;
+        m_list = scroller ? list->id : 0;
+        if (start != m_list_start)
+        {
+            m_list_start = start;
+            m_scroll.InsertScalar(L"start", float(start));
+        }
+        if (content == m_tracked)
+        {
+            return;
+        }
+        m_tracked = content;
+        m_scroll.StopAnimation(L"Translation");
+        if (!content)
+        {
+            m_scroll.InsertVector3(L"Translation", {});
+            return;
+        }
+        auto follow = m_scroll.Compositor().CreateExpressionAnimation(L"Vector3(0,c.Offset.Y+p.start,0)");
+        follow.SetReferenceParameter(L"c", content);
+        follow.SetReferenceParameter(L"p", m_scroll);
+        m_scroll.StartAnimation(L"Translation", follow);
     }
 
     bool Presenter::Update()
@@ -685,6 +772,7 @@ namespace loom
             return;
         }
         bool takes = false;
+        LoomItem const* list = nullptr;
         m_guests.clear();
         for (uint32_t i = 0; i < update.item_count; ++i)
         {
@@ -694,7 +782,12 @@ namespace loom
             {
                 m_guests.push_back(i);
             }
+            if (!list && item.kind == LOOM_ITEM_SCROLL && !(item.flags & LOOM_IS_LEAVING) && !(item.as.scroll->flags & LOOM_SCROLL_ACROSS))
+            {
+                list = &item;
+            }
         }
+        Track(list);
         if (takes != m_keys.IsTabStop() && (takes || !m_keyboard->Has()))
         {
             m_keys.IsTabStop(takes);

@@ -147,6 +147,8 @@ namespace Loom
 
         public void OpenSettings() => Presenter.Open(new NotificationsLoom(Settings));
 
+        public void OpenScope(NotificationsScope scope) => OnExceptionsRequested(scope);
+
         private void OnExceptionsRequested(NotificationsScope scope) => Presenter.Open(new ExceptionsLoom(scope));
 
         private void OnChatRequested(long chatId) => OnSaid($"chat {chatId}");

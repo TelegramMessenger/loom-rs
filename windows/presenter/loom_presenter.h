@@ -27,6 +27,9 @@ LoomStatus loom_presenter_create(LoomPresenter** presenter, void** element);
 LoomStatus loom_presenter_open(LoomPresenter* presenter, LoomPage* page, const LoomApp* app, const LoomPresenterApp* host, LoomView** view);
 LoomStatus loom_presenter_theme(LoomPresenter* presenter, const LoomTheme* theme);
 void loom_presenter_refresh(LoomPresenter* presenter);
+LoomStatus loom_presenter_scroll(LoomPresenter* presenter, void** properties);
+double loom_presenter_scrolled(LoomPresenter* presenter);
+void loom_presenter_scroll_to(LoomPresenter* presenter, double position);
 void loom_presenter_close(LoomPresenter* presenter);
 
 #ifdef __cplusplus

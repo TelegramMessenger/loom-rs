@@ -106,6 +106,27 @@ extern "C"
         });
     }
 
+    LoomStatus loom_presenter_scroll(LoomPresenter* presenter, void** properties)
+    {
+        return Guarded([&] {
+            *properties = winrt::detach_abi(Of(presenter).Scroll().as<winrt::Windows::Foundation::IInspectable>());
+            return LoomStatus(LOOM_OK);
+        });
+    }
+
+    double loom_presenter_scrolled(LoomPresenter* presenter)
+    {
+        return Of(presenter).Scrolled();
+    }
+
+    void loom_presenter_scroll_to(LoomPresenter* presenter, double position)
+    {
+        Guarded([&] {
+            Of(presenter).ScrollTo(position);
+            return LoomStatus(LOOM_OK);
+        });
+    }
+
     void loom_presenter_close(LoomPresenter* presenter)
     {
         Guarded([&] {

@@ -12,6 +12,8 @@ namespace Loom
 
         public static LoomStatus Create(out nint presenter, out object element) => loom_presenter_create(out presenter, out element);
 
+        public static LoomStatus Scroll(nint presenter, out object properties) => loom_presenter_scroll(presenter, out properties);
+
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern LoomStatus loom_page_compile(void* compile, nint* page);
 
@@ -56,6 +58,15 @@ namespace Loom
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern void loom_presenter_refresh(nint presenter);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern LoomStatus loom_presenter_scroll(nint presenter, [MarshalAs(UnmanagedType.IInspectable)] out object properties);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern double loom_presenter_scrolled(nint presenter);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void loom_presenter_scroll_to(nint presenter, double position);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern void loom_presenter_close(nint presenter);

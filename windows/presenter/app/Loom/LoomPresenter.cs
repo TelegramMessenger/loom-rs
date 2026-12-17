@@ -1,8 +1,10 @@
 using System;
 using System.Runtime.InteropServices;
 #if LOOM_LEGACY
+using Windows.UI.Composition;
 using Windows.UI.Xaml.Controls;
 #else
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml.Controls;
 #endif
 
@@ -34,6 +36,13 @@ namespace Loom
 
             Handle = presenter;
             Element = (Panel)element;
+
+            if (LoomNative.Scroll(presenter, out var scroll) != LoomStatus.Ok)
+            {
+                throw new InvalidOperationException("The presenter has no scroll position.");
+            }
+
+            Scroll = (CompositionPropertySet)scroll;
         }
 
         internal nint Handle { get; }
@@ -41,6 +50,12 @@ namespace Loom
         public Panel Element { get; }
 
         public LoomView View => _view;
+
+        public CompositionPropertySet Scroll { get; }
+
+        public double ScrollPosition => LoomNative.loom_presenter_scrolled(Handle);
+
+        public void ScrollTo(double position) => LoomNative.loom_presenter_scroll_to(Handle, position);
 
         public void Open(LoomView view)
         {

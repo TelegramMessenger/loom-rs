@@ -49,6 +49,10 @@ namespace loom
         void Refresh();
         void Close();
 
+        winrt::UIComposition::CompositionPropertySet const& Scroll() const;
+        double Scrolled() const;
+        void ScrollTo(double position);
+
         winrt::Windows::Foundation::Size Measure(winrt::Windows::Foundation::Size available);
         winrt::Windows::Foundation::Size Arrange(winrt::Windows::Foundation::Size size);
 
@@ -69,6 +73,9 @@ namespace loom
         void Frame();
         bool Update();
         bool Events();
+        bool Hear(double now);
+        bool Restore();
+        void Track(LoomItem const* list);
         void Reach(LoomUpdate const& update);
 
         LoomPointer PointerOf(winrt::UIInput::PointerPoint const& point) const;
@@ -127,6 +134,12 @@ namespace loom
         bool m_dark = false;
         bool m_right_to_left = false;
         LoomColor m_accent = 0;
+
+        winrt::UIComposition::CompositionPropertySet m_scroll{ nullptr };
+        winrt::UIComposition::ContainerVisual m_tracked{ nullptr };
+        LoomId m_list = 0;
+        double m_list_start = 0;
+        double m_restore = NAN;
 
         bool m_dirty = false;
         bool m_failed = false;

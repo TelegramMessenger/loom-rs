@@ -524,6 +524,23 @@ namespace Loom
             Expect("a press in a window from right to left", () => _input.Click(200, 67), "check 0 true");
         }
 
+        private void Mark(Microsoft.UI.Composition.CompositionPropertySet scroll)
+        {
+            if (scroll == null)
+            {
+                Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(_window.Root, null);
+                return;
+            }
+
+            var mark = scroll.Compositor.CreateSpriteVisual();
+            mark.Brush = scroll.Compositor.CreateColorBrush(Windows.UI.Color.FromArgb(255, 255, 0, 0));
+            mark.Size = new(24, 24);
+            var follow = scroll.Compositor.CreateExpressionAnimation("Clamp(-scrollViewer.Translation.Y, 0, 200)");
+            follow.SetReferenceParameter("scrollViewer", scroll);
+            mark.StartAnimation("Offset.Y", follow);
+            Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(_window.Root, mark);
+        }
+
         public void Settings()
         {
             var settings = _window.Settings;
@@ -545,6 +562,19 @@ namespace Loom
             _input.Move(_left + 200, 400);
             _input.Wheel(-60);
             Shot("far");
+            var far = Ui(() => _window.Presenter.ScrollPosition);
+            Right("the presenter says how far", far > 1000, $"{far}");
+            Ui(() => _window.OpenSettings());
+            Ui(() => Mark(_window.Presenter.Scroll));
+            Right("another page starts at the top", Ui(() => _window.Presenter.ScrollPosition) == 0, "it doesn't");
+            Thread.Sleep(400);
+            Shot("top mark");
+            Ui(() => { _window.OpenScope(settings.Scopes[1]); _window.Presenter.ScrollTo(far); });
+            Shot("same place");
+            Thread.Sleep(400);
+            Right("the page comes back where it was", Math.Abs(Ui(() => _window.Presenter.ScrollPosition) - far) < 0.5, $"{Ui(() => _window.Presenter.ScrollPosition)}, not {far}");
+            Shot("far mark");
+            Ui(() => Mark(null));
             Ui(() => { for (int i = 0; i < 10; i++) settings.Scopes[1].Chats.RemoveAt(0); });
             Thread.Sleep(400);
             Shot("ten gone");

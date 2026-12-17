@@ -27,6 +27,20 @@ namespace Loom
             return status;
         }
 
+        public static LoomStatus Scroll(nint presenter, out object properties)
+        {
+            nint made;
+            var status = loom_presenter_scroll(presenter, &made);
+            properties = null;
+            if (status == LoomStatus.Ok)
+            {
+                properties = ToManaged(made);
+                Marshal.Release(made);
+            }
+
+            return status;
+        }
+
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_page_compile(LoomCompile* compile, nint* page);
@@ -86,6 +100,18 @@ namespace Loom
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial void loom_presenter_refresh(nint presenter);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_scroll(nint presenter, nint* properties);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial double loom_presenter_scrolled(nint presenter);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial void loom_presenter_scroll_to(nint presenter, double position);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
