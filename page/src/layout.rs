@@ -1551,7 +1551,7 @@ impl Layout {
 
     fn unchanged(&mut self, env: &mut Env, x: u32) -> bool {
         let saved = self.nodes[x as usize].saved;
-        if saved == NONE {
+        if saved == NONE || self.kind(x) == NodeKind::Fits {
             return false;
         }
         let old = self.saved[saved as usize];

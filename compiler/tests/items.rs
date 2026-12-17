@@ -1482,3 +1482,36 @@ fn a_reloaded_page_keeps_its_focus_and_strips() {
     view.update(6.0);
     assert!(view.focused().is_none());
 }
+
+#[test]
+fn a_stack_shares_its_space_again_when_an_alternative_starts_to_stretch() {
+    let fixed = "Rect().frame(width: 30, height: 10)";
+    for (alternatives, grows) in [
+        (format!("{fixed}.grow(stretches ? 1 : 0)"), true),
+        (format!("{fixed}.frame(maxHeight: stretches ? .infinity : nil)"), true),
+        (format!("{fixed}\nRect().grow(1).hidden(!stretches)"), false),
+        (format!("{fixed}\nif stretches {{ Rect().grow(1) }}"), false),
+        (format!("{fixed}\nSpacer().frame(height: stretches ? nil : 5)"), false),
+        (format!("{fixed}\nViewThatFits {{ Rect().grow(stretches ? 1 : 0) }}"), false),
+    ] {
+        let source = format!(
+            "state stretches = false\nVStack(spacing: 0) {{\nViewThatFits {{\n{alternatives}\n}}\nRect().grow(1).color(.accent)\n}}"
+        );
+        let document = compiled(&source);
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
+        view.set_theme(theme(false));
+        view.resize(200.0, 100.0, 1.0);
+        let mut now = 1_750_000_000.0;
+        for stretches in [false, true, false, true] {
+            view.set(0, Value::Bool(stretches));
+            now += 10.0;
+            view.update(now);
+            let layout = view.layout().unwrap();
+            let frames: Vec<Rect> = staying(view.drawing().unwrap()).iter().map(|e| layout.frame(e.item)).collect();
+            let height = if stretches { 50.0 } else { 10.0 };
+            let last = frames.last().unwrap();
+            assert_eq!((last.y, last.height), (height, 100.0 - height), "{alternatives}\n{frames:?}");
+            assert_eq!(frames[2].height, if grows { height } else { 10.0 }, "{alternatives}\n{frames:?}");
+        }
+    }
+}
