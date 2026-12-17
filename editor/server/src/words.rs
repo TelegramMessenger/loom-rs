@@ -113,7 +113,7 @@ pub const MODIFIERS: &[(&str, &str)] = &[
     ("background", COLOR),
     ("blocksPaging", "()"),
     ("bold", "()"),
-    ("border", "(colour, width: , dash: , top: , bottom: , leading: , trailing: )"),
+    ("border", "(colour, width: , dash: , background: , top: , bottom: , leading: , trailing: )"),
     ("borderColor", COLOR),
     ("castShadow", FLAG),
     ("clip", "()"),

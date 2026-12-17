@@ -122,6 +122,7 @@ pub struct Border {
     pub widths: [f64; 4],
     pub dash: f64,
     pub gap: f64,
+    pub background_inside: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -733,13 +734,14 @@ impl Describer<'_> {
     fn border(&self) -> Option<Border> {
         let color = self.color(PropKey::BorderColor).unwrap_or_else(|| self.token("separator"));
         let (dash, gap, _) = self.props.get(PropKey::Dash).map(dashes).unwrap_or_default();
+        let background_inside = self.props.text(PropKey::BorderBackground) == Some("inner");
         if let Some(Value::Record(r)) = self.props.get(PropKey::BorderSides) {
             let side = |k: &str| whole(number_of(r, &[k]).unwrap_or(0.0).max(0.0), self.scale, self.halves_up);
             let widths = [side("leading"), side("top"), side("trailing"), side("bottom")];
-            return widths.iter().any(|&w| w > 0.0).then_some(Border { color, widths, dash, gap });
+            return widths.iter().any(|&w| w > 0.0).then_some(Border { color, widths, dash, gap, background_inside });
         }
         let width = whole(self.props.number(PropKey::BorderWidth).unwrap_or(0.0), self.scale, self.halves_up);
-        (width > 0.0).then_some(Border { color, widths: [width; 4], dash, gap })
+        (width > 0.0).then_some(Border { color, widths: [width; 4], dash, gap, background_inside })
     }
 
     fn shadow(&self) -> Option<Shadow> {
@@ -1223,6 +1225,7 @@ fn styling(key: PropKey, path: bool) -> u8 {
         | PropKey::ScaleX
         | PropKey::ScaleY => 2,
         PropKey::Anchor
+        | PropKey::BorderBackground
         | PropKey::BorderSides
         | PropKey::Clip
         | PropKey::CornerRadius

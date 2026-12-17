@@ -370,7 +370,16 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
                     stop_count: 0,
                 },
                 stops: Vec::new(),
-                border: LoomBorder { color: 0, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, dash: 0.0, gap: 0.0 },
+                border: LoomBorder {
+                    color: 0,
+                    left: 0.0,
+                    top: 0.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                    dash: 0.0,
+                    gap: 0.0,
+                    background_inside: false,
+                },
                 shadow: LoomShadow { color: 0, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 },
                 matrix: [0.0; 16],
             }));
@@ -393,7 +402,16 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
             }
             if let Some(b) = &style.border {
                 let [left, top, right, bottom] = b.widths;
-                r.border = LoomBorder { color: b.color, left, top, right, bottom, dash: b.dash, gap: b.gap };
+                r.border = LoomBorder {
+                    color: b.color,
+                    left,
+                    top,
+                    right,
+                    bottom,
+                    dash: b.dash,
+                    gap: b.gap,
+                    background_inside: b.background_inside,
+                };
             }
             if let Some(h) = &style.shadow {
                 r.shadow = LoomShadow { color: h.color, opacity: h.opacity, radius: h.radius, x: h.x, y: h.y };

@@ -240,7 +240,11 @@ namespace loom
                 loom::DrawBox(context, factory.get(), solid.get(), under);
                 if (auto brush = FillBrush(context, look))
                 {
-                    if (box.Rounded())
+                    if (box.Inside())
+                    {
+                        context->FillGeometry(InnerPath(factory.get(), box).get(), brush.get());
+                    }
+                    else if (box.Rounded())
                     {
                         context->FillGeometry(OuterPath(factory.get(), box).get(), brush.get());
                     }

@@ -180,6 +180,13 @@ namespace loom
             size_t users = 0;
         };
 
+        enum class Edge
+        {
+            Outer,
+            Inner,
+            Ring,
+        };
+
         struct Moving
         {
             Tracks tracks;
@@ -198,7 +205,7 @@ namespace loom
             winrt::UIComposition::CompositionSpriteShape stroke{ nullptr };
             winrt::UIComposition::CompositionGeometry trim{ nullptr };
             winrt::UIComposition::CompositionGradientBrush gradient{ nullptr };
-            std::vector<std::pair<winrt::UIComposition::CompositionPathGeometry, bool>> paths;
+            std::vector<std::pair<winrt::UIComposition::CompositionPathGeometry, Edge>> paths;
 
             void Forget();
         };
@@ -292,7 +299,7 @@ namespace loom
         bool DriveSpring(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, Use const& use, double a,
             double b, double own);
         void BindLooks(Node& node, Use const* wide, Use const* tall);
-        void DrivePath(Node& node, winrt::UIComposition::CompositionPathGeometry const& geometry, bool ring, Use const* wide, Use const* tall,
+        void DrivePath(Node& node, winrt::UIComposition::CompositionPathGeometry const& geometry, Edge edge, Use const* wide, Use const* tall,
             Track const* corners, Track const* widths);
         void Drive(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, Use const& use, double a, double b,
             double own);

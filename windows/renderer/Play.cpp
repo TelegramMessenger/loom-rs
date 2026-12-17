@@ -932,9 +932,9 @@ namespace loom
                 Express(node, moving.inset, L"CornerRadius", "Vector2(" + inner + "," + inner + ")");
             }
         }
-        for (auto const& [geometry, ring] : moving.paths)
+        for (auto const& [geometry, edge] : moving.paths)
         {
-            DrivePath(node, geometry, ring, wide, tall, corners, widths);
+            DrivePath(node, geometry, edge, wide, tall, corners, widths);
         }
         if (auto const* track = find(LOOM_PROPERTY_SHADOW))
         {
@@ -1003,7 +1003,7 @@ namespace loom
         }
     }
 
-    void Renderer::DrivePath(Node& node, CompositionPathGeometry const& geometry, bool ring, Use const* wide, Use const* tall,
+    void Renderer::DrivePath(Node& node, CompositionPathGeometry const& geometry, Edge edge, Use const* wide, Use const* tall,
         Track const* corners, Track const* widths)
     {
         Track const* lead = nullptr;
@@ -1076,7 +1076,9 @@ namespace loom
                 break;
             }
         }
-        auto path = [&](Box const& box) { return PathOf(ring ? RingPath(m_factory, box, true) : OuterPath(m_factory, box, true)); };
+        auto path = [&](Box const& box) {
+            return PathOf(edge == Edge::Ring ? RingPath(m_factory, box, true) : edge == Edge::Inner ? InnerPath(m_factory, box, true) : OuterPath(m_factory, box, true));
+        };
         auto animation = m_compositor.CreatePathKeyFrameAnimation();
         ++m_created;
         animation.Duration(Seconds(Long));
@@ -1090,7 +1092,7 @@ namespace loom
         auto& moving = *node.moving;
         moving.bound.push_back({ geometry, L"Path", std::move(controller) });
         char text[160];
-        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", NameOf(geometry).c_str(), (unsigned long long)lead->id, ring ? "ring" : "outer",
+        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", NameOf(geometry).c_str(), (unsigned long long)lead->id, edge == Edge::Ring ? "ring" : edge == Edge::Inner ? "inner" : "outer",
             steps + 1);
         moving.plays.push_back(text);
     }

@@ -55,6 +55,7 @@ namespace loom
             Put(key, box.border);
             Put(key, box.background);
             Put(key, box.line);
+            Put(key, box.inside);
         }
 
         void PutGradient(std::string& key, Gradient const& gradient)
@@ -75,7 +76,7 @@ namespace loom
             std::snprintf(text, sizeof text, "%g,%g corners %g,%g,%g,%g border %g,%g,%g,%g %08x %08x", box.width, box.height,
                 box.corners[0], box.corners[1], box.corners[2], box.corners[3], box.border[0], box.border[1], box.border[2],
                 box.border[3], box.background, box.line);
-            return text;
+            return box.Inside() ? std::string(text) + " inside" : text;
         }
 
         std::string Describe(Gradient const& gradient, double width, double height)
@@ -1489,7 +1490,7 @@ namespace loom
         Plan plan;
         plan.box = look.box;
         auto const& box = plan.box;
-        bool shaped = box.Rounded() || box.Bordered();
+        bool shaped = box.Rounded() || box.Bordered() || box.Inside();
         if (!shaped)
         {
             if (box.background)
@@ -1723,11 +1724,11 @@ namespace loom
         auto moves = [&](LoomProperty property) { return (p.moving & (1u << property)) != 0; };
         bool uniform = box.UniformCorners();
         bool reshapes = moving && (moves(LOOM_PROPERTY_CORNERS) || moves(LOOM_PROPERTY_BORDER_WIDTH) || (p.moving & SizeBit));
-        auto path = [&](winrt::com_ptr<ID2D1PathGeometry> const& source, bool ring) {
+        auto path = [&](winrt::com_ptr<ID2D1PathGeometry> const& source, Edge edge) {
             auto geometry = PathGeometry(source);
             if (reshapes)
             {
-                moving->paths.emplace_back(geometry.as<CompositionPathGeometry>(), ring);
+                moving->paths.emplace_back(geometry.as<CompositionPathGeometry>(), edge);
             }
             return geometry;
         };
@@ -1747,8 +1748,29 @@ namespace loom
         }
         else
         {
-            outer = path(OuterPath(m_factory, box, reshapes), false);
+            outer = path(OuterPath(m_factory, box, reshapes), Edge::Outer);
         }
+        bool widths = moves(LOOM_PROPERTY_BORDER_WIDTH);
+        bool inside = box.Inside() || (box.inside && widths);
+        CompositionGeometry filling{ nullptr };
+        auto area = [&]() -> CompositionGeometry const& {
+            if (!filling && inside && uniform && box.UniformBorder() && !reshapes)
+            {
+                float width = float(box.border[0]);
+                auto rounded = m_compositor.CreateRoundedRectangleGeometry();
+                ++m_created;
+                rounded.Offset({ width, width });
+                rounded.Size({ std::max(0.0f, float(box.width) - 2 * width), std::max(0.0f, float(box.height) - 2 * width) });
+                float radius = std::max(0.0f, float(Clamp(box, 0)) - width);
+                rounded.CornerRadius({ radius, radius });
+                filling = rounded;
+            }
+            if (!filling)
+            {
+                filling = inside ? path(InnerPath(m_factory, box, reshapes), Edge::Inner) : outer;
+            }
+            return filling;
+        };
         ShapeVisual shapes{ nullptr };
         auto shape = [&](CompositionGeometry const& geometry) {
             if (!shapes)
@@ -1768,14 +1790,13 @@ namespace loom
             return sprite;
         };
         auto cover = [&](CompositionBrush const& brush) {
-            if (auto sprite = AddSprite(node, brush); sprite && box.Rounded())
+            if (auto sprite = AddSprite(node, brush); sprite && (box.Rounded() || inside))
             {
-                sprite.Clip(m_compositor.CreateGeometricClip(outer));
+                sprite.Clip(m_compositor.CreateGeometricClip(area()));
                 ++m_created;
             }
             shapes = nullptr;
         };
-        bool widths = moves(LOOM_PROPERTY_BORDER_WIDTH);
         bool lines = moves(LOOM_PROPERTY_BORDER_COLOR);
         bool filled = box.background || moves(LOOM_PROPERTY_BACKGROUND);
         bool stroked = uniform && box.UniformBorder() && (box.Bordered() || widths);
@@ -1808,7 +1829,7 @@ namespace loom
             {
                 brush = TakeColor(node, box.background);
             }
-            shape(outer).FillBrush(brush);
+            shape(area()).FillBrush(brush);
         }
         if (!p.Material().empty() && m_materials)
         {
@@ -1822,7 +1843,7 @@ namespace loom
         {
             if (auto brush = TakeFill(node, p))
             {
-                shape(outer).FillBrush(brush);
+                shape(area()).FillBrush(brush);
             }
         }
         else if (p.fill == 2)
@@ -1857,7 +1878,7 @@ namespace loom
             }
             else
             {
-                shape(path(RingPath(m_factory, box, reshapes), true)).FillBrush(brush);
+                shape(path(RingPath(m_factory, box, reshapes), Edge::Ring)).FillBrush(brush);
             }
         }
         return outer;

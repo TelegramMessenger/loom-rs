@@ -100,7 +100,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
 | `background`, `foreground`, `fill`, `color`, `tint` | Stage 2 | |
-| `cornerRadius`, `corners`, `border`, `borderColor`, `borderWidth`, `borderSides`, `clip`, `opacity`, `shadow`, `shadowStyle`, `gradient` | Stage 2 | |
+| `cornerRadius`, `corners`, `border`, `borderColor`, `borderWidth`, `borderSides`, `clip`, `opacity`, `shadow`, `shadowStyle`, `gradient` | Stage 2 | `border` also takes `background: .inner`, for a background that stops at the border. |
 | `pathData`, `stroke`, `dash`, `lineCap`, `lineJoin`, `fillRule` | Stage 2 | |
 | `scale`, `scaleX`, `scaleY`, `rotation`, `anchor`, `transform` | Stage 2 | |
 | `image`, `contentMode` | Stage 2 | `image` is made from `Image(…)`. `contentMode` is `fit`, `fill`, `stretch` or `center`; the slices, nine-grids and viewports Swift also takes are stretched. |

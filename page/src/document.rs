@@ -116,7 +116,7 @@ prop_keys! {
     TakesFocus = "takesFocus", Controlled = "controlled", SecretField = "secretField", BlocksPaging = "blocksPaging",
     SwallowsScroll = "swallowsScroll", SecretText = "secretText", ContentInsets = "contentInsets",
     ScrollerInsets = "scrollerInsets", OnLook = "onLook", BendsBottom = "bendsBottom",
-    AppModifier = "appModifier",
+    AppModifier = "appModifier", BorderBackground = "borderBackground",
 }
 
 impl NodeKind {
@@ -307,6 +307,7 @@ impl PropKey {
                 | Foreground
                 | BorderColor
                 | BorderWidth
+                | BorderBackground
                 | Opacity
                 | Shadow
                 | CornerRadius

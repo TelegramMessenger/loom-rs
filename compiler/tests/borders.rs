@@ -1,0 +1,64 @@
+use std::sync::Arc;
+
+use loom_compiler::libraries::Libraries;
+use loom_compiler::{Options, compile};
+use loom_page::look::Theme;
+use loom_page::view::{Logic, View};
+use loom_page::{Document, Value};
+
+fn compiled(source: &str) -> Result<Document, String> {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    compile(source, &options).map(|c| c.document).map_err(|e| e.message)
+}
+
+fn opened(source: &str) -> View {
+    let document = compiled(source).unwrap();
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    let mut theme = Theme::default();
+    for (name, color) in [("text", 0xff10_1010), ("separator", 0xffc0_c0c0), ("line", 0x4000_0000)] {
+        theme.colors.insert(name.into(), color);
+    }
+    view.set_theme(theme);
+    view.resize(200.0, 100.0, 1.0);
+    view.update(0.0);
+    view
+}
+
+fn backgrounds_inside(view: &View) -> Vec<bool> {
+    let drawing = view.drawing().unwrap();
+    let borders = drawing.entries().iter().filter_map(|e| drawing.look(e).style.as_ref()?.border.as_deref());
+    borders.map(|b| b.background_inside).collect()
+}
+
+#[test]
+fn a_border_says_where_the_background_stops() {
+    let view = opened(
+        r#"VStack {
+    Rect().border(.line, width: 1)
+    Rect().border(.line, width: 1, background: .outer)
+    Rect().border(.line, width: 1, background: .inner)
+    Rect().border(.line, top: 1, background: .inner)
+}"#,
+    );
+    assert_eq!(backgrounds_inside(&view), [false, false, true, true]);
+}
+
+#[test]
+fn a_state_can_choose_it() {
+    let mut view = opened(
+        r#"state inside = false
+Rect().border(.line, width: 1, background: inside ? "inner" : "outer")"#,
+    );
+    assert_eq!(backgrounds_inside(&view), [false]);
+    view.set(0, Value::Bool(true));
+    view.update(1.0);
+    assert_eq!(backgrounds_inside(&view), [true]);
+}
+
+#[test]
+fn a_wrong_word_is_an_error() {
+    let message = compiled("Rect().border(.line, width: 1, background: .middle)").unwrap_err();
+    assert_eq!(message, "a border's background is .inner or .outer");
+}

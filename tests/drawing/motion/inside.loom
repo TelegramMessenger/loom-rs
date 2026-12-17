@@ -1,0 +1,10 @@
+title "Inside"
+state on = false
+
+VStack(spacing: 8) {
+    Rect().frame(width: 60, height: 24).background(on ? "#1e88e5" : "#e53935").cornerRadius(6).border("#00000000", width: 3, background: .inner).animation(0.4)
+    Rect().frame(width: 60, height: 24).background("#1e88e5").cornerRadius(6).border("#00000000", width: on ? 6 : 2, background: .inner).animation(0.4)
+    Rect().frame(width: 60, height: 24).background("#1e88e5").cornerRadius(6).border("#00000000", width: on ? 3 : 0, background: .inner).animation(0.4)
+    Rect().frame(width: on ? 120 : 40, height: 24).background("#43a047").cornerRadius(on ? 12 : 4).border("#00000000", width: 4, background: .inner).animation(0.4)
+    Rect().frame(width: on ? 120 : 40, height: 24).gradient(colors: ["#ff0000", "#0000ff"], angle: 0).cornerRadius(topLeading: 8).border("#00000000", width: 4, background: .inner).animation(0.4)
+}.padding(10)

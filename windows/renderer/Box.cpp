@@ -41,6 +41,19 @@ namespace loom
             return inner;
         }
 
+        Rounded Inner(Box const& box)
+        {
+            auto outer = Clamped(box);
+            auto inner = Inset(outer, box.border[0], box.border[1], box.border[2], box.border[3]);
+            if (inner.x1 <= inner.x0 || inner.y1 <= inner.y0)
+            {
+                double x = (outer.x0 + outer.x1) / 2;
+                double y = (outer.y0 + outer.y1) / 2;
+                return { x, y, x, y, {}, {} };
+            }
+            return inner;
+        }
+
         struct Outline
         {
             ID2D1GeometrySink* sink;
@@ -111,6 +124,11 @@ namespace loom
         return (line >> 24) != 0 && (border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0);
     }
 
+    bool Box::Inside() const
+    {
+        return inside && (border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0);
+    }
+
     bool Box::UniformCorners() const
     {
         return corners[0] == corners[1] && corners[1] == corners[2] && corners[2] == corners[3];
@@ -123,7 +141,7 @@ namespace loom
 
     bool Box::Plain() const
     {
-        return !Rounded() && !Bordered() && !clips;
+        return !Rounded() && !Bordered() && !Inside() && !clips;
     }
 
     Box BoxOf(LoomItem const& item)
@@ -143,6 +161,7 @@ namespace loom
                 box.border[1] = border->top;
                 box.border[2] = border->right;
                 box.border[3] = border->bottom;
+                box.inside = border->background_inside;
             }
         }
         return box;
@@ -151,7 +170,8 @@ namespace loom
     bool SameLook(Box const& a, Box const& b)
     {
         return a.width == b.width && a.height == b.height && std::equal(a.corners, a.corners + 4, b.corners) &&
-            std::equal(a.border, a.border + 4, b.border) && a.background == b.background && a.line == b.line && a.clips == b.clips;
+            std::equal(a.border, a.border + 4, b.border) && a.background == b.background && a.line == b.line && a.clips == b.clips &&
+            a.inside == b.inside;
     }
 
     winrt::com_ptr<ID2D1PathGeometry> OuterPath(ID2D1Factory* factory, Box const& box, bool stable)
@@ -159,19 +179,18 @@ namespace loom
         return Path(factory, stable, Clamped(box));
     }
 
+    winrt::com_ptr<ID2D1PathGeometry> InnerPath(ID2D1Factory* factory, Box const& box, bool stable)
+    {
+        return Path(factory, stable, Inner(box));
+    }
+
     winrt::com_ptr<ID2D1PathGeometry> RingPath(ID2D1Factory* factory, Box const& box, bool stable)
     {
         auto outer = Clamped(box);
-        auto inner = Inset(outer, box.border[0], box.border[1], box.border[2], box.border[3]);
-        if (inner.x1 <= inner.x0 || inner.y1 <= inner.y0)
+        auto inner = Inner(box);
+        if (!stable && inner.x1 == inner.x0)
         {
-            if (!stable)
-            {
-                return Path(factory, false, outer);
-            }
-            double x = (outer.x0 + outer.x1) / 2;
-            double y = (outer.y0 + outer.y1) / 2;
-            inner = Rounded{ x, y, x, y, {}, {} };
+            return Path(factory, false, outer);
         }
         return Path(factory, stable, outer, inner);
     }
@@ -187,7 +206,11 @@ namespace loom
         if (box.background)
         {
             brush->SetColor(ColorOf(box.background));
-            if (box.Rounded())
+            if (box.Inside())
+            {
+                target->FillGeometry(InnerPath(factory, box).get(), brush);
+            }
+            else if (box.Rounded())
             {
                 target->FillGeometry(OuterPath(factory, box).get(), brush);
             }

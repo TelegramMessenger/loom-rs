@@ -570,6 +570,7 @@ impl Codegen<'_> {
                         "width" => Some(PropKey::BorderWidth),
                         "color" => Some(PropKey::BorderColor),
                         "dash" => Some(PropKey::Dash),
+                        "background" => Some(PropKey::BorderBackground),
                         _ => None,
                     },
                     "accessibility" => match label {
@@ -614,6 +615,12 @@ impl Codegen<'_> {
                         ),
                         Some(m.loc),
                     ));
+                }
+                if k == PropKey::BorderBackground
+                    && let PropValue::Constant(v) = &value
+                    && !matches!(v.as_str(), Some("inner" | "outer"))
+                {
+                    return Err(error("a border's background is .inner or .outer", Some(m.loc)));
                 }
                 if (k == PropKey::Prefix || k == PropKey::Suffix)
                     && matches!(&value, PropValue::Constant(Value::String(s)) if s.is_empty())

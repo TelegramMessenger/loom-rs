@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 19
+#define LOOM_INTERFACE 20
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -176,6 +176,7 @@ typedef struct LoomBorder {
     LoomColor color;
     double left, top, right, bottom; // inside the frame
     double dash, gap;
+    bool background_inside; // the background, its gradient and its material stop at the border, and not under it
 } LoomBorder;
 
 // A point of the item, measured from its anchor, goes through these in order: `matrix`, `tilt`, `perspective`,

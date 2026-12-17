@@ -1,0 +1,23 @@
+title "Inside"
+state open = false
+
+VStack(spacing: 8) {
+    HStack(spacing: 8) {
+        Rect().frame(width: 36, height: 36).fill("#1e88e5").border("#e5393560", width: 4, background: .inner)
+        Rect().frame(width: 36, height: 36).fill("#1e88e5").cornerRadius(8).border("#e5393560", width: 4, background: .inner)
+        Rect().frame(width: 36, height: 36).fill("#1e88e5").cornerRadius(8).border("#e5393560", width: 4, background: .outer)
+        Rect().frame(width: 36, height: 36).fill("#1e88e5").cornerRadius(8).border("#e53935", width: 4, background: .inner)
+        Rect().frame(width: 36, height: 36).fill("#1e88e580").cornerRadius(8).border("#e5393500", width: 4, background: .inner)
+    }
+    HStack(spacing: 8) {
+        Rect().frame(width: 50, height: 30).fill("#43a047").cornerRadius(topLeading: 12, bottomTrailing: 6).border("#00000060", width: 3, background: .inner)
+        Rect().frame(width: 50, height: 30).fill("#43a047").border("#00000060", top: 2, bottom: 6, background: .inner)
+        Rect().frame(width: 50, height: 30).fill("#43a047").border("#00000060", leading: 5, background: .inner).cornerRadius(6)
+        Rect().frame(width: 10, height: 10).fill("#43a047").border("#00000060", width: 6, background: .inner)
+    }
+    HStack(spacing: 8) {
+        Rect().frame(width: 60, height: 30).gradient(colors: ["#ff0000", "#0000ff"], angle: 0).cornerRadius(8).border("#00000040", width: 5, background: .inner)
+        Rect().frame(width: 30, height: 30).gradient(colors: ["#ffffff", "#e53935"], type: "radial").border("#00000040", width: 5, background: .inner)
+        Rect().frame(width: 40, height: 20).fill("#8e24aa").cornerRadius(open ? 2 : 8).border("#00000060", width: open ? 5 : 2, background: open ? "outer" : "inner")
+    }
+}.padding(10)
