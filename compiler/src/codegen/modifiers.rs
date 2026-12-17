@@ -336,9 +336,8 @@ impl Codegen<'_> {
             }
             _ => {}
         }
-        if let Some(rewritten) = color_modifier(m)? {
-            return self.modifier(&rewritten, props, scope);
-        }
+        let rewritten = color_modifier(m)?;
+        let m = rewritten.as_ref().unwrap_or(m);
         match m.name.as_str() {
             "bold" => {
                 props.push(Prop::new(PropKey::FontWeight, PropValue::Constant(Value::string("bold"))));
