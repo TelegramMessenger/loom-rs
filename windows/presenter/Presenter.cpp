@@ -413,7 +413,8 @@ namespace loom
         theme.right_to_left = theme.right_to_left || (around && around.FlowDirection() == FlowDirection::RightToLeft);
         m_texts->RightToLeft(theme.right_to_left);
         auto bars = theme.dark ? BarLook::Dark() : BarLook{};
-        bars.always = !settings.AutoHideScrollBars();
+        auto hiding = settings.try_as<winrt::Windows::UI::ViewManagement::IUISettings5>();
+        bars.always = hiding && !hiding.AutoHideScrollBars();
         bars.animates = animates;
         m_renderer->Bars(bars);
         m_keyboard->Look(theme.dark ? RingLook::Dark() : RingLook{});
