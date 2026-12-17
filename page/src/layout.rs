@@ -112,6 +112,7 @@ struct Scrolling {
     sent: bool,
     held: bool,
     selected: i64,
+    paged: f64,
     revealed: Option<(Rc<str>, f64)>,
     shift: f64,
     anchors: Anchors,
@@ -3017,6 +3018,7 @@ impl Layout {
             sent: false,
             held: true,
             selected: 0,
+            paged: 0.0,
             revealed: None,
             shift: 0.0,
             anchors: Anchors::default(),
@@ -3223,11 +3225,14 @@ impl Layout {
             if shape.pager {
                 let selected = shape.selection.clamp(0, (count - 1).max(0));
                 let target = (selected as f64 * s.page).clamp(0.0, max);
-                let changed = mem::replace(&mut s.selected, selected) != selected;
+                let shown = mem::replace(&mut s.selected, selected);
+                let changed = shown != selected;
                 let page = s.page;
+                let resized = mem::replace(&mut s.paged, page) != page;
+                let comes_from = old.ready_to > 0.0 && shown < count && !resized;
                 let rest = s.rest;
                 let on_page = page > 0.0 && (rest / page).round() * page == rest;
-                if !opened || (!changed && old.max != max) {
+                if !opened || (changed && !comes_from) || (!changed && old.max != max) {
                     self.go(k, target, Motion::Jump);
                 } else if changed || (on_page && rest != target) {
                     if !changed {

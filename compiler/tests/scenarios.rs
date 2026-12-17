@@ -2642,3 +2642,59 @@ ScrollView {
         );
     }
 }
+
+#[test]
+fn a_pager_moves_only_between_pages_that_are_there() {
+    let source = r#"title "Pages"
+state page = 0
+state n = 4
+Pager(selection: $page) { for i in range(n) key i { Text("p \(i)") } }.frame(height: 40).id("pages")
+"#;
+    let opened = |page: i64| {
+        let mut view = opened_at(source, 200.0);
+        view.set(view.slot("page").unwrap(), Value::Int(page));
+        view.update(START);
+        while view.next_event().is_some() {}
+        Following { view, now: START }
+    };
+    let set = |f: &mut Following, name: &str, to: i64| f.view.set(f.view.slot(name).unwrap(), Value::Int(to));
+
+    let moved = |f: &mut Following| {
+        f.now += 1.0;
+        f.view.update(f.now);
+        let scrolls = std::iter::from_fn(|| f.view.next_event()).filter_map(|e| match e {
+            Event::Scroll { to, motion, .. } => Some((to, motion)),
+            _ => None,
+        });
+        scrolls.collect::<Vec<_>>()
+    };
+
+    let mut f = opened(3);
+    f.scrolled("pages", 500.0, 500.0);
+    set(&mut f, "n", 2);
+    assert_eq!(moved(&mut f), [(200.0, Motion::Jump)]);
+
+    let mut f = opened(2);
+    set(&mut f, "n", 0);
+    moved(&mut f);
+    set(&mut f, "n", 4);
+    assert_eq!(moved(&mut f), [(400.0, Motion::Jump)]);
+
+    let mut f = opened(2);
+    set(&mut f, "page", 3);
+    f.view.resize(300.0, 800.0, 1.0);
+    assert_eq!(moved(&mut f), [(900.0, Motion::Jump)]);
+    set(&mut f, "page", 1);
+    assert_eq!(moved(&mut f), [(300.0, Motion::Page)]);
+}
+
+fn opened_at(source: &str, width: f64) -> View {
+    let libraries = libraries();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let document = compile(source, &options).unwrap().document;
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    view.resize(width, 800.0, 1.0);
+    view.set_theme(theme());
+    view
+}
