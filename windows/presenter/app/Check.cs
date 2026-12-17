@@ -132,7 +132,7 @@ namespace Loom
 
             Log("theme and size");
             Ui(() => _window.Presenter.Theme(true, [("text", 0xffff0000)]));
-            Ui(() => _window.AppWindow.Resize(new Windows.Graphics.SizeInt32(700, 600)));
+            Ui(() => _window.Resize(700, 600));
             Thread.Sleep(500);
             Shot("red");
             Expect("a click after it", () => Click(60, 60), "tap");

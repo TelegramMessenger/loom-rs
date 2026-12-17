@@ -44,7 +44,7 @@ namespace Loom
             Content = Root;
 
             Contents.Pressed += Say;
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(700, 900));
+            Resize(700, 900);
 
             if (settings)
             {
@@ -83,6 +83,12 @@ namespace Loom
         public event Action<string> Said;
 
         public void Say(string text) => Said?.Invoke(text);
+
+        public void Resize(int width, int height)
+        {
+            var scale = Input.ScaleOf(WinRT.Interop.WindowNative.GetWindowHandle(this));
+            AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(width * scale), (int)(height * scale)));
+        }
 
         public void Show(NotificationsScope scope = null)
         {

@@ -12,12 +12,14 @@ namespace Loom
         public Input(nint window)
         {
             _window = window;
-            _scale = GetDpiForWindow(window) / 96.0;
+            _scale = ScaleOf(window);
             SetForegroundWindow(window);
             InitializeTouchInjection(1, 1);
         }
 
         public double Scale => _scale;
+
+        public static double ScaleOf(nint window) => GetDpiForWindow(window) / 96.0;
 
         public (int X, int Y) Screen(double x, double y)
         {
