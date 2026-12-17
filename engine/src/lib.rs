@@ -217,6 +217,7 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
         drag_distance: positive(theme.drag_distance),
         hover_keeps_press: theme.hover_keeps_press,
         hover_includes_parents: theme.hover_includes_parents,
+        halves_up: theme.halves_up,
         ..Theme::default()
     };
     if theme.color_count > 0 {

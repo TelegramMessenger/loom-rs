@@ -462,6 +462,7 @@ struct Leaving {
 #[derive(Default)]
 pub struct Drawing {
     scale: f64,
+    halves_up: bool,
     slots: Vec<Slot>,
     order: Vec<Entry>,
     touched: Vec<u32>,
@@ -684,6 +685,7 @@ struct Describer<'a> {
     props: &'a Props<'a>,
     theme: &'a Theme,
     scale: f64,
+    halves_up: bool,
     context: &'a Context,
     state: u32,
 }
@@ -732,11 +734,11 @@ impl Describer<'_> {
         let color = self.color(PropKey::BorderColor).unwrap_or_else(|| self.token("separator"));
         let (dash, gap, _) = self.props.get(PropKey::Dash).map(dashes).unwrap_or_default();
         if let Some(Value::Record(r)) = self.props.get(PropKey::BorderSides) {
-            let side = |k: &str| whole(number_of(r, &[k]).unwrap_or(0.0).max(0.0), self.scale);
+            let side = |k: &str| whole(number_of(r, &[k]).unwrap_or(0.0).max(0.0), self.scale, self.halves_up);
             let widths = [side("leading"), side("top"), side("trailing"), side("bottom")];
             return widths.iter().any(|&w| w > 0.0).then_some(Border { color, widths, dash, gap });
         }
-        let width = whole(self.props.number(PropKey::BorderWidth).unwrap_or(0.0), self.scale);
+        let width = whole(self.props.number(PropKey::BorderWidth).unwrap_or(0.0), self.scale, self.halves_up);
         (width > 0.0).then_some(Border { color, widths: [width; 4], dash, gap })
     }
 
@@ -989,7 +991,7 @@ impl Describer<'_> {
     fn path(&self) -> Option<PathLook> {
         let p = &self.props;
         let shape = path::parse(p.text(PropKey::PathData)?)?;
-        let width = whole(p.number(PropKey::BorderWidth).unwrap_or(0.0).max(0.0), self.scale);
+        let width = whole(p.number(PropKey::BorderWidth).unwrap_or(0.0).max(0.0), self.scale, self.halves_up);
         let (line_from, line_to) = match p.get(PropKey::Stroke) {
             Some(Value::Record(r)) => {
                 (number_of(r, &["start"]).unwrap_or(0.0), number_of(r, &["end", "value"]).unwrap_or(1.0))
@@ -1296,6 +1298,10 @@ impl Drawing {
         changed
     }
 
+    pub fn round_halves(&mut self, up: bool) {
+        self.halves_up = up;
+    }
+
     pub fn entries(&self) -> &[Entry] {
         &self.order
     }
@@ -1595,8 +1601,15 @@ impl Drawing {
                 };
                 let hidden = props.truthy(PropKey::Hidden);
                 let mut holds_focus = false;
-                let mut look = Describer { props: &props, theme, scale: self.scale, context: &context.0, state }
-                    .look(kind, parent == NO_ITEM);
+                let mut look = Describer {
+                    props: &props,
+                    theme,
+                    scale: self.scale,
+                    halves_up: self.halves_up,
+                    context: &context.0,
+                    state,
+                }
+                .look(kind, parent == NO_ITEM);
                 if let Some(look) = &mut look {
                     holds_focus = !context.0.quiet && takes_focus(node, &props, look, in_row);
                     if holds_focus && !context.0.disabled {
@@ -1794,8 +1807,15 @@ impl Drawing {
             style
         } else {
             let props = Props::of(document, items, item);
-            Describer { props: &props, theme, scale: self.scale, context: &slot.context.0, state }
-                .style(node.kind, look.kind)
+            Describer {
+                props: &props,
+                theme,
+                scale: self.scale,
+                halves_up: self.halves_up,
+                context: &slot.context.0,
+                state,
+            }
+            .style(node.kind, look.kind)
         };
         let old = look.style.as_deref();
         if old.map_or(style != Style::default(), |o| *o != style) {

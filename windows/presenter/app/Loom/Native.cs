@@ -348,6 +348,7 @@ namespace Loom
         public double DragDistance;
         public byte HoverKeepsPress;
         public byte HoverIncludesParents;
+        public byte HalvesUp;
     }
 
     [StructLayout(LayoutKind.Sequential)]

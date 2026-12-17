@@ -303,12 +303,13 @@ pub(crate) fn number(v: f64) -> Value {
     }
 }
 
-pub(crate) fn whole(v: f64, scale: f64) -> f64 {
+pub(crate) fn whole(v: f64, scale: f64, halves_up: bool) -> f64 {
     if v == 0.0 || !v.is_finite() {
         return v;
     }
     let scale = if scale > 0.0 && scale.is_finite() { scale } else { 1.0 };
-    (v.abs() * scale - 0.01).round().max(1.0).copysign(v) / scale
+    let nudge = if halves_up { 1e-6 } else { -0.01 };
+    (v.abs() * scale + nudge).round().max(1.0).copysign(v) / scale
 }
 
 fn down(v: f64, scale: f64) -> f64 {
@@ -550,8 +551,8 @@ impl Shape {
         self.margin = if m == Insets::default() { None } else { Some(m) };
     }
 
-    fn rounded(&self, scale: f64) -> Shape {
-        let l = |v: f64| whole(v, scale);
+    fn rounded(&self, scale: f64, halves_up: bool) -> Shape {
+        let l = |v: f64| whole(v, scale, halves_up);
         let o = |v: Option<f64>| v.map(l);
         let insets =
             |i: Insets| Insets { top: l(i.top), leading: l(i.leading), bottom: l(i.bottom), trailing: l(i.trailing) };
@@ -872,6 +873,7 @@ pub struct Layout {
     width: f64,
     height: f64,
     scale: f64,
+    halves_up: bool,
     active: bool,
     resized: bool,
     stamp: u64,
@@ -929,6 +931,7 @@ impl Default for Layout {
             width: 0.0,
             height: 0.0,
             scale: 1.0,
+            halves_up: false,
             active: false,
             resized: false,
             stamp: 0,
@@ -982,12 +985,26 @@ impl Layout {
             self.scale = scale;
             let scale = self.pixels();
             for (rounded, raw) in self.shapes.iter_mut().zip(&self.raw) {
-                *rounded = raw.rounded(scale);
+                *rounded = raw.rounded(scale, self.halves_up);
             }
         }
         self.active = true;
         self.resized |= changed;
         changed
+    }
+
+    pub fn round_halves(&mut self, up: bool) -> bool {
+        if self.halves_up == up {
+            return false;
+        }
+        self.halves_up = up;
+        self.rescaled = true;
+        self.resized = true;
+        let scale = self.pixels();
+        for (rounded, raw) in self.shapes.iter_mut().zip(&self.raw) {
+            *rounded = raw.rounded(scale, up);
+        }
+        true
     }
 
     pub fn copy(&mut self, from: u32, to: u32) {
@@ -1762,7 +1779,7 @@ impl Layout {
         } else if *shape == self.raw[0] {
             0
         } else {
-            let rounded = shape.rounded(self.pixels());
+            let rounded = shape.rounded(self.pixels(), self.halves_up);
             let at = match self.free_shapes.pop() {
                 Some(at) => {
                     self.raw[at as usize] = *shape;
@@ -1838,8 +1855,12 @@ impl Layout {
         if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 }
     }
 
+    fn whole(&self, v: f64) -> f64 {
+        whole(v, self.pixels(), self.halves_up)
+    }
+
     fn gap(&self, spacing: Option<f64>, otherwise: f64) -> f64 {
-        spacing.unwrap_or_else(|| whole(otherwise, self.pixels()))
+        spacing.unwrap_or_else(|| self.whole(otherwise))
     }
 
     fn pixel(&self, v: f64, up: bool) -> f64 {
@@ -2663,7 +2684,7 @@ impl Layout {
     }
 
     fn enter_any_row(&mut self, tag: (u32, u64), mut y: f64, gap: f64, spacing: f64, columns: u64, place: bool) -> f64 {
-        let scale = self.pixels();
+        let (scale, halves_up) = (self.pixels(), self.halves_up);
         match self.open_rows.last_mut() {
             Some(open) if open.region == tag.0 => {
                 let row = tag.1 / columns;
@@ -2676,7 +2697,11 @@ impl Layout {
                 y += gap;
                 if row > open.row + 1 {
                     let heights = &self.regions[tag.0 as usize].heights;
-                    y = whole(y + heights.offset(row, spacing) - heights.offset(open.row + 1, spacing), scale);
+                    y = whole(
+                        y + heights.offset(row, spacing) - heights.offset(open.row + 1, spacing),
+                        scale,
+                        halves_up,
+                    );
                 }
                 (open.row, open.top) = (row, y);
                 return y;
@@ -2702,7 +2727,7 @@ impl Layout {
             if self.open_rows.len() == shared && path.get(shared).is_some_and(|p| p.0 == open.region) {
                 left = Some(open.row);
             } else {
-                y = whole(y + self.rows_after(open.region, open.row, spacing), scale);
+                y = whole(y + self.rows_after(open.region, open.row, spacing), scale, halves_up);
             }
         }
         y += gap;
@@ -2715,14 +2740,18 @@ impl Layout {
             }
             if let Some(last) = left.take() {
                 if row > last + 1 {
-                    y = whole(y + r.heights.offset(row, spacing) - r.heights.offset(last + 1, spacing), scale);
+                    y = whole(
+                        y + r.heights.offset(row, spacing) - r.heights.offset(last + 1, spacing),
+                        scale,
+                        halves_up,
+                    );
                 }
             } else {
                 if place {
                     r.start = y;
                     r.placed = stamp;
                 }
-                y = whole(y + r.heights.offset(row, spacing), scale);
+                y = whole(y + r.heights.offset(row, spacing), scale, halves_up);
             }
             self.open_rows.push(OpenRow { region, row, top: y });
         }
@@ -2743,7 +2772,7 @@ impl Layout {
         let mut w = if inner.w.is_finite() {
             inner.w
         } else {
-            s.columns as f64 * whole(80.0, scale) + spacing * (s.columns as f64 - 1.0)
+            s.columns as f64 * self.whole(80.0) + spacing * (s.columns as f64 - 1.0)
         };
         if let Some(fixed) = s.width
             && fixed.is_finite()
@@ -2825,7 +2854,7 @@ impl Layout {
         let n = s.columns as usize;
         let spacing = self.gap(s.spacing, 8.0);
         let scale = self.pixels();
-        let width = if inner.w.is_finite() { inner.w } else { n as f64 * whole(80.0, scale) };
+        let width = if inner.w.is_finite() { inner.w } else { n as f64 * self.whole(80.0) };
         let (cell, extra) = columns((width - spacing * (n as f64 - 1.0)).max(0.0), n, scale);
         let sizes = self.batch(env, e, Size { w: cell, h: INF })?;
         let mut y = 0.0;

@@ -38,6 +38,7 @@ pub struct Theme {
     pub drag_distance: f64,
     pub hover_keeps_press: bool,
     pub hover_includes_parents: bool,
+    pub halves_up: bool,
 }
 
 fn argb(rgba: u32) -> u32 {

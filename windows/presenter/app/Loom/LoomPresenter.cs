@@ -85,7 +85,8 @@ namespace Loom
                 ColorCount = (nuint)colors.Length,
                 Fonts = styles,
                 FontCount = (nuint)fonts.Length,
-                Dark = dark ? (byte)1 : (byte)0
+                Dark = dark ? (byte)1 : (byte)0,
+                HalvesUp = 1
             };
 
             LoomNative.loom_presenter_theme(Handle, &theme);

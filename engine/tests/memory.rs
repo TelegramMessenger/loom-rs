@@ -190,6 +190,7 @@ fn view_bytes(source: &str, rows: Option<usize>) -> (isize, usize) {
         drag_distance: 0.0,
         hover_keeps_press: false,
         hover_includes_parents: false,
+        halves_up: false,
     };
     let records: Vec<Vec<LoomField>> = (0..rows.unwrap_or(0)).map(fields).collect();
     let list: Vec<LoomValue> = records

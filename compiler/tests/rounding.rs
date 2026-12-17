@@ -256,8 +256,9 @@ fn every_page_is_on_whole_pixels_at_every_scale() {
 
 fn page(source: &str) -> Document {
     let libraries = Libraries::standard();
+    let pixels = source.contains("1px");
     let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels };
     compile(source, &options).unwrap().document
 }
 
@@ -267,6 +268,72 @@ fn named(view: &View, id: &str) -> Rect {
             view.items().value_of(view.document(), e.item, PropKey::Id).is_some_and(|v| v.as_str() == Some(id))
         });
     view.layout().unwrap().frame(entry.unwrap_or_else(|| panic!("no {id}")).item)
+}
+
+fn view_with_halves_up(document: &Document, scale: f64) -> View {
+    let mut view = View::with_host(Arc::new(Logic::prepare(document)), document.clone(), Box::new(Measurer));
+    view.set_theme(Theme { halves_up: true, ..theme() });
+    view.resize(400.0, 800.0, scale);
+    view.update(1_750_000_000.0);
+    view
+}
+
+#[test]
+fn halves_round_up_when_the_app_asks() {
+    let document = page(
+        r#"title "T"
+VStack(alignment: .leading, spacing: 3) {
+    Rect().frame(width: 34, height: 47).border(.accent, width: 1).id("a")
+    Rect().frame(width: 21, height: 1px).id("b")
+    Rect().frame(width: 5, height: 5).margin(leading: 7).id("c")
+}.fillWidth().fillHeight()
+"#,
+    );
+    for scale in SCALES {
+        let view = view_with_halves_up(&document, scale);
+        let px = |v: f64| (v * scale * 1e6).round() / 1e6;
+        let up = |points: f64| (points * scale + 0.5).floor();
+        let [a, b, c] = ["a", "b", "c"].map(|id| named(&view, id));
+        assert_eq!((px(a.width), px(a.height)), (up(34.0), up(47.0)), "at {scale}");
+        assert_eq!((px(b.width), px(b.height)), (up(21.0), up(1.0)), "at {scale}");
+        assert_eq!((px(b.y - a.y - a.height), px(c.x)), (up(3.0), up(7.0)), "at {scale}");
+        let drawing = view.drawing().unwrap();
+        let widths =
+            drawing.entries().iter().find_map(|e| drawing.look(e).style.as_ref()?.border.as_ref().map(|b| b.widths));
+        assert_eq!(widths.unwrap().map(px), [up(1.0); 4], "the border at {scale}");
+    }
+}
+
+#[test]
+fn a_page_is_the_same_however_it_came_to_round_halves_up() {
+    let frames = |view: &View| -> Vec<Rect> {
+        let entries = view.drawing().unwrap().entries();
+        entries.iter().map(|e| view.layout().unwrap().exact_frame(e.item)).collect()
+    };
+    let (mut moved, mut kept_rows) = (0, 0);
+    for (path, document) in &documents() {
+        for scale in [1.0, 1.25, 1.5] {
+            let mut same = |now: Vec<Rect>, fresh: &Vec<Rect>| {
+                if now.len() == fresh.len() {
+                    assert!(now == *fresh, "{} at {scale}", path.display());
+                } else {
+                    kept_rows += 1;
+                }
+            };
+            let up = frames(&view_with_halves_up(document, scale));
+            let mut changed = view(document, 400.0, scale);
+            let down = frames(&changed);
+            changed.set_theme(Theme { halves_up: true, ..theme() });
+            changed.update(1_750_000_000.0);
+            same(frames(&changed), &up);
+            moved += usize::from(down != up);
+            changed.set_theme(theme());
+            changed.update(1_750_000_000.0);
+            same(frames(&changed), &down);
+        }
+    }
+    assert!(moved > 10, "only {moved} pages moved");
+    assert!(kept_rows < 10, "{kept_rows} pages kept rows that a new view doesn't build");
 }
 
 #[test]

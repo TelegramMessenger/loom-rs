@@ -148,6 +148,7 @@ pub struct View {
     restated: bool,
     scale_slot: Option<usize>,
     length_slots: Vec<(usize, f64)>,
+    halves_up: bool,
     animated: f64,
     pressing: bool,
     structural: f64,
@@ -482,6 +483,7 @@ impl View {
                 .enumerate()
                 .filter_map(|(i, s)| Some((i, s.name.strip_prefix(LENGTH_SLOT)?.parse().ok()?)))
                 .collect(),
+            halves_up: false,
             animated: 0.0,
             pressing: false,
             structural: document.meta.get("structuralAnimation").and_then(Value::as_finite_double).unwrap_or(0.0),
@@ -1440,6 +1442,7 @@ impl View {
             theme.hover_includes_parents,
         );
         let reduced = theme.less_motion;
+        let halves_up = theme.halves_up;
         let was = self.drawing.as_ref().is_some_and(|d| d.1.less_motion);
         match &mut self.drawing {
             Some(drawing) => {
@@ -1463,6 +1466,12 @@ impl View {
                 }
             }
         }
+        if self.halves_up != halves_up {
+            self.halves_up = halves_up;
+            if let Some((width, height, scale)) = self.size {
+                self.resize(width, height, scale);
+            }
+        }
         if was != reduced && self.clock.started {
             for source in 0..self.document.sources.len() {
                 if self.reduces(source) {
@@ -1474,11 +1483,13 @@ impl View {
 
     pub fn resize(&mut self, width: f64, height: f64, scale: f64) {
         self.size = Some((width, height, scale));
+        let halves_up = self.halves_up;
         if let Some(slot) = self.scale_slot {
             let scale = if scale > 0.0 && scale.is_finite() { scale } else { 1.0 };
             let built = self.items.built();
-            let values = std::iter::once((slot, scale))
-                .chain(self.length_slots.iter().map(|&(slot, points)| (slot, crate::layout::whole(points, scale))));
+            let values = std::iter::once((slot, scale)).chain(
+                self.length_slots.iter().map(|&(slot, points)| (slot, crate::layout::whole(points, scale, halves_up))),
+            );
             for (slot, value) in values.collect::<Vec<_>>() {
                 if built {
                     self.set(slot, Value::Double(value));
@@ -1491,7 +1502,13 @@ impl View {
             }
         }
         if let Some(drawing) = &mut self.drawing {
+            drawing.0.round_halves(halves_up);
             self.retheme |= drawing.0.rescale(scale);
+            if drawing.2.round_halves(halves_up) {
+                self.relayout = true;
+                self.still = true;
+                self.retheme = true;
+            }
         }
         if let Some(drawing) = &mut self.drawing
             && drawing.2.resize(width, height, scale)

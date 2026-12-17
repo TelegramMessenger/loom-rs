@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 18
+#define LOOM_INTERFACE 19
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -757,6 +757,7 @@ typedef struct LoomTheme {
     double drag_distance; // points a press must move to become a drag; 0 for the engine's 3
     bool hover_keeps_press; // what is pressed stays hovered until the release, wherever the pointer goes
     bool hover_includes_parents; // a hovered item's hoverable parents are hovered too, as in Qt
+    bool halves_up; // a length of half a pixel rounds up, as in XAML, and not down
 } LoomTheme;
 
 // A view belongs to the thread that made it.
@@ -771,8 +772,8 @@ LoomStatus loom_view_theme(LoomView* view, const LoomTheme* theme);
 // The user chose another language, region or time zone. The engine asks for its strings and formats again.
 LoomStatus loom_view_locale(LoomView* view);
 // `scale` is how many of the app's own pixels a point is: an app whose pixel is two of the screen's passes its own
-// scale, and gets edges on its own pixels. A length in the page, `v` points, is `round(|v| * scale - 0.01)` pixels with
-// its sign, and never 0 unless `v` is.
+// scale, and gets edges on its own pixels. A length in the page, `v` points, is `round(|v| * scale - 0.01)` pixels,
+// or `round(|v| * scale)` with `halves_up`, with its sign, and never 0 unless `v` is.
 LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);
 // Another version of the view's page, for an app that shows a page as it is edited. A state that isn't at its first value
 // keeps the value if the new page has a state of that name with the same kind of value; every other state starts at the

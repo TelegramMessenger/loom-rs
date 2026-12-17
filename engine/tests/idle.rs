@@ -94,6 +94,7 @@ fn theme() -> LoomTheme {
         drag_distance: 0.0,
         hover_keeps_press: false,
         hover_includes_parents: false,
+        halves_up: false,
     }
 }
 
