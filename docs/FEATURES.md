@@ -117,6 +117,8 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | --- | --- | --- |
 | `animation`, `transition`, `keyframes`, `matchedGeometry`, `colorAnimation`, `contentTransition` | Stage 2 | `contentTransition` plays on a `Text`: `push`, `pushDown` and `pushUp` slide, and the rest fade, `textMorph` included. On a container it comes later. |
 | `speed`, `timeOffset`, `beginTime`, `scrub` | Later | |
+| An update from the app that animates | Later | Not in Swift Loom either. An item with its own `.animation` already animates when its size or place changes, so a message bubble can grow. But what it pushes away jumps, unless it has an `.animation` too: `withAnimation` is only for the page's own actions, and `meta structuralAnimation` only for rows that come, go or move. The app needs a way to say that an update animates, such as a message being edited. |
+| A resize of the page that animates | Later | Today the whole page jumps to its new size, also what has its own `.animation`. That is right while a window is dragged. But when the app changes the page's size at once, as when a side panel opens, it needs a way to say that this resize animates. |
 
 ### Input
 
