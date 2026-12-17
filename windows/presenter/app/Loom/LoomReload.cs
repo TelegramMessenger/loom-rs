@@ -62,7 +62,7 @@ namespace Loom
                 }
             }
 
-            return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, path));
+            return Path.GetFullPath(Path.Combine(LoomPages.Folder, path));
         }
 
         private static void Watch(string path)

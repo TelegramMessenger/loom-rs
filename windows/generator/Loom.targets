@@ -3,6 +3,10 @@
     <LoomRoot Condition="'$(LoomRoot)' == ''">$(MSBuildProjectDirectory)</LoomRoot>
     <LoomContinues>ErrorAndStop</LoomContinues>
     <LoomContinues Condition="'$(DesignTimeBuild)' == 'true'">WarnAndContinue</LoomContinues>
+    <LoomRuntime>$(MSBuildThisFileDirectory)runtime\</LoomRuntime>
+    <LoomCompile Condition="'$(LoomCompile)' == ''">$(MSBuildThisFileDirectory)loom-compile.exe</LoomCompile>
+    <LoomGenerator>$(MSBuildThisFileDirectory)Loom.Generator.dll</LoomGenerator>
+    <LoomReload Condition="'$(Configuration)' == 'Debug' and '$(LoomLegacy)' != 'true'">true</LoomReload>
     <DefineConstants Condition="'$(LoomLegacy)' == 'true'">$(DefineConstants);LOOM_LEGACY</DefineConstants>
   </PropertyGroup>
 
@@ -13,7 +17,8 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
-    <ProjectReference Include="$(MSBuildThisFileDirectory)Loom.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Private="false" GlobalPropertiesToRemove="Platform;RuntimeIdentifier;SelfContained" />
+    <Analyzer Include="$(LoomGenerator)" Condition="Exists('$(LoomGenerator)')" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Loom.Generator.csproj" Condition="!Exists('$(LoomGenerator)')" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Private="false" GlobalPropertiesToRemove="Platform;RuntimeIdentifier;SelfContained" />
     <AvailableItemName Include="LoomPage" />
     <AdditionalDesignTimeBuildInput Include="@(LoomPage);$(LoomPrelude)" ContentSensitive="true" />
     <UpToDateCheckInput Include="@(LoomPage);$(LoomPrelude)" />
@@ -21,6 +26,13 @@
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LoomPage" />
     <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="LoomStrings" />
     <AdditionalFiles Include="$(LoomStrings)" LoomStrings="true" Condition="'$(LoomStrings)' != ''" />
+    <AssemblyMetadata Include="LoomSource" Value="$(LoomRoot)" Condition="'$(LoomReload)' == 'true'" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(LoomRuntime)')">
+    <Compile Include="$(LoomRuntime)*.cs" Link="Loom\%(Filename)%(Extension)" />
+    <Compile Include="$(LoomRuntime)Modern\*.cs" Link="Loom\Modern\%(Filename)%(Extension)" Condition="'$(LoomLegacy)' != 'true'" />
+    <Compile Include="$(LoomRuntime)Legacy\*.cs" Link="Loom\Legacy\%(Filename)%(Extension)" Condition="'$(LoomLegacy)' == 'true'" />
   </ItemGroup>
 
   <Target Name="FindLoomPages">
@@ -47,7 +59,7 @@
     <ItemGroup>
       <AdditionalFiles Include="@(LoomSource->'$(LoomOutput)%(Contract)')" LoomPage="%(LoomSource.Path)" />
       <Content Include="@(LoomSource->'$(LoomOutput)%(Compiled)')" Link="%(LoomSource.Compiled)" CopyToOutputDirectory="PreserveNewest" />
-      <None Include="@(LoomPage)" CopyToOutputDirectory="PreserveNewest" Condition="'$(Configuration)' == 'Debug' and '$(LoomLegacy)' != 'true'" />
+      <None Include="@(LoomPage)" CopyToOutputDirectory="PreserveNewest" Condition="'$(LoomReload)' == 'true'" />
       <FileWrites Include="@(LoomSource->'$(LoomOutput)%(Contract)');@(LoomSource->'$(LoomOutput)%(Compiled)')" />
     </ItemGroup>
   </Target>

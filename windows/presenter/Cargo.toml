@@ -13,10 +13,12 @@ test = false
 doctest = false
 
 [dependencies]
-loom-engine = { path = "../../engine", features = ["compiler"] }
+loom-engine = { path = "../../engine" }
 
 [build-dependencies]
 cc = "1"
 
 [features]
+default = ["compiler"]
+compiler = ["loom-engine/compiler"]
 winui = []

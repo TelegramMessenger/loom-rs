@@ -33,8 +33,7 @@ namespace Loom
         private static nint Make(void* context, LoomItem* item)
         {
             var view = Of(context);
-            var made = view.Contents.Make(view, item);
-            return made == null ? 0 : WinRT.MarshalInspectable<object>.FromManaged(made);
+            return LoomNative.ToNative(view.Contents.Make(view, item));
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

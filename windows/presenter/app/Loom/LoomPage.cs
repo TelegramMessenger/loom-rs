@@ -56,12 +56,14 @@ namespace Loom
 
         partial void OnCompiled(string path, string prelude);
 
-        private static byte[] Read(string path) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, path));
+        private static byte[] Read(string path) => File.ReadAllBytes(Path.Combine(LoomPages.Folder, path));
     }
 
     public static class LoomPages
     {
         private static readonly Dictionary<string, LoomPage> _pages = new();
+
+        public static string Folder { get; set; } = AppContext.BaseDirectory;
 
         public static LoomPage Get(string path, string prelude = null)
         {

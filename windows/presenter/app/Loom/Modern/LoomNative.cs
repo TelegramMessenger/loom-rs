@@ -22,7 +22,7 @@ namespace Loom
                 return status;
             }
 
-            element = WinRT.MarshalInspectable<object>.FromAbi(shown);
+            element = ToManaged(shown);
             Marshal.Release(shown);
             return status;
         }

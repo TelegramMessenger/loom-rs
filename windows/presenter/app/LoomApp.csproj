@@ -38,9 +38,6 @@
     <LoomPage Include="Views\Exceptions.loom" />
     <LoomPage Include="Views\Kinds.loom" />
   </ItemGroup>
-  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-    <AssemblyMetadata Include="LoomSource" Value="$(MSBuildProjectDirectory)" />
-  </ItemGroup>
   <ItemGroup>
     <None Include="$(LoomTarget)loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(LoomTarget)loom_presenter.pdb" Link="loom_presenter.pdb" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(LoomTarget)loom_presenter.pdb')" />
