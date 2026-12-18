@@ -17,6 +17,8 @@ loom-engine = { path = "../../engine" }
 
 [build-dependencies]
 cc = "1"
+loom-compiler = { path = "../../compiler" }
+loom-page = { path = "../../page" }
 
 [features]
 default = ["compiler"]

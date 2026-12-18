@@ -1,0 +1,290 @@
+#include "Choices.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string_view>
+
+extern "C" uint8_t const* loom_presenter_choices(size_t* size);
+
+namespace loom
+{
+    using namespace winrt::UIXaml;
+    using winrt::UIXaml::Controls::Primitives::Popup;
+
+    namespace
+    {
+        constexpr double Edge = 5;
+        constexpr double Most = 504;
+        constexpr double Least = 80;
+        constexpr uint32_t Shown = 15;
+        constexpr uint32_t Side = 7;
+
+        double Now()
+        {
+            LARGE_INTEGER counter, frequency;
+            QueryPerformanceCounter(&counter);
+            QueryPerformanceFrequency(&frequency);
+            return double(counter.QuadPart) / double(frequency.QuadPart);
+        }
+
+        LoomString Name(std::string_view name)
+        {
+            return { name.data(), name.size() };
+        }
+
+        LoomValue Int(int64_t value)
+        {
+            LoomValue made{};
+            made.kind = LOOM_VALUE_INT;
+            made.as.integer = value;
+            return made;
+        }
+    }
+
+    Placement Place(uint32_t count, int64_t chosen, double row, double edge, double most, double box_top, double box_height, double window)
+    {
+        Placement placed;
+        if (count == 0)
+        {
+            placed.top = box_top;
+            placed.height = box_height;
+            return placed;
+        }
+        int64_t center = chosen >= 0 && chosen < int64_t(count) ? chosen : int64_t(count / 2);
+        if (box_top + box_height >= window)
+        {
+            box_top = window - box_height;
+        }
+        double above = std::max(box_top + box_height / 2 - row / 2 - edge, 0.0);
+        double upper = std::max(box_top + box_height / 2 - most / 2, 0.0);
+        double reach = above + row + 2 * edge;
+        double below = std::min(reach, window);
+        double lower = std::min(upper + most, window);
+        int64_t up = center - 1;
+        int64_t down = center + 1;
+        uint32_t laid = 1;
+        uint32_t side = std::min(Side, count);
+        uint32_t shown = std::min(Shown, count);
+        if (reach > window)
+        {
+            above = std::max(above - reach + window, 0.0);
+        }
+        while (up >= 0 && above - row >= upper && laid < side)
+        {
+            above -= row;
+            ++laid;
+            --up;
+        }
+        while (down < int64_t(count) && below + row < lower && below - above < most && laid < shown)
+        {
+            below += row;
+            ++laid;
+            ++down;
+        }
+        while ((up >= 0 || down < int64_t(count)) && below - above + row <= most && (below + row < window || above - row >= 0) &&
+               laid < shown)
+        {
+            if (up >= 0)
+            {
+                --up;
+            }
+            else
+            {
+                ++down;
+            }
+            if (above - row <= 0)
+            {
+                below += row;
+            }
+            else
+            {
+                above -= row;
+            }
+            ++laid;
+        }
+        placed.first = uint32_t(up + 1);
+        placed.top = above;
+        placed.height = below - above;
+        return placed;
+    }
+
+    Choices::Choices(Chosen chosen) : m_chosen(std::move(chosen))
+    {
+    }
+
+    Choices::~Choices()
+    {
+        Close();
+        Release();
+        if (m_page)
+        {
+            loom_page_free(m_page);
+        }
+    }
+
+    void Choices::Open(FrameworkElement const& host, LoomTheme const& theme, LoomId item, std::vector<std::string> const& titles,
+        int64_t chosen, LoomRect box, bool right_to_left)
+    {
+        Close();
+        Release();
+        if (!m_page)
+        {
+            size_t size = 0;
+            auto const* data = loom_presenter_choices(&size);
+            if (loom_page_load(data, size, &m_page) != LOOM_OK)
+            {
+                m_page = nullptr;
+                return;
+            }
+        }
+        void* made = nullptr;
+        if (loom_presenter_create(&m_presenter, &made) != LOOM_OK)
+        {
+            m_presenter = nullptr;
+            return;
+        }
+        winrt::Windows::Foundation::IInspectable element{ made, winrt::take_ownership_from_abi };
+        m_element = element.as<FrameworkElement>();
+        loom_presenter_theme(m_presenter, &theme);
+        LoomApp app{};
+        LoomPresenterApp owner{};
+        owner.context = this;
+        owner.event = Heard;
+        if (loom_presenter_open(m_presenter, m_page, &app, &owner, &m_view) != LOOM_OK)
+        {
+            m_view = nullptr;
+            Release();
+            return;
+        }
+
+        std::vector<LoomValue> rows(titles.size());
+        for (size_t i = 0; i < titles.size(); ++i)
+        {
+            rows[i].kind = LOOM_VALUE_STRING;
+            rows[i].as.string = Name(titles[i]);
+        }
+        LoomValue list{};
+        list.kind = LOOM_VALUE_ITEMS;
+        list.as.items = { rows.data(), rows.size() };
+        auto index = Int(chosen);
+        double now = Now();
+        loom_view_set(m_view, now, Name("titles"), &list);
+        loom_view_set(m_view, now, Name("chosen"), &index);
+        loom_presenter_refresh(m_presenter);
+
+        auto origin = host.TransformToVisual(nullptr).TransformPoint({ float(box.x), float(box.y) });
+        m_box = { origin.X, origin.Y, box.width, box.height };
+        m_item = item;
+        m_count = uint32_t(titles.size());
+        m_index = chosen;
+        m_right_to_left = right_to_left;
+        m_placed = false;
+
+        m_popup = Popup();
+        m_popup.XamlRoot(host.XamlRoot());
+        m_popup.Child(m_element);
+        m_popup.IsLightDismissEnabled(true);
+        m_popup.HorizontalOffset(m_box.x);
+        m_popup.VerticalOffset(m_box.y);
+        m_element.Opacity(0);
+        m_sized = m_element.SizeChanged(winrt::auto_revoke, [this](auto const&, auto const&) { Sized(); });
+        m_closed = m_popup.Closed(winrt::auto_revoke, [this](auto const&, auto const&) { Finish(-1, false); });
+        m_popup.IsOpen(true);
+    }
+
+    void Choices::Sized()
+    {
+        if (m_placed || !m_view)
+        {
+            return;
+        }
+        m_placed = true;
+        m_sized.revoke();
+        double width = m_element.ActualWidth();
+        double height = m_element.ActualHeight();
+        auto window = m_element.XamlRoot().Size();
+        double row = m_count ? (height - 2 * Edge) / double(m_count) : 0;
+        auto placed = Place(m_count, m_index, row, Edge, Most, m_box.y, m_box.height, window.Height);
+        width = std::min(std::max({ width, m_box.width, Least }), double(window.Width));
+        double left = m_right_to_left ? m_box.x + m_box.width - width : m_box.x;
+        left = std::clamp(left, 0.0, std::max(0.0, double(window.Width) - width));
+        double shown = std::max(std::min(height, placed.height), m_box.height);
+        double top = placed.top;
+        if (top + shown > window.Height)
+        {
+            top = std::max(top - (top + shown - window.Height), 0.0);
+        }
+        m_element.Width(width);
+        if (shown < height)
+        {
+            m_element.Height(shown);
+        }
+        m_popup.HorizontalOffset(std::round(left));
+        m_popup.VerticalOffset(std::round(top));
+        if (placed.first)
+        {
+            loom_presenter_scroll_to(m_presenter, double(placed.first) * row);
+        }
+        m_element.Opacity(1);
+        auto at = Int(m_index >= 0 && m_index < int64_t(m_count) ? m_index : int64_t(placed.first));
+        loom_view_send(m_view, Now(), Name("open"), &at, 1);
+        loom_presenter_refresh(m_presenter);
+    }
+
+    void Choices::Heard(void* context, LoomEvent const* event)
+    {
+        auto* self = static_cast<Choices*>(context);
+        if (event->kind != LOOM_EVENT_NAMED)
+        {
+            return;
+        }
+        std::string_view name(event->name.data, event->name.size);
+        if (name == "choose" && event->argument_count == 1)
+        {
+            auto const& value = event->arguments[0];
+            int64_t index = value.kind == LOOM_VALUE_INT ? value.as.integer : value.kind == LOOM_VALUE_NUMBER ? int64_t(value.as.number) : -1;
+            self->Finish(index, true);
+        }
+        else if (name == "dismiss")
+        {
+            self->Finish(-1, true);
+        }
+    }
+
+    void Choices::Finish(int64_t index, bool focus)
+    {
+        if (!m_view)
+        {
+            return;
+        }
+        m_closed.revoke();
+        m_sized.revoke();
+        m_view = nullptr;
+        loom_presenter_close(m_presenter);
+        m_popup.IsOpen(false);
+        m_chosen(m_item, index, focus);
+    }
+
+    void Choices::Close()
+    {
+        if (m_view)
+        {
+            m_closed.revoke();
+            m_sized.revoke();
+            m_view = nullptr;
+            loom_presenter_close(m_presenter);
+            m_popup.IsOpen(false);
+        }
+    }
+
+    void Choices::Release()
+    {
+        if (m_popup)
+        {
+            m_popup.Child(nullptr);
+            m_popup = nullptr;
+        }
+        m_element = nullptr;
+        m_presenter = nullptr;
+    }
+}

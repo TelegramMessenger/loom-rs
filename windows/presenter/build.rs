@@ -1,5 +1,10 @@
 use std::env;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use loom_compiler::libraries::Libraries;
+use loom_compiler::{Options, compile};
+use loom_page::file;
 
 #[path = "../toolchain.rs"]
 mod toolchain;
@@ -11,7 +16,8 @@ const RESOURCES: &str =
     "microsoft.windowsappsdk.foundation/2.7.0/metadata/Microsoft.Windows.ApplicationModel.Resources.winmd";
 const WEBVIEW: &str = "microsoft.web.webview2/1.0.4129.50";
 
-const SOURCES: [&str; 6] = ["Element.cpp", "Presenter.cpp", "Overlay.cpp", "Contents.cpp", "Fields.cpp", "Devices.cpp"];
+const SOURCES: [&str; 7] =
+    ["Element.cpp", "Presenter.cpp", "Overlay.cpp", "Contents.cpp", "Fields.cpp", "Devices.cpp", "Choices.cpp"];
 
 const EXPORTS: [&str; 9] = [
     "loom_presenter_fonts",
@@ -25,6 +31,22 @@ const EXPORTS: [&str; 9] = [
     "loom_presenter_close",
 ];
 
+fn page(source: &Path, output: &Path) {
+    let text = fs::read_to_string(source).unwrap();
+    let libraries = Libraries::standard();
+    let options = Options {
+        prelude: None,
+        libraries: &libraries,
+        resolver: None,
+        source_id: Some("Choices.loom"),
+        lints: true,
+        pixels: false,
+    };
+    let compiled = compile(&text, &options).unwrap_or_else(|e| panic!("{}: {e}", source.display()));
+    assert!(compiled.warnings.is_empty(), "{}: {:?}", source.display(), compiled.warnings);
+    fs::write(output, file::write(&compiled.document)).unwrap();
+}
+
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let windows = manifest.join("..");
@@ -36,6 +58,7 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
         return;
     }
+    page(&manifest.join("Choices.loom"), &PathBuf::from(env::var("OUT_DIR").unwrap()).join("Choices.loomp"));
 
     let mut build = compiler(&root, &windows);
     build.include(&manifest);

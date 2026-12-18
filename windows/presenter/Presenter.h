@@ -2,6 +2,7 @@
 
 #include "XamlFlavor.h"
 
+#include "Choices.h"
 #include "Devices.h"
 #include "Fields.h"
 #include "Keyboard.h"
@@ -91,6 +92,8 @@ namespace loom
         void Guests();
         void Watch();
         void Sparkle(bool shown);
+        void Choose(LoomId item);
+        void Chosen(LoomId item, int64_t index, bool focus);
         void Edits(LoomId item, bool has);
         void Cursor(LoomCursor cursor);
 
@@ -131,6 +134,7 @@ namespace loom
         std::unique_ptr<Overlay> m_overlay;
         std::unique_ptr<Contents> m_contents;
         std::unique_ptr<Fields> m_fields;
+        std::unique_ptr<Choices> m_choices;
         std::vector<uint32_t> m_guests;
         LoomId m_editing = 0;
         bool m_backwards = false;

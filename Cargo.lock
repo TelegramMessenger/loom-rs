@@ -68,7 +68,9 @@ name = "loom-presenter"
 version = "0.0.0"
 dependencies = [
  "cc",
+ "loom-compiler",
  "loom-engine",
+ "loom-page",
 ]
 
 [[package]]

@@ -1,0 +1,63 @@
+#pragma once
+
+#include "XamlFlavor.h"
+
+#include "loom_presenter.h"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace loom
+{
+    struct Placement
+    {
+        double top = 0;
+        double height = 0;
+        uint32_t first = 0;
+    };
+
+    Placement Place(uint32_t count, int64_t chosen, double row, double edge, double most, double box_top, double box_height, double window);
+
+    class Choices
+    {
+    public:
+        using Chosen = std::function<void(LoomId item, int64_t index, bool focus)>;
+
+        explicit Choices(Chosen chosen);
+        ~Choices();
+
+        Choices(Choices const&) = delete;
+        Choices& operator=(Choices const&) = delete;
+
+        void Open(winrt::UIXaml::FrameworkElement const& host, LoomTheme const& theme, LoomId item,
+            std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool right_to_left);
+        void Close();
+
+        bool IsOpen() const
+        {
+            return m_view != nullptr;
+        }
+
+    private:
+        static void Heard(void* context, LoomEvent const* event);
+        void Sized();
+        void Finish(int64_t index, bool focus);
+        void Release();
+
+        Chosen m_chosen;
+        LoomPage* m_page = nullptr;
+        LoomPresenter* m_presenter = nullptr;
+        LoomView* m_view = nullptr;
+        winrt::UIXaml::FrameworkElement m_element{ nullptr };
+        winrt::UIXaml::Controls::Primitives::Popup m_popup{ nullptr };
+        winrt::UIXaml::FrameworkElement::SizeChanged_revoker m_sized;
+        winrt::UIXaml::Controls::Primitives::Popup::Closed_revoker m_closed;
+        LoomId m_item = 0;
+        uint32_t m_count = 0;
+        int64_t m_index = -1;
+        LoomRect m_box{};
+        bool m_right_to_left = false;
+        bool m_placed = false;
+    };
+}

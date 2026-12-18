@@ -325,6 +325,7 @@ namespace loom
         m_renderer->Listen([this] { Plan(); });
         m_renderer->Run(Now());
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
+        m_pointers->Choosing([this](LoomId item) { Choose(item); });
         m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
         status = ApplyTheme();
         if (status != LOOM_OK)
@@ -347,6 +348,10 @@ namespace loom
         HideTip();
         Stop();
         Cursor(LOOM_CURSOR_ARROW);
+        if (m_choices)
+        {
+            m_choices->Close();
+        }
         m_contents.reset();
         m_fields.reset();
         m_overlay.reset();
@@ -818,6 +823,11 @@ namespace loom
                 }
                 continue;
             }
+            if (event->kind == LOOM_EVENT_CHOOSE)
+            {
+                Choose(event->item);
+                continue;
+            }
             if (event->kind == LOOM_EVENT_FOCUS)
             {
                 Focus(event->item);
@@ -1082,6 +1092,63 @@ namespace loom
         else if (edits || (item && !m_keyboard->Has()))
         {
             Take();
+        }
+    }
+
+    void Presenter::Choose(LoomId item)
+    {
+        auto const* control = m_renderer ? m_renderer->ControlOf(item) : nullptr;
+        LoomPoint corners[4]{};
+        if (!control || control->Kind() != LOOM_CONTROL_COMBO_BOX || !loom_view_corners(m_view, Now(), item, corners))
+        {
+            return;
+        }
+        double left = INFINITY, top = INFINITY, right = -INFINITY, bottom = -INFINITY;
+        for (auto const& corner : corners)
+        {
+            left = std::min(left, corner.x);
+            top = std::min(top, corner.y);
+            right = std::max(right, corner.x);
+            bottom = std::max(bottom, corner.y);
+        }
+        std::vector<LoomNamedColor> colors(m_theme.theme.colors, m_theme.theme.colors + m_theme.theme.color_count);
+        auto named = [&](std::string_view name) {
+            return std::any_of(colors.begin(), colors.end(), [&](auto const& color) { return std::string_view(color.name.data, color.name.size) == name; });
+        };
+        if (!named("text"))
+        {
+            colors.push_back((m_dark ? PlainDark : PlainLight)[0]);
+        }
+        colors.push_back({ { "accent", 6 }, m_accent, nullptr });
+        LoomTheme theme = m_theme.theme;
+        theme.dark = m_dark;
+        theme.colors = colors.data();
+        theme.color_count = colors.size();
+        if (!m_choices)
+        {
+            m_choices = std::make_unique<Choices>([this](LoomId chosen, int64_t index, bool focus) { Chosen(chosen, index, focus); });
+        }
+        m_choices->Open(Host(), theme, item, control->Titles(), std::lround(control->Value()), { left, top, right - left, bottom - top },
+            m_right_to_left);
+    }
+
+    void Presenter::Chosen(LoomId item, int64_t index, bool focus)
+    {
+        if (!m_view)
+        {
+            return;
+        }
+        if (focus)
+        {
+            Take();
+        }
+        if (index >= 0)
+        {
+            LoomValue value{};
+            value.kind = LOOM_VALUE_INT;
+            value.as.integer = index;
+            loom_view_changed(m_view, Now(), item, &value, true);
+            Wake();
         }
     }
 
