@@ -569,7 +569,7 @@ VStack {
 }
 
 #[test]
-fn a_menu_opens_on_the_right_button() {
+fn a_menu_opens_when_the_right_button_is_released() {
     let mut page = Page::open(
         r#"state n = 0
 state mx = -1
@@ -577,10 +577,17 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu
     );
     let (_, id) = page.entry("a");
     let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
-    let r = page.send(DOWN, RIGHT, (c.0 + 7.0, c.1 + 5.0));
+    page.send(DOWN, RIGHT, (c.0 + 7.0, c.1 + 5.0));
+    assert_eq!(page.int("mx"), -1, "the press");
+    let r = page.send(UP, RIGHT, (c.0 + 9.0, c.1 + 5.0));
     assert_eq!(r.flags & USED, USED);
+    assert_eq!((page.int("n"), page.int("mx")), (0, 9));
     page.send(UP, RIGHT, (c.0 + 7.0, c.1 + 5.0));
-    assert_eq!((page.int("n"), page.int("mx")), (0, 7));
+    assert_eq!(page.int("mx"), 9, "a release without its press");
+    page.send(DOWN, RIGHT, (c.0 + 7.0, c.1 + 5.0));
+    page.send(CANCEL, RIGHT, (c.0 + 7.0, c.1 + 5.0));
+    page.send(UP, RIGHT, (c.0 + 7.0, c.1 + 5.0));
+    assert_eq!(page.int("mx"), 9, "a cancelled press");
 }
 
 #[test]

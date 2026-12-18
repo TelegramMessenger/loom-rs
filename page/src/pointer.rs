@@ -440,6 +440,7 @@ pub struct Pointing {
     found: Vec<Hit>,
     at: Option<(f64, f64)>,
     press: Option<Press>,
+    menu_press: Option<u32>,
     hovered: Vec<(Target, u32, Vec<Value>)>,
     now: Vec<Target>,
     lit: Option<Target>,
@@ -678,7 +679,7 @@ impl Pointing {
                 self.at = Some((p.x, p.y));
                 self.hover(scene, runs);
                 if p.button == RIGHT {
-                    self.menu(scene, p, runs, &mut result);
+                    self.menu_press = Some(p.id);
                 } else if p.button == LEFT {
                     self.down(scene, p, runs, &mut result);
                 }
@@ -694,6 +695,9 @@ impl Pointing {
             }
             UP => {
                 self.at = Some((p.x, p.y));
+                if p.button == RIGHT && self.menu_press.take_if(|id| *id == p.id).is_some() {
+                    self.menu(scene, p, runs, &mut result);
+                }
                 self.up(scene, p, runs, &mut result);
                 if p.kind != MOUSE {
                     self.at = None;
@@ -703,6 +707,7 @@ impl Pointing {
             }
             MAGNIFY | ROTATE => self.gesture(scene, p, runs, &mut result),
             CANCEL => {
+                self.menu_press = None;
                 self.cancel(scene, runs);
                 if p.kind != MOUSE {
                     self.at = None;
