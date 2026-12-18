@@ -653,10 +653,10 @@ namespace loom
         return m_page.get();
     }
 
-    void Speech::Open()
+    void Speech::Open(bool reader)
     {
         ++m_generation;
-        m_on = false;
+        m_on = reader;
         m_update = nullptr;
         m_told = {};
         m_indexed = m_itemized = false;

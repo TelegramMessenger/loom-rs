@@ -44,7 +44,7 @@ namespace loom
         winrt::UIPeers::AutomationPeer MakePage(winrt::UIXaml::FrameworkElement const& host);
         winrt::UIPeers::AutomationPeer Page();
 
-        void Open();
+        void Open(bool reader);
         void Close();
         void Detach();
         void Failed();

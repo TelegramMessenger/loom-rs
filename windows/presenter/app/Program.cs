@@ -56,7 +56,7 @@ namespace Loom
                     LoomPages.Get("Views/Exceptions.loom", "Pages/unigram.prelude.loom");
                 }
 
-                new Check(_window).Start(new Twin.Measure(_window, twin).Run);
+                new Check(_window).Start(new Twin.Measure(_window, twin, _arguments.Count > 2 && _arguments[2] == "reader").Run);
             }
             else if (check == "--check")
             {

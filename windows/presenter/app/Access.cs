@@ -108,6 +108,7 @@ namespace Loom
             _windowHandle = Ui(() => WinRT.Interop.WindowNative.GetWindowHandle(_window));
             SetWindowPos(_windowHandle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             Thread.Sleep(500);
+            Right("nothing is described before a client asks", Describe().Entries.Count == 0, $"{Describe().Entries.Count} entries");
 
             _uia = Client.Make();
             _walker = _uia.RawViewWalker();

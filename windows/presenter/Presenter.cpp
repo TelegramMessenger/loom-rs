@@ -355,7 +355,8 @@ namespace loom
         }
         ++m_opened;
         m_failed = false;
-        m_speech->Open();
+        BOOL reader = FALSE;
+        m_speech->Open(SystemParametersInfoW(SPI_GETSCREENREADER, 0, &reader, 0) && reader);
 
         auto compositor = ElementCompositionPreview::GetElementVisual(m_page).Compositor();
         m_devices = Devices::For(compositor);
