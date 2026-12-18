@@ -18,6 +18,9 @@ namespace loom
         constexpr double Edge = 5;
         constexpr double Most = 504;
         constexpr double Least = 80;
+        constexpr double RowText = 6 + 11;
+        constexpr double BoxText = 12;
+        constexpr double Inset = RowText - BoxText;
         constexpr uint32_t Shown = 15;
         constexpr uint32_t Side = 7;
         constexpr double OpenRatio = 0.5;
@@ -143,7 +146,7 @@ namespace loom
     }
 
     void Choices::Open(FrameworkElement const& host, LoomTheme const& theme, LoomId item, std::vector<std::string> const& titles,
-        int64_t chosen, LoomRect box, bool right_to_left)
+        int64_t chosen, LoomRect box, bool right_to_left, bool ring)
     {
         Close();
         Release();
@@ -198,6 +201,7 @@ namespace loom
         m_count = uint32_t(titles.size());
         m_index = chosen;
         m_right_to_left = right_to_left;
+        m_ring = ring;
         m_placed = false;
 
         m_popup = Popup();
@@ -229,8 +233,8 @@ namespace loom
         auto window = m_element.XamlRoot().Size();
         double row = m_count ? (height - 2 * Edge) / double(m_count) : 0;
         auto placed = Place(m_count, m_index, row, Edge, Most, m_box.y, m_box.height, window.Height);
-        width = std::min(std::max({ width, m_box.width, Least }), double(window.Width));
-        double left = m_right_to_left ? m_box.x + m_box.width - width : m_box.x;
+        width = std::min(std::max({ width, m_box.width + 2 * Inset, Least }), double(window.Width));
+        double left = m_right_to_left ? m_box.x + m_box.width + Inset - width : m_box.x - Inset;
         left = std::clamp(left, 0.0, std::max(0.0, double(window.Width) - width));
         double shown = std::max(std::min(height, placed.height), m_box.height);
         double top = placed.top;
@@ -251,7 +255,7 @@ namespace loom
         }
         Reveal(top, shown);
         m_frame.Opacity(1);
-        reinterpret_cast<Presenter*>(m_presenter)->QuietRing();
+        reinterpret_cast<Presenter*>(m_presenter)->Ring(m_ring);
         auto at = Int(m_index >= 0 && m_index < int64_t(m_count) ? m_index : int64_t(placed.first));
         loom_view_send(m_view, Now(), Name("open"), &at, 1);
         loom_presenter_refresh(m_presenter);

@@ -31,7 +31,7 @@ namespace loom
         Choices& operator=(Choices const&) = delete;
 
         void Open(winrt::UIXaml::FrameworkElement const& host, LoomTheme const& theme, LoomId item,
-            std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool right_to_left);
+            std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool right_to_left, bool ring);
         void Close();
 
         bool IsOpen() const
@@ -69,5 +69,6 @@ namespace loom
         double m_height = 0;
         bool m_placed = false;
         bool m_folding = false;
+        bool m_ring = false;
     };
 }

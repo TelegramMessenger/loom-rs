@@ -693,11 +693,11 @@ namespace loom
         }
     }
 
-    void Presenter::QuietRing()
+    void Presenter::Ring(bool shows)
     {
         if (m_keyboard)
         {
-            m_keyboard->Shows(false);
+            m_keyboard->Shows(shows);
         }
     }
 
@@ -1137,7 +1137,7 @@ namespace loom
             m_choices = std::make_unique<Choices>([this](LoomId chosen, int64_t index, bool focus) { Chosen(chosen, index, focus); });
         }
         m_choices->Open(Host(), theme, item, control->Titles(), std::lround(control->Value()), { left, top, right - left, bottom - top },
-            m_right_to_left);
+            m_right_to_left, m_keyboard->Showing());
     }
 
     void Presenter::Chosen(LoomId item, int64_t index, bool focus)

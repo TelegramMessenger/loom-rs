@@ -42,6 +42,11 @@ namespace loom
             return m_has;
         }
 
+        bool Showing() const
+        {
+            return m_shows;
+        }
+
     private:
         LoomKeyResult Send(std::string const& name, KeyPress const& press);
         void Ring();
