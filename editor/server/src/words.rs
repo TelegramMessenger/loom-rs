@@ -204,6 +204,7 @@ pub const MODIFIERS: &[(&str, &str)] = &[
         "reveal",
         "(leading: , trailing: , trailingInset: , style: , surface: , surfaceRadius: , surfaceInset: , edge: , drag: ) { action }",
     ),
+    ("revealsSpoilers", FLAG),
     ("rotation", "(degrees)"),
     ("rowSpacing", LENGTH),
     ("scale", "(scale, x: , y: )"),
