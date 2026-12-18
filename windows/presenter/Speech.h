@@ -50,6 +50,7 @@ namespace loom
         void Failed();
         void Heard(LoomUpdate const& update);
         void Editing(LoomId item);
+        bool Menu();
 
         bool On() const
         {
@@ -82,6 +83,11 @@ namespace loom
         winrt::Windows::Foundation::IInspectable FocusedPeer();
         winrt::Windows::Foundation::IInspectable At(winrt::Windows::Foundation::Point point);
 
+        void Do(uint32_t index, LoomSpokenAction action, uint32_t which);
+        void Focus(uint32_t index);
+        void Set(uint32_t index, double value);
+        bool Actions(uint32_t index);
+
     private:
         void Index();
         void Items();
@@ -110,5 +116,6 @@ namespace loom
         bool m_itemized = false;
         winrt::hstring m_switch;
         bool m_switched = false;
+        winrt::UIControls::MenuFlyout m_menu{ nullptr };
     };
 }

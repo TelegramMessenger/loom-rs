@@ -24,6 +24,8 @@ namespace loom
     namespace
     {
         constexpr winrt::hresult ElementNotAvailable{ static_cast<int32_t>(0x80040201) };
+        constexpr winrt::hresult NotEnabled{ static_cast<int32_t>(0x80040200) };
+        constexpr winrt::hresult InvalidOperation{ static_cast<int32_t>(0x80131509) };
 
         double Now()
         {
@@ -81,7 +83,7 @@ namespace loom
         };
     }
 
-    using EntryBase = AutomationPeerT<struct EntryPeer>;
+    using EntryBase = AutomationPeerT<struct EntryPeer, IInvokeProvider, IToggleProvider, IValueProvider, ISelectionItemProvider, IScrollItemProvider>;
 
     struct EntryPeer : EntryBase
     {
@@ -255,6 +257,95 @@ namespace loom
             return role == LOOM_ROLE_SLIDER || role == LOOM_ROLE_PROGRESS ? AutomationOrientation::Horizontal : AutomationOrientation::None;
         }
 
+        IInspectable GetPatternCore(PatternInterface pattern);
+
+        void SetFocusCore()
+        {
+            m_speech->Focus(Index());
+        }
+
+        void ShowContextMenuCore()
+        {
+            auto index = Index();
+            if (Spoken().flags & LOOM_SPOKEN_MENU)
+            {
+                m_speech->Do(index, LOOM_DO_MENU, 0);
+            }
+            else
+            {
+                m_speech->Actions(index);
+            }
+        }
+
+        void Invoke()
+        {
+            m_speech->Do(Index(), LOOM_DO_PRESS, 0);
+        }
+
+        winrt::UIAutomation::ToggleState ToggleState()
+        {
+            return Spoken().flags & LOOM_SPOKEN_ON ? winrt::UIAutomation::ToggleState::On : winrt::UIAutomation::ToggleState::Off;
+        }
+
+        void Toggle()
+        {
+            m_speech->Do(Index(), LOOM_DO_PRESS, 0);
+        }
+
+        bool IsReadOnly()
+        {
+            Index();
+            return true;
+        }
+
+        winrt::hstring Value()
+        {
+            return Wide(Spoken().value_text);
+        }
+
+        void SetValue(winrt::hstring const&)
+        {
+            Index();
+            throw winrt::hresult_access_denied();
+        }
+
+        bool IsSelected()
+        {
+            return Spoken().flags & LOOM_SPOKEN_SELECTED;
+        }
+
+        IRawElementProviderSimple SelectionContainer()
+        {
+            Index();
+            return nullptr;
+        }
+
+        void Select()
+        {
+            if (!IsSelected())
+            {
+                m_speech->Do(m_index, LOOM_DO_PRESS, 0);
+            }
+        }
+
+        void AddToSelection()
+        {
+            Select();
+        }
+
+        void RemoveFromSelection()
+        {
+            if (IsSelected())
+            {
+                throw winrt::hresult_error(InvalidOperation);
+            }
+        }
+
+        void ScrollIntoView()
+        {
+            m_speech->Do(Index(), LOOM_DO_SHOW, 0);
+        }
+
         std::shared_ptr<Speech> m_speech;
         Said m_said;
         uint32_t m_index;
@@ -262,6 +353,100 @@ namespace loom
         bool m_gone = false;
         Said m_parent{ 0, 0 };
     };
+
+    struct Range : winrt::implements<Range, IRangeValueProvider>
+    {
+        explicit Range(winrt::com_ptr<EntryPeer> peer) : m_peer(std::move(peer))
+        {
+        }
+
+        bool IsReadOnly()
+        {
+            auto const& spoken = m_peer->Spoken();
+            return spoken.role != LOOM_ROLE_SLIDER || (spoken.flags & LOOM_SPOKEN_DISABLED);
+        }
+
+        double Value()
+        {
+            return m_peer->Spoken().value;
+        }
+
+        double Minimum()
+        {
+            return m_peer->Spoken().min;
+        }
+
+        double Maximum()
+        {
+            return m_peer->Spoken().max;
+        }
+
+        double SmallChange()
+        {
+            return m_peer->Spoken().step;
+        }
+
+        double LargeChange()
+        {
+            auto const& spoken = m_peer->Spoken();
+            return std::max(spoken.step, (spoken.max - spoken.min) / 10);
+        }
+
+        void SetValue(double value)
+        {
+            if (IsReadOnly())
+            {
+                throw winrt::hresult_error(NotEnabled);
+            }
+            m_peer->m_speech->Set(m_peer->m_index, value);
+        }
+
+        winrt::com_ptr<EntryPeer> m_peer;
+    };
+
+    IInspectable EntryPeer::GetPatternCore(PatternInterface pattern)
+    {
+        auto const& spoken = Spoken();
+        auto flags = spoken.flags;
+        switch (pattern)
+        {
+        case PatternInterface::Invoke:
+            if ((flags & LOOM_SPOKEN_PRESS) && !(flags & (LOOM_SPOKEN_TOGGLE | LOOM_SPOKEN_SELECTABLE)))
+            {
+                return static_cast<IInvokeProvider>(*this);
+            }
+            break;
+        case PatternInterface::Toggle:
+            if (flags & LOOM_SPOKEN_TOGGLE)
+            {
+                return static_cast<IToggleProvider>(*this);
+            }
+            break;
+        case PatternInterface::SelectionItem:
+            if (flags & LOOM_SPOKEN_SELECTABLE)
+            {
+                return static_cast<ISelectionItemProvider>(*this);
+            }
+            break;
+        case PatternInterface::RangeValue:
+            if (flags & LOOM_SPOKEN_HAS_VALUE)
+            {
+                return winrt::make<Range>(get_strong());
+            }
+            break;
+        case PatternInterface::Value:
+            if (!(flags & LOOM_SPOKEN_HAS_VALUE) && spoken.value_text.size)
+            {
+                return static_cast<IValueProvider>(*this);
+            }
+            break;
+        case PatternInterface::ScrollItem:
+            return static_cast<IScrollItemProvider>(*this);
+        default:
+            break;
+        }
+        return nullptr;
+    }
 
     struct HolderPeer : FrameworkElementAutomationPeerT<HolderPeer>
     {
@@ -414,6 +599,11 @@ namespace loom
         m_indexed = m_itemized = false;
         m_on = false;
         m_update = nullptr;
+        if (m_menu)
+        {
+            m_menu.Hide();
+            m_menu = nullptr;
+        }
     }
 
     void Speech::Detach()
@@ -902,6 +1092,103 @@ namespace loom
             }
         }
         return nullptr;
+    }
+
+    void Speech::Do(uint32_t index, LoomSpokenAction action, uint32_t which)
+    {
+        auto const& spoken = m_update->spoken[index];
+        auto& presenter = *m_presenter;
+        loom_view_do(presenter.m_view, Now(), spoken.item, spoken.part, action, which);
+        if (presenter.Events())
+        {
+            presenter.Plan();
+        }
+    }
+
+    void Speech::Focus(uint32_t index)
+    {
+        auto const& spoken = m_update->spoken[index];
+        if (!(spoken.flags & LOOM_SPOKEN_FOCUSABLE))
+        {
+            return;
+        }
+        auto& presenter = *m_presenter;
+        auto item = spoken.item;
+        loom_view_focus(presenter.m_view, Now(), LOOM_FOCUS_ITEM, item, spoken.part, nullptr);
+        presenter.Focus(item);
+        if (presenter.m_view && presenter.Events())
+        {
+            presenter.Plan();
+        }
+    }
+
+    void Speech::Set(uint32_t index, double value)
+    {
+        auto const& spoken = m_update->spoken[index];
+        LoomValue number{};
+        number.kind = LOOM_VALUE_NUMBER;
+        number.as.number = std::clamp(value, spoken.min, std::max(spoken.min, spoken.max));
+        auto& presenter = *m_presenter;
+        loom_view_changed(presenter.m_view, Now(), spoken.item, &number, false);
+        if (presenter.Events())
+        {
+            presenter.Wake();
+        }
+    }
+
+    bool Speech::Actions(uint32_t index)
+    {
+        auto const& spoken = m_update->spoken[index];
+        if (!spoken.action_count)
+        {
+            return false;
+        }
+        LoomPoint corners[4];
+        if (!Corners(spoken.item, corners))
+        {
+            return false;
+        }
+        if (m_menu)
+        {
+            m_menu.Hide();
+        }
+        Span box(corners);
+        winrt::UIControls::MenuFlyout menu;
+        Said said{ spoken.item, spoken.part };
+        auto generation = m_generation;
+        for (uint32_t i = 0; i < spoken.action_count; ++i)
+        {
+            winrt::UIControls::MenuFlyoutItem choice;
+            choice.Text(Wide(spoken.actions[i]));
+            choice.Click([weak = weak_from_this(), said, generation, i](auto const&, auto const&) {
+                auto speech = weak.lock();
+                if (!speech || !speech->Live(generation))
+                {
+                    return;
+                }
+                auto at = speech->Find(said, LOOM_NO_INDEX);
+                if (at != LOOM_NO_INDEX)
+                {
+                    speech->Do(at, LOOM_DO_OTHER, i);
+                }
+            });
+            menu.Items().Append(choice);
+        }
+        winrt::UIControls::Primitives::FlyoutShowOptions options;
+        options.Position(Point{ float((box.left + box.right) / 2), float((box.top + box.bottom) / 2) });
+        menu.ShowAt(m_presenter->Host(), options);
+        m_menu = menu;
+        return true;
+    }
+
+    bool Speech::Menu()
+    {
+        if (!m_on || !m_presenter)
+        {
+            return false;
+        }
+        auto index = Target();
+        return index != LOOM_NO_INDEX && !(m_update->spoken[index].flags & LOOM_SPOKEN_MENU) && Actions(index);
     }
 
     void Speech::Rename(uint32_t index)

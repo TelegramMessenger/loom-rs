@@ -57,6 +57,11 @@ namespace loom
             return down(VK_SHIFT, LOOM_SHIFT) | down(VK_CONTROL, LOOM_CONTROL) | down(VK_MENU, LOOM_ALT) | down(VK_LWIN, LOOM_COMMAND) |
                 down(VK_RWIN, LOOM_COMMAND);
         }
+
+        bool Menus(KeyPress const& press)
+        {
+            return press.key == VK_APPS || (press.key == VK_F10 && press.modifiers == LOOM_SHIFT);
+        }
     }
 
     LoomString OwnedTheme::Own(LoomString text)
@@ -1052,13 +1057,18 @@ namespace loom
         {
             m_backwards = press.key == VK_TAB && (press.modifiers & LOOM_SHIFT);
         }
-        if (m_keyboard->Press(press, GetKeyboardLayout(0)) == LOOM_KEY_USED)
+        auto result = m_keyboard->Press(press, GetKeyboardLayout(0));
+        if (result == LOOM_KEY_USED)
         {
             args.Handled(true);
             if (down)
             {
                 m_keyboard->Shows(true);
             }
+        }
+        else if (down && result == LOOM_KEY_UNUSED && Menus(press) && m_speech->Menu())
+        {
+            args.Handled(true);
         }
         if (Events())
         {

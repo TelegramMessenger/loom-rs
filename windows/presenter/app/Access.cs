@@ -131,6 +131,7 @@ namespace Loom
 
             Pages();
             Focusing();
+            Menus();
             Removed();
 
             _uia.RemoveAllEventHandlers();
@@ -146,6 +147,7 @@ namespace Loom
                 FindPage();
                 var described = Walk(name);
                 Points(name, described);
+                Actions(name, open, described);
             }
         }
 
@@ -614,6 +616,23 @@ namespace Loom
                 Right("Tab moves it on", next.Focused != described.Focused && IsFocus(moved), $"focused {next.Focused}");
             }
 
+            var now = Walk("focus", true);
+            var target = now.Entries.LastOrDefault(x => (x.Flags & Focusable) != 0 && x.Key != (now.Focused, now.FocusedPart) && x.Role == Role.Row);
+            if (target != null && _elements.TryGetValue(target.Key, out var row))
+            {
+                _heard.Clear();
+                row.SetFocus();
+                Thread.Sleep(300);
+                var after = Walk("focus", true);
+                Right("a reader's focus moves the page's", (after.Focused, after.FocusedPart) == target.Key, $"focused {after.Focused}, not {target.Item}");
+                Right("and UI Automation's", IsFocus(_elements.GetValueOrDefault(target.Key)), "it doesn't");
+                Right("XAML's focus is on the keys", Focused() is UserControl, Focused()?.ToString());
+            }
+            else
+            {
+                Right("a row to focus", false, "none");
+            }
+
             Ui(() => _window.Open("Pages/fields.loom"));
             Thread.Sleep(600);
             FindPage();
@@ -622,9 +641,12 @@ namespace Loom
             if (field != null && _elements.TryGetValue(field.Key, out var box))
             {
                 Right("a field is its box", box.GetCurrentPropertyValue(Ids.ClassName) is "TextBox" or "PasswordBox" or "RichEditBox", box.GetCurrentPropertyValue(Ids.ClassName) as string);
+                box.SetFocus();
+                Thread.Sleep(400);
+                Right("a reader's focus on a field is the box's", IsFocus(box), "it isn't");
                 var up = _walker.GetParentElement(box);
                 var parent = field.Parent == NoIndex ? _page : _elements.GetValueOrDefault(fields.Entries[(int)field.Parent].Key);
-                Right("the box's parent is the field's", up != null && parent != null && _uia.CompareElements(up, parent) != 0, (up?.GetCurrentPropertyValue(Ids.Name) as string) ?? "nothing");
+                Right("the focused box's parent is the field's", up != null && parent != null && _uia.CompareElements(up, parent) != 0, (up?.GetCurrentPropertyValue(Ids.Name) as string) ?? "nothing");
             }
             else
             {
@@ -870,6 +892,13 @@ namespace Loom
                     if (index >= 0)
                     {
                         var items = MenuItems();
+                        if (items.Count == 0)
+                        {
+                            Thread.Sleep(1000);
+                            items = MenuItems();
+                            Log($"  {page}: the menu of {entry.Name} opened only after 1.35 s: [{string.Join(", ", items)}]");
+                        }
+
                         if (!items.SequenceEqual(entry.Actions))
                         {
                             Wrong(page, $"the menu of {entry.Name} has [{string.Join(", ", items)}]");
