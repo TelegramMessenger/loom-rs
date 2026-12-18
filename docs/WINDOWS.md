@@ -1,0 +1,580 @@
+# How a page is drawn on Windows
+
+This is a guide to the code in [`windows/renderer`](../windows/renderer) and [`windows/presenter`](../windows/presenter): what happens between a press and the pixels, why it is done that way, and where to look when it goes wrong. It assumes that you know XAML and Windows.UI.Composition, and nothing about Loom.
+
+Where this page and the code differ, the code is right.
+
+Three names come back all the time:
+
+- **The engine** is the Rust side. It runs the page, lays it out, and answers through the C functions of [`loom.h`](../include/loom.h). It draws nothing.
+- **The renderer** is C++. It turns the engine's list of items into visuals.
+- **The presenter** is C++ too. It is the XAML element that owns one page, its engine view and its renderer, and passes input and time between them.
+
+## 1. The whole picture
+
+The engine answers each update with a flat list of items in drawing order. An item has an id, a parent, a frame in its parent, a style, and what it holds: a text, an image, a path, a list, a control. With the list comes what changed since the last update. The renderer only looks at the changed and the removed items.
+
+```mermaid
+sequenceDiagram
+    participant X as XAML event or C# call
+    participant P as Presenter (UI thread)
+    participant E as Engine (UI thread)
+    participant R as Renderer (UI thread)
+    participant D as Compositor
+    X->>P: press, key, resize, refresh
+    P->>E: loom_view_pointer, loom_view_key, ...
+    E-->>P: wake, if the page has to change
+    P->>P: hook CompositionTarget.Rendering
+    Note over P: next Rendering
+    P->>E: loom_view_update(time of the next frame)
+    E-->>P: items, changes, removed, next
+    P->>R: Renderer::Apply
+    R->>D: visuals, brushes, animations
+    P->>X: unhook Rendering
+    Note over D: animations and scrolling go on without the UI thread
+```
+
+**Threads.** All our code runs on the UI thread: the engine, layout, DirectWrite, Direct2D, the compositor calls and the trackers' callbacks. The compositor runs the animations, the scrolling and the sticky headers. The one other thread is a thread pool wait for a lost graphics device, and it only queues a call to the UI thread.
+
+So a busy UI thread stops new rows, new states and the answer to a press. It doesn't stop a fling or an animation that has started.
+
+**One frame.** `Presenter::Wake` marks the page dirty, and `Presenter::Plan` hooks `Rendering`. `Presenter::Frame` then does, in this order:
+
+1. Repeats a held scroll arrow, and shows a tooltip that is due.
+2. Tells the engine where each list is now, with `loom_view_scrolled`.
+3. Passes the engine's events on, to the app or to a list.
+4. Calls `Presenter::Update` if the page is dirty, or if the time the engine asked for has come.
+5. Decides whether to stay hooked.
+
+`Presenter::Update` calls `loom_view_update` with the time at which the next frame will be on the screen, then `Renderer::Keep` for the clock, then `Renderer::Apply`.
+
+**Idle.** `Frame` stays hooked only while the page is dirty, a list moved in this frame, or something is due within 1/30 second. Otherwise it unhooks. If the engine wants to be called later (`next`, for a timer or a delay), a `DispatcherTimer` hooks it again just before. With nothing due, nothing of ours runs. An animation doesn't keep `Rendering` hooked: the engine isn't called again until something changes.
+
+## 2. The files
+
+The renderer, in `windows/renderer`. It knows nothing about XAML:
+
+| File | What it owns |
+| --- | --- |
+| [`Renderer`](../windows/renderer/Renderer.cpp) | A `Node` for each item, the visual tree, painting, the shared brushes and surfaces. Also `Graphics`, the Direct3D and Direct2D devices. |
+| [`Play.cpp`](../windows/renderer/Play.cpp) | The part of `Renderer` that turns the engine's animations into the compositor's. |
+| [`Clock`](../windows/renderer/Clock.cpp) | The page's clock on the compositor, and `ClockProbe`, which measures it. |
+| [`Motion`](../windows/renderer/Motion.cpp) | Copies of the engine's animation tracks, and their values at a given time. |
+| [`Style`](../windows/renderer/Style.cpp) | An item as the renderer keeps it (`Look`), and `NeedsVisual`. |
+| [`Box`](../windows/renderer/Box.cpp) | The outlines of boxes and borders. |
+| [`Content`](../windows/renderer/Content.cpp) | Images and paths. |
+| [`Text`](../windows/renderer/Text.cpp) | `Texts`: measuring, hit testing and drawing with DirectWrite. |
+| [`Scroll`](../windows/renderer/Scroll.cpp) | `Scroller`: the trackers of one list. |
+| [`Bar`](../windows/renderer/Bar.cpp) | The scroll bar of one list. |
+| [`Pointer`](../windows/renderer/Pointer.cpp) | `Pointers`: who gets a press, the bar, a list, a control or the page. |
+| [`Keyboard`](../windows/renderer/Keyboard.cpp) | Names of keys, and who has the keyboard. |
+| [`Ring`](../windows/renderer/Ring.cpp) | The focus ring. |
+| [`Dust`](../windows/renderer/Dust.cpp) | The dust over a spoiler. |
+| [`Controls`](../windows/renderer/Controls.cpp) | The drawn controls. |
+| [`UIFlavor.h`](../windows/renderer/UIFlavor.h) | The names that differ between `Windows.UI` and `Microsoft.UI`. With `WINUI3` defined, the same sources build for WinUI 3. |
+
+The presenter, in `windows/presenter`:
+
+| File | What it owns |
+| --- | --- |
+| [`Presenter`](../windows/presenter/Presenter.cpp) | One page in XAML: frames, size, input, focus, theme, tooltip. |
+| [`Element.cpp`](../windows/presenter/Element.cpp) | The XAML `Panel`, and the five exported C functions. |
+| [`Overlay`](../windows/presenter/Overlay.cpp) | Where XAML elements go over the page. |
+| [`Contents`](../windows/presenter/Contents.cpp) | The elements and visuals that the app puts in a page. |
+| [`Fields`](../windows/presenter/Fields.cpp) | The text fields, which are XAML's. |
+| [`Devices`](../windows/presenter/Devices.cpp) | The graphics device that all pages of a thread share. |
+| [`loom_presenter.h`](../windows/presenter/loom_presenter.h) | The C interface. |
+| [`app`](../windows/presenter/app) | The C# test app. `Loom/` holds the wrappers an app would use. |
+| [`app-uwp`](../windows/presenter/app-uwp) | The same on UWP, with .NET Native. |
+
+In a Debug build the test app shows a page as it is edited: [`LoomReload.cs`](../windows/presenter/app/Loom/LoomReload.cs) watches the `.loom` files and reloads the open views.
+
+Around them: [`windows/harness`](../windows/harness) opens a page without XAML, in a plain window or a WinUI island, and measures. `windows/reference` draws the same items with Direct2D alone, and [`windows/tests`](../windows/tests) compares the two.
+
+## 3. The visual tree
+
+**Which items get a visual.** `NeedsVisual` decides. A group that only positions its children gets none: its children go into the nearest ancestor that has a visual, and its offset is added to theirs (`HostOf`, `BaseX`). When such a group later needs a visual, for example because it fades, the visual is made and the children move into it.
+
+**What an item is made of.** `FormOf` picks one of three forms, and some kinds add to them:
+
+| Item | Visuals |
+| --- | --- |
+| Most items | One `SpriteVisual`. |
+| Clips and has a shadow | The sprite, and a `ContainerVisual` inside it (`inner`) that has the clip. A clip on the sprite would cut off its own shadow. |
+| Blurred | A `LayerVisual` with a blur effect, with the sprite and `inner` inside it, larger by three times the blur on each side. |
+| A list | Also an area, which takes the touch, and a content container, which moves. See [Scrolling](#6-scrolling). |
+| Sticky | A container around all of it (`pin`), which a compositor expression moves. |
+| A control | The container of its `ControlPicture`. |
+
+What the item itself draws goes at the bottom of its sprite (`AddDecoration`). Its children go above.
+
+**How a box is drawn.** `PlanOf` works out what the item needs, and `Paint` makes it:
+
+- A plain rectangle is the sprite's own color brush.
+- With corners or a border, it is one `ShapeVisual` with a fill and a stroke (`DecorateBox`). There is no surface of our pixels. Four corners with different radii, or four border widths, need a path geometry instead of a rounded rectangle.
+- A shadow is a `DropShadow`, and a clip is a `CompositionGeometricClip`.
+- An image is a surface brush, and a path is a shape.
+- Scale, rotation and tilt are one `TransformMatrix`, worked out about the item's anchor. `Scale` and `RotationAngle` aren't used.
+
+**How an update is applied.** `Renderer::Apply`:
+
+1. Copies the changed items into their nodes.
+2. Frees the removed ones (`Erase`).
+3. Makes or drops visuals where an item's form changed.
+4. Puts the children of the touched visuals in order (`Place`). It finds the longest run of children that are already in order, and moves only the others.
+5. Writes position, size, opacity and matrix (`Write`), paints (`Paint`), and starts the animations (`Bind`).
+6. Puts sticky items and the focus ring in place.
+
+`Paint` compares the new plan with the old one and does nothing if they are equal. If they differ, it drops everything the item drew and paints it again. So the unit of work is one item. Moving a row repaints nothing.
+
+**What is shared.** All of these are counted, and freed with their last user, per page:
+
+| Shared | By |
+| --- | --- |
+| Color brushes | color (`TakeColor`) |
+| Image surfaces | image name |
+| Image brushes | image, fit and tint |
+| Gradients | their stops and size |
+| Blur effect factories | amount |
+| Progress expressions | their text; the parameters are set before each start |
+| Animation controllers | start, duration, repeats and direction |
+
+A text's surface is its own. So is the brush of a color that is animating.
+
+The figures are from 14 December 2026, on Windows 11 x64 at 150%. 1,000 rows of three boxes have their first frame after 57 ms, against 349 ms for the same rows in XAML, and the process holds 22.2 MB for them against 86.8 MB. Drawing takes about 3 µs a visual. Sharing controllers took an arriving message from 4.8 ms of `Apply` to 1.4 ms.
+
+`Renderer::Dump` prints the whole tree as text, with every object's name and its animations. Nothing in the presenter calls it, so call it from a debugger or add a line. The fuzz tests use it: after each change, the tree must equal the one that a new renderer builds.
+
+## 4. Text
+
+**Measuring.** The engine asks for the size of each text while it lays out (`Texts::Measure`). Each text gets one `IDWriteTextLayout`, kept for up to four widths. A text that isn't cut and fits on one line also answers for narrower widths that it still fits. The engine says when a text is gone (`Texts::Forget`). Faces are chosen as XAML chooses them.
+
+A new line takes 9.3 µs to measure and a paragraph of 300 characters 44 µs. Asking again takes 0.01 µs (15 December 2026, Windows 11 x64).
+
+**Fonts.** A family is a name, or several with commas between them, as in XAML: the first is used, and the others give the characters it doesn't have. Each name is looked for in the app's own files first, and then in Windows. The app gives its files once, before its first page, with `loom_presenter_fonts`, and `Fonts::Use` keeps them for the whole process.
+
+- With `apple.ttf` among the files, "Segoe UI Emoji" is that font. But in a text in "Segoe UI" the emoji still come from Windows, so the family must name both.
+- The files must be in the app's own folder, because a text field is a XAML control, and gets the same font as `ms-appx:///<file>#<name>` (`Texts::XamlFamilyOf`).
+- Pages that are open keep the files they started with.
+
+**The text size.** Windows has a setting that makes text larger, up to 225%. `TextPoints` has XAML's formula: small text grows more than large text, so at 150% a text of 14 points is drawn at 19.4, and one of 24 at 28.7. `Texts` uses it to measure and to draw, so the engine and the page still say 14. An image in the line and the line height grow as much as the text around them. XAML leaves the line height as it is, and large lines then overlap.
+
+**Drawing.** `Renderer::PaintText` and `Renderer::Ink` draw the text into a surface of its own, as large as the ink and not as the frame. It is in device pixels, at the view's scale times the text's own scale, so a text with a scale of 2 is sharp. A text whose parent is scaled is stretched instead.
+
+**Coverage and color.** There are two kinds of surface:
+
+- **Coverage**, 8 bits a pixel, when the whole text has one color and has no color emoji and no images in the line. The surface holds how much of each pixel the text covers, and a mask brush gives it the color. This takes a quarter of the memory of a color surface. On 1,000 rows of text the process's GPU memory was 24.7 MB against 57.8 MB (15 December 2026, at 150%).
+- **Color**, 32 bits a pixel, for the others.
+
+Anti-aliasing is grayscale. Direct2D adjusts the coverage to the brightness of the color, so the coverage is drawn with the text's own color. That is why a new color draws the surface again (`Paint` sees a different plan), and not only the brush. While a color animates, only the brush changes.
+
+**Spoilers.** A spoiler run is drawn with a transparent brush, so its glyphs leave nothing in either kind of surface. Over each of its lines (`Texts::Spoilers`) `Renderer::Sprinkle` puts a `Dust`: a sprite of its own surface, with dots in the run's color that the CPU draws as Unigram's XAML text draws them, at the device scale. The presenter's 30 fps timer calls `Renderer::Shake` while one is on screen (`Renderer::Shows`, which follows the lists' scrolling), and stops when none is.
+
+**When surfaces are drawn again.** `Renderer::Repaint` draws all of them again after a new scale, a new text size or a new graphics device. Nothing has to be read back, because the node keeps the text.
+
+## 5. Animations
+
+There are two kinds, and they use different clocks:
+
+| | The page's animations | What a control, a bar or a list starts itself |
+| --- | --- | --- |
+| Started by | The engine, in an update | The renderer, for a hover, a press, the bar |
+| Code | `Renderer::Bind` in `Play.cpp` | `Controls.cpp`, `Bar.cpp`, `Scroller::Go` |
+| Timed by | The page's clock | The compositor, from the frame in which it starts |
+| If the UI thread is late | Starts in the middle, where it should be | Starts late, and plays in full |
+
+### From the engine to the compositor
+
+The engine doesn't send a value for each frame. It sends the item's final value, and beside it **tracks**. A track says: this property, from this time, for this long, through these key values, with this curve between them. From there the engine is not involved: it isn't called while the animation plays, nor when it ends.
+
+`Renderer::Bind` turns the tracks of one item into compositor animations:
+
+- **One track on a property** animates the visual's property directly: `Offset.X`, `Size.Y`, `Opacity`.
+- **Several tracks on the same property** can't each animate it, for example an offset from a style and a move from a new layout. Their values go into a `CompositionPropertySet` of the item, and one expression adds them up (`Express`).
+- **Scale, rotation and tilt** always go through that property set, and an expression builds the whole `TransformMatrix`. The order of scale and rotation about a moving anchor can't be had from the separate properties.
+- **Colors, corners, border width, shadow, gradient and the ends of a stroke** animate the brush or the geometry of that item (`Renderer::BindLooks`). When the size moves, the shapes and the clip of the box move with it.
+
+A moving frame is a difference: the value of the track is added to the item's final frame. So the resting value is always the one the engine laid out.
+
+**Changing an animation.** When an item with animations changes, `Renderer::Loosen` stops all of them and writes the resting values, and `Bind` starts them all again. Nothing jumps, because the position comes from the clock and not from when the animation was started. All of it happens in one turn of the UI thread, so the compositor never shows what is in between. When the engine interrupts a move, it makes the new track start from where the item is.
+
+### Key frames
+
+`Renderer::Drive` makes a `ScalarKeyFrameAnimation` for all curves but a lone spring. Two things in it look odd:
+
+- **Its duration is 1,000 seconds.** The number doesn't matter. The animation's `AnimationController` is paused, and its `Progress` is an expression of the page's clock (`Renderer::Progress`). The track's start, duration, repeats and direction are in that expression.
+- **The keys end just before 1, and one more key sits at 1** with the item's own value. Progress 1 means that the track is over, so the item rests on exactly the value the engine gave.
+
+Animations with the same start, duration, repeats and direction share one controller (`Renderer::Control`). In a list where 20 rows move at once, that is one progress expression and not 20. `CreateAnimationController` needs Windows build 20348. Before it, each animation has its own.
+
+The controller must be paused after its first animation is on it. One that was paused before plays on its own clock.
+
+### Springs
+
+A track that is one spring between two values is no key frame animation. `Renderer::DriveSpring` writes the formula of the spring as an expression on the property itself, with a cosine and a power of e. There are two reasons:
+
+- **Keys for a lively spring cost more.** 1,000 springs took the UI thread 28 to 41 ms to start and 2.2 to 2.5 MB as expressions. As 1,024 keys each, they took 405 to 415 ms and 337 MB.
+- **An expression is exact in every frame**, also after the compositor drops one.
+
+A spring between several keys, or on a color, is sampled into keys, with as many as the error allows (`SpringSteps`).
+
+### The clock
+
+The engine's times are seconds of `QueryPerformanceCounter`. The compositor has its own time, and the two differ:
+
+- The compositor's time moves by a fixed amount per refresh. At 240 Hz it was measured 4% slow against real time.
+- `StartAnimation` doesn't say in which frame the animation will begin.
+- Key frame times are whole milliseconds.
+
+With ordinary animations, two items started in two updates would drift apart, and the engine would be wrong about where an item is when it is pressed or interrupted.
+
+So each page has one `Clock`, a property set that all of the page's animations read. `t` is an animation that counts up on the compositor, and is never stopped. `k` and `c` map it to the engine's seconds: `t * k + c`. The engine's start time goes into the expression as it is. If an update is late by two frames, the animation shows in its first frame what it should show at that moment.
+
+**Which time the engine gets.** `Clock::NextFrame` reads DirectComposition's frame statistics and returns when the next frame will be on the screen. `Presenter::Update` gives that to the engine, so an animation that starts in this update is at its first value in the first frame that shows it. While nothing moves, the statistics stand still. `NextFrame` then counts on by whole refreshes until it is past the present.
+
+**How `k` and `c` are found.** Nothing in the API says which value `t` had in which frame, so `Clock::Anchor` measures it:
+
+1. A `ClockProbe` is an `InteractionTracker` whose position follows `t` and a number called `mark`. A tracker is the way to hear back from the compositor: it reports the values it used.
+2. The clock writes a new `mark` and remembers which frame was being made. When the tracker reports that number, it also reports `t` in that frame.
+3. After five marks, `Clock::Finish` has the step of `t` per frame, and the frame in which `t` was 0. It takes the median of both, so one late frame does no harm, and closes the tracker.
+4. `Clock::Refine` sets `k` to the display's refresh period divided by that step, and `c` so that `t * k + c` is the time at which the current frame is shown. `Clock::RefreshPeriod` averages DWM's own count over many refreshes.
+
+**The lead.** The compositor reads a controller's `Progress` one frame late. So `Progress` uses `t * k + c + d`, with `d` one refresh (`Clock::Ahead`). A spring's expression is on the property itself and isn't late, so it uses the plain time (`Clock::Time`).
+
+**When it is corrected.** Only in an update, by `Renderer::Keep`, which calls `Clock::Keep`:
+
+- **Measured again** if it was never measured, or a second after the last time. A page that plays one long animation without updates isn't corrected meanwhile.
+- **Started from 0 again** in the first update after 64 seconds. The compositor's numbers are 32 bit floats, which get coarse as they grow. All animated items are then started again against the new origin (`Renderer::Rebind`).
+
+Until the first measurement ends, a few frames after the page opens, the clock runs with `k` 1 and `c` 0.
+
+**How good it is.** On a 240 Hz display, every frame of a move matched the engine's own values within 0.0004 point, and the marks were within 0.06 ms of their frame's time. When the compositor drops a frame, key frames show the position of one refresh after the last frame, and are right again in the next one. Springs stay exact. Under load the marks were half a refresh off.
+
+`Renderer::Freeze` stops the clock and sets `t` by hand. That is how the drawing tests look at an animation at an exact moment.
+
+### Animations that a path needs
+
+A box with four different corner radii, or a border of different widths, is a path. When its size or corners move, `Renderer::DrivePath` makes 8 to 64 whole paths and a `PathKeyFrameAnimation` over them. Each of these leaves about 10 KB in DWM, which is not given back, not even when the process ends. A box whose corners are the same moves a rounded rectangle and doesn't leak.
+
+### What the controls start themselves
+
+A hover or a press isn't the engine's business, so there is no track for it. The controls start ordinary animations with the times and curves of WinUI's styles:
+
+- `ControlPicture::Grip` grows and shrinks the knob of a switch and the dot of a slider.
+- `ControlPicture::Slide` moves a switch or the segments' mark to a new value, in 0.367 s.
+- The spinner has three endless animations, of 2 seconds each.
+
+When the **page** animates a control's value, for example a progress bar in `withAnimation`, that is a track like any other. `Renderer::DriveControl` plays it on the page's clock. `Renderer::Loosen` then calls `ControlPicture::Rest`, so that a slide of the control's own doesn't go on under it.
+
+## 6. Scrolling
+
+`Scroller` is one list. The engine gives it a range, `min` to `max`, and lays the rows out as if the list were scrolled to 0. The content visual's `Offset` follows the trackers by an expression (`Scroller::Follow`), so the compositor scrolls alone. A list that fits has no tracker.
+
+**Why two trackers.** One takes the fingers and the touchpad, the other the mouse wheel. An `InteractionTracker` always goes 32 points for a notch, and a `ScrollViewer` 15% of its height. The second tracker counts only notches, and the expression scales it: the position is `touch + wheel * step` (`Scroller::Step`). The wheel's tracker is made the first time a mouse is over the list (`Scroller::TakeWheel`).
+
+**Touch.** The area's `VisualInteractionSource` gets the finger only when the presenter hands it over with `TryRedirectForManipulation`. A finger is handed over on the press, after the engine has seen it. The wheel and the touchpad go to the trackers directly, and the page never sees them in the presenter.
+
+**The ends.** They bounce as a `ScrollViewer`'s do, up to a tenth of the height, if the page allows it. The expression does it, not the tracker. A fling rests on a whole pixel, or on a page of a pager (`Scroller::Rests`). After the wheel, `Scroller::Align` moves the list to a whole pixel.
+
+**Rows.** The engine keeps rows ready around what is seen. This is how it knows where to:
+
+1. A tracker reports a new position, or where a fling will rest. `Scroller::Tell` hooks `Rendering`.
+2. In the next frame the engine gets both in `loom_view_scrolled`, and builds rows for where the list is and where it is going.
+
+The report is 2 to 3 frames old when it comes. Flings of up to 15,000 points a second never passed the ready rows on a free UI thread. If the UI thread stops for 50 ms again and again, a fling of 8,000 points a second shows an empty part (figures, 16 December 2026, 240 Hz).
+
+**Jumps and moves.** `Scroller::Jump` puts the list somewhere. `Scroller::Go` is the page's own scroll: it animates at most one screen, and jumps first if the place is further. Each request to a tracker has an id, and `Moved` and `Entered` drop reports from before the last one. Without that, an old position would undo a jump.
+
+**Sticky headers.** `Renderer::Stick` puts an expression on the header's `pin`, which reads the content's offset. The header stays and is pushed away by the compositor, with no update.
+
+**Bars.** `Bar` draws WinUI's scroll bar, and is made when it first shows. The thumb follows the content by expressions. The times to widen and to hide are at the top of `Bar.cpp`. A page's own inner lists get bars in the same way.
+
+## 7. Input
+
+`Presenter::Pointed` makes a `LoomPointer` of each XAML pointer event, and `Pointers::Take` decides who gets it. In this order:
+
+1. **The bar that is held**, until it is let go.
+2. **The bar under the mouse.** The page is told that the pointer left.
+3. **A moving list.** A press on a list that still has 4 points or more to go stops it, and the page never hears of the press (`Pointers::Stop`).
+4. **The page**, with `loom_view_pointer`. The engine finds the item, and knows about scrolling, transforms and running animations.
+
+The engine's answer has flags. `USED` marks the XAML event handled. `FOCUSES` means that the press should take the keyboard. `KEEPS`, `KEEPS_ACROSS` and `KEEPS_DOWN` mean that the page wants the finger itself, for both directions or one.
+
+**A finger can press and scroll.** On a finger's press, the page gets the press, and `Pointers::Scroll` also hands the finger to the innermost list of each direction, unless a flag keeps it. If the finger moves, the tracker takes over, XAML raises `PointerCaptureLost`, and the page gets a cancel instead of a release. So no button is clicked by a scroll.
+
+**The keyboard.** `NameOfKey` turns a virtual key into the engine's name for it, for example `return` or a letter of the layout. `Keyboard::Press` sends it. The engine moves the focus, and scrolls the list to it with an event.
+
+**The ring.** The update says which item is focused. While the page has the keyboard (`Keyboard::Have`), `Renderer::Encircle` puts the ring around it, as XAML does only when the focus came by the keyboard: a press hides it, and a key the page uses or focus arriving by Tab shows it again (`Keyboard::Shows`). It is one visual of its own, the topmost one in the innermost list's content. Its `ParentForTransform` is the focused item, so the compositor moves it with the item during a scroll or an animation.
+
+## 8. The drawn controls
+
+A switch, a check box, a radio button, a slider, a progress bar, a spinner, segments and a combo box are drawn with visuals by [`Controls.cpp`](../windows/renderer/Controls.cpp). They are not XAML controls, because XAML's leaked. After a page with them was opened 300 times, XAML's left 166 MB and the drawn ones 4 MB (Windows Sandbox, 16 December 2026).
+
+- `ControlPicture` is one control: its visuals, its state, and where its value is drawn.
+- `ControlKit` is what all the controls of a page share: brushes, geometries, the segments' titles.
+- `ControlLook::Light` and `ControlLook::Dark` hold the colors of WinUI 2.7's styles, as numbers. The accent is the theme's color named `accent`, or the system's.
+
+**Input.** The press goes to the page first. Then `Pointers::Grab` gives the control the pointer, and `Pointers::Hold` follows it. The control keeps a finger that moves across, and the list around it can still take one that moves down. A slider reports each new value. A switch and segments report on release.
+
+**Who owns the value.** The page does. The control shows the new value at once (`Renderer::Expect`) and tells the engine (`loom_view_changed`). After the next update, `ControlPicture::Settle` compares it with the page's value. If the page refused it, the control slides back.
+
+**Keys** go to the engine, which changes the value itself: Space for a switch, the arrows for a slider and segments. The renderer sees only the new value.
+
+**Check boxes and radio buttons** are the page's `CheckBox` and `RadioButton`. Both are 20 by 20 points, with WinUI's shapes, colors and times: the check mark draws itself in 317 ms, and the dot grows to its size in 250 ms.
+
+**A combo box** is drawn closed: its box, the chosen title and WinUI's chevron, which sinks 1.9 points in 150 ms while it is pressed and springs back in 317 ms. A click released on it, like `LOOM_EVENT_CHOOSE` from a key or a screen reader, asks the presenter to open its titles (`Pointers::Choosing`).
+
+They follow the row they are in. The engine marks only the row as hovered, pressed or disabled, so `Renderer::FollowRows` hands a row's state on to the controls inside it, after an update that changed one. A press on one that only shows a value goes to the row too.
+
+The controls say nothing to a screen reader yet.
+
+## 9. The presenter
+
+### The elements
+
+```
+Panel (the element the app gets)
+├── Border        m_page, holds the page's visual
+├── Canvas        m_over, holds XAML elements over the page; only when it has one
+└── UserControl   m_keys, holds the keyboard focus
+```
+
+The page is one container visual, set with `ElementCompositionPreview::SetElementChildVisual` on the `Border`. The `Border` and the `UserControl` let the pointer through, so all the input outside a text field goes to the panel, which has a transparent background for it. `FlowDirection` is always left to right, since the engine mirrors the page itself.
+
+### Text fields
+
+`Presenter::Reach` notes which items are fields, and `Fields::Apply` makes, updates and removes a `TextBox` or a `PasswordBox` for each. The page draws the background, and the box is inside the item's padding, in `bounds`.
+
+`Overlay::Place` puts the box over its item:
+
+- **Its place** is set with `Canvas.Left` and `Canvas.Top`.
+- **When the item or something around it turns, moves or fades**, an expression gives the box the same transform and opacity on the compositor.
+- **In a list**, the box goes in a lane: a `Canvas` as large as the list, which clips, with another inside whose `Translation` follows the list's tracker. The list's input moves to the lane, so that the wheel and a finger scroll it from over a box.
+- **While a list moves fast**, its lane takes no clicks, as the rows take none.
+
+All fields are above the whole page, whatever the order of the items.
+
+### The app's own content
+
+`Contents::Apply` runs before `Fields::Apply`, and asks the app's `make` for each `Media` and field it hasn't seen. `Contents` keeps what comes back:
+
+- **A XAML element** goes over the page with `Overlay::Place`, inside the item's padding.
+- **A compositor visual** goes into the item's own visual, with `Renderer::Give`. If the renderer makes the item's visuals again, it moves the app's along.
+
+A field the app has replaced is skipped by `Fields`.
+
+What the app gets, for each item it made something for (`LoomPresenterApp`, or `ILoomContents` in C#):
+
+| Call | When |
+| --- | --- |
+| `make` | The item is new. It returns a reference the presenter then owns, such as `LoomView.ToNative(visual)`, or null for nothing. |
+| `change` | The item's name, size, color or something else about it has changed. It returns whether what the app made can show the item now. If it can't, after a change of the name, the app gets `drop` and then `make`, and there is an empty moment. |
+| `playable` | The item has come on screen, or left it. It is for what moves by itself: an animated sticker or a video. |
+| `drop` | The item is gone. A `playable` with `false` doesn't come first. In an update, every `drop` comes before any `make`, so the app may give a new item the element it gave one that is gone, as a page does after a reload that numbers its items again. |
+
+`Contents::Watch` decides what is playable, after each update and in each frame in which a list moves. It compares the item's place with what its list shows, with what the list around that one shows, and with the page. An item becomes playable when any of it is on screen, and stops when it is half a screen away, at least 200 points, so that scrolling back and forth doesn't stop and start it. Nothing is playable while the page is outside a window.
+
+- An inactive window, an open popup or another page over this one change nothing. Those are the app's to know.
+- An item in a sticky header counts as on screen for as long as the header's section is.
+- A page with an infinite height, in a `ScrollViewer` of the app's, is all on screen.
+
+An element of the page gets its place and its size from the page. If the page gives it no size, the app is asked for one with `ILoomContents.Measure`, and says with `LoomView.SizeChanged` that it would give another one now. Two things to know about `Measure`:
+
+- It comes before `Make`, so the element may not be in a window yet.
+- It also comes for the page's own controls and fields. Answer `false` for those, and they keep their size.
+
+For XAML, the whole panel is one Tab stop (`TabFocusNavigation` is `Once`). `Presenter::Typing` sets it to `Local` only for a Tab that stays inside one of the app's elements, and XAML moves the focus there.
+
+### Size
+
+- **With a finite size**, the page takes all of it. `Presenter::Arrange` passes the real size to the engine.
+- **With an infinite size in one direction**, as in a `StackPanel` or a `ScrollViewer`, the page takes the size of its content there. The content's size is known only after an update, so `Presenter::Measure` runs one. If a later update changes the content's size, `Update` calls `InvalidateMeasure`.
+
+A new `RasterizationScale` arrives through `XamlRoot.Changed`, and `Renderer::Rescale` draws the surfaces again.
+
+### Rendering
+
+`Plan` hooks `Rendering` only if there is a view, the element is loaded, and no update has failed. `Stop` unhooks it. `Unloaded` calls `Stop` and keeps the page, and `Loaded` goes on. If `loom_view_update` fails, the presenter doesn't update that page again until it is opened anew (`m_failed`), and the last picture stays.
+
+### Focus
+
+- **In by Tab.** `Presenter::Arriving` sees in `GettingFocus` that the focus comes from outside, and from which side. The engine then gives the focus to the first or the last item.
+- **Inside.** XAML sees one tab stop, `m_keys`. The engine moves the focus between the items.
+- **Out.** When Tab leaves the last item, the key is left unhandled, and XAML moves on.
+- **In a text field.** The box has XAML's focus, and `m_editing` is its item. `Presenter::Typing` gives each key to the page first, from `PreviewKeyDown`, with the field in `LoomKey.field`. The box gets what the page leaves. Tab is the engine's, which says what is next with `LOOM_EVENT_FOCUS`.
+
+`Presenter::Reach` makes `m_keys` a tab stop only if some item of the page can take the focus. Otherwise Tab would stop at a page with nothing in it.
+
+### Theme and tooltip
+
+`loom_presenter_theme` gives the page its colors. `Presenter::ApplyTheme` adds what Windows says: the text size, animations off, bars that never hide, the accent, and right to left from the parent. It runs when the page opens, on `Loaded`, on a new theme, and when the text size changes. It doesn't listen to the rest, so the app must give a new theme when the user changes it.
+
+The tooltip is a XAML `ToolTip`, opened by us above the item (`Presenter::ShowTip`).
+
+### A combo box's titles
+
+[`Choices`](../windows/presenter/Choices.cpp) shows them in a page of its own, [`Choices.loom`](../windows/presenter/Choices.loom), which `build.rs` compiles into the DLL. It opens in a second presenter inside a XAML `Popup` with light dismiss: the popup is only the surface, and Loom draws the list, its hover and press, the accent pill on the title chosen, the keys and what a screen reader says. `Place` puts the list where WinUI's does: as wide as the box or its widest title, the title chosen over the box, at most 15 titles and 7 on a side, at most 504 points high, inside the window. A title taken goes back to the page with `loom_view_changed`; Escape, F4 and Alt with Up or Down close it.
+
+It opens and closes as WinUI's does. A clip grows from a band around the box to the whole list over 250 ms, eased (0, 0, 0, 1). Taking a title or Escape shrinks it back over 167 ms and fades it out over the last 83 ms; a click outside closes it at once. With animations off in Windows, it appears and goes at once. The list sits in a `Border` with 8-point corners and the fill, standing in for WinUI's `PopupBorder`: it carries the clip and casts the `ThemeShadow`. WinUI 3 draws every `ThemeShadow` as a drop shadow, which ignores depth; the `Border` is named `DropShadowFadeInTarget`, the name WinUI's own flyouts use, so XAML fades the shadow in from 250 ms to 750 ms, after the reveal. On UWP's projected shadows the depth rises instead, from 0 to 32 over 125 ms on a linear curve, once the list is open. The chosen title has focus, with a ring when the box was opened from the keyboard and none after a click, as WinUI's programmatic focus follows the last input. The list sits 5 points before the box, so the chosen title's text lies over the box's; both are rounded to the screen's pixels, so that holds at any scale.
+
+The list is drawn on the acrylic's fallback color.
+
+### Where the page is scrolled to
+
+A XAML app usually finds the `ScrollViewer` of a page, to move its title with it and to come back to the same place. A page has none, so the presenter answers for its list: the first one that scrolls down (`Presenter::Reach`).
+
+- `loom_presenter_scroll` gives a property set whose `Translation` is the one that `GetScrollViewerManipulationPropertySet` has. It is there from the start, and follows the list on the compositor (`Presenter::Track`).
+- `loom_presenter_scroll_to` waits for the list to have rows, and puts it there in the frame that first shows it (`Presenter::Restore`). Call it after `loom_presenter_open`.
+
+### Devices
+
+Every graphics device takes about 15 MB, so `Devices::For` gives all the pages of a compositor the same one. It stays for 30 seconds after the last page closes. Opening a page takes 0.6 ms with it and 44.5 ms with a new one (Windows Sandbox, 16 December 2026). When the device is lost, `Devices::Replace` tries every half second to make another, and each renderer then draws its surfaces again.
+
+### Opening and closing
+
+`Presenter::Open` makes, in order: the texts, the engine's view, the visual, the renderer, the clock, the pointers, the keyboard, and the theme. `Presenter::Close` frees them in reverse. The texts go after the view, because the view forgets each of its texts while it is freed. An app may close a page from inside one of its events. `m_opened` is how `Presenter::Events` notices.
+
+The app can drop its last reference to the panel on any thread, and C# does so on the finalizer's. `Element::final_release` then sends the panel to its own thread to be destroyed, because XAML may still call it.
+
+### What C# calls
+
+`loom_presenter.dll` holds the engine and the presenter. [`Native.cs`](../windows/presenter/app/Loom/Native.cs) declares the functions:
+
+| Function | What it does |
+| --- | --- |
+| `loom_presenter_fonts` | The app's font files. Once, before the first page. |
+| `loom_presenter_create` | Makes the element. |
+| `loom_presenter_open` | Shows a page, and returns the engine's view. |
+| `loom_presenter_theme` | New colors and fonts, light or dark. |
+| `loom_presenter_refresh` | Asks for an update. |
+| `loom_presenter_scroll` | The property set that follows the page's list. |
+| `loom_presenter_scrolled` | How far it is from the top, in points. |
+| `loom_presenter_scroll_to` | Puts it there. |
+| `loom_presenter_close` | Frees the page. |
+
+For the rest, the app calls the engine's own functions on the view: `loom_view_set` for a value, `loom_view_send` for an event. It must call `loom_presenter_refresh` after them. The presenter answers the engine's questions about text itself (`Presenter::Wrapped`). Images, events and calls go to the app.
+
+The wrappers in `app/Loom` are the example to copy: [`LoomPresenter.cs`](../windows/presenter/app/Loom/LoomPresenter.cs) and [`LoomPage.cs`](../windows/presenter/app/Loom/LoomPage.cs). Dispose the presenter: its handle keeps it alive until then.
+
+## 10. When something is wrong
+
+| What you see | Where to look |
+| --- | --- |
+| An item is missing or in the wrong place | `Renderer::Dump` first. Then `NeedsVisual`, `HostOf`, `BaseX`. |
+| Items are in the wrong order | `Renderer::Place`. |
+| A box, border or shadow looks wrong | `PlanOf`, `Paint` and `DecorateBox` in `Renderer.cpp`. |
+| A text is blurred, cut or has the wrong color | `Renderer::PaintText` and `Ink`, then `Texts::InkOf`, `Texts::Draw`. |
+| A text has the wrong size | `Texts::Make`, `Texts::SizeOf`. With larger text in Windows, `TextPoints`. |
+| A text has the wrong font | `Texts::FamiliesOf`: which of the names were found, and where. |
+| One property doesn't animate, or jumps at the end | `Renderer::Bind` and `BindLooks`. `Dump` lists what plays. |
+| All animations are early, late or uneven together | `Clock::Refine`: look at `k`, `c` and `d`, and at `Clock::NextFrame`. |
+| Everything that moves is uneven on one monitor only | Probably Windows. With a 240 Hz and a 60 Hz monitor, a plain program without Loom was just as uneven on the 60 Hz one: 23% of the pictures stayed for two refreshes with WinUI's compositor, and 57% with the system's (16 December 2026, Windows 11 x64). |
+| Only key frames are off, and springs are right | `Renderer::Progress` and `Clock::Ahead`. |
+| Only a control's hover or slide is off | `ControlPicture::Grip`, `ControlPicture::Slide`. Not the clock. |
+| A list jumps or goes back | `Scroller::Moved`, `Scroller::Jump`, the request ids. |
+| Empty rows in a fling | A busy UI thread. Then `Scroller::Heard` and step 2 of `Presenter::Frame`. |
+| The wheel does nothing or goes the wrong distance | `Pointers::Hover`, `Scroller::TakeWheel`, `Scroller::Step`. |
+| A press does nothing | `Pointers::Route`: was it swallowed by a moving list or the bar? |
+| A press works, a scroll by finger doesn't | `Pointers::Scroll`, and the `KEEPS` flags of the answer. |
+| Tab stops in the wrong place | `Presenter::Arriving`, `Presenter::Reach`. |
+| The page doesn't change after `loom_view_set` | A missing `loom_presenter_refresh`. Then `m_failed` in `Presenter::Update`. |
+| The app uses the CPU at rest | `Presenter::Frame`: what is `until`, and who calls `Plan`? |
+| Everything is blank after a driver reset | `Devices::Replace`, `Renderer::Repaint`. |
+
+**The test app**, from the top of the repository:
+
+```
+cargo build --release -p loom-presenter --features winui
+dotnet run --project windows/presenter/app -c Release -p:Platform=x64
+```
+
+With `-- --check`, `-- --controls`, `-- --text` or `-- --open 1000` after it, the app tests itself. `--text` compares a page with XAML's text beside it, and again each time the text size changes in Windows' settings, until a minute passes without a change. These move the real mouse and keyboard, so run them in Windows Sandbox. The results are in `check.txt` and `check-*.png`, beside the app.
+
+### The UWP app
+
+[`app-uwp`](../windows/presenter/app-uwp) is the same pages and C# on UWP. It takes Visual Studio's MSBuild, not `dotnet`:
+
+```
+cargo build --release -p loom-compile
+cargo build --release -p loom-presenter --target-dir target/uwp
+msbuild windows/presenter/app-uwp/LoomAppUwp.csproj -restore -p:Configuration=Release -p:Platform=x64
+```
+
+Release compiles with .NET Native. The package is in `target/app-uwp/package`, unsigned: unzip it, copy `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` into it, install the packages in `Dependencies/x64`, and run `Add-AppxPackage -Register AppxManifest.xml`, with developer mode on. The app tests itself as it starts, with the real mouse, and writes `check.txt` in its `LocalState` folder. Run it in Windows Sandbox too.
+
+### The folder for an app
+
+An app in another repository takes Loom as one folder of built files:
+
+```
+pwsh windows/package.ps1 -Destination <folder>
+```
+
+It needs the Rust target `aarch64-pc-windows-msvc`. The folder it makes has:
+
+| Path | What it is |
+| --- | --- |
+| `x64-uwp`, `x64-windows`, `arm64-windows` | `loom_presenter.dll` and its symbols, for UWP and for WinUI |
+| `x64-windows/debug`, `arm64-windows/debug` | The same with the compiler in it, so that a Debug build can reload pages |
+| `loom-compile.exe`, `Loom.Generator.dll` | What runs while the app builds |
+| `Loom.targets`, `runtime` | What the app's project imports, and the C# shared parts |
+| `VERSION` | The commit it was made from, and whether there were other changes |
+
+The C++ runtime is inside the DLLs, so they need nothing but Windows. Without the compiler the x64 DLL is 3.2 MB instead of 5.1 (17 December 2026, Windows 11 x64). The script empties a folder it made before, and refuses any other that has files in it.
+
+### Other tools
+
+**A page without XAML**, to tell the renderer's faults from the presenter's:
+
+```
+cargo run -p loom-windows --bin loom-window -- windows/harness/trial.loom
+cargo run -p loom-windows --features winui --bin loom-island -- --log windows/harness/trial.loom
+```
+
+The first uses the system compositor, the second WinUI's.
+
+**The tests:**
+
+```
+cargo test -p loom-windows
+cargo test -p loom-windows --release --test timing -- --ignored --nocapture --test-threads=1
+```
+
+The first draws every page in `tests/drawing` on the compositor and with Direct2D, and compares. A picture that differs is saved in `target/loom-windows`, with the other beside it. The second is the clock: it plays real animations and compares each frame with the engine's values. It is not in the normal run, because it needs a compositor that isn't dropping frames.
+
+`loom-cost` measures: `cargo run --release -p loom-windows --bin loom-cost -- scroll 9 1000`. The checks to run before a commit are in [`AGENTS.md`](../AGENTS.md).
+
+## 11. Limits and traps
+
+**Not drawn yet:**
+
+- Scenes and swipe actions. Only their box is drawn.
+- Materials, in the presenter: it gives the renderer none.
+- An animated blur. The final one is drawn.
+- High contrast colors, and the bubble with the value of a slider.
+
+**Drawn differently from what you may expect:**
+
+- The titles of a `SegmentedControl` grow with the text size, and its height doesn't.
+- Differing corners that move leak in DWM, about 10 KB for each move. See [above](#animations-that-a-path-needs).
+- A text in a scaled parent is stretched, not drawn larger.
+- A text with more than one color doesn't follow an animated color.
+- A conic gradient and a control don't follow a size that is animating.
+- A text surface larger than 16,384 pixels on a side is not drawn.
+- An item moved out of its parent's frame can't be pressed. The engine looks for the pointer inside each parent first.
+
+**Works differently from a XAML page:**
+
+- **Up and Down don't scroll the page.** XAML scrolls a little when nothing that has focus uses them. Here only Page Up, Page Down, Home, End and Space scroll. To match, `Key::scrolls` in `page/src/keys.rs` would need a small step for the arrows, used only when the focused item, its list and the page's `on key` leave them. That is a change to the engine, so it needs an agreement first.
+- **Nothing has focus when a page opens.** The first Tab goes to the first item. In Unigram's XAML pages, the first item has it already.
+
+**Traps in the code:**
+
+- **Finished animations stay on the item.** Nobody is told when an animation ends. Its progress stays at 1 until the item changes again. So "is it bound?" doesn't mean "is it moving?". This can cost CPU on every frame.
+- **`Rebind` stops all the items before it starts any.** A shared controller takes its start time only when it is made, so it has to lose its last user first.
+- **Don't write a property of a moving item directly.** `Renderer::Write` is safe only between `Loosen` and `Bind`.
+- **A position from a tracker is old.** Code that asks for a jump and then reads the position must use what it asked for, as `Scroller::Send` does.
+- **Cut a tracker's owner off before closing it.** The owners in `Clock.cpp` and `Scroll.cpp` hold a plain pointer, which is set to null first, so that a late callback finds nothing.
+- **An app's callback may close the page.** After `m_owner.event`, nothing of the page may be touched before `m_opened` is checked.
+
+**Not tried yet:** a new scale while a page is open in XAML, a lost device in the presenter, and a real touchpad or pen. The presenter also compiles for `Windows.UI.Xaml`, but has only run on WinUI 3.
