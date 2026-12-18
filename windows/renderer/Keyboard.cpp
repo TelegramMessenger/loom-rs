@@ -187,10 +187,28 @@ namespace loom
     void Keyboard::Look(RingLook const& look)
     {
         m_look = look;
-        if (m_has)
+        if (m_has && m_shows)
         {
             m_renderer.Focused(m_look);
         }
+    }
+
+    void Keyboard::Shows(bool shows)
+    {
+        if (shows == m_shows)
+        {
+            return;
+        }
+        m_shows = shows;
+        if (m_has)
+        {
+            Ring();
+        }
+    }
+
+    void Keyboard::Ring()
+    {
+        m_renderer.Focused(m_shows ? m_look : RingLook{});
     }
 
     bool Keyboard::Enter(LoomFocus from, double now)
@@ -213,7 +231,7 @@ namespace loom
         m_has = has;
         if (has)
         {
-            m_renderer.Focused(m_look);
+            Ring();
             return;
         }
         m_renderer.Focused({});

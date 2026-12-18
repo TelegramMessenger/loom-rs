@@ -34,6 +34,7 @@ namespace loom
         void Look(RingLook const& look);
         bool Enter(LoomFocus from, double now);
         void Have(bool has, double now);
+        void Shows(bool shows);
         LoomKeyResult Press(KeyPress const& press, HKL layout);
 
         bool Has() const
@@ -43,11 +44,13 @@ namespace loom
 
     private:
         LoomKeyResult Send(std::string const& name, KeyPress const& press);
+        void Ring();
 
         LoomView* m_view;
         Renderer& m_renderer;
         RingLook m_look;
         bool m_has = false;
+        bool m_shows = true;
         std::vector<std::pair<uint32_t, std::string>> m_down;
     };
 }

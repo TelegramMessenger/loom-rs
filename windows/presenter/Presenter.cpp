@@ -879,6 +879,10 @@ namespace loom
         {
             HideTip();
         }
+        if (pointer.action == LOOM_POINTER_DOWN)
+        {
+            m_keyboard->Shows(false);
+        }
         bool ours = !args.Handled();
         bool mouse = ours && pointer.kind == LOOM_POINTER_MOUSE;
         if (mouse && pointer.action == LOOM_POINTER_DOWN)
@@ -962,6 +966,10 @@ namespace loom
         if (m_keyboard->Press(press, GetKeyboardLayout(0)) == LOOM_KEY_USED)
         {
             args.Handled(true);
+            if (down)
+            {
+                m_keyboard->Shows(true);
+            }
         }
         Plan();
     }
@@ -992,6 +1000,10 @@ namespace loom
         }
         press.field = m_editing;
         auto result = m_keyboard->Press(press, GetKeyboardLayout(0));
+        if (down && result == LOOM_KEY_USED)
+        {
+            m_keyboard->Shows(true);
+        }
         if (result == LOOM_KEY_USED || (result == LOOM_KEY_UNUSED && down && m_fields->Press(m_editing, press.key, press.modifiers, press.repeats)))
         {
             args.Handled(true);
@@ -1002,6 +1014,10 @@ namespace loom
     void Presenter::Arriving(GettingFocusEventArgs const& args)
     {
         m_enters = LOOM_FOCUS_NONE;
+        if (m_keyboard && args.FocusState() != FocusState::Programmatic)
+        {
+            m_keyboard->Shows(args.FocusState() == FocusState::Keyboard);
+        }
         auto direction = args.Direction();
         bool back = direction == FocusNavigationDirection::Previous;
         if (args.FocusState() != FocusState::Keyboard || (!back && direction != FocusNavigationDirection::Next))
