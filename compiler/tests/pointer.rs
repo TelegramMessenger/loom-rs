@@ -1066,6 +1066,10 @@ VStack(alignment: .leading) {
     Text { Span("plain").link(""); Span(" link").link("https://c.d") }.id("spans").onLink { opened.append(url) }
 }"#,
     );
+    let mut theme = test_theme();
+    theme.colors.insert("link".into(), 0xff00_00ff);
+    page.view.set_theme(theme);
+    page.update();
     let flags = |page: &Page, name: &str| {
         let Content::Text(t) = page.look(name).content else { panic!("not a text") };
         t.runs.iter().map(|r| (r.flags & (RUN_LINK | RUN_STARTS_LINK), r.link.to_string())).collect::<Vec<_>>()

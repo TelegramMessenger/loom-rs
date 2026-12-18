@@ -119,7 +119,7 @@ HStack(spacing: 10) {
 
 `Rect` and `Circle` fill with their `background`, or their `foreground` when there is no background.
 
-A `Path` takes the commands of SVG path data: `M`, `L`, `H`, `V`, `C`, `S`, `Q`, `T`, `A` and `Z`, in capitals for absolute points and small letters for relative ones, with spaces or commas between numbers. It has at most 100,000 steps. The path is scaled to fit its frame, keeping its shape, and centred in it: the box around all of its points, the control points of curves too, fills the frame across its width or its height. Path data that can't be read draws the view as a rectangle.
+A `Path` takes the commands of SVG path data: `M`, `L`, `H`, `V`, `C`, `S`, `Q`, `T`, `A` and `Z`, in capitals for absolute points and small letters for relative ones, with spaces or commas between numbers. It has at most 100,000 steps. The path is scaled to fit its frame, keeping its shape, and centred in it: the box around all of its points, the control points of curves too, fills the frame across its width or its height. Path data that can't be read draws nothing, and empty path data draws the view as a rectangle.
 
 | Modifier | What it does |
 | --- | --- |

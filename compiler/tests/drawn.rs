@@ -1,0 +1,69 @@
+use std::sync::Arc;
+
+use loom_compiler::libraries::Libraries;
+use loom_compiler::{Options, compile};
+use loom_page::drawing::{Content, Look};
+use loom_page::look::Theme;
+use loom_page::view::{Logic, View};
+
+fn opened(source: &str) -> View {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let document = compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    let mut theme = Theme::default();
+    theme.colors.insert("text".into(), 0xff10_1010);
+    view.set_theme(theme);
+    view.resize(200.0, 100.0, 1.0);
+    view.update(0.0);
+    view
+}
+
+fn looks(view: &View) -> Vec<Look> {
+    let drawing = view.drawing().unwrap();
+    drawing.entries().iter().map(|e| drawing.look(e).clone()).collect()
+}
+
+#[test]
+fn a_link_without_a_link_color_takes_the_text_s() {
+    let view = opened("Text { Span(\"go\").link(\"https://telegram.org\") }");
+    let colors: Vec<u32> = looks(&view)
+        .iter()
+        .filter_map(|l| match &l.content {
+            Content::Text(t) => Some(t.runs.iter().map(|r| r.color).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(colors, [0xff10_1010]);
+}
+
+#[test]
+fn path_data_that_cant_be_read_draws_nothing() {
+    let view = opened(
+        "VStack {\n    Path(\"M 0 0 L 10 x\").fill(.text).frame(width: 10, height: 10)\n    Path(\"\").fill(.text).frame(width: 10, height: 10)\n}",
+    );
+    let kinds: Vec<String> = looks(&view)
+        .iter()
+        .filter_map(|l| match &l.content {
+            Content::Path(p) => Some(format!("path {}", p.shape.steps.len())),
+            Content::None if l.style.as_ref().is_some_and(|s| s.background != 0) => Some("filled".into()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kinds, ["path 0", "filled"]);
+}
+
+#[test]
+fn clear_is_a_color_with_any_opacity() {
+    let view = opened("state o = 0.5\nText(color(.clear, o) ?? \"none\")");
+    let texts: Vec<String> = looks(&view)
+        .iter()
+        .filter_map(|l| match &l.content {
+            Content::Text(t) => Some(t.runs.iter().map(|r| r.text.to_string()).collect()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["#00000000"]);
+}

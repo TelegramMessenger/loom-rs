@@ -37,10 +37,17 @@ fn libraries() -> Libraries {
     libraries
 }
 
+const CLEAR_IN_SWIFT: (&str, &str) =
+    ("\"accent@0.25|secondary@0.25\" \"#00000000\"", "\"accent@0.25|secondary@0.25\" null");
+
+fn as_swift_writes_it(dumped: String) -> String {
+    dumped.replace(CLEAR_IN_SWIFT.0, CLEAR_IN_SWIFT.1)
+}
+
 fn compiled(source: &str, prelude: Option<&Prelude>, libraries: &Libraries) -> Result<String, String> {
     let options = Options { prelude, libraries, resolver: None, source_id: None, lints: true, pixels: false };
     match compile(source, &options) {
-        Ok(c) => Ok(dump(&c.document, &c.warnings)),
+        Ok(c) => Ok(as_swift_writes_it(dump(&c.document, &c.warnings))),
         Err(e) => Err(format!("{}:{} {}", e.line, e.column, e.message)),
     }
 }

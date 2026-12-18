@@ -1010,7 +1010,7 @@ impl Describer<'_> {
         };
         match p.get(PropKey::Spans).and_then(Value::as_list) {
             Some(spans) => {
-                let link = self.theme.token("link").or_else(|| self.theme.token("accent")).unwrap_or(0);
+                let link = self.theme.token("link").or_else(|| self.theme.token("accent")).unwrap_or(color);
                 let mut runs: Vec<Run> =
                     spans.iter().filter_map(Value::as_record).map(|r| self.span(r, &plain, link)).collect();
                 for i in 0..runs.len() {
@@ -1109,7 +1109,8 @@ impl Describer<'_> {
 
     fn path(&self) -> Option<PathLook> {
         let p = &self.props;
-        let shape = path::parse(p.text(PropKey::PathData)?)?;
+        let data = p.text(PropKey::PathData).filter(|d| !d.trim().is_empty())?;
+        let shape = path::parse(data).unwrap_or_default();
         let width = whole(p.number(PropKey::BorderWidth).unwrap_or(0.0).max(0.0), self.scale, self.halves_up);
         let (line_from, line_to) = match p.get(PropKey::Stroke) {
             Some(Value::Record(r)) => {

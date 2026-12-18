@@ -546,10 +546,11 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
 }
 
 fn color(args: &[Value]) -> Value {
-    let Some(mut c) = args.first().and_then(Value::as_str).and_then(ColorRef::parse) else { return Value::Null };
+    let parse = |s: &str| if s == "clear" { Some(ColorRef::Rgba(0)) } else { ColorRef::parse(s) };
+    let Some(mut c) = args.first().and_then(Value::as_str).and_then(parse) else { return Value::Null };
     let mut rest = &args[1..];
     if let Some(Value::String(second)) = rest.first() {
-        let Some(dark) = ColorRef::parse(second) else { return Value::Null };
+        let Some(dark) = parse(second) else { return Value::Null };
         c = ColorRef::Themed(Box::new(c), Box::new(dark));
         rest = &rest[1..];
     }
