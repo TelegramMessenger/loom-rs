@@ -362,6 +362,7 @@ namespace loom
         m_focused = 0;
         m_top = 0;
         m_nodes.clear();
+        m_dusty.clear();
         m_colors.clear();
         m_shared.clear();
         m_names.clear();
@@ -1659,6 +1660,7 @@ namespace loom
             m_visuals -= node.decorations.size();
             node.decorations.clear();
         }
+        node.dust.clear();
         node.sprite.Brush(nullptr);
         node.sprite.Shadow(nullptr);
         (node.inner ? node.inner : node.visual).Clip(nullptr);
@@ -2474,6 +2476,124 @@ namespace loom
             sprite.Size({ float(inked.width), float(inked.height) });
             sprite.Offset({ float(inked.x), float(inked.y), 0 });
         }
+        Sprinkle(node, text, size, m_scale * ScaleOf(node.look.Transform()).x);
+    }
+
+    void Renderer::Sprinkle(Node& node, LoomText const& text, LoomPoint size, double scale)
+    {
+        bool any = false;
+        for (size_t i = 0; i < text.run_count; ++i)
+        {
+            any |= (text.runs[i].flags & LOOM_RUN_SPOILER) != 0;
+        }
+        if (!any)
+        {
+            return;
+        }
+        std::vector<std::pair<LoomRect, LoomColor>> lines;
+        m_texts->Spoilers(text, size, lines);
+        for (auto const& [at, color] : lines)
+        {
+            auto dust = std::make_unique<Dust>(m_compositor, m_graphics->composition, at, scale, color);
+            if (!dust->Draw())
+            {
+                m_lost = true;
+                return;
+            }
+            AddDecoration(node, dust->visual);
+            node.dust.push_back(std::move(dust));
+        }
+        if (!node.dust.empty() && std::find(m_dusty.begin(), m_dusty.end(), node.id) == m_dusty.end())
+        {
+            m_dusty.push_back(node.id);
+        }
+    }
+
+    bool Renderer::Shows(Node const& node, LoomRect at) const
+    {
+        if (!m_seen)
+        {
+            return false;
+        }
+        auto meets = [](LoomRect const& r, double width, double height) {
+            return r.x < width && r.y < height && r.x + r.width > 0 && r.y + r.height > 0;
+        };
+        at.x += node.frame.x;
+        at.y += node.frame.y;
+        for (auto parent = node.parent; parent != 0;)
+        {
+            auto found = m_nodes.find(parent);
+            if (found == m_nodes.end())
+            {
+                return false;
+            }
+            auto const& owner = found->second;
+            if (owner.scroller)
+            {
+                (owner.scroller->Across() ? at.x : at.y) -= owner.scroller->At();
+                if (!meets(at, owner.frame.width, owner.frame.height))
+                {
+                    return false;
+                }
+            }
+            at.x += owner.frame.x;
+            at.y += owner.frame.y;
+            parent = owner.parent;
+        }
+        return meets(at, m_seen_width, m_seen_height);
+    }
+
+    bool Renderer::Watch(double width, double height, bool shown)
+    {
+        m_seen_width = width;
+        m_seen_height = height;
+        m_seen = shown;
+        for (auto id : m_dusty)
+        {
+            auto found = m_nodes.find(id);
+            if (found == m_nodes.end())
+            {
+                continue;
+            }
+            for (auto const& dust : found->second.dust)
+            {
+                if (Shows(found->second, dust->at))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool Renderer::Shake()
+    {
+        bool shown = false;
+        std::erase_if(m_dusty, [this](LoomId id) {
+            auto found = m_nodes.find(id);
+            return found == m_nodes.end() || found->second.dust.empty();
+        });
+        for (auto id : m_dusty)
+        {
+            auto& node = m_nodes.find(id)->second;
+            for (auto const& dust : node.dust)
+            {
+                if (m_lost || !Shows(node, dust->at))
+                {
+                    continue;
+                }
+                shown = true;
+                if (!dust->Draw())
+                {
+                    m_lost = true;
+                }
+            }
+        }
+        if (m_lost)
+        {
+            m_lost = !m_graphics->Replace();
+        }
+        return shown;
     }
 
     std::shared_ptr<Title const> Renderer::TitleOf(std::string const& name)

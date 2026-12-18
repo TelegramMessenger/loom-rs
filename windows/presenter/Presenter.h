@@ -90,6 +90,7 @@ namespace loom
         void Take();
         void Guests();
         void Watch();
+        void Sparkle(bool shown);
         void Edits(LoomId item, bool has);
         void Cursor(LoomCursor cursor);
 
@@ -106,6 +107,7 @@ namespace loom
         winrt::UIXaml::UIElement::BringIntoViewRequested_revoker m_shown;
         winrt::UIComposition::ContainerVisual m_root{ nullptr };
         winrt::UIXaml::DispatcherTimer m_timer{ nullptr };
+        winrt::UIXaml::DispatcherTimer m_dust{ nullptr };
         winrt::Windows::UI::ViewManagement::UISettings m_settings;
         winrt::Windows::UI::ViewManagement::UISettings::TextScaleFactorChanged_revoker m_text_changes;
         winrt::UIXaml::XamlRoot m_rooted{ nullptr };

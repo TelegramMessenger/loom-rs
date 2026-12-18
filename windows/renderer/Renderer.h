@@ -12,6 +12,7 @@
 #include "Box.h"
 #include "Clock.h"
 #include "Controls.h"
+#include "Dust.h"
 #include "Motion.h"
 #include "Ring.h"
 #include "Scroll.h"
@@ -126,6 +127,8 @@ namespace loom
         bool NextScrolled(LoomId& id, double& at, double& rest);
         void Listen(std::function<void()> scrolled);
         void Clear();
+        bool Watch(double width, double height, bool shown);
+        bool Shake();
         std::string Dump() const;
 
         size_t NodeCount() const;
@@ -252,6 +255,7 @@ namespace loom
             std::unique_ptr<Scroller> scroller;
             ScrollLook scroll;
             std::unique_ptr<ControlPicture> control;
+            std::vector<std::unique_ptr<Dust>> dust;
             LoomItemFlags flags = 0;
             winrt::UIComposition::Visual guest{ nullptr };
             std::optional<LoomSticky> sticky;
@@ -345,6 +349,8 @@ namespace loom
         winrt::UIComposition::ShapeVisual MakePath(Node& node, PathLook const& path, double width, double height, double& pad);
         winrt::UIComposition::SpriteVisual DrawPath(Node& node, PathLook const& path, double width, double height, double& pad);
         void PaintText(Node& node, TextLook const& look);
+        void Sprinkle(Node& node, LoomText const& text, LoomPoint size, double scale);
+        bool Shows(Node const& node, LoomRect at) const;
         bool Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked);
         std::shared_ptr<Title const> TitleOf(std::string const& title);
         void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, LoomPoint at);
@@ -383,6 +389,10 @@ namespace loom
         std::unordered_map<double, winrt::UIComposition::CompositionEffectFactory> m_blurs;
         winrt::event_token m_replaced{};
         bool m_lost = false;
+        std::vector<LoomId> m_dusty;
+        double m_seen_width = 0;
+        double m_seen_height = 0;
+        bool m_seen = false;
         size_t m_repaints = 0;
         winrt::UIComposition::CompositionEasingFunction m_linear{ nullptr };
         winrt::UIComposition::CompositionEasingFunction m_step{ nullptr };

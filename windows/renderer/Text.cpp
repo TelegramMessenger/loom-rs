@@ -717,6 +717,20 @@ namespace loom
                 effects = true;
             }
         }
+        winrt::com_ptr<ID2D1SolidColorBrush> hidden;
+        for (size_t i = 0; i < text.run_count && i < made.spans.size(); ++i)
+        {
+            if (!(text.runs[i].flags & LOOM_RUN_SPOILER) || made.spans[i].length == 0)
+            {
+                continue;
+            }
+            if (!hidden)
+            {
+                winrt::check_hresult(context->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f), hidden.put()));
+            }
+            winrt::check_hresult(layout->SetDrawingEffect(hidden.get(), { made.spans[i].start, made.spans[i].length }));
+            effects = true;
+        }
         bool decorated = false;
         for (size_t i = 0; i < text.run_count; ++i)
         {
@@ -809,6 +823,51 @@ namespace loom
             float top = at.y + hit.top;
             context->DrawBitmap(pixels.get(), D2D1::RectF(left + place.left, top + place.top, left + place.right, top + place.bottom), 1.0f,
                 D2D1_INTERPOLATION_MODE_LINEAR);
+        }
+    }
+
+    void Texts::Spoilers(LoomText const& text, LoomPoint size, std::vector<std::pair<LoomRect, LoomColor>>& lines)
+    {
+        auto& made = Make(text);
+        auto origin = Origin(made, text, size);
+        std::vector<DWRITE_HIT_TEST_METRICS> parts(8);
+        for (size_t i = 0; i < text.run_count && i < made.spans.size(); ++i)
+        {
+            if (!(text.runs[i].flags & LOOM_RUN_SPOILER) || made.spans[i].length == 0)
+            {
+                continue;
+            }
+            UINT32 count = 0;
+            auto result =
+                made.layout->HitTestTextRange(made.spans[i].start, made.spans[i].length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
+            if (result == E_NOT_SUFFICIENT_BUFFER)
+            {
+                parts.resize(count);
+                result =
+                    made.layout->HitTestTextRange(made.spans[i].start, made.spans[i].length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
+            }
+            winrt::check_hresult(result);
+            for (UINT32 k = 0; k < count; ++k)
+            {
+                auto const& part = parts[k];
+                if (part.isTrimmed || part.width <= 0)
+                {
+                    continue;
+                }
+                double left = part.left;
+                double right = left + part.width;
+                auto* line = lines.empty() ? nullptr : &lines.back();
+                if (line && line->second == text.runs[i].color && std::abs(line->first.y - part.top) < 0.5 &&
+                    left <= line->first.x + line->first.width + 0.5 && right >= line->first.x - 0.5)
+                {
+                    double end = std::max(right, line->first.x + line->first.width);
+                    line->first.x = std::min(line->first.x, left);
+                    line->first.width = end - line->first.x;
+                    line->first.height = std::max(line->first.height, double(part.height));
+                    continue;
+                }
+                lines.push_back({ { left, part.top, part.width, part.height }, text.runs[i].color });
+            }
         }
     }
 

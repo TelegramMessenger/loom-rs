@@ -97,6 +97,7 @@ namespace loom
         LoomText const& Title(std::string_view title, LoomTextSize& size);
         uint32_t At(LoomText const& text, LoomPoint size, LoomPoint point);
         void Words(LoomText const& text, LoomPoint size, uint32_t run, std::vector<LoomRect>& lines);
+        void Spoilers(LoomText const& text, LoomPoint size, std::vector<std::pair<LoomRect, LoomColor>>& lines);
         void Forget(uint64_t layout);
         bool Colored(LoomText const& text);
         TextInk InkOf(LoomText const& text, LoomPoint size);

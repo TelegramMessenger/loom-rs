@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const RENDERER: [&str; 14] = [
+pub const RENDERER: [&str; 15] = [
     "Renderer.cpp",
     "Text.cpp",
     "Play.cpp",
@@ -18,6 +18,7 @@ pub const RENDERER: [&str; 14] = [
     "Ring.cpp",
     "Box.cpp",
     "Style.cpp",
+    "Dust.cpp",
 ];
 
 pub const LIBRARIES: [&str; 15] = [

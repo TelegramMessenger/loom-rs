@@ -586,6 +586,10 @@ namespace loom
         {
             m_timer.Stop();
         }
+        if (m_dust)
+        {
+            m_dust.Stop();
+        }
     }
 
     void Presenter::Frame()
@@ -1139,6 +1143,37 @@ namespace loom
         if (m_contents)
         {
             m_contents->Watch(m_width, m_height, m_loaded);
+        }
+        if (m_renderer)
+        {
+            Sparkle(m_renderer->Watch(m_width, m_height, m_loaded));
+        }
+    }
+
+    void Presenter::Sparkle(bool shown)
+    {
+        if (!shown)
+        {
+            if (m_dust)
+            {
+                m_dust.Stop();
+            }
+            return;
+        }
+        if (!m_dust)
+        {
+            m_dust = DispatcherTimer();
+            m_dust.Interval(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<double>(1.0 / 30)));
+            m_dust.Tick([this](auto const&, auto const&) {
+                if (!m_renderer || !m_renderer->Shake())
+                {
+                    m_dust.Stop();
+                }
+            });
+        }
+        if (!m_dust.IsEnabled())
+        {
+            m_dust.Start();
         }
     }
 
