@@ -16,7 +16,7 @@ find manual -name '*.md' | sort | while read -r page; do
     set -- $pin
     commit=$1
     shift
-    changed=$(git diff --name-only "$commit" -- "$@")
+    changed=$(git diff --name-only "$commit" -- "$@" | grep -v '^manual/' || true)
     if [ -n "$changed" ]; then
         echo "$page, checked at $commit:"
         echo "$changed" | sed 's/^/    /'

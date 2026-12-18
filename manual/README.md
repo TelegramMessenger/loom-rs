@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=manual compiler/src page/src engine/src include/loom.h windows/presenter -->
+<!-- verified=a38dac5 sources=compiler/src page/src engine/src include/loom.h windows/presenter -->
 # Loom
 
 Loom is a UI engine for apps. A page is a `.loom` file in a small declarative language: states, a tree of views, and actions that change the states. The engine, written in Rust, runs the page, lays it out and tells the app what to draw. The app draws it with its own graphics, text and controls, so a page looks and feels like the rest of the app.
@@ -67,7 +67,7 @@ Every page names, on its first line, the commit it was last checked against and 
 <!-- verified=a38dac5 sources=command/src/main.rs compiler/src/error.rs -->
 ```
 
-`SKILL.md` has the same in its frontmatter, as `verified` and `sources`. `sh manual/stale.sh` lists the pages whose files have changed since, with the files. Read those files, correct the page, and set its commit to the one you checked it against.
+`SKILL.md` has the same in its frontmatter, as `verified` and `sources`. `sh manual/stale.sh` lists the pages whose files have changed since, with the files; changes inside `manual` itself are left out. Read those files, correct the page, and set its commit to the one you checked it against.
 
 `cargo test -p loom-compiler --test manual` checks the manual on every build:
 
