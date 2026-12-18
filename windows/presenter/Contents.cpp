@@ -124,6 +124,23 @@ namespace loom
     {
         ++m_stamp;
         m_lists.clear();
+        for (auto index : items)
+        {
+            if (auto it = m_contents.find(update.items[index].id); it != m_contents.end())
+            {
+                it->second->stamp = m_stamp;
+            }
+        }
+        for (auto it = m_contents.begin(); it != m_contents.end();)
+        {
+            if (it->second->stamp == m_stamp)
+            {
+                ++it;
+                continue;
+            }
+            Drop(*it->second);
+            it = m_contents.erase(it);
+        }
         size_t change = 0;
         for (auto index : items)
         {
@@ -172,16 +189,6 @@ namespace loom
             {
                 m_owner.change(m_owner.context, &item);
             }
-        }
-        for (auto it = m_contents.begin(); it != m_contents.end();)
-        {
-            if (it->second->stamp == m_stamp)
-            {
-                ++it;
-                continue;
-            }
-            Drop(*it->second);
-            it = m_contents.erase(it);
         }
     }
 
