@@ -211,6 +211,7 @@ namespace loom
         m_frame.CornerRadius({ Corner, Corner, Corner, Corner });
         m_frame.Background(winrt::UIMedia::SolidColorBrush(theme.dark ? winrt::UIColors::Color{ 0xff, 0x2c, 0x2c, 0x2c } : winrt::UIColors::Color{ 0xff, 0xf9, 0xf9, 0xf9 }));
         m_frame.Child(m_element);
+        m_frame.Name(L"DropShadowFadeInTarget");
         m_frame.Shadow(winrt::UIMedia::ThemeShadow());
         m_frame.Translation({ 0, 0, Depth });
         m_popup.Child(m_frame);
