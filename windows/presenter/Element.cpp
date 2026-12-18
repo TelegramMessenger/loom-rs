@@ -30,6 +30,11 @@ namespace
             return presenter.Arrange(size);
         }
 
+        winrt::UIPeers::AutomationPeer OnCreateAutomationPeer()
+        {
+            return presenter.Peer();
+        }
+
         static void final_release(std::unique_ptr<Element>&& self)
         {
             self->AddRef();
@@ -133,5 +138,10 @@ extern "C"
             Of(presenter).Close();
             return LoomStatus(LOOM_OK);
         });
+    }
+
+    size_t loom_presenter_spoken(LoomPresenter* presenter, LoomSpoken const** spoken, LoomId* focused, uint32_t* focused_part)
+    {
+        return Of(presenter).Spoken(*spoken, *focused, *focused_part);
     }
 }

@@ -92,7 +92,7 @@ namespace loom
         theme.fonts = fonts.data();
     }
 
-    Presenter::Presenter(Panel const& host) : m_host(winrt::get_abi(host))
+    Presenter::Presenter(Panel const& host) : m_host(winrt::get_abi(host)), m_speech(std::make_shared<Speech>(*this))
     {
     }
 
@@ -101,6 +101,7 @@ namespace loom
         try
         {
             Close();
+            m_speech->Detach();
             Stop();
             if (m_rooted)
             {
@@ -129,7 +130,7 @@ namespace loom
         m_page = Border();
         m_page.IsHitTestVisible(false);
         host.Children().Append(m_page);
-        m_keys = UserControl();
+        m_keys = m_speech->MakeKeys();
         m_keys.IsHitTestVisible(false);
         m_keys.IsTabStop(false);
         m_keys.UseSystemFocusVisuals(false);
@@ -349,6 +350,7 @@ namespace loom
         }
         ++m_opened;
         m_failed = false;
+        m_speech->Open();
 
         auto compositor = ElementCompositionPreview::GetElementVisual(m_page).Compositor();
         m_devices = Devices::For(compositor);
@@ -382,6 +384,7 @@ namespace loom
             return;
         }
         ++m_opened;
+        m_speech->Close();
         HideTip();
         Stop();
         Cursor(LOOM_CURSOR_ARROW);
@@ -423,6 +426,16 @@ namespace loom
         m_owner = {};
     }
 
+    winrt::UIPeers::AutomationPeer Presenter::Peer()
+    {
+        return m_speech->MakePage(Host());
+    }
+
+    size_t Presenter::Spoken(LoomSpoken const*& spoken, LoomId& focused, uint32_t& focused_part) const
+    {
+        return m_speech->Spoken(spoken, focused, focused_part);
+    }
+
     LoomStatus Presenter::Theme(LoomTheme const& theme)
     {
         m_theme.Set(theme);
@@ -440,6 +453,7 @@ namespace loom
             theme.colors = theme.dark ? PlainDark : PlainLight;
             theme.color_count = 1;
         }
+        theme.screen_reader = theme.screen_reader || m_speech->On();
         auto const& settings = m_settings;
         if (m_texts->Enlarge(settings.TextScaleFactor()))
         {
@@ -799,6 +813,7 @@ namespace loom
         {
             m_failed = true;
             m_next = INFINITY;
+            m_speech->Failed();
             Stop();
             return false;
         }
@@ -822,6 +837,7 @@ namespace loom
         Watch();
         Cursor(update->cursor);
         Tip(*update);
+        m_speech->Heard(*update);
         if (update->item_count)
         {
             auto const& frame = update->items[0].frame;
@@ -1306,6 +1322,7 @@ namespace loom
         {
             m_editing = item;
             loom_view_focus(m_view, Now(), LOOM_FOCUS_ITEM, item, LOOM_NO_INDEX, nullptr);
+            m_speech->Editing(item);
         }
         else if (m_editing == item)
         {

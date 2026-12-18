@@ -9,6 +9,7 @@
 #include "Overlay.h"
 #include "Pointer.h"
 #include "Renderer.h"
+#include "Speech.h"
 #include "Text.h"
 #include "loom_presenter.h"
 
@@ -37,6 +38,8 @@ namespace loom
 
     class Presenter
     {
+        friend class Speech;
+
     public:
         explicit Presenter(winrt::UIControls::Panel const& host);
         ~Presenter();
@@ -49,6 +52,8 @@ namespace loom
         LoomStatus Theme(LoomTheme const& theme);
         void Refresh();
         void Close();
+        winrt::UIPeers::AutomationPeer Peer();
+        size_t Spoken(LoomSpoken const*& spoken, LoomId& focused, uint32_t& focused_part) const;
 
         winrt::UIComposition::CompositionPropertySet const& Scroll() const;
         double Scrolled() const;
@@ -129,6 +134,7 @@ namespace loom
         LoomView* m_view = nullptr;
         uint64_t m_opened = 0;
 
+        std::shared_ptr<Speech> m_speech;
         std::shared_ptr<Devices> m_devices;
         std::unique_ptr<Texts> m_texts;
         std::unique_ptr<Renderer> m_renderer;

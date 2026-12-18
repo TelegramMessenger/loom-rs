@@ -37,6 +37,7 @@ namespace loom
 
         bool Has(LoomId id) const;
         bool HasElement(LoomId id) const;
+        winrt::UIXaml::FrameworkElement ElementOf(LoomId id) const;
         bool Focus(LoomId id, bool last);
         bool Owns(winrt::Windows::Foundation::IInspectable const& element) const;
         bool Keeps(LoomId id, bool back) const;
@@ -71,7 +72,6 @@ namespace loom
         std::unique_ptr<Content> Make(LoomItem const& item, std::string name);
         void Drop(Content& content);
         uint32_t Around(LoomUpdate const& update, uint32_t index, LoomRect& place);
-        winrt::UIXaml::FrameworkElement ElementOf(LoomId id) const;
 
         winrt::UIControls::Canvas m_root;
         Overlay& m_overlay;

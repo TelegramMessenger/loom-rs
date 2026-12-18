@@ -41,6 +41,12 @@ namespace loom
             return m_fields.contains(id);
         }
 
+        winrt::UIControls::Control Box(LoomId id) const
+        {
+            auto found = m_fields.find(id);
+            return found == m_fields.end() ? nullptr : found->second->box;
+        }
+
         bool Any() const
         {
             return !m_fields.empty();

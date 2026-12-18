@@ -39,6 +39,7 @@ LoomStatus loom_presenter_scroll(LoomPresenter* presenter, void** properties);
 double loom_presenter_scrolled(LoomPresenter* presenter);
 void loom_presenter_scroll_to(LoomPresenter* presenter, double position);
 void loom_presenter_close(LoomPresenter* presenter);
+size_t loom_presenter_spoken(LoomPresenter* presenter, const LoomSpoken** spoken, LoomId* focused, uint32_t* focused_part);
 
 #ifdef __cplusplus
 }

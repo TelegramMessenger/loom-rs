@@ -1,0 +1,31 @@
+title "Access"
+state last = "nothing"
+state tab = 0
+state level = 0.5
+state on = false
+state sounds = false
+state taps = 0
+ScrollView {
+    VStack(alignment: .leading, spacing: 8) {
+        Text("Settings").font(.title).accessibility("Settings", role: "heading")
+        Text("Last: \(last)")
+        Button("Press") { taps = taps + 1; last = "press \(taps)"; emit("press", taps) }
+        HStack { Text("Wi-Fi") }.onTap { on = !on; last = "wifi"; emit("wifi", on) }.accessibility("Wi-Fi", role: "checkBox", value: on, help: "Turns it on")
+        Segments(titles: ["All", "Unread", "Groups"], binding: $tab).frame(width: 240, height: 28).accessibilityLabel("Filter")
+        Slider(value: $level).frame(width: 200).accessibilityLabel("Volume")
+        Toggle(isOn: $sounds).accessibilityLabel("Sounds")
+        Progress(value: level).frame(width: 200).accessibilityLabel("Sending")
+        Text("Hold or right click").padding(10).background("#cfd8dc").onMenu { last = "menu"; emit("menu") }
+        HStack {
+            Text("Chat")
+            Button("Pin") { last = "pin"; emit("pin") }
+        }.accessibility("Chat", role: "groupWithChildren").accessibilityAction(["Archive", "Mute"]) { last = action; emit("action", action) }
+        Text("Message").padding(10).onTap { last = "message"; emit("message") }.accessibilityAction(["Reply", "Forward"]) { last = "message \(action)"; emit("message", action) }
+        Button("Off") { emit("off") }.disabled(true)
+        List(spacing: 0) {
+            for i in range(40) key i {
+                Text("Row \(i)").frame(width: 300, height: 40).onTap { last = "row \(i)"; emit("row", i) }
+            }
+        }
+    }.padding(16)
+}

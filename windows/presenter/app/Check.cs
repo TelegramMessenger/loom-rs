@@ -15,7 +15,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Loom
 {
-    internal sealed class Check
+    internal sealed partial class Check
     {
         private static readonly StreamWriter _log = new(Path.Combine(AppContext.BaseDirectory, "check.txt")) { AutoFlush = true };
         private static readonly Stopwatch _clock = Stopwatch.StartNew();

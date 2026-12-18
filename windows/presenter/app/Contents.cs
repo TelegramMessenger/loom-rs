@@ -20,6 +20,8 @@ namespace Loom
 
         public int Alive => _made.Count;
 
+        public bool Has(ulong item) => _made.TryGetValue(item, out var made) && made is Microsoft.UI.Xaml.UIElement;
+
         public int Playing => _playing.Count;
 
         public int Told { get; private set; }
