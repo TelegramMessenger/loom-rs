@@ -78,10 +78,11 @@ The presenter, in `windows/presenter`:
 | File | What it owns |
 | --- | --- |
 | [`Presenter`](../windows/presenter/Presenter.cpp) | One page in XAML: frames, size, input, focus, theme, tooltip. |
-| [`Element.cpp`](../windows/presenter/Element.cpp) | The XAML `Panel`, and the five exported C functions. |
+| [`Element.cpp`](../windows/presenter/Element.cpp) | The XAML `Panel`, its automation peer, and the exported C functions. |
 | [`Overlay`](../windows/presenter/Overlay.cpp) | Where XAML elements go over the page. |
 | [`Contents`](../windows/presenter/Contents.cpp) | The elements and visuals that the app puts in a page. |
 | [`Fields`](../windows/presenter/Fields.cpp) | The text fields, which are XAML's. |
+| [`Speech`](../windows/presenter/Speech.cpp) | The page as UI Automation sees it: a peer for each entry of `spoken`, the events, and the menu of actions. |
 | [`Devices`](../windows/presenter/Devices.cpp) | The graphics device that all pages of a thread share. |
 | [`loom_presenter.h`](../windows/presenter/loom_presenter.h) | The C interface. |
 | [`app`](../windows/presenter/app) | The C# test app. `Loom/` holds the wrappers an app would use. |
@@ -327,7 +328,7 @@ A switch, a check box, a radio button, a slider, a progress bar, a spinner, segm
 
 They follow the row they are in. The engine marks only the row as hovered, pressed or disabled, so `Renderer::FollowRows` hands a row's state on to the controls inside it, after an update that changed one. A press on one that only shows a value goes to the row too.
 
-The controls say nothing to a screen reader yet.
+A screen reader hears them through the page's description, as [Screen readers](#screen-readers) says.
 
 ## 9. The presenter
 
@@ -437,6 +438,18 @@ A XAML app usually finds the `ScrollViewer` of a page, to move its title with it
 
 Every graphics device takes about 15 MB, so `Devices::For` gives all the pages of a compositor the same one. It stays for 30 seconds after the last page closes. Opening a page takes 0.6 ms with it and 44.5 ms with a new one (Windows Sandbox, 16 December 2026). When the device is lost, `Devices::Replace` tries every half second to make another, and each renderer then draws its surfaces again.
 
+### Screen readers
+
+A page is described to UI Automation from `spoken`, by [`Speech.cpp`](../windows/presenter/Speech.cpp).
+
+- **When.** Nothing is described until a client asks the panel's peer for its children, its focus or a point, or while a screen reader runs when the page opens (`SPI_GETSCREENREADER`). `screen_reader` in the theme is then on until the page closes, and the presenter runs an update at once, so that the first answer isn't empty. Without a client, a page has no peers and costs what it did before.
+- **Peers.** The panel's peer is `LoomPage`, and its children are the top entries. Each entry gets an `EntryPeer` the first time a client asks for it, by its item and part. Each answers `NavigateCore` itself, and calls `SetParent` on what it gives: XAML builds its parent links only from `GetChildrenCore`, and drops the events of a peer without them.
+- **Fields and content.** A field is its box's own peer, named with the entry's label. The app's XAML element is its own peer, or a group peer of the presenter's if the element has none, so that what is inside it is found.
+- **Where.** A rectangle is `loom_view_corners` through the panel's transform, in physical pixels of the window, with each edge rounded. It is off screen when the page and the lists around it cut all of it away. A point goes to `loom_view_at`, then down to the deepest entry whose visible part holds it.
+- **Focus.** XAML's focus stays on `m_keys`, whose peer points at the engine's focused entry. A reader that sets focus sends `loom_view_focus`. A new focused entry raises the focus event.
+- **Changes.** `spoken_changes` become property events, and a change of children a structure event on the parent. A peer whose entry is gone fails with `UIA_E_ELEMENTNOTAVAILABLE`. The last 64 are kept for that, as XAML gives empty answers for a freed peer.
+- **Actions.** The menu key, Shift+F10 and a reader's menu command open a `MenuFlyout` with the entry's actions, when it has no `onMenu`. The one chosen goes to `loom_view_do`.
+
 ### Opening and closing
 
 `Presenter::Open` makes, in order: the texts, the engine's view, the visual, the renderer, the clock, the pointers, the keyboard, and the theme. `Presenter::Close` frees them in reverse. The texts go after the view, because the view forgets each of its texts while it is freed. An app may close a page from inside one of its events. `m_opened` is how `Presenter::Events` notices.
@@ -458,6 +471,7 @@ The app can drop its last reference to the panel on any thread, and C# does so o
 | `loom_presenter_scrolled` | How far it is from the top, in points. |
 | `loom_presenter_scroll_to` | Puts it there. |
 | `loom_presenter_close` | Frees the page. |
+| `loom_presenter_spoken` | What the page last described to UI Automation, and its focused entry. For tests. |
 
 For the rest, the app calls the engine's own functions on the view: `loom_view_set` for a value, `loom_view_send` for an event. It must call `loom_presenter_refresh` after them. The presenter answers the engine's questions about text itself (`Presenter::Wrapped`). Images, events and calls go to the app.
 
@@ -487,6 +501,9 @@ The wrappers in `app/Loom` are the example to copy: [`LoomPresenter.cs`](../wind
 | The page doesn't change after `loom_view_set` | A missing `loom_presenter_refresh`. Then `m_failed` in `Presenter::Update`. |
 | The app uses the CPU at rest | `Presenter::Frame`: what is `until`, and who calls `Plan`? |
 | Everything is blank after a driver reset | `Devices::Replace`, `Renderer::Repaint`. |
+| A reader says nothing, or not what the page shows | `spoken` first: `loom_presenter_spoken`. Then `Speech::Children` and `EntryPeer`'s `Core` functions. |
+| A reader's events don't arrive | `Speech::Heard`, and whether the peer has its parent: `Speech::Child`. |
+| A reader points at the wrong place | `Speech::Client` and `Speech::Visible`. |
 
 **The test app**, from the top of the repository:
 
@@ -495,7 +512,7 @@ cargo build --release -p loom-presenter --features winui
 dotnet run --project windows/presenter/app -c Release -p:Platform=x64
 ```
 
-With `-- --check`, `-- --controls`, `-- --text` or `-- --open 1000` after it, the app tests itself. `--text` compares a page with XAML's text beside it, and again each time the text size changes in Windows' settings, until a minute passes without a change. These move the real mouse and keyboard, so run them in Windows Sandbox. The results are in `check.txt` and `check-*.png`, beside the app.
+With `-- --check`, `-- --controls`, `-- --text`, `-- --access` or `-- --open 1000` after it, the app tests itself. `--access` reads every page as UI Automation gives it and compares it with `spoken`, takes every action, and reads down a list of 1,000 rows. `--measure loom reader` and `--measure xaml reader` measure the pages with a client reading them. `--text` compares a page with XAML's text beside it, and again each time the text size changes in Windows' settings, until a minute passes without a change. These move the real mouse and keyboard, so run them in Windows Sandbox, in a window of its own: through `winapp target exec`, the input reaches the host's cursor. [`windows/sandbox/run.ps1`](../windows/sandbox/run.ps1) runs them in a Sandbox window, waits, and prints what went wrong: `pwsh windows/sandbox/run.ps1 -Checks '--access', '--check'`. The results are in `check.txt` and `check-*.png`, beside the app.
 
 ### The UWP app
 
@@ -552,6 +569,8 @@ cargo test -p loom-windows --release --test timing -- --ignored --nocapture --te
 ```
 
 The first draws every page in `tests/drawing` on the compositor and with Direct2D, and compares. A picture that differs is saved in `target/loom-windows`, with the other beside it. The second is the clock: it plays real animations and compares each frame with the engine's values. It is not in the normal run, because it needs a compositor that isn't dropping frames.
+
+**A window's UI Automation tree**, as a reader gets it: `dotnet run --project windows/presenter/tree -c Release -- <part of the title>`. `--raw` prints the raw view, and `--bounds` the rectangles.
 
 `loom-cost` measures: `cargo run --release -p loom-windows --bin loom-cost -- scroll 9 1000`. The checks to run before a commit are in [`AGENTS.md`](../AGENTS.md).
 
