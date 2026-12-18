@@ -1,0 +1,32 @@
+title "NewGroup"
+
+state name = ""
+state about = ""
+state saving = false
+state error = ""
+
+func valid() = count(trim(name)) >= 1 && count(about) <= 255
+
+on saved(ok, message) {
+    saving = false
+    error = ok ? "" : message
+}
+
+VStack(alignment: .leading, spacing: 12) {
+    Text(l10n("GroupName")).font(.caption).color(.secondary)
+    TextField(l10n("EnterGroupNamePlaceholder"), text: $name).onChange { error = "" }
+    Text(l10n("DescriptionPlaceholder")).font(.caption).color(.secondary)
+    TextField(l10n("DescriptionOptionalPlaceholder"), text: $about).lineLimit(4)
+    Text("\(count(about))/255").font(.caption).color(count(about) > 255 ? .danger : .secondary)
+    if error != "" {
+        Text(error).color(.danger).transition(.fade)
+    }
+    HStack(spacing: 8) {
+        Spacer()
+        Button(l10n("Cancel")) { emit("cancel") }
+        Button(l10n("Create")) {
+            saving = true
+            emit("create", trim(name), about)
+        }.disabled(!valid() || saving)
+    }
+}.padding(24).maxWidth(480)

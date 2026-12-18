@@ -1,0 +1,25 @@
+title "SharedMedia"
+
+state tab = 0
+state counts = [0, 0, 0]
+
+func title(i) = [l10n("SharedMediaTab"), l10n("SharedFilesTab"), l10n("SharedLinksTab")][i]
+
+VStack(spacing: 0) {
+    HStack(spacing: 4) {
+        for i in range(3) key i {
+            VStack(spacing: 6) {
+                Text("\(title(i)) \(counts[i])").color(tab == i ? .accent : .secondary)
+                Rect().frame(height: 2).background(tab == i ? .accent : "clear").cornerRadius(1)
+            }.padding(h: 12, top: 10).onTap { withAnimation(0.2) { tab = i } }
+                .accessibilityRole(.button).accessibilitySelected(tab == i)
+        }
+        Spacer()
+    }.padding(h: 8)
+    Divider()
+    ZStack {
+        if tab == 0 { Text(l10n("NoSharedMedia")).color(.secondary).transition(.fade) }
+        if tab == 1 { Text(l10n("NoSharedFiles")).color(.secondary).transition(.fade) }
+        if tab == 2 { Text(l10n("NoSharedLinks")).color(.secondary).transition(.fade) }
+    }.fillWidth().fillHeight()
+}

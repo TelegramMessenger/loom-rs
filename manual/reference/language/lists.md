@@ -1,0 +1,298 @@
+<!-- verified=a38dac5 sources=page/src/layout.rs page/src/items.rs page/src/heights.rs page/src/view.rs page/src/view/lists.rs page/src/drawing.rs page/src/pointer.rs compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs compiler/libraries/scroll.json include/loom.h -->
+# Lists and scrolling
+
+Scroll views, lists, grids, pagers, and long lists that the app gives. Read it before you show more rows than fit on screen, or when a list should build only the rows near what is on screen.
+
+## Scroll views
+
+`ScrollView { ... }` scrolls its content up and down, and `ScrollView(.horizontal) { ... }` sideways. The app does the scrolling, and tells the engine where each scroll view is.
+
+```loom
+ScrollView {
+    VStack(spacing: 8) {
+        for i in range(30) key i {
+            Text("Row \(i)").frame(height: 32)
+        }
+    }
+}
+```
+
+| Argument | What it does |
+| --- | --- |
+| `.horizontal` | Scrolls sideways. |
+| `offset: $y` | The engine writes how far the view is scrolled into the state `y`, in points from the top, or from the leading edge when horizontal. Setting `y` doesn't scroll: use `scroll.toOffset`. |
+| `anchor: .bottom` | Content shorter than the view sits at its bottom. The view starts at the bottom, and stays there as content grows, until the user scrolls up. For chats. |
+| `reveal: id` | Horizontal only. Scrolls so that the view with that `.id` is shown, whenever `id` changes or the content's width does. |
+
+A `.onChange` block on a scroll view runs as it scrolls. `.geometry($g)` on it writes a record with `x`, `y`, `contentWidth`, `contentHeight`, `fromBottom` and `fromTrailing`, besides the `width`, `height`, `rootX` and `rootY` every view has.
+
+| Modifier | What it does |
+| --- | --- |
+| `contentInsets(top:, bottom:)` | Space before and after the content, inside the scrolled area. Vertical scroll views only. |
+| `scrollerInsets(top:, bottom:)` | Shortens the scroll bar at each end. Vertical scroll views only. |
+| `scrollIndicators(false)` | Hides the scroll bar. |
+| `elastic(false)` | No bounce at either end. |
+
+A wheel over a horizontal scroll view scrolls it only sideways, or with Shift. A vertical wheel there scrolls what is around it. See [input](input.md) for the wheel, `swallowsScroll` and `blocksPaging`.
+
+## Lists
+
+`List { ... }` lays its rows out one under the other, like a `VStack` with spacing 0. Inside a `ScrollView`, a `for` in a `List` is lazy: the engine builds only the rows near what is on screen. `List(.horizontal)` is the same sideways, in a `ScrollView(.horizontal)`.
+
+```loom
+type Chat { id: int, title: string }
+
+state chats: [Chat] = []
+
+ScrollView {
+    List(spacing: 1) {
+        for chat in chats key chat.id {
+            Text(chat.title).padding(h: 16, v: 12).onTap { emit("open", chat.id) }
+        }
+    }
+}
+```
+
+`List(spacing:)` sets the gap between rows. `LazyVStack` is another name for `List`, and `HList` and `LazyHStack` for `List(.horizontal)`.
+
+### Which rows are built
+
+A `for` builds a row for each item only where it isn't lazy. It is lazy when the nearest view around it that has a layout of its own is a `List`, a horizontal list or a `LazyGrid`. It doesn't matter where the items come from: a state, a source or the app.
+
+| The `for` is | Rows built |
+| --- | --- |
+| In a `List` or `LazyGrid` inside a `ScrollView` | Those near the place the list will rest: from a screen and a half above it to two and a half below. Rows beyond two screens above and three below are dropped. |
+| In a `List` with `.section` rows, over a list of the page's own | Every row. |
+| In a `VStack` or anything else | Every row, up to 100,000. |
+
+A row that isn't built takes the average height of the rows measured, or 44 points before any is. When rows above what is on screen change, what is on screen stays where it is.
+
+The compiler warns about a `for` that builds every row from a list whose length it can't bound, outside a `List`. Put it in a `List`, or bound it with `slice(items, 0, 50)`.
+
+Until the app gives the page its theme, every row is built, since there is no screen yet to build near.
+
+### Keys
+
+`for item in items key item.id` gives each row a key. The engine follows a row by its key when the list changes: a row that keeps its key keeps its views, its state and its height, and only the rows added, removed or moved are built and measured again. Without `key`, a row's key is its item's `id` or `key` field, or else its position, and a row inserted at the top then looks like a change to every row below it.
+
+Keys in a list should be unique and stay the same for the same item. More than 32 separate changes in one update are taken as one change from the first to the last, and the rows between are measured again.
+
+## Grids
+
+`LazyGrid` lays its rows out in columns, and is lazy like a `List`. `LazyVGrid` is another name for it.
+
+```loom
+type Photo { id: int }
+
+state photos: [Photo] = []
+
+ScrollView {
+    LazyGrid(minCellWidth: 96, spacing: 2, cellHeight: 96) {
+        for p in photos key p.id {
+            Rect().fill(.gray).onTap { emit("open", p.id) }
+        }
+    }
+}
+```
+
+| Argument | What it does |
+| --- | --- |
+| `columns: n` | `n` columns, 1 to 64. The first argument without a label is `columns`. |
+| `minCellWidth: w` | As many columns as fit cells at least `w` points wide, 1 to 64. |
+| `spacing: s` | The gap between columns, and between rows unless `rowSpacing` is given. 8 when left out. |
+| `rowSpacing: s` | The gap between rows. |
+| `cellHeight: h` | Every cell is `h` points high. Without it, a row is as high as its tallest cell. |
+
+A grid needs `columns:` or `minCellWidth:`.
+
+## Sections and sticky headers
+
+`.sticky(true)` on a row keeps it in sight at the top of the vertical scroll view around it, below the top inset, while the rows after it scroll under it. The next sticky row pushes it away, and so does the end of the list. `.sticky("fixed")` is never pushed away. A sticky row is above the rows beside it, for the eye and for a tap.
+
+`.section(true)` marks a row as a section header. In a `LazyGrid`, a section or sticky row takes the whole width.
+
+```loom
+type Item { id: int, title: string, first: bool, day: string }
+
+state items: [Item] = []
+
+ScrollView {
+    List {
+        for item in items key item.id {
+            VStack(spacing: 0) {
+                if item.first {
+                    Text(item.day).padding(8).sticky(true)
+                }
+                Text(item.title).padding(12)
+            }
+        }
+    }
+}
+```
+
+When the header above the top row isn't built, the engine reads up to 1,000 rows above it to find it, and builds only the header.
+
+## Scrolling from the page
+
+The `scroll` library scrolls a scroll view from an action. The scroll happens after the action's changes are laid out, so a row that the action adds can be the target. A row of a lazy list that isn't built yet is built first. Ids are `.id(...)` values, and a call with an id that no view has does nothing.
+
+| Function | What it does |
+| --- | --- |
+| `scroll.to(id)` | When `id` names a `ScrollView`, scrolls to its top. When it names a view inside one, scrolls only as far as needed to show it. |
+| `scroll.to(id, anchor)` | For a `ScrollView`: `"top"` or `"bottom"`, `"leading"` or `"trailing"` for a horizontal one. For a view inside one: `"nearest"`, `"top"`, `"center"` or `"bottom"`. |
+| `scroll.to(id, row, edge)` | When `id` names a `List` or `LazyGrid` and `row` is a number: scrolls to that row. `edge` is `"nearest"` (the default), `"top"`, `"center"` or `"bottom"`. |
+| `scroll.to(id, anchor, animated)` | The same, without animation when `animated` is false. After a row and an edge, `animated` is the fourth argument. |
+| `scroll.toOffset(id, offset)` | Scrolls the `ScrollView` to `offset` points from its top, clamped to its content. |
+| `scroll.toOffset(id, offset, animated)` | The same, without animation when `animated` is false. |
+
+A scroll animates unless `animated` is false. `scroll.to(id, "bottom")` also pins a `ScrollView(anchor: .bottom)` to the bottom again.
+
+```loom
+import scroll
+
+type Message { id: int, text: string }
+
+state messages: [Message] = []
+
+VStack {
+    ScrollView(anchor: .bottom) {
+        List(spacing: 4) {
+            for m in messages key m.id {
+                Text(m.text).padding(8)
+            }
+        }
+    }.id("chat")
+    Button("Newest") { scroll.to("chat", "bottom") }
+}
+```
+
+A scroll to a row of a long list aims at an estimate, builds the rows there, and corrects itself once they are measured.
+
+## Loading more
+
+`.loadMore(...)` on a vertical `ScrollView`, or on a view inside one, runs the page's `on loadMore(id)` when the end of the content comes near.
+
+| Label | Default | Meaning |
+| --- | --- | --- |
+| `id` | `"list"` | The name passed to `on loadMore`. |
+| `threshold` | 1500 | How near the end, in points, it runs. |
+| `hasMore` | `true` | `false` stops it. |
+| `loading` | `false` | `true` while the page is loading. |
+| `token` | none | A value that changes when the list does. |
+| `enabled` | `true` | `false` stops it. |
+
+It runs once, and runs again only after `loading` has gone from true to false, or after `token` has changed.
+
+```loom
+type Post { id: int, text: string }
+
+state posts: [Post] = []
+state loading = false
+
+on loadMore(id) {
+    loading = true
+    emit("more", id)
+}
+
+ScrollView {
+    List {
+        for p in posts key p.id {
+            Text(p.text).padding(12)
+        }
+    }
+}.loadMore(id: "feed", threshold: 600, loading: loading)
+```
+
+The app sets `posts` and `loading` back to false when the rows arrive.
+
+## Swipe actions
+
+`.reveal(leading:, trailing:) { ... }` gives a row actions that a sideways swipe uncovers, such as Pin or Archive. The app draws them and tells the engine which one was chosen, and the block runs with `action`, the id of that one.
+
+```loom
+type Chat { id: int, title: string }
+
+state chats: [Chat] = []
+
+ScrollView {
+    List {
+        for chat in chats key chat.id {
+            Text(chat.title).padding(16)
+                .reveal(leading: [["id": "pin", "title": "Pin"]], trailing: [["id": "archive", "title": "Archive", "destructive": true]]) {
+                    emit("swiped", chat.id, action)
+                }
+        }
+    }
+}
+```
+
+Each action is a record:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | What the block gets as `action`. |
+| `title`, `icon` | What it shows. |
+| `color`, `iconColor`, `textColor` | Its colors, by name. |
+| `destructive` | The action at the edge, which stays apart from the others. |
+| `fill` | Slides the row out, for an action that removes it. |
+
+| Label | Meaning |
+| --- | --- |
+| `leading`, `trailing` | The actions on each side. |
+| `edge` | A swipe must start this many points from the row's edge. 0, the default, is anywhere. |
+| `trailingInset` | The trailing actions stop this many points short of the row's side. |
+| `style` | `"pills"` makes every action as wide as the widest title. |
+| `surface`, `surfaceRadius`, `surfaceInset` | A color behind the row as it slides, its corner radius (14 when left out) and its inset (3). |
+
+A swipe all the way runs the first leading action or the last trailing one. A row has swipe actions only when it has a block. A field never does. `.onReveal { ... }` is the same block written as a modifier of its own.
+
+## Pagers
+
+`Pager` shows one page at a time, and a swipe turns to the next. Its children are the pages.
+
+```loom
+state page = 0
+
+VStack {
+    Pager(selection: $page) {
+        Text("One")
+        Text("Two")
+        Text("Three")
+    }.frame(height: 200)
+    Text("Page \(page + 1) of 3")
+}
+```
+
+`selection: $page` is the page shown. When a swipe settles on a page, `page` changes, and when the page sets it, the pager turns. `selection:` can also be a value, with `.onChange { ... }` reading `newValue`: then the pager turns back unless the page changes the value.
+
+`.onPage { ... }` runs while the pager moves, with `position` the page it is at as a fraction and `animated` false, and once it settles, with the whole page and `animated` true.
+
+Only the page on screen has Tab stops.
+
+## Long lists from the app
+
+A long list, such as all of a user's chats, stays with the app. The app gives the page only its length. The engine asks the app for the rows it needs, a range at a time, and the app says when rows are added, removed or moved. There is no limit but memory: 2^28 rows on a 32-bit system, 2^60 on a 64-bit one.
+
+The page declares the state as any list, and the app sets it to its long list:
+
+```loom
+type Chat { id: int, title: string }
+
+state chats: [Chat] = []
+
+ScrollView {
+    List {
+        for chat in chats key chat.id {
+            Text(chat.title).padding(12)
+        }
+    }.id("chats")
+}
+```
+
+A page can loop over a long list and read its `count`, nothing else. It can't sort, filter or index it: the app does that. Keep its `for` in a `List` or `LazyGrid`: anywhere else it builds every row, up to 100,000.
+
+A row removed and added in the same change with the same key keeps its views and its height. `scroll.to("chats", 500, "center")` scrolls to row 500.
+
+## Not yet
+
+These compile to an error that says they are planned: `onMove`, `moveDisabled`, `hold`, `bendsBottom`. A `.section` row in a `LazyGrid` over a long list is not supported yet either; the compiler can't tell, since a list is known to be long only when the page runs.

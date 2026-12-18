@@ -1,0 +1,191 @@
+<!-- verified=a38dac5 sources=windows/package.ps1 windows/generator windows/presenter/app/Loom windows/presenter/app/LoomApp.csproj windows/presenter/app/Views windows/presenter/app/MainWindow.cs windows/presenter/loom_presenter.h -->
+# Put a page in a XAML app from C#
+
+This guide puts a Loom page into a WinUI 3 or UWP app written in C#. The page's C# class is generated from the page and an ordinary view model, and a XAML element, the presenter, draws it. You write the page and a one-line class. The test app in [`windows/presenter/app`](../../windows/presenter/app) does everything below.
+
+## How it fits together
+
+| Part | What it is | Who writes it |
+| --- | --- | --- |
+| `Settings.loom` | The page | You |
+| `Settings.loom.cs` | The page's class, a `partial class` with an attribute | You, usually one line |
+| The rest of the class | Properties, events and handlers that connect the page to the view model | The build, from the page's [contract](../reference/contract.md) |
+| `LoomPresenter` | The XAML element that shows a page: it updates, draws, measures text and handles input, in C++ | Loom |
+
+Nothing runs in C# on each frame. C# runs only when the page needs the app: for a value, a string, rows of a long list, or a click. Every call between C# and the engine is a plain C call, with no WinRT objects and nothing allocated.
+
+## 1. Make Loom's folder
+
+From the top of Loom's repository, with the Rust target `aarch64-pc-windows-msvc` installed and the Windows App SDK's `Microsoft.WindowsAppSDK.InteractiveExperiences` 2.7.0 in the NuGet cache:
+
+```powershell
+pwsh windows/package.ps1 -Destination C:\deps\loom
+```
+
+The folder has everything an app's build needs:
+
+| Path | What it is |
+| --- | --- |
+| `x64-windows`, `arm64-windows` | `loom_presenter.dll` and its symbols, for WinUI 3 |
+| `x64-uwp` | The same, for UWP |
+| `x64-windows\debug`, `arm64-windows\debug` | The same with the compiler inside, so that a Debug build reloads pages as they are edited |
+| `loom-compile.exe`, `Loom.Generator.dll` | What runs while the app builds |
+| `Loom.targets`, `runtime` | What the app's project imports, and the C# classes it compiles |
+| `VERSION` | The commit the folder was made from, and whether it had other changes |
+
+The DLLs need nothing but Windows: the C++ runtime is inside them. The script empties a folder it made before, and refuses any other folder that has files in it.
+
+## 2. Add it to the project
+
+```xml
+<PropertyGroup>
+  <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  <LoomPrelude>Pages\app.prelude.loom</LoomPrelude>
+  <LoomStrings>Strings\en\Resources.xml</LoomStrings>
+</PropertyGroup>
+<ItemGroup>
+  <LoomPage Include="Views\Settings.loom" />
+  <None Include="C:\deps\loom\x64-windows\loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />
+</ItemGroup>
+<Import Project="C:\deps\loom\Loom.targets" />
+```
+
+- **`LoomPage`**: each page. Its compiled `.loomp` is copied to the output, under the same path.
+- **`LoomPrelude`**: the app's components, which every page can use. Optional.
+- **`LoomStrings`**: the app's strings, so that the build checks each key a page uses. Optional.
+- **`LoomRoot`**: the folder that pages and their modules are under. The project's folder if not set.
+- **The DLL**: copy the one for the app's flavour and processor. Take the one from `debug` for a Debug build to have pages reload.
+
+`Loom.targets` runs `loom-compile` on the pages that changed before C# compiles, adds the generator, and adds the C# runtime from `runtime`. Visual Studio runs the same step in the background when a page is saved, so the generated names are there before a build. A mistake in a page fails the build and is listed in the error list, at its line.
+
+For UWP, set `<LoomLegacy>true</LoomLegacy>`: it takes the runtime's files for .NET Native, and pages are always loaded compiled.
+
+## 3. Write the page
+
+`Views\Settings.loom`:
+
+```loom
+title "Settings"
+
+state sounds = true
+state preview = true
+state volume = 0.5
+
+VStack(alignment: .leading, spacing: 12) {
+    HStack(spacing: 8) { CheckBox(isOn: $sounds); Text(l10n("InAppSounds")) }
+    HStack(spacing: 8) { CheckBox(isOn: $preview); Text(l10n("InAppPreview")) }
+    Slider(value: $volume, min: 0, max: 1).disabled(!sounds)
+    Button(l10n("ResetAll")) { emit("reset") }
+}.padding(16)
+```
+
+## 4. Write the class
+
+`Views\Settings.loom.cs`:
+
+```csharp
+[LoomPage("Settings.loom")]
+public sealed partial class SettingsLoom : LoomView<SettingsViewModel>;
+```
+
+That is all of it. The generator writes the other half of the class from the page, the view model and this class, by name: `sounds` in the page is `Sounds` in C#. It looks in the class first, then in the view model.
+
+| In the page | What C# needs | What happens |
+| --- | --- | --- |
+| `state sounds = true` | A property `Sounds` | It is given when the page opens, and again when `PropertyChanged` names it |
+| The same, changed by the page, as `$sounds` does | A property with a setter | It is set when the page changes it |
+| A state the page changes, with no property in C# | Nothing | It is the page's own |
+| `state accounts: [Account] = []` | An array or a list | Each item is written into the engine's memory, field by field |
+| `state chats: [Chat] = []` | A list that reports its changes, such as `ObservableCollection` | A long list: the engine reads the rows it needs, and the changes are passed on |
+| A field of `type Account` | A property of the item, or a method of the page's class that takes the item | |
+| `enum Kind { plain, secret }` | An `enum` with the same cases | Both ways |
+| `string?`, `int?` | A nullable type | `null` both ways |
+| `emit("reset")` | A method `Reset()` | It is called |
+| `on refresh(count)` | | A method `Refresh(count)` that C# calls to run it |
+
+The view model is an ordinary one, with `INotifyPropertyChanged`. `PropertyChanged` must come on the UI thread, as for XAML. A whole number fits any integer type, and a `double` state takes an integer.
+
+The class subscribes to the view model and to long lists when the page opens, and unsubscribes when it closes. For anything else, override `OnOpened`, `OnClosing` and `OnEvent`.
+
+## 5. Show it
+
+```csharp
+var presenter = new LoomPresenter();
+root.Children.Add(presenter.Element);
+presenter.Theme(dark: false, colors, fonts);
+presenter.Open(new SettingsLoom(viewModel));
+```
+
+- `presenter.Element` is the XAML `Panel` to put in the tree.
+- `Theme` gives the colors and fonts by name; give it again when the user changes the theme. See [theme, fonts and strings](theme-fonts-and-strings.md).
+- `Open` shows a page. A presenter shows one page at a time, and `Open` closes the one before, also from inside a click on it.
+- `Close` closes the page, and `Dispose` the presenter. Dispose it: its handle keeps it alive until then.
+
+A page in a `StackPanel` or a `ScrollViewer` takes the height of its content. With a fixed size, it takes all of it.
+
+`ScrollPosition` and `ScrollTo` read and set where the page's first list is scrolled to, and `Scroll` is a property set whose `Translation` follows it on the compositor, as `GetScrollViewerManipulationPropertySet` does for a `ScrollViewer`. Call `ScrollTo` after `Open`.
+
+## Mistakes the generator finds
+
+They fail the build, at the line in the page:
+
+| Code | Why |
+| --- | --- |
+| `LOOM0001` | C# has no property for a state that the page never changes. |
+| `LOOM0002` | C# has no method for an event the page emits. |
+| `LOOM0003` | An item has no property for a field of its type. |
+| `LOOM0004`, `LOOM0005` | A type doesn't fit: of a property, or of what an event sends. |
+| `LOOM0006`, `LOOM0007` | The compiler can't tell a type: `state chats = []` has to be `state chats: [Chat] = []`. |
+| `LOOM0008`, `LOOM0009` | The page changes a state that C# can't take: the property has no setter, or it is a list or a record. |
+| `LOOM0010` | A string key that isn't in `LoomStrings`. |
+| `LOOM0011`, `LOOM0012` | The attribute names no page, or the class isn't a `partial` `LoomView<T>`. |
+| `LOOM0013` | The contract can't be read: the generator and `loom-compile` come from different versions. |
+| `LOOM0014` | An `enum` has other cases in the page than in C#. |
+
+## Strings
+
+`LoomView.Localize` is a function from a key, and a count for a plural, to the string. Set it once, before the first page:
+
+```csharp
+LoomView.Localize = (key, count) => count is long n ? Strings.GetPlural(key, n) : Strings.Get(key);
+```
+
+## Fonts and files
+
+`LoomPages.Folder` is the folder where the compiled pages are, the app's own folder unless it is set. `LoomPages.UseFonts(files)` gives the presenter font files of the app's own, by path. Set both before the first page opens.
+
+## While you develop
+
+A Debug build copies the `.loom` files to the output as well, and compiles them when a page opens, so that an edited page reloads while the app runs: its states keep their values when the new page has states of the same name and kind. That takes the DLL from a `debug` folder. A Release build loads only the compiled pages.
+
+## Things to know
+
+- **A C# exception in a callback ends the app.** The callbacks only read what the app already has, so they shouldn't throw.
+- **An event may close the page.** Navigating away from a click is normal.
+- **Values are written, not shared.** The page never holds a C# object. Data that changes is given again, and the engine compares it with what it had.
+- **Images by name aren't given from C# yet**: an `Image` the app should fill draws nothing.
+
+## A long list
+
+A page that shows every chat gets only the number of them. The engine asks for the rows it needs, about a screen and a half ahead, and nothing exists for the others:
+
+```loom
+type Chat { id: int, title: string }
+
+state chats: [Chat] = []
+
+ScrollView {
+    List {
+        for chat in chats key chat.id {
+            Text(chat.title).padding(h: 16, v: 8).onTap { emit("open", chat.id) }
+        }
+    }
+}
+```
+
+```csharp
+[LoomPage("Chats.loom")]
+public sealed partial class ChatsLoom : LoomView<ChatsViewModel>;
+```
+
+with `Chats` an `ObservableCollection<Chat>` in the view model, and a method `Open(long id)`. Rows that are added, removed or moved are passed on from `CollectionChanged`. Writing rows allocates nothing.

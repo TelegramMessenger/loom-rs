@@ -1,0 +1,33 @@
+title "Notifications"
+
+state sounds = true
+state preview = true
+state volume = 0.6
+state badge = 0
+
+func row(on) = on ? .text : .disabled
+
+ScrollView {
+    VStack(alignment: .leading, spacing: 0) {
+        Text(l10n("InAppNotifications")).font(.subtitle).padding(bottom: 8)
+        VStack(spacing: 2) {
+            HStack(spacing: 12) {
+                CheckBox(isOn: $sounds)
+                Text(l10n("InAppSounds"))
+                Spacer()
+            }.padding(h: 16, v: 12).background(.card).cornerRadius(4)
+            HStack(spacing: 12) {
+                CheckBox(isOn: $preview).disabled(!sounds)
+                Text(l10n("InAppPreview")).color(row(sounds))
+                Spacer()
+            }.padding(h: 16, v: 12).background(.card).cornerRadius(4)
+            HStack(spacing: 12) {
+                Text(l10n("Volume")).color(row(sounds))
+                Slider(value: $volume).disabled(!sounds)
+            }.padding(h: 16, v: 12).background(.card).cornerRadius(4)
+        }
+        Text(l10n("BadgeNumber")).font(.subtitle).padding(top: 24, bottom: 8)
+        Segments(titles: [l10n("BadgeAll"), l10n("BadgeUnmuted"), l10n("BadgeOff")], binding: $badge)
+        Text(l10n("BadgeNumberInfo")).font(.caption).color(.secondary).padding(top: 8)
+    }.padding(h: 24, v: 16).maxWidth(640)
+}

@@ -1,0 +1,142 @@
+<!-- verified=a38dac5 sources=include/loom.h engine/src/lib.rs page/src/look.rs page/src/builtins.rs page/src/standard.rs windows/presenter/app/Loom/LoomPresenter.cs windows/presenter/app/Loom/LoomView.cs windows/presenter/app/Views/Look.cs -->
+# Give a page the app's theme, fonts and strings
+
+A page names colors, fonts and strings, and the app says what each name is. This guide shows what the app gives, from C and from C#, and what a page sees when the app gives nothing.
+
+## Colors
+
+A page writes a color as a string, `"#2080f0"`, or by name, `.accent`, which is the string `"accent"`. The app gives the names in its theme. When the user changes the theme, the app gives the whole theme again, and every item that uses a name changes; nothing else does.
+
+From C:
+
+```c
+static LoomNamedColor const colors[] = {
+    { { "text", 4 }, 0xff111111u, NULL },
+    { { "secondary", 9 }, 0xff666666u, NULL },
+    { { "accent", 6 }, 0xff2080f0u, NULL },
+};
+LoomTheme theme = {0};
+theme.colors = colors;
+theme.color_count = 3;
+theme.dark = false;
+loom_view_theme(view, &theme);
+```
+
+From C#, `presenter.Theme(dark, colors, fonts)`, where a color is a name and a value:
+
+```csharp
+LoomThemeColor[] colors =
+[
+    ("text", dark ? 0xffffffff : 0xff111111),
+    ("secondary", dark ? 0xff9d9d9d : 0xff666666),
+    ("accent", 0xff2080f0),
+];
+```
+
+`LoomThemeColor.From(name, brush)` reads a XAML brush: a solid color, or a linear gradient from one edge towards the other.
+
+The rules:
+
+- **`text` is required.** Text without a color of its own takes it. A theme without it is refused: `the theme has no `text` color`.
+- Colors are `0xAARRGGBB`, in sRGB, not premultiplied.
+- **A name the theme doesn't have is no color**: a background with it isn't drawn, and a text with it takes `text`.
+- A page can write `.accent.darker` and `.accent.lighter`: the app's color 15% darker or lighter. It can write `"accent@0.5"` for the color at half its opacity, and `"text|accent"` for one color in a light theme and another in a dark one. The app gives only the plain names.
+- `dark` is whether the theme is dark. It decides which half of `"light|dark"` a page gets, and the look of the controls the app draws.
+
+### A gradient for a border
+
+A color can carry a gradient, which a border with that name draws instead of the color, so that a page can have the lines of the app's own cards. Everything else with the name draws the plain color. The gradient runs from one edge towards the one across, with stops along a length in points or as a fraction of the way:
+
+```c
+static LoomStop const stops[] = { { 0.33, 0x29000000u }, { 1.0, 0x0f000000u } };
+static LoomEdgeGradient const line = { LOOM_EDGE_BOTTOM, false, 3, stops, 2 };
+/* { { "cardLine", 8 }, 0x0f000000u, &line } */
+```
+
+## Fonts
+
+A page picks a font by style, `.font(.caption)`, and may change its size, weight and design. The app gives each style a family, a size, a weight and a line height:
+
+```c
+static LoomNamedFont const fonts[] = {
+    { { "body", 4 }, { { "Segoe UI Variable Text", 22 }, 14, 400, 0 }, 0 },
+    { { "caption", 7 }, { { "Segoe UI Variable Small", 23 }, 12, 400, 0 }, 0 },
+    { { "icon", 4 }, { { "Segoe Fluent Icons", 18 }, 24, 400, 0 }, 0 },
+};
+theme.fonts = fonts;
+theme.font_count = 3;
+```
+
+```csharp
+LoomTextStyle[] fonts =
+[
+    new("body", "Segoe UI Variable Text", 14),
+    new("subtitle", "Segoe UI Variable Text", 14, 600),
+    new("caption", "Segoe UI Variable Small", 12),
+    new("icon", "Segoe Fluent Icons", 24),
+];
+```
+
+- **Text without a style takes `body`.** A style the theme doesn't have takes `body` too. Without `body`, it is the app's own font at 13 points, weight 400.
+- An empty family is the app's own font. A family can be a list, `"Loom Icons, Segoe UI"`, which the app's text code reads.
+- The weight is 100 to 900. A size must be above 0, or the theme is refused.
+- The line height is in points, 0 for the font's own. A page that sets its own size drops the style's line height.
+
+The app measures and draws every text, in `measure_text`, so a family is whatever the app's text code can find. In C#, `LoomPages.UseFonts(files)` gives the presenter font files of the app's own, before the first page.
+
+## Strings
+
+A page writes user-visible text by key: `l10n("InAppSounds")`. The engine asks the app for each key once, in the user's language, and again only after `loom_view_locale`, which the app calls when the user changes the language.
+
+| The page writes | The app's `string` gets | Notes |
+| --- | --- | --- |
+| `l10n("Key")` | `Key`, no arguments | `tr` is the same function. |
+| `l10n("Key", a, b)` | `Key`, with `a` and `b` | The app puts them into its string. |
+| `l10nPlural("Key", n)` | `Key_other`, with `n` first | The app picks the plural form for `n` in the user's language. A key that already ends in `_other` is passed as it is. |
+
+With no answer, the page gets the key itself, with the arguments put in place of each `%@`: `l10n("hi %@", 5)` is `"hi 5"`. A page that runs with no app around it is readable this way, if its keys are.
+
+From C, the `string` callback:
+
+```c
+static void string(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer)
+{
+    LoomString text;
+    if (lookup(context, key, arguments, count, &text)) {
+        LoomValue value = { .kind = LOOM_VALUE_STRING, .as.string = text };
+        loom_answer(answer, &value);
+    }
+}
+```
+
+From C#, `LoomView.Localize`, a function from a key and a count, for a plural, to the string:
+
+```csharp
+LoomView.Localize = (key, count) => count is long n ? Strings.GetPlural(key, n) : Strings.Get(key);
+```
+
+The [contract](../reference/contract.md) lists every key a page uses with a constant, so that an app's build can check that it has them all. The C# build does: `LOOM0010` is a key that isn't in `LoomStrings`.
+
+## Numbers, dates and sizes
+
+`format.number`, `format.date` and the rest of the [`format` library](../reference/language/functions.md) ask the app's `format` callback, with a `LoomFormat` that says which and its arguments. The app answers with a string in the user's language, region and time zone. Each is asked once for each format and arguments, until `loom_view_locale`, except two:
+
+- `LOOM_FORMAT_UTC_OFFSET`, the user's offset from UTC in seconds, is asked each time.
+- A date with "Today" or "Yesterday" is asked again when the user's day changes.
+
+With no answer, the page gets none, and an offset of 0.
+
+## Everything else in the theme
+
+| Field | What it does | Default |
+| --- | --- | --- |
+| `right_to_left` | Passed on for the app's own text code. The engine doesn't lay pages out from right to left. | Off |
+| `less_motion` | The user asked for less motion: `motion.reduced()` is true. | Off |
+| `screen_reader` | A screen reader runs: each update describes the page in `spoken`. | Off |
+| `hold_time` | Seconds a press must last to become a hold. | 0.35 |
+| `drag_distance` | Points a press must move to become a drag. | 3 |
+| `hover_keeps_press` | What is pressed stays hovered until the release, wherever the pointer goes. | Off |
+| `hover_includes_parents` | Every hoverable item that the hovered one is inside is hovered too. Off, only the topmost is. | Off |
+| `halves_up` | A length of half a pixel rounds up, as XAML rounds, and not down. | Off |
+
+0 for `hold_time` or `drag_distance` keeps the engine's own. Give the theme again whenever any of it changes. The presenter for XAML fills in the text size, less motion, the accent and the direction of text from Windows itself, and rounds halves up.

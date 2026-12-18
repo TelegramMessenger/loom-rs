@@ -1,0 +1,35 @@
+title "Chat"
+
+state open = false
+state muted = false
+
+on key(name) {
+    if name == "escape" && open { withAnimation(0.15) { open = false } }
+}
+
+func close() { withAnimation(0.15) { open = false } }
+
+ZStack(alignment: .topTrailing) {
+    VStack(spacing: 0) {
+        HStack(spacing: 8) {
+            Text(l10n("ChatTitle")).font(.subtitle)
+            Spacer()
+            Image("More").padding(8).cornerRadius(4).hoverColor(.cardOver)
+                .accessibilityLabel(l10n("AccDescrMoreOptions"))
+                .onTap { withAnimation(0.15) { open = !open } }
+        }.padding(h: 12, v: 8)
+        Spacer()
+    }
+    if open {
+        Rect().fill("clear").onTap { close() }
+        VStack(alignment: .leading, spacing: 0) {
+            Text(l10n(muted ? "Unmute" : "Mute")).padding(h: 16, v: 10).fillWidth().hoverColor(.cardOver)
+                .onTap { muted = !muted; close(); emit("mute", muted) }
+            Text(l10n("Search")).padding(h: 16, v: 10).fillWidth().hoverColor(.cardOver).onTap { close(); emit("search") }
+            Divider()
+            Text(l10n("DeleteChat")).color(.danger).padding(h: 16, v: 10).fillWidth().hoverColor(.cardOver)
+                .onTap { close(); emit("delete") }
+        }.frame(width: 200).padding(v: 4).background(.menu).cornerRadius(8).shadow(radius: 16, y: 4)
+            .margin(top: 48, trailing: 12).transition("grow@0.95|shrink@0.95")
+    }
+}

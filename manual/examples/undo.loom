@@ -1,0 +1,50 @@
+title "Sessions"
+
+type Session { id: int, device: string, place: string }
+
+state sessions: [Session] = []
+state removed: Session? = nil
+state toast = nil
+
+func end(session) {
+    toast.cancel()
+    if removed != nil { emit("terminate", removed.id) }
+    removed = session
+    withAnimation(0.25) { sessions = filter(sessions, s => s.id != session.id) }
+    toast = after(5) {
+        emit("terminate", session.id)
+        withAnimation(0.2) { removed = nil }
+    }
+}
+
+func undo() {
+    toast.cancel()
+    withAnimation(0.25) {
+        sessions = sessions + [removed]
+        removed = nil
+    }
+}
+
+ZStack(alignment: .bottom) {
+    ScrollView {
+        List {
+            for session in sessions key session.id {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(session.device)
+                        Text(session.place).font(.caption).color(.secondary)
+                    }
+                    Spacer()
+                    Button(l10n("Terminate")) { end(session) }
+                }.padding(h: 16, v: 10).transition(.fade)
+            }
+        }
+    }
+    if removed != nil {
+        HStack(spacing: 12) {
+            Text(l10n("SessionTerminated")).color(.toastText)
+            Spacer()
+            Text(l10n("Undo")).bold().color(.accent).onTap { undo() }
+        }.padding(h: 16, v: 12).background(.toast).cornerRadius(8).margin(16).transition("slideBottom|slideBottom")
+    }
+}
