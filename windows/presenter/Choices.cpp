@@ -344,8 +344,9 @@ namespace loom
         lift.Target(L"Translation");
         m_frame.StartAnimation(lift);
         batch.End();
-        m_revealed = batch.Completed(winrt::auto_revoke, [this, visual](auto const&, auto const&) {
-            m_revealed.revoke();
+        m_revealed.batch = batch;
+        m_revealed.token = batch.Completed([this, visual](auto const&, auto const&) {
+            m_revealed.Stop();
             if (!m_folding)
             {
                 visual.Clip(nullptr);
@@ -357,7 +358,7 @@ namespace loom
     {
         auto compositor = m_band.Compositor();
         double off = m_center - m_height / 2;
-        m_revealed.revoke();
+        m_revealed.Stop();
         winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_frame).Clip(m_clip);
         auto batch = compositor.CreateScopedBatch(winrt::UIComposition::CompositionBatchTypes::Animation);
         auto shrink = compositor.CreateScalarKeyFrameAnimation();
@@ -373,7 +374,8 @@ namespace loom
         winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_frame).StartAnimation(L"Opacity", fade);
         batch.End();
         m_folding = true;
-        m_folded = batch.Completed(winrt::auto_revoke, [this](auto const&, auto const&) { Ended(); });
+        m_folded.batch = batch;
+        m_folded.token = batch.Completed([this](auto const&, auto const&) { Ended(); });
     }
 
     void Choices::Ended()
@@ -383,7 +385,7 @@ namespace loom
             return;
         }
         m_folding = false;
-        m_folded.revoke();
+        m_folded.Stop();
         loom_presenter_close(m_presenter);
         m_popup.IsOpen(false);
     }
@@ -408,7 +410,8 @@ namespace loom
             m_popup.Child(nullptr);
             m_popup = nullptr;
         }
-        m_revealed.revoke();
+        m_revealed.Stop();
+        m_folded.Stop();
         m_band = nullptr;
         m_clip = nullptr;
         m_frame = nullptr;

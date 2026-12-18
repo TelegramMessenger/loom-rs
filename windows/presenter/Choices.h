@@ -19,6 +19,21 @@ namespace loom
 
     Placement Place(uint32_t count, int64_t chosen, double row, double edge, double most, double box_top, double box_height, double window);
 
+    struct Watch
+    {
+        winrt::UIComposition::CompositionScopedBatch batch{ nullptr };
+        winrt::event_token token{};
+
+        void Stop()
+        {
+            if (batch)
+            {
+                batch.Completed(token);
+                batch = nullptr;
+            }
+        }
+    };
+
     class Choices
     {
     public:
@@ -56,8 +71,8 @@ namespace loom
         winrt::UIControls::Border m_frame{ nullptr };
         winrt::UIComposition::CompositionPropertySet m_band{ nullptr };
         winrt::UIComposition::InsetClip m_clip{ nullptr };
-        winrt::UIComposition::CompositionScopedBatch::Completed_revoker m_revealed;
-        winrt::UIComposition::CompositionScopedBatch::Completed_revoker m_folded;
+        Watch m_revealed;
+        Watch m_folded;
         winrt::UIXaml::Controls::Primitives::Popup m_popup{ nullptr };
         winrt::UIXaml::FrameworkElement::SizeChanged_revoker m_sized;
         winrt::UIXaml::Controls::Primitives::Popup::Closed_revoker m_closed;
