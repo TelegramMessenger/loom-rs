@@ -472,6 +472,7 @@ The app can drop its last reference to the panel on any thread, and C# does so o
 | `loom_presenter_scroll_to` | Puts it there. |
 | `loom_presenter_close` | Frees the page. |
 | `loom_presenter_spoken` | What the page last described to UI Automation, and its focused entry. For tests. |
+| `loom_presenter_pretend_pointer` | A press, a move, a release, a leave or the wheel, handed to the presenter's own handlers as if XAML had sent it. For tests. |
 
 For the rest, the app calls the engine's own functions on the view: `loom_view_set` for a value, `loom_view_send` for an event. It must call `loom_presenter_refresh` after them. The presenter answers the engine's questions about text itself (`Presenter::Wrapped`). Images, events and calls go to the app.
 
@@ -512,7 +513,7 @@ cargo build --release -p loom-presenter --features winui
 dotnet run --project windows/presenter/app -c Release -p:Platform=x64
 ```
 
-With `-- --check`, `-- --controls`, `-- --text`, `-- --access` or `-- --open 1000` after it, the app tests itself. `--access` reads every page as UI Automation gives it and compares it with `spoken`, takes every action, and reads down a list of 1,000 rows. `--measure loom reader` and `--measure xaml reader` measure the pages with a client reading them. `--text` compares a page with XAML's text beside it, and again each time the text size changes in Windows' settings, until a minute passes without a change. These move the real mouse and keyboard, so run them in Windows Sandbox, in a window of its own: through `winapp target exec`, the input reaches the host's cursor. [`windows/sandbox/run.ps1`](../windows/sandbox/run.ps1) runs them in a Sandbox window, waits, and prints what went wrong: `pwsh windows/sandbox/run.ps1 -Checks '--access', '--check'`. The results are in `check.txt` and `check-*.png`, beside the app.
+With `-- --check`, `-- --controls`, `-- --text`, `-- --access` or `-- --open 1000` after it, the app tests itself. `--access` reads every page as UI Automation gives it and compares it with `spoken`, takes every action, and reads down a list of 1,000 rows. `--measure loom reader` and `--measure xaml reader` measure the pages with a client reading them. `--text` compares a page with XAML's text beside it, and again each time the text size changes in Windows' settings, until a minute passes without a change. They touch neither the mouse nor the keyboard. A click or the wheel goes to the presenter through `loom_presenter_pretend_pointer`, and a key or a letter is a message posted to the app's own window, which XAML takes as it takes a key. A click on one of XAML's own controls invokes it through UI Automation. `--access` uses only UI Automation, apart from Tab and the menu key. A finger is not tried, as Windows takes no touch from a program without injecting it; try it by hand. Still run the checks in Windows Sandbox, so that no window opens on your desktop: [`windows/sandbox/run.ps1`](../windows/sandbox/run.ps1) runs them through winapp, waits, and prints what went wrong: `pwsh -c "windows/sandbox/run.ps1 -Checks '--access', '--check'"`. `-Window` runs them in a Sandbox window instead. The results are in `check.txt` and `check-*.png`, beside the app.
 
 ### The UWP app
 
@@ -524,7 +525,7 @@ cargo build --release -p loom-presenter --target-dir target/uwp
 msbuild windows/presenter/app-uwp/LoomAppUwp.csproj -restore -p:Configuration=Release -p:Platform=x64
 ```
 
-Release compiles with .NET Native. The package is in `target/app-uwp/package`, unsigned: unzip it, copy `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` into it, install the packages in `Dependencies/x64`, and run `Add-AppxPackage -Register AppxManifest.xml`, with developer mode on. The app tests itself as it starts, with the real mouse, and writes `check.txt` in its `LocalState` folder. Run it in Windows Sandbox too.
+Release compiles with .NET Native. The package is in `target/app-uwp/package`, unsigned: unzip it, copy `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` into it, install the packages in `Dependencies/x64`, and run `Add-AppxPackage -Register AppxManifest.xml`, with developer mode on. The app tests itself as it starts, clicking through `loom_presenter_pretend_pointer`, and writes `check.txt` in its `LocalState` folder. Run it in Windows Sandbox too.
 
 ### The folder for an app
 

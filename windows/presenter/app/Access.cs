@@ -534,18 +534,6 @@ namespace Loom
 
         private bool Ours() => GetForegroundWindow() == _windowHandle;
 
-        private bool Key(params int[] keys)
-        {
-            if (!Ours())
-            {
-                Log($"  skipped: the window isn't in front, so key {string.Join("+", keys)} isn't sent");
-                return false;
-            }
-
-            _input.Key(keys);
-            return true;
-        }
-
         private void Next() => Ui(() =>
         {
             FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = _window.Root.XamlRoot.Content });
@@ -598,27 +586,24 @@ namespace Loom
             Thread.Sleep(200);
             _heard.Clear();
             var described = Walk("focus", true);
-            if (Key(9) && Key(9))
-            {
-                Thread.Sleep(300);
-                described = Walk("focus", true);
-                var element = ElementOfFocus(described);
-                Right("Tab brings the engine's focus", described.Focused != 0 && element != null, $"focused {described.Focused}");
-                Right("UI Automation's focus is the engine's", IsFocus(element), (_uia.GetFocusedElement()?.GetCurrentPropertyValue(Ids.Name) as string) ?? "nothing");
-                Right("the entry says it has focus", element != null && element.GetCurrentPropertyValue(Ids.HasKeyboardFocus) is true, "it doesn't");
-                Right("a focus event comes for it", Told(element), "none did");
-                Right("XAML's focus stays on the keys", Focused() is UserControl, Focused()?.ToString());
-            }
+            _input.Key(9);
+            _input.Key(9);
+            Thread.Sleep(300);
+            described = Walk("focus", true);
+            var element = ElementOfFocus(described);
+            Right("Tab brings the engine's focus", described.Focused != 0 && element != null, $"focused {described.Focused}");
+            Right("UI Automation's focus is the engine's", IsFocus(element), (_uia.GetFocusedElement()?.GetCurrentPropertyValue(Ids.Name) as string) ?? "nothing");
+            Right("the entry says it has focus", element != null && element.GetCurrentPropertyValue(Ids.HasKeyboardFocus) is true, "it doesn't");
+            Right("a focus event comes for it", Told(element), "none did");
+            Right("XAML's focus stays on the keys", Focused() is UserControl, Focused()?.ToString());
 
             _heard.Clear();
-            if (Key(9))
-            {
-                Thread.Sleep(300);
-                var next = Walk("focus", true);
-                var moved = ElementOfFocus(next);
-                Right("Tab moves it on", next.Focused != described.Focused && IsFocus(moved), $"focused {next.Focused}");
-                Right("a focus event comes for the next", Told(moved), "none did");
-            }
+            _input.Key(9);
+            Thread.Sleep(300);
+            var next = Walk("focus", true);
+            var moved = ElementOfFocus(next);
+            Right("Tab moves it on", next.Focused != described.Focused && IsFocus(moved), $"focused {next.Focused}");
+            Right("a focus event comes for the next", Told(moved), "none did");
 
             var now = Walk("focus", true);
             var target = now.Entries.LastOrDefault(x => (x.Flags & Focusable) != 0 && x.Key != (now.Focused, now.FocusedPart) && x.Role == Role.Row);
@@ -678,14 +663,24 @@ namespace Loom
             Thread.Sleep(300);
             var focused = Describe();
             Right("a reader can focus the item with actions", (focused.Focused, focused.FocusedPart) == chat.Key, $"focused {focused.Focused}");
-            if (Key(0x5d))
+            void Close()
             {
-                Thread.Sleep(500);
-                var items = MenuItems();
-                Right("the menu key opens the actions", items.SequenceEqual(chat.Actions), $"[{string.Join(", ", items)}]");
+                Ui(() => { foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot)) popup.IsOpen = false; });
+                Thread.Sleep(300);
             }
-            Ui(() => { foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot)) popup.IsOpen = false; });
+
+            Client.ShowContextMenu(element);
+            Thread.Sleep(500);
+            var items = MenuItems();
+            Right("a reader's menu opens the actions", items.SequenceEqual(chat.Actions), $"[{string.Join(", ", items)}]");
+            Close();
+            element.SetFocus();
             Thread.Sleep(300);
+            _input.Key(0x5d);
+            Thread.Sleep(500);
+            items = MenuItems();
+            Right("the menu key opens the actions", items.SequenceEqual(chat.Actions), $"[{string.Join(", ", items)}]");
+            Close();
         }
 
         private List<string> MenuItems() => Ui(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot)

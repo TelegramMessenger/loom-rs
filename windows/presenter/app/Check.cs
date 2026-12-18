@@ -53,7 +53,7 @@ namespace Loom
                 try
                 {
                     Thread.Sleep(1500);
-                    _input = new Input(Ui(() => WinRT.Interop.WindowNative.GetWindowHandle(_window)));
+                    _input = new Input(_window, this, Ui(() => WinRT.Interop.WindowNative.GetWindowHandle(_window)));
                     _left = Ui(() => _window.Presenter?.Element.TransformToVisual(_window.Root).TransformPoint(default).X ?? 180);
                     Log($"scale {_input.Scale}, the page is at {_left}");
                     run(this);
@@ -71,8 +71,8 @@ namespace Loom
         public void Trial()
         {
             Shot("start");
-            Expect("a click", () => Click(60, 60), "tap 1");
-            Expect("a double click", () => { Click(60, 60); Thread.Sleep(700); _said.Clear(); Click(60, 60, 0); Click(60, 60); }, "double");
+            Expect("a click", () => Click(66, 60), "tap 1");
+            Expect("a double click", () => { Click(66, 60); Thread.Sleep(700); _said.Clear(); Click(66, 60, 0); Click(66, 60); }, "double");
             Expect("the right button", () => _input.Click(_left + 200, 60, true), "menu");
             for (int i = 0; i < 8; i++) Expect("a long press", () => { _input.Move(_left + 200, 60); _input.Button(true); Thread.Sleep(900); _input.Button(false); }, "long");
             Expect("a drag of the page's slider", () =>
@@ -87,8 +87,6 @@ namespace Loom
             Thread.Sleep(600);
             Expect("a click on a row", () => Click(60, 300), "row 2");
             Expect("the wheel, then a click", () => { _input.Move(_left + 60, 400); _input.Wheel(-1); Shot("wheel"); Click(60, 300); }, "row 6");
-            Expect("a finger, then a click", () => { _input.Drag(_left + 60, 600, _left + 60, 300); Shot("finger"); Click(60, 400); }, "row");
-            Expect("a finger's tap", () => _input.Tap(_left + 60, 400), "row");
 
             Log("a tooltip of XAML's");
             _input.Move(40, 30);
@@ -135,7 +133,7 @@ namespace Loom
             Ui(() => _window.Resize(700, 600));
             Thread.Sleep(500);
             Shot("red");
-            Expect("a click after it", () => Click(60, 60), "tap");
+            Expect("a click after it", () => Click(66, 60), "tap");
 
             Log("at rest");
             Thread.Sleep(1500);
@@ -199,14 +197,6 @@ namespace Loom
                 Shot("rows");
                 Click(RowSwitch, Rows()[3]);
             }, "switch");
-            Once("a finger on a switch scrolls", () =>
-            {
-                var y = Rows()[6];
-                _input.Drag(_left + RowSwitch, y, _left + RowSwitch, y - 150);
-                Shot("finger");
-            }, null);
-            Once("a finger's tap on a switch", () => _input.Tap(_left + RowSwitch, Rows()[3]), "switch");
-            Expect("a finger across a slider", () => _input.Drag(_left + RowSlider - 40, Rows()[3], _left + RowSlider + 200, Rows()[3]), "level");
             _input.Move(_left + 100, 500);
             _input.Wheel(-120);
             Shot("far");
@@ -325,9 +315,6 @@ namespace Loom
             _input.Wheel(-120);
             Expect("typing after the list went very far", () => _input.Type("v"), "row ");
             Right("it is still edited", Ui(() => Editing()) != null, "nothing is");
-            Once("a finger on a field scrolls", () => _input.Drag(_left + 150, list + 220, _left + 150, list + 60), null);
-            Shot("finger");
-            Expect("a finger's tap on a field", () => { _input.Tap(_left + 60, 76); _input.Type("t"); }, "name ");
 
             Log("theme");
             Ui(() => _window.Presenter.Theme(true, [("text", 0xffffffff), ("accent", 0xff4cc2ff)]));
@@ -783,7 +770,7 @@ namespace Loom
             took.Sort();
             Log($"opening took {took[took.Count / 2]:0.0} ms, at most {took[^1]:0.0}");
             Shot("opened");
-            Expect("a click", () => Click(said == "tap 1" ? 60 : 30, said == "tap 1" ? 60 : 30), said);
+            Expect("a click", () => Click(said == "tap 1" ? 66 : 30, said == "tap 1" ? 60 : 30), said);
         }
 
         private void OnSaid(string text)
@@ -929,7 +916,7 @@ namespace Loom
             return done.Task.Result;
         }
 
-        private void Ui(Action act) => Ui(() =>
+        public void Ui(Action act) => Ui(() =>
         {
             act();
             return true;

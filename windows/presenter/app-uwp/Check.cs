@@ -1,11 +1,10 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Loom.Views;
 using Windows.Foundation;
-using Windows.Graphics.Display;
 using Windows.Storage;
-using Windows.UI.Input.Preview.Injection;
 using Windows.UI.Xaml;
 
 namespace Loom
@@ -78,28 +77,27 @@ namespace Loom
             Log(isRight ? $"right: {what}" : $"WRONG: {what}: {otherwise}");
         }
 
-        private static async Task ClickAsync(double x, double y)
+        private async Task ClickAsync(double x, double y)
         {
-            var display = DisplayInformation.GetForCurrentView();
-            var bounds = Window.Current.Bounds;
-            var at = new Point((bounds.X + x) * display.RawPixelsPerViewPixel, (bounds.Y + y) * display.RawPixelsPerViewPixel);
-            var injector = InputInjector.TryCreate();
-
-            foreach (var what in new[] { InjectedInputMouseOptions.Move, InjectedInputMouseOptions.LeftDown, InjectedInputMouseOptions.LeftUp })
+            var presenter = page.Presenter;
+            var at = presenter.Element.TransformToVisual(Window.Current.Content).Inverse.TransformPoint(new Point(x, y));
+            foreach (var action in new uint[] { 0, 1, 2, 5 })
             {
-                injector.InjectMouseInput(new[]
-                {
-                    new InjectedInputMouseInfo
-                    {
-                        MouseOptions = what | InjectedInputMouseOptions.Absolute,
-                        DeltaX = (int)(at.X * 65536 / display.ScreenWidthInRawPixels),
-                        DeltaY = (int)(at.Y * 65536 / display.ScreenHeightInRawPixels)
-                    }
-                });
+                loom_presenter_pretend_pointer(presenter.Handle, action, 0, 0, new Spot { X = at.X, Y = at.Y }, default, false);
                 await Task.Delay(60);
             }
 
             await Task.Delay(500);
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Spot
+        {
+            public double X, Y;
+        }
+
+        [DllImport("loom_presenter")]
+        private static extern uint loom_presenter_pretend_pointer(IntPtr presenter, uint action, uint button, uint modifiers, Spot at, Spot wheel,
+            [MarshalAs(UnmanagedType.U1)] bool handled);
     }
 }

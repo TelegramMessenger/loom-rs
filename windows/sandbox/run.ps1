@@ -5,7 +5,7 @@ param(
     [string] $Out,
     [string] $Guest = 'guest.ps1',
     [hashtable] $Beside = @{},
-    [switch] $Winapp,
+    [switch] $Window,
     [int] $Minutes = 30
 )
 
@@ -16,8 +16,7 @@ if (-not $App) { $App = Join-Path $root 'target\app\bin\x64\Release' }
 if (-not $Out) { $Out = Join-Path $work 'out' }
 $App = (Resolve-Path $App).Path
 if (-not (Test-Path (Join-Path $App 'LoomApp.exe'))) { throw "no LoomApp.exe in ${App}: build the test app first" }
-if ($Winapp -and $Guest -eq 'guest.ps1') { throw "the test app's checks move the mouse, and through winapp that reaches this desktop's: run them in a window" }
-if ($Winapp -and -not (Get-Command winapp -ErrorAction SilentlyContinue)) { throw 'winapp is not installed: winget install Microsoft.WinAppCli' }
+if (-not $Window -and -not (Get-Command winapp -ErrorAction SilentlyContinue)) { throw 'winapp is not installed: winget install Microsoft.WinAppCli' }
 $env:WINAPP_CLI_TELEMETRY_OPTOUT = '1'
 
 function Get-Sandboxes {
@@ -51,7 +50,7 @@ if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
 New-Item -ItemType Directory -Force $Out | Out-Null
 
 $exit = 0
-if (-not $Winapp) {
+if ($Window) {
     $Out = (Resolve-Path $Out).Path
     $inside = 'C:\Loom'
     $configuration = @"
