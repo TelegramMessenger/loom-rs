@@ -53,6 +53,7 @@ namespace loom
         winrt::UIComposition::CompositionPropertySet const& Scroll() const;
         double Scrolled() const;
         void ScrollTo(double position);
+        void QuietRing();
 
         winrt::Windows::Foundation::Size Measure(winrt::Windows::Foundation::Size available);
         winrt::Windows::Foundation::Size Arrange(winrt::Windows::Foundation::Size size);

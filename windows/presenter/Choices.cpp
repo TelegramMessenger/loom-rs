@@ -1,6 +1,8 @@
 #include "Choices.h"
+#include "Presenter.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string_view>
 
@@ -18,6 +20,9 @@ namespace loom
         constexpr double Least = 80;
         constexpr uint32_t Shown = 15;
         constexpr uint32_t Side = 7;
+        constexpr double OpenRatio = 0.5;
+        constexpr double CloseRatio = 0.15;
+        constexpr float Depth = 32;
 
         double Now()
         {
@@ -30,6 +35,21 @@ namespace loom
         LoomString Name(std::string_view name)
         {
             return { name.data(), name.size() };
+        }
+
+        double Band(double ratio, double off, double height)
+        {
+            double clip = height * ratio;
+            if (std::abs(off) > height * (1 - ratio) / 2)
+            {
+                return (clip / 2 - (height / 2 - std::abs(off))) / height * 2 + ratio;
+            }
+            return ratio;
+        }
+
+        bool Animated()
+        {
+            return winrt::Windows::UI::ViewManagement::UISettings().AnimationsEnabled();
         }
 
         LoomValue Int(int64_t value)
@@ -182,11 +202,15 @@ namespace loom
 
         m_popup = Popup();
         m_popup.XamlRoot(host.XamlRoot());
-        m_popup.Child(m_element);
+        m_frame = winrt::UIControls::Grid();
+        m_frame.Children().Append(m_element);
+        m_frame.Shadow(winrt::UIMedia::ThemeShadow());
+        m_frame.Translation({ 0, 0, Depth });
+        m_popup.Child(m_frame);
         m_popup.IsLightDismissEnabled(true);
         m_popup.HorizontalOffset(m_box.x);
         m_popup.VerticalOffset(m_box.y);
-        m_element.Opacity(0);
+        m_frame.Opacity(0);
         m_sized = m_element.SizeChanged(winrt::auto_revoke, [this](auto const&, auto const&) { Sized(); });
         m_closed = m_popup.Closed(winrt::auto_revoke, [this](auto const&, auto const&) { Finish(-1, false); });
         m_popup.IsOpen(true);
@@ -225,7 +249,9 @@ namespace loom
         {
             loom_presenter_scroll_to(m_presenter, double(placed.first) * row);
         }
-        m_element.Opacity(1);
+        Reveal(top, shown);
+        m_frame.Opacity(1);
+        reinterpret_cast<Presenter*>(m_presenter)->QuietRing();
         auto at = Int(m_index >= 0 && m_index < int64_t(m_count) ? m_index : int64_t(placed.first));
         loom_view_send(m_view, Now(), Name("open"), &at, 1);
         loom_presenter_refresh(m_presenter);
@@ -260,13 +286,84 @@ namespace loom
         m_closed.revoke();
         m_sized.revoke();
         m_view = nullptr;
+        if (focus && m_band && Animated())
+        {
+            Fold();
+        }
+        else
+        {
+            loom_presenter_close(m_presenter);
+            m_popup.IsOpen(false);
+        }
+        m_chosen(m_item, index, focus);
+    }
+
+    void Choices::Reveal(double top, double height)
+    {
+        m_center = m_box.y + m_box.height / 2 - top;
+        m_height = height;
+        if (!Animated() || height <= 0)
+        {
+            return;
+        }
+        double off = m_center - height / 2;
+        auto visual = winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_element);
+        auto compositor = visual.Compositor();
+        m_band = compositor.CreatePropertySet();
+        m_band.InsertScalar(L"h", float(Band(OpenRatio, off, height) * height));
+        m_clip = compositor.CreateInsetClip();
+        std::pair<wchar_t const*, wchar_t const*> const insets[] = { { L"TopInset", L"Max(0,c-p.h/2)" }, { L"BottomInset", L"Max(0,e-c-p.h/2)" } };
+        for (auto const& [property, text] : insets)
+        {
+            auto expression = compositor.CreateExpressionAnimation(text);
+            expression.SetReferenceParameter(L"p", m_band);
+            expression.SetScalarParameter(L"c", float(m_center));
+            expression.SetScalarParameter(L"e", float(height));
+            m_clip.StartAnimation(property, expression);
+        }
+        visual.Clip(m_clip);
+        auto grow = compositor.CreateScalarKeyFrameAnimation();
+        grow.InsertKeyFrame(1, float((0.5 + std::abs(off) / height) * 2 * height), compositor.CreateCubicBezierEasingFunction({ 0, 0 }, { 0, 1 }));
+        grow.Duration(std::chrono::milliseconds(250));
+        m_band.StartAnimation(L"h", grow);
+    }
+
+    void Choices::Fold()
+    {
+        auto compositor = m_band.Compositor();
+        double off = m_center - m_height / 2;
+        auto batch = compositor.CreateScopedBatch(winrt::UIComposition::CompositionBatchTypes::Animation);
+        auto shrink = compositor.CreateScalarKeyFrameAnimation();
+        shrink.InsertKeyFrame(1, float(Band(CloseRatio, off, m_height) * m_height), compositor.CreateCubicBezierEasingFunction({ 0, 0 }, { 0, 1 }));
+        shrink.Duration(std::chrono::milliseconds(167));
+        m_band.StartAnimation(L"h", shrink);
+        auto linear = compositor.CreateLinearEasingFunction();
+        auto fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0, 1, linear);
+        fade.InsertKeyFrame(84.0f / 167.0f, 1, linear);
+        fade.InsertKeyFrame(1, 0, linear);
+        fade.Duration(std::chrono::milliseconds(167));
+        winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_element).StartAnimation(L"Opacity", fade);
+        batch.End();
+        m_folding = true;
+        m_folded = batch.Completed(winrt::auto_revoke, [this](auto const&, auto const&) { Ended(); });
+    }
+
+    void Choices::Ended()
+    {
+        if (!m_folding)
+        {
+            return;
+        }
+        m_folding = false;
+        m_folded.revoke();
         loom_presenter_close(m_presenter);
         m_popup.IsOpen(false);
-        m_chosen(m_item, index, focus);
     }
 
     void Choices::Close()
     {
+        Ended();
         if (m_view)
         {
             m_closed.revoke();
@@ -284,6 +381,9 @@ namespace loom
             m_popup.Child(nullptr);
             m_popup = nullptr;
         }
+        m_band = nullptr;
+        m_clip = nullptr;
+        m_frame = nullptr;
         m_element = nullptr;
         m_presenter = nullptr;
     }

@@ -42,6 +42,9 @@ namespace loom
     private:
         static void Heard(void* context, LoomEvent const* event);
         void Sized();
+        void Reveal(double top, double height);
+        void Fold();
+        void Ended();
         void Finish(int64_t index, bool focus);
         void Release();
 
@@ -50,6 +53,10 @@ namespace loom
         LoomPresenter* m_presenter = nullptr;
         LoomView* m_view = nullptr;
         winrt::UIXaml::FrameworkElement m_element{ nullptr };
+        winrt::UIControls::Grid m_frame{ nullptr };
+        winrt::UIComposition::CompositionPropertySet m_band{ nullptr };
+        winrt::UIComposition::InsetClip m_clip{ nullptr };
+        winrt::UIComposition::CompositionScopedBatch::Completed_revoker m_folded;
         winrt::UIXaml::Controls::Primitives::Popup m_popup{ nullptr };
         winrt::UIXaml::FrameworkElement::SizeChanged_revoker m_sized;
         winrt::UIXaml::Controls::Primitives::Popup::Closed_revoker m_closed;
@@ -58,6 +65,9 @@ namespace loom
         int64_t m_index = -1;
         LoomRect m_box{};
         bool m_right_to_left = false;
+        double m_center = 0;
+        double m_height = 0;
         bool m_placed = false;
+        bool m_folding = false;
     };
 }

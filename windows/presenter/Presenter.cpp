@@ -693,6 +693,14 @@ namespace loom
         }
     }
 
+    void Presenter::QuietRing()
+    {
+        if (m_keyboard)
+        {
+            m_keyboard->Shows(false);
+        }
+    }
+
     bool Presenter::Restore()
     {
         auto* scroller = !std::isnan(m_restore) && m_list ? m_renderer->ScrollerOf(m_list) : nullptr;
