@@ -337,20 +337,23 @@ namespace loom
         grow.InsertKeyFrame(1, float((0.5 + std::abs(off) / height) * 2 * height), compositor.CreateCubicBezierEasingFunction({ 0, 0 }, { 0, 1 }));
         grow.Duration(std::chrono::milliseconds(250));
         m_band.StartAnimation(L"h", grow);
-        auto lift = compositor.CreateVector3KeyFrameAnimation();
-        lift.InsertKeyFrame(0, { 0, 0, 0 });
-        lift.InsertKeyFrame(1, { 0, 0, Depth }, compositor.CreateLinearEasingFunction());
-        lift.Duration(std::chrono::milliseconds(125));
-        lift.Target(L"Translation");
-        m_frame.StartAnimation(lift);
+        m_frame.Translation({ 0, 0, 0 });
         batch.End();
         m_revealed.batch = batch;
-        m_revealed.token = batch.Completed([this, visual](auto const&, auto const&) {
+        m_revealed.token = batch.Completed([this, visual, compositor](auto const&, auto const&) {
             m_revealed.Stop();
-            if (!m_folding)
+            if (m_folding || !m_frame)
             {
-                visual.Clip(nullptr);
+                return;
             }
+            visual.Clip(nullptr);
+            auto lift = compositor.CreateVector3KeyFrameAnimation();
+            lift.InsertKeyFrame(0, { 0, 0, 0 });
+            lift.InsertKeyFrame(1, { 0, 0, Depth }, compositor.CreateLinearEasingFunction());
+            lift.Duration(std::chrono::milliseconds(125));
+            lift.Target(L"Translation");
+            m_frame.Translation({ 0, 0, Depth });
+            m_frame.StartAnimation(lift);
         });
     }
 
