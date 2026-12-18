@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 use std::cell::Cell;
+use std::rc::Rc;
 
 use loom_engine::ffi::*;
 use loom_engine::*;
@@ -1923,6 +1924,39 @@ fn the_app_hears_of_the_states_it_watches() {
         send("add");
         assert_eq!(events(), ["1 added 14"]);
         loom_page_free(page);
+        loom_view_free(view);
+    }
+}
+
+const RENAMED: &str = "title \"Renamed\"\nstate n = 0\non grow() { n += 2 }\n\
+VStack {\n    Button(action: { emit(\"x\") }) {\n        Text(\"A\")\n        Text(\"B\")\n        if n > 0 {\n            Rectangle().frame(width: 4, height: 4)\n        }\n        Text(\"C\")\n    }\n}\n";
+
+unsafe fn values(update: &LoomUpdate) -> Vec<String> {
+    unsafe {
+        core::slice::from_raw_parts(update.spoken, update.spoken_count).iter().map(|s| string(s.value_text)).collect()
+    }
+}
+
+#[test]
+fn spoken_strings_outlive_an_entry_rebuilt_the_same() {
+    let woken = Cell::new(0);
+    let functions: [LoomString; 0] = [];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    unsafe {
+        let page = compiled(RENAMED);
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &LoomTheme { screen_reader: true, ..theme(false) }), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let before = values(update(view, 1.0));
+        assert!(before.iter().any(|v| v == "B, C"), "{before:?}");
+        assert_eq!(loom_view_send(view, 1.0, text("grow"), ptr::null(), 0), LOOM_OK);
+        update(view, 2.0);
+        let after = update(view, 3.0);
+        let churn: Vec<Rc<str>> = (0..5000).map(|_| Rc::from("zzzz")).collect();
+        assert_eq!(values(after), before);
+        drop(churn);
         loom_view_free(view);
     }
 }

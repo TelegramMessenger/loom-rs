@@ -1,12 +1,50 @@
 use core::mem;
+use std::collections::HashMap;
 
-use loom_page::view::Speech;
+use loom_page::view::{Speech, Spoken};
 
 use crate::ffi::{LoomSpoken, LoomSpokenChange, LoomSpokenGone, LoomString, LoomUpdate};
+
+struct Owned {
+    id: u64,
+    part: u32,
+    label: Box<str>,
+    value_text: Box<str>,
+    help: Box<str>,
+    actions: Box<[Box<str>]>,
+}
+
+impl Owned {
+    fn new(spoken: &Spoken) -> Owned {
+        Owned {
+            id: spoken.id,
+            part: spoken.part,
+            label: (*spoken.label).into(),
+            value_text: (*spoken.value_text).into(),
+            help: (*spoken.help).into(),
+            actions: spoken.actions.iter().map(|a| (**a).into()).collect(),
+        }
+    }
+
+    fn renew(self, spoken: &Spoken) -> Owned {
+        let keep = |old: Box<str>, new: &str| if *old == *new { old } else { new.into() };
+        let same = self.actions.iter().map(|a| &**a).eq(spoken.actions.iter().map(|a| &**a));
+        Owned {
+            id: self.id,
+            part: self.part,
+            label: keep(self.label, &spoken.label),
+            value_text: keep(self.value_text, &spoken.value_text),
+            help: keep(self.help, &spoken.help),
+            actions: if same { self.actions } else { spoken.actions.iter().map(|a| (**a).into()).collect() },
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Said {
     list: Vec<LoomSpoken>,
+    owned: Vec<Owned>,
+    kept: HashMap<(u64, u32), Owned>,
     actions: Vec<LoomString>,
     changes: Vec<LoomSpokenChange>,
     removed: Vec<LoomSpokenGone>,
@@ -38,12 +76,19 @@ impl Said {
         }));
         self.removed.extend(speech.gone().iter().map(|&(item, part)| LoomSpokenGone { item, part }));
         let all = speech.entries();
+        self.kept.extend(self.owned.drain(..).map(|o| ((o.id, o.part), o)));
+        let kept = &mut self.kept;
+        self.owned.extend(all.iter().map(|s| match kept.remove(&(s.id, s.part)) {
+            Some(old) => old.renew(s),
+            None => Owned::new(s),
+        }));
+        self.kept.clear();
         self.actions.clear();
-        self.actions.extend(all.iter().flat_map(|s| &s.actions).map(|a| string(a)));
+        self.actions.extend(self.owned.iter().flat_map(|o| &o.actions).map(|a| string(a)));
         self.list.clear();
         let mut at = 0;
-        self.list.extend(all.iter().map(|s| {
-            let count = s.actions.len();
+        self.list.extend(all.iter().zip(&self.owned).map(|(s, o)| {
+            let count = o.actions.len();
             let actions = if count > 0 { self.actions[at..].as_ptr() } else { core::ptr::null() };
             at += count;
             LoomSpoken {
@@ -53,9 +98,9 @@ impl Said {
                 end: s.end,
                 role: s.role as u32,
                 flags: s.flags,
-                label: string(&s.label),
-                value_text: string(&s.value_text),
-                help: string(&s.help),
+                label: string(&o.label),
+                value_text: string(&o.value_text),
+                help: string(&o.help),
                 value: s.value,
                 min: s.min,
                 max: s.max,
