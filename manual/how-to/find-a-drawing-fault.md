@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=windows/src windows/harness windows/tests/drawing.rs windows/renderer/Renderer.h tests/drawing windows/presenter/Presenter.cpp -->
+<!-- verified=68e82b7 sources=windows/src windows/harness windows/tests/drawing.rs windows/renderer/Renderer.h tests/drawing windows/presenter/Presenter.cpp -->
 # Find a drawing fault
 
 When a page looks wrong on Windows, the fault is in one of four places: the page, the engine's layout, the renderer that turns items into visuals, or the presenter that puts them into XAML. This guide narrows it down, from the cheapest check to the most work.

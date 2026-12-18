@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=page/src/motion.rs page/src/transition.rs page/src/keyframes.rs page/src/curve.rs page/src/drawing.rs page/src/view.rs compiler/src/parser.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/lint.rs compiler/libraries/motion.json include/loom.h -->
+<!-- verified=68e82b7 sources=page/src/motion.rs page/src/transition.rs page/src/keyframes.rs page/src/curve.rs page/src/drawing.rs page/src/view.rs compiler/src/parser.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/lint.rs compiler/libraries/motion.json include/loom.h -->
 # Animation
 
 How a change on the page moves instead of jumping: animated updates, curves and springs, transitions for views that come and go, key frames, and views that fly from one place to another. Read it when something should animate, or when it animates in a way you didn't expect.

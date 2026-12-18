@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=page/src/ops.rs page/src/builtins.rs page/src/standard.rs page/src/vm.rs page/src/machine.rs page/src/text.rs page/src/date.rs page/src/regex.rs page/src/json.rs page/src/color.rs page/src/library.rs page/src/time.rs page/src/view.rs page/src/host.rs compiler/src/codegen/exprs.rs compiler/src/parser.rs compiler/src/libraries.rs compiler/libraries docs/FEATURES.md include/loom.h -->
+<!-- verified=68e82b7 sources=page/src/ops.rs page/src/builtins.rs page/src/standard.rs page/src/vm.rs page/src/machine.rs page/src/text.rs page/src/date.rs page/src/regex.rs page/src/json.rs page/src/color.rs page/src/library.rs page/src/time.rs page/src/view.rs page/src/host.rs compiler/src/codegen/exprs.rs compiler/src/parser.rs compiler/src/libraries.rs compiler/libraries docs/FEATURES.md include/loom.h -->
 # Functions
 
 Every function a page can call without writing it: the built-in functions, which need no import, and Loom's own libraries, which a page imports by name. Read it to find a function, its arguments, and what it gives back for input it doesn't expect.

@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=page/src/pointer.rs page/src/keys.rs page/src/view.rs page/src/view/focus.rs page/src/view/act.rs page/src/view/lists.rs page/src/drawing.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/views.rs compiler/libraries/ui.json include/loom.h -->
+<!-- verified=68e82b7 sources=page/src/pointer.rs page/src/keys.rs page/src/view.rs page/src/view/focus.rs page/src/view/act.rs page/src/view/lists.rs page/src/drawing.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/views.rs compiler/libraries/ui.json include/loom.h -->
 # Input
 
 How a page hears taps, presses, drags, the wheel, pinches, hover, keys and focus. Read it when a view should react to the user, or when a press goes to a different view than you expected.

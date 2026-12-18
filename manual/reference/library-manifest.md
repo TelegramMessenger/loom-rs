@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/libraries.rs compiler/src/codegen/mod.rs compiler/src/codegen/cps.rs compiler/libraries page/src/awaits.rs page/src/view.rs -->
+<!-- verified=68e82b7 sources=compiler/src/libraries.rs compiler/src/codegen/mod.rs compiler/src/codegen/cps.rs compiler/libraries page/src/awaits.rs page/src/view.rs -->
 # Library manifests
 
 A library is how a page reaches the app's own code: its functions, its live data and its own modifiers. The app describes each library in a JSON manifest, and the compiler checks every call against it. This page is the manifest's format. How the app answers the calls is in [functions and views of the app's own](../how-to/app-functions-and-views.md).

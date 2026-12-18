@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=page/src/layout.rs page/src/view.rs page/src/drawing.rs page/src/document.rs page/src/transition.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/views.rs compiler/src/codegen/lint.rs docs/INTERFACE.md docs/FEATURES.md -->
+<!-- verified=68e82b7 sources=page/src/layout.rs page/src/view.rs page/src/drawing.rs page/src/document.rs page/src/transition.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/views.rs compiler/src/codegen/lint.rs docs/INTERFACE.md docs/FEATURES.md -->
 # Layout
 
 How a page gives each view its size and place: the stacks, `Grid`, `Wrap`, `Group`, `ViewThatFits`, `Spacer` and `Divider`, every modifier that sizes, pads or moves a view, `geometry`, whole pixels, and how to build layouts that change with the page's width and overlays such as dialogs and menus. Read it when a view is the wrong size or in the wrong place.

@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=include/loom.h engine/src/lib.rs engine/src/view.rs engine/src/page.rs page/src/view.rs page/src/view/lists.rs page/src/layout.rs page/src/items.rs page/src/machine.rs page/src/limits.rs page/src/pointer.rs windows/presenter/Presenter.cpp -->
+<!-- verified=68e82b7 sources=include/loom.h engine/src/lib.rs engine/src/view.rs engine/src/page.rs page/src/view.rs page/src/view/lists.rs page/src/layout.rs page/src/items.rs page/src/machine.rs page/src/limits.rs page/src/pointer.rs windows/presenter/Presenter.cpp -->
 # How a page runs
 
 What the engine does with a page and what it leaves to the app, from a key press to the pixels. Read it before you embed Loom, and come back to it when the engine does something you didn't expect. The calls themselves are in [Embed from C](../how-to/embed-from-c.md) and [Embed from C#](../how-to/embed-from-csharp.md).

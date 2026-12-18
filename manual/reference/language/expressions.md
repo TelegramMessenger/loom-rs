@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/lexer.rs compiler/src/parser.rs compiler/src/codegen/exprs.rs compiler/src/codegen/types.rs compiler/src/codegen/cps.rs compiler/src/codegen/mod.rs page/src/vm.rs page/src/value.rs page/src/view.rs page/src/awaits.rs page/src/limits.rs -->
+<!-- verified=68e82b7 sources=compiler/src/lexer.rs compiler/src/parser.rs compiler/src/codegen/exprs.rs compiler/src/codegen/types.rs compiler/src/codegen/cps.rs compiler/src/codegen/mod.rs page/src/vm.rs page/src/value.rs page/src/view.rs page/src/awaits.rs page/src/limits.rs -->
 # Expressions and types
 
 The values a page works with and how it combines them: types, operators, interpolation, lists and records, lambdas, generic functions, enums, and `await` with its timeouts and failures. Read it when an expression doesn't give what you expect.

@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=page/src/color.rs page/src/look.rs page/src/drawing.rs page/src/path.rs page/src/pointer.rs page/src/builtins.rs page/src/document.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/lint.rs compiler/src/parser.rs docs/FEATURES.md include/loom.h -->
+<!-- verified=68e82b7 sources=page/src/color.rs page/src/look.rs page/src/drawing.rs page/src/path.rs page/src/pointer.rs page/src/builtins.rs page/src/document.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/lint.rs compiler/src/parser.rs docs/FEATURES.md include/loom.h -->
 # Colors, shapes and images
 
 How a page colors and draws: how a color is written, the names the app gives, gradients, borders, corners and shadows, the shapes `Rect`, `Circle` and `Path`, images, transforms, and how a view looks under the pointer and while it is pressed. Read it to style a view.

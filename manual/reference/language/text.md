@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs page/src/document.rs page/src/look.rs page/src/drawing.rs page/src/builtins.rs page/src/standard.rs page/src/pointer.rs page/src/view.rs docs/FEATURES.md include/loom.h -->
+<!-- verified=68e82b7 sources=compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs page/src/document.rs page/src/look.rs page/src/drawing.rs page/src/builtins.rs page/src/standard.rs page/src/pointer.rs page/src/view.rs docs/FEATURES.md include/loom.h -->
 # Text
 
 How a page shows text: `Text`, spans of text in more than one style, the text modifiers, the fonts the app names, the app's strings, and links. Read it when a page shows anything written.

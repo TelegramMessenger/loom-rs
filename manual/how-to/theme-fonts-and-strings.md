@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=include/loom.h engine/src/lib.rs page/src/look.rs page/src/builtins.rs page/src/standard.rs windows/presenter/app/Loom/LoomPresenter.cs windows/presenter/app/Loom/LoomView.cs windows/presenter/app/Views/Look.cs -->
+<!-- verified=68e82b7 sources=include/loom.h engine/src/lib.rs page/src/look.rs page/src/builtins.rs page/src/standard.rs windows/presenter/app/Loom/LoomPresenter.cs windows/presenter/app/Loom/LoomView.cs windows/presenter/app/Views/Look.cs -->
 # Give a page the app's theme, fonts and strings
 
 A page names colors, fonts and strings, and the app says what each name is. This guide shows what the app gives, from C and from C#, and what a page sees when the app gives nothing.

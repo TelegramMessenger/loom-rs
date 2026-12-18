@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/parser.rs compiler/src/codegen/views.rs compiler/src/codegen/modules.rs compiler/src/codegen/mod.rs compiler/src/codegen/actions.rs compiler/src/libraries.rs compiler/libraries command/src/main.rs include/loom.h docs/INTERFACE.md -->
+<!-- verified=68e82b7 sources=compiler/src/parser.rs compiler/src/codegen/views.rs compiler/src/codegen/modules.rs compiler/src/codegen/mod.rs compiler/src/codegen/actions.rs compiler/src/libraries.rs compiler/libraries command/src/main.rs include/loom.h docs/INTERFACE.md -->
 # Components, modules and libraries
 
 How a page reuses views and code: components with parameters, content and slots, bindings passed into them, modules in other files, the app's prelude, and libraries. Read it when a page starts to repeat itself, or needs the app's own functions.

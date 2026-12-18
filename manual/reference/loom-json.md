@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=editor/server/src/project.rs -->
+<!-- verified=68e82b7 sources=editor/server/src/project.rs -->
 # loom.json
 
 `loom.json` tells the editor's language server what a folder of pages uses: the app's prelude, its strings and its libraries. Without one, the server checks a page with Loom's own libraries only, and every component of the app's prelude is unknown.

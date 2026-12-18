@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=page/src/view/spoken.rs page/src/view/act.rs page/src/view/focus.rs page/src/drawing.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/views.rs include/loom.h docs/FEATURES.md -->
+<!-- verified=68e82b7 sources=page/src/view/spoken.rs page/src/view/act.rs page/src/view/focus.rs page/src/drawing.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/views.rs include/loom.h docs/FEATURES.md -->
 # Accessibility
 
 What a screen reader gets from a page, what it says by default, and the modifiers that change it: `accessibility`, its parts, the actions and `onAccessibilityPress`. Read it to check what a page sounds like, and before giving a view a label or a role.

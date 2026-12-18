@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=page/src/layout.rs page/src/items.rs page/src/heights.rs page/src/view.rs page/src/view/lists.rs page/src/drawing.rs page/src/pointer.rs compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs compiler/libraries/scroll.json include/loom.h -->
+<!-- verified=68e82b7 sources=page/src/layout.rs page/src/items.rs page/src/heights.rs page/src/view.rs page/src/view/lists.rs page/src/drawing.rs page/src/pointer.rs compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs compiler/libraries/scroll.json include/loom.h -->
 # Lists and scrolling
 
 Scroll views, lists, grids, pagers, and long lists that the app gives. Read it before you show more rows than fit on screen, or when a list should build only the rows near what is on screen.

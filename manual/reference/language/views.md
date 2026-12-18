@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=docs/FEATURES.md compiler/src/features.rs compiler/src/codegen/views.rs page/src/document.rs page/src/layout.rs page/src/drawing.rs page/src/view/spoken.rs include/loom.h -->
+<!-- verified=68e82b7 sources=docs/FEATURES.md compiler/src/features.rs compiler/src/codegen/views.rs page/src/document.rs page/src/layout.rs page/src/drawing.rs page/src/view/spoken.rs include/loom.h -->
 # Views
 
 Every view in Loom, available or not, with what it is and the page that covers it, and then `Media`, the box the app fills. Read it to find the view for a job, or to see whether a view is available yet.

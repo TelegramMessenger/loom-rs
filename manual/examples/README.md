@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/codegen windows/harness/Host.cpp -->
+<!-- verified=68e82b7 sources=compiler/src/codegen windows/harness/Host.cpp -->
 # Examples
 
 Small, complete pages to copy from. Each one compiles with no warnings, and a test compiles them again on every change. Each is a page an app could ship: its text is by key, its colors and fonts are the theme's, and what it can't do itself, it asks the app with `emit`.

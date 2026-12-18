@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=command/src/main.rs compiler/src/lib.rs compiler/src/error.rs compiler/src/codegen/lint.rs -->
+<!-- verified=68e82b7 sources=command/src/main.rs compiler/src/lib.rs compiler/src/error.rs compiler/src/codegen/lint.rs -->
 # loom-compile
 
 `loom-compile` compiles pages into the files an app loads. An app's build runs it on every page that changed, and you can run it by hand to check a page.

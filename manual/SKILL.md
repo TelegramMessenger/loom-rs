@@ -2,7 +2,7 @@
 name: loom
 description: Write, check and fix Loom pages, the .loom files of the Loom UI engine. Use when a task creates or changes a .loom page, a Loom prelude or a Loom library manifest, or asks why a Loom page doesn't compile or looks wrong.
 metadata:
-  verified: a38dac5
+  verified: 6ffcab3
   sources: compiler/src command/src/main.rs windows/src/main.rs windows/harness/Window.cpp windows/harness/Host.cpp
 ---
 

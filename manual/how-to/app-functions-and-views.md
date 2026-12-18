@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=include/loom.h compiler/src/libraries.rs page/src/view.rs page/src/awaits.rs windows/presenter/loom_presenter.h windows/presenter/app/Loom/LoomView.cs windows/presenter/app/Contents.cs windows/presenter/app/Pages/contents.loom -->
+<!-- verified=68e82b7 sources=include/loom.h compiler/src/libraries.rs page/src/view.rs page/src/awaits.rs windows/presenter/loom_presenter.h windows/presenter/app/Loom/LoomView.cs windows/presenter/app/Contents.cs windows/presenter/app/Pages/contents.loom -->
 # Give a page the app's own functions and views
 
 A page reaches what only the app has in four ways: functions it calls, live values it follows, modifiers of the app's own, and boxes the app fills with its own drawing or controls. This guide shows each from both sides: what the page writes, and what the app does. The calls are in [`loom.h`](../../include/loom.h), and the format of a library in [library manifests](../reference/library-manifest.md).

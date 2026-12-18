@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=include/loom.h engine/src engine/Cargo.toml ci/umbrella tests/abi/c/view.c tests/abi/c/drawing.c -->
+<!-- verified=68e82b7 sources=include/loom.h engine/src engine/Cargo.toml ci/umbrella tests/abi/c/view.c tests/abi/c/drawing.c -->
 # Put a page in an app from C
 
 This guide shows an app written in C or C++ how to run a Loom page: load it, give it what it asks for, draw what it gives back, pass on input, and close it. Every function and type is in [`loom.h`](../../include/loom.h), whose comments are the reference. On Windows, with XAML, the presenter does all of this for you: see [embedding from C#](embed-from-csharp.md).

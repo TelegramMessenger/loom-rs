@@ -35,7 +35,7 @@ Why a feature is left out:
 | File modules: `import name from "./file.loom"`, and `export` | Stage 2 | The prototype refuses them. |
 | `async`, `await`, `all`, `race`, `try`, `catch` and `exclusive` | Stage 2 | The prototype refuses them. |
 | Generic functions, enum payloads and `match` | Stage 2 | The prototype refuses them. |
-| Page tests: `*.test.loom` and `*.mock.loom` | Stage 2 |  |
+| Page tests: `*.test.loom` and `*.mock.loom` | Stage 2 | |
 | Modifiers of the app's own, declared in its library next to its functions | Stage 2 | Not in Swift Loom. The compiler checks them and the item carries their values to the app, as INTERFACE.md says. |
 | Pixel lengths, 12px, behind a compiler switch | Stage 2 | Not in Swift Loom. Off by default; INTERFACE.md says what they are. |
 | `inline for …` | Later | Newer Loom. It repeats a block while compiling, for each item of a literal list. Only Swift's kits for settings pages and forms need it. |
@@ -58,7 +58,7 @@ The whole language is in stage 2. It costs little next to views, and a page that
 | `ComboBox` | Stage 2 | Not in Swift Loom. The app draws the box, and shows its titles when the user opens it. |
 | `TextField`, `SearchField` | Stage 2 | The app's own text field goes there. |
 | `Media` | Stage 2 | A box the app fills, by name: its own drawing, such as a Direct2D or Direct3D surface, or one of its own controls. |
-| `Scene3D`, `Model`, `Mesh`, `Light` | Stage 2 |  |
+| `Scene3D`, `Model`, `Mesh`, `Light` | Stage 2 | |
 | `StepSlider`, `TimePicker`, `ColorPicker` | Later | |
 | `KeyEntry` | Later | Newer Loom. An invisible text field whose text the page draws itself. |
 | `TokenField`, `CodeField` | Later | The app's own text field, like `TextField`. |

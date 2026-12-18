@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=editor/package.ps1 editor/vscode editor/server/src/main.rs editor/server/src/project.rs editor/server/src/words.rs -->
+<!-- verified=68e82b7 sources=editor/package.ps1 editor/vscode editor/server/src/main.rs editor/server/src/project.rs editor/server/src/words.rs -->
 # Set up your editor
 
 In this tutorial you install Loom's extension for VS Code, open the pages of [your first page](first-page.md), and see what the editor does with them: colors, mistakes while you type, completion, and the definition of a name. It takes ten minutes. At the end there is a shorter way for Visual Studio, which gets the colors only.

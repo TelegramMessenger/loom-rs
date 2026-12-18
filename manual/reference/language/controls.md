@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/lint.rs page/src/document.rs page/src/drawing.rs page/src/layout.rs page/src/view.rs page/src/view/focus.rs page/src/pointer.rs include/loom.h docs/WINDOWS.md docs/FEATURES.md -->
+<!-- verified=68e82b7 sources=compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/lint.rs page/src/document.rs page/src/drawing.rs page/src/layout.rs page/src/view.rs page/src/view/focus.rs page/src/pointer.rs include/loom.h docs/WINDOWS.md docs/FEATURES.md -->
 # Controls
 
 Buttons, switches, check boxes, radio buttons, sliders, progress bars, spinners, segments, combo boxes and text fields: their arguments and modifiers, what they give the page when the user changes them, and what the app draws. Read it when a page takes input from a control.

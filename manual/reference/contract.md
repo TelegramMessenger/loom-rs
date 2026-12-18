@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/contract.rs command/src/main.rs windows/generator/Contract.cs -->
+<!-- verified=68e82b7 sources=compiler/src/contract.rs command/src/main.rs windows/generator/Contract.cs -->
 # The contract
 
 A page's contract says what the page needs from its app: the states the app sets, the events it hears, the handlers it can call, the strings, and the app's functions that the page calls. `loom-compile --contract` writes it as JSON, beside the compiled page, so that an app's build can generate code from it and check the app against the page. The C# generator reads it this way; see [embedding from C#](../how-to/embed-from-csharp.md).

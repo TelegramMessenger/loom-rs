@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=windows/src/main.rs windows/harness/Stage.cpp windows/harness/Host.cpp windows/harness/Window.cpp windows/toolchain.rs command/src/main.rs compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs -->
+<!-- verified=68e82b7 sources=windows/src/main.rs windows/harness/Stage.cpp windows/harness/Host.cpp windows/harness/Window.cpp windows/toolchain.rs command/src/main.rs compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs -->
 # Your first page
 
 In this tutorial you build Loom from a fresh clone, write a page, and open it in a window. Along the way you add layout, state, a tap, a control and a list, and you read a mistake the way the compiler reports it. It takes about half an hour, most of it the first build.

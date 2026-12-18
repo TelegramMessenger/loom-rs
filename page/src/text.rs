@@ -1,5 +1,5 @@
 // Swift Loom walks source by grapheme cluster, and strings count and index by cluster. Without Unicode's
-// segmentation tables this joins the marks most often met in real text; see DIFFERENCES.md.
+// segmentation tables this joins the marks most often met in real text.
 
 use std::cell::RefCell;
 

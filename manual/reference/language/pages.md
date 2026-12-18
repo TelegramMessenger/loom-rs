@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/lexer.rs compiler/src/parser.rs compiler/src/codegen/mod.rs compiler/src/codegen/views.rs compiler/src/codegen/exprs.rs compiler/src/codegen/pixels.rs page/src/view.rs page/src/motion.rs page/src/keys.rs page/src/layout.rs engine/src/page.rs include/loom.h docs/INTERFACE.md -->
+<!-- verified=68e82b7 sources=compiler/src/lexer.rs compiler/src/parser.rs compiler/src/codegen/mod.rs compiler/src/codegen/views.rs compiler/src/codegen/exprs.rs compiler/src/codegen/pixels.rs page/src/view.rs page/src/motion.rs page/src/keys.rs page/src/layout.rs engine/src/page.rs include/loom.h docs/INTERFACE.md -->
 # Pages
 
 What a `.loom` page is made of, from its first line to its root view, and the syntax every part shares: comments, names, numbers, strings, lists, records and lengths in pixels. Read it before your first page, and come back to it for the rules of a literal.

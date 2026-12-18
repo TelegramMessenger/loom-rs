@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=windows/package.ps1 windows/generator windows/presenter/app/Loom windows/presenter/app/LoomApp.csproj windows/presenter/app/Views windows/presenter/app/MainWindow.cs windows/presenter/loom_presenter.h -->
+<!-- verified=68e82b7 sources=windows/package.ps1 windows/generator windows/presenter/app/Loom windows/presenter/app/LoomApp.csproj windows/presenter/app/Views windows/presenter/app/MainWindow.cs windows/presenter/loom_presenter.h -->
 # Put a page in a XAML app from C#
 
 This guide puts a Loom page into a WinUI 3 or UWP app written in C#. The page's C# class is generated from the page and an ordinary view model, and a XAML element, the presenter, draws it. You write the page and a one-line class. The test app in [`windows/presenter/app`](../../windows/presenter/app) does everything below.

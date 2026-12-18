@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/parser.rs compiler/src/codegen/mod.rs compiler/src/codegen/actions.rs compiler/src/codegen/cps.rs compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/exprs.rs page/src/view.rs page/src/handlers.rs page/src/time.rs page/src/items.rs page/src/expr.rs page/src/limits.rs compiler/libraries/time.json compiler/libraries/motion.json -->
+<!-- verified=68e82b7 sources=compiler/src/parser.rs compiler/src/codegen/mod.rs compiler/src/codegen/actions.rs compiler/src/codegen/cps.rs compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/exprs.rs page/src/view.rs page/src/handlers.rs page/src/time.rs page/src/items.rs page/src/expr.rs page/src/limits.rs compiler/libraries/time.json compiler/libraries/motion.json -->
 # State, actions and handlers
 
 What a page keeps, binds, changes and runs: states, `$` bindings, the bound and plain-value form of each control, actions and what may appear in them, assignment, functions, handlers, `emit`, timers and sources. Read it before you write the first action.

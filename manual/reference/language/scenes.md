@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=compiler/src/codegen/scene3d.rs compiler/src/codegen/views.rs page/src/layout.rs page/src/drawing.rs engine/src/drawn.rs include/loom.h -->
+<!-- verified=68e82b7 sources=compiler/src/codegen/scene3d.rs compiler/src/codegen/views.rs page/src/layout.rs page/src/drawing.rs engine/src/drawn.rs include/loom.h -->
 # 3D scenes
 
 `Scene3D` and the nodes inside it: models, meshes, lights and groups, and the modifiers that place and move them. Read it before you put a 3D model on a page, and read [what the engine does with a scene](#what-the-engine-does-with-a-scene) first.

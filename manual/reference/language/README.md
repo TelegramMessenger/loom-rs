@@ -1,4 +1,4 @@
-<!-- verified=a38dac5 sources=docs/FEATURES.md compiler/src/features.rs compiler/build.rs -->
+<!-- verified=68e82b7 sources=docs/FEATURES.md compiler/src/features.rs compiler/build.rs -->
 # The language
 
 Every part of the Loom language, sorted by topic. Start with [pages](pages.md) for the shape of a page and its syntax, then look up what you need.
