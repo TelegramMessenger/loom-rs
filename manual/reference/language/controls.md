@@ -14,7 +14,7 @@ Every other control is the app's. The page says what the control is, its value a
 | A control | `Toggle`, `CheckBox`, `RadioButton`, `Slider`, `Progress`, `Spinner`, `Segments`, `ComboBox` | Its kind, its value, `min`, `max` and `step`, the titles of segments and combo boxes, its tint, and its `bounds`, the box inside its padding. |
 | A field | `TextField`, `SearchField` | Its text, placeholder, font, color, most lines and longest length, whether it is secret, and its `bounds`. `look` is `"search"` for a `SearchField`. The app puts its own text field there. |
 
-With the presenter for XAML, the switch, check box, radio button, slider, progress bar, spinner and segments are drawn with the colors and shapes of WinUI's controls, and a field is a XAML `TextBox`, or a `PasswordBox` when it is secret. Text fields are above the whole page, whatever the order of the items.
+With the presenter for XAML, the switch, check box, radio button, slider, progress bar, spinner, segments and combo box are drawn with the colors and shapes of WinUI's controls, and a field is a XAML `TextBox`, or a `PasswordBox` when it is secret. Text fields are above the whole page, whatever the order of the items.
 
 **Size.** The app measures each control and field. When it has no answer, the engine uses these sizes, in points:
 

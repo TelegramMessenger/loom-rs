@@ -40,6 +40,11 @@ namespace loom
             return m_on_bar;
         }
 
+        void Choosing(std::function<void(LoomId)> choose)
+        {
+            m_choose = std::move(choose);
+        }
+
     private:
         struct Grip
         {
@@ -99,6 +104,7 @@ namespace loom
         uint32_t m_holder = 0;
         double m_repeats = 0;
         bool m_on_bar = false;
+        std::function<void(LoomId)> m_choose;
         int m_pressed = 0;
         bool m_swallows = false;
         uint32_t m_swallowed = 0;

@@ -286,6 +286,14 @@ namespace loom
                 control->Press(inside ? 0 : -1);
             }
         }
+        else if (control->Kind() == LOOM_CONTROL_COMBO_BOX)
+        {
+            control->Press(inside && !ends ? 0 : -1);
+            if (ends && inside && m_choose)
+            {
+                m_choose(m_grip.item);
+            }
+        }
         else
         {
             int title = inside ? control->Titled(at.x) : -1;

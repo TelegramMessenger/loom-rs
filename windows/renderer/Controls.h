@@ -27,6 +27,8 @@ namespace loom
         std::array<LoomColor, 2> text;
         std::array<LoomColor, 2> edge;
         std::array<LoomColor, 2> dot_edge;
+        std::array<LoomColor, 4> field;
+        LoomColor secondary = 0;
         LoomColor mark_pressed = 0;
         LoomColor thumb = 0;
         LoomColor line = 0;
@@ -83,6 +85,7 @@ namespace loom
         winrt::UIComposition::CompositionEllipseGeometry chosen{ nullptr };
         winrt::UIComposition::CompositionEllipseGeometry choosing{ nullptr };
         winrt::UIComposition::CompositionPath tick{ nullptr };
+        winrt::UIComposition::CompositionPath chevron{ nullptr };
         std::array<winrt::UIComposition::CompositionLinearGradientBrush, 2> dot_edge{ nullptr, nullptr };
         winrt::UIComposition::CompositionLinearGradientBrush thumb_edge{ nullptr };
         winrt::UIComposition::CompositionLinearGradientBrush tile_edge{ nullptr };
@@ -90,6 +93,9 @@ namespace loom
         winrt::UIComposition::CompositionEasingFunction settles{ nullptr };
         winrt::UIComposition::CompositionEasingFunction slides{ nullptr };
         winrt::UIComposition::CompositionEasingFunction draws{ nullptr };
+        winrt::UIComposition::CompositionEasingFunction sinks{ nullptr };
+        winrt::UIComposition::CompositionEasingFunction springs{ nullptr };
+        winrt::UIComposition::CompositionEasingFunction lands{ nullptr };
 
     private:
         winrt::UIComposition::CompositionLinearGradientBrush Edge(double top, double bottom, std::array<LoomColor, 2> const& colors, bool below);
@@ -174,6 +180,11 @@ namespace loom
             return m_glides;
         }
 
+        std::vector<std::string> const& Titles() const
+        {
+            return m_titles;
+        }
+
         void Map(double& by, double& from) const;
         double Part() const;
         double PartOf(double value) const;
@@ -206,6 +217,7 @@ namespace loom
         void Tick(bool animates);
         void Place(double part);
         void Slide(double part);
+        void Sink(bool pressed);
         void Put(Glide const& glide, double part);
         int State() const;
 

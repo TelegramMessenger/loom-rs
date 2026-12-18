@@ -54,6 +54,20 @@ namespace loom
         constexpr float ChosenPressed = 10.0f / 12;
         constexpr double Choosing = 10;
         constexpr float ChoosingStarts = 0.4f;
+        constexpr double FieldHigh = 32;
+        constexpr double FieldLeast = 64;
+        constexpr double FieldLead = 12;
+        constexpr double FieldTop = 5;
+        constexpr double FieldBottom = 7;
+        constexpr double FieldEnd = 38;
+        constexpr double FieldCorner = 4;
+        constexpr double Glyph = 12;
+        constexpr double GlyphEnd = 14;
+        constexpr float GlyphSinks = 1.875f;
+        constexpr float GlyphSprings = -0.75f;
+        constexpr double Sinks = 0.15;
+        constexpr double Springs = 0.3167;
+        constexpr float SpringsAt = 0.2632f;
         constexpr double Ticks = 0.3167;
         constexpr double Unticks = 0.0667;
         constexpr double Faster = 0.083;
@@ -102,6 +116,8 @@ namespace loom
         look.text = { 0xe4000000, 0x5c000000 };
         look.edge = { 0x29000000, 0x0f000000 };
         look.dot_edge = { 0x66000000, 0x14ffffff };
+        look.field = { 0xb3ffffff, 0x80f9f9f9, 0x4df9f9f9, 0x4df9f9f9 };
+        look.secondary = 0x9e000000;
         look.mark_pressed = 0xb3ffffff;
         look.thumb = 0xffffffff;
         look.line = 0x72000000;
@@ -126,6 +142,8 @@ namespace loom
         look.text = { 0xffffffff, 0x5dffffff };
         look.edge = { 0x18ffffff, 0x12ffffff };
         look.dot_edge = { 0x23000000, 0x14ffffff };
+        look.field = { 0x0fffffff, 0x15ffffff, 0x08ffffff, 0x0bffffff };
+        look.secondary = 0xc5ffffff;
         look.mark_pressed = 0x80000000;
         look.thumb = 0xff454545;
         look.line = 0x8bffffff;
@@ -171,6 +189,18 @@ namespace loom
             }
             return { (widest + 2 * SegmentPad) * double(std::max<size_t>(control.title_count, 1)), SegmentHigh };
         }
+        case LOOM_CONTROL_COMBO_BOX:
+        {
+            double shown = 0;
+            auto chosen = std::lround(control.value);
+            if (chosen >= 0 && size_t(chosen) < control.title_count)
+            {
+                LoomTextSize size{};
+                texts.Title({ control.titles[chosen].data, control.titles[chosen].size }, size);
+                shown = std::ceil(size.width);
+            }
+            return { std::max(FieldLeast, FieldLead + shown + FieldEnd), FieldHigh };
+        }
         default:
             return { KnobCell, KnobCell };
         }
@@ -211,10 +241,30 @@ namespace loom
         sink->EndFigure(D2D1_FIGURE_END_OPEN);
         winrt::check_hresult(sink->Close());
         tick = paths(path);
+        path = nullptr;
+        sink = nullptr;
+        winrt::check_hresult(factory->CreatePathGeometry(path.put()));
+        winrt::check_hresult(path->Open(sink.put()));
+        sink->BeginFigure({ -3.854f, -2.104f }, D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddBezier({ { -3.659f, -2.299f }, { -3.341f, -2.299f }, { -3.146f, -2.104f } });
+        sink->AddLine({ 0.0f, 1.043f });
+        sink->AddLine({ 3.146f, -2.104f });
+        sink->AddBezier({ { 3.341f, -2.299f }, { 3.659f, -2.299f }, { 3.854f, -2.104f } });
+        sink->AddBezier({ { 4.049f, -1.909f }, { 4.049f, -1.591f }, { 3.854f, -1.396f } });
+        sink->AddLine({ 0.354f, 2.104f });
+        sink->AddBezier({ { 0.159f, 2.299f }, { -0.159f, 2.299f }, { -0.354f, 2.104f } });
+        sink->AddLine({ -3.854f, -1.396f });
+        sink->AddBezier({ { -4.049f, -1.591f }, { -4.049f, -1.909f }, { -3.854f, -2.104f } });
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        winrt::check_hresult(sink->Close());
+        chevron = paths(path);
         linear = compositor.CreateLinearEasingFunction();
         settles = compositor.CreateCubicBezierEasingFunction({ 0, 0 }, { 0, 1 });
         slides = compositor.CreateCubicBezierEasingFunction({ 0.1f, 0.9f }, { 0.2f, 1 });
         draws = compositor.CreateCubicBezierEasingFunction({ 0.55f, 0 }, { 0, 1 });
+        sinks = compositor.CreateCubicBezierEasingFunction({ 0.167f, 0.167f }, { 0.65f, 1 });
+        springs = compositor.CreateCubicBezierEasingFunction({ 0.55f, 0 }, { 0.75f, 1 });
+        lands = compositor.CreateCubicBezierEasingFunction({ 0.35f, 0 }, { 0, 1 });
     }
 
     CompositionLinearGradientBrush ControlKit::Edge(double top, double bottom, std::array<LoomColor, 2> const& colors, bool below)
@@ -289,6 +339,10 @@ namespace loom
         m_min = control.min;
         m_max = control.max;
         m_step = control.step;
+        if (m_kind == LOOM_CONTROL_COMBO_BOX && control.value != m_value)
+        {
+            m_retitles = true;
+        }
         bool same = control.title_count == m_titles.size();
         for (size_t i = 0; same && i < m_titles.size(); ++i)
         {
@@ -487,6 +541,15 @@ namespace loom
             m_root.Children().InsertAtTop(m_moves);
             Add(0, SegmentHigh, { Rounded(0, 0, SegmentCorner), m_kit.mark }, m_moves).shapes[0].StrokeThickness(1);
             break;
+        case LOOM_CONTROL_COMBO_BOX:
+        {
+            m_first = Rounded(0, 0, FieldCorner);
+            m_first.Offset({ 0.5f, 0.5f });
+            Add(0, 0, { m_first }, m_root).shapes[0].StrokeThickness(1);
+            auto glyph = Add(Glyph, Glyph, { compositor.CreatePathGeometry(m_kit.chevron) }, m_root);
+            glyph.shapes[0].Offset({ float(Glyph / 2), float(Glyph / 2) });
+            break;
+        }
         default:
         {
             auto geometry = compositor.CreateEllipseGeometry();
@@ -583,6 +646,15 @@ namespace loom
             m_retitles = true;
             break;
         }
+        case LOOM_CONTROL_COMBO_BOX:
+        {
+            m_shown[0].visual.Size({ float(w), float(h) });
+            m_first.Size({ float(std::max(0.0, w - 1)), float(std::max(0.0, h - 1)) });
+            double x = m_kit.look.right_to_left ? GlyphEnd : w - GlyphEnd - Glyph;
+            m_shown[1].visual.Offset({ float(Snapped(x)), float(Snapped((h - Glyph) / 2)), 0 });
+            m_retitles = true;
+            break;
+        }
         default:
         {
             float k = float(std::min(w, h) / Ring);
@@ -596,7 +668,7 @@ namespace loom
     void ControlPicture::Retitle()
     {
         m_retitles = false;
-        if (m_kind != LOOM_CONTROL_SEGMENTS)
+        if (m_kind != LOOM_CONTROL_SEGMENTS && m_kind != LOOM_CONTROL_COMBO_BOX)
         {
             return;
         }
@@ -609,8 +681,14 @@ namespace loom
         }
         m_labels.clear();
         double cell = m_width / double(std::max<size_t>(m_titles.size(), 1));
+        bool field = m_kind == LOOM_CONTROL_COMBO_BOX;
+        auto chosen = std::lround(m_value);
         for (size_t i = 0; i < m_titles.size(); ++i)
         {
+            if (field && long(i) != chosen)
+            {
+                continue;
+            }
             Label label;
             label.title = m_kit.TitleOf(m_titles[i]);
             if (label.title && label.title->brush)
@@ -627,8 +705,14 @@ namespace loom
                     label.visual.Brush(label.brush);
                 }
                 label.visual.Size(title.size);
-                label.visual.Offset({ float(Snapped(cell * double(place) + (cell - title.width) / 2)) + title.at.x,
-                    float(Snapped((m_height - title.height) / 2)) + title.at.y, 0 });
+                double x = cell * double(place) + (cell - title.width) / 2;
+                double y = (m_height - title.height) / 2;
+                if (field)
+                {
+                    x = m_kit.look.right_to_left ? m_width - FieldLead - title.width : FieldLead;
+                    y = FieldTop + (m_height - FieldTop - FieldBottom - title.height) / 2;
+                }
+                label.visual.Offset({ float(Snapped(x)) + title.at.x, float(Snapped(y)) + title.at.y, 0 });
                 m_root.Children().InsertAtTop(label.visual);
             }
             m_labels.push_back(std::move(label));
@@ -713,6 +797,21 @@ namespace loom
             }
             break;
         }
+        case LOOM_CONTROL_COMBO_BOX:
+        {
+            fill(0, 0, m_kit.Brush(look.field[size_t(state)]));
+            line(0, 0, state == Rests || state == Hovered ? CompositionBrush(m_kit.tile_edge) : m_kit.Brush(look.frame_line));
+            fill(1, 0, m_kit.Brush(state == Disabled ? look.text[1] : look.secondary));
+            auto text = m_kit.Brush(state == Disabled ? look.text[1] : state == Pressed ? look.secondary : look.text[0]);
+            for (auto const& label : m_labels)
+            {
+                if (label.brush)
+                {
+                    label.brush.Source(text);
+                }
+            }
+            break;
+        }
         default:
             line(0, 0, accent);
             break;
@@ -730,6 +829,7 @@ namespace loom
             return;
         }
         bool first = m_gripped < 0;
+        bool was_pressed = !first && m_gripped / 2 == Pressed;
         m_gripped = grip;
         auto run = [&](CompositionObject const& target, wchar_t const* property, float2 to, double seconds) {
             auto animation = m_kit.compositor.CreateVector2KeyFrameAnimation();
@@ -767,6 +867,20 @@ namespace loom
             {
                 shape.StopAnimation(L"Scale");
                 shape.Scale({ to, to });
+            }
+        }
+        else if (m_kind == LOOM_CONTROL_COMBO_BOX)
+        {
+            bool pressed = state == Pressed;
+            if (pressed != was_pressed && moves)
+            {
+                Sink(pressed);
+            }
+            else if (pressed != was_pressed)
+            {
+                auto const& shape = m_shown[1].shapes[0];
+                shape.StopAnimation(L"Offset.Y");
+                shape.Offset({ float(Glyph / 2), float(Glyph / 2) + (pressed ? GlyphSinks : 0) });
             }
         }
         else if (m_kind == LOOM_CONTROL_RADIO_BUTTON)
@@ -957,6 +1071,26 @@ namespace loom
             glide.target.StartAnimation(glide.property, animation);
         }
         Tick(true);
+    }
+
+    void ControlPicture::Sink(bool pressed)
+    {
+        auto const& shape = m_shown[1].shapes[0];
+        float rest = float(Glyph / 2);
+        auto animation = m_kit.compositor.CreateScalarKeyFrameAnimation();
+        if (pressed)
+        {
+            animation.InsertKeyFrame(1, rest + GlyphSinks, m_kit.sinks);
+            animation.Duration(Span(Sinks));
+        }
+        else
+        {
+            animation.InsertKeyFrame(0, rest + GlyphSinks);
+            animation.InsertKeyFrame(SpringsAt, rest + GlyphSprings, m_kit.springs);
+            animation.InsertKeyFrame(1, rest, m_kit.lands);
+            animation.Duration(Span(Springs));
+        }
+        shape.StartAnimation(L"Offset.Y", animation);
     }
 
     void ControlPicture::Press(int part)
