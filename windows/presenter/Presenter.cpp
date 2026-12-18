@@ -905,7 +905,10 @@ namespace loom
         {
             args.Handled(true);
         }
-        Plan();
+        if (Events())
+        {
+            Plan();
+        }
     }
 
     void Presenter::Away(PointerRoutedEventArgs const& args, LoomPointerAction action)
@@ -971,7 +974,10 @@ namespace loom
                 m_keyboard->Shows(true);
             }
         }
-        Plan();
+        if (Events())
+        {
+            Plan();
+        }
     }
 
     void Presenter::Typing(KeyRoutedEventArgs const& args, bool down)
@@ -1008,7 +1014,10 @@ namespace loom
         {
             args.Handled(true);
         }
-        Plan();
+        if (Events())
+        {
+            Plan();
+        }
     }
 
     void Presenter::Arriving(GettingFocusEventArgs const& args)
