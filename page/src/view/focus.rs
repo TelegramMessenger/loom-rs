@@ -416,6 +416,12 @@ impl View {
         if self.lists.is_waiting() && (is_press || key.moves().is_some()) {
             return self.lists.wait(key);
         }
+        if self.opens_titles(at, key) {
+            if !key.repeats {
+                self.open_titles(at);
+            }
+            return true;
+        }
         if let Some(name) = key.moves() {
             if self.adjusts(at, name) {
                 if self.owes_update() {
@@ -447,7 +453,25 @@ impl View {
         match c.kind {
             ControlKind::Slider => matches!(name, "left" | "right"),
             ControlKind::Segments => matches!(name, "left" | "right" | "home" | "end"),
+            ControlKind::ComboBox => matches!(name, "up" | "down" | "home" | "end"),
             _ => false,
+        }
+    }
+
+    fn opens_titles(&self, spot: Spot, key: &Key) -> bool {
+        let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return false };
+        let opens = match key.name {
+            "return" | "space" | "f4" => key.is_plain(),
+            "up" | "down" => key.modifiers & (SHIFT | CONTROL | COMMAND | ALT) == ALT,
+            _ => false,
+        };
+        opens && matches!(&look.content, Content::Control(c) if c.kind == ControlKind::ComboBox)
+    }
+
+    pub(super) fn open_titles(&mut self, spot: Spot) {
+        let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return };
+        if look.flags & IS_DISABLED == 0 {
+            self.events.push_back(Event::Choose { id: spot.id });
         }
     }
 
@@ -464,8 +488,8 @@ impl View {
                 let last = (c.titles.len() as i64 - 1).max(0);
                 let at = c.value as i64;
                 Value::Int(match name {
-                    "left" => (at - 1).clamp(0, last),
-                    "right" => (at + 1).clamp(0, last),
+                    "left" | "up" => (at - 1).clamp(0, last),
+                    "right" | "down" => (at + 1).clamp(0, last),
                     "home" => 0,
                     _ => last,
                 })
@@ -515,6 +539,7 @@ impl View {
                 let on = c.value == 0.0;
                 _ = self.changed(spot.id, Value::Bool(on), false);
             }
+            Content::Control(c) if c.kind == ControlKind::ComboBox => self.open_titles(spot),
             _ => {
                 if let Some(action) = self.handles(spot.item, PropKey::OnTap) {
                     self.run_at_middle(action, spot.item, PropKey::TapPoint, spot);

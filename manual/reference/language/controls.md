@@ -1,7 +1,7 @@
 <!-- verified=a38dac5 sources=compiler/src/codegen/views.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/lint.rs page/src/document.rs page/src/drawing.rs page/src/layout.rs page/src/view.rs page/src/view/focus.rs page/src/pointer.rs include/loom.h docs/WINDOWS.md docs/FEATURES.md -->
 # Controls
 
-Buttons, switches, check boxes, radio buttons, sliders, progress bars, spinners, segments and text fields: their arguments and modifiers, what they give the page when the user changes them, and what the app draws. Read it when a page takes input from a control.
+Buttons, switches, check boxes, radio buttons, sliders, progress bars, spinners, segments, combo boxes and text fields: their arguments and modifiers, what they give the page when the user changes them, and what the app draws. Read it when a page takes input from a control.
 
 ## Who draws a control
 
@@ -11,7 +11,7 @@ Every other control is the app's. The page says what the control is, its value a
 
 | Item the app gets | Views | What it carries |
 | --- | --- | --- |
-| A control | `Toggle`, `CheckBox`, `RadioButton`, `Slider`, `Progress`, `Spinner`, `Segments` | Its kind, its value, `min`, `max` and `step`, the titles of segments, its tint, and its `bounds`, the box inside its padding. |
+| A control | `Toggle`, `CheckBox`, `RadioButton`, `Slider`, `Progress`, `Spinner`, `Segments`, `ComboBox` | Its kind, its value, `min`, `max` and `step`, the titles of segments and combo boxes, its tint, and its `bounds`, the box inside its padding. |
 | A field | `TextField`, `SearchField` | Its text, placeholder, font, color, most lines and longest length, whether it is secret, and its `bounds`. `look` is `"search"` for a `SearchField`. The app puts its own text field there. |
 
 With the presenter for XAML, the switch, check box, radio button, slider, progress bar, spinner and segments are drawn with the colors and shapes of WinUI's controls, and a field is a XAML `TextBox`, or a `PasswordBox` when it is secret. Text fields are above the whole page, whatever the order of the items.
@@ -25,6 +25,7 @@ With the presenter for XAML, the switch, check box, radio button, slider, progre
 | `Slider` | The offered width, or 160 | 22 |
 | `Progress` | The offered width, or 160 | 6 |
 | `Segments` | 68 for each title, plus 6 | 40, or 30 when `compact` |
+| `ComboBox` | 64 | 32 |
 | `TextField` | The offered width, or 200 | 28 |
 | `SearchField` | The offered width, or 200 | 30 |
 
@@ -255,6 +256,28 @@ VStack(spacing: 12, alignment: .leading) {
     TextField("Your name", text: $name).limit(64).onTap { saved = trim(name) }.id("name")
     SearchField("Search", text: $saved).id("search")
     Text(saved == "" ? "Press Return to save" : "Saved \(saved)")
+}.padding(16)
+```
+
+## `ComboBox`
+
+One of a list of titles, chosen from a list that opens over the box.
+
+| Argument | What it is |
+| --- | --- |
+| `titles:` (`steps:`) | The titles: a list of strings, or of records whose `title` is shown. |
+| `binding: $index` | Bound to the index of the title chosen, from 0. |
+| `selected:` (`value:`) | A plain index, with `.onChange`. |
+
+The box shows the title chosen. A click opens the titles, and so do Return, Space, F4, and Alt with Up or Down when it has the focus: the engine sends the app `LOOM_EVENT_CHOOSE`, and the app shows them and tells the engine which one the user takes. Up, Down, Home and End choose the title before or after, the first and the last, without opening it. A change outside the titles is turned down.
+
+```loom
+state away = 1
+
+HStack {
+    Text("Delete my account if away for")
+    Spacer()
+    ComboBox(titles: ["1 month", "3 months", "6 months", "1 year"], selected: away).onChange { away = newValue }
 }.padding(16)
 ```
 

@@ -141,6 +141,7 @@ pub fn lines(view: &View) -> Vec<String> {
             Role::Row => "Row",
             Role::Field => "TextField",
             Role::Content => "Content",
+            Role::ComboBox => "ComboBox",
         };
         let mut line = format!("{}AX{role}", "  ".repeat(ends.len()));
         if !s.label.is_empty() {
@@ -346,6 +347,21 @@ fn swipes_come_after_the_named_actions() {
     };
     says(&source(false), r#"AXButton "Chat" [press, "Up", "Down", "Read", "Mute"]"#);
     says(&source(true), r#"AXButton "Chat" disabled"#);
+}
+
+#[test]
+fn a_combo_box_says_its_chosen_title_and_opens_on_a_press() {
+    says(
+        r#"state ttl = 1
+VStack {
+    ComboBox(titles: ["Month", "Year"], selected: ttl).onChange { ttl = newValue }.accessibilityLabel("Away for")
+    ComboBox(titles: ["Off"], selected: 0).onChange {}.disabled(true)
+}"#,
+        r#"
+        AXComboBox "Away for" value "Year" [press]
+        AXComboBox value "Off" disabled
+        "#,
+    );
 }
 
 #[test]

@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 21;
+pub const LOOM_INTERFACE: u32 = 23;
 
 pub type LoomId = u64;
 
@@ -389,6 +389,7 @@ pub const LOOM_CONTROL_SPINNER: LoomControlKind = 3;
 pub const LOOM_CONTROL_SEGMENTS: LoomControlKind = 4;
 pub const LOOM_CONTROL_CHECK_BOX: LoomControlKind = 5;
 pub const LOOM_CONTROL_RADIO_BUTTON: LoomControlKind = 6;
+pub const LOOM_CONTROL_COMBO_BOX: LoomControlKind = 7;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -634,6 +635,7 @@ pub const LOOM_ROLE_LIST: LoomRole = 12;
 pub const LOOM_ROLE_ROW: LoomRole = 13;
 pub const LOOM_ROLE_FIELD: LoomRole = 14;
 pub const LOOM_ROLE_CONTENT: LoomRole = 15;
+pub const LOOM_ROLE_COMBO_BOX: LoomRole = 16;
 
 pub type LoomSpokenFlags = u32;
 pub const LOOM_SPOKEN_PRESS: LoomSpokenFlags = 1;
@@ -869,6 +871,7 @@ pub const LOOM_EVENT_FOCUS: LoomEventKind = 3;
 pub const LOOM_EVENT_CANCEL: LoomEventKind = 4;
 pub const LOOM_EVENT_FAILED: LoomEventKind = 5;
 pub const LOOM_EVENT_STATE: LoomEventKind = 6;
+pub const LOOM_EVENT_CHOOSE: LoomEventKind = 7;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

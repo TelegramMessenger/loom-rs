@@ -93,6 +93,7 @@ pub enum Event {
     Failed { function: u32, error: Value },
     Scroll { id: u64, to: f64, motion: Motion },
     Focus { id: u64, args: Vec<Value> },
+    Choose { id: u64 },
 }
 
 #[derive(Clone, Copy)]
@@ -806,9 +807,13 @@ impl View {
                     let n = value.as_finite_double().ok_or("a slider takes a number")?;
                     (Value::Double(n.clamp(c.min.min(c.max), c.max.max(c.min))), false, false)
                 }
-                ControlKind::Segments => {
+                ControlKind::Segments | ControlKind::ComboBox => {
                     let n = value.as_int().filter(|&n| n >= 0 && (n as usize) < c.titles.len().max(1));
-                    (Value::Int(n.ok_or("segments take the index of one of their titles")?), false, false)
+                    (
+                        Value::Int(n.ok_or("segments and combo boxes take the index of one of their titles")?),
+                        false,
+                        false,
+                    )
                 }
                 _ => return Err("the user can't change that item"),
             },

@@ -506,7 +506,11 @@ impl Run {
                     let (name, number) = found.unwrap_or_else(|| panic!("cancel of an unknown call {call}"));
                     format!("cancel {name} #{number}")
                 }
-                Event::State { .. } | Event::Failed { .. } | Event::Scroll { .. } | Event::Focus { .. } => continue,
+                Event::State { .. }
+                | Event::Failed { .. }
+                | Event::Scroll { .. }
+                | Event::Focus { .. }
+                | Event::Choose { .. } => continue,
             };
             calls.log.push(line);
         }

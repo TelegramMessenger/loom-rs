@@ -102,6 +102,7 @@ pub enum ControlKind {
     Segments,
     CheckBox,
     RadioButton,
+    ComboBox,
 }
 
 impl ControlKind {
@@ -1070,6 +1071,7 @@ impl Describer<'_> {
             NodeKind::Slider => ControlKind::Slider,
             NodeKind::Spinner => ControlKind::Spinner,
             NodeKind::Segments => ControlKind::Segments,
+            NodeKind::ComboBox => ControlKind::ComboBox,
             _ => ControlKind::Progress,
         };
         let value = if control.flips() { f64::from(value.is_some_and(Value::is_truthy)) } else { number };
@@ -1163,7 +1165,8 @@ impl Describer<'_> {
             | NodeKind::Slider
             | NodeKind::Progress
             | NodeKind::Spinner
-            | NodeKind::Segments => (Kind::Control, Content::Control(self.control(kind))),
+            | NodeKind::Segments
+            | NodeKind::ComboBox => (Kind::Control, Content::Control(self.control(kind))),
             NodeKind::TextField | NodeKind::SearchField => (Kind::Field, Content::Field(self.field(kind))),
             NodeKind::Scroll | NodeKind::Hscroll => {
                 let mut flags = SCROLL_BOUNCES_START | SCROLL_BOUNCES_END;

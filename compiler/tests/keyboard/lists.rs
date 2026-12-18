@@ -470,6 +470,37 @@ on key(name) { log.append(name) }
 }
 
 #[test]
+fn a_combo_box_opens_on_its_keys_and_arrows_choose_without_opening() {
+    let source = r#"
+state ttl = 1
+state log = []
+VStack {
+    ComboBox(titles: ["A", "B", "C"], selected: ttl).onChange { ttl = newValue; log.append(newValue) }.id("box")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    assert_eq!(page.focus(), "box");
+    let id = page.id("box");
+    for key in ["return", "space", "f4", "option+down", "option+up"] {
+        assert_eq!(page.key(key), Taken::Used, "{key}");
+        assert_eq!(page.took(), [format!("Choose {{ id: {id} }}")], "{key}");
+    }
+    assert_eq!(page.key("ctrl+down"), Taken::Unused);
+    let mut went = Vec::new();
+    for key in ["down", "down", "up", "home", "end"] {
+        page.key(key);
+        went.push(page.get("ttl"));
+    }
+    assert_eq!(went, ["2", "2", "1", "0", "2"]);
+    assert!(page.took().is_empty(), "arrows don't open it");
+    page.view.changed(id, Value::Int(0), true).unwrap();
+    page.update();
+    assert_eq!(page.get("log"), "[2 1 0 2 0]");
+    assert!(page.view.changed(id, Value::Int(3), true).is_err(), "there are three titles");
+}
+
+#[test]
 fn what_takes_focus_scrolls_into_view_in_every_list_around_it() {
     let source = r#"
 VStack { ScrollView {

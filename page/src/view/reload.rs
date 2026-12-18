@@ -88,7 +88,7 @@ impl View {
                 true
             }
             Event::Named { .. } | Event::State { .. } => true,
-            Event::Scroll { .. } | Event::Focus { .. } => false,
+            Event::Scroll { .. } | Event::Focus { .. } | Event::Choose { .. } => false,
         });
         events
     }

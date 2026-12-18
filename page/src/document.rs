@@ -53,7 +53,7 @@ node_kinds! {
     SearchField = "searchField", TokenField = "tokenField", FireTimer = "fireTimer", TimePicker = "timePicker",
     Waveform = "waveform", ColorPicker = "colorPicker", CodeField = "codeField", Chart = "chart",
     ChartPreview = "chartPreview", ChartLegend = "chartLegend", StoryRing = "storyRing",
-    CheckBox = "checkBox", RadioButton = "radioButton",
+    CheckBox = "checkBox", RadioButton = "radioButton", ComboBox = "comboBox",
 }
 
 prop_keys! {
@@ -154,6 +154,7 @@ impl NodeKind {
             "Scene3D" => Scene3D,
             "Particles" => Particles,
             "Segments" | "SegmentedControl" => Segments,
+            "ComboBox" => ComboBox,
             "ViewThatFits" => Fits,
             "Svg" | "SVG" => Svg,
             "RadialProgress" => RadialProgress,

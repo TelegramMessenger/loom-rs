@@ -50,6 +50,7 @@ pub enum Role {
     Row,
     Field,
     Content,
+    ComboBox,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,6 +149,7 @@ fn named(role: &str) -> Option<Named> {
         "link" => Named::Role(Role::Link),
         "image" => Named::Role(Role::Image),
         "slider" => Named::Role(Role::Slider),
+        "comboBox" | "popUpButton" => Named::Role(Role::ComboBox),
         "levelIndicator" | "progressIndicator" => Named::Role(Role::Progress),
         "group" => Named::Role(Role::Group),
         "groupWithChildren" | "tabGroup" => Named::WithChildren(Role::Group),
@@ -566,6 +568,7 @@ impl Speech {
                     ControlKind::RadioButton => Role::RadioButton,
                     ControlKind::Slider => Role::Slider,
                     ControlKind::Segments => Role::Group,
+                    ControlKind::ComboBox => Role::ComboBox,
                     _ => Role::Progress,
                 };
             }
@@ -804,7 +807,7 @@ impl Speech {
     fn describe(&self, said: &mut Spoken, facts: &Facts, look: &Look, menu: bool) {
         let is_disabled = look.flags & IS_DISABLED != 0;
         let mut flags = 0;
-        let switches = matches!(&look.content, Content::Control(c) if c.kind.flips() && facts.changes);
+        let switches = matches!(&look.content, Content::Control(c) if (c.kind.flips() || c.kind == ControlKind::ComboBox) && facts.changes);
         if !is_disabled && (facts.acts() && said.role != Role::Field || switches || said.role == Role::Link) {
             flags |= PRESS;
         }
@@ -837,7 +840,7 @@ impl Speech {
                             said.step = super::focus::slider_step(c);
                         }
                     }
-                    ControlKind::Segments => {
+                    ControlKind::Segments | ControlKind::ComboBox => {
                         let chosen = (c.value >= 0.0).then_some(c.value as usize);
                         if let Some(title) = chosen.and_then(|i| c.titles.get(i)) {
                             said.value_text = title.clone();

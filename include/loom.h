@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 21
+#define LOOM_INTERFACE 23
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -332,6 +332,7 @@ enum {
     LOOM_CONTROL_SEGMENTS,
     LOOM_CONTROL_CHECK_BOX,
     LOOM_CONTROL_RADIO_BUTTON, // the user only turns it on
+    LOOM_CONTROL_COMBO_BOX,    // shows the chosen one of its titles; the app shows them all on LOOM_EVENT_CHOOSE
 };
 
 typedef struct LoomControl {
@@ -539,7 +540,8 @@ enum {
     LOOM_ROLE_LIST,
     LOOM_ROLE_ROW,
     LOOM_ROLE_FIELD,
-    LOOM_ROLE_CONTENT // the app describes it
+    LOOM_ROLE_CONTENT, // the app describes it
+    LOOM_ROLE_COMBO_BOX // its `value_text` is the chosen title, and a press opens it
 };
 
 typedef uint32_t LoomSpokenFlags;
@@ -819,7 +821,9 @@ enum {
     LOOM_EVENT_CANCEL, // the page stopped waiting for `call`, so the app can stop what it started
     LOOM_EVENT_FAILED, // an `await` with no `catch` failed and its handler stopped; `function` is the app's function
                        // that failed, or LOOM_NO_INDEX, and the one argument is the error
-    LOOM_EVENT_STATE   // the page changed the state `name`, which the app watches; the one argument is its value
+    LOOM_EVENT_STATE,  // the page changed the state `name`, which the app watches; the one argument is its value
+    LOOM_EVENT_CHOOSE  // the user opens the combo box `item`: the app shows its titles, over it, and tells the one
+                       // chosen with loom_view_changed
 };
 
 typedef struct LoomEvent {

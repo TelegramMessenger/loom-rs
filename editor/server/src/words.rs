@@ -46,6 +46,7 @@ pub const VIEWS: &[(&str, &str)] = &[
     ("Button", "(title, action: ) { statements }"),
     ("CheckBox", "(isOn: $state)"),
     ("Circle", "()"),
+    ("ComboBox", "(titles: , binding: $state)"),
     ("Divider", "()"),
     ("Grid", "(columns: , spacing: , rowSpacing: ) { views }"),
     ("Group", " { views }"),

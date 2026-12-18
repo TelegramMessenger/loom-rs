@@ -742,6 +742,11 @@ impl Handle {
                     out.item = id;
                     args
                 }
+                Event::Choose { id } => {
+                    out.kind = LOOM_EVENT_CHOOSE;
+                    out.item = id;
+                    Vec::new()
+                }
                 Event::Failed { function, error } => {
                     out.kind = LOOM_EVENT_FAILED;
                     out.function = self

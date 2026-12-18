@@ -47,6 +47,7 @@ Most pages need no accessibility modifiers. The engine works out what to say fro
 | `Progress` | A progress bar, with its value and range. |
 | `Spinner` | A progress bar with no value. |
 | `Segments` | A group whose value is the title chosen, with each title a radio button inside it. Inside a view with the role `tabGroup`, each title is a tab. |
+| `ComboBox` | A combo box whose value is the title chosen. A press opens it. |
 | `TextField`, `SearchField` | A field, whose name is its placeholder and whose value is its text. A secure field doesn't say its text. |
 | `List`, `HList` | A list. |
 | A row of a list | A row, with its texts as for a button, and its place: "2 of 50". |

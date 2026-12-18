@@ -55,6 +55,7 @@ The whole language is in stage 2. It costs little next to views, and a page that
 | `ScrollView`, `Pager`, `List`, `LazyGrid` | Stage 2 | |
 | `Button`, `Toggle`, `Slider`, `Progress`, `Spinner`, `Segments` | Stage 2 | The app draws them in its own look. The prototype lays out `Slider` and `Progress` but doesn't draw them. |
 | `CheckBox`, `RadioButton` | Stage 2 | Not in Swift Loom. The app draws them in its own look, and its pages read as check boxes and radio buttons to a screen reader. |
+| `ComboBox` | Stage 2 | Not in Swift Loom. The app draws the box, and shows its titles when the user opens it. |
 | `TextField`, `SearchField` | Stage 2 | The app's own text field goes there. |
 | `Media` | Stage 2 | A box the app fills, by name: its own drawing, such as a Direct2D or Direct3D surface, or one of its own controls. |
 | `Scene3D`, `Model`, `Mesh`, `Light` | Stage 2 |  |

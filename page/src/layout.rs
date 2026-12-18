@@ -615,6 +615,7 @@ fn measured(kind: NodeKind) -> bool {
             | NodeKind::Slider
             | NodeKind::Progress
             | NodeKind::Segments
+            | NodeKind::ComboBox
             | NodeKind::TextField
             | NodeKind::SearchField
     )
@@ -2096,6 +2097,7 @@ impl Layout {
                 let compact = self.shape(e).compact;
                 asked(Answer::of(count as f64 * 68.0 + 6.0, if compact { 30.0 } else { 40.0 }))
             }
+            NodeKind::ComboBox => asked(Answer::of(64.0, 32.0)),
             NodeKind::TextField => asked(Answer::of(fill_w(200.0), 28.0)),
             NodeKind::SearchField => asked(Answer::of(fill_w(200.0), 30.0)),
             NodeKind::Divider => {
@@ -2178,6 +2180,7 @@ impl Layout {
                 | NodeKind::Circle
                 | NodeKind::Media
                 | NodeKind::Segments
+                | NodeKind::ComboBox
         ) || s.width.is_some_and(f64::is_finite)
             || s.width_part.is_some()
     }
