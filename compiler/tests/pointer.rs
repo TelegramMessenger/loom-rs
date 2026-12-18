@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
-use loom_page::drawing::{Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, Text};
+use loom_page::drawing::{Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, RUN_SPOILER, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
@@ -797,6 +797,36 @@ VStack(alignment: .leading) {
     }
     let opened = ["https://a.b", "https://a.b", "https://c.d"].map(Value::string);
     assert_eq!(page.get("opened"), Value::list(opened.to_vec()));
+}
+
+#[test]
+fn a_tap_on_a_spoiler_reveals_the_text_and_goes_no_further() {
+    let mut page = Page::open(
+        r#"state tapped = 0
+VStack(alignment: .leading) {
+    HStack { Text { Span("mail "); Span("hidden").spoiler(); Span(" here").spoiler() }.id("text") }.onTap { tapped += 1 }
+    HStack { Text { Span("mail "); Span("hidden").spoiler() }.revealsSpoilers(false).id("kept") }.onTap { tapped += 1 }
+}"#,
+    );
+    let hidden = |page: &Page, name: &str| {
+        let Content::Text(t) = page.look(name).content else { panic!("not a text") };
+        t.runs.iter().map(|r| r.flags & RUN_SPOILER != 0).collect::<Vec<_>>()
+    };
+    assert_eq!(hidden(&page, "text"), [false, true, true]);
+    let id = page.entry("text").1;
+    let (x, y) = page.view.corners(id, f64::INFINITY).unwrap()[0];
+    page.click((x + 4.0, y + 5.0));
+    assert_eq!((hidden(&page, "text"), page.int("tapped")), (vec![false, true, true], 1));
+    page.send(MOVE, LEFT, (x + 52.0, y + 5.0));
+    assert_eq!(page.view.pointing().cursor(), CURSOR_HAND);
+    page.click((x + 52.0, y + 5.0));
+    assert_eq!((hidden(&page, "text"), page.int("tapped")), (vec![false, false, false], 1));
+    page.click((x + 52.0, y + 5.0));
+    assert_eq!(page.int("tapped"), 2, "a revealed spoiler is text like any other");
+    let id = page.entry("kept").1;
+    let (x, y) = page.view.corners(id, f64::INFINITY).unwrap()[0];
+    page.click((x + 52.0, y + 5.0));
+    assert_eq!((hidden(&page, "kept"), page.int("tapped")), (vec![false, true], 3));
 }
 
 #[test]

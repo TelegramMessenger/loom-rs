@@ -293,6 +293,7 @@ pub const LOOM_RUN_UNDERLINE: LoomRunFlags = 1;
 pub const LOOM_RUN_STRIKETHROUGH: LoomRunFlags = 2;
 pub const LOOM_RUN_LINK: LoomRunFlags = 4;
 pub const LOOM_RUN_STARTS_LINK: LoomRunFlags = 8;
+pub const LOOM_RUN_SPOILER: LoomRunFlags = 16;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

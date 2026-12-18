@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::document::{Document, NodeKind, PropKey, PropValue};
 use crate::drawing::{
-    Content, Drawing, IS_DISABLED, Kind, RUN_LINK, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES, Style,
+    Content, Drawing, IS_DISABLED, Kind, RUN_LINK, RUN_SPOILER, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES, Style,
 };
 use crate::host::Host;
 use crate::items::{Items, NO_ITEM};
@@ -428,6 +428,7 @@ struct Press {
     dragging: bool,
     press: Option<(Target, f64, f64)>,
     link: Option<(Target, u32)>,
+    spoiler: Option<Target>,
     long: Option<(Target, f64)>,
     held: bool,
     opened: bool,
@@ -451,6 +452,7 @@ pub struct Pointing {
     cursor: u32,
     tooltip: Option<(u64, Rc<str>)>,
     unhandled: Option<Rc<str>>,
+    reveals: Vec<Target>,
     pinch: Option<Option<Target>>,
     turn: Option<Option<Target>>,
     hold_time: f64,
@@ -515,7 +517,11 @@ impl Pointing {
     }
 
     pub fn needs_restyle(&self) -> bool {
-        !self.restyled.is_empty()
+        !self.restyled.is_empty() || !self.reveals.is_empty()
+    }
+
+    pub fn reveals(&mut self) -> Vec<Target> {
+        std::mem::take(&mut self.reveals)
     }
 
     pub fn find(&mut self, scene: &Scene, x: f64, y: f64) -> Option<u64> {
@@ -555,6 +561,23 @@ impl Pointing {
 
     pub fn take_link(&mut self) -> Option<Rc<str>> {
         self.unhandled.take()
+    }
+
+    fn spoiler_at(&self, scene: &Scene) -> Option<Target> {
+        let h = self.hits.iter().find(|h| matches!(kind(scene, h.item), Some(Kind::Text)))?;
+        let Content::Text(text) = &scene.drawing.look_of(h.item)?.content else { return None };
+        if !text.runs.iter().any(|r| r.flags & RUN_SPOILER != 0) || disabled(scene, h.item) {
+            return None;
+        }
+        let reveals = scene.items.value_of(scene.document, h.item, PropKey::RevealsSpoilers);
+        if reveals.is_some_and(|v| !v.is_null() && !v.is_truthy()) {
+            return None;
+        }
+        let f = scene.layout.frame(h.item);
+        let within = scene.layout.text_box(h.item);
+        let run = scene.host.borrow_mut().text_at(text, within, (f.width, f.height), (h.x, h.y))?;
+        text.runs.get(run as usize).filter(|r| r.flags & RUN_SPOILER != 0)?;
+        Some(Target { item: h.item, id: h.id })
     }
 
     fn link_at(&self, scene: &Scene) -> Option<(Target, u32, Rc<str>)> {
@@ -743,7 +766,8 @@ impl Pointing {
     }
 
     fn look(&mut self, scene: &Scene) {
-        let mut cursor = if self.link_at(scene).is_some() { CURSOR_HAND } else { CURSOR_ARROW };
+        let hand = self.spoiler_at(scene).is_some() || self.link_at(scene).is_some();
+        let mut cursor = if hand { CURSOR_HAND } else { CURSOR_ARROW };
         let mut tooltip = None;
         for h in &self.hits {
             if cursor == CURSOR_ARROW
@@ -814,8 +838,9 @@ impl Pointing {
         if self.hits.first().is_some_and(|h| only_shows(scene, h.item)) {
             result.item = self.first(|h| !only_shows(scene, h.item)).map_or(0, |h| h.id);
         }
-        let link = self.link_at(scene);
-        let tap = if link.is_some() { None } else { self.first(|h| interactive(scene, h.item)) };
+        let spoiler = self.spoiler_at(scene);
+        let link = if spoiler.is_some() { None } else { self.link_at(scene) };
+        let tap = if link.is_some() || spoiler.is_some() { None } else { self.first(|h| interactive(scene, h.item)) };
         let on_press = self.handler(scene, PropKey::OnPress, false);
         let drag = self.handler(scene, PropKey::OnDrag, false);
         let target = |h: Hit| Target { item: h.item, id: h.id };
@@ -829,6 +854,7 @@ impl Pointing {
             dragging: false,
             press: on_press.map(|h| (target(h), h.x, h.y)),
             link: link.as_ref().map(|l| (l.0, l.1)),
+            spoiler,
             long: None,
             held: false,
             opened: false,
@@ -867,7 +893,7 @@ impl Pointing {
         if drag.is_some() {
             result.flags |= USED | KEEPS;
         }
-        if link.is_some() {
+        if link.is_some() || spoiler.is_some() {
             result.flags |= USED;
         }
         self.press = Some(press);
@@ -934,6 +960,13 @@ impl Pointing {
         }
         if press.held {
             result.flags |= USED;
+            return;
+        }
+        if let Some(t) = press.spoiler {
+            result.flags |= USED;
+            if self.spoiler_at(scene) == Some(t) {
+                self.reveals.push(t);
+            }
             return;
         }
         if let Some((t, run)) = press.link {

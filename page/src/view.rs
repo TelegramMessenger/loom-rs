@@ -1219,6 +1219,9 @@ impl View {
             } else {
                 let retheme = mem::take(retheme);
                 drawing.prepare(document, items, theme, retheme);
+                for t in pointing.reveals() {
+                    drawing.reveal(t.item, t.id);
+                }
                 let changed: Vec<(u32, u64)> = pointing.restyled().iter().map(|t| (t.item, t.id)).collect();
                 let pair = |t: Option<crate::pointer::Target>| t.map(|t| (t.item, t.id));
                 let lit = pointing.lit_all().iter().map(|t| (t.item, t.id));

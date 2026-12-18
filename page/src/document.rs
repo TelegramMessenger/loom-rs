@@ -118,6 +118,7 @@ prop_keys! {
     ScrollerInsets = "scrollerInsets", OnLook = "onLook", BendsBottom = "bendsBottom",
     AppModifier = "appModifier", BorderBackground = "borderBackground",
     HoverBorder = "hoverBorder", PressBorder = "pressBorder", Italic = "italic",
+    RevealsSpoilers = "revealsSpoilers",
 }
 
 impl NodeKind {
@@ -260,6 +261,7 @@ impl PropKey {
                 | MenuPoint
                 | TapPoint
                 | AccessibilityUnclippedFrame
+                | RevealsSpoilers
                 | AccessibilitySelected
                 | Reveal
                 | OnReveal

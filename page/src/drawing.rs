@@ -22,11 +22,13 @@ pub const IS_PRESSED: u32 = 8;
 pub const PRESS_OPACITY: f64 = 0.6;
 pub const IS_FOCUSED: u32 = 16;
 pub const TAKES_FOCUS: u32 = 32;
+pub const IS_REVEALED: u32 = 64;
 
 pub const RUN_UNDERLINE: u32 = 1;
 pub const RUN_STRIKETHROUGH: u32 = 2;
 pub const RUN_LINK: u32 = 4;
 pub const RUN_STARTS_LINK: u32 = 8;
+pub const RUN_SPOILER: u32 = 16;
 
 pub const SCROLL_ACROSS: u32 = 1;
 pub const SCROLL_HIDES_BAR: u32 = 2;
@@ -484,6 +486,7 @@ pub struct Drawing {
     lit: Vec<(u32, u64)>,
     pressed: Option<(u32, u64)>,
     focused: Option<(u32, u64)>,
+    revealed: Vec<(u32, u64)>,
     tapped_context: Option<Shared>,
     leaving: Vec<Leaving>,
     parted: Vec<u32>,
@@ -969,6 +972,9 @@ impl Describer<'_> {
         if on("underline") {
             run.flags |= RUN_UNDERLINE;
         }
+        if on("spoiler") && self.state & IS_REVEALED == 0 {
+            run.flags |= RUN_SPOILER;
+        }
         if let Some(target) = r.get("link").filter(|v| !v.is_null()) {
             run.flags |= RUN_LINK;
             run.color = link;
@@ -1417,6 +1423,25 @@ impl Drawing {
         }
     }
 
+    pub fn reveal(&mut self, item: u32, id: u64) {
+        let slots = &self.slots;
+        self.revealed.retain(|&(i, d)| slots.get(i as usize).is_some_and(|s| s.id == d && s.live));
+        if self.revealed.contains(&(item, id)) {
+            return;
+        }
+        let Some(slot) = self.slots.get_mut(item as usize).filter(|s| s.id == id) else { return };
+        self.revealed.push((item, id));
+        let Some(look) = &mut slot.look else { return };
+        let Content::Text(text) = &mut Rc::make_mut(look).content else { return };
+        for run in &mut text.runs {
+            run.flags &= !RUN_SPOILER;
+        }
+        slot.version += 1;
+        if let Some(position) = self.position(item, id) {
+            self.flag(position, CHANGE_CONTENT);
+        }
+    }
+
     pub fn version(&self, item: u32) -> u64 {
         self.slots.get(item as usize).map_or(0, |s| s.version)
     }
@@ -1428,6 +1453,9 @@ impl Drawing {
         }
         if self.pressed == Some((item, id)) {
             state |= IS_PRESSED;
+        }
+        if self.revealed.contains(&(item, id)) {
+            state |= IS_REVEALED;
         }
         state
     }

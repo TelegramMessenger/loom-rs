@@ -250,7 +250,10 @@ enum {
     LOOM_RUN_UNDERLINE = 1,
     LOOM_RUN_STRIKETHROUGH = 2,
     LOOM_RUN_LINK = 4,
-    LOOM_RUN_STARTS_LINK = 8 // the runs after it are the same link, up to the next with this or the first without a link
+    LOOM_RUN_STARTS_LINK = 8, // the runs after it are the same link, up to the next with this or the first without a link
+    // Drawn hidden under moving dust in the run's color, with nothing of its glyphs showing. A tap on it, unless the text
+    // says otherwise, clears the flag from every run of the text.
+    LOOM_RUN_SPOILER = 16
 };
 
 // Text in one style, or an image in the line.
