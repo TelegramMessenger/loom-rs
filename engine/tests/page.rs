@@ -197,24 +197,17 @@ fn modules_are_asked_of_the_app_on_its_own_thread() {
 
 #[cfg(feature = "compiler")]
 #[test]
-fn panel_pages_compile_with_their_prelude_and_libraries() {
+fn pages_compile_with_their_prelude_and_libraries() {
     let tests = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler");
-    let mut libraries: Vec<String> = std::fs::read_dir(tests.join("libraries"))
-        .unwrap()
-        .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
-        .collect();
-    libraries.sort();
-    let prototype = tests.join("pages/prototype");
-    let prelude = std::fs::read_to_string(prototype.join("prelude.loom")).unwrap();
-    let mut pages = 0;
-    for name in ["tabbed_emoji", "tabbed_gifs", "tabbed_panel", "tabbed_stickers"] {
-        let source = std::fs::read_to_string(prototype.join(format!("{name}.loom"))).unwrap();
-        assert_eq!(compile_all(&source, &prelude, &libraries, None), (LOOM_OK, String::new()), "{name}");
-        let (status, said) = compile_all(&source, "", &libraries, None);
-        assert_eq!(status, LOOM_BAD_PAGE, "{name} needs its prelude: {said}");
-        pages += 1;
-    }
-    assert_eq!(pages, 4);
+    let libraries = vec![std::fs::read_to_string(tests.join("libraries/panel.json")).unwrap()];
+    let prelude = "component Row(title) {\n    Text(title)\n}\n";
+    let source =
+        "title \"P\"\n\nimport panel\n\nVStack {\n    Row(title: \"Media\").onTap { panel.choose(\"media\") }\n}\n";
+    assert_eq!(compile_all(source, prelude, &libraries, None), (LOOM_OK, String::new()));
+    let (status, said) = compile_all(source, "", &libraries, None);
+    assert_eq!(status, LOOM_BAD_PAGE, "the page needs its prelude: {said}");
+    let (status, said) = compile_all(source, prelude, &[], None);
+    assert_eq!(status, LOOM_BAD_PAGE, "the page needs its library: {said}");
     let (status, said) = compile_all("Text(\"x\")", "component (", &[], None);
     assert_eq!(status, LOOM_BAD_PAGE);
     assert!(said.starts_with("the prelude:"), "{said}");

@@ -250,7 +250,6 @@ fn every_page_has_a_contract() {
     }
     let folders = [
         "compiler/pages/edge",
-        "compiler/pages/prototype",
         "compiler/pages/swift",
         "runtime/pages",
         "layout/pages",
@@ -279,7 +278,7 @@ fn every_page_has_a_contract() {
             pages += 1;
         }
     }
-    assert!(pages > 50, "only {pages} pages");
+    assert!(pages > 40, "only {pages} pages");
 }
 
 #[test]

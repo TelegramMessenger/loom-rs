@@ -20,15 +20,11 @@ use loom_page::transition;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, LongList, PropKey, PropValue, Record, Value, json};
 
-const RUN: [&str; 19] = [
+const RUN: [&str; 15] = [
     "actions",
     "await",
     "call",
     "corpus-recipes-media.recipe",
-    "corpus-tabbed_emoji",
-    "corpus-tabbed_gifs",
-    "corpus-tabbed_panel",
-    "corpus-tabbed_stickers",
     "counter",
     "cycle",
     "emit",

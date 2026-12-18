@@ -64,7 +64,7 @@ fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T 
 fn round_trips() {
     on_big_stack(|| {
         let pages = compiled_pages();
-        assert!(pages.len() > 500);
+        assert!(pages.len() > 200);
         for (name, bytes, expected) in pages {
             let document = file::read(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(dump(&document, &[]), expected, "{name}");

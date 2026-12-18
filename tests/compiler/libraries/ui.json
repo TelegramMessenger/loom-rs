@@ -1,6 +1,6 @@
 {
   "name": "ui",
-  "summary": "Declared from what the prototype's pages call.",
+  "summary": "Functions for the tests' pages.",
   "functions": [
     {
       "name": "ui.scrollTo",

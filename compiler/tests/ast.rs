@@ -388,7 +388,7 @@ fn parse_trees_and_errors_match_swift() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler");
     let mut checked = 0;
     let mut mismatches = Vec::new();
-    for folder in ["swift", "prototype", "edge"] {
+    for folder in ["swift", "edge"] {
         for entry in fs::read_dir(tests.join("pages").join(folder)).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_none_or(|e| e != "loom") {

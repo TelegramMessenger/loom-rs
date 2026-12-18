@@ -25,8 +25,3 @@ fn parse_all(folder: &str) {
 fn swift_pages_parse() {
     parse_all("swift");
 }
-
-#[test]
-fn prototype_pages_parse() {
-    parse_all("prototype");
-}

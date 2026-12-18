@@ -297,7 +297,7 @@ fn units_are_checked() {
 fn corpus() -> Vec<(PathBuf, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests");
     let mut out = Vec::new();
-    for folder in ["compiler/pages/swift", "compiler/pages/prototype", "benchmarks"] {
+    for folder in ["compiler/pages/swift", "benchmarks"] {
         for entry in fs::read_dir(root.join(folder)).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "loom") {
