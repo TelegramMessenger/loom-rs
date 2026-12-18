@@ -32,7 +32,7 @@ These names are planned. A page that uses one doesn't compile: the compiler says
 | Language | `inline for` |
 | Views | `StepSlider`, `TimePicker`, `ColorPicker`, `KeyEntry`, `TokenField`, `CodeField`, `Svg`, `Particles`, `RadialProgress`, `InfiniteProgress`, `VoiceBlob`, `Waveform`, `StoryRing`, `FireTimer`, `Chart`, `PieChart`, `ChartPreview`, `ChartLegend`, `Panel3D` |
 | Layout | `pixelCenter`, `ceilShares`, `alignsOverflow` |
-| Text | The span looks `Span.background`, `Span.badge`, `Span.code`, `Span.emoji` and `Span.spoiler`; `markdown`, `selectable`, `firstLineIndent`, `secretText`, `counter`, `roll`, `counterCount`, `counterKerned`, `counterReversed`, `fontFeatures` |
+| Text | The span looks `Span.background`, `Span.badge`, `Span.code` and `Span.emoji`; `markdown`, `selectable`, `firstLineIndent`, `secretText`, `counter`, `roll`, `counterCount`, `counterKerned`, `counterReversed`, `fontFeatures` |
 | Drawing | `blur`, `backdrop`, `mask`, `blend`, `rotation3D`, `backface`, `cube`, `particles`, `replicate`, `hardEdges`, `crossfade`, `svg`, `rasterize` |
 | Animation | `speed`, `timeOffset`, `beginTime`, `scrub`; `keyframes` with `offset:`, `settle:` or `phase:`; `contentTransition("stream", …)` and `contentTransition("pushNumeric", …)` |
 | Input | `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds`, `hitThrough`, `aboveNatives`, `belowNatives`, `focusable`, `busy`, `dragThreshold`, `onTextAction` |

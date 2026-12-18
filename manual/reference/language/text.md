@@ -31,6 +31,7 @@ VStack(spacing: 4) {
 | `underline()`, `strikethrough()` | A line under or through the span. |
 | `link(target)` | A link; see [Links](#links). |
 | `image(name)` | One of the app's images, in the line, as tall and wide as the font size. |
+| `spoiler()` | Hidden under moving dust until a tap; see [Spoilers](#spoilers). |
 
 A span takes the rest of its style from its `Text`: the font, the color, and the text's own underline or strikethrough.
 
@@ -44,7 +45,7 @@ Text {
 }.font(.body)
 ```
 
-`Text(spans: list)` takes the spans as data: a list of records with the fields `text`, `weight`, `size`, `italic`, `mono`, `rounded`, `strike`, `underline`, `color`, `link` and `image`. Use it when the spans come from the app or are built by the page.
+`Text(spans: list)` takes the spans as data: a list of records with the fields `text`, `weight`, `size`, `italic`, `mono`, `rounded`, `strike`, `underline`, `color`, `link`, `image` and `spoiler`. Use it when the spans come from the app or are built by the page.
 
 ```loom
 state parts = [
@@ -80,6 +81,7 @@ These go on a `Text`, or on any view to give the text inside it a default. A fon
 | `underline()`, `underline(false)` | | A line under the whole text. It isn't passed to the text inside a stack. |
 | `strikethrough()`, `strikethrough(false)` | | A line through the whole text. It isn't passed to the text inside a stack either. |
 | `foreground(c)` | `color` | The text's color ([colors](colors.md)). |
+| `revealsSpoilers(false)` | | A tap doesn't show the text's spoilers, and goes on to the views under it ([Spoilers](#spoilers)). |
 
 A text with no color of its own, here or on a view around it, takes the theme's `text` color. Inside a `Button` or a view with `onTap`, `pressTint` and `hoverTint` change it while that view is pressed or under the pointer ([colors](colors.md#hover-and-press)).
 
@@ -167,13 +169,33 @@ VStack(spacing: 4) {
 }
 ```
 
+## Spoilers
+
+`Span(…).spoiler()`, or `"spoiler": true` in `Text(spans:)`, hides a span. The app draws its glyphs clear and covers each of its lines with moving dust in the span's color.
+
+A tap on a spoiler shows every spoiler of that `Text` at once, and does nothing else: a row under it isn't tapped. The text stays shown while its item lives; a list row that is made again hides it again. `.revealsSpoilers(false)` keeps them hidden, and the tap goes to the views under the text, as on a text without spoilers. A screen reader reads the text, hidden or not.
+
+```loom
+VStack(alignment: .leading, spacing: 4) {
+    Text {
+        Span("The ending: ")
+        Span("they were friends all along").spoiler()
+    }
+    HStack {
+        Text("Email")
+        Spacer()
+        Text { Span("a"); Span("da@example.co").spoiler(); Span("m") }.revealsSpoilers(false)
+    }.onTap { }
+}
+```
+
 ## Icons
 
 ## Not available yet
 
 | Name | Status |
 | --- | --- |
-| `Span.background`, `Span.fill`, `Span.badge`, `Span.code`, `Span.emoji`, `Span.spoiler` | Not yet. |
+| `Span.background`, `Span.fill`, `Span.badge`, `Span.code`, `Span.emoji` | Not yet. |
 | `markdown`, `selectable`, `firstLineIndent`, `secretText` | Not yet. |
 | `counter`, `roll`, `counterCount`, `counterKerned`, `counterReversed` | Not yet. |
 | `fontFeatures` | Not yet. |
