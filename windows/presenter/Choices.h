@@ -53,9 +53,10 @@ namespace loom
         LoomPresenter* m_presenter = nullptr;
         LoomView* m_view = nullptr;
         winrt::UIXaml::FrameworkElement m_element{ nullptr };
-        winrt::UIControls::Grid m_frame{ nullptr };
+        winrt::UIControls::Border m_frame{ nullptr };
         winrt::UIComposition::CompositionPropertySet m_band{ nullptr };
         winrt::UIComposition::InsetClip m_clip{ nullptr };
+        winrt::UIComposition::CompositionScopedBatch::Completed_revoker m_revealed;
         winrt::UIComposition::CompositionScopedBatch::Completed_revoker m_folded;
         winrt::UIXaml::Controls::Primitives::Popup m_popup{ nullptr };
         winrt::UIXaml::FrameworkElement::SizeChanged_revoker m_sized;

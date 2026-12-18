@@ -33,6 +33,5 @@ ScrollView {
         }
     }.padding(v: 5)
 }
-.fill("#f9f9f9|#2c2c2c")
 .border("#0000000f|#00000033", 1)
 .cornerRadius(8)

@@ -26,6 +26,7 @@ namespace loom
         constexpr double OpenRatio = 0.5;
         constexpr double CloseRatio = 0.15;
         constexpr float Depth = 32;
+        constexpr double Corner = 8;
 
         double Now()
         {
@@ -206,8 +207,10 @@ namespace loom
 
         m_popup = Popup();
         m_popup.XamlRoot(host.XamlRoot());
-        m_frame = winrt::UIControls::Grid();
-        m_frame.Children().Append(m_element);
+        m_frame = winrt::UIControls::Border();
+        m_frame.CornerRadius({ Corner, Corner, Corner, Corner });
+        m_frame.Background(winrt::UIMedia::SolidColorBrush(theme.dark ? winrt::UIColors::Color{ 0xff, 0x2c, 0x2c, 0x2c } : winrt::UIColors::Color{ 0xff, 0xf9, 0xf9, 0xf9 }));
+        m_frame.Child(m_element);
         m_frame.Shadow(winrt::UIMedia::ThemeShadow());
         m_frame.Translation({ 0, 0, Depth });
         m_popup.Child(m_frame);
@@ -234,21 +237,24 @@ namespace loom
         double row = m_count ? (height - 2 * Edge) / double(m_count) : 0;
         auto placed = Place(m_count, m_index, row, Edge, Most, m_box.y, m_box.height, window.Height);
         width = std::min(std::max({ width, m_box.width + 2 * Inset, Least }), double(window.Width));
-        double left = m_right_to_left ? m_box.x + m_box.width + Inset - width : m_box.x - Inset;
-        left = std::clamp(left, 0.0, std::max(0.0, double(window.Width) - width));
+        double scale = m_element.XamlRoot().RasterizationScale();
+        auto snap = [scale](double value) { return std::round(value * scale) / scale; };
+        double left = m_right_to_left ? snap(m_box.x + m_box.width - BoxText) + snap(RowText) - width : snap(m_box.x + BoxText) - snap(RowText);
+        left = snap(std::clamp(left, 0.0, std::max(0.0, double(window.Width) - width)));
         double shown = std::max(std::min(height, placed.height), m_box.height);
         double top = placed.top;
         if (top + shown > window.Height)
         {
             top = std::max(top - (top + shown - window.Height), 0.0);
         }
+        top = snap(top);
         m_element.Width(width);
         if (shown < height)
         {
             m_element.Height(shown);
         }
-        m_popup.HorizontalOffset(std::round(left));
-        m_popup.VerticalOffset(std::round(top));
+        m_popup.HorizontalOffset(left);
+        m_popup.VerticalOffset(top);
         if (placed.first)
         {
             loom_presenter_scroll_to(m_presenter, double(placed.first) * row);
@@ -311,7 +317,7 @@ namespace loom
             return;
         }
         double off = m_center - height / 2;
-        auto visual = winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_element);
+        auto visual = winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_frame);
         auto compositor = visual.Compositor();
         m_band = compositor.CreatePropertySet();
         m_band.InsertScalar(L"h", float(Band(OpenRatio, off, height) * height));
@@ -326,16 +332,33 @@ namespace loom
             m_clip.StartAnimation(property, expression);
         }
         visual.Clip(m_clip);
+        auto batch = compositor.CreateScopedBatch(winrt::UIComposition::CompositionBatchTypes::Animation);
         auto grow = compositor.CreateScalarKeyFrameAnimation();
         grow.InsertKeyFrame(1, float((0.5 + std::abs(off) / height) * 2 * height), compositor.CreateCubicBezierEasingFunction({ 0, 0 }, { 0, 1 }));
         grow.Duration(std::chrono::milliseconds(250));
         m_band.StartAnimation(L"h", grow);
+        auto lift = compositor.CreateVector3KeyFrameAnimation();
+        lift.InsertKeyFrame(0, { 0, 0, 0 });
+        lift.InsertKeyFrame(1, { 0, 0, Depth }, compositor.CreateLinearEasingFunction());
+        lift.Duration(std::chrono::milliseconds(125));
+        lift.Target(L"Translation");
+        m_frame.StartAnimation(lift);
+        batch.End();
+        m_revealed = batch.Completed(winrt::auto_revoke, [this, visual](auto const&, auto const&) {
+            m_revealed.revoke();
+            if (!m_folding)
+            {
+                visual.Clip(nullptr);
+            }
+        });
     }
 
     void Choices::Fold()
     {
         auto compositor = m_band.Compositor();
         double off = m_center - m_height / 2;
+        m_revealed.revoke();
+        winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_frame).Clip(m_clip);
         auto batch = compositor.CreateScopedBatch(winrt::UIComposition::CompositionBatchTypes::Animation);
         auto shrink = compositor.CreateScalarKeyFrameAnimation();
         shrink.InsertKeyFrame(1, float(Band(CloseRatio, off, m_height) * m_height), compositor.CreateCubicBezierEasingFunction({ 0, 0 }, { 0, 1 }));
@@ -347,7 +370,7 @@ namespace loom
         fade.InsertKeyFrame(84.0f / 167.0f, 1, linear);
         fade.InsertKeyFrame(1, 0, linear);
         fade.Duration(std::chrono::milliseconds(167));
-        winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_element).StartAnimation(L"Opacity", fade);
+        winrt::UIHosting::ElementCompositionPreview::GetElementVisual(m_frame).StartAnimation(L"Opacity", fade);
         batch.End();
         m_folding = true;
         m_folded = batch.Completed(winrt::auto_revoke, [this](auto const&, auto const&) { Ended(); });
@@ -385,6 +408,7 @@ namespace loom
             m_popup.Child(nullptr);
             m_popup = nullptr;
         }
+        m_revealed.revoke();
         m_band = nullptr;
         m_clip = nullptr;
         m_frame = nullptr;
