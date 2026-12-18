@@ -49,6 +49,7 @@ namespace loom
         void Detach();
         void Failed();
         void Heard(LoomUpdate const& update);
+        void Have(bool has);
         void Editing(LoomId item);
         bool Menu();
 
@@ -114,6 +115,9 @@ namespace loom
         std::unordered_map<LoomId, uint32_t> m_items;
         bool m_indexed = false;
         bool m_itemized = false;
+        Said m_told{};
+        bool m_retell = false;
+        bool m_fresh = false;
         winrt::hstring m_switch;
         bool m_switched = false;
         winrt::UIControls::MenuFlyout m_menu{ nullptr };

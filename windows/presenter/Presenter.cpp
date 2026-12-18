@@ -1155,6 +1155,7 @@ namespace loom
         {
             m_keyboard->Have(has, Now());
         }
+        m_speech->Have(has);
         Plan();
     }
 

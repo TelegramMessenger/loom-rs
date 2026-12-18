@@ -90,6 +90,15 @@ namespace loom
         EntryPeer(std::shared_ptr<Speech> speech, Said said, uint32_t index)
             : m_speech(std::move(speech)), m_said(said), m_index(index), m_generation(m_speech->Generation())
         {
+            Remember(*m_speech->Entry(index));
+        }
+
+        void Remember(LoomSpoken const& spoken)
+        {
+            m_label = Wide(spoken.label);
+            m_help = Wide(spoken.help);
+            m_text = Wide(spoken.value_text);
+            m_value = spoken.value;
         }
 
         void Gone()
@@ -346,12 +355,80 @@ namespace loom
             m_speech->Do(Index(), LOOM_DO_SHOW, 0);
         }
 
+        void Changed(LoomSpokenChange const& change, LoomSpoken const& spoken)
+        {
+            using namespace winrt::UIAutomation;
+            using State = winrt::UIAutomation::ToggleState;
+            if (change.what & LOOM_SPOKEN_CHANGE_ADDED)
+            {
+                return;
+            }
+            auto tell = [&](winrt::UIAutomation::AutomationProperty const& property, auto was, auto now) {
+                RaisePropertyChangedEvent(property, winrt::box_value(was), winrt::box_value(now));
+            };
+            if (change.what & LOOM_SPOKEN_CHANGE_NAME)
+            {
+                auto label = Wide(spoken.label);
+                auto help = Wide(spoken.help);
+                if (label != m_label)
+                {
+                    tell(AutomationElementIdentifiers::NameProperty(), std::exchange(m_label, label), label);
+                }
+                if (help != m_help)
+                {
+                    tell(AutomationElementIdentifiers::HelpTextProperty(), std::exchange(m_help, help), help);
+                }
+            }
+            if (change.what & LOOM_SPOKEN_CHANGE_VALUE)
+            {
+                if (spoken.flags & LOOM_SPOKEN_HAS_VALUE)
+                {
+                    tell(RangeValuePatternIdentifiers::ValueProperty(), std::exchange(m_value, spoken.value), spoken.value);
+                }
+                else
+                {
+                    auto text = Wide(spoken.value_text);
+                    tell(ValuePatternIdentifiers::ValueProperty(), std::exchange(m_text, text), text);
+                }
+            }
+            if (change.what & LOOM_SPOKEN_CHANGE_STATE)
+            {
+                auto flags = spoken.flags;
+                auto now = [&](uint32_t flag) { return (flags & flag) != 0; };
+                if (change.flags & LOOM_SPOKEN_ON)
+                {
+                    auto state = now(LOOM_SPOKEN_ON) ? State::On : State::Off;
+                    tell(TogglePatternIdentifiers::ToggleStateProperty(), state == State::On ? State::Off : State::On, state);
+                }
+                if (change.flags & LOOM_SPOKEN_SELECTED)
+                {
+                    tell(SelectionItemPatternIdentifiers::IsSelectedProperty(), !now(LOOM_SPOKEN_SELECTED), now(LOOM_SPOKEN_SELECTED));
+                }
+                if (change.flags & LOOM_SPOKEN_DISABLED)
+                {
+                    tell(AutomationElementIdentifiers::IsEnabledProperty(), now(LOOM_SPOKEN_DISABLED), !now(LOOM_SPOKEN_DISABLED));
+                }
+                if (change.flags & LOOM_SPOKEN_FOCUSABLE)
+                {
+                    tell(AutomationElementIdentifiers::IsKeyboardFocusableProperty(), !now(LOOM_SPOKEN_FOCUSABLE), now(LOOM_SPOKEN_FOCUSABLE));
+                }
+            }
+            if (change.what & LOOM_SPOKEN_CHANGE_CHILDREN)
+            {
+                RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, nullptr);
+            }
+        }
+
         std::shared_ptr<Speech> m_speech;
         Said m_said;
         uint32_t m_index;
         uint64_t m_generation;
         bool m_gone = false;
         Said m_parent{ 0, 0 };
+        winrt::hstring m_label;
+        winrt::hstring m_help;
+        winrt::hstring m_text;
+        double m_value = 0;
     };
 
     struct Range : winrt::implements<Range, IRangeValueProvider>
@@ -581,7 +658,12 @@ namespace loom
         ++m_generation;
         m_on = false;
         m_update = nullptr;
+        m_told = {};
         m_indexed = m_itemized = false;
+        if (auto page = PageNow(); page && AutomationPeer::ListenerExists(AutomationEvents::StructureChanged))
+        {
+            page.RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, nullptr);
+        }
     }
 
     void Speech::Close()
@@ -599,10 +681,15 @@ namespace loom
         m_indexed = m_itemized = false;
         m_on = false;
         m_update = nullptr;
+        m_told = {};
         if (m_menu)
         {
             m_menu.Hide();
             m_menu = nullptr;
+        }
+        if (auto page = PageNow(); page && AutomationPeer::ListenerExists(AutomationEvents::StructureChanged))
+        {
+            page.RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, nullptr);
         }
     }
 
@@ -645,7 +732,12 @@ namespace loom
         {
             return;
         }
-        if (presenter.m_width != 0 && presenter.m_height != 0 && presenter.Update())
+        if (presenter.m_width == 0 || presenter.m_height == 0)
+        {
+            m_fresh = true;
+            return;
+        }
+        if (presenter.Update())
         {
             presenter.Events();
         }
@@ -1219,6 +1311,16 @@ namespace loom
         }
     }
 
+    void Speech::Have(bool has)
+    {
+        m_told = {};
+        m_retell = has;
+        if (has && m_on && m_presenter)
+        {
+            m_presenter->Wake();
+        }
+    }
+
     void Speech::Heard(LoomUpdate const& update)
     {
         m_update = &update;
@@ -1249,16 +1351,55 @@ namespace loom
         {
             m_indexed = false;
         }
+        if (std::exchange(m_fresh, false))
+        {
+            if (auto page = PageNow())
+            {
+                page.RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, nullptr);
+            }
+        }
         for (size_t i = 0; i < update.spoken_change_count; ++i)
         {
             auto const& change = update.spoken_changes[i];
             if (change.index == LOOM_NO_INDEX)
             {
+                auto page = PageNow();
+                if (page && (change.what & LOOM_SPOKEN_CHANGE_CHILDREN))
+                {
+                    page.RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, nullptr);
+                }
                 continue;
             }
-            if (update.spoken[change.index].role == LOOM_ROLE_FIELD && (change.what & (LOOM_SPOKEN_CHANGE_ADDED | LOOM_SPOKEN_CHANGE_NAME)))
+            auto const& spoken = update.spoken[change.index];
+            if (spoken.role == LOOM_ROLE_FIELD && (change.what & (LOOM_SPOKEN_CHANGE_ADDED | LOOM_SPOKEN_CHANGE_NAME)))
             {
                 Rename(change.index);
+            }
+            auto found = m_peers.find({ spoken.item, spoken.part });
+            if (found != m_peers.end())
+            {
+                found->second->Changed(change, spoken);
+            }
+        }
+        auto& presenter = *m_presenter;
+        Said told;
+        if (update.focused && presenter.m_keyboard && presenter.m_keyboard->Has() && !presenter.m_editing)
+        {
+            told = { update.focused, update.focused_part };
+        }
+        bool retell = std::exchange(m_retell, false);
+        if (told != m_told || retell)
+        {
+            m_told = told;
+            if (told.item && AutomationPeer::ListenerExists(AutomationEvents::AutomationFocusChanged))
+            {
+                if (auto target = Target(); target != LOOM_NO_INDEX)
+                {
+                    if (auto peer = Child(target))
+                    {
+                        peer.as<AutomationPeer>().RaiseAutomationEvent(AutomationEvents::AutomationFocusChanged);
+                    }
+                }
             }
         }
     }

@@ -129,6 +129,7 @@ namespace Loom
                 [Ids.Name, Ids.HelpText, Ids.ToggleState, Ids.IsSelected, Ids.RangeValue, Ids.Value, Ids.IsEnabled, Ids.IsKeyboardFocusable], 8);
             _uia.AddStructureChangedEventHandler(_page, Ids.Subtree, 0, Client.Pointer<IUIAutomationStructureChangedEventHandler>(_heard));
 
+            LongList();
             Pages();
             Focusing();
             Menus();
@@ -604,6 +605,7 @@ namespace Loom
                 Right("Tab brings the engine's focus", described.Focused != 0 && element != null, $"focused {described.Focused}");
                 Right("UI Automation's focus is the engine's", IsFocus(element), (_uia.GetFocusedElement()?.GetCurrentPropertyValue(Ids.Name) as string) ?? "nothing");
                 Right("the entry says it has focus", element != null && element.GetCurrentPropertyValue(Ids.HasKeyboardFocus) is true, "it doesn't");
+                Right("a focus event comes for it", Told(element), "none did");
                 Right("XAML's focus stays on the keys", Focused() is UserControl, Focused()?.ToString());
             }
 
@@ -614,6 +616,7 @@ namespace Loom
                 var next = Walk("focus", true);
                 var moved = ElementOfFocus(next);
                 Right("Tab moves it on", next.Focused != described.Focused && IsFocus(moved), $"focused {next.Focused}");
+                Right("a focus event comes for the next", Told(moved), "none did");
             }
 
             var now = Walk("focus", true);
@@ -626,6 +629,7 @@ namespace Loom
                 var after = Walk("focus", true);
                 Right("a reader's focus moves the page's", (after.Focused, after.FocusedPart) == target.Key, $"focused {after.Focused}, not {target.Item}");
                 Right("and UI Automation's", IsFocus(_elements.GetValueOrDefault(target.Key)), "it doesn't");
+                Right("a focus event comes for it", Told(_elements.GetValueOrDefault(target.Key)), "none did");
                 Right("XAML's focus is on the keys", Focused() is UserControl, Focused()?.ToString());
             }
             else
@@ -915,6 +919,7 @@ namespace Loom
                     {
                         happened++;
                         Log($"  {page}: {what} on {entry.Name}: {(heard.Count > 0 ? string.Join(", ", heard) : change)}");
+                        Events(page, before, after);
                     }
                     else
                     {
