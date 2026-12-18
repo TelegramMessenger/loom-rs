@@ -314,6 +314,25 @@ VStack {
 }
 
 #[test]
+fn icons_are_left_out_of_a_label_and_its_value() {
+    let source = format!(
+        r#"VStack {{
+    HStack {{ Text("{icon}"); Text("Private Chats"); Text("3 exceptions"); Text("{chevron}") }}.onTap {{}}
+    HStack {{ Text("Sounds"); Text("{icon} {chevron}") }}.onTap {{}}
+}}"#,
+        icon = '\u{E713}',
+        chevron = '\u{E76C}',
+    );
+    says(
+        &source,
+        r#"
+        AXButton "Private Chats" value "3 exceptions" [press]
+        AXButton "Sounds" [press]
+        "#,
+    );
+}
+
+#[test]
 fn words_values_and_states_follow_swift() {
     says(
         r#"VStack {

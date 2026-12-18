@@ -332,6 +332,13 @@ fn is_chevron(text: &str) -> bool {
     matches!(text.trim(), ">" | "›" | "→" | "❯")
 }
 
+fn is_icon(text: &str) -> bool {
+    let mut letters = text.chars().filter(|c| !c.is_whitespace()).peekable();
+    letters.peek().is_some()
+        && letters
+            .all(|c| matches!(c, '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}' | '\u{100000}'..='\u{10FFFD}'))
+}
+
 fn without_chevron(text: &str) -> &str {
     let mut short = text.trim();
     while let Some(left) = short.strip_suffix(['>', '›', '→', '❯']).filter(|s| !s.is_empty()) {
@@ -956,10 +963,10 @@ impl Speech {
         {
             said.help = help.clone();
         }
-        let extras = match (&facts.label, parts.split_first()) {
-            (None, Some((first, rest))) => {
-                said.label = first.clone();
-                rest
+        let extras = match (&facts.label, parts.iter().position(|p| !is_icon(p))) {
+            (None, Some(first)) => {
+                said.label = parts[first].clone();
+                &parts[first + 1..]
             }
             _ => &[],
         };
@@ -971,7 +978,7 @@ impl Speech {
         }
         let state_role = if is_state(said.role) { Some(said.role) } else { state.map(|s| s.0) };
         let joined = || {
-            let mut left = extras.iter().filter(|p| !is_chevron(p));
+            let mut left = extras.iter().filter(|p| !is_chevron(p) && !is_icon(p));
             match (left.next(), left.next()) {
                 (None, _) => empty(),
                 (Some(one), None) => one.clone(),
