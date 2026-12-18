@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Loom.Uia
 {
@@ -240,6 +242,113 @@ namespace Loom.Uia
             {
                 Marshal.Release(unknown);
             }
+        }
+    }
+
+    public static class Printed
+    {
+        public static string Tree(IUIAutomationTreeWalker walker, IUIAutomationElement element, bool bounds)
+        {
+            var output = new StringBuilder();
+            Print(walker, element, 0, bounds, output);
+            return output.ToString();
+        }
+
+        private static void Print(IUIAutomationTreeWalker walker, IUIAutomationElement element, int depth, bool bounds, StringBuilder output)
+        {
+            output.Append(' ', depth * 2).AppendLine(Describe(element, bounds));
+            for (var kid = walker.GetFirstChildElement(element); kid != null; kid = walker.GetNextSiblingElement(kid))
+            {
+                Print(walker, kid, depth + 1, bounds, output);
+            }
+        }
+
+        public static string Describe(IUIAutomationElement element, bool bounds)
+        {
+            object Get(int property)
+            {
+                try
+                {
+                    return element.GetCurrentPropertyValue(property);
+                }
+                catch (COMException e)
+                {
+                    return $"error 0x{e.HResult:x8}";
+                }
+            }
+
+            var said = new List<string> { Get(Ids.LocalizedControlType) as string ?? "?" };
+            if (Get(Ids.Name) is string { Length: > 0 } name)
+            {
+                said.Add($"\"{name}\"");
+            }
+
+            if (Get(Ids.IsValueAvailable) is true && Get(Ids.Value) is string { Length: > 0 } value)
+            {
+                said.Add($"value \"{value}\"{(Get(Ids.ValueIsReadOnly) is true ? " read only" : "")}");
+            }
+
+            if (Get(Ids.IsRangeValueAvailable) is true)
+            {
+                said.Add($"{Get(Ids.RangeValue)} of {Get(Ids.RangeMinimum)} to {Get(Ids.RangeMaximum)}{(Get(Ids.RangeIsReadOnly) is true ? " read only" : "")}");
+            }
+
+            if (Get(Ids.IsToggleAvailable) is true)
+            {
+                said.Add(Get(Ids.ToggleState) switch { 0 => "off", 1 => "on", _ => "mixed" });
+            }
+
+            if (Get(Ids.IsSelectionItemAvailable) is true)
+            {
+                said.Add(Get(Ids.IsSelected) is true ? "selected" : "not selected");
+            }
+
+            if (Get(Ids.IsInvokeAvailable) is true)
+            {
+                said.Add("invokes");
+            }
+
+            if (Get(Ids.HeadingLevel) is int level and > Ids.HeadingNone and <= Ids.HeadingNone + 9)
+            {
+                said.Add($"heading {level - Ids.HeadingNone}");
+            }
+
+            if (Get(Ids.PositionInSet) is int place and > 0)
+            {
+                said.Add($"{place} of {Get(Ids.SizeOfSet)}");
+            }
+
+            if (Get(Ids.HelpText) is string { Length: > 0 } help)
+            {
+                said.Add($"help \"{help}\"");
+            }
+
+            if (Get(Ids.IsEnabled) is false)
+            {
+                said.Add("disabled");
+            }
+
+            if (Get(Ids.IsKeyboardFocusable) is true)
+            {
+                said.Add(Get(Ids.HasKeyboardFocus) is true ? "focused" : "focusable");
+            }
+
+            if (Get(Ids.IsOffscreen) is true)
+            {
+                said.Add("off screen");
+            }
+
+            if (bounds && Get(Ids.Bounds) is double[] { Length: 4 } box)
+            {
+                said.Add($"[{box[0]:0}, {box[1]:0}, {box[2]:0}, {box[3]:0}]");
+            }
+
+            if (Get(Ids.ClassName) is string { Length: > 0 } type)
+            {
+                said.Add($"({type})");
+            }
+
+            return string.Join(", ", said);
         }
     }
 }

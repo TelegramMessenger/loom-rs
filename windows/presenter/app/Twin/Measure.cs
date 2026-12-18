@@ -28,6 +28,10 @@ namespace Loom.Twin
                 var first = Opened(check, list);
                 Thread.Sleep(1000);
                 Memory($"{name}, opened in {first:0.0} ms{(reads ? $", {_reader.Read()} elements read" : "")}");
+                if (reads)
+                {
+                    Check.Log($"the {name} page as a reader sees it:\n{_reader.Print()}");
+                }
                 check.Shot($"{(twin ? "xaml" : "loom")} {name}");
 
                 var took = new List<double>();
@@ -203,6 +207,8 @@ namespace Loom.Twin
         }
 
         public int Read() => Count(_window);
+
+        public string Print() => Printed.Tree(_uia.ControlViewWalker(), _window, false);
 
         private int Count(IUIAutomationElement element)
         {
