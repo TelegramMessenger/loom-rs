@@ -9,7 +9,7 @@ The list is of Loom at commit `6ee56622`, 12 December 2026. That is the fixed ve
 | Status | Meaning |
 | --- | --- |
 | **Supported** | It has a conformance test and passes it. Nothing is supported yet. |
-| **Stage 2** | Planned, and built in stage 2: the engine needs it for the test page and the first two screens, or the prototype already does it. |
+| **Stage 2** | Planned, and built first. |
 | **Later** | Planned, and built when a screen needs it. |
 | **Left out** | Not planned. A page that uses it gets an error that says so. |
 
@@ -31,10 +31,10 @@ Why a feature is left out:
 | Types: `string`, `int`, `double`, `number`, `bool`, `record`, `value`, `any`, lists, dictionaries and optionals | Stage 2 | |
 | Lambdas, closures in a `let`, and `fn` parameters | Stage 2 | |
 | Timers: `after`, `every`, `debounce`, `throttle` and `cancel` | Stage 2 | |
-| `slot` | Stage 2 | The prototype refuses named slots. |
-| File modules: `import name from "./file.loom"`, and `export` | Stage 2 | The prototype refuses them. |
-| `async`, `await`, `all`, `race`, `try`, `catch` and `exclusive` | Stage 2 | The prototype refuses them. |
-| Generic functions, enum payloads and `match` | Stage 2 | The prototype refuses them. |
+| `slot` | Stage 2 | |
+| File modules: `import name from "./file.loom"`, and `export` | Stage 2 | |
+| `async`, `await`, `all`, `race`, `try`, `catch` and `exclusive` | Stage 2 | |
+| Generic functions, enum payloads and `match` | Stage 2 | |
 | Page tests: `*.test.loom` and `*.mock.loom` | Stage 2 | |
 | Modifiers of the app's own, declared in its library next to its functions | Stage 2 | Not in Swift Loom. The compiler checks them and the item carries their values to the app, as INTERFACE.md says. |
 | Pixel lengths, 12px, behind a compiler switch | Stage 2 | Not in Swift Loom. Off by default; INTERFACE.md says what they are. |
@@ -50,10 +50,10 @@ The whole language is in stage 2. It costs little next to views, and a page that
 | Views | Status | Notes |
 | --- | --- | --- |
 | `VStack`, `HStack`, `ZStack`, `Grid`, `Wrap`, `Group`, `ViewThatFits`, `Spacer`, `Divider` | Stage 2 | |
-| `Text`, `Span`, `Image` | Stage 2 | The prototype refuses spans. |
-| `Rect`, `Circle`, `Path` | Stage 2 | The prototype draws a `Path` as a rectangle. |
+| `Text`, `Span`, `Image` | Stage 2 | |
+| `Rect`, `Circle`, `Path` | Stage 2 | |
 | `ScrollView`, `Pager`, `List`, `LazyGrid` | Stage 2 | |
-| `Button`, `Toggle`, `Slider`, `Progress`, `Spinner`, `Segments` | Stage 2 | The app draws them in its own look. The prototype lays out `Slider` and `Progress` but doesn't draw them. |
+| `Button`, `Toggle`, `Slider`, `Progress`, `Spinner`, `Segments` | Stage 2 | The app draws them in its own look. |
 | `CheckBox`, `RadioButton` | Stage 2 | Not in Swift Loom. The app draws them in its own look, and its pages read as check boxes and radio buttons to a screen reader. |
 | `ComboBox` | Stage 2 | Not in Swift Loom. The app draws the box, and shows its titles when the user opens it. |
 | `TextField`, `SearchField` | Stage 2 | The app's own text field goes there. |
@@ -208,8 +208,8 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Functions | Status | Notes |
 | --- | --- | --- |
-| Every built-in function, with its other names: `count` (`len`), `str` (`string`), `upper`, `lower`, `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed`, `clamp`, `contains`, `join`, `l10n` (`tr`), `l10nPlural`, `plural`, `range`, `first`, `last`, `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice`, `filterEq` (`where`), `keys`, `trim`, `isEmpty`, `hex`, `compact`, `utf16` (`length`), `color` (`colour`), `hsl` (`hsla`), `substring` (`substr`), `padStart`, `padEnd`, `sin`, `cos`, `tan`, `atan2`, `pow`, `sqrt`, `random`, `unique`, `zip`, `chunk`, `split`, `replace`, `startsWith`, `endsWith`, `format`, `mergeRecord`, `parseInt`, `parseDouble`, `removeAt`, `indexOf`, `regexMatches`, `regexExtract`, `regexFindAll`, `sha256`, `uuid`, `base64`, `base64Decode`, `jsonParse`, `jsonEncode`, `jsonDecode`, `dateParse`, `dateFormat`, `dateDayRange`, `cubicBezier` | Stage 2 | The prototype refuses `cubicBezier`, the regular expressions, JSON, dates, `sha256`, `uuid`, `base64`, `base64Decode` and the `format…` functions. |
-| The functions that take a lambda: `map`, `filter`, `sortBy`, `any`, `all`, `find` (`first`), `findIndex`, `minBy`, `maxBy`, `reduce`, `groupBy` | Stage 2 | The prototype has `map`, `filter`, `sortBy`, `any`, `all` and `find`. |
+| Every built-in function, with its other names: `count` (`len`), `str` (`string`), `upper`, `lower`, `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed`, `clamp`, `contains`, `join`, `l10n` (`tr`), `l10nPlural`, `plural`, `range`, `first`, `last`, `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice`, `filterEq` (`where`), `keys`, `trim`, `isEmpty`, `hex`, `compact`, `utf16` (`length`), `color` (`colour`), `hsl` (`hsla`), `substring` (`substr`), `padStart`, `padEnd`, `sin`, `cos`, `tan`, `atan2`, `pow`, `sqrt`, `random`, `unique`, `zip`, `chunk`, `split`, `replace`, `startsWith`, `endsWith`, `format`, `mergeRecord`, `parseInt`, `parseDouble`, `removeAt`, `indexOf`, `regexMatches`, `regexExtract`, `regexFindAll`, `sha256`, `uuid`, `base64`, `base64Decode`, `jsonParse`, `jsonEncode`, `jsonDecode`, `dateParse`, `dateFormat`, `dateDayRange`, `cubicBezier` | Stage 2 | |
+| The functions that take a lambda: `map`, `filter`, `sortBy`, `any`, `all`, `find` (`first`), `findIndex`, `minBy`, `maxBy`, `reduce`, `groupBy` | Stage 2 | |
 | `darker`, `lighter`, `mix`, `oklch`, `oklchToRGB`, `log` | Later | Newer Loom. Colors made from other colors, and the logarithm. |
 
 ### Loom's libraries
@@ -231,13 +231,3 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `haptic` | `tap`, `pattern` | Left out | Force Touch. |
 
 The rest of what a page imports, such as the rest of `ui` or the chats, comes from the app.
-
-## What the prototype does today
-
-The prototype compiles most of what stage 2 needs, but not all of it works:
-
-- **It refuses:** named slots, file modules, `async` functions, `await`, `try` and `catch`, `exclusive` handlers, generic functions, `match`, spans, mask content views, shaders and game assets.
-- **It compiles, and nothing reads them:** `truncation`, `minValue`, `maxValue`, `borderSides`, `dash`, `blur`, `tint`, `rotation`, `pathData`, `stroke`, `lineWidth`, `lineCap`, `lineJoin`, `fillRule`, `strikethrough`, `underline`, `crossfade`, `hardEdges`, `hoverTint`, `pressTint`, `cursor`, `zIndex`, `aboveNatives`, `belowNatives`, `bendsBottom`, `smoothFonts`, `offTint`, `disabledTint`, `progress`, `inset`, `markdown`, `selectable`, `secure`, `prefix`, `suffix`, `placeholderLines`, `checkmark`, `badge`, `onDoubleTap`, `onDrag`, `onMove`, `hold`, `onPress`, `onMagnify`, `onRotate`, `onSwipe`, `onLink`, `onRemove`, `onScrub`, `onDrop`, `onDropHover`, `onLook`, `onZoom`, `onZoomOut`, `onAccessibilityAction`, `onAccessibilityPress`, `tapOnPress`, `hitThrough`, `blocksPaging`, `takesFocus`, `yieldsToControls`, `moveDisabled`, `loadMore`, `loading`, `limit`, `tooltip`, every `accessibility` modifier, `elastic`, `stripWheel`, `controlled`, `secretField`, `secretText`, `spans`, `rich`, `step`, `allow` and `linear`.
-- **It doesn't know** the other views and modifiers, so a page that uses them doesn't compile.
-
-This is what the roadmap means by features that compile and do nothing. Here, each of them will be an error until it is supported.
