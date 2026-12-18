@@ -1,0 +1,75 @@
+# Scenarios
+
+A scenario is a page and the things that happen to it, one per line. A test runs each one through the engine and compares the results with Swift Loom's, which are in `answers`.
+
+```
+page tests/runtime/pages/await.loom
+send load [1]
+answer api.fetch 10
+time 0.5
+```
+
+Paths are from the top of the repository. Values are JSON: a number with a point or an exponent is a double, any other number an int.
+
+| Line | What happens |
+| --- | --- |
+| `page <path>` | The page. |
+| `prelude <path>` | A prelude to compile it with. |
+| `size <width> <height>` | The size of the view. Before the first step it is the size the page starts with; after, the view is resized. |
+| `returns <function> <value>` | What one of the app's functions that answer at once returns. Others return `null`. |
+| `send <handler> [<arguments>]` | The app sends an event. |
+| `tap <id>` | The user taps the item with that `.id`. |
+| `set <state> <value>` | The app sets a state slot. |
+| `time <seconds>` | Time passes: timers, `time.sleep` and the time sources run in the order they are due. |
+| `wait <seconds>` | The same, for an `await` timeout. Swift's timeouts don't follow its clock, so its harness waits that long. |
+| `deliver <function> <value>` | The app delivers a new value to the latest subscription to that source. |
+| `answer <function> <value>` | The app answers the oldest call to that function that is waiting, or `<function>#<n>` for the call numbered `n`. |
+| `fail <function> <value>` | The same, with an error. |
+
+A benchmark in `tests/benchmarks` also has `check <hash>`, the hash of its state at the end. Everything after `measure` is timed, and repeated as many times as `runs` says.
+
+The benchmarks in `tests/benchmarks/opening` time opening a page: their `open` step reads the page's file again and makes a new view with the theme, the size and the state the last one had, and the update after it is the view's first. Only the engine's harness knows `open`, so Swift's doesn't run that folder.
+
+The ones in `tests/benchmarks/keys` press keys: `key <name>` presses one, updates until nothing is owed, and scrolls where the page asks. Swift's harness doesn't know `key` either.
+
+`loom-runtime-bench` prints a second line for each benchmark, `<name> work`, with the work its timed part did: the items described, the items measured, the texts measured and the rows prepared. A row is prepared when it is made, and when an update goes into it. [`work.txt`](../benchmarks/work.txt) has those four counts for every benchmark and `cargo test -p loom-bench --test work` checks them, so a change that does more work fails on any machine. `LOOM_WORK_WRITE=1` rewrites the file from the current run; read the diff before committing it.
+
+Every library in `tests/compiler/libraries` and `libraries` is declared. The app's functions don't do anything: the answers list each call to them.
+
+## The answers
+
+After loading and after each line, the page updates, and the answer lists:
+
+- Calls to the app: `call`, `await` and `cancel` with the call's number, `subscribe` and `unsubscribe`, and `emit` for an event the page doesn't handle.
+- Each state slot that changed.
+- `animation` and its duration, if the update asked for one.
+- The whole tree of items, when anything in it changed. Each item has its node, its kind, its key, and its properties evaluated at that moment. A `for` has a `row` for each item.
+
+Doubles are written as their bits, so that they compare exactly. Swift's timer handles contain a random UUID, so its harness numbers them in the order they appear.
+
+## Running Swift
+
+On the Mac, with a copy of Swift Loom at the pinned commit:
+
+```sh
+cd bench/swift && LOOM_SWIFT=/path/to/loom swift build --product loom-runtime && cd ../..
+bench/swift/.build/debug/loom-runtime . tests/runtime/answers tests/runtime/*.scenario
+```
+
+It is a debug build, because it reads the runtime's elements through `@testable import`.
+
+## Layout
+
+The scenarios in `tests/layout` have a `size`, and their answers give every item's frame instead of its properties: `x y width height`, from the top left of the page, to three decimals. Both sides measure text the same way, so that the frames compare:
+
+- A character, as a Unicode scalar, is half the font size wide, and a line is 1.2 times the font size tall. The font size is 16 unless the page gives one.
+- Lines break at spaces and at `\n`. A word longer than a line is broken where the line ends, and a line holds at least one character.
+- `lineLimit` drops the lines after the limit.
+- The first baseline is the font size from the top.
+- An image is 4 more than the font size on each side.
+
+The runtime's answers are in `tests/runtime/answers`, and the layout's in `tests/layout/answers`. The Swift harness writes either, by the scenario's `size`:
+
+```sh
+bench/swift/.build/debug/loom-runtime . tests/layout/answers tests/layout/*.scenario
+```
