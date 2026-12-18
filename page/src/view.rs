@@ -368,13 +368,26 @@ impl State<'_> {
                 record.set(field, value.clone());
                 Some(Value::Record(record))
             }),
-            Value::Record(record) => {
+            Value::Record(record) if index.is_null() => {
                 let mut record = record.clone();
                 let check = is_collection(&value);
                 record.set(field, value);
                 let record = Value::Record(record);
                 if !check || admits(&record) {
                     self.set(slot, record);
+                }
+            }
+            Value::Record(outer) => {
+                let key = index.as_text();
+                let Some(Value::Record(inner)) = outer.get(&key) else { return };
+                let mut inner = inner.clone();
+                let check = is_collection(&value);
+                inner.set(field, value);
+                let mut outer = outer.clone();
+                outer.set(&key, Value::Record(inner));
+                let outer = Value::Record(outer);
+                if !check || admits(&outer) {
+                    self.set(slot, outer);
                 }
             }
             _ => {}
