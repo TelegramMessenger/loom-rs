@@ -27,7 +27,7 @@ const SOURCES: [&str; 8] = [
     "Speech.cpp",
 ];
 
-const EXPORTS: [&str; 10] = [
+const EXPORTS: [&str; 11] = [
     "loom_presenter_fonts",
     "loom_presenter_create",
     "loom_presenter_open",
@@ -38,6 +38,7 @@ const EXPORTS: [&str; 10] = [
     "loom_presenter_scroll_to",
     "loom_presenter_close",
     "loom_presenter_spoken",
+    "loom_presenter_pretend_pointer",
 ];
 
 fn page(source: &Path, output: &Path) {

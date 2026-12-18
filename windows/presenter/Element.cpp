@@ -144,4 +144,10 @@ extern "C"
     {
         return Of(presenter).Spoken(*spoken, *focused, *focused_part);
     }
+
+    LoomPointerFlags loom_presenter_pretend_pointer(LoomPresenter* presenter, LoomPointerAction action, LoomButton button, LoomModifiers modifiers,
+        LoomPoint at, LoomPoint wheel, bool handled)
+    {
+        return Of(presenter).Pretend(action, button, modifiers, at, wheel, handled);
+    }
 }

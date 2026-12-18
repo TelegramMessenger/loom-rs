@@ -54,6 +54,7 @@ namespace loom
         void Close();
         winrt::UIPeers::AutomationPeer Peer();
         size_t Spoken(LoomSpoken const*& spoken, LoomId& focused, uint32_t& focused_part) const;
+        LoomPointerFlags Pretend(LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled);
 
         winrt::UIComposition::CompositionPropertySet const& Scroll() const;
         double Scrolled() const;
@@ -88,7 +89,10 @@ namespace loom
 
         LoomPointer PointerOf(winrt::UIInput::PointerPoint const& point) const;
         void Pointed(winrt::UIXamlInput::PointerRoutedEventArgs const& args);
+        void Act(LoomPointer& pointer, bool down, bool up);
+        LoomPointerFlags Point(LoomPointer const& pointer, bool ours, Redirect const& redirect);
         void Away(winrt::UIXamlInput::PointerRoutedEventArgs const& args, LoomPointerAction action);
+        void Leave(LoomPointer pointer, LoomPointerAction action);
         KeyPress PressOf(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down) const;
         void Pressed(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down);
         void Typing(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down);

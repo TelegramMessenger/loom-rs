@@ -956,6 +956,26 @@ namespace loom
         bool down = kind == Kind::LeftButtonPressed || kind == Kind::RightButtonPressed || kind == Kind::MiddleButtonPressed;
         bool up = kind == Kind::LeftButtonReleased || kind == Kind::RightButtonReleased || kind == Kind::MiddleButtonReleased;
         pointer.button = right ? LOOM_BUTTON_RIGHT : middle ? LOOM_BUTTON_MIDDLE : LOOM_BUTTON_LEFT;
+        Act(pointer, down, up);
+        bool ours = !args.Handled();
+        bool mouse = ours && pointer.kind == LOOM_POINTER_MOUSE;
+        if (mouse && pointer.action == LOOM_POINTER_DOWN)
+        {
+            host.CapturePointer(args.Pointer());
+        }
+        auto flags = Point(pointer, ours, [&](LoomId, winrt::UIInteractions::VisualInteractionSource const& source) { source.TryRedirectForManipulation(point); });
+        if (mouse && pointer.action == LOOM_POINTER_UP && !point.IsInContact())
+        {
+            host.ReleasePointerCapture(args.Pointer());
+        }
+        if (ours && (flags & LOOM_POINTER_USED))
+        {
+            args.Handled(true);
+        }
+    }
+
+    void Presenter::Act(LoomPointer& pointer, bool down, bool up)
+    {
         if (pointer.kind == LOOM_POINTER_TOUCH)
         {
             pointer.action = down ? LOOM_POINTER_DOWN : up ? LOOM_POINTER_UP : LOOM_POINTER_MOVE;
@@ -973,18 +993,11 @@ namespace loom
         {
             m_keyboard->Shows(false);
         }
-        bool ours = !args.Handled();
-        bool mouse = ours && pointer.kind == LOOM_POINTER_MOUSE;
-        if (mouse && pointer.action == LOOM_POINTER_DOWN)
-        {
-            host.CapturePointer(args.Pointer());
-        }
-        auto result = m_pointers->Take(pointer,
-            [&](LoomId, winrt::UIInteractions::VisualInteractionSource const& source) { source.TryRedirectForManipulation(point); });
-        if (mouse && pointer.action == LOOM_POINTER_UP && !point.IsInContact())
-        {
-            host.ReleasePointerCapture(args.Pointer());
-        }
+    }
+
+    LoomPointerFlags Presenter::Point(LoomPointer const& pointer, bool ours, Redirect const& redirect)
+    {
+        auto result = m_pointers->Take(pointer, redirect);
         Cursor(m_pointers->Cursor());
         if (ours && (result.flags & LOOM_POINTER_FOCUSES))
         {
@@ -992,14 +1005,11 @@ namespace loom
             m_keys.IsTabStop(true);
             m_keys.Focus(FocusState::Pointer);
         }
-        if (ours && (result.flags & LOOM_POINTER_USED))
-        {
-            args.Handled(true);
-        }
         if (Events())
         {
             Plan();
         }
+        return result.flags;
     }
 
     void Presenter::Away(PointerRoutedEventArgs const& args, LoomPointerAction action)
@@ -1018,6 +1028,11 @@ namespace loom
                 return;
             }
         }
+        Leave(pointer, action);
+    }
+
+    void Presenter::Leave(LoomPointer pointer, LoomPointerAction action)
+    {
         pointer.action = action;
         if (action == LOOM_POINTER_CANCEL && pointer.kind != LOOM_POINTER_TOUCH)
         {
@@ -1115,6 +1130,39 @@ namespace loom
         {
             Plan();
         }
+    }
+
+    LoomPointerFlags Presenter::Pretend(LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled)
+    {
+        if (!m_view)
+        {
+            return 0;
+        }
+        LoomPointer pointer{};
+        pointer.kind = LOOM_POINTER_MOUSE;
+        pointer.id = 1;
+        pointer.button = button;
+        pointer.modifiers = modifiers;
+        pointer.position = at;
+        pointer.time = Now();
+        if (action == LOOM_POINTER_LEAVE || action == LOOM_POINTER_CANCEL)
+        {
+            Leave(pointer, action);
+            return 0;
+        }
+        if (action == LOOM_POINTER_WHEEL)
+        {
+            pointer.action = LOOM_POINTER_WHEEL;
+            pointer.wheel = wheel;
+            m_pointers->Wheel(pointer);
+            if (Events())
+            {
+                Plan();
+            }
+            return 0;
+        }
+        Act(pointer, action == LOOM_POINTER_DOWN, action == LOOM_POINTER_UP);
+        return Point(pointer, !handled, {});
     }
 
     void Presenter::Arriving(GettingFocusEventArgs const& args)
