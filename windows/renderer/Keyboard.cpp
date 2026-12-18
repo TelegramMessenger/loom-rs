@@ -208,7 +208,7 @@ namespace loom
 
     void Keyboard::Ring()
     {
-        m_renderer.Focused(m_shows ? m_look : RingLook{});
+        m_renderer.Focused(m_shows ? std::optional<RingLook>(m_look) : std::nullopt);
     }
 
     bool Keyboard::Enter(LoomFocus from, double now)
