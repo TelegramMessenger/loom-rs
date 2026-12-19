@@ -25,7 +25,7 @@ macro_rules! node_kinds {
 macro_rules! prop_keys {
     ($($case:ident = $name:literal),* $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        #[repr(u8)]
+        #[repr(u16)]
         pub enum PropKey {
             $($case),*
         }

@@ -8,7 +8,10 @@ use crate::{
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
+const NARROW_VERSION: u16 = 3;
+pub const VALUE_TAG_BITS: u32 = 2;
+pub const ENCODABLE_KEYS: usize = 1 << (16 - VALUE_TAG_BITS);
 
 pub const MAX_BYTES: usize = 16 << 20;
 const MAX_NODES: usize = 200_000;
@@ -81,9 +84,18 @@ struct Writer {
     string_index: HashMap<Rc<str>, usize>,
     shapes: Vec<Vec<usize>>,
     shape_index: HashMap<Vec<usize>, usize>,
+    wide: bool,
 }
 
 impl Writer {
+    fn prop_key(&mut self, key: PropKey) -> u8 {
+        let raw = key as u16;
+        let high = (raw >> 8) as u8;
+        self.wide |= high != 0;
+        self.body.push(raw as u8);
+        high << VALUE_TAG_BITS
+    }
+
     fn uint(&mut self, mut v: u64) {
         while v >= 0x80 {
             self.body.push((v as u8) | 0x80);
@@ -404,22 +416,22 @@ impl Writer {
             self.body.extend([n.kind as u8, n.locals]);
             self.uint(n.props.len() as u64);
             for p in &n.props {
-                self.body.push(p.key as u8);
+                let high = self.prop_key(p.key);
                 match &p.value {
                     PropValue::Constant(v) => {
-                        self.body.push(0);
+                        self.body.push(high);
                         self.value(v);
                     }
                     PropValue::Expr(i) => {
-                        self.body.push(1);
+                        self.body.push(high | 1);
                         self.index(*i);
                     }
                     PropValue::Binding(i) => {
-                        self.body.push(2);
+                        self.body.push(high | 2);
                         self.index(*i);
                     }
                     PropValue::Action(i) => {
-                        self.body.push(3);
+                        self.body.push(high | 3);
                         self.index(*i);
                     }
                 }
@@ -448,7 +460,7 @@ pub fn write(document: &Document) -> Vec<u8> {
     w.document(document);
     let body = std::mem::take(&mut w.body);
     w.body.extend_from_slice(MAGIC);
-    w.body.extend_from_slice(&VERSION.to_le_bytes());
+    w.body.extend_from_slice(&(if w.wide { VERSION } else { NARROW_VERSION }).to_le_bytes());
     w.uint(w.strings.len() as u64);
     for s in std::mem::take(&mut w.strings) {
         w.uint(s.len() as u64);
@@ -473,6 +485,7 @@ struct Reader<'a> {
     remaining_values: usize,
     remaining_instructions: usize,
     depth: usize,
+    version: u16,
 }
 
 struct Counts {
@@ -881,10 +894,16 @@ impl<'a> Reader<'a> {
             let n = self.count(MAX_PROPS)?;
             let mut props = Vec::with_capacity(n);
             for _ in 0..n {
-                let Some(key) = PropKey::ALL.get(usize::from(self.u8()?)).copied() else {
+                let low = self.u8()?;
+                let tag = self.u8()?;
+                let high = tag >> VALUE_TAG_BITS;
+                if high != 0 && self.version < VERSION {
+                    return self.fail("bad property");
+                }
+                let Some(key) = PropKey::ALL.get(usize::from(high) << 8 | usize::from(low)).copied() else {
                     return self.fail("bad property");
                 };
-                let value = match self.u8()? {
+                let value = match tag & ((1 << VALUE_TAG_BITS) - 1) {
                     0 => PropValue::Constant(self.value()?),
                     1 => PropValue::Expr(self.index(c.exprs)?),
                     2 => PropValue::Binding(self.index(c.state)?),
@@ -961,7 +980,7 @@ pub fn read(bytes: &[u8]) -> Result<Document> {
         return Err(LoadError { message: "not a compiled page".into(), offset: 0 });
     }
     let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-    if version != VERSION {
+    if version != VERSION && version != NARROW_VERSION {
         return Err(LoadError { message: format!("version {version} isn't supported"), offset: 4 });
     }
     let mut reader = Reader {
@@ -972,6 +991,7 @@ pub fn read(bytes: &[u8]) -> Result<Document> {
         remaining_values: limits::VALUE_NODES,
         remaining_instructions: limits::VALUE_NODES,
         depth: 0,
+        version,
     };
     reader.document()
 }

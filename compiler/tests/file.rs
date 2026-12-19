@@ -6,7 +6,7 @@ use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::machine::{Machine, Program};
-use loom_page::{file, vm};
+use loom_page::{Prop, PropKey, PropValue, Value, file, vm};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
@@ -162,4 +162,54 @@ fn survives_broken_files() {
         }
         assert!(loaded > 0);
     });
+}
+
+fn format() -> PathBuf {
+    corpus().join("format")
+}
+
+fn compiled(source: &str) -> loom_page::Document {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    compile(source, &options).unwrap().document
+}
+
+#[test]
+fn a_page_compiled_in_format_3_loads_and_is_written_back_byte_for_byte() {
+    let bytes = fs::read(format().join("v3.page")).unwrap();
+    assert_eq!(bytes[4..6], 3u16.to_le_bytes());
+    let document = file::read(&bytes).unwrap();
+    assert_eq!(file::write(&document), bytes);
+    let source = fs::read_to_string(format().join("v3.loom")).unwrap().replace("\r\n", "\n");
+    assert_eq!(file::write(&compiled(&source)), bytes);
+}
+
+fn with_one_key(key: PropKey) -> (Vec<u8>, usize) {
+    let mut document = compiled("Rect()");
+    let root = document.root as usize;
+    document.nodes[root].props = vec![Prop { key, value: PropValue::Constant(Value::Int(7)) }];
+    let bytes = file::write(&document);
+    let found: Vec<usize> = (0..bytes.len() - 2).filter(|&i| bytes[i..i + 3] == [1, key as u8, 0]).collect();
+    assert_eq!(found.len(), 1, "{bytes:?}");
+    (bytes, found[0] + 2)
+}
+
+#[test]
+fn a_key_beyond_the_first_byte_needs_format_4() {
+    assert!(PropKey::ALL.len() <= file::ENCODABLE_KEYS);
+    let (bytes, tag) = with_one_key(PropKey::LayoutDirection);
+    assert_eq!(bytes[4..6], 3u16.to_le_bytes(), "a page without one stays in format 3");
+    let mut wide = bytes.clone();
+    wide[tag] |= 1 << file::VALUE_TAG_BITS;
+    assert!(file::read(&wide).is_err(), "format 3 has no high key bits");
+    wide[4..6].copy_from_slice(&4u16.to_le_bytes());
+    assert!(file::read(&wide).is_err(), "no key is that high");
+    let mut narrow = bytes.clone();
+    narrow[4..6].copy_from_slice(&4u16.to_le_bytes());
+    assert_eq!(file::write(&file::read(&narrow).unwrap()), bytes);
+    for version in [2u16, 5] {
+        narrow[4..6].copy_from_slice(&version.to_le_bytes());
+        assert!(file::read(&narrow).is_err(), "format {version}");
+    }
 }
