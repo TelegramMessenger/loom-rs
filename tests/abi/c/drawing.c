@@ -90,7 +90,7 @@ int loom_abi_drawing(void) {
     app.wake = wake;
     app.measure_text = measure_text;
 
-    LoomNamedColor colors[2] = {{{"text", 4}, 0xff111111u}, {{"accent", 6}, 0xff2080f0u}};
+    LoomNamedColor colors[2] = {{{"text", 4}, 0xff111111u, NULL}, {{"accent", 6}, 0xff2080f0u, NULL}};
     LoomNamedFont fonts[1];
     memset(fonts, 0, sizeof fonts);
     fonts[0].name = text("headline");
@@ -266,7 +266,7 @@ int loom_abi_rows(void) {
     app.wake = wake_rows;
     app.measure_text = measure_text;
     app.read_rows = read_rows;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
@@ -341,7 +341,7 @@ int loom_abi_pointer(void) {
     app.context = &woken;
     app.wake = wake;
     app.measure_text = measure_text;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
@@ -518,7 +518,7 @@ int loom_abi_motion(void) {
     app.context = &woken;
     app.wake = wake;
     app.measure_text = measure_text;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
@@ -619,7 +619,7 @@ int loom_abi_spoken(void) {
     app.context = &woken;
     app.wake = wake;
     app.measure_text = measure_text;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
