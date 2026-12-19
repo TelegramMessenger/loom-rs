@@ -3,7 +3,7 @@ use std::sync::Arc;
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::PropKey;
-use loom_page::drawing::Content;
+use loom_page::drawing::{Content, Style};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
 
@@ -174,4 +174,75 @@ VStack(alignment: .leading, spacing: 0) {
     assert_eq!(left(&rtl, "d"), 70.0);
     assert_eq!(ltr.layout().unwrap().text_box(item(&ltr, "d")).x, 0.0);
     assert_eq!(rtl.layout().unwrap().text_box(item(&rtl, "d")).x, 10.0);
+}
+
+fn style(view: &View, id: &str) -> Style {
+    view.drawing().unwrap().look_of(item(view, id)).and_then(|l| l.style.as_deref()).cloned().unwrap_or_default()
+}
+
+const STYLED: &str = r##"
+VStack(alignment: .leading, spacing: 0) {
+    Rect().fill("red").frame(width: 20, height: 10).offset(x: 7).id("o")
+    Rect().frame(width: 50, height: 40).fill("#eeeeee").cornerRadius(topLeading: 16, topTrailing: 4, bottomLeading: 10, bottomTrailing: 0).id("c")
+    Rect().frame(width: 50, height: 40).border(leading: 1, top: 2, trailing: 3, bottom: 4).id("b")
+    Rect().frame(width: 50, height: 30).gradient(type: "linear", colors: ["#fdd835", "#43a047"], start: [0.25, 0], end: [1, 1]).id("g")
+    Rect().frame(width: 50, height: 30).scale(2).anchor(.leading).id("a")
+    VStack { Rect().frame(width: 5, height: 5).offset(x: 3).id("kept") }.layoutDirection(.leftToRight)
+}
+"##;
+
+#[test]
+fn offsets_corners_borders_gradients_and_anchors_mirror() {
+    let ltr = opened_at(STYLED, 100.0, 300.0, false);
+    let rtl = opened_at(STYLED, 100.0, 300.0, true);
+    assert_eq!(style(&ltr, "o").offset, (7.0, 0.0));
+    assert_eq!(style(&rtl, "o").offset, (-7.0, 0.0));
+    assert_eq!(style(&ltr, "c").corners, [16.0, 4.0, 0.0, 10.0]);
+    assert_eq!(style(&rtl, "c").corners, [4.0, 16.0, 10.0, 0.0]);
+    assert_eq!(style(&ltr, "b").border.unwrap().widths, [1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(style(&rtl, "b").border.unwrap().widths, [3.0, 2.0, 1.0, 4.0]);
+    let (l, r) = (style(&ltr, "g").gradient.unwrap(), style(&rtl, "g").gradient.unwrap());
+    assert_eq!((l.start, l.end), ((0.25, 0.0), (1.0, 1.0)));
+    assert_eq!((r.start, r.end), ((0.75, 0.0), (0.0, 1.0)));
+    assert_eq!(style(&ltr, "a").anchor, (0.0, 0.5));
+    assert_eq!(style(&rtl, "a").anchor, (1.0, 0.5));
+    assert_eq!(style(&rtl, "kept").offset, (3.0, 0.0));
+}
+
+#[test]
+fn an_offset_that_changes_stays_mirrored() {
+    let source = r#"
+state x = 4
+VStack(alignment: .leading) { Rect().frame(width: 20, height: 10).offset(x: x).id("o") }
+"#;
+    let mut rtl = opened_at(source, 100.0, 60.0, true);
+    rtl.set(rtl.slot("x").unwrap(), 9.into());
+    rtl.update(1.0);
+    assert_eq!(style(&rtl, "o").offset, (-9.0, 0.0));
+}
+
+fn moved(view: &View, id: &str, now: f64) -> Style {
+    let shown = style(view, id);
+    view.animations().style_at(item(view, id), Some(&shown), now).unwrap_or(shown)
+}
+
+#[test]
+fn slides_and_key_frames_come_from_the_trailing_side() {
+    let source = r#"
+state shown = false
+VStack(alignment: .leading, spacing: 0) {
+    if shown { Rect().frame(width: 40, height: 40).keyframes(x: [10, 20], duration: 1).id("k") }
+    if shown { Rect().frame(width: 20, height: 10).transition(.slideLeading).id("s") }
+    if shown { Rect().frame(width: 20, height: 10).transition(.slideRight).id("r") }
+}
+"#;
+    for (right_to_left, sign) in [(false, 1.0), (true, -1.0)] {
+        let mut view = opened_at(source, 100.0, 200.0, right_to_left);
+        view.set(view.slot("shown").unwrap(), true.into());
+        view.update(1.0);
+        assert_eq!(moved(&view, "s", 1.0).shift.0, -20.0 * sign);
+        assert_eq!(moved(&view, "r", 1.0).shift.0, 20.0 * sign);
+        let k = moved(&view, "k", 1.5).offset.0 * sign;
+        assert!((10.0..=20.0).contains(&k), "{k}");
+    }
 }

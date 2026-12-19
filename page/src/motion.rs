@@ -418,8 +418,13 @@ impl Animations {
         let kept = if restart { None } else { self.tracks(item).first().map(|t| t.start) };
         self.tracks.retain(|t| t.item != item);
         if let Some(Value::Record(r)) = &record
-            && let Some((timing, planned)) =
-                keyframes::plan(r, c.theme, c.drawing.look(entry).style.as_deref(), c.layout.frame(item))
+            && let Some((timing, planned)) = keyframes::plan(
+                r,
+                c.theme,
+                c.drawing.look(entry).style.as_deref(),
+                c.layout.frame(item),
+                c.layout.turned(item),
+            )
         {
             for p in planned {
                 self.made += 1;
@@ -540,7 +545,8 @@ impl Animations {
                 curve: own,
                 level: self.animation,
                 size: (frame.width, frame.height),
-                right: frame.x + frame.width,
+                right: c.layout.reach(item),
+                turned: c.layout.turned(item),
             },
         );
         if moves.is_empty() {
@@ -863,7 +869,8 @@ impl Animations {
                     curve: owner.and_then(|a| a.curve),
                     level: self.animation,
                     size: (frame.width, frame.height),
-                    right: frame.x + frame.width,
+                    right: c.layout.reach(item),
+                    turned: c.layout.turned(item),
                 },
             );
             let until = self.play(item, entry.id, &moves, &values, now, false);

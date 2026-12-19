@@ -1111,6 +1111,19 @@ impl Layout {
         self.nodes.get(item as usize).is_some_and(Node::right_to_left)
     }
 
+    pub fn turned(&self, item: u32) -> bool {
+        self.nodes.get(item as usize).is_some_and(|n| n.parent != NONE && self.nodes[n.parent as usize].right_to_left())
+    }
+
+    pub fn reach(&self, item: u32) -> f64 {
+        let Some(n) = self.nodes.get(item as usize) else { return 0.0 };
+        if n.parent != NONE && self.nodes[n.parent as usize].right_to_left() {
+            self.nodes[n.parent as usize].shown.width - n.shown.x
+        } else {
+            n.shown.x + n.shown.width
+        }
+    }
+
     pub fn text_width(&self, item: u32) -> f64 {
         self.nodes.get(item as usize).map_or(INF, |n| n.text_box.width)
     }

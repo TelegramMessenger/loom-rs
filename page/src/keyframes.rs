@@ -127,7 +127,13 @@ fn curve_of(value: Option<&Value>) -> Option<Shape> {
     value.and_then(timing)
 }
 
-pub fn plan(record: &Record, theme: &Theme, style: Option<&Style>, frame: Rect) -> Option<(Timing, Vec<Planned>)> {
+pub fn plan(
+    record: &Record,
+    theme: &Theme,
+    style: Option<&Style>,
+    frame: Rect,
+    turned: bool,
+) -> Option<(Timing, Vec<Planned>)> {
     let mut lines: Vec<Line> = Vec::new();
     for (name, property, components) in NUMBERS {
         let Some(list) = record.get(name).and_then(Value::as_list) else { continue };
@@ -141,6 +147,7 @@ pub fn plan(record: &Record, theme: &Theme, style: Option<&Style>, frame: Rect) 
                 let v = match name {
                     "width" => v - frame.width,
                     "height" => v - frame.height,
+                    "x" if turned => -v,
                     "blur" => v.max(0.0),
                     "strokeStart" | "strokeEnd" => v.clamp(0.0, 1.0),
                     _ => v,

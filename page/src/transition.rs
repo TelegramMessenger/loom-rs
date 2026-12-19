@@ -27,6 +27,15 @@ impl Moves {
         self.list.iter().flatten()
     }
 
+    fn turned(mut self, turned: bool) -> Moves {
+        if turned {
+            for m in self.list.iter_mut().flatten().filter(|m| m.property == SHIFT) {
+                m.value[0] = -m.value[0];
+            }
+        }
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.list[0].is_none()
     }
@@ -37,6 +46,7 @@ pub struct Owner {
     pub level: f64,
     pub size: (f64, f64),
     pub right: f64,
+    pub turned: bool,
 }
 
 struct Side<'a> {
@@ -118,6 +128,10 @@ fn fading(s: &Side) -> Curve {
 }
 
 pub fn appear(transition: &str, owner: &Owner) -> Moves {
+    appearing(transition, owner).turned(owner.turned)
+}
+
+fn appearing(transition: &str, owner: &Owner) -> Moves {
     let mut moves = Moves::default();
     let s = side(transition.split_once('|').map_or(transition, |(a, _)| a), owner);
     let linear = |d| Curve::timed(Shape::Linear, d);
@@ -165,6 +179,10 @@ pub fn appear(transition: &str, owner: &Owner) -> Moves {
 }
 
 pub fn exit(transition: &str, owner: &Owner) -> Moves {
+    exiting(transition, owner).turned(owner.turned)
+}
+
+fn exiting(transition: &str, owner: &Owner) -> Moves {
     let mut moves = Moves::default();
     let Some((_, text)) = transition.split_once('|') else {
         let linear = (owner.level > 0.0).then(|| Curve::timed(Shape::Linear, owner.level));

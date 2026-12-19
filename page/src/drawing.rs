@@ -726,6 +726,7 @@ struct Describer<'a> {
     halves_up: bool,
     context: &'a Context,
     state: u32,
+    turned: bool,
 }
 
 impl Describer<'_> {
@@ -769,6 +770,10 @@ impl Describer<'_> {
             let corner = |k: &str| number_of(r, &[k]).unwrap_or(all).max(0.0);
             style.corners =
                 [corner("topLeading"), corner("topTrailing"), corner("bottomTrailing"), corner("bottomLeading")];
+            if self.context.right_to_left {
+                style.corners.swap(0, 1);
+                style.corners.swap(2, 3);
+            }
             style.smooth_corners = r.get("curve").and_then(Value::as_str) == Some("continuous");
         }
     }
@@ -786,7 +791,9 @@ impl Describer<'_> {
         let background_inside = self.props.text(PropKey::BorderBackground) == Some("inner");
         if let Some(Value::Record(r)) = self.props.get(PropKey::BorderSides) {
             let side = |k: &str| whole(number_of(r, &[k]).unwrap_or(0.0).max(0.0), self.scale, self.halves_up);
-            let widths = [side("leading"), side("top"), side("trailing"), side("bottom")];
+            let (left, right) =
+                if self.context.right_to_left { ("trailing", "leading") } else { ("leading", "trailing") };
+            let widths = [side(left), side("top"), side(right), side("bottom")];
             return widths.iter().any(|&w| w > 0.0).then_some(Border {
                 color,
                 widths,
@@ -845,6 +852,11 @@ impl Describer<'_> {
                 }
             },
         };
+        let (start, end) = match (self.context.right_to_left, kind) {
+            (false, _) => (start, end),
+            (true, GradientKind::Radial) => ((1.0 - start.0, start.1), (1.5 - start.0, end.1)),
+            (true, _) => ((1.0 - start.0, start.1), (1.0 - end.0, end.1)),
+        };
         Some(Gradient { kind, start, end, stops })
     }
 
@@ -852,9 +864,10 @@ impl Describer<'_> {
         let p = &self.props;
         let mut s = Style { opacity: p.number(PropKey::Opacity).unwrap_or(1.0).clamp(0.0, 1.0), ..Style::default() };
         if let Some(a) = p.get(PropKey::Anchor).and_then(anchor_of) {
-            s.anchor = a;
+            s.anchor = if self.context.right_to_left { (1.0 - a.0, a.1) } else { a };
         }
-        s.offset = (p.number(PropKey::OffsetX).unwrap_or(0.0), p.number(PropKey::OffsetY).unwrap_or(0.0));
+        let x = p.number(PropKey::OffsetX).unwrap_or(0.0);
+        s.offset = (if self.turned { -x } else { x }, p.number(PropKey::OffsetY).unwrap_or(0.0));
         let scale = p.number(PropKey::Scale).unwrap_or(1.0);
         s.scale = (scale * p.number(PropKey::ScaleX).unwrap_or(1.0), scale * p.number(PropKey::ScaleY).unwrap_or(1.0));
         s.rotation = p.number(PropKey::Rotation).unwrap_or(0.0);
@@ -1344,7 +1357,7 @@ fn styling(key: PropKey, path: bool) -> u8 {
     }
 }
 
-fn placed(style: &mut Style, document: &Document, items: &Items, item: u32) {
+fn placed(style: &mut Style, document: &Document, items: &Items, item: u32, turned: bool) {
     let (mut offset, mut scale, mut across, mut down) = ((0.0, 0.0), 1.0, 1.0, 1.0);
     let (mut rotation, mut opacity) = (0.0, 1.0);
     let own = items.values(item);
@@ -1370,7 +1383,7 @@ fn placed(style: &mut Style, document: &Document, items: &Items, item: u32) {
             _ => {}
         }
     }
-    style.offset = offset;
+    style.offset = if turned { (-offset.0, offset.1) } else { offset };
     style.scale = (scale * across, scale * down);
     style.rotation = rotation;
     style.opacity = opacity.clamp(0.0, 1.0);
@@ -1771,8 +1784,8 @@ impl Drawing {
                 let state = self.state_of(i, items.id(i));
                 let tap = kind == NodeKind::Button || node.prop(PropKey::OnTap).is_some();
                 let quiet = props.text(PropKey::AccessibilityRole) == Some("none");
-                let right_to_left =
-                    props.raw(PropKey::LayoutDirection).and_then(direction_of).unwrap_or(inherited.0.right_to_left);
+                let turned = inherited.0.right_to_left;
+                let right_to_left = props.raw(PropKey::LayoutDirection).and_then(direction_of).unwrap_or(turned);
                 inherits &= !tap
                     && !quiet
                     && props.get(PropKey::Foreground).is_none()
@@ -1814,6 +1827,7 @@ impl Drawing {
                     halves_up: self.halves_up,
                     context: &context.0,
                     state,
+                    turned,
                 }
                 .look(kind, parent == NO_ITEM);
                 if let Some(look) = &mut look {
@@ -1964,6 +1978,7 @@ impl Drawing {
         }
         let state = self.state_of(item, items.id(item));
         self.described += 1;
+        let turned = self.right_to_left(items.parent(item));
         let slot = &mut self.slots[i];
         let Some(shared) = slot.look.as_mut() else { return false };
         if let Some(k) = text {
@@ -2000,7 +2015,7 @@ impl Drawing {
         let look = Rc::make_mut(shared);
         if only_placed && let Some(style) = look.style.as_deref_mut() {
             let before = (style.offset, style.scale, style.rotation, style.opacity);
-            placed(style, document, items, item);
+            placed(style, document, items, item, turned);
             if before != (style.offset, style.scale, style.rotation, style.opacity) {
                 slot.pending |= CHANGE_STYLE;
                 if *style == Style::default() {
@@ -2014,7 +2029,7 @@ impl Drawing {
         }
         let style = if only_placed {
             let mut style = Style::default();
-            placed(&mut style, document, items, item);
+            placed(&mut style, document, items, item, turned);
             style
         } else {
             let props = Props::of(document, items, item);
@@ -2025,6 +2040,7 @@ impl Drawing {
                 halves_up: self.halves_up,
                 context: &slot.context.0,
                 state,
+                turned,
             }
             .style(node.kind, look.kind)
         };
