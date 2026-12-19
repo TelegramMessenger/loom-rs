@@ -745,7 +745,7 @@ struct Saved {
 struct Node {
     id: u64,
     live: bool,
-    transparent: bool,
+    bits: u8,
     kind: NodeKind,
     shape: u32,
     parent: u32,
@@ -782,7 +782,22 @@ const CHECKED: u8 = 8;
 const MOVED: u8 = 16;
 const RETEXT: u8 = 32;
 
+const TRANSPARENT: u8 = 1;
+const RIGHT_TO_LEFT: u8 = 2;
+
 impl Node {
+    fn transparent(&self) -> bool {
+        self.bits & TRANSPARENT != 0
+    }
+
+    fn right_to_left(&self) -> bool {
+        self.bits & RIGHT_TO_LEFT != 0
+    }
+
+    fn turn(&mut self, right_to_left: bool) {
+        self.bits = if right_to_left { self.bits | RIGHT_TO_LEFT } else { self.bits & !RIGHT_TO_LEFT };
+    }
+
     fn has(&self, tick: u32, mark: u8) -> bool {
         self.tick == tick && self.marks & mark != 0
     }
@@ -832,7 +847,7 @@ impl Default for Node {
         Node {
             id: 0,
             live: false,
-            transparent: false,
+            bits: 0,
             kind: NodeKind::Group,
             shape: 0,
             parent: NONE,
@@ -1092,6 +1107,10 @@ impl Layout {
         self.nodes.get(item as usize).map_or(Rect::default(), |n| n.frame)
     }
 
+    pub fn right_to_left(&self, item: u32) -> bool {
+        self.nodes.get(item as usize).is_some_and(Node::right_to_left)
+    }
+
     pub fn text_width(&self, item: u32) -> f64 {
         self.nodes.get(item as usize).map_or(INF, |n| n.text_box.width)
     }
@@ -1204,7 +1223,7 @@ impl Layout {
                 Some(n) if self.shapes[n.shape as usize].hidden => {
                     out.swap_remove(at);
                 }
-                Some(n) if !n.transparent => at += 1,
+                Some(n) if !n.transparent() => at += 1,
                 _ => {
                     out.swap_remove(at);
                     out.extend_from_slice(items.children(c));
@@ -1216,7 +1235,7 @@ impl Layout {
 
     fn stack_around(&self, item: u32) -> Option<u32> {
         let mut container = item;
-        while self.nodes.get(container as usize)?.transparent {
+        while self.nodes.get(container as usize)?.transparent() {
             container = self.nodes[container as usize].parent;
         }
         let n = &self.nodes[container as usize];
@@ -1392,7 +1411,7 @@ impl Layout {
             }
             let shape = shape_of(env.document, env.items, i);
             let template = template_of(env.items, i);
-            if n.transparent {
+            if n.transparent() {
                 self.enlist(i, &shape);
                 self.set_shape(i, template, &shape);
                 continue;
@@ -1411,6 +1430,11 @@ impl Layout {
                 self.nodes[i as usize].version = version;
                 self.mark(i);
             }
+            let right_to_left = env.drawing.right_to_left(i);
+            if right_to_left != self.nodes[i as usize].right_to_left() {
+                self.nodes[i as usize].turn(right_to_left);
+                self.mark(i);
+            }
         }
         if fresh_root || env.drawing.structure() {
             self.restructure(env, root);
@@ -1419,7 +1443,7 @@ impl Layout {
         if everything {
             for i in 0..self.nodes.len() {
                 let n = &mut self.nodes[i];
-                if n.live && !n.transparent {
+                if n.live && !n.transparent() {
                     n.cached = 0;
                     n.overflow = false;
                     n.needs_place = true;
@@ -1483,7 +1507,7 @@ impl Layout {
                     n.kids = (0, 0);
                     continue;
                 }
-                if n.transparent {
+                if n.transparent() {
                     if let Some(list) = items.lazy(c) {
                         let r = self.region(c, items, list, i, (region, row));
                         flat.extend(items.children(c).iter().rev().map(|&x| (x, r, items.row_index(x))));
@@ -1667,7 +1691,8 @@ impl Layout {
             *n = Node {
                 id,
                 live: true,
-                transparent,
+                bits: if transparent { TRANSPARENT } else { 0 }
+                    | if env.drawing.right_to_left(i) { RIGHT_TO_LEFT } else { 0 },
                 kind,
                 shape: 0,
                 version: env.drawing.version(i) as u32,
@@ -1686,7 +1711,7 @@ impl Layout {
         }
         let n = &mut self.nodes[i as usize];
         n.set(tick, SEEN);
-        if parent != NONE && n.transparent {
+        if parent != NONE && n.transparent() {
             n.parent = parent;
         }
     }

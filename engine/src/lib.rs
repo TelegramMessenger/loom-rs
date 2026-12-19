@@ -230,6 +230,7 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
     let positive = |value: f64| if value.is_finite() && value > 0.0 { value } else { 0.0 };
     let mut out = Theme {
         dark: theme.dark,
+        right_to_left: theme.right_to_left,
         less_motion: theme.less_motion,
         screen_reader: theme.screen_reader,
         hold_time: positive(theme.hold_time),

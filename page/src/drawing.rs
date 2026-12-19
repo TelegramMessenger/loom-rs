@@ -418,6 +418,7 @@ struct Context {
     quiet: bool,
     tapped: bool,
     state: u32,
+    right_to_left: bool,
 }
 
 #[derive(Clone)]
@@ -425,11 +426,26 @@ struct Shared(Rc<Context>);
 
 thread_local! {
     static PLAIN: Shared = Shared(Rc::new(Context::default()));
+    static PLAIN_RIGHT_TO_LEFT: Shared = Shared(Rc::new(Context { right_to_left: true, ..Context::default() }));
 }
 
 impl Default for Shared {
     fn default() -> Shared {
         PLAIN.with(Shared::clone)
+    }
+}
+
+impl Shared {
+    fn root(right_to_left: bool) -> Shared {
+        if right_to_left { PLAIN_RIGHT_TO_LEFT.with(Shared::clone) } else { Shared::default() }
+    }
+}
+
+fn direction_of(value: &Value) -> Option<bool> {
+    match value.as_str()? {
+        "rightToLeft" | "rtl" => Some(true),
+        "leftToRight" | "ltr" => Some(false),
+        _ => None,
     }
 }
 
@@ -1559,6 +1575,10 @@ impl Drawing {
         }
     }
 
+    pub fn right_to_left(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.context.0.right_to_left)
+    }
+
     pub fn version(&self, item: u32) -> u64 {
         self.slots.get(item as usize).map_or(0, |s| s.version)
     }
@@ -1725,8 +1745,11 @@ impl Drawing {
                 self.slots.resize_with(i as usize + 1, Slot::default);
             }
             let parent = items.parent(i);
-            let inherited =
-                if parent == NO_ITEM { Shared::default() } else { self.slots[parent as usize].context.clone() };
+            let inherited = if parent == NO_ITEM {
+                Shared::root(theme.right_to_left)
+            } else {
+                self.slots[parent as usize].context.clone()
+            };
             let fresh = !self.slots[i as usize].live || self.slots[i as usize].id != items.id(i);
             let (context, look, (hidden, holds_focus), animated) = if items.is_row(i) {
                 (inherited, None, (false, false), None)
@@ -1748,8 +1771,13 @@ impl Drawing {
                 let state = self.state_of(i, items.id(i));
                 let tap = kind == NodeKind::Button || node.prop(PropKey::OnTap).is_some();
                 let quiet = props.text(PropKey::AccessibilityRole) == Some("none");
-                inherits &=
-                    !tap && !quiet && props.get(PropKey::Foreground).is_none() && !props.truthy(PropKey::Disabled);
+                let right_to_left =
+                    props.raw(PropKey::LayoutDirection).and_then(direction_of).unwrap_or(inherited.0.right_to_left);
+                inherits &= !tap
+                    && !quiet
+                    && props.get(PropKey::Foreground).is_none()
+                    && !props.truthy(PropKey::Disabled)
+                    && right_to_left == inherited.0.right_to_left;
                 let in_row = inherited.0.tapped;
                 let context = if inherits {
                     inherited
@@ -1761,6 +1789,7 @@ impl Drawing {
                         quiet: quiet || inherited.0.quiet,
                         tapped: tap || in_row,
                         state: if tap { state } else { inherited.0.state },
+                        right_to_left,
                     };
                     let kept = &self.slots[i as usize].context;
                     if made == *inherited.0 {

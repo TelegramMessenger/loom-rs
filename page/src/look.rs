@@ -57,6 +57,7 @@ pub struct Theme {
     pub materials: HashMap<Box<str>, Rc<str>>,
     pub fonts: HashMap<Box<str>, NamedFont>,
     pub dark: bool,
+    pub right_to_left: bool,
     pub less_motion: bool,
     pub screen_reader: bool,
     pub hold_time: f64,
