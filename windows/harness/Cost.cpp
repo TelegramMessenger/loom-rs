@@ -213,10 +213,22 @@ namespace
     double CycleSeconds()
     {
         static double const seconds = [] {
+#if defined(_M_ARM64)
+            ULONG64 first = 0;
+            QueryThreadCycleTime(GetCurrentThread(), &first);
+            auto start = Now();
+            while (Now() - start < 0.05)
+            {
+            }
+            ULONG64 last = 0;
+            QueryThreadCycleTime(GetCurrentThread(), &last);
+            return (Now() - start) / double(last - first);
+#else
             auto start = Now();
             auto first = __rdtsc();
             Sleep(50);
             return (Now() - start) / double(__rdtsc() - first);
+#endif
         }();
         return seconds;
     }
