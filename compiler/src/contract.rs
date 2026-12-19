@@ -139,7 +139,11 @@ impl Contract {
             }));
         }
         changed.extend(document.sources.iter().map(|s| s.slot));
-        let states = file.state.iter().enumerate().filter(|(_, s)| !file.constant_names.contains(&s.0));
+        let states = file
+            .state
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !file.constant_names.contains(&s.0) && s.0 != loom_page::view::DIRECTION_SLOT);
         let shape = |t: &crate::syntax::TypeDeclaration| match &t.shape {
             TypeShape::Record(fields) => Shape::Record(fields.iter().map(|(n, t)| (n.clone(), t.clone())).collect()),
             TypeShape::Enumeration(_) => {

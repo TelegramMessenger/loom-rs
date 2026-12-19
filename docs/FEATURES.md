@@ -25,6 +25,7 @@ A row that says "Not in Swift Loom" is loom-rs's own.
 | Lambdas, closures in a `let`, and `fn` parameters | Supported | |
 | Timers: `after`, `every`, `debounce`, `throttle` and `cancel` | Supported | |
 | `slot` | Supported | |
+| `env.rtl` | Supported | True when the page is laid out right to left. It is a state the view keeps up to date from the theme, declared only in a page that reads it, and the app's contract leaves it out. |
 | File modules: `import name from "./file.loom"`, and `export` | Supported | |
 | Loom's own modules: `loom:vec3`, `loom:vec2`, `loom:flight`, `loom:wind`, `loom:chase`, `loom:steer` and `loom:weather` | Supported | |
 | `async`, `await`, `all`, `race`, `try`, `catch` and `exclusive` | Supported | |

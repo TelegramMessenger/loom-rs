@@ -558,3 +558,59 @@ fn glyphs_never_flip() {
     }
     assert!(compile("Image(\"arrow\").flipsForRightToLeft()", &options).is_ok());
 }
+
+fn text_of_id(view: &View, id: &str) -> String {
+    match &view.drawing().unwrap().look_of(item(view, id)).unwrap().content {
+        Content::Text(t) => t.runs.iter().map(|r| &*r.text).collect(),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn pages_read_the_direction_as_env_rtl() {
+    let source = r#"VStack { Text(env.rtl ? "right" : "left").id("t") }"#;
+    assert_eq!(text_of_id(&opened(source, false), "t"), "left");
+    let mut view = opened(source, true);
+    assert_eq!(text_of_id(&view, "t"), "right");
+    view.set_theme(theme(false));
+    view.update(1.0);
+    assert_eq!(text_of_id(&view, "t"), "left", "it follows the direction");
+    let slot = view.slot("env.rtl").unwrap();
+    assert_eq!(view.document().state[slot].initial, Value::Bool(false));
+}
+
+#[test]
+fn a_string_reads_env_rtl_too() {
+    let source = r#"VStack { Text("go \(env.rtl ? "left" : "right"), \("\(env.rtl)")").id("t") }"#;
+    let mut view = opened(source, true);
+    assert_eq!(text_of_id(&view, "t"), "go left, true");
+    view.set_theme(theme(false));
+    view.update(1.0);
+    assert_eq!(text_of_id(&view, "t"), "go right, false");
+}
+
+#[test]
+fn only_a_page_that_reads_env_rtl_has_it() {
+    let view = opened(r#"Text("plain")"#, true);
+    assert!(view.slot("env.rtl").is_none());
+    let view = opened(r#"VStack { Text(env.rtl ? "a" : "b"); Text(env.rtl ? "c" : "d") }"#, true);
+    assert_eq!(view.document().state.iter().filter(|s| &*s.name == "env.rtl").count(), 1);
+}
+
+#[test]
+fn other_env_fields_are_unknown_names() {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let error = compile(r#"Text(env.reduceMotion ? "a" : "b")"#, &options).err().expect("env.reduceMotion compiled");
+    assert!(format!("{error:?}").contains("env"), "{error:?}");
+}
+
+#[test]
+fn the_app_never_sees_env_rtl_in_a_contract() {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let found = loom_compiler::contract("state n = 0\nText(env.rtl ? \"a\" : \"b\")", &options).unwrap();
+    assert_eq!(found.states.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["n"]);
+}

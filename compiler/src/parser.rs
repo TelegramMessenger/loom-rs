@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use loom_page::view::DIRECTION_SLOT;
 use loom_page::{BinaryOp, Builtin, EachOp, TimerKind, UnaryOp, Value};
 
 use crate::CompileError;
@@ -55,6 +56,7 @@ pub struct Parser {
     enum_names: BTreeSet<String>,
     depth: usize,
     errors: Option<Vec<CompileError>>,
+    environment_direction: Option<Location>,
 }
 
 fn is_named(name: &str) -> bool {
@@ -81,6 +83,7 @@ impl Parser {
             enum_names: BTreeSet::new(),
             depth: 0,
             errors: None,
+            environment_direction: None,
         }
     }
 
@@ -252,6 +255,11 @@ impl Parser {
                 self.recover(error, start, 0)?;
                 self.next_declaration(start);
             }
+        }
+        if let Some(l) = self.environment_direction
+            && !f.state.iter().any(|s| s.0 == DIRECTION_SLOT)
+        {
+            f.state.push((DIRECTION_SLOT.into(), Expr::Literal(Value::Bool(false)), l));
         }
         f.spans = std::mem::take(&mut self.spans);
         Ok(f)
@@ -1365,7 +1373,13 @@ impl Parser {
                     self.next();
                     let field_location = self.loc();
                     self.next();
-                    e = Expr::Field(Box::new(e), f, Some(field_location));
+                    e = match e {
+                        Expr::Ident(name, l) if f == "rtl" && name == "env" => {
+                            self.environment_direction.get_or_insert(l);
+                            Expr::Ident(DIRECTION_SLOT.into(), l)
+                        }
+                        e => Expr::Field(Box::new(e), f, Some(field_location)),
+                    };
                 }
             } else if self.is_symbol("?.") {
                 self.next();
@@ -1656,7 +1670,7 @@ impl Parser {
         false
     }
 
-    fn interpolate(&self, s: &str, l: Location, starts: &[Location]) -> Result<Expr> {
+    fn interpolate(&mut self, s: &str, l: Location, starts: &[Location]) -> Result<Expr> {
         if !s.contains(OPEN) {
             return Ok(Expr::Literal(Value::string(s)));
         }
@@ -1687,6 +1701,7 @@ impl Parser {
                 if !sub.at_eof() {
                     return Err(sub.error("bad interpolation"));
                 }
+                self.environment_direction = self.environment_direction.or(sub.environment_direction);
                 code.clear();
                 in_code = false;
             } else if in_code {

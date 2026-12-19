@@ -525,6 +525,18 @@ ZStack(alignment: .topLeading) {
 
 An overlay covers the page's own items. A text field, and a `Media` the app fills with one of its own controls, may be drawn above the whole page by the app, overlay included: with the presenter for XAML they are ([controls](controls.md)).
 
+## Right to left
+
+When the app's theme says right to left, the page is laid out as its own mirror: stacks run from the right, padding and margins swap sides, `leading` and `trailing` swap, and offsets, corners, borders, gradients, anchors and slide transitions follow. Horizontal scroll views, lists and pagers start at their right edge. A gesture's `x` and `dx` count from the leading edge, and Left and Right follow the screen in sliders, segments and lists.
+
+- `.layoutDirection(.leftToRight)` keeps a part of the page left to right, such as a phone number or a media timeline, and `.layoutDirection(.rightToLeft)` turns a part right to left.
+- `.flipsForRightToLeft()` mirrors an icon that points somewhere, such as a back arrow, a chevron or a send icon, when it is right to left. It doesn't go on a `Text`, a `TextField` or a `SearchField`: glyphs never mirror.
+- `env.rtl` is true when the page is right to left, for what the mirror can't express, such as an arrow inside a string:
+
+```loom
+Text(env.rtl ? "←" : "→")
+```
+
 ## Not yet
 
 A page that uses one of these modifiers doesn't compile, and the error says that it isn't supported yet.
@@ -535,4 +547,3 @@ A page that uses one of these modifiers doesn't compile, and the error says that
 | `alignsOverflow` | Aligns a child that is larger than its stack. |
 | `zIndex` | Draws a child above or below its siblings. Until then, children are drawn in the order they are written: in a `ZStack`, put the view that goes on top last. |
 | `pixelSnap` | Turns whole pixels off. |
-| `layoutDirection`, `flipsForRightToLeft` | Right-to-left layout. |

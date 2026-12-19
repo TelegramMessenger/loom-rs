@@ -67,6 +67,7 @@ impl Logic {
 const OSCILLATION: f64 = 0.25;
 
 pub const SCALE_SLOT: &str = "#scale";
+pub const DIRECTION_SLOT: &str = "env.rtl";
 
 pub const LENGTH_SLOT: &str = "#px:";
 const ROW_PASSES: usize = 4;
@@ -154,6 +155,7 @@ pub struct View {
     still: bool,
     restated: bool,
     scale_slot: Option<usize>,
+    direction_slot: Option<usize>,
     length_slots: Vec<(usize, f64)>,
     halves_up: bool,
     animated: f64,
@@ -487,6 +489,7 @@ impl View {
             still: false,
             restated: false,
             scale_slot: document.state.iter().position(|s| &*s.name == SCALE_SLOT),
+            direction_slot: document.state.iter().position(|s| &*s.name == DIRECTION_SLOT),
             length_slots: document
                 .state
                 .iter()
@@ -1593,6 +1596,15 @@ impl View {
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
+        if let Some(slot) = self.direction_slot
+            && (theme.right_to_left || matches!(self.slots[slot], Value::Bool(true)))
+        {
+            if self.items.built() {
+                self.set(slot, Value::Bool(theme.right_to_left));
+            } else {
+                self.slots[slot] = Value::Bool(theme.right_to_left);
+            }
+        }
         self.pointing.set_gestures(
             theme.hold_time,
             theme.drag_distance,
