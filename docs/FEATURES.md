@@ -90,7 +90,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `font`, `fontSize`, `fontWeight`, `fontDesign`, `bold`, `italic`, `monospaced` | Supported | |
 | `lineLimit`, `lineHeight`, `lineBreak`, `truncation`, `textAlign`, `strikethrough`, `underline` | Supported | |
 | `text`, `spans`, `lineHeightPoints` | Supported | Made from `Text(…)`, its spans and `lineHeight(points:)`. |
-| `Span.bold`, `Span.italic`, `Span.monospaced`, `Span.mono`, `Span.rounded`, `Span.fontWeight`, `Span.weight`, `Span.fontSize`, `Span.size`, `Span.font`, `Span.color`, `Span.foreground`, `Span.strikethrough`, `Span.underline`, `Span.image`, `Span.link` | Supported | |
+| `Span.bold`, `Span.italic`, `Span.monospaced`, `Span.mono`, `Span.rounded`, `Span.fontWeight`, `Span.weight`, `Span.fontSize`, `Span.size`, `Span.font`, `Span.color`, `Span.foreground`, `Span.strikethrough`, `Span.underline`, `Span.image`, `Span.link` | Supported | A span whose link is `""` is no link. |
 | `Span.spoiler`, `revealsSpoilers` | Supported | A spoiler run is drawn under dust and revealed by a tap. `revealsSpoilers(false)` keeps it hidden and lets the tap through. `revealsSpoilers` is not in Swift Loom. |
 | `Span.background`, `Span.badge`, `Span.code`, `Span.emoji`, `Span.kerning` | Not yet | A span's own look, which `loom.h` has no place for yet. |
 | `markdown`, `selectable`, `firstLineIndent`, `secretText` | Not yet | |

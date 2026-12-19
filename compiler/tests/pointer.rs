@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
-use loom_page::drawing::{Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, RUN_SPOILER, Text};
+use loom_page::drawing::{
+    Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, RUN_LINK, RUN_SPOILER, RUN_STARTS_LINK, Text,
+};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
@@ -871,6 +873,49 @@ VStack(alignment: .leading) {
         }
     }
     assert_eq!(sent, Some(vec![Value::string("https://c.d")]));
+}
+
+#[test]
+fn a_span_whose_link_is_empty_is_no_link() {
+    let mut page = Page::open(
+        r#"type Part { text: string, weight: int, link: string }
+state parts: [Part] = [["text": "go to ", "weight": 400, "link": ""], ["text": "site", "weight": 400, "link": "https://a.b"]]
+state none: [Part] = [["text": "nothing here", "weight": 400, "link": ""]]
+state opened = []
+state tapped = 0
+VStack(alignment: .leading) {
+    Text(spans: parts).id("parts").onLink { opened.append(url) }.onTap { tapped = tapped + 1 }
+    Text(spans: none).id("none").onLink { opened.append(url) }
+    Text { Span("plain").link(""); Span(" link").link("https://c.d") }.id("spans").onLink { opened.append(url) }
+}"#,
+    );
+    let flags = |page: &Page, name: &str| {
+        let Content::Text(t) = page.look(name).content else { panic!("not a text") };
+        t.runs.iter().map(|r| (r.flags & (RUN_LINK | RUN_STARTS_LINK), r.link.to_string())).collect::<Vec<_>>()
+    };
+    let link = RUN_LINK | RUN_STARTS_LINK;
+    assert_eq!(flags(&page, "parts"), [(0, String::new()), (link, "https://a.b".into())]);
+    assert_eq!(flags(&page, "none"), [(0, String::new())]);
+    assert_eq!(flags(&page, "spans"), [(0, String::new()), (link, "https://c.d".into())]);
+    let Content::Text(t) = page.look("parts").content else { panic!("not a text") };
+    assert_ne!(t.runs[0].color, t.runs[1].color, "an empty link is drawn as text");
+    for name in ["parts", "none", "spans"] {
+        let id = page.entry(name).1;
+        let (x, y) = page.view.corners(id, f64::INFINITY).unwrap()[0];
+        page.send(MOVE, LEFT, (x + 4.0, y + 5.0));
+        assert_ne!(page.view.pointing().cursor(), CURSOR_HAND, "{name}");
+        page.click((x + 4.0, y + 5.0));
+    }
+    assert_eq!((page.get("opened"), page.int("tapped")), (Value::list(Vec::new()), 1));
+    for (name, x_in) in [("parts", 52.0), ("spans", 52.0)] {
+        let id = page.entry(name).1;
+        let (x, y) = page.view.corners(id, f64::INFINITY).unwrap()[0];
+        page.send(MOVE, LEFT, (x + x_in, y + 5.0));
+        assert_eq!(page.view.pointing().cursor(), CURSOR_HAND, "{name}");
+        page.click((x + x_in, y + 5.0));
+    }
+    let opened = ["https://a.b", "https://c.d"].map(Value::string);
+    assert_eq!((page.get("opened"), page.int("tapped")), (Value::list(opened.to_vec()), 1));
 }
 
 #[test]

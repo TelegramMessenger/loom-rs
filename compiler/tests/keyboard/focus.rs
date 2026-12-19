@@ -304,6 +304,29 @@ VStack {
 }
 
 #[test]
+fn a_span_whose_link_is_empty_is_no_stop() {
+    let source = r#"
+type Part { text: string, link: string }
+state parts: [Part] = [["text": "go to ", "link": ""], ["text": "site", "link": "https://a.b"]]
+state none: [Part] = [["text": "nothing", "link": ""]]
+state log = []
+VStack {
+    Text(spans: parts).id("parts")
+    Text(spans: none).id("none")
+    Text { Span("plain").link("") }.id("spans")
+    Button("End") {}.id("end")
+}
+on link(url) { log.append(url) }
+"#;
+    let mut page = Page::open(source, SIZE);
+    assert_eq!(around(&mut page), ["parts:1", "end"]);
+    page.view.focus(To::Nothing);
+    page.key("tab");
+    page.key("return");
+    assert_eq!(page.get("log"), r#"["https://a.b"]"#);
+}
+
+#[test]
 fn only_the_page_of_a_pager_that_shows_has_stops() {
     let source = r#"
 state at = 0

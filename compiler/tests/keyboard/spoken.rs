@@ -288,6 +288,26 @@ fn links_are_children_and_a_text_that_is_one_link_is_that_link() {
 }
 
 #[test]
+fn a_span_whose_link_is_empty_is_said_as_text() {
+    says(
+        r#"type Part { text: string, link: string }
+state parts: [Part] = [["text": "Read the ", "link": ""], ["text": "rules", "link": "a.b"]]
+state none: [Part] = [["text": "Nothing", "link": ""]]
+VStack {
+    Text(spans: parts)
+    Text(spans: none)
+    Text { Span("Plain").link(""); Span(" too") }
+}"#,
+        r#"
+        AXStaticText "Read the rules" value "Read the rules"
+          AXLink "rules" [press]
+        AXStaticText "Nothing" value "Nothing"
+        AXStaticText "Plain too" value "Plain too"
+        "#,
+    );
+}
+
+#[test]
 fn words_values_and_states_follow_swift() {
     says(
         r#"VStack {

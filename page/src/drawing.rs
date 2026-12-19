@@ -977,13 +977,15 @@ impl Describer<'_> {
         if on("spoiler") && self.state & IS_REVEALED == 0 {
             run.flags |= RUN_SPOILER;
         }
-        if let Some(target) = r.get("link").filter(|v| !v.is_null()) {
+        let target = match r.get("link") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(v) => Some(v.text().into()),
+        };
+        if let Some(target) = target.filter(|t: &Rc<str>| !t.is_empty()) {
             run.flags |= RUN_LINK;
             run.color = link;
-            run.link = match target {
-                Value::String(s) => s.clone(),
-                v => v.text().into(),
-            };
+            run.link = target;
         }
         if let Some(c) = field(r, &["color"]).and_then(|c| self.theme.color(c)) {
             run.color = c;

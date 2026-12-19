@@ -149,6 +149,19 @@ VStack(spacing: 4) {
 
 `Span(…).link(target)` makes a span a link. It is drawn in the theme's `link` color, or `accent` when there is no `link`, unless the span has a color of its own. Several spans in a row with the same target are one link.
 
+An empty target is no link: a span with `link("")`, or `"link": ""` in `Text(spans:)`, is text like any other. A page whose span records are typed gives every span a `link`, and `""` to those that aren't links.
+
+```loom
+type Part { text: string, link: string }
+
+state parts: [Part] = [
+    ["text": "Read the ", "link": ""],
+    ["text": "terms", "link": "https://example.com/terms"]
+]
+
+Text(spans: parts)
+```
+
 A click on a link, pressed and let go on the same link, goes to the first of these that is there:
 
 1. `onLink { … }` on the text or a view around it, the nearest first. Inside the block, `url` is the target.
