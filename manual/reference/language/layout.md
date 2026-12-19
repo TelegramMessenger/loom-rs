@@ -267,7 +267,6 @@ HStack(spacing: 0) {
 | --- | --- |
 | `.hidden()`, `.hidden(condition)` | Takes the view out of the layout: it takes no space, the stack's spacing around it goes too, and it isn't drawn, tapped, focused or read by a screen reader. |
 | `.offset(x:, y:)`, `.offsetX(n)`, `.offsetY(n)` | Draws the view moved by that many points. Its frame, and every other view, stay where layout put them. |
-| `.zIndex(n)` | Compiles, and has no effect yet. Children are drawn in the order they are written; in a `ZStack`, put the view that goes on top last. |
 | `.id(name)` | Names the view, for `scroll.to`, `ui.focus`, tests, and the app, which gets the name with the item. |
 
 ## Geometry
@@ -534,5 +533,6 @@ A page that uses one of these modifiers doesn't compile, and the error says that
 | --- | --- |
 | `pixelCenter`, `ceilShares` | Which pixel a centred child or a flexible child's share lands on. |
 | `alignsOverflow` | Aligns a child that is larger than its stack. |
+| `zIndex` | Draws a child above or below its siblings. Until then, children are drawn in the order they are written: in a `ZStack`, put the view that goes on top last. |
 | `pixelSnap` | Turns whole pixels off. |
 | `layoutDirection`, `flipsForRightToLeft` | Right-to-left layout. |

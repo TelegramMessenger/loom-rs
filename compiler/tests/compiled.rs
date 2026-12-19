@@ -9,7 +9,7 @@ const REFUSED: [(&str, &str); 6] = [
     ("bubble-letters", "error 9:1 `Physics` isn't supported yet"),
     ("demos-games-mossling", "error 186:9 `Voxels` isn't supported yet"),
     ("demos-games-pebblemill", "error 49:57 `body3d` isn't supported yet"),
-    ("message-finder", "error 314:9 `Physics` isn't supported yet"),
+    ("message-finder", "error 311:65 `loading` isn't supported yet"),
     ("recipes-chat.recipe", "error 120:54 `aboveNatives` isn't supported yet"),
     ("recipes-profile.recipe", "error 109:36 `aboveNatives` isn't supported yet"),
 ];

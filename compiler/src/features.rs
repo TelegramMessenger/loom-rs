@@ -92,6 +92,8 @@ mod tests {
         assert_eq!(scene.status, Status::Partly);
         assert_eq!(refusal(scene, Status::Partly), None);
         assert_eq!(find(Kind::Modifier, "position").unwrap().status, Status::Partly);
+        assert_eq!(find(Kind::Modifier, "Segments.position").unwrap().status, Status::NotYet);
+        assert_eq!(find(Kind::Modifier, "zIndex").unwrap().status, Status::NotYet);
         assert_eq!(find(Kind::Modifier, "ripple").unwrap().status, Status::NotYet);
         assert_eq!(find(Kind::Language, "slot").unwrap().status, Status::Supported);
         assert_eq!(find(Kind::Language, "shader").unwrap().status, Status::NotYet);

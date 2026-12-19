@@ -542,6 +542,7 @@ impl Codegen<'_> {
         let mut modifiers = modifiers.to_vec();
         for m in &modifiers {
             refuse(Kind::Modifier, &m.name, Some(m.loc))?;
+            refuse(Kind::Modifier, &format!("{name}.{}", m.name), Some(m.loc))?;
         }
         if kind == NodeKind::Scene3D
             && let Some(at) = modifiers.iter().position(|m| m.name == "hoverPaused")
@@ -960,6 +961,7 @@ impl Codegen<'_> {
                     props.push(Prop::new(PropKey::ScrollBinding, value));
                 }
                 (K::Hscroll, "wheel") => {
+                    refuse(Kind::Modifier, "ScrollView.wheel", Some(loc))?;
                     if !matches!(e, Ast::Literal(Value::String(s)) if &**s == "horizontal") {
                         return Err(error("wheel: must be \"horizontal\"", Some(loc)));
                     }

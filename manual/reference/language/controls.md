@@ -285,18 +285,6 @@ HStack {
 
 `.disabled()` or `.disabled(condition)` turns off a control and every control inside the view it is on. A disabled control takes no change, no press and no focus, and a screen reader says it is unavailable. How it looks is the app's: the app is told it is disabled.
 
-## Modifiers that do nothing yet
-
-These compile, and the app gets nothing from them yet: a page that uses them looks and works the same without them.
-
-| Modifier | On |
-| --- | --- |
-| `position`, `overlapping` | `Segments` |
-| `steps` | `Slider` |
-| `checkmark` | `CheckBox`, `RadioButton` |
-| `offTint`, `disabledTint`, `controlled` | `Toggle`, `CheckBox`, `RadioButton`, `Slider` |
-| `placeholderLines`, `allow`, `prefix`, `suffix` | `TextField`, `SearchField` |
-
 ## Not yet
 
 A page with one of these doesn't compile, and the error says that it isn't supported yet.
@@ -309,4 +297,11 @@ A page with one of these doesn't compile, and the error says that it isn't suppo
 | `KeyEntry` | An invisible text field whose text the page draws itself. |
 | `secretField`, `rich`, `onRemove` | Modifiers for `CodeField` and `TokenField`. |
 | `knob`, `vertical`, `linear`, `markers` | Slider styles. |
+| `steps` on a `Slider` | A slider with titled steps: a `StepSlider`. |
+| `position`, `overlapping` on a `Segments` | Where its selection sits, and segments that overlap. |
+| `checkmark` | An `Image` drawn as a check box. |
+| `offTint`, `disabledTint` | A switch's track when it is off and when it is disabled. |
+| `controlled` | A `Toggle` that changes only when the page sets it. |
+| `placeholderLines`, `allow`, `prefix`, `suffix` | A placeholder over several lines, the characters a field takes, and text fixed before and after what is typed. |
+| `loading` | A spinner in a `SearchField`. |
 | `caretColor` | The color of the text cursor. |

@@ -77,7 +77,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `frame`, `width`, `height`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `fillWidth`, `fillHeight`, `grow`, `aspect`, `priority` | Supported | |
 | `align`, `alignSelf`, `justify`, `spacing`, `hidden`, `offset`, `offsetX`, `offsetY`, `id` | Supported | |
 | `geometry`, `geometryBinding` | Supported | `geometryBinding` is made from `.geometry($size)`. |
-| `zIndex` | Partly | Compiles, and has no effect yet: children are drawn in the order they are written. |
+| `zIndex` | Not yet | Draws a child above or below its siblings. Until then, children are drawn in the order they are written. |
 | `pixelCenter`, `ceilShares` | Not yet | They choose which pixel a centred child or a flexible child's share lands on. |
 | `alignsOverflow` | Not yet | It aligns a child that is larger than its stack. |
 | `pixelSnap` | Not yet | It turns rounding to whole pixels off. |
@@ -167,10 +167,10 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `reveal`, `onReveal`, `onPage` | Supported | |
 | `onSwipeDrag` | Partly | It takes the swipe actions of a row, `leading:` and `trailing:`. In Swift Loom it reports the swipe to the page as it moves. |
 | `loadMore` | Supported | |
-| `loading` | Partly | Compiles, and has no effect yet. |
+| `loading` | Not yet | A spinner in a `SearchField`. |
 | `scrollIndicators`, `elastic`, `contentInsets`, `scrollerInsets` | Supported | |
 | `pager`, `scrollBinding` | Supported | Made from `Pager` and `ScrollView(offset:)`. |
-| `stripWheel` | Partly | Made from `ScrollView(wheel:)`. Compiles, and has no effect yet. |
+| `ScrollView.wheel` | Not yet | `ScrollView(.horizontal, wheel: "horizontal")`: a mouse wheel scrolls the strip sideways. |
 | `rowHeight` | Not yet | One height for every row of a loop. |
 | `onMove`, `moveDisabled`, `hold`, `bendsBottom` | Not yet | |
 
@@ -179,10 +179,13 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
 | `value`, `minValue`, `maxValue`, `step`, `compact` | Supported | |
-| `steps` | Partly | On a `Slider`, it compiles and has no effect yet. |
-| `position`, `overlapping`, `checkmark`, `offTint`, `disabledTint`, `controlled` | Partly | Compiles, and has no effect yet. `position` is also a 3D modifier. |
+| `steps` | Supported | It gives a `Segments` its titles. |
+| `Slider.steps` | Not yet | A slider with titled steps is a `StepSlider`. |
+| `Segments.position` | Not yet | Where the selection of a `Segments` sits. |
+| `overlapping`, `checkmark`, `offTint`, `disabledTint`, `controlled` | Not yet | Segments that overlap, an `Image` drawn as a check box, a switch's track when it is off and when it is disabled, and a `Toggle` that changes only when the page sets it. |
+| `position` | Partly | The 3D modifier, which is as far along as 3D. |
 | `placeholder`, `secure`, `limit` | Supported | For the app's text field, which applies them. |
-| `placeholderLines`, `allow`, `prefix`, `suffix` | Partly | Compiles, and the app's text field doesn't get them yet. |
+| `placeholderLines`, `allow`, `prefix`, `suffix` | Not yet | A placeholder over several lines, the characters a field takes, and text fixed before and after what is typed. |
 | `caretColor` | Not yet | The color of the text cursor. |
 | `secretField`, `rich`, `onRemove` | Not yet | With `CodeField` and `TokenField`. |
 | `knob`, `vertical`, `linear`, `markers` | Not yet | Slider styles. |
@@ -208,7 +211,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `ascii`, `sway` | Not yet | Glyph looks, for games. |
 | `origin` | Not yet | With `NavGrid`. |
 
-`position` is a 3D modifier too. It is in the controls' table, because it counts once.
+`position` is in the controls' table, because a name counts once. On a `Segments` it is `Segments.position`, which isn't supported yet.
 
 ### Physics, games and audio
 
