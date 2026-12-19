@@ -48,6 +48,30 @@ namespace Loom.Generator
                 Line();
             }
 
+            foreach (var fit in _page.Fits.Where(x => x.Row != null).GroupBy(x => x.Row).Select(x => x.First()))
+            {
+                Line($"public struct {fit.Row}");
+                Open();
+                foreach (var field in fit.Fields)
+                {
+                    Line($"public {Named(field.Fit)} {CSharp.Escape(CSharp.Pascal(field.Name))};");
+                }
+                Close();
+                Line();
+            }
+
+            foreach (var fit in _page.Fits.Where(x => x.Kind == FitKind.Enum && x.Type == null))
+            {
+                Line($"public enum {CSharp.Escape(CSharp.Pascal(fit.Loom))}");
+                Open();
+                foreach (var (_, member) in fit.Cases)
+                {
+                    Line($"{CSharp.Escape(member)},");
+                }
+                Close();
+                Line();
+            }
+
             if (_page.Page.InstanceConstructors.All(x => x.IsImplicitlyDeclared))
             {
                 Line($"public {CSharp.Escape(_page.Page.Name)}({Full(_page.Model)} viewModel) : base(viewModel)");
@@ -302,7 +326,7 @@ namespace Loom.Generator
 
         private void WriteFit(Fit fit)
         {
-            var type = Full(fit.Type);
+            var type = Named(fit);
 
             switch (fit.Kind)
             {
@@ -379,6 +403,15 @@ namespace Loom.Generator
                         Close();
                         Line();
                     }
+                    if (fit.Row != null)
+                    {
+                        Line($"var row = default({fit.Row});");
+                        if (fit.IsWritten)
+                        {
+                            Line("Write(item, ref row);");
+                        }
+                        Line();
+                    }
                     Line($"var fields = Arena.Fields({fit.Fields.Count});");
                     for (int i = 0; i < fit.Fields.Count; i++)
                     {
@@ -419,6 +452,16 @@ namespace Loom.Generator
         private static string Field(StateMatch state) => "_" + CSharp.Camel(state.Name);
 
         private static string Full(ITypeSymbol type) => type.ToDisplayString(CSharp.Full);
+
+        private static string Named(Fit fit) => fit.Kind switch
+        {
+            FitKind.Bool => "bool",
+            FitKind.Int => "long",
+            FitKind.Double => "double",
+            FitKind.String => "string",
+            FitKind.Nullable => Named(fit.Inner) + "?",
+            _ => fit.Named ?? Full(fit.Type)
+        };
 
         private void Open()
         {

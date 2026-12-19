@@ -25,6 +25,14 @@ namespace Loom.Generator
 
         public string Writer { get; set; }
 
+        public string Loom { get; set; }
+
+        public string Named { get; set; }
+
+        public string Row { get; set; }
+
+        public bool IsWritten { get; set; }
+
         public Fit Inner { get; set; }
 
         public string Count { get; set; }

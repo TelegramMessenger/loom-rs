@@ -141,6 +141,8 @@ They fail the build, at the line in the page:
 | `LOOM0011`, `LOOM0012` | The attribute names no page, or the class isn't a `partial` `LoomView<T>`. |
 | `LOOM0013` | The contract can't be read: the generator and `loom-compile` come from different versions. |
 | `LOOM0014` | An `enum` has other cases in the page than in C#. |
+| `LOOM0015` | A `Write` method for a row has the wrong shape: it has to be `void Write(T item, ref ChatRow row)`. |
+| `LOOM0016` | A row that `Write` fills has a field it can't hold: a record or a list. |
 
 ## Strings
 
@@ -197,6 +199,22 @@ public sealed partial class ChatsLoom : LoomView<ChatsViewModel>;
 ```
 
 with `Chats` an `ObservableCollection<Chat>` in the view model, and a method `Open(long id)`. Rows that are added, removed or moved are passed on from `CollectionChanged`. Writing rows allocates nothing.
+
+**Writing a row yourself.** By default each field of a row is read from a property of the item, or from a method of the page that takes the item. When the items are the app's own objects, such as TDLib's `Chat`, a page can fill the whole row in one method instead. For `type Chat` the generator then writes a struct `ChatRow` into the page's class, with a field for each field of the type, and calls the method each time the engine reads a row:
+
+```csharp
+[LoomPage("Chats.loom")]
+public sealed partial class ChatsLoom : LoomView<ChatsViewModel>
+{
+    private void Write(Td.Chat chat, ref ChatRow row)
+    {
+        row.Id = chat.Id;
+        row.Title = chat.Title;
+    }
+}
+```
+
+The struct lives on the stack, so a row costs no object, and nothing is read from an item before the engine asks for its row. A field the method leaves alone is 0, `false` or `null`. An `int` is a `long`, a `double` a `double`, an optional field is nullable, and an `enum` is the C# `enum` the page already maps to it, or one the generator writes beside `ChatRow` if there is none. A row that `Write` fills can't hold a record or a list.
 
 **A row whose content changes.** The engine holds only some of the rows: those on the screen, about a screen and a half around them, and those it needs for a sticky header. For each long list the class has three methods, named after the state:
 

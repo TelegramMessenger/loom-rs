@@ -17,6 +17,7 @@ namespace Loom.Generator
         private readonly HashSet<string> _strings;
         private readonly Dictionary<string, Fit> _fits = new();
         private readonly HashSet<string> _writers = new();
+        private readonly List<(Fit Fit, Shape Shape)> _rowEnums = new();
 
         public Matcher(Compilation compilation, INamedTypeSymbol page, INamedTypeSymbol model, Contract contract, HashSet<string> strings)
         {
@@ -51,6 +52,13 @@ namespace Loom.Generator
             foreach (var e in _contract.Events)
             {
                 MatchEvent(e);
+            }
+
+            foreach (var (fit, shape) in _rowEnums)
+            {
+                var mapped = _fits.Values.FirstOrDefault(x => x.Kind == FitKind.Enum && x.Loom == shape.Name && x.Type != null) ?? MadeEnum(shape);
+                fit.Writer = mapped.Writer;
+                fit.Named = mapped.Named ?? mapped.Type.ToDisplayString(CSharp.Full);
             }
 
             if (_strings != null)
@@ -242,6 +250,7 @@ namespace Loom.Generator
             }
 
             fit.Writer = writer;
+            fit.Loom = loom.Name;
             _fits[key] = fit;
         }
 
@@ -304,6 +313,14 @@ namespace Loom.Generator
             var fit = new Fit(FitKind.Record, type) { Fields = new List<FieldFit>() };
             Keep(key, fit, new LoomType(LoomKind.Declared, shape.Name));
 
+            var row = CSharp.Pascal(shape.Name) + "Row";
+            var writes = Members<IMethodSymbol>(_page, "Write").Where(x => x.Parameters.Length == 2 && x.Parameters[1].Type.Name == row).ToList();
+            if (writes.Count > 0)
+            {
+                WrittenBy(writes, shape, type, fit, row);
+                return fit;
+            }
+
             foreach (var field in shape.Fields)
             {
                 var name = CSharp.Pascal(field.Name);
@@ -331,6 +348,66 @@ namespace Loom.Generator
             }
 
             return fit;
+        }
+
+        private void WrittenBy(List<IMethodSymbol> writes, Shape shape, ITypeSymbol type, Fit fit, string row)
+        {
+            fit.Row = row;
+            var write = writes.FirstOrDefault(x => x.Parameters[0].RefKind is RefKind.None or RefKind.In && _compilation.HasImplicitConversion(type, x.Parameters[0].Type));
+            fit.IsWritten = write != null && write.ReturnsVoid && !write.IsGenericMethod && write.Parameters[1].RefKind == RefKind.Ref;
+            if (!fit.IsWritten)
+            {
+                Tell(Mistake.WrongWrite, shape.Place, (write ?? writes[0]).ToDisplayString(_short), shape.Name, $"void Write({type.ToDisplayString(_short)} item, ref {row} row)");
+            }
+
+            foreach (var field in shape.Fields)
+            {
+                var value = RowField(field.Type);
+                if (value == null)
+                {
+                    Tell(Mistake.RowField, shape.Place, $"{shape.Name}.{field.Name}", field.Type.Name);
+                    continue;
+                }
+
+                fit.Fields.Add(new FieldFit(field.Name, $"row.{CSharp.Escape(CSharp.Pascal(field.Name))}", value));
+            }
+        }
+
+        private Fit RowField(LoomType loom)
+        {
+            var isOptional = loom.Kind == LoomKind.Optional;
+            var inner = isOptional ? loom.Inner : loom;
+            var fit = inner.Kind switch
+            {
+                LoomKind.Bool => new Fit(FitKind.Bool, null),
+                LoomKind.Int => new Fit(FitKind.Int, null),
+                LoomKind.Double => new Fit(FitKind.Double, null),
+                LoomKind.String => new Fit(FitKind.String, null) { IsOptional = isOptional },
+                LoomKind.Declared when _contract.Types.TryGetValue(inner.Name, out var shape) && shape.Cases != null && shape.Cases.All(x => x.Type == null) => RowEnum(shape),
+                _ => null
+            };
+
+            return fit == null || !isOptional || fit.Kind == FitKind.String ? fit : new Fit(FitKind.Nullable, null) { Inner = fit };
+        }
+
+        private Fit RowEnum(Shape shape)
+        {
+            var fit = new Fit(FitKind.Enum, null);
+            _rowEnums.Add((fit, shape));
+            return fit;
+        }
+
+        private Fit MadeEnum(Shape shape)
+        {
+            var key = $"{shape.Name} made";
+            if (_fits.TryGetValue(key, out var made))
+            {
+                return made;
+            }
+
+            made = new Fit(FitKind.Enum, null) { Cases = shape.Cases.Select(x => (x.Name, CSharp.Pascal(x.Name))).ToList(), Named = $"{_page.ToDisplayString(CSharp.Full)}.{CSharp.Pascal(shape.Name)}" };
+            Keep(key, made, new LoomType(LoomKind.Declared, shape.Name));
+            return made;
         }
 
         private IPropertySymbol Property(string name, out INamedTypeSymbol owner)
@@ -456,6 +533,8 @@ namespace Loom.Generator
         public static readonly DiagnosticDescriptor WrongClass = Error("LOOM0012", "'{0}' has to be a partial class that inherits LoomView<T>, and not be inside another class");
         public static readonly DiagnosticDescriptor WrongContract = Error("LOOM0013", "The contract of '{0}' can't be read: {1}");
         public static readonly DiagnosticDescriptor OtherCases = Error("LOOM0014", "'{0}' and the page's '{1}' have different cases: {2}");
+        public static readonly DiagnosticDescriptor WrongWrite = Error("LOOM0015", "'{0}' can't write a '{1}' of the page: it has to be '{2}'");
+        public static readonly DiagnosticDescriptor RowField = Error("LOOM0016", "'{0}' is '{1}', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones");
 
         public Diagnostic ToDiagnostic()
         {

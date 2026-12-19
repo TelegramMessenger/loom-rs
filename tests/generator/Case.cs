@@ -36,6 +36,8 @@ namespace Loom.Generator.Tests
 
         public string[] Writes { get; init; } = [];
 
+        public string Library { get; init; }
+
         public string Run(string compiler)
         {
             var folder = Directory.CreateTempSubdirectory("loom").FullName;
@@ -78,7 +80,7 @@ namespace Loom.Generator.Tests
             };
 
             var tree = CSharpSyntaxTree.ParseText(Base + code, new CSharpParseOptions(LanguageVersion.CSharp14), Path.Combine(folder, "Page.loom.cs"));
-            var compilation = CSharpCompilation.Create("Page", [tree], _references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+            var compilation = CSharpCompilation.Create("Page", [tree], _references.Concat(Built()), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
             var driver = CSharpGeneratorDriver.Create([new PageGenerator().AsSourceGenerator()], files.Keys, (CSharpParseOptions)tree.Options, new Options(files));
 
             var result = driver.RunGenerators(compilation).GetRunResult();
@@ -86,6 +88,24 @@ namespace Loom.Generator.Tests
             return result.Diagnostics
                 .OrderBy(x => x.Location.GetLineSpan().StartLinePosition)
                 .Select(x => $"{Path.GetFileName(x.Location.GetLineSpan().Path)}({x.Location.GetLineSpan().StartLinePosition.Line + 1},{x.Location.GetLineSpan().StartLinePosition.Character + 1}) {x.Id}: {x.GetMessage()}");
+        }
+
+        private IEnumerable<MetadataReference> Built()
+        {
+            if (Library == null)
+            {
+                yield break;
+            }
+
+            var library = CSharpCompilation.Create("Library", [CSharpSyntaxTree.ParseText(Library)], _references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            using var image = new MemoryStream();
+            var built = library.Emit(image);
+            if (!built.Success)
+            {
+                throw new InvalidOperationException(string.Join("\n", built.Diagnostics));
+            }
+
+            yield return MetadataReference.CreateFromImage(image.ToArray());
         }
 
         private sealed class TextFile(string path, string text) : AdditionalText

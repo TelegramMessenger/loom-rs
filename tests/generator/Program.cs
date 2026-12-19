@@ -117,6 +117,85 @@ Case[] cases =
         ]
     },
 
+    new("rows that the page writes", """
+        enum Kind { plain, secret }
+        enum Mood { calm, loud }
+        type Chat { id: int, title: string, note: string?, unread: int?, muted: bool, share: double, kind: Kind, mood: Mood? }
+        state chats: [Chat] = []
+        state kind: Kind = .plain
+        ScrollView { List { for chat in chats key chat.id { Text(chat.title) } } }
+        """, $$"""
+        public enum ChatKind { Plain, Secret }
+        public sealed class Chat;
+        public sealed class Model { public ObservableCollection<Chat> Chats { get; } = new(); public ChatKind Kind => 0; }
+        {{View}} { private void Write(Chat chat, ref ChatRow row) { } }
+        """)
+    {
+        Writes =
+        [
+            "public struct ChatRow",
+            "public long Id;",
+            "public string Title;",
+            "public string Note;",
+            "public long? Unread;",
+            "public bool Muted;",
+            "public double Share;",
+            "public global::ChatKind Kind;",
+            "public global::Page.Mood? Mood;",
+            "public enum Mood",
+            "var row = default(ChatRow);\r\n        Write(item, ref row);",
+            "fields[1] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"kind\"u8), WriteKind(row.Kind));",
+            "fields[2] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"mood\"u8), (row.Mood is { } v0 ? WriteMood(v0) : default));"
+        ]
+    },
+
+    new("rows from another assembly", """
+        type Chat { id: int, title: string }
+        type User { id: int, name: string }
+        state chats: [Chat] = []
+        state users: [User] = []
+        Text("")
+        """, $$"""
+        public sealed class Model { public ObservableCollection<Td.Chat> Chats { get; } = new(); public ObservableCollection<Td.User> Users { get; } = new(); }
+        {{View}} { private void Write(Td.Chat chat, ref ChatRow row) { row.Id = chat.Id; row.Title = chat.Title; } }
+        """)
+    {
+        Library = "namespace Td { public sealed class Chat { public long Id { get; set; } public string Title { get; set; } } public sealed class User { public long Id { get; set; } public string Name { get; set; } } }",
+        Writes =
+        [
+            "private global::Loom.LoomValue WriteChat(global::Td.Chat item)",
+            "var row = default(ChatRow);\r\n        Write(item, ref row);",
+            "fields[0] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"id\"u8), global::Loom.LoomValue.From((long)row.Id));",
+            "fields[0] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"id\"u8), global::Loom.LoomValue.From((long)item.Id));",
+            "fields[1] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"name\"u8), global::Loom.LoomValue.From(Arena.String(item.Name)));"
+        ]
+    },
+
+    new("rows that the page can't write", """
+        type Person { name: string }
+        type Chat { id: int, sender: Person, tags: [string] }
+        type Message { id: int }
+        type Topic { id: int }
+        state chats: [Chat] = []
+        state messages: [Message] = []
+        state topics: [Topic] = []
+        Text("")
+        """, $$"""
+        public sealed class Chat;
+        public sealed class Model { public ObservableCollection<Chat> Chats { get; } = new(); public List<Chat> Messages => null; public Chat[] Topics => null; }
+        {{View}}
+        {
+            private int Write(Chat chat, ref ChatRow row) => 0;
+            private void Write(string message, ref MessageRow row) { }
+            private void Write(Chat topic, TopicRow row) { }
+        }
+        """,
+        "Page.loom(2,6) LOOM0015: 'int Page.Write(Chat chat, ref ChatRow row)' can't write a 'Chat' of the page: it has to be 'void Write(Chat item, ref ChatRow row)'",
+        "Page.loom(2,6) LOOM0016: 'Chat.sender' is 'Person', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones",
+        "Page.loom(2,6) LOOM0016: 'Chat.tags' is '[string]', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones",
+        "Page.loom(3,6) LOOM0015: 'void Page.Write(string message, ref MessageRow row)' can't write a 'Message' of the page: it has to be 'void Write(Chat item, ref MessageRow row)'",
+        "Page.loom(4,6) LOOM0015: 'void Page.Write(Chat topic, TopicRow row)' can't write a 'Topic' of the page: it has to be 'void Write(Chat item, ref TopicRow row)'"),
+
     new("a string that isn't there", "Text(l10n(\"Unknown\"))", $$"""public sealed class Model; {{View}};""",
         "Page.loom(1,6) LOOM0010: There is no string 'Unknown'"),
 
