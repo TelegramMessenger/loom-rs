@@ -36,7 +36,7 @@ Loom started in Swift. [Swift Loom](https://github.com/TelegramMessenger/Loom) i
 
 loom-rs runs the same pages on other systems, but it doesn't do everything Swift Loom does yet:
 
-- **Some features aren't built here yet.** Views, modifiers and functions that Swift Loom has are missing, and a page that uses one doesn't compile. [The feature list](docs/FEATURES.md) gives each one's status. A few, such as the ones that need Apple's frameworks, aren't planned at all.
+- **Some features aren't built here yet.** Views, modifiers and functions that Swift Loom has are missing, and a page that uses one doesn't compile. [The feature list](docs/FEATURES.md) gives each one's status.
 - **Some things behave differently.** Where both engines have a feature, they don't always lay it out, animate it or answer input the same way.
 
 ## What Loom isn't
