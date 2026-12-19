@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 23
+#define LOOM_INTERFACE 24
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -866,6 +866,15 @@ typedef struct LoomRowChange {
 
 // In order, each on the list the one before it left.
 LoomStatus loom_view_rows_changed(LoomView* view, double now, uint64_t list, const LoomRowChange* changes, size_t count);
+
+// The rows of `list` that the engine holds, from `from` on: the first, in `first`, and how many follow it with no gap,
+// in `count`. False, with both 0, when it holds none from there; asking again from `first + count` gives the next ones.
+// A row is held when the engine read it and keeps it, or would read it again for a change, as it does the rows between
+// the screen and a sticky header above it. Rows that come and go always need loom_view_rows_changed, but a row whose
+// content changed needs it only while it is held: the engine reads any other row when it next needs it, and keeps its
+// old height until then. Rows are counted on the list as the changes since the last update left it, and a row they
+// removed and added is no longer held. It doesn't run the page or allocate, and costs a few walks over the rows the engine holds.
+bool loom_view_rows_held(LoomView* view, uint64_t list, uint64_t from, uint64_t* first, uint64_t* count);
 
 // An item may have another size now, such as one the app draws whose content changed. The next update measures it
 // again and lays out what that changes; any number of calls before it measure the item once. An id that is gone by

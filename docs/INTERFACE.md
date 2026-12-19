@@ -127,7 +127,7 @@ Pages are compiled while the app is built, into a file that the app loads. Compi
 
 A value is nothing, true or false, a whole number, a number, a string, a list or a record. The C# generator writes a page's values as typed properties, so that nobody has to build them by hand.
 
-**A long list, such as the chats, is different.** The app gives only its length, the engine reads the rows it needs, and the app says when rows are added or removed. A page can loop over such a list, but not sort or filter it: the app does that.
+**A long list, such as the chats, is different.** The app gives only its length, the engine reads the rows it needs, and the app says when rows are added or removed. A page can loop over such a list, but not sort or filter it: the app does that. The app can ask which rows the engine holds, and a row whose content changes needs telling only while it is held: the engine reads any other row when it next needs it.
 
 **The page changes states too**, such as the one behind a switch. The app names the states it wants to hear about with `loom_view_watch`, and gets a `LOOM_EVENT_STATE` with the new value when the page changes one. It hears nothing of its own changes. Several changes in a row are one event, and it comes before any event or call that the page makes after them, so a page that says `emit("search")` knows that the app has the text of its field by then.
 

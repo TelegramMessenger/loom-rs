@@ -290,6 +290,13 @@ int loom_abi_rows(void) {
     CHECK(rows.reads > 0 && texts > 8 && texts < 64);
     CHECK(update->items[2].kind == LOOM_ITEM_TEXT && update->items[2].frame.y == 0 && update->items[2].frame.height == 50);
     CHECK(update->items[0].kind == LOOM_ITEM_SCROLL && update->items[0].as.scroll->max == 49600);
+    uint64_t first = 99, count = 99;
+    CHECK(loom_view_rows_held(view, 7, 0, &first, &count) && first == 0 && count > 8 && count < 64);
+    uint64_t held = count;
+    CHECK(loom_view_rows_held(view, 7, 3, &first, &count) && first == 3 && count == held - 3);
+    CHECK(!loom_view_rows_held(view, 7, held, &first, &count) && first == 0 && count == 0);
+    CHECK(!loom_view_rows_held(view, 8, 0, &first, &count));
+    CHECK(loom_view_rows_held(view, 7, 0, NULL, NULL));
 
     memmove(&rows.data[1], &rows.data[0], 1000 * sizeof rows.data[0]);
     rows.data[0] = 5000;
@@ -302,6 +309,7 @@ int loom_abi_rows(void) {
     CHECK(loom_view_rows_changed(view, 1750000000.0, 7, &outside, 1) != LOOM_OK);
     LoomRowChange endless = {0, 0, (uint64_t)1 << 61};
     CHECK(loom_view_rows_changed(view, 1750000000.0, 7, &endless, 1) == LOOM_BAD_CALL);
+    CHECK(loom_view_rows_held(view, 7, 0, &first, &count) && first == 1 && count == held);
     LoomValue too_long = chats;
     too_long.as.long_list.size = (uint64_t)1 << 61;
     CHECK(loom_view_set(view, 1750000000.0, text("chats"), &too_long) == LOOM_BAD_CALL);
@@ -313,6 +321,16 @@ int loom_abi_rows(void) {
     }
     CHECK(added_items == 1 && update->removed_count == 0);
     CHECK(update->items[0].as.scroll->max == 49650);
+    CHECK(loom_view_rows_held(view, 7, 0, &first, &count) && first == 0 && count > 8);
+    held = count;
+    LoomRowChange replaced = {2, 1, 1};
+    CHECK(loom_view_rows_changed(view, 1750000000.0, 7, &replaced, 1) == LOOM_OK);
+    CHECK(loom_view_rows_held(view, 7, 0, &first, &count) && first == 0 && count == 2);
+    CHECK(loom_view_rows_held(view, 7, 2, &first, &count) && first == 3 && count == held - 3);
+    rows.reads = 0;
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    CHECK(rows.reads == 1 && rows.first == 2 && rows.count == 1);
+    CHECK(loom_view_rows_held(view, 7, 0, &first, &count) && first == 0 && count == held);
     loom_view_free(view);
     return 0;
 }

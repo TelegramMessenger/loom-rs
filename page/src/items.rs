@@ -221,6 +221,7 @@ struct Plan {
     key_mask: u64,
     key_field: bool,
     unnumbered: bool,
+    sticky: bool,
 }
 
 impl Plan {
@@ -287,6 +288,7 @@ impl Plans {
                 props.push(prop);
             }
             if node.kind == NodeKind::ForEach {
+                plan.sticky = has_sticky(document, &node.children);
                 match node.prop(PropKey::Key) {
                     Some(PropValue::Expr(x)) => {
                         let item = i32::from(node.locals);
@@ -374,6 +376,55 @@ impl Cx<'_> {
     }
 }
 
+struct Asked<'a> {
+    document: &'a Document,
+    plans: &'a Plans,
+    list: u64,
+    edits: &'a [RowEdit],
+    pending: bool,
+}
+
+struct Held<'a> {
+    items: &'a Items,
+    rows: std::slice::Iter<'a, u32>,
+    list: u64,
+    edits: &'a [RowEdit],
+    next: Option<u64>,
+    around: Option<(u64, u64)>,
+}
+
+impl Iterator for Held<'_> {
+    type Item = (u64, u64);
+
+    fn next(&mut self) -> Option<(u64, u64)> {
+        let Held { items, rows, list, edits, next, around } = self;
+        let place = |row: &u32| placed(edits, *list, items.row_index(*row));
+        let Some(first) = next.take().or_else(|| rows.find_map(place)) else { return around.take() };
+        let mut end = first + 1;
+        for index in rows.filter_map(place) {
+            if index != end {
+                *next = Some(index);
+                break;
+            }
+            end += 1;
+        }
+        Some((first, end))
+    }
+}
+
+fn placed(edits: &[RowEdit], list: u64, mut index: u64) -> Option<u64> {
+    for edit in edits.iter().filter(|e| e.list == list) {
+        for &(first, removed, added) in &edit.changes {
+            if index >= first + removed {
+                index = index - removed + added;
+            } else if index >= first {
+                return None;
+            }
+        }
+    }
+    Some(index)
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Pin {
     list: u32,
@@ -405,6 +456,7 @@ pub struct Items {
     owned: Vec<Owned>,
     pinned: Vec<Pin>,
     edits: Vec<RowEdit>,
+    lists: Vec<(u32, u64)>,
     eager: bool,
     prepared: u64,
 }
@@ -516,6 +568,7 @@ impl Items {
             owned: Vec::new(),
             pinned: Vec::new(),
             edits: Vec::new(),
+            lists: Vec::new(),
             eager: false,
             prepared: 0,
         }
@@ -703,6 +756,75 @@ impl Items {
 
     pub fn long_len(&self, id: u64) -> Option<u64> {
         self.items.iter().enumerate().find_map(|(at, _)| self.lazy(at as u32).filter(|l| l.id == id).map(|l| l.len))
+    }
+
+    pub fn held(
+        &self,
+        document: &Document,
+        plans: &Plans,
+        list: u64,
+        from: u64,
+        edits: &[RowEdit],
+    ) -> Option<(u64, u64)> {
+        if list & OWNED != 0 {
+            return None;
+        }
+        let asked = Asked { document, plans, list, edits, pending: edits.iter().any(|e| e.list == list) };
+        let runs = || self.lists.iter().filter_map(|&(at, _)| self.held_by(&asked, at)).flatten();
+        let first = runs().filter(|r| r.1 > from).map(|r| r.0.max(from)).min()?;
+        let mut end = first;
+        while let Some(further) = runs().filter(|r| r.0 <= end && r.1 > end).map(|r| r.1).max() {
+            end = further;
+        }
+        Some((first, end - first))
+    }
+
+    fn listed(&mut self, at: u32) {
+        let id = self.items[at as usize].id;
+        if self.lists.contains(&(at, id)) {
+            return;
+        }
+        let Items { lists, items, .. } = self;
+        lists.retain(|&(i, n)| {
+            items[i as usize].id == n && (items[i as usize].lazy || !items[i as usize].values.is_empty())
+        });
+        lists.push((at, id));
+    }
+
+    fn held_by<'a>(&'a self, asked: &Asked<'a>, at: u32) -> Option<Held<'a>> {
+        let it = &self.items[at as usize];
+        if it.row {
+            return None;
+        }
+        let plan = &asked.plans.nodes[it.node as usize];
+        let held = |rows: &'a [u32], around: Option<(u64, u64)>| Held {
+            items: self,
+            rows: rows.iter(),
+            list: asked.list,
+            edits: asked.edits,
+            next: None,
+            around: around.filter(|a| a.0 < a.1),
+        };
+        if let Some(list) = self.lazy(at) {
+            if list.id != asked.list {
+                return None;
+            }
+            let read_back = plan.sticky && !asked.pending && !it.children.is_empty();
+            let around = read_back.then(|| {
+                let run = self.main_run(at);
+                (self.header(at).map_or(run.0.saturating_sub(READ_BACK), |h| h.min(run.0)), run.0)
+            });
+            return Some(held(&it.children, around));
+        }
+        if asked.pending || plan.shape == NONE || asked.document.nodes[it.node as usize].kind != NodeKind::ForEach {
+            return None;
+        }
+        match it.values.get(plan.shape as usize) {
+            Some(Value::LongList(l)) if l.id == asked.list => {
+                Some(held(&[], Some((0, l.len.min(COLLECTION_ITEMS as u64)))))
+            }
+            _ => None,
+        }
     }
 
     pub fn row_index(&self, row: u32) -> u64 {
@@ -997,11 +1119,17 @@ impl Items {
                         shape => self.items[i].key = shape,
                     }
                     self.items[i].lazy = true;
+                    if matches!(&self.items[i].key, Value::LongList(l) if l.id & OWNED == 0) {
+                        self.listed(at);
+                    }
                     self.prefix(cx, at);
                     self.build_rows(cx, at, 0, 1);
                 }
                 NodeKind::ForEach => {
                     let shape = self.shape(cx, at);
+                    if matches!(shape, Value::LongList(_)) {
+                        self.listed(at);
+                    }
                     self.eager |= !self.deferring && matches!(shape, Value::List(_)) && self.lazy_container(cx, at);
                     let list = items_of(cx, shape);
                     self.prefix(cx, at);
@@ -1551,6 +1679,9 @@ impl Items {
 
     fn reconcile(&mut self, cx: &mut Cx, at: u32) {
         let shape = self.shape(cx, at);
+        if matches!(shape, Value::LongList(_)) {
+            self.listed(at);
+        }
         let lazy = self.lazy_for(cx, at, &shape);
         if lazy || self.items[at as usize].lazy {
             self.reconcile_lazy(cx, at, shape, lazy);

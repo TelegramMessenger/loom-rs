@@ -206,12 +206,23 @@ The app may close the view from inside an event: nothing in the engine is runnin
 | Answer an `await` | `loom_view_answer(view, now, call, &value, failed)` |
 | Give a source a new value | `loom_view_deliver(view, now, subscription, &value)` |
 | Say that rows of a long list changed | `loom_view_rows_changed(view, now, list, changes, count)` |
+| Ask which rows of a long list the engine holds | `loom_view_rows_held(view, list, from, &first, &count)` |
 | Say that an item the app draws has another size | `loom_view_size_changed(view, item)` |
 | Change the theme, or the language | `loom_view_theme(view, &theme)`, `loom_view_locale(view)` |
 
 A value is none, a bool, an int, a number, a string, a list (`LOOM_VALUE_ITEMS`), a record of named fields, or a long list. Each of these copies what it is given.
 
 A **long list**, such as every chat, is a `LOOM_VALUE_LONG_LIST` with an id the app chooses and a length. The engine asks for the rows it needs with `read_rows`, and the app says when rows come and go with `loom_view_rows_changed`. A page can loop over it and count it, and nothing else: the app sorts and filters.
+
+When a row's content changes, such as a chat's last message, the app tells the engine only if it holds that row: `loom_view_rows_held` gives the held rows a run at a time, and a row it doesn't hold is read afresh when the engine next needs it. The engine holds the rows on screen and a few screens around them, so a change to a chat far down the list costs nothing.
+
+```c
+uint64_t first, count;
+if (loom_view_rows_held(view, list, index, &first, &count) && first == index) {
+    LoomRowChange changed = {index, 1, 1};
+    loom_view_rows_changed(view, now, list, &changed, 1);
+}
+```
 
 Setting a state the page doesn't have fails. The page hears nothing of the app's own changes: `loom_view_set` brings no `LOOM_EVENT_STATE`.
 

@@ -590,6 +590,30 @@ pub unsafe extern "C" fn loom_view_rows_changed(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn loom_view_rows_held(
+    view: *mut LoomView,
+    list: u64,
+    from: u64,
+    first: *mut u64,
+    count: *mut u64,
+) -> bool {
+    caught(view, false, || {
+        let held = match unsafe { handle(view) } {
+            Ok(handle) => handle.rows_held(list, from),
+            Err(_) => None,
+        };
+        let (at, many) = held.unwrap_or((0, 0));
+        if !first.is_null() {
+            unsafe { first.write_unaligned(at) };
+        }
+        if !count.is_null() {
+            unsafe { count.write_unaligned(many) };
+        }
+        held.is_some()
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_size_changed(view: *mut LoomView, item: LoomId) -> LoomStatus {
     caught(view, LOOM_PAGE_FAILED, || {
         if item == 0 {

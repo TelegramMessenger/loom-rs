@@ -1,15 +1,18 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
-use loom_page::Value;
-use loom_page::host::NoHost;
+use loom_page::drawing::{Look, Text};
+use loom_page::host::{Format, Host, NoHost};
+use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::machine::{Machine, Program};
 use loom_page::pointer::{MOUSE, MOVE, Pointer};
 use loom_page::view::{Logic, View};
+use loom_page::{LongList, Record, Value};
 
 struct Counting;
 
@@ -129,4 +132,90 @@ fn idle_allocations(screen_reader: bool) -> usize {
 fn an_update_with_nothing_to_do_allocates_nothing() {
     assert_eq!(idle_allocations(false), 0);
     assert_eq!(idle_allocations(true), 0);
+}
+
+const LONG: &str = r#"
+title "Long"
+state chats = []
+ScrollView {
+    List {
+        for c in chats key c.id {
+            Text(c.name).frame(height: 40)
+        }
+    }
+}
+"#;
+
+struct Chats;
+
+impl Host for Chats {
+    fn subscribe(&mut self, _: u64, _: u32, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn unsubscribe(&mut self, _: u64) {}
+
+    fn call(&mut self, _: u32, _: &[Value]) -> Value {
+        Value::Null
+    }
+
+    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
+        None
+    }
+
+    fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn locale(&mut self) {}
+
+    fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
+        let row = |id: u64| {
+            let pairs = [("id", Value::Int(id as i64)), ("name", Value::string("Chat"))];
+            Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
+        };
+        (first..first + count).map(row).collect()
+    }
+
+    fn measure_text(&mut self, _: &Text, _: f64) -> TextSize {
+        TextSize::default()
+    }
+
+    fn measure(&mut self, _: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
+        None
+    }
+}
+
+fn held_allocations(view: &View) -> (usize, usize) {
+    let before = ALLOCATIONS.with(Cell::get);
+    let mut runs = 0;
+    let mut from = 0;
+    while let Some((first, count)) = view.rows_held(3, from) {
+        from = first + count;
+        runs += 1;
+    }
+    let _ = view.rows_held(3, 5000);
+    (ALLOCATIONS.with(Cell::get) - before, runs)
+}
+
+#[test]
+fn asking_which_rows_are_held_allocates_nothing() {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let document = compile(LONG, &options).unwrap().document;
+    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Chats));
+    let mut theme = Theme::default();
+    theme.colors.insert("text".into(), 0xff00_0000);
+    view.set_theme(theme);
+    view.resize(400.0, 600.0, 1.0);
+    let slot = view.slot("chats").unwrap();
+    view.set(slot, Value::LongList(Rc::new(LongList { id: 3, len: 10_000, version: 0 })));
+    for _ in 0..3 {
+        view.update(1.0);
+        while view.next_event().is_some() {}
+    }
+    assert_eq!(held_allocations(&view), (0, 1));
+    view.rows_changed(3, &[(0, 0, 1), (4, 1, 1)]).unwrap();
+    assert_eq!(held_allocations(&view), (0, 2));
 }

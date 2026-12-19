@@ -658,6 +658,10 @@ impl Handle {
         self.view.rows_changed(list, changes)
     }
 
+    pub fn rows_held(&self, list: u64, from: u64) -> Option<(u64, u64)> {
+        self.view.rows_held(list, from)
+    }
+
     pub fn answer(&mut self, call: u64, result: Result<Value, Value>) {
         self.view.answer(call, result);
     }

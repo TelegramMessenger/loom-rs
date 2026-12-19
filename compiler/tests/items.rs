@@ -850,16 +850,21 @@ ScrollView {
 
 type Shared = Rc<std::cell::RefCell<HashMap<u64, Vec<i64>>>>;
 
+type Revised = Rc<std::cell::RefCell<HashMap<i64, i64>>>;
+
 struct LongHost {
     data: Shared,
+    revised: Revised,
 }
 
 fn long_row(id: i64) -> Value {
-    let pairs = [
-        ("id", Value::Int(id)),
-        ("head", Value::Bool(id % 23 == 0)),
-        ("text", Value::string(["a", "longer text that wraps", "x y z", "message"][(id % 4) as usize])),
-    ];
+    revised_row(id, 0)
+}
+
+fn revised_row(id: i64, revision: i64) -> Value {
+    let text = ["a", "longer text that wraps", "x y z", "message"][(id + revision).rem_euclid(4) as usize];
+    let pairs =
+        [("id", Value::Int(id)), ("head", Value::Bool(id % 23 == 0 || revision < 0)), ("text", Value::string(text))];
     Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
 }
 
@@ -887,7 +892,9 @@ impl Host for LongHost {
     fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
         let data = self.data.borrow();
         let Some(rows) = data.get(&list) else { return Vec::new() };
-        rows.iter().skip(first as usize).take(count as usize).map(|&id| long_row(id)).collect()
+        let revised = self.revised.borrow();
+        let row = |&id: &i64| revised_row(id, revised.get(&id).copied().unwrap_or(0));
+        rows.iter().skip(first as usize).take(count as usize).map(row).collect()
     }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
@@ -941,6 +948,72 @@ fn state_rows(rows: &[i64]) -> Value {
     Value::list(rows.iter().map(|&id| long_row(id)).collect())
 }
 
+fn held_rows(view: &View, list: u64) -> Vec<u64> {
+    let mut held = Vec::new();
+    let mut from = 0;
+    while let Some((first, count)) = view.rows_held(list, from) {
+        assert!(first >= from && count > 0, "rows {first} and {count} asked from {from}");
+        held.extend(first..first + count);
+        from = first + count;
+    }
+    held
+}
+
+fn built_rows(view: &View, list: u64) -> Vec<u64> {
+    let items = view.items();
+    let mut built = Vec::new();
+    let mut stack = vec![items.root()];
+    while let Some(at) = stack.pop() {
+        stack.extend(items.children(at));
+        if items.lazy(at).is_some_and(|l| l.id == list) {
+            built.extend(items.children(at).iter().map(|&r| items.row_index(r)));
+        }
+    }
+    built.sort_unstable();
+    built.dedup();
+    built
+}
+
+fn moved_by(changes: &[(u64, u64, u64)], mut index: u64) -> Option<u64> {
+    for &(first, removed, added) in changes {
+        if index >= first + removed {
+            index = index - removed + added;
+        } else if index >= first {
+            return None;
+        }
+    }
+    Some(index)
+}
+
+fn check_held(view: &View, data: &Shared, revised: &Revised, list: u64, exact: bool) -> Result<(), String> {
+    let items = view.items();
+    let data = data.borrow();
+    let revised = revised.borrow();
+    let mut stack = vec![items.root()];
+    while let Some(at) = stack.pop() {
+        stack.extend(items.children(at));
+        if items.lazy(at).is_none_or(|l| l.id != list) {
+            continue;
+        }
+        for &row in items.children(at) {
+            let index = items.row_index(row);
+            let id = data[&list][index as usize];
+            let scope = items.scope(row);
+            let shown = &scope[scope.len() - 2];
+            let wanted = revised_row(id, revised.get(&id).copied().unwrap_or(0));
+            if *shown != wanted {
+                return Err(format!("row {index} shows {shown:?}, the app's is {wanted:?}"));
+            }
+        }
+    }
+    let built = built_rows(view, list);
+    let held = held_rows(view, list);
+    if exact && held != built || built.iter().any(|b| held.binary_search(b).is_err()) {
+        return Err(format!("rows {built:?} are built and {held:?} held"));
+    }
+    Ok(())
+}
+
 fn check_rows(view: &View, data: &Shared, current: u64) -> Result<(), String> {
     let items = view.items();
     let mut stack = vec![items.root()];
@@ -978,8 +1051,10 @@ fn long_lists_follow_the_app() {
         std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(4, |n: usize| (n / 1000).max(4));
     let libraries = Libraries::standard();
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let mut touch = Random(0x2545_F491_4F6C_DD1D);
     let mut checked = 0;
     let mut held = 0;
+    let mut touched = 0;
     for round in 0..rounds {
         for (p, source) in LONG_PAGES.iter().enumerate() {
             let options = Options {
@@ -992,7 +1067,9 @@ fn long_lists_follow_the_app() {
             };
             let document = compile(source, &options).unwrap().document;
             let data: Shared = Rc::default();
-            let host = LongHost { data: Rc::clone(&data) };
+            let revised: Revised = Rc::default();
+            let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
+            let exact = !source.contains(".sticky(");
             let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
             view.set_theme(theme(false));
             let mut size = (400.0, 700.0, 1.0);
@@ -1091,7 +1168,11 @@ fn long_lists_follow_the_app() {
                         if owned {
                             give(&mut view, &data, list);
                         } else {
+                            let built = built_rows(&view, list);
                             view.rows_changed(list, &changes).map_err(|e| format!("{e}\n{}", log.join("\n"))).unwrap();
+                            let moved: Vec<u64> = built.into_iter().filter_map(|i| moved_by(&changes, i)).collect();
+                            let held = held_rows(&view, list);
+                            assert_eq!(held, moved, "held rows after {changes:?}\n{}", log.join("\n"));
                         }
                     }
                     3..=5 => {
@@ -1135,6 +1216,22 @@ fn long_lists_follow_the_app() {
                         log.push(format!("list {list} of {len}"));
                         give(&mut view, &data, list);
                     }
+                    _ if !owned && len > 0 => {
+                        let built = built_rows(&view, list);
+                        for _ in 0..1 + touch.below(4) {
+                            let near = !built.is_empty() && touch.below(3) > 0;
+                            let index = if near { built[touch.below(built.len())] } else { touch.below(len) as u64 };
+                            let id = data.borrow()[&list][index as usize];
+                            *revised.borrow_mut().entry(id).or_default() += 1;
+                            let told = view.rows_held(list, index).is_some_and(|(first, _)| first == index);
+                            log.push(format!("touched {index}{}", if told { ", held" } else { "" }));
+                            if told {
+                                view.rows_changed(list, &[(index, 1, 1)]).unwrap();
+                                assert!(view.rows_held(list, index).is_none_or(|(first, _)| first > index));
+                                touched += 1;
+                            }
+                        }
+                    }
                     _ => {}
                 }
                 now += 0.25;
@@ -1152,6 +1249,8 @@ fn long_lists_follow_the_app() {
                     failure = replica.apply(view.drawing().unwrap(), view.layout().unwrap());
                     while view.next_event().is_some() {}
                 }
+                let failure =
+                    failure.and_then(|_| if owned { Ok(()) } else { check_held(&view, &data, &revised, list, exact) });
                 let failure = failure.and_then(|_| check_rows(&view, &data, list)).and_then(|_| {
                     let Some((s, _)) = the_scroll(&view) else { return Ok(()) };
                     let layout = view.layout().unwrap();
@@ -1193,7 +1292,7 @@ fn long_lists_follow_the_app() {
             }
         }
     }
-    assert!(checked > 100 && held > checked / 20);
+    assert!(checked > 100 && held > checked / 20 && touched > rounds);
 }
 
 fn shown_texts(view: &View) -> Vec<String> {
@@ -1351,7 +1450,7 @@ fn a_reloaded_list_shows_the_same_rows() {
             let logic = Arc::new(Logic::prepare(&document));
             let data: Shared = Rc::default();
             data.borrow_mut().insert(1, (0..1000).collect());
-            let host = || Box::new(LongHost { data: Rc::clone(&data) });
+            let host = || Box::new(LongHost { data: Rc::clone(&data), revised: Rc::default() });
             let mut view = View::drawn(logic.clone(), document.clone(), host(), theme(false));
             view.resize(400.0, 700.0, 1.0);
             let rows = if round % 2 == 0 { long_value(1, 1000, 0) } else { state_rows(&data.borrow()[&1]) };
@@ -1416,7 +1515,7 @@ VStack {
 fn a_reloaded_page_keeps_its_focus_and_strips() {
     let data: Shared = Rc::default();
     data.borrow_mut().insert(1, (0..1000).collect());
-    let host = || Box::new(LongHost { data: Rc::clone(&data) });
+    let host = || Box::new(LongHost { data: Rc::clone(&data), revised: Rc::default() });
     let document = compiled(KEPT_PAGE);
     let edited = compiled(&KEPT_PAGE.replace(".hidden(true)", "").replace("height: 30", "height: 36"));
     let logic = [&document, &edited].map(|d| Arc::new(Logic::prepare(d)));
@@ -1514,4 +1613,87 @@ fn a_stack_shares_its_space_again_when_an_alternative_starts_to_stretch() {
             assert_eq!(frames[2].height, if grows { height } else { 10.0 }, "{alternatives}\n{frames:?}");
         }
     }
+}
+
+fn settle(view: &mut View, from: f64) {
+    for k in 0..4 {
+        view.update(from + f64::from(k));
+        while let Some(event) = view.next_event() {
+            if let Event::Scroll { id, to, .. } = event {
+                view.scrolled(id, to, to);
+            }
+        }
+    }
+}
+
+fn header_of(view: &View, list: u64) -> Option<u64> {
+    let items = view.items();
+    let mut stack = vec![items.root()];
+    while let Some(at) = stack.pop() {
+        stack.extend(items.children(at));
+        if items.lazy(at).is_some_and(|l| l.id == list) {
+            return items.header(at);
+        }
+    }
+    None
+}
+
+#[test]
+fn rows_held_reach_back_to_the_sticky_header() {
+    let document = compiled(LONG_PAGES[0]);
+    let ids: Vec<i64> = (0..3000).map(|i| if i == 1000 { 23 } else { i * 23 + 1 }).collect();
+    let data: Shared = Rc::default();
+    data.borrow_mut().insert(1, ids.clone());
+    let revised: Revised = Rc::default();
+    let host = Box::new(LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) });
+    let mut view = View::drawn(Arc::new(Logic::prepare(&document)), document, host, theme(false));
+    view.resize(400.0, 700.0, 1.0);
+    let slot = view.slot("chats").unwrap();
+    view.set(slot, long_value(1, ids.len(), 0));
+    settle(&mut view, 1.0);
+    let (scroll, id) = the_scroll(&view).unwrap();
+    let extent = view.layout().unwrap().extent(scroll).unwrap();
+    let middle = extent.min + (extent.max - extent.min) / 2.0;
+    view.scrolled(id, middle, middle);
+    settle(&mut view, 10.0);
+    assert_eq!(header_of(&view, 1), Some(1000));
+    let built = built_rows(&view, 1);
+    assert!(built.contains(&1000) && built.iter().filter(|&&b| b != 1000).all(|&b| b > 1300), "{built:?}");
+    assert_eq!(view.rows_held(1, 500).map(|h| h.0), Some(1000));
+    assert_eq!(view.rows_held(1, 1200).map(|h| h.0), Some(1200));
+    revised.borrow_mut().insert(ids[1200], -1);
+    view.rows_changed(1, &[(1200, 1, 1)]).unwrap();
+    settle(&mut view, 20.0);
+    assert_eq!(header_of(&view, 1), Some(1200));
+    assert_eq!(view.rows_held(1, 500).map(|h| h.0), Some(1200));
+}
+
+#[test]
+fn rows_held_of_a_list_built_whole_are_all_of_it() {
+    let document = compiled(
+        r#"title "Whole"
+state chats = []
+VStack {
+    for c in chats key c.id { Text("row \(c.text)") }
+}
+"#,
+    );
+    let ids: Vec<i64> = (1..=30).collect();
+    let data: Shared = Rc::default();
+    data.borrow_mut().insert(4, ids.clone());
+    let revised: Revised = Rc::default();
+    let host = Box::new(LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) });
+    let mut view = View::drawn(Arc::new(Logic::prepare(&document)), document, host, theme(false));
+    view.resize(400.0, 700.0, 1.0);
+    assert_eq!(view.rows_held(4, 0), None);
+    let slot = view.slot("chats").unwrap();
+    view.set(slot, long_value(4, ids.len(), 0));
+    settle(&mut view, 1.0);
+    assert_eq!(held_rows(&view, 4), (0..30).collect::<Vec<u64>>());
+    revised.borrow_mut().insert(ids[5], 1);
+    view.rows_changed(4, &[(5, 1, 1)]).unwrap();
+    assert_eq!(view.rows_held(4, 0), None);
+    settle(&mut view, 10.0);
+    assert_eq!(held_rows(&view, 4), (0..30).collect::<Vec<u64>>());
+    assert!(shown_texts(&view).iter().any(|t| t == "row longer text that wraps"), "{:?}", shown_texts(&view));
 }

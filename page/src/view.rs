@@ -685,6 +685,10 @@ impl View {
         Ok(())
     }
 
+    pub fn rows_held(&self, list: u64, from: u64) -> Option<(u64, u64)> {
+        self.items.held(&self.document, &self.logic.plans, list, from, &self.edits)
+    }
+
     pub fn size_changed(&mut self, id: u64) {
         self.sized.push(id);
     }
