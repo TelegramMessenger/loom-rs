@@ -185,7 +185,8 @@ namespace loom
                 {
                     return;
                 }
-                auto const& text = texts->Glyph(glyph.glyph, glyph.family, glyph.size);
+                LoomColor color = image.tint == 0 ? UntintedGlyph : image.tint;
+                auto const& text = texts->Glyph(glyph.glyph, glyph.family, glyph.size, color);
                 double box = text.bounds.width;
                 double side = std::ceil(glyph.size * scale);
                 winrt::com_ptr<ID2D1Bitmap1> local;
@@ -216,7 +217,7 @@ namespace loom
                 context->PushAxisAlignedClip(D2D1::RectF(float(edges.left), float(edges.top), float(edges.left + wide), float(edges.top + high)),
                     D2D1_ANTIALIAS_MODE_ALIASED);
                 winrt::com_ptr<ID2D1SolidColorBrush> tint;
-                winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(image.tint == 0 ? UntintedGlyph : image.tint), tint.put()));
+                winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(color), tint.put()));
                 auto mode = context->GetAntialiasMode();
                 context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
                 context->FillOpacityMask(local.get(), tint.get(), D2D1_OPACITY_MASK_CONTENT_GRAPHICS, &place, nullptr);

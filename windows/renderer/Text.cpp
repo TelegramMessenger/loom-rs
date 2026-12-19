@@ -600,7 +600,7 @@ namespace loom
         return named.text;
     }
 
-    LoomText const& Texts::Glyph(std::string_view glyph, std::string_view family, double size)
+    LoomText const& Texts::Glyph(std::string_view glyph, std::string_view family, double size, LoomColor color)
     {
         std::string key;
         key.reserve(glyph.size() + family.size() + 24);
@@ -612,7 +612,6 @@ namespace loom
             auto const* kept = found->first.data();
             named.run.text = { kept, glyph.size() };
             named.run.font = { { kept + glyph.size() + 1, family.size() }, size, 400, 0 };
-            named.run.color = 0xffffffffu;
             named.text.layout = ~uint64_t(0) - (uint64_t(1) << 32) - m_glyphs.size();
             named.text.max_width = INFINITY;
             named.text.runs = &named.run;
@@ -622,6 +621,7 @@ namespace loom
         }
         double box = size * Growth(named.run.font);
         named.text.bounds = { 0, 0, box, box };
+        named.run.color = color | 0xff000000u;
         return named.text;
     }
 

@@ -95,7 +95,7 @@ namespace loom
 
         void Measure(LoomText const& text, LoomTextSize& size);
         LoomText const& Title(std::string_view title, LoomTextSize& size);
-        LoomText const& Glyph(std::string_view glyph, std::string_view family, double size);
+        LoomText const& Glyph(std::string_view glyph, std::string_view family, double size, LoomColor color);
         uint32_t At(LoomText const& text, LoomPoint size, LoomPoint point);
         void Words(LoomText const& text, LoomPoint size, uint32_t run, std::vector<LoomRect>& lines);
         void Spoilers(LoomText const& text, LoomPoint size, std::vector<std::pair<LoomRect, LoomColor>>& lines);

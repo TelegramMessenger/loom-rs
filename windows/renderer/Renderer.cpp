@@ -2210,7 +2210,10 @@ namespace loom
     CompositionBrush Renderer::TakeImage(Node& node, ImageLook const& image)
     {
         std::string surfaceKey = "S" + image.name;
-        std::string glyphKey = "G" + image.name;
+        LoomColor inked = image.tint == 0 ? m_glyph_color : image.tint;
+        char ink[16];
+        std::snprintf(ink, sizeof ink, "G%08x ", inked);
+        std::string glyphKey = ink + image.name;
         CompositionDrawingSurface surface{ nullptr };
         bool glyph = false;
         if (auto* shared = Find(node, surfaceKey))
@@ -2231,7 +2234,7 @@ namespace loom
             }
             if (!bitmap->glyph.empty())
             {
-                surface = DrawGlyph(*bitmap);
+                surface = DrawGlyph(*bitmap, inked);
                 if (!surface)
                 {
                     return nullptr;
@@ -2309,13 +2312,13 @@ namespace loom
         return masked;
     }
 
-    CompositionDrawingSurface Renderer::DrawGlyph(Bitmap const& glyph)
+    CompositionDrawingSurface Renderer::DrawGlyph(Bitmap const& glyph, LoomColor color)
     {
         if (!m_texts || m_lost || !(glyph.size > 0))
         {
             return nullptr;
         }
-        auto const& text = m_texts->Glyph(glyph.glyph, glyph.family, glyph.size);
+        auto const& text = m_texts->Glyph(glyph.glyph, glyph.family, glyph.size, color);
         double box = text.bounds.width;
         double side = std::ceil(glyph.size * m_scale);
         double scale = side / box;

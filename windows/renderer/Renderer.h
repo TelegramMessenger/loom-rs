@@ -354,7 +354,7 @@ namespace loom
         bool Shows(Node const& node, LoomRect at) const;
         bool Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked);
         bool Ink(LoomText const& text, LoomPoint size, double sx, double sy, LoomRect pixels, bool coverage, Inked& inked);
-        winrt::UIComposition::CompositionDrawingSurface DrawGlyph(Bitmap const& glyph);
+        winrt::UIComposition::CompositionDrawingSurface DrawGlyph(Bitmap const& glyph, LoomColor color);
         std::shared_ptr<Title const> TitleOf(std::string const& title);
         void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, LoomPoint at);
         Shared* Find(Node& node, std::string const& key);
