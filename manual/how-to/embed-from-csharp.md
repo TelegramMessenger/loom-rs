@@ -12,7 +12,7 @@ This guide puts a Loom page into a WinUI 3 or UWP app written in C#. The page's 
 | The rest of the class | Properties, events and handlers that connect the page to the view model | The build, from the page's [contract](../reference/contract.md) |
 | `LoomPresenter` | The XAML element that shows a page: it updates, draws, measures text and handles input, in C++ | Loom |
 
-Nothing runs in C# on each frame. C# runs only when the page needs the app: for a value, a string, rows of a long list, or a click. Every call between C# and the engine is a plain C call, with no WinRT objects and nothing allocated.
+Nothing runs in C# on each frame. C# runs only when the page needs the app: for a value, a string, a formatted number or date, rows of a long list, or a click. Every call between C# and the engine is a plain C call, with no WinRT objects and nothing allocated.
 
 ## 1. Make Loom's folder
 
@@ -163,6 +163,36 @@ LoomView.Glyph = name => Icons.Glyph(name) is string text ? new LoomGlyph(text, 
 ## Fonts and files
 
 `LoomPages.Folder` is the folder where the compiled pages are, the app's own folder unless it is set. `LoomPages.UseFonts(files)` gives the presenter font files of the app's own, by path. Set both before the first page opens.
+
+## Numbers, dates and sizes
+
+The runtime answers `format.number`, `format.date` and the rest of the [`format` library](../reference/language/functions.md) itself, in the user's language and time zone. Each answer is asked once and kept, so a page that shows a formatted value on every update costs nothing in C#.
+
+| In the page | `LoomView.Formatter` | In English |
+| --- | --- | --- |
+| `format.number(1234.5678, 2)` | `Number(value, digits)`: at most 3 digits after the point unless the page says, rounding half to even | 1,234.57 |
+| `format.percent(0.256, 1)` | `Percent(fraction, digits)`: no digits unless the page says | 25.6% |
+| `format.currency(1999, "USD")` | `Currency(amount, code)`, the amount in the currency's smallest unit | $19.99 |
+| `format.date(seconds, "medium")` | `Date(seconds, style)`: short, medium, long, the time, a medium date and a short time, or that with "Today" or "Yesterday" | Jan 5, 2026 |
+| `format.relativeDate(seconds, now)` | `RelativeDate(seconds, reference)` | 2 hours ago |
+| `format.fileSize(1500000)` | `FileSize(bytes)`, in powers of 1000 | 1.5 MB |
+| `format.duration(65, "clock")` | `Duration(seconds, style)`: two units, or a clock | 1m 5s, 1:05 |
+| `time.tzOffset()` | `UtcOffset(seconds)`, the offset at that time, or now, in seconds | 3600 |
+
+`LoomView.Culture` and `LoomView.TimeZone` are the language and the time zone, the user's own while they are null. After the user changes either, call `LocaleChanged()` on each open view: the page asks again. The answers follow .NET's data for the culture, which writes dates and numbers the way Windows does.
+
+.NET has no words for some of it: a relative date and a duration's units are in English, and only English `"relative"` dates say "Today" or "Yesterday". An app with its own strings for them derives from `LoomFormatter` and overrides those:
+
+```csharp
+sealed class Formats : LoomFormatter
+{
+    public override string RelativeDate(double seconds, double reference) => Strings.RelativeDate(seconds - reference);
+}
+
+LoomView.Formatter = new Formats();
+```
+
+A method that returns null gives the page no answer, which is `nil`.
 
 ## While you develop
 

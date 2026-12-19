@@ -9,6 +9,7 @@ namespace Loom
         {
             app->ReadRows = (delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, LoomAnswer*, void>)&ReadRows;
             app->String = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomValue*, nuint, LoomAnswer*, void>)&String;
+            app->Format = (delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Format;
             host->Event = (delegate* unmanaged[Cdecl]<void*, LoomEvent*, void>)&Event;
             host->Glyph = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomNativeGlyph*, byte>)&GlyphOf;
 
@@ -35,6 +36,9 @@ namespace Loom
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void String(void* context, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).AnswerString(key, arguments, count, answer);
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void Format(void* context, uint format, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).AnswerFormat(format, arguments, count, answer);
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static nint Make(void* context, LoomItem* item)

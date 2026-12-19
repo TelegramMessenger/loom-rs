@@ -152,6 +152,8 @@ The page colors it with `foreground`, as any image, and gives it a frame for ano
 
 With no answer, the page gets none, and an offset of 0.
 
+From C#, the runtime answers them itself, in `LoomView.Culture` and `LoomView.TimeZone`, the user's own while they are null. `LoomView.Formatter` is what answers, and an app can replace any of its methods; see [embedding from C#](embed-from-csharp.md#numbers-dates-and-sizes).
+
 ## Everything else in the theme
 
 | Field | What it does | Default |

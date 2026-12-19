@@ -2,6 +2,7 @@ using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Loom
@@ -33,6 +34,12 @@ namespace Loom
         public static Func<string, long?, string> Localize { get; set; } = (key, count) => key;
 
         public static Func<string, LoomGlyph?> Glyph { get; set; } = name => null;
+
+        public static CultureInfo Culture { get; set; }
+
+        public static TimeZoneInfo TimeZone { get; set; }
+
+        public static LoomFormatter Formatter { get; set; } = new LoomFormatter();
 
         public bool IsOpen => _view != 0;
 
@@ -256,6 +263,15 @@ namespace Loom
             _arena.Reset();
         }
 
+        public void LocaleChanged()
+        {
+            if (_view != 0)
+            {
+                LoomNative.loom_view_locale(_view);
+                LoomNative.loom_presenter_refresh(_presenter.Handle);
+            }
+        }
+
         private void Hear(LoomEvent* e)
         {
             if (!Handle(in *e))
@@ -284,6 +300,82 @@ namespace Loom
             var value = LoomValue.From(_arena.String(text));
             LoomNative.loom_answer(answer, &value);
             _arena.Rewind(mark);
+        }
+
+        private void AnswerFormat(uint format, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        {
+            var formatter = Formatter;
+            if (formatter == null)
+            {
+                return;
+            }
+
+            var first = count > 0 ? arguments[0] : default;
+            var second = count > 1 ? arguments[1] : default;
+            string text;
+
+            switch (format)
+            {
+                case 0 when Exact(first, out var number):
+                    text = formatter.Number(number, DigitsOf(second));
+                    break;
+                case 1 when Exact(first, out var fraction):
+                    text = formatter.Percent(fraction, DigitsOf(second));
+                    break;
+                case 2 when first.Kind == LoomValueKind.Int && second.Kind == LoomValueKind.String:
+                    text = formatter.Currency(first.Integer, second.String.ToString());
+                    break;
+                case 3 when IsNumber(first):
+                    text = formatter.Date(first.ToDouble(), (LoomDateStyle)second.ToInt64());
+                    break;
+                case 4 when IsNumber(first) && IsNumber(second):
+                    text = formatter.RelativeDate(first.ToDouble(), second.ToDouble());
+                    break;
+                case 5 when IsNumber(first):
+                    text = formatter.FileSize(first.ToDouble());
+                    break;
+                case 6 when IsNumber(first):
+                    text = formatter.Duration(first.ToDouble(), (LoomDurationStyle)second.ToInt64());
+                    break;
+                case 7:
+                    var offset = LoomValue.From(formatter.UtcOffset(IsNumber(first) ? first.ToDouble() : null));
+                    LoomNative.loom_answer(answer, &offset);
+                    return;
+                default:
+                    return;
+            }
+
+            if (text == null)
+            {
+                return;
+            }
+
+            var mark = _arena.Mark();
+            var value = LoomValue.From(_arena.String(text));
+            LoomNative.loom_answer(answer, &value);
+            _arena.Rewind(mark);
+        }
+
+        private static bool IsNumber(LoomValue value) => value.Kind is LoomValueKind.Int or LoomValueKind.Number;
+
+        private static int? DigitsOf(LoomValue value) => value.Kind == LoomValueKind.Int ? (int)value.Integer : null;
+
+        private static bool Exact(LoomValue value, out decimal number)
+        {
+            number = 0;
+            if (value.Kind == LoomValueKind.Int)
+            {
+                number = value.Integer;
+                return true;
+            }
+
+            if (value.Kind != LoomValueKind.Number || double.IsNaN(value.Number) || Math.Abs(value.Number) >= 7.9e28)
+            {
+                return false;
+            }
+
+            number = (decimal)value.Number;
+            return true;
         }
 
         private bool AnswerGlyph(LoomString name, LoomNativeGlyph* glyph)

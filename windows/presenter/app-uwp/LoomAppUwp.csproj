@@ -71,6 +71,7 @@
     <Compile Include="MainPage.cs" />
     <Compile Include="..\app\Loom\LoomArena.cs" Link="Loom\LoomArena.cs" />
     <Compile Include="..\app\Loom\LoomArgument.cs" Link="Loom\LoomArgument.cs" />
+    <Compile Include="..\app\Loom\LoomFormatter.cs" Link="Loom\LoomFormatter.cs" />
     <Compile Include="..\app\Loom\LoomPage.cs" Link="Loom\LoomPage.cs" />
     <Compile Include="..\app\Loom\LoomPageAttribute.cs" Link="Loom\LoomPageAttribute.cs" />
     <Compile Include="..\app\Loom\LoomPresenter.cs" Link="Loom\LoomPresenter.cs" />
