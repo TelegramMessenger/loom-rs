@@ -305,3 +305,8 @@ fn stops_together(functions: &str, call: &str) {
 fn the_step_limit_stops_both_interpreters_after_a_field_read_in_arithmetic() {
     stops_together("func f(e) {\n    let q = [u: e.y]\n    return q.u * 2\n}\n", "f([y: i])");
 }
+
+#[test]
+fn the_step_limit_stops_both_interpreters_inside_arithmetic_on_fields() {
+    stops_together("func f(e) {\n    let q = [u: 0, w: e.y]\n    return q.u * 2 + q.w\n}\n", "f([y: i])");
+}

@@ -510,6 +510,7 @@ impl Lowering<'_, '_> {
             }
         };
         let mut order = Vec::new();
+        let mut fields = Vec::new();
         let mut pending = vec![Visit::Src(Src::Tree(root))];
         while let Some(visit) = pending.pop() {
             match visit {
@@ -522,8 +523,16 @@ impl Lowering<'_, '_> {
                         (a, _) => pending.push(Visit::Src(a)),
                     }
                 }
-                Visit::Src(leaf) => values.push(intern(Term::Load(leaf), &mut terms)),
+                Visit::Src(leaf) => {
+                    if let Src::Field(_, site) = leaf {
+                        fields.push(self.program.places[site as usize]);
+                    }
+                    values.push(intern(Term::Load(leaf), &mut terms));
+                }
                 Visit::Hoist(n) => {
+                    if let Src::Field(_, site) = self.nodes[n as usize].a {
+                        fields.push(self.program.places[site as usize]);
+                    }
                     values.push(intern(Term::Load(self.nodes[n as usize].a), &mut terms));
                     order.push((n, true));
                 }
@@ -540,8 +549,12 @@ impl Lowering<'_, '_> {
             let id = self.kernels.len() as u32;
             self.push(Op::Kernel { dst, id });
             let numeric = self.numeric(&terms);
-            let mut places: Vec<u32> =
-                order.iter().filter(|(_, hoist)| !hoist).map(|&(n, _)| self.nodes[n as usize].at).collect();
+            let mut places: Vec<u32> = order
+                .iter()
+                .filter(|(_, hoist)| !hoist)
+                .map(|&(n, _)| self.nodes[n as usize].at)
+                .chain(fields)
+                .collect();
             places.sort_unstable();
             self.kernels.push(Kernel {
                 truth: numeric.as_ref().is_some_and(|(_, _, truth)| *truth),
