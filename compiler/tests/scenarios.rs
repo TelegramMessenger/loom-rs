@@ -2255,6 +2255,63 @@ VStack(spacing: 0) {
 }
 
 #[test]
+fn an_item_shown_again_as_its_exit_ends_keeps_its_look() {
+    let (mut view, _) = long_view(
+        r#"title "Again"
+state off = false
+state n = 0
+on flip() { withAnimation(0.3) { off = !off } }
+VStack(spacing: 0) {
+    VStack(spacing: 0) { Text("a") }.transition("opacity").hidden(off).id("box")
+    Text("end \(n)")
+}
+"#,
+    );
+    view.update(START);
+    let id = view.items().id(named(&view, "box"));
+    view.send("flip", &[]);
+    view.update(START + 0.1);
+    view.send("flip", &[]);
+    view.update(START + 1.0);
+    view.set(view.slot("n").unwrap(), Value::Int(1));
+    view.update(START + 1.1);
+    let drawing = view.drawing().unwrap();
+    assert!(drawing.entries().iter().all(|e| drawing.look_of(e.item).is_some()), "an item has no look");
+    assert!(drawing.entries().iter().any(|e| e.id == id && !drawing.leaving(e)));
+    assert_eq!(shown_texts(&view), ["a", "end 1"]);
+}
+
+#[test]
+fn a_choice_that_comes_back_after_its_exit_draws_all_of_it() {
+    let (mut view, _) = long_view(
+        r#"title "Choice"
+meta structuralAnimation = 0.2
+state wide = false
+VStack(spacing: 0) {
+    ViewThatFits {
+        VStack(spacing: 0) { Rect().frame(width: wide ? 1000 : 10, height: 10) }.id("box")
+        Text("short")
+    }
+    Text("end")
+}
+"#,
+    );
+    view.update(START);
+    let id = view.items().id(named(&view, "box"));
+    view.set(view.slot("wide").unwrap(), Value::Bool(true));
+    view.update(START + 0.1);
+    view.update(START + 1.0);
+    assert_eq!(shown_texts(&view), ["short", "end"]);
+    view.set(view.slot("wide").unwrap(), Value::Bool(false));
+    view.update(START + 1.1);
+    view.update(START + 2.0);
+    let drawing = view.drawing().unwrap();
+    assert!(drawing.entries().iter().all(|e| drawing.look_of(e.item).is_some()), "an item has no look");
+    assert!(drawing.entries().iter().any(|e| e.id == id), "the box is gone");
+    assert_eq!(shown_texts(&view), ["end"]);
+}
+
+#[test]
 fn an_item_that_finishes_leaving_animates_nothing_else() {
     let (mut view, _) = long_view(
         r#"title "Expiring"

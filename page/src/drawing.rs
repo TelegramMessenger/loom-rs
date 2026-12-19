@@ -449,6 +449,7 @@ struct Slot {
     replaced: bool,
     version: u64,
     leaving: bool,
+    held: bool,
     animated: Option<Box<Animated>>,
 }
 
@@ -1687,6 +1688,7 @@ impl Drawing {
                 *structure = true;
                 slot.id = items.id(i);
                 slot.live = true;
+                slot.held = false;
                 slot.pending = CHANGE_ADDED;
                 slot.version += 1;
                 debug_assert!(slot.look.is_none());
@@ -2045,7 +2047,7 @@ impl Drawing {
                 if slot.id == id {
                     slot.shown = NOT_SHOWN;
                 }
-                if !returns {
+                if !returns && (slot.id != id || slot.held) {
                     self.forget(item);
                     self.released.push(item);
                 }
@@ -2163,13 +2165,7 @@ impl Drawing {
         for &b in dropped.iter().rev() {
             let block = self.leaving.remove(b);
             for &(item, id, ..) in &block.entries {
-                let slot = &mut self.slots[item as usize];
-                if slot.id == id {
-                    slot.leaving = false;
-                    slot.shown = NOT_SHOWN;
-                    self.forget(item);
-                }
-                self.released.push(item);
+                self.part_with(item, id);
             }
         }
         if self.leaving.is_empty() {
@@ -2280,7 +2276,7 @@ impl Drawing {
             let had = usize::from(self.slots[ghost as usize].animated.is_some());
             self.moving = self.moving + usize::from(animated.is_some()) - had;
             self.slots[ghost as usize] =
-                Slot { id: ghost_id, look: Some(look), leaving: true, animated, ..Slot::default() };
+                Slot { id: ghost_id, look: Some(look), leaving: true, held: true, animated, ..Slot::default() };
             self.leaving.push(Leaving {
                 parent,
                 after: (item, id),
@@ -2315,6 +2311,7 @@ impl Drawing {
 
     pub fn keeps(&mut self, item: u32) -> bool {
         if self.holds(item) {
+            self.slots[item as usize].held = true;
             return true;
         }
         self.forget(item);
@@ -2363,16 +2360,23 @@ impl Drawing {
                 }
             }
             for &(item, id, ..) in &block.entries {
-                let slot = &mut self.slots[item as usize];
-                if slot.id == id {
-                    slot.leaving = false;
-                    slot.shown = NOT_SHOWN;
-                    self.forget(item);
-                }
-                self.released.push(item);
+                self.part_with(item, id);
             }
             self.expired = true;
         }
+    }
+
+    fn part_with(&mut self, item: u32, id: u64) {
+        let slot = &mut self.slots[item as usize];
+        if slot.id == id {
+            slot.leaving = false;
+            slot.shown = NOT_SHOWN;
+            if !slot.held {
+                return;
+            }
+            self.forget(item);
+        }
+        self.released.push(item);
     }
 
     pub fn take_released(&mut self, out: &mut Vec<u32>) {
