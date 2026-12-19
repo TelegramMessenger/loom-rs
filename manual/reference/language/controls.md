@@ -299,7 +299,7 @@ These compile, and the app gets nothing from them yet: a page that uses them loo
 
 ## Not yet
 
-A page with one of these doesn't compile, and the error says it is planned.
+A page with one of these doesn't compile, and the error says that it isn't supported yet.
 
 | View or modifier | What it will be |
 | --- | --- |
@@ -309,3 +309,4 @@ A page with one of these doesn't compile, and the error says it is planned.
 | `KeyEntry` | An invisible text field whose text the page draws itself. |
 | `secretField`, `rich`, `onRemove` | Modifiers for `CodeField` and `TokenField`. |
 | `knob`, `vertical`, `linear`, `markers` | Slider styles. |
+| `caretColor` | The color of the text cursor. |

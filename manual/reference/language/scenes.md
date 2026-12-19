@@ -73,6 +73,6 @@ The app gets the box as one of its own content items, named `scene3D`. The engin
 
 ## Not yet
 
-These compile to an error that says they are planned: `Panel3D`, the modifiers `attach`, `mix`, `hoverable`, `tag`, `events`, `meshes`, `materialColors`, `part` and `speed`, and the `g3d` functions `pick`, `position`, `play`, `stop`, `setSpeed`, `setTime`, `clips` and `setCamera`.
+These compile to an error that says they aren't supported yet: `Panel3D`, the modifiers `attach`, `mix`, `hoverable`, `tag`, `events`, `meshes`, `materialColors`, `part` and `speed`, and the `g3d` functions `pick`, `position`, `play`, `stop`, `setSpeed`, `setTime`, `clips` and `setCamera`.
 
-Not in Loom: `Voxels`, `Terrain`, `GlyphGrass`, `Particles3D` and `NavGrid`; physics (`body3d`, `joint3d` and `Scene3D(fields:)`); glyph looks (`ascii`, `.glyphs` and `.water` materials, `sway`); and the character modifiers `footIK`, `lookAt`, `springBones` and `locomotion`.
+Nor are `Voxels`, `Terrain`, `GlyphGrass`, `Particles3D` and `NavGrid`; physics (`body3d`, `joint3d` and `Scene3D(fields:)`); glyph looks (`ascii`, `.glyphs` and `.water` materials, `sway`); and the character modifiers `footIK`, `lookAt`, `springBones` and `locomotion`.

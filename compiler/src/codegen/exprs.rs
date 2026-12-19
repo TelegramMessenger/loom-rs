@@ -4,7 +4,7 @@ use std::rc::Rc;
 use loom_page::{BinaryOp, Builtin, EachOp, Expr, Instr, PropValue, Value};
 
 use super::{CODE_LIMIT, Codegen, LITERAL_CHUNK, MAX_LOCALS, Result, Scope, error, refuse};
-use crate::features::Kind;
+use crate::features::{self, Kind, Status};
 use crate::libraries::FunctionKind;
 use crate::syntax::{Expr as Ast, Location, LoomType, TypeShape};
 
@@ -472,7 +472,9 @@ impl Codegen<'_> {
             }
         }
         let Some(f) = Builtin::named(name) else {
-            return Err(error(format!("unknown function {name}{}", conversion_hint(name)), Some(l)));
+            let refused = features::find(Kind::Function, name).and_then(|f| features::refusal(f, Status::Partly));
+            let message = refused.unwrap_or_else(|| format!("unknown function {name}"));
+            return Err(error(format!("{message}{}", conversion_hint(name)), Some(l)));
         };
         refuse(Kind::Function, name, Some(l))?;
         if let Some((key, arguments)) = args.split_first()

@@ -291,6 +291,4 @@ A press on the page asks the app to give the page the keyboard, unless it lands 
 
 ## Not yet
 
-These compile to an error that says they are planned: `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds`, `onZoom`, `onZoomOut`, `hitThrough`, `aboveNatives`, `belowNatives`, `focusable`, `busy`, `dragThreshold`, `onTextAction`.
-
-Not in Loom: `onLook` (pointer lock) and `pointerTransform`.
+These compile to an error that says they aren't supported yet: `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds`, `onZoom`, `onZoomOut`, `onAppear`, `onDisappear`, `hitThrough`, `aboveNatives`, `belowNatives`, `focusable`, `busy`, `dragThreshold`, `longPressDelay`, `onTextAction`, `hitShape`, `windowPointerPress`, `morphRadius`, `ripple`, `onLook` (pointer lock) and `pointerTransform`.

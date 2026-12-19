@@ -54,7 +54,7 @@ Some views have a second name, for readers who know it from elsewhere: `Rectangl
 
 ## Not yet
 
-A page with one of these doesn't compile, and the error says it is planned.
+A page with one of these doesn't compile, and the error says that it isn't supported yet.
 
 | View | What it will be |
 | --- | --- |
@@ -67,16 +67,10 @@ A page with one of these doesn't compile, and the error says it is planned.
 | `RadialProgress`, `InfiniteProgress`, `VoiceBlob`, `Waveform`, `StoryRing`, `FireTimer` | Indicators that the app draws, like the controls. |
 | `Chart`, `PieChart`, `ChartPreview`, `ChartLegend` | Charts. |
 | `Panel3D` | Views on a surface in a 3D scene. |
-
-## Not in Loom
-
-A page with one of these doesn't compile, and the error says why.
-
-| View | Why |
-| --- | --- |
-| `MetalView` | Drawing that the engine can't describe is a `Media`, which the app draws. |
-| `Physics` | Loom has no physics. |
-| `Voxels`, `Terrain`, `GlyphGrass`, `Particles3D`, `NavGrid` | Loom has no game worlds. |
+| `GlassWave` | A capsule bar whose bottom edge waves with the audio. |
+| `MetalView` | Metal drawing. Until then, drawing that the engine can't describe is a `Media`, which the app draws. |
+| `Physics` | Physics. |
+| `Voxels`, `Terrain`, `GlyphGrass`, `Particles3D`, `NavGrid`, `Tilemap`, `Sprite` | Game worlds. |
 
 ## `Media`
 

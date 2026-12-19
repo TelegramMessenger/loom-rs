@@ -57,7 +57,7 @@ The engine runs wherever Rust does and has a C interface, [`loom.h`](../include/
 | Editors | VS Code, with mistakes, completion and definitions; Visual Studio, with colors. |
 | `loom.h` | Still changes. Each version has a number, and a view refuses an app built with another. |
 
-Some views and modifiers aren't available yet. A page that uses one doesn't compile, and the message says that it is planned. The [language reference](reference/language/README.md) lists them.
+Some views and modifiers aren't available yet. A page that uses one doesn't compile, and the message says that it isn't supported yet. The [feature list](../docs/FEATURES.md) has them all.
 
 ## Keeping this manual right
 

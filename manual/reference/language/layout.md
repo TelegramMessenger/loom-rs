@@ -526,13 +526,13 @@ ZStack(alignment: .topLeading) {
 
 An overlay covers the page's own items. A text field, and a `Media` the app fills with one of its own controls, may be drawn above the whole page by the app, overlay included: with the presenter for XAML they are ([controls](controls.md)).
 
-## Not yet, and not in Loom
+## Not yet
 
-A page that uses a modifier that is not yet, or not in Loom, doesn't compile, and the error says which.
+A page that uses one of these modifiers doesn't compile, and the error says that it isn't supported yet.
 
-| Modifier | Status | What it would do |
-| --- | --- | --- |
-| `pixelCenter`, `ceilShares` | Not yet | Which pixel a centred child or a flexible child's share lands on. |
-| `alignsOverflow` | Not yet | Aligns a child that is larger than its stack. |
-| `pixelSnap` | Not in Loom | Turns whole pixels off. Layout is always in whole pixels. |
-| `layoutDirection`, `flipsForRightToLeft` | Not in Loom | Right-to-left layout. |
+| Modifier | What it will do |
+| --- | --- |
+| `pixelCenter`, `ceilShares` | Which pixel a centred child or a flexible child's share lands on. |
+| `alignsOverflow` | Aligns a child that is larger than its stack. |
+| `pixelSnap` | Turns whole pixels off. |
+| `layoutDirection`, `flipsForRightToLeft` | Right-to-left layout. |

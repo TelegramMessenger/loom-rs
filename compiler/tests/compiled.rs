@@ -6,12 +6,12 @@ use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 
 const REFUSED: [(&str, &str); 6] = [
-    ("bubble-letters", "error 9:1 `Physics` is left out of this engine: Physics."),
-    ("demos-games-mossling", "error 186:9 `Voxels` is left out of this engine: Games."),
-    ("demos-games-pebblemill", "error 49:57 `body3d` is left out of this engine: Physics and games."),
-    ("message-finder", "error 314:9 `Physics` is left out of this engine: Physics."),
-    ("recipes-chat.recipe", "error 120:54 `aboveNatives` is planned for later and isn't supported yet"),
-    ("recipes-profile.recipe", "error 109:36 `aboveNatives` is planned for later and isn't supported yet"),
+    ("bubble-letters", "error 9:1 `Physics` isn't supported yet"),
+    ("demos-games-mossling", "error 186:9 `Voxels` isn't supported yet"),
+    ("demos-games-pebblemill", "error 49:57 `body3d` isn't supported yet"),
+    ("message-finder", "error 314:9 `Physics` isn't supported yet"),
+    ("recipes-chat.recipe", "error 120:54 `aboveNatives` isn't supported yet"),
+    ("recipes-profile.recipe", "error 109:36 `aboveNatives` isn't supported yet"),
 ];
 
 fn corpus() -> PathBuf {

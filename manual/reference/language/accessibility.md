@@ -237,4 +237,4 @@ Here each row is the row "Ada", value "See you", 1 of 2, with the button "Call" 
 
 ## Not yet
 
-`accessibilityUnclippedFrame`, and `accessibilityAdjustable`, with which a screen reader could raise and lower the value of any view as it does a slider's, are not yet. A page that uses them doesn't compile, and the error says they are planned.
+`accessibilityUnclippedFrame`, and `accessibilityAdjustable`, with which a screen reader could raise and lower the value of any view as it does a slider's, are not yet. A page that uses them doesn't compile, and the error says that they aren't supported yet.

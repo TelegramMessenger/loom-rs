@@ -220,4 +220,6 @@ VStack(spacing: 8) {
 | `blur`, `backdrop`, `mask`, `blend`, `rotation3D`, `backface`, `cube`, `particles`, `replicate`, `hardEdges` | Not yet. |
 | `crossfade`, `svg`, `Svg`, `rasterize` | Not yet. |
 | `darker`, `lighter`, `mix`, `oklch`, `oklchToRGB` as functions | Not yet. `"name.darker"` and `"name.lighter"` work on the app's colors. |
-| `glass`, `glassGroup`, `shader`, `animated`, `alphaMorphology`, `sampling`, `preventsCapture` | Not in Loom. The app draws its own materials. |
+| `holdsFirst`, `grayscale`, `renderingMode`, `symbol` | Not yet. |
+| `mixColors`, `luma` as functions | Not yet. |
+| `glass`, `glassGroup`, `shader`, `animated`, `alphaMorphology`, `sampling`, `preventsCapture` | Not yet. |

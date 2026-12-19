@@ -316,7 +316,7 @@ The keyboard. The app can add functions of its own to `ui`, but can't replace th
 | Library | Status |
 | --- | --- |
 | `events` (`send`) and `journal` (`print`) | Not yet. A page can import them, and a call to their functions doesn't compile. |
-| `g3d` | `pick`, `position`, `play`, `stop`, `setSpeed`, `setTime`, `clips` and `setCamera` not yet; the rest, physics, vehicles, walking and terrain, not in Loom. 3D scenes are in [scenes](scenes.md). |
-| `p2d`, `audio` and `haptic` | Not in Loom. |
+| `g3d` | Not yet. 3D scenes are in [scenes](scenes.md). |
+| `p2d`, `audio`, `haptic`, `effects` and `theme` | Not yet. |
 
 The rest of what a page imports comes from the app.

@@ -81,7 +81,7 @@ fn says_where_a_page_is_broken() {
     assert!(error().starts_with("2:1 "), "{}", error());
     let status = unsafe { from_source("Svg(\"x\")", "", &mut page) };
     assert_eq!(status, LOOM_BAD_PAGE);
-    assert!(error().contains("`Svg` is planned for later"), "{}", error());
+    assert!(error().contains("`Svg` isn't supported yet"), "{}", error());
 }
 
 #[test]

@@ -195,10 +195,11 @@ VStack(alignment: .leading, spacing: 4) {
 
 | Name | Status |
 | --- | --- |
-| `Span.background`, `Span.fill`, `Span.badge`, `Span.code`, `Span.emoji` | Not yet. |
+| `Span.background`, `Span.fill`, `Span.badge`, `Span.code`, `Span.emoji`, `Span.kerning` | Not yet. |
 | `markdown`, `selectable`, `firstLineIndent`, `secretText` | Not yet. |
 | `counter`, `roll`, `counterCount`, `counterKerned`, `counterReversed` | Not yet. |
 | `fontFeatures` | Not yet. |
-| `smoothFonts`, `strikeStyle` | Not in Loom. |
+| `kerning`, `glyphRange` | Not yet. |
+| `smoothFonts`, `strikeStyle` | Not yet. |
 
 Each of these is an error that says so.

@@ -385,7 +385,7 @@ mod tests {
     fn every_view_and_function_is_known() {
         for (table, kind) in [(VIEWS, Kind::View), (FUNCTIONS, Kind::Function)] {
             let names: Vec<&str> =
-                features::all(kind).iter().filter(|f| f.status <= Status::Stage2).map(|f| f.name).collect();
+                features::all(kind).iter().filter(|f| f.status <= Status::Partly).map(|f| f.name).collect();
             for (name, _) in table {
                 assert!(names.contains(name), "{name} isn't in FEATURES.md");
             }

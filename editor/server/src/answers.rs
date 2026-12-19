@@ -235,7 +235,7 @@ impl Around {
             if let Some(library) = self.libraries.all().find(|l| l.name == name) {
                 let functions = library.functions.iter().filter(|f| {
                     let function = f.name.split_once('.').map_or("", |(_, function)| function);
-                    features::library(name, function).is_none_or(|f| f.status <= Status::Stage2)
+                    features::library(name, function).is_none_or(|f| f.status <= Status::Partly)
                 });
                 let shown = |f: &Function| {
                     let label = f.name.split_once('.').map_or(f.name.as_str(), |(_, label)| label);
@@ -460,7 +460,7 @@ impl Around {
 }
 
 fn refused(feature: &features::Feature) -> String {
-    features::refusal(feature, Status::Stage2).unwrap_or_else(|| feature.notes.to_owned())
+    features::refusal(feature, Status::Partly).unwrap_or_else(|| feature.notes.to_owned())
 }
 
 fn item(label: &str, icon: Icon, detail: &str, notes: &str) -> Item {
@@ -734,8 +734,8 @@ func half(n) = n / 2
         assert!(hover("SettingsCheckBox(no|te: \"a\")").contains("note: string?\n```\n\nOptional."));
         assert!(hover("for chat in chats { Text(chat.ti|tle) }").contains("title: string"));
         assert!(hover("Text(\"a\").pad|ding(8)").contains(".padding(all, h:"));
-        assert!(hover("Text(\"a\").par|ticles()").contains("later"));
-        assert!(hover("Step|Slider()").contains("later"));
+        assert!(hover("Text(\"a\").par|ticles()").contains("isn't supported yet"));
+        assert!(hover("Step|Slider()").contains("isn't supported yet"));
         assert!(hover("Text(format.num|ber(1))").contains("format.number("));
         assert!(hover("Text(\"a \\(hal|f(1))\")").contains("func half(n)"));
     }

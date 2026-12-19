@@ -11,6 +11,7 @@ Where Loom stands and what comes next. Nothing here has a date, and the order ca
 
 ## Next
 
+- **The rest of Swift Loom**: everything that [the feature list](FEATURES.md) marks Not yet or Partly.
 - **Screen readers**: UI Automation on Windows, and the same tree for other systems.
 - **A `loom` command** that checks a page, draws it to a picture and prints its items, for people and for coding agents.
 - **Conformance tests**: one set of pages and answers that every renderer and every system must pass.

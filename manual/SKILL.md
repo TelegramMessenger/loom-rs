@@ -114,7 +114,7 @@ What it shows:
 | Calling a function with side effects from a view | Only from an action | `bump is an action function; call it inside an action` |
 | `emit(name)` with a variable | `emit("literal", …)`: one `emit` for each name | `the name cannot be a variable` |
 
-A name that Loom will have but doesn't yet is an error that says so: `` `markdown` is planned for later and isn't supported yet``. Don't look for a way around it: say that the page needs it.
+A name that Loom will have but doesn't yet is an error that says so: `` `markdown` isn't supported yet``. Don't look for a way around it: say that the page needs it.
 
 ## How to work
 

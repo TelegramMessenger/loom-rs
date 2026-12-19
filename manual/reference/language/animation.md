@@ -291,6 +291,6 @@ The engine works out each animation, and the app plays it: for each property, th
 
 ## Not yet
 
-These compile to an error that says they are planned: `speed`, `timeOffset`, `beginTime`, `scrub`.
+These compile to an error that says they aren't supported yet: `speed`, `timeOffset`, `beginTime`, `scrub`, `flightSource`, `flightTarget`, `onFlight`.
 
 These compile, and do nothing yet: `keyframes(offset:)`, `keyframes(settle:)`, `keyframes(phase:)`, `contentTransition("stream")`, `contentTransition("pushNumeric")`, and `contentTransition` on a view that isn't a `Text`.

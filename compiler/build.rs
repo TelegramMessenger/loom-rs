@@ -17,9 +17,8 @@ enum Kind {
 fn status(cell: &str) -> Option<&'static str> {
     Some(match cell {
         "Supported" => "Supported",
-        "Stage 2" => "Stage2",
-        "Later" => "Later",
-        "Left out" => "LeftOut",
+        "Partly" => "Partly",
+        "Not yet" => "NotYet",
         _ => return None,
     })
 }

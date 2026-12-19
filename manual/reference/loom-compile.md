@@ -39,7 +39,7 @@ pages\hello.loom:22:3: error: unknown modifier argument .paddng(_:)
 - The compiler stops at the first mistake in each page. Fix it and compile again.
 - A mistake inside a component of the prelude names the prelude, and one inside a module names the module.
 - Lines and columns count from 1.
-- A feature that isn't available yet is a mistake that says so: `` `markdown` is planned for later and isn't supported yet ``. One that Loom doesn't have says that.
+- A feature that isn't available yet is a mistake that says so: `` `markdown` isn't supported yet ``.
 - A name from another library or another version of Loom gets a hint: `unknown function formatDate. Use format.date(seconds, style), after `import format``.
 
 Warnings have the same form, with `warning:` in place of `error:`. They don't stop the page from compiling. For example, a `for` outside a list over a collection whose size the compiler can't bound:

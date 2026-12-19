@@ -3,9 +3,8 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Status {
     Supported,
-    Stage2,
-    Later,
-    LeftOut,
+    Partly,
+    NotYet,
 }
 
 #[derive(Debug)]
@@ -52,17 +51,10 @@ pub fn is_library(name: &str) -> bool {
 
 /// Why a page that uses `feature` doesn't compile when the engine accepts up to `accepted`, or `None` when it does.
 pub fn refusal(feature: &Feature, accepted: Status) -> Option<String> {
-    let name = feature.name.trim_end_matches(".*");
-    let notes = if feature.notes.is_empty() { String::new() } else { format!(": {}", feature.notes) };
     if feature.status <= accepted {
         return None;
     }
-    match feature.status {
-        Status::Supported => None,
-        Status::Stage2 => Some(format!("`{name}` comes in stage 2 and isn't supported yet")),
-        Status::Later => Some(format!("`{name}` is planned for later and isn't supported yet")),
-        Status::LeftOut => Some(format!("`{name}` is left out of this engine{notes}")),
-    }
+    Some(format!("`{}` isn't supported yet", feature.name.trim_end_matches(".*")))
 }
 
 #[cfg(test)]
@@ -93,27 +85,22 @@ mod tests {
     #[test]
     fn statuses_and_messages() {
         let metal = find(Kind::View, "MetalView").unwrap();
-        assert_eq!(metal.status, Status::LeftOut);
-        assert_eq!(
-            refusal(metal, Status::Later).unwrap(),
-            "`MetalView` is left out of this engine: Metal. Drawing that the engine can't describe is a `Media`."
-        );
-        let svg = find(Kind::View, "Svg").unwrap();
-        assert_eq!(refusal(svg, Status::Later), None);
-        assert_eq!(refusal(svg, Status::Stage2).unwrap(), "`Svg` is planned for later and isn't supported yet");
-        assert_eq!(find(Kind::Modifier, "position").unwrap().status, Status::Stage2);
-        assert_eq!(find(Kind::Language, "slot").unwrap().status, Status::Stage2);
-        assert_eq!(find(Kind::Language, "shader").unwrap().status, Status::LeftOut);
-        assert_eq!(find(Kind::Language, "user").unwrap().status, Status::LeftOut);
+        assert_eq!(metal.status, Status::NotYet);
+        assert_eq!(refusal(metal, Status::Partly).unwrap(), "`MetalView` isn't supported yet");
+        assert_eq!(refusal(metal, Status::NotYet), None);
+        let scene = find(Kind::View, "Scene3D").unwrap();
+        assert_eq!(scene.status, Status::Partly);
+        assert_eq!(refusal(scene, Status::Partly), None);
+        assert_eq!(find(Kind::Modifier, "position").unwrap().status, Status::Partly);
+        assert_eq!(find(Kind::Modifier, "ripple").unwrap().status, Status::NotYet);
+        assert_eq!(find(Kind::Language, "slot").unwrap().status, Status::Supported);
+        assert_eq!(find(Kind::Language, "shader").unwrap().status, Status::NotYet);
+        assert_eq!(find(Kind::Language, "user").unwrap().status, Status::NotYet);
         assert!(find(Kind::Language, "app").is_none());
-        assert_eq!(library("g3d", "pick").unwrap().status, Status::Later);
-        assert_eq!(library("g3d", "raycast").unwrap().status, Status::LeftOut);
-        assert_eq!(
-            refusal(library("p2d", "jump").unwrap(), Status::Later).unwrap(),
-            "`p2d` is left out of this engine: Physics."
-        );
+        assert_eq!(library("g3d", "pick").unwrap().status, Status::NotYet);
+        assert_eq!(refusal(library("p2d", "jump").unwrap(), Status::Partly).unwrap(), "`p2d` isn't supported yet");
         assert_eq!(library("ui", "menu").map(|f| f.name), None);
-        assert_eq!(library("ui", "pass").unwrap().status, Status::Stage2);
+        assert_eq!(library("ui", "pass").unwrap().status, Status::Supported);
         assert!(is_library("time") && is_library("ui") && !is_library("app"));
     }
 }

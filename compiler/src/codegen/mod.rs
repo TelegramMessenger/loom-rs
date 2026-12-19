@@ -330,7 +330,7 @@ fn error(message: impl Into<String>, loc: Option<Location>) -> CompileError {
 }
 
 fn refuse(kind: Kind, name: &str, loc: Option<Location>) -> Result<()> {
-    match features::find(kind, name).and_then(|f| features::refusal(f, Status::Stage2)) {
+    match features::find(kind, name).and_then(|f| features::refusal(f, Status::Partly)) {
         Some(message) => Err(error(message, loc)),
         None => Ok(()),
     }
@@ -548,8 +548,9 @@ impl<'a> Codegen<'a> {
         if !imported {
             return Err(error(format!("add `import {library}` to use {name}"), Some(l)));
         }
+        let refused = features::library(library, member).and_then(|f| features::refusal(f, Status::Partly));
         if !self.libraries.has_library(library) {
-            return Err(error(format!("unknown library {library}"), Some(l)));
+            return Err(error(refused.unwrap_or_else(|| format!("unknown library {library}")), Some(l)));
         }
         let Some(f) = self.libraries.function_of_kind(name, kind) else {
             let Some(other) = self.libraries.function(name) else {
@@ -559,7 +560,8 @@ impl<'a> Codegen<'a> {
                     "format.dateTime" => ". Use format.date(seconds, \"relative\")",
                     _ => "",
                 };
-                return Err(error(format!("unknown function {name}{hint}"), Some(l)));
+                let message = refused.unwrap_or_else(|| format!("unknown function {name}"));
+                return Err(error(format!("{message}{hint}"), Some(l)));
             };
             let message = match (kind, other.kind) {
                 (FunctionKind::Source, _) => format!("{name} is not a source; only sources go after `from`"),
@@ -576,7 +578,7 @@ impl<'a> Codegen<'a> {
             };
             return Err(error(message, Some(l)));
         };
-        if let Some(refused) = features::library(library, member).and_then(|f| features::refusal(f, Status::Stage2)) {
+        if let Some(refused) = refused {
             return Err(error(refused, Some(l)));
         }
         let arity = f.arity();

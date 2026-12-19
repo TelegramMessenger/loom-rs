@@ -295,4 +295,4 @@ A row removed and added in the same change with the same key keeps its views and
 
 ## Not yet
 
-These compile to an error that says they are planned: `onMove`, `moveDisabled`, `hold`, `bendsBottom`. A `.section` row in a `LazyGrid` over a long list is not supported yet either; the compiler can't tell, since a list is known to be long only when the page runs.
+These compile to an error that says they aren't supported yet: `onMove`, `moveDisabled`, `hold`, `bendsBottom`, `rowHeight`. A `.section` row in a `LazyGrid` over a long list is not supported yet either; the compiler can't tell, since a list is known to be long only when the page runs.
