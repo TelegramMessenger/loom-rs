@@ -82,7 +82,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `pixelCenter`, `ceilShares` | Not yet | They choose which pixel a centred child or a flexible child's share lands on. |
 | `alignsOverflow` | Not yet | It aligns a child that is larger than its stack. |
 | `pixelSnap` | Not yet | It turns rounding to whole pixels off. |
-| `layoutDirection` | Partly | Right-to-left layout. A page that uses it compiles, and each item knows its direction, but nothing is laid out from right to left yet. |
+| `layoutDirection` | Partly | Right-to-left layout. Frames are laid out from right to left. Styles, horizontal scrolling and input don't follow the direction yet. |
 | `flipsForRightToLeft` | Not yet | It mirrors an icon from right to left. |
 
 ### Text

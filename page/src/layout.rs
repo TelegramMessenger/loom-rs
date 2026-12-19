@@ -1123,7 +1123,7 @@ impl Layout {
         let Some(n) = self.nodes.get(item as usize) else { return Rect::default() };
         let pad = self.shapes[n.shape as usize].padding;
         Rect {
-            x: pad.leading,
+            x: if n.right_to_left() { pad.trailing } else { pad.leading },
             y: pad.top,
             width: (n.shown.width - pad.h()).max(0.0),
             height: (n.shown.height - pad.v()).max(0.0),
@@ -1968,6 +1968,7 @@ impl Layout {
         n.laid = Size { w: n.frame.width, h: n.frame.height };
         n.needs_place = false;
         n.subtree = false;
+        let (turned, across) = (n.right_to_left(), n.frame.width);
         let placed = mem::take(&mut self.placed);
         for &(c, r) in placed.iter().rev() {
             let margin = self.shapes[self.nodes[c as usize].shape as usize].margin;
@@ -1980,7 +1981,10 @@ impl Layout {
                 },
                 None => r,
             };
-            let f = self.on_pixels(f);
+            let mut f = self.on_pixels(f);
+            if turned {
+                f.x = across - f.x - f.width;
+            }
             let n = &mut self.nodes[c as usize];
             let resized = !n.placed || n.laid.w != f.width || n.laid.h != f.height;
             let changed = n.frame != f || !n.placed;
@@ -2240,11 +2244,15 @@ impl Layout {
         let inner = Size { w: (f.width - pad.h()).max(0.0), h: (f.height - pad.v()).max(0.0) };
         let full = n.needs_place || n.laid.w != f.width || n.laid.h != f.height;
         if !full {
+            let turned = n.right_to_left();
             for i in 0..self.count(e) {
                 let c = self.kid(e, i);
                 let k = &self.nodes[c as usize];
                 if k.needs_place || k.subtree {
-                    let r = k.frame;
+                    let mut r = k.frame;
+                    if turned {
+                        r.x = f.width - r.x - r.width;
+                    }
                     self.placed.push((c, r));
                 }
             }
@@ -2260,7 +2268,8 @@ impl Layout {
         if draws_inside(n.kind) && (n.kind == NodeKind::Text || self.count(e) == 0) {
             let tick = self.tick;
             let n = &mut self.nodes[e as usize];
-            let place = Rect { x: pad.leading, y: pad.top, width: inner.w, height: inner.h };
+            let x = if n.right_to_left() { pad.trailing } else { pad.leading };
+            let place = Rect { x, y: pad.top, width: inner.w, height: inner.h };
             if n.text_box != place {
                 n.text_box = place;
                 n.set(tick, RETEXT);
@@ -3381,6 +3390,16 @@ impl Layout {
         (x, y)
     }
 
+    fn along(&self, e: u32, scroll: u32) -> f64 {
+        let x = self.within(e, scroll).0;
+        let s = &self.nodes[scroll as usize];
+        if s.right_to_left() { s.frame.width - x - self.nodes[e as usize].frame.width } else { x }
+    }
+
+    fn start_in(&self, e: u32, scroll: u32, across: bool) -> f64 {
+        if across { self.along(e, scroll) } else { self.within(e, scroll).1 }
+    }
+
     fn live_scroll(&self, k: usize) -> bool {
         let s = &self.scrolls[k];
         !s.free
@@ -3558,12 +3577,12 @@ impl Layout {
             let (rest, viewport, top, behind) = if scrolled {
                 let s = &self.scrolls[self.nodes[scroll as usize].scroll as usize];
                 let f = self.nodes[scroll as usize].frame;
-                let at = self.within(host, scroll);
+                let at = self.start_in(host, scroll, across);
                 let start = self.regions[r].start
                     + if across { self.shape(host).padding.leading } else { self.shape(host).padding.top };
                 let viewport = if across { f.width } else { f.height };
                 let near = s.near(viewport);
-                (near, viewport, if across { at.0 } else { at.1 } + start, (near - s.at).max(0.0))
+                (near, viewport, at + start, (near - s.at).max(0.0))
             } else {
                 (0.0, if across { self.width } else { self.height }, 0.0, 0.0)
             };
@@ -3692,14 +3711,13 @@ impl Layout {
             return None;
         }
         let across = self.nodes[scroll as usize].kind == NodeKind::Hscroll;
-        let pick = |p: (f64, f64)| if across { p.0 } else { p.1 };
         let mut span: Option<(f64, f64)> = None;
         let laid = !self.remark.contains(&host);
         for i in 0..self.count(host) {
             let c = self.kid(host, i);
             let n = &self.nodes[c as usize];
             if laid && n.placed && self.row_holds((r as u32, row), (n.lazy, n.row)) {
-                let a = pick(self.within(c, scroll));
+                let a = self.start_in(c, scroll, across);
                 let b = a + if across { n.frame.width } else { n.frame.height };
                 span = Some(span.map_or((a, b), |s| (s.0.min(a), s.1.max(b))));
             }
@@ -3709,7 +3727,8 @@ impl Layout {
         }
         let line = row / region.columns.max(1);
         let padding = self.shape(host).padding;
-        let top = pick(self.within(host, scroll)) + region.start + if across { padding.leading } else { padding.top };
+        let top =
+            self.start_in(host, scroll, across) + region.start + if across { padding.leading } else { padding.top };
         let heights = &region.heights;
         let length = heights.height(line).unwrap_or(heights.estimate());
         Some((top + heights.offset(line, self.row_gap(host)), length, false))
@@ -3943,7 +3962,7 @@ impl Layout {
         }
         let max = s.extent.max;
         let visible = s.rest;
-        let (x, _) = self.within(target, e);
+        let x = self.along(target, e);
         let width = self.nodes[target as usize].frame.width;
         let offset = if self.shapes[self.nodes[e as usize].shape as usize].centred {
             (x + width / 2.0 - viewport / 2.0).clamp(0.0, max)
@@ -4099,9 +4118,9 @@ impl Layout {
                 if matches!(&**a, "bottom" | "trailing" | "end") { max } else { 0.0 }
             }
             Aim::Edge(a) => {
-                let (x, y) = self.within(e, scroll);
                 let f = self.nodes[e as usize].frame;
-                let (start, length) = if across { (x, f.width) } else { (y, f.height) };
+                let start = self.start_in(e, scroll, across);
+                let length = if across { f.width } else { f.height };
                 self.aim_span(k, scroll, start, length, a, max)?
             }
             Aim::Row(row, a) => {
@@ -4195,8 +4214,13 @@ impl Layout {
             if kind.is_scroll() && scroll < self.scrolls.len() && self.live_scroll(scroll) {
                 innermost = innermost.or(Some(at));
                 let across = kind == NodeKind::Hscroll;
-                let (start, length) = if across { (f.x, f.width) } else { (f.y, f.height) };
+                let turned = across && n.right_to_left();
                 let viewport = if across { own.width } else { own.height };
+                let (start, length) = match (across, turned) {
+                    (true, true) => (viewport - f.x - f.width, f.width),
+                    (true, false) => (f.x, f.width),
+                    _ => (f.y, f.height),
+                };
                 let (lo, hi) = if across {
                     (0.0, viewport)
                 } else {
@@ -4226,7 +4250,9 @@ impl Layout {
                 }
                 let start = start - self.scrolls[scroll].rest;
                 let (a, b) = (start.clamp(0.0, viewport), (start + length).clamp(0.0, viewport));
-                if across {
+                if turned {
+                    (f.x, f.width) = (viewport - b, b - a);
+                } else if across {
                     (f.x, f.width) = (a, b - a);
                 } else {
                     (f.y, f.height) = (a, b - a);
@@ -4267,7 +4293,7 @@ impl Layout {
         if scroll == NONE || self.nodes[scroll as usize].kind != wanted {
             return None;
         }
-        let (x, y) = self.within(item, scroll);
+        let (x, y) = (self.along(item, scroll), self.within(item, scroll).1);
         let (f, own) = (self.nodes[item as usize].frame, self.nodes[scroll as usize].frame);
         let k = self.nodes[scroll as usize].scroll as usize;
         let rest = self.scrolls.get(k).filter(|_| self.live_scroll(k))?.rest;

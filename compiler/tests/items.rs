@@ -12,7 +12,7 @@ use loom_page::drawing::{
     Text,
 };
 use loom_page::host::{Format, Host};
-use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
+use loom_page::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
 use loom_page::keys::Key;
 use loom_page::layout::{Env, Extent, Layout, Rect, Sticky, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
@@ -721,10 +721,11 @@ fn kept_drawings_equal_drawings_made_again() {
     let mut random = Random(0x2545_F491_4F6C_DD1D);
     let mut drawn = 0;
     let mut focused = 0;
-    for _ in 0..rounds {
+    for round in 0..rounds {
+        let turned = round % 2 == 1;
         for (path, document) in &documents {
             let mut view = View::with_host(Arc::new(Logic::prepare(document)), document.clone(), Box::new(Measurer));
-            view.set_theme(theme(false));
+            view.set_theme(Theme { right_to_left: turned, ..theme(false) });
             let mut size = (400.0, 800.0, 1.5);
             view.resize(size.0, size.1, size.2);
             let mut replica = Replica::default();
@@ -733,7 +734,7 @@ fn kept_drawings_equal_drawings_made_again() {
             let mut calls = Vec::new();
             for step in 0..30 {
                 if step % 11 == 10 {
-                    view.set_theme(theme(step % 2 == 0));
+                    view.set_theme(Theme { right_to_left: turned != (step < 20), ..theme(step % 2 == 0) });
                     log.push("theme".to_string());
                 } else if step % 7 == 3 {
                     let scales = [1.0, 1.25, 1.5, 2.0];
@@ -792,6 +793,72 @@ fn kept_drawings_equal_drawings_made_again() {
     }
     assert!(drawn > 10_000, "only {drawn} items drawn");
     assert!(focused > 100, "only {focused} drawings with focus");
+}
+
+fn unmirrored(ltr: &View, rtl: &View, compared: &mut usize) -> Option<String> {
+    let (items, document) = (ltr.items(), ltr.document());
+    let (left, right) = (ltr.layout().unwrap(), rtl.layout().unwrap());
+    let transparent = |i: u32| items.is_row(i) || document.nodes[items.node(i) as usize].kind.is_transparent();
+    let mut stack = vec![(items.root(), NO_ITEM)];
+    while let Some((item, parent)) = stack.pop() {
+        if rtl.items().id(item) != items.id(item) {
+            return Some(format!("item {item} is another item from right to left"));
+        }
+        let laid = parent == NO_ITEM || !transparent(item);
+        if laid && left.shown(item) {
+            *compared += 1;
+            let (l, r) = (left.exact_frame(item), right.exact_frame(item));
+            let x = if parent == NO_ITEM { l.x } else { right.exact_frame(parent).width - l.x - l.width };
+            if (r.x, r.y, r.width, r.height) != (x, l.y, l.width, l.height) {
+                return Some(format!("item {item} is at {r:?} from right to left, not x {x} of {l:?}"));
+            }
+        }
+        let inner = if laid { item } else { parent };
+        stack.extend(items.children(item).iter().map(|&c| (c, inner)));
+    }
+    None
+}
+
+#[test]
+fn right_to_left_pages_mirror_left_to_right_ones() {
+    let rounds: usize =
+        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(1, |n: usize| (n / 4000).max(1));
+    let documents = documents();
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let mut compared = 0;
+    for _ in 0..rounds {
+        for (path, document) in &documents {
+            let logic = Arc::new(Logic::prepare(document));
+            let mut views = [false, true].map(|right_to_left| {
+                let mut view = View::with_host(logic.clone(), document.clone(), Box::new(Measurer));
+                view.set_theme(Theme { right_to_left, ..theme(false) });
+                view
+            });
+            let mut log = Vec::new();
+            for step in 0..12 {
+                let scales = [1.0, 1.25, 1.5, 2.0];
+                let size = (
+                    100.0 + random.below(600) as f64 * 0.5,
+                    if random.below(4) == 0 { f64::INFINITY } else { 100.0 + random.below(900) as f64 },
+                    scales[random.below(4)],
+                );
+                let presses = (0..random.below(3)).map(|_| PRESSED[random.below(PRESSED.len())]).collect::<Vec<_>>();
+                log.push(format!("step {step} {size:?} {presses:?}"));
+                for view in &mut views {
+                    view.resize(size.0, size.1, size.2);
+                    for &name in &presses {
+                        _ = view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false });
+                    }
+                    view.update(1_750_000_000.0 + step as f64);
+                    while view.next_event().is_some() {}
+                }
+                if let Some(failure) = unmirrored(&views[0], &views[1], &mut compared) {
+                    panic!("{}\nafter {}\n{failure}", path.display(), log.join("\n"));
+                }
+            }
+        }
+    }
+    assert!(compared > 10_000, "only {compared} items compared");
 }
 
 const LONG_PAGES: [&str; 4] = [

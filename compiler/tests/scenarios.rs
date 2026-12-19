@@ -851,6 +851,77 @@ fn layout_gives_swift_frames() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+fn unmirrored(ltr: &View, rtl: &View, at: &str) -> Vec<String> {
+    let (items, document) = (ltr.items(), ltr.document());
+    let (left, right) = (ltr.layout().unwrap(), rtl.layout().unwrap());
+    let transparent = |i: u32| items.is_row(i) || document.nodes[items.node(i) as usize].kind.is_transparent();
+    let hidden =
+        |i: u32| !items.is_row(i) && items.value_of(document, i, PropKey::Hidden).is_some_and(|v| v.is_truthy());
+    let mut faults = Vec::new();
+    let mut stack = vec![(items.root(), NO_ITEM)];
+    while let Some((item, parent)) = stack.pop() {
+        if hidden(item) {
+            continue;
+        }
+        if rtl.items().id(item) != items.id(item) {
+            faults.push(format!("{at}: item {item} is another item from right to left"));
+            continue;
+        }
+        let laid = parent == NO_ITEM || !transparent(item);
+        if laid {
+            let (l, r) = (left.exact_frame(item), right.exact_frame(item));
+            let x = if parent == NO_ITEM { l.x } else { right.exact_frame(parent).width - l.x - l.width };
+            if (r.x, r.y, r.width, r.height) != (x, l.y, l.width, l.height) {
+                let kind = document.nodes[items.node(item) as usize].kind.name();
+                faults.push(format!("{at}: {kind} {item} is at {r:?} from right to left, not x {x} of {l:?}"));
+            }
+            for (what, l, r) in [
+                ("text", left.text_box(item), right.text_box(item)),
+                ("content", left.content_box(item), right.content_box(item)),
+            ] {
+                let x = if l.width.is_finite() { right.exact_frame(item).width - l.x - l.width } else { l.x };
+                if (r.x, r.y, r.width, r.height) != (x, l.y, l.width, l.height) {
+                    faults
+                        .push(format!("{at}: the {what} of {item} is at {r:?} from right to left, not x {x} of {l:?}"));
+                }
+            }
+        }
+        let inner = if laid { item } else { parent };
+        stack.extend(items.children(item).iter().map(|&c| (c, inner)));
+    }
+    faults
+}
+
+#[test]
+fn right_to_left_frames_mirror_left_to_right_ones() {
+    let libraries = libraries();
+    let mut faults = Vec::new();
+    for path in scenarios("tests/layout") {
+        let name = path.file_stem().unwrap().to_str().unwrap().to_string();
+        let script = script(&path);
+        let mut runs = [Run::load(&script, &libraries), Run::load(&script, &libraries)];
+        runs[0].view.set_theme(theme());
+        runs[1].view.set_theme(Theme { right_to_left: true, ..theme() });
+        let mut steps = script.setup.iter().chain(&script.measured).peekable();
+        let first = steps.next_if(|s| s.verb == "size");
+        for run in &mut runs {
+            if let Some(first) = first {
+                run.play(first);
+            }
+            run.update(START);
+        }
+        faults.extend(unmirrored(&runs[0].view, &runs[1].view, &format!("{name} load")));
+        for step in steps {
+            for run in &mut runs {
+                run.play(step);
+            }
+            faults.extend(unmirrored(&runs[0].view, &runs[1].view, &format!("{name} {}", step.line)));
+        }
+    }
+    faults.truncate(40);
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
 #[test]
 fn rows_that_scroll_in_never_animate() {
     let page = "title \"Long\"\nmeta structuralAnimation = 0.3\nstate rows = 0\nScrollView {\n    List {\n        \
