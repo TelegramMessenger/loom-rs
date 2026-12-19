@@ -620,6 +620,7 @@ namespace Loom
             Right("closing closes the view", !Ui(() => before.IsOpen), "it doesn't");
             Ui(() => settings.InAppSounds = false);
             Ui(() => KindsCheck.RunAsync(_window.Presenter, Right)).Wait();
+            Ui(() => LibraryCheck.RunAsync(_window.Presenter, Right)).Wait();
         }
 
 #if DEBUG

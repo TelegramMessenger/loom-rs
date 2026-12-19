@@ -59,6 +59,8 @@
     <LoomPage Include="..\app\Views\Exceptions.loom" />
     <LoomPage Include="..\app\Views\Kinds.loom" />
     <LoomPage Include="..\app\Views\Text.loom" />
+    <LoomPage Include="..\app\Views\Library.loom" />
+    <LoomLibrary Include="..\app\Views\people.json" />
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App.xaml">
@@ -72,6 +74,7 @@
     <Compile Include="..\app\Loom\LoomArena.cs" Link="Loom\LoomArena.cs" />
     <Compile Include="..\app\Loom\LoomArgument.cs" Link="Loom\LoomArgument.cs" />
     <Compile Include="..\app\Loom\LoomFormatter.cs" Link="Loom\LoomFormatter.cs" />
+    <Compile Include="..\app\Loom\LoomLibraries.cs" Link="Loom\LoomLibraries.cs" />
     <Compile Include="..\app\Loom\LoomPage.cs" Link="Loom\LoomPage.cs" />
     <Compile Include="..\app\Loom\LoomPageAttribute.cs" Link="Loom\LoomPageAttribute.cs" />
     <Compile Include="..\app\Loom\LoomPresenter.cs" Link="Loom\LoomPresenter.cs" />
@@ -83,6 +86,8 @@
     <Compile Include="..\app\Views\Exceptions.loom.cs" Link="Views\Exceptions.loom.cs" />
     <Compile Include="..\app\Views\Kinds.loom.cs" Link="Views\Kinds.loom.cs" />
     <Compile Include="..\app\Views\KindsCheck.cs" Link="Views\KindsCheck.cs" />
+    <Compile Include="..\app\Views\Library.loom.cs" Link="Views\Library.loom.cs" />
+    <Compile Include="..\app\Views\LibraryCheck.cs" Link="Views\LibraryCheck.cs" />
     <Compile Include="..\app\Views\Look.cs" Link="Views\Look.cs" />
     <Compile Include="..\app\Views\Notifications.loom.cs" Link="Views\Notifications.loom.cs" />
     <Compile Include="..\app\Views\NotificationsViewModel.cs" Link="Views\NotificationsViewModel.cs" />

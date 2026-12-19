@@ -10,6 +10,9 @@ namespace Loom
             app->ReadRows = (delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, LoomAnswer*, void>)&ReadRows;
             app->String = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomValue*, nuint, LoomAnswer*, void>)&String;
             app->Format = (delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Format;
+            app->Call = (delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Call;
+            app->Subscribe = (delegate* unmanaged[Cdecl]<void*, ulong, uint, LoomValue*, nuint, LoomAnswer*, void>)&Subscribe;
+            app->Unsubscribe = (delegate* unmanaged[Cdecl]<void*, ulong, void>)&Unsubscribe;
             host->Event = (delegate* unmanaged[Cdecl]<void*, LoomEvent*, void>)&Event;
             host->Glyph = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomNativeGlyph*, byte>)&GlyphOf;
 
@@ -36,6 +39,15 @@ namespace Loom
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void String(void* context, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).AnswerString(key, arguments, count, answer);
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void Call(void* context, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).AnswerCall(function, arguments, count, answer);
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void Subscribe(void* context, ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).Subscribe(subscription, function, arguments, count, answer);
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void Unsubscribe(void* context, ulong subscription) => Of(context).Unsubscribe(subscription);
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Format(void* context, uint format, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).AnswerFormat(format, arguments, count, answer);

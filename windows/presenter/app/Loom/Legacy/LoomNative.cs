@@ -45,6 +45,12 @@ namespace Loom
         public static extern LoomStatus loom_view_locale(nint view);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern LoomStatus loom_view_answer(nint view, double now, ulong call, void* value, byte failed);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern LoomStatus loom_view_deliver(nint view, double now, ulong subscription, void* value);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern LoomStatus loom_view_reload(nint view, nint page);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

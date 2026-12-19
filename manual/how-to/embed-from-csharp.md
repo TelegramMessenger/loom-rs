@@ -12,7 +12,7 @@ This guide puts a Loom page into a WinUI 3 or UWP app written in C#. The page's 
 | The rest of the class | Properties, events and handlers that connect the page to the view model | The build, from the page's [contract](../reference/contract.md) |
 | `LoomPresenter` | The XAML element that shows a page: it updates, draws, measures text and handles input, in C++ | Loom |
 
-Nothing runs in C# on each frame. C# runs only when the page needs the app: for a value, a string, a formatted number or date, rows of a long list, or a click. Every call between C# and the engine is a plain C call, with no WinRT objects and nothing allocated.
+Nothing runs in C# on each frame. C# runs only when the page needs the app: for a value, a string, a formatted number or date, one of the app's functions, rows of a long list, or a click. Every call between C# and the engine is a plain C call, with no WinRT objects and nothing allocated.
 
 ## 1. Make Loom's folder
 
@@ -45,6 +45,7 @@ The DLLs need nothing but Windows: the C++ runtime is inside them. The script em
 </PropertyGroup>
 <ItemGroup>
   <LoomPage Include="Views\Settings.loom" />
+  <LoomLibrary Include="Libraries\chats.json" />
   <None Include="C:\deps\loom\x64-windows\loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />
 </ItemGroup>
 <Import Project="C:\deps\loom\Loom.targets" />
@@ -53,6 +54,7 @@ The DLLs need nothing but Windows: the C++ runtime is inside them. The script em
 - **`LoomPage`**: each page. Its compiled `.loomp` is copied to the output, under the same path.
 - **`LoomPrelude`**: the app's components, which every page can use. Optional.
 - **`LoomStrings`**: the app's strings, so that the build checks each key a page uses. Optional.
+- **`LoomLibrary`**: each [library manifest](../reference/library-manifest.md) of the app's own functions, which pages `import`. It goes to `loom-compile --library`, and a Debug build copies it to the output to compile pages with. Optional.
 - **`LoomRoot`**: the folder that pages and their modules are under. The project's folder if not set.
 - **The DLL**: copy the one for the app's flavour and processor. Take the one from `debug` for a Debug build to have pages reload.
 
@@ -194,13 +196,85 @@ LoomView.Formatter = new Formats();
 
 A method that returns null gives the page no answer, which is `nil`.
 
+## The app's own functions
+
+A page calls the app's functions through a library it imports. The manifest, given as a `LoomLibrary`, says what the page may call:
+
+```json
+{
+  "name": "chats",
+  "functions": [
+    { "name": "title", "parameters": ["id"] },
+    { "name": "open", "parameters": ["id"], "kind": "action" },
+    { "name": "unread", "parameters": ["id"], "kind": "source" },
+    { "name": "search", "parameters": ["text"], "kind": "async" }
+  ]
+}
+```
+
+and `LoomLibraries` holds what C# does for each, by its full name. `LoomLibraries.Shared` is what every view has unless its `Libraries` says otherwise. Implement the functions once, before the first page opens:
+
+```csharp
+var chats = LoomLibraries.Shared;
+
+chats.Implement("chats.title", arguments => store.Title(arguments[0].ToInt64()));
+
+chats.ImplementAction("chats.open", (arguments, call) => navigation.OpenChat(arguments[0].ToInt64()));
+
+chats.ImplementSource("chats.unread", (arguments, call, push) =>
+{
+    var chat = arguments[0].ToInt64();
+    push(store.Unread(chat));
+    return store.FollowUnread(chat, push);
+});
+
+chats.ImplementAsync("chats.search", async (arguments, call) =>
+{
+    var text = arguments[0].ToText();
+    try
+    {
+        var found = await store.SearchAsync(text);
+        call.Reply(LoomArgument.List(found.Select(x => (LoomArgument)x.Title).ToArray()));
+    }
+    catch (Exception error)
+    {
+        call.Fail(error.Message);
+    }
+});
+```
+
+| Kind | Method | When it runs | What it gives back |
+| --- | --- | --- | --- |
+| `pure` | `Implement(name, arguments => value)` | Whenever the page needs the value, inside an update | The value, at once. It must be quick and change nothing. |
+| `action` | `ImplementAction(name, (arguments, call) => …)` | After the page's action, in the order the page made its calls | Nothing |
+| `source` | `ImplementSource(name, (arguments, call, push) => cancel)` | When the page opens, and again when the arguments change | Values through `push`, and a cancel that runs when the page stops following it |
+| `async` | `ImplementAsync(name, (arguments, call) => …)` | When the page reaches `await` | `call.Reply(value)` or `call.Fail(error)`, now or later |
+
+A view offers the page the functions its `LoomLibraries` has when it opens: a page that calls one it doesn't have doesn't load, and says which. Functions implemented later reach the views that open after.
+
+`LoomArguments` reads the arguments as `LoomValue`s, and an argument past the end is none. They live only while the body runs: take what you need out of them, such as `ToText()`, before an `await`. A value back is a `LoomArgument`: a `bool`, `long`, `double` or `string` converts to one, and `LoomArgument.List(…)` and `LoomArgument.Record((name, value), …)` build the others.
+
+### Threads, and a page that closes
+
+`push`, `Reply`, `Fail` and `call.Send` may be called from any thread. What they give reaches the page on the UI thread, in the order they were called:
+
+- A `push` on the UI thread is delivered at once; from another thread, at the UI thread's next turn. A `push` during the source's own body is its first value.
+- `Reply` and `Fail` always reach the page at the UI thread's next turn, even when called from the body. The first of them wins, and the rest do nothing.
+- A `push` after the cancel, and an answer after the page stopped waiting, are dropped.
+- When the page stops waiting, because of its timeout, a reload or `time.cancelAwaits()`, `call.IsCancelled` turns true and the handlers given to `call.OnCancel` run, on the UI thread. A handler given after that runs at once.
+- Closing the page runs every source's cancel and cancels every call it was waiting for. Nothing given after that reaches it.
+
+`call.Send(name, values)` runs one of the page's handlers, `on name(…)`, the way a call from C# would: a long call can report how far it got. `call.View` is the view that made the call.
+
+An exception an `async` body throws before it returns fails the call with its message. An `async` lambda doesn't throw to its caller, so catch inside it, as above. In the other kinds an exception ends the app, as in any callback.
+
 ## While you develop
 
 A Debug build copies the `.loom` files to the output as well, and compiles them when a page opens, so that an edited page reloads while the app runs: its states keep their values when the new page has states of the same name and kind. That takes the DLL from a `debug` folder. A Release build loads only the compiled pages.
 
 ## Things to know
 
-- **A C# exception in a callback ends the app.** The callbacks only read what the app already has, so they shouldn't throw.
+- **A C# exception in a callback ends the app.** The callbacks only read what the app already has, so they shouldn't throw. That includes the app's `pure`, `action` and `source` functions.
 - **An event may close the page.** Navigating away from a click is normal.
 - **Values are written, not shared.** The page never holds a C# object. Data that changes is given again, and the engine compares it with what it had.
 - **Images by name aren't given from C# yet**: an `Image` the app should fill draws nothing.

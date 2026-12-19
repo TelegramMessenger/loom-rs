@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text;
 
 namespace Loom
@@ -38,6 +39,15 @@ namespace Loom
             var source = Read(path);
             var common = prelude == null ? [] : Read(prelude);
             var name = Encoding.UTF8.GetBytes(Path.GetFileName(path));
+            var manifests = LoomPages.Libraries ?? [];
+
+            using var arena = new LoomArena();
+            var libraries = (LoomString*)arena.Alloc((nuint)(manifests.Length * sizeof(LoomString)));
+            for (int i = 0; i < manifests.Length; i++)
+            {
+                var file = File.Exists(manifests[i]) ? manifests[i] : Path.Combine(LoomPages.Folder, Path.GetFileName(manifests[i]));
+                libraries[i] = arena.String(File.ReadAllBytes(file));
+            }
 
             fixed (byte* text = source, title = name, shared = common)
             {
@@ -45,7 +55,9 @@ namespace Loom
                 {
                     Source = new LoomString { Data = text, Size = (nuint)source.Length },
                     Name = new LoomString { Data = title, Size = (nuint)name.Length },
-                    Prelude = new LoomString { Data = shared, Size = (nuint)common.Length }
+                    Prelude = new LoomString { Data = shared, Size = (nuint)common.Length },
+                    Libraries = libraries,
+                    LibraryCount = (nuint)manifests.Length
                 };
 
                 nint page;
@@ -65,6 +77,8 @@ namespace Loom
 
         public static string Folder { get; set; } = AppContext.BaseDirectory;
 
+        public static string[] Libraries { get; set; } = Declared();
+
         public static unsafe void UseFonts(params string[] files)
         {
             using var arena = new LoomArena();
@@ -79,6 +93,24 @@ namespace Loom
             {
                 throw new FileNotFoundException($"A font is missing or can't be read: {string.Join(", ", files)}");
             }
+        }
+
+        private static string[] Declared()
+        {
+#if LOOM_LEGACY
+            return [];
+#else
+            var paths = new List<string>();
+            foreach (var data in typeof(LoomPages).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+            {
+                if (data.Key == "LoomLibrary")
+                {
+                    paths.Add(data.Value);
+                }
+            }
+
+            return paths.ToArray();
+#endif
         }
 
         public static LoomPage Get(string path, string prelude = null)

@@ -83,6 +83,14 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_answer(nint view, double now, ulong call, LoomValue* value, byte failed);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_view_deliver(nint view, double now, ulong subscription, LoomValue* value);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_view_reload(nint view, nint page);
 
         [LibraryImport(Library)]

@@ -61,6 +61,7 @@ namespace Loom
             Right("a removed row is gone", page.Chat == 3, $"it is {page.Chat}");
 
             await KindsCheck.RunAsync(page.Presenter, Right);
+            await LibraryCheck.RunAsync(page.Presenter, Right);
 
             GC.Collect();
             GC.WaitForPendingFinalizers();

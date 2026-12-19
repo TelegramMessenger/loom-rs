@@ -1,9 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+#if LOOM_LEGACY
+using Windows.System;
+#else
+using Microsoft.UI.Dispatching;
+#endif
 
 namespace Loom
 {
@@ -26,10 +32,18 @@ namespace Loom
     {
         private readonly LoomArena _arena = new();
         private readonly LoomArena _glyphs = new();
+        private readonly Dictionary<ulong, LoomCall> _calls = new();
+        private readonly Dictionary<ulong, LoomSubscription> _subscriptions = new();
 
         private LoomPresenter _presenter;
         private GCHandle _handle;
         private nint _view;
+        private int _opened;
+        private int _thread;
+        private DispatcherQueue _dispatcher;
+        private LoomImplementation[] _functions = [];
+        private LoomSubscription _subscribing;
+        private LoomAnswer* _first;
 
         public static Func<string, long?, string> Localize { get; set; } = (key, count) => key;
 
@@ -42,6 +56,8 @@ namespace Loom
         public static LoomFormatter Formatter { get; set; } = new LoomFormatter();
 
         public bool IsOpen => _view != 0;
+
+        public LoomLibraries Libraries { get; set; } = LoomLibraries.Shared;
 
         protected LoomArena Arena => _arena;
 
@@ -58,15 +74,30 @@ namespace Loom
             _presenter = presenter;
             _handle = GCHandle.Alloc(this);
 
+            _opened++;
+            _thread = Environment.CurrentManagedThreadId;
+            _dispatcher = DispatcherQueue.GetForCurrentThread();
+            _functions = Libraries?.All ?? [];
+
             var context = (void*)GCHandle.ToIntPtr(_handle);
-            var app = new LoomApp { Context = context };
+            var mark = _arena.Mark();
+            var names = (LoomString*)_arena.Alloc((nuint)(_functions.Length * sizeof(LoomString)));
+            for (int i = 0; i < _functions.Length; i++)
+            {
+                names[i] = _arena.String(_functions[i].Name);
+            }
+
+            var app = new LoomApp { Context = context, Functions = names, FunctionCount = (nuint)_functions.Length };
             var host = new LoomPresenterApp { Context = context };
             Connect(&app, &host, Contents != null);
 
             nint view;
-            if (LoomNative.loom_presenter_open(presenter.Handle, Page.Handle, &app, &host, &view) != LoomStatus.Ok)
+            var status = LoomNative.loom_presenter_open(presenter.Handle, Page.Handle, &app, &host, &view);
+            _arena.Rewind(mark);
+            if (status != LoomStatus.Ok)
             {
                 var error = LoomNative.loom_error().ToString();
+                End();
                 _handle.Free();
                 throw new InvalidOperationException(error);
             }
@@ -86,6 +117,7 @@ namespace Loom
             Closed();
             _view = 0;
             LoomNative.loom_presenter_close(_presenter.Handle);
+            End();
             _handle.Free();
             _arena.Dispose();
             _glyphs.Dispose();
@@ -274,10 +306,223 @@ namespace Loom
 
         private void Hear(LoomEvent* e)
         {
+            if (e->Kind == LoomEventKind.Cancel && _calls.TryGetValue(e->Call, out var cancelled))
+            {
+                _calls.Remove(e->Call);
+                cancelled.Cancel();
+            }
+            else if (e->Kind == LoomEventKind.Call && Run(e))
+            {
+                return;
+            }
+
             if (!Handle(in *e))
             {
                 OnEvent(in *e);
             }
+        }
+
+        private bool Run(LoomEvent* e)
+        {
+            var function = e->Function < (uint)_functions.Length ? _functions[e->Function] : null;
+            if (function == null)
+            {
+                return false;
+            }
+
+            var call = new LoomCall(this, e->Call, _opened);
+            if (e->Call == 0)
+            {
+                if (function.Action == null)
+                {
+                    return false;
+                }
+
+                var start = _arena.Mark();
+                function.Action(new LoomArguments(e->Arguments, e->ArgumentCount, _arena), call);
+                _arena.Rewind(start);
+                return true;
+            }
+
+            _calls[e->Call] = call;
+            if (function.Async == null)
+            {
+                call.Fail("unimplemented");
+                return true;
+            }
+
+            var mark = _arena.Mark();
+            try
+            {
+                function.Async(new LoomArguments(e->Arguments, e->ArgumentCount, _arena), call);
+            }
+            catch (Exception error)
+            {
+                call.Fail(error.Message);
+            }
+
+            _arena.Rewind(mark);
+            return true;
+        }
+
+        private void AnswerCall(uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        {
+            var body = function < (uint)_functions.Length ? _functions[function].Pure : null;
+            if (body == null)
+            {
+                return;
+            }
+
+            var mark = _arena.Mark();
+            var value = body(new LoomArguments(arguments, count, _arena)).Write(_arena);
+            LoomNative.loom_answer(answer, &value);
+            _arena.Rewind(mark);
+        }
+
+        private void Subscribe(ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        {
+            var body = function < (uint)_functions.Length ? _functions[function].Source : null;
+            if (body == null)
+            {
+                return;
+            }
+
+            var source = new LoomSubscription(this, subscription, _opened);
+            _subscriptions[subscription] = source;
+
+            var outer = _subscribing;
+            var first = _first;
+            _subscribing = source;
+            _first = answer;
+            var cancel = body(new LoomArguments(arguments, count, _arena), new LoomCall(this, 0, _opened), source.Push);
+            _subscribing = outer;
+            _first = first;
+
+            if (source.IsLive)
+            {
+                source.Cancel = cancel;
+            }
+            else
+            {
+                cancel?.Invoke();
+            }
+        }
+
+        private void Unsubscribe(ulong subscription)
+        {
+            if (_subscriptions.TryGetValue(subscription, out var source))
+            {
+                _subscriptions.Remove(subscription);
+                source.End();
+            }
+        }
+
+        internal void Push(LoomSubscription source, int opened, LoomArgument value)
+        {
+            if (Environment.CurrentManagedThreadId == _thread)
+            {
+                Deliver(source, opened, value);
+            }
+            else
+            {
+                _dispatcher?.TryEnqueue(() => Deliver(source, opened, value));
+            }
+        }
+
+        internal void Post(LoomCall call, int opened, LoomArgument value, bool failed) => _dispatcher?.TryEnqueue(() => Answer(call, opened, value, failed));
+
+        internal void Post(LoomCall call, int opened, string name, LoomArgument[] values) => _dispatcher?.TryEnqueue(() => Send(call, opened, name, values));
+
+        private void Deliver(LoomSubscription source, int opened, LoomArgument value)
+        {
+            if (!source.IsLive || opened != _opened)
+            {
+                return;
+            }
+
+            var mark = _arena.Mark();
+            var written = value.Write(_arena);
+            if (_subscribing == source)
+            {
+                LoomNative.loom_answer(_first, &written);
+            }
+            else if (_view != 0)
+            {
+                if (LoomNative.loom_view_deliver(_view, Now, source.Id, &written) == LoomStatus.BadCall)
+                {
+                    _dispatcher?.TryEnqueue(() => Deliver(source, opened, value));
+                }
+                else
+                {
+                    LoomNative.loom_presenter_refresh(_presenter.Handle);
+                }
+            }
+
+            _arena.Rewind(mark);
+        }
+
+        private void Answer(LoomCall call, int opened, LoomArgument value, bool failed)
+        {
+            if (_view == 0 || opened != _opened || !_calls.TryGetValue(call.Id, out var pending) || pending != call)
+            {
+                return;
+            }
+
+            _calls.Remove(call.Id);
+            var mark = _arena.Mark();
+            var written = value.Write(_arena);
+            LoomNative.loom_view_answer(_view, Now, call.Id, &written, failed ? (byte)1 : (byte)0);
+            LoomNative.loom_presenter_refresh(_presenter.Handle);
+            _arena.Rewind(mark);
+        }
+
+        private void Send(LoomCall call, int opened, string name, LoomArgument[] values)
+        {
+            if (_view == 0 || opened != _opened || call.IsCancelled)
+            {
+                return;
+            }
+
+            values ??= [];
+            var mark = _arena.Mark();
+            var written = _arena.Values(values.Length);
+            for (int i = 0; i < values.Length; i++)
+            {
+                written[i] = values[i].Write(_arena);
+            }
+
+            LoomNative.loom_view_send(_view, Now, _arena.String(name), written, (nuint)values.Length);
+            LoomNative.loom_presenter_refresh(_presenter.Handle);
+            _arena.Rewind(mark);
+        }
+
+        private void End()
+        {
+            if (_subscriptions.Count > 0)
+            {
+                var sources = new LoomSubscription[_subscriptions.Count];
+                _subscriptions.Values.CopyTo(sources, 0);
+                _subscriptions.Clear();
+                foreach (var source in sources)
+                {
+                    source.End();
+                }
+            }
+
+            if (_calls.Count > 0)
+            {
+                var calls = new LoomCall[_calls.Count];
+                _calls.Values.CopyTo(calls, 0);
+                _calls.Clear();
+                foreach (var call in calls)
+                {
+                    call.Cancel();
+                }
+            }
+
+            _subscribing = null;
+            _first = null;
+            _functions = [];
         }
 
         private void AnswerRows(ulong list, ulong first, ulong count, LoomAnswer* answer)

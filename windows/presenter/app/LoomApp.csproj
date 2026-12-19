@@ -38,6 +38,8 @@
     <LoomPage Include="Views\Exceptions.loom" />
     <LoomPage Include="Views\Kinds.loom" />
     <LoomPage Include="Views\Text.loom" />
+    <LoomPage Include="Views\Library.loom" />
+    <LoomLibrary Include="Views\people.json" />
   </ItemGroup>
   <ItemGroup>
     <None Include="$(LoomTarget)loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />

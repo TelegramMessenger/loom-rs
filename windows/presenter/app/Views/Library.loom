@@ -1,0 +1,33 @@
+import people
+import format
+
+state start = 10
+state ticks = 0 from people.ticks(start)
+state found = ""
+state failed = ""
+
+on note(text) {
+    people.note(text)
+}
+
+on find(text) {
+    try {
+        found = await people.find(text)
+    } catch error {
+        failed = "\(error)"
+    }
+}
+
+on hang() {
+    found = await people.wait()
+}
+
+on restart(to) {
+    start = to
+}
+
+on tell() {
+    emit("said", "\(people.greet("Ann")) \(ticks) \(found) \(failed) \(format.number(1234.5) ?? "none") \(format.fileSize(1500000) ?? "none") \(format.duration(65, "clock") ?? "none")")
+}
+
+Text(people.greet("Bo"))

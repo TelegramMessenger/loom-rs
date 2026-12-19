@@ -8,6 +8,9 @@ namespace Loom
         private static readonly RowsCallback _readRows = ReadRows;
         private static readonly StringCallback _string = String;
         private static readonly FormatCallback _format = Format;
+        private static readonly CallCallback _call = Call;
+        private static readonly SubscribeCallback _subscribe = Subscribe;
+        private static readonly UnsubscribeCallback _unsubscribe = Unsubscribe;
         private static readonly MakeCallback _make = Make;
         private static readonly ChangeCallback _change = Change;
         private static readonly DropCallback _drop = Drop;
@@ -23,6 +26,15 @@ namespace Loom
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate void StringCallback(void* context, LoomString key, void* arguments, nuint count, void* answer);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void CallCallback(void* context, uint function, void* arguments, nuint count, void* answer);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void SubscribeCallback(void* context, ulong subscription, uint function, void* arguments, nuint count, void* answer);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void UnsubscribeCallback(void* context, ulong subscription);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate void FormatCallback(void* context, uint format, void* arguments, nuint count, void* answer);
@@ -50,6 +62,9 @@ namespace Loom
             app->ReadRows = (void*)Marshal.GetFunctionPointerForDelegate(_readRows);
             app->String = (void*)Marshal.GetFunctionPointerForDelegate(_string);
             app->Format = (void*)Marshal.GetFunctionPointerForDelegate(_format);
+            app->Call = (void*)Marshal.GetFunctionPointerForDelegate(_call);
+            app->Subscribe = (void*)Marshal.GetFunctionPointerForDelegate(_subscribe);
+            app->Unsubscribe = (void*)Marshal.GetFunctionPointerForDelegate(_unsubscribe);
             host->Event = (void*)Marshal.GetFunctionPointerForDelegate(_event);
             host->Glyph = (void*)Marshal.GetFunctionPointerForDelegate(_glyph);
 
@@ -72,6 +87,12 @@ namespace Loom
         private static void String(void* context, LoomString key, void* arguments, nuint count, void* answer) => Of(context).AnswerString(key, (LoomValue*)arguments, count, (LoomAnswer*)answer);
 
         private static void Format(void* context, uint format, void* arguments, nuint count, void* answer) => Of(context).AnswerFormat(format, (LoomValue*)arguments, count, (LoomAnswer*)answer);
+
+        private static void Call(void* context, uint function, void* arguments, nuint count, void* answer) => Of(context).AnswerCall(function, (LoomValue*)arguments, count, (LoomAnswer*)answer);
+
+        private static void Subscribe(void* context, ulong subscription, uint function, void* arguments, nuint count, void* answer) => Of(context).Subscribe(subscription, function, (LoomValue*)arguments, count, (LoomAnswer*)answer);
+
+        private static void Unsubscribe(void* context, ulong subscription) => Of(context).Unsubscribe(subscription);
 
         private static nint Make(void* context, void* item)
         {

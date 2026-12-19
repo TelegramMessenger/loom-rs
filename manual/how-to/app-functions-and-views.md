@@ -150,4 +150,11 @@ The presenter asks the app for each `Media` through an `ILoomContents`, which th
 
 ## From C#
 
-The C# runtime gives pages states, events, handlers, strings, icons, long lists and `Media`. It doesn't yet give them the app's library functions, sources or `await`: a page that imports one of the app's libraries doesn't load from C#. Until it does, send values in through states and handlers, and take actions out through `emit`.
+The C# runtime gives pages all four. A project lists its manifests as `LoomLibrary` items, and `LoomLibraries` holds a C# body for each function, by its full name:
+
+```csharp
+LoomLibraries.Shared.Implement("chats.title", arguments => store.Title(arguments[0].ToInt64()));
+LoomLibraries.Shared.ImplementSource("chats.unread", (arguments, call, push) => store.FollowUnread(arguments[0].ToInt64(), push));
+```
+
+`ImplementAction` and `ImplementAsync` take the others. An `async` body answers with `call.Reply` or `call.Fail`, from any thread, and the answer reaches the page on the UI thread. A page that closes cancels what it waits for and ends its sources. The whole of it, with threads, is in [embedding from C#](embed-from-csharp.md#the-apps-own-functions).

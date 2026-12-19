@@ -1,0 +1,11 @@
+{
+  "name": "people",
+  "summary": "People the test app knows.",
+  "functions": [
+    { "name": "greet", "parameters": ["name"] },
+    { "name": "note", "parameters": ["text"], "kind": "action" },
+    { "name": "ticks", "parameters": ["start"], "kind": "source" },
+    { "name": "find", "parameters": ["text"], "kind": "async" },
+    { "name": "wait", "parameters": [], "kind": "async", "timeout": null }
+  ]
+}
