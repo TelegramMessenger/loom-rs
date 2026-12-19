@@ -1,0 +1,17 @@
+title "Flipped"
+state on = false
+
+component Mark() {
+    Rect().fill("#e53935").frame(width: 20)
+    Spacer()
+}
+
+VStack(alignment: .leading, spacing: 24) {
+    HStack(spacing: 0) { Mark() }.frame(width: 60, height: 30).flipsForRightToLeft().scale(on ? 1.5 : 1).animation(0.4)
+    HStack(spacing: 0) { Mark() }.frame(width: 60, height: 30).flipsForRightToLeft().rotation(on ? 90 : 0).animation(0.4)
+    HStack(spacing: 0) { Mark() }.frame(width: 60, height: 30).flipsForRightToLeft().rotation(on ? 45 : 0).anchor(.leading).animation(0.4)
+    HStack(spacing: 0) { Mark() }.frame(width: on ? 120 : 60, height: 30).flipsForRightToLeft().animation(0.4)
+    HStack(spacing: 0) { Mark() }.frame(width: on ? 60 : 120, height: 30).flipsForRightToLeft().scale(on ? 0.5 : 1).animation(0.4)
+    HStack(spacing: 0) { Mark() }.frame(width: 60, height: 30).flipsForRightToLeft().scale(on ? 1.5 : 1).offset(x: on ? 30 : 0).animation(0.4)
+    if on { HStack(spacing: 0) { Mark() }.frame(width: 60, height: 30).flipsForRightToLeft().transition(.scale).animation(0.4) }
+}.padding(40).layoutDirection(.rightToLeft)

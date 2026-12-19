@@ -626,7 +626,8 @@ namespace loom
             pose.scale.x, pose.scale.y, pose.grow.x, pose.grow.y, pose.rotation, pose.tilt.x, pose.tilt.y };
         auto moves = [&](int channel) { return uses[channel].track != nullptr; };
 
-        bool matrix = moves(ScaleX) || moves(ScaleY) || moves(GrowX) || moves(GrowY) || moves(Rotation) || moves(TiltX) || moves(TiltY);
+        bool matrix = moves(ScaleX) || moves(ScaleY) || moves(GrowX) || moves(GrowY) || moves(Rotation) || moves(TiltX) || moves(TiltY) ||
+            pose.mirrored && moves(FW);
         bool anchored = matrix && (pose.anchor.x != 0 || pose.anchor.y != 0);
         bool shared[Channels]{};
         if (matrix)
@@ -635,7 +636,7 @@ namespace loom
             {
                 shared[ch] = moves(ch);
             }
-            shared[FW] = anchored && moves(FW);
+            shared[FW] = (anchored || pose.mirrored) && moves(FW);
             shared[FH] = anchored && moves(FH);
         }
         if (moves(Opacity) && moves(Fade))
@@ -777,7 +778,13 @@ namespace loom
             {
                 ay = Number(pose.anchor.y) + "*(m.fh+" + Number(node.frame.height) + ")+" + Number(pad);
             }
-            std::string text = "Matrix4x4.CreateTranslation(Vector3(-(" + ax + "),-(" + ay + "),0))";
+            std::string text;
+            if (pose.mirrored)
+            {
+                std::string across = Number(node.frame.width + 2 * pad) + (shared[FW] ? "+m.fw" : "");
+                text = "Matrix4x4.CreateScale(Vector3(-1,1,1))*Matrix4x4.CreateTranslation(Vector3(" + across + ",0,0))*";
+            }
+            text += "Matrix4x4.CreateTranslation(Vector3(-(" + ax + "),-(" + ay + "),0))";
             if (pose.matrixed)
             {
                 text += "*" + MatrixText(pose.matrix);

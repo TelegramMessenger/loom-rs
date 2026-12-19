@@ -55,6 +55,7 @@ pub struct Restyle {
     pub perspective: f64,
     pub blur: f64,
     pub hides_back: bool,
+    pub mirrored: bool,
 }
 
 #[repr(C)]

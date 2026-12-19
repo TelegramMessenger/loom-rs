@@ -473,6 +473,7 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
             smooth_corners: style.smooth_corners,
             clips: style.clips,
             hides_back: style.hides_back,
+            mirrored: style.mirrored,
             blur: style.blur,
         }));
     }

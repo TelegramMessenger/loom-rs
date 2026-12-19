@@ -165,6 +165,7 @@ pub struct Style {
     pub smooth_corners: bool,
     pub clips: bool,
     pub hides_back: bool,
+    pub mirrored: bool,
     pub blur: f64,
 }
 
@@ -192,6 +193,7 @@ impl Default for Style {
             smooth_corners: false,
             clips: false,
             hides_back: false,
+            mirrored: false,
             blur: 0.0,
         }
     }
@@ -942,6 +944,7 @@ impl Describer<'_> {
         self.corners(&mut s);
         s.round = kind == NodeKind::Circle;
         s.clips = p.truthy(PropKey::Clip) || look == Kind::Scroll;
+        s.mirrored = self.context.right_to_left && p.truthy(PropKey::FlipsForRightToLeft);
         s
     }
 

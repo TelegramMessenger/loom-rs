@@ -215,6 +215,7 @@ typedef struct LoomStyle {
     bool smooth_corners;
     bool clips; // what is inside, to the frame and its corners
     bool hides_back; // when turned away
+    bool mirrored; // the item and everything in it, across the middle of its frame, before every other transform
     double blur; // of the item itself
 } LoomStyle;
 

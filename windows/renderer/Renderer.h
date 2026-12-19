@@ -183,6 +183,7 @@ namespace loom
             LoomPoint tilt{};
             double rotation = 0;
             double perspective = 0;
+            bool mirrored = false;
             bool matrixed = false;
             Matrix matrix{};
         };

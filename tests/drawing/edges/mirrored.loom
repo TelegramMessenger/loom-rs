@@ -1,0 +1,12 @@
+title "Mirrored"
+
+VStack(alignment: .leading, spacing: 0) {
+    HStack(spacing: 0) {
+        Rect().frame(width: 20, height: 40).fill("#e53935")
+        VStack(spacing: 0) {
+            Rect().frame(width: 40, height: 10).fill("#43a047")
+            Rect().frame(width: 40, height: 30).fill("#1e88e5")
+        }
+    }
+    Spacer()
+}.padding(40)

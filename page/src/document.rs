@@ -119,6 +119,7 @@ prop_keys! {
     AppModifier = "appModifier", BorderBackground = "borderBackground",
     HoverBorder = "hoverBorder", PressBorder = "pressBorder", Italic = "italic",
     RevealsSpoilers = "revealsSpoilers", LayoutDirection = "layoutDirection",
+    FlipsForRightToLeft = "flipsForRightToLeft",
 }
 
 impl NodeKind {

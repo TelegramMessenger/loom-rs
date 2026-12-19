@@ -304,11 +304,17 @@ namespace loom
             s[5] = sy;
             m = Multiply(m, s);
         }
-        if (!IsIdentity(m))
+        if (!IsIdentity(m) || style->mirrored)
         {
             double ax = style->anchor.x * item.frame.width;
             double ay = style->anchor.y * item.frame.height;
             m = Multiply(Multiply(Translation(-ax, -ay), m), Translation(ax, ay));
+            if (style->mirrored)
+            {
+                auto mirror = Translation(item.frame.width, 0);
+                mirror[0] = -1;
+                m = Multiply(mirror, m);
+            }
             look.turned = true;
             rare().matrix = m;
         }

@@ -228,6 +228,35 @@ fn turned_and_blurred_items_match_the_reference() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+#[test]
+fn mirrored_items_match_the_reference_and_their_own_mirror() {
+    let source = fs::read_to_string(root().join("tests/drawing/edges/mirrored.loom")).unwrap();
+    let mut failures = Vec::new();
+    for scale in SCALES {
+        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
+        assert_eq!(session.item_count(), 6);
+        let before = session.capture().unwrap();
+        session.restyle(1, &Restyle { mirrored: true, ..Restyle::default() }).unwrap();
+        session.check_against_fresh().unwrap_or_else(|e| panic!("mirrored@{scale}: {e}"));
+        let name = format!("mirrored@{scale}");
+        check_with(&mut session, &name, compare_near, edge_tolerance(TOLERANCE), &mut failures);
+        let after = session.capture().unwrap();
+        let (left, top, size) = ((40.0 * scale) as usize, (40.0 * scale) as usize, (60.0 * scale) as usize);
+        let width = before.width() as usize;
+        let near = |a: u32, b: u32| (0..4).all(|c| ((a >> (8 * c)) & 255).abs_diff((b >> (8 * c)) & 255) <= 2);
+        let unlike = (top..top + (40.0 * scale) as usize)
+            .flat_map(|y| (0..size).map(move |x| (y, x)))
+            .filter(|&(y, x)| {
+                !near(after.pixels()[y * width + left + x], before.pixels()[y * width + left + size - 1 - x])
+            })
+            .count();
+        if unlike > 0 {
+            failures.push(format!("{name}: {unlike} pixels aren't the mirror of the unmirrored item"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 fn edge_tolerance(tolerance: u8) -> u8 {
     if software_adapter() { tolerance.max(SOFTWARE_EDGE_TOLERANCE) } else { tolerance }
 }

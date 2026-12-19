@@ -686,6 +686,7 @@ impl Codegen<'_> {
         check_tap_point(kind, &props, loc)?;
         check_secret_field(kind, &props, loc)?;
         check_secret_text(kind, &props, loc)?;
+        check_flips(kind, &props, loc)?;
         check_scroll_insets(kind, &props, loc)?;
         let mut index = self.add(Node::new(kind, dedupe(props), child_indices));
         if split < modifiers.len() {
@@ -918,6 +919,7 @@ impl Codegen<'_> {
             check_tap_point(node.kind, &node.props, loc)?;
             check_secret_field(node.kind, &node.props, loc)?;
             check_secret_text(node.kind, &node.props, loc)?;
+            check_flips(node.kind, &node.props, loc)?;
             check_scroll_insets(node.kind, &node.props, loc)?;
             node.props = dedupe(node.props);
             self.nodes[target as usize] = node;
@@ -1423,6 +1425,19 @@ fn check_secret_field(kind: NodeKind, props: &[Prop], loc: Location) -> Result<(
     if props.iter().any(|p| p.key == PropKey::Binding) {
         return Err(error(
             format!(".secretField keeps the text out of state: leave out text: / code: on this {}", kind.name()),
+            Some(loc),
+        ));
+    }
+    Ok(())
+}
+
+fn check_flips(kind: NodeKind, props: &[Prop], loc: Location) -> Result<()> {
+    if !props.iter().any(|p| p.key == PropKey::FlipsForRightToLeft) {
+        return Ok(());
+    }
+    if matches!(kind, NodeKind::Text | NodeKind::TextField | NodeKind::SearchField) {
+        return Err(error(
+            format!(".flipsForRightToLeft mirrors icons, and a {} has glyphs, which never mirror", kind.name()),
             Some(loc),
         ));
     }

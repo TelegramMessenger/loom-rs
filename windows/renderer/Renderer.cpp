@@ -672,6 +672,7 @@ namespace loom
                         pose.tilt = style->tilt;
                         pose.rotation = style->rotation;
                         pose.perspective = style->perspective;
+                        pose.mirrored = style->mirrored;
                         pose.matrixed = style->matrix != nullptr;
                         if (style->matrix)
                         {

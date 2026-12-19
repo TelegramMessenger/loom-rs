@@ -83,7 +83,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `alignsOverflow` | Not yet | It aligns a child that is larger than its stack. |
 | `pixelSnap` | Not yet | It turns rounding to whole pixels off. |
 | `layoutDirection` | Partly | Right-to-left layout. Frames, corners, borders, gradients, anchors, offsets, `x` key frames and slide transitions follow the direction, and horizontal scroll views, lists and pagers start at their right edge. Gestures give the page logical `x` and `dx`, and Left and Right follow the screen in sliders, segments and lists. In a part with a direction of its own, the Windows renderer still draws texts, controls, fields and the app's content in the direction of the page. |
-| `flipsForRightToLeft` | Not yet | It mirrors an icon from right to left. |
+| `flipsForRightToLeft` | Supported | Mirrors an item and everything in it across the middle of its frame when it is right to left, for back arrows, chevrons, reply and send icons. It doesn't compile on `Text`, `TextField` and `SearchField`. |
 
 ### Text
 

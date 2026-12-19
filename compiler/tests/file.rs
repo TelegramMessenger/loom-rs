@@ -213,3 +213,17 @@ fn a_key_beyond_the_first_byte_needs_format_4() {
         assert!(file::read(&narrow).is_err(), "format {version}");
     }
 }
+
+#[test]
+fn a_page_with_a_key_beyond_the_first_byte_round_trips_in_format_4() {
+    assert!(PropKey::FlipsForRightToLeft as usize > 255);
+    let document = compiled("Image(\"arrow\").frame(width: 16, height: 16).flipsForRightToLeft()");
+    let bytes = file::write(&document);
+    assert_eq!(bytes[4..6], 4u16.to_le_bytes());
+    let read = file::read(&bytes).unwrap();
+    assert_eq!(dump(&read, &[]), dump(&document, &[]));
+    assert_eq!(file::write(&read), bytes);
+    let mut old = bytes.clone();
+    old[4..6].copy_from_slice(&3u16.to_le_bytes());
+    assert!(file::read(&old).is_err(), "format 3 can't hold it");
+}

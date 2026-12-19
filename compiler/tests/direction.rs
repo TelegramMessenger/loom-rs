@@ -506,3 +506,55 @@ fn a_text_that_changes_direction_is_measured_again() {
     assert!(after.right_to_left && flags & IS_RIGHT_TO_LEFT != 0);
     assert_ne!(after.layout, before);
 }
+
+const FLIPPED: &str = r#"
+state tapped = ""
+VStack(alignment: .leading, spacing: 0) {
+    HStack(spacing: 0) {
+        Rect().fill("red").frame(width: 20, height: 40).onTap { tapped = "narrow" }.id("narrow")
+        Rect().fill("blue").frame(width: 40, height: 40).onTap { tapped = "wide" }.id("wide")
+    }.flipsForRightToLeft().id("row")
+    Image("arrow").frame(width: 16, height: 16).flipsForRightToLeft().id("arrow")
+    Image("logo").frame(width: 16, height: 16).flipsForRightToLeft(false).id("logo")
+}
+"#;
+
+#[test]
+fn flipped_items_mirror_only_from_right_to_left() {
+    let view = opened_at(FLIPPED, 60.0, 100.0, false);
+    assert!(
+        !style(&view, "row").mirrored && view.drawing().unwrap().look_of(item(&view, "arrow")).unwrap().style.is_none()
+    );
+    let view = opened_at(FLIPPED, 60.0, 100.0, true);
+    assert!(style(&view, "row").mirrored && style(&view, "arrow").mirrored && !style(&view, "logo").mirrored);
+}
+
+#[test]
+fn a_press_reaches_what_a_flipped_item_draws_there() {
+    use loom_page::pointer::{DOWN, UP};
+    let mut view = opened_at(FLIPPED, 60.0, 100.0, true);
+    assert_eq!(left(&view, "narrow"), 40.0, "laid out from the right");
+    let id = view.items().id(item(&view, "narrow"));
+    let corners = view.corners(id, f64::INFINITY).unwrap();
+    let xs = corners.map(|c| c.0);
+    assert_eq!((xs.iter().cloned().fold(f64::INFINITY, f64::min), xs.iter().cloned().fold(0.0, f64::max)), (0.0, 20.0));
+    press(&mut view, DOWN, (5.0, 20.0), 1.0);
+    press(&mut view, UP, (5.0, 20.0), 1.1);
+    assert_eq!(view.slots()[view.slot("tapped").unwrap()].as_str(), Some("narrow"));
+    press(&mut view, DOWN, (55.0, 20.0), 2.0);
+    press(&mut view, UP, (55.0, 20.0), 2.1);
+    assert_eq!(view.slots()[view.slot("tapped").unwrap()].as_str(), Some("wide"));
+}
+
+#[test]
+fn glyphs_never_flip() {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    for view in [r#"Text("Next")"#, r#"TextField("Name", text: $name)"#, r#"SearchField("Find", text: $name)"#] {
+        let source = format!("state name = \"\"\n{view}.flipsForRightToLeft()");
+        let error = compile(&source, &options).err().unwrap_or_else(|| panic!("{view} compiled"));
+        assert!(format!("{error:?}").contains("never mirror"), "{error:?}");
+    }
+    assert!(compile("Image(\"arrow\").flipsForRightToLeft()", &options).is_ok());
+}

@@ -1731,6 +1731,7 @@ bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, LoomWindo
             style.perspective = restyle->perspective;
             style.blur = restyle->blur;
             style.hides_back = restyle->hides_back;
+            style.mirrored = restyle->mirrored;
             session->styles.push_back(style);
             items[index].style = &session->styles.back();
             session->items.swap(items);

@@ -115,6 +115,7 @@ typedef struct LoomWindowsRestyle {
     double perspective;
     double blur;
     bool hides_back;
+    bool mirrored;
 } LoomWindowsRestyle;
 
 LoomString loom_windows_error(void);

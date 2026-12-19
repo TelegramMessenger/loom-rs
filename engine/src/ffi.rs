@@ -260,6 +260,7 @@ pub struct LoomStyle {
     pub smooth_corners: bool,
     pub clips: bool,
     pub hides_back: bool,
+    pub mirrored: bool,
     pub blur: f64,
 }
 

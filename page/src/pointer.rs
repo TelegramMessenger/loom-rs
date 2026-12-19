@@ -309,6 +309,7 @@ fn moved(style: &Style) -> (f64, f64) {
 
 pub fn forward(style: Option<&Style>, x: f64, y: f64, w: f64, h: f64) -> (f64, f64) {
     let Some(style) = style else { return (x, y) };
+    let x = if style.mirrored { w - x } else { x };
     let (ax, ay) = (style.anchor.0 * w, style.anchor.1 * h);
     let m = linear(style);
     let (vx, vy) = (x - ax, y - ay);
@@ -328,7 +329,7 @@ pub fn inverse(style: Option<&Style>, x: f64, y: f64, w: f64, h: f64) -> Option<
     let (ux, uy) = (x - ax - tx, y - ay - ty);
     let vx = (ux * m[3] - uy * m[2]) / det;
     let vy = (uy * m[0] - ux * m[1]) / det;
-    Some((ax + vx, ay + vy))
+    Some((if style.mirrored { w - ax - vx } else { ax + vx }, ay + vy))
 }
 
 fn action(scene: &Scene, item: u32, key: PropKey) -> Option<u32> {
