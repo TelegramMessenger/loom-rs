@@ -1508,21 +1508,22 @@ fn exec(
             match $src {
                 Src::Field(r, site) => {
                     let cache = caches.fields[site as usize];
-                    match &regs[r as usize] {
+                    let v = match &regs[r as usize] {
                         Value::Record(record) if record.shape().id() == cache.0 => {
                             record.values().get(cache.1 as usize).unwrap_or(&cx.constants[0])
                         }
                         base => {
                             $tmp = field_slow(cx, base, u32::from(site), &mut caches.fields[site as usize], &mut steps);
-                            if steps > limit
-                                && let Some(s) = resumed(code, cx.program.places[site as usize], steps, limit)
-                            {
-                                steps = s;
-                                leave!(Exit::Return(Value::Null));
-                            }
                             &$tmp
                         }
+                    };
+                    if steps > limit
+                        && let Some(s) = resumed(code, cx.program.places[site as usize], steps, limit)
+                    {
+                        steps = s;
+                        leave!(Exit::Return(Value::Null));
                     }
+                    v
                 }
                 other => cx.get(other, regs),
             }

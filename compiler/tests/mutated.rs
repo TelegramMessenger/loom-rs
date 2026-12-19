@@ -263,3 +263,45 @@ fn integer_arithmetic_stays_integer_on_both_interpreters() {
     }
     assert!(answers.contains(&"7".to_string()) && answers.contains(&"8".to_string()), "{answers:?}");
 }
+
+fn stops_together(functions: &str, call: &str) {
+    let standard = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &standard, resolver: None, source_id: None, lints: false, pixels: false };
+    let source = format!(
+        "state out = 0\n{functions}\non step(n) {{\n    out = reduce(range(100000), 0, (s, i) => s + {call})\n}}\nText(\"x\")\n"
+    );
+    let document = compile(&source, &options).unwrap().document;
+    let program = Program::prepare(&document.exprs);
+    let mut machine = Machine::new(&program);
+    let mut stack = Vec::new();
+    let slots = [Value::Int(0)];
+    for allowance in vm::STEP_LIMIT..vm::STEP_LIMIT + 40 {
+        machine.allow(allowance);
+        for index in 0..document.exprs.len() {
+            let (mut a, mut b) = (0, 0);
+            let expected = vm::eval_allowing(
+                &document.exprs[index],
+                &slots,
+                &[],
+                &document.exprs,
+                &mut a,
+                &mut stack,
+                allowance,
+                &mut loom_page::host::NoHost,
+            );
+            let actual = machine.eval(&program, &document.exprs, index, &slots, &[], &mut b);
+            assert_eq!(
+                (print(&expected), a),
+                (print(&actual), b),
+                "allowance {allowance}, expression {index}\n{}",
+                dump(&document, &[])
+            );
+        }
+    }
+}
+
+#[test]
+fn the_step_limit_stops_both_interpreters_after_a_field_read_in_arithmetic() {
+    stops_together("func f(e) {\n    let q = [u: e.y]\n    return q.u * 2\n}\n", "f([y: i])");
+}
