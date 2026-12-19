@@ -55,6 +55,10 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial byte loom_view_rows_held(nint view, ulong list, ulong from, ulong* first, ulong* count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_view_size_changed(nint view, ulong item);
 
         [LibraryImport(Library)]

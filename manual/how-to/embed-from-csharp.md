@@ -197,3 +197,22 @@ public sealed partial class ChatsLoom : LoomView<ChatsViewModel>;
 ```
 
 with `Chats` an `ObservableCollection<Chat>` in the view model, and a method `Open(long id)`. Rows that are added, removed or moved are passed on from `CollectionChanged`. Writing rows allocates nothing.
+
+**A row whose content changes.** The engine holds only some of the rows: those on the screen, about a screen and a half around them, and those it needs for a sticky header. For each long list the class has three methods, named after the state:
+
+| Method | What it does |
+| --- | --- |
+| `ChatsRowHeld(index)` | Whether the engine holds the row |
+| `ChatsHeld(from, out first, out count)` | The first row it holds from `from` on, and how many follow it with no gap |
+| `ChatsRowChanged(index)` | Tells the engine the row changed, so that it reads it again |
+
+When a chat's title changes, tell the engine only if it holds the row: it reads any other row when it next needs it.
+
+```csharp
+if (page.ChatsRowHeld(index))
+{
+    page.ChatsRowChanged(index);
+}
+```
+
+None of them allocate. Rows that come and go still go through `CollectionChanged`.

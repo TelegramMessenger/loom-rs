@@ -187,6 +187,19 @@ namespace Loom
             }
         }
 
+        protected void RowChanged(ulong list, int index) => Edit(list, new LoomRowChange { First = (ulong)index, Removed = 1, Added = 1 });
+
+        protected bool RowHeld(ulong list, int index) => RowsHeld(list, index, out var first, out _) && first == index;
+
+        protected bool RowsHeld(ulong list, int from, out int first, out int count)
+        {
+            ulong at = 0, many = 0;
+            var held = _view != 0 && from >= 0 && LoomNative.loom_view_rows_held(_view, list, (ulong)from, &at, &many) != 0;
+            first = (int)at;
+            count = (int)many;
+            return held;
+        }
+
         protected void RowsChanged(ulong list, NotifyCollectionChangedEventArgs args, ref ulong size, int count)
         {
             var changes = stackalloc LoomRowChange[2];

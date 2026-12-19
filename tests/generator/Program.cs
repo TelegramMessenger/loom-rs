@@ -99,6 +99,24 @@ Case[] cases =
         "Page.loom(3,7) LOOM0008: 'Model.Secret' can't be set, and the page changes its state 'secret'",
         "Page.loom(4,7) LOOM0009: The page changes its state 'rows', and '[Row]' can't be given back to C#"),
 
+    new("a long list", """
+        type Chat { id: int, title: string }
+        state chats: [Chat] = []
+        ScrollView { List { for chat in chats key chat.id { Text(chat.title) } } }
+        """, $$"""
+        public sealed class Chat { public long Id => 1; public string Title => null; }
+        public sealed class Model { public ObservableCollection<Chat> Chats { get; } = new(); }
+        {{View}};
+        """)
+    {
+        Writes =
+        [
+            "public bool ChatsHeld(int from, out int first, out int count) => RowsHeld(1, from, out first, out count);",
+            "public bool ChatsRowHeld(int index) => RowHeld(1, index);",
+            "public void ChatsRowChanged(int index) => RowChanged(1, index);"
+        ]
+    },
+
     new("a string that isn't there", "Text(l10n(\"Unknown\"))", $$"""public sealed class Model; {{View}};""",
         "Page.loom(1,6) LOOM0010: There is no string 'Unknown'"),
 

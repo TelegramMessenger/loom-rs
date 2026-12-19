@@ -34,12 +34,20 @@ namespace Loom.Generator.Tests
 
         public string Name { get; } = name;
 
+        public string[] Writes { get; init; } = [];
+
         public string Run(string compiler)
         {
             var folder = Directory.CreateTempSubdirectory("loom").FullName;
             try
             {
-                var found = Generate(compiler, folder).ToList();
+                var found = Generate(compiler, folder, out var text).ToList();
+                var missing = Writes.Where(x => !text.Contains(x)).ToList();
+                if (missing.Count > 0)
+                {
+                    return $"  the page's code has none of\n    {string.Join("\n    ", missing)}\n  it is\n{text}";
+                }
+
                 return found.SequenceEqual(expected) ? null : $"  expected\n    {string.Join("\n    ", expected)}\n  found\n    {string.Join("\n    ", found)}";
             }
             finally
@@ -48,8 +56,9 @@ namespace Loom.Generator.Tests
             }
         }
 
-        private IEnumerable<string> Generate(string compiler, string folder)
+        private IEnumerable<string> Generate(string compiler, string folder, out string text)
         {
+            text = string.Empty;
             var path = Path.Combine(folder, "Page.loom");
             File.WriteAllText(path, page);
 
@@ -72,7 +81,9 @@ namespace Loom.Generator.Tests
             var compilation = CSharpCompilation.Create("Page", [tree], _references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
             var driver = CSharpGeneratorDriver.Create([new PageGenerator().AsSourceGenerator()], files.Keys, (CSharpParseOptions)tree.Options, new Options(files));
 
-            return driver.RunGenerators(compilation).GetRunResult().Diagnostics
+            var result = driver.RunGenerators(compilation).GetRunResult();
+            text = string.Concat(result.GeneratedTrees.Select(x => x.ToString()));
+            return result.Diagnostics
                 .OrderBy(x => x.Location.GetLineSpan().StartLinePosition)
                 .Select(x => $"{Path.GetFileName(x.Location.GetLineSpan().Path)}({x.Location.GetLineSpan().StartLinePosition.Line + 1},{x.Location.GetLineSpan().StartLinePosition.Character + 1}) {x.Id}: {x.GetMessage()}");
         }

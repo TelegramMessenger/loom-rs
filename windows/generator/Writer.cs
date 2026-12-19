@@ -177,6 +177,13 @@ namespace Loom.Generator
                 Open();
                 Line($"RowsChanged({i + 1}, e, ref {size}, {rows}.{list.Fit.Count});");
                 Close();
+
+                Line();
+                Line($"public bool {list.Name}Held(int from, out int first, out int count) => RowsHeld({i + 1}, from, out first, out count);");
+                Line();
+                Line($"public bool {list.Name}RowHeld(int index) => RowHeld({i + 1}, index);");
+                Line();
+                Line($"public void {list.Name}RowChanged(int index) => RowChanged({i + 1}, index);");
             }
 
             if (lists.Count == 0)
