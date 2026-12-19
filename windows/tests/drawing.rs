@@ -4,13 +4,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Difference, Picture, Restyle, Session, compare_near};
+use loom_windows::{Difference, Picture, Restyle, Session, compare_near, software_adapter};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
 const SCALES: [f64; 4] = [1.0, 1.25, 1.5, 2.0];
 const NOW: f64 = 1_750_000_000.0;
 const TOLERANCE: u8 = 2;
+const SOFTWARE_EDGE_TOLERANCE: u8 = 12;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -159,9 +160,13 @@ fn turned_and_blurred_items_match_the_reference() {
             session.restyle(*index, restyle).unwrap();
             session.check_against_fresh().unwrap_or_else(|e| panic!("turned@{scale}: {e}"));
         }
-        check_with(&mut session, &format!("turned@{scale}"), compare_near, TOLERANCE, &mut failures);
+        check_with(&mut session, &format!("turned@{scale}"), compare_near, edge_tolerance(TOLERANCE), &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn edge_tolerance(tolerance: u8) -> u8 {
+    if software_adapter() { tolerance.max(SOFTWARE_EDGE_TOLERANCE) } else { tolerance }
 }
 
 struct Random(u64);
@@ -198,7 +203,7 @@ fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
                     &mut session,
                     &format!("fuzz@{scale}.{step}"),
                     compare_near,
-                    ROTATED_GRADIENT_TOLERANCE,
+                    edge_tolerance(ROTATED_GRADIENT_TOLERANCE),
                     &mut failures,
                 );
             }

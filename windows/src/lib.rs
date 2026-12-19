@@ -223,6 +223,7 @@ unsafe extern "C" {
     fn loom_windows_next(session: *mut LoomWindowsSession) -> f64;
     fn loom_windows_settles(settles: bool);
     fn loom_windows_pump();
+    fn loom_windows_software_adapter() -> bool;
     fn loom_windows_cost_loom(
         source: LoomString,
         width: f64,
@@ -745,6 +746,10 @@ pub enum SpringWay {
 
 pub fn pump() {
     unsafe { loom_windows_pump() };
+}
+
+pub fn software_adapter() -> bool {
+    unsafe { loom_windows_software_adapter() }
 }
 
 pub fn set_settles(settles: bool) {

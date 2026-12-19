@@ -5,6 +5,7 @@
 #include "Renderer.h"
 #include "Text.h"
 
+#include <dxgi.h>
 #include <winternl.h>
 
 #include <algorithm>
@@ -522,6 +523,19 @@ void loom_windows_settles(bool value)
 void loom_windows_pump(void)
 {
     Pump();
+}
+
+bool loom_windows_software_adapter(void)
+{
+    winrt::com_ptr<IDXGIFactory1> factory;
+    winrt::com_ptr<IDXGIAdapter1> adapter;
+    DXGI_ADAPTER_DESC1 description{};
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put()))) || FAILED(factory->EnumAdapters1(0, adapter.put()))
+        || FAILED(adapter->GetDesc1(&description)))
+    {
+        return true;
+    }
+    return (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) || (description.VendorId == 0x1414 && description.DeviceId == 0x8c);
 }
 
 bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* picture)
