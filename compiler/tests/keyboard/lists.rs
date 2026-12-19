@@ -737,3 +737,49 @@ ScrollView { List(spacing: 0) { for r in rows key r {
     assert_eq!(page.focus(), "button29", "the row before is built for it");
     assert_eq!(page.view.stops(), [page.view.focused().unwrap()]);
 }
+
+#[test]
+fn arrows_follow_the_screen_from_right_to_left() {
+    let source = r#"
+state level = 0.5
+state tab = 1
+VStack {
+    Slider(value: $level).id("slider")
+    Segments(titles: ["A", "B", "C"], binding: $tab).id("tabs")
+    ScrollView(.horizontal) { List(.horizontal) {
+        Button("D") {}.id("d")
+        Button("E") {}.id("e")
+        Button("F") {}.id("f")
+    } }.frame(height: 50)
+    Slider(value: $level).layoutDirection(.leftToRight).id("kept")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.view.set_theme(loom_page::look::Theme { right_to_left: true, screen_reader: true, ..Default::default() });
+    page.update();
+    page.key("tab");
+    let level = |page: &Page| page.view.slots()[page.view.slot("level").unwrap()].as_double().unwrap();
+    page.key("left");
+    assert!(level(&page) > 0.5, "left raises a right-to-left slider");
+    page.key("right");
+    page.key("right");
+    assert!(level(&page) < 0.5);
+    page.key("tab");
+    let mut went = Vec::new();
+    for key in ["left", "left", "right", "home", "right", "end"] {
+        page.key(key);
+        went.push(page.get("tab"));
+    }
+    assert_eq!(went, ["2", "2", "1", "0", "0", "2"]);
+    focus_on(&mut page, "d");
+    page.key("left");
+    assert_eq!(page.focus(), "e");
+    page.key("left");
+    assert_eq!(page.focus(), "f");
+    page.key("right");
+    assert_eq!(page.focus(), "e");
+    focus_on(&mut page, "kept");
+    let before = level(&page);
+    page.key("right");
+    assert!(level(&page) > before, "a left-to-right slider keeps its keys");
+}

@@ -477,7 +477,17 @@ impl View {
         }
     }
 
+    pub(super) fn facing<'a>(&self, item: u32, name: &'a str) -> &'a str {
+        let turned = self.drawing.as_ref().is_some_and(|d| d.2.right_to_left(item));
+        match name {
+            "left" if turned => "right",
+            "right" if turned => "left",
+            _ => name,
+        }
+    }
+
     pub(super) fn adjust(&mut self, spot: Spot, name: &str) {
+        let name = self.facing(spot.item, name);
         let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return };
         let Content::Control(c) = &look.content else { return };
         let value = match (c.kind, name) {
@@ -570,7 +580,11 @@ impl View {
                 (f.width / 2.0, f.height / 2.0)
             } else {
                 let id = self.items.id(item);
-                self.corners(id, now).map_or((0.0, 0.0), |c| (x - c[0].0, y - c[0].1))
+                let own = self.corners(id, now).map_or((0.0, 0.0), |c| (x - c[0].0, y - c[0].1));
+                match self.drawing.as_ref().map(|d| &d.2).filter(|l| l.right_to_left(item)) {
+                    Some(layout) => (layout.frame(item).width - own.0, own.1),
+                    None => own,
+                }
             };
             args.extend([own_x, own_y, x, y].map(Value::Double));
             args.push(Value::list(Vec::new()));

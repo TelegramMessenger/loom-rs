@@ -360,6 +360,7 @@ impl View {
         })?;
         let layout = &self.drawing.as_ref()?.2;
         let entry = self.entry(list)?;
+        let name = self.facing(entry.item, name);
         let item = self.entry(kid)?.item;
         let across = self.kind_of(entry) == NodeKind::Hlist;
         let mut parts = Vec::new();

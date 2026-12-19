@@ -422,7 +422,15 @@ fn point(scene: &Scene, key: PropKey, hit: Hit, p: &Pointer) -> Vec<Value> {
     if !flag(scene, hit.item, key) {
         return Vec::new();
     }
-    vec![number(hit.x), number(hit.y), number(p.x), number(p.y), modifier_names(p.modifiers)]
+    vec![number(logical(scene, hit.item, hit.x)), number(hit.y), number(p.x), number(p.y), modifier_names(p.modifiers)]
+}
+
+pub(crate) fn logical(scene: &Scene, item: u32, x: f64) -> f64 {
+    if scene.layout.right_to_left(item) { scene.layout.frame(item).width - x } else { x }
+}
+
+fn forward_of(scene: &Scene, item: u32, dx: f64) -> f64 {
+    if scene.layout.right_to_left(item) { -dx } else { dx }
 }
 
 fn phase_name(phase: u32) -> &'static str {
@@ -707,6 +715,7 @@ impl Pointing {
                 .and_then(|e| self.finder.place(scene, e))
                 .map_or((0.0, 0.0), |c| (p.x - c[0].0, p.y - c[0].1)),
         };
+        let x = logical(scene, t.item, x);
         let args =
             vec![number(p.amount), Value::Bool(ended), number(x), number(y), Value::Bool(p.phase == PHASE_CANCELLED)];
         runs.push(Run { action: a, item: t.item, args, scope: None });
@@ -928,9 +937,9 @@ impl Pointing {
             y: p.y,
             tap: None,
             inside: true,
-            drag: drag.map(|h| (target(h), h.x, h.y)),
+            drag: drag.map(|h| (target(h), logical(scene, h.item, h.x), h.y)),
             dragging: false,
-            press: on_press.map(|h| (target(h), h.x, h.y)),
+            press: on_press.map(|h| (target(h), logical(scene, h.item, h.x), h.y)),
             link: link.as_ref().map(|l| (l.0, l.1)),
             spoiler,
             long: None,
@@ -956,7 +965,7 @@ impl Pointing {
             runs.push(Run {
                 action: a,
                 item: h.item,
-                args: vec![Value::Bool(true), number(h.x), number(h.y)],
+                args: vec![Value::Bool(true), number(logical(scene, h.item, h.x)), number(h.y)],
                 scope: None,
             });
             result.flags |= USED;
@@ -1031,6 +1040,7 @@ impl Pointing {
             }
             if press.dragging {
                 if let Some(a) = action(scene, t.item, PropKey::OnDrag) {
+                    let dx = forward_of(scene, t.item, dx);
                     let args = vec![number(dx), number(dy), Value::Bool(false), number(gx), number(gy)];
                     runs.push(Run { action: a, item: t.item, args, scope: None });
                 }
@@ -1051,7 +1061,7 @@ impl Pointing {
             && live(scene, t)
             && let Some(a) = action(scene, t.item, PropKey::OnPress)
         {
-            let (x, y) = self.hit_of(t).map_or((x, y), |h| (h.x, h.y));
+            let (x, y) = self.hit_of(t).map_or((x, y), |h| (logical(scene, h.item, h.x), h.y));
             runs.push(Run {
                 action: a,
                 item: t.item,
@@ -1065,8 +1075,8 @@ impl Pointing {
                 && live(scene, t)
                 && let Some(a) = action(scene, t.item, PropKey::OnDrag)
             {
-                let args =
-                    vec![number(p.x - press.x), number(p.y - press.y), Value::Bool(true), number(gx), number(gy)];
+                let dx = forward_of(scene, t.item, p.x - press.x);
+                let args = vec![number(dx), number(p.y - press.y), Value::Bool(true), number(gx), number(gy)];
                 runs.push(Run { action: a, item: t.item, args, scope: None });
             }
             result.flags |= USED;
@@ -1105,7 +1115,8 @@ impl Pointing {
             && let Some(d) = self.first(|h| handles(scene, h.item, PropKey::OnDoubleTap))
             && let Some(a) = action(scene, d.item, PropKey::OnDoubleTap)
         {
-            runs.push(Run { action: a, item: d.item, args: vec![number(d.x), number(d.y)], scope: None });
+            let x = logical(scene, d.item, d.x);
+            runs.push(Run { action: a, item: d.item, args: vec![number(x), number(d.y)], scope: None });
         }
         if press.opened {
             return;
@@ -1237,9 +1248,9 @@ impl Pointing {
         if let Some(t) = target
             && let Some(a) = action(scene, t.item, PropKey::OnScroll)
         {
-            let (x, y) = self.hit_of(t).map_or((0.0, 0.0), |h| (h.x, h.y));
+            let (x, y) = self.hit_of(t).map_or((0.0, 0.0), |h| (logical(scene, h.item, h.x), h.y));
             let args = vec![
-                number(p.dx),
+                number(forward_of(scene, t.item, p.dx)),
                 number(p.dy),
                 Value::String(phase_name(p.phase).into()),
                 Value::Bool(p.momentum),

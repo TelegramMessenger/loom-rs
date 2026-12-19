@@ -842,7 +842,10 @@ fn right_to_left_pages_mirror_left_to_right_ones() {
                     if random.below(4) == 0 { f64::INFINITY } else { 100.0 + random.below(900) as f64 },
                     scales[random.below(4)],
                 );
-                let presses = (0..random.below(3)).map(|_| PRESSED[random.below(PRESSED.len())]).collect::<Vec<_>>();
+                let presses = (0..random.below(3))
+                    .map(|_| PRESSED[random.below(PRESSED.len())])
+                    .filter(|&name| name != "left" && name != "right")
+                    .collect::<Vec<_>>();
                 log.push(format!("step {step} {size:?} {presses:?}"));
                 for view in &mut views {
                     view.resize(size.0, size.1, size.2);

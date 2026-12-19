@@ -347,13 +347,24 @@ fn is_on_screen(page: &mut Page, at: Spot) {
     }
 }
 
+fn turn(page: &mut Page, screen_reader: bool) {
+    page.view.set_theme(loom_page::look::Theme { right_to_left: true, screen_reader, ..Default::default() });
+    page.update();
+}
+
 #[test]
 fn random_pages_hold_under_any_input() {
     let mut random = Random(setting("LOOM_FUZZED_SEED", 0xD1B5_4A32_D192_ED03));
-    for _ in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
+    for round in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
         let source = wide_page(&mut random);
         let quiet = (random.below(2) == 0).then(|| Page::open_quiet(&source, SIZE));
         let mut fuzzed = Fuzzed { page: Page::open(&source, SIZE), quiet };
+        if round % 2 == 1 {
+            turn(&mut fuzzed.page, true);
+            if let Some(quiet) = &mut fuzzed.quiet {
+                turn(quiet, false);
+            }
+        }
         for _ in 0..40 {
             for _ in 0..1 + random.below(3) / 2 * random.below(4) {
                 fuzzed.step(&mut random);
@@ -459,7 +470,7 @@ fn by_key(page: &mut Page) -> BTreeSet<String> {
 fn what_a_click_does_a_key_does_too() {
     let mut random = Random(setting("LOOM_CLICKED_SEED", 0x9E6C_63D0_876A_68EE));
     let mut all = 0;
-    for _ in 0..setting("LOOM_CLICKED_ROUNDS", 12) {
+    for round in 0..setting("LOOM_CLICKED_ROUNDS", 12) {
         let source = wide_page(&mut random)
             .replace("\"none\"", "\"group\"")
             .replace("\"checkBox\"", "\"button\"")
@@ -470,6 +481,9 @@ fn what_a_click_does_a_key_does_too() {
             .replace("meta structuralAnimation = 0.2", "");
         let source = source.split("\non key").next().unwrap();
         let mut page = Page::open_quiet(source, SIZE);
+        if round % 2 == 1 {
+            turn(&mut page, false);
+        }
         for _ in 0..random.below(8) {
             let (name, value) = random_change(&mut random);
             if name == "rows" {

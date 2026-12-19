@@ -379,3 +379,89 @@ ScrollView(.horizontal) {
     assert_eq!(left(&view, "cell-9999"), 340.0);
     assert_eq!(left(&view, "cell-9998"), 276.0);
 }
+
+fn press(view: &mut View, action: u32, at: (f64, f64), now: f64) {
+    use loom_page::pointer::{LEFT, MOUSE, Pointer};
+    let p = Pointer { action, kind: MOUSE, button: LEFT, clicks: 1, x: at.0, y: at.1, time: now, ..Pointer::default() };
+    view.pointer(&p);
+    view.update(now);
+}
+
+const REORDERED: &str = r#"
+state rows = range(30)
+state few = range(4)
+VStack(spacing: 0) {
+    ScrollView {
+        VStack(spacing: 4, alignment: .leading) {
+            for r in rows key r { Text("row \(r)").frame(width: 200 + r % 3 * 10, height: 40) }.onMove { rows.move(from: from, to: to) }
+        }.padding(leading: 16, trailing: 4, top: 8, bottom: 8)
+    }.frame(height: 200)
+    VStack(spacing: 0, alignment: .leading) {
+        for r in few key r { Text("few \(r)").frame(width: 120, height: 40) }.onMove { few.move(from: from, to: to) }
+    }.frame(width: 330, height: 160).padding(leading: 30)
+}
+"#;
+
+#[test]
+fn a_dragged_row_is_held_where_its_mirror_is() {
+    use loom_page::pointer::{DOWN, MOVE, UP};
+    let held = |view: &View| {
+        let layout = view.layout().unwrap();
+        let mut rows = view.drawing().unwrap().entries().iter().filter_map(|e| Some((e.item, layout.lift(e.item)?)));
+        let (item, lift) = rows.next().unwrap();
+        assert!(rows.next().is_none());
+        (lift.scroll, lift.x, lift.y, layout.exact_frame(item).width)
+    };
+    let order = |view: &View| ["rows", "few"].map(|name| view.slots()[view.slot(name).unwrap()].clone());
+    let dragged = |right_to_left: bool, (x, from, to): (f64, f64, f64)| {
+        let mut view = opened_at(REORDERED, 330.0, 360.0, right_to_left);
+        let before = order(&view);
+        let at = |y: f64| (if right_to_left { 330.0 - x } else { x }, y);
+        press(&mut view, DOWN, at(from), 1.0);
+        press(&mut view, MOVE, at(from + 12.0 * (to - from).signum()), 1.1);
+        view.update(1.2);
+        let first = held(&view);
+        press(&mut view, MOVE, at(to), 1.3);
+        view.update(3.0);
+        let last = held(&view);
+        press(&mut view, UP, at(to), 3.1);
+        assert_ne!(order(&view), before);
+        ([first, last], order(&view))
+    };
+    for way in
+        [(40.0, 72.0, 132.0), (180.0, 116.0, 10.0), (40.0, 72.0, 195.0), (60.0, 220.0, 300.0), (60.0, 340.0, 250.0)]
+    {
+        let ((plain, moved), (turned, mirrored)) = (dragged(false, way), dragged(true, way));
+        let mirror = plain.map(|(scroll, x, y, width)| (scroll, 330.0 - x - width, y, width));
+        assert_eq!(turned, mirror, "{way:?}");
+        assert_eq!(moved, mirrored, "{way:?}");
+    }
+}
+
+#[test]
+fn drags_taps_and_presses_report_logical_points() {
+    use loom_page::pointer::{DOWN, MOVE, UP};
+    let source = r#"
+state moved = 0.0
+state grab = 0.0
+state tapped = 0.0
+state pressed = 0.0
+VStack(spacing: 0) {
+    Rect().fill("red").frame(width: 100, height: 60).onDrag { moved = dx; grab = x }.id("pad")
+    Rect().fill("red").frame(width: 100, height: 60).onTap { tapped = x }.onPress { pressed = x }.id("tap")
+}
+"#;
+    let read = |view: &View, name: &str| view.slots()[view.slot(name).unwrap()].as_double().unwrap();
+    for right_to_left in [false, true] {
+        let mut view = opened_at(source, 100.0, 120.0, right_to_left);
+        press(&mut view, DOWN, (10.0, 30.0), 1.0);
+        press(&mut view, MOVE, (30.0, 30.0), 1.1);
+        press(&mut view, UP, (30.0, 30.0), 1.2);
+        assert_eq!(read(&view, "moved"), if right_to_left { -20.0 } else { 20.0 });
+        assert_eq!(read(&view, "grab"), if right_to_left { 90.0 } else { 10.0 });
+        press(&mut view, DOWN, (25.0, 90.0), 2.0);
+        assert_eq!(read(&view, "pressed"), if right_to_left { 75.0 } else { 25.0 });
+        press(&mut view, UP, (25.0, 90.0), 2.1);
+        assert_eq!(read(&view, "tapped"), if right_to_left { 75.0 } else { 25.0 });
+    }
+}
