@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
-use loom_page::PropKey;
 use loom_page::drawing::{Content, Style};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
+use loom_page::{PropKey, Record, Value};
 
 fn theme(right_to_left: bool) -> Theme {
     let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
@@ -245,4 +245,137 @@ VStack(alignment: .leading, spacing: 0) {
         let k = moved(&view, "k", 1.5).offset.0 * sign;
         assert!((10.0..=20.0).contains(&k), "{k}");
     }
+}
+
+const STRIP: &str = r#"
+state seen = 0.0
+ScrollView(.horizontal, offset: $seen) {
+    HStack(spacing: 0) {
+        Rect().fill("red").frame(width: 100, height: 10).id("first")
+        Rect().fill("blue").frame(width: 200, height: 10)
+    }
+}.frame(width: 100, height: 10).id("s")
+"#;
+
+fn scroll_of(view: &View) -> u32 {
+    item(view, "s")
+}
+
+#[test]
+fn a_horizontal_scroll_starts_at_its_trailing_edge() {
+    let ltr = opened_at(STRIP, 100.0, 10.0, false);
+    let rtl = opened_at(STRIP, 100.0, 10.0, true);
+    let (l, r) = (ltr.layout().unwrap(), rtl.layout().unwrap());
+    let (ls, rs) = (scroll_of(&ltr), scroll_of(&rtl));
+    assert_eq!((l.extent(ls).unwrap().min, l.extent(ls).unwrap().max), (0.0, 200.0));
+    assert_eq!((r.extent(rs).unwrap().min, r.extent(rs).unwrap().max), (-200.0, 0.0));
+    assert_eq!(r.position(rs), Some(0.0));
+    assert_eq!(left(&rtl, "first"), 0.0);
+    assert_eq!(left(&ltr, "first"), 0.0);
+}
+
+#[test]
+fn a_horizontal_scroll_tells_the_page_how_far_it_is_from_its_start() {
+    let mut rtl = opened_at(STRIP, 100.0, 10.0, true);
+    let id = rtl.items().id(scroll_of(&rtl));
+    assert!(rtl.scrolled(id, -50.0, -50.0));
+    rtl.update(1.0);
+    assert_eq!(rtl.slots()[rtl.slot("seen").unwrap()].as_double(), Some(50.0));
+    assert_eq!(rtl.layout().unwrap().position(scroll_of(&rtl)), Some(-50.0));
+}
+
+#[test]
+fn a_horizontal_list_from_right_to_left_lays_out_its_first_rows_at_the_right_edge() {
+    let source = r##"
+state items = []
+ScrollView(.horizontal) {
+    List(.horizontal, spacing: 4) {
+        for item in items key item.id {
+            Rect().fill("#336699").frame(width: 60).fillHeight().id("cell-\(item.id)")
+        }
+    }
+}.frame(width: 400, height: 80).id("strip")
+"##;
+    let mut view = opened_at(source, 400.0, 80.0, true);
+    let rows: Vec<Value> =
+        (0..10_000).map(|i| Value::Record(Record::from_pairs(vec![("id".into(), Value::Int(i))]))).collect();
+    view.set(view.slot("items").unwrap(), Value::list(rows));
+    view.update(1.0);
+    assert_eq!(left(&view, "cell-0"), 340.0);
+    assert_eq!(left(&view, "cell-1"), 276.0);
+    let drawn = view.drawing().unwrap().entries().len();
+    assert!(drawn < 60, "{drawn}");
+    let strip = item(&view, "strip");
+    let extent = view.layout().unwrap().extent(strip).unwrap();
+    assert!(extent.min < -500_000.0 && extent.max == 0.0, "{extent:?}");
+    let id = view.items().id(strip);
+    view.scrolled(id, -3000.0, -3000.0);
+    view.update(2.0);
+    let at = left(&view, "cell-47");
+    assert!((0.0..400.0).contains(&(at + 3000.0)), "{at}");
+    let shown = |view: &View, id: &str| {
+        let items = view.items();
+        view.drawing()
+            .unwrap()
+            .entries()
+            .iter()
+            .any(|e| items.value_of(view.document(), e.item, PropKey::Id).is_some_and(|v| v.as_str() == Some(id)))
+    };
+    assert!(!shown(&view, "cell-0"));
+    assert!(shown(&view, "cell-50"));
+}
+
+#[test]
+fn a_pager_puts_its_first_page_on_the_right_and_pages_to_the_left() {
+    let source = r#"
+state page = 0
+Pager(selection: $page) {
+    Text("one").id("one")
+    Text("two").id("two")
+    Text("three").id("three")
+}.frame(width: 200, height: 100).id("s")
+"#;
+    let mut view = opened_at(source, 200.0, 100.0, true);
+    assert_eq!([left(&view, "one"), left(&view, "two"), left(&view, "three")], [0.0, -200.0, -400.0]);
+    let extent = view.layout().unwrap().extent(scroll_of(&view)).unwrap();
+    assert_eq!((extent.min, extent.max), (-400.0, 0.0));
+    while view.next_event().is_some() {}
+    view.set(view.slot("page").unwrap(), 1.into());
+    view.update(1.0);
+    let mut to = None;
+    while let Some(event) = view.next_event() {
+        if let loom_page::view::Event::Scroll { to: at, .. } = event {
+            to = Some(at);
+        }
+    }
+    assert_eq!(to, Some(-200.0));
+    let id = view.items().id(scroll_of(&view));
+    view.scrolled(id, -400.0, -400.0);
+    view.update(2.0);
+    assert_eq!(view.slots()[view.slot("page").unwrap()].as_int(), Some(2));
+}
+
+#[test]
+fn a_left_to_right_list_in_a_right_to_left_scroll_starts_with_its_last_rows() {
+    let source = r##"
+state items = []
+ScrollView(.horizontal) {
+    List(.horizontal, spacing: 4) {
+        for item in items key item.id {
+            Rect().fill("#336699").frame(width: 60).fillHeight().id("cell-\(item.id)")
+        }
+    }.layoutDirection(.leftToRight)
+}.frame(width: 400, height: 80).id("strip")
+"##;
+    let mut view = opened_at(source, 400.0, 80.0, true);
+    let rows: Vec<Value> =
+        (0..10_000).map(|i| Value::Record(Record::from_pairs(vec![("id".into(), Value::Int(i))]))).collect();
+    view.set(view.slot("items").unwrap(), Value::list(rows));
+    for now in 1..4 {
+        view.update(now as f64);
+    }
+    let drawn = view.drawing().unwrap().entries().len();
+    assert!(drawn < 60, "{drawn}");
+    assert_eq!(left(&view, "cell-9999"), 340.0);
+    assert_eq!(left(&view, "cell-9998"), 276.0);
 }

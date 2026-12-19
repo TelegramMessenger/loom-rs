@@ -155,6 +155,8 @@ struct Scrolling {
     shift: f64,
     anchors: Anchors,
     aimed: Option<(usize, u64, Rc<str>, f64, Motion)>,
+    turned: bool,
+    width: f64,
 }
 
 impl Scrolling {
@@ -1160,12 +1162,19 @@ impl Layout {
         let s = self.scrolls.get(n.scroll as usize)?;
         let e = s.extent;
         let d = s.shift;
-        (s.id == n.id && !s.free && s.laid).then_some(Extent {
-            min: e.min - d,
-            max: e.max - d,
-            ready_from: e.ready_from - d,
-            ready_to: e.ready_to - d,
-        })
+        if !(s.id == n.id && !s.free && s.laid) {
+            return None;
+        }
+        if self.turned_scroll(item) {
+            let w = n.frame.width;
+            return Some(Extent { min: -e.max, max: -e.min, ready_from: w - e.ready_to, ready_to: w - e.ready_from });
+        }
+        Some(Extent { min: e.min - d, max: e.max - d, ready_from: e.ready_from - d, ready_to: e.ready_to - d })
+    }
+
+    fn turned_scroll(&self, item: u32) -> bool {
+        let n = &self.nodes[item as usize];
+        n.kind == NodeKind::Hscroll && n.right_to_left()
     }
 
     pub fn lifted(&self, item: u32) -> f64 {
@@ -1354,6 +1363,9 @@ impl Layout {
             let n = &self.nodes[m.item as usize];
             if let Some(s) = self.scrolls.get(n.scroll as usize).filter(|s| s.id == m.id) {
                 m.to = s.rest.min(s.extent.max).max(0.0) - s.shift;
+                if n.kind == NodeKind::Hscroll && n.right_to_left() {
+                    m.to = -m.to;
+                }
             }
             into.push(m);
         }
@@ -3298,6 +3310,8 @@ impl Layout {
             shift: 0.0,
             anchors: Anchors::default(),
             aimed: None,
+            turned: false,
+            width: 0.0,
         };
         let spare = (0..self.scrolls.len()).find(|&k| {
             let s = &self.scrolls[k];
@@ -3409,6 +3423,15 @@ impl Layout {
         if s.right_to_left() { s.frame.width - x - self.nodes[e as usize].frame.width } else { x }
     }
 
+    fn reversed(&self, host: u32, scroll: u32, across: bool) -> bool {
+        across && self.nodes[host as usize].right_to_left() != self.nodes[scroll as usize].right_to_left()
+    }
+
+    fn far_end(&self, r: usize, host: u32, scroll: u32) -> f64 {
+        let width = self.nodes[host as usize].frame.width;
+        self.along(host, scroll) + width - self.regions[r].start - self.shape(host).padding.leading
+    }
+
     fn start_in(&self, e: u32, scroll: u32, across: bool) -> f64 {
         if across { self.along(e, scroll) } else { self.within(e, scroll).1 }
     }
@@ -3455,6 +3478,7 @@ impl Layout {
             }
             let n = &self.nodes[e as usize];
             let across = n.kind == NodeKind::Hscroll;
+            let turned = across && n.right_to_left();
             let shape = self.shapes[n.shape as usize];
             let frame = n.frame;
             let count = self.count(e) as i64;
@@ -3499,7 +3523,15 @@ impl Layout {
             let extent = Extent { min: 0.0, max, ready_from: 0.0, ready_to: length };
             let old = s.extent;
             s.extent = extent;
-            before.push((k, old, !s.opened || moved));
+            let flipped = mem::replace(&mut s.turned, turned) != turned;
+            let resized = mem::replace(&mut s.width, frame.width) != frame.width && turned;
+            before.push((k, old, !s.opened || moved || flipped || resized));
+            if flipped && s.opened {
+                let (item, id, to) = (s.item, s.id, s.rest);
+                self.moves.retain(|m| m.item != item);
+                self.moves.push(Move { item, id, to, motion: Motion::Jump });
+            }
+            let s = &mut self.scrolls[k];
             if moved {
                 s.anchors = Anchors::default();
             }
@@ -3587,6 +3619,8 @@ impl Layout {
             let scroll = self.owner(host);
             let scrolled = scroll != NONE
                 && self.nodes[scroll as usize].kind == if across { NodeKind::Hscroll } else { NodeKind::Scroll };
+            let reversed = scrolled && self.reversed(host, scroll, across);
+            let far = if reversed { self.far_end(r, host, scroll) } else { 0.0 };
             let (rest, viewport, top, behind) = if scrolled {
                 let s = &self.scrolls[self.nodes[scroll as usize].scroll as usize];
                 let f = self.nodes[scroll as usize].frame;
@@ -3595,7 +3629,11 @@ impl Layout {
                     + if across { self.shape(host).padding.leading } else { self.shape(host).padding.top };
                 let viewport = if across { f.width } else { f.height };
                 let near = s.near(viewport);
-                (near, viewport, at + start, (near - s.at).max(0.0))
+                if reversed {
+                    (far - near - viewport, viewport, 0.0, 0.0)
+                } else {
+                    (near, viewport, at + start, (near - s.at).max(0.0))
+                }
             } else {
                 (0.0, if across { self.width } else { self.height }, 0.0, 0.0)
             };
@@ -3689,8 +3727,17 @@ impl Layout {
                     (if a == pin.1 { pin.0 } else { a }, if b + 1 == pin.0 { pin.1 - 1 } else { b })
                 };
                 let (a, b) = (a / columns, b / columns);
-                let from = if a == 0 { extent.min } else { top + heights.offset(a, spacing) };
-                let to = if b + 1 >= lines { extent.ready_to } else { top + heights.offset(b + 1, spacing) - spacing };
+                let (from, to) = if reversed {
+                    let to = if a == 0 { extent.ready_to } else { far - heights.offset(a, spacing) };
+                    let from =
+                        if b + 1 >= lines { extent.min } else { far - (heights.offset(b + 1, spacing) - spacing) };
+                    (from, to)
+                } else {
+                    let from = if a == 0 { extent.min } else { top + heights.offset(a, spacing) };
+                    let to =
+                        if b + 1 >= lines { extent.ready_to } else { top + heights.offset(b + 1, spacing) - spacing };
+                    (from, to)
+                };
                 let ready = (from.max(extent.ready_from), to.min(extent.ready_to));
                 let s = &mut self.scrolls[k];
                 s.extent.ready_from = ready.0;
@@ -3740,11 +3787,15 @@ impl Layout {
         }
         let line = row / region.columns.max(1);
         let padding = self.shape(host).padding;
-        let top =
-            self.start_in(host, scroll, across) + region.start + if across { padding.leading } else { padding.top };
         let heights = &region.heights;
         let length = heights.height(line).unwrap_or(heights.estimate());
-        Some((top + heights.offset(line, self.row_gap(host)), length, false))
+        let offset = heights.offset(line, self.row_gap(host));
+        if self.reversed(host, scroll, across) {
+            return Some((self.far_end(r, host, scroll) - offset - length, length, false));
+        }
+        let top =
+            self.start_in(host, scroll, across) + region.start + if across { padding.leading } else { padding.top };
+        Some((top + offset, length, false))
     }
 
     fn aim_span(&self, k: usize, scroll: u32, start: f64, length: f64, edge: &str, max: f64) -> Option<f64> {
@@ -4319,6 +4370,7 @@ impl Layout {
 
     pub fn scrolled(&mut self, id: u64, at: f64, rest: f64, glides: bool) -> Option<(u32, Option<Paged>)> {
         let k = (0..self.scrolls.len()).find(|&k| self.scrolls[k].id == id && self.live_scroll(k))?;
+        let (at, rest) = if self.turned_scroll(self.scrolls[k].item) { (-at, -rest) } else { (at, rest) };
         let s = &mut self.scrolls[k];
         let (old_at, old_rest) = (s.at, s.rest);
         let (at, rest) = (at + s.shift, rest + s.shift);
@@ -4388,7 +4440,8 @@ impl Layout {
     pub fn position(&self, item: u32) -> Option<f64> {
         let n = self.nodes.get(item as usize)?;
         let s = self.scrolls.get(n.scroll as usize)?;
-        (s.id == n.id && !s.free).then_some(s.at - s.shift)
+        let at = if self.turned_scroll(item) { -s.at } else { s.at - s.shift };
+        (s.id == n.id && !s.free).then_some(at)
     }
 
     pub fn overflows(&self, item: u32) -> bool {
@@ -4404,7 +4457,8 @@ impl Layout {
     pub fn target(&self, item: u32) -> Option<f64> {
         let n = self.nodes.get(item as usize)?;
         let s = self.scrolls.get(n.scroll as usize)?;
-        (s.id == n.id && !s.free).then_some(s.rest - s.shift)
+        let rest = if self.turned_scroll(item) { -s.rest } else { s.rest - s.shift };
+        (s.id == n.id && !s.free).then_some(rest)
     }
 
     pub fn offset_value(&self, item: u32) -> Value {
