@@ -175,6 +175,7 @@ pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Ve
             Align::Start => LOOM_ALIGN_START,
             Align::Center => LOOM_ALIGN_CENTER,
             Align::End => LOOM_ALIGN_END,
+            Align::Natural => LOOM_ALIGN_NATURAL,
         },
         truncation: match t.truncation {
             Truncation::End => LOOM_TRUNCATE_END,
@@ -184,6 +185,7 @@ pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Ve
         max_lines: t.max_lines,
         line_height: t.line_height,
         bounds: within.map_or(ZERO, rect),
+        right_to_left: t.right_to_left,
     }
 }
 

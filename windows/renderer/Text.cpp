@@ -653,13 +653,13 @@ namespace loom
         DWRITE_TEXT_METRICS metrics{};
         winrt::check_hresult(layout->GetMetrics(&metrics));
         double x = -metrics.left;
-        bool start = text.align == LOOM_ALIGN_START;
-        bool end = text.align == LOOM_ALIGN_END;
+        bool right = text.align == LOOM_ALIGN_NATURAL ? layout->GetReadingDirection() == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT
+                                                      : (text.align == LOOM_ALIGN_END) != m_right_to_left;
         if (text.align == LOOM_ALIGN_CENTER)
         {
             x += (width - metrics.width) / 2;
         }
-        else if (start == m_right_to_left || (end && !m_right_to_left))
+        else if (right)
         {
             x += width - metrics.width;
         }

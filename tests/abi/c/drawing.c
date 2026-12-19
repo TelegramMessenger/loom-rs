@@ -165,6 +165,18 @@ int loom_abi_drawing(void) {
     CHECK(at(&update->items[0], 0, 0, 300, 400) && at(&update->items[1], 141, 176, 18, 20));
     CHECK(loom_view_resize(view, 300, 400, 2) == LOOM_OK);
     CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK && update->change_count == 0);
+    CHECK(!update->items[1].as.text->right_to_left && (update->items[1].flags & LOOM_IS_RIGHT_TO_LEFT) == 0);
+
+    theme.right_to_left = true;
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK && update->change_count == 3);
+    CHECK(update->changes[1].index == 1 && (update->changes[1].what & LOOM_CHANGE_CONTENT) != 0);
+    CHECK(update->items[1].as.text->right_to_left && (update->items[1].flags & LOOM_IS_RIGHT_TO_LEFT) != 0);
+    CHECK((update->items[0].flags & LOOM_IS_RIGHT_TO_LEFT) != 0 && at(&update->items[1], 141, 176, 18, 20));
+    theme.right_to_left = false;
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    CHECK(!update->items[1].as.text->right_to_left && (update->items[0].flags & LOOM_IS_RIGHT_TO_LEFT) == 0);
     CHECK(loom_view_resize(view, -1, 400, 2) != LOOM_OK);
     CHECK(loom_view_resize(view, 300, 400, 0) != LOOM_OK);
 

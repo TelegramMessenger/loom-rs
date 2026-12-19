@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
-use loom_page::drawing::{Content, Style};
+use loom_page::drawing::{Align, Content, IS_RIGHT_TO_LEFT, Style, Text};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
 use loom_page::{PropKey, Record, Value};
@@ -464,4 +464,45 @@ VStack(spacing: 0) {
         press(&mut view, UP, (25.0, 90.0), 2.1);
         assert_eq!(read(&view, "tapped"), if right_to_left { 75.0 } else { 25.0 });
     }
+}
+
+fn text_of(view: &View, text: &str) -> (Text, u32) {
+    let drawing = view.drawing().unwrap();
+    let look = drawing.look_of(text_item(view, text)).unwrap();
+    match &look.content {
+        Content::Text(t) => (t.clone(), look.flags),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn texts_and_items_tell_the_app_their_direction() {
+    let source = r#"
+VStack {
+    Text("plain")
+    Text("told").layoutDirection(.leftToRight)
+    Text("natural").textAlign(.natural)
+}
+"#;
+    for right_to_left in [false, true] {
+        let view = opened(source, right_to_left);
+        let (plain, flags) = text_of(&view, "plain");
+        assert_eq!(plain.right_to_left, right_to_left);
+        assert_eq!(flags & IS_RIGHT_TO_LEFT != 0, right_to_left);
+        let (told, flags) = text_of(&view, "told");
+        assert!(!told.right_to_left && flags & IS_RIGHT_TO_LEFT == 0);
+        assert_eq!(plain.align, Align::Start);
+        assert_eq!(text_of(&view, "natural").0.align, Align::Natural);
+    }
+}
+
+#[test]
+fn a_text_that_changes_direction_is_measured_again() {
+    let mut view = opened("Text(\"words\")", false);
+    let before = text_of(&view, "words").0.layout;
+    view.set_theme(theme(true));
+    view.update(1.0);
+    let (after, flags) = text_of(&view, "words");
+    assert!(after.right_to_left && flags & IS_RIGHT_TO_LEFT != 0);
+    assert_ne!(after.layout, before);
 }

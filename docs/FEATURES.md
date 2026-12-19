@@ -82,7 +82,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `pixelCenter`, `ceilShares` | Not yet | They choose which pixel a centred child or a flexible child's share lands on. |
 | `alignsOverflow` | Not yet | It aligns a child that is larger than its stack. |
 | `pixelSnap` | Not yet | It turns rounding to whole pixels off. |
-| `layoutDirection` | Partly | Right-to-left layout. Frames, corners, borders, gradients, anchors, offsets, `x` key frames and slide transitions follow the direction, and horizontal scroll views, lists and pagers start at their right edge. Gestures give the page logical `x` and `dx`, and Left and Right follow the screen in sliders, segments and lists. |
+| `layoutDirection` | Partly | Right-to-left layout. Frames, corners, borders, gradients, anchors, offsets, `x` key frames and slide transitions follow the direction, and horizontal scroll views, lists and pagers start at their right edge. Gestures give the page logical `x` and `dx`, and Left and Right follow the screen in sliders, segments and lists. In a part with a direction of its own, the Windows renderer still draws texts, controls, fields and the app's content in the direction of the page. |
 | `flipsForRightToLeft` | Not yet | It mirrors an icon from right to left. |
 
 ### Text
@@ -90,7 +90,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
 | `font`, `fontSize`, `fontWeight`, `fontDesign`, `bold`, `italic`, `monospaced` | Supported | |
-| `lineLimit`, `lineHeight`, `lineBreak`, `truncation`, `textAlign`, `strikethrough`, `underline` | Supported | |
+| `lineLimit`, `lineHeight`, `lineBreak`, `truncation`, `textAlign`, `strikethrough`, `underline` | Supported | `textAlign(.natural)` puts each paragraph on the side it starts from. |
 | `text`, `spans`, `lineHeightPoints` | Supported | Made from `Text(…)`, its spans and `lineHeight(points:)`. |
 | `Span.bold`, `Span.italic`, `Span.monospaced`, `Span.mono`, `Span.rounded`, `Span.fontWeight`, `Span.weight`, `Span.fontSize`, `Span.size`, `Span.font`, `Span.color`, `Span.foreground`, `Span.strikethrough`, `Span.underline`, `Span.image`, `Span.link` | Supported | A span whose link is `""` is no link. |
 | `Span.spoiler`, `revealsSpoilers` | Supported | A spoiler run is drawn under dust and revealed by a tap. `revealsSpoilers(false)` keeps it hidden and lets the tap through. `revealsSpoilers` is not in Swift Loom. |

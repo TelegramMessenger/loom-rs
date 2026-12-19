@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 26
+#define LOOM_INTERFACE 27
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -267,7 +267,9 @@ typedef struct LoomRun {
 } LoomRun;
 
 typedef uint32_t LoomAlign;
-enum { LOOM_ALIGN_START, LOOM_ALIGN_CENTER, LOOM_ALIGN_END };
+// `START` is the right side of a right-to-left text and `END` its left. `NATURAL` aligns each paragraph to the side it
+// starts from: that of its first letter with a direction, or of the text when it has none.
+enum { LOOM_ALIGN_START, LOOM_ALIGN_CENTER, LOOM_ALIGN_END, LOOM_ALIGN_NATURAL };
 
 typedef uint32_t LoomTruncation;
 enum { LOOM_TRUNCATE_END, LOOM_TRUNCATE_MIDDLE, LOOM_TRUNCATE_START };
@@ -286,6 +288,9 @@ typedef struct LoomText {
     // Where the text goes in its item: the frame less its padding. Lines are aligned across its width, and the text is
     // centred down its height. Zero when measuring.
     LoomRect bounds;
+    // The item's direction: where `START` and `END` are, and how a paragraph reads when it has no letter with a direction
+    // of its own. Part of what makes `layout`.
+    bool right_to_left;
 } LoomText;
 
 typedef uint32_t LoomFit;
@@ -375,7 +380,7 @@ enum {
 };
 
 // What is inside is placed as if it were scrolled to 0. When content grows before what is on screen, `min` moves and what
-// is on screen doesn't.
+// is on screen doesn't. A right-to-left scroll across starts at 0 with its content to the left, so `min` is below zero.
 typedef struct LoomScroll {
     LoomScrollFlags flags;
     double min, max; // how far it goes
@@ -413,6 +418,7 @@ typedef struct LoomSwipeAction {
     bool fill; // slides the row out, for an action that removes it
 } LoomSwipeAction;
 
+// In a row marked `LOOM_IS_RIGHT_TO_LEFT`, `leading` is on the right and `trailing` on the left.
 typedef struct LoomSwipe {
     const LoomSwipeAction* leading; // the first is the one a full swipe runs
     size_t leading_count;
@@ -486,7 +492,8 @@ enum {
     LOOM_IS_PRESSED = 8,
     LOOM_IS_FOCUSED = 16,
     LOOM_TAKES_FOCUS = 32, // the keyboard can reach it, or a link in it
-    LOOM_IS_ON_MODEL = 64 // drawn on a 3D model, with everything in it, and nowhere else
+    LOOM_IS_ON_MODEL = 64, // drawn on a 3D model, with everything in it, and nowhere else
+    LOOM_IS_RIGHT_TO_LEFT = 128 // laid out right to left; the app draws its controls, fields and content that way too
 };
 
 typedef struct LoomItem {

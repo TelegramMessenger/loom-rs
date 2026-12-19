@@ -24,6 +24,7 @@ pub const PRESS_OPACITY: f64 = 0.6;
 pub const IS_FOCUSED: u32 = 16;
 pub const TAKES_FOCUS: u32 = 32;
 pub const IS_REVEALED: u32 = 64;
+pub const IS_RIGHT_TO_LEFT: u32 = 128;
 
 pub const RUN_UNDERLINE: u32 = 1;
 pub const RUN_STRIKETHROUGH: u32 = 2;
@@ -56,6 +57,7 @@ pub enum Align {
     Start,
     Center,
     End,
+    Natural,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,11 +226,13 @@ pub struct Text {
     pub truncation: Truncation,
     pub max_lines: u32,
     pub line_height: f64,
+    pub right_to_left: bool,
 }
 
 impl Text {
     fn same_layout(&self, other: &Text) -> bool {
         self.align == other.align
+            && self.right_to_left == other.right_to_left
             && self.truncation == other.truncation
             && self.max_lines == other.max_lines
             && self.line_height == other.line_height
@@ -1090,11 +1094,13 @@ impl Describer<'_> {
             align: match p.text(PropKey::TextAlign) {
                 Some("center") => Align::Center,
                 Some("trailing" | "end") => Align::End,
+                Some("natural") => Align::Natural,
                 _ => Align::Start,
             },
             truncation,
             max_lines,
             line_height,
+            right_to_left: self.context.right_to_left,
         }
     }
 
@@ -1292,6 +1298,9 @@ impl Describer<'_> {
         let mut flags = 0;
         if self.context.disabled {
             flags |= IS_DISABLED;
+        }
+        if self.context.right_to_left {
+            flags |= IS_RIGHT_TO_LEFT;
         }
         flags |= self.state & (IS_HOVERED | IS_PRESSED);
         Some(Look {

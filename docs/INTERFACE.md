@@ -70,6 +70,10 @@ Positions are in points, and every edge is on a whole pixel at the view's scale,
 
 An item's frame has its padding in it. A text, an image, a control, a field and the app's own content say in `bounds` where they go inside their frame, so that a page can give a field a background with room around the words. A press on the padding is a press on the item.
 
+### Right to left
+
+The app sets `right_to_left` in its theme, and the page is laid out as a mirror of itself: frames, padding, offsets, corners and borders, slides, and lists and scrolls across, which start at their right edge with `min` below zero. `layoutDirection` turns a part of the page back. Every item laid out right to left is marked `LOOM_IS_RIGHT_TO_LEFT`, and the app draws its controls, fields, content and a row's swipe actions that way, a row's `leading` actions on the right. A text carries its direction in `LoomText.right_to_left`: `LOOM_ALIGN_START` is then on the right, and a paragraph with no letter that has a direction reads right to left. `LOOM_ALIGN_NATURAL`, from `textAlign(.natural)`, puts each paragraph on the side it starts from. Positions the app gives and gets stay as drawn, and a key stays the key that was pressed.
+
 ### Animations
 
 An item always has its final value. An animation says how to get there, as key frames: the property, the values, the curves, when it starts and how long it takes. The app plays it. If the app does nothing, the page is still right.

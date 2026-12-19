@@ -204,7 +204,8 @@ namespace Loom
         Pressed = 8,
         Focused = 16,
         TakesFocus = 32,
-        OnModel = 64
+        OnModel = 64,
+        RightToLeft = 128
     }
 
     [StructLayout(LayoutKind.Sequential)]

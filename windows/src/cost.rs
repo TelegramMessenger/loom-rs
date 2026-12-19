@@ -521,6 +521,7 @@ mod run {
                 max_lines: 0,
                 line_height: 0.0,
                 bounds: LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
+                right_to_left: false,
             };
             let mut size = LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 };
             let mut fresh = Vec::new();

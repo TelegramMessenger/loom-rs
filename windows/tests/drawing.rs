@@ -394,6 +394,26 @@ fn texts_in_color_surfaces_match_the_reference_within_a_pixel() {
 }
 
 #[test]
+fn natural_texts_go_to_the_side_they_start_from() {
+    let draw = |text: &str, align: &str| {
+        let source = format!("Text(\"{text}\").textAlign(.{align}).frame(width: 200, height: 60)");
+        open(&source, 200.0, 60.0, 1.0).unwrap().capture().unwrap()
+    };
+    for (text, side) in [("English", "leading"), ("12:30", "leading"), ("עברית", "trailing"), ("12 עברית", "trailing")]
+    {
+        let same = draw(text, "natural").pixels() == draw(text, side).pixels();
+        assert!(same, "{text} isn't drawn as {side}");
+    }
+    let wrapped = draw("הודעות חדשות יופיעו גם כאשר היישום סגור", "natural");
+    let inked = |rows: std::ops::Range<usize>| {
+        let blank = wrapped.pixels()[0];
+        let row = |y: usize| wrapped.pixels()[y * 200..(y + 1) * 200].iter().rposition(|&pixel| pixel != blank);
+        rows.filter_map(row).max().unwrap()
+    };
+    assert!(inked(0..30) > 194 && inked(30..60) > 194, "a line starts at {} or {}", inked(0..30), inked(30..60));
+}
+
+#[test]
 fn a_color_fading_in_from_clear_is_never_darker_than_itself() {
     let page = "state on = false\nZStack {\n    Rect().fill(\"#ffffff\").frame(width: 100, height: 100)\n    Rect().frame(width: 50, height: 50).background(on ? \"#336699\" : .clear).colorAnimation(duration: 1)\n}\n";
     let mut session = open(page, 100.0, 100.0, 1.0).unwrap();

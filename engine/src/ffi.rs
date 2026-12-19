@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 26;
+pub const LOOM_INTERFACE: u32 = 27;
 
 pub type LoomId = u64;
 
@@ -310,6 +310,7 @@ pub type LoomAlign = u32;
 pub const LOOM_ALIGN_START: LoomAlign = 0;
 pub const LOOM_ALIGN_CENTER: LoomAlign = 1;
 pub const LOOM_ALIGN_END: LoomAlign = 2;
+pub const LOOM_ALIGN_NATURAL: LoomAlign = 3;
 
 pub type LoomTruncation = u32;
 pub const LOOM_TRUNCATE_END: LoomTruncation = 0;
@@ -328,6 +329,7 @@ pub struct LoomText {
     pub max_lines: u32,
     pub line_height: f64,
     pub bounds: LoomRect,
+    pub right_to_left: bool,
 }
 
 pub type LoomFit = u32;
@@ -571,6 +573,7 @@ pub const LOOM_IS_PRESSED: LoomItemFlags = 8;
 pub const LOOM_IS_FOCUSED: LoomItemFlags = 16;
 pub const LOOM_TAKES_FOCUS: LoomItemFlags = 32;
 pub const LOOM_IS_ON_MODEL: LoomItemFlags = 64;
+pub const LOOM_IS_RIGHT_TO_LEFT: LoomItemFlags = 128;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
