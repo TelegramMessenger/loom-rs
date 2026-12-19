@@ -7,6 +7,7 @@
 #include "Text.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
@@ -75,7 +76,19 @@ namespace loom::harness
                 return found->second;
             }
             std::shared_ptr<Bitmap const> bitmap;
-            if (!folder.path.empty() && name.find_first_of("/\\:") == std::string::npos)
+            if (name.starts_with("glyph-"))
+            {
+                auto glyph = std::make_shared<Bitmap>();
+                auto point = std::strtoul(name.c_str() + 6, nullptr, 16);
+                wchar_t wide[2] = { wchar_t(point), 0 };
+                char narrow[8]{};
+                int length = WideCharToMultiByte(CP_UTF8, 0, wide, 1, narrow, sizeof narrow, nullptr, nullptr);
+                glyph->glyph.assign(narrow, size_t(length));
+                glyph->family = "Loom Icons";
+                glyph->size = 24;
+                bitmap = glyph;
+            }
+            else if (!folder.path.empty() && name.find_first_of("/\\:") == std::string::npos)
             {
                 bitmap = Decode(folder.path + L"\\" + Wide(Text(name)) + L".png");
             }
@@ -98,6 +111,11 @@ namespace loom::harness
             if (!bitmap)
             {
                 return false;
+            }
+            if (!bitmap->glyph.empty())
+            {
+                *size = { bitmap->size, bitmap->size };
+                return true;
             }
             *size = { double(bitmap->width), double(bitmap->height) };
             return true;

@@ -111,6 +111,7 @@ namespace loom
         void Springs(SpringWay way, int steps);
         void Bars(std::optional<BarLook> const& look);
         void Controls(ControlLook const& look);
+        void GlyphColor(LoomColor color);
         void Focused(std::optional<RingLook> const& look);
         void Freeze(double now);
         void Run(double now);
@@ -352,6 +353,8 @@ namespace loom
         void Sprinkle(Node& node, LoomText const& text, LoomPoint size, double scale);
         bool Shows(Node const& node, LoomRect at) const;
         bool Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked);
+        bool Ink(LoomText const& text, LoomPoint size, double sx, double sy, LoomRect pixels, bool coverage, Inked& inked);
+        winrt::UIComposition::CompositionDrawingSurface DrawGlyph(Bitmap const& glyph);
         std::shared_ptr<Title const> TitleOf(std::string const& title);
         void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, LoomPoint at);
         Shared* Find(Node& node, std::string const& key);
@@ -377,6 +380,7 @@ namespace loom
         ID2D1Factory1* m_factory;
         Materials m_materials;
         Images m_images;
+        LoomColor m_glyph_color = UntintedGlyph;
         LoomId m_top = 0;
         uint64_t m_stamp = 0;
         size_t m_created = 0;

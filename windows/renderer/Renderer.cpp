@@ -2210,21 +2210,46 @@ namespace loom
     CompositionBrush Renderer::TakeImage(Node& node, ImageLook const& image)
     {
         std::string surfaceKey = "S" + image.name;
+        std::string glyphKey = "G" + image.name;
         CompositionDrawingSurface surface{ nullptr };
+        bool glyph = false;
         if (auto* shared = Find(node, surfaceKey))
         {
             surface = shared->surface;
         }
+        else if (auto* drawn = Find(node, glyphKey))
+        {
+            surface = drawn->surface;
+            glyph = true;
+        }
         else
         {
             auto bitmap = m_images ? m_images(image.name) : nullptr;
-            if (!bitmap || bitmap->width == 0 || bitmap->height == 0)
+            if (!bitmap)
             {
                 return nullptr;
             }
-            surface = Upload(bitmap->width, bitmap->height, bitmap->pixels.data(), bitmap->width * 4);
-            KeepSurface(node, surfaceKey, surface, "image " + image.name);
+            if (!bitmap->glyph.empty())
+            {
+                surface = DrawGlyph(*bitmap);
+                if (!surface)
+                {
+                    return nullptr;
+                }
+                KeepSurface(node, glyphKey, surface, "glyph " + image.name);
+                glyph = true;
+            }
+            else
+            {
+                if (bitmap->width == 0 || bitmap->height == 0)
+                {
+                    return nullptr;
+                }
+                surface = Upload(bitmap->width, bitmap->height, bitmap->pixels.data(), bitmap->width * 4);
+                KeepSurface(node, surfaceKey, surface, "image " + image.name);
+            }
         }
+        LoomColor tint = glyph && image.tint == 0 ? m_glyph_color : image.tint;
         std::string key = "I" + std::to_string(image.fit) + " " + image.name;
         CompositionBrush brush{ nullptr };
         if (auto* shared = Find(node, key))
@@ -2244,7 +2269,7 @@ namespace loom
                 source.Stretch(CompositionStretch::UniformToFill);
                 break;
             case LOOM_FIT_CENTER:
-                source.Stretch(CompositionStretch::None);
+                source.Stretch(glyph ? CompositionStretch::Uniform : CompositionStretch::None);
                 break;
             default:
                 source.Stretch(CompositionStretch::Uniform);
@@ -2265,23 +2290,51 @@ namespace loom
             Name(node, masked, "moving tint " + key);
             return masked;
         }
-        if ((image.tint >> 24) == 0)
+        if ((tint >> 24) == 0 && !glyph)
         {
             return brush;
         }
-        char tint[16];
-        std::snprintf(tint, sizeof tint, "T%08x ", image.tint);
-        std::string tinted = tint + key;
+        char named[16];
+        std::snprintf(named, sizeof named, "T%08x ", tint);
+        std::string tinted = named + key;
         if (auto* shared = Find(node, tinted))
         {
             return shared->brush;
         }
         auto masked = m_compositor.CreateMaskBrush();
-        masked.Source(TakeColor(node, image.tint));
+        masked.Source(TakeColor(node, tint));
         masked.Mask(brush);
         ++m_created;
         Keep(node, tinted, masked, "tinted " + Describe(image));
         return masked;
+    }
+
+    CompositionDrawingSurface Renderer::DrawGlyph(Bitmap const& glyph)
+    {
+        if (!m_texts || m_lost || !(glyph.size > 0))
+        {
+            return nullptr;
+        }
+        auto const& text = m_texts->Glyph(glyph.glyph, glyph.family, glyph.size);
+        double box = text.bounds.width;
+        double side = std::ceil(glyph.size * m_scale);
+        double scale = side / box;
+        Inked inked;
+        if (!Ink(text, { box, box }, scale, scale, { 0, 0, side, side }, true, inked))
+        {
+            return nullptr;
+        }
+        return inked.surface;
+    }
+
+    void Renderer::GlyphColor(LoomColor color)
+    {
+        if (color == m_glyph_color)
+        {
+            return;
+        }
+        m_glyph_color = color;
+        Repaint();
     }
 
     ShapeVisual Renderer::MakePath(Node& node, PathLook const& path, double width, double height, double& pad)
@@ -2628,12 +2681,19 @@ namespace loom
         double y0 = std::floor(ink.top * sy) - 1;
         double x1 = std::ceil(ink.right * sx) + 1;
         double y1 = std::ceil(ink.bottom * sy) + 1;
-        if (!(x1 > x0 && y1 > y0) || x1 - x0 > 16384 || y1 - y0 > 16384)
+        return Ink(text, size, sx, sy, { x0, y0, x1 - x0, y1 - y0 }, coverage, inked);
+    }
+
+    bool Renderer::Ink(LoomText const& text, LoomPoint size, double sx, double sy, LoomRect pixels, bool coverage, Inked& inked)
+    {
+        double x0 = pixels.x;
+        double y0 = pixels.y;
+        if (!(pixels.width > 0 && pixels.height > 0) || pixels.width > 16384 || pixels.height > 16384)
         {
             return false;
         }
-        auto pw = uint32_t(x1 - x0);
-        auto ph = uint32_t(y1 - y0);
+        auto pw = uint32_t(pixels.width);
+        auto ph = uint32_t(pixels.height);
         auto format = coverage ? winrt::GraphicsDirectX::DirectXPixelFormat::A8UIntNormalized
                                : winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
         auto surface = m_graphics->composition.CreateDrawingSurface(

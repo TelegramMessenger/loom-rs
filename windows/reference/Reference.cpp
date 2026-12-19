@@ -140,6 +140,11 @@ namespace loom
             {
                 auto const& image = look.Image();
                 auto bitmap = images ? images(image.name) : nullptr;
+                if (bitmap && !bitmap->glyph.empty())
+                {
+                    DrawGlyph(context, look, *bitmap);
+                    return;
+                }
                 if (!bitmap || bitmap->width == 0 || bitmap->height == 0)
                 {
                     return;
@@ -170,6 +175,52 @@ namespace loom
                     context->FillOpacityMask(pixels.get(), tint.get(), D2D1_OPACITY_MASK_CONTENT_GRAPHICS, &place, nullptr);
                     context->SetAntialiasMode(mode);
                 }
+                context->PopAxisAlignedClip();
+            }
+
+            void DrawGlyph(ID2D1DeviceContext* context, Look const& look, Bitmap const& glyph)
+            {
+                auto const& image = look.Image();
+                if (!texts || !(glyph.size > 0))
+                {
+                    return;
+                }
+                auto const& text = texts->Glyph(glyph.glyph, glyph.family, glyph.size);
+                double box = text.bounds.width;
+                double side = std::ceil(glyph.size * scale);
+                winrt::com_ptr<ID2D1Bitmap1> local;
+                winrt::check_hresult(context->CreateBitmap(D2D1::SizeU(uint32_t(side), uint32_t(side)), nullptr, 0,
+                    D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
+                    local.put()));
+                winrt::com_ptr<ID2D1Image> target;
+                context->GetTarget(target.put());
+                D2D1_MATRIX_3X2_F saved;
+                context->GetTransform(&saved);
+                context->SetTarget(local.get());
+                context->Clear(D2D1::ColorF(0, 0.0f));
+                context->SetTransform(D2D1::Matrix3x2F::Scale(float(side / box), float(side / box)));
+                texts->Draw(context, text, { box, box }, { 0, 0 }, true, images);
+                context->SetTarget(target.get());
+                context->SetTransform(saved);
+
+                auto const& edges = image.edges;
+                double wide = std::max(0.0, look.box.width - edges.left - edges.right);
+                double high = std::max(0.0, look.box.height - edges.top - edges.bottom);
+                Bitmap square;
+                square.width = square.height = 1;
+                auto place = Placed(image.fit == LOOM_FIT_CENTER ? LOOM_FIT_INSIDE : image.fit, wide, high, square);
+                place.left += float(edges.left);
+                place.right += float(edges.left);
+                place.top += float(edges.top);
+                place.bottom += float(edges.top);
+                context->PushAxisAlignedClip(D2D1::RectF(float(edges.left), float(edges.top), float(edges.left + wide), float(edges.top + high)),
+                    D2D1_ANTIALIAS_MODE_ALIASED);
+                winrt::com_ptr<ID2D1SolidColorBrush> tint;
+                winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(image.tint == 0 ? UntintedGlyph : image.tint), tint.put()));
+                auto mode = context->GetAntialiasMode();
+                context->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+                context->FillOpacityMask(local.get(), tint.get(), D2D1_OPACITY_MASK_CONTENT_GRAPHICS, &place, nullptr);
+                context->SetAntialiasMode(mode);
                 context->PopAxisAlignedClip();
             }
 

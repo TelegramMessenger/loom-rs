@@ -10,6 +10,7 @@ namespace Loom
             app->ReadRows = (delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, LoomAnswer*, void>)&ReadRows;
             app->String = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomValue*, nuint, LoomAnswer*, void>)&String;
             host->Event = (delegate* unmanaged[Cdecl]<void*, LoomEvent*, void>)&Event;
+            host->Glyph = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomNativeGlyph*, byte>)&GlyphOf;
 
             if (hasContents)
             {
@@ -25,6 +26,9 @@ namespace Loom
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Event(void* context, LoomEvent* e) => Of(context).Hear(e);
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static byte GlyphOf(void* context, LoomString name, LoomNativeGlyph* glyph) => Of(context).AnswerGlyph(name, glyph) ? (byte)1 : (byte)0;
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void ReadRows(void* context, ulong list, ulong first, ulong count, LoomAnswer* answer) => Of(context).AnswerRows(list, first, count, answer);

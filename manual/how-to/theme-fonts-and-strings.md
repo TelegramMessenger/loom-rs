@@ -117,6 +117,32 @@ LoomView.Localize = (key, count) => count is long n ? Strings.GetPlural(key, n) 
 
 The [contract](../reference/contract.md) lists every key a page uses with a constant, so that an app's build can check that it has them all. The C# build does: `LOOM0010` is a key that isn't in `LoomStrings`.
 
+## Icons
+
+A page shows an icon of the app's font as an image, `Image("MusicNote2")`. On Windows the presenter asks the app's `glyph` function about each name, once while the page is open, before it asks for pixels. The answer is the text that draws the icon, the font's family and the size in points:
+
+```c
+static bool glyph(void* context, LoomString name, LoomGlyph* glyph)
+{
+    LoomString text;
+    if (!icon_named(context, name, &text)) {
+        return false;
+    }
+    glyph->text = text;
+    glyph->family = (LoomString){ "Segoe Fluent Icons", 18 };
+    glyph->size = 24;
+    return true;
+}
+```
+
+The strings must last until the presenter asks again. From C#, `LoomView.Glyph`, a function from a name to a `LoomGlyph`, or null for a name that isn't an icon:
+
+```csharp
+LoomView.Glyph = name => Icons.Glyph(name) is string text ? new LoomGlyph(text, "Segoe Fluent Icons", 24) : null;
+```
+
+The page colors it with `foreground`, as any image, and gives it a frame for another size. See [images](../reference/language/colors.md#images).
+
 ## Numbers, dates and sizes
 
 `format.number`, `format.date` and the rest of the [`format` library](../reference/language/functions.md) ask the app's `format` callback, with a `LoomFormat` that says which and its arguments. The app answers with a string in the user's language, region and time zone. Each is asked once for each format and arguments, until `loom_view_locale`, except two:

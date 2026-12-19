@@ -150,6 +150,14 @@ They fail the build, at the line in the page:
 LoomView.Localize = (key, count) => count is long n ? Strings.GetPlural(key, n) : Strings.Get(key);
 ```
 
+## Icons
+
+`LoomView.Glyph` gives the glyph of the app's icon font that an `Image` of that name draws, or null for a name that isn't an icon. Set it once, before the first page:
+
+```csharp
+LoomView.Glyph = name => Icons.Glyph(name) is string text ? new LoomGlyph(text, "Segoe Fluent Icons", 24) : null;
+```
+
 ## Fonts and files
 
 `LoomPages.Folder` is the folder where the compiled pages are, the app's own folder unless it is set. `LoomPages.UseFonts(files)` gives the presenter font files of the app's own, by path. Set both before the first page opens.

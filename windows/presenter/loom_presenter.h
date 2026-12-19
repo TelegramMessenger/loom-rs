@@ -13,10 +13,17 @@ typedef struct LoomPixels {
     uint32_t width, height, stride;
 } LoomPixels;
 
+typedef struct LoomGlyph {
+    LoomString text;
+    LoomString family;
+    double size;
+} LoomGlyph;
+
 typedef struct LoomPresenterApp {
     void* context;
     void (*event)(void* context, const LoomEvent* event);
     bool (*image)(void* context, LoomString name, LoomPixels* pixels);
+    bool (*glyph)(void* context, LoomString name, LoomGlyph* glyph);
     void* (*make)(void* context, const LoomItem* item);
     bool (*change)(void* context, const LoomItem* item);
     void (*drop)(void* context, LoomId item);

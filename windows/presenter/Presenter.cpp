@@ -234,9 +234,19 @@ namespace loom
         app.forget_text = [](void* context, uint64_t layout) { static_cast<Presenter*>(context)->m_texts->Forget(layout); };
         app.measure = [](void* context, LoomMeasure const* what, LoomPoint* size) {
             auto& here = *static_cast<Presenter*>(context);
-            if (what->kind == LOOM_ITEM_IMAGE && here.m_owner.image && what->as.image)
+            if (what->kind == LOOM_ITEM_IMAGE && what->as.image)
             {
+                auto const& name = what->as.image->name;
+                if (auto glyph = here.GlyphOf({ name.data, name.size }))
+                {
+                    *size = { glyph->size, glyph->size };
+                    return true;
+                }
                 LoomPixels pixels{};
+                if (!here.m_owner.image)
+                {
+                    return false;
+                }
                 if (!here.m_owner.image(here.m_owner.context, what->as.image->name, &pixels) || !pixels.pixels)
                 {
                     return false;
@@ -273,13 +283,17 @@ namespace loom
 
     Images Presenter::ImagesOf()
     {
-        if (!m_owner.image)
+        if (!m_owner.image && !m_owner.glyph)
         {
             return {};
         }
         return [this](std::string const& name) -> std::shared_ptr<Bitmap const> {
+            if (auto glyph = GlyphOf(name))
+            {
+                return glyph;
+            }
             LoomPixels pixels{};
-            if (!m_owner.image(m_owner.context, { name.data(), name.size() }, &pixels) || !pixels.pixels)
+            if (!m_owner.image || !m_owner.image(m_owner.context, { name.data(), name.size() }, &pixels) || !pixels.pixels)
             {
                 return nullptr;
             }
@@ -296,11 +310,34 @@ namespace loom
         };
     }
 
+    std::shared_ptr<Bitmap const> Presenter::GlyphOf(std::string const& name)
+    {
+        if (!m_owner.glyph)
+        {
+            return nullptr;
+        }
+        auto [found, fresh] = m_glyphs.try_emplace(name);
+        if (fresh)
+        {
+            LoomGlyph glyph{};
+            if (m_owner.glyph(m_owner.context, { name.data(), name.size() }, &glyph) && glyph.text.size > 0 && glyph.size > 0)
+            {
+                auto made = std::make_shared<Bitmap>();
+                made->glyph.assign(glyph.text.data, glyph.text.size);
+                made->family.assign(glyph.family.data, glyph.family.size);
+                made->size = glyph.size;
+                found->second = std::move(made);
+            }
+        }
+        return found->second;
+    }
+
     LoomStatus Presenter::Open(LoomPage* page, LoomApp const& app, LoomPresenterApp const& owner, LoomView** view)
     {
         Close();
         m_app = app;
         m_owner = owner;
+        m_glyphs.clear();
         m_texts = std::make_unique<Texts>(Fonts::System());
         auto wrapped = Wrapped();
         auto status = loom_view_create(LOOM_INTERFACE, page, &wrapped, &m_view);
@@ -439,6 +476,15 @@ namespace loom
         controls.animates = animates;
         controls.right_to_left = theme.right_to_left;
         m_renderer->Controls(controls);
+        LoomColor text = (theme.dark ? PlainDark : PlainLight)[0].color;
+        for (size_t i = 0; i < theme.color_count; ++i)
+        {
+            if (std::string_view(theme.colors[i].name.data, theme.colors[i].name.size) == "text")
+            {
+                text = theme.colors[i].color;
+            }
+        }
+        m_renderer->GlyphColor(text);
         auto status = loom_view_theme(m_view, &theme);
         Wake();
         return status;

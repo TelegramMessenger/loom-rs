@@ -12,6 +12,7 @@ namespace Loom
         private static readonly DropCallback _drop = Drop;
         private static readonly PlayableCallback _playable = Playable;
         private static readonly MeasureCallback _measure = Measure;
+        private static readonly GlyphCallback _glyph = GlyphOf;
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate void EventCallback(void* context, void* e);
@@ -37,11 +38,15 @@ namespace Loom
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate byte MeasureCallback(void* context, void* what, void* size);
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate byte GlyphCallback(void* context, LoomString name, void* glyph);
+
         static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents)
         {
             app->ReadRows = (void*)Marshal.GetFunctionPointerForDelegate(_readRows);
             app->String = (void*)Marshal.GetFunctionPointerForDelegate(_string);
             host->Event = (void*)Marshal.GetFunctionPointerForDelegate(_event);
+            host->Glyph = (void*)Marshal.GetFunctionPointerForDelegate(_glyph);
 
             if (hasContents)
             {
@@ -86,5 +91,7 @@ namespace Loom
         }
 
         private static byte Measure(void* context, void* what, void* size) => Of(context).Contents.Measure((LoomMeasure*)what, out *(LoomPoint*)size) ? (byte)1 : (byte)0;
+
+        private static byte GlyphOf(void* context, LoomString name, void* glyph) => Of(context).AnswerGlyph(name, (LoomNativeGlyph*)glyph) ? (byte)1 : (byte)0;
     }
 }

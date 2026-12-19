@@ -95,6 +95,7 @@ namespace loom
 
         void Measure(LoomText const& text, LoomTextSize& size);
         LoomText const& Title(std::string_view title, LoomTextSize& size);
+        LoomText const& Glyph(std::string_view glyph, std::string_view family, double size);
         uint32_t At(LoomText const& text, LoomPoint size, LoomPoint point);
         void Words(LoomText const& text, LoomPoint size, uint32_t run, std::vector<LoomRect>& lines);
         void Spoilers(LoomText const& text, LoomPoint size, std::vector<std::pair<LoomRect, LoomColor>>& lines);
@@ -182,5 +183,6 @@ namespace loom
         double m_text_scale = 1;
         std::unordered_map<uint64_t, std::vector<Made>> m_kept;
         std::unordered_map<std::string, Named> m_titles;
+        std::unordered_map<std::string, Named> m_glyphs;
     };
 }

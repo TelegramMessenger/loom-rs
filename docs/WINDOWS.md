@@ -133,6 +133,7 @@ What the item itself draws goes at the bottom of its sprite (`AddDecoration`). I
 | --- | --- |
 | Color brushes | color (`TakeColor`) |
 | Image surfaces | image name |
+| Glyph surfaces | image name |
 | Image brushes | image, fit and tint |
 | Gradients | their stops and size |
 | Blur effect factories | amount |
@@ -404,6 +405,12 @@ A new `RasterizationScale` arrives through `XamlRoot.Changed`, and `Renderer::Re
 - **In a text field.** The box has XAML's focus, and `m_editing` is its item. `Presenter::Typing` gives each key to the page first, from `PreviewKeyDown`, with the field in `LoomKey.field`. The box gets what the page leaves. Tab is the engine's, which says what is next with `LOOM_EVENT_FOCUS`.
 
 `Presenter::Reach` makes `m_keys` a tab stop only if some item of the page can take the focus. Otherwise Tab would stop at a page with nothing in it.
+
+### Icons
+
+An `Image` asks the app about its name twice: `glyph` first, then `image`. A glyph is a text of the app's icon font, with the font's family and a size in points (`LoomGlyph`), and `LoomView.Glyph` answers it in C#. `Presenter::GlyphOf` asks once for each name while the page is open. Without a frame, the image is the glyph's size.
+
+`Renderer::DrawGlyph` draws it as text into a square coverage surface at the window's scale, and the image's brush stretches it into the frame and colors it as it does an image of that shape. Without `foreground` it takes the theme's `text`, which `Renderer::GlyphColor` holds, and a new theme paints it again. It is laid out larger at a larger text size and drawn back to its own size, so the user's text size doesn't change it; `.center` draws it as `.fit`, since it has no pixels of its own. The test harness answers `glyph-` and a code point in hex, such as `glyph-e003`, with that point of its own icon font.
 
 ### Theme and tooltip
 

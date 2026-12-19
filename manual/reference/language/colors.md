@@ -155,6 +155,8 @@ HStack(spacing: 8) {
 }
 ```
 
+**An icon of the app's font.** The app can answer a name with a glyph of its icon font rather than with pixels. The image is then drawn as text: as large as its frame, in the color of `foreground`, or the theme's `text` without one. Without a frame it is the size the app gives. A glyph has no pixels of its own, so `.center` draws it as `.fit`, and the user's text size doesn't change it.
+
 ## Transforms
 
 Transforms change how a view is drawn, and where it takes clicks, but not its place in the layout.

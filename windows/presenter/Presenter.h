@@ -62,6 +62,7 @@ namespace loom
         winrt::UIControls::Panel Host() const;
         LoomApp Wrapped();
         Images ImagesOf();
+        std::shared_ptr<Bitmap const> GlyphOf(std::string const& name);
         LoomStatus ApplyTheme();
         double ScaleNow() const;
         void Resize(double width, double height, double scale);
@@ -122,6 +123,7 @@ namespace loom
 
         LoomApp m_app{};
         LoomPresenterApp m_owner{};
+        std::unordered_map<std::string, std::shared_ptr<Bitmap const>> m_glyphs;
         OwnedTheme m_theme;
         bool m_themed = false;
         LoomView* m_view = nullptr;

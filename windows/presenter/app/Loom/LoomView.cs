@@ -19,15 +19,20 @@ namespace Loom
         bool Measure(LoomMeasure* what, out LoomPoint size);
     }
 
+    public readonly record struct LoomGlyph(string Text, string Family, double Size);
+
     public abstract unsafe partial class LoomView
     {
         private readonly LoomArena _arena = new();
+        private readonly LoomArena _glyphs = new();
 
         private LoomPresenter _presenter;
         private GCHandle _handle;
         private nint _view;
 
         public static Func<string, long?, string> Localize { get; set; } = (key, count) => key;
+
+        public static Func<string, LoomGlyph?> Glyph { get; set; } = name => null;
 
         public bool IsOpen => _view != 0;
 
@@ -76,6 +81,7 @@ namespace Loom
             LoomNative.loom_presenter_close(_presenter.Handle);
             _handle.Free();
             _arena.Dispose();
+            _glyphs.Dispose();
             _presenter = null;
         }
 
@@ -265,6 +271,20 @@ namespace Loom
             var value = LoomValue.From(_arena.String(text));
             LoomNative.loom_answer(answer, &value);
             _arena.Rewind(mark);
+        }
+
+        private bool AnswerGlyph(LoomString name, LoomNativeGlyph* glyph)
+        {
+            if (Glyph(name.ToString()) is not LoomGlyph found || string.IsNullOrEmpty(found.Text))
+            {
+                return false;
+            }
+
+            _glyphs.Reset();
+            glyph->Text = _glyphs.String(found.Text);
+            glyph->Family = _glyphs.String(found.Family ?? string.Empty);
+            glyph->Size = found.Size;
+            return true;
         }
 
         private static LoomView Of(void* context) => (LoomView)GCHandle.FromIntPtr((nint)context).Target;

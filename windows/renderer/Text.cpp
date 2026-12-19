@@ -600,6 +600,31 @@ namespace loom
         return named.text;
     }
 
+    LoomText const& Texts::Glyph(std::string_view glyph, std::string_view family, double size)
+    {
+        std::string key;
+        key.reserve(glyph.size() + family.size() + 24);
+        key.append(glyph).append(1, '\0').append(family).append(1, '\0').append(std::to_string(size));
+        auto [found, fresh] = m_glyphs.try_emplace(std::move(key));
+        auto& named = found->second;
+        if (fresh)
+        {
+            auto const* kept = found->first.data();
+            named.run.text = { kept, glyph.size() };
+            named.run.font = { { kept + glyph.size() + 1, family.size() }, size, 400, 0 };
+            named.run.color = 0xffffffffu;
+            named.text.layout = ~uint64_t(0) - (uint64_t(1) << 32) - m_glyphs.size();
+            named.text.max_width = INFINITY;
+            named.text.runs = &named.run;
+            named.text.run_count = 1;
+            named.text.max_lines = 1;
+            named.text.align = LOOM_ALIGN_CENTER;
+        }
+        double box = size * Growth(named.run.font);
+        named.text.bounds = { 0, 0, box, box };
+        return named.text;
+    }
+
     uint32_t Texts::At(LoomText const& text, LoomPoint size, LoomPoint point)
     {
         auto& made = Make(text);

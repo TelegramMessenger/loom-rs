@@ -108,6 +108,29 @@ fn fonts_come_from_files() {
 }
 
 #[test]
+fn images_draw_the_apps_glyphs() {
+    use_fonts(&root().join("tests/fonts"), &["icons.ttf"]).unwrap();
+    let page = "title \"Glyphs\"\n\nHStack(spacing: 8) {\n    Image(\"glyph-e003\").foreground(\"#ff0000\")\n    \
+                Image(\"glyph-e003\").frame(width: 48, height: 30).foreground(\"#ff0000\")\n    Image(\"glyph-e001\")\n}\n";
+    for scale in [1.0, 1.5] {
+        let mut session = Session::open(page, 200.0, 60.0, scale).unwrap();
+        session.update(NOW).unwrap();
+        let drawn = session.capture().unwrap();
+        assert!(compare_near(&drawn, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
+        let red = drawn
+            .pixels()
+            .iter()
+            .map(|pixel| f64::from((pixel >> 16 & 0xff) as u8) - f64::from((pixel >> 8 & 0xff) as u8))
+            .sum::<f64>()
+            / 255.0;
+        let whole = (24.0 * 24.0 + 30.0 * 30.0) * 0.8 * scale * scale;
+        assert!((red - whole).abs() < whole * 0.1, "{red} pixels of red at {scale}, and the glyphs have {whole}");
+        let dark = drawn.pixels().iter().filter(|pixel| (*pixel & 0xff_ffff) < 0x40_4040).count() as f64;
+        assert!(dark > 24.0 * 24.0 * scale * scale * 0.25, "the untinted glyph is {dark} pixels");
+    }
+}
+
+#[test]
 fn larger_text_follows_the_system() {
     let cases = |text_scale| {
         [1.0, 8.0, 12.0, 14.0, 15.0, 20.0, 46.0, 900.0].map(|size: f64| {

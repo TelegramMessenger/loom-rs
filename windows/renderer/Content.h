@@ -18,9 +18,14 @@ namespace loom
         uint32_t width = 0;
         uint32_t height = 0;
         std::vector<uint32_t> pixels;
+        std::string glyph;
+        std::string family;
+        double size = 0;
     };
 
     using Images = std::function<std::shared_ptr<Bitmap const>(std::string const& name)>;
+
+    inline constexpr LoomColor UntintedGlyph = 0xff000000u;
 
     struct Edges
     {

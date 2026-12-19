@@ -304,6 +304,7 @@ namespace Loom
         public void* Context;
         public void* Event;
         public void* Image;
+        public void* Glyph;
         public void* Make;
         public void* Change;
         public void* Drop;
@@ -323,6 +324,14 @@ namespace Loom
     {
         public double At;
         public uint Color;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct LoomNativeGlyph
+    {
+        public LoomString Text;
+        public LoomString Family;
+        public double Size;
     }
 
     [StructLayout(LayoutKind.Sequential)]
