@@ -30,6 +30,15 @@ The engine, written in Rust, compiles the page, runs it, lays it out, animates i
 
 The engine has no dependencies and a C interface, [`loom.h`](include/loom.h), so any app that can call C can host it.
 
+## Swift Loom and loom-rs
+
+Loom started in Swift. [Swift Loom](https://github.com/TelegramMessenger/Loom) is a Loom engine for macOS that draws with Core Animation, and for now it is the main one: new parts of the language land there first.
+
+loom-rs runs the same pages on other systems, but it doesn't do everything Swift Loom does yet:
+
+- **Some features aren't built here yet.** Views, modifiers and functions that Swift Loom has are missing, and a page that uses one doesn't compile. [The feature list](docs/FEATURES.md) gives each one's status. A few, such as the ones that need Apple's frameworks, aren't planned at all.
+- **Some things behave differently.** Where both engines have a feature, they don't always lay it out, animate it or answer input the same way.
+
 ## What Loom isn't
 
 - **A framework for a whole app, for now.** Today a page lives inside an app that already exists, next to its other screens, and the app keeps its windows, its navigation and its data. Loom may grow to take on more of an app; this repository doesn't do that yet.
@@ -46,7 +55,7 @@ The engine has no dependencies and a C interface, [`loom.h`](include/loom.h), so
 | Editors | VS Code, with mistakes, completion and definitions; Visual Studio, with colors. |
 | `loom.h` | Changes often. Each version has a number, and the engine refuses an app built against another. |
 
-Some views and modifiers aren't there yet. A page that uses one doesn't compile, and the message says so.
+Some views and modifiers that Swift Loom has aren't there yet. A page that uses one doesn't compile, and the message says so.
 
 ## Getting started
 
