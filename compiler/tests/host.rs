@@ -91,7 +91,7 @@ fn texts(view: &View) -> Vec<String> {
 }
 
 const LOOK: &str =
-    r#"{"name": "look", "functions": [], "modifiers": [{"name": "ripple", "parameters": ["color"], "optional": 1}]}"#;
+    r#"{"name": "look", "functions": [], "modifiers": [{"name": "sheen", "parameters": ["color"], "optional": 1}]}"#;
 
 fn with_look(source: &str) -> Result<loom_page::Document, String> {
     let mut libraries = Libraries::standard();
@@ -104,25 +104,25 @@ fn with_look(source: &str) -> Result<loom_page::Document, String> {
 #[test]
 fn the_app_s_own_modifiers_are_checked() {
     let rect = |m: &str| format!("import look\nRect().frame(width: 10, height: 10){m}\n");
-    for fine in [".ripple()", ".ripple(.windowBgOver)", ".ripple(color: \"windowBgOver\")"] {
+    for fine in [".sheen()", ".sheen(.windowBgOver)", ".sheen(color: \"windowBgOver\")"] {
         assert!(with_look(&rect(fine)).is_ok(), "{fine}: {:?}", with_look(&rect(fine)).err());
     }
     for (wrong, what) in [
-        (".ripple(\"a\", \"b\")", "ripple(color?)"),
-        (".ripple(size: 1)", "ripple(color?)"),
-        (".ripple { }", "values, not actions"),
+        (".sheen(\"a\", \"b\")", "sheen(color?)"),
+        (".sheen(size: 1)", "sheen(color?)"),
+        (".sheen { }", "values, not actions"),
     ] {
         let e = with_look(&rect(wrong)).unwrap_err();
         assert!(e.contains(what), "{wrong}: {e}");
     }
-    let e = with_look("Rect().ripple()\n").unwrap_err();
-    assert!(e.contains("unknown modifier .ripple"), "{e}");
+    let e = with_look("Rect().sheen()\n").unwrap_err();
+    assert!(e.contains("unknown modifier .sheen"), "{e}");
 }
 
 #[test]
 fn the_app_s_own_modifiers_reach_the_look() {
     let document =
-        with_look("import look\nRect().frame(width: 10, height: 10).ripple(.windowBgOver).ripple()\n").unwrap();
+        with_look("import look\nRect().frame(width: 10, height: 10).sheen(.windowBgOver).sheen()\n").unwrap();
     let asked = Rc::new(RefCell::new(Asked::default()));
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(App(asked)));
     view.set_theme(loom_page::look::Theme::default());
@@ -131,7 +131,7 @@ fn the_app_s_own_modifiers_reach_the_look() {
     let drawing = view.drawing().unwrap();
     let apps: Vec<_> = drawing.entries().iter().filter_map(|e| drawing.look(e).app.as_deref().cloned()).collect();
     let list = |names: &[&str]| Value::List(Rc::new(names.iter().map(|n| Value::string(n)).collect()));
-    assert_eq!(apps, [vec![list(&["ripple", "windowBgOver"]), list(&["ripple"])]]);
+    assert_eq!(apps, [vec![list(&["sheen", "windowBgOver"]), list(&["sheen"])]]);
 }
 
 #[test]

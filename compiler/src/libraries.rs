@@ -209,12 +209,12 @@ mod tests {
 
     #[test]
     fn a_library_declares_modifiers_of_the_app_s_own() {
-        let text = r#"{"name": "look", "functions": [], "modifiers": [{"name": "ripple", "parameters": ["color"], "optional": 1}]}"#;
+        let text = r#"{"name": "look", "functions": [], "modifiers": [{"name": "sheen", "parameters": ["color"], "optional": 1}]}"#;
         let mut libraries = Libraries::standard();
         libraries.declare(Library::from_json(text).unwrap());
-        let ripple = libraries.modifier("ripple", |l| l == "look").unwrap();
-        assert_eq!((ripple.arity(), ripple.signature()), (0..=1, "ripple(color?)".into()));
-        assert!(libraries.modifier("ripple", |_| false).is_none(), "only when the page imports it");
+        let sheen = libraries.modifier("sheen", |l| l == "look").unwrap();
+        assert_eq!((sheen.arity(), sheen.signature()), (0..=1, "sheen(color?)".into()));
+        assert!(libraries.modifier("sheen", |_| false).is_none(), "only when the page imports it");
         for taken in ["padding", "opacity", "hoverColor", "onTap"] {
             let text = format!(r#"{{"name": "look", "functions": [], "modifiers": [{{"name": "{taken}"}}]}}"#);
             assert_eq!(Library::from_json(&text), Err(format!(".{taken} is a modifier of the language")));

@@ -274,7 +274,7 @@ on load() {
 VStack(spacing: 8) {
     Text(chats.title(chatId))
     Text("\(unread) unread")
-    Button("Open") { chats.open(chatId) }.ripple(.accent)
+    Button("Open") { chats.open(chatId) }.sheen(.accent)
     Button("Search") { emit("load") }
     Text(status)
 }
@@ -292,7 +292,7 @@ Each call is checked against the manifest:
 
 ### Modifiers of the app's own
 
-A manifest can declare modifiers, such as `.ripple(color?)` above. A page that imports the library uses them on any view, after or among the language's own. Without the import, `.ripple` is `unknown modifier .ripple`; with the wrong number of arguments, the error shows the modifier's parameters.
+A manifest can declare modifiers, such as `.sheen(color?)` above. A page that imports the library uses them on any view, after or among the language's own. Without the import, `.sheen` is `unknown modifier .sheen`; with the wrong number of arguments, the error shows the modifier's parameters.
 
 The engine doesn't act on them. It hands each view's modifiers of the app's own to the app, with their arguments worked out, and again when the states they read change. A theme name such as `.accent` reaches the app as the text `"accent"`. What a modifier does is the app's: [functions and views of the app's own](../../how-to/app-functions-and-views.md).
 

@@ -17,7 +17,7 @@ A library is how a page reaches the app's own code: its functions, its live data
     { "name": "pick", "parameters": [], "kind": "async", "timeout": null }
   ],
   "modifiers": [
-    { "name": "ripple", "parameters": ["color"], "optional": 1 }
+    { "name": "sheen", "parameters": ["color"], "optional": 1 }
   ]
 }
 ```
@@ -30,7 +30,7 @@ import chats
 
 state unread = 0 from chats.unread(chatId)
 
-Text(chats.title(chatId)).ripple()
+Text(chats.title(chatId)).sheen()
 ```
 
 `loom-compile --library chats.json` declares it, and a [`loom.json`](loom-json.md) lists it for the editor.

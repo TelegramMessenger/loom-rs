@@ -58,7 +58,7 @@ The engine has already decided everything that depends on the page: which color 
 
 ### Modifiers of the app's own
 
-An app's library can declare modifiers next to its functions: `"modifiers": [{"name": "ripple", "parameters": ["color"], "optional": 1}]`. A page that imports the library uses them like any other, `.ripple()` or `.ripple(.windowBgOver)`, and the compiler checks the name, the count and the labels of the arguments. A library can't take a modifier the language has. The engine does nothing with them: each item gives the app the ones the page put on it, in the page's order, as a list of `[name, arguments...]`, and their values follow the state like any other. What a ripple is, how it starts from the press and what it looks like is the app's.
+An app's library can declare modifiers next to its functions: `"modifiers": [{"name": "sheen", "parameters": ["color"], "optional": 1}]`. A page that imports the library uses them like any other, `.sheen()` or `.sheen(.windowBgOver)`, and the compiler checks the name, the count and the labels of the arguments. A library can't take a modifier the language has. The engine does nothing with them: each item gives the app the ones the page put on it, in the page's order, as a list of `[name, arguments...]`, and their values follow the state like any other. What a sheen is, how it starts from the press and what it looks like is the app's.
 
 ### What changed
 

@@ -17,7 +17,7 @@ Every function the page calls is in a library the app declares in a JSON manifes
     { "name": "search", "parameters": ["text"], "kind": "async" }
   ],
   "modifiers": [
-    { "name": "ripple", "parameters": ["color"], "optional": 1 }
+    { "name": "sheen", "parameters": ["color"], "optional": 1 }
   ]
 }
 ```
@@ -116,10 +116,10 @@ A call waits 60 seconds unless the page gives its own timeout. A function declar
 ```loom
 import chats
 
-Text("Hello").padding(12).ripple(.accent)
+Text("Hello").padding(12).sheen(.accent)
 ```
 
-The compiler checks the name and the number of arguments against the manifest. The engine does nothing else with it: the item has the app's modifiers in `modifiers`, a list of `[name, arguments...]` in the page's order, and their values follow the states they read, like any other property. When they change, the item's change says `LOOM_CHANGE_CONTENT`. What a ripple is, and when it plays, is the app's.
+The compiler checks the name and the number of arguments against the manifest. The engine does nothing else with it: the item has the app's modifiers in `modifiers`, a list of `[name, arguments...]` in the page's order, and their values follow the states they read, like any other property. When they change, the item's change says `LOOM_CHANGE_CONTENT`. What a sheen is, and when it plays, is the app's.
 
 ## A box the app fills: `Media`
 
