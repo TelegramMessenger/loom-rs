@@ -67,6 +67,7 @@
     </ApplicationDefinition>
     <Compile Include="App.xaml.cs" />
     <Compile Include="Check.cs" />
+    <Compile Include="IsExternalInit.cs" />
     <Compile Include="MainPage.cs" />
     <Compile Include="..\app\Loom\LoomArena.cs" Link="Loom\LoomArena.cs" />
     <Compile Include="..\app\Loom\LoomArgument.cs" Link="Loom\LoomArgument.cs" />
