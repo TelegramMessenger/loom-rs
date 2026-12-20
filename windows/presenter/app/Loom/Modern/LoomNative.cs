@@ -71,6 +71,14 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial ulong loom_view_find(nint view, LoomString name);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial byte loom_view_corners(nint view, double now, ulong item, LoomPoint* corners);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_view_watch(nint view, LoomString* names, nuint count);
 
         [LibraryImport(Library)]

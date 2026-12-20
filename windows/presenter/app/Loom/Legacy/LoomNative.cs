@@ -36,6 +36,12 @@ namespace Loom
         public static extern LoomStatus loom_view_set(nint view, double now, LoomString name, void* value);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern ulong loom_view_find(nint view, LoomString name);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern byte loom_view_corners(nint view, double now, ulong item, LoomPoint* corners);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern LoomStatus loom_view_watch(nint view, void* names, nuint count);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

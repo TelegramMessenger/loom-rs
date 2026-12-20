@@ -189,6 +189,39 @@ namespace Loom
             _arena.Reset();
         }
 
+        protected bool Bounds(ReadOnlySpan<byte> id, out LoomRect bounds)
+        {
+            bounds = default;
+            if (_view == 0)
+            {
+                return false;
+            }
+
+            ulong item;
+            fixed (byte* data = id)
+            {
+                item = LoomNative.loom_view_find(_view, new LoomString { Data = data, Size = (nuint)id.Length });
+            }
+
+            var corners = stackalloc LoomPoint[4];
+            if (item == 0 || LoomNative.loom_view_corners(_view, Now, item, corners) == 0)
+            {
+                return false;
+            }
+
+            double left = corners[0].X, top = corners[0].Y, right = left, bottom = top;
+            for (var i = 1; i < 4; i++)
+            {
+                left = Math.Min(left, corners[i].X);
+                top = Math.Min(top, corners[i].Y);
+                right = Math.Max(right, corners[i].X);
+                bottom = Math.Max(bottom, corners[i].Y);
+            }
+
+            bounds = new LoomRect { X = left, Y = top, Width = right - left, Height = bottom - top };
+            return true;
+        }
+
         protected void Set(ReadOnlySpan<byte> name, ulong list, ref ulong size, int count, bool isReplaced)
         {
             size = (ulong)count;

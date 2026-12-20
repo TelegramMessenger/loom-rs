@@ -117,6 +117,8 @@ The view model is an ordinary one, with `INotifyPropertyChanged`. `PropertyChang
 
 The class subscribes to the view model and to long lists when the page opens, and unsubscribes when it closes. For anything else, override `OnOpened`, `OnClosing` and `OnEvent`.
 
+`Bounds("menu"u8, out var bounds)` gives where the view with `.id("menu")` is in the presenter's element now, scrolling and animations included, for a flyout to open beside it; it is `false` when no such view is shown.
+
 A class can be its own view model: derive it from `LoomView`, with no type, and the generator looks only in the class. Nothing is subscribed to then, so call `Update("Sounds")` when `Sounds` changes.
 
 ## 5. Show it
