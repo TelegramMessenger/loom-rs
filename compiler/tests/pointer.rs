@@ -836,6 +836,28 @@ VStack(alignment: .leading) {
 }
 
 #[test]
+fn a_revealed_spoiler_leaves_no_hover_look_once_the_pointer_goes() {
+    let mut page = Page::open(
+        r##"VStack(alignment: .leading) {
+    Text { Span("mail "); Span("hidden").spoiler() }.id("text").background("#101010").hoverColor("#202020").border("#0000ff", width: 1).hoverBorder("#00ff00")
+    Rect().frame(width: 100, height: 50).id("away")
+}"##,
+    );
+    let look = |page: &Page| {
+        let style = page.look("text").style.unwrap();
+        (style.background, style.border.unwrap().color)
+    };
+    assert_eq!(look(&page), (0xff10_1010, 0xff00_00ff));
+    let id = page.entry("text").1;
+    let (x, y) = page.view.corners(id, f64::INFINITY).unwrap()[0];
+    page.click((x + 52.0, y + 5.0));
+    assert_eq!(look(&page), (0xff20_2020, 0xff00_ff00));
+    let away = page.center("away");
+    page.send(MOVE, LEFT, away);
+    assert_eq!(look(&page), (0xff10_1010, 0xff00_00ff), "revealed is not hovered");
+}
+
+#[test]
 fn a_link_in_text_runs_on_link_or_the_app_hears_it() {
     let mut page = Page::open(
         r#"state opened = ""

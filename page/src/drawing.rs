@@ -740,7 +740,7 @@ impl Describer<'_> {
     }
 
     fn border(&self) -> Option<Border> {
-        let (hovered, pressed) = (self.state != 0, self.state & IS_PRESSED != 0);
+        let (hovered, pressed) = (self.state & (IS_HOVERED | IS_PRESSED) != 0, self.state & IS_PRESSED != 0);
         let versions = [(PropKey::PressBorder, pressed), (PropKey::HoverBorder, hovered), (PropKey::BorderColor, true)];
         let found = versions.iter().filter(|v| v.1).find_map(|&(key, _)| {
             let value = self.props.get(key)?;
@@ -840,7 +840,7 @@ impl Describer<'_> {
         let pressed = self.state & IS_PRESSED != 0;
         if pressed && let Some(c) = self.color(PropKey::PressColor) {
             s.background = c;
-        } else if self.state != 0
+        } else if self.state & (IS_HOVERED | IS_PRESSED) != 0
             && let Some(c) = self.color(PropKey::HoverColor)
         {
             s.background = c;
