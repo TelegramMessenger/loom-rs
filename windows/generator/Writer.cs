@@ -72,7 +72,7 @@ namespace Loom.Generator
                 Line();
             }
 
-            if (_page.Page.InstanceConstructors.All(x => x.IsImplicitlyDeclared))
+            if (!_page.IsOwnModel && _page.Page.InstanceConstructors.All(x => x.IsImplicitlyDeclared))
             {
                 Line($"public {CSharp.Escape(_page.Page.Name)}({Full(_page.Model)} viewModel) : base(viewModel)");
                 Open();

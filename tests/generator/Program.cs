@@ -198,6 +198,34 @@ Case[] cases =
         "Page.loom(3,6) LOOM0015: 'void Page.Write(string message, ref MessageRow row)' can't write a 'Message' of the page: it has to be 'void Write(Chat item, ref MessageRow row)'",
         "Page.loom(4,6) LOOM0015: 'void Page.Write(Chat topic, TopicRow row)' can't write a 'Topic' of the page: it has to be 'void Write(Chat item, ref TopicRow row)'"),
 
+    new("a page that is its own model", """
+        type Row { id: int }
+        state sounds = true
+        state rows: [Row] = []
+        Text("").onTap { sounds = !sounds; emit("open", 1) }
+        """, """
+        public sealed class Row { public long Id => 1; }
+        [Loom.LoomPage("Page.loom")] public sealed partial class Page : Loom.LoomView { public bool Sounds { get; set; } public Row[] Rows => null; private void Open(int id) { } }
+        """)
+    {
+        Writes =
+        [
+            "private void UpdateSounds() => Set(\"sounds\"u8, global::Loom.LoomValue.From(Sounds));",
+            "private void UpdateRows() => Set(\"rows\"u8, WriteRowList(Rows));"
+        ],
+        Lacks = ["ViewModel", "base(viewModel)"]
+    },
+
+    new("a page that is its own model and lacks a state", """
+        state sounds = true
+        state volume = 0.5
+        Text("").onTap { emit("open") }
+        """, """
+        [Loom.LoomPage("Page.loom")] public sealed partial class Page : Loom.LoomView { public bool Sounds => true; }
+        """,
+        "Page.loom(2,7) LOOM0001: 'Page' has no property 'Volume', for the page's state 'volume'",
+        "Page.loom(3,23) LOOM0002: 'Page' has no method 'Open()', for the page's event 'open'"),
+
     new("a string that isn't there", "Text(l10n(\"Unknown\"))", $$"""public sealed class Model; {{View}};""",
         "Page.loom(1,6) LOOM0010: There is no string 'Unknown'"),
 
@@ -212,8 +240,8 @@ Case[] cases =
         [Loom.LoomPage("Page.loom")] public sealed class NotPartial : Loom.LoomView<Model>;
         [Loom.LoomPage("Page.loom")] public sealed partial class NoView;
         """,
-        "Page.loom.cs(13,50) LOOM0012: 'NotPartial' has to be a partial class that inherits LoomView<T>, and not be inside another class",
-        "Page.loom.cs(14,58) LOOM0012: 'NoView' has to be a partial class that inherits LoomView<T>, and not be inside another class")
+        "Page.loom.cs(13,50) LOOM0012: 'NotPartial' has to be a partial class that inherits LoomView or LoomView<T>, and not be inside another class",
+        "Page.loom.cs(14,58) LOOM0012: 'NoView' has to be a partial class that inherits LoomView or LoomView<T>, and not be inside another class")
 ];
 
 var compiler = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "release", "loom-compile.exe");

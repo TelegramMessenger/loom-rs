@@ -36,6 +36,8 @@ namespace Loom.Generator.Tests
 
         public string[] Writes { get; init; } = [];
 
+        public string[] Lacks { get; init; } = [];
+
         public string Library { get; init; }
 
         public string Run(string compiler)
@@ -48,6 +50,12 @@ namespace Loom.Generator.Tests
                 if (missing.Count > 0)
                 {
                     return $"  the page's code has none of\n    {string.Join("\n    ", missing)}\n  it is\n{text}";
+                }
+
+                var extra = Lacks.Where(text.Contains).ToList();
+                if (extra.Count > 0)
+                {
+                    return $"  the page's code has\n    {string.Join("\n    ", extra)}\n  it is\n{text}";
                 }
 
                 return found.SequenceEqual(expected) ? null : $"  expected\n    {string.Join("\n    ", expected)}\n  found\n    {string.Join("\n    ", found)}";

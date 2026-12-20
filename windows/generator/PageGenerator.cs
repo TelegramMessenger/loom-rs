@@ -96,9 +96,9 @@ namespace Loom.Generator
         {
             for (var t = type?.BaseType; t != null; t = t.BaseType)
             {
-                if (t.Name == "LoomView" && t.TypeArguments.Length == 1 && t.ContainingNamespace.ToDisplayString() == "Loom")
+                if (t.Name == "LoomView" && t.ContainingNamespace.ToDisplayString() == "Loom")
                 {
-                    return t.TypeArguments[0] as INamedTypeSymbol;
+                    return t.TypeArguments.Length == 1 ? t.TypeArguments[0] as INamedTypeSymbol : type;
                 }
             }
 

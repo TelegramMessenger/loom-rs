@@ -13,6 +13,7 @@ namespace Loom.Generator
         private readonly Compilation _compilation;
         private readonly INamedTypeSymbol _page;
         private readonly INamedTypeSymbol _model;
+        private readonly INamedTypeSymbol[] _owners;
         private readonly Contract _contract;
         private readonly HashSet<string> _strings;
         private readonly Dictionary<string, Fit> _fits = new();
@@ -24,6 +25,7 @@ namespace Loom.Generator
             _compilation = compilation;
             _page = page;
             _model = model;
+            _owners = SymbolEqualityComparer.Default.Equals(page, model) ? [page] : [page, model];
             _contract = contract;
             _strings = strings;
         }
@@ -41,6 +43,8 @@ namespace Loom.Generator
         public INamedTypeSymbol Page => _page;
 
         public INamedTypeSymbol Model => _model;
+
+        public bool IsOwnModel => _owners.Length == 1;
 
         public void Match()
         {
@@ -121,7 +125,7 @@ namespace Loom.Generator
             var sent = string.Join(", ", e.Arguments.Select(x => x.Name));
             var named = false;
 
-            foreach (var owner in new[] { _page, _model })
+            foreach (var owner in _owners)
             {
                 foreach (var method in Members<IMethodSymbol>(owner, name))
                 {
@@ -412,7 +416,7 @@ namespace Loom.Generator
 
         private IPropertySymbol Property(string name, out INamedTypeSymbol owner)
         {
-            foreach (var type in new[] { _page, _model })
+            foreach (var type in _owners)
             {
                 var found = Members<IPropertySymbol>(type, name).FirstOrDefault(x => x.Parameters.Length == 0 && x.GetMethod != null);
                 if (found != null)
@@ -530,7 +534,7 @@ namespace Loom.Generator
         public static readonly DiagnosticDescriptor OnlyGiven = Error("LOOM0009", "The page changes its state '{0}', and '{1}' can't be given back to C#");
         public static readonly DiagnosticDescriptor NoString = Error("LOOM0010", "There is no string '{0}'");
         public static readonly DiagnosticDescriptor NoPage = Error("LOOM0011", "There is no page '{0}' beside this file, or it isn't a LoomPage item of the project");
-        public static readonly DiagnosticDescriptor WrongClass = Error("LOOM0012", "'{0}' has to be a partial class that inherits LoomView<T>, and not be inside another class");
+        public static readonly DiagnosticDescriptor WrongClass = Error("LOOM0012", "'{0}' has to be a partial class that inherits LoomView or LoomView<T>, and not be inside another class");
         public static readonly DiagnosticDescriptor WrongContract = Error("LOOM0013", "The contract of '{0}' can't be read: {1}");
         public static readonly DiagnosticDescriptor OtherCases = Error("LOOM0014", "'{0}' and the page's '{1}' have different cases: {2}");
         public static readonly DiagnosticDescriptor WrongWrite = Error("LOOM0015", "'{0}' can't write a '{1}' of the page: it has to be '{2}'");

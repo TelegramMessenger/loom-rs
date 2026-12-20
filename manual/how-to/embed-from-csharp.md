@@ -109,6 +109,8 @@ The view model is an ordinary one, with `INotifyPropertyChanged`. `PropertyChang
 
 The class subscribes to the view model and to long lists when the page opens, and unsubscribes when it closes. For anything else, override `OnOpened`, `OnClosing` and `OnEvent`.
 
+A class can be its own view model: derive it from `LoomView`, with no type, and the generator looks only in the class. Nothing is subscribed to then, so call `Update("Sounds")` when `Sounds` changes.
+
 ## 5. Show it
 
 ```csharp
@@ -140,7 +142,7 @@ They fail the build, at the line in the page:
 | `LOOM0006`, `LOOM0007` | The compiler can't tell a type: `state chats = []` has to be `state chats: [Chat] = []`. |
 | `LOOM0008`, `LOOM0009` | The page changes a state that C# can't take: the property has no setter, or it is a list or a record. |
 | `LOOM0010` | A string key that isn't in `LoomStrings`. |
-| `LOOM0011`, `LOOM0012` | The attribute names no page, or the class isn't a `partial` `LoomView<T>`. |
+| `LOOM0011`, `LOOM0012` | The attribute names no page, or the class isn't a `partial` `LoomView` or `LoomView<T>`. |
 | `LOOM0013` | The contract can't be read: the generator and `loom-compile` come from different versions. |
 | `LOOM0014` | An `enum` has other cases in the page than in C#. |
 | `LOOM0015` | A `Write` method for a row has the wrong shape: it has to be `void Write(T item, ref ChatRow row)`. |
