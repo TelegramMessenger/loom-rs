@@ -20,6 +20,7 @@
     <Analyzer Include="$(LoomGenerator)" Condition="Exists('$(LoomGenerator)')" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)Loom.Generator.csproj" Condition="!Exists('$(LoomGenerator)')" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Private="false" GlobalPropertiesToRemove="Platform;RuntimeIdentifier;SelfContained" />
     <AvailableItemName Include="LoomPage" />
+    <Compile Update="@(LoomPage->'%(Identity).cs')" DependentUpon="%(Filename)" />
     <AdditionalDesignTimeBuildInput Include="@(LoomPage);$(LoomPrelude)" ContentSensitive="true" />
     <UpToDateCheckInput Include="@(LoomPage);$(LoomPrelude)" />
     <CompilerVisibleProperty Include="LoomPrelude" />
