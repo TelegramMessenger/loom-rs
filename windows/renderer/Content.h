@@ -77,6 +77,7 @@ namespace loom
     std::string Describe(PathLook const& path);
 
     D2D1_RECT_F Placed(LoomFit fit, double width, double height, Bitmap const& bitmap);
+    double GlyphSide(LoomFit fit, double width, double height);
     winrt::com_ptr<ID2D1PathGeometry> GeometryOf(ID2D1Factory* factory, PathLook const& path);
     winrt::com_ptr<ID2D1StrokeStyle> StrokeOf(ID2D1Factory* factory, PathLook const& path, double length);
     double LengthOf(ID2D1Geometry* geometry);

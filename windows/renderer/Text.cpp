@@ -832,7 +832,8 @@ namespace loom
                 continue;
             }
             auto bitmap = images(Narrow(run.image));
-            if (!bitmap || bitmap->width == 0 || bitmap->height == 0)
+            bool glyph = bitmap && !bitmap->glyph.empty() && bitmap->size > 0;
+            if (!bitmap || (!glyph && (bitmap->width == 0 || bitmap->height == 0)))
             {
                 continue;
             }
@@ -840,6 +841,27 @@ namespace loom
             FLOAT py = 0;
             DWRITE_HIT_TEST_METRICS hit{};
             winrt::check_hresult(layout->HitTestTextPosition(made.spans[i].start, FALSE, &px, &py, &hit));
+            if (glyph)
+            {
+                auto mark = Glyph(bitmap->glyph, bitmap->family, bitmap->size, run.color);
+                LoomRun inked = *mark.runs;
+                inked.color = run.color;
+                mark.runs = &inked;
+                double box = mark.bounds.width;
+                double side = std::min(hit.width, hit.height);
+                if (!(box > 0) || !(side > 0))
+                {
+                    continue;
+                }
+                D2D1_MATRIX_3X2_F saved;
+                context->GetTransform(&saved);
+                float left = at.x + x + hit.left + float((hit.width - side) / 2);
+                float top = at.y + hit.top + float((hit.height - side) / 2);
+                context->SetTransform(D2D1::Matrix3x2F::Scale(float(side / box), float(side / box)) * D2D1::Matrix3x2F::Translation(left, top) * saved);
+                Draw(context, mark, { box, box }, { 0, 0 }, false, {});
+                context->SetTransform(saved);
+                continue;
+            }
             winrt::com_ptr<ID2D1Bitmap> pixels;
             winrt::check_hresult(context->CreateBitmap(D2D1::SizeU(bitmap->width, bitmap->height), bitmap->pixels.data(), bitmap->width * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), pixels.put()));

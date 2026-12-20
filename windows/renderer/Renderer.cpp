@@ -1528,7 +1528,8 @@ namespace loom
             plan.base = 3;
             plan.masked = plan.shadow;
         }
-        if (plan.base < 3 && !covers && !plan.masked && !box.clips && plan.holds != Holds::Path && (plan.moving & ~SizeBit) == 0)
+        bool glyph = plan.holds == Holds::Image && m_glyph_names.contains(look.Image().name);
+        if (plan.base < 3 && !covers && !plan.masked && !box.clips && plan.holds != Holds::Path && !glyph && (plan.moving & ~SizeBit) == 0)
         {
             plan.box.width = 0;
             plan.box.height = 0;
@@ -1581,6 +1582,11 @@ namespace loom
                 sprite.Offset({ float(edges.left), float(edges.top), 0 });
                 sprite.Size({ float(-edges.left - edges.right), float(-edges.top - edges.bottom) });
                 ClipContent(node, sprite, box, { -edges.left, -edges.top });
+                if (m_glyph_names.contains(p.Image().name))
+                {
+                    node.plan.box.width = node.look.box.width;
+                    node.plan.box.height = node.look.box.height;
+                }
             }
         }
         else if (p.holds == Holds::Text)
@@ -2211,8 +2217,10 @@ namespace loom
     {
         std::string surfaceKey = "S" + image.name;
         LoomColor inked = image.tint == 0 ? m_glyph_color : image.tint;
-        char ink[16];
-        std::snprintf(ink, sizeof ink, "G%08x ", inked);
+        double shown = GlyphSide(image.fit, node.frame.width - image.edges.left - image.edges.right,
+            node.frame.height - image.edges.top - image.edges.bottom);
+        char ink[48];
+        std::snprintf(ink, sizeof ink, "G%08x %g ", inked, shown);
         std::string glyphKey = ink + image.name;
         CompositionDrawingSurface surface{ nullptr };
         bool glyph = false;
@@ -2234,11 +2242,12 @@ namespace loom
             }
             if (!bitmap->glyph.empty())
             {
-                surface = DrawGlyph(*bitmap, inked);
+                surface = DrawGlyph(*bitmap, inked, shown);
                 if (!surface)
                 {
                     return nullptr;
                 }
+                m_glyph_names.insert(image.name);
                 KeepSurface(node, glyphKey, surface, "glyph " + image.name);
                 glyph = true;
             }
@@ -2253,7 +2262,7 @@ namespace loom
             }
         }
         LoomColor tint = glyph && image.tint == 0 ? m_glyph_color : image.tint;
-        std::string key = "I" + std::to_string(image.fit) + " " + image.name;
+        std::string key = "I" + std::to_string(image.fit) + " " + (glyph ? glyphKey : image.name);
         CompositionBrush brush{ nullptr };
         if (auto* shared = Find(node, key))
         {
@@ -2312,7 +2321,7 @@ namespace loom
         return masked;
     }
 
-    CompositionDrawingSurface Renderer::DrawGlyph(Bitmap const& glyph, LoomColor color)
+    CompositionDrawingSurface Renderer::DrawGlyph(Bitmap const& glyph, LoomColor color, double shown)
     {
         if (!m_texts || m_lost || !(glyph.size > 0))
         {
@@ -2320,7 +2329,7 @@ namespace loom
         }
         auto const& text = m_texts->Glyph(glyph.glyph, glyph.family, glyph.size, color);
         double box = text.bounds.width;
-        double side = std::ceil(glyph.size * m_scale);
+        double side = std::ceil((shown > 0 ? shown : glyph.size) * m_scale);
         double scale = side / box;
         Inked inked;
         if (!Ink(text, { box, box }, scale, scale, { 0, 0, side, side }, true, inked))

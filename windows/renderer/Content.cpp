@@ -142,6 +142,18 @@ namespace loom
         return D2D1::RectF(float(x), float(y), float(x + w), float(y + h));
     }
 
+    double GlyphSide(LoomFit fit, double width, double height)
+    {
+        if (!(width > 0) || !(height > 0))
+        {
+            return 0;
+        }
+        Bitmap square;
+        square.width = square.height = 1;
+        auto place = Placed(fit == LOOM_FIT_CENTER ? LOOM_FIT_INSIDE : fit, width, height, square);
+        return std::max(double(place.right - place.left), double(place.bottom - place.top));
+    }
+
     winrt::com_ptr<ID2D1PathGeometry> GeometryOf(ID2D1Factory* factory, PathLook const& path)
     {
         winrt::com_ptr<ID2D1PathGeometry> geometry;

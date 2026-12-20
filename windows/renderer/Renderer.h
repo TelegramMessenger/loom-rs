@@ -28,6 +28,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace loom
@@ -354,7 +355,7 @@ namespace loom
         bool Shows(Node const& node, LoomRect at) const;
         bool Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked);
         bool Ink(LoomText const& text, LoomPoint size, double sx, double sy, LoomRect pixels, bool coverage, Inked& inked);
-        winrt::UIComposition::CompositionDrawingSurface DrawGlyph(Bitmap const& glyph, LoomColor color);
+        winrt::UIComposition::CompositionDrawingSurface DrawGlyph(Bitmap const& glyph, LoomColor color, double shown);
         std::shared_ptr<Title const> TitleOf(std::string const& title);
         void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, LoomPoint at);
         Shared* Find(Node& node, std::string const& key);
@@ -380,6 +381,7 @@ namespace loom
         ID2D1Factory1* m_factory;
         Materials m_materials;
         Images m_images;
+        std::unordered_set<std::string> m_glyph_names;
         LoomColor m_glyph_color = UntintedGlyph;
         LoomId m_top = 0;
         uint64_t m_stamp = 0;

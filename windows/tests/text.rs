@@ -130,6 +130,69 @@ fn images_draw_the_apps_glyphs() {
     }
 }
 
+fn soft_edge(page: &str, scale: f64) -> f64 {
+    let mut session = Session::open(page, 120.0, 120.0, scale).unwrap();
+    session.update(NOW).unwrap();
+    let drawn = session.capture().unwrap();
+    assert!(compare_near(&drawn, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
+    let (soft, full) = drawn
+        .pixels()
+        .iter()
+        .map(|pixel| (f64::from((pixel >> 16 & 0xff) as u8) - f64::from((pixel >> 8 & 0xff) as u8)) / 255.0)
+        .fold((0.0, 0.0), |(soft, full), red| {
+            if red > 0.9 {
+                (soft, full + 1.0)
+            } else if red > 0.1 {
+                (soft + 1.0, full)
+            } else {
+                (soft, full)
+            }
+        });
+    soft / full
+}
+
+#[test]
+fn glyphs_are_drawn_at_the_size_they_are_shown() {
+    use_fonts(&root().join("tests/fonts"), &["icons.ttf"]).unwrap();
+    for scale in [1.0, 1.5] {
+        let own = soft_edge("title \"Glyph\"\n\nHStack { Image(\"glyph-e001\").foreground(\"#ff0000\") }\n", scale);
+        let larger = soft_edge(
+            "title \"Glyph\"\n\nHStack { Image(\"glyph-e001\").frame(width: 48, height: 48).foreground(\"#ff0000\") }\n",
+            scale,
+        );
+        assert!(
+            larger < own * 0.75,
+            "at {scale} the glyph at 48 has {larger} soft pixels to a full one, and at its own size {own}"
+        );
+    }
+    let page = "title \"Glyph\"\n\nstate side = 24\n\nHStack { Image(\"glyph-e001\").frame(width: side, height: side).foreground(\"#ff0000\") }\n";
+    let mut session = Session::open(page, 120.0, 120.0, 1.5).unwrap();
+    session.update(NOW).unwrap();
+    session.set("side", &number(48.0)).unwrap();
+    session.update(NOW).unwrap();
+    session.check_against_fresh().unwrap();
+}
+
+#[test]
+fn texts_draw_the_apps_glyphs_in_their_lines() {
+    use_fonts(&root().join("tests/fonts"), &["icons.ttf"]).unwrap();
+    let page = "title \"Line\"\n\nText {\n    Span(\"a \").color(\"#000000\")\n    Span(\"\").image(\"glyph-e003\")\n}.font(size: 24).color(\"#ff0000\")\n";
+    for scale in [1.0, 1.5] {
+        let mut session = Session::open(page, 120.0, 60.0, scale).unwrap();
+        session.update(NOW).unwrap();
+        let drawn = session.capture().unwrap();
+        assert!(compare_near(&drawn, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
+        let red = drawn
+            .pixels()
+            .iter()
+            .map(|pixel| (f64::from((pixel >> 16 & 0xff) as u8) - f64::from((pixel >> 8 & 0xff) as u8)).max(0.0))
+            .sum::<f64>()
+            / 255.0;
+        let whole = 24.0 * 24.0 * 0.8 * scale * scale;
+        assert!(red > whole * 0.5, "{red} pixels of red at {scale}, and the glyph has {whole}");
+    }
+}
+
 #[test]
 fn larger_text_follows_the_system() {
     let cases = |text_scale| {

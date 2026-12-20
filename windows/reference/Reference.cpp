@@ -188,7 +188,11 @@ namespace loom
                 LoomColor color = image.tint == 0 ? UntintedGlyph : image.tint;
                 auto const& text = texts->Glyph(glyph.glyph, glyph.family, glyph.size, color);
                 double box = text.bounds.width;
-                double side = std::ceil(glyph.size * scale);
+                auto const& edges = image.edges;
+                double wide = std::max(0.0, look.box.width - edges.left - edges.right);
+                double high = std::max(0.0, look.box.height - edges.top - edges.bottom);
+                double shown = GlyphSide(image.fit, wide, high);
+                double side = std::ceil((shown > 0 ? shown : glyph.size) * scale);
                 winrt::com_ptr<ID2D1Bitmap1> local;
                 winrt::check_hresult(context->CreateBitmap(D2D1::SizeU(uint32_t(side), uint32_t(side)), nullptr, 0,
                     D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
@@ -204,9 +208,6 @@ namespace loom
                 context->SetTarget(target.get());
                 context->SetTransform(saved);
 
-                auto const& edges = image.edges;
-                double wide = std::max(0.0, look.box.width - edges.left - edges.right);
-                double high = std::max(0.0, look.box.height - edges.top - edges.bottom);
                 Bitmap square;
                 square.width = square.height = 1;
                 auto place = Placed(image.fit == LOOM_FIT_CENTER ? LOOM_FIT_INSIDE : image.fit, wide, high, square);
