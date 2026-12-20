@@ -605,7 +605,7 @@ impl Handle {
             time: p.time,
         };
         let r = self.view.pointer(&p);
-        LoomPointerResult { flags: r.flags, item: r.item, scroll: r.scroll }
+        LoomPointerResult { flags: r.flags, item: r.item, scroll: r.scroll, cursor: self.view.pointing().cursor() }
     }
 
     pub fn key(&mut self, key: &Key) -> Result<LoomKeyResult, &'static str> {

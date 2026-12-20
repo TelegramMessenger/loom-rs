@@ -553,7 +553,7 @@ impl Session {
     }
 
     pub fn point(&mut self, pointer: &LoomPointer) -> Result<(LoomPointerResult, [LoomId; 2]), String> {
-        let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0 };
+        let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0, cursor: 0 };
         let mut redirected = [0; 2];
         check(unsafe { loom_windows_point(self.raw.as_ptr(), pointer, &mut result, redirected.as_mut_ptr()) })?;
         Ok((result, redirected))

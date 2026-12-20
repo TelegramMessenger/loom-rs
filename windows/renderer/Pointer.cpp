@@ -35,6 +35,7 @@ namespace loom
     {
         LoomPointerResult result{};
         loom_view_pointer(m_view, &pointer, &result);
+        m_cursor = result.cursor;
         return result;
     }
 

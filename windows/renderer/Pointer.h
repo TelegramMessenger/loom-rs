@@ -40,6 +40,11 @@ namespace loom
             return m_on_bar;
         }
 
+        LoomCursor Cursor() const
+        {
+            return m_cursor;
+        }
+
         void Choosing(std::function<void(LoomId)> choose)
         {
             m_choose = std::move(choose);
@@ -95,6 +100,7 @@ namespace loom
 
         LoomView* m_view;
         Renderer& m_renderer;
+        LoomCursor m_cursor = LOOM_CURSOR_ARROW;
         PointerRules m_rules;
         std::vector<LoomId> m_lists;
         std::vector<Over> m_over;

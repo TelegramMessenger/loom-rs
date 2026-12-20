@@ -388,7 +388,7 @@ int loom_abi_pointer(void) {
     pointer.position = middle;
     pointer.time = 1750000000.0;
     LoomPointerResult result;
-    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == button);
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == button && result.cursor == LOOM_CURSOR_HAND);
     CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->cursor == LOOM_CURSOR_HAND && update->tooltip_item == button && same(update->tooltip, "Tap"));
     pointer.action = LOOM_POINTER_DOWN;

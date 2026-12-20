@@ -702,6 +702,10 @@ unsafe fn find(update: &LoomUpdate, id: LoomId) -> Option<&LoomItem> {
 }
 
 unsafe fn press(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, time: f64) -> LoomId {
+    unsafe { point(view, action, x, y, time) }.item
+}
+
+unsafe fn point(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, time: f64) -> LoomPointerResult {
     let pointer = LoomPointer {
         action,
         kind: LOOM_POINTER_MOUSE,
@@ -717,9 +721,36 @@ unsafe fn press(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, 
         amount: 0.0,
         time,
     };
-    let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0 };
+    let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0, cursor: 0 };
     assert_eq!(unsafe { loom_view_pointer(view, &pointer, &mut result) }, LOOM_OK, "{}", error());
-    result.item
+    result
+}
+
+const POINTS: &str = "title \"Points\"\nVStack(spacing: 0) {\n\
+    Rect().frame(width: 100, height: 40).id(\"hand\").cursor(\"pointingHand\")\n\
+    Rect().frame(width: 100, height: 40).id(\"plain\")\n}\n";
+
+#[test]
+fn a_pointer_move_says_the_cursor_without_waiting_for_an_update() {
+    let page = compiled(POINTS);
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        let hand = corners(view, 1.0, loom_view_find(view, text("hand")))[0];
+        let plain = corners(view, 1.0, loom_view_find(view, text("plain")))[0];
+        let over = point(view, LOOM_POINTER_MOVE, hand.0 + 50.0, hand.1 + 20.0, 1.1);
+        assert_eq!(over.cursor, LOOM_CURSOR_HAND);
+        assert!(update(view, 1.1).change_count == 0, "nothing on the page changes, so the move alone has to say it");
+        let off = point(view, LOOM_POINTER_MOVE, plain.0 + 50.0, plain.1 + 20.0, 1.2);
+        assert_eq!(off.cursor, LOOM_CURSOR_ARROW);
+        loom_view_free(view);
+    }
 }
 
 const RIPPLES: &str = "title \"Ripples\"\nimport app\nstate on = false\non flip() { on = !on }\n\

@@ -960,6 +960,7 @@ pub struct LoomPointerResult {
     pub flags: LoomPointerFlags,
     pub item: LoomId,
     pub scroll: LoomId,
+    pub cursor: LoomCursor,
 }
 
 #[repr(C)]

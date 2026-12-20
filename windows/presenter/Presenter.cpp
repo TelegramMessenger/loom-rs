@@ -963,6 +963,7 @@ namespace loom
         {
             host.ReleasePointerCapture(args.Pointer());
         }
+        Cursor(m_pointers->Cursor());
         if (ours && (result.flags & LOOM_POINTER_FOCUSES))
         {
             m_enters = LOOM_FOCUS_NONE;
@@ -1002,6 +1003,7 @@ namespace loom
         }
         HideTip();
         m_pointers->Take(pointer);
+        Cursor(m_pointers->Cursor());
         Plan();
     }
 

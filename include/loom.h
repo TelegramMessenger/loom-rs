@@ -941,6 +941,9 @@ typedef struct LoomPointerResult {
     // control that only shows a value.
     LoomId item;
     LoomId scroll; // what the wheel, or a finger, should scroll
+    // Over what the pointer is on now. The next update says the same, but a move that changes nothing on the page brings
+    // no update.
+    LoomCursor cursor;
 } LoomPointerResult;
 
 LoomStatus loom_view_pointer(LoomView* view, const LoomPointer* pointer, LoomPointerResult* result);
