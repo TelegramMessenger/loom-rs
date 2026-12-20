@@ -4,7 +4,8 @@ use std::sync::Arc;
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::drawing::{
-    Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, Look, RUN_LINK, RUN_SPOILER, RUN_STARTS_LINK, Text,
+    Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, IS_REVEALED, Look, RUN_LINK, RUN_SPOILER,
+    RUN_STARTS_LINK, Text,
 };
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
@@ -825,6 +826,9 @@ VStack(alignment: .leading) {
     assert_eq!((hidden(&page, "text"), page.int("tapped")), (vec![false, false, false], 1));
     page.click((x + 52.0, y + 5.0));
     assert_eq!(page.int("tapped"), 2, "a revealed spoiler is text like any other");
+    let drawing = page.view.drawing().unwrap();
+    let revealed = drawing.entries().iter().filter(|e| drawing.look(e).flags & IS_REVEALED != 0).count();
+    assert_eq!(revealed, 0, "the app's flags have no revealed bit");
     let id = page.entry("kept").1;
     let (x, y) = page.view.corners(id, f64::INFINITY).unwrap()[0];
     page.click((x + 52.0, y + 5.0));

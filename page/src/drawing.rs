@@ -1217,7 +1217,7 @@ impl Describer<'_> {
         if self.context.disabled {
             flags |= IS_DISABLED;
         }
-        flags |= self.state;
+        flags |= self.state & (IS_HOVERED | IS_PRESSED);
         Some(Look {
             kind: look,
             flags,
