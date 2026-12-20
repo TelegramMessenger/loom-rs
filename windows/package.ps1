@@ -32,7 +32,7 @@ $presenters = [ordered]@{
     'x64-windows\debug'   = $x64, 'debug', @('--features', 'winui,compiler')
     'arm64-windows\debug' = $arm64, 'debug', @('--features', 'winui,compiler')
 }
-$unknown = @($Only | Where-Object { -not $presenters.Contains($_) })
+$unknown = @($Only | Where-Object { $_ -and -not $presenters.Contains($_) })
 if ($unknown) { throw "$($unknown -join ', ') isn't one of $($presenters.Keys -join ', ')." }
 if ($Only -and -not $ours) { throw "-Only completes a package made before, and $Destination has none." }
 
