@@ -36,6 +36,13 @@
     <Compile Include="$(LoomRuntime)Legacy\*.cs" Link="Loom\Legacy\%(Filename)%(Extension)" Condition="'$(LoomLegacy)' == 'true'" />
   </ItemGroup>
 
+  <Target Name="CheckLoomPresenter" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <LoomStalePresenter Include="@(ReferenceCopyLocalPaths->'%(RootDir)%(Directory)')" Condition="'%(Filename)%(Extension)' == 'loom_presenter.dll' and Exists('%(RootDir)%(Directory)STALE')" />
+    </ItemGroup>
+    <Error Condition="'@(LoomStalePresenter)' != ''" Text="The Loom presenter in @(LoomStalePresenter) is older than the rest of its package, which package.ps1 -Only made without it. Package it too." />
+  </Target>
+
   <Target Name="FindLoomPages">
     <PropertyGroup>
       <LoomOutput>$(IntermediateOutputPath)loom\</LoomOutput>

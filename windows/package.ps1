@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string] $Destination)
+param([Parameter(Mandatory)][string] $Destination, [string[]] $Only)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -23,21 +23,42 @@ function Copy-Presenter([string] $Triple, [string] $Output, [string[]] $Features
     Copy-Item "$Output\$Triple\release\loom_presenter.dll", "$Output\$Triple\release\loom_presenter.pdb" $path
 }
 
-if (Test-Path $made) { Remove-Item $made -Recurse -Force }
-New-Item -ItemType Directory $made | Out-Null
-
 $x64 = 'x86_64-pc-windows-msvc'
 $arm64 = 'aarch64-pc-windows-msvc'
+$presenters = [ordered]@{
+    'x64-uwp'             = $x64, 'uwp', @()
+    'x64-windows'         = $x64, 'winui', @('--features', 'winui')
+    'arm64-windows'       = $arm64, 'winui', @('--features', 'winui')
+    'x64-windows\debug'   = $x64, 'debug', @('--features', 'winui,compiler')
+    'arm64-windows\debug' = $arm64, 'debug', @('--features', 'winui,compiler')
+}
+$unknown = @($Only | Where-Object { -not $presenters.Contains($_) })
+if ($unknown) { throw "$($unknown -join ', ') isn't one of $($presenters.Keys -join ', ')." }
+if ($Only -and -not $ours) { throw "-Only completes a package made before, and $Destination has none." }
+
+if (Test-Path $made) { Remove-Item $made -Recurse -Force }
+if ($Only) {
+    Copy-Item $Destination $made -Recurse
+    $earlier = (Get-Content (Join-Path $made 'VERSION') -Raw).Trim()
+    foreach ($folder in $presenters.Keys) {
+        $stale = Join-Path $made "$folder\STALE"
+        if ($Only -contains $folder) { Remove-Item $stale -ErrorAction SilentlyContinue }
+        elseif (-not (Test-Path $stale)) { Set-Content $stale $earlier }
+    }
+}
+else {
+    New-Item -ItemType Directory $made | Out-Null
+}
 $before = $env:RUSTFLAGS, $env:CARGO_PROFILE_RELEASE_DEBUG
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
 $env:CARGO_PROFILE_RELEASE_DEBUG = 'line-tables-only'
 Push-Location $root
 try {
-    Copy-Presenter $x64 "$target\uwp" @() 'x64-uwp'
-    Copy-Presenter $x64 "$target\winui" @('--features', 'winui') 'x64-windows'
-    Copy-Presenter $arm64 "$target\winui" @('--features', 'winui') 'arm64-windows'
-    Copy-Presenter $x64 "$target\debug" @('--features', 'winui,compiler') 'x64-windows\debug'
-    Copy-Presenter $arm64 "$target\debug" @('--features', 'winui,compiler') 'arm64-windows\debug'
+    foreach ($folder in $presenters.Keys) {
+        if ($Only -and $Only -notcontains $folder) { continue }
+        $triple, $output, $features = $presenters[$folder]
+        Copy-Presenter $triple "$target\$output" $features $folder
+    }
 
     Invoke-Tool cargo @('build', '--release', '-p', 'loom-compile', '--target', $x64, '--target-dir', "$target\tools")
     Copy-Item "$target\tools\$x64\release\loom-compile.exe" $made
@@ -50,6 +71,7 @@ try {
 
     $commit = git rev-parse HEAD
     if (git status --porcelain) { $commit += ' with changes' }
+    if ($Only) { $commit += ", only $($Only -join ', ')" }
     Set-Content "$made\VERSION" $commit
 }
 finally {

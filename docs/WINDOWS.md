@@ -529,6 +529,8 @@ It needs the Rust target `aarch64-pc-windows-msvc`. The folder it makes has:
 
 The C++ runtime is inside the DLLs, so they need nothing but Windows. Without the compiler the x64 DLL is 3.2 MB instead of 5.1 (17 December 2026, Windows 11 x64). The script empties a folder it made before, and refuses any other that has files in it.
 
+`-Only` takes folders from the table, `x64-windows\debug` for one, and builds only their presenters; `loom-compile`, the generator, `Loom.targets` and `runtime` are always made again. It starts from the folder's last package, and writes a `STALE` file, with that package's `VERSION`, beside each presenter it did not build. `Loom.targets` fails a build whose `loom_presenter.dll` has a `STALE` file beside it.
+
 ### Other tools
 
 **A page without XAML**, to tell the renderer's faults from the presenter's:

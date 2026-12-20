@@ -35,6 +35,14 @@ The folder has everything an app's build needs:
 
 The DLLs need nothing but Windows: the C++ runtime is inside them. The script empties a folder it made before, and refuses any other folder that has files in it.
 
+To try a change in one flavour, `-Only` rebuilds the presenters it names and keeps the others from the folder's last package:
+
+```powershell
+pwsh windows/package.ps1 -Destination C:\deps\loom -Only x64-windows\debug
+```
+
+Each presenter it keeps gets a `STALE` file with the commit it came from, and `VERSION` names the ones it rebuilt. A build whose presenter has a `STALE` file fails, so a folder made this way only serves the flavours it rebuilt. A package without `-Only` takes the `STALE` files away.
+
 ## 2. Add it to the project
 
 ```xml
