@@ -145,7 +145,9 @@ Case[] cases =
             "public enum Mood",
             "var row = default(ChatRow);\r\n        Write(item, ref row);",
             "fields[1] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"kind\"u8), WriteKind(row.Kind));",
-            "fields[2] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"mood\"u8), (row.Mood is { } v0 ? WriteMood(v0) : default));"
+            "fields[2] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"mood\"u8), (row.Mood is { } v2 ? WriteMood(v2) : default));",
+            "fields[4] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"note\"u8), (row.Note is { } v4 ? global::Loom.LoomValue.From(Arena.String(v4)) : default));",
+            "fields[7] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"unread\"u8), (row.Unread is { } v7 ? global::Loom.LoomValue.From((long)v7) : default));"
         ]
     },
 

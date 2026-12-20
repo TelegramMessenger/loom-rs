@@ -138,7 +138,7 @@ namespace Loom.Generator
             foreach (var state in _page.States.Where(x => !x.IsLong))
             {
                 Line();
-                Line($"private void Update{state.Name}() => Set({CSharp.Utf8(state.State)}, {Give(state.Fit, state.Value, 0)});");
+                Line($"private void Update{state.Name}() => Set({CSharp.Utf8(state.State)}, {Give(state.Fit, state.Value, "v0")});");
             }
         }
 
@@ -340,7 +340,7 @@ namespace Loom.Generator
                     Line("for (int i = 0; i < count; i++)");
                     Open();
                     Line("var item = items[first + i];");
-                    Line($"values[i] = {Give(fit.Inner, "item", 0)};");
+                    Line($"values[i] = {Give(fit.Inner, "item", "v0")};");
                     Close();
                     Line();
                     Line("return global::Loom.LoomValue.List(values, count);");
@@ -360,7 +360,7 @@ namespace Loom.Generator
                     Line("foreach (var pair in items)");
                     Open();
                     Line("var item = pair.Value;");
-                    Line($"fields[count++] = new global::Loom.LoomField(Arena.String(pair.Key), {Give(fit.Inner, "item", 0)});");
+                    Line($"fields[count++] = new global::Loom.LoomField(Arena.String(pair.Key), {Give(fit.Inner, "item", "v0")});");
                     Close();
                     Line();
                     Line("return global::Loom.LoomValue.Fields(fields, count);");
@@ -416,7 +416,7 @@ namespace Loom.Generator
                     for (int i = 0; i < fit.Fields.Count; i++)
                     {
                         var field = fit.Fields[i];
-                        Line($"fields[{i}] = new global::Loom.LoomField({Constant(field.Name)}, {Give(field.Fit, field.Value, 0)});");
+                        Line($"fields[{i}] = new global::Loom.LoomField({Constant(field.Name)}, {Give(field.Fit, field.Value, $"v{i}")});");
                     }
                     Line($"return global::Loom.LoomValue.Fields(fields, {fit.Fields.Count});");
                     Close();
@@ -424,14 +424,14 @@ namespace Loom.Generator
             }
         }
 
-        private static string Give(Fit fit, string value, int depth) => fit.Kind switch
+        private static string Give(Fit fit, string value, string local) => fit.Kind switch
         {
             FitKind.Bool => $"global::Loom.LoomValue.From({value})",
             FitKind.Int => $"global::Loom.LoomValue.From((long){value})",
             FitKind.Double => $"global::Loom.LoomValue.From((double){value})",
-            FitKind.String when fit.IsOptional => $"({value} is {{ }} v{depth} ? global::Loom.LoomValue.From(Arena.String(v{depth})) : default)",
+            FitKind.String when fit.IsOptional => $"({value} is {{ }} {local} ? global::Loom.LoomValue.From(Arena.String({local})) : default)",
             FitKind.String => $"global::Loom.LoomValue.From(Arena.String({value}))",
-            FitKind.Nullable => $"({value} is {{ }} v{depth} ? {Give(fit.Inner, $"v{depth}", depth + 1)} : default)",
+            FitKind.Nullable => $"({value} is {{ }} {local} ? {Give(fit.Inner, local, $"{local}_")} : default)",
             FitKind.Raw => value,
             _ => $"Write{fit.Writer}({value})"
         };
