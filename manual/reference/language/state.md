@@ -7,7 +7,7 @@ What a page keeps, binds, changes and runs: states, `$` bindings, the bound and 
 
 1. A `state` is a value the page keeps. The app can set it, and the page's actions change it.
 2. Views are worked out from the states. When a state changes, what reads it is worked out again, and nothing else.
-3. `$name` binds a control to a whole state, so the control changes it. To change a field of a list item, give the control the value and change the list in an action.
+3. `$name` binds a control to a whole state, so the control changes it. To change a field of a list item, give the control the value and change the list in an action, or give a component `$items[i]` and let it change the item.
 4. Only actions change anything. They run in the `{ … }` of a `Button`, of `.onTap` and the other action modifiers, of `on` handlers and of action functions.
 5. A pure function returns a value and can be called anywhere. A function that assigns, emits or calls an action is an action function, and runs only in actions.
 6. `emit("name", …)` runs the page's `on name(…)` handler. A page with no such handler sends the event to the app.
@@ -55,9 +55,11 @@ VStack(spacing: 12) {
 What can be bound:
 
 - `$name`, where `name` is a state of the page.
-- A component's parameter that was given a `$` binding. Inside the component it is used without `$`: [components](components.md#bindings).
+- A component's parameter that was given a `$` binding of a whole state. Inside the component it is used without `$`: [components](components.md#bindings).
 
-What can't: a field (`$item.on`), a list item (`$items[0]`), a `for` item or a local. The error names the control's plain-value form. Use it, and change the state in an action: [editing an item of a list](#editing-an-item-of-a-list).
+A component can also be given a part of a state, `$items[0]`, `$settings.on` or `$items[i].on`, and its actions change that part. A control can't bind one: [components](components.md#bindings).
+
+What a control can't bind: a field (`$item.on`), a list item (`$items[0]`), a `for` item or a local. The error names the control's plain-value form. Use it, and change the state in an action: [editing an item of a list](#editing-an-item-of-a-list).
 
 Two bindings are written and never read: `ScrollView(offset: $y)` writes how far the list has scrolled, and `.geometry($size)` writes a view's size. [Lists](lists.md), [layout](layout.md)
 
@@ -113,6 +115,8 @@ VStack(spacing: 12) {
 ```
 
 Find the item by its id, not by the loop's index, when the loop shows a filtered or sorted list: the index is then of the shown list, not of the state.
+
+A component can change its item itself when it is given `$sections[i]` or `$sections[i].on`, where `i` is the item's index in the state. Its actions then assign or toggle that part, and the page needs no function for it: [bindings](components.md#bindings).
 
 ## Actions
 

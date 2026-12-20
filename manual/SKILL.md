@@ -37,7 +37,7 @@ This guide is short on purpose. Look things up in the reference as you go, rathe
 1. **A page is states and a view tree.** `state` holds a value. Views are a function of the states: when one changes, only what reads it is computed and drawn again.
 2. **States are the contract with the app.** The app sets them and hears events. Data the app gives replaces a state's first value.
 3. **Only actions change states.** An action is the `{ … }` after `Button("…")`, `.onTap`, `.onChange` and the other `on…` modifiers, an `on name(…)` handler, or a `func` with statements. Only actions assign, `emit`, start timers and `await`.
-4. **`$name` binds a control to a whole state.** A field of a list item can't be bound: show the value, and change it in an action.
+4. **`$name` binds a control to a whole state.** A control can't bind a field of a list item: show the value, and change it in an action. A component can be given one, `$items[i].on`, and change it with `=` or `toggle()`.
 5. **The page can't reach the app except by name.** It emits events (`emit("open", id)`), calls the app's library functions after `import`, and uses the app's colors, fonts, strings, icons and components by name. It has no clipboard, no navigation, no appear event, no window.
 6. **Nothing animates unless asked**: `withAnimation(0.25) { … }` in an action, `.animation(…)` on a view, `.transition(…)` for a view that comes and goes.
 7. **Every property is a modifier**, `.name(value)`, or a labelled argument, `VStack(spacing: 8)`.

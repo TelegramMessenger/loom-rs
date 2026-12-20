@@ -43,6 +43,16 @@ pub(super) fn is_binding(e: &Ast, scope: &Scope) -> bool {
     }
 }
 
+fn part_of_state(e: &Ast) -> Option<&str> {
+    match e {
+        Ast::Index(base, _) | Ast::Field(base, _, _) => match &**base {
+            Ast::Binding(state, _) => Some(state),
+            inner => part_of_state(inner),
+        },
+        _ => None,
+    }
+}
+
 pub(super) fn binding_advice(kind: Option<NodeKind>, label: &str) -> String {
     let rule = format!(
         "{label}: takes $slot, a whole state slot, or a component parameter that was given one; a field or a list item cannot be bound"
@@ -1039,6 +1049,12 @@ impl Codegen<'_> {
             return self.binding_slot(&ast, loc, Some(&s), advice);
         }
         let rule = advice.unwrap_or_else(|| binding_advice(None, "binding"));
+        if let Some(state) = part_of_state(e) {
+            return Err(error(
+                format!("a control binds a whole state, not a part of {state}"),
+                location_of(e).or(Some(loc)),
+            ));
+        }
         let Ast::Binding(name, l) = e else {
             return Err(error(format!("expected a $binding: {rule}"), location_of(e).or(Some(loc))));
         };

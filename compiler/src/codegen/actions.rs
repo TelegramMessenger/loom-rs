@@ -1,8 +1,8 @@
-use loom_page::{Action, ActionOp, TimerKind, TimerTarget, Value};
+use loom_page::{Action, ActionOp, TimerKind, TimerTarget, UnaryOp, Value};
 
 use super::{Codegen, MAX_LOCALS, Result, Scope, error};
 use crate::libraries::FunctionKind;
-use crate::syntax::{Expr as Ast, Location, Stmt, TimerBinding, TypeShape};
+use crate::syntax::{Expr as Ast, Location, LoomType, Stmt, TimerBinding, TypeShape};
 
 impl Codegen<'_> {
     pub(super) fn action(&mut self, stmts: &[Stmt], scope: &Scope, exclusive: bool) -> Result<i32> {
@@ -39,12 +39,53 @@ impl Codegen<'_> {
         if let Some(bound) = bound_state(name, scope) {
             return self.slots.get(&bound).copied().ok_or_else(|| error(format!("unknown state {bound}"), Some(l)));
         }
+        if let Some(item) = bound_item(name, scope) {
+            return Err(error(
+                format!("{name} is a part of {}: only =, a compound assignment and toggle() change it", item.state),
+                Some(l),
+            ));
+        }
+        if scope.lookup_param(name).is_some() {
+            return Err(error(format!("{name} was given a value, and only a $state can be changed"), Some(l)));
+        }
         match self.slots.get(name) {
             Some(&s) if scope.module() == 0 => Ok(s),
-            _ if scope.lookup_param(name).is_some() => {
-                Err(error(format!("{name} was given a value, and only a $state can be changed"), Some(l)))
-            }
             _ => Err(error(format!("unknown state {name}"), Some(l))),
+        }
+    }
+
+    fn set_item(&mut self, item: &BoundItem, value: &Ast, scope: &Scope, l: Location) -> Result<ActionOp> {
+        let slot = self
+            .slots
+            .get(&item.state)
+            .copied()
+            .ok_or_else(|| error(format!("unknown state {}", item.state), Some(l)))?;
+        if let Some(ty) = self.item_type(item) {
+            self.require_type(value, &ty, scope, Some(l), 0)?;
+        }
+        let index = match &item.index {
+            Some(i) => self.expr_ref(i, &item.scope)?,
+            None => self.expr_ref(&Ast::Literal(Value::Null), &item.scope)?,
+        };
+        let expr = self.expr_ref(value, scope)?;
+        Ok(match &item.field {
+            Some(field) => ActionOp::SetField { slot, index, field: field.as_str().into(), expr },
+            None => ActionOp::SetIndex { slot, index, expr },
+        })
+    }
+
+    fn item_type(&self, item: &BoundItem) -> Option<LoomType> {
+        let whole = self.file.state_types.get(&item.state)?;
+        let base = match &item.index {
+            Some(_) => whole.element()?.clone(),
+            None => whole.clone(),
+        };
+        match &item.field {
+            None => Some(base),
+            Some(field) => match self.declaration(&base)? {
+                TypeShape::Record(fields) => fields.get(field).cloned(),
+                _ => None,
+            },
         }
     }
 
@@ -83,6 +124,24 @@ impl Codegen<'_> {
                         inner.set_type(name, ty);
                     }
                     scope = inner;
+                }
+                Stmt::Assign(name, e, l)
+                    if scope.lookup_local(name).is_none() && bound_item(name, &scope).is_some() =>
+                {
+                    let item = bound_item(name, &scope).expect("matched above");
+                    ops.push(self.set_item(&item, e, &scope, *l)?);
+                }
+                Stmt::Compound(name, op, e, l)
+                    if scope.lookup_local(name).is_none() && bound_item(name, &scope).is_some() =>
+                {
+                    let item = bound_item(name, &scope).expect("matched above");
+                    let combined = Ast::Binary(*op, Box::new(Ast::Ident(name.clone(), *l)), Box::new(e.clone()));
+                    ops.push(self.set_item(&item, &combined, &scope, *l)?);
+                }
+                Stmt::Toggle(name, l) if bound_item(name, &scope).is_some() => {
+                    let item = bound_item(name, &scope).expect("matched above");
+                    let flipped = Ast::Unary(UnaryOp::Not, Box::new(Ast::Ident(name.clone(), *l)));
+                    ops.push(self.set_item(&item, &flipped, &scope, *l)?);
                 }
                 Stmt::Assign(name, e, l) => {
                     self.note_parameter(e, name, false, &scope);
@@ -252,6 +311,39 @@ fn bound_state(name: &str, scope: &Scope) -> Option<String> {
     match value {
         Ast::Binding(state, _) => Some(state),
         Ast::Ident(next, _) => bound_state(&next, &scope),
+        _ => None,
+    }
+}
+
+struct BoundItem {
+    state: String,
+    index: Option<Ast>,
+    field: Option<String>,
+    scope: Scope,
+}
+
+fn bound_item(name: &str, scope: &Scope) -> Option<BoundItem> {
+    let (value, scope) = scope.lookup_param(name)?;
+    let item = |state: &str, index: Option<&Ast>, field: Option<&str>, scope: Scope| BoundItem {
+        state: state.to_owned(),
+        index: index.cloned(),
+        field: field.map(str::to_owned),
+        scope,
+    };
+    match &value {
+        Ast::Ident(next, _) => bound_item(next, &scope),
+        Ast::Index(base, index) => match &**base {
+            Ast::Binding(state, _) => Some(item(state, Some(index), None, scope)),
+            _ => None,
+        },
+        Ast::Field(base, field, _) => match &**base {
+            Ast::Binding(state, _) => Some(item(state, None, Some(field), scope)),
+            Ast::Index(inner, index) => match &**inner {
+                Ast::Binding(state, _) => Some(item(state, Some(index), Some(field), scope)),
+                _ => None,
+            },
+            _ => None,
+        },
         _ => None,
     }
 }

@@ -134,7 +134,26 @@ VStack(spacing: 12) {
 }.padding(16)
 ```
 
-A parameter given a plain value can be read, not changed: `value was given a value, and only a $state can be changed`. A control in the component can't bind it either. To change an item of a list from a component, pass the item and an id, and `emit` an event the page handles: [editing an item of a list](state.md#editing-an-item-of-a-list).
+A binding can also be a part of a state: an item, `$flags[i]`, a field, `$settings.sound`, or a field of an item, `$rows[i].on`. The component's actions change that part with `=`, a compound assignment such as `+=`, or `toggle()`, and the rest of the state stays as it was. The index is worked out where the component is used, so a `for` can give each row its own item. Any other change, such as `append`, is an error, and so is a control in the component that binds it: `a control binds a whole state, not a part of flags`.
+
+```loom
+state open = [false, false]
+
+component Folder(title, open) {
+    VStack(alignment: .leading) {
+        Text(title).onTap { open.toggle() }
+        if open { Text("Inside") }
+    }
+}
+
+VStack(spacing: 12) {
+    for name, i in ["Inbox", "Sent"] key i {
+        Folder(title: name, open: $open[i])
+    }
+}.padding(16)
+```
+
+A parameter given a plain value can be read, not changed: `value was given a value, and only a $state can be changed`, also when the page has a state of the same name. A control in the component can't bind it either. To change an item of a list from a component, pass `$items[i]`, or pass the item and an id and `emit` an event the page handles: [editing an item of a list](state.md#editing-an-item-of-a-list).
 
 ## Modules
 

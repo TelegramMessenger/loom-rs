@@ -36,6 +36,7 @@ A row that says "Not in Swift Loom" is loom-rs's own.
 | `voxels`, `pixels`, `tilemap`, `spritesheet` | Not yet | Game assets. |
 | Modifiers of the app's own, declared in its library next to its functions | Supported | Not in Swift Loom. The compiler checks them and the item carries their values to the app, as INTERFACE.md says. |
 | Pixel lengths, 12px, behind a compiler switch | Supported | Not in Swift Loom. Off by default; INTERFACE.md says what they are. |
+| A component's parameter given a `$` binding: a whole state, `$on`, or a part of one, `$items[i]`, `$settings.on`, `$items[i].on` | Supported | Not in Swift Loom, where a component's actions change only the page's states of their name. A control in the component can bind only a whole state. |
 
 ## Views
 

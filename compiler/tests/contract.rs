@@ -1,10 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use loom_compiler::contract::{Contract, Event, Function, Handler, Place, Shape, State, Text, Type};
 use loom_compiler::libraries::{FunctionKind, Libraries, Library};
 use loom_compiler::syntax::LoomType;
 use loom_compiler::{ModuleSource, Options, Prelude, compile, contract};
+use loom_page::Value;
+use loom_page::view::{Logic, View};
 
 const PRELUDE: &str = "component Titled(title, count = 0) {\n    Text(l10n(title))\n    VStack { content }\n}\n";
 
@@ -317,5 +320,89 @@ component Count(level, names) { Text(\"\").onTap { level += 1; names.append(\"a\
     assert_eq!(
         wrong("component Row(isOn) { Text(\"\").onTap { isOn = \"\" } }\nstate a: bool = true\nRow(isOn: $a)"),
         "expected bool, got string"
+    );
+}
+
+#[test]
+fn a_component_changes_the_part_of_a_state_it_was_given() {
+    let page = r#"type Row { on: bool, count: int }
+component Flip(on) { Text("").onTap { on = !on } }
+component Pass(on) { Flip(on: on) }
+component Add(n) { Text("").onTap { n += 2 } }
+component Switch(on) { Text("").onTap { on.toggle() } }
+state flags = [false, false, false]
+state rows: [Row] = [["on": false, "count": 1], ["on": false, "count": 1]]
+state settings: Row = ["on": false, "count": 5]
+VStack {
+    for flag, i in flags key i { Pass(on: $flags[i]).id("flag\(i)") }
+    for row, i in rows key i { Add(n: $rows[i].count).id("count\(i)") }
+    Switch(on: $settings.on).id("on")
+}
+"#;
+    let options = Options {
+        prelude: None,
+        libraries: &Libraries::standard(),
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let document = compile(page, &options).unwrap_or_else(|e| panic!("{e}")).document;
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    view.update(0.0);
+    let state = |view: &View, name: &str| view.slots()[view.slot(name).unwrap()].clone();
+    let field = |value: &Value, name: &str| value.as_record().unwrap().get(name).unwrap().clone();
+
+    assert!(view.tap("flag1"));
+    view.update(1.0);
+    assert_eq!(state(&view, "flags"), Value::list(vec![Value::Bool(false), Value::Bool(true), Value::Bool(false)]));
+
+    assert!(view.tap("count1"));
+    view.update(2.0);
+    let rows = state(&view, "rows");
+    let rows = rows.as_list().unwrap();
+    assert_eq!((field(&rows[0], "count"), field(&rows[1], "count")), (Value::Int(1), Value::Int(3)));
+
+    assert!(view.tap("on"));
+    view.update(3.0);
+    let settings = state(&view, "settings");
+    assert_eq!((field(&settings, "on"), field(&settings, "count")), (Value::Bool(true), Value::Int(5)));
+
+    let changed: Vec<_> = contract_of(page).states.into_iter().filter(|s| s.changed_by_page).map(|s| s.name).collect();
+    assert_eq!(changed, ["flags", "rows", "settings"]);
+}
+
+#[test]
+fn a_parameter_given_a_value_never_changes_a_state_of_its_name() {
+    let wrong = |page: &str| {
+        let options = Options {
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        compile(page, &options).err().unwrap().message
+    };
+    assert_eq!(
+        wrong(
+            "component Row(isOn) { Text(\"\").onTap { isOn = !isOn } }\nstate isOn = true\nstate a = true\nRow(isOn: a)"
+        ),
+        "isOn was given a value, and only a $state can be changed"
+    );
+    assert_eq!(
+        wrong("component Add(list) { Text(\"\").onTap { list.append(1) } }\nstate lists = [[1]]\nAdd(list: $lists[0])"),
+        "list is a part of lists: only =, a compound assignment and toggle() change it"
+    );
+    assert_eq!(
+        wrong(
+            "type Row { on: bool }\ncomponent Set(on) { Text(\"\").onTap { on = 1 } }\nstate rows: [Row] = [[\"on\": true]]\nSet(on: $rows[0].on)"
+        ),
+        "expected bool, got int"
+    );
+    assert_eq!(
+        wrong("component Level(n) { Slider(value: n) }\nstate flags = [0.5]\nLevel(n: $flags[0])"),
+        "a control binds a whole state, not a part of flags"
     );
 }
