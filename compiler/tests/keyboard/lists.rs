@@ -715,3 +715,25 @@ fn a_list_outlives_the_lists_in_its_rows() {
         assert_eq!(texts == 0, rows.is_empty() || n == 0, "{rows:?} {n}");
     }
 }
+
+#[test]
+fn tab_from_a_field_goes_on_from_the_field_and_not_from_a_click() {
+    let source = r#"
+state rows = []
+state name = ""
+ScrollView { List(spacing: 0) { for r in rows key r {
+    TextField("Name", text: $name).id("field\(r)")
+    Button("Go") {}.frame(width: 200, height: 40).id("button\(r)")
+} } }.frame(height: 200).id("list")
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.give_rows("rows", (0..100).collect());
+    scroll(&mut page, 2000.0);
+    focus_on(&mut page, "field30");
+    page.keyboard = page.id("field30");
+    click(&mut page, "button30");
+    scroll(&mut page, 4000.0);
+    assert_eq!(page.key("shift+tab"), Taken::Used);
+    assert_eq!(page.focus(), "button29", "the row before is built for it");
+    assert_eq!(page.view.stops(), [page.view.focused().unwrap()]);
+}

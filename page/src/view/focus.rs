@@ -353,7 +353,9 @@ impl View {
             return Taken::by(self.lists.wait(key));
         }
         let forward = key.modifiers & SHIFT == 0;
-        if let Some(clicked) = self.focus.clicked {
+        if key.field != 0 {
+            self.focus.clicked = None;
+        } else if let Some(clicked) = self.focus.clicked {
             self.remember_click(clicked);
         }
         match self.tab_stop(key.field, forward) {

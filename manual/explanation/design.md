@@ -50,7 +50,7 @@ The exception is a list whose rows carry `section`: it is built whole. A `VStack
 
 `ui.pass`, `ui.focus` and `ui.returnFocus` are the engine's own functions, and an app can't replace them, because the engine has to know that a key was passed on before it decides to scroll or to clear the focus.
 
-A click focuses nothing, but Tab continues from where it was. When the focused item goes, the focus moves to its neighbour, or to the next stop.
+A click focuses nothing, but Tab continues from where it was, unless one of the app's fields kept the keyboard: then Tab goes on from the field. When the focused item goes, the focus moves to its neighbour, or to the next stop.
 
 It costs little. Down in a list of 1,000 chats, with its update, takes 66 µs a key, and 73 µs with a screen reader on. A key in the typing benchmark takes 8% longer with a screen reader on (Mac mini, 15 December 2026).
 
