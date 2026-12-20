@@ -16,7 +16,7 @@ doctest = false
 loom-engine = { path = "../../engine" }
 
 [build-dependencies]
-cc = "1"
+cc = { version = "1", features = ["parallel"] }
 loom-compiler = { path = "../../compiler" }
 loom-page = { path = "../../page" }
 

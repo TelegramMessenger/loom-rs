@@ -26,7 +26,7 @@ loom-engine = { path = "../engine", features = ["compiler"] }
 loom-page = { path = "../page" }
 
 [build-dependencies]
-cc = "1"
+cc = { version = "1", features = ["parallel"] }
 
 [features]
 winui = []

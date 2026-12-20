@@ -531,6 +531,8 @@ The C++ runtime is inside the DLLs, so they need nothing but Windows. Without th
 
 `-Only` takes folders from the table, `x64-windows\debug` for one, and builds only their presenters; `loom-compile`, the generator, `Loom.targets` and `runtime` are always made again. It starts from the folder's last package, and writes a `STALE` file, with that package's `VERSION`, beside each presenter it did not build. `Loom.targets` fails a build whose `loom_presenter.dll` has a `STALE` file beside it.
 
+The C++ is compiled by `compile` in [`toolchain.rs`](../windows/toolchain.rs), in parallel, and only where it changed: each object is kept in the build script's output folder with the headers the compiler read for it, from `/sourceDependencies`, and compiled again when its flags change or the file or a header is newer. The WinUI projection is made again only when its inputs change. For the x64 debug presenter that is 36 seconds from nothing, 6 after a change to `Text.cpp`, 20 after `Presenter.cpp` and 32 after `Text.h`, against 176 for any of them before (20 December 2026, 32 cores, Windows 11 x64).
+
 ### Other tools
 
 **A page without XAML**, to tell the renderer's faults from the presenter's:

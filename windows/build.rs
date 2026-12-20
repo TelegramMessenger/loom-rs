@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 mod toolchain;
 
-use toolchain::{LIBRARIES, RENDERER, compiler, experiences, project};
+use toolchain::{LIBRARIES, RENDERER, compile, compiler, experiences, project};
 
 const SOURCES: [&str; 7] = [
     "reference/Reference.cpp",
@@ -22,20 +22,19 @@ fn winui(root: &Path, manifest: &Path, out: &Path) {
     project(&[package.join("metadata/10.0.18362.0")], &projection);
 
     let mut build = compiler(root, manifest);
-    for source in RENDERER {
-        build.file(manifest.join("renderer").join(source));
-    }
     build
         .include(manifest.join("reference"))
         .include(manifest.join("harness"))
         .include(&projection)
         .include(package.join("include"))
         .define("WINUI3", None)
-        .file(manifest.join("harness/Host.cpp"))
-        .file(manifest.join("harness/Stage.cpp"))
-        .file(manifest.join("harness/Island.cpp"))
-        .cargo_metadata(false)
-        .compile("loom_windows_winui");
+        .cargo_metadata(false);
+    let sources: Vec<_> = RENDERER
+        .iter()
+        .map(|source| manifest.join("renderer").join(source))
+        .chain(["Host.cpp", "Stage.cpp", "Island.cpp"].iter().map(|source| manifest.join("harness").join(source)))
+        .collect();
+    compile(&build, &sources, "loom_windows_winui");
 
     let target = out.ancestors().nth(3).expect("no target folder");
     let assembly = registered(&package, manifest, out, target);
@@ -93,13 +92,12 @@ fn main() {
 
     let mut build = compiler(&root, &manifest);
     build.include(manifest.join("reference")).include(manifest.join("harness"));
-    for source in RENDERER {
-        build.file(manifest.join("renderer").join(source));
-    }
-    for source in SOURCES {
-        build.file(manifest.join(source));
-    }
-    build.compile("loom_windows");
+    let sources: Vec<_> = RENDERER
+        .iter()
+        .map(|source| manifest.join("renderer").join(source))
+        .chain(SOURCES.iter().map(|source| manifest.join(source)))
+        .collect();
+    compile(&build, &sources, "loom_windows");
     for library in LIBRARIES {
         println!("cargo::rustc-link-lib={library}");
     }

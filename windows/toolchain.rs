@@ -1,7 +1,9 @@
+use std::collections::HashSet;
 use std::env;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::SystemTime;
 
 pub const RENDERER: [&str; 15] = [
     "Renderer.cpp",
@@ -62,6 +64,59 @@ pub fn compiler(root: &Path, windows: &Path) -> cc::Build {
     build
 }
 
+pub fn compile(build: &cc::Build, sources: &[PathBuf], name: &str) {
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("objects").join(name);
+    let dependencies = out.join("dependencies");
+    fs::create_dir_all(&dependencies).unwrap();
+    let tool = build.get_compiler();
+    let key = format!("{:?} {:?}", tool.path(), tool.args());
+    let mut stems = HashSet::new();
+    let mut objects = Vec::new();
+    let mut stale = Vec::new();
+    for source in sources {
+        let stem = source.file_stem().unwrap().to_str().unwrap();
+        assert!(stems.insert(stem), "two sources of {name} are called {stem}");
+        let object = out.join(format!("{stem}.o"));
+        let listed = dependencies.join(format!("{}.json", source.file_name().unwrap().to_str().unwrap()));
+        let same = fs::read_to_string(out.join(format!("{stem}.key"))).is_ok_and(|kept| kept == key);
+        if !same || !current(&object, &listed) {
+            stale.push((source, stem, object.clone()));
+        }
+        objects.push(object);
+    }
+    if !stale.is_empty() {
+        let started = SystemTime::now();
+        let mut compiling = build.clone();
+        compiling.flag("/sourceDependencies").flag(dependencies.to_str().unwrap());
+        compiling.files(stale.iter().map(|(source, _, _)| source));
+        let made = compiling.compile_intermediates();
+        for (_, stem, object) in &stale {
+            let suffix = format!("-{stem}.o");
+            let from = made.iter().find(|path| path.to_str().unwrap().ends_with(&suffix)).expect("cc made no object");
+            fs::copy(from, object).unwrap();
+            File::options().write(true).open(object).unwrap().set_modified(started).unwrap();
+            fs::write(out.join(format!("{stem}.key")), &key).unwrap();
+        }
+    }
+    build.clone().objects(&objects).compile(name);
+}
+
+fn current(object: &Path, listed: &Path) -> bool {
+    let (Ok(made), Ok(text)) = (fs::metadata(object).and_then(|data| data.modified()), fs::read_to_string(listed))
+    else {
+        return false;
+    };
+    let Some(data) = text.find("\"Data\"").map(|at| &text[at..]) else { return false };
+    let Some(includes) = data.find("\"Includes\"").map(|at| &data[at..]) else { return false };
+    let Some(end) = includes.find(']') else { return false };
+    let source = data.split("\"Source\"").nth(1).and_then(|rest| rest.split('"').nth(1));
+    source
+        .into_iter()
+        .chain(includes[..end].split('"').skip(1).step_by(2).skip(1))
+        .map(|path| path.replace("\\\\", "\\"))
+        .all(|path| fs::metadata(&path).and_then(|data| data.modified()).is_ok_and(|changed| changed <= made))
+}
+
 pub fn sdk() -> (PathBuf, String) {
     let root = env::var_os("WindowsSdkDir")
         .map(PathBuf::from)
@@ -100,6 +155,13 @@ pub fn project(metadata: &[PathBuf], to: &Path) {
         assert!(one.exists(), "{} is missing", one.display());
         command.arg("-in").arg(one);
     }
-    let status = command.arg("-out").arg(to).status().expect("cppwinrt.exe did not start");
+    command.arg("-out").arg(to);
+    let stamp = to.join("inputs.txt");
+    let inputs = format!("{command:?}");
+    if fs::read_to_string(&stamp).is_ok_and(|kept| kept == inputs) {
+        return;
+    }
+    let status = command.status().expect("cppwinrt.exe did not start");
     assert!(status.success(), "cppwinrt.exe failed");
+    fs::write(stamp, inputs).unwrap();
 }

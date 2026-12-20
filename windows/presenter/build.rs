@@ -76,13 +76,12 @@ fn main() {
         );
         build.include(&projection).include(package.join("include")).define("WINUI3", None);
     }
-    for source in RENDERER {
-        build.file(windows.join("renderer").join(source));
-    }
-    for source in SOURCES {
-        build.file(manifest.join(source));
-    }
-    build.compile("loom_presenter_native");
+    let sources: Vec<_> = RENDERER
+        .iter()
+        .map(|source| windows.join("renderer").join(source))
+        .chain(SOURCES.iter().map(|source| manifest.join(source)))
+        .collect();
+    toolchain::compile(&build, &sources, "loom_presenter_native");
     for library in LIBRARIES {
         println!("cargo::rustc-link-lib={library}");
     }
