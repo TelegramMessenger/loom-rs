@@ -1392,6 +1392,34 @@ VStack {
 }
 
 #[test]
+fn an_aspect_takes_the_side_a_view_fills() {
+    let page = compiled(
+        r#"title "Aspect"
+VStack(spacing: 0, alignment: .leading) {
+    Rect().fill(.accent).fillWidth().aspect(0.5).id("wide")
+    HStack(spacing: 0) { Rect().fill(.accent).fillHeight().aspect(2).id("tall") }.frame(height: 50)
+}
+"#,
+    );
+    let woken = Cell::new(0);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app(&woken, &[]), &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 1000.0, 1.0), LOOM_OK);
+        let update = update(view, 1.0);
+        let size = |name: &str| {
+            let (_, item) = item(update, loom_view_find(view, text(name)));
+            (item.frame.width, item.frame.height)
+        };
+        assert_eq!(size("wide"), (200.0, 400.0));
+        assert_eq!(size("tall"), (100.0, 50.0));
+        loom_view_free(view);
+    }
+}
+
+#[test]
 fn what_the_app_draws_goes_inside_its_padding() {
     let page = compiled(
         r#"title "Inside"

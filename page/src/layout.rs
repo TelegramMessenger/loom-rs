@@ -1957,8 +1957,10 @@ impl Layout {
         let held_w = |v: f64| held(v, s.min_width, s.max_width, p.w);
         let held_h = |v: f64| held(v, s.min_height, s.max_height, p.h);
         let scale = self.pixels();
+        let fills_w = width.is_none() && s.max_width == Some(INF) && p.w.is_finite();
+        let fills_h = height.is_none() && s.max_height == Some(INF) && p.h.is_finite();
         match s.aspect.filter(|&a| a > 0.0) {
-            Some(a) if height.is_none() && (width.is_some() || content.h == 0.0) => {
+            Some(a) if height.is_none() && (width.is_some() || fills_w || (content.h == 0.0 && !fills_h)) => {
                 w = held_w(w);
                 h = half_down(w / a, scale);
                 let c = held_h(h);
@@ -1967,7 +1969,7 @@ impl Layout {
                     w = half_down(h * a, scale);
                 }
             }
-            Some(a) if width.is_none() && height.is_some() => {
+            Some(a) if width.is_none() && (height.is_some() || fills_h) => {
                 h = held_h(h);
                 w = half_down(h * a, scale);
                 let c = held_w(w);
