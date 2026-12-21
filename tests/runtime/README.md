@@ -19,6 +19,7 @@ Paths are from the top of the repository. Values are JSON: a number with a point
 | `returns <function> <value>` | What one of the app's functions that answer at once returns. Others return `null`. |
 | `send <handler> [<arguments>]` | The app sends an event. |
 | `tap <id>` | The user taps the item with that `.id`. |
+| `move <id> <index>` | The row of a loop with `.onMove` that holds the item with that `.id` moves to that index, as a finished drag does: the rows reorder and the block runs with `from` and `to`. |
 | `set <state> <value>` | The app sets a state slot. |
 | `time <seconds>` | Time passes: timers, `time.sleep` and the time sources run in the order they are due. |
 | `wait <seconds>` | The same, for an `await` timeout. Swift's timeouts don't follow its clock, so its harness waits that long. |

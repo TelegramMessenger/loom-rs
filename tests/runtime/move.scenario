@@ -1,0 +1,10 @@
+page tests/runtime/pages/move.loom
+move item-2 3
+move item-5 0
+move item-3 3
+move saved-1 2
+answer api.confirm true
+move saved-3 0
+answer api.confirm true
+move chat-6 1
+move chat-1 4

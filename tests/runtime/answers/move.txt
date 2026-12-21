@@ -1,0 +1,376 @@
+-- load
+state items = [{"id": 1 "t": "A"} {"id": 2 "t": "B"} {"id": 3 "t": "C"} {"id": 4 "t": "D"} {"id": 5 "t": "E"}]
+state saved = [{"id": 1} {"id": 2} {"id": 3}]
+state chats = [{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}]
+state moves = 0
+9 vstack: spacing=0
+  0 text: text="0"
+  2 forEach: items=[{"id": 1 "t": "A"} {"id": 2 "t": "B"} {"id": 3 "t": "C"} {"id": 4 "t": "D"} {"id": 5 "t": "E"}] key=null onMove=action 0
+    row key 1
+      1 text: text="0 A" height=20 id="item-1"
+    row key 2
+      1 text: text="1 B" height=20 id="item-2"
+    row key 3
+      1 text: text="2 C" height=20 id="item-3"
+    row key 4
+      1 text: text="3 D" height=20 id="item-4"
+    row key 5
+      1 text: text="4 E" height=20 id="item-5"
+  4 forEach: items=[{"id": 1} {"id": 2} {"id": 3}] key=null onMove=action 1
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="4 chat 5" height=30 id="chat-5"
+        row key 6
+          5 text: text="5 chat 6" height=30 id="chat-6"
+-- move item-2 3
+state items = [{"id": 1 "t": "A"} {"id": 3 "t": "C"} {"id": 4 "t": "D"} {"id": 2 "t": "B"} {"id": 5 "t": "E"}]
+state moves = 1
+9 vstack: spacing=0
+  0 text: text="1"
+  2 forEach: items=[{"id": 1 "t": "A"} {"id": 3 "t": "C"} {"id": 4 "t": "D"} {"id": 2 "t": "B"} {"id": 5 "t": "E"}] key=null onMove=action 0
+    row key 1
+      1 text: text="0 A" height=20 id="item-1"
+    row key 3
+      1 text: text="1 C" height=20 id="item-3"
+    row key 4
+      1 text: text="2 D" height=20 id="item-4"
+    row key 2
+      1 text: text="3 B" height=20 id="item-2"
+    row key 5
+      1 text: text="4 E" height=20 id="item-5"
+  4 forEach: items=[{"id": 1} {"id": 2} {"id": 3}] key=null onMove=action 1
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="4 chat 5" height=30 id="chat-5"
+        row key 6
+          5 text: text="5 chat 6" height=30 id="chat-6"
+-- move item-5 0
+state items = [{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 3 "t": "C"} {"id": 4 "t": "D"} {"id": 2 "t": "B"}]
+state moves = 2
+9 vstack: spacing=0
+  0 text: text="2"
+  2 forEach: items=[{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 3 "t": "C"} {"id": 4 "t": "D"} {"id": 2 "t": "B"}] key=null onMove=action 0
+    row key 5
+      1 text: text="0 E" height=20 id="item-5"
+    row key 1
+      1 text: text="1 A" height=20 id="item-1"
+    row key 3
+      1 text: text="2 C" height=20 id="item-3"
+    row key 4
+      1 text: text="3 D" height=20 id="item-4"
+    row key 2
+      1 text: text="4 B" height=20 id="item-2"
+  4 forEach: items=[{"id": 1} {"id": 2} {"id": 3}] key=null onMove=action 1
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="4 chat 5" height=30 id="chat-5"
+        row key 6
+          5 text: text="5 chat 6" height=30 id="chat-6"
+-- move item-3 3
+state items = [{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 4 "t": "D"} {"id": 3 "t": "C"} {"id": 2 "t": "B"}]
+state moves = 3
+9 vstack: spacing=0
+  0 text: text="3"
+  2 forEach: items=[{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 4 "t": "D"} {"id": 3 "t": "C"} {"id": 2 "t": "B"}] key=null onMove=action 0
+    row key 5
+      1 text: text="0 E" height=20 id="item-5"
+    row key 1
+      1 text: text="1 A" height=20 id="item-1"
+    row key 4
+      1 text: text="2 D" height=20 id="item-4"
+    row key 3
+      1 text: text="3 C" height=20 id="item-3"
+    row key 2
+      1 text: text="4 B" height=20 id="item-2"
+  4 forEach: items=[{"id": 1} {"id": 2} {"id": 3}] key=null onMove=action 1
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="4 chat 5" height=30 id="chat-5"
+        row key 6
+          5 text: text="5 chat 6" height=30 id="chat-6"
+-- move saved-1 2
+await api.confirm #1 ["Move" "0 to 2"]
+9 vstack: spacing=0
+  0 text: text="3"
+  2 forEach: items=[{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 4 "t": "D"} {"id": 3 "t": "C"} {"id": 2 "t": "B"}] key=null onMove=action 0
+    row key 5
+      1 text: text="0 E" height=20 id="item-5"
+    row key 1
+      1 text: text="1 A" height=20 id="item-1"
+    row key 4
+      1 text: text="2 D" height=20 id="item-4"
+    row key 3
+      1 text: text="3 C" height=20 id="item-3"
+    row key 2
+      1 text: text="4 B" height=20 id="item-2"
+  4 forEach: items=[{"id": 1} {"id": 2} {"id": 3}] key=null onMove=action 1
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="4 chat 5" height=30 id="chat-5"
+        row key 6
+          5 text: text="5 chat 6" height=30 id="chat-6"
+-- answer api.confirm true
+state saved = [{"id": 2} {"id": 3} {"id": 1}]
+9 vstack: spacing=0
+  0 text: text="3"
+  2 forEach: items=[{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 4 "t": "D"} {"id": 3 "t": "C"} {"id": 2 "t": "B"}] key=null onMove=action 0
+    row key 5
+      1 text: text="0 E" height=20 id="item-5"
+    row key 1
+      1 text: text="1 A" height=20 id="item-1"
+    row key 4
+      1 text: text="2 D" height=20 id="item-4"
+    row key 3
+      1 text: text="3 C" height=20 id="item-3"
+    row key 2
+      1 text: text="4 B" height=20 id="item-2"
+  4 forEach: items=[{"id": 2} {"id": 3} {"id": 1}] key=null onMove=action 1
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="4 chat 5" height=30 id="chat-5"
+        row key 6
+          5 text: text="5 chat 6" height=30 id="chat-6"
+-- move saved-3 0
+await api.confirm #2 ["Move" "1 to 0"]
+9 vstack: spacing=0
+  0 text: text="3"
+  2 forEach: items=[{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 4 "t": "D"} {"id": 3 "t": "C"} {"id": 2 "t": "B"}] key=null onMove=action 0
+    row key 5
+      1 text: text="0 E" height=20 id="item-5"
+    row key 1
+      1 text: text="1 A" height=20 id="item-1"
+    row key 4
+      1 text: text="2 D" height=20 id="item-4"
+    row key 3
+      1 text: text="3 C" height=20 id="item-3"
+    row key 2
+      1 text: text="4 B" height=20 id="item-2"
+  4 forEach: items=[{"id": 2} {"id": 3} {"id": 1}] key=null onMove=action 1
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="4 chat 5" height=30 id="chat-5"
+        row key 6
+          5 text: text="5 chat 6" height=30 id="chat-6"
+-- answer api.confirm true
+state saved = [{"id": 3} {"id": 2} {"id": 1}]
+9 vstack: spacing=0
+  0 text: text="3"
+  2 forEach: items=[{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 4 "t": "D"} {"id": 3 "t": "C"} {"id": 2 "t": "B"}] key=null onMove=action 0
+    row key 5
+      1 text: text="0 E" height=20 id="item-5"
+    row key 1
+      1 text: text="1 A" height=20 id="item-1"
+    row key 4
+      1 text: text="2 D" height=20 id="item-4"
+    row key 3
+      1 text: text="3 C" height=20 id="item-3"
+    row key 2
+      1 text: text="4 B" height=20 id="item-2"
+  4 forEach: items=[{"id": 3} {"id": 2} {"id": 1}] key=null onMove=action 1
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 2} {"id": 3} {"id": 4} {"id": 5} {"id": 6}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="4 chat 5" height=30 id="chat-5"
+        row key 6
+          5 text: text="5 chat 6" height=30 id="chat-6"
+-- move chat-6 1
+state chats = [{"id": 1} {"id": 6} {"id": 2} {"id": 3} {"id": 4} {"id": 5}]
+9 vstack: spacing=0
+  0 text: text="3"
+  2 forEach: items=[{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 4 "t": "D"} {"id": 3 "t": "C"} {"id": 2 "t": "B"}] key=null onMove=action 0
+    row key 5
+      1 text: text="0 E" height=20 id="item-5"
+    row key 1
+      1 text: text="1 A" height=20 id="item-1"
+    row key 4
+      1 text: text="2 D" height=20 id="item-4"
+    row key 3
+      1 text: text="3 C" height=20 id="item-3"
+    row key 2
+      1 text: text="4 B" height=20 id="item-2"
+  4 forEach: items=[{"id": 3} {"id": 2} {"id": 1}] key=null onMove=action 1
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 1} {"id": 6} {"id": 2} {"id": 3} {"id": 4} {"id": 5}] key=null onMove=action 3
+        row key 1
+          5 text: text="0 chat 1" height=30 id="chat-1"
+        row key 6
+          5 text: text="1 chat 6" height=30 id="chat-6"
+        row key 2
+          5 text: text="2 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="3 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="4 chat 4" height=30 id="chat-4"
+        row key 5
+          5 text: text="5 chat 5" height=30 id="chat-5"
+-- move chat-1 4
+state chats = [{"id": 6} {"id": 2} {"id": 3} {"id": 4} {"id": 1} {"id": 5}]
+9 vstack: spacing=0
+  0 text: text="3"
+  2 forEach: items=[{"id": 5 "t": "E"} {"id": 1 "t": "A"} {"id": 4 "t": "D"} {"id": 3 "t": "C"} {"id": 2 "t": "B"}] key=null onMove=action 0
+    row key 5
+      1 text: text="0 E" height=20 id="item-5"
+    row key 1
+      1 text: text="1 A" height=20 id="item-1"
+    row key 4
+      1 text: text="2 D" height=20 id="item-4"
+    row key 3
+      1 text: text="3 C" height=20 id="item-3"
+    row key 2
+      1 text: text="4 B" height=20 id="item-2"
+  4 forEach: items=[{"id": 3} {"id": 2} {"id": 1}] key=null onMove=action 1
+    row key 3
+      3 text: text="saved 3" height=20 id="saved-3"
+    row key 2
+      3 text: text="saved 2" height=20 id="saved-2"
+    row key 1
+      3 text: text="saved 1" height=20 id="saved-1"
+  8 scroll: height=300
+    7 list
+      6 forEach: items=[{"id": 6} {"id": 2} {"id": 3} {"id": 4} {"id": 1} {"id": 5}] key=null onMove=action 3
+        row key 6
+          5 text: text="0 chat 6" height=30 id="chat-6"
+        row key 2
+          5 text: text="1 chat 2" height=30 id="chat-2"
+        row key 3
+          5 text: text="2 chat 3" height=30 id="chat-3"
+        row key 4
+          5 text: text="3 chat 4" height=30 id="chat-4"
+        row key 1
+          5 text: text="4 chat 1" height=30 id="chat-1"
+        row key 5
+          5 text: text="5 chat 5" height=30 id="chat-5"

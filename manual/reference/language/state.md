@@ -131,7 +131,7 @@ What an action may contain:
 | Statement | What it does |
 | --- | --- |
 | `x = e`, `x += e`, `x -= e`, `x *= e` | Changes a state or a `var`: [assignment](#assignment) |
-| `x.toggle()`, `list.append(e)`, `list.remove(at: i)` | Changes a state: [assignment](#assignment) |
+| `x.toggle()`, `list.append(e)`, `list.remove(at: i)`, `list.move(from: i, to: j)` | Changes a state: [assignment](#assignment) |
 | `let x = e`, `var x = e` | A local, for the rest of the block. A `var` can be changed. A local hides a state of the same name. |
 | `if c { … } else if d { … } else { … }` | Runs one branch |
 | `for item in list { … }`, `for item, i in list { … }` | Runs the block for each item of the list as it was when the loop started |
@@ -158,6 +158,7 @@ A target is a state `x`, a field `x.f`, an item `x[i]` or an item's field `x[i].
 | `.toggle()` | `flag.toggle()`, `rows[i].done.toggle()` | `x = !x` |
 | `.append(e)` | `list.append(x)`, `rows[i].tags.append("new")` | Adds `e` at the end. A state that isn't a list, `nil` included, becomes `[e]`; a missing field starts a list. |
 | `.remove(at: i)` | `list.remove(at: 0)`, `rows[i].tags.remove(at: j)` | Takes the item out. An index outside the list does nothing. |
+| `.move(from: i, to: j)` | `list.move(from: from, to: to)`, `rows[i].tags.move(from: 0, to: 2)` | Moves item `i` so that it ends at index `j`, and the items between shift by one. An index outside the list does nothing. |
 
 - **An index outside the list does nothing**, for every change: `rows[10].title = t` on a list of 3 items changes nothing. It doesn't grow the list.
 - **On a record, `x[k]` is the field named `k`**, and assigning it adds the field when it is missing.

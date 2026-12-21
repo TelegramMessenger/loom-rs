@@ -1,0 +1,16 @@
+-- move row-1 2
++ #row-1 frame (0 -60 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ #row-2 frame (0 30 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ #row-3 frame (0 30 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ animation 0.25
+-- move row-4 0
++ #row-1 frame (0 -30 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ #row-2 frame (0 -30 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ #row-3 frame (0 -30 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ #row-4 frame (0 90 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ animation 0.25
+-- move fixed-3 0
++ #fixed-1 frame (0 -30 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ #fixed-2 frame (0 -30 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ #fixed-3 frame (0 60 0 0) 0.25 bezier(0.25 0.1 0.25 1)
++ animation 0.25

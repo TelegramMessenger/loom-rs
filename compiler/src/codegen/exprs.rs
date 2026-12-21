@@ -506,6 +506,7 @@ impl Codegen<'_> {
                 "indexOf takes a text or a list, the part to find and an optional start index",
             )?,
             RemoveAt => check(count == 2, "removeAt takes a list and an index")?,
+            MoveAt => check(count == 3, "move takes from: and to:")?,
             _ => {}
         }
         for a in args {

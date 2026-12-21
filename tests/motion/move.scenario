@@ -1,0 +1,5 @@
+page tests/motion/pages/move.loom
+size 400 800
+move row-1 2
+move row-4 0
+move fixed-3 0

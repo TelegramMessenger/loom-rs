@@ -8,7 +8,7 @@ use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS,
 use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
-use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Plans, RowEdit, slot_bit};
+use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Order, Plans, RowEdit, slot_bit};
 use crate::keys::{self, Key as Press, Taken};
 use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
 use crate::library::{self, Environment};
@@ -161,6 +161,7 @@ pub struct View {
     focus: Focus,
     lists: Lists,
     watch: Option<Box<Watch>>,
+    moving: Option<Key>,
 }
 
 enum Place {
@@ -496,6 +497,7 @@ impl View {
             focus: Focus::default(),
             lists: Lists::default(),
             watch: None,
+            moving: None,
             logic,
             document,
         };
@@ -649,10 +651,63 @@ impl View {
             || self.relayout
             || self.pointing.needs_restyle()
             || self.unsettled()
+            || self.moving.is_some_and(|k| !self.awaits.is_running(k))
+            || self.items.order_unshown()
     }
 
     fn unsettled(&self) -> bool {
         self.drawing.as_ref().is_some_and(|d| d.2.unsettled())
+    }
+
+    pub fn move_row(&mut self, id: &str, to: u64) -> Result<(), &'static str> {
+        let Some(found) = self.find(id) else { return Err("no item has that id") };
+        let mut row = found;
+        let (at, action) = loop {
+            if row == NO_ITEM {
+                return Err("neither it nor a row around it is in a loop with .onMove { … }");
+            }
+            let parent = self.items.parent(row);
+            if self.items.is_row(row)
+                && parent != NO_ITEM
+                && let Some(PropValue::Action(action)) =
+                    self.document.nodes[self.items.node(parent) as usize].prop(PropKey::OnMove)
+            {
+                break (parent, *action as u32);
+            }
+            row = parent;
+        };
+        if self.moving.is_some() || self.items.order().is_some() {
+            return Err("a move is still landing");
+        }
+        let from = self.items.row_index(row);
+        let View { logic, document, slots, machine, work, items, .. } = self;
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        items.may_move(&mut cx, at, from, to)?;
+        if from == to {
+            return Ok(());
+        }
+        items.set_order(&cx, Order { at, id: items.id(at), from, to });
+        let base = usize::from(self.document.nodes[self.items.node(at) as usize].locals);
+        let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return Ok(()) };
+        self.locals.clear();
+        self.locals.extend(self.items.scope(at).iter().take(base).cloned());
+        self.locals.extend([Value::Int(from as i64), Value::Int(to as i64)]);
+        let key = Key { action, item: at };
+        self.awaits.start(key);
+        self.moving = Some(key);
+        self.run_at(start, Some(key));
+        Ok(())
+    }
+
+    fn find(&self, id: &str) -> Option<u32> {
+        let mut stack = vec![self.items.root()];
+        while let Some(item) = stack.pop() {
+            if self.items.value_of(&self.document, item, PropKey::Id).is_some_and(|v| v.as_str() == Some(id)) {
+                return Some(item);
+            }
+            stack.extend(self.items.children(item).iter().rev());
+        }
+        None
     }
 
     pub fn rows_changed(&mut self, list: u64, changes: &[(u64, u64, u64)]) -> Result<(), &'static str> {
@@ -1106,17 +1161,25 @@ impl View {
     fn run_update(&mut self, now: f64) {
         self.build_waiting_items();
         self.run_to(now);
+        if self.moving.is_some_and(|k| !self.awaits.is_running(k)) {
+            self.moving = None;
+            self.items.end_order();
+        }
         if let Some(drawing) = &self.drawing {
             let (drawing, _, layout) = &**drawing;
             self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
             let restating = !self.changed.is_empty() || !self.edits.is_empty() || self.relabel;
-            let hint = self.animation > 0.0 || self.structural > 0.0 && restating || self.pressing;
+            let hint = self.animation > 0.0
+                || self.structural > 0.0 && restating
+                || self.pressing
+                || self.items.order().is_some();
             self.animations.catch_up(drawing, layout, hint);
         }
         self.remeasure();
         self.recompute(false);
         self.date();
         if self.drawing.is_none() {
+            self.items.take_reordered();
             return;
         }
         let mut pass = 0;
@@ -1141,6 +1204,7 @@ impl View {
             let structural = if *restated { *structural } else { 0.0 };
             let animation = *animated;
             drawing.expire(clock.now);
+            let slide = items.take_reordered();
             let parting = Parting { moves: !still && (animation > 0.0 || structural > 0.0), still };
             drawing.finish_parting(items, Some(layout), parting);
             items.recycle(|item| drawing.keeps(item));
@@ -1165,6 +1229,7 @@ impl View {
                 still,
                 pressing,
                 appear: *restated && !still,
+                slide,
             });
             for &position in animations.changed() {
                 drawing.flag(position, CHANGE_ANIMATIONS);

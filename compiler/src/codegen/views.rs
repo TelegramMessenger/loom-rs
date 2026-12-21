@@ -405,11 +405,16 @@ impl Codegen<'_> {
         inner.set_local(index.unwrap_or("@index"), base + 1);
         inner.set_local_count(base + 2);
         let mut props = vec![Prop::new(PropKey::Items, self.prop_value(items, scope)?)];
-        let identity = if key.is_none() {
-            Some(self.loop_identity(items, scope, modifiers.iter().any(|m| m.name == "onMove")))
-        } else {
-            None
-        };
+        let reorderable = modifiers.iter().any(|m| m.name == "onMove");
+        let identity = if key.is_none() { Some(self.loop_identity(items, scope, reorderable)) } else { None };
+        if reorderable && identity.as_ref().is_some_and(|i| !matches!(i, LoopIdentity::Field(_))) {
+            return Err(error(
+                format!(
+                    "a for loop with .onMove needs a key that follows its item: for {item} in … key {item}.id, or items with an id or key field"
+                ),
+                Some(loc),
+            ));
+        }
         let row_key = match key {
             Some(k) => Some(k.clone()),
             None => identity.as_ref().map(|i| default_loop_key(i, item, index.unwrap_or("@index"), loc)),
@@ -434,6 +439,7 @@ impl Codegen<'_> {
                 let (Some("hold"), ArgValue::Expr(e)) = (a.label.as_deref(), &a.value) else {
                     return Err(error(".onMove takes only hold: and exclusive:", Some(m.loc)));
                 };
+                refuse(Kind::Modifier, "hold", Some(m.loc))?;
                 props.push(Prop::new(PropKey::Hold, self.prop_value(e, scope)?));
             }
             let action_scope = self.action_scope(PropKey::OnMove, scope);
@@ -1188,6 +1194,17 @@ impl Codegen<'_> {
         if !reorderable {
             return identity;
         }
+        let identity = match (identity, items) {
+            (LoopIdentity::Dynamic, Ast::Ident(name, _))
+                if scope.lookup_local(name).is_none() && scope.lookup_param(name).is_none() =>
+            {
+                match self.file.state.iter().find(|s| s.0 == *name).map(|s| &s.1) {
+                    Some(Ast::List(elements)) if !elements.is_empty() => literal_identity(elements),
+                    _ => LoopIdentity::Dynamic,
+                }
+            }
+            (identity, _) => identity,
+        };
         match identity {
             LoopIdentity::Field(_) => identity,
             LoopIdentity::Dynamic | LoopIdentity::Reorderable => LoopIdentity::Reorderable,

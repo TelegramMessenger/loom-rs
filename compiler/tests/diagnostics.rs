@@ -40,3 +40,44 @@ fn either_branch_can_be_nil_for_an_optional_type() {
     let error = compiled(&page("on ? 3 : nil")).err().unwrap();
     assert_eq!(error.message, "expected string, got int");
 }
+
+#[test]
+fn a_reorderable_loop_needs_a_key_that_follows_its_item() {
+    let page = |items: &str, key: &str| {
+        format!(
+            "state xs = {items}\nVStack {{\n    for x in xs{key} {{ Text(\"a\") }}.onMove {{ xs.move(from: from, to: to) }}\n}}"
+        )
+    };
+    for (items, key) in [("[1, 2]", ""), ("[[n: 1], [n: 2]]", ""), ("[]", "")] {
+        let error = compiled(&page(items, key)).err().unwrap();
+        assert!(
+            error.message.starts_with("a for loop with .onMove needs a key that follows its item"),
+            "{}",
+            error.message
+        );
+        assert_eq!(error.line, 3);
+    }
+    for (items, key) in
+        [("[1, 2]", " key x"), ("[[id: 1], [id: 2]]", ""), ("[[key: 1], [key: 2]]", ""), ("[[n: 1]]", " key x.n")]
+    {
+        assert!(compiled(&page(items, key)).is_ok(), "{items}{key}");
+    }
+}
+
+#[test]
+fn a_hold_to_move_is_not_yet_supported() {
+    let error = compiled("state xs = [1]\nVStack {\n    for x in xs key x { Text(\"a\") }.onMove(hold: true) { }\n}")
+        .err()
+        .unwrap();
+    assert!(error.message.contains("hold"), "{}", error.message);
+    assert!(error.message.contains("supported yet"), "{}", error.message);
+}
+
+#[test]
+fn a_move_takes_from_and_to() {
+    for change in ["xs.move(0, 1)", "xs.move(to: 1, from: 0)", "xs.move(from: 0)", "xs.move(from: 0, to: 1, by: 2)"] {
+        let error = compiled(&format!("state xs = [1, 2]\non go() {{ {change} }}\nText(\"a\")")).err().unwrap();
+        assert!(!error.message.is_empty(), "{change}");
+    }
+    assert!(compiled("state xs = [[tags: [1, 2]]]\non go(i) { xs[i].tags.move(from: 0, to: 1) }\nText(\"a\")").is_ok());
+}

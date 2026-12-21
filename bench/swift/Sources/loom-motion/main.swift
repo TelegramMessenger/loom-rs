@@ -5,6 +5,7 @@ import LoomBenchShared
 @testable import LoomCompiler
 @testable import LoomCore
 @testable import LoomUI
+@_spi(LoomTools) import LoomUI
 
 func show(_ value: Any?) -> String {
     guard let value else { return "nil" }
@@ -213,6 +214,9 @@ for path in CommandLine.arguments.dropFirst(3) {
     for step in script.setup + script.measured {
         if step.verb == "size", let width = Double(step.name), let height = step.value.asDouble {
             view.setFrameSize(NSSize(width: width, height: height))
+        } else if step.verb == "move" {
+            guard let element = host.find(step.name, in: view.runtime), let to = step.value.asInt else { fatalError("nothing to move: \(step.line)") }
+            if let problem = view.automationMove(element, to: to) { fatalError("cannot move: \(problem): \(step.line)") }
         } else {
             host.run(step, on: view.runtime, settle: {})
         }

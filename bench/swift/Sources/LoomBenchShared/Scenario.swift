@@ -205,6 +205,22 @@ public final class ScenarioApp: LoomRuntimeDelegate, LoomFrameDriver {
         return found
     }
 
+    public func find(_ id: String, in runtime: LoomRuntime) -> Element? {
+        element(id, in: runtime)
+    }
+
+    public func movable(_ id: String, in runtime: LoomRuntime) -> (Element, Int)? {
+        var x = element(id, in: runtime)
+        while let row = x {
+            if row.kind == .group, let forEach = row.parent, forEach.kind == .forEach, forEach.style.onMove != nil {
+                let index = forEach.isLazy ? row.locals.last?.asInt : forEach.children.firstIndex { $0 === row }
+                return index.map { (forEach, $0) }
+            }
+            x = row.parent
+        }
+        return nil
+    }
+
     public func run(_ step: Step, on runtime: LoomRuntime, settle: () -> Void) {
         switch step.verb {
         case "send":
@@ -212,6 +228,12 @@ public final class ScenarioApp: LoomRuntimeDelegate, LoomFrameDriver {
         case "tap":
             guard let e = element(step.name, in: runtime), let action = e.style.onTap else { fatalError("nothing to tap: \(step.line)") }
             runtime.perform(action: action, on: e)
+        case "move":
+            guard let (forEach, from) = movable(step.name, in: runtime), let to = step.value.asInt else { fatalError("nothing to move: \(step.line)") }
+            if from != to {
+                guard runtime.moveRow(forEach, from: from, to: to) else { fatalError("the loop refused the move: \(step.line)") }
+                runtime.performMove(forEach, from: from, to: to)
+            }
         case "set":
             guard let slot = runtime.document.state.firstIndex(where: { $0.name == step.name }) else { fatalError("no state: \(step.line)") }
             _ = runtime.set(slot: slot, step.value)

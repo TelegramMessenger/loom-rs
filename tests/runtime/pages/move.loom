@@ -1,0 +1,32 @@
+title "Move"
+import api
+state items = [[id: 1, t: "A"], [id: 2, t: "B"], [id: 3, t: "C"], [id: 4, t: "D"], [id: 5, t: "E"]]
+state saved = [[id: 1], [id: 2], [id: 3]]
+state chats = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5], [id: 6]]
+state moves = 0
+func moved(l, from, to) {
+    let rest = slice(l, 0, from) + slice(l, from + 1, count(l))
+    return slice(rest, 0, to) + [l[from]] + slice(rest, to, count(rest))
+}
+VStack(spacing: 0) {
+    Text("\(moves)")
+    for it, i in items key it.id {
+        Text("\(i) \(it.t)").frame(height: 20).id("item-\(it.id)")
+    }.onMove {
+        moves += 1
+        items = moved(items, from, to)
+    }
+    for s in saved key s.id {
+        Text("saved \(s.id)").frame(height: 20).id("saved-\(s.id)")
+    }.onMove {
+        let done = await api.confirm("Move", "\(from) to \(to)")
+        if done { saved = moved(saved, from, to) }
+    }
+    ScrollView {
+        List {
+            for c, i in chats key c.id {
+                Text("\(i) chat \(c.id)").frame(height: 30).id("chat-\(c.id)")
+            }.onMove { chats = moved(chats, from, to) }
+        }
+    }.frame(height: 300)
+}

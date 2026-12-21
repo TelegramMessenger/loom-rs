@@ -293,6 +293,34 @@ A page can loop over a long list and read its `count`, nothing else. It can't so
 
 A row removed and added in the same change with the same key keeps its views and its height. `scroll.to("chats", 500, "center")` scrolls to row 500.
 
+## Reordering
+
+`.onMove { ... }` on a `for` lets its rows move. The block runs with `from`, the row's index in the list before the move, and `to`, its index after it. It doesn't run when a row lands where it started.
+
+```loom
+type Folder { id: int, title: string, fixed: bool }
+
+state folders: [Folder] = []
+
+ScrollView {
+    List {
+        for folder in folders key folder.id {
+            Text(folder.title).padding(12).moveDisabled(folder.fixed)
+        }.onMove {
+            folders.move(from: from, to: to)
+        }
+    }
+}
+```
+
+- **The loop needs a key that follows its item**: `key folder.id`, or items with an `id` or `key` field. Without one the page doesn't compile.
+- **The new order holds until the update after the block has finished**, awaits included. Then the list's own order shows, so the block sets the list, or tells the app to: a row the block didn't move slides back.
+- **A row moves only within its run**: `.moveDisabled(cond)` on a row's top element keeps it in place, and so do `.section()` and `.sticky()` rows. No row moves into or across one.
+- **Only the loop's rows slide**, for 0.25 s on the default curve, whatever the page's `structuralAnimation`. With less motion they jump.
+- A list the app holds is moved by the app: `.onMove { emit("moveFolder", from, to) }`.
+
+A row can't be dragged yet. The engine's scenarios move one with `move <id> <index>`, as a finished drag will.
+
 ## Not yet
 
-These compile to an error that says they aren't supported yet: `onMove`, `moveDisabled`, `hold`, `bendsBottom`, `rowHeight`. A `.section` row in a `LazyGrid` over a long list is not supported yet either; the compiler can't tell, since a list is known to be long only when the page runs.
+These compile to an error that says they aren't supported yet: `hold`, `bendsBottom`, `rowHeight`. Rows in a long list from the app can't move yet. A `.section` row in a `LazyGrid` over a long list is not supported yet either; the compiler can't tell, since a list is known to be long only when the page runs.

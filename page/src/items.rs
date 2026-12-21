@@ -25,6 +25,35 @@ pub struct RowEdit {
     pub len: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Order {
+    pub at: u32,
+    pub id: u64,
+    pub from: u64,
+    pub to: u64,
+}
+
+impl Order {
+    fn arrange(&self, list: &mut [Value]) {
+        let (from, to) = (self.from as usize, self.to as usize);
+        if from.max(to) >= list.len() {
+            return;
+        }
+        if from < to {
+            list[from..=to].rotate_left(1);
+        } else {
+            list[to..=from].rotate_right(1);
+        }
+    }
+}
+
+struct Ordered {
+    order: Order,
+    list: Value,
+    shown: bool,
+    ending: bool,
+}
+
 const NEAR: u64 = 64;
 const READ_BACK: u64 = 1000;
 
@@ -496,6 +525,8 @@ pub struct Items {
     lists: Vec<(u32, u64)>,
     eager: bool,
     prepared: u64,
+    order: Option<Box<Ordered>>,
+    reordered: u32,
 }
 
 struct Owned {
@@ -608,6 +639,8 @@ impl Items {
             lists: Vec::new(),
             eager: false,
             prepared: 0,
+            order: None,
+            reordered: NO_ITEM,
         }
     }
 
@@ -901,6 +934,7 @@ impl Items {
                 }
             }
         }
+        self.reorder(cx);
         if changed != 0 {
             self.walk.push((self.root, false));
         }
@@ -1438,6 +1472,87 @@ impl Items {
         None
     }
 
+    pub fn order(&self) -> Option<Order> {
+        self.order.as_deref().map(|o| o.order)
+    }
+
+    pub fn set_order(&mut self, cx: &Cx, order: Order) {
+        let list = self.shape(cx, order.at);
+        self.order = Some(Box::new(Ordered { order, list, shown: false, ending: false }));
+    }
+
+    pub fn order_unshown(&self) -> bool {
+        self.order.as_deref().is_some_and(|o| !o.shown || o.ending)
+    }
+
+    pub fn end_order(&mut self) {
+        if let Some(o) = self.order.as_deref_mut() {
+            o.ending = true;
+        }
+    }
+
+    pub fn take_reordered(&mut self) -> u32 {
+        mem::replace(&mut self.reordered, NO_ITEM)
+    }
+
+    pub fn is_inside(&self, mut item: u32, at: u32) -> bool {
+        while item != NO_ITEM {
+            item = self.items[item as usize].parent;
+            if item == at {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn may_move(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64) -> Result<(), &'static str> {
+        let rows = match self.shape(cx, at) {
+            Value::List(rows) => rows,
+            Value::LongList(_) => return Err("the rows of a long list can't move yet"),
+            _ => return Err("a loop over a number has nothing to move"),
+        };
+        let len = rows.len() as u64;
+        if from >= len || to >= len {
+            return Err("the index is outside the list");
+        }
+        let document = cx.document;
+        let body = &document.nodes[self.items[at as usize].node as usize].children;
+        self.prefix(cx, at);
+        let n = self.buffer.len();
+        let (lo, hi) = (from.min(to), from.max(to));
+        for i in lo..=hi {
+            self.buffer[n - 2] = rows[i as usize].clone();
+            self.buffer[n - 1] = Value::Int(i as i64);
+            let fixed = [PropKey::MoveDisabled, PropKey::Sticky, PropKey::Section]
+                .into_iter()
+                .any(|key| row_has(cx, body, &mut self.buffer, key, None));
+            if fixed {
+                return Err(if i == from { "its row can't move" } else { "a row that can't move is in the way" });
+            }
+        }
+        Ok(())
+    }
+
+    fn alive(&self, order: Order) -> bool {
+        let Some(it) = self.items.get(order.at as usize).filter(|it| it.id == order.id) else { return false };
+        it.parent != NO_ITEM && self.items[it.parent as usize].children.contains(&order.at)
+    }
+
+    fn reorder(&mut self, cx: &mut Cx) {
+        let Some(o) = self.order.as_deref_mut() else { return };
+        if o.shown && !o.ending {
+            return;
+        }
+        o.shown = true;
+        let order = o.order;
+        if !self.alive(order) {
+            self.order = None;
+            return;
+        }
+        self.reordered = order.at;
+        self.reconcile(cx, order.at);
+    }
+
     pub fn take_edits(&mut self, into: &mut Vec<RowEdit>) {
         into.append(&mut self.edits);
     }
@@ -1717,7 +1832,19 @@ impl Items {
     }
 
     fn reconcile(&mut self, cx: &mut Cx, at: u32) {
-        let shape = self.shape(cx, at);
+        let mut shape = self.shape(cx, at);
+        if let Some(o) = self.order.as_deref().filter(|o| o.order.at == at) {
+            if o.ending || !same(&o.list, &shape) {
+                self.order = None;
+                self.reordered = at;
+            } else if o.shown
+                && let Value::List(rows) = &shape
+            {
+                let mut rows = Vec::clone(rows);
+                o.order.arrange(&mut rows);
+                shape = Value::list(rows);
+            }
+        }
         if matches!(shape, Value::LongList(_)) {
             self.listed(at);
         }

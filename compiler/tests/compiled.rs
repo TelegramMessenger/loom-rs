@@ -18,6 +18,11 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
 }
 
+fn as_the_engine_says(swift: String) -> String {
+    let differences = fs::read_to_string(corpus().join("differences.txt")).unwrap();
+    differences.lines().filter_map(|l| l.split_once('\t')).fold(swift, |text, (from, to)| text.replace(from, to))
+}
+
 fn libraries() -> Libraries {
     let mut libraries = Libraries::standard();
     let mut manifests: Vec<PathBuf> = fs::read_dir(corpus().join("libraries"))
@@ -95,9 +100,11 @@ fn run() -> Vec<String> {
                 }
                 continue;
             }
-            let expected = fs::read_to_string(corpus().join("compiled").join(format!("{name}.dump")))
-                .unwrap()
-                .replace("\r\n", "\n");
+            let expected = as_the_engine_says(
+                fs::read_to_string(corpus().join("compiled").join(format!("{name}.dump")))
+                    .unwrap()
+                    .replace("\r\n", "\n"),
+            );
             if actual != expected {
                 let a: Vec<&str> = actual.lines().collect();
                 let e: Vec<&str> = expected.lines().collect();

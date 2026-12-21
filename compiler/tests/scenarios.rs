@@ -20,7 +20,7 @@ use loom_page::transition;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, LongList, PropKey, PropValue, Record, Value, json};
 
-const RUN: [&str; 15] = [
+const RUN: [&str; 16] = [
     "actions",
     "await",
     "call",
@@ -32,6 +32,7 @@ const RUN: [&str; 15] = [
     "text",
     "limit",
     "locals",
+    "move",
     "shapes",
     "sources",
     "timers",
@@ -536,6 +537,12 @@ impl Run {
                 self.view.set(slot, step.value.clone());
             }
             "tap" => assert!(self.view.tap(&step.name), "nothing to tap: {}", step.line),
+            "move" => {
+                let to = step.value.as_int().unwrap_or_else(|| panic!("no index: {}", step.line));
+                if let Err(problem) = self.view.move_row(&step.name, to as u64) {
+                    panic!("cannot move: {problem}: {}", step.line);
+                }
+            }
             "long" => {
                 let slot = self.view.slot(&step.name).unwrap_or_else(|| panic!("no state: {}", step.line));
                 let len = step.value.as_int().unwrap_or_else(|| panic!("no length: {}", step.line));
@@ -885,7 +892,8 @@ fn rows_that_scroll_in_never_animate() {
     assert_eq!(run.view.animations().animation(), 0.3, "a change to the rows animates");
 }
 
-const MOTION: [&str; 7] = ["basics", "curves", "properties", "structure", "transitions", "matched", "keyframes"];
+const MOTION: [&str; 8] =
+    ["basics", "curves", "properties", "structure", "transitions", "matched", "keyframes", "move"];
 
 fn swift_curve(tail: &str) -> String {
     let words: Vec<&str> = tail.split(' ').collect();
@@ -1748,6 +1756,200 @@ fn a_move_sent_in_two_calls_keeps_its_row() {
     assert_eq!(text_id(&view, "row 20"), twenty);
     assert_eq!(*reads.borrow(), [(9, 0, 1)]);
     assert_eq!(view.rows_changed(9, &[(1001, 0, 1)]), Err("a change is outside the list"));
+}
+
+const MOVES: &str = r#"title "Moves"
+import api
+state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
+state chats = [[id: 1], [id: 2], [id: 3], [id: 4]]
+state kept = true
+state ran = []
+VStack(spacing: 0) {
+    for r in rows key r.id {
+        Text("row \(r.id)").frame(height: 20).moveDisabled(r.id == 4).id("row-\(r.id)")
+    }.onMove {
+        ran.append([from, to])
+        if !kept { return }
+        let done = await api.confirm("Move", "")
+        if done { rows.move(from: from, to: to) }
+    }
+    Text("after").frame(height: 20).id("after")
+    ScrollView {
+        List {
+            for c in chats key c.id { Text("chat \(c.id)").frame(height: 30).id("chat-\(c.id)") }.onMove {
+                let done = await api.confirm("Move", "")
+                if done { chats.move(from: from, to: to) }
+            }
+        }
+    }.frame(height: 200)
+}
+"#;
+
+fn moves_view() -> View {
+    let (mut view, _) = long_view(MOVES);
+    view.update(START);
+    view
+}
+
+fn confirm(view: &mut View, answer: bool) {
+    let mut call = None;
+    while let Some(event) = view.next_event() {
+        if let Event::Await { call: c, .. } = event {
+            call = Some(c);
+        }
+    }
+    assert!(view.answer(call.expect("no call to answer"), Ok(Value::Bool(answer))));
+}
+
+fn shown(view: &View, prefix: &str) -> Vec<String> {
+    shown_texts(view).into_iter().filter(|t| t.starts_with(prefix)).collect()
+}
+
+#[test]
+fn a_moved_row_holds_its_place_until_the_handler_ends() {
+    let mut view = moves_view();
+    let three = text_id(&view, "row 3");
+    view.move_row("row-3", 0).unwrap();
+    view.update(START + 1.0);
+    assert_eq!(shown(&view, "row"), ["row 3", "row 1", "row 2", "row 4", "row 5"]);
+    assert_eq!(text_id(&view, "row 3"), three);
+    assert_eq!(view.move_row("row-1", 2), Err("a move is still landing"));
+    confirm(&mut view, true);
+    view.update(START + 2.0);
+    assert_eq!(shown(&view, "row"), ["row 3", "row 1", "row 2", "row 4", "row 5"]);
+    assert_eq!(text_id(&view, "row 3"), three);
+    assert!(!view.needs_update());
+}
+
+#[test]
+fn a_row_the_handler_does_not_move_goes_back() {
+    let mut view = moves_view();
+    view.move_row("row-1", 2).unwrap();
+    view.update(START + 1.0);
+    assert_eq!(shown(&view, "row"), ["row 2", "row 3", "row 1", "row 4", "row 5"]);
+    confirm(&mut view, false);
+    assert!(view.needs_update());
+    view.update(START + 2.0);
+    assert_eq!(shown(&view, "row"), ["row 1", "row 2", "row 3", "row 4", "row 5"]);
+    assert!(!view.needs_update());
+    let kept = view.slot("kept").unwrap();
+    view.set(kept, Value::Bool(false));
+    view.update(START + 3.0);
+    view.move_row("row-2", 0).unwrap();
+    view.update(START + 4.0);
+    assert_eq!(shown(&view, "row"), ["row 1", "row 2", "row 3", "row 4", "row 5"]);
+    assert_eq!(view.slots()[view.slot("ran").unwrap()], json::parse("[[0, 2], [1, 0]]").unwrap());
+}
+
+#[test]
+fn a_row_moves_only_within_its_run() {
+    let mut view = moves_view();
+    assert_eq!(view.move_row("row-4", 0), Err("its row can't move"));
+    assert_eq!(view.move_row("row-5", 2), Err("a row that can't move is in the way"));
+    assert_eq!(view.move_row("row-1", 5), Err("the index is outside the list"));
+    assert_eq!(view.move_row("after", 0), Err("neither it nor a row around it is in a loop with .onMove { … }"));
+    assert_eq!(view.move_row("nothing", 0), Err("no item has that id"));
+    view.move_row("row-2", 2).unwrap();
+    view.move_row("row-1", 0).unwrap_err();
+    assert_eq!(view.slots()[view.slot("ran").unwrap()], json::parse("[[1, 2]]").unwrap());
+    assert!(view.move_row("row-1", 0).is_err());
+}
+
+#[test]
+fn a_row_landing_where_it_started_runs_nothing() {
+    let mut view = moves_view();
+    view.move_row("row-2", 1).unwrap();
+    assert!(!view.needs_update());
+    assert_eq!(view.slots()[view.slot("ran").unwrap()], json::parse("[]").unwrap());
+}
+
+#[test]
+fn a_lazy_list_in_state_keeps_its_moved_rows() {
+    let mut view = moves_view();
+    let four = text_id(&view, "chat 4");
+    view.move_row("chat-4", 1).unwrap();
+    view.update(START + 1.0);
+    assert_eq!(shown(&view, "chat"), ["chat 1", "chat 4", "chat 2", "chat 3"]);
+    assert_eq!(text_id(&view, "chat 4"), four);
+    confirm(&mut view, true);
+    view.update(START + 2.0);
+    assert_eq!(shown(&view, "chat"), ["chat 1", "chat 4", "chat 2", "chat 3"]);
+    assert_eq!(text_id(&view, "chat 4"), four);
+    view.move_row("chat-1", 3).unwrap();
+    view.update(START + 3.0);
+    assert_eq!(shown(&view, "chat"), ["chat 4", "chat 2", "chat 3", "chat 1"]);
+    confirm(&mut view, false);
+    view.update(START + 4.0);
+    assert_eq!(shown(&view, "chat"), ["chat 1", "chat 4", "chat 2", "chat 3"]);
+}
+
+#[test]
+fn a_list_changed_while_a_row_lands_shows_at_once() {
+    for (name, row) in [("rows", "row"), ("chats", "chat")] {
+        let mut view = moves_view();
+        view.move_row(&format!("{row}-1"), 2).unwrap();
+        view.update(START + 1.0);
+        let slot = view.slot(name).unwrap();
+        view.set(slot, json::parse(r#"[{"id": 7}, {"id": 1}]"#).unwrap());
+        view.update(START + 2.0);
+        assert_eq!(shown(&view, row), [format!("{row} 7"), format!("{row} 1")], "{name}");
+        confirm(&mut view, true);
+        view.update(START + 3.0);
+        assert!(!view.needs_update());
+    }
+}
+
+#[test]
+fn only_the_moved_loop_slides() {
+    let mut view = moves_view();
+    let item = |view: &View, id: &str| named(view, id);
+    view.move_row("row-1", 2).unwrap();
+    view.update(START + 1.0);
+    let slides = |view: &View, id: &str| view.animations().runs(item(view, id)).len();
+    assert_eq!((slides(&view, "row-2"), slides(&view, "row-1")), (1, 1));
+    assert_eq!(slides(&view, "row-5"), 0);
+    let mut theme = theme();
+    theme.less_motion = true;
+    view.set_theme(theme);
+    view.update(START + 2.0);
+    confirm(&mut view, false);
+    view.update(START + 3.0);
+    assert_eq!((slides(&view, "row-2"), slides(&view, "row-1")), (0, 0));
+}
+
+#[test]
+fn the_rows_of_a_long_list_cannot_move_yet() {
+    let source = CHATS.replace(
+        "Text(\"row \\(c.n)\").frame(height: 50) }",
+        "Text(\"row \\(c.n)\").frame(height: 50).id(\"r\\(c.n)\") }.onMove { }",
+    );
+    let (mut view, _, data) = long_view_with(&source);
+    data.borrow_mut().insert(9, (0..10).collect());
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 10));
+    view.update(START);
+    assert_eq!(view.move_row("r2", 0), Err("the rows of a long list can't move yet"));
+}
+
+#[test]
+fn a_list_moves_an_item_to_an_index() {
+    let (mut view, _) = long_view(
+        "state xs = [1, 2, 3, 4]\nstate rows = [[tags: [1, 2, 3]]]\non go(a, b) { xs.move(from: a, to: b) }\non tag(i, a, b) { rows[i].tags.move(from: a, to: b) }\nText(\"a\")",
+    );
+    view.update(START);
+    let xs = view.slot("xs").unwrap();
+    for (from, to, after) in [
+        (0, 2, "[2, 3, 1, 4]"),
+        (3, 0, "[4, 2, 3, 1]"),
+        (1, 1, "[4, 2, 3, 1]"),
+        (4, 0, "[4, 2, 3, 1]"),
+        (0, -1, "[4, 2, 3, 1]"),
+    ] {
+        view.send("go", &[Value::Int(from), Value::Int(to)]);
+        assert_eq!(view.slots()[xs], json::parse(after).unwrap(), "{from} {to}");
+    }
+    view.send("tag", &[Value::Int(0), Value::Int(2), Value::Int(0)]);
+    assert_eq!(view.slots()[view.slot("rows").unwrap()], json::parse(r#"[{"tags": [3, 1, 2]}]"#).unwrap());
 }
 
 #[test]

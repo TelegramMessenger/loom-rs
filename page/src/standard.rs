@@ -165,6 +165,23 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
                 _ => first.clone(),
             }
         }
+        MoveAt => {
+            let Value::List(items) = first else { return first.clone() };
+            let len = items.len() as i64;
+            match (second.as_int(), args.get(2).and_then(Value::as_int)) {
+                (Some(from), Some(to)) if (0..len).contains(&from) && (0..len).contains(&to) && from != to => {
+                    let mut items = items.to_vec();
+                    let (from, to) = (from as usize, to as usize);
+                    if from < to {
+                        items[from..=to].rotate_left(1);
+                    } else {
+                        items[to..=from].rotate_right(1);
+                    }
+                    Value::list(items)
+                }
+                _ => first.clone(),
+            }
+        }
         MergeRecord => merge_record(args, first, second),
         Sha256 | Uuid => {
             let Some(text) = first.as_str().filter(|t| t.len() <= STRING_LIMIT) else { return Value::Null };

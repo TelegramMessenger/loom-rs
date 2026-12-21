@@ -553,7 +553,7 @@ impl Codegen<'_> {
             "parseDouble" => optional(named("double")),
             "dateDayRange" => optional(list(named("date"))),
             "indexOf" if !user => named("int"),
-            "removeAt" if !user => arguments.first().map_or(LoomType::Unknown, infer),
+            "removeAt" | "#moveAt" if !user => arguments.first().map_or(LoomType::Unknown, infer),
             "filter" | "sort" | "sortBy" | "reverse" | "slice" | "unique" => {
                 arguments.first().map_or(LoomType::Unknown, infer)
             }

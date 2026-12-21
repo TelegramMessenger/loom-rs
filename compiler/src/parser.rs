@@ -1215,9 +1215,29 @@ impl Parser {
                     let current = read(&name, &index, &field, l, field_location);
                     return Ok(store(name, index, field, Expr::Call("removeAt".into(), vec![current, e], l), l));
                 }
+                "move" => {
+                    let usage = format!("{target}.move takes from: and to:, as {target}.move(from: from, to: to)");
+                    self.expect("(")?;
+                    let mut ends = Vec::with_capacity(2);
+                    for label in ["from", "to"] {
+                        if !self.is_ident(label) {
+                            return Err(self.error(usage));
+                        }
+                        self.next();
+                        self.expect(":")?;
+                        ends.push(self.expr()?);
+                        if label == "from" {
+                            self.expect(",")?;
+                        }
+                    }
+                    self.expect(")")?;
+                    let current = read(&name, &index, &field, l, field_location);
+                    ends.insert(0, current);
+                    return Ok(store(name, index, field, Expr::Call("#moveAt".into(), ends, l), l));
+                }
                 _ => {
                     return Err(self.error(format!(
-                        "unknown mutation .{method}(): {target} takes = value, += value, -= value, *= value, .toggle(), .append(value) or .remove(at: index)"
+                        "unknown mutation .{method}(): {target} takes = value, += value, -= value, *= value, .toggle(), .append(value), .remove(at: index) or .move(from: a, to: b)"
                     )));
                 }
             }
@@ -1248,8 +1268,9 @@ impl Parser {
         if simple {
             return Err(self.error("expected an assignment"));
         }
-        Err(self
-            .error(format!("expected =, +=, -=, *=, .toggle(), .append(value) or .remove(at: index) after {target}")))
+        Err(self.error(format!(
+            "expected =, +=, -=, *=, .toggle(), .append(value), .remove(at: index) or .move(from: a, to: b) after {target}"
+        )))
     }
 
     pub fn expr(&mut self) -> Result<Expr> {

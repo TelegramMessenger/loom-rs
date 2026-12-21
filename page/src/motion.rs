@@ -95,6 +95,8 @@ struct Sent {
     keyframes: Option<Value>,
 }
 
+const SLIDE: f64 = 0.25;
+
 pub struct Changes<'a> {
     pub document: &'a Document,
     pub items: &'a Items,
@@ -107,6 +109,7 @@ pub struct Changes<'a> {
     pub still: bool,
     pub pressing: bool,
     pub appear: bool,
+    pub slide: u32,
 }
 
 #[derive(Default)]
@@ -556,8 +559,11 @@ impl Animations {
         } else {
             (None, false)
         };
-        self.animation = level.map_or(0.0, |l| l.duration);
+        let slide = (c.slide != NO_ITEM && !c.still && !c.theme.less_motion).then(|| Curve::timed(DEFAULT, SLIDE));
+        let level = if slide.is_some() && !everything { None } else { level };
+        self.animation = level.or(slide).map_or(0.0, |l| l.duration);
         let quiet = level.is_none()
+            && slide.is_none()
             && !c.pressing
             && !c.drawing.moving()
             && self.runs.is_empty()
@@ -602,10 +608,14 @@ impl Animations {
             })
             .collect();
         let entries = c.drawing.entries();
-        let idle = level.is_none() && !c.drawing.moving() && self.runs.is_empty() && self.tracks.is_empty();
+        let idle =
+            level.is_none() && slide.is_none() && !c.drawing.moving() && self.runs.is_empty() && self.tracks.is_empty();
+        let (outside, all) = (level, everything);
         for &(position, what) in c.drawing.changes() {
             let entry = &entries[position as usize];
             let item = entry.item;
+            let sliding = slide.is_some() && c.items.is_inside(item, c.slide);
+            let (level, everything) = if sliding { (slide, false) } else { (outside, all) };
             let styled = what & CHANGE_STYLE != 0
                 || what & CHANGE_CONTENT != 0 && matches!(c.drawing.look(entry).content, Content::Control(_));
             let parent = if entry.parent == NO_ITEM { 0 } else { entries[entry.parent as usize].id };
