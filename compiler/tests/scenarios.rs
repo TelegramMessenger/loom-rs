@@ -1729,6 +1729,28 @@ fn the_app_edits_a_long_list_in_place() {
 }
 
 #[test]
+fn a_move_sent_in_two_calls_keeps_its_row() {
+    let (mut view, reads, data) = long_view_with(CHATS);
+    data.borrow_mut().insert(9, (0..1000).collect());
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 1000));
+    view.update(START);
+    let twenty = text_id(&view, "row 20");
+    data.borrow_mut().get_mut(&9).unwrap().remove(20);
+    data.borrow_mut().get_mut(&9).unwrap().insert(0, 20);
+    reads.borrow_mut().clear();
+    view.rows_changed(9, &[(20, 1, 0)]).unwrap();
+    view.rows_changed(9, &[(0, 0, 1)]).unwrap();
+    view.update(START + 1.0);
+    let texts = shown_texts(&view);
+    assert_eq!(&texts[..4], ["row 20", "row 0", "row 1", "row 2"]);
+    assert_eq!(texts[21], "row 21");
+    assert_eq!(text_id(&view, "row 20"), twenty);
+    assert_eq!(*reads.borrow(), [(9, 0, 1)]);
+    assert_eq!(view.rows_changed(9, &[(1001, 0, 1)]), Err("a change is outside the list"));
+}
+
+#[test]
 fn a_header_far_above_is_read_back() {
     let source = r#"title "Headers"
 state chats = []

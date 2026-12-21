@@ -659,7 +659,7 @@ impl View {
         if list & OWNED != 0 {
             return Err("no long list has that id");
         }
-        let known = self.edits.iter().rev().find(|e| e.list == list).map(|e| e.len);
+        let known = self.edits.iter().find(|e| e.list == list).map(|e| e.len);
         let mut len = known
             .or_else(|| self.slots.iter().find_map(|v| long_len(v, list)))
             .or_else(|| self.items.long_len(list))
@@ -676,7 +676,13 @@ impl View {
         if changes.is_empty() {
             return Ok(());
         }
-        self.edits.push(RowEdit { list, changes: changes.to_vec(), len });
+        match self.edits.iter_mut().find(|e| e.list == list) {
+            Some(edit) => {
+                edit.changes.extend_from_slice(changes);
+                edit.len = len;
+            }
+            None => self.edits.push(RowEdit { list, changes: changes.to_vec(), len }),
+        }
         for s in 0..self.slots.len() {
             if let Some(v) = with_len(&self.slots[s], list, len) {
                 self.give(s, v);
