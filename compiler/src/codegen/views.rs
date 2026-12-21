@@ -977,6 +977,7 @@ impl Codegen<'_> {
                     }
                     props.push(Prop::new(PropKey::StripWheel, PropValue::Constant(Value::Bool(true))));
                 }
+                (K::CheckBox, "mixed") => put(self, PropKey::Markers)?,
                 (K::FireTimer, "deadline") => put(self, PropKey::Value)?,
                 (K::FireTimer, "timeout") => put(self, PropKey::MaxValue)?,
                 (K::FireTimer, "colors") => put(self, PropKey::Steps)?,

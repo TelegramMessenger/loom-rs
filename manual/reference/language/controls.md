@@ -11,7 +11,7 @@ Every other control is the app's. The page says what the control is, its value a
 
 | Item the app gets | Views | What it carries |
 | --- | --- | --- |
-| A control | `Toggle`, `CheckBox`, `RadioButton`, `Slider`, `Progress`, `Spinner`, `Segments`, `ComboBox` | Its kind, its value, `min`, `max` and `step`, the titles of segments and combo boxes, its tint, and its `bounds`, the box inside its padding. |
+| A control | `Toggle`, `CheckBox`, `RadioButton`, `Slider`, `Progress`, `Spinner`, `Segments`, `ComboBox` | Its kind, its value, whether a check box is mixed, `min`, `max` and `step`, the titles of segments and combo boxes, its tint, and its `bounds`, the box inside its padding. |
 | A field | `TextField`, `SearchField` | Its text, placeholder, font, color, most lines and longest length, whether it is secret, and its `bounds`. `look` is `"search"` for a `SearchField`. The app puts its own text field there. |
 
 With the presenter for XAML, the switch, check box, radio button, slider, progress bar, spinner, segments and combo box are drawn with the colors and shapes of WinUI's controls, and a field is a XAML `TextBox`, or a `PasswordBox` when it is secret. Text fields are above the whole page, whatever the order of the items.
@@ -160,6 +160,22 @@ VStack(spacing: 8, alignment: .leading) {
 ```
 
 Inside a tappable row, a check box or a radio button is the row's state: a screen reader says the row as a check box or a radio button, with the row's text as its name.
+
+`CheckBox(value: on, mixed: some)` is neither on nor off while `some` is true: it is filled, with a dash in place of the tick, and a screen reader says it is mixed. A click still turns `value` over, so a box that turns a group of options on and off gives `value: false` while only some are on, and the click turns them all on.
+
+```loom
+state stickers = true
+state emoji = false
+
+VStack(spacing: 8, alignment: .leading) {
+    HStack {
+        CheckBox(value: stickers && emoji, mixed: stickers != emoji).onChange { stickers = newValue; emoji = newValue }
+        Text("All")
+    }
+    HStack { CheckBox(isOn: $stickers); Text("Stickers") }
+    HStack { CheckBox(isOn: $emoji); Text("Emoji") }
+}.padding(16)
+```
 
 ## `Slider`
 

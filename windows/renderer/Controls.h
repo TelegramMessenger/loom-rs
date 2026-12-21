@@ -85,6 +85,7 @@ namespace loom
         winrt::UIComposition::CompositionEllipseGeometry chosen{ nullptr };
         winrt::UIComposition::CompositionEllipseGeometry choosing{ nullptr };
         winrt::UIComposition::CompositionPath tick{ nullptr };
+        winrt::UIComposition::CompositionPath dash{ nullptr };
         winrt::UIComposition::CompositionPath chevron{ nullptr };
         std::array<winrt::UIComposition::CompositionLinearGradientBrush, 2> dot_edge{ nullptr, nullptr };
         winrt::UIComposition::CompositionLinearGradientBrush thumb_edge{ nullptr };
@@ -220,12 +221,15 @@ namespace loom
         void Sink(bool pressed);
         void Put(Glide const& glide, double part);
         int State() const;
+        int Mark() const;
 
         ControlKit& m_kit;
         winrt::UIComposition::ContainerVisual m_root{ nullptr };
         bool m_built = false;
         LoomControlKind m_kind = 0;
         double m_value = 0;
+        bool m_mixed = false;
+        bool m_remarks = false;
         double m_min = 0;
         double m_max = 0;
         double m_step = 0;

@@ -139,7 +139,7 @@ VStack(spacing: 12, alignment: .leading) {
 | --- | --- |
 | `button`, `menuItem` | A button. A role doesn't make a view pressable: give it `.onTap` too. |
 | `buttonWithChildren` | A button whose views inside are said inside it, each on its own. |
-| `checkBox`, `switch`, `radioButton` | A check box, a switch or a radio button. Its value, `true` or `false`, says whether it is on. The value `"mixed"` says on, with ", mixed" after its name. |
+| `checkBox`, `switch`, `radioButton` | A check box, a switch or a radio button. Its value, `true` or `false`, says whether it is on. The value `"mixed"` says on, with ", mixed" after its name. A `CheckBox(mixed: true)` is said as mixed, neither on nor off. |
 | `heading` | A heading. |
 | `link` | A link. |
 | `image` | An image. |

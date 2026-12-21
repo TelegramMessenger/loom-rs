@@ -397,6 +397,7 @@ pub struct LoomControl {
     pub kind: LoomControlKind,
     pub look: LoomString,
     pub value: f64,
+    pub mixed: bool,
     pub min: f64,
     pub max: f64,
     pub step: f64,
@@ -647,6 +648,7 @@ pub const LOOM_SPOKEN_SELECTED: LoomSpokenFlags = 32;
 pub const LOOM_SPOKEN_FOCUSABLE: LoomSpokenFlags = 64;
 pub const LOOM_SPOKEN_DISABLED: LoomSpokenFlags = 128;
 pub const LOOM_SPOKEN_HAS_VALUE: LoomSpokenFlags = 256;
+pub const LOOM_SPOKEN_MIXED: LoomSpokenFlags = 512;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

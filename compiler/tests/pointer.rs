@@ -1213,6 +1213,25 @@ VStack {
 }
 
 #[test]
+fn a_mixed_check_box_takes_the_value_it_is_turned_to() {
+    let mut page = Page::open(
+        r#"state all = false
+state some = true
+CheckBox(value: all, mixed: some).id("box").onChange { all = newValue; some = false }"#,
+    );
+    let shown = |page: &Page| match page.look("box").content {
+        Content::Control(c) => (c.value, c.mixed),
+        _ => panic!("box is no control"),
+    };
+    assert_eq!(shown(&page), (0.0, true));
+    let id = page.entry("box").1;
+    page.view.changed(id, Value::Bool(true), true).unwrap();
+    page.update();
+    assert_eq!((page.get("all"), page.get("some")), (Value::Bool(true), Value::Bool(false)));
+    assert_eq!(shown(&page), (1.0, false));
+}
+
+#[test]
 fn only_the_page_turns_a_radio_button_off() {
     let mut page = Page::open(
         r#"state box = false

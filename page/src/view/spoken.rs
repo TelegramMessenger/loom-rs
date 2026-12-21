@@ -21,6 +21,7 @@ pub const SELECTED: u32 = 32;
 pub const FOCUSABLE: u32 = 64;
 pub const DISABLED: u32 = 128;
 pub const HAS_VALUE: u32 = 256;
+pub const MIXED: u32 = 512;
 
 pub const ADDED: u32 = 1;
 pub const NAME: u32 = 2;
@@ -119,7 +120,7 @@ struct Span {
     is_spoken: bool,
     is_leaving: bool,
     inherited: u8,
-    state: Option<(Role, bool)>,
+    state: Option<(Role, bool, bool)>,
 }
 
 struct Watched {
@@ -288,7 +289,7 @@ struct Open {
     default: Role,
     parts: u32,
     help: Option<Rc<str>>,
-    state: Option<(Role, bool)>,
+    state: Option<(Role, bool, bool)>,
     inherited: u8,
     inner: Around,
 }
@@ -653,12 +654,12 @@ impl Speech {
             }
         }
         let state = gives_state.then(|| {
-            let own = match &look.content {
-                Content::Control(c) => c.value != 0.0,
-                _ => facts.value.as_ref().map_or(facts.selected == Some(true), Value::is_truthy),
+            let (own, mixed) = match &look.content {
+                Content::Control(c) => (c.value != 0.0, c.mixed),
+                _ => (facts.value.as_ref().map_or(facts.selected == Some(true), Value::is_truthy), false),
             };
             let shown = Some(default).filter(|&r| is_state(r)).unwrap_or(Role::Switch);
-            (facts.role().filter(|&r| is_state(r)).unwrap_or(shown), own)
+            (facts.role().filter(|&r| is_state(r)).unwrap_or(shown), own, mixed)
         });
         let mut spoken = around_spoken;
         if is_spoken {
@@ -773,7 +774,7 @@ impl Speech {
         e + 1
     }
 
-    fn pass_on(&mut self, state: Option<(Role, bool)>) {
+    fn pass_on(&mut self, state: Option<(Role, bool, bool)>) {
         if let (Some(state), Some(open)) = (state, self.open.last_mut()) {
             open.state.get_or_insert(state);
         }
@@ -831,7 +832,7 @@ impl Speech {
                         flags |= SELECTABLE | if c.value != 0.0 { SELECTED } else { 0 };
                     }
                     ControlKind::Switch | ControlKind::CheckBox => {
-                        flags |= TOGGLE | if c.value != 0.0 { ON } else { 0 };
+                        flags |= toggled(c.value != 0.0, c.mixed);
                     }
                     ControlKind::Slider | ControlKind::Progress => {
                         flags |= HAS_VALUE;
@@ -963,7 +964,7 @@ impl Speech {
             _ => &[],
         };
         let state = open.state.filter(|_| facts.taps && facts.named.is_none());
-        if let Some((role, _)) = state
+        if let Some((role, _, _)) = state
             && open.default != Role::Row
         {
             said.role = role;
@@ -981,13 +982,13 @@ impl Speech {
             }
         };
         if let Some(role) = state_role {
-            let on = match &facts.value {
-                Some(value) => value.is_truthy(),
-                None => state.map_or(facts.selected == Some(true), |s| s.1),
+            let (on, mixed) = match &facts.value {
+                Some(value) => (value.is_truthy(), false),
+                None => state.map_or((facts.selected == Some(true), false), |s| (s.1, s.2)),
             };
             said.flags |= match role {
                 Role::RadioButton => SELECTABLE | if on { SELECTED } else { 0 },
-                _ => TOGGLE | if on { ON } else { 0 },
+                _ => toggled(on, mixed),
             };
             let more = match &facts.value {
                 Some(Value::String(s)) => s.clone(),
@@ -1118,6 +1119,15 @@ impl Speech {
 
 fn entries_item(drawing: &Drawing, e: u32) -> u32 {
     drawing.entries().get(e as usize).map_or(NO_ITEM, |e| e.item)
+}
+
+fn toggled(on: bool, mixed: bool) -> u32 {
+    TOGGLE
+        | match (mixed, on) {
+            (true, _) => MIXED,
+            (false, true) => ON,
+            (false, false) => 0,
+        }
 }
 
 fn value_text(facts: &Facts) -> Rc<str> {

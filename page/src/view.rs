@@ -35,8 +35,8 @@ mod watch;
 pub use act::Act;
 pub use focus::{Spot, To, WHOLE};
 pub use spoken::{
-    ADDED, CHILDREN, Change as SpokenChange, DISABLED, FOCUSABLE, HAS_VALUE, MENU, NAME, ON, PRESS, Role, SELECTABLE,
-    SELECTED, STATE, Speech, Spoken, TOGGLE, VALUE, is_role,
+    ADDED, CHILDREN, Change as SpokenChange, DISABLED, FOCUSABLE, HAS_VALUE, MENU, MIXED, NAME, ON, PRESS, Role,
+    SELECTABLE, SELECTED, STATE, Speech, Spoken, TOGGLE, VALUE, is_role,
 };
 
 pub struct Logic {

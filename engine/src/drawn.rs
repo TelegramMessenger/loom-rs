@@ -266,6 +266,7 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
                 },
                 look: string(&c.look),
                 value: c.value,
+                mixed: c.mixed,
                 min: c.min,
                 max: c.max,
                 step: c.step,

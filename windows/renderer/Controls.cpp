@@ -245,6 +245,15 @@ namespace loom
         sink = nullptr;
         winrt::check_hresult(factory->CreatePathGeometry(path.put()));
         winrt::check_hresult(path->Open(sink.put()));
+        sink->BeginFigure({ 6.0f, 10.0f }, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddLine({ 14.0f, 10.0f });
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        winrt::check_hresult(sink->Close());
+        dash = paths(path);
+        path = nullptr;
+        sink = nullptr;
+        winrt::check_hresult(factory->CreatePathGeometry(path.put()));
+        winrt::check_hresult(path->Open(sink.put()));
         sink->BeginFigure({ -3.854f, -2.104f }, D2D1_FIGURE_BEGIN_FILLED);
         sink->AddBezier({ { -3.659f, -2.299f }, { -3.341f, -2.299f }, { -3.146f, -2.104f } });
         sink->AddLine({ 0.0f, 1.043f });
@@ -336,6 +345,9 @@ namespace loom
         m_hovered = hovered;
         m_tint = control.tint;
         m_value = control.value;
+        bool mixed = control.kind == LOOM_CONTROL_CHECK_BOX && control.mixed;
+        m_remarks |= mixed != m_mixed;
+        m_mixed = mixed;
         m_min = control.min;
         m_max = control.max;
         m_step = control.step;
@@ -502,6 +514,11 @@ namespace loom
             shape.StrokeStartCap(CompositionStrokeCap::Round);
             shape.StrokeEndCap(CompositionStrokeCap::Round);
             shape.StrokeLineJoin(CompositionStrokeLineJoin::Round);
+            auto dash = Add(Boxed, Boxed, { compositor.CreatePathGeometry(m_kit.dash) }, m_root).shapes[0];
+            dash.StrokeThickness(TickLine);
+            dash.StrokeStartCap(CompositionStrokeCap::Round);
+            dash.StrokeEndCap(CompositionStrokeCap::Round);
+            m_shown[2].visual.Opacity(0);
             break;
         }
         case LOOM_CONTROL_RADIO_BUTTON:
@@ -743,13 +760,15 @@ namespace loom
         case LOOM_CONTROL_CHECK_BOX:
         case LOOM_CONTROL_RADIO_BUTTON:
         {
-            bool on = m_part >= 0.5;
+            bool on = m_part >= 0.5 || m_mixed;
             bool faint = state == Pressed || state == Disabled;
             fill(0, 0, on ? accent : m_kit.Brush(look.hollow[size_t(state)]));
             line(0, 0, on ? accent : m_kit.Brush(look.hollow_line[faint]));
             if (m_kind == LOOM_CONTROL_CHECK_BOX)
             {
-                line(1, 0, m_kit.Brush(state == Pressed ? look.mark_pressed : look.knob_on[state == Disabled]));
+                auto mark = m_kit.Brush(state == Pressed ? look.mark_pressed : look.knob_on[state == Disabled]);
+                line(1, 0, mark);
+                line(2, 0, mark);
             }
             else
             {
@@ -899,14 +918,19 @@ namespace loom
         }
     }
 
+    int ControlPicture::Mark() const
+    {
+        return m_mixed ? 2 : int(m_part >= 0.5);
+    }
+
     void ControlPicture::Tick(bool animates)
     {
-        int on = m_part >= 0.5;
+        int on = Mark();
         if (!Follows() || on == m_ticked)
         {
             return;
         }
-        animates = animates && m_ticked >= 0 && m_kit.look.animates;
+        animates = animates && m_ticked >= 0 && m_ticked != 2 && on != 2 && m_kit.look.animates;
         m_ticked = on;
         Restyle();
         if (m_kind != LOOM_CONTROL_CHECK_BOX)
@@ -919,7 +943,8 @@ namespace loom
         m_tick.StopAnimation(L"TrimEnd");
         m_tick.TrimStart(0);
         m_tick.TrimEnd(1);
-        visual.Opacity(float(on));
+        visual.Opacity(on == 1 ? 1.0f : 0.0f);
+        m_shown[2].visual.Opacity(on == 2 ? 1.0f : 0.0f);
         if (!animates)
         {
             return;
@@ -928,10 +953,10 @@ namespace loom
             auto animation = m_kit.compositor.CreateScalarKeyFrameAnimation();
             animation.InsertKeyFrame(0, from);
             animation.InsertKeyFrame(1, 1 - from, easing);
-            animation.Duration(Span(on ? Ticks : Unticks));
+            animation.Duration(Span(on == 1 ? Ticks : Unticks));
             target.StartAnimation(property, animation);
         };
-        if (on)
+        if (on == 1)
         {
             run(m_tick, L"TrimEnd", 0, m_kit.draws);
             return;
@@ -982,6 +1007,11 @@ namespace loom
         if (m_retitles)
         {
             Retitle();
+        }
+        if (m_remarks)
+        {
+            m_remarks = false;
+            Tick(false);
         }
         if (m_restyles)
         {

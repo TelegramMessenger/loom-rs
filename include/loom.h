@@ -339,6 +339,7 @@ typedef struct LoomControl {
     LoomControlKind kind;
     LoomString look; // a variant the app knows by name; empty for the usual one
     double value; // 0 or 1 when it turns on and off; of segments, the chosen one, with a fraction while it moves
+    bool mixed; // a check box that is neither on nor off, drawn with a dash; a click still turns `value` over
     double min, max, step;
     const LoomString* titles; // of segments
     size_t title_count;
@@ -554,7 +555,8 @@ enum {
     LOOM_SPOKEN_SELECTED = 32,
     LOOM_SPOKEN_FOCUSABLE = 64, // loom_view_focus can bring the keyboard to it
     LOOM_SPOKEN_DISABLED = 128,
-    LOOM_SPOKEN_HAS_VALUE = 256 // `value`, `min` and `max`
+    LOOM_SPOKEN_HAS_VALUE = 256, // `value`, `min` and `max`
+    LOOM_SPOKEN_MIXED = 512 // a check box that is neither on nor off, with LOOM_SPOKEN_TOGGLE and without LOOM_SPOKEN_ON
 };
 
 // What a screen reader says about an item, or a part of one.

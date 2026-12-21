@@ -112,6 +112,22 @@ fn a_click_turns_a_switch() {
 }
 
 #[test]
+fn a_mixed_check_box_shows_a_dash_and_a_click_turns_it_on() {
+    let page = r##"state all = false
+state some = true
+VStack {
+    CheckBox(value: all, mixed: some).onChange { all = newValue; some = false; emit("all", newValue) }
+}.padding(10).frame(width: 300, height: 200, alignment: .topLeading)
+"##;
+    let mut hand = Hand::over(page, LOOM_POINTER_MOUSE, Controls::default());
+    assert!(hand.blue(20.0, 93.0), "a mixed box is filled");
+    assert!(!hand.blue(17.0, 100.0), "a mixed box has a dash across it");
+    assert_eq!(hand.click(20.0, 100.0), ["all true"]);
+    assert!(hand.blue(20.0, 93.0));
+    assert!(hand.blue(17.0, 100.0), "a box that is on has a tick and no dash");
+}
+
+#[test]
 fn a_switch_is_dragged_past_its_middle() {
     let mut hand = Hand::mouse();
     assert!(hand.drag(SWITCH, &[20.0, 26.0]).is_empty());

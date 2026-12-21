@@ -6,8 +6,8 @@ use loom_page::Value;
 use loom_page::keys;
 use loom_page::look::Theme;
 use loom_page::view::{
-    ADDED, CHILDREN, DISABLED, FOCUSABLE, HAS_VALUE, MENU, NAME, ON, PRESS, Role, SELECTED, STATE, Spoken, TOGGLE,
-    VALUE, View, WHOLE,
+    ADDED, CHILDREN, DISABLED, FOCUSABLE, HAS_VALUE, MENU, MIXED, NAME, ON, PRESS, Role, SELECTED, STATE, Spoken,
+    TOGGLE, VALUE, View, WHOLE,
 };
 
 use crate::page::Page;
@@ -148,7 +148,13 @@ pub fn lines(view: &View) -> Vec<String> {
             line += &format!(" {:?}", s.label);
         }
         if s.flags & TOGGLE != 0 {
-            line += if s.flags & ON != 0 { " value 1" } else { " value 0" };
+            line += if s.flags & MIXED != 0 {
+                " value 2"
+            } else if s.flags & ON != 0 {
+                " value 1"
+            } else {
+                " value 0"
+            };
         }
         if !s.value_text.is_empty() {
             line += &format!(" value {:?}", s.value_text);
@@ -353,6 +359,23 @@ VStack {
         AXRadioButton "One" selected [press]
         AXCheckBox "Sounds" value 1 [press]
         AXRadioButton "Banners" [press]
+        "#,
+    );
+}
+
+#[test]
+fn a_mixed_check_box_says_it_is_mixed() {
+    says(
+        r#"state on = false
+VStack {
+    CheckBox(value: on, mixed: true).onChange {}.accessibilityLabel("All")
+    HStack { CheckBox(value: on, mixed: true); Text("Stickers") }.onTap {}
+    HStack { CheckBox(value: !on, mixed: false); Text("Emoji") }.onTap {}
+}"#,
+        r#"
+        AXCheckBox "All" value 2 [press]
+        AXCheckBox "Stickers" value 2 [press]
+        AXCheckBox "Emoji" value 1 [press]
         "#,
     );
 }

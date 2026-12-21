@@ -62,7 +62,7 @@ A row that says "Not in Swift Loom" is loom-rs's own.
 | `MetalView` | Not yet | Metal drawing. Drawing that the engine can't describe can be a `Media` until then. |
 | `Physics` | Not yet | Physics. |
 | `Voxels`, `Terrain`, `GlyphGrass`, `Particles3D`, `NavGrid`, `Tilemap`, `Sprite` | Not yet | Games. |
-| `CheckBox`, `RadioButton` | Supported | Not in Swift Loom. The app draws them in its own look, and its pages read as check boxes and radio buttons to a screen reader. |
+| `CheckBox`, `RadioButton` | Supported | Not in Swift Loom. The app draws them in its own look, and its pages read as check boxes and radio buttons to a screen reader. `CheckBox(mixed: true)` is neither on nor off, drawn with a dash. |
 | `ComboBox` | Supported | Not in Swift Loom. The app draws the box, and shows its titles when the user opens it. |
 
 ## Modifiers
