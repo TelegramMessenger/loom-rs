@@ -6,6 +6,12 @@
 #include <cmath>
 #include <string_view>
 
+#ifdef WINUI3
+#include <winrt/Microsoft.UI.Content.h>
+#else
+#include <corewindow.h>
+#endif
+
 extern "C" uint8_t const* loom_presenter_choices(size_t* size);
 
 namespace loom
@@ -49,6 +55,34 @@ namespace loom
                 return (clip / 2 - (height / 2 - std::abs(off))) / height * 2 + ratio;
             }
             return ratio;
+        }
+
+        LoomRect Area(winrt::UIXaml::XamlRoot const& root)
+        {
+            auto size = root.Size();
+            LoomRect window{ 0, 0, size.Width, size.Height };
+            HWND hwnd = nullptr;
+#ifdef WINUI3
+            if (auto environment = root.ContentIslandEnvironment())
+            {
+                hwnd = reinterpret_cast<HWND>(environment.AppWindowId().Value);
+            }
+#else
+            if (auto interop = winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread().try_as<ICoreWindowInterop>())
+            {
+                interop->get_WindowHandle(&hwnd);
+            }
+#endif
+            MONITORINFO monitor{ sizeof(monitor) };
+            POINT origin{};
+            if (!hwnd || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor) || !ClientToScreen(hwnd, &origin))
+            {
+                return window;
+            }
+            double scale = root.RasterizationScale();
+            auto const& work = monitor.rcWork;
+            return { (work.left - origin.x) / scale, (work.top - origin.y) / scale, (work.right - work.left) / scale,
+                (work.bottom - work.top) / scale };
         }
 
         bool Animated()
@@ -207,6 +241,7 @@ namespace loom
 
         m_popup = Popup();
         m_popup.XamlRoot(host.XamlRoot());
+        m_popup.ShouldConstrainToRootBounds(false);
         m_frame = winrt::UIControls::Border();
         m_frame.CornerRadius({ Corner, Corner, Corner, Corner });
         m_frame.Background(winrt::UIMedia::SolidColorBrush(theme.dark ? winrt::UIColors::Color{ 0xff, 0x2c, 0x2c, 0x2c } : winrt::UIColors::Color{ 0xff, 0xf9, 0xf9, 0xf9 }));
@@ -234,19 +269,20 @@ namespace loom
         m_sized.revoke();
         double width = m_element.ActualWidth();
         double height = m_element.ActualHeight();
-        auto window = m_element.XamlRoot().Size();
+        auto area = Area(m_element.XamlRoot());
         double row = m_count ? (height - 2 * Edge) / double(m_count) : 0;
-        auto placed = Place(m_count, m_index, row, Edge, Most, m_box.y, m_box.height, window.Height);
-        width = std::min(std::max({ width, m_box.width + 2 * Inset, Least }), double(window.Width));
+        auto placed = Place(m_count, m_index, row, Edge, Most, m_box.y - area.y, m_box.height, area.height);
+        placed.top += area.y;
+        width = std::min(std::max({ width, m_box.width + 2 * Inset, Least }), area.width);
         double scale = m_element.XamlRoot().RasterizationScale();
         auto snap = [scale](double value) { return std::round(value * scale) / scale; };
         double left = m_right_to_left ? snap(m_box.x + m_box.width - BoxText) + snap(RowText) - width : snap(m_box.x + BoxText) - snap(RowText);
-        left = snap(std::clamp(left, 0.0, std::max(0.0, double(window.Width) - width)));
+        left = snap(std::clamp(left, area.x, std::max(area.x, area.x + area.width - width)));
         double shown = std::max(std::min(height, placed.height), m_box.height);
         double top = placed.top;
-        if (top + shown > window.Height)
+        if (top + shown > area.y + area.height)
         {
-            top = std::max(top - (top + shown - window.Height), 0.0);
+            top = std::max(top - (top + shown - area.y - area.height), area.y);
         }
         top = snap(top);
         m_element.Width(width);
