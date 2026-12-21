@@ -56,7 +56,7 @@ namespace loom
 
     bool Track::operator==(Track const& other) const
     {
-        return id == other.id && property == other.property && components == other.components && reverses == other.reverses &&
+        return id == other.id && property == other.property && components == other.components && reverses == other.reverses && holds == other.holds &&
             start == other.start && duration == other.duration && times == other.times &&
             std::equal(keys.begin(), keys.end(), other.keys.begin(), other.keys.end(), SameKey);
     }
@@ -81,6 +81,7 @@ namespace loom
             track.property = a.property;
             track.components = a.components;
             track.reverses = a.reverses;
+            track.holds = (item.flags & LOOM_IS_LEAVING) != 0;
             track.start = a.start;
             track.duration = a.duration;
             track.times = a.times;
@@ -111,7 +112,12 @@ namespace loom
     {
         if (now >= track.End())
         {
-            return false;
+            if (!track.holds)
+            {
+                return false;
+            }
+            value = Sample(track.keys, EndPoint(track));
+            return true;
         }
         if (now <= track.start)
         {
@@ -132,6 +138,14 @@ namespace loom
     double KeyValue(Track const& track, double x, int component)
     {
         return Sample(track.keys, x)[component];
+    }
+
+    double EndPoint(Track const& track)
+    {
+        double cycles = std::isinf(track.times) ? 1 : track.times;
+        double cycle = std::ceil(cycles) - 1;
+        double x = cycles - cycle;
+        return track.reverses && std::fmod(cycle, 2.0) == 1.0 ? 1.0 - x : x;
     }
 
     LoomColor ColorFrom(double const* argb)

@@ -329,3 +329,24 @@ fn texts_in_color_surfaces_match_the_reference_within_a_pixel() {
     loom_windows::set_text_way(loom_windows::TextWay::Color);
     draw_pages("text", compare_near, TOLERANCE);
 }
+
+#[test]
+fn a_leaving_item_stays_gone_between_the_end_of_its_animation_and_the_next_update() {
+    let page = |on: bool| {
+        format!(
+            "state on = {on}\nZStack {{\n    Rect().fill(\"#ffffff\").frame(width: 100, height: 100)\n    if !on {{\n        Rect().fill(\"#ff0000\").frame(width: 50, height: 50).transition(\"slideTopFade@20/0.2/easeOut|slideTopFade@20/0.2/easeOut\")\n    }}\n}}\n"
+        )
+    };
+    let mut gone = open(&page(true), 100.0, 100.0, 1.0).unwrap();
+    gone.update(NOW).unwrap();
+    let empty = gone.capture().unwrap();
+    let mut session = open(&page(false), 100.0, 100.0, 1.0).unwrap();
+    session.update(NOW).unwrap();
+    session.set("on", &boolean(true)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    session.seek(NOW + 1.5).unwrap();
+    let drawn = session.capture().unwrap();
+    let reference = session.reference().unwrap();
+    assert!(compare_near(&drawn, &empty, TOLERANCE).is_none(), "the compositor shows the item again");
+    assert!(compare_near(&reference, &empty, TOLERANCE).is_none(), "the reference shows the item again");
+}

@@ -15,6 +15,7 @@ namespace loom
         LoomProperty property = 0;
         uint8_t components = 0;
         bool reverses = false;
+        bool holds = false;
         double start = 0;
         double duration = 0;
         double times = 1;
@@ -30,6 +31,7 @@ namespace loom
     bool SameTracks(Tracks const& a, Tracks const& b);
     bool ValueAt(Track const& track, double now, std::array<double, 4>& value);
     double KeyValue(Track const& track, double x, int component);
+    double EndPoint(Track const& track);
 
     class Sampled
     {

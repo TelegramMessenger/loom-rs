@@ -388,7 +388,7 @@ namespace loom
         expression.SetScalarParameter(L"u", float(keys[1].value[c] - keys[0].value[c]));
         expression.SetScalarParameter(L"a", float(a));
         expression.SetScalarParameter(L"b", float(b));
-        expression.SetScalarParameter(L"o", float(own));
+        expression.SetScalarParameter(L"o", float(track.holds ? a * KeyValue(track, EndPoint(track), c) + b : own));
         target.StartAnimation(property, expression);
         auto& moving = *node.moving;
         moving.bound.push_back({ target, property });
@@ -447,7 +447,7 @@ namespace loom
                 break;
             }
         }
-        animation.InsertKeyFrame(1, float(own), m_linear);
+        animation.InsertKeyFrame(1, track.holds ? value(KeyValue(track, EndPoint(track), c)) : float(own), m_linear);
         auto controller = Control(target, property, animation, track);
         auto& moving = *node.moving;
         moving.bound.push_back({ target, property, std::move(controller) });
@@ -515,6 +515,13 @@ namespace loom
             animation.InsertKeyFrame(float(at1), color(to.value), m_linear);
         }
         auto rest = ArgbOf(own);
+        if (track.holds)
+        {
+            for (int c = 0; c < 4; ++c)
+            {
+                rest[c] = KeyValue(track, EndPoint(track), c);
+            }
+        }
         animation.InsertKeyFrame(1, color(rest.data()), m_linear);
         auto controller = Control(brush, L"Color", animation, track);
         node.moving->bound.push_back({ brush, L"Color", std::move(controller) });
@@ -1103,7 +1110,7 @@ namespace loom
         {
             animation.InsertKeyFrame(float(Inner * i / steps), path(shape(double(i) / steps)), m_linear);
         }
-        animation.InsertKeyFrame(1, path(rest), m_linear);
+        animation.InsertKeyFrame(1, path(lead->holds ? shape(1) : rest), m_linear);
         auto controller = Control(geometry, L"Path", animation, *lead);
         auto& moving = *node.moving;
         moving.bound.push_back({ geometry, L"Path", std::move(controller) });

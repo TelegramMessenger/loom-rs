@@ -204,7 +204,7 @@ A moving frame is a difference: the value of the track is added to the item's fi
 `Renderer::Drive` makes a `ScalarKeyFrameAnimation` for all curves but a lone spring. Two things in it look odd:
 
 - **Its duration is 1,000 seconds.** The number doesn't matter. The animation's `AnimationController` is paused, and its `Progress` is an expression of the page's clock (`Renderer::Progress`). The track's start, duration, repeats and direction are in that expression.
-- **The keys end just before 1, and one more key sits at 1** with the item's own value. Progress 1 means that the track is over, so the item rests on exactly the value the engine gave.
+- **The keys end just before 1, and one more key sits at 1** with the item's own value. Progress 1 means that the track is over, so the item rests on exactly the value the engine gave. A leaving item is the exception: its key at 1 holds where its track ends, so it stays faded out or slid away until the engine's next update removes it. That update comes a frame or more after the compositor reaches 1, and the item would otherwise show again for that frame. The reference does the same.
 
 Animations with the same start, duration, repeats and direction share one controller (`Renderer::Control`). In a list where 20 rows move at once, that is one progress expression and not 20. `CreateAnimationController` needs Windows build 20348. Before it, each animation has its own.
 
