@@ -33,7 +33,7 @@ VStack(spacing: 12) {
 
 A view with an `.animation` of its own keeps its own curve in an animated update.
 
-`meta structuralAnimation = 0.2` at the top of a page animates the frames of every update that adds, removes or moves views, over that many seconds on an ease-out curve. Other properties don't animate in those updates. It is 0, off, unless the page sets it.
+`meta structuralAnimation = 0.2` at the top of a page animates the frames of every update that adds, removes or moves views, over that many seconds on an ease-out curve. Other properties don't animate in those updates. It is 0, off, unless the page sets it. A view that comes in such an update comes where it ends: when a stack around it moves or grows, the view stays in its place on screen rather than moving with it.
 
 ## A view's own animation
 

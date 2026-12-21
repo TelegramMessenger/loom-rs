@@ -450,6 +450,40 @@ impl Animations {
                 .is_ok_and(|k| c.drawing.changes()[k].1 & CHANGE_ADDED != 0)
     }
 
+    fn hold(&mut self, c: &Changes, entry: &Entry, curve: Curve, values: &Values) -> bool {
+        let entries = c.drawing.entries();
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut above = entry.parent;
+        while above != NO_ITEM {
+            let parent = &entries[above as usize];
+            if let Some(run) =
+                self.fresh.iter().find(|r| r.item == parent.item && r.property == FRAME && !r.dead && r.curve == curve)
+            {
+                x += run.from[0] - run.to[0];
+                y += run.from[1] - run.to[1];
+            }
+            above = parent.parent;
+        }
+        if x == 0.0 && y == 0.0 {
+            return false;
+        }
+        let to = read(values, 0, 4);
+        let run = Running {
+            id: 0,
+            item: entry.item,
+            owner: entry.id,
+            property: FRAME,
+            components: whole(FRAME),
+            from: [to[0] - x, to[1] - y, to[2], to[3]],
+            to,
+            start: c.now,
+            curve,
+            dead: false,
+        };
+        self.start(run, c.now);
+        true
+    }
+
     fn arrive(&mut self, c: &Changes, entry: &Entry, values: &Values) -> bool {
         let item = entry.item;
         let animated = c.drawing.animated(item);
@@ -621,7 +655,11 @@ impl Animations {
                 let (keyframes, framed) = self.frames(c, entry, None, what);
                 self.sent[item as usize] = Some(Sent { id: entry.id, parent, values: new, keyframes });
                 let leaving = c.drawing.leaving(entry);
-                if framed || self.started && c.appear && !leaving && self.arrive(c, entry, &new) {
+                let held = self.started
+                    && !leaving
+                    && level.is_some_and(|curve| !self.inside_new(c, entry) && self.hold(c, entry, curve, &new));
+                let arrived = self.started && c.appear && !leaving && self.arrive(c, entry, &new);
+                if framed | held | arrived {
                     self.changed.push(position);
                 }
                 continue;

@@ -2312,6 +2312,37 @@ VStack(spacing: 0) {
 }
 
 #[test]
+fn a_view_that_appears_stays_where_it_lands_while_its_parent_moves() {
+    let (mut view, _) = long_view(
+        r#"title "Appearing"
+meta structuralAnimation = 0.2
+state shown = false
+VStack {
+    VStack(spacing: 0) {
+        if shown { Rect().frame(height: 40).id("card") }
+    }.padding(h: 24).maxWidth(600).id("column")
+}.fillWidth()
+"#,
+    );
+    view.update(START);
+    view.set(view.slot("shown").unwrap(), Value::Bool(true));
+    view.update(START + 1.0);
+    let (card, column) = (named(&view, "card"), named(&view, "column"));
+    let x = |item: u32, now: f64| {
+        let frame = view.layout().unwrap().frame(item);
+        view.animations().runs(item).iter().find(|r| r.property == motion::FRAME).map_or(frame.x, |r| r.value(now)[0])
+    };
+    assert_ne!(x(column, START + 1.0), x(column, START + 1.2), "the column doesn't move");
+    for now in [START + 1.0, START + 1.05, START + 1.1, START + 1.2] {
+        assert_eq!(
+            x(column, now) + x(card, now),
+            x(column, START + 1.2) + x(card, START + 1.2),
+            "the card moved at {now}"
+        );
+    }
+}
+
+#[test]
 fn an_item_that_finishes_leaving_animates_nothing_else() {
     let (mut view, _) = long_view(
         r#"title "Expiring"
