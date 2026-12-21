@@ -1,13 +1,15 @@
+#nullable enable
+
 namespace Loom
 {
     public readonly struct LoomArgument
     {
         private readonly LoomValue _value;
-        private readonly string _text;
-        private readonly LoomArgument[] _items;
-        private readonly string[] _names;
+        private readonly string? _text;
+        private readonly LoomArgument[]? _items;
+        private readonly string[]? _names;
 
-        private LoomArgument(LoomValue value, string text = null, LoomArgument[] items = null, string[] names = null)
+        private LoomArgument(LoomValue value, string? text = null, LoomArgument[]? items = null, string[]? names = null)
         {
             _value = value;
             _text = text;
@@ -23,13 +25,13 @@ namespace Loom
 
         public static implicit operator LoomArgument(double value) => new(LoomValue.From(value));
 
-        public static implicit operator LoomArgument(string value) => value == null ? default : new(default, value);
+        public static implicit operator LoomArgument(string? value) => value == null ? default : new(default, value);
 
         public static implicit operator LoomArgument(LoomValue value) => new(value);
 
-        public static LoomArgument List(params LoomArgument[] items) => new(default, items: items ?? []);
+        public static LoomArgument List(params LoomArgument[]? items) => new(default, items: items ?? []);
 
-        public static LoomArgument Record(params (string Name, LoomArgument Value)[] fields)
+        public static LoomArgument Record(params (string Name, LoomArgument Value)[]? fields)
         {
             fields ??= [];
             var names = new string[fields.Length];
@@ -50,7 +52,7 @@ namespace Loom
                 return LoomValue.From(arena.String(_text));
             }
 
-            if (_names != null)
+            if (_items != null && _names != null)
             {
                 var fields = arena.Fields(_items.Length);
                 for (int i = 0; i < _items.Length; i++)

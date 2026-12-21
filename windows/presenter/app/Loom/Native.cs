@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -103,7 +105,7 @@ namespace Loom
             _ => 0
         };
 
-        public readonly string ToText() => Kind == LoomValueKind.String ? String.ToString() : null;
+        public readonly string? ToText() => Kind == LoomValueKind.String ? String.ToString() : null;
 
         public readonly bool IsText(ReadOnlySpan<byte> text) => Kind == LoomValueKind.String && String.Is(text);
 

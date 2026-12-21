@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Runtime.InteropServices;
 #if LOOM_LEGACY
@@ -25,7 +27,7 @@ namespace Loom
 
     public sealed unsafe partial class LoomPresenter : IDisposable
     {
-        private LoomView _view;
+        private LoomView? _view;
 
         public LoomPresenter()
         {
@@ -35,21 +37,21 @@ namespace Loom
             }
 
             Handle = presenter;
-            Element = (Panel)element;
+            Element = (Panel)element!;
 
             if (LoomNative.Scroll(presenter, out var scroll) != LoomStatus.Ok)
             {
                 throw new InvalidOperationException("The presenter has no scroll position.");
             }
 
-            Scroll = (CompositionPropertySet)scroll;
+            Scroll = (CompositionPropertySet)scroll!;
         }
 
         internal nint Handle { get; }
 
         public Panel Element { get; }
 
-        public LoomView View => _view;
+        public LoomView? View => _view;
 
         public CompositionPropertySet Scroll { get; }
 

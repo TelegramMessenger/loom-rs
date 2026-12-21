@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -9,7 +11,7 @@ namespace Loom
 
     public delegate void LoomCallBody(LoomArguments arguments, LoomCall call);
 
-    public delegate Action LoomSourceBody(LoomArguments arguments, LoomCall call, Action<LoomArgument> push);
+    public delegate Action? LoomSourceBody(LoomArguments arguments, LoomCall call, Action<LoomArgument> push);
 
     public readonly unsafe struct LoomArguments
     {
@@ -35,7 +37,7 @@ namespace Loom
 
         private readonly object _lock = new();
         private readonly Dictionary<string, LoomImplementation> _functions = new(StringComparer.Ordinal);
-        private LoomImplementation[] _all;
+        private LoomImplementation[]? _all;
 
         public void Implement(string name, LoomPureBody body) => Change(name, x => x.Pure = body);
 
@@ -93,13 +95,13 @@ namespace Loom
 
         public byte[] Name { get; }
 
-        public LoomPureBody Pure { get; set; }
+        public LoomPureBody? Pure { get; set; }
 
-        public LoomCallBody Action { get; set; }
+        public LoomCallBody? Action { get; set; }
 
-        public LoomCallBody Async { get; set; }
+        public LoomCallBody? Async { get; set; }
 
-        public LoomSourceBody Source { get; set; }
+        public LoomSourceBody? Source { get; set; }
 
         public LoomImplementation Copy() => (LoomImplementation)MemberwiseClone();
     }
@@ -108,7 +110,7 @@ namespace Loom
     {
         private readonly object _lock = new();
         private readonly int _opened;
-        private List<Action> _cancels;
+        private List<Action>? _cancels;
         private bool _completed;
         private bool _cancelled;
 
@@ -157,11 +159,11 @@ namespace Loom
             handler();
         }
 
-        public void Send(string name, params LoomArgument[] values) => View.Post(this, _opened, name, values);
+        public void Send(string name, params LoomArgument[]? values) => View.Post(this, _opened, name, values);
 
         internal void Cancel()
         {
-            List<Action> handlers;
+            List<Action>? handlers;
             lock (_lock)
             {
                 if (_completed)
@@ -219,7 +221,7 @@ namespace Loom
 
         public Action<LoomArgument> Push { get; }
 
-        public Action Cancel { get; set; }
+        public Action? Cancel { get; set; }
 
         public bool IsLive => Volatile.Read(ref _live) != 0;
 

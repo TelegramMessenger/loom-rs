@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Linq;
 #if LOOM_LEGACY
@@ -27,13 +29,13 @@ namespace Loom
         public (double At, uint Color)[] Stops { get; } = stops;
     }
 
-    public readonly struct LoomThemeColor(string name, uint color, LoomEdgeGradient gradient = null)
+    public readonly struct LoomThemeColor(string name, uint color, LoomEdgeGradient? gradient = null)
     {
         public string Name { get; } = name;
 
         public uint Color { get; } = color;
 
-        public LoomEdgeGradient Gradient { get; } = gradient;
+        public LoomEdgeGradient? Gradient { get; } = gradient;
 
         public static implicit operator LoomThemeColor((string Name, uint Color) color) => new(color.Name, color.Color);
 
@@ -53,7 +55,7 @@ namespace Loom
             return new LoomThemeColor(name, stops[stops.Length - 1].Item2, EdgeOf(linear, stops));
         }
 
-        private static LoomEdgeGradient EdgeOf(LinearGradientBrush brush, (double, uint)[] stops)
+        private static LoomEdgeGradient? EdgeOf(LinearGradientBrush brush, (double, uint)[] stops)
         {
             bool upright = brush.StartPoint.X == brush.EndPoint.X;
             bool share = brush.MappingMode == BrushMappingMode.RelativeToBoundingBox;

@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -26,7 +28,7 @@ namespace Loom
             }
         }
 
-        public static nint ToNative(object value) => LoomNative.ToNative(value);
+        public static nint ToNative(object? value) => LoomNative.ToNative(value);
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Event(void* context, LoomEvent* e) => Of(context).Hear(e);
@@ -56,31 +58,31 @@ namespace Loom
         private static nint Make(void* context, LoomItem* item)
         {
             var view = Of(context);
-            return view.Contents.Make(view, item);
+            return view.Contents!.Make(view, item);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static byte Change(void* context, LoomItem* item)
         {
             var view = Of(context);
-            return view.Contents.Change(view, item) ? (byte)1 : (byte)0;
+            return view.Contents!.Change(view, item) ? (byte)1 : (byte)0;
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Drop(void* context, ulong item)
         {
             var view = Of(context);
-            view.Contents.Drop(view, item);
+            view.Contents!.Drop(view, item);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Playable(void* context, ulong item, byte playable)
         {
             var view = Of(context);
-            view.Contents.Playable(view, item, playable != 0);
+            view.Contents!.Playable(view, item, playable != 0);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static byte Measure(void* context, LoomMeasure* what, LoomPoint* size) => Of(context).Contents.Measure(what, out *size) ? (byte)1 : (byte)0;
+        private static byte Measure(void* context, LoomMeasure* what, LoomPoint* size) => Of(context).Contents!.Measure(what, out *size) ? (byte)1 : (byte)0;
     }
 }

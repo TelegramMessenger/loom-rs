@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -11,7 +13,7 @@ namespace Loom
 
         public static void Free(void* block) => NativeMemory.Free(block);
 
-        public static LoomStatus Create(out nint presenter, out object element)
+        public static LoomStatus Create(out nint presenter, out object? element)
         {
             nint made, shown;
             var status = loom_presenter_create(&made, &shown);
@@ -27,7 +29,7 @@ namespace Loom
             return status;
         }
 
-        public static LoomStatus Scroll(nint presenter, out object properties)
+        public static LoomStatus Scroll(nint presenter, out object? properties)
         {
             nint made;
             var status = loom_presenter_scroll(presenter, &made);

@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,7 +17,7 @@ namespace Loom
 
         internal nint Handle { get; private set; }
 
-        public static LoomPage Compile(string path, string prelude = null)
+        public static LoomPage Compile(string path, string? prelude = null)
         {
             var page = new LoomPage(Build(path, prelude));
             page.OnCompiled(path, prelude);
@@ -34,7 +36,7 @@ namespace Loom
             }
         }
 
-        private static nint Build(string path, string prelude)
+        private static nint Build(string path, string? prelude)
         {
             var source = Read(path);
             var common = prelude == null ? [] : Read(prelude);
@@ -66,7 +68,7 @@ namespace Loom
             }
         }
 
-        partial void OnCompiled(string path, string prelude);
+        partial void OnCompiled(string path, string? prelude);
 
         private static byte[] Read(string path) => File.ReadAllBytes(Path.Combine(LoomPages.Folder, path));
     }
@@ -77,7 +79,7 @@ namespace Loom
 
         public static string Folder { get; set; } = AppContext.BaseDirectory;
 
-        public static string[] Libraries { get; set; } = Declared();
+        public static string[]? Libraries { get; set; } = Declared();
 
         public static unsafe void UseFonts(params string[] files)
         {
@@ -105,7 +107,7 @@ namespace Loom
             {
                 if (data.Key == "LoomLibrary")
                 {
-                    paths.Add(data.Value);
+                    paths.Add(data.Value!);
                 }
             }
 
@@ -113,7 +115,7 @@ namespace Loom
 #endif
         }
 
-        public static LoomPage Get(string path, string prelude = null)
+        public static LoomPage Get(string path, string? prelude = null)
         {
             if (!_pages.TryGetValue(path, out var page))
             {

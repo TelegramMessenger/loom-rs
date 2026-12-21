@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -45,12 +47,12 @@ namespace Loom
         };
 
         private static readonly object _lock = new();
-        private static Dictionary<string, (string Symbol, int Digits)> _codes;
+        private static Dictionary<string, (string Symbol, int Digits)>? _codes;
 
         private readonly Dictionary<string, NumberFormatInfo> _currencies = new(StringComparer.Ordinal);
-        private CultureInfo _culture;
-        private string _medium;
-        private string _long;
+        private CultureInfo? _culture;
+        private string? _medium;
+        private string? _long;
 
         protected CultureInfo Culture => LoomView.Culture ?? CultureInfo.CurrentCulture;
 

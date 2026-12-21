@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Runtime.InteropServices;
 
 namespace Loom
@@ -78,7 +80,7 @@ namespace Loom
             }
         }
 
-        public static nint ToNative(object value) => value == null ? 0 : Marshal.GetIUnknownForObject(value);
+        public static nint ToNative(object? value) => value == null ? 0 : Marshal.GetIUnknownForObject(value);
 
         private static void Event(void* context, void* e) => Of(context).Hear((LoomEvent*)e);
 
@@ -97,28 +99,28 @@ namespace Loom
         private static nint Make(void* context, void* item)
         {
             var view = Of(context);
-            return view.Contents.Make(view, (LoomItem*)item);
+            return view.Contents!.Make(view, (LoomItem*)item);
         }
 
         private static byte Change(void* context, void* item)
         {
             var view = Of(context);
-            return view.Contents.Change(view, (LoomItem*)item) ? (byte)1 : (byte)0;
+            return view.Contents!.Change(view, (LoomItem*)item) ? (byte)1 : (byte)0;
         }
 
         private static void Drop(void* context, ulong item)
         {
             var view = Of(context);
-            view.Contents.Drop(view, item);
+            view.Contents!.Drop(view, item);
         }
 
         private static void Playable(void* context, ulong item, byte playable)
         {
             var view = Of(context);
-            view.Contents.Playable(view, item, playable != 0);
+            view.Contents!.Playable(view, item, playable != 0);
         }
 
-        private static byte Measure(void* context, void* what, void* size) => Of(context).Contents.Measure((LoomMeasure*)what, out *(LoomPoint*)size) ? (byte)1 : (byte)0;
+        private static byte Measure(void* context, void* what, void* size) => Of(context).Contents!.Measure((LoomMeasure*)what, out *(LoomPoint*)size) ? (byte)1 : (byte)0;
 
         private static byte GlyphOf(void* context, LoomString name, void* glyph) => Of(context).AnswerGlyph(name, (LoomNativeGlyph*)glyph) ? (byte)1 : (byte)0;
     }

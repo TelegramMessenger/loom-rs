@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Text;
 
@@ -82,9 +84,9 @@ namespace Loom
 
         public LoomField* Fields(int count) => (LoomField*)Alloc((nuint)(count * sizeof(LoomField)));
 
-        public LoomString String(string text)
+        public LoomString String(string? text)
         {
-            if (string.IsNullOrEmpty(text))
+            if (text == null || text.Length == 0)
             {
                 return default;
             }

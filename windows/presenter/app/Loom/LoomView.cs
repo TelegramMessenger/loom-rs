@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -26,7 +28,7 @@ namespace Loom
         bool Measure(LoomMeasure* what, out LoomPoint size);
     }
 
-    public readonly record struct LoomGlyph(string Text, string Family, double Size);
+    public readonly record struct LoomGlyph(string Text, string? Family, double Size);
 
     public abstract unsafe partial class LoomView
     {
@@ -35,37 +37,37 @@ namespace Loom
         private readonly Dictionary<ulong, LoomCall> _calls = new();
         private readonly Dictionary<ulong, LoomSubscription> _subscriptions = new();
 
-        private LoomPresenter _presenter;
+        private LoomPresenter? _presenter;
         private GCHandle _handle;
         private nint _view;
         private int _opened;
         private int _thread;
-        private DispatcherQueue _dispatcher;
+        private DispatcherQueue? _dispatcher;
         private LoomImplementation[] _functions = [];
-        private LoomSubscription _subscribing;
+        private LoomSubscription? _subscribing;
         private LoomAnswer* _first;
 
-        public static Func<string, long?, string> Localize { get; set; } = (key, count) => key;
+        public static Func<string, long?, string?> Localize { get; set; } = (key, count) => key;
 
         public static Func<string, LoomGlyph?> Glyph { get; set; } = name => null;
 
-        public static CultureInfo Culture { get; set; }
+        public static CultureInfo? Culture { get; set; }
 
-        public static TimeZoneInfo TimeZone { get; set; }
+        public static TimeZoneInfo? TimeZone { get; set; }
 
-        public static LoomFormatter Formatter { get; set; } = new LoomFormatter();
+        public static LoomFormatter? Formatter { get; set; } = new LoomFormatter();
 
         public bool IsOpen => _view != 0;
 
-        public LoomLibraries Libraries { get; set; } = LoomLibraries.Shared;
+        public LoomLibraries? Libraries { get; set; } = LoomLibraries.Shared;
 
         protected LoomArena Arena => _arena;
 
         protected abstract LoomPage Page { get; }
 
-        protected virtual ILoomContents Contents => null;
+        protected virtual ILoomContents? Contents => null;
 
-        internal LoomPresenter Presenter => _presenter;
+        internal LoomPresenter? Presenter => _presenter;
 
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
@@ -116,7 +118,7 @@ namespace Loom
             Release();
             Closed();
             _view = 0;
-            LoomNative.loom_presenter_close(_presenter.Handle);
+            LoomNative.loom_presenter_close(_presenter!.Handle);
             End();
             _handle.Free();
             _arena.Dispose();
@@ -146,7 +148,7 @@ namespace Loom
         {
         }
 
-        protected virtual void Update(string property)
+        protected virtual void Update(string? property)
         {
         }
 
@@ -172,7 +174,7 @@ namespace Loom
 
         protected void Set(ReadOnlySpan<byte> name, double value) => Set(name, LoomValue.From(value));
 
-        protected void Set(ReadOnlySpan<byte> name, string value) => Set(name, LoomValue.From(_arena.String(value)));
+        protected void Set(ReadOnlySpan<byte> name, string? value) => Set(name, LoomValue.From(_arena.String(value)));
 
         protected void Set(ReadOnlySpan<byte> name, LoomValue value)
         {
@@ -183,7 +185,7 @@ namespace Loom
                     LoomNative.loom_view_set(_view, Now, new LoomString { Data = data, Size = (nuint)name.Length }, &value);
                 }
 
-                LoomNative.loom_presenter_refresh(_presenter.Handle);
+                LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
 
             _arena.Reset();
@@ -242,7 +244,7 @@ namespace Loom
                     LoomNative.loom_view_send(_view, Now, new LoomString { Data = data, Size = (nuint)name.Length }, values, (nuint)count);
                 }
 
-                LoomNative.loom_presenter_refresh(_presenter.Handle);
+                LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
 
             _arena.Reset();
@@ -255,7 +257,7 @@ namespace Loom
             if (_view != 0)
             {
                 LoomNative.loom_view_rows_changed(_view, Now, list, &change, 1);
-                LoomNative.loom_presenter_refresh(_presenter.Handle);
+                LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
         }
 
@@ -280,17 +282,17 @@ namespace Loom
             switch (args.Action)
             {
                 case NotifyCollectionChangedAction.Add:
-                    changes[0] = new LoomRowChange { First = (ulong)args.NewStartingIndex, Added = (ulong)args.NewItems.Count };
+                    changes[0] = new LoomRowChange { First = (ulong)args.NewStartingIndex, Added = (ulong)args.NewItems!.Count };
                     break;
                 case NotifyCollectionChangedAction.Remove:
-                    changes[0] = new LoomRowChange { First = (ulong)args.OldStartingIndex, Removed = (ulong)args.OldItems.Count };
+                    changes[0] = new LoomRowChange { First = (ulong)args.OldStartingIndex, Removed = (ulong)args.OldItems!.Count };
                     break;
                 case NotifyCollectionChangedAction.Replace:
-                    changes[0] = new LoomRowChange { First = (ulong)args.NewStartingIndex, Removed = (ulong)args.OldItems.Count, Added = (ulong)args.NewItems.Count };
+                    changes[0] = new LoomRowChange { First = (ulong)args.NewStartingIndex, Removed = (ulong)args.OldItems!.Count, Added = (ulong)args.NewItems!.Count };
                     break;
                 case NotifyCollectionChangedAction.Move:
-                    changes[0] = new LoomRowChange { First = (ulong)args.OldStartingIndex, Removed = (ulong)args.OldItems.Count };
-                    changes[1] = new LoomRowChange { First = (ulong)args.NewStartingIndex, Added = (ulong)args.NewItems.Count };
+                    changes[0] = new LoomRowChange { First = (ulong)args.OldStartingIndex, Removed = (ulong)args.OldItems!.Count };
+                    changes[1] = new LoomRowChange { First = (ulong)args.NewStartingIndex, Added = (ulong)args.NewItems!.Count };
                     length = 2;
                     break;
                 default:
@@ -303,7 +305,7 @@ namespace Loom
             if (_view != 0)
             {
                 LoomNative.loom_view_rows_changed(_view, Now, list, changes, (nuint)length);
-                LoomNative.loom_presenter_refresh(_presenter.Handle);
+                LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
         }
 
@@ -312,7 +314,7 @@ namespace Loom
             if (_view != 0)
             {
                 LoomNative.loom_view_size_changed(_view, item);
-                LoomNative.loom_presenter_refresh(_presenter.Handle);
+                LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
         }
 
@@ -322,7 +324,7 @@ namespace Loom
             {
                 var value = LoomValue.From(_arena.String(text));
                 LoomNative.loom_view_changed(_view, Now, item, &value, done ? (byte)1 : (byte)0);
-                LoomNative.loom_presenter_refresh(_presenter.Handle);
+                LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
 
             _arena.Reset();
@@ -333,7 +335,7 @@ namespace Loom
             if (_view != 0)
             {
                 LoomNative.loom_view_locale(_view);
-                LoomNative.loom_presenter_refresh(_presenter.Handle);
+                LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
         }
 
@@ -464,7 +466,7 @@ namespace Loom
 
         internal void Post(LoomCall call, int opened, LoomArgument value, bool failed) => _dispatcher?.TryEnqueue(() => Answer(call, opened, value, failed));
 
-        internal void Post(LoomCall call, int opened, string name, LoomArgument[] values) => _dispatcher?.TryEnqueue(() => Send(call, opened, name, values));
+        internal void Post(LoomCall call, int opened, string name, LoomArgument[]? values) => _dispatcher?.TryEnqueue(() => Send(call, opened, name, values));
 
         private void Deliver(LoomSubscription source, int opened, LoomArgument value)
         {
@@ -487,7 +489,7 @@ namespace Loom
                 }
                 else
                 {
-                    LoomNative.loom_presenter_refresh(_presenter.Handle);
+                    LoomNative.loom_presenter_refresh(_presenter!.Handle);
                 }
             }
 
@@ -505,11 +507,11 @@ namespace Loom
             var mark = _arena.Mark();
             var written = value.Write(_arena);
             LoomNative.loom_view_answer(_view, Now, call.Id, &written, failed ? (byte)1 : (byte)0);
-            LoomNative.loom_presenter_refresh(_presenter.Handle);
+            LoomNative.loom_presenter_refresh(_presenter!.Handle);
             _arena.Rewind(mark);
         }
 
-        private void Send(LoomCall call, int opened, string name, LoomArgument[] values)
+        private void Send(LoomCall call, int opened, string name, LoomArgument[]? values)
         {
             if (_view == 0 || opened != _opened || call.IsCancelled)
             {
@@ -525,7 +527,7 @@ namespace Loom
             }
 
             LoomNative.loom_view_send(_view, Now, _arena.String(name), written, (nuint)values.Length);
-            LoomNative.loom_presenter_refresh(_presenter.Handle);
+            LoomNative.loom_presenter_refresh(_presenter!.Handle);
             _arena.Rewind(mark);
         }
 
@@ -670,7 +672,7 @@ namespace Loom
             return true;
         }
 
-        private static LoomView Of(void* context) => (LoomView)GCHandle.FromIntPtr((nint)context).Target;
+        private static LoomView Of(void* context) => (LoomView)GCHandle.FromIntPtr((nint)context).Target!;
     }
 
     public abstract class LoomView<T> : LoomView where T : class
@@ -698,6 +700,6 @@ namespace Loom
             }
         }
 
-        private void OnPropertyChanged(object sender, PropertyChangedEventArgs e) => Update(e.PropertyName);
+        private void OnPropertyChanged(object? sender, PropertyChangedEventArgs e) => Update(e.PropertyName);
     }
 }

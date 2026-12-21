@@ -1,3 +1,5 @@
+#nullable enable
+
 #if DEBUG && !LOOM_LEGACY
 using System;
 using System.Collections.Generic;
@@ -27,7 +29,7 @@ namespace Loom
             lock (_lock)
             {
                 _pages.Add(page);
-                Watch(page.Source);
+                Watch(page.Source!);
 
                 if (page.Common != null)
                 {
@@ -56,9 +58,9 @@ namespace Loom
         {
             foreach (var data in typeof(LoomReload).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
             {
-                if (data.Key == "LoomSource" && File.Exists(Path.Combine(data.Value, path)))
+                if (data.Key == "LoomSource" && File.Exists(Path.Combine(data.Value!, path)))
                 {
-                    return Path.GetFullPath(Path.Combine(data.Value, path));
+                    return Path.GetFullPath(Path.Combine(data.Value!, path));
                 }
             }
 
@@ -67,7 +69,7 @@ namespace Loom
 
         private static void Watch(string path)
         {
-            var folder = Path.GetDirectoryName(path);
+            var folder = Path.GetDirectoryName(path)!;
             if (_watchers.ContainsKey(folder))
             {
                 return;
@@ -90,7 +92,7 @@ namespace Loom
             }
         }
 
-        private static void OnSettled(object state)
+        private static void OnSettled(object? state)
         {
             lock (_lock)
             {
@@ -98,12 +100,12 @@ namespace Loom
 
                 foreach (var page in _pages)
                 {
-                    if (!_changed.Contains(page.Source) && (page.Common == null || !_changed.Contains(page.Common)))
+                    if (!_changed.Contains(page.Source!) && (page.Common == null || !_changed.Contains(page.Common)))
                     {
                         continue;
                     }
 
-                    string mistake = null;
+                    string? mistake = null;
                     try
                     {
                         page.Compile();
@@ -138,13 +140,13 @@ namespace Loom
 
     public sealed partial class LoomPage
     {
-        internal string Source { get; private set; }
+        internal string? Source { get; private set; }
 
-        internal string Common { get; private set; }
+        internal string? Common { get; private set; }
 
-        internal void Compile() => Handle = Build(Source, Common);
+        internal void Compile() => Handle = Build(Source!, Common);
 
-        partial void OnCompiled(string path, string prelude)
+        partial void OnCompiled(string path, string? prelude)
         {
             Source = LoomReload.SourceOf(path);
             Common = prelude == null ? null : LoomReload.SourceOf(prelude);
@@ -154,16 +156,16 @@ namespace Loom
 
     public abstract unsafe partial class LoomView
     {
-        internal void Reload(LoomPage page, string mistake) => _presenter?.Element.DispatcherQueue.TryEnqueue(() => Take(page, mistake));
+        internal void Reload(LoomPage page, string? mistake) => _presenter?.Element.DispatcherQueue.TryEnqueue(() => Take(page, mistake));
 
-        private void Take(LoomPage page, string mistake)
+        private void Take(LoomPage page, string? mistake)
         {
             if (_view == 0 || Page != page)
             {
                 return;
             }
 
-            var presenter = _presenter;
+            var presenter = _presenter!;
             if (mistake == null)
             {
                 var status = LoomNative.loom_view_reload(_view, page.Handle);
@@ -190,17 +192,17 @@ namespace Loom
         partial void Closed()
         {
             LoomReload.Remove(this);
-            _presenter.Tell(null);
+            _presenter!.Tell(null);
         }
     }
 
     public sealed unsafe partial class LoomPresenter
     {
-        private Popup _mistake;
+        private Popup? _mistake;
 
-        internal string Mistake => _mistake is { IsOpen: true } ? ((TextBlock)((Border)_mistake.Child).Child).Text : null;
+        internal string? Mistake => _mistake is { IsOpen: true } ? ((TextBlock)((Border)_mistake.Child).Child).Text : null;
 
-        internal void Tell(string mistake)
+        internal void Tell(string? mistake)
         {
             if (mistake == null || Element.XamlRoot == null)
             {
