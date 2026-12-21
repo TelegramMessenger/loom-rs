@@ -90,7 +90,7 @@ fn a_fling_never_passes_the_rows() {
     let mut session = open(ROWS, 1.0);
     let list = session.scroll_index(0).unwrap();
     for velocity in [12_000.0, -12_000.0] {
-        let moved = session.scroll(list, Push::Fling(velocity), 40, 0.1, 7.0).unwrap();
+        let moved = session.scroll(list, Push::Fling(velocity), 50, 0.1, 7.0).unwrap();
         println!("flings at {velocity}: {moved:?}");
         assert!(moved.frames > 100, "{moved:?}");
         assert!(moved.room >= -0.5, "past the rows at {velocity}: {moved:?}");
