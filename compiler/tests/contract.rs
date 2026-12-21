@@ -236,6 +236,19 @@ VStack {
 }
 
 #[test]
+fn a_menu_and_a_tap_give_the_place_on_the_page_as_numbers() {
+    let page = r#"VStack {
+    Rect().onMenu { emit("menu", x, y, rootX, rootY) }
+    Rect().onTap { emit("tap", rootX, rootY) }
+}
+"#;
+    let found = contract_of(page);
+    let arguments = |name: &str| found.events.iter().find(|e| e.name == name).unwrap().arguments.clone();
+    assert_eq!(arguments("menu"), vec![named("double"); 4]);
+    assert_eq!(arguments("tap"), vec![named("double"); 2]);
+}
+
+#[test]
 fn it_says_what_the_page_imports() {
     let text = "import icons\ncomponent Part() { Text(icons.named(\"b\")) }\n";
     let resolve = |_: &str, _: Option<&str>| Ok(ModuleSource { id: "parts.loom".into(), text: text.into() });

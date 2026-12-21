@@ -1145,8 +1145,15 @@ impl Codegen<'_> {
                 inner.set_local(name, scope.local_count() + i as i32);
             }
         }
-        if self.notes.is_some() && free.contains("modifiers") {
-            inner.set_type("modifiers", Some(super::modifiers::modifiers_type()));
+        if self.notes.is_some() {
+            for name in MENU_POINT_NAMES.iter().filter(|name| free.contains(**name)) {
+                let ty = if *name == "modifiers" {
+                    super::modifiers::modifiers_type()
+                } else {
+                    LoomType::Named("double".into())
+                };
+                inner.set_type(name, Some(ty));
+            }
         }
         inner.set_local_count(scope.local_count() + MENU_POINT_NAMES.len() as i32);
         let action = self.action(stmts, &inner, exclusive)?;
