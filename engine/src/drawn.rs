@@ -4,11 +4,11 @@ use std::rc::Rc;
 use loom_page::Value;
 use loom_page::curve::Shape;
 use loom_page::drawing::{
-    Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit, GradientKind, Kind,
-    LineEnd, LineJoin, Look, SwipeAction, Text, Truncation,
+    Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_LIFT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit,
+    GradientKind, Kind, LineEnd, LineJoin, Look, SwipeAction, Text, Truncation,
 };
 use loom_page::keyframes::Track;
-use loom_page::layout::{Layout, Rect};
+use loom_page::layout::{Layout, Lift, Rect};
 use loom_page::look::{Edge, Font};
 use loom_page::motion::{Animations, Running};
 
@@ -513,6 +513,7 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem 
         name: string(&look.name),
         style: stored.style.as_deref().map_or(ptr::null(), |s| s),
         sticky: stored.sticky.as_deref().map_or(ptr::null(), |s| s),
+        lift: ptr::null(),
         swipe: stored.swipe.as_ref().map_or(ptr::null(), |s| &s.0),
         animations: if stored.animations.is_empty() { ptr::null() } else { stored.animations.as_ptr() },
         animation_count: stored.animations.len(),
@@ -525,6 +526,7 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem 
 pub struct Drawn {
     stored: Vec<Option<Box<Stored>>>,
     items: Vec<LoomItem>,
+    lifts: Vec<LoomLift>,
     changes: Vec<LoomChange>,
     removed: Vec<u64>,
     seen: u64,
@@ -596,6 +598,7 @@ impl Drawn {
                     }
                 }
             }
+            let what = if what & CHANGE_LIFT != 0 { (what & !CHANGE_LIFT) | CHANGE_STYLE } else { what };
             self.changes
                 .push(LoomChange { index: at, what: if what & CHANGE_ADDED != 0 { CHANGE_ADDED } else { what } });
         }
@@ -641,6 +644,19 @@ impl Drawn {
                 if let Some(stored) = &self.stored[entry.item as usize] {
                     self.items[change.index as usize] = item(entry, stored, frame(entry.item), drawing.leaving(entry));
                 }
+            }
+        }
+        self.lift(drawing, layout.map_or(&[], Layout::lifts));
+    }
+
+    fn lift(&mut self, drawing: &Drawing, lifted: &[(u32, Lift)]) {
+        self.lifts.clear();
+        self.lifts.extend(lifted.iter().map(|(_, l)| LoomLift { scroll: l.scroll, at: LoomPoint { x: l.x, y: l.y } }));
+        for (&(item, _), lift) in lifted.iter().zip(&self.lifts) {
+            if let Some(Some(stored)) = self.stored.get(item as usize)
+                && let Some(at) = drawing.position(item, stored.id)
+            {
+                self.items[at as usize].lift = lift;
             }
         }
     }

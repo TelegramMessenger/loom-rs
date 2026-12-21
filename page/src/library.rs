@@ -46,11 +46,13 @@ pub(crate) struct Environment {
     app: Box<dyn Host>,
     standard: Box<[Option<Standard>]>,
     dated: bool,
+    lifted: Option<Box<(u32, Vec<Value>)>>,
 }
 
 impl Environment {
     pub(crate) fn new(functions: &[Rc<str>], app: Box<dyn Host>) -> Environment {
-        Environment { app, standard: functions.iter().map(|f| Standard::named(f)).collect(), dated: false }
+        let standard = functions.iter().map(|f| Standard::named(f)).collect();
+        Environment { app, standard, dated: false, lifted: None }
     }
 }
 
@@ -114,6 +116,18 @@ impl Host for Environment {
 
     fn forget_text(&mut self, layout: u64) {
         self.app.forget_text(layout)
+    }
+
+    fn lift(&mut self, node: u32, scope: &[Value]) {
+        let lifted = self.lifted.get_or_insert_with(|| Box::new((u32::MAX, Vec::new())));
+        lifted.0 = node;
+        lifted.1.clear();
+        lifted.1.extend_from_slice(scope);
+    }
+
+    fn lifted(&self, node: u32, locals: &[Value]) -> bool {
+        let Some((lifted, scope)) = self.lifted.as_deref() else { return false };
+        *lifted == node && locals.len() == scope.len() && locals.iter().rev().eq(scope.iter().rev())
     }
 }
 

@@ -10,7 +10,7 @@ use loom_page::host::{Format, Host, NoHost};
 use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::machine::{Machine, Program};
-use loom_page::pointer::{MOUSE, MOVE, Pointer};
+use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
 use loom_page::view::{Logic, View};
 use loom_page::{LongList, Record, Value};
 
@@ -132,6 +132,69 @@ fn idle_allocations(screen_reader: bool) -> usize {
 fn an_update_with_nothing_to_do_allocates_nothing() {
     assert_eq!(idle_allocations(false), 0);
     assert_eq!(idle_allocations(true), 0);
+}
+
+const REORDERED: &str = r#"
+title "Reordered"
+state chats = map(range(40), i => [id: i, name: "Chat \(i)"])
+ScrollView {
+    List {
+        for c in chats key c.id {
+            Text(c.name).frame(height: 40)
+        }.onMove { chats.move(from: from, to: to) }
+    }
+}
+"#;
+
+#[test]
+fn a_drag_that_doesnt_move_the_slot_allocates_nothing() {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let document = compile(REORDERED, &options).unwrap().document;
+    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
+    let mut theme = Theme::default();
+    theme.colors.insert("text".into(), 0xff00_0000);
+    view.set_theme(theme);
+    view.resize(400.0, 600.0, 1.0);
+    view.update(1.0);
+    let pointer =
+        |action, y, time| Pointer { action, kind: MOUSE, button: LEFT, x: 100.0, y, time, ..Pointer::default() };
+    let lift = |view: &mut View| {
+        view.pointer(&pointer(DOWN, 60.0, 1.0));
+        view.update(1.0);
+        let before = ALLOCATIONS.with(Cell::get);
+        view.pointer(&pointer(MOVE, 70.0, 1.0));
+        let lifted = ALLOCATIONS.with(Cell::get) - before;
+        view.update(2.0);
+        (lifted, ALLOCATIONS.with(Cell::get) - before)
+    };
+    let first = lift(&mut view);
+    view.pointer(&pointer(UP, 70.0, 2.0));
+    for k in 0..4 {
+        view.update(3.0 + f64::from(k));
+    }
+    let second = lift(&mut view);
+    assert!(first.0 <= 4, "the first lift: {first:?}");
+    assert_eq!(second.0, 1, "a later lift reuses the drag state: {second:?}");
+    for k in 0..4 {
+        view.update(2.0 + f64::from(k));
+        while view.next_event().is_some() {}
+    }
+    assert!(view.drawing().unwrap().entries().iter().any(|e| view.layout().unwrap().lift(e.item).is_some()));
+    let before = ALLOCATIONS.with(Cell::get);
+    view.update(6.0);
+    assert_eq!(ALLOCATIONS.with(Cell::get) - before, 0, "an idle update");
+    let mut moved = 0;
+    for k in 0..10 {
+        let y = 70.0 + f64::from(k % 2);
+        let before = ALLOCATIONS.with(Cell::get);
+        view.pointer(&pointer(MOVE, y, 7.0));
+        view.update(7.0);
+        moved = moved.max(ALLOCATIONS.with(Cell::get) - before);
+        while view.next_event().is_some() {}
+    }
+    assert_eq!(moved, 0, "a move within the slot");
 }
 
 const LONG: &str = r#"

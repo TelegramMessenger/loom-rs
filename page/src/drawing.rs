@@ -15,6 +15,7 @@ pub const CHANGE_STYLE: u32 = 4;
 pub const CHANGE_CONTENT: u32 = 8;
 pub const CHANGE_ANIMATIONS: u32 = 16;
 pub const CHANGE_CHILDREN: u32 = 32;
+pub const CHANGE_LIFT: u32 = 64;
 
 pub const IS_DISABLED: u32 = 2;
 pub const IS_HOVERED: u32 = 4;
@@ -505,7 +506,18 @@ pub struct Drawing {
     described: u64,
     climb: Vec<(u32, u32, bool)>,
     hashes: Vec<u64>,
+    raised: Option<Box<Raised>>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Raised {
+    row: u32,
+    id: u64,
+    plate: u32,
+    corners: [f64; 4],
+}
+
+pub const LIFT_SHADOW: Shadow = Shadow { color: 0xff00_0000, opacity: 0.22, radius: 12.0, x: 0.0, y: 4.0 };
 
 static LAYOUTS: AtomicU64 = AtomicU64::new(0);
 
@@ -1431,6 +1443,69 @@ impl Drawing {
         }
     }
 
+    pub fn raise(&mut self, document: &Document, items: &Items, theme: &Theme, row: Option<(u32, u64)>) {
+        let was = self.raised.as_deref().map(|r| (r.row, r.id));
+        if was == row {
+            return;
+        }
+        let mut structure = self.structure;
+        if let Some((item, id)) = was {
+            self.raised = None;
+            if items.has(item) && items.id(item) == id {
+                self.refresh(document, items, theme, item, true, &mut structure);
+            }
+        }
+        if let Some((item, id)) = row {
+            let (mut plate, mut corners) = (0, None);
+            let mut at = items.parent(item);
+            while at != NO_ITEM && (plate == 0 || corners.is_none()) {
+                let style =
+                    self.slots.get(at as usize).and_then(|s| s.look.as_deref()).and_then(|l| l.style.as_deref());
+                if let Some(style) = style {
+                    if plate == 0 && style.gradient.is_none() {
+                        plate = style.background;
+                    }
+                    if corners.is_none() && style.clips {
+                        corners = Some(style.corners);
+                    }
+                }
+                at = items.parent(at);
+            }
+            if plate == 0 {
+                plate = theme.colors.get("background").copied().unwrap_or(0);
+            }
+            self.raised = Some(Box::new(Raised { row: item, id, plate, corners: corners.unwrap_or_default() }));
+            self.refresh(document, items, theme, item, true, &mut structure);
+        }
+        self.structure = structure;
+    }
+
+    fn raise_look(&self, items: &Items, i: u32, kind: NodeKind, look: &mut Look) {
+        let Some(r) = self.raised.as_deref() else { return };
+        if !items.is_inside(i, r.row) {
+            return;
+        }
+        if kind == NodeKind::Divider {
+            look.style.get_or_insert_with(Box::default).opacity = 0.0;
+            return;
+        }
+        let mut at = items.parent(i);
+        while at != r.row {
+            if self.slots.get(at as usize).is_some_and(|s| s.look.is_some()) {
+                return;
+            }
+            at = items.parent(at);
+        }
+        let style = look.style.get_or_insert_with(Box::default);
+        style.shadow = Some(Box::new(LIFT_SHADOW));
+        if style.background == 0 && style.gradient.is_none() && style.material.is_empty() {
+            style.background = r.plate;
+        }
+        if style.corners == [0.0; 4] && !style.round {
+            style.corners = r.corners;
+        }
+    }
+
     pub fn reveal(&mut self, item: u32, id: u64) {
         let slots = &self.slots;
         self.revealed.retain(|&(i, d)| slots.get(i as usize).is_some_and(|s| s.id == d && s.live));
@@ -1567,8 +1642,12 @@ impl Drawing {
         }
         self.touched = touched;
         if let Some(layout) = layout {
-            let lists =
-                [(layout.framed(), CHANGE_FRAME), (layout.extended(), CHANGE_CONTENT), (layout.stuck(), CHANGE_STYLE)];
+            let lists = [
+                (layout.framed(), CHANGE_FRAME),
+                (layout.extended(), CHANGE_CONTENT),
+                (layout.stuck(), CHANGE_STYLE),
+                (layout.relifted(), CHANGE_LIFT),
+            ];
             for (list, what) in lists {
                 for &item in list {
                     if let Some(slot) = self.slots.get(item as usize)
@@ -1675,6 +1754,7 @@ impl Drawing {
                 }
                 .look(kind, parent == NO_ITEM);
                 if let Some(look) = &mut look {
+                    self.raise_look(items, i, kind, look);
                     holds_focus = !context.0.quiet && takes_focus(node, &props, look, in_row);
                     if holds_focus && !context.0.disabled {
                         look.flags |= TAKES_FOCUS;
@@ -1785,6 +1865,9 @@ impl Drawing {
         let touched = items.touched(item);
         let i = item as usize;
         if touched == 0 || touched >> 63 != 0 || items.is_row(item) {
+            return false;
+        }
+        if self.raised.as_deref().is_some_and(|r| items.is_inside(item, r.row)) {
             return false;
         }
         let Some(slot) = self.slots.get(i) else { return false };

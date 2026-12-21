@@ -76,6 +76,7 @@ fn instr(i: &Instr) -> String {
         Instr::Store(n) => format!("store {n}"),
         Instr::LocalField(l, f) => format!("localField {l} {}", escape(f)),
         Instr::LocalIndex(a, b) => format!("localIndex {a} {b}"),
+        Instr::Lifted(a, b) => format!("lifted {a} {b}"),
     }
 }
 

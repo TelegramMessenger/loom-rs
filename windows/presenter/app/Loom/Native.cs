@@ -240,6 +240,7 @@ namespace Loom
         public LoomString Name;
         public void* Style;
         public void* Sticky;
+        public void* Lift;
         public void* Swipe;
         public void* Animations;
         public nuint AnimationCount;

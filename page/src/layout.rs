@@ -45,6 +45,28 @@ pub struct Sticky {
     pub limit: f64,
 }
 
+#[derive(Default)]
+struct Lifts {
+    placed: Vec<(u32, Lift)>,
+    changed: Vec<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lift {
+    pub scroll: u64,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lane {
+    pub space: u32,
+    pub scroll: u64,
+    pub offset: f64,
+    pub low: f64,
+    pub high: f64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
     Jump,
@@ -852,6 +874,7 @@ pub struct Layout {
     listed: Vec<u32>,
     extended: Vec<u32>,
     stuck: Vec<u32>,
+    lifts: Option<Box<Lifts>>,
     settling: Option<(u32, u64, Aim, bool)>,
     moves: Vec<Move>,
     bounced: Vec<(u32, i64)>,
@@ -910,6 +933,7 @@ impl Default for Layout {
             listed: Vec::new(),
             extended: Vec::new(),
             stuck: Vec::new(),
+            lifts: None,
             settling: None,
             moves: Vec::new(),
             bounced: Vec::new(),
@@ -1094,6 +1118,108 @@ impl Layout {
         self.nodes.get(item as usize).and_then(|n| n.sticky.as_deref().copied())
     }
 
+    pub fn lifts(&self) -> &[(u32, Lift)] {
+        self.lifts.as_deref().map_or(&[], |l| &l.placed)
+    }
+
+    pub fn lift(&self, item: u32) -> Option<Lift> {
+        self.lifts.as_deref()?.placed.iter().find(|l| l.0 == item).map(|l| l.1)
+    }
+
+    pub fn set_lifts(&mut self, lifts: &[(u32, Lift)]) {
+        if self.lifts.is_none() && lifts.is_empty() {
+            return;
+        }
+        let l = self.lifts.get_or_insert_with(Box::default);
+        if l.placed == lifts {
+            return;
+        }
+        for &(item, lift) in &l.placed {
+            if !lifts.iter().any(|n| n.0 == item && n.1 == lift) {
+                l.changed.push(item);
+            }
+        }
+        for &(item, _) in lifts {
+            if !l.placed.iter().any(|n| n.0 == item) {
+                l.changed.push(item);
+            }
+        }
+        l.placed.clear();
+        l.placed.extend_from_slice(lifts);
+        l.changed.sort_unstable();
+        l.changed.dedup();
+    }
+
+    pub fn reordered(&mut self, item: u32, from: u64, to: u64) {
+        self.inserted.push((item, from.min(to), from.max(to) + 1));
+    }
+
+    pub fn relifted(&self) -> &[u32] {
+        self.lifts.as_deref().map_or(&[], |l| &l.changed)
+    }
+
+    pub fn row_tops(&self, items: &Items, row: u32, out: &mut Vec<u32>) {
+        out.clear();
+        out.extend_from_slice(items.children(row));
+        let mut at = 0;
+        while at < out.len() {
+            let c = out[at];
+            match self.nodes.get(c as usize).filter(|n| n.live && n.id == items.id(c)) {
+                Some(n) if self.shapes[n.shape as usize].hidden => {
+                    out.swap_remove(at);
+                }
+                Some(n) if !n.transparent => at += 1,
+                _ => {
+                    out.swap_remove(at);
+                    out.extend_from_slice(items.children(c));
+                }
+            }
+        }
+        out.sort_unstable_by(|a, b| self.nodes[*a as usize].frame.y.total_cmp(&self.nodes[*b as usize].frame.y));
+    }
+
+    pub fn lane(&self, tops: &[u32]) -> Option<Lane> {
+        let &first = tops.first()?;
+        let mut container = self.nodes[first as usize].parent;
+        while container != NONE && self.nodes[container as usize].transparent {
+            container = self.nodes[container as usize].parent;
+        }
+        if container == NONE || !self.in_tree(first) {
+            return None;
+        }
+        let scroll = self.owner(first);
+        let vertical = scroll != NONE && self.nodes[scroll as usize].kind == NodeKind::Scroll;
+        let k = if vertical { self.nodes[scroll as usize].scroll as usize } else { usize::MAX };
+        let live = k != usize::MAX && self.scrolls.get(k).is_some() && self.live_scroll(k);
+        let space = if live { scroll } else { container };
+        let top = if space == container { 0.0 } else { self.within(container, space).1 };
+        let (mut low, mut high) = (top, top + self.nodes[container as usize].frame.height);
+        let mut offset = 0.0;
+        if live {
+            let n = &self.nodes[scroll as usize];
+            let shape = &self.shapes[n.shape as usize];
+            offset = self.scrolls[k].at;
+            low = low.max(offset + shape.inset_top);
+            high = high.min(offset + n.frame.height - shape.inset_bottom);
+        }
+        let scroll = if live { self.nodes[scroll as usize].id } else { 0 };
+        Some(Lane { space, scroll, offset, low, high })
+    }
+
+    pub fn span(&self, tops: &[u32], space: u32) -> Option<(f64, f64)> {
+        let mut span: Option<(f64, f64)> = None;
+        for &t in tops {
+            let y = self.within(t, space).1;
+            let end = y + self.nodes[t as usize].frame.height;
+            span = Some(span.map_or((y, end), |(a, b)| (a.min(y), b.max(end))));
+        }
+        span
+    }
+
+    pub fn place_in(&self, item: u32, space: u32) -> (f64, f64) {
+        self.within(item, space)
+    }
+
     pub fn extended(&self) -> &[u32] {
         &self.extended
     }
@@ -1126,6 +1252,9 @@ impl Layout {
         self.framed.clear();
         self.extended.clear();
         self.stuck.clear();
+        if let Some(l) = self.lifts.as_deref_mut() {
+            l.changed.clear();
+        }
         self.choices = false;
         self.run(env, everything);
     }

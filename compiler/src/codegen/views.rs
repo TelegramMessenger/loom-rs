@@ -404,8 +404,15 @@ impl Codegen<'_> {
         }
         inner.set_local(index.unwrap_or("@index"), base + 1);
         inner.set_local_count(base + 2);
-        let mut props = vec![Prop::new(PropKey::Items, self.prop_value(items, scope)?)];
         let reorderable = modifiers.iter().any(|m| m.name == "onMove");
+        let first_expr = self.exprs.len();
+        let lifted = -2 - self.lifted_loops;
+        if reorderable {
+            self.lifted_loops += 1;
+            inner.set_lifted(base + 1, lifted);
+            inner.set_type("lifted", Some(LoomType::Named("bool".into())));
+        }
+        let mut props = vec![Prop::new(PropKey::Items, self.prop_value(items, scope)?)];
         let identity = if key.is_none() { Some(self.loop_identity(items, scope, reorderable)) } else { None };
         if reorderable && identity.as_ref().is_some_and(|i| !matches!(i, LoopIdentity::Field(_))) {
             return Err(error(
@@ -451,6 +458,15 @@ impl Codegen<'_> {
         node.locals = base.clamp(0, 255) as u8;
         let is_dynamic = matches!(node.props[0].value, PropValue::Expr(_));
         let index_node = self.add(node);
+        if reorderable {
+            for e in &mut self.exprs[first_expr..] {
+                for i in &mut e.code {
+                    if *i == Instr::Lifted(base + 1, lifted) {
+                        *i = Instr::Lifted(base + 1, index_node);
+                    }
+                }
+            }
+        }
         if self.lints {
             let imported = self.imported_file(scope);
             if loc.offset < PRELUDE_BASE || imported.is_some() {

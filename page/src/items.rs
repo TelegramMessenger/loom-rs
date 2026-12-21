@@ -83,6 +83,8 @@ struct Ordered {
     mark: usize,
     shown: bool,
     ending: bool,
+    dragging: bool,
+    slid: Option<u64>,
 }
 
 fn same_list(a: &Value, b: &Value) -> bool {
@@ -164,6 +166,31 @@ fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
         Some(PropValue::Binding(s)) => cx.slots.get(*s as usize).is_some_and(Value::is_truthy),
         _ => false,
     }
+}
+
+const FIXED: [PropKey; 3] = [PropKey::MoveDisabled, PropKey::Sticky, PropKey::Section];
+
+fn is_fixed(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>) -> bool {
+    let document = cx.document;
+    list.iter().any(|&c| {
+        let node = &document.nodes[c as usize];
+        match node.kind {
+            NodeKind::Conditional => {
+                let shown = truthy(cx, node.prop(PropKey::Condition), locals);
+                node.children.get(usize::from(!shown)).is_some_and(|b| is_fixed(cx, std::slice::from_ref(b), locals))
+            }
+            NodeKind::Group => is_fixed(cx, &node.children, locals),
+            NodeKind::Bind if cx.plans.nodes[c as usize].stays => {
+                let outer = locals.len();
+                cx.bind(c, locals);
+                let found = is_fixed(cx, &node.children, locals);
+                locals.truncate(outer);
+                found
+            }
+            NodeKind::Bind | NodeKind::ForEach => false,
+            _ => FIXED.iter().any(|&key| truthy(cx, node.prop(key), locals)),
+        }
+    })
 }
 
 fn sticky_row(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>) -> bool {
@@ -339,6 +366,8 @@ struct Plan {
     unnumbered: bool,
     sticky: bool,
     named: bool,
+    stays: bool,
+    lifted: bool,
 }
 
 impl Plan {
@@ -381,6 +410,7 @@ impl Plans {
             for (i, p) in node.props.iter().enumerate() {
                 plan.sticky |= p.key == PropKey::Sticky;
                 plan.named |= p.key == PropKey::Id;
+                plan.stays |= FIXED.contains(&p.key);
                 let shaping = !found && Some(p.key) == structural;
                 found |= shaping;
                 let prop = match p.value {
@@ -403,6 +433,7 @@ impl Plans {
                 }
                 plan.own |= prop.mask;
                 plan.locals |= prop.locals;
+                plan.lifted |= prop.locals && prop.expr != NONE && exprs[prop.expr as usize].reads_lifted();
                 plan.count += 1;
                 props.push(prop);
             }
@@ -433,24 +464,24 @@ impl Plans {
             stack.extend(document.nodes[n].children.iter().map(|&c| c as usize));
         }
         for &n in order.iter().rev() {
-            let Plan { key_mask: mut inner, mut inner_locals, mut sticky, mut named, .. } = nodes[n];
+            let mut plan = nodes[n];
+            plan.inner = plan.key_mask;
             let transparent = document.nodes[n].kind.is_transparent();
             if transparent {
-                (sticky, named) = (false, false);
+                (plan.sticky, plan.named, plan.stays) = (false, false, false);
             }
             for &c in &document.nodes[n].children {
                 let child = &nodes[c as usize];
-                inner |= child.below();
-                inner_locals |= child.below_locals();
+                plan.inner |= child.below();
+                plan.inner_locals |= child.below_locals();
+                plan.lifted |= child.lifted;
                 if document.nodes[c as usize].kind != NodeKind::ForEach {
-                    sticky |= transparent && child.sticky;
-                    named |= child.named;
+                    plan.sticky |= transparent && child.sticky;
+                    plan.named |= child.named;
+                    plan.stays |= transparent && child.stays;
                 }
             }
-            nodes[n].inner = inner;
-            nodes[n].inner_locals = inner_locals;
-            nodes[n].sticky = sticky;
-            nodes[n].named = named;
+            nodes[n] = plan;
         }
         for (n, node) in document.nodes.iter().enumerate() {
             if node.kind != NodeKind::ForEach {
@@ -1028,6 +1059,7 @@ impl Items {
             }
         }
         self.show_order(cx);
+        self.slide_drag(cx);
         self.end_shown_order(cx);
         if changed != 0 {
             self.walk.push((self.root, false));
@@ -1038,6 +1070,11 @@ impl Items {
             let plans = cx.plans;
             let plan = &plans.nodes[node];
             if self.items[i].row {
+                if let Some(o) = self.order.as_deref().filter(|o| o.dragging && o.row == at) {
+                    let node = self.items[o.order.at as usize].node;
+                    let scope = &self.scopes[self.items[i].scope as usize];
+                    cx.machine.host().lift(node, scope);
+                }
                 if (outer && plan.inner_locals) || plan.inner & changed != 0 {
                     self.prepared += 1;
                     let Items { items, walk, .. } = self;
@@ -1073,7 +1110,7 @@ impl Items {
                         redo = true;
                     }
                 }
-                inner = redo;
+                inner = redo || outer && plan.lifted;
             } else {
                 let len = self.scopes[scope as usize].len();
                 for k in 0..plan.count {
@@ -1111,6 +1148,9 @@ impl Items {
                 }
                 NodeKind::ForEach if reshaped || outer || plan.key_mask & changed != 0 => {
                     self.reconcile(cx, at);
+                    if outer && plan.lifted {
+                        self.walk.extend(self.items[i].children.iter().map(|&row| (row, true)));
+                    }
                     continue;
                 }
                 _ => {}
@@ -1629,7 +1669,101 @@ impl Items {
     pub fn set_order(&mut self, cx: &mut Cx, order: Order, row: u32, mark: usize) {
         let list = self.current_shape(cx, order.at);
         let (row_id, lazy) = (self.id(row), self.items[order.at as usize].lazy);
-        self.order = Some(Box::new(Ordered { order, list, row, row_id, lazy, mark, shown: false, ending: false }));
+        self.order = Some(Box::new(Ordered {
+            order,
+            list,
+            row,
+            row_id,
+            lazy,
+            mark,
+            shown: false,
+            ending: false,
+            dragging: false,
+            slid: None,
+        }));
+    }
+
+    pub fn start_drag(&mut self, cx: &mut Cx, order: Order, row: u32, mark: usize) {
+        self.set_order(cx, order, row, mark);
+        if let Some(o) = self.order.as_deref_mut() {
+            o.dragging = true;
+        }
+        self.walk.push((row, true));
+    }
+
+    pub fn dragged(&self) -> Option<(Order, u32)> {
+        let o = self.order.as_deref().filter(|o| o.dragging)?;
+        (self.items[o.row as usize].id == o.row_id).then_some((o.order, o.row))
+    }
+
+    pub fn move_drag(&mut self, to: u64) {
+        let Some(o) = self.order.as_deref_mut().filter(|o| o.dragging && o.order.to != to) else { return };
+        if o.shown && o.slid.is_none() {
+            o.slid = Some(o.order.to);
+        }
+        o.order.to = to;
+    }
+
+    fn slide_drag(&mut self, cx: &mut Cx) {
+        let Some(o) = self.order.as_deref_mut().filter(|o| o.shown) else { return };
+        let Some(old) = o.slid.take().filter(|&old| old != o.order.to) else { return };
+        let (order, lazy) = (o.order, o.lazy);
+        let (at, to) = (order.at, order.to);
+        if !self.alive(order) {
+            return;
+        }
+        self.reordered = at;
+        if lazy {
+            self.shift(cx, at, old, to);
+        } else {
+            self.reconcile(cx, at);
+        }
+    }
+
+    pub fn end_drag(&mut self, cx: &mut Cx) {
+        let Some(o) = self.order.as_deref_mut().filter(|o| o.dragging) else { return };
+        o.dragging = false;
+        let row = o.row;
+        if self.items[row as usize].id == o.row_id {
+            self.walk.push((row, true));
+        }
+        cx.machine.host().lift(NO_ITEM, &[]);
+    }
+
+    pub fn dropped_at(&mut self, cx: &mut Cx, pending: Option<&RowEdit>) -> Option<(u64, u64)> {
+        let o = self.order.as_deref()?;
+        let (order, lazy) = (o.order, o.lazy);
+        if let Some(edit) = pending.filter(|_| lazy) {
+            let len = self.lazy(order.at)?.len;
+            let from = placed(std::slice::from_ref(edit), edit.list, order.from)?;
+            let above = (order.to > 0).then(|| floor_after(&edit.changes, order.listed(order.to - 1))).flatten();
+            let below = (order.to + 1 < len)
+                .then(|| ceil_after(&edit.changes, order.listed(order.to + 1)))
+                .filter(|&b| b < edit.len);
+            return Some((from, slot_after(order, edit.len, from, above, below)));
+        }
+        let shape = self.current_shape(cx, order.at);
+        let list = self.order.as_deref()?.list.clone();
+        if matches!(shape, Value::LongList(_)) || same(&list, &shape) {
+            return Some((order.from, order.to));
+        }
+        let (old_rows, rows) = (items_of(cx, list), items_of(cx, shape.clone()));
+        let old_keys = self.keys(cx, order.at, &old_rows);
+        let keys = self.keys(cx, order.at, &rows);
+        self.follow_keys(cx, order.at, &old_keys, &keys, &shape).map(|o| (o.from, o.to))
+    }
+
+    pub fn is_fixed_row(&mut self, cx: &mut Cx, at: u32, row: u32) -> bool {
+        let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
+        let scope = self.items[row as usize].scope as usize;
+        let mut locals = mem::take(&mut self.scopes[scope]);
+        let fixed = is_fixed(cx, body, &mut locals);
+        self.scopes[scope] = locals;
+        fixed
+    }
+
+    pub fn row_at(&self, at: u32, index: u64) -> Option<u32> {
+        self.built_row(at, index)
     }
 
     pub fn list_index(&mut self, cx: &mut Cx, at: u32, row: u32, pending: Option<&RowEdit>) -> Option<u64> {
@@ -1692,8 +1826,11 @@ impl Items {
     }
 
     fn fixed(&mut self, cx: &mut Cx, at: u32, shape: &Value, from: u64, to: u64, stale: bool) -> Option<u64> {
-        let document = cx.document;
-        let body = &document.nodes[self.items[at as usize].node as usize].children;
+        let node = self.items[at as usize].node as usize;
+        if !cx.plans.nodes[node].stays {
+            return None;
+        }
+        let body = &cx.document.nodes[node].children;
         let (lo, hi) = (from.min(to), from.max(to));
         let mut read: (u64, Vec<Value>) = (0, Vec::new());
         self.prefix(cx, at);
@@ -1727,10 +1864,7 @@ impl Items {
             let n = self.buffer.len();
             self.buffer[n - 2] = value;
             self.buffer[n - 1] = Value::Int(i as i64);
-            let fixed = [PropKey::MoveDisabled, PropKey::Sticky, PropKey::Section]
-                .into_iter()
-                .any(|key| row_has(cx, body, &mut self.buffer, key, None));
-            if fixed {
+            if is_fixed(cx, body, &mut self.buffer) {
                 return Some(i);
             }
         }

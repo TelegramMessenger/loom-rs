@@ -30,6 +30,13 @@ impl Locals<'_> {
         }
     }
 
+    fn all<'s>(&'s self, stack: &'s [Value]) -> &'s [Value] {
+        match self {
+            Locals::Entry(values) => values,
+            Locals::Frame { base, size } => stack.get(*base..base + size).unwrap_or(&[]),
+        }
+    }
+
     fn at(&self, l: usize, stack: &[Value]) -> Option<Value> {
         match self {
             Locals::Entry(values) => values.get(l).cloned(),
@@ -400,6 +407,11 @@ fn advance<'a>(
                     None => Value::Null,
                 };
                 stack.push(v);
+            }
+            Instr::Lifted(l, node) => {
+                let all = locals.all(stack);
+                let v = *l >= 0 && (*l as usize) < all.len() && host.lifted(*node as u32, &all[..=*l as usize]);
+                stack.push(Value::Bool(v));
             }
             Instr::Field(name) => {
                 let base = pop(stack, bottom);

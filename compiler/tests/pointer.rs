@@ -1330,3 +1330,460 @@ VStack {
     page.click(shown);
     assert_eq!(page.get("one"), Value::Bool(true));
 }
+
+const REORDER: &str = r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
+state ran = []
+state taps = 0
+VStack(spacing: 0) {
+    for r in rows key r.id {
+        Text(lifted ? "up \(r.id)" : "row \(r.id)").frame(width: 200, height: 40).moveDisabled(r.id == 5)
+            .id("row-\(r.id)").onTap { taps = taps + 1 }
+    }.onMove {
+        ran.append([from, to])
+        rows.move(from: from, to: to)
+    }
+    Text("after").frame(width: 200, height: 40).id("after")
+}"#;
+
+fn order(page: &Page) -> String {
+    let rows = page.get("rows");
+    let ids: Vec<String> =
+        rows.as_list().unwrap().iter().map(|r| r.as_record().unwrap().get("id").unwrap().text()).collect();
+    ids.join(" ")
+}
+
+fn ran(page: &Page) -> String {
+    page.get("ran").text()
+}
+
+fn text_of(page: &Page, name: &str) -> String {
+    match &page.look(name).content {
+        Content::Text(t) => t.runs.iter().map(|r| &*r.text).collect(),
+        _ => String::new(),
+    }
+}
+
+#[test]
+fn a_row_lifts_after_the_drag_distance_and_lands_in_the_slot_its_centre_reached() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 2.0));
+    assert_eq!(text_of(&page, "row-1"), "row 1", "not past the drag distance");
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    assert_eq!(text_of(&page, "row-1"), "up 1");
+    assert_eq!(text_of(&page, "row-2"), "row 2");
+    assert!(page.look("row-1").style.as_deref().and_then(|s| s.shadow.as_deref()).is_some());
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!(ran(&page), "[[0, 1]]");
+    assert_eq!(order(&page), "2 1 3 4 5");
+    assert_eq!(page.int("taps"), 0, "the press doesn't tap");
+    assert_eq!(text_of(&page, "row-1"), "row 1");
+    page.wait(1.0);
+    assert!(page.look("row-1").style.as_deref().and_then(|s| s.shadow.as_deref()).is_none());
+}
+
+#[test]
+fn a_row_dragged_up_passes_each_middle_it_crosses() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-4");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 - 30.0));
+    page.send(MOVE, LEFT, (at.0, at.1 - 110.0));
+    page.send(UP, LEFT, (at.0, at.1 - 110.0));
+    assert_eq!(ran(&page), "[[3, 1]]");
+    assert_eq!(order(&page), "1 4 2 3 5");
+}
+
+#[test]
+fn a_row_doesnt_pass_a_row_that_cant_move() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-3");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 400.0));
+    page.send(UP, LEFT, (at.0, at.1 + 400.0));
+    assert_eq!(ran(&page), "[[2, 3]]");
+    assert_eq!(order(&page), "1 2 4 3 5");
+}
+
+#[test]
+fn a_row_chosen_by_an_if_lifts_and_moves() {
+    let mut page = Page::open(
+        r#"state rows = [1, 2, 3, 4]
+state ran = []
+VStack(spacing: 0) {
+    for r in rows key r {
+        if r % 2 == 0 {
+            Text("even \(r)").frame(width: 200, height: 40).id("row-\(r)")
+        } else {
+            Text("odd \(r)").frame(width: 200, height: 40).id("row-\(r)")
+        }
+    }.onMove {
+        ran.append([from, to])
+        rows.move(from: from, to: to)
+    }
+}"#,
+    );
+    let at = page.center("row-2");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    assert!(page.look("row-2").style.as_deref().and_then(|s| s.shadow.as_deref()).is_some());
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!(page.get("ran").text(), "[[1, 2]]");
+}
+
+#[test]
+fn a_row_that_cant_move_doesnt_lift() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-5");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 - 100.0));
+    assert_eq!(text_of(&page, "row-5"), "row 5");
+    page.send(UP, LEFT, (at.0, at.1 - 100.0));
+    assert_eq!(ran(&page), "[]");
+}
+
+#[test]
+fn a_press_on_a_row_that_cant_move_is_not_used() {
+    let mut page = Page::open(&REORDER.replace(".onTap { taps = taps + 1 }", ""));
+    for (row, used) in [("row-4", USED), ("row-5", 0)] {
+        let at = page.center(row);
+        assert_eq!(page.send(DOWN, LEFT, at).flags & USED, used, "{row}");
+        page.send(UP, LEFT, at);
+    }
+}
+
+#[test]
+fn a_row_fixed_behind_a_let_neither_lifts_nor_is_passed() {
+    let source = REORDER.replacen("Text(lifted", "let last = r.id == 5\n        Text(lifted", 1);
+    let mut page = Page::open(&source.replacen(".moveDisabled(r.id == 5)", ".moveDisabled(last)", 1));
+    let at = page.center("row-5");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 - 100.0));
+    page.send(UP, LEFT, (at.0, at.1 - 100.0));
+    assert_eq!(ran(&page), "[]");
+    let at = page.center("row-3");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 400.0));
+    page.send(UP, LEFT, (at.0, at.1 + 400.0));
+    assert_eq!(ran(&page), "[[2, 3]]");
+}
+
+#[test]
+fn a_drop_where_it_started_runs_nothing() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-2");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 15.0));
+    page.send(MOVE, LEFT, (at.0, at.1 + 2.0));
+    page.send(UP, LEFT, (at.0, at.1 + 2.0));
+    assert_eq!(ran(&page), "[]");
+    assert_eq!(page.int("taps"), 0);
+    assert_eq!(text_of(&page, "row-2"), "row 2");
+}
+
+#[test]
+fn a_drop_outside_the_list_lands_in_the_slot_it_reached() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0 + 500.0, at.1 + 1000.0));
+    page.send(UP, LEFT, (at.0 + 500.0, at.1 + 1000.0));
+    assert_eq!(ran(&page), "[[0, 3]]");
+    assert_eq!(order(&page), "2 3 4 1 5");
+}
+
+#[test]
+fn escape_cancels_a_drag_and_the_row_goes_back() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    let home = page.view.layout().unwrap().exact_frame(page.entry("row-1").0);
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 90.0));
+    assert_ne!(page.view.layout().unwrap().exact_frame(page.entry("row-1").0), home);
+    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false };
+    assert_eq!(page.view.key(&key), Ok(loom_page::keys::Taken::Used));
+    page.update();
+    assert_eq!(text_of(&page, "row-1"), "row 1");
+    page.send(MOVE, LEFT, (at.0, at.1 + 120.0));
+    page.send(UP, LEFT, (at.0, at.1 + 120.0));
+    assert_eq!(ran(&page), "[]");
+    assert_eq!(order(&page), "1 2 3 4 5");
+    assert_eq!(page.int("taps"), 0);
+    page.wait(1.0);
+    assert_eq!(page.view.layout().unwrap().exact_frame(page.entry("row-1").0), home);
+}
+
+#[test]
+fn a_cancelled_pointer_cancels_a_drag() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 90.0));
+    page.send(CANCEL, LEFT, (at.0, at.1 + 90.0));
+    assert_eq!(text_of(&page, "row-1"), "row 1");
+    assert_eq!(ran(&page), "[]");
+}
+
+#[test]
+fn another_pointers_press_cancels_a_drag() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 90.0));
+    page.now += 0.01;
+    let other = Pointer { action: DOWN, kind: TOUCH, id: 7, x: at.0, y: 300.0, time: page.now, ..Pointer::default() };
+    page.view.pointer(&other);
+    page.update();
+    assert_eq!(text_of(&page, "row-1"), "row 1");
+    page.send(UP, LEFT, (at.0, at.1 + 90.0));
+    assert_eq!(ran(&page), "[]");
+}
+
+#[test]
+fn a_drag_inside_a_row_wins_over_lifting_it() {
+    let mut page = Page::open(
+        r#"state rows = [1, 2, 3]
+state ran = []
+state dragged = 0
+VStack(spacing: 0) {
+    for r in rows key r {
+        HStack {
+            Rect().frame(width: 40, height: 40).id("knob-\(r)").onDrag { dragged = dragged + 1 }
+            Text("row \(r)").frame(width: 100, height: 40).id("row-\(r)")
+        }
+    }.onMove { ran.append([from, to]) }
+}"#,
+    );
+    let at = page.center("knob-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!(ran(&page), "[]");
+    assert!(page.int("dragged") > 0);
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!(ran(&page), "[[0, 1]]");
+}
+
+#[test]
+fn a_row_dragged_in_a_long_scrolled_list_lands_where_its_centre_reached() {
+    let mut page = Page::open(
+        r#"state rows = range(1000)
+state ran = []
+ScrollView {
+    VStack(spacing: 0) {
+        for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }.onMove {
+            ran.append([from, to])
+            rows.move(from: from, to: to)
+        }
+    }
+}.id("scroll")"#,
+    );
+    let scroll = page.entry("scroll").1;
+    page.view.scrolled(scroll, 400.0, 400.0);
+    page.update();
+    let at = page.center("row-12");
+    page.send(DOWN, LEFT, at);
+    for k in 1..=10 {
+        page.send(MOVE, LEFT, (at.0, at.1 + 10.0 * f64::from(k)));
+    }
+    let (item, _) = page.entry("row-12");
+    let lift = page.view.layout().unwrap().lift(item).expect("lifted");
+    assert_eq!((lift.scroll, lift.y), (scroll, at.1 + 100.0 - 20.0));
+    page.view.scrolled(scroll, 440.0, 440.0);
+    page.update();
+    let lift = page.view.layout().unwrap().lift(item).expect("still lifted");
+    assert_eq!(lift.y, at.1 + 100.0 - 20.0, "stays under the pointer while the list scrolls");
+    page.send(UP, LEFT, (at.0, at.1 + 100.0));
+    assert_eq!(ran(&page), "[[12, 15]]");
+    assert!(page.view.layout().unwrap().lift(item).is_none());
+    let rows = page.get("rows");
+    let first: Vec<String> = rows.as_list().unwrap()[10..16].iter().map(Value::text).collect();
+    assert_eq!(first.join(" "), "10 11 13 14 15 12");
+}
+
+fn playing(page: &Page, name: &str) -> Vec<u32> {
+    let mut properties: Vec<u32> = page.view.animations().runs(page.entry(name).0).iter().map(|r| r.property).collect();
+    properties.sort_unstable();
+    properties
+}
+
+#[test]
+fn a_lifted_row_follows_the_pointer_while_the_rest_slide_and_it_lands_in_its_slot() {
+    use loom_page::motion::{FRAME, SHADOW};
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    assert!(playing(&page, "row-1").contains(&SHADOW), "the shadow fades in");
+    assert!(!playing(&page, "row-1").contains(&FRAME));
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    assert!(!playing(&page, "row-1").contains(&FRAME), "the lifted row doesn't slide to its slot");
+    assert!(playing(&page, "row-2").contains(&FRAME), "the row it passed slides");
+    let (item, _) = page.entry("row-1");
+    let drawn = page.view.layout().unwrap().lift(item).unwrap();
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    let runs = page.view.animations().runs(item);
+    let landing = runs.iter().find(|r| r.property == FRAME).expect("it lands");
+    let slot = page.view.layout().unwrap().exact_frame(item);
+    assert_eq!(landing.keys().0[1], drawn.y - slot.y, "from where it was drawn");
+    assert!(playing(&page, "row-1").contains(&SHADOW), "the shadow fades out");
+    page.wait(1.0);
+    assert!(playing(&page, "row-1").is_empty());
+}
+
+#[test]
+fn with_less_motion_a_lifted_row_lands_at_once_and_its_shadow_still_shows() {
+    use loom_page::motion::{FRAME, SHADOW};
+    let mut page = Page::open(REORDER);
+    page.view.set_theme(Theme { less_motion: true, ..test_theme() });
+    page.update();
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    assert!(page.look("row-1").style.as_deref().and_then(|s| s.shadow.as_deref()).is_some());
+    assert!(!playing(&page, "row-2").contains(&FRAME));
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert!(!playing(&page, "row-1").contains(&FRAME));
+    assert!(playing(&page, "row-1").contains(&SHADOW), "{:?}", playing(&page, "row-1"));
+}
+
+#[test]
+fn lifted_is_true_only_in_the_row_being_dragged() {
+    let mut page = Page::open(
+        r#"state a = [1, 2]
+state b = [1, 2]
+VStack(spacing: 0) {
+    for r in a key r { Text(lifted ? "up" : "a \(r)").frame(width: 200, height: 40).id("a-\(r)") }.onMove { }
+    for r in b key r { Text(lifted ? "up" : "b \(r)").frame(width: 200, height: 40).id("b-\(r)") }.onMove { }
+}"#,
+    );
+    let at = page.center("a-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    let texts: Vec<String> = ["a-1", "a-2", "b-1", "b-2"].iter().map(|n| text_of(&page, n)).collect();
+    assert_eq!(texts, ["up", "a 2", "b 1", "b 2"]);
+    page.send(MOVE, LEFT, (at.0, at.1 + 200.0));
+    assert_eq!(text_of(&page, "b-1"), "b 1", "a row moves only within its own list");
+    page.send(UP, LEFT, (at.0, at.1 + 200.0));
+    assert_eq!(text_of(&page, "a-1"), "a 1");
+}
+
+#[test]
+fn lifted_reaches_what_is_behind_a_let_and_in_a_loop_in_the_row() {
+    let mut page = Page::open(
+        r#"state rows = [1, 2, 3]
+VStack(spacing: 0) {
+    for r in rows key r {
+        let name = "row \(r)"
+        HStack(spacing: 0) {
+            Text(lifted ? "up" : name).frame(width: 100, height: 40).id("text-\(r)")
+            for part in ["a", "b"] key part {
+                let kept = part
+                Text(lifted ? "up" : kept).frame(width: 50, height: 40).id("\(part)-\(r)")
+            }
+        }
+    }.onMove { rows.move(from: from, to: to) }
+}"#,
+    );
+    let texts = |page: &Page, r: i64| ["text", "a", "b"].map(|part| text_of(page, &format!("{part}-{r}")));
+    let at = page.center("text-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    assert_eq!(texts(&page, 1), ["up"; 3]);
+    assert_eq!(texts(&page, 2), ["row 2", "a", "b"]);
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    assert_eq!(texts(&page, 1), ["row 1", "a", "b"]);
+}
+
+#[test]
+fn a_lifted_row_takes_a_slot_for_each_row_the_list_scrolls_under_it() {
+    let mut page = Page::open(
+        r#"state rows = range(1000)
+state ran = []
+ScrollView {
+    VStack(spacing: 0) {
+        for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }.onMove {
+            ran.append([from, to])
+        }
+    }
+}.id("scroll")"#,
+    );
+    let scroll = page.entry("scroll").1;
+    page.view.scrolled(scroll, 400.0, 400.0);
+    page.update();
+    let at = page.center("row-10");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 5.0));
+    for k in 1..=15 {
+        page.view.scrolled(scroll, 400.0 + 40.0 * f64::from(k), 400.0 + 40.0 * f64::from(k));
+        page.update();
+    }
+    page.send(UP, LEFT, (at.0, at.1 + 5.0));
+    assert_eq!(ran(&page), "[[10, 25]]");
+}
+
+const GLIDING: &str = r#"state rows = range(1000)
+state ran = []
+ScrollView {
+    VStack(spacing: 0) {
+        for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }.onMove {
+            ran.append([from, to])
+            emit("moved")
+            rows.move(from: from, to: to)
+        }
+    }
+}.id("scroll")"#;
+
+#[test]
+fn a_row_reaches_the_first_and_the_last_place() {
+    let short = GLIDING.replace("range(1000)", "range(5)");
+    let mut page = Page::open(&short);
+    let from = page.center("row-0");
+    page.send(DOWN, LEFT, from);
+    page.send(MOVE, LEFT, (from.0, from.1 + 10.0));
+    page.send(MOVE, LEFT, (from.0, 590.0));
+    page.send(UP, LEFT, (from.0, 590.0));
+    page.wait(1.0);
+    let from = page.center("row-0");
+    page.send(DOWN, LEFT, from);
+    page.send(MOVE, LEFT, (from.0, from.1 - 10.0));
+    page.send(MOVE, LEFT, (from.0, 1.0));
+    page.send(UP, LEFT, (from.0, 1.0));
+    assert_eq!(ran(&page), "[[0, 4], [4, 0]]");
+}
+
+#[test]
+fn what_is_under_the_pointer_when_a_drag_ends_is_hovered() {
+    let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate over = 0", 1).replacen(
+        ".onTap { taps = taps + 1 }",
+        ".onHover { over = hovering ? r.id : (over == r.id ? 0 : over) }",
+        1,
+    );
+    let mut page = Page::open(&source);
+    let at = page.center("row-1");
+    page.send(MOVE, LEFT, at);
+    assert_eq!(page.int("over"), 1);
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    page.send(MOVE, LEFT, (at.0 + 190.0, at.1 + 50.0));
+    page.send(UP, LEFT, (at.0 + 190.0, at.1 + 50.0));
+    page.wait(1.0);
+    assert_eq!(page.int("over"), 0, "dropped beside the rows");
+
+    let at = page.center("row-2");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    let third = page.center("row-3");
+    page.send(MOVE, LEFT, third);
+    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false };
+    page.view.key(&key).unwrap();
+    page.update();
+    page.wait(1.0);
+    assert_eq!(page.int("over"), 3, "back in its place, with another row under the pointer");
+}

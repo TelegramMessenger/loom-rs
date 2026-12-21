@@ -16,6 +16,7 @@ use loom_page::host::{Format, Host};
 use loom_page::keys::Key;
 use loom_page::layout::TextSize;
 use loom_page::look::{Font, NamedFont, Theme};
+use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
 use loom_page::view::{Event, Logic, View, Work};
 use loom_page::{LongList, Record, Value, file, json};
 
@@ -42,6 +43,10 @@ pub fn script(path: &Path) -> Result<Script, String> {
         Script { page: String::new(), check: None, runs: 1, returns: HashMap::new(), setup: vec![], measured: vec![] };
     let mut measuring = false;
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let (times, line) = match line.strip_prefix("repeat ").and_then(|r| r.split_once(' ')) {
+            Some((times, rest)) => (times.parse().map_err(|_| format!("{}: {line}", path.display()))?, rest),
+            None => (1, line),
+        };
         let mut parts = line.splitn(3, ' ');
         let verb = parts.next().unwrap_or("");
         let name = parts.next().unwrap_or("").to_string();
@@ -57,8 +62,10 @@ pub fn script(path: &Path) -> Result<Script, String> {
             "returns" => _ = script.returns.insert(name, parsed()?),
             _ => {
                 let value = if rest.is_empty() { Value::Null } else { parsed()? };
-                let step = Step { verb: verb.to_string(), name, value };
-                if measuring { script.measured.push(step) } else { script.setup.push(step) }
+                let steps = if measuring { &mut script.measured } else { &mut script.setup };
+                for _ in 0..times {
+                    steps.push(Step { verb: verb.to_string(), name: name.clone(), value: value.clone() });
+                }
             }
         }
     }
@@ -409,6 +416,26 @@ impl Run {
                     }
                 }
                 return Ok(());
+            }
+            "down" | "drag" | "up" => {
+                let x = step.name.parse().map_err(|_| format!("no x: {}", step.name))?;
+                let y = step.value.as_double().ok_or("no y")?;
+                let action = match step.verb.as_str() {
+                    "down" => DOWN,
+                    "up" => UP,
+                    _ => MOVE,
+                };
+                let pointer = Pointer {
+                    action,
+                    kind: MOUSE,
+                    button: LEFT,
+                    clicks: 1,
+                    x,
+                    y,
+                    time: self.now,
+                    ..Pointer::default()
+                };
+                self.view.pointer(&pointer);
             }
             "deliver" => {
                 let found = self.sources.borrow().iter().rev().find(|s| s.0 == step.name).map(|s| s.1);

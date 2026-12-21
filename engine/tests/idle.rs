@@ -275,3 +275,64 @@ fn an_update_with_nothing_to_do_allocates_nothing_on_a_page_that_animates_its_ro
         loom_view_free(view);
     }
 }
+
+const REORDERED: &str = "title \"Reordered\"\nstate people = map(range(40), i => [id: i, name: \"Person \\(i)\"])\n\
+ScrollView {\n    VStack(spacing: 0) {\n        for p in people key p.id { Text(p.name).frame(width: 200, height: 40).id(\"p\\(p.id)\") }\
+.onMove { people.move(from: from, to: to) }\n    }\n}\n";
+
+unsafe fn point(view: *mut LoomView, action: LoomPointerAction, y: f64, time: f64) {
+    let pointer = LoomPointer {
+        action,
+        kind: LOOM_POINTER_MOUSE,
+        id: 0,
+        button: LOOM_BUTTON_LEFT,
+        modifiers: 0,
+        clicks: 1,
+        position: LoomPoint { x: 20.0, y },
+        wheel: LoomPoint { x: 0.0, y: 0.0 },
+        phase: 0,
+        momentum: false,
+        precise: false,
+        amount: 0.0,
+        time,
+    };
+    let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0, cursor: 0 };
+    assert_eq!(unsafe { loom_view_pointer(view, &pointer, &mut result) }, LOOM_OK, "{}", error());
+}
+
+#[test]
+fn a_lifted_row_is_drawn_where_the_pointer_holds_it_and_idles_without_allocating() {
+    let woken = Cell::new(0);
+    unsafe {
+        let view = open(REORDERED, &woken);
+        update(view, 1.0);
+        let row = loom_view_find(view, text("p1"));
+        point(view, LOOM_POINTER_DOWN, 60.0, 1.0);
+        update(view, 1.0);
+        point(view, LOOM_POINTER_MOVE, 75.0, 1.1);
+        let lifted = update(view, 1.1);
+        let items = core::slice::from_raw_parts(lifted.items, lifted.item_count);
+        let scroll = items.iter().find(|i| i.kind == LOOM_ITEM_SCROLL).unwrap().id;
+        let item = items.iter().find(|i| i.id == row).unwrap();
+        assert!(!item.lift.is_null());
+        assert_eq!(((*item.lift).scroll, (*item.lift).at.y), (scroll, 55.0));
+        assert_eq!(item.frame.y, 40.0, "its frame is its slot");
+        for now in [2.0, 3.0] {
+            update(view, now);
+        }
+        let before = allocations();
+        let idle = update(view, 4.0);
+        assert_eq!(allocations() - before, 0);
+        assert_eq!((idle.change_count, idle.removed_count), (0, 0));
+        point(view, LOOM_POINTER_MOVE, 76.0, 4.1);
+        let before = allocations();
+        let moved = update(view, 4.1);
+        assert_eq!(allocations() - before, 0, "a move within its slot");
+        assert_eq!(moved.change_count, 1);
+        point(view, LOOM_POINTER_UP, 76.0, 4.2);
+        let dropped = update(view, 4.2);
+        let items = core::slice::from_raw_parts(dropped.items, dropped.item_count);
+        assert!(items.iter().all(|i| i.lift.is_null()));
+        loom_view_free(view);
+    }
+}

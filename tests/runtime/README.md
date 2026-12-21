@@ -33,6 +33,8 @@ The benchmarks in `tests/benchmarks/opening` time opening a page: their `open` s
 
 The ones in `tests/benchmarks/keys` press keys: `key <name>` presses one, updates until nothing is owed, and scrolls where the page asks. Swift's harness doesn't know `key` either.
 
+The ones in `tests/benchmarks/drag` drag a row with the mouse: `down <x> <y>`, `drag <x> <y>` and `up <x> <y>` send the left button's press, a move and the release, and an update after each. `repeat <n> <step>` stands for the step written `n` times. Swift's harness knows none of them.
+
 The ones in `tests/benchmarks/chat` are a chat of invented messages, which `python messages.py .` in that folder writes: 400 in `messages.json`, and 60 in `article.json`, of which one is an article of 14,000 characters. They time opening the chat, scrolling and throwing it, a message arriving, a change of width, and scrolling onto the article. Three things are only for them. `long <state> ["<file>", <count>]` gives a long list the first `count` rows of a JSON file. `append <state> <count>` adds rows at its end, one at a time. `scrollup <points>` scrolls up from where the list is. Swift's harness doesn't run that folder.
 
 `--steps` prints a third line, `<name> steps`, with the time of one step in nanoseconds: the median, the 95th percentile and the longest, then which step was the longest, counted from 0. Each step's time is its median over the rounds.

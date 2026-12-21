@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 24
+#define LOOM_INTERFACE 25
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -393,6 +393,15 @@ typedef struct LoomSticky {
     double limit;
 } LoomSticky;
 
+// A row being dragged. It is drawn at `at`, in the frame of the scroll view `scroll`, above the rest of its list, and it
+// stays there while the list scrolls under it. When `scroll` is 0, `at` is in the frame of its parent, and it is drawn
+// above the items beside it. Its frame is still its place in the list: when the lift goes, the row moves there, as its
+// animations say.
+typedef struct LoomLift {
+    LoomId scroll;
+    LoomPoint at;
+} LoomLift;
+
 // A row's swipe actions. The app draws them behind the row and runs the swipe, and says which action ran with
 // loom_view_changed on the row, its id as a string.
 typedef struct LoomSwipeAction {
@@ -490,6 +499,7 @@ typedef struct LoomItem {
     LoomString name; // the id the page gives it; empty for none
     const LoomStyle* style; // null when there is nothing to it
     const LoomSticky* sticky;
+    const LoomLift* lift; // null when it isn't lifted
     const LoomSwipe* swipe;
     const LoomAnimation* animations;
     size_t animation_count;
@@ -510,7 +520,7 @@ typedef uint32_t LoomChangeFlags;
 enum {
     LOOM_CHANGE_ADDED = 1, // everything about it
     LOOM_CHANGE_FRAME = 2,
-    LOOM_CHANGE_STYLE = 4, // and `sticky`
+    LOOM_CHANGE_STYLE = 4, // and `sticky` and `lift`
     LOOM_CHANGE_CONTENT = 8, // `as`, `flags`, `swipe` and `modifiers`
     LOOM_CHANGE_ANIMATIONS = 16,
     LOOM_CHANGE_CHILDREN = 32 // which items are directly inside it, or their order

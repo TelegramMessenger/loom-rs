@@ -94,6 +94,14 @@ pub struct Target {
     pub id: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lifting {
+    pub row: Target,
+    pub pointer: u32,
+    pub x: f64,
+    pub y: f64,
+}
+
 pub struct Run {
     pub action: u32,
     pub item: u32,
@@ -432,6 +440,7 @@ struct Press {
     long: Option<(Target, f64)>,
     held: bool,
     opened: bool,
+    lift: Option<Target>,
 }
 
 #[derive(Default)]
@@ -461,6 +470,8 @@ pub struct Pointing {
     hover_includes_parents: bool,
     lit_all: Vec<Target>,
     lit_next: Vec<Target>,
+    lifting: Option<Lifting>,
+    lifted: bool,
 }
 
 impl Pointing {
@@ -490,6 +501,32 @@ impl Pointing {
             Some(Press { long: Some((_, due)), held: false, .. }) => *due,
             _ => f64::INFINITY,
         }
+    }
+
+    pub fn lift_candidate(&self) -> Option<Target> {
+        self.press.as_ref().and_then(|p| p.lift)
+    }
+
+    pub fn refuse_lift(&mut self) {
+        if let Some(press) = &mut self.press {
+            press.lift = None;
+        }
+    }
+
+    pub fn take_lifting(&mut self) -> Option<Lifting> {
+        self.lifting.take()
+    }
+
+    pub fn follow(&mut self, p: &Pointer) {
+        match p.action {
+            MOVE | UP => self.at = Some((p.x, p.y)),
+            LEAVE => self.at = None,
+            _ => {}
+        }
+    }
+
+    pub fn set_lifted(&mut self, lifted: bool) {
+        self.lifted = lifted;
     }
 
     pub fn cursor(&self) -> u32 {
@@ -592,6 +629,22 @@ impl Pointing {
         let r = text.runs.get(run as usize).filter(|r| r.flags & RUN_LINK != 0)?;
         let start = text.runs[..=run as usize].iter().rposition(|r| r.flags & RUN_STARTS_LINK != 0)?;
         Some((Target { item: h.item, id: h.id }, start as u32, r.link.clone()))
+    }
+
+    fn row_under(&self, scene: &Scene) -> Option<Target> {
+        let items = scene.items;
+        let mut at = self.hits.first()?.item;
+        while at != NO_ITEM {
+            let parent = items.parent(at);
+            if items.is_row(at)
+                && parent != NO_ITEM
+                && scene.document.nodes[items.node(parent) as usize].prop(PropKey::OnMove).is_some()
+            {
+                return Some(Target { item: at, id: items.id(at) });
+            }
+            at = parent;
+        }
+        None
     }
 
     fn first(&self, test: impl Fn(&Hit) -> bool) -> Option<Hit> {
@@ -744,11 +797,16 @@ impl Pointing {
             }
             _ => {}
         }
-        self.look(scene);
+        if !self.lifted {
+            self.look(scene);
+        }
         result
     }
 
     pub fn recheck(&mut self, scene: &Scene, runs: &mut Vec<Run>) {
+        if self.lifted {
+            return;
+        }
         let Some((x, y)) = self.at else {
             self.look(scene);
             return;
@@ -858,7 +916,18 @@ impl Pointing {
             long: None,
             held: false,
             opened: false,
+            lift: None,
         };
+        let control = tap.is_some_and(|h| matches!(kind(scene, h.item), Some(Kind::Control | Kind::Field)));
+        if p.kind == MOUSE
+            && !control
+            && link.is_none()
+            && spoiler.is_none()
+            && let Some(row) = self.row_under(scene)
+            && drag.is_none_or(|d| !scene.items.is_inside(d.item, row.item))
+        {
+            press.lift = Some(row);
+        }
         if let Some(h) = on_press
             && let Some(a) = action(scene, h.item, PropKey::OnPress)
         {
@@ -908,6 +977,29 @@ impl Pointing {
         let (dx, dy) = (p.x - press.x, p.y - press.y);
         if !press.held && (dx.abs() > LONG_PRESS_SLOP || dy.abs() > LONG_PRESS_SLOP) {
             press.long = None;
+        }
+        if let Some(row) = press.lift
+            && (dx * dx + dy * dy).sqrt() >= drag_start
+        {
+            self.lifting = Some(Lifting { row, pointer: p.id, x: press.x, y: press.y });
+            self.lifted = true;
+            self.cursor = CURSOR_ARROW;
+            self.tooltip = None;
+            let press = self.press.take().unwrap_or_else(|| unreachable!());
+            self.set_pressed(None);
+            if let Some((t, x, y)) = press.press
+                && live(scene, t)
+                && let Some(a) = action(scene, t.item, PropKey::OnPress)
+            {
+                runs.push(Run {
+                    action: a,
+                    item: t.item,
+                    args: vec![Value::Bool(false), number(x), number(y)],
+                    scope: None,
+                });
+            }
+            result.flags |= USED | KEEPS;
+            return;
         }
         if let Some((t, gx, gy)) = press.drag {
             if !press.dragging && (dx * dx + dy * dy).sqrt() >= drag_start && live(scene, t) {

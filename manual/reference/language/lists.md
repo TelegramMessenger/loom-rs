@@ -320,7 +320,38 @@ ScrollView {
 - **The list can change while a row lands.** Rows added, removed or changed elsewhere move `from` and `to` with them, and the row stays beside the same rows. If its own row goes away, the move ends.
 - **A list the app holds, a long list included, is moved by the app**: `.onMove { emit("moveFolder", from, to) }`. The app sends the move back as one change in two parts, `{from, 1, 0}` and `{to, 0, 1}`, before the next update, and the engine takes it as the end of the move: no row is read again or built. A long list is read once at the drop, for the rows between `from` and `to`, to find a row that can't move.
 
-A row can't be dragged yet. The engine's scenarios move one with `move <id> <index>`, as a finished drag will.
+### Dragging a row
+
+A row is dragged with the left mouse button, pressed anywhere on it but a control, a field, a link or a view with its own `onDrag`. It lifts once the pointer has moved the system's drag distance, 3 points unless the app says otherwise, in any direction. The press doesn't tap, and the row loses its pressed look.
+
+- **The lifted row follows the pointer up and down**, inside the list's frame and within the part of the list on screen. It is drawn above the list, with a shadow that fades in over 0.15 s, and it doesn't grow. A row with no background of its own takes the nearest one around the list, and the corners of the nearest view around it that clips. A 0.2 s spring makes up the drag distance, so the row doesn't jump at the lift.
+- **The slot moves when the row's centre reaches the middle of the row beside it.** The other rows slide out of the way, and the slot shows what is behind the list.
+- **At the drop the block runs**, if the slot is not where the row started, and the row moves from where it is drawn to its slot in 0.25 s while its shadow fades.
+- **Escape, a cancelled pointer and another pointer's press cancel the drag.** The row goes back to where it started, and the block doesn't run. A view has one drag at a time.
+- **Nothing else reacts while a row is lifted**: hover stays as it was, and the cursor is the arrow.
+- **With less motion** the rows jump to their places and the row lands at once. The shadow still shows.
+
+`lifted` is true in the row being dragged and false in every other row, so a row can look different while it moves:
+
+```loom
+type Folder { id: int, title: string }
+
+state folders: [Folder] = []
+
+ScrollView {
+    List {
+        for folder in folders key folder.id {
+            Text(folder.title).padding(12).opacity(lifted ? 0.9 : 1)
+        }.onMove {
+            folders.move(from: from, to: to)
+        }
+    }
+}
+```
+
+It is known only in the rows of a loop with `.onMove`; a local named `lifted` hides it. A divider in a lifted row is hidden.
+
+A finger, a pen and the keys can't lift a row yet. The engine's scenarios move one with `move <id> <index>`.
 
 ## Not yet
 

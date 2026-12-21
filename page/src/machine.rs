@@ -116,6 +116,7 @@ enum Op {
     Call { f: Builtin, first: u16, count: u8 },
     Ask { f: Builtin, first: u16, count: u8 },
     Host { function: u32, first: u16, count: u8 },
+    Lifted { node: u32, first: u16, count: u16 },
     Concat { first: u16, count: u16 },
     MakeList { first: u16, count: u16 },
     MakeRecord { first: u16, site: u32 },
@@ -318,9 +319,12 @@ fn states(code: &[Instr], start: usize, initial: State, entry: bool) -> Option<V
         let mut next = state;
         let take = |pops: usize| (d - pops.min(d) + 1) as u16;
         match &code[pc] {
-            Instr::Push(_) | Instr::Slot(_) | Instr::Local(_) | Instr::LocalField(..) | Instr::LocalIndex(..) => {
-                next.depth = (d + 1) as u16
-            }
+            Instr::Push(_)
+            | Instr::Slot(_)
+            | Instr::Local(_)
+            | Instr::LocalField(..)
+            | Instr::LocalIndex(..)
+            | Instr::Lifted(..) => next.depth = (d + 1) as u16,
             Instr::Field(_) | Instr::Unary(_) => next.depth = take(1),
             Instr::Index | Instr::Binary(_) => next.depth = take(2),
             Instr::Jump(_) => {}
@@ -854,6 +858,17 @@ impl Lowering<'_, '_> {
                 self.push(Op::Host { function: *function as u32, first, count: n as u8 });
                 self.push_reg(first);
             }
+            Instr::Lifted(l, node) => {
+                let count = usize::try_from(*l).ok()? + 1;
+                for k in 0..=*l {
+                    let src = self.local(k)?;
+                    self.sym.push(src);
+                }
+                let first = self.materialize_top(count);
+                self.sym.truncate(self.sym.len() - count);
+                self.push(Op::Lifted { node: *node as u32, first, count: u16::try_from(count).ok()? });
+                self.push_reg(first);
+            }
             Instr::Host(_, argc) => {
                 self.settle();
                 let n = (*argc as usize).min(self.sym.len());
@@ -1021,7 +1036,9 @@ fn highest(op: &Op, program: &Program) -> usize {
         Op::Call { first, count, .. } | Op::Ask { first, count, .. } | Op::Host { first, count, .. } => {
             *first as usize + *count as usize
         }
-        Op::Concat { first, count, .. } | Op::MakeList { first, count, .. } => *first as usize + *count as usize,
+        Op::Concat { first, count, .. } | Op::MakeList { first, count, .. } | Op::Lifted { first, count, .. } => {
+            *first as usize + *count as usize
+        }
         Op::MakeRecord { first, site, .. } => *first as usize + program.records[*site as usize].count as usize,
         Op::Apply { first, .. } => *first as usize,
         Op::Each { first, site, .. } => *first as usize + 1 + usize::from(program.calls[*site as usize].reduce),
@@ -1742,6 +1759,11 @@ fn exec(
                 let first = first as usize;
                 let v = vm::admitted(host.call(function, &regs[first..first + count as usize]));
                 put(&mut regs[first], v);
+            }
+            Op::Lifted { node, first, count } => {
+                let first = first as usize;
+                let v = host.lifted(node, &regs[first..first + count as usize]);
+                put(&mut regs[first], Value::Bool(v));
             }
             Op::Concat { first, count } => {
                 let first = first as usize;

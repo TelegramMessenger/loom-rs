@@ -191,6 +191,7 @@ int loom_abi_drawing(void) {
     CHECK(scroll->bar_start == 3 && scroll->bar_end == 4);
     CHECK(items[3].sticky != NULL && items[3].sticky->scroll == items[1].id && items[3].sticky->limit == 150);
     CHECK(items[4].sticky == NULL);
+    CHECK(items[3].lift == NULL && items[4].lift == NULL);
     const LoomEvent* event = loom_view_next_event(view);
     CHECK(event != NULL && event->kind == LOOM_EVENT_SCROLL && event->item == items[1].id);
     CHECK(event->to == 100 && event->duration == 0);

@@ -117,7 +117,7 @@ impl Codegen<'_> {
         self.fold_exceeded = false;
         for i in code.iter() {
             match i {
-                Instr::Slot(_) | Instr::Local(_) | Instr::Host(..) => return Ok(None),
+                Instr::Slot(_) | Instr::Local(_) | Instr::Host(..) | Instr::Lifted(..) => return Ok(None),
                 Instr::Call(b, _) if b.needs_environment() => return Ok(None),
                 Instr::Apply(f, _) => {
                     if !self.is_foldable(*f) {
@@ -159,6 +159,8 @@ impl Codegen<'_> {
             Ast::EnumCase(name) => code.push(Instr::Push(Value::string(name))),
             Ast::Ident(name, l) => {
                 if self.emit_prelude_constant(name, *l, scope, code)? {
+                } else if let Some((index, tag)) = scope.lookup_lifted().filter(|_| name == "lifted") {
+                    code.push(Instr::Lifted(index, tag));
                 } else if let Some(local) = scope.lookup_local(name) {
                     code.push(Instr::Local(local));
                 } else if let Some((ast, s)) = scope.lookup_param(name) {

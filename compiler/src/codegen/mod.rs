@@ -42,6 +42,7 @@ pub(crate) struct ScopeData {
     component_slots: RefCell<Option<Rc<ComponentSlots>>>,
     caller: RefCell<Option<Scope>>,
     local_count: Cell<i32>,
+    lifted: Cell<Option<(i32, i32)>>,
     mutables: RefCell<HashSet<String>>,
     depth: usize,
     module: i32,
@@ -58,6 +59,7 @@ impl Scope {
             component_slots: RefCell::default(),
             caller: RefCell::default(),
             local_count: Cell::new(parent.map_or(0, Scope::local_count)),
+            lifted: Cell::new(None),
             mutables: RefCell::default(),
             depth: parent.map_or(0, |p| p.0.depth) + 1,
             module: parent.map_or(module, |p| p.0.module),
@@ -152,6 +154,23 @@ impl Scope {
             return None;
         }
         self.0.parent.as_ref()?.lookup_type(name)
+    }
+
+    pub(crate) fn set_lifted(&self, index: i32, tag: i32) {
+        self.0.lifted.set(Some((index, tag)));
+    }
+
+    pub(crate) fn lookup_lifted(&self) -> Option<(i32, i32)> {
+        if self.0.locals.borrow().contains_key("lifted") || self.0.params.borrow().contains_key("lifted") {
+            return None;
+        }
+        if let Some(lifted) = self.0.lifted.get() {
+            return Some(lifted);
+        }
+        if let Some(p) = &self.0.parent {
+            return p.lookup_lifted();
+        }
+        self.0.caller.borrow().as_ref()?.lookup_lifted()
     }
 
     pub(crate) fn lookup_local(&self, name: &str) -> Option<i32> {
@@ -276,6 +295,7 @@ pub(crate) struct Codegen<'a> {
     nodes: Vec<Node>,
     exprs: Vec<Expr>,
     expr_index: HashMap<Vec<Instr>, i32>,
+    lifted_loops: i32,
     actions: Vec<Action>,
     action_indices: HashMap<Action, i32>,
     indexed_action_count: usize,
@@ -466,6 +486,7 @@ impl<'a> Codegen<'a> {
             nodes: Vec::new(),
             exprs: Vec::new(),
             expr_index: HashMap::new(),
+            lifted_loops: 0,
             actions: Vec::new(),
             action_indices: HashMap::new(),
             indexed_action_count: 0,

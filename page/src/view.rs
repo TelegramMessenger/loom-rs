@@ -18,14 +18,16 @@ use crate::limits::{
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::motion::{Animations, Changes};
-use crate::pointer::{DOWN, Pointer, PointerResult, Pointing, Run, Scene};
+use crate::pointer::{DOWN, Pointer, PointerResult, Pointing, Run, Scene, USED};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
+use drag::Drag;
 use focus::{Focus, Wanted};
 use lists::Lists;
 use watch::Watch;
 
 mod act;
+mod drag;
 mod focus;
 mod lists;
 mod reload;
@@ -162,6 +164,7 @@ pub struct View {
     lists: Lists,
     watch: Option<Box<Watch>>,
     moving: Option<Key>,
+    drag: Option<Box<Drag>>,
 }
 
 enum Place {
@@ -498,6 +501,7 @@ impl View {
             lists: Lists::default(),
             watch: None,
             moving: None,
+            drag: None,
             logic,
             document,
         };
@@ -653,6 +657,7 @@ impl View {
             || self.unsettled()
             || self.moving.is_some_and(|k| !self.awaits.is_running(k))
             || self.items.order_unshown()
+            || self.drag.as_deref().is_some_and(Drag::owes_update)
     }
 
     fn unsettled(&self) -> bool {
@@ -661,8 +666,24 @@ impl View {
 
     pub fn move_row(&mut self, id: &str, to: u64) -> Result<(), &'static str> {
         let Some(found) = self.find(id) else { return Err("no item has that id") };
-        let mut row = found;
-        let (at, action) = loop {
+        let (at, action, row) = self.reorderable(found)?;
+        if self.moving.is_some() || self.items.order().is_some() {
+            return Err("a move is still landing");
+        }
+        let (from, mark) = self.list_place(at, row, Some(to))?;
+        if from == to {
+            return Ok(());
+        }
+        let View { logic, document, slots, machine, work, items, .. } = self;
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        items.set_order(&mut cx, Order { at, id: items.id(at), from, to }, row, mark);
+        self.run_move(at, action, from, to);
+        Ok(())
+    }
+
+    fn reorderable(&self, item: u32) -> Result<(u32, u32, u32), &'static str> {
+        let mut row = item;
+        loop {
             if row == NO_ITEM {
                 return Err("neither it nor a row around it is in a loop with .onMove { … }");
             }
@@ -672,25 +693,24 @@ impl View {
                 && let Some(PropValue::Action(action)) =
                     self.document.nodes[self.items.node(parent) as usize].prop(PropKey::OnMove)
             {
-                break (parent, *action as u32);
+                return Ok((parent, *action as u32, row));
             }
             row = parent;
-        };
-        if self.moving.is_some() || self.items.order().is_some() {
-            return Err("a move is still landing");
         }
+    }
+
+    fn list_place(&mut self, at: u32, row: u32, to: Option<u64>) -> Result<(u64, usize), &'static str> {
         let View { logic, document, slots, machine, work, items, edits, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         let pending = items.lazy(at).and_then(|l| edits.iter().find(|e| e.list == l.id));
         let from = items.list_index(&mut cx, at, row, pending).ok_or("no item has that id")?;
-        items.may_move(&mut cx, at, from, to, pending.is_some())?;
-        if from == to {
-            return Ok(());
-        }
-        let mark = pending.map_or(0, |e| e.changes.len());
-        items.set_order(&mut cx, Order { at, id: items.id(at), from, to }, row, mark);
+        items.may_move(&mut cx, at, from, to.unwrap_or(from), pending.is_some())?;
+        Ok((from, pending.map_or(0, |e| e.changes.len())))
+    }
+
+    fn run_move(&mut self, at: u32, action: u32, from: u64, to: u64) {
         let base = usize::from(self.document.nodes[self.items.node(at) as usize].locals);
-        let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return Ok(()) };
+        let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return };
         self.locals.clear();
         self.locals.extend(self.items.scope(at).iter().take(base).cloned());
         self.locals.extend([Value::Int(from as i64), Value::Int(to as i64)]);
@@ -698,7 +718,6 @@ impl View {
         self.awaits.start(key);
         self.moving = Some(key);
         self.run_at(start, Some(key));
-        Ok(())
     }
 
     fn find(&self, id: &str) -> Option<u32> {
@@ -788,10 +807,13 @@ impl View {
     }
 
     pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
+        if let Some(result) = self.drag_pointer(p) {
+            return result;
+        }
         let mut runs = mem::take(&mut self.runs);
         let View { drawing, document, items, pointing, machine, animations, clock, .. } = self;
         let now = clock.now;
-        let result = match drawing {
+        let mut result = match drawing {
             Some(d) => {
                 let (drawing, _, layout) = &**d;
                 pointing.event(
@@ -813,7 +835,13 @@ impl View {
         self.perform_runs(&mut runs);
         self.runs = runs;
         if p.action == DOWN {
+            if self.may_lift() {
+                result.flags |= USED;
+            }
             self.click();
+        }
+        if let Some(lifting) = self.pointing.take_lifting() {
+            self.lift(lifting, p.y);
         }
         if let Some(url) = self.pointing.take_link() {
             self.follow_link(url);
@@ -924,6 +952,10 @@ impl View {
 
     pub fn key(&mut self, key: &Press) -> Result<Taken, &'static str> {
         let code = keys::code(key.name).ok_or("no key has that name")?;
+        if key.down && key.name == "escape" && self.dragging() {
+            self.cancel_drag();
+            return Ok(Taken::Used);
+        }
         let held = self.keys.iter().position(|&k| k == code);
         if !key.down {
             let told = held.map(|at| self.keys.swap_remove(at)).is_some();
@@ -1167,6 +1199,7 @@ impl View {
             self.moving = None;
             self.items.end_order();
         }
+        self.follow_drag();
         if let Some(drawing) = &self.drawing {
             let (drawing, _, layout) = &**drawing;
             self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
@@ -1197,10 +1230,13 @@ impl View {
         }
         self.aim();
         self.load_more(None);
+        self.place_drag();
         let still = mem::take(&mut self.still);
         self.animated = mem::take(&mut self.animation);
         let pressing = mem::take(&mut self.pressing);
-        let View { drawing, items, document, animations, clock, animated, restated, structural, events, .. } = self;
+        let caught = self.drag.as_deref_mut().map_or(0.0, Drag::take_caught);
+        let View { drawing, items, document, animations, clock, animated, restated, structural, events, drag, .. } =
+            self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
             let structural = if *restated { *structural } else { 0.0 };
@@ -1232,7 +1268,13 @@ impl View {
                 pressing,
                 appear: *restated && !still,
                 slide,
+                lifted: drag.as_deref().map_or(&[], Drag::tops),
+                caught,
+                landing: drag.as_deref().map_or(&[], Drag::landing),
             });
+            if let Some(d) = drag.as_deref_mut() {
+                d.landed();
+            }
             for &position in animations.changed() {
                 drawing.flag(position, CHANGE_ANIMATIONS);
             }
@@ -1297,7 +1339,7 @@ impl View {
         let mut edits = Vec::new();
         items.take_edits(&mut edits);
         self.relayout = false;
-        let View { drawing, document, items, machine, retheme, pointing, still, .. } = self;
+        let View { drawing, document, items, machine, retheme, pointing, still, drag, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
             layout.edit_rows(&edits);
@@ -1315,6 +1357,7 @@ impl View {
                 let pair = |t: Option<crate::pointer::Target>| t.map(|t| (t.item, t.id));
                 let lit = pointing.lit_all().iter().map(|t| (t.item, t.id));
                 drawing.restyle(document, items, theme, lit, pair(pointing.pressed()), &changed);
+                drawing.raise(document, items, theme, drag.as_deref().and_then(Drag::row));
                 drawing.part_texts(items, layout, *still);
                 layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
             }

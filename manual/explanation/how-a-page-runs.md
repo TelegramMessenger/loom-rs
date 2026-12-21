@@ -73,7 +73,7 @@ The engine gives the page as a flat list of items. An item comes before the item
 | `frame` | In its parent, in points |
 | `style` | Fill, border, corners, shadow, opacity, transform, clipping |
 | `animations` | How it moves to the values it has |
-| `sticky`, `swipe` | How it stays in sight in a list, and the actions a swipe shows |
+| `sticky`, `lift`, `swipe` | How it stays in sight in a list, where it is drawn while it is dragged, and the actions a swipe shows |
 
 With the list come `changes` and `removed`. `changes` names, in item order, each item that was added or whose frame, style, content, animations or children changed. `removed` gives the ids that are gone, with everything inside them.
 
@@ -103,7 +103,7 @@ The engine prepares the rows around that point. It builds rows from one and a ha
 
 What is on the screen never jumps. When rows are added above what is shown, or a row above it changes height, the rows on the screen keep their positions and `min` moves instead, below 0 if it has to. A correction made under the user's finger would show as a jump.
 
-A page that scrolls a list, with `scroll.to` or by moving the focus, sends a `LOOM_EVENT_SCROLL`, and the app scrolls. A sticky header is an item with a `sticky` record: the list it stays in sight of, its inset and how far it may go. The app pins it, so it stays put while the system scrolls.
+A page that scrolls a list, with `scroll.to` or by moving the focus, sends a `LOOM_EVENT_SCROLL`, and the app scrolls. A sticky header is an item with a `sticky` record: the list it stays in sight of, its inset and how far it may go. The app pins it, so it stays put while the system scrolls. A row being dragged is drawn from items with a `lift` record: the list and the place in it to draw them, above the rest. The app pins them in the same way, so they stay under the pointer while the list scrolls.
 
 ## Long lists from the app
 

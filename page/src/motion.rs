@@ -96,6 +96,8 @@ struct Sent {
 }
 
 const SLIDE: f64 = 0.25;
+const LIFT: f64 = 0.15;
+const CATCH_UP: f64 = 0.2;
 
 pub struct Changes<'a> {
     pub document: &'a Document,
@@ -110,6 +112,9 @@ pub struct Changes<'a> {
     pub pressing: bool,
     pub appear: bool,
     pub slide: u32,
+    pub lifted: &'a [u32],
+    pub caught: f64,
+    pub landing: &'a [(u32, Rect)],
 }
 
 #[derive(Default)]
@@ -571,7 +576,9 @@ impl Animations {
             && c.drawing.ghosts().is_empty()
             && c.drawing.parted().is_empty()
             && c.drawing.returned().is_empty()
-            && c.drawing.matched().is_empty();
+            && c.drawing.matched().is_empty()
+            && c.lifted.is_empty()
+            && c.landing.is_empty();
         if quiet {
             self.stale = true;
             if !self.sent.is_empty() {
@@ -611,11 +618,27 @@ impl Animations {
         let idle =
             level.is_none() && slide.is_none() && !c.drawing.moving() && self.runs.is_empty() && self.tracks.is_empty();
         let (outside, all) = (level, everything);
+        let moves = !c.still && !c.theme.less_motion;
+        let lift = (!c.still).then(|| Curve::timed(EASE_OUT, LIFT));
+        let land = moves.then(|| Curve::timed(DEFAULT, SLIDE));
         for &(position, what) in c.drawing.changes() {
             let entry = &entries[position as usize];
             let item = entry.item;
-            let sliding = slide.is_some() && c.items.is_inside(item, c.slide);
-            let (level, everything) = if sliding { (slide, false) } else { (outside, all) };
+            let lifted = c.lifted.contains(&item);
+            let landed = c.landing.iter().find(|l| l.0 == item).map(|l| l.1);
+            if let (Some(drawn), Some(Some(old))) = (landed, self.sent.get_mut(item as usize)) {
+                old.values[..4].copy_from_slice(&[drawn.x, drawn.y, drawn.width, drawn.height]);
+            }
+            let sliding = slide.is_some() && c.items.is_inside(item, c.slide) && !lifted;
+            let (level, everything) = if landed.is_some() {
+                (land, false)
+            } else if lifted {
+                (None, false)
+            } else if sliding {
+                (slide, false)
+            } else {
+                (outside, all)
+            };
             let styled = what & CHANGE_STYLE != 0
                 || what & CHANGE_CONTENT != 0 && matches!(c.drawing.look(entry).content, Content::Control(_));
             let parent = if entry.parent == NO_ITEM { 0 } else { entries[entry.parent as usize].id };
@@ -635,6 +658,8 @@ impl Animations {
             }
             let animated = if idle { None } else { c.drawing.animated(item) };
             if !fresh
+                && !lifted
+                && landed.is_none()
                 && level.is_none()
                 && animated.is_none()
                 && !styled
@@ -675,6 +700,7 @@ impl Animations {
                 continue;
             }
             if level.is_none()
+                && !lifted
                 && animated.is_none()
                 && !self.moving(item)
                 && let Some(old) = self.sent[item as usize].as_mut()
@@ -700,9 +726,20 @@ impl Animations {
                 }
                 let mut to = read(&new, offset, len);
                 let existing = self.find(item, property).filter(|&i| !self.runs[i].dead);
+                if lifted && property == FRAME {
+                    if let Some(i) = existing {
+                        self.runs[i].dead = true;
+                        touched = true;
+                    }
+                    continue;
+                }
                 let pressed = matches!(property, FADE | GROW | SHIFT);
                 let mut curve = if rehosted {
                     None
+                } else if landed.is_some() && !pressed {
+                    level
+                } else if lifted && !pressed {
+                    lift
                 } else if pressed {
                     (!c.still).then(|| transition::press(property, to[0] < read(&old.values, offset, len)[0]))
                 } else if len == COLOR && recolor.is_some() {
@@ -760,6 +797,26 @@ impl Animations {
             let (keyframes, framed) = self.frames(c, entry, old.keyframes, what);
             touched |= framed;
             self.sent[item as usize] = Some(Sent { id: old.id, parent, values: new, keyframes });
+            if lifted && c.caught != 0.0 && moves {
+                if let Some(i) = self.find(item, SHIFT).filter(|&i| !self.runs[i].dead) {
+                    self.runs[i].dead = true;
+                }
+                self.made += 1;
+                let curve = Curve::response(CATCH_UP, 0.0);
+                self.fresh.push(Running {
+                    id: self.made,
+                    item,
+                    owner: entry.id,
+                    property: SHIFT,
+                    components: whole(SHIFT),
+                    from: [0.0, c.caught, 0.0, 0.0],
+                    to: [0.0; 4],
+                    start: now,
+                    curve,
+                    dead: false,
+                });
+                touched = true;
+            }
             if touched {
                 self.changed.push(position);
             }

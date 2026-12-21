@@ -26,6 +26,7 @@ pub enum Instr {
     Store(u8),
     LocalField(i32, Rc<str>),
     LocalIndex(i32, i32),
+    Lifted(i32, i32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -77,7 +78,9 @@ impl Expr {
                         insert(&mut whole, slot);
                     }
                 }
-                Instr::Local(_) | Instr::LocalField(..) | Instr::LocalIndex(..) => uses_locals = true,
+                Instr::Local(_) | Instr::LocalField(..) | Instr::LocalIndex(..) | Instr::Lifted(..) => {
+                    uses_locals = true
+                }
                 Instr::Apply(..) | Instr::Each(..) => calls = true,
                 _ => {}
             }
@@ -101,12 +104,17 @@ impl Expr {
         self.uses_locals
     }
 
+    pub fn reads_lifted(&self) -> bool {
+        self.code.iter().any(|i| matches!(i, Instr::Lifted(..)))
+    }
+
     pub fn reads(&self, local: usize) -> bool {
         let local = local as i32;
         self.calls
             || self.code.iter().any(|i| match i {
                 Instr::Local(l) | Instr::LocalField(l, _) => *l == local,
                 Instr::LocalIndex(a, b) => *a == local || *b == local,
+                Instr::Lifted(index, _) => local <= *index,
                 _ => false,
             })
     }
@@ -116,6 +124,9 @@ impl Expr {
         for i in &self.code {
             if let Instr::Local(l) | Instr::LocalField(l, _) | Instr::LocalIndex(l, _) = i {
                 low = low.min(*l as usize);
+            }
+            if let Instr::Lifted(..) = i {
+                low = 0;
             }
         }
         low

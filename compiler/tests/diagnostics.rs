@@ -81,3 +81,23 @@ fn a_move_takes_from_and_to() {
     }
     assert!(compiled("state xs = [[tags: [1, 2]]]\non go(i) { xs[i].tags.move(from: 0, to: 1) }\nText(\"a\")").is_ok());
 }
+
+#[test]
+fn lifted_is_known_only_in_the_rows_of_a_reorderable_loop() {
+    let error =
+        compiled("state xs = [1]\nVStack {\n    for x in xs key x { Text(lifted ? \"a\" : \"b\") }\n}").err().unwrap();
+    assert!(error.message.contains("lifted"), "{}", error.message);
+    let error = compiled(
+        "state xs = [1]\nVStack {\n    for x in xs key x { Text(\"a\") }.onMove { }\n    Text(lifted ? \"a\" : \"b\")\n}",
+    )
+    .err()
+    .unwrap();
+    assert!(error.message.contains("lifted"), "{}", error.message);
+    let page = "state xs = [1]\nstate ys = [[id: 1, zs: [1]]]\nVStack {\n    for y in ys {\n        \
+                for z in y.zs key z { Text(lifted ? \"a\" : \"b\") }.onMove { }\n        Text(lifted ? \"c\" : \"d\")\n    \
+                }.onMove { }\n}";
+    assert!(compiled(page).is_ok());
+    let shadowed = "state xs = [1]\nVStack {\n    for x in xs key x {\n        let lifted = 3\n        \
+                    Text(\"\\(lifted + 1)\")\n    }.onMove { }\n}";
+    assert!(compiled(shadowed).is_ok());
+}

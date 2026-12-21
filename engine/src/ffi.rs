@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 24;
+pub const LOOM_INTERFACE: u32 = 25;
 
 pub type LoomId = u64;
 
@@ -459,6 +459,13 @@ pub struct LoomSticky {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct LoomLift {
+    pub scroll: LoomId,
+    pub at: LoomPoint,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct LoomSwipeAction {
     pub id: LoomString,
     pub title: LoomString,
@@ -590,6 +597,7 @@ pub struct LoomItem {
     pub name: LoomString,
     pub style: *const LoomStyle,
     pub sticky: *const LoomSticky,
+    pub lift: *const LoomLift,
     pub swipe: *const LoomSwipe,
     pub animations: *const LoomAnimation,
     pub animation_count: usize,

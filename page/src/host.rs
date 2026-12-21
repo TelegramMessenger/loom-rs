@@ -67,6 +67,12 @@ pub trait Host {
     }
 
     fn forget_text(&mut self, _layout: u64) {}
+
+    fn lift(&mut self, _node: u32, _scope: &[Value]) {}
+
+    fn lifted(&self, _node: u32, _locals: &[Value]) -> bool {
+        false
+    }
 }
 
 pub struct NoHost;

@@ -237,6 +237,11 @@ impl Writer {
                 self.index(*l);
                 self.index(*k);
             }
+            Instr::Lifted(l, node) => {
+                self.body.push(20);
+                self.index(*l);
+                self.index(*node);
+            }
         }
     }
 
@@ -714,6 +719,7 @@ impl<'a> Reader<'a> {
             }
             18 => Instr::LocalField(self.uint(limits::ACTION_LOCALS)? as i32, self.string()?),
             19 => Instr::LocalIndex(self.uint(limits::ACTION_LOCALS)? as i32, self.uint(i32::MAX as usize)? as i32),
+            20 => Instr::Lifted(self.uint(limits::ACTION_LOCALS)? as i32, self.uint(i32::MAX as usize)? as i32),
             _ => return self.fail("bad instruction"),
         })
     }
