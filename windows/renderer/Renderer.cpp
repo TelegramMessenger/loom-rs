@@ -216,7 +216,8 @@ namespace loom
     bool Renderer::Plan::operator==(Plan const& other) const
     {
         return base == other.base && color == other.color && SameLook(box, other.box) && fill == other.fill &&
-            masked == other.masked && shadow == other.shadow && blur == other.blur && moving == other.moving && Material() == other.Material() &&
+            masked == other.masked && shadow == other.shadow && blur == other.blur && moving == other.moving && worn == other.worn &&
+            Material() == other.Material() &&
             (fill == 0 || Fill() == other.Fill()) && (!box.shaded || Edge() == other.Edge()) && (!shadow || Cast() == other.Cast()) && holds == other.holds &&
             (holds != Holds::Image || Image() == other.Image()) && (holds != Holds::Path || Path() == other.Path()) &&
             (holds != Holds::Text || (Text() == other.Text() && ScaleOf(Transform()).x == ScaleOf(other.Transform()).x &&
@@ -224,7 +225,7 @@ namespace loom
     }
 
     Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, std::shared_ptr<Graphics> graphics,
-        Materials materials, Images images) :
+        MaterialTable materials, Images images) :
         m_compositor(compositor),
         m_root(root), m_scale(scale), m_graphics(std::move(graphics)), m_factory(m_graphics->factory.get()),
         m_materials(std::move(materials)), m_images(std::move(images)), m_clock(compositor)
@@ -272,6 +273,11 @@ namespace loom
     size_t Renderer::BrushCount() const
     {
         return m_colors.size() + m_shared.size();
+    }
+
+    size_t Renderer::MaterialCount() const
+    {
+        return std::count_if(m_shared.begin(), m_shared.end(), [](auto const& shared) { return shared.second.material != nullptr; });
     }
 
     size_t Renderer::RepaintCount() const
@@ -1573,10 +1579,11 @@ namespace loom
         Plan plan;
         plan.box = look.box;
         auto const& box = plan.box;
+        plan.worn = !look.Material().empty() && m_materials.contains(look.Material());
         bool shaped = box.Rounded() || box.Bordered() || box.Inside();
         if (!shaped)
         {
-            if (box.background)
+            if (box.background || plan.worn)
             {
                 plan.base = 1;
                 plan.color = box.background;
@@ -1591,7 +1598,7 @@ namespace loom
         {
             plan.fill = look.Fill().kind == LOOM_GRADIENT_CONIC ? 2 : 1;
         }
-        bool covers = plan.fill != 0 || !look.Material().empty();
+        bool covers = plan.fill != 0;
         plan.shadow = look.shadow;
         plan.masked = plan.base == 3 && plan.shadow;
         plan.blur = node.form == 2 ? look.blur : 0;
@@ -1635,26 +1642,23 @@ namespace loom
         CompositionGeometry outline{ nullptr };
         if (p.base == 1)
         {
-            node.sprite.Brush(TakeColor(node, p.color));
+            if (auto brush = p.worn ? TakeMaterial(node, p.Material()) : nullptr)
+            {
+                node.sprite.Brush(brush);
+                node.worn = node.sprite;
+            }
+            else
+            {
+                node.sprite.Brush(TakeColor(node, p.color));
+            }
         }
         else if (p.base == 3)
         {
             outline = DecorateBox(node, p);
         }
-        if (p.base != 3)
+        if (p.base != 3 && p.fill)
         {
-            if (!p.Material().empty() && m_materials)
-            {
-                if (auto brush = m_materials(p.Material()))
-                {
-                    Name(node, brush, "material " + p.Material());
-                    AddSprite(node, brush);
-                }
-            }
-            if (p.fill)
-            {
-                AddSprite(node, TakeFill(node, p));
-            }
+            AddSprite(node, TakeFill(node, p));
         }
         if (p.holds == Holds::Image)
         {
@@ -1713,7 +1717,7 @@ namespace loom
             char text[128];
             std::snprintf(text, sizeof text, "shadow %08x %g %g %g,%g", color, cast.opacity, cast.radius, cast.x, cast.y);
             Name(node, shadow, text + name);
-            node.sprite.Shadow(shadow);
+            Caster(node).Shadow(shadow);
         }
         if (box.clips)
         {
@@ -1749,6 +1753,7 @@ namespace loom
             node.decorations.clear();
         }
         node.dust.clear();
+        node.worn = nullptr;
         node.sprite.Brush(nullptr);
         node.sprite.Shadow(nullptr);
         (node.inner ? node.inner : node.visual).Clip(nullptr);
@@ -1880,17 +1885,19 @@ namespace loom
             return sprite;
         };
         auto cover = [&](CompositionBrush const& brush) {
-            if (auto sprite = AddSprite(node, brush); sprite && (box.Rounded() || inside))
+            auto sprite = AddSprite(node, brush);
+            if (sprite && (box.Rounded() || inside))
             {
                 sprite.Clip(m_compositor.CreateGeometricClip(area()));
                 ++m_created;
             }
             shapes = nullptr;
+            return sprite;
         };
         bool lines = moves(LOOM_PROPERTY_BORDER_COLOR) && !box.shaded;
-        bool filled = box.background || moves(LOOM_PROPERTY_BACKGROUND);
+        bool filled = box.background || moves(LOOM_PROPERTY_BACKGROUND) || p.worn;
         bool stroked = uniform && box.UniformBorder() && (box.Bordered() || widths);
-        if (stroked && !p.fill && p.Material().empty() && !lines && ((!box.shaded && (box.line >> 24) == 255) || !filled))
+        if (stroked && !p.fill && !p.worn && !lines && ((!box.shaded && (box.line >> 24) == 255) || !filled))
         {
             double width = box.border[0];
             auto inset = InsetOf(box, width, moving);
@@ -1910,23 +1917,31 @@ namespace loom
         }
         if (filled)
         {
-            CompositionColorBrush brush{ nullptr };
-            if (moves(LOOM_PROPERTY_BACKGROUND))
+            if (auto worn = p.worn ? TakeMaterial(node, p.Material()) : nullptr)
             {
-                brush = moving->fill = OwnColor(node, box.background, "fill");
+                node.worn = cover(worn);
+                if (p.masked)
+                {
+                    auto caster = m_compositor.CreateSpriteVisual();
+                    caster.RelativeSizeAdjustment({ 1, 1 });
+                    double reach = ReachOf(node);
+                    auto clip = m_compositor.CreateGeometricClip(
+                        path(AroundPath(m_factory, box, inside, reach, reshapes), inside ? Edge::AroundInner : Edge::AroundOuter));
+                    m_created += 2;
+                    char text[48];
+                    std::snprintf(text, sizeof text, "clip %g around %s ", reach, inside ? "inner" : "outer");
+                    Name(node, clip, text + Describe(box));
+                    caster.Clip(clip);
+                    AddDecoration(node, caster);
+                }
+            }
+            else if (moves(LOOM_PROPERTY_BACKGROUND))
+            {
+                shape(area()).FillBrush(moving->fill = OwnColor(node, box.background, "fill"));
             }
             else
             {
-                brush = TakeColor(node, box.background);
-            }
-            shape(area()).FillBrush(brush);
-        }
-        if (!p.Material().empty() && m_materials)
-        {
-            if (auto brush = m_materials(p.Material()))
-            {
-                Name(node, brush, "material " + p.Material());
-                cover(brush);
+                shape(area()).FillBrush(TakeColor(node, box.background));
             }
         }
         if (p.fill == 1)
@@ -1991,6 +2006,35 @@ namespace loom
             moving->inset = rounded;
         }
         return rounded;
+    }
+
+    SpriteVisual Renderer::Caster(Node const& node) const
+    {
+        return node.worn && node.plan.masked ? node.decorations[1].as<SpriteVisual>() : node.sprite;
+    }
+
+    double Renderer::ReachOf(Node const& node) const
+    {
+        auto reach = [](double radius, double x, double y) {
+            return std::ceil(2 * ShadowFactor * std::max(0.0, radius) + std::max(std::abs(x), std::abs(y)) + 1);
+        };
+        auto const& cast = node.plan.Cast();
+        double most = reach(cast.radius, cast.x, cast.y);
+        if (node.plan.moving & (1u << LOOM_PROPERTY_SHADOW))
+        {
+            for (auto const& track : *node.tracks)
+            {
+                auto value = [&](double at, int component, double own) {
+                    return track.components & (1 << component) ? KeyValue(track, at, component) : own;
+                };
+                for (int i = 0; track.property == LOOM_PROPERTY_SHADOW && i <= 32; ++i)
+                {
+                    double at = i / 32.0;
+                    most = std::max(most, reach(value(at, 1, cast.radius), value(at, 2, cast.x), value(at, 3, cast.y)));
+                }
+            }
+        }
+        return most;
     }
 
     CompositionBrush Renderer::ShapeMask(Node& node, CompositionGeometry const& outline, Box const& box)
@@ -2120,6 +2164,93 @@ namespace loom
         {
             m_names.erase(found->second.identity);
             m_colors.erase(found);
+        }
+    }
+
+    CompositionBrush Renderer::TakeMaterial(Node& node, std::string const& name)
+    {
+        auto key = "M" + name;
+        if (auto* shared = Find(node, key))
+        {
+            return shared->brush;
+        }
+        auto found = m_materials.find(name);
+        if (found == m_materials.end())
+        {
+            return nullptr;
+        }
+        auto brush = found->second->Make(m_compositor);
+        if (!brush)
+        {
+            return nullptr;
+        }
+        ++m_created;
+        Keep(node, key, brush, "material " + name + " " + found->second->Shape()).material = found->second;
+        return brush;
+    }
+
+    void Renderer::Materials(MaterialTable materials)
+    {
+        m_materials = std::move(materials);
+        bool swapped = false;
+        for (auto& [key, shared] : m_shared)
+        {
+            if (!shared.material)
+            {
+                continue;
+            }
+            auto name = key.substr(1);
+            auto found = m_materials.find(name);
+            if (found == m_materials.end() || found->second == shared.material)
+            {
+                continue;
+            }
+            auto const& material = *found->second;
+            if (material.Shape() == shared.material->Shape())
+            {
+                material.Recolor(shared.brush);
+            }
+            else
+            {
+                auto brush = material.Make(m_compositor);
+                if (!brush)
+                {
+                    continue;
+                }
+                ++m_created;
+                m_names.erase(shared.identity);
+                shared.brush = brush;
+                shared.identity = Identity(brush);
+                m_names[shared.identity] = "material " + name + " " + material.Shape();
+                swapped = true;
+            }
+            shared.material = found->second;
+        }
+        for (auto& [id, node] : m_nodes)
+        {
+            if (!node.painted || node.plan.Material().empty())
+            {
+                continue;
+            }
+            if (PlanOf(node) == node.plan)
+            {
+                if (swapped && node.worn)
+                {
+                    node.worn.Brush(m_shared.at("M" + node.plan.Material()).brush);
+                }
+                continue;
+            }
+            bool moves = node.moving && node.tracks;
+            if (moves)
+            {
+                Loosen(node);
+                Write(node);
+            }
+            Paint(node);
+            if (moves)
+            {
+                Bind(node);
+            }
         }
     }
 

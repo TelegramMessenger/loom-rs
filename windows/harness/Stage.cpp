@@ -151,7 +151,7 @@ namespace loom::harness
     void Stage::Draw(winrt::UIComposition::Compositor const& compositor, winrt::UIComposition::ContainerVisual const& page)
     {
         m_graphics = Graphics::Create(compositor);
-        m_renderer = std::make_unique<Renderer>(compositor, page, scale, m_graphics, Materials{}, FolderImages());
+        m_renderer = std::make_unique<Renderer>(compositor, page, scale, m_graphics, MaterialTable{}, FolderImages());
         m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
         winrt::Windows::UI::ViewManagement::UISettings settings;
         BarLook bars;

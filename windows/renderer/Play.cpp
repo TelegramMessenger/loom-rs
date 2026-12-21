@@ -946,7 +946,7 @@ namespace loom
         }
         if (auto const* track = find(LOOM_PROPERTY_SHADOW))
         {
-            auto shadow = node.sprite.Shadow().try_as<DropShadow>();
+            auto shadow = Caster(node).Shadow().try_as<DropShadow>();
             auto const& cast = look.Cast();
             if (shadow)
             {
@@ -1099,8 +1099,21 @@ namespace loom
                 break;
             }
         }
+        bool around = edge == Edge::AroundOuter || edge == Edge::AroundInner;
+        double reach = around ? ReachOf(node) : 0;
         auto path = [&](Box const& box) {
-            return PathOf(edge == Edge::Ring ? RingPath(m_factory, box, true) : edge == Edge::Inner ? InnerPath(m_factory, box, true) : OuterPath(m_factory, box, true));
+            switch (edge)
+            {
+            case Edge::Ring:
+                return PathOf(RingPath(m_factory, box, true));
+            case Edge::Inner:
+                return PathOf(InnerPath(m_factory, box, true));
+            case Edge::AroundOuter:
+            case Edge::AroundInner:
+                return PathOf(AroundPath(m_factory, box, edge == Edge::AroundInner, reach, true));
+            default:
+                return PathOf(OuterPath(m_factory, box, true));
+            }
         };
         auto animation = m_compositor.CreatePathKeyFrameAnimation();
         ++m_created;
@@ -1115,7 +1128,7 @@ namespace loom
         auto& moving = *node.moving;
         moving.bound.push_back({ geometry, L"Path", std::move(controller) });
         char text[160];
-        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", NameOf(geometry).c_str(), (unsigned long long)lead->id, edge == Edge::Ring ? "ring" : edge == Edge::Inner ? "inner" : "outer",
+        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", NameOf(geometry).c_str(), (unsigned long long)lead->id, edge == Edge::Ring ? "ring" : edge == Edge::Inner ? "inner" : around ? "around" : "outer",
             steps + 1);
         moving.plays.push_back(text);
     }

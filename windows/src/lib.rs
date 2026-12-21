@@ -5,13 +5,40 @@ use std::path::Path;
 use std::ptr::NonNull;
 
 use loom_engine::ffi::{
-    LOOM_NO_INDEX, LoomApp, LoomFocus, LoomId, LoomKeyResult, LoomModifiers, LoomPointer, LoomPointerResult,
-    LoomString, LoomTextSize, LoomValue,
+    LOOM_NO_INDEX, LoomApp, LoomFocus, LoomId, LoomKeyResult, LoomModifiers, LoomNamedColor, LoomPointer,
+    LoomPointerResult, LoomString, LoomTextSize, LoomValue,
 };
 
 #[repr(C)]
 struct LoomWindowsSession {
     _private: [u8; 0],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MaterialShape {
+    Flat,
+    Fading,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Material<'a> {
+    pub name: &'a str,
+    pub shape: MaterialShape,
+    pub color: u32,
+}
+
+#[repr(C)]
+struct RawMaterial {
+    name: LoomString,
+    kind: u32,
+    color: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ThemeColor<'a> {
+    pub name: &'a str,
+    pub color: u32,
+    pub material: &'a str,
 }
 
 #[repr(C)]
@@ -262,6 +289,9 @@ unsafe extern "C" {
     fn loom_windows_reference(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_visual_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_brush_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_material_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_theme(session: *mut LoomWindowsSession, colors: *const LoomNamedColor, count: usize) -> bool;
+    fn loom_windows_materials(session: *mut LoomWindowsSession, materials: *const RawMaterial, count: usize) -> bool;
     fn loom_windows_surface_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_created_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_engine_seconds(session: *mut LoomWindowsSession) -> f64;
@@ -489,6 +519,38 @@ impl Session {
 
     pub fn brush_count(&self) -> usize {
         unsafe { loom_windows_brush_count(self.raw.as_ptr()) }
+    }
+
+    pub fn material_count(&self) -> usize {
+        unsafe { loom_windows_material_count(self.raw.as_ptr()) }
+    }
+
+    pub fn set_theme(&mut self, colors: &[ThemeColor]) -> Result<(), String> {
+        let raw: Vec<LoomNamedColor> = colors
+            .iter()
+            .map(|c| LoomNamedColor {
+                name: text(c.name),
+                color: c.color,
+                gradient: std::ptr::null(),
+                material: text(c.material),
+            })
+            .collect();
+        check(unsafe { loom_windows_theme(self.raw.as_ptr(), raw.as_ptr(), raw.len()) })
+    }
+
+    pub fn set_materials(&mut self, materials: &[Material]) -> Result<(), String> {
+        let raw: Vec<RawMaterial> = materials
+            .iter()
+            .map(|m| RawMaterial {
+                name: text(m.name),
+                kind: match m.shape {
+                    MaterialShape::Flat => 0,
+                    MaterialShape::Fading => 1,
+                },
+                color: m.color,
+            })
+            .collect();
+        check(unsafe { loom_windows_materials(self.raw.as_ptr(), raw.as_ptr(), raw.len()) })
     }
 
     pub fn surface_count(&self) -> usize {

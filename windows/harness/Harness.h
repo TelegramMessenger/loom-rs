@@ -96,6 +96,15 @@ typedef struct LoomWindowsTextCase {
     double text_scale;
 } LoomWindowsTextCase;
 
+#define LOOM_WINDOWS_MATERIAL_FLAT 0u
+#define LOOM_WINDOWS_MATERIAL_FADING 1u
+
+typedef struct LoomWindowsMaterial {
+    LoomString name;
+    uint32_t kind;
+    LoomColor color;
+} LoomWindowsMaterial;
+
 typedef struct LoomWindowsRestyle {
     double tilt_x, tilt_y;
     double perspective;
@@ -128,6 +137,9 @@ bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* pictu
 bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* picture);
 size_t loom_windows_visual_count(LoomWindowsSession* session);
 size_t loom_windows_brush_count(LoomWindowsSession* session);
+size_t loom_windows_material_count(LoomWindowsSession* session);
+bool loom_windows_theme(LoomWindowsSession* session, const LoomNamedColor* colors, size_t count);
+bool loom_windows_materials(LoomWindowsSession* session, const LoomWindowsMaterial* materials, size_t count);
 size_t loom_windows_surface_count(LoomWindowsSession* session);
 size_t loom_windows_created_count(LoomWindowsSession* session);
 double loom_windows_engine_seconds(LoomWindowsSession* session);

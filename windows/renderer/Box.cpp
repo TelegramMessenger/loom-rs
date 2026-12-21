@@ -196,6 +196,11 @@ namespace loom
         return Path(factory, stable, outer, inner);
     }
 
+    winrt::com_ptr<ID2D1PathGeometry> AroundPath(ID2D1Factory* factory, Box const& box, bool inner, double reach, bool stable)
+    {
+        return Path(factory, stable, Rounded{ -reach, -reach, box.width + reach, box.height + reach, {}, {} }, inner ? Inner(box) : Clamped(box));
+    }
+
     D2D1_COLOR_F ColorOf(LoomColor color)
     {
         return { float((color >> 16) & 255) / 255.0f, float((color >> 8) & 255) / 255.0f, float(color & 255) / 255.0f,

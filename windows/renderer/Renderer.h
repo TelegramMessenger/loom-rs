@@ -84,7 +84,16 @@ namespace loom
         void Devices();
     };
 
-    using Materials = std::function<winrt::UIComposition::CompositionBrush(std::string const& name)>;
+    class Material
+    {
+    public:
+        virtual ~Material() = default;
+        virtual std::string Shape() const = 0;
+        virtual winrt::UIComposition::CompositionBrush Make(winrt::UIComposition::Compositor const& compositor) const = 0;
+        virtual void Recolor(winrt::UIComposition::CompositionBrush const& brush) const = 0;
+    };
+
+    using MaterialTable = std::unordered_map<std::string, std::shared_ptr<Material const>>;
 
     struct Passage
     {
@@ -98,7 +107,7 @@ namespace loom
     {
     public:
         Renderer(winrt::UIComposition::Compositor const& compositor, winrt::UIComposition::ContainerVisual const& root, double scale,
-            std::shared_ptr<Graphics> graphics, Materials materials = {}, Images images = {});
+            std::shared_ptr<Graphics> graphics, MaterialTable materials = {}, Images images = {});
         ~Renderer();
 
         Renderer(Renderer const&) = delete;
@@ -112,6 +121,7 @@ namespace loom
         void Springs(SpringWay way, int steps);
         void Bars(std::optional<BarLook> const& look);
         void Controls(ControlLook const& look);
+        void Materials(MaterialTable materials);
         void GlyphColor(LoomColor color);
         void Focused(std::optional<RingLook> const& look);
         void Freeze(double now);
@@ -136,6 +146,7 @@ namespace loom
         size_t NodeCount() const;
         size_t VisualCount() const;
         size_t BrushCount() const;
+        size_t MaterialCount() const;
         size_t SurfaceCount() const;
         size_t CreatedCount() const;
         size_t RepaintCount() const;
@@ -152,6 +163,7 @@ namespace loom
             bool shadow = false;
             double blur = 0;
             uint32_t moving = 0;
+            bool worn = false;
 
             bool operator==(Plan const& other) const;
         };
@@ -190,6 +202,8 @@ namespace loom
             Outer,
             Inner,
             Ring,
+            AroundOuter,
+            AroundInner,
         };
 
         struct Moving
@@ -236,6 +250,7 @@ namespace loom
             winrt::UIComposition::SpriteVisual sprite{ nullptr };
             winrt::UIComposition::ContainerVisual inner{ nullptr };
             std::vector<winrt::UIComposition::Visual> decorations;
+            winrt::UIComposition::SpriteVisual worn{ nullptr };
             Plan plan;
             bool painted = false;
             std::vector<std::string> keys;
@@ -292,6 +307,7 @@ namespace loom
             winrt::UIComposition::CompositionDrawingSurface surface{ nullptr };
             void* identity = nullptr;
             size_t users = 0;
+            std::shared_ptr<Material const> material;
         };
 
         void Make(LoomId id, Node& node);
@@ -341,6 +357,8 @@ namespace loom
         winrt::UIComposition::SpriteVisual AddSprite(Node& node, winrt::UIComposition::CompositionBrush const& brush);
         winrt::UIComposition::CompositionGeometry DecorateBox(Node& node, Plan const& plan);
         winrt::UIComposition::CompositionRoundedRectangleGeometry InsetOf(Box const& box, double width, Moving* moving);
+        winrt::UIComposition::SpriteVisual Caster(Node const& node) const;
+        double ReachOf(Node const& node) const;
         winrt::UIComposition::CompositionBrush ShapeMask(Node& node, winrt::UIComposition::CompositionGeometry const& outline, Box const& box);
         winrt::UIComposition::CompositionColorBrush OwnColor(Node& node, LoomColor color, char const* role);
         void DriveColor(Node& node, winrt::UIComposition::CompositionColorBrush const& brush, Track const& track, LoomColor own);
@@ -355,6 +373,7 @@ namespace loom
         winrt::UIComposition::CompositionEffectBrush BlurBrush(double blur);
 
         winrt::UIComposition::CompositionColorBrush TakeColor(Node& node, LoomColor color);
+        winrt::UIComposition::CompositionBrush TakeMaterial(Node& node, std::string const& name);
         void ReleaseColor(LoomColor color);
         winrt::UIComposition::CompositionBrush TakeFill(Node& node, Plan const& plan);
         winrt::UIComposition::CompositionBrush TakeShade(Node& node, Plan const& plan);
@@ -390,7 +409,7 @@ namespace loom
         std::map<std::array<double, 4>, double> m_spring_errors;
         std::shared_ptr<Graphics> m_graphics;
         ID2D1Factory1* m_factory;
-        Materials m_materials;
+        MaterialTable m_materials;
         Images m_images;
         std::unordered_set<std::string> m_glyph_names;
         LoomColor m_glyph_color = UntintedGlyph;

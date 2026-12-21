@@ -195,6 +195,55 @@ namespace loom::harness
 using namespace loom;
 using namespace loom::harness;
 
+namespace
+{
+    winrt::Windows::UI::Color ColorOf(LoomColor color)
+    {
+        return { uint8_t(color >> 24), uint8_t(color >> 16), uint8_t(color >> 8), uint8_t(color) };
+    }
+
+    class TestMaterial final : public Material
+    {
+    public:
+        TestMaterial(uint32_t kind, LoomColor color) : m_kind(kind), m_color(color)
+        {
+        }
+
+        std::string Shape() const override
+        {
+            return m_kind == LOOM_WINDOWS_MATERIAL_FLAT ? "flat" : "fading";
+        }
+
+        CompositionBrush Make(Compositor const& compositor) const override
+        {
+            if (m_kind == LOOM_WINDOWS_MATERIAL_FLAT)
+            {
+                return compositor.CreateColorBrush(ColorOf(m_color));
+            }
+            auto brush = compositor.CreateLinearGradientBrush();
+            brush.ColorStops().Append(compositor.CreateColorGradientStop(0, ColorOf(m_color)));
+            brush.ColorStops().Append(compositor.CreateColorGradientStop(1, ColorOf(m_color & 0x00ffffffu)));
+            return brush;
+        }
+
+        void Recolor(CompositionBrush const& brush) const override
+        {
+            if (m_kind == LOOM_WINDOWS_MATERIAL_FLAT)
+            {
+                brush.as<CompositionColorBrush>().Color(ColorOf(m_color));
+                return;
+            }
+            auto stops = brush.as<CompositionLinearGradientBrush>().ColorStops();
+            stops.GetAt(0).Color(ColorOf(m_color));
+            stops.GetAt(1).Color(ColorOf(m_color & 0x00ffffffu));
+        }
+
+    private:
+        uint32_t m_kind;
+        LoomColor m_color;
+    };
+}
+
 struct LoomWindowsSession
 {
     winrt::Windows::System::DispatcherQueueController controller{ nullptr };
@@ -210,6 +259,10 @@ struct LoomWindowsSession
     std::optional<BarLook> bars;
     std::optional<ControlLook> controls;
     std::unique_ptr<loom::Texts> texts;
+    MaterialTable materials;
+    std::deque<std::string> color_names;
+    std::vector<LoomNamedColor> colors;
+    LoomTheme theme{};
     LoomApp app{};
     LoomView* view = nullptr;
     LoomUpdate const* update = nullptr;
@@ -313,17 +366,29 @@ namespace
 
         session->graphics = Graphics::Create(session->compositor, removable);
         session->renderer =
-            std::make_unique<Renderer>(session->compositor, session->page, scale, session->graphics, Materials{}, FolderImages());
+            std::make_unique<Renderer>(session->compositor, session->page, scale, session->graphics, MaterialTable{}, FolderImages());
         session->renderer->Paths(paths);
         session->renderer->Springs(springs, spring_steps);
         session->renderer->UseTexts(session->texts.get(), text_way);
         return session;
     }
 
+    LoomTheme const& ThemeOf(LoomWindowsSession& session)
+    {
+        if (session.colors.empty())
+        {
+            return FixedTheme();
+        }
+        session.theme = FixedTheme();
+        session.theme.colors = session.colors.data();
+        session.theme.color_count = session.colors.size();
+        return session.theme;
+    }
+
     bool Begin(LoomWindowsSession& session, double width, double height)
     {
         session.texts->RightToLeft(FixedTheme().right_to_left);
-        return Check(loom_view_theme(session.view, &FixedTheme())) &&
+        return Check(loom_view_theme(session.view, &ThemeOf(session))) &&
             Check(loom_view_resize(session.view, width, height, session.scale)) && loom_windows_update(&session, Now());
     }
 
@@ -741,6 +806,57 @@ size_t loom_windows_brush_count(LoomWindowsSession* session)
     return session->renderer->BrushCount();
 }
 
+size_t loom_windows_material_count(LoomWindowsSession* session)
+{
+    return session->renderer->MaterialCount();
+}
+
+bool loom_windows_theme(LoomWindowsSession* session, const LoomNamedColor* colors, size_t count)
+{
+    return Guard(
+        [&] {
+            auto const& fixed = FixedTheme();
+            session->color_names.clear();
+            session->colors.assign(fixed.colors, fixed.colors + fixed.color_count);
+            auto own = [&](LoomString text) {
+                auto const& kept = session->color_names.emplace_back(text.data ? text.data : "", text.size);
+                return LoomString{ kept.data(), kept.size() };
+            };
+            for (size_t i = 0; i < count; ++i)
+            {
+                auto color = colors[i];
+                color.name = own(color.name);
+                color.gradient = nullptr;
+                color.material = own(color.material);
+                session->colors.push_back(color);
+            }
+            if (count == 0)
+            {
+                session->colors.clear();
+            }
+            return Check(loom_view_theme(session->view, &ThemeOf(*session))) && loom_windows_update(session, session->now);
+        },
+        false);
+}
+
+bool loom_windows_materials(LoomWindowsSession* session, const LoomWindowsMaterial* materials, size_t count)
+{
+    return Guard(
+        [&] {
+            MaterialTable table;
+            for (size_t i = 0; i < count; ++i)
+            {
+                auto const& material = materials[i];
+                table[std::string(material.name.data, material.name.size)] = std::make_shared<TestMaterial>(material.kind, material.color);
+            }
+            session->materials = table;
+            session->renderer->Materials(std::move(table));
+            Settle(session->compositor);
+            return true;
+        },
+        false);
+}
+
 void loom_windows_removable_device(bool value)
 {
     removable = value;
@@ -786,7 +902,7 @@ bool loom_windows_enlarge(LoomWindowsSession* session, double text_scale)
             {
                 session->renderer->Repaint();
             }
-            return Check(loom_view_theme(session->view, &FixedTheme())) && loom_windows_update(session, session->now);
+            return Check(loom_view_theme(session->view, &ThemeOf(*session))) && loom_windows_update(session, session->now);
         },
         false);
 }
@@ -829,7 +945,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
             session->pointers.reset();
             session->renderer.reset();
             session->renderer = std::make_unique<Renderer>(
-                session->compositor, session->page, session->scale, session->graphics, Materials{}, FolderImages());
+                session->compositor, session->page, session->scale, session->graphics, session->materials, FolderImages());
             session->renderer->Paths(paths);
             session->renderer->Springs(springs, spring_steps);
             session->renderer->UseTexts(session->texts.get(), text_way);
@@ -1441,7 +1557,7 @@ bool loom_windows_check(LoomWindowsSession* session)
     return Guard(
         [&] {
             auto scratch = session->compositor.CreateContainerVisual();
-            Renderer fresh(session->compositor, scratch, session->scale, session->graphics, Materials{}, FolderImages());
+            Renderer fresh(session->compositor, scratch, session->scale, session->graphics, session->materials, FolderImages());
             fresh.Paths(paths);
             fresh.Springs(springs, spring_steps);
             fresh.UseTexts(session->texts.get(), text_way);

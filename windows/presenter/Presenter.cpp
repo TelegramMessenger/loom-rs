@@ -389,7 +389,7 @@ namespace loom
         ElementCompositionPreview::SetElementChildVisual(m_page, m_root);
         m_scale = ScaleNow();
         m_width = m_height = 0;
-        m_renderer = std::make_unique<Renderer>(compositor, m_root, m_scale, m_devices->Shared(), Materials{}, ImagesOf());
+        m_renderer = std::make_unique<Renderer>(compositor, m_root, m_scale, m_devices->Shared(), MaterialTable{}, ImagesOf());
         m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
         m_renderer->Listen([this] { Plan(); });
         m_renderer->Run(Now());
