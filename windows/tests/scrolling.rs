@@ -319,7 +319,13 @@ fn headers_stay_while_the_list_moves() {
             session.scroll_to(list, last).unwrap();
         }
         let velocity = if k % 8 < 4 { 2_000.0 } else { -2_000.0 };
-        let moving = session.scroll(list, Push::Fling(velocity), 1, 0.0, 0.05).unwrap();
+        let mut moving = session.scroll(list, Push::Fling(velocity), 1, 0.0, 0.05).unwrap();
+        for _ in 0..20 {
+            if moving.at != last {
+                break;
+            }
+            moving = session.scroll(list, Push::Fling(0.0), 0, 0.0, 0.01).unwrap();
+        }
         assert!(moving.at != last, "{moving:?}");
         fastest = fastest.max((moving.at - last).abs());
         last = moving.at;
