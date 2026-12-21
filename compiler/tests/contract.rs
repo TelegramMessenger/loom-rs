@@ -216,6 +216,26 @@ Text("")
 }
 
 #[test]
+fn the_builtins_that_answer_yes_or_no_and_the_keys_held_are_typed() {
+    let page = r#"state names: [string] = []
+state name = ""
+VStack {
+    Rect().onTap { emit("tap", modifiers.contains("ctrl"), modifiers) }
+    Rect().onMenu { emit("menu", modifiers) }
+    Rect().onScroll { emit("wheel", modifiers) }
+    Rect().onTap { emit("tests", contains(names, name), isEmpty(names), name.startsWith("a"), endsWith(name, "z"), regexMatches(name, "^a")) }
+}
+"#;
+    let found = contract_of(page);
+    let arguments = |name: &str| found.events.iter().find(|e| e.name == name).unwrap().arguments.clone();
+    let keys = list(named("string"));
+    assert_eq!(arguments("tap"), [named("bool"), keys.clone()]);
+    assert_eq!(arguments("menu"), std::slice::from_ref(&keys));
+    assert_eq!(arguments("wheel"), [keys]);
+    assert_eq!(arguments("tests"), vec![named("bool"); 5]);
+}
+
+#[test]
 fn it_says_what_the_page_imports() {
     let text = "import icons\ncomponent Part() { Text(icons.named(\"b\")) }\n";
     let resolve = |_: &str, _: Option<&str>| Ok(ModuleSource { id: "parts.loom".into(), text: text.into() });

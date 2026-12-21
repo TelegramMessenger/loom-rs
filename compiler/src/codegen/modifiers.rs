@@ -694,7 +694,14 @@ impl Codegen<'_> {
     }
 }
 
+pub(super) fn modifiers_type() -> LoomType {
+    LoomType::List(Box::new(LoomType::Named("string".into())))
+}
+
 fn event_value(key: PropKey, name: &str) -> Option<LoomType> {
+    if name == "modifiers" {
+        return Some(modifiers_type());
+    }
     let ty = match name {
         "ended" | "hovering" | "focused" | "animated" | "pressed" | "cancelled" | "locked" | "momentum" | "precise" => {
             "bool"

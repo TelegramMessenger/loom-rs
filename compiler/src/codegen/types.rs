@@ -562,6 +562,7 @@ impl Codegen<'_> {
                 .map_or(LoomType::Unknown, |a| infer(a).element().cloned().unwrap_or(LoomType::Unknown)),
             "str" | "string" | "trim" | "upper" | "lower" | "join" | "format" | "l10n" | "tr" => named("string"),
             "count" | "len" | "round" | "floor" | "ceil" => named("int"),
+            "contains" | "isEmpty" | "startsWith" | "endsWith" | "regexMatches" if !user => named("bool"),
             _ => LoomType::Unknown,
         }
     }

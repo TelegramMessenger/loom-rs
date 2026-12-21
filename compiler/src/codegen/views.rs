@@ -1145,6 +1145,9 @@ impl Codegen<'_> {
                 inner.set_local(name, scope.local_count() + i as i32);
             }
         }
+        if self.notes.is_some() && free.contains("modifiers") {
+            inner.set_type("modifiers", Some(super::modifiers::modifiers_type()));
+        }
         inner.set_local_count(scope.local_count() + MENU_POINT_NAMES.len() as i32);
         let action = self.action(stmts, &inner, exclusive)?;
         props.push(Prop::new(key, PropValue::Action(action)));

@@ -95,7 +95,7 @@ A type is one of:
 - a name: `"int"`, `"double"`, `"number"`, `"string"`, `"bool"`, a type of the page such as `"Account"`, `"record"` for a record without a type, or `"unknown"`;
 - `{"list": type}`, `{"optional": type}` or `{"dictionary": type}`.
 
-Where a state has no declared type, its first value says it: `state chatId = 0` is an `int`, and `state accounts = []` is a list of `unknown`. A handler's parameters have no types in Loom, so each gets the type of the state it is assigned or appended to, as `count` above gets `unread`'s, or `"unknown"`.
+Where a state has no declared type, its first value says it: `state chatId = 0` is an `int`, and `state accounts = []` is a list of `unknown`. A handler's parameters have no types in Loom, so each gets the type of the state it is assigned or appended to, as `count` above gets `unread`'s, or `"unknown"`. An event's arguments have the types of what is sent: `contains`, `isEmpty`, `startsWith`, `endsWith` and `regexMatches` give a `bool`, and the `modifiers` of `onTap`, `onMenu` and `onScroll` are a list of `string`.
 
 **Declare what the app gives.** Without a type, a state whose value is a record is a `record`, and what is read from it is `unknown`:
 
