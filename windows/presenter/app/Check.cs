@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Loom.Views;
@@ -12,6 +13,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.Win32;
 
 namespace Loom
 {
@@ -688,6 +690,214 @@ namespace Loom
             Ui(() => KindsCheck.RunAsync(_window.Presenter, Right)).Wait();
             Ui(() => LibraryCheck.RunAsync(_window.Presenter, Right)).Wait();
         }
+
+        public void Materials()
+        {
+            var fallback = Color.FromArgb(0xf9, 0xf9, 0xf9);
+            Log($"effects: transparency {new Windows.UI.ViewManagement.UISettings().AdvancedEffectsEnabled}, fast {Ui(() => new Microsoft.UI.Composition.CompositionCapabilities().AreEffectsFast())}, energy saver {Windows.System.Power.PowerManager.EnergySaverStatus}");
+            Ui(() => _window.Resize(700, 480));
+            Ui(() => _window.Presenter.Open(new MaterialsLoom(new MaterialsViewModel())));
+            List<Color> header = null;
+            Right("the header blurs the rows under it", Comes(() => Spread(header = Headers()) >= 6 && header.Any(x => Distance(x, fallback) >= 6)), Said(header));
+            var light = header;
+            Shot("materials");
+            Twin("light", () => new AcrylicBrush
+            {
+                TintColor = Windows.UI.Color.FromArgb(255, 0xfc, 0xfc, 0xfc),
+                TintOpacity = 0,
+                TintLuminosityOpacity = 1,
+                FallbackColor = Windows.UI.Color.FromArgb(255, 0xf9, 0xf9, 0xf9)
+            });
+
+            if (Environment.UserName == "WDAGUtilityAccount")
+            {
+                Transparency(false);
+                Right("transparency off draws the fallback", Comes(() => (header = Headers()).All(x => Distance(x, fallback) <= 2)), Said(header));
+                Shot("transparency off");
+                Transparency(true);
+                Right("and on again the material", Comes(() => Spread(header = Headers()) >= 6), Said(header));
+            }
+            else
+            {
+                Log("skipped: transparency is turned off and on only in Windows Sandbox");
+            }
+
+            var brush = Ui(() => LoomThemeColor.From("header", new AcrylicBrush
+            {
+                TintColor = Windows.UI.Color.FromArgb(255, 0x30, 0x80, 0xff),
+                TintOpacity = 0.4,
+                TintLuminosityOpacity = 0.5,
+                FallbackColor = Windows.UI.Color.FromArgb(255, 0x30, 0x80, 0xff)
+            }));
+            Right("an acrylic brush becomes a material", brush is { Color: 0xff3080ff, Material: { Tint: 0xff3080ff, TintOpacity: 0.4, LuminosityOpacity: 0.5 } },
+                $"{brush.Color:x8} {brush.Material?.Tint:x8} {brush.Material?.TintOpacity} {brush.Material?.LuminosityOpacity}");
+            Ui(() => _window.Presenter.Theme(false, [.. Look.Colors(false).Where(x => x.Name != "header"), brush], Look.Fonts));
+            Right("its colours change in place", Comes(() => (header = Headers()).Zip(light).All(x => Distance(x.First, x.Second) >= 10) && Spread(header) >= 6), Said(header));
+            Shot("blue");
+            var bottom = Ui(() => _window.Presenter.Element.ActualHeight) - 40;
+            var panel = Mean(150, bottom - 6, 250, bottom + 6);
+            Right("so does the panel", Distance(panel, Color.FromArgb(0x30, 0x80, 0xff)) >= 6 && panel.R + panel.G + panel.B > 3 * 0x40, Said([panel]));
+            Twin("blue", () => new AcrylicBrush
+            {
+                TintColor = Windows.UI.Color.FromArgb(255, 0x30, 0x80, 0xff),
+                TintOpacity = 0.4,
+                TintLuminosityOpacity = 0.5,
+                FallbackColor = Windows.UI.Color.FromArgb(255, 0x30, 0x80, 0xff)
+            });
+            Twin("dark", () => new AcrylicBrush
+            {
+                TintColor = Windows.UI.Color.FromArgb(255, 0x2c, 0x2c, 0x2c),
+                TintOpacity = 0.15,
+                FallbackColor = Windows.UI.Color.FromArgb(255, 0x2c, 0x2c, 0x2c)
+            });
+
+            var opaque = new LoomThemeColor("header", 0xff3080ff, material: new LoomMaterial(0xff3080ff, 1, 0.5));
+            Ui(() => _window.Presenter.Theme(false, [.. Look.Colors(false).Where(x => x.Name != "header"), opaque], Look.Fonts));
+            Right("an opaque tint is the tint and the noise", Comes(() => (header = Headers()).All(x => Distance(x, Color.FromArgb(0x30, 0x80, 0xff)) <= 4) && Spread(header) <= 2), Said(header));
+
+            var plain = Ui(() => LoomThemeColor.From("header", new AcrylicBrush { FallbackColor = Windows.UI.Color.FromArgb(255, 0xf9, 0xf9, 0xf9), AlwaysUseFallback = true }));
+            Right("an acrylic brush that always falls back has no material", plain is { Color: 0xfff9f9f9, Material: null }, $"{plain.Color:x8} {plain.Material}");
+            Ui(() => _window.Presenter.Theme(false, [.. Look.Colors(false).Where(x => x.Name != "header"), plain], Look.Fonts));
+            Right("and draws its fallback", Comes(() => (header = Headers()).All(x => Distance(x, fallback) <= 2)), Said(header));
+
+            Ui(() => _window.Presenter.Theme(false, Look.Colors(false), Look.Fonts));
+            Ui(() => _window.Presenter.Close());
+        }
+
+        private void Twin(string name, Func<AcrylicBrush> make)
+        {
+            var twin = Ui(() =>
+            {
+                var acrylic = make();
+                var made = new Border { Width = 120, Height = 48, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Background = acrylic };
+                _window.Root.Children.Add(made);
+                _window.Presenter.Theme(false, [.. Look.Colors(false).Where(x => x.Name != "header"), LoomThemeColor.From("header", acrylic)], Look.Fonts);
+                return made;
+            });
+            Comes(() => Ui(() => twin.ActualHeight) > 0);
+            var at = Ui(() => twin.TransformToVisual(_window.Root).TransformPoint(default));
+            Color xaml = default;
+            Color loom = default;
+            Right($"the header is XAML's acrylic, {name}", Comes(() =>
+            {
+                xaml = Mean(at.X - _left + 10, at.Y + 12, at.X - _left + 110, at.Y + 36);
+                loom = Mean(200, 12, 300, 36);
+                return Distance(loom, xaml) <= 2;
+            }), $"Loom {Said([loom])}, XAML {Said([xaml])}");
+            Shot($"twin {name}");
+            Ui(() => _window.Root.Children.Remove(twin));
+            var (width, height) = Ui(() => (_window.Presenter.Element.ActualWidth, _window.Presenter.Element.ActualHeight));
+            OverRows($"the header, {name},", make, 0, 0, width, 0, 2);
+            OverRows($"the panel, {name},", make, 16, height - 64, width - 32, 24, -1);
+        }
+
+        private void OverRows(string name, Func<AcrylicBrush> make, double x, double y, double width, double radius, int repeats)
+        {
+            const double Repeat = 120;
+            var there = y + repeats * Repeat;
+            var twin = Ui(() =>
+            {
+                var made = new Border { Width = width, Height = 48, Margin = new Thickness(x, there, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(radius), Background = make() };
+                Grid.SetColumn(made, 1);
+                _window.Root.Children.Add(made);
+                return made;
+            });
+            Comes(() => Ui(() => twin.ActualHeight) > 0);
+            int widest = 0;
+            foreach (var position in new[] { 60.0, 80, 100 })
+            {
+                ScrollTo(position);
+                List<Color> loom = null;
+                List<Color> xaml = null;
+                Right($"{name} blurs the rows at {position} as XAML's does", Comes(() =>
+                {
+                    loom = Strips(y);
+                    xaml = Strips(there);
+                    return loom.Zip(xaml).All(strip => Distance(strip.First, strip.Second) <= 2);
+                }), $"Loom {Said(loom)}, XAML {Said(xaml)}");
+                widest = Math.Max(widest, Spread(xaml));
+            }
+
+            Right($"{name} has the rows behind it", widest >= 6, $"{widest}");
+            Shot(name.Replace(",", ""));
+            Ui(() => _window.Root.Children.Remove(twin));
+            ScrollTo(0);
+        }
+
+        private List<Color> Strips(double top) => [.. Enumerable.Range(0, 12).Select(i => Mean(200, top + i * 4, 300, top + i * 4 + 4))];
+
+        private List<Color> Headers()
+        {
+            var means = new List<Color>();
+            foreach (var position in new[] { 0.0, 20, 40, 60, 80, 100 })
+            {
+                ScrollTo(position);
+                means.Add(Mean(200, 12, 300, 36));
+            }
+
+            ScrollTo(0);
+            return means;
+        }
+
+        private void ScrollTo(double position)
+        {
+            Ui(() => _window.Presenter.ScrollTo(position));
+            if (!Comes(() => RowsAt(position)))
+            {
+                Shot("rows");
+                throw new InvalidOperationException($"the rows don't scroll to {position}");
+            }
+        }
+
+        private bool RowsAt(double position)
+        {
+            Color[] rows = [Color.FromArgb(0xe5, 0x39, 0x35), Color.FromArgb(0x1e, 0x88, 0xe5), Color.FromArgb(0x43, 0xa0, 0x47)];
+            return new[] { 10, 30, 50, 70, 90, 110 }.All(y => Distance(Pixels(4, 48 + y, 4, 48 + y)[0], rows[((int)(position + y) / 40 + 1) % 3]) <= 8);
+        }
+
+        private static bool Comes(Func<bool> state)
+        {
+            var clock = Stopwatch.StartNew();
+            while (!state())
+            {
+                if (clock.Elapsed > TimeSpan.FromSeconds(10))
+                {
+                    return false;
+                }
+
+                Thread.Sleep(50);
+            }
+
+            return true;
+        }
+
+        private Color Mean(double x, double y, double right, double bottom)
+        {
+            var pixels = Pixels(x, y, right, bottom);
+            return Color.FromArgb((int)pixels.Average(p => p.R), (int)pixels.Average(p => p.G), (int)pixels.Average(p => p.B));
+        }
+
+        private static int Distance(Color a, Color b) => Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
+
+        private static int Spread(List<Color> colors) => colors.Max(a => colors.Max(b => Distance(a, b)));
+
+        private static string Said(List<Color> colors) => string.Join(" ", colors.Select(x => $"#{x.R:x2}{x.G:x2}{x.B:x2}"));
+
+        private void Transparency(bool on)
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+            {
+                key.SetValue("EnableTransparency", on ? 1 : 0, RegistryValueKind.DWord);
+            }
+
+            SendMessageTimeout(0xffff, 0x1a, 0, "ImmersiveColorSet", 2, 2000, out _);
+            var settings = new Windows.UI.ViewManagement.UISettings();
+            Comes(() => settings.AdvancedEffectsEnabled == on);
+            Log($"transparency {(on ? "on" : "off")}: Windows says {settings.AdvancedEffectsEnabled}");
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern nint SendMessageTimeout(nint window, uint message, nint wParam, string lParam, uint flags, uint timeout, out nint result);
 
 #if DEBUG
         public void Reload()

@@ -46,7 +46,7 @@ So a busy UI thread stops new rows, new states and the answer to a press. It doe
 4. Calls `Presenter::Update` if the page is dirty, or if the time the engine asked for has come.
 5. Decides whether to stay hooked.
 
-`Presenter::Update` calls `loom_view_update` with the time at which the next frame will be on the screen, then `Renderer::Keep` for the clock, then `Renderer::Apply`.
+`Presenter::Update` calls `loom_view_update` with the time at which the next frame will be on the screen, then `Renderer::Keep` for the clock, then `Renderer::Apply`. If the app gave new materials, or Windows turned transparency on or off, `Renderer::Materials` comes before all of them.
 
 **Events.** The app gets one event at a time. While its callback for an input runs a message loop, as a modal dialog does, the page goes on: its frames run and it takes input. The events of that time wait in the engine, and the app gets them in order once the callback returns. A list that the page scrolls and a combo box that it opens wait with them.
 
@@ -423,6 +423,8 @@ An `Image` asks the app about its name twice: `glyph` first, then `image`. A gly
 
 `loom_presenter_theme` gives the page its colors. `Presenter::ApplyTheme` adds what Windows says: the text size, animations off, bars that never hide, the accent, and right to left from the parent. It runs when the page opens, on `Loaded`, on a new theme, and when the text size changes. It doesn't listen to the rest, so the app must give a new theme when the user changes it.
 
+`loom_presenter_materials` gives, for each name, the tint, the tint opacity, the luminosity opacity (negative for none) and the fallback. [`Materials.cpp`](../windows/presenter/Materials.cpp) draws them as XAML's in-app acrylic does: the backdrop, blurred by 30 with hard edges, blended with the luminosity color (`D2D1_BLEND_MODE` 22) and the tint (23), with a 256×256 noise at 2% over it. On WinUI 3 the backdrop is drawn over the opaque fallback first, as WinUI 3's `AcrylicBrush` does; on the system compositor it is not, as WinUI 2.8's does. A tint that is opaque leaves out the backdrop. Every acrylic draws its fallback while transparency effects are off, energy saver is on or the compositor says effects are not fast, as XAML's does; a presenter that has materials listens to all three while it is loaded. The C# `Theme(...)` sends both calls, from `LoomThemeColor.From` of an `AcrylicBrush`.
+
 The tooltip is a XAML `ToolTip`, opened by us above the item (`Presenter::ShowTip`).
 
 ### A combo box's titles
@@ -472,6 +474,7 @@ The app can drop its last reference to the panel on any thread, and C# does so o
 | `loom_presenter_create` | Makes the element. |
 | `loom_presenter_open` | Shows a page, and returns the engine's view. |
 | `loom_presenter_theme` | New colors and fonts, light or dark. |
+| `loom_presenter_materials` | The acrylic of each color that names a material. |
 | `loom_presenter_refresh` | Asks for an update. |
 | `loom_presenter_scroll` | The property set that follows the page's list. |
 | `loom_presenter_scrolled` | How far it is from the top, in points. |
@@ -519,7 +522,7 @@ cargo build --release -p loom-presenter --features winui
 dotnet run --project windows/presenter/app -c Release -p:Platform=x64
 ```
 
-With `-- --check`, `-- --controls`, `-- --text`, `-- --access` or `-- --open 1000` after it, the app tests itself. `--access` reads every page as UI Automation gives it and compares it with `spoken`, takes every action, reads down a list of 1,000 rows, and asks for a page and presses a button while a callback of the app waits. `--moving` drags a row by its text and by a drawing of the app's, tries it with a button of the app's, which must not move it, and takes the page out of the window while a held row glides the list, which must stop. It also closes the page from the handler of a click and from that of a drop. `--measure loom reader` and `--measure xaml reader` measure the pages with a client reading them. `--text` compares a page with XAML's text beside it, and again each time the text size changes in Windows' settings, until a minute passes without a change. They touch neither the mouse nor the keyboard. A click or the wheel goes to the presenter through `loom_presenter_pretend_pointer`, and a key or a letter is a message posted to the app's own window, which XAML takes as it takes a key. A click on one of XAML's own controls invokes it through UI Automation. `--access` uses only UI Automation, apart from Tab and the menu key. A finger is not tried, as Windows takes no touch from a program without injecting it; try it by hand. Still run the checks in Windows Sandbox, so that the app doesn't open on your desktop: [`windows/sandbox/run.ps1`](../windows/sandbox/run.ps1) runs them through winapp, waits, and prints what went wrong: `pwsh -c "windows/sandbox/run.ps1 -Checks '--access', '--check'"`. The Sandbox shows its own window on the desktop until the checks end. `-Window` starts it with `wsb` instead of winapp. A check is stopped after 15 minutes, or after the seconds behind a bar, as in `'--check | 180'`, and the whole run after `-Minutes`, 30 unless you say otherwise. `-Beside @{ before = '<folder>' }` takes another build of the app along, and `'before: --check'` runs a check in it. The logs and pictures come out during the run, into `target/sandbox/out`, and `runs.txt` there says how each check ended. Outside the Sandbox, they are in `check.txt` and `check-*.png`, beside the app.
+With `-- --check`, `-- --controls`, `-- --text`, `-- --access`, `-- --materials` or `-- --open 1000` after it, the app tests itself. `--access` reads every page as UI Automation gives it and compares it with `spoken`, takes every action, reads down a list of 1,000 rows, and asks for a page and presses a button while a callback of the app waits. `--moving` drags a row by its text and by a drawing of the app's, tries it with a button of the app's, which must not move it, and takes the page out of the window while a held row glides the list, which must stop. It also closes the page from the handler of a click and from that of a drop. `--measure loom reader` and `--measure xaml reader` measure the pages with a client reading them. `--text` compares a page with XAML's text beside it, and again each time the text size changes in Windows' settings, until a minute passes without a change. `--materials` puts XAML's own acrylic beside a page's header, and over the same rows as the header and the panel, and compares what is on the screen, and in Windows Sandbox it also turns transparency off and on. They touch neither the mouse nor the keyboard. A click or the wheel goes to the presenter through `loom_presenter_pretend_pointer`, and a key or a letter is a message posted to the app's own window, which XAML takes as it takes a key. A click on one of XAML's own controls invokes it through UI Automation. `--access` uses only UI Automation, apart from Tab and the menu key. A finger is not tried, as Windows takes no touch from a program without injecting it; try it by hand. Still run the checks in Windows Sandbox, so that the app doesn't open on your desktop: [`windows/sandbox/run.ps1`](../windows/sandbox/run.ps1) runs them through winapp, waits, and prints what went wrong: `pwsh -c "windows/sandbox/run.ps1 -Checks '--access', '--check'"`. The Sandbox shows its own window on the desktop until the checks end. `-Window` starts it with `wsb` instead of winapp. A check is stopped after 15 minutes, or after the seconds behind a bar, as in `'--check | 180'`, and the whole run after `-Minutes`, 30 unless you say otherwise. `-Beside @{ before = '<folder>' }` takes another build of the app along, and `'before: --check'` runs a check in it. The logs and pictures come out during the run, into `target/sandbox/out`, and `runs.txt` there says how each check ended. Outside the Sandbox, they are in `check.txt` and `check-*.png`, beside the app.
 
 ### The UWP app
 
@@ -586,7 +589,6 @@ The first draws every page in `tests/drawing` on the compositor and with Direct2
 **Not drawn yet:**
 
 - Scenes and swipe actions. Only their box is drawn.
-- Materials, in the presenter: it gives the renderer none.
 - An animated blur. The final one is drawn.
 - High contrast colors, and the bubble with the value of a slider.
 

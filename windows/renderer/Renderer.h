@@ -84,6 +84,9 @@ namespace loom
         void Devices();
     };
 
+    bool Fill(Graphics const& graphics, winrt::UIComposition::CompositionDrawingSurface const& surface, uint32_t width, uint32_t height,
+        void const* pixels, uint32_t stride);
+
     class Material
     {
     public:

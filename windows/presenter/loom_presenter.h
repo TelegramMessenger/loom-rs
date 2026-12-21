@@ -19,6 +19,14 @@ typedef struct LoomGlyph {
     double size;
 } LoomGlyph;
 
+typedef struct LoomPresenterMaterial {
+    LoomString name;
+    LoomColor tint;
+    double tint_opacity;
+    double luminosity_opacity;
+    LoomColor fallback;
+} LoomPresenterMaterial;
+
 typedef struct LoomPresenterApp {
     void* context;
     void (*event)(void* context, const LoomEvent* event);
@@ -34,6 +42,7 @@ LoomStatus loom_presenter_fonts(LoomString folder, const LoomString* files, size
 LoomStatus loom_presenter_create(LoomPresenter** presenter, void** element);
 LoomStatus loom_presenter_open(LoomPresenter* presenter, LoomPage* page, const LoomApp* app, const LoomPresenterApp* host, LoomView** view);
 LoomStatus loom_presenter_theme(LoomPresenter* presenter, const LoomTheme* theme);
+LoomStatus loom_presenter_materials(LoomPresenter* presenter, const LoomPresenterMaterial* materials, size_t count);
 void loom_presenter_refresh(LoomPresenter* presenter);
 LoomStatus loom_presenter_scroll(LoomPresenter* presenter, void** properties);
 double loom_presenter_scrolled(LoomPresenter* presenter);

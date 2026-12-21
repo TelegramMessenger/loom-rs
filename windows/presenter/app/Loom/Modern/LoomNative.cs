@@ -129,6 +129,10 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_materials(nint presenter, LoomPresenterMaterial* materials, nuint count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial void loom_presenter_refresh(nint presenter);
 
         [LibraryImport(Library)]

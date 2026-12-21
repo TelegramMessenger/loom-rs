@@ -103,6 +103,11 @@ extern "C"
         return Guarded([&] { return Of(presenter).Theme(*theme); });
     }
 
+    LoomStatus loom_presenter_materials(LoomPresenter* presenter, LoomPresenterMaterial const* materials, size_t count)
+    {
+        return Guarded([&] { return Of(presenter).Materials(materials, count); });
+    }
+
     void loom_presenter_refresh(LoomPresenter* presenter)
     {
         Guarded([&] {

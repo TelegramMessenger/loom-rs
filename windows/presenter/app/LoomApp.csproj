@@ -39,6 +39,7 @@
     <LoomPage Include="Views\Kinds.loom" />
     <LoomPage Include="Views\Text.loom" />
     <LoomPage Include="Views\Library.loom" />
+    <LoomPage Include="Views\Materials.loom" />
     <LoomLibrary Include="Views\people.json" />
   </ItemGroup>
   <ItemGroup>

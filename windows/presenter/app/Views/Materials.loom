@@ -1,0 +1,22 @@
+title "Materials"
+
+state selected = 3
+
+ZStack(alignment: .bottom) {
+    ScrollView {
+        List(spacing: 0) {
+            for n in range(200) key n {
+                if n == 0 {
+                    Text("Header").font(.subtitle).padding(h: 16).frame(height: 48, alignment: .leading).fillWidth().background(.header).sticky().id("header")
+                } else {
+                    Text("Row \(n)").padding(h: 16).frame(height: 40, alignment: .leading).fillWidth().background(n % 3 == 0 ? "#e53935" : n % 3 == 1 ? "#1e88e5" : "#43a047")
+                }
+            }
+        }
+    }
+    HStack(spacing: 0) {
+        Text("\(selected) selected").padding(h: 16)
+        Spacer()
+        Text("Clear").padding(h: 16).onTap { selected = 0 }
+    }.frame(height: 48).fillWidth().background(.header).cornerRadius(24).shadow(radius: 8, y: 4).margin(16).id("panel")
+}

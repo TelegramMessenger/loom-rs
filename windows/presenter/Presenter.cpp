@@ -389,7 +389,8 @@ namespace loom
         ElementCompositionPreview::SetElementChildVisual(m_page, m_root);
         m_scale = ScaleNow();
         m_width = m_height = 0;
-        m_renderer = std::make_unique<Renderer>(compositor, m_root, m_scale, m_devices->Shared(), MaterialTable{}, ImagesOf());
+        m_materials_due = false;
+        m_renderer = std::make_unique<Renderer>(compositor, m_root, m_scale, m_devices->Shared(), MaterialsNow(), ImagesOf());
         m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
         m_renderer->Listen([this] { Plan(); });
         m_renderer->Run(Now());
@@ -472,6 +473,88 @@ namespace loom
         m_theme.Set(theme);
         m_themed = true;
         return m_view ? ApplyTheme() : LoomStatus(LOOM_OK);
+    }
+
+    LoomStatus Presenter::Materials(LoomPresenterMaterial const* materials, size_t count)
+    {
+        if (count && !materials)
+        {
+            return LOOM_BAD_CALL;
+        }
+        if (!count && m_materials.empty())
+        {
+            return LOOM_OK;
+        }
+        std::vector<OwnedMaterial> owned;
+        owned.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            auto const& one = materials[i];
+            if (!one.name.size || !one.name.data)
+            {
+                return LOOM_BAD_CALL;
+            }
+            owned.push_back({ std::string(one.name.data, one.name.size), AcrylicLook::Of(one) });
+        }
+        m_materials = std::move(owned);
+        if (m_loaded)
+        {
+            WatchEffects();
+        }
+        DrawMaterials();
+        return LOOM_OK;
+    }
+
+    MaterialTable Presenter::MaterialsNow()
+    {
+        MaterialTable table;
+        if (m_materials.empty())
+        {
+            return table;
+        }
+        m_effects = m_policy.On();
+        if (!m_effects)
+        {
+            return table;
+        }
+        auto const& kit = m_devices->Acrylic();
+        for (auto const& one : m_materials)
+        {
+            table.insert_or_assign(one.name, std::make_shared<Acrylic const>(kit, one.look));
+        }
+        return table;
+    }
+
+    void Presenter::DrawMaterials()
+    {
+        if (m_view)
+        {
+            m_materials_due = true;
+            Wake();
+        }
+    }
+
+    void Presenter::WatchEffects()
+    {
+        if (m_materials.empty())
+        {
+            m_policy.Stop();
+            return;
+        }
+        m_policy.Watch([this, host = winrt::make_weak(Host())] {
+            if (host.get())
+            {
+                EffectsChanged();
+            }
+        });
+    }
+
+    void Presenter::EffectsChanged()
+    {
+        if (!m_materials.empty() && m_policy.On() != m_effects)
+        {
+            DrawMaterials();
+        }
     }
 
     LoomStatus Presenter::ApplyTheme()
@@ -561,9 +644,11 @@ namespace loom
                     }
                 });
             });
+        WatchEffects();
         if (m_view)
         {
             ApplyTheme();
+            EffectsChanged();
             Host().InvalidateMeasure();
         }
     }
@@ -577,6 +662,7 @@ namespace loom
         m_loaded = false;
         Watch();
         m_text_changes.revoke();
+        m_policy.Stop();
         HideTip();
         Stop();
         Rooted();
@@ -856,6 +942,10 @@ namespace loom
         Busy busy(m_busy);
         Busy updates(m_updates);
         m_dirty = false;
+        if (std::exchange(m_materials_due, false))
+        {
+            m_renderer->Materials(MaterialsNow());
+        }
         LoomUpdate const* update = nullptr;
         double now = Clock::NextFrame();
         m_speech->Forget();

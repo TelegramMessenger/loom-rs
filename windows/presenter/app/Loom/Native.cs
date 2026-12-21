@@ -316,6 +316,16 @@ namespace Loom
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct LoomPresenterMaterial
+    {
+        public LoomString Name;
+        public uint Tint;
+        public double TintOpacity;
+        public double LuminosityOpacity;
+        public uint Fallback;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public unsafe struct LoomNamedColor
     {
         public LoomString Name;

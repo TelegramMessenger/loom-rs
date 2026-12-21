@@ -1,5 +1,7 @@
 #include "Devices.h"
 
+#include "Materials.h"
+
 #include <chrono>
 #include <vector>
 
@@ -60,6 +62,15 @@ namespace loom
         {
             m_watch->queue.ShutdownStarting(m_ends);
         }
+    }
+
+    std::shared_ptr<AcrylicKit> const& Devices::Acrylic()
+    {
+        if (!m_acrylic)
+        {
+            m_acrylic = std::make_shared<AcrylicKit>(m_compositor, m_graphics);
+        }
+        return m_acrylic;
     }
 
     void Devices::Release(std::shared_ptr<Devices> devices)

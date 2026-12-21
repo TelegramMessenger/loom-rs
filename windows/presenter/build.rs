@@ -16,7 +16,7 @@ const RESOURCES: &str =
     "microsoft.windowsappsdk.foundation/2.7.0/metadata/Microsoft.Windows.ApplicationModel.Resources.winmd";
 const WEBVIEW: &str = "microsoft.web.webview2/1.0.4129.50";
 
-const SOURCES: [&str; 8] = [
+const SOURCES: [&str; 9] = [
     "Element.cpp",
     "Presenter.cpp",
     "Overlay.cpp",
@@ -25,13 +25,15 @@ const SOURCES: [&str; 8] = [
     "Devices.cpp",
     "Choices.cpp",
     "Speech.cpp",
+    "Materials.cpp",
 ];
 
-const EXPORTS: [&str; 11] = [
+const EXPORTS: [&str; 12] = [
     "loom_presenter_fonts",
     "loom_presenter_create",
     "loom_presenter_open",
     "loom_presenter_theme",
+    "loom_presenter_materials",
     "loom_presenter_refresh",
     "loom_presenter_scroll",
     "loom_presenter_scrolled",

@@ -29,6 +29,7 @@ namespace Loom.Views
             new("cardLineOver", dark ? 0x12ffffffu : 0x0f000000u, new(dark ? LoomEdge.Top : LoomEdge.Bottom, 3, false,
                 (0.33, dark ? 0x18ffffffu : 0x29000000u), (1, dark ? 0x12ffffffu : 0x0f000000u))),
             ("cardLinePressed", dark ? 0x12ffffffu : 0x0f000000u),
+            new("header", dark ? 0xff2c2c2c : 0xfff9f9f9, material: dark ? new(0xff2c2c2c, 0.15, 1) : new(0xfffcfcfc, 0, 1)),
             ("accent", 0xff2080f0)
         ];
     }

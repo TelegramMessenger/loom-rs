@@ -8,6 +8,8 @@
 
 namespace loom
 {
+    class AcrylicKit;
+
     class Devices : public std::enable_shared_from_this<Devices>
     {
     public:
@@ -26,6 +28,8 @@ namespace loom
             return m_graphics;
         }
 
+        std::shared_ptr<AcrylicKit> const& Acrylic();
+
     private:
         struct Watch
         {
@@ -39,6 +43,7 @@ namespace loom
 
         winrt::UIComposition::Compositor m_compositor;
         std::shared_ptr<Graphics> m_graphics;
+        std::shared_ptr<AcrylicKit> m_acrylic;
         std::unique_ptr<Watch> m_watch;
         HANDLE m_wait = nullptr;
         winrt::UIDispatching::DispatcherQueueTimer m_again{ nullptr };

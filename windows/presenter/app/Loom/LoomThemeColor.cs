@@ -29,7 +29,16 @@ namespace Loom
         public (double At, uint Color)[] Stops { get; } = stops;
     }
 
-    public readonly struct LoomThemeColor(string name, uint color, LoomEdgeGradient? gradient = null)
+    public sealed class LoomMaterial(uint tint, double tintOpacity, double? luminosityOpacity = null)
+    {
+        public uint Tint { get; } = tint;
+
+        public double TintOpacity { get; } = tintOpacity;
+
+        public double? LuminosityOpacity { get; } = luminosityOpacity;
+    }
+
+    public readonly struct LoomThemeColor(string name, uint color, LoomEdgeGradient? gradient = null, LoomMaterial? material = null)
     {
         public string Name { get; } = name;
 
@@ -37,10 +46,18 @@ namespace Loom
 
         public LoomEdgeGradient? Gradient { get; } = gradient;
 
+        public LoomMaterial? Material { get; } = material;
+
         public static implicit operator LoomThemeColor((string Name, uint Color) color) => new(color.Name, color.Color);
 
         public static LoomThemeColor From(string name, Brush brush)
         {
+            if (brush is AcrylicBrush acrylic)
+            {
+                var material = acrylic.AlwaysUseFallback ? null : new LoomMaterial(Argb(acrylic.TintColor, 1), acrylic.TintOpacity, acrylic.TintLuminosityOpacity);
+                return new LoomThemeColor(name, Argb(acrylic.FallbackColor, acrylic.Opacity), material: material);
+            }
+
             if (brush is SolidColorBrush solid)
             {
                 return new LoomThemeColor(name, Argb(solid.Color, solid.Opacity));
@@ -48,7 +65,7 @@ namespace Loom
 
             if (brush is not LinearGradientBrush linear || linear.GradientStops.Count == 0)
             {
-                throw new ArgumentException($"The brush of {name} is neither one color nor a linear gradient.", nameof(brush));
+                throw new ArgumentException($"The brush of {name} is neither one color, an acrylic nor a linear gradient.", nameof(brush));
             }
 
             var stops = linear.GradientStops.OrderBy(x => x.Offset).Select(x => (x.Offset, Argb(x.Color, linear.Opacity))).ToArray();

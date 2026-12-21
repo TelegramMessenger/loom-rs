@@ -80,6 +80,8 @@ namespace Loom
             using var arena = new LoomArena();
             var named = (LoomNamedColor*)arena.Alloc((nuint)(colors.Length * sizeof(LoomNamedColor)));
             var styles = (LoomNamedFont*)arena.Alloc((nuint)(fonts.Length * sizeof(LoomNamedFont)));
+            var materials = (LoomPresenterMaterial*)arena.Alloc((nuint)(colors.Length * sizeof(LoomPresenterMaterial)));
+            var materialCount = 0;
 
             for (int i = 0; i < colors.Length; i++)
             {
@@ -88,6 +90,19 @@ namespace Loom
                 if (colors[i].Gradient is { } gradient)
                 {
                     named[i].Gradient = Copy(arena, gradient);
+                }
+
+                if (colors[i].Material is { } material)
+                {
+                    named[i].Material = named[i].Name;
+                    materials[materialCount++] = new LoomPresenterMaterial
+                    {
+                        Name = named[i].Name,
+                        Tint = material.Tint,
+                        TintOpacity = material.TintOpacity,
+                        LuminosityOpacity = material.LuminosityOpacity ?? -1,
+                        Fallback = colors[i].Color
+                    };
                 }
             }
 
@@ -111,6 +126,7 @@ namespace Loom
                 HalvesUp = 1
             };
 
+            LoomNative.loom_presenter_materials(Handle, materials, (nuint)materialCount);
             LoomNative.loom_presenter_theme(Handle, &theme);
         }
 

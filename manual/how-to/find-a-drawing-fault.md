@@ -81,4 +81,4 @@ When the layout is wrong for a page that should work, write the smallest page th
 
 ## Not drawn yet
 
-On Windows, these are laid out but not drawn: scenes and swipe actions, of which only the box is drawn; materials, in the presenter; and an animated blur, of which only the final one is drawn.
+On Windows, these are laid out but not drawn: scenes and swipe actions, of which only the box is drawn; and an animated blur, of which only the final one is drawn.

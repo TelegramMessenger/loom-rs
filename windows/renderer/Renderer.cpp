@@ -1,5 +1,7 @@
 #include "Renderer.h"
 
+#include "Effect.h"
+
 #include <d2d1effects.h>
 #include <d3d11_4.h>
 #include <d3d11on12.h>
@@ -129,87 +131,6 @@ namespace loom
             }
 
             winrt::com_ptr<ID2D1PathGeometry> m_geometry;
-        };
-
-        struct BlurEffect : winrt::implements<BlurEffect, winrt::Windows::Graphics::Effects::IGraphicsEffect,
-                                winrt::Windows::Graphics::Effects::IGraphicsEffectSource, ABI::Windows::Graphics::Effects::IGraphicsEffectD2D1Interop>
-        {
-            BlurEffect(float amount, winrt::Windows::Graphics::Effects::IGraphicsEffectSource source) :
-                m_amount(amount), m_source(std::move(source))
-            {
-            }
-
-            winrt::hstring Name()
-            {
-                return m_name;
-            }
-
-            void Name(winrt::hstring const& name)
-            {
-                m_name = name;
-            }
-
-            HRESULT __stdcall GetEffectId(GUID* id) noexcept override
-            {
-                *id = CLSID_D2D1GaussianBlur;
-                return S_OK;
-            }
-
-            HRESULT __stdcall GetNamedPropertyMapping(
-                LPCWSTR, UINT*, ABI::Windows::Graphics::Effects::GRAPHICS_EFFECT_PROPERTY_MAPPING*) noexcept override
-            {
-                return E_INVALIDARG;
-            }
-
-            HRESULT __stdcall GetPropertyCount(UINT* count) noexcept override
-            {
-                *count = 3;
-                return S_OK;
-            }
-
-            HRESULT __stdcall GetProperty(UINT index, ABI::Windows::Foundation::IPropertyValue** value) noexcept override
-            {
-                using winrt::Windows::Foundation::PropertyValue;
-                winrt::Windows::Foundation::IInspectable property;
-                switch (index)
-                {
-                case D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION:
-                    property = PropertyValue::CreateSingle(m_amount);
-                    break;
-                case D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION:
-                    property = PropertyValue::CreateUInt32(D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED);
-                    break;
-                case D2D1_GAUSSIANBLUR_PROP_BORDER_MODE:
-                    property = PropertyValue::CreateUInt32(D2D1_BORDER_MODE_SOFT);
-                    break;
-                default:
-                    return E_INVALIDARG;
-                }
-                auto typed = property.as<winrt::Windows::Foundation::IPropertyValue>();
-                *value = reinterpret_cast<ABI::Windows::Foundation::IPropertyValue*>(winrt::detach_abi(typed));
-                return S_OK;
-            }
-
-            HRESULT __stdcall GetSource(UINT index, ABI::Windows::Graphics::Effects::IGraphicsEffectSource** source) noexcept override
-            {
-                if (index != 0)
-                {
-                    return E_INVALIDARG;
-                }
-                auto copy = m_source;
-                *source = reinterpret_cast<ABI::Windows::Graphics::Effects::IGraphicsEffectSource*>(winrt::detach_abi(copy));
-                return S_OK;
-            }
-
-            HRESULT __stdcall GetSourceCount(UINT* count) noexcept override
-            {
-                *count = 1;
-                return S_OK;
-            }
-
-            float m_amount;
-            winrt::Windows::Graphics::Effects::IGraphicsEffectSource m_source;
-            winrt::hstring m_name;
         };
     }
 
@@ -2109,7 +2030,7 @@ namespace loom
         auto found = m_blurs.find(blur);
         if (found == m_blurs.end())
         {
-            auto effect = winrt::make<BlurEffect>(float(blur * m_scale), CompositionEffectSourceParameter(L"source"));
+            auto effect = BlurEffect(float(blur * m_scale), false, CompositionEffectSourceParameter(L"source"));
             found = m_blurs.emplace(blur, m_compositor.CreateEffectFactory(effect)).first;
         }
         ++m_created;
@@ -2989,6 +2910,16 @@ namespace loom
         auto surface = m_graphics->composition.CreateDrawingSurface({ float(width), float(height) },
             winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
         ++m_created;
+        if (!Fill(*m_graphics, surface, width, height, pixels, stride))
+        {
+            m_lost = true;
+        }
+        return surface;
+    }
+
+    bool Fill(Graphics const& graphics, CompositionDrawingSurface const& surface, uint32_t width, uint32_t height, void const* pixels,
+        uint32_t stride)
+    {
         auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<IDXGISurface> target;
         POINT offset{};
@@ -2998,22 +2929,20 @@ namespace loom
         HRESULT began = interop->BeginDraw(nullptr, __uuidof(IDXGISurface), target.put_void(), &offset);
         if (lost(began))
         {
-            m_lost = true;
-            return surface;
+            return false;
         }
         winrt::check_hresult(began);
         winrt::com_ptr<ID3D11DeviceContext> context;
-        m_graphics->d3d->GetImmediateContext(context.put());
+        graphics.d3d->GetImmediateContext(context.put());
         D3D11_BOX area{ UINT(offset.x), UINT(offset.y), 0, UINT(offset.x) + width, UINT(offset.y) + height, 1 };
         context->UpdateSubresource(target.as<ID3D11Resource>().get(), 0, &area, pixels, stride, 0);
         HRESULT ended = interop->EndDraw();
         if (lost(ended))
         {
-            m_lost = true;
-            return surface;
+            return false;
         }
         winrt::check_hresult(ended);
-        return surface;
+        return true;
     }
 
     std::string Renderer::Dump() const

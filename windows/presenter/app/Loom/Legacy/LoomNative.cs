@@ -80,6 +80,9 @@ namespace Loom
         public static extern LoomStatus loom_presenter_theme(nint presenter, void* theme);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        public static extern LoomStatus loom_presenter_materials(nint presenter, void* materials, nuint count);
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
         public static extern void loom_presenter_refresh(nint presenter);
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

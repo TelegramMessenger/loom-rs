@@ -6,6 +6,7 @@
 #include "Devices.h"
 #include "Fields.h"
 #include "Keyboard.h"
+#include "Materials.h"
 #include "Overlay.h"
 #include "Pointer.h"
 #include "Renderer.h"
@@ -36,6 +37,12 @@ namespace loom
         LoomString Own(LoomString text);
     };
 
+    struct OwnedMaterial
+    {
+        std::string name;
+        AcrylicLook look;
+    };
+
     class Presenter
     {
         friend class Speech;
@@ -50,6 +57,7 @@ namespace loom
         void Begin();
         LoomStatus Open(LoomPage* page, LoomApp const& app, LoomPresenterApp const& owner, LoomView** view);
         LoomStatus Theme(LoomTheme const& theme);
+        LoomStatus Materials(LoomPresenterMaterial const* materials, size_t count);
         void Refresh();
         void Close();
         winrt::UIPeers::AutomationPeer Peer();
@@ -70,6 +78,10 @@ namespace loom
         Images ImagesOf();
         std::shared_ptr<Bitmap const> GlyphOf(std::string const& name);
         LoomStatus ApplyTheme();
+        MaterialTable MaterialsNow();
+        void DrawMaterials();
+        void WatchEffects();
+        void EffectsChanged();
         double ScaleNow() const;
         void Resize(double width, double height, double scale);
         void Entered();
@@ -135,6 +147,10 @@ namespace loom
         std::unordered_map<std::string, std::shared_ptr<Bitmap const>> m_glyphs;
         OwnedTheme m_theme;
         bool m_themed = false;
+        std::vector<OwnedMaterial> m_materials;
+        EffectsPolicy m_policy;
+        bool m_effects = false;
+        bool m_materials_due = false;
         LoomView* m_view = nullptr;
         uint64_t m_opened = 0;
 

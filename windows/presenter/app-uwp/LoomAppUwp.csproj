@@ -60,6 +60,7 @@
     <LoomPage Include="..\app\Views\Kinds.loom" />
     <LoomPage Include="..\app\Views\Text.loom" />
     <LoomPage Include="..\app\Views\Library.loom" />
+    <LoomPage Include="..\app\Views\Materials.loom" />
     <LoomLibrary Include="..\app\Views\people.json" />
   </ItemGroup>
   <ItemGroup>
@@ -88,6 +89,7 @@
     <Compile Include="..\app\Views\KindsCheck.cs" Link="Views\KindsCheck.cs" />
     <Compile Include="..\app\Views\Library.loom.cs" Link="Views\Library.loom.cs" />
     <Compile Include="..\app\Views\LibraryCheck.cs" Link="Views\LibraryCheck.cs" />
+    <Compile Include="..\app\Views\Materials.loom.cs" Link="Views\Materials.loom.cs" />
     <Compile Include="..\app\Views\Look.cs" Link="Views\Look.cs" />
     <Compile Include="..\app\Views\Notifications.loom.cs" Link="Views\Notifications.loom.cs" />
     <Compile Include="..\app\Views\NotificationsViewModel.cs" Link="Views\NotificationsViewModel.cs" />
