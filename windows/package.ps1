@@ -67,6 +67,7 @@ try {
     Copy-Item "$target\generator\Loom.Generator.dll" $made
 
     Copy-Item 'windows\generator\Loom.targets' $made
+    if (Test-Path "$made\runtime") { Remove-Item "$made\runtime" -Recurse -Force }
     Copy-Item 'windows\presenter\app\Loom' "$made\runtime" -Recurse
 
     $commit = git rev-parse HEAD
