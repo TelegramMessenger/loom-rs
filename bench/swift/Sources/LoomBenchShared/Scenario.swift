@@ -67,6 +67,7 @@ public struct Script {
             case "check": check = parts[1]
             case "measure": measuring = true
             case "shortcuts": shortcuts = true
+            case "color": break
             case "size" where size == nil && setup.isEmpty:
                 size = CGSize(width: Double(parts[1])!, height: Double(parts[2])!)
             default:

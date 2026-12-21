@@ -53,6 +53,16 @@ static LoomEdgeGradient const line = { LOOM_EDGE_BOTTOM, false, 3, stops, 2 };
 /* { { "cardLine", 8 }, 0x0f000000u, &line } */
 ```
 
+### A material for a background
+
+A color can name a material, such as an acrylic, which the app draws. A background of that name, a shape's fill, `hoverColor` and `pressColor` get the material's name in `LoomStyle.material`, and the color stays in `background`: draw the material in place of the color, or the color when the material can't be drawn. Everything else with the name draws the color, and so do `.darker`, `.lighter` and `@opacity`. The engine doesn't know what a material looks like; the name is the app's.
+
+```c
+/* { { "header", 6 }, 0xff2c2c2cu, NULL, { "acrylic", 7 } } */
+```
+
+A theme with no material draws the same pages with their colors. A new theme that adds or removes one restyles the items of its name.
+
 ## Fonts
 
 A page picks a font by style, `.font(.caption)`, and may change its size, weight and design. The app gives each style a family, a size, a weight and a line height:

@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 25;
+pub const LOOM_INTERFACE: u32 = 26;
 
 pub type LoomId = u64;
 
@@ -840,6 +840,7 @@ pub struct LoomNamedColor {
     pub name: LoomString,
     pub color: LoomColor,
     pub gradient: *const LoomEdgeGradient,
+    pub material: LoomString,
 }
 
 #[repr(C)]

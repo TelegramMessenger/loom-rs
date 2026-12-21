@@ -34,14 +34,22 @@ pub struct Script {
     pub check: Option<String>,
     pub(crate) runs: usize,
     returns: HashMap<String, Value>,
+    theme: Theme,
     pub(crate) setup: Vec<Step>,
     pub(crate) measured: Vec<Step>,
 }
 
 pub fn script(path: &Path) -> Result<Script, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut script =
-        Script { page: String::new(), check: None, runs: 1, returns: HashMap::new(), setup: vec![], measured: vec![] };
+    let mut script = Script {
+        page: String::new(),
+        check: None,
+        runs: 1,
+        returns: HashMap::new(),
+        theme: theme(),
+        setup: vec![],
+        measured: vec![],
+    };
     let mut measuring = false;
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (times, line) = match line.strip_prefix("repeat ").and_then(|r| r.split_once(' ')) {
@@ -61,6 +69,16 @@ pub fn script(path: &Path) -> Result<Script, String> {
             "runs" => script.runs = name.parse().map_err(|_| format!("{}: {line}", path.display()))?,
             "measure" => measuring = true,
             "returns" => _ = script.returns.insert(name, parsed()?),
+            "color" => {
+                let mut words = rest.split(' ');
+                let hex = words.next().and_then(|w| w.strip_prefix('#')).filter(|h| h.len() == 6);
+                let rgb = hex.and_then(|h| u32::from_str_radix(h, 16).ok());
+                let rgb = rgb.ok_or_else(|| format!("{}: {line}", path.display()))?;
+                script.theme.colors.insert(name.as_str().into(), 0xff00_0000 | rgb);
+                if let Some(material) = words.next() {
+                    script.theme.materials.insert(name.into(), material.into());
+                }
+            }
             _ => {
                 let value = if rest.is_empty() { Value::Null } else { parsed()? };
                 let steps = if measuring { &mut script.measured } else { &mut script.setup };
@@ -187,7 +205,7 @@ impl Host for App {
 }
 
 struct Run {
-    reader: bool,
+    theme: Theme,
     view: View,
     now: f64,
     sources: Rc<RefCell<Vec<(String, u64)>>>,
@@ -277,9 +295,9 @@ pub struct Outcome {
     pub work: Counts,
 }
 
-fn theme(screen_reader: bool) -> Theme {
+fn theme() -> Theme {
     let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
-    let mut theme = Theme { screen_reader, ..Theme::default() };
+    let mut theme = Theme::default();
     theme.fonts.insert("body".into(), NamedFont { font: body, line_height: 0.0 });
     theme
 }
@@ -321,7 +339,7 @@ impl Run {
             given: self.given.clone(),
             texts: self.texts.clone(),
         };
-        let mut view = View::drawn(self.logic.clone(), document, Box::new(app), theme(self.reader));
+        let mut view = View::drawn(self.logic.clone(), document, Box::new(app), self.theme.clone());
         if let Some((width, height)) = self.size {
             view.resize(width, height, 1.0);
         }
@@ -517,6 +535,7 @@ pub fn time(
     let mut steps = Vec::with_capacity(rounds);
     let mut check = String::new();
     let mut work = Counts::default();
+    let theme = Theme { screen_reader: reader, ..script.theme.clone() };
     for round in 0..=rounds {
         let sources = Rc::new(RefCell::new(Vec::new()));
         let rows = Rc::new(RefCell::new(Vec::new()));
@@ -529,7 +548,7 @@ pub fn time(
             given: given.clone(),
             texts: texts.clone(),
         };
-        let mut view = View::drawn(logic.clone(), document.clone(), Box::new(app), theme(reader));
+        let mut view = View::drawn(logic.clone(), document.clone(), Box::new(app), theme.clone());
         if still && let Some(slot) = view.slot("animated") {
             view.set(slot, Value::Bool(false));
         }
@@ -551,7 +570,7 @@ pub fn time(
             closed: Counts::default(),
             earlier: Vec::new(),
             texts: texts.clone(),
-            reader,
+            theme: theme.clone(),
         };
         run.update(START);
         for step in &script.setup {

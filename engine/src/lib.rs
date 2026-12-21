@@ -251,6 +251,12 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
                 let gradient = unsafe { edge_gradient(&c.gradient.read_unaligned()) }?;
                 out.gradients.insert(name.into(), Rc::new(gradient));
             }
+            let material = core::str::from_utf8(unsafe { bytes(c.material) }?).ok()?;
+            if material.is_empty() {
+                out.materials.remove(name);
+            } else {
+                out.materials.insert(name.into(), material.into());
+            }
         }
     }
     if theme.font_count > 0 {

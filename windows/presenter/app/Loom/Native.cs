@@ -321,6 +321,7 @@ namespace Loom
         public LoomString Name;
         public uint Color;
         public LoomNativeGradient* Gradient;
+        public LoomString Material;
     }
 
     [StructLayout(LayoutKind.Sequential)]

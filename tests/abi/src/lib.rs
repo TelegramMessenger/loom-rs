@@ -32,6 +32,7 @@ mod tests {
         fn loom_abi_glide() -> i32;
         fn loom_abi_motion() -> i32;
         fn loom_abi_spoken() -> i32;
+        fn loom_abi_materials() -> i32;
         fn loom_header_c() -> i32;
         fn loom_header_cpp() -> i32;
     }
@@ -107,8 +108,13 @@ mod tests {
     }
 
     #[test]
+    fn c_reads_the_material_of_a_background() {
+        assert_eq!(unsafe { loom_abi_materials() }, 0, "the check that failed, by its line in tests/abi/c/drawing.c");
+    }
+
+    #[test]
     fn the_header_compiles_as_c_and_cpp() {
-        assert_eq!(unsafe { loom_header_c() }, 25);
-        assert_eq!(unsafe { loom_header_cpp() }, 25);
+        assert_eq!(unsafe { loom_header_c() }, 26);
+        assert_eq!(unsafe { loom_header_cpp() }, 26);
     }
 }

@@ -135,6 +135,7 @@ const TEXT_COLOR: [LoomNamedColor; 1] = [LoomNamedColor {
     name: LoomString { data: b"text".as_ptr().cast(), size: 4 },
     color: 0xff00_0000,
     gradient: std::ptr::null(),
+    material: LoomString { data: std::ptr::null(), size: 0 },
 }];
 
 unsafe extern "C" fn wake(_: *mut c_void) {}

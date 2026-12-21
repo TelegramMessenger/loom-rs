@@ -606,6 +606,35 @@ VStack {
 }
 
 #[test]
+fn a_hover_and_a_press_color_bring_their_own_material() {
+    let mut page = Page::open(
+        r##"state n = 0
+VStack {
+    Rect().frame(width: 100, height: 50).id("a").background(.header).hoverColor(.red).pressColor(.menu).onTap { n = n + 1 }
+}"##,
+    );
+    let mut theme = test_theme();
+    theme.colors.insert("header".into(), 0xff20_2020);
+    theme.colors.insert("menu".into(), 0xff30_3030);
+    theme.materials.insert("header".into(), "acrylic".into());
+    theme.materials.insert("menu".into(), "smoke".into());
+    page.view.set_theme(theme);
+    page.update();
+    let drawn = |page: &Page| {
+        let style = page.look("a").style.unwrap();
+        (style.background, style.material.to_string())
+    };
+    assert_eq!(drawn(&page), (0xff20_2020, "acrylic".into()));
+    let a = page.center("a");
+    page.send(MOVE, LEFT, a);
+    assert_eq!(drawn(&page), (0xffff_0000, String::new()), "a hover color without a material draws its color");
+    page.send(DOWN, LEFT, a);
+    assert_eq!(drawn(&page), (0xff30_3030, "smoke".into()));
+    page.send(UP, LEFT, a);
+    assert_eq!(drawn(&page), (0xffff_0000, String::new()));
+}
+
+#[test]
 fn a_hover_color_fades_from_clear_in_its_own_color() {
     let mut page = Page::open(
         r##"VStack {

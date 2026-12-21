@@ -1,0 +1,8 @@
+page tests/benchmarks/cards.loom
+size 400 800
+check b8a2851ef31701e2
+color card #f4f4f4 acrylic
+long rows 1000
+runs 1200
+measure
+scrollby 40

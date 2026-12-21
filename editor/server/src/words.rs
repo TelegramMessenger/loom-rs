@@ -111,6 +111,7 @@ pub const MODIFIERS: &[(&str, &str)] = &[
         "(seconds, duration: , curve: \"spring\"|\"bouncy\"|\"smooth\"|\"snappy\"|\"interactive\"|\"easeIn\"|\"easeOut\"|\"easeInOut\"|\"linear\", delay: )",
     ),
     ("aspect", "(ratio)"),
+    ("backdrop", "(material: )"),
     ("background", COLOR),
     ("blocksPaging", "()"),
     ("bold", "()"),

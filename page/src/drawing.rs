@@ -717,6 +717,11 @@ impl Describer<'_> {
         self.props.get(key).and_then(|v| self.theme.color(v))
     }
 
+    fn shade(&self, key: PropKey) -> Option<(u32, Option<&str>)> {
+        let value = self.props.get(key)?;
+        Some((self.theme.color(value)?, value.as_str()))
+    }
+
     fn token(&self, name: &str) -> u32 {
         self.theme.token(name).unwrap_or(0)
     }
@@ -838,25 +843,53 @@ impl Describer<'_> {
         s.scale = (scale * p.number(PropKey::ScaleX).unwrap_or(1.0), scale * p.number(PropKey::ScaleY).unwrap_or(1.0));
         s.rotation = p.number(PropKey::Rotation).unwrap_or(0.0);
         s.matrix = p.get(PropKey::Transform).and_then(matrix_of).map(Box::new);
+        let mut named = None;
         s.background = match (kind, look) {
             (_, Kind::Path) => 0,
-            (NodeKind::Rect | NodeKind::Circle, _) => {
-                self.color(PropKey::Background).or_else(|| self.color(PropKey::Foreground)).unwrap_or(0)
-            }
             (NodeKind::Divider, _) => self
                 .color(PropKey::Foreground)
                 .or_else(|| self.color(PropKey::Background))
                 .unwrap_or_else(|| self.token("separator")),
-            (_, Kind::Field) => self.color(PropKey::Background).unwrap_or_else(|| self.token("surface")),
-            _ => self.color(PropKey::Background).unwrap_or(0),
+            _ => {
+                let own = match kind {
+                    NodeKind::Rect | NodeKind::Circle => {
+                        self.shade(PropKey::Background).or_else(|| self.shade(PropKey::Foreground))
+                    }
+                    _ => self.shade(PropKey::Background),
+                };
+                let backdrop = match p.get(PropKey::Backdrop) {
+                    Some(Value::Record(r)) => field(r, &["material"]),
+                    _ => None,
+                };
+                let is_field = look == Kind::Field;
+                match (own, backdrop) {
+                    (Some((color, name)), backdrop) => {
+                        named = backdrop.and_then(Value::as_str).or(name);
+                        color
+                    }
+                    (None, Some(name)) => {
+                        named = name.as_str();
+                        let color = self.theme.color(name);
+                        color.unwrap_or_else(|| if is_field { self.token("surface") } else { 0 })
+                    }
+                    (None, None) if is_field => {
+                        named = Some("surface");
+                        self.token("surface")
+                    }
+                    (None, None) => 0,
+                }
+            }
         };
         let pressed = self.state & IS_PRESSED != 0;
-        if pressed && let Some(c) = self.color(PropKey::PressColor) {
-            s.background = c;
-        } else if self.state & (IS_HOVERED | IS_PRESSED) != 0
-            && let Some(c) = self.color(PropKey::HoverColor)
-        {
-            s.background = c;
+        let hovered = self.state & (IS_HOVERED | IS_PRESSED) != 0;
+        let lit = pressed.then(|| self.shade(PropKey::PressColor)).flatten();
+        let lit = lit.or_else(|| hovered.then(|| self.shade(PropKey::HoverColor)).flatten());
+        if let Some((color, name)) = lit {
+            s.background = color;
+            named = name;
+        }
+        if let Some(material) = named.and_then(|name| self.theme.material(name)) {
+            s.material = material;
         }
         if pressed {
             if let Some(k) = p.number(PropKey::PressScale) {
@@ -1274,6 +1307,7 @@ fn styling(key: PropKey, path: bool) -> u8 {
         | PropKey::ScaleX
         | PropKey::ScaleY => 2,
         PropKey::Anchor
+        | PropKey::Backdrop
         | PropKey::BorderBackground
         | PropKey::BorderSides
         | PropKey::Clip

@@ -77,16 +77,25 @@ fn compiled(source: &str) -> *mut LoomPage {
     page
 }
 
-const TEXT: [LoomNamedColor; 1] = [LoomNamedColor {
-    name: LoomString { data: b"text".as_ptr().cast(), size: 4 },
-    color: 0xff00_0000,
-    gradient: std::ptr::null(),
-}];
+const COLORS: [LoomNamedColor; 2] = [
+    LoomNamedColor {
+        name: LoomString { data: b"text".as_ptr().cast(), size: 4 },
+        color: 0xff00_0000,
+        gradient: std::ptr::null(),
+        material: LoomString { data: std::ptr::null(), size: 0 },
+    },
+    LoomNamedColor {
+        name: LoomString { data: b"card".as_ptr().cast(), size: 4 },
+        color: 0xffee_eeee,
+        gradient: std::ptr::null(),
+        material: LoomString { data: b"acrylic".as_ptr().cast(), size: 7 },
+    },
+];
 
 fn theme() -> LoomTheme {
     LoomTheme {
-        colors: TEXT.as_ptr(),
-        color_count: 1,
+        colors: COLORS.as_ptr(),
+        color_count: 2,
         fonts: ptr::null(),
         font_count: 0,
         dark: false,
@@ -182,7 +191,7 @@ fn rows(count: usize) -> String {
     format!(
         "title \"Rows\"\nstate people = map(range({count}), i => [id: i, name: \"Person \\(i)\"])\n\
          ScrollView {{\n    VStack {{\n        for p in people key p.id {{\n            HStack {{\n                \
-         Text(p.name)\n                Rect().frame(width: 10, height: 10).keyframes(opacity: [1, 0.5, 1], \
+         Text(p.name)\n                Rect().frame(width: 10, height: 10).background(.card).keyframes(opacity: [1, 0.5, 1], \
          duration: 1, repeat: true)\n            }}\n        }}\n    }}\n}}\n"
     )
 }

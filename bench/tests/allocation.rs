@@ -105,7 +105,7 @@ ScrollView {
 }
 "#;
 
-fn idle_allocations(screen_reader: bool) -> usize {
+fn idle_allocations(screen_reader: bool, materials: bool) -> usize {
     let libraries = Libraries::standard();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
@@ -113,6 +113,10 @@ fn idle_allocations(screen_reader: bool) -> usize {
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     let mut theme = Theme { screen_reader, ..Theme::default() };
     theme.colors.insert("text".into(), 0xff00_0000);
+    theme.colors.insert("accent".into(), 0xff20_80f0);
+    if materials {
+        theme.materials.insert("accent".into(), "acrylic".into());
+    }
     view.set_theme(theme);
     view.resize(400.0, 600.0, 1.0);
     view.update(1.0);
@@ -130,8 +134,9 @@ fn idle_allocations(screen_reader: bool) -> usize {
 
 #[test]
 fn an_update_with_nothing_to_do_allocates_nothing() {
-    assert_eq!(idle_allocations(false), 0);
-    assert_eq!(idle_allocations(true), 0);
+    assert_eq!(idle_allocations(false, false), 0);
+    assert_eq!(idle_allocations(true, false), 0);
+    assert_eq!(idle_allocations(false, true), 0);
 }
 
 const REORDERED: &str = r#"

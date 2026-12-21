@@ -98,6 +98,7 @@ namespace loom
         for (auto& color : colors)
         {
             color.name = Own(color.name);
+            color.material = color.material.size ? Own(color.material) : LoomString{};
             if (color.gradient)
             {
                 auto& gradient = gradients.emplace_back(*color.gradient);

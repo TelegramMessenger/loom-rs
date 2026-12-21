@@ -36,6 +36,8 @@ The functions `color` and `hsl` make colors in an expression: `color(.accent, 0.
 
 The app gives its colors by name in its theme, as `0xAARRGGBB` values, and gives the whole theme again when the user changes it; every view that uses a name changes. It also says whether the theme is dark, which picks the side of a `light|dark` color. How the app gives them is in [the theme, fonts and strings](../../how-to/theme-fonts-and-strings.md).
 
+**A name can carry a material**, such as an acrylic that blurs what is behind it. The app says so in its theme, and draws it. A background, a shape's fill, `hoverColor` and `pressColor` of that name draw the material, and the color is what is drawn where the material can't be. `.darker`, `.lighter` and `@opacity` draw the color, and so do text, borders, dividers and shadows. A page writes nothing more for it, and the same page draws the plain color with a theme that has no material.
+
 The engine itself uses these names:
 
 | Name | Where |
@@ -70,6 +72,7 @@ These draw behind and around a view's content, inside its frame.
 | `opacity(x)` | | The view and everything in it, as one picture, from 0 to 1. |
 | `shadow()`, `shadow(r)` | | A black shadow with a blur of `r` points (6 for `shadow()`), at 18% opacity, `r` / 3 points down. |
 | `shadow(color:, radius:, x:, y:, opacity:)` | | A shadow with its own color, blur, offset and opacity. The ones left out are as above. |
+| `backdrop(material: name)` | | The material of the app's color `name`, with the color as the background when the view has none of its own. The other arguments of Swift's `backdrop` aren't supported yet. |
 
 Border widths, in points, are rounded to whole pixels. When the app gives a gradient for a color's name, a border of that name draws the gradient; anything else draws the color.
 
@@ -219,7 +222,8 @@ VStack(spacing: 8) {
 
 | Name | Status |
 | --- | --- |
-| `blur`, `backdrop`, `mask`, `blend`, `rotation3D`, `backface`, `cube`, `particles`, `replicate`, `hardEdges` | Not yet. |
+| `blur`, `mask`, `blend`, `rotation3D`, `backface`, `cube`, `particles`, `replicate`, `hardEdges` | Not yet. |
+| `backdrop` with `blur:`, `saturation:`, `brightness:`, `tint:`, `appearance:`, `followsWindow:`, `fade:` or `edgeSize:` | Not yet. Only `material:` is. |
 | `crossfade`, `svg`, `Svg`, `rasterize` | Not yet. |
 | `darker`, `lighter`, `mix`, `oklch`, `oklchToRGB` as functions | Not yet. `"name.darker"` and `"name.lighter"` work on the app's colors. |
 | `holdsFirst`, `grayscale`, `renderingMode`, `symbol` | Not yet. |

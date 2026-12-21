@@ -469,6 +469,7 @@ const TEXT: [LoomNamedColor; 1] = [LoomNamedColor {
     name: LoomString { data: b"text".as_ptr().cast(), size: 4 },
     color: 0xff00_0000,
     gradient: std::ptr::null(),
+    material: LoomString { data: std::ptr::null(), size: 0 },
 }];
 
 fn theme(less_motion: bool) -> LoomTheme {
@@ -567,6 +568,62 @@ fn a_border_gets_the_gradient_of_its_color() {
             drawn.iter().map(|s| (s.at, s.color)).collect::<Vec<_>>(),
             [(0.33, 0xff11_1111), (1.0, 0xff22_2222)]
         );
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_background_gets_the_material_of_its_color() {
+    let page = compiled(
+        "title \"Materials\"\nVStack {\n    Rect().frame(width: 20, height: 20).background(.header).id(\"a\")\n    \
+         Rect().frame(width: 20, height: 20).background(.text).id(\"b\")\n}\n",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    let themed = |view, material: LoomString| {
+        let header = LoomNamedColor { name: text("header"), color: 0xff20_2020, material, ..TEXT[0] };
+        let colors = [TEXT[0], header];
+        unsafe { loom_view_theme(view, &LoomTheme { colors: colors.as_ptr(), color_count: 2, ..theme(false) }) }
+    };
+    let none = LoomString { data: ptr::null(), size: 0 };
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(themed(view, LoomString { data: b"\xff".as_ptr().cast(), size: 1 }), LOOM_BAD_CALL);
+        assert_eq!(themed(view, LoomString { data: ptr::null(), size: 4 }), LOOM_BAD_CALL);
+        assert_eq!(themed(view, text("acrylic")), LOOM_OK, "{}", error());
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let drawn = |update: &LoomUpdate, id| {
+            let style = &*item(update, id).1.style;
+            (style.background, string(style.material))
+        };
+        let first = update(view, 1.0);
+        let (a, b) = (loom_view_find(view, text("a")), loom_view_find(view, text("b")));
+        assert_eq!(drawn(first, a), (0xff20_2020, "acrylic".to_string()));
+        assert_eq!(drawn(first, b), (0xff00_0000, String::new()));
+
+        let restyled = |update: &LoomUpdate| {
+            let changes = core::slice::from_raw_parts(update.changes, update.change_count);
+            changes.iter().map(|c| (c.index, c.what)).collect::<Vec<_>>()
+        };
+        for (material, drawn_now) in [(text("mica"), "mica"), (none, ""), (text("acrylic"), "acrylic")] {
+            assert_eq!(themed(view, material), LOOM_OK);
+            let next = update(view, 2.0);
+            let (at, _) = item(next, a);
+            assert_eq!(restyled(next), [(at, LOOM_CHANGE_STYLE)], "only the item of the name, to {drawn_now:?}");
+            assert_eq!(drawn(next, a), (0xff20_2020, drawn_now.to_string()));
+        }
+        assert_eq!(themed(view, text("acrylic")), LOOM_OK);
+        assert_eq!(update(view, 3.0).change_count, 0, "the same theme changes nothing");
+
+        for (first, last, expected) in [(text("acrylic"), none, ""), (none, text("mica"), "mica")] {
+            let named = |color, material| LoomNamedColor { name: text("header"), color, material, ..TEXT[0] };
+            let colors = [TEXT[0], named(0xff11_1111, first), named(0xff22_2222, last)];
+            let twice = LoomTheme { colors: colors.as_ptr(), color_count: 3, ..theme(false) };
+            assert_eq!(loom_view_theme(view, &twice), LOOM_OK, "{}", error());
+            assert_eq!(drawn(update(view, 4.0), a), (0xff22_2222, expected.to_string()), "the last of a name counts");
+        }
         loom_view_free(view);
     }
 }

@@ -3738,7 +3738,7 @@ fn finish_reading(view: &mut View) {
 #[test]
 fn a_reloaded_page_is_one_opened_with_its_values() {
     let rounds: usize =
-        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(1, |n: usize| (n / 4000).max(1));
+        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(3, |n: usize| (n / 4000).max(3));
     let documents = documents();
     let mut random = Random(0x1F3D_5B79_97B5_D3F1);
     let mut kept = 0;

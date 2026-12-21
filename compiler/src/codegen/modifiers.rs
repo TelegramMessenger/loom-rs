@@ -107,7 +107,6 @@ fn effect_key(name: &str) -> Option<PropKey> {
         "replicate" => PropKey::Replicate,
         "transform" => PropKey::Transform,
         "anchor" => PropKey::Anchor,
-        "backdrop" => PropKey::Backdrop,
         "stroke" => PropKey::Stroke,
         "scrub" => PropKey::Scrub,
         "roll" => PropKey::Roll,
@@ -413,6 +412,25 @@ impl Codegen<'_> {
                 if !fields.is_empty() {
                     props.push(Prop::new(PropKey::Reveal, self.prop_value(&Ast::Record(fields), scope)?));
                 }
+                return Ok(());
+            }
+            "backdrop" => {
+                let usage = ".backdrop takes material:, the name of one of the app's colors";
+                let mut fields = Vec::new();
+                for a in &m.args {
+                    let (Some(label), ArgValue::Expr(e)) = (a.label.as_deref(), &a.value) else {
+                        return Err(error(usage, Some(m.loc)));
+                    };
+                    if label != "material" {
+                        refuse(Kind::Modifier, &format!("backdrop.{label}"), Some(m.loc))?;
+                        return Err(error(usage, Some(m.loc)));
+                    }
+                    fields.push((label.to_owned(), e.clone()));
+                }
+                if fields.is_empty() {
+                    return Err(error(usage, Some(m.loc)));
+                }
+                props.push(Prop::new(PropKey::Backdrop, self.prop_value(&Ast::Record(fields), scope)?));
                 return Ok(());
             }
             "loadMore" => {

@@ -1,0 +1,21 @@
+title "Cards"
+state rows = []
+
+ScrollView {
+    List {
+        for r in rows key r.id {
+            HStack(spacing: 10) {
+                Circle().frame(width: 40, height: 40).background(r.n % 2 == 0 ? "blue" : "green")
+                VStack(spacing: 2, align: .leading) {
+                    Text("Card \(r.n)").font(.headline)
+                    if r.n % 3 > 0 { Text("Something said on card \(r.n)").foreground(.secondary) }
+                }
+                Spacer()
+            }
+            .padding(horizontal: 10, vertical: 8)
+            .frame(height: r.n % 3 == 0 ? 56 : 72)
+            .background(.card)
+            .cornerRadius(8)
+        }
+    }
+}

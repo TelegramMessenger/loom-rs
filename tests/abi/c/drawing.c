@@ -90,7 +90,7 @@ int loom_abi_drawing(void) {
     app.wake = wake;
     app.measure_text = measure_text;
 
-    LoomNamedColor colors[2] = {{{"text", 4}, 0xff111111u, NULL}, {{"accent", 6}, 0xff2080f0u, NULL}};
+    LoomNamedColor colors[2] = {{{"text", 4}, 0xff111111u, NULL, {"", 0}}, {{"accent", 6}, 0xff2080f0u, NULL, {"", 0}}};
     LoomNamedFont fonts[1];
     memset(fonts, 0, sizeof fonts);
     fonts[0].name = text("headline");
@@ -267,7 +267,7 @@ int loom_abi_rows(void) {
     app.wake = wake_rows;
     app.measure_text = measure_text;
     app.read_rows = read_rows;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL, {"", 0}}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
@@ -360,7 +360,7 @@ int loom_abi_pointer(void) {
     app.context = &woken;
     app.wake = wake;
     app.measure_text = measure_text;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL, {"", 0}}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
@@ -537,7 +537,7 @@ int loom_abi_motion(void) {
     app.context = &woken;
     app.wake = wake;
     app.measure_text = measure_text;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL, {"", 0}}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
@@ -638,7 +638,7 @@ int loom_abi_spoken(void) {
     app.context = &woken;
     app.wake = wake;
     app.measure_text = measure_text;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL, {"", 0}}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
@@ -741,7 +741,7 @@ int loom_abi_glide(void) {
     app.context = &woken;
     app.wake = wake;
     app.measure_text = measure_text;
-    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL, {"", 0}}};
     LoomTheme theme;
     memset(&theme, 0, sizeof theme);
     theme.colors = colors;
@@ -787,6 +787,50 @@ int loom_abi_glide(void) {
     CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
     event = glide_of(view);
     CHECK(event != NULL && event->item == list && event->to == 0);
+    loom_view_free(view);
+    return 0;
+}
+
+static const char* const MATERIALS =
+    "title \"Materials\"\n"
+    "VStack {\n"
+    "    Rect().frame(width: 20, height: 20).background(.header)\n"
+    "    Rect().frame(width: 20, height: 20).background(.text)\n"
+    "}\n";
+
+int loom_abi_materials(void) {
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    const LoomUpdate* update = NULL;
+    int woken = 0;
+    LoomApp app;
+    memset(&app, 0, sizeof app);
+    app.context = &woken;
+    app.wake = wake;
+    app.measure_text = measure_text;
+    LoomNamedColor colors[2] = {{{"text", 4}, 0xff111111u, NULL, {"", 0}}, {{"header", 6}, 0xff202020u, NULL, {"acrylic", 7}}};
+    LoomTheme theme;
+    memset(&theme, 0, sizeof theme);
+    theme.colors = colors;
+    theme.color_count = 2;
+
+    CHECK(compile_page(MATERIALS, "", &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
+    loom_page_free(page);
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
+    CHECK(loom_view_update(view, 1.0, 1.0, &update) == LOOM_OK);
+    CHECK(update->item_count == 3);
+    const LoomStyle* header = update->items[1].style;
+    const LoomStyle* plain = update->items[2].style;
+    CHECK(header->background == 0xff202020u && same(header->material, "acrylic"));
+    CHECK(plain->background == 0xff111111u && plain->material.size == 0);
+
+    colors[1].material = text("");
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_update(view, 2.0, 2.0, &update) == LOOM_OK);
+    CHECK(update->change_count == 1 && update->changes[0].index == 1 && update->changes[0].what == LOOM_CHANGE_STYLE);
+    CHECK(update->items[1].style->background == 0xff202020u && update->items[1].style->material.size == 0);
     loom_view_free(view);
     return 0;
 }

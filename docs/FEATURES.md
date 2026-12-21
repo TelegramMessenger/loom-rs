@@ -111,7 +111,9 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `image` | Supported | Made from `Image(…)`. |
 | `contentMode` | Partly | It is `fit`, `fill`, `stretch` or `center`; the slices, nine-grids and viewports Swift also takes are stretched. |
 | `holdsFirst`, `grayscale`, `renderingMode`, `symbol` | Not yet | Images: keeping the first picture, drawing in grey or in the image's own colours, and the size of a symbol. |
-| `blur`, `backdrop`, `mask`, `blend`, `rotation3D`, `backface`, `cube`, `particles`, `replicate`, `hardEdges` | Not yet | |
+| `backdrop` | Partly | `material:` only. `backdrop(material: "menu")` draws the material the app's theme gives the color `menu`, with that color as the fallback when the view has no background of its own. The engine gives Swift's material names no meaning: they are the app's. |
+| `backdrop.blur`, `backdrop.saturation`, `backdrop.brightness`, `backdrop.tint`, `backdrop.appearance`, `backdrop.followsWindow`, `backdrop.fade`, `backdrop.edgeSize` | Not yet | A backdrop the page describes, and Swift's variable blur. |
+| `blur`, `mask`, `blend`, `rotation3D`, `backface`, `cube`, `particles`, `replicate`, `hardEdges` | Not yet | |
 | `crossfade` | Not yet | |
 | `svg`, `rasterize` | Not yet | `svg` is made from `Svg(…)`. |
 | `glass`, `glassGroup` | Not yet | Liquid Glass. |

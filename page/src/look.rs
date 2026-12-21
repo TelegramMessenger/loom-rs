@@ -54,6 +54,7 @@ impl EdgeGradient {
 pub struct Theme {
     pub colors: HashMap<Box<str>, u32>,
     pub gradients: HashMap<Box<str>, Rc<EdgeGradient>>,
+    pub materials: HashMap<Box<str>, Rc<str>>,
     pub fonts: HashMap<Box<str>, NamedFont>,
     pub dark: bool,
     pub less_motion: bool,
@@ -122,6 +123,25 @@ impl Theme {
             return None;
         }
         self.shade(&ColorRef::parse(value.as_str()?)?)
+    }
+
+    pub fn material(&self, color: &str) -> Option<Rc<str>> {
+        if self.materials.is_empty() {
+            return None;
+        }
+        let plain = !color.contains(['|', '@', '#']) && color.len() <= ColorRef::MAX_LENGTH;
+        if plain && color != "clear" && color != "none" {
+            return self.materials.get(color).cloned();
+        }
+        self.material_of(&ColorRef::parse(color)?)
+    }
+
+    fn material_of(&self, color: &ColorRef) -> Option<Rc<str>> {
+        match color {
+            ColorRef::Token(name) => self.materials.get(&**name).cloned(),
+            ColorRef::Themed(light, dark) => self.material_of(if self.dark { dark } else { light }),
+            ColorRef::Rgba(_) | ColorRef::Alpha(..) => None,
+        }
     }
 
     fn shade(&self, color: &ColorRef) -> Option<Rc<EdgeGradient>> {

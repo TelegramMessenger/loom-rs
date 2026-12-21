@@ -135,6 +135,8 @@ A value is nothing, true or false, a whole number, a number, a string, a list or
 
 The app gives its colors and fonts by name, and it must give `text`, which text without a color of its own takes. The engine replaces the names, so the app gets plain colors back. When the user changes the theme, the app gives the new colors, and the items that use them change. A color can also have a gradient, for the borders that use its name: the edge it starts from, how far it goes and its stops. The engine passes it on as it is, and the renderer lays it on the item.
 
+A color can also name a material, such as an acrylic, which the app knows how to draw. An item whose background is that name, as a plain name or the side of `light|dark` it picks, gets the material in `LoomStyle.material`, and the color stays its `background`. The renderer draws the material in place of the color; a renderer that doesn't know the material draws the color. `.darker`, `.lighter` and `@opacity` give the color only, and so do text, borders, dividers and shadows. A new theme that adds, changes or removes a material restyles the items that use its name, at once.
+
 The theme also carries how the app's own controls behave, so pages feel the same as the rest of the app: how long a hold takes and how far a press moves before it becomes a drag (0 keeps the engine's own), whether a pressed item stays hovered until the release, and whether the parents of what is hovered are hovered too. Without the last one only the topmost item under the pointer that takes hover is hovered; with it, every item it is inside that takes hover is hovered as well, as a Qt widget stays hovered while the pointer is over its children.
 
 ### Input
@@ -196,7 +198,7 @@ A saved page is a JSON file with one or more updates, under the same names as in
 
 Each of these gets added when a screen needs it: selecting text, drag and drop, pinch and rotate, swiping a row, gradients and paths that change shape, image masks and shaders.
 
-Glass has no plan. Acrylic and similar backgrounds work, because the app draws them by name.
+Glass has no plan. Acrylic and similar backgrounds work, because the app names them in its theme and draws them.
 
 ## How it was checked
 
