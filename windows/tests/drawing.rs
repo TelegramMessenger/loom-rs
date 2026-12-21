@@ -331,6 +331,23 @@ fn texts_in_color_surfaces_match_the_reference_within_a_pixel() {
 }
 
 #[test]
+fn a_color_fading_in_from_clear_is_never_darker_than_itself() {
+    let page = "state on = false\nZStack {\n    Rect().fill(\"#ffffff\").frame(width: 100, height: 100)\n    Rect().frame(width: 50, height: 50).background(on ? \"#336699\" : .clear).colorAnimation(duration: 1)\n}\n";
+    let mut session = open(page, 100.0, 100.0, 1.0).unwrap();
+    session.update(NOW).unwrap();
+    session.set("on", &boolean(true)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    session.seek(NOW + 1.5).unwrap();
+    for (picture, name) in [(session.capture().unwrap(), "compositor"), (session.reference().unwrap(), "reference")] {
+        let [blue, green, red, _] = picture.pixels()[50 * picture.width() as usize + 50].to_le_bytes();
+        let share = |drawn: u8, shade: u8| f64::from(255 - drawn) / f64::from(255 - shade);
+        let shares = [share(red, 0x33), share(green, 0x66), share(blue, 0x99)];
+        assert!(shares[0] > 0.1 && shares[0] < 0.9, "the {name} is not halfway: {shares:?}");
+        assert!(shares.iter().all(|s| (s - shares[0]).abs() < 0.04), "the {name} mixes in another color: {shares:?}");
+    }
+}
+
+#[test]
 fn a_leaving_item_stays_gone_between_the_end_of_its_animation_and_the_next_update() {
     let page = |on: bool| {
         format!(

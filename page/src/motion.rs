@@ -131,6 +131,14 @@ fn color(c: u32) -> [f64; 4] {
     [c >> 24, (c >> 16) & 255, (c >> 8) & 255, c & 255].map(|v| f64::from(v) / 255.0)
 }
 
+fn meet(from: &mut [f64; 4], to: &mut [f64; 4]) {
+    if from[0] == 0.0 {
+        from[1..].copy_from_slice(&to[1..]);
+    } else if to[0] == 0.0 {
+        to[1..].copy_from_slice(&from[1..]);
+    }
+}
+
 fn read(values: &Values, offset: usize, len: usize) -> [f64; 4] {
     if len == COLOR {
         if values[offset].is_nan() {
@@ -642,7 +650,7 @@ impl Animations {
                 if same(&old.values[offset..offset + width], &new[offset..offset + width]) {
                     continue;
                 }
-                let to = read(&new, offset, len);
+                let mut to = read(&new, offset, len);
                 let existing = self.find(item, property).filter(|&i| !self.runs[i].dead);
                 let pressed = matches!(property, FADE | GROW | SHIFT);
                 let mut curve = if rehosted {
@@ -658,9 +666,11 @@ impl Animations {
                 } else {
                     None
                 };
-                let from = existing.map_or_else(|| read(&old.values, offset, len), |i| self.runs[i].value(now));
+                let mut from = existing.map_or_else(|| read(&old.values, offset, len), |i| self.runs[i].value(now));
                 if from.iter().chain(&to).any(|v| v.is_nan()) {
                     curve = None;
+                } else if len == COLOR {
+                    meet(&mut from, &mut to);
                 }
                 match (curve, existing) {
                     (Some(curve), _) => {
@@ -687,6 +697,10 @@ impl Animations {
                             self.runs[i].dead = true;
                         } else {
                             self.made += 1;
+                            if len == COLOR {
+                                let run = &mut self.runs[i];
+                                meet(&mut run.from, &mut to);
+                            }
                             self.runs[i].to = to;
                             self.runs[i].id = self.made;
                         }

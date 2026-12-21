@@ -506,6 +506,28 @@ VStack {
 }
 
 #[test]
+fn a_hover_color_fades_from_clear_in_its_own_color() {
+    let mut page = Page::open(
+        r##"VStack {
+    Rect().frame(width: 100, height: 50).id("a").hoverColor("#336699").colorAnimation(duration: 0.5).onTap {}
+    Rect().frame(width: 100, height: 50).id("b")
+}"##,
+    );
+    let keys = |page: &Page| -> Vec<([f64; 4], [f64; 4])> {
+        page.view.animations().runs(page.entry("a").0).iter().map(|r| r.keys()).collect()
+    };
+    let shade = [0x33, 0x66, 0x99].map(|v| f64::from(v) / 255.0);
+    let a = page.center("a");
+    page.send(MOVE, LEFT, a);
+    assert_eq!(keys(&page), [([0.0, shade[0], shade[1], shade[2]], [1.0, shade[0], shade[1], shade[2]])]);
+    let b = page.center("b");
+    page.send(MOVE, LEFT, b);
+    let (from, to) = keys(&page)[0];
+    assert_eq!((to[0], &to[1..]), (0.0, &shade[..]), "a fade back to clear keeps the color it fades");
+    assert_eq!(&from[1..], &shade[..]);
+}
+
+#[test]
 fn the_app_can_keep_the_hover_on_what_is_pressed() {
     let source = r#"state n = 0
 VStack {
