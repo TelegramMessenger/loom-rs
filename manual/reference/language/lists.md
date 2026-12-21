@@ -317,10 +317,11 @@ ScrollView {
 - **The new order holds until the update after the block has finished**, awaits included. Then the list's own order shows, so the block sets the list, or tells the app to: a row the block didn't move slides back.
 - **A row moves only within its run**: `.moveDisabled(cond)` on a row's top element keeps it in place, and so do `.section()` and `.sticky()` rows. No row moves into or across one.
 - **Only the loop's rows slide**, for 0.25 s on the default curve, whatever the page's `structuralAnimation`. With less motion they jump.
-- A list the app holds is moved by the app: `.onMove { emit("moveFolder", from, to) }`.
+- **The list can change while a row lands.** Rows added, removed or changed elsewhere move `from` and `to` with them, and the row stays beside the same rows. If its own row goes away, the move ends.
+- **A list the app holds, a long list included, is moved by the app**: `.onMove { emit("moveFolder", from, to) }`. The app sends the move back as one change in two parts, `{from, 1, 0}` and `{to, 0, 1}`, before the next update, and the engine takes it as the end of the move: no row is read again or built. A long list is read once at the drop, for the rows between `from` and `to`, to find a row that can't move.
 
 A row can't be dragged yet. The engine's scenarios move one with `move <id> <index>`, as a finished drag will.
 
 ## Not yet
 
-These compile to an error that says they aren't supported yet: `hold`, `bendsBottom`, `rowHeight`. Rows in a long list from the app can't move yet. A `.section` row in a `LazyGrid` over a long list is not supported yet either; the compiler can't tell, since a list is known to be long only when the page runs.
+These compile to an error that says they aren't supported yet: `hold`, `bendsBottom`, `rowHeight`. A `.section` row in a `LazyGrid` over a long list is not supported yet either; the compiler can't tell, since a list is known to be long only when the page runs.

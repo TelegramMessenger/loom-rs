@@ -1884,17 +1884,28 @@ fn a_lazy_list_in_state_keeps_its_moved_rows() {
 }
 
 #[test]
-fn a_list_changed_while_a_row_lands_shows_at_once() {
+fn a_list_changed_while_a_row_lands_follows_its_row() {
     for (name, row) in [("rows", "row"), ("chats", "chat")] {
         let mut view = moves_view();
         view.move_row(&format!("{row}-1"), 2).unwrap();
         view.update(START + 1.0);
         let slot = view.slot(name).unwrap();
-        view.set(slot, json::parse(r#"[{"id": 7}, {"id": 1}]"#).unwrap());
+        let ids = if name == "rows" { "[9, 1, 2, 3, 4, 5]" } else { "[9, 1, 2, 3, 4]" };
+        let list: Vec<Value> = json::parse(ids)
+            .unwrap()
+            .as_list()
+            .unwrap()
+            .iter()
+            .map(|id| json::parse(&format!(r#"{{"id": {}}}"#, id.as_int().unwrap())).unwrap())
+            .collect();
+        view.set(slot, Value::list(list));
         view.update(START + 2.0);
-        assert_eq!(shown(&view, row), [format!("{row} 7"), format!("{row} 1")], "{name}");
-        confirm(&mut view, true);
+        let texts = |ids: &[i64]| ids.iter().map(|i| format!("{row} {i}")).collect::<Vec<_>>();
+        let tail: &[i64] = if name == "rows" { &[4, 5] } else { &[4] };
+        assert_eq!(shown(&view, row), texts(&[&[9, 2, 3, 1][..], tail].concat()), "{name}");
+        confirm(&mut view, false);
         view.update(START + 3.0);
+        assert_eq!(shown(&view, row), texts(&[&[9, 1, 2, 3][..], tail].concat()), "{name}");
         assert!(!view.needs_update());
     }
 }
@@ -1917,18 +1928,178 @@ fn only_the_moved_loop_slides() {
     assert_eq!((slides(&view, "row-2"), slides(&view, "row-1")), (0, 0));
 }
 
-#[test]
-fn the_rows_of_a_long_list_cannot_move_yet() {
-    let source = CHATS.replace(
-        "Text(\"row \\(c.n)\").frame(height: 50) }",
-        "Text(\"row \\(c.n)\").frame(height: 50).id(\"r\\(c.n)\") }.onMove { }",
-    );
-    let (mut view, _, data) = long_view_with(&source);
-    data.borrow_mut().insert(9, (0..10).collect());
+const LONG_MOVES: &str = r#"title "Long moves"
+import api
+state chats = 0
+ScrollView {
+    List {
+        for c in chats key c.id {
+            Text("row \(c.n)").frame(height: 50).moveDisabled(c.n == 900).id("r\(c.n)")
+        }.onMove {
+            let done = await api.confirm("Move", "")
+        }
+    }
+}
+"#;
+
+fn long_moves(len: i64) -> (View, Reads, Data) {
+    let (mut view, reads, data) = long_view_with(LONG_MOVES);
+    data.borrow_mut().insert(9, (0..len).collect());
     let chats = view.slot("chats").unwrap();
-    view.set(chats, long(9, 10));
+    view.set(chats, long(9, len as u64));
     view.update(START);
-    assert_eq!(view.move_row("r2", 0), Err("the rows of a long list can't move yet"));
+    (view, reads, data)
+}
+
+fn app_moves(view: &mut View, data: &Data, from: u64, to: u64) {
+    let mut data = data.borrow_mut();
+    let rows = data.get_mut(&9).unwrap();
+    let n = rows.remove(from as usize);
+    rows.insert(to as usize, n);
+    view.rows_changed(9, &[(from, 1, 0), (to, 0, 1)]).unwrap();
+}
+
+#[test]
+fn a_long_list_row_lands_where_the_app_moves_it() {
+    let (mut view, reads, data) = long_moves(1000);
+    let two = text_id(&view, "row 2");
+    view.move_row("r2", 0).unwrap();
+    reads.borrow_mut().clear();
+    view.update(START + 1.0);
+    assert_eq!(&shown_texts(&view)[..4], ["row 2", "row 0", "row 1", "row 3"]);
+    assert_eq!(text_id(&view, "row 2"), two);
+    assert!(reads.borrow().is_empty());
+    assert_eq!(view.rows_held(9, 0), Some((0, 31)));
+    confirm(&mut view, true);
+    app_moves(&mut view, &data, 2, 0);
+    view.update(START + 2.0);
+    assert_eq!(&shown_texts(&view)[..4], ["row 2", "row 0", "row 1", "row 3"]);
+    assert_eq!(text_id(&view, "row 2"), two);
+    assert!(reads.borrow().is_empty());
+    view.update(START + 3.0);
+    assert!(!view.needs_update());
+}
+
+#[test]
+fn a_long_list_row_moved_by_the_app_from_an_emit_never_goes_back() {
+    let source = LONG_MOVES.replace("let done = await api.confirm(\"Move\", \"\")", "emit(\"moved\", from, to)");
+    let (mut view, reads, data) = long_view_with(&source);
+    data.borrow_mut().insert(9, (0..1000).collect());
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 1000));
+    view.update(START);
+    let two = text_id(&view, "row 2");
+    view.move_row("r2", 0).unwrap();
+    let mut moved = None;
+    while let Some(event) = view.next_event() {
+        if let Event::Named { name, args } = event
+            && &*name == "moved"
+        {
+            moved = Some((args[0].as_int().unwrap() as u64, args[1].as_int().unwrap() as u64));
+        }
+    }
+    assert_eq!(moved, Some((2, 0)));
+    app_moves(&mut view, &data, 2, 0);
+    reads.borrow_mut().clear();
+    view.update(START + 1.0);
+    assert_eq!(&shown_texts(&view)[..4], ["row 2", "row 0", "row 1", "row 3"]);
+    assert_eq!(text_id(&view, "row 2"), two);
+    assert!(reads.borrow().is_empty());
+    assert!(!view.needs_update());
+}
+
+#[test]
+fn a_long_list_row_the_app_does_not_move_goes_back() {
+    let (mut view, _, _) = long_moves(1000);
+    view.move_row("r2", 0).unwrap();
+    view.update(START + 1.0);
+    confirm(&mut view, false);
+    view.update(START + 2.0);
+    assert_eq!(&shown_texts(&view)[..4], ["row 0", "row 1", "row 2", "row 3"]);
+}
+
+#[test]
+fn a_long_list_changed_while_a_row_lands_follows_the_row() {
+    let (mut view, _, data) = long_moves(1000);
+    view.move_row("r2", 0).unwrap();
+    view.update(START + 1.0);
+    data.borrow_mut().get_mut(&9).unwrap().insert(0, 5000);
+    view.rows_changed(9, &[(0, 0, 1)]).unwrap();
+    view.update(START + 2.0);
+    assert_eq!(&shown_texts(&view)[..5], ["row 5000", "row 2", "row 0", "row 1", "row 3"]);
+    app_moves(&mut view, &data, 3, 1);
+    view.update(START + 3.0);
+    assert_eq!(&shown_texts(&view)[..5], ["row 5000", "row 2", "row 0", "row 1", "row 3"]);
+    confirm(&mut view, true);
+    view.update(START + 4.0);
+    assert_eq!(&shown_texts(&view)[..5], ["row 5000", "row 2", "row 0", "row 1", "row 3"]);
+}
+
+#[test]
+fn a_drop_counts_from_the_list_the_app_has_changed_since_the_last_update() {
+    let (mut view, _, data) = long_moves(1000);
+    data.borrow_mut().get_mut(&9).unwrap().insert(0, 5000);
+    view.rows_changed(9, &[(0, 0, 1)]).unwrap();
+    view.move_row("r2", 0).unwrap();
+    data.borrow_mut().get_mut(&9).unwrap().insert(0, 6000);
+    view.rows_changed(9, &[(0, 0, 1)]).unwrap();
+    view.update(START + 1.0);
+    assert_eq!(&shown_texts(&view)[..6], ["row 6000", "row 2", "row 5000", "row 0", "row 1", "row 3"]);
+    confirm(&mut view, true);
+    app_moves(&mut view, &data, 4, 1);
+    view.update(START + 2.0);
+    assert_eq!(&shown_texts(&view)[..6], ["row 6000", "row 2", "row 5000", "row 0", "row 1", "row 3"]);
+
+    let mut view = moves_view();
+    let rows = view.slot("rows").unwrap();
+    view.set(rows, json::parse(r#"[{"id": 9}, {"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}, {"id": 5}]"#).unwrap());
+    view.move_row("row-2", 0).unwrap();
+    view.update(START + 1.0);
+    assert_eq!(shown(&view, "row"), ["row 2", "row 9", "row 1", "row 3", "row 4", "row 5"]);
+    assert_eq!(value(&view.slots()[view.slot("ran").unwrap()]), "[[2 0]]");
+
+    let mut view = moves_view();
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, json::parse(r#"[{"id": 9}, {"id": 1}, {"id": 2}, {"id": 3}]"#).unwrap());
+    view.move_row("chat-3", 0).unwrap();
+    view.update(START + 1.0);
+    assert_eq!(shown(&view, "chat"), ["chat 3", "chat 9", "chat 1", "chat 2"]);
+}
+
+#[test]
+fn a_long_list_row_moves_only_within_its_run() {
+    let (mut view, _, _) = long_moves(1000);
+    let id = scroll_id(&view);
+    view.scrolled(id, 44000.0, 44000.0);
+    view.update(START + 1.0);
+    assert_eq!(view.move_row("r899", 950), Err("a row that can't move is in the way"));
+    assert_eq!(view.move_row("r900", 0), Err("its row can't move"));
+    assert_eq!(view.move_row("r899", 1000), Err("the index is outside the list"));
+    view.move_row("r899", 0).unwrap();
+}
+
+#[test]
+fn a_row_dragged_across_a_long_list_reads_only_what_it_shows() {
+    let (mut view, reads, data) = long_moves(100_000);
+    let id = scroll_id(&view);
+    view.scrolled(id, 2_500_000.0, 2_500_000.0);
+    view.update(START + 1.0);
+    let before = shown_texts(&view);
+    let built = view.work().rows;
+    reads.borrow_mut().clear();
+    view.move_row("r50010", 49710).unwrap();
+    let checked: u64 = reads.borrow().iter().map(|r| r.2).sum();
+    reads.borrow_mut().clear();
+    view.update(START + 2.0);
+    let read: u64 = reads.borrow().iter().map(|r| r.2).sum();
+    assert_eq!((checked, read, view.work().rows - built), (272, 0, 0));
+    confirm(&mut view, true);
+    app_moves(&mut view, &data, 50010, 49710);
+    view.update(START + 3.0);
+    let texts = shown_texts(&view);
+    assert_eq!(texts[..5], before[..5]);
+    let at = texts.iter().position(|t| t == "row 50000").unwrap();
+    assert_eq!(texts[at + 1], "row 50001");
 }
 
 #[test]

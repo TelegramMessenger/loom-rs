@@ -238,6 +238,60 @@ impl Heights {
         self.rebuild();
     }
 
+    pub fn shift(&mut self, from: u64, to: u64) {
+        let (Some((a, i)), Some((b, j))) = (self.locate(from), self.locate(to)) else { return };
+        if from == to {
+            return;
+        }
+        if a == b {
+            let h = &mut self.leaves[a].heights;
+            if i < j {
+                h[i..=j].rotate_left(1);
+            } else {
+                h[j..=i].rotate_right(1);
+            }
+            return;
+        }
+        let (lo, hi) = (a.min(b), a.max(b));
+        let old: Vec<Sum> = self.leaves[lo..=hi].iter().map(|l| l.sum).collect();
+        let carry = self.leaves[a].heights.remove(i);
+        if a < b {
+            for k in a + 1..b {
+                let first = self.leaves[k].heights.remove(0);
+                self.leaves[k - 1].heights.push(first);
+            }
+            let first = self.leaves[b].heights.remove(0);
+            self.leaves[b - 1].heights.push(first);
+            self.leaves[b].heights.insert(j, carry);
+        } else {
+            for k in (b + 1..a).rev() {
+                let last = self.leaves[k].heights.pop().unwrap_or(f32::NAN);
+                self.leaves[k + 1].heights.insert(0, last);
+            }
+            let last = self.leaves[b].heights.pop().unwrap_or(f32::NAN);
+            self.leaves[b + 1].heights.insert(0, last);
+            self.leaves[b].heights.insert(j, carry);
+        }
+        for (k, was) in (lo..=hi).zip(old) {
+            self.leaves[k].resum();
+            let now = self.leaves[k].sum;
+            self.adjust(k, was, now);
+        }
+    }
+
+    fn adjust(&mut self, leaf: usize, was: Sum, now: Sum) {
+        let change = |s: &mut Sum| {
+            s.height += now.height - was.height;
+            s.measured = s.measured + now.measured - was.measured;
+        };
+        change(&mut self.total);
+        let mut k = leaf + 1;
+        while k <= self.tree.len() {
+            change(&mut self.tree[k - 1]);
+            k += k & k.wrapping_neg();
+        }
+    }
+
     fn repack(&mut self) {
         let mut heights = Vec::with_capacity(self.len() as usize);
         for l in self.leaves.drain(..) {
@@ -366,7 +420,17 @@ mod tests {
         let mut m = Model { heights: Vec::new() };
         for step in 0..4000 {
             let len = m.heights.len() as u64;
-            match next(&mut seed) % 6 {
+            match next(&mut seed) % 7 {
+                6 if len > 0 => {
+                    let (from, to) = (next(&mut seed) % len, next(&mut seed) % len);
+                    let to = if step % 3 == 0 { to } else { (from + to % 300).min(len - 1) };
+                    h.shift(from, to);
+                    let v = m.heights.remove(from as usize);
+                    m.heights.insert(to as usize, v);
+                    for row in [from, to] {
+                        assert_eq!(h.height(row), m.heights[row as usize], "row {row} after {from} to {to}");
+                    }
+                }
                 0 => {
                     let at = next(&mut seed) % (len + 1);
                     let n = next(&mut seed) % if step % 50 == 0 { 700 } else { 5 };

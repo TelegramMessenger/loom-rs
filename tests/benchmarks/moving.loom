@@ -1,0 +1,12 @@
+title "Moving"
+state rows = []
+
+ScrollView {
+    List {
+        for r in rows key r.id {
+            Text("Row \(r.n)").frame(height: 50).id("r\(r.n)")
+        }.onMove {
+            emit("moved", from, to)
+        }
+    }
+}

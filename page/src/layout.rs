@@ -3553,6 +3553,12 @@ impl Layout {
                     continue;
                 }
                 let columns = region.columns.max(1);
+                if edit.moved != NO_ITEM && (region.item != edit.moved || columns == 1) {
+                    if region.item == edit.moved {
+                        self.shift_rows(r, edit);
+                    }
+                    continue;
+                }
                 let item = region.item;
                 let mark = self.inserted.len();
                 for &(first, removed, added) in &edit.changes {
@@ -3585,6 +3591,41 @@ impl Layout {
                 }
                 self.move_rows(r as u32, key, &edit.changes);
             }
+        }
+    }
+
+    fn shift_rows(&mut self, r: usize, edit: &RowEdit) {
+        let [(from, 1, 0), (to, 0, 1)] = edit.changes[..] else { return };
+        let moved = |row: u64| match row {
+            _ if row == from => to,
+            _ if from < to && (from + 1..=to).contains(&row) => row - 1,
+            _ if to < from && (to..from).contains(&row) => row + 1,
+            _ => row,
+        };
+        let region = &mut self.regions[r];
+        region.heights.shift(from, to);
+        let (host, key, item) = (region.host, region.key, region.item);
+        if host != NONE {
+            self.remark.push(host);
+        }
+        for p in self.inserted.iter_mut().filter(|p| p.0 == item && p.1 < p.2) {
+            let (a, b) = (moved(p.1), moved(p.2 - 1));
+            let (mut lo, mut hi) = (a.min(b), a.max(b) + 1);
+            if (p.1..p.2).contains(&from) {
+                (lo, hi) = (lo.min(to), hi.max(to + 1));
+            }
+            *p = (p.0, lo, hi);
+        }
+        self.inserted.push((item, to, to + 1));
+        for inner in &mut self.regions {
+            if !inner.free && inner.parent.0 == r as u32 && inner.parent.1 != NO_ROW {
+                inner.parent.1 = moved(inner.parent.1);
+            }
+        }
+        let inside: Vec<(u64, u64, u32)> = self.unbuilt.keys().filter(|at| at.0 == key).copied().collect();
+        let rows: Vec<Region> = inside.iter().filter_map(|at| self.unbuilt.remove(at)).collect();
+        for (at, inner) in inside.iter().zip(rows) {
+            self.unbuilt.insert((key, moved(at.1), at.2), inner);
         }
     }
 

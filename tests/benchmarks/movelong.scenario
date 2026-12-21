@@ -1,0 +1,13 @@
+page tests/benchmarks/moving.loom
+size 400 800
+long rows 100000
+runs 50
+measure
+scroll 2500000
+move r50000 50300
+moved 50000 50300
+time 0.5
+scroll 2515000
+move r50000 50000
+moved 50300 50000
+time 0.5

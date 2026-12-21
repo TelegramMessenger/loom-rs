@@ -39,6 +39,10 @@ func play(_ step: Step, app: ScenarioApp, runtime: LoomRuntime, layout: Layout, 
             guard case let .list(rows) = runtime.slots[slot] else { fatalError("not a list: \(step.line)") }
             _ = runtime.set(slot: slot, .list([row(1_000_000 - rows.count)] + rows))
         }
+    case "moved":
+        guard let slot = long, let from = Int(step.name), let to = step.value.asInt, case var .list(rows) = runtime.slots[slot] else { fatalError("no long list: \(step.line)") }
+        rows.insert(rows.remove(at: from), at: to)
+        _ = runtime.set(slot: slot, .list(rows))
     case "scroll", "scrollby":
         guard let s = scroller(runtime.root), let by = Double(step.name) else { fatalError("nothing to scroll: \(step.line)") }
         s.scrollOffset = CGPoint(x: 0, y: step.verb == "scroll" ? by : s.scrollOffset.y + by)

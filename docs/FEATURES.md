@@ -173,7 +173,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `pager`, `scrollBinding` | Supported | Made from `Pager` and `ScrollView(offset:)`. |
 | `ScrollView.wheel` | Not yet | `ScrollView(.horizontal, wheel: "horizontal")`: a mouse wheel scrolls the strip sideways. |
 | `rowHeight` | Not yet | One height for every row of a loop. |
-| `onMove`, `moveDisabled` | Partly | A row moves with a scenario's `move` and `list.move(from:, to:)`; it can't be dragged yet. A reorderable loop needs a key that follows its item. |
+| `onMove`, `moveDisabled` | Partly | A row moves with a scenario's `move` and `list.move(from:, to:)`, in a long list too; it can't be dragged yet. A reorderable loop needs a key that follows its item. |
 | `hold` | Not yet | `.onMove(hold: true)`, which lifts a row after a hold. |
 | `bendsBottom` | Not yet | |
 

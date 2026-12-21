@@ -679,14 +679,16 @@ impl View {
         if self.moving.is_some() || self.items.order().is_some() {
             return Err("a move is still landing");
         }
-        let from = self.items.row_index(row);
-        let View { logic, document, slots, machine, work, items, .. } = self;
+        let View { logic, document, slots, machine, work, items, edits, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-        items.may_move(&mut cx, at, from, to)?;
+        let pending = items.lazy(at).and_then(|l| edits.iter().find(|e| e.list == l.id));
+        let from = items.list_index(&mut cx, at, row, pending).ok_or("no item has that id")?;
+        items.may_move(&mut cx, at, from, to, pending.is_some())?;
         if from == to {
             return Ok(());
         }
-        items.set_order(&cx, Order { at, id: items.id(at), from, to });
+        let mark = pending.map_or(0, |e| e.changes.len());
+        items.set_order(&mut cx, Order { at, id: items.id(at), from, to }, row, mark);
         let base = usize::from(self.document.nodes[self.items.node(at) as usize].locals);
         let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return Ok(()) };
         self.locals.clear();
@@ -736,7 +738,7 @@ impl View {
                 edit.changes.extend_from_slice(changes);
                 edit.len = len;
             }
-            None => self.edits.push(RowEdit { list, changes: changes.to_vec(), len }),
+            None => self.edits.push(RowEdit { list, changes: changes.to_vec(), len, moved: NO_ITEM }),
         }
         for s in 0..self.slots.len() {
             if let Some(v) = with_len(&self.slots[s], list, len) {
@@ -1285,13 +1287,14 @@ impl View {
             mask |= slot_bit(s as usize);
         }
         self.changed.clear();
-        let mut edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
+        let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
         if !again {
             self.restated = mask != 0 || !edits.is_empty();
         }
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-        items.update(&mut cx, mask, &edits);
+        items.update(&mut cx, mask, edits);
+        let mut edits = Vec::new();
         items.take_edits(&mut edits);
         self.relayout = false;
         let View { drawing, document, items, machine, retheme, pointing, still, .. } = self;

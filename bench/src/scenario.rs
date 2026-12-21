@@ -368,6 +368,24 @@ impl Run {
                     self.view.rows_changed(1, &[(n as u64, 0, 1)])?;
                 }
             }
+            "move" => {
+                let to = step.value.as_int().ok_or("no index")?;
+                self.view.move_row(&step.name, to as u64)?;
+                return Ok(());
+            }
+            "moved" => {
+                let from: u64 = step.name.parse().map_err(|_| format!("no index: {}", step.name))?;
+                let to = step.value.as_int().ok_or("no index")? as u64;
+                let (lo, hi) = (from.min(to) as usize, from.max(to) as usize);
+                let mut rows = self.rows.borrow_mut();
+                if from < to {
+                    rows[lo..=hi].rotate_left(1)
+                } else {
+                    rows[lo..=hi].rotate_right(1)
+                }
+                drop(rows);
+                self.view.rows_changed(1, &[(from, 1, 0), (to, 0, 1)])?;
+            }
             "scroll" | "scrollby" | "scrollup" => {
                 let by: f64 = step.name.parse().map_err(|_| format!("no distance: {}", step.name))?;
                 let drawing = self.view.drawing().ok_or("nothing drawn")?;
