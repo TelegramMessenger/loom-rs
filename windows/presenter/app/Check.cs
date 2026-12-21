@@ -86,6 +86,9 @@ namespace Loom
             Expect("a tap on the strip", () => Click(8 + 88 + 40, 160), "strip 1");
             Thread.Sleep(600);
             Expect("a click on a row", () => Click(60, 300), "row 2");
+            Once("a row dragged down a place", () => DragRow(300, 60), "moved 2 3");
+            Once("and back up", () => DragRow(348, -60), "moved 3 2");
+            Once("a row dropped where it was", () => DragRow(300, 10), null);
             Expect("the wheel, then a click", () => { _input.Move(_left + 60, 400); _input.Wheel(-1); Shot("wheel"); Click(60, 300); }, "row 6");
 
             Log("a tooltip of XAML's");
@@ -793,6 +796,21 @@ namespace Loom
 
             _input.Button(false);
             Thread.Sleep(250);
+        }
+
+        private void DragRow(double y, double by)
+        {
+            _input.Move(_left + 60, y);
+            _input.Button(true);
+            for (int i = 1; i <= 10; i++)
+            {
+                _input.Move(_left + 60, y + by * i / 10);
+                Thread.Sleep(16);
+            }
+
+            Shot(by > 0 ? "lifted" : "lifted-up");
+            _input.Button(false);
+            Thread.Sleep(500);
         }
 
         private Color[] Pixels(double x, double y, double right, double bottom)

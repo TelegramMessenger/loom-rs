@@ -495,6 +495,12 @@ namespace loom
         }
         bool animates = settings.AnimationsEnabled();
         theme.less_motion = theme.less_motion || !animates;
+        if (theme.drag_distance <= 0)
+        {
+            int across = GetSystemMetricsForDpi(SM_CXDRAG, USER_DEFAULT_SCREEN_DPI);
+            int down = GetSystemMetricsForDpi(SM_CYDRAG, USER_DEFAULT_SCREEN_DPI);
+            theme.drag_distance = std::max(across, down);
+        }
         auto around = VisualTreeHelper::GetParent(host).try_as<FrameworkElement>();
         theme.right_to_left = theme.right_to_left || (around && around.FlowDirection() == FlowDirection::RightToLeft);
         m_texts->RightToLeft(theme.right_to_left);

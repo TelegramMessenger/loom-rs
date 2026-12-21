@@ -367,3 +367,97 @@ fn a_leaving_item_stays_gone_between_the_end_of_its_animation_and_the_next_updat
     assert!(compare_near(&drawn, &empty, TOLERANCE).is_none(), "the compositor shows the item again");
     assert!(compare_near(&reference, &empty, TOLERANCE).is_none(), "the reference shows the item again");
 }
+
+const REORDERED: &str = r##"state rows = range(40)
+ScrollView {
+    VStack(spacing: 0) {
+        for r in rows key r {
+            HStack {
+                Rect().fill(r % 2 == 0 ? "#3366cc" : "#cc6633").frame(width: 40, height: 40)
+                Text("row \(r)")
+                Spacer()
+            }.frame(height: 60).padding(h: 10, v: 0)
+        }.onMove { rows.move(from: from, to: to) }
+    }.background("#ffffff")
+}.background("#eeeeee")
+"##;
+
+fn press(session: &mut Session, action: u32, y: f64, time: f64) {
+    use loom_engine::ffi::{LOOM_BUTTON_LEFT, LOOM_POINTER_MOUSE, LoomPoint, LoomPointer};
+    let pointer = LoomPointer {
+        action,
+        kind: LOOM_POINTER_MOUSE,
+        id: 1,
+        button: LOOM_BUTTON_LEFT,
+        modifiers: 0,
+        clicks: 1,
+        position: LoomPoint { x: 120.0, y },
+        wheel: LoomPoint { x: 0.0, y: 0.0 },
+        phase: 0,
+        momentum: false,
+        precise: false,
+        amount: 0.0,
+        time,
+    };
+    session.point(&pointer).unwrap();
+    session.update(time).unwrap();
+}
+
+struct Reordered {
+    name: &'static str,
+    source: String,
+    from: f64,
+    to: f64,
+    scrolls: bool,
+}
+
+fn reordered() -> [Reordered; 3] {
+    let still = REORDERED.replace("range(40)", "range(8)").replace("ScrollView {", "VStack {");
+    let headed = REORDERED.replace(
+        "        for r in rows",
+        "        Rect().fill(\"#33aa55\").frame(width: 300, height: 100).sticky()\n        for r in rows",
+    );
+    [
+        Reordered { name: "lifted", source: REORDERED.to_string(), from: 90.0, to: 155.0, scrolls: true },
+        Reordered { name: "lifted-still", source: still, from: 90.0, to: 155.0, scrolls: false },
+        Reordered { name: "lifted-headed", source: headed, from: 190.0, to: 70.0, scrolls: true },
+    ]
+}
+
+#[test]
+fn a_lifted_row_is_drawn_where_the_reference_draws_it() {
+    use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
+    let mut failures = Vec::new();
+    for Reordered { name, source, from, to, scrolls } in reordered() {
+        for scale in [1.0, 1.5] {
+            let name = format!("{name}@{scale}");
+            let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
+            let mut unlifted = open(&source, WIDTH, HEIGHT, scale).unwrap();
+            let mut look = |session: &mut Session, name: &str, lifted: bool, now: f64| {
+                for session in [&mut *session, &mut unlifted] {
+                    if scrolls && now > NOW + 2.0 {
+                        let list = session.scroll_index(0).unwrap();
+                        session.scroll_to(list, 100.0).unwrap();
+                    }
+                    session.update(now).unwrap();
+                    session.seek(now).unwrap();
+                }
+                check(session, name, &mut failures);
+                session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
+                if lifted {
+                    let (lifted, unlifted) = (session.reference().unwrap(), unlifted.reference().unwrap());
+                    assert!(compare_near(&lifted, &unlifted, TOLERANCE).is_some(), "{name}: no row is lifted");
+                }
+            };
+            session.update(NOW).unwrap();
+            press(&mut session, LOOM_POINTER_DOWN, from, NOW + 0.1);
+            press(&mut session, LOOM_POINTER_MOVE, from + (to - from).signum() * 10.0, NOW + 0.2);
+            press(&mut session, LOOM_POINTER_MOVE, to, NOW + 0.3);
+            look(&mut session, &name, true, NOW + 2.0);
+            look(&mut session, &format!("{name}+scrolled"), true, NOW + 2.1);
+            press(&mut session, LOOM_POINTER_UP, to, NOW + 2.2);
+            look(&mut session, &format!("{name}+dropped"), false, NOW + 4.0);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

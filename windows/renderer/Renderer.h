@@ -265,6 +265,16 @@ namespace loom
             winrt::Windows::Foundation::Numerics::float2 stuck{};
             LoomId sticks_to = 0;
             bool sticks_across = false;
+            bool lifts = false;
+        };
+
+        struct Lifted
+        {
+            LoomId id = 0;
+            LoomLift lift{};
+            winrt::Windows::Foundation::Numerics::float2 at{};
+            LoomId to = 0;
+            bool started = false;
         };
 
         struct Inked
@@ -291,6 +301,7 @@ namespace loom
         void Collect(Node const& node);
         void Detach(Node& node);
         void Stick();
+        void Lift();
         void Encircle();
         void HideRing();
         void Encircled(Node const& node, LoomRect const& room, LoomPoint at, bool row);
@@ -420,6 +431,7 @@ namespace loom
         std::vector<LoomId> m_scrolls;
         std::function<void()> m_scrolled;
         std::vector<LoomId> m_stuck;
+        std::vector<Lifted> m_lifted;
         std::vector<LoomId> m_followers;
         std::unique_ptr<BarKit> m_bars;
         std::unique_ptr<ControlKit> m_control_kit;

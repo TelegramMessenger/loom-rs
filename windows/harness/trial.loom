@@ -4,6 +4,7 @@ state start = 0.4
 state taps = 0
 state last = "nothing yet"
 state chosen = 3
+state rows = range(1000)
 ScrollView {
     VStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 12) {
@@ -35,7 +36,7 @@ ScrollView {
             }
         }.frame(width: 360, height: 60)
         List(spacing: 0) {
-            for n in range(1000) key n {
+            for n in rows key n {
                 if n % 10 == 0 {
                     Text("Section \(n / 10)").frame(width: 360, height: 32).background("#cfd8dc").sticky()
                         .onTap { last = "section \(n / 10)"; emit("section", n / 10) }
@@ -43,6 +44,10 @@ ScrollView {
                     Text("Row \(n)").frame(width: 360, height: 48).background(n % 2 == 0 ? "#f5f7f8" : "#ffffff").hoverColor("#e3f2fd")
                         .onTap { last = "row \(n)"; emit("row", n) }
                 }
+            }.onMove {
+                rows.move(from: from, to: to)
+                last = "moved \(from) to \(to)"
+                emit("moved", from, to)
             }
         }.padding(top: 12)
     }

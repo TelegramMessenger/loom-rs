@@ -453,11 +453,12 @@ namespace loom
                     auto shape = OuterPath(factory.get(), look.box);
                     context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.get()), nullptr);
                 }
-                for (bool sticks : { false, true })
+                for (int layer : { 0, 1, 2 })
                 {
                     for (uint32_t j = i + 1; j < item.end; j = update.items[j].end)
                     {
-                        if (bool(update.items[j].sticky) == sticks)
+                        auto const& child = update.items[j];
+                        if ((child.lift ? 2 : child.sticky ? 1 : 0) == layer)
                         {
                             Draw(context, j, false);
                         }
@@ -475,6 +476,28 @@ namespace loom
     {
         auto const& item = update.items[index];
         LoomPoint at{ item.frame.x, item.frame.y };
+        if (item.lift)
+        {
+            LoomPoint lifted = item.lift->at;
+            if (item.lift->scroll == 0)
+            {
+                return lifted;
+            }
+            for (uint32_t i = item.parent; i != LOOM_NO_INDEX; i = update.items[i].parent)
+            {
+                auto const& parent = update.items[i];
+                if (parent.id == item.lift->scroll)
+                {
+                    auto found = scrolled.find(parent.id);
+                    bool across = parent.as.scroll->flags & LOOM_SCROLL_ACROSS;
+                    (across ? lifted.x : lifted.y) += found == scrolled.end() ? 0 : found->second;
+                    return lifted;
+                }
+                lifted.x -= parent.frame.x;
+                lifted.y -= parent.frame.y;
+            }
+            return at;
+        }
         if (!item.sticky)
         {
             return at;

@@ -320,7 +320,7 @@ namespace loom
     {
         return item.parent == LOOM_NO_INDEX || item.kind != LOOM_ITEM_GROUP || look.box.background || look.box.Bordered() ||
             look.box.clips || look.gradient || !look.Material().empty() || look.shadow || look.opacity != 1 || look.moved ||
-            look.turned || look.hides_back || look.blur > 0 || item.animation_count > 0 || item.sticky ||
+            look.turned || look.hides_back || look.blur > 0 || item.animation_count > 0 || item.sticky || item.lift ||
             (item.flags & LOOM_IS_LEAVING);
     }
 

@@ -369,6 +369,7 @@ namespace loom
         m_controllers.clear();
         m_scrolls.clear();
         m_stuck.clear();
+        m_lifted.clear();
         m_followers.clear();
         m_visuals = m_ring ? 1 : 0;
         m_surfaces = 0;
@@ -667,6 +668,18 @@ namespace loom
                 std::erase(m_stuck, item.id);
                 node->sticky.reset();
             }
+            if (item.lift)
+            {
+                if (!std::exchange(node->lifts, true))
+                {
+                    m_lifted.push_back({ item.id });
+                }
+                std::ranges::find(m_lifted, item.id, &Lifted::id)->lift = *item.lift;
+            }
+            else if (std::exchange(node->lifts, false))
+            {
+                std::erase_if(m_lifted, [&](Lifted const& lifted) { return lifted.id == item.id; });
+            }
             if (item.kind == LOOM_ITEM_SCROLL)
             {
                 auto const& scroll = *item.as.scroll;
@@ -785,7 +798,7 @@ namespace loom
         {
             auto& node = *m_touched[i];
             int form = FormOf(node);
-            if (node.wants != node.needs || (node.wants && (form != node.form || bool(node.pin) != bool(node.sticky))))
+            if (node.wants != node.needs || (node.wants && (form != node.form || bool(node.pin) != (node.sticky || node.lifts))))
             {
                 if (node.needs)
                 {
@@ -892,6 +905,7 @@ namespace loom
         }
         m_expected.clear();
         Stick();
+        Lift();
         m_focused = update.focused;
         m_focused_part = update.focused_part;
         Encircle();
@@ -962,11 +976,15 @@ namespace loom
         {
             (node.inner ? node.inner : node.sprite).Children().InsertAtTop(node.guest);
         }
-        if (node.sticky)
+        if (node.sticky || node.lifts)
         {
             node.pin = m_compositor.CreateContainerVisual();
             node.pin.Children().InsertAtTop(node.visual);
             node.sticks_to = 0;
+            if (node.lifts)
+            {
+                std::ranges::find(m_lifted, node.id, &Lifted::id)->started = false;
+            }
             ++m_visuals;
             ++m_created;
         }
@@ -1133,6 +1151,10 @@ namespace loom
             {
                 std::erase(m_stuck, next);
             }
+            if (found->second.lifts)
+            {
+                std::erase_if(m_lifted, [&](Lifted const& lifted) { return lifted.id == next; });
+            }
             if (found->second.control && found->second.control->Follows())
             {
                 std::erase(m_followers, next);
@@ -1162,6 +1184,7 @@ namespace loom
     void Renderer::Collect(Node const& node)
     {
         bool sticks = false;
+        bool lifts = false;
         for (auto child : node.children)
         {
             auto found = m_nodes.find(child);
@@ -1169,7 +1192,11 @@ namespace loom
             {
                 continue;
             }
-            if (found->second.sticky)
+            if (found->second.lifts && found->second.needs)
+            {
+                lifts = true;
+            }
+            else if (found->second.sticky)
             {
                 sticks = true;
             }
@@ -1185,7 +1212,15 @@ namespace loom
         for (size_t i = 0; sticks && i < node.children.size(); ++i)
         {
             auto found = m_nodes.find(node.children[i]);
-            if (found != m_nodes.end() && found->second.parent == node.id && found->second.sticky)
+            if (found != m_nodes.end() && found->second.parent == node.id && found->second.sticky && !found->second.lifts)
+            {
+                m_wanted.push_back(found->first);
+            }
+        }
+        for (size_t i = 0; lifts && i < node.children.size(); ++i)
+        {
+            auto found = m_nodes.find(node.children[i]);
+            if (found != m_nodes.end() && found->second.parent == node.id && found->second.lifts && found->second.needs)
             {
                 m_wanted.push_back(found->first);
             }
@@ -1255,6 +1290,53 @@ namespace loom
                 node.pin.StartAnimation(across ? L"Offset.X" : L"Offset.Y", follow);
                 node.sticks_to = scroll.id;
                 node.sticks_across = across;
+            }
+        }
+    }
+
+    void Renderer::Lift()
+    {
+        for (auto& lifted : m_lifted)
+        {
+            auto& node = m_nodes.at(lifted.id);
+            if (!node.pin)
+            {
+                continue;
+            }
+            auto owner = m_nodes.find(lifted.lift.scroll);
+            bool scrolls = lifted.lift.scroll != 0 && owner != m_nodes.end() && owner->second.scroller;
+            LoomPoint start{ node.frame.x, node.frame.y };
+            for (auto parent = node.parent; scrolls && parent != 0 && parent != lifted.lift.scroll;)
+            {
+                auto const& found = m_nodes.at(parent);
+                start.x += found.frame.x;
+                start.y += found.frame.y;
+                parent = found.parent;
+            }
+            float2 at{ float(lifted.lift.at.x - start.x), float(lifted.lift.at.y - start.y) };
+            if (!scrolls)
+            {
+                if (std::exchange(lifted.started, false))
+                {
+                    node.pin.StopAnimation(L"Offset");
+                }
+                node.pin.Offset({ at.x, at.y, 0 });
+                continue;
+            }
+            bool starts = !lifted.started || lifted.to != owner->first;
+            if (starts || at != lifted.at)
+            {
+                node.pin.Properties().InsertVector2(L"lifted", at);
+                lifted.at = at;
+            }
+            if (starts)
+            {
+                auto follow = m_compositor.CreateExpressionAnimation(L"Vector3(p.lifted.X-c.Offset.X,p.lifted.Y-c.Offset.Y,0)");
+                follow.SetReferenceParameter(L"p", node.pin);
+                follow.SetReferenceParameter(L"c", owner->second.scroller->Content());
+                node.pin.StartAnimation(L"Offset", follow);
+                lifted.to = owner->first;
+                lifted.started = true;
             }
         }
     }

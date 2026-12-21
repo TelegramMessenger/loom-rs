@@ -167,4 +167,4 @@ From C#, the runtime answers them itself, in `LoomView.Culture` and `LoomView.Ti
 | `hover_includes_parents` | Every hoverable item that the hovered one is inside is hovered too. Off, only the topmost is. | Off |
 | `halves_up` | A length of half a pixel rounds up, as XAML rounds, and not down. | Off |
 
-0 for `hold_time` or `drag_distance` keeps the engine's own. Give the theme again whenever any of it changes. The presenter for XAML fills in the text size, less motion, the accent and the direction of text from Windows itself, and rounds halves up.
+0 for `hold_time` or `drag_distance` keeps the engine's own. Give the theme again whenever any of it changes. The presenter for XAML fills in the text size, less motion, the drag distance, the accent and the direction of text from Windows itself, and rounds halves up.

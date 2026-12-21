@@ -106,7 +106,7 @@ Around them: [`windows/harness`](../windows/harness) opens a page without XAML, 
 | Clips and has a shadow | The sprite, and a `ContainerVisual` inside it (`inner`) that has the clip. A clip on the sprite would cut off its own shadow. |
 | Blurred | A `LayerVisual` with a blur effect, with the sprite and `inner` inside it, larger by three times the blur on each side. |
 | A list | Also an area, which takes the touch, and a content container, which moves. See [Scrolling](#6-scrolling). |
-| Sticky | A container around all of it (`pin`), which a compositor expression moves. |
+| Sticky or lifted | A container around all of it (`pin`), which a compositor expression moves. |
 | A control | The container of its `ControlPicture`. |
 
 What the item itself draws goes at the bottom of its sprite (`AddDecoration`). Its children go above.
@@ -126,7 +126,7 @@ What the item itself draws goes at the bottom of its sprite (`AddDecoration`). I
 3. Makes or drops visuals where an item's form changed.
 4. Puts the children of the touched visuals in order (`Place`). It finds the longest run of children that are already in order, and moves only the others.
 5. Writes position, size, opacity and matrix (`Write`), paints (`Paint`), and starts the animations (`Bind`).
-6. Puts sticky items and the focus ring in place.
+6. Puts sticky and lifted items and the focus ring in place.
 
 `Paint` compares the new plan with the old one and does nothing if they are equal. If they differ, it drops everything the item drew and paints it again. So the unit of work is one item. Moving a row repaints nothing.
 
@@ -290,6 +290,8 @@ The report is 2 to 3 frames old when it comes. Flings of up to 15,000 points a s
 **Jumps and moves.** `Scroller::Jump` puts the list somewhere. `Scroller::Go` is the page's own scroll: it animates at most one screen, and jumps first if the place is further. Each request to a tracker has an id, and `Moved` and `Entered` drop reports from before the last one. Without that, an old position would undo a jump.
 
 **Sticky headers.** `Renderer::Stick` puts an expression on the header's `pin`, which reads the content's offset. The header stays and is pushed away by the compositor, with no update.
+
+**A dragged row.** `Renderer::Lift` does the same for the items with a `lift`: their `pin` holds them where the engine says, and the content's offset is taken away, so they stay under the pointer while the list scrolls. `Collect` puts them after their siblings, sticky headers included. The presenter gives the engine Windows' drag distance, `SM_CXDRAG` and `SM_CYDRAG` at 96 DPI, when the app's theme leaves it 0. Windows has no setting for how long a press must be held, so `hold_time` stays the engine's unless the app gives one.
 
 **Bars.** `Bar` draws WinUI's scroll bar, and is made when it first shows. The thumb follows the content by expressions. The times to widen and to hide are at the top of `Bar.cpp`. A page's own inner lists get bars in the same way.
 
