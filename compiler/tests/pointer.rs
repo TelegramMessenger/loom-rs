@@ -12,8 +12,8 @@ use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
 use loom_page::motion::BACKGROUND;
 use loom_page::pointer::{
-    CANCEL, CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CANCELLED, PHASE_CHANGED,
-    PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, TOUCH, UP, USED, WHEEL,
+    CANCEL, CONTROL, CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CANCELLED,
+    PHASE_CHANGED, PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, TOUCH, UP, USED, WHEEL,
 };
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, Value};
@@ -371,6 +371,43 @@ rx = rootX } }"#,
     let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
     page.click((c.0 + 10.0, c.1 + 20.0));
     assert_eq!((page.int("px"), page.int("py"), page.int("rx")), (10, 20, (c.0 + 10.0) as i64));
+}
+
+#[test]
+fn a_tap_and_a_menu_read_the_keys_held() {
+    let mut page = Page::open(
+        r#"state tapped = ""
+state opened = ""
+state plain = 0
+VStack {
+    Rect().frame(width: 100, height: 50).id("a").onTap { tapped = join(modifiers, "+") }.onMenu { opened = join(modifiers, "+") }
+    Rect().frame(width: 100, height: 50).id("b").onTap { plain = plain + 1 }
+}"#,
+    );
+    let at = page.center("a");
+    for (action, button, modifiers) in
+        [(DOWN, LEFT, 0), (UP, LEFT, CONTROL | SHIFT), (DOWN, RIGHT, 0), (UP, RIGHT, CONTROL)]
+    {
+        page.now += 0.01;
+        let p = Pointer {
+            action,
+            kind: MOUSE,
+            button,
+            modifiers,
+            clicks: 1,
+            x: at.0,
+            y: at.1,
+            time: page.now,
+            ..Pointer::default()
+        };
+        page.view.pointer(&p);
+        page.update();
+    }
+    assert_eq!(page.get("tapped"), Value::String("shift+ctrl".into()), "the keys held at the release");
+    assert_eq!(page.get("opened"), Value::String("ctrl".into()));
+    let b = page.center("b");
+    page.click(b);
+    assert_eq!(page.int("plain"), 1, "a tap that reads no keys still runs");
 }
 
 #[test]

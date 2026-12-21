@@ -573,6 +573,7 @@ impl View {
                 self.corners(id, now).map_or((0.0, 0.0), |c| (x - c[0].0, y - c[0].1))
             };
             args.extend([own_x, own_y, x, y].map(Value::Double));
+            args.push(Value::list(Vec::new()));
         }
         self.run_one(Run { action, item, args, scope: None });
     }

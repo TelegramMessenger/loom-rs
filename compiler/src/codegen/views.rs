@@ -12,7 +12,7 @@ use crate::syntax::{Arg, ArgValue, Component, Expr as Ast, Location, LoomType, M
 
 const IDENTITY_FIELDS: [&str; 2] = ["id", "key"];
 const SCALAR_ELEMENT_TYPES: [&str; 6] = ["string", "int", "double", "number", "bool", "date"];
-const MENU_POINT_NAMES: [&str; 4] = ["x", "y", "rootX", "rootY"];
+const MENU_POINT_NAMES: [&str; 5] = ["x", "y", "rootX", "rootY", "modifiers"];
 const OPAQUE_SCREENS: [&str; 2] = ["Screen", "FillScreen"];
 const MAX_SPANS: usize = 256;
 const SCENE_VIEWS: [&str; 8] = ["Mesh", "Light", "Voxels", "Terrain", "Model", "GlyphGrass", "NavGrid", "Particles3D"];
@@ -1358,7 +1358,7 @@ fn check_tap_point(kind: NodeKind, props: &[Prop], loc: Location) -> Result<()> 
     {
         return Err(error(
             format!(
-                "the .onTap of a {} gets no pointer position (x, y, rootX, rootY); read the position on a view around it",
+                "the .onTap of a {} gets no pointer position or keys (x, y, rootX, rootY, modifiers); read them on a view around it",
                 kind.name()
             ),
             Some(loc),

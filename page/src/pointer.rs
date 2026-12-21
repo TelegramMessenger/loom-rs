@@ -401,11 +401,11 @@ fn modifier_names(modifiers: u32) -> Value {
     Value::list(names)
 }
 
-fn point(scene: &Scene, key: PropKey, hit: Hit, x: f64, y: f64) -> Vec<Value> {
+fn point(scene: &Scene, key: PropKey, hit: Hit, p: &Pointer) -> Vec<Value> {
     if !flag(scene, hit.item, key) {
         return Vec::new();
     }
-    vec![number(hit.x), number(hit.y), number(x), number(y)]
+    vec![number(hit.x), number(hit.y), number(p.x), number(p.y), modifier_names(p.modifiers)]
 }
 
 fn phase_name(phase: u32) -> &'static str {
@@ -826,7 +826,7 @@ impl Pointing {
             return;
         };
         let a = action(scene, h.item, PropKey::OnMenu).unwrap_or_else(|| unreachable!());
-        let args = point(scene, PropKey::MenuPoint, h, p.x, p.y);
+        let args = point(scene, PropKey::MenuPoint, h, p);
         runs.push(Run { action: a, item: h.item, args, scope: None });
         result.flags |= USED;
     }
@@ -883,7 +883,7 @@ impl Pointing {
                 if flag(scene, h.item, PropKey::TapOnPress)
                     && let Some(a) = action(scene, h.item, PropKey::OnTap)
                 {
-                    let args = point(scene, PropKey::TapPoint, h, p.x, p.y);
+                    let args = point(scene, PropKey::TapPoint, h, p);
                     runs.push(Run { action: a, item: h.item, args, scope: None });
                     press.opened = true;
                 }
@@ -997,7 +997,7 @@ impl Pointing {
             return;
         }
         if let Some(a) = action(scene, h.item, PropKey::OnTap) {
-            let args = point(scene, PropKey::TapPoint, h, p.x, p.y);
+            let args = point(scene, PropKey::TapPoint, h, p);
             runs.push(Run { action: a, item: h.item, args, scope: None });
         }
     }

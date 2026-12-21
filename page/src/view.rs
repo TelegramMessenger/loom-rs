@@ -835,7 +835,13 @@ impl View {
         let on_change = action(PropKey::OnChange);
         let frame = d.2.frame(item);
         let point = node.prop(PropKey::TapPoint).is_some().then(|| {
-            vec![Value::Double(frame.width / 2.0), Value::Double(frame.height / 2.0), Value::Int(0), Value::Int(0)]
+            vec![
+                Value::Double(frame.width / 2.0),
+                Value::Double(frame.height / 2.0),
+                Value::Int(0),
+                Value::Int(0),
+                Value::list(Vec::new()),
+            ]
         });
         let changed = binding.is_none_or(|slot| self.set(slot, value.clone()));
         if changed && let Some(a) = on_change {

@@ -22,12 +22,12 @@ VStack(spacing: 12) {
 
 | Modifier | Runs | The block reads |
 | --- | --- | --- |
-| `onTap` | When a press is let go over the view | `x`, `y`, `rootX`, `rootY` |
+| `onTap` | When a press is let go over the view | `x`, `y`, `rootX`, `rootY`, `modifiers` |
 | `onDoubleTap` | On the second click of a double click | `x`, `y` |
 | `onLongPress` | When a press is held for 0.35 seconds | |
 | `onPress` | When a press starts, and again when it ends | `pressed`, `x`, `y` |
 | `onHover` | When the pointer comes over the view, and when it leaves | `hovering` |
-| `onMenu` | When the right button is released, or on the menu key | `x`, `y`, `rootX`, `rootY` |
+| `onMenu` | When the right button is released, or on the menu key | `x`, `y`, `rootX`, `rootY`, `modifiers` |
 | `onDrag` | While a press moves, from 3 points on, and once when it ends | `dx`, `dy`, `ended`, `x`, `y` |
 | `onScroll` | For each wheel or touchpad event | `dx`, `dy`, `phase`, `momentum`, `x`, `y`, `t`, `precise`, `modifiers` |
 | `onMagnify` | For each step of a pinch | `magnification`, `ended`, `cancelled`, `x`, `y` |
@@ -51,7 +51,7 @@ What the names hold:
 | `momentum` | bool | `true` while the touchpad coasts on after the fingers left. |
 | `precise` | bool | `true` for a touchpad. |
 | `t` | number | The time of the event, on the app's clock. |
-| `modifiers` | list of strings | The keys held, in this order: `"shift"`, `"ctrl"`, `"option"`, `"cmd"`. |
+| `modifiers` | list of strings | The keys held, in this order: `"shift"`, `"ctrl"`, `"option"`, `"cmd"`. For `onTap` and `onMenu`, those held when the button is let go; empty when the keyboard, a screen reader or the app taps. Swift Loom's `onTap` and `onMenu` have no `modifiers`. |
 | `magnification` | number | The change in scale since the last event: `0.1` is 10% larger. |
 | `degrees` | number | The turn since the last event, counterclockwise. |
 | `newValue` | any | The control's new value. |
