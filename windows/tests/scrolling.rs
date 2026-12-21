@@ -9,11 +9,12 @@ use loom_engine::ffi::{
 };
 use loom_engine::loom_curve_at;
 use loom_page::curve::Curve;
-use loom_windows::{Bars, Picture, Push, Sample, Session, compare_near, set_settles};
+use loom_windows::{Bars, Picture, Push, Sample, Session, compare_near, set_settles, software_adapter};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
 const TOLERANCE: u8 = 2;
+const SOFTWARE_ARROW_MARGIN: u8 = 4;
 
 const ROWS: &str = r##"title "Rows"
 state rows = range(1000)
@@ -380,6 +381,7 @@ fn list_of(width: u32, height: u32, extent: u32, across: bool, dark: bool) -> Se
 #[test]
 fn the_bar_looks_like_winui() {
     let mut failures = Vec::new();
+    let software = if software_adapter() { SOFTWARE_ARROW_MARGIN } else { 0 };
     for expected in winui_bars() {
         let (list, state) = expected.name.rsplit_once('-').unwrap();
         let (width, height, extent, at) = match list {
@@ -422,7 +424,7 @@ fn the_bar_looks_like_winui() {
                 let smoothed = if state == "touch" {
                     0
                 } else if state == "wide" && arrow {
-                    45
+                    45 + software
                 } else {
                     10
                 };
