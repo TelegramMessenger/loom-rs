@@ -36,7 +36,7 @@ The functions `color` and `hsl` make colors in an expression: `color(.accent, 0.
 
 The app gives its colors by name in its theme, as `0xAARRGGBB` values, and gives the whole theme again when the user changes it; every view that uses a name changes. It also says whether the theme is dark, which picks the side of a `light|dark` color. How the app gives them is in [the theme, fonts and strings](../../how-to/theme-fonts-and-strings.md).
 
-**A name can carry a material**, such as an acrylic that blurs what is behind it. The app says so in its theme, and draws it. A background, a shape's fill, `hoverColor` and `pressColor` of that name draw the material, and the color is what is drawn where the material can't be. `.darker`, `.lighter` and `@opacity` draw the color, and so do text, borders, dividers and shadows. A page writes nothing more for it, and the same page draws the plain color with a theme that has no material.
+**A name can carry a material**, such as an acrylic that blurs what is behind it. The app says so in its theme, and draws it. A background, a shape's fill, `hoverColor` and `pressColor` of that name draw the material, and the color is what is drawn where the material can't be. `.darker`, `.lighter` and `@opacity` draw the color, and so do text, borders, dividers and shadows. A page writes nothing more for it, and the same page draws the plain color with a theme that has no material. A color that animates into or out of a material jumps: into it, the material is there at once, and out of it the animation starts from the color.
 
 The engine itself uses these names:
 
