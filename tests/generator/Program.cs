@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using Loom.Generator.Tests;
 
-const string View = "[Loom.LoomPage(\"Page.loom\")] public sealed partial class Page : Loom.LoomView<Model>";
+const string View = "[Loom.LoomPage(\"Page.loom\")] public sealed partial class Screen : Loom.LoomView<Model>";
 
 Case[] cases =
 [
@@ -136,12 +136,12 @@ Case[] cases =
             "public struct ChatRow",
             "public long Id;",
             "public string Title;",
-            "public string Note;",
+            "public string? Note;",
             "public long? Unread;",
             "public bool Muted;",
             "public double Share;",
             "public global::ChatKind Kind;",
-            "public global::Page.Mood? Mood;",
+            "public global::Screen.Mood? Mood;",
             "public enum Mood",
             "var row = default(ChatRow);\r\n        Write(item, ref row);",
             "fields[1] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"kind\"u8), WriteKind(row.Kind));",
@@ -165,7 +165,7 @@ Case[] cases =
         Library = "namespace Td { public sealed class Chat { public long Id { get; set; } public string Title { get; set; } } public sealed class User { public long Id { get; set; } public string Name { get; set; } } }",
         Writes =
         [
-            "private global::Loom.LoomValue WriteChat(global::Td.Chat item)",
+            "private global::Loom.LoomValue WriteChat(global::Td.Chat? item)",
             "var row = default(ChatRow);\r\n        Write(item, ref row);",
             "fields[0] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"id\"u8), global::Loom.LoomValue.From((long)row.Id));",
             "fields[0] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"id\"u8), global::Loom.LoomValue.From((long)item.Id));",
@@ -192,11 +192,60 @@ Case[] cases =
             private void Write(Chat topic, TopicRow row) { }
         }
         """,
-        "Page.loom(2,6) LOOM0015: 'int Page.Write(Chat chat, ref ChatRow row)' can't write a 'Chat' of the page: it has to be 'void Write(Chat item, ref ChatRow row)'",
+        "Page.loom(2,6) LOOM0015: 'int Screen.Write(Chat chat, ref ChatRow row)' can't write a 'Chat' of the page: it has to be 'void Write(Chat item, ref ChatRow row)'",
         "Page.loom(2,6) LOOM0016: 'Chat.sender' is 'Person', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones",
         "Page.loom(2,6) LOOM0016: 'Chat.tags' is '[string]', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones",
-        "Page.loom(3,6) LOOM0015: 'void Page.Write(string message, ref MessageRow row)' can't write a 'Message' of the page: it has to be 'void Write(Chat item, ref MessageRow row)'",
-        "Page.loom(4,6) LOOM0015: 'void Page.Write(Chat topic, TopicRow row)' can't write a 'Topic' of the page: it has to be 'void Write(Chat item, ref TopicRow row)'"),
+        "Page.loom(3,6) LOOM0015: 'void Screen.Write(string message, ref MessageRow row)' can't write a 'Message' of the page: it has to be 'void Write(Chat item, ref MessageRow row)'",
+        "Page.loom(4,6) LOOM0015: 'void Screen.Write(Chat topic, TopicRow row)' can't write a 'Topic' of the page: it has to be 'void Write(Chat item, ref TopicRow row)'"),
+
+    new("a view with nullable on", """
+        type Chat { id: int, title: string, note: string?, tags: [string] }
+        state chats: [Chat] = []
+        state pinned: Chat? = null
+        state name: string? = null
+        state title = ""
+        VStack { Text(title).onTap { name = "a"; emit("rename", name) }; ScrollView { List { for chat in chats key chat.id { Text(chat.title) } } } }
+        """, $$"""
+        public sealed class Chat { public long Id => 1; public string Title => ""; public string? Note => null; public IReadOnlyList<string?> Tags => []; }
+        public sealed class Model { public ObservableCollection<Chat>? Chats { get; set; } public Chat? Pinned => null; public string? Name { get; set; } public string Title => ""; public void Rename(string? name) { } }
+        {{View}};
+        """)
+    {
+        Writes =
+        [
+            "#nullable enable",
+            "private global::System.Collections.ObjectModel.ObservableCollection<global::Chat>? _chatsRows;",
+            "private void ListenChats(global::System.Collections.ObjectModel.ObservableCollection<global::Chat>? rows)",
+            "private void OnChatsChanged(object? sender, global::System.Collections.Specialized.NotifyCollectionChangedEventArgs e)",
+            "RowsChanged(1, e, ref _chatsSize, _chatsRows!.Count);",
+            "protected override void Update(string? property)",
+            "private global::Loom.LoomValue WriteChat(global::Chat? item)",
+            "private global::Loom.LoomValue WriteStringList(global::System.Collections.Generic.IReadOnlyList<string?>? items, int first, int count)",
+            "var item = items![first + i];",
+            "ViewModel.Name = arguments[0].ToText();",
+            "ViewModel.Rename(arguments[0].ToText());"
+        ]
+    },
+
+    new("a view with nullable off", """
+        type Chat { id: int, title: string }
+        state chats: [Chat] = []
+        state name: string? = null
+        VStack { Text("").onTap { name = "a"; emit("rename", name) }; ScrollView { List { for chat in chats key chat.id { Text(chat.title) } } } }
+        """, $$"""
+        #nullable disable
+        public sealed class Chat { public long Id => 1; public string Title => null; }
+        public sealed class Model { public ObservableCollection<Chat> Chats { get; } = new(); public string Name { get; set; } public void Rename(string name) { } }
+        {{View}};
+        """)
+    {
+        Writes =
+        [
+            "private global::System.Collections.ObjectModel.ObservableCollection<global::Chat>? _chatsRows;",
+            "ViewModel.Name = arguments[0].ToText();",
+            "ViewModel.Rename(arguments[0].ToText());"
+        ]
+    },
 
     new("a page that is its own model", """
         type Row { id: int }
@@ -205,7 +254,7 @@ Case[] cases =
         Text("").onTap { sounds = !sounds; emit("open", 1) }
         """, """
         public sealed class Row { public long Id => 1; }
-        [Loom.LoomPage("Page.loom")] public sealed partial class Page : Loom.LoomView { public bool Sounds { get; set; } public Row[] Rows => null; private void Open(int id) { } }
+        [Loom.LoomPage("Page.loom")] public sealed partial class Screen : Loom.LoomView { public bool Sounds { get; set; } public Row[] Rows => null; private void Open(int id) { } }
         """)
     {
         Writes =
@@ -221,31 +270,32 @@ Case[] cases =
         state volume = 0.5
         Text("").onTap { emit("open") }
         """, """
-        [Loom.LoomPage("Page.loom")] public sealed partial class Page : Loom.LoomView { public bool Sounds => true; }
+        [Loom.LoomPage("Page.loom")] public sealed partial class Screen : Loom.LoomView { public bool Sounds => true; }
         """,
-        "Page.loom(2,7) LOOM0001: 'Page' has no property 'Volume', for the page's state 'volume'",
-        "Page.loom(3,23) LOOM0002: 'Page' has no method 'Open()', for the page's event 'open'"),
+        "Page.loom(2,7) LOOM0001: 'Screen' has no property 'Volume', for the page's state 'volume'",
+        "Page.loom(3,23) LOOM0002: 'Screen' has no method 'Open()', for the page's event 'open'"),
 
     new("a string that isn't there", "Text(l10n(\"Unknown\"))", $$"""public sealed class Model; {{View}};""",
         "Page.loom(1,6) LOOM0010: There is no string 'Unknown'"),
 
     new("no such page", "Text(\"\")", """
         public sealed class Model;
-        [Loom.LoomPage("Other.loom")] public sealed partial class Page : Loom.LoomView<Model>;
+        [Loom.LoomPage("Other.loom")] public sealed partial class Screen : Loom.LoomView<Model>;
         """,
-        "Page.loom.cs(13,59) LOOM0011: There is no page 'Other.loom' beside this file, or it isn't a LoomPage item of the project"),
+        "Page.loom.cs(5,59) LOOM0011: There is no page 'Other.loom' beside this file, or it isn't a LoomPage item of the project"),
 
     new("classes of the wrong kind", "Text(\"\")", """
         public sealed class Model;
         [Loom.LoomPage("Page.loom")] public sealed class NotPartial : Loom.LoomView<Model>;
         [Loom.LoomPage("Page.loom")] public sealed partial class NoView;
         """,
-        "Page.loom.cs(13,50) LOOM0012: 'NotPartial' has to be a partial class that inherits LoomView or LoomView<T>, and not be inside another class",
-        "Page.loom.cs(14,58) LOOM0012: 'NoView' has to be a partial class that inherits LoomView or LoomView<T>, and not be inside another class")
+        "Page.loom.cs(5,50) LOOM0012: 'NotPartial' has to be a partial class that inherits LoomView or LoomView<T>, and not be inside another class",
+        "Page.loom.cs(6,58) LOOM0012: 'NoView' has to be a partial class that inherits LoomView or LoomView<T>, and not be inside another class")
 ];
 
 var compiler = args.Length > 0 ? args[0] : Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "release", "loom-compile.exe");
-var wrong = cases.Select(x => (x.Name, Wrong: x.Run(Path.GetFullPath(compiler)))).Where(x => x.Wrong != null).ToList();
+var runtime = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "windows", "presenter", "app", "Loom");
+var wrong = cases.Select(x => (x.Name, Wrong: x.Run(Path.GetFullPath(compiler), Path.GetFullPath(runtime)))).Where(x => x.Wrong != null).ToList();
 wrong.ForEach(x => Console.WriteLine($"{x.Name}\n{x.Wrong}"));
 Console.WriteLine($"{cases.Length - wrong.Count} of {cases.Length} right");
 return wrong.Count;

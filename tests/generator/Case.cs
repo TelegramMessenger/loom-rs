@@ -19,15 +19,32 @@ namespace Loom.Generator.Tests
             using System.Collections.Generic;
             using System.Collections.ObjectModel;
 
-            namespace Loom
+            """;
+
+        private const string Xaml = """
+            namespace Windows.System
             {
-                public sealed class LoomPageAttribute(string path) : Attribute { public string Path { get; } = path; }
-                public struct LoomValue { }
-                public abstract class LoomView { public bool IsOpen => true; }
-                public abstract class LoomView<T>(T viewModel) : LoomView where T : class { public T ViewModel { get; } = viewModel; }
+                public delegate void DispatcherQueueHandler();
+
+                public sealed class DispatcherQueue
+                {
+                    public static DispatcherQueue? GetForCurrentThread() => null;
+
+                    public bool TryEnqueue(DispatcherQueueHandler callback) => false;
+                }
             }
 
+            namespace Loom
+            {
+                public enum LoomEdge : uint { Top }
+
+                public sealed class LoomPresenter { internal nint Handle => 0; }
+            }
             """;
+
+        private static readonly string[] _drawn = ["LoomPresenter.cs", "LoomThemeColor.cs"];
+
+        private static readonly CSharpParseOptions _parsing = new CSharpParseOptions(LanguageVersion.CSharp14).WithPreprocessorSymbols("LOOM_LEGACY");
 
         private static readonly MetadataReference[] _references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
             .Split(Path.PathSeparator).Where(x => Path.GetFileName(x).StartsWith("System.")).Select(x => MetadataReference.CreateFromFile(x)).ToArray();
@@ -40,12 +57,12 @@ namespace Loom.Generator.Tests
 
         public string Library { get; init; }
 
-        public string Run(string compiler)
+        public string Run(string compiler, string runtime)
         {
             var folder = Directory.CreateTempSubdirectory("loom").FullName;
             try
             {
-                var found = Generate(compiler, folder, out var text).ToList();
+                var found = Generate(compiler, runtime, folder, out var text).ToList();
                 var missing = Writes.Where(x => !text.Contains(x)).ToList();
                 if (missing.Count > 0)
                 {
@@ -66,7 +83,7 @@ namespace Loom.Generator.Tests
             }
         }
 
-        private IEnumerable<string> Generate(string compiler, string folder, out string text)
+        private IEnumerable<string> Generate(string compiler, string runtime, string folder, out string text)
         {
             text = string.Empty;
             var path = Path.Combine(folder, "Page.loom");
@@ -87,15 +104,32 @@ namespace Loom.Generator.Tests
                 [new TextFile("Strings.xml", strings)] = ("build_metadata.AdditionalFiles.LoomStrings", "true")
             };
 
-            var tree = CSharpSyntaxTree.ParseText(Base + code, new CSharpParseOptions(LanguageVersion.CSharp14), Path.Combine(folder, "Page.loom.cs"));
-            var compilation = CSharpCompilation.Create("Page", [tree], _references.Concat(Built()), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
-            var driver = CSharpGeneratorDriver.Create([new PageGenerator().AsSourceGenerator()], files.Keys, (CSharpParseOptions)tree.Options, new Options(files));
+            var tree = CSharpSyntaxTree.ParseText(Base + code, _parsing, Path.Combine(folder, "Page.loom.cs"));
+            var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Enable);
+            var compilation = CSharpCompilation.Create("Page", [tree, .. Runtime(runtime)], _references.Concat(Built()), options);
+            var driver = CSharpGeneratorDriver.Create([new PageGenerator().AsSourceGenerator()], files.Keys, _parsing, new Options(files));
 
-            var result = driver.RunGenerators(compilation).GetRunResult();
+            var result = driver.RunGeneratorsAndUpdateCompilation(compilation, out var compiled, out _).GetRunResult();
             text = string.Concat(result.GeneratedTrees.Select(x => x.ToString()));
-            return result.Diagnostics
-                .OrderBy(x => x.Location.GetLineSpan().StartLinePosition)
-                .Select(x => $"{Path.GetFileName(x.Location.GetLineSpan().Path)}({x.Location.GetLineSpan().StartLinePosition.Line + 1},{x.Location.GetLineSpan().StartLinePosition.Character + 1}) {x.Id}: {x.GetMessage()}");
+            var generated = result.GeneratedTrees.ToHashSet();
+            var warned = compiled.GetDiagnostics().Where(x => x.Severity >= DiagnosticSeverity.Warning && generated.Contains(x.Location.SourceTree));
+            return result.Diagnostics.OrderBy(x => x.Location.GetLineSpan().StartLinePosition).Concat(warned.OrderBy(x => x.Location.GetLineSpan().StartLinePosition)).Select(Said);
+        }
+
+        private static string Said(Diagnostic diagnostic)
+        {
+            var at = diagnostic.Location.GetLineSpan();
+            var said = $"{Path.GetFileName(at.Path)}({at.StartLinePosition.Line + 1},{at.StartLinePosition.Character + 1}) {diagnostic.Id}: {diagnostic.GetMessage()}";
+            return diagnostic.Location.SourceTree is { } tree && tree.FilePath.EndsWith(".g.cs") ? $"{said}\n      {tree.GetText().Lines[at.StartLinePosition.Line].ToString().Trim()}" : said;
+        }
+
+        private static IEnumerable<SyntaxTree> Runtime(string folder)
+        {
+            yield return CSharpSyntaxTree.ParseText(Xaml, _parsing, "Xaml.cs");
+            foreach (var file in Directory.GetFiles(folder, "*.cs").Concat(Directory.GetFiles(Path.Combine(folder, "Legacy"), "*.cs")).Where(x => !_drawn.Contains(Path.GetFileName(x))))
+            {
+                yield return CSharpSyntaxTree.ParseText(File.ReadAllText(file), _parsing, file);
+            }
         }
 
         private IEnumerable<MetadataReference> Built()

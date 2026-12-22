@@ -62,7 +62,7 @@ namespace Loom.Generator
             {
                 var mapped = _fits.Values.FirstOrDefault(x => x.Kind == FitKind.Enum && x.Loom == shape.Name && x.Type != null) ?? MadeEnum(shape);
                 fit.Writer = mapped.Writer;
-                fit.Named = mapped.Named ?? mapped.Type.ToDisplayString(CSharp.Full);
+                fit.Named = mapped.Named ?? CSharp.Exact(mapped.Type);
             }
 
             if (_strings != null)
@@ -209,7 +209,7 @@ namespace Loom.Generator
 
         private Fit Compound(LoomType loom, ITypeSymbol type, bool isRead)
         {
-            var key = $"{loom.Name} {type.ToDisplayString(CSharp.Full)}";
+            var key = $"{loom.Name} {CSharp.Exact(type)}";
             if (_fits.TryGetValue(key, out var fit))
             {
                 return fit;
@@ -409,7 +409,7 @@ namespace Loom.Generator
                 return made;
             }
 
-            made = new Fit(FitKind.Enum, null) { Cases = shape.Cases.Select(x => (x.Name, CSharp.Pascal(x.Name))).ToList(), Named = $"{_page.ToDisplayString(CSharp.Full)}.{CSharp.Pascal(shape.Name)}" };
+            made = new Fit(FitKind.Enum, null) { Cases = shape.Cases.Select(x => (x.Name, CSharp.Pascal(x.Name))).ToList(), Named = $"{CSharp.Exact(_page)}.{CSharp.Pascal(shape.Name)}" };
             Keep(key, made, new LoomType(LoomKind.Declared, shape.Name));
             return made;
         }

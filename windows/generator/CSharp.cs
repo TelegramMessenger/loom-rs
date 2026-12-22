@@ -6,7 +6,11 @@ namespace Loom.Generator
 {
     internal static class CSharp
     {
-        public static readonly SymbolDisplayFormat Full = SymbolDisplayFormat.FullyQualifiedFormat;
+        public static readonly SymbolDisplayFormat Full = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+        public static string Exact(ITypeSymbol type) => (type.IsValueType ? type : type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)).ToDisplayString(Full);
+
+        public static string Absent(ITypeSymbol type) => type.IsValueType ? Exact(type) : Exact(type) + "?";
 
         public static string Pascal(string name)
         {
