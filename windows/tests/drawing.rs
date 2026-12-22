@@ -116,7 +116,7 @@ fn hairlines_the_compositor_draws_are_within_24_of_the_reference() {
     draw_pages("hairlines", compare_near, HAIRLINE_TOLERANCE);
 }
 
-const MATERIAL_TOLERANCE: u8 = 18;
+const MATERIAL_TOLERANCE: u8 = 8;
 const GLASS: u32 = 0xff2080f0;
 const FROST: Material = Material { name: "frost", shape: MaterialShape::Blurred, color: 0x66ffffff, blur: 6.0 };
 
@@ -128,7 +128,7 @@ fn glass(session: &mut Session) {
 }
 
 #[test]
-fn materials_the_compositor_draws_are_within_18_of_the_reference() {
+fn materials_the_compositor_draws_are_within_8_of_the_reference() {
     draw_prepared_pages("materials", "", compare_near, edge_tolerance(MATERIAL_TOLERANCE), |session| {
         session.set_materials(&[FROST]).unwrap();
         glass(session);

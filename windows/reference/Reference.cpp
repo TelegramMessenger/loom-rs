@@ -370,8 +370,9 @@ namespace loom
                 winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(found->second.tint), tint.put()));
 
                 auto const& box = look.box;
+                bool under_ring = box.Inside() && box.Bordered() && !box.shaded && (box.line >> 24) == 255;
                 winrt::com_ptr<ID2D1Geometry> shape;
-                if (box.Inside())
+                if (box.Inside() && !under_ring)
                 {
                     shape = InnerPath(factory.get(), box).as<ID2D1Geometry>();
                 }

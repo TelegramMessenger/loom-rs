@@ -1805,11 +1805,11 @@ namespace loom
             shapes.Shapes().Append(sprite);
             return sprite;
         };
-        auto cover = [&](CompositionBrush const& brush) {
+        auto cover = [&](CompositionBrush const& brush, bool under_ring = false) {
             auto sprite = AddSprite(node, brush);
-            if (sprite && (box.Rounded() || inside))
+            if (sprite && (box.Rounded() || (inside && !under_ring)))
             {
-                sprite.Clip(m_compositor.CreateGeometricClip(area()));
+                sprite.Clip(m_compositor.CreateGeometricClip(under_ring ? outer : area()));
                 ++m_created;
             }
             shapes = nullptr;
@@ -1840,17 +1840,19 @@ namespace loom
         {
             if (auto worn = p.worn ? TakeMaterial(node, p.Material()) : nullptr)
             {
-                node.worn = cover(worn);
+                bool under_ring = inside && box.Bordered() && !box.shaded && !lines && (box.line >> 24) == 255;
+                node.worn = cover(worn, under_ring);
                 if (p.masked)
                 {
                     auto caster = m_compositor.CreateSpriteVisual();
                     caster.RelativeSizeAdjustment({ 1, 1 });
+                    bool inner = inside && !under_ring;
                     double reach = ReachOf(node);
                     auto clip = m_compositor.CreateGeometricClip(
-                        path(AroundPath(m_factory, box, inside, reach, reshapes), inside ? Edge::AroundInner : Edge::AroundOuter));
+                        path(AroundPath(m_factory, box, inner, reach, reshapes), inner ? Edge::AroundInner : Edge::AroundOuter));
                     m_created += 2;
                     char text[48];
-                    std::snprintf(text, sizeof text, "clip %g around %s ", reach, inside ? "inner" : "outer");
+                    std::snprintf(text, sizeof text, "clip %g around %s ", reach, inner ? "inner" : "outer");
                     Name(node, clip, text + Describe(box));
                     caster.Clip(clip);
                     AddDecoration(node, caster);
