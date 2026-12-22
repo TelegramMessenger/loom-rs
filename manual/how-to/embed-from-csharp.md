@@ -109,7 +109,7 @@ That is all of it. The generator writes the other half of the class from the pag
 | `state chats: [Chat] = []` | A list that reports its changes, such as `ObservableCollection` | A long list: the engine reads the rows it needs, and the changes are passed on |
 | A field of `type Account` | A property of the item, or a method of the page's class that takes the item | |
 | `enum Kind { plain, secret }` | An `enum` with the same cases | Both ways |
-| `string?`, `int?` | A nullable type | `null` both ways |
+| `string?`, `int?` | A nullable type | `null` both ways: see [what can be null](#what-can-be-null) |
 | `emit("reset")` | A method `Reset()` | It is called |
 | `on refresh(count)` | | A method `Refresh(count)` that C# calls to run it |
 
@@ -120,6 +120,46 @@ The class subscribes to the view model and to long lists when the page opens, an
 `Bounds("menu"u8, out var bounds)` gives where the view with `.id("menu")` is in the presenter's element now, scrolling and animations included, for a flyout to open beside it; it is `false` when no such view is shown.
 
 A class can be its own view model: derive it from `LoomView`, with no type, and the generator looks only in the class. Nothing is subscribed to then, so call `Update("Sounds")` when `Sounds` changes.
+
+### What can be null
+
+The generated half is written with `#nullable enable`, whatever the project says, and its types say what the page can give. A class compiled with nullable off sees them as before, and nothing changes for it.
+
+- **An optional value can be null.** A state, an event's argument or a row's field that the page declares `string?`, `int?` or `Chat?` takes a nullable type in C#, and `null` is none, both ways.
+- **A value that isn't optional is not nullable, but the class may still give null.** A `string` is then given as `""`, and a record or a list as none. Nothing warns about it.
+- **A row's string field that isn't optional is `string`.** A row that `Write` leaves alone holds null there, and the page gets `""`.
+
+The generator tells a class with nullable on where it takes a value that can be absent into a member that can't hold null. For this page:
+
+```loom
+state name: string? = nil
+
+VStack(spacing: 8) {
+    TextField(text: $name)
+    Button(l10n("Clear")) { name = nil }
+    Button(l10n("Done")) { emit("rename", name) }
+}
+```
+
+a view model with `public string Name { get; set; }` and `void Rename(string name)` gets two warnings, one at the property and one at the parameter:
+
+```
+LOOM0017: 'RenameViewModel.Name' can be absent: make it 'string?'
+LOOM0017: 'RenameViewModel.Rename(name)' can be absent: make it 'string?'
+```
+
+Make both `string?`:
+
+```csharp
+public sealed class RenameViewModel
+{
+    public string? Name { get; set; }
+
+    public void Rename(string? name) { … }
+}
+```
+
+A property with `[AllowNull]`, which turns null into a value of its own, gets no warning, and nor does a member compiled with nullable off. `LOOM0017` is a warning, as C#'s own nullable warnings are, so it fails the build only where warnings are errors.
 
 ## 5. Show it
 
@@ -141,7 +181,7 @@ A page in a `StackPanel` or a `ScrollViewer` takes the height of its content. Wi
 
 ## Mistakes the generator finds
 
-They fail the build, at the line in the page:
+All but `LOOM0017` are errors, which fail the build, at the line in the page. `LOOM0017` is a warning, at the C# member, or at the line in the page for a member of another assembly:
 
 | Code | Why |
 | --- | --- |
@@ -157,6 +197,7 @@ They fail the build, at the line in the page:
 | `LOOM0014` | An `enum` has other cases in the page than in C#. |
 | `LOOM0015` | A `Write` method for a row has the wrong shape: it has to be `void Write(T item, ref ChatRow row)`. |
 | `LOOM0016` | A row that `Write` fills has a field it can't hold: a record or a list. |
+| `LOOM0017` | A warning: a value the page can give as none goes into a member that can't hold null, such as a `string` that has to be a `string?`. See [what can be null](#what-can-be-null). |
 
 ## Strings
 
@@ -264,7 +305,7 @@ chats.ImplementAsync("chats.search", async (arguments, call) =>
 
 A view offers the page the functions its `LoomLibraries` has when it opens: a page that calls one it doesn't have doesn't load, and says which. Functions implemented later reach the views that open after.
 
-`LoomArguments` reads the arguments as `LoomValue`s, and an argument past the end is none. They live only while the body runs: take what you need out of them, such as `ToText()`, before an `await`. A value back is a `LoomArgument`: a `bool`, `long`, `double` or `string` converts to one, and `LoomArgument.List(…)` and `LoomArgument.Record((name, value), …)` build the others.
+`LoomArguments` reads the arguments as `LoomValue`s, and an argument past the end is none. They live only while the body runs: take what you need out of them, such as `ToText()`, before an `await`. `ToText()` is a `string?`: null when the argument isn't a string. A value back is a `LoomArgument`: a `bool`, `long`, `double` or `string` converts to one, and `LoomArgument.List(…)` and `LoomArgument.Record((name, value), …)` build the others.
 
 ### Threads, and a page that closes
 
@@ -330,7 +371,7 @@ public sealed partial class ChatsLoom : LoomView<ChatsViewModel>
 }
 ```
 
-The struct lives on the stack, so a row costs no object, and nothing is read from an item before the engine asks for its row. A field the method leaves alone is 0, `false` or `null`. An `int` is a `long`, a `double` a `double`, an optional field is nullable, and an `enum` is the C# `enum` the page already maps to it, or one the generator writes beside `ChatRow` if there is none. A row that `Write` fills can't hold a record or a list.
+The struct lives on the stack, so a row costs no object, and nothing is read from an item before the engine asks for its row. A field the method leaves alone is 0, `false` or `null`. An `int` is a `long`, a `double` a `double`, an optional field is nullable, a string that isn't optional is `string`, and an `enum` is the C# `enum` the page already maps to it, or one the generator writes beside `ChatRow` if there is none. A row that `Write` fills can't hold a record or a list.
 
 **A row whose content changes.** The engine holds only some of the rows: those on the screen, about a screen and a half around them, and those it needs for a sticky header. For each long list the class has three methods, named after the state:
 
