@@ -34,6 +34,7 @@ pub(super) struct Drag {
     speed: f64,
     until: f64,
     glide: Glide,
+    fixed_ahead: Option<(u32, u64, bool)>,
     dirty: bool,
     caught: f64,
     tops: Vec<u32>,
@@ -236,6 +237,9 @@ impl View {
 
     pub(super) fn follow_drag(&mut self) {
         let Some(mut d) = self.drag.take() else { return };
+        if self.restated || !self.changed.is_empty() || !self.edits.is_empty() {
+            d.fixed_ahead = None;
+        }
         if d.live {
             d.dirty = false;
             if !self.slot_drag(&mut d) && self.items.order().is_none() {
@@ -296,9 +300,17 @@ impl View {
         }
         let ahead = if d.speed > 0.0 { to.checked_add(1) } else { to.checked_sub(1) };
         if d.speed != 0.0
-            && ahead.and_then(|i| items.row_at(at, i)).is_some_and(|next| items.is_fixed_row(&mut cx, at, next))
+            && let Some(next) = ahead.and_then(|i| items.row_at(at, i))
         {
-            d.speed = 0.0;
+            let id = items.id(next);
+            let fixed = match d.fixed_ahead {
+                Some((row, was, fixed)) if row == next && was == id => fixed,
+                _ => items.is_fixed_row(&mut cx, at, next),
+            };
+            d.fixed_ahead = Some((next, id, fixed));
+            if fixed {
+                d.speed = 0.0;
+            }
         }
         if to != order.to {
             drawing.2.reordered(at, order.to, to);

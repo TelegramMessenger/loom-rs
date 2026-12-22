@@ -2046,6 +2046,40 @@ fn the_glide_stops_where_the_slot_can_go_no_further() {
     assert_eq!(ran(&page), "[[2, 19]]");
 }
 
+#[test]
+fn a_glide_stops_when_the_row_ahead_of_the_slot_becomes_fixed() {
+    let fenced = GLIDING
+        .replace("state ran = []", "state ran = []\nstate fence = 1000")
+        .replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").moveDisabled(r > fence && r != 2)");
+    let (mut page, list, from) = lifted_over(&fenced, 0.0, "row-2");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [375]);
+    page.glide(0.5);
+    page.glides();
+    let fence = page.view.slot("fence").unwrap();
+    page.view.set(fence, Value::Int(0));
+    page.glide(0.1);
+    assert_eq!(speeds(&mut page, list), [0], "every row ahead is fixed now");
+    page.send(UP, LEFT, (from.0, 600.0 - 32.0));
+}
+
+#[test]
+fn a_glide_goes_on_once_the_row_ahead_of_the_slot_is_free() {
+    let fenced = GLIDING
+        .replace("state ran = []", "state ran = []\nstate fence = 40")
+        .replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").moveDisabled(r == fence)");
+    let (mut page, list, from) = lifted_over(&fenced, 0.0, "row-2");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [375]);
+    page.glide(6.0);
+    assert_eq!(speeds(&mut page, list), [0]);
+    assert_eq!(page.view.items().order().unwrap().to, 39);
+    let fence = page.view.slot("fence").unwrap();
+    page.view.set(fence, Value::Int(1000));
+    page.glide(0.1);
+    assert_eq!(speeds(&mut page, list), [375], "row 40 lets it pass now");
+}
+
 const FENCED: &str = r#"state rows = range(30)
 ScrollView {
     VStack(spacing: 0) {
