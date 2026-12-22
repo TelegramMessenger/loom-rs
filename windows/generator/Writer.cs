@@ -442,7 +442,7 @@ namespace Loom.Generator
             FitKind.Bool => $"{value}.ToBoolean()",
             FitKind.Int => fit.Type.SpecialType == SpecialType.System_Int64 ? $"{value}.ToInt64()" : $"({Full(fit.Type)}){value}.ToInt64()",
             FitKind.Double => fit.Type.SpecialType == SpecialType.System_Double ? $"{value}.ToDouble()" : $"({Full(fit.Type)}){value}.ToDouble()",
-            FitKind.String => fit.IsOptional ? $"{value}.ToText()" : $"({value}.ToText() ?? string.Empty)",
+            FitKind.String => fit.IsOptional ? $"{value}.ToText(){(fit.IsSure ? "!" : string.Empty)}" : $"({value}.ToText() ?? string.Empty)",
             FitKind.Nullable => $"({value}.Kind == global::Loom.LoomValueKind.None ? default({Full(fit.Type)}) : {Take(fit.Inner, value)})",
             FitKind.Enum => $"Read{fit.Writer}({value})",
             _ => value

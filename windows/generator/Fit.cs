@@ -39,6 +39,8 @@ namespace Loom.Generator
 
         public bool IsOptional { get; set; }
 
+        public bool IsSure { get; set; }
+
         public List<(string Case, string Member)> Cases { get; set; }
 
         public List<FieldFit> Fields { get; set; }

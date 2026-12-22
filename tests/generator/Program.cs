@@ -247,6 +247,37 @@ Case[] cases =
         ]
     },
 
+    new("values that can be absent", """
+        state name: string? = null
+        state note: string? = null
+        state title: string? = null
+        Text("").onTap { name = "a"; note = "b"; title = "c"; emit("rename", name); emit("label", name) }
+        """, $$"""
+        public sealed class Model
+        {
+            public string Name { get; set; } = "";
+            public string? Note { get; set; }
+            [System.Diagnostics.CodeAnalysis.AllowNull] public string Title { get; set; } = "";
+            public void Rename(string name) { }
+        #nullable disable
+            public void Label(string name) { }
+        #nullable restore
+        }
+        {{View}};
+        """,
+        "Page.loom.cs(6,19) LOOM0017: 'Model.Name' can be absent: make it 'string?'",
+        "Page.loom.cs(9,31) LOOM0017: 'Model.Rename(name)' can be absent: make it 'string?'")
+    {
+        Writes =
+        [
+            "ViewModel.Name = arguments[0].ToText()!;",
+            "ViewModel.Note = arguments[0].ToText();",
+            "ViewModel.Title = arguments[0].ToText();",
+            "ViewModel.Rename(arguments[0].ToText()!);",
+            "ViewModel.Label(arguments[0].ToText());"
+        ]
+    },
+
     new("a page that is its own model", """
         type Row { id: int }
         state sounds = true

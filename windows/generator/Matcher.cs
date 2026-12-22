@@ -116,6 +116,12 @@ namespace Loom.Generator
                 return;
             }
 
+            if (state.ChangedByPage && CanBeAbsent(fit) && TakesNoNone(property, property.Type))
+            {
+                Warn(property, state.Place, $"{owner.Name}.{name}", property.Type);
+                fit.IsSure = true;
+            }
+
             States.Add(new StateMatch(state.Name, name, Reach(owner, name), fit, state.ChangedByPage, !state.ChangedByPage && fit.Kind == FitKind.List && Reports(property.Type)));
         }
 
@@ -144,6 +150,16 @@ namespace Loom.Generator
                     var fits = e.Arguments.Select((x, i) => FitOf(x, method.Parameters[i].Type, true)).ToList();
                     if (fits.All(x => x != null && CanRead(x)))
                     {
+                        for (int i = 0; i < fits.Count; i++)
+                        {
+                            var parameter = method.Parameters[i];
+                            if (CanBeAbsent(fits[i]) && TakesNoNone(parameter, parameter.Type))
+                            {
+                                Warn(parameter, e.Place, $"{owner.Name}.{name}({parameter.Name})", parameter.Type);
+                                fits[i].IsSure = true;
+                            }
+                        }
+
                         Events.Add(new EventMatch(e.Name, Reach(owner, name), fits, !method.ReturnsVoid));
                         return;
                     }
@@ -467,6 +483,11 @@ namespace Loom.Generator
             _ => true
         };
 
+        private static bool CanBeAbsent(Fit fit) => fit.Kind == FitKind.String && fit.IsOptional;
+
+        private static bool TakesNoNone(ISymbol member, ITypeSymbol type) => type.NullableAnnotation == NullableAnnotation.NotAnnotated && !type.IsValueType
+            && !member.GetAttributes().Any(x => x.AttributeClass?.Name == "AllowNullAttribute" && x.AttributeClass.ContainingNamespace?.ToDisplayString() == "System.Diagnostics.CodeAnalysis");
+
         private static bool IsUnknown(LoomType type) => type.Kind == LoomKind.Unknown || type.Inner != null && IsUnknown(type.Inner);
 
         private static bool IsRaw(ITypeSymbol type) => type.Name == "LoomValue" && type.ContainingNamespace?.ToDisplayString() == "Loom";
@@ -493,6 +514,12 @@ namespace Loom.Generator
         }
 
         private void Tell(DiagnosticDescriptor what, Place place, params object[] arguments) => Mistakes.Add(new Mistake(what, _contract.Page, place, arguments));
+
+        private void Warn(ISymbol member, Place place, string name, ITypeSymbol type)
+        {
+            var at = member.Locations.FirstOrDefault(x => x.IsInSource);
+            Mistakes.Add(new Mistake(Mistake.CanBeAbsent, _contract.Page, place, [name, type.ToDisplayString(_short)], at));
+        }
     }
 
     internal sealed class StateMatch(string state, string name, string value, Fit fit, bool isWatched, bool isLong)
@@ -521,7 +548,7 @@ namespace Loom.Generator
         public bool Returns { get; } = returns;
     }
 
-    internal sealed class Mistake(DiagnosticDescriptor what, string page, Place place, object[] arguments)
+    internal sealed class Mistake(DiagnosticDescriptor what, string page, Place place, object[] arguments, Location at = null)
     {
         public static readonly DiagnosticDescriptor NoProperty = Error("LOOM0001", "'{0}' has no property '{1}', for the page's state '{2}'");
         public static readonly DiagnosticDescriptor NoMethod = Error("LOOM0002", "'{0}' has no method '{1}', for the page's event '{2}'");
@@ -539,13 +566,16 @@ namespace Loom.Generator
         public static readonly DiagnosticDescriptor OtherCases = Error("LOOM0014", "'{0}' and the page's '{1}' have different cases: {2}");
         public static readonly DiagnosticDescriptor WrongWrite = Error("LOOM0015", "'{0}' can't write a '{1}' of the page: it has to be '{2}'");
         public static readonly DiagnosticDescriptor RowField = Error("LOOM0016", "'{0}' is '{1}', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones");
+        public static readonly DiagnosticDescriptor CanBeAbsent = Warning("LOOM0017", "'{0}' can be absent: make it '{1}?'");
 
         public Diagnostic ToDiagnostic()
         {
-            var at = new LinePosition(Math.Max(place.Line - 1, 0), Math.Max(place.Column - 1, 0));
-            return Diagnostic.Create(what, Location.Create(page, default, new LinePositionSpan(at, at)), arguments);
+            var line = new LinePosition(Math.Max(place.Line - 1, 0), Math.Max(place.Column - 1, 0));
+            return Diagnostic.Create(what, at ?? Location.Create(page, default, new LinePositionSpan(line, line)), arguments);
         }
 
         private static DiagnosticDescriptor Error(string id, string text) => new(id, "Loom", text, "Loom", DiagnosticSeverity.Error, true);
+
+        private static DiagnosticDescriptor Warning(string id, string text) => new(id, "Loom", text, "Loom", DiagnosticSeverity.Warning, true);
     }
 }
