@@ -6,6 +6,12 @@ use loom_engine::ffi::{LOOM_VALUE_BOOL, LoomValue, LoomValueAs};
 use loom_windows::{Session, dwm_private_bytes};
 
 const NOW: f64 = 1_750_000_000.0;
+const MB: f64 = 1_048_576.0;
+const VIEWS_APART: usize = 40;
+const AVERAGED_VIEWS: usize = 20;
+const ROUNDS: usize = 3;
+const PROCESS_LIMIT: f64 = 0.7 * MB;
+const HEAP_LIMIT: f64 = 0.1 * MB;
 
 fn private_bytes() -> usize {
     #[repr(C)]
@@ -28,8 +34,51 @@ fn private_bytes() -> usize {
         fn K32GetProcessMemoryInfo(process: isize, counters: *mut Counters, size: u32) -> i32;
     }
     let mut counters = Counters { cb: size_of::<Counters>() as u32, ..Default::default() };
-    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) };
+    assert_ne!(unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) }, 0);
     counters.private
+}
+
+fn heap_bytes_in_use() -> usize {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Summary {
+        cb: u32,
+        allocated: usize,
+        committed: usize,
+        reserved: usize,
+        max_reserve: usize,
+    }
+    unsafe extern "system" {
+        fn GetProcessHeap() -> isize;
+        fn HeapSummary(heap: isize, flags: u32, summary: *mut Summary) -> i32;
+    }
+    let mut summary = Summary { cb: size_of::<Summary>() as u32, ..Default::default() };
+    assert_ne!(unsafe { HeapSummary(GetProcessHeap(), 0, &mut summary) }, 0);
+    summary.allocated
+}
+
+struct Memory {
+    process: f64,
+    heap: f64,
+}
+
+fn average(session: &mut Session) -> Memory {
+    let mut memory = Memory { process: 0.0, heap: 0.0 };
+    for _ in 0..AVERAGED_VIEWS {
+        session.reopen().unwrap();
+        memory.process += private_bytes() as f64 / AVERAGED_VIEWS as f64;
+        memory.heap += heap_bytes_in_use() as f64 / AVERAGED_VIEWS as f64;
+    }
+    memory
+}
+
+fn growth(session: &mut Session) -> Memory {
+    let before = average(session);
+    for _ in AVERAGED_VIEWS..VIEWS_APART {
+        session.reopen().unwrap();
+    }
+    let after = average(session);
+    Memory { process: after.process - before.process, heap: after.heap - before.heap }
 }
 
 fn rows(count: usize) -> String {
@@ -66,19 +115,38 @@ fn a_closed_view_frees_what_it_held() {
     for _ in 0..10 {
         session.reopen().unwrap();
     }
-    let before = private_bytes();
-    let dwm_before = dwm_private_bytes();
-    let cycles = 40;
-    for _ in 0..cycles {
-        session.reopen().unwrap();
+    let dwm_before = dwm_private_bytes() as f64;
+    let mut smallest_heap = f64::MAX;
+    let (mut rounds, mut quiet, mut grew) = (0, 0, 0);
+    while rounds < ROUNDS && ((quiet < 2 && grew < 2) || smallest_heap >= HEAP_LIMIT) {
+        rounds += 1;
+        let grown = growth(&mut session);
+        println!(
+            "round {rounds}, after {VIEWS_APART} closed views: {:.3} MB more in the process, {:.3} MB more in use on its heap",
+            grown.process / MB,
+            grown.heap / MB
+        );
+        if grown.process < PROCESS_LIMIT {
+            quiet += 1;
+        } else {
+            grew += 1;
+        }
+        smallest_heap = smallest_heap.min(grown.heap);
     }
-    let grown = private_bytes() as f64 - before as f64;
-    let dwm_grown = dwm_private_bytes() as f64 - dwm_before as f64;
     println!(
-        "after {cycles} views closed: {:.2} MB more here, {:.2} MB more in DWM",
-        grown / 1_048_576.0,
-        dwm_grown / 1_048_576.0
+        "{rounds} of at most {ROUNDS} rounds, {:.2} MB more in DWM after {} closed views",
+        (dwm_private_bytes() as f64 - dwm_before) / MB,
+        rounds * (VIEWS_APART + AVERAGED_VIEWS)
     );
-    assert!(grown < 1_048_576.0, "{cycles} closed views left {:.2} MB behind", grown / 1_048_576.0);
+    assert!(
+        grew < 2,
+        "in {grew} of {rounds} rounds, {VIEWS_APART} closed views left {:.1} MB or more of the process's memory behind",
+        PROCESS_LIMIT / MB
+    );
+    assert!(
+        smallest_heap < HEAP_LIMIT,
+        "in every round, {VIEWS_APART} closed views left {:.3} MB or more in use on the heap",
+        smallest_heap / MB
+    );
     session.check_against_fresh().unwrap();
 }
