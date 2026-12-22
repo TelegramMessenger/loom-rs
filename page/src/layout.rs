@@ -1000,6 +1000,11 @@ fn pick(a: f64, b: f64) -> f64 {
     if a.is_nan() { b } else { a }
 }
 
+fn in_order(measured: &[(u32, u64, f64)], from: usize, region: u32, row: u64) -> Option<usize> {
+    let at = from + measured.get(from..)?.iter().position(|m| m.0 == region)?;
+    (measured[at].1 == row).then_some(at)
+}
+
 impl Layout {
     pub fn new() -> Layout {
         Layout::default()
@@ -3464,13 +3469,23 @@ impl Layout {
                 let mut changed = false;
                 let mut last = u64::MAX;
                 let mut hint = Hint::default();
+                let mut next = Some(0);
                 for &row in env.items.children(item) {
                     let line = env.items.row_index(row) / columns;
                     if line == last {
                         continue;
                     }
                     last = line;
-                    let h = measured.iter().find(|m| m.0 == r as u32 && m.1 == line).map_or(0.0, |m| m.2);
+                    let h = match next.map(|m| in_order(&measured, m, r as u32, line)) {
+                        Some(Some(m)) => {
+                            next = Some(m + 1);
+                            measured[m].2
+                        }
+                        _ => {
+                            next = None;
+                            measured.iter().find(|m| m.0 == r as u32 && m.1 == line).map_or(0.0, |m| m.2)
+                        }
+                    };
                     changed |= self.regions[r].heights.set_from(&mut hint, line, h);
                 }
                 if changed {
