@@ -336,3 +336,59 @@ fn a_lifted_row_is_drawn_where_the_pointer_holds_it_and_idles_without_allocating
         loom_view_free(view);
     }
 }
+
+unsafe fn glides(view: *mut LoomView) -> Vec<(LoomId, f64)> {
+    let mut found = Vec::new();
+    loop {
+        let event = unsafe { loom_view_next_event(view) };
+        if event.is_null() {
+            return found;
+        }
+        let event = unsafe { &*event };
+        if event.kind == LOOM_EVENT_GLIDE {
+            found.push((event.item, event.to));
+        }
+    }
+}
+
+#[test]
+fn a_glide_is_the_apps_to_play_and_its_reports_move_the_slot() {
+    let woken = Cell::new(0);
+    unsafe {
+        let view = open(REORDERED, &woken);
+        let first = update(view, 1.0);
+        let items = core::slice::from_raw_parts(first.items, first.item_count);
+        let scroll = items.iter().find(|i| i.kind == LOOM_ITEM_SCROLL).unwrap().id;
+        let row = loom_view_find(view, text("p1"));
+        point(view, LOOM_POINTER_DOWN, 60.0, 1.0);
+        update(view, 1.0);
+        point(view, LOOM_POINTER_MOVE, 75.0, 1.1);
+        update(view, 1.1);
+        point(view, LOOM_POINTER_MOVE, 399.0, 1.2);
+        update(view, 1.2);
+        let started = glides(view);
+        assert_eq!(started.len(), 1);
+        assert_eq!((started[0].0, started[0].1.round()), (scroll, 1453.0));
+        for now in [2.0, 3.0] {
+            update(view, now);
+        }
+        let before = allocations();
+        let idle = update(view, 4.0);
+        assert_eq!(allocations() - before, 0);
+        assert_eq!(idle.next, f64::INFINITY, "the app glides without the engine");
+        assert!(glides(view).is_empty());
+        woken.set(0);
+        assert_eq!(loom_view_scrolled(view, 4.01, scroll, 200.0, 1200.0), LOOM_OK);
+        assert_eq!(woken.get(), 1, "a report wakes the app");
+        let followed = update(view, 4.01);
+        let items = core::slice::from_raw_parts(followed.items, followed.item_count);
+        let item = items.iter().find(|i| i.id == row).unwrap();
+        assert!(!item.lift.is_null());
+        assert_eq!((*item.lift).at.y, 400.0 - 40.0, "still under the pointer");
+        assert!(item.frame.y >= 200.0 + 400.0 - 80.0, "its slot moved with the list: {}", item.frame.y);
+        assert!(glides(view).is_empty());
+        point(view, LOOM_POINTER_UP, 399.0, 4.1);
+        assert_eq!(glides(view), [(scroll, 0.0)]);
+        loom_view_free(view);
+    }
+}

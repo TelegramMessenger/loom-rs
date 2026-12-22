@@ -21,6 +21,7 @@ use loom_page::view::{Event, Logic, View, Work};
 use loom_page::{LongList, Record, Value, file, json};
 
 const START: f64 = 1_750_000_000.0;
+const FRAME: f64 = 1.0 / 60.0;
 
 pub(crate) struct Step {
     pub(crate) verb: String,
@@ -195,6 +196,7 @@ struct Run {
     folder: PathBuf,
     long: Option<usize>,
     scrolled: f64,
+    glide: Option<(u64, f64, f64)>,
     logic: Arc<Logic>,
     page: Vec<u8>,
     names: Vec<String>,
@@ -285,7 +287,23 @@ fn theme(screen_reader: bool) -> Theme {
 impl Run {
     fn update(&mut self, now: f64) {
         self.view.update(now);
-        while self.view.next_event().is_some() {}
+        while let Some(event) = self.view.next_event() {
+            if let Event::Glide { id, speed, until } = event {
+                self.glide = (speed != 0.0).then_some((id, speed, until));
+            }
+        }
+    }
+
+    fn glide(&mut self, (id, speed, until): (u64, f64, f64)) -> Result<(), String> {
+        let drawing = self.view.drawing().ok_or("nothing drawn")?;
+        let item = drawing.entries().iter().find(|e| e.id == id).ok_or("no list to glide")?.item;
+        let extent = self.view.layout().and_then(|l| l.extent(item)).ok_or("the list doesn't scroll")?;
+        let to = self.scrolled + speed * FRAME;
+        let to = if speed < 0.0 { to.max(until) } else { to.min(until) };
+        self.scrolled = to.clamp(extent.min, extent.max);
+        let rest = until.clamp(extent.min, extent.max);
+        self.view.scrolled(id, self.scrolled, rest);
+        Ok(())
     }
 
     fn work(&self) -> Counts {
@@ -319,6 +337,15 @@ impl Run {
         match step.verb.as_str() {
             "time" | "wait" => {
                 let target = self.now + step.name.parse::<f64>().map_err(|_| format!("no time: {}", step.name))?;
+                while let Some(glide) = self.glide.filter(|_| self.now + FRAME <= target) {
+                    while self.view.next() <= self.now + FRAME {
+                        let next = self.view.next();
+                        self.update(next);
+                    }
+                    self.now += FRAME;
+                    self.glide(glide)?;
+                    self.update(self.now);
+                }
                 while self.view.next() <= target {
                     let next = self.view.next();
                     self.update(next);
@@ -515,6 +542,7 @@ pub fn time(
             folder: root.to_path_buf(),
             long: None,
             scrolled: 0.0,
+            glide: None,
             logic: logic.clone(),
             page: page.clone(),
             names: names.clone(),

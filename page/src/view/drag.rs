@@ -1,7 +1,20 @@
-use super::View;
+use super::{Event, View};
 use crate::items::{Cx, Order};
-use crate::layout::{Lift, Rect};
+use crate::layout::{Lane, Lift, Rect};
 use crate::pointer::{CANCEL, DOWN, KEEPS, LEAVE, LEFT, Lifting, MOVE, Pointer, PointerResult, UP, USED};
+
+const GLIDE_SHARE: f64 = 0.2;
+const GLIDE_ZONE: f64 = 64.0;
+const GLIDE_FASTEST: f64 = 1500.0;
+const GLIDE_STEP: f64 = 0.1;
+const GLIDE_SLACK: f64 = 0.5;
+
+#[derive(Clone, Copy, Default)]
+struct Glide {
+    list: u64,
+    speed: f64,
+    until: f64,
+}
 
 #[derive(Default)]
 pub(super) struct Drag {
@@ -16,6 +29,11 @@ pub(super) struct Drag {
     offset: f64,
     top: f64,
     delta: f64,
+    origin: f64,
+    list: u64,
+    speed: f64,
+    until: f64,
+    glide: Glide,
     dirty: bool,
     caught: f64,
     tops: Vec<u32>,
@@ -59,6 +77,62 @@ impl Drag {
     pub(super) fn tops(&self) -> &[u32] {
         if self.live { &self.tops } else { &[] }
     }
+
+    pub(super) fn gliding(&self) -> Option<u64> {
+        (self.glide.speed != 0.0).then_some(self.glide.list)
+    }
+
+    pub(super) fn scrolled(&mut self, list: u64) {
+        if self.live && list == self.list {
+            self.dirty = true;
+        }
+    }
+
+    fn steer(&mut self, lane: &Lane) {
+        self.list = lane.scroll;
+        (self.speed, self.until) = if lane.scroll == 0 || self.origin.is_nan() {
+            (0.0, 0.0)
+        } else {
+            glide_of(self.now - self.origin + lane.offset, lane)
+        };
+        self.until -= lane.shift;
+    }
+
+    fn glide_owed(&self) -> Option<[Glide; 2]> {
+        let speed = if self.live { self.speed } else { 0.0 };
+        let now = Glide { list: self.list, speed, until: if speed != 0.0 { self.until } else { 0.0 } };
+        let sent = self.glide;
+        if sent.list != now.list && sent.speed != 0.0 {
+            let stop = Glide { list: sent.list, ..Glide::default() };
+            return Some([stop, if now.speed != 0.0 { now } else { Glide::default() }]);
+        }
+        let changes = if now.speed == 0.0 || sent.speed == 0.0 {
+            now.speed != sent.speed
+        } else {
+            now.speed.signum() != sent.speed.signum()
+                || (now.speed - sent.speed).abs() >= GLIDE_STEP * sent.speed.abs()
+                || (now.until - sent.until).abs() > GLIDE_SLACK
+        };
+        changes.then_some([now, Glide::default()])
+    }
+}
+
+fn glide_of(pointer: f64, lane: &Lane) -> (f64, f64) {
+    let zone = ((lane.high - lane.low) * GLIDE_SHARE).min(GLIDE_ZONE);
+    if zone <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let back = lane.low + zone - pointer;
+    let ahead = pointer - (lane.high - zone);
+    let (depth, until) = if back > 0.0 && lane.low > lane.begin + 0.5 {
+        (-back, lane.offset - (lane.low - lane.begin))
+    } else if ahead > 0.0 && lane.high < lane.end - 0.5 {
+        (ahead, lane.offset + (lane.end - lane.high))
+    } else {
+        return (0.0, 0.0);
+    };
+    let share = (depth.abs() / zone).min(1.0);
+    (GLIDE_FASTEST * share * share * depth.signum(), until)
 }
 
 impl View {
@@ -131,6 +205,14 @@ impl View {
             self.pointing.set_lifted(false);
             return;
         };
+        d.origin = if lane.scroll == 0 {
+            f64::NAN
+        } else if let Some(hit) = self.pointing.hit_on(lane.scroll) {
+            now - hit.y
+        } else {
+            let corners = self.corners(lane.scroll, self.clock.now);
+            corners.map_or(f64::NAN, |c| c.iter().fold(f64::INFINITY, |y, c| y.min(c.1)))
+        };
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.start_drag(&mut cx, Order { at, id: items.id(at), from, to: from }, row, mark);
@@ -145,6 +227,8 @@ impl View {
         d.offset = lane.offset;
         d.top = span.0;
         d.delta = 0.0;
+        d.list = lane.scroll;
+        d.speed = 0.0;
         d.caught = l.y - now;
         d.dirty = true;
         self.drag = Some(d);
@@ -160,9 +244,20 @@ impl View {
             }
         }
         self.drag = Some(d);
+        self.glide_drag();
+    }
+
+    fn glide_drag(&mut self) {
+        let Some(d) = self.drag.as_deref_mut() else { return };
+        let Some(owed) = d.glide_owed() else { return };
+        for glide in owed.into_iter().filter(|g| g.list != 0) {
+            self.events.push_back(Event::Glide { id: glide.list, speed: glide.speed, until: glide.until });
+            d.glide = glide;
+        }
     }
 
     fn slot_drag(&mut self, d: &mut Drag) -> bool {
+        d.speed = 0.0;
         let Some((order, row)) = self.items.dragged() else { return self.items.order().is_some() };
         let View { logic, document, slots, machine, work, items, drawing, .. } = self;
         let Some(drawing) = drawing else { return true };
@@ -171,6 +266,7 @@ impl View {
         let Some(lane) = layout.lane(&d.tops) else { return true };
         let Some((start, end)) = layout.span(&d.tops, lane.space) else { return true };
         let height = end - start;
+        d.steer(&lane);
         let top = d.start + (d.now - d.press) + (lane.offset - d.offset);
         let top = top.min(lane.high - height).max(lane.low);
         d.top = top;
@@ -197,6 +293,12 @@ impl View {
                 break;
             }
             to -= 1;
+        }
+        let ahead = if d.speed > 0.0 { to.checked_add(1) } else { to.checked_sub(1) };
+        if d.speed != 0.0
+            && ahead.and_then(|i| items.row_at(at, i)).is_some_and(|next| items.is_fixed_row(&mut cx, at, next))
+        {
+            d.speed = 0.0;
         }
         if to != order.to {
             drawing.2.reordered(at, order.to, to);
@@ -235,6 +337,7 @@ impl View {
         let Some(d) = self.drag.as_deref_mut().filter(|d| d.live) else { return };
         d.land();
         let (at, row) = (d.at, d.row);
+        self.glide_drag();
         self.pointing.set_lifted(false);
         let action = self.reorderable(row).ok().map(|(_, action, _)| action);
         let View { logic, document, slots, machine, work, items, edits, .. } = self;
@@ -251,6 +354,7 @@ impl View {
     pub(super) fn cancel_drag(&mut self) {
         let Some(d) = self.drag.as_deref_mut().filter(|d| d.live) else { return };
         d.land();
+        self.glide_drag();
         self.pointing.set_lifted(false);
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };

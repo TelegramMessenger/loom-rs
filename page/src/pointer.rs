@@ -574,6 +574,10 @@ impl Pointing {
         self.finder.place(scene, e as u32)
     }
 
+    pub fn hit_on(&self, id: u64) -> Option<Hit> {
+        self.hits.iter().find(|h| h.id == id).copied()
+    }
+
     pub fn under(&self) -> Option<Hit> {
         self.hits.first().copied()
     }

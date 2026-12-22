@@ -78,6 +78,9 @@ fn test_theme() -> Theme {
 struct Page {
     view: View,
     now: f64,
+    events: Vec<Event>,
+    scrolled: Vec<(u64, f64)>,
+    gliding: Vec<(u64, f64, f64)>,
 }
 
 impl Page {
@@ -95,7 +98,7 @@ impl Page {
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
         view.set_theme(test_theme());
         view.resize(400.0, 600.0, 1.0);
-        let mut page = Page { view, now: 10.0 };
+        let mut page = Page { view, now: 10.0, events: Vec::new(), scrolled: Vec::new(), gliding: Vec::new() };
         page.update();
         page
     }
@@ -112,7 +115,55 @@ impl Page {
                 break;
             }
         }
-        while self.view.next_event().is_some() {}
+        while let Some(event) = self.view.next_event() {
+            if let Event::Glide { id, speed, until } = event {
+                self.gliding.retain(|&(list, ..)| list != id);
+                if speed != 0.0 {
+                    self.gliding.push((id, speed, until));
+                }
+            }
+            self.events.push(event);
+        }
+    }
+
+    fn glides(&mut self) -> Vec<(u64, f64)> {
+        let glides = self.events.iter().filter_map(|e| match *e {
+            Event::Glide { id, speed, .. } => Some((id, speed)),
+            _ => None,
+        });
+        let glides = glides.collect();
+        self.events.clear();
+        glides
+    }
+
+    fn scroll(&mut self, list: u64, at: f64) {
+        self.scrolled.retain(|&(id, _)| id != list);
+        self.scrolled.push((list, at));
+        assert!(self.view.scrolled(list, at, at));
+        self.update();
+    }
+
+    fn glide(&mut self, seconds: f64) {
+        const FRAME: f64 = 1.0 / 60.0;
+        for _ in 0..(seconds / FRAME).round() as u32 {
+            self.now += FRAME;
+            for (id, speed, until) in self.gliding.clone() {
+                let item = self.view.drawing().unwrap().entries().iter().find(|e| e.id == id).unwrap().item;
+                let ends = self.view.layout().unwrap().extent(item).unwrap();
+                let from = self.scrolled.iter().find(|s| s.0 == id).map_or(0.0, |s| s.1);
+                let to = from + speed * FRAME;
+                let at = if speed < 0.0 { to.max(until) } else { to.min(until) }.clamp(ends.min, ends.max);
+                let rest = until.clamp(ends.min, ends.max);
+                self.scrolled.retain(|s| s.0 != id);
+                self.scrolled.push((id, at));
+                assert!(self.view.scrolled(id, at, rest));
+            }
+            self.update();
+        }
+    }
+
+    fn at(&self, list: u64) -> f64 {
+        self.scrolled.iter().find(|s| s.0 == list).map_or(0.0, |s| s.1)
     }
 
     fn wait(&mut self, seconds: f64) {
@@ -1739,6 +1790,299 @@ ScrollView {
         }
     }
 }.id("scroll")"#;
+
+fn speeds(page: &mut Page, list: u64) -> Vec<i64> {
+    let glides = page.glides().into_iter();
+    let mut speeds: Vec<i64> =
+        glides.map(|(id, speed)| if id == list { speed.round() as i64 } else { i64::MIN }).collect();
+    speeds.dedup();
+    speeds
+}
+
+fn lifted_over(source: &str, at: f64, row: &str) -> (Page, u64, (f64, f64)) {
+    let mut page = Page::open(source);
+    let list = page.entry("scroll").1;
+    page.scroll(list, at);
+    let from = page.center(row);
+    page.send(DOWN, LEFT, from);
+    page.send(MOVE, LEFT, (from.0, from.1 + 10.0));
+    page.glides();
+    (page, list, from)
+}
+
+#[test]
+fn a_row_held_near_the_end_of_a_list_glides_it_faster_the_deeper_it_goes() {
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [375], "half way into the zone, a quarter of the speed");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 30.0));
+    assert_eq!(speeds(&mut page, list), [423]);
+    page.send(MOVE, LEFT, (from.0, 600.0 - 29.0));
+    assert_eq!(speeds(&mut page, list), [] as [i64; 0], "less than a tenth faster");
+    page.send(MOVE, LEFT, (from.0, 700.0));
+    assert_eq!(speeds(&mut page, list), [1500], "at most 1,500 a second, past the edge too");
+    page.send(MOVE, LEFT, (from.0, 900.0));
+    assert_eq!(speeds(&mut page, list), [] as [i64; 0]);
+    page.send(MOVE, LEFT, (from.0, 300.0));
+    assert_eq!(speeds(&mut page, list), [0], "out of the zone, it stops");
+    page.send(MOVE, LEFT, (from.0, 64.0 - 48.0));
+    assert_eq!(speeds(&mut page, list), [-844], "towards the start");
+    page.send(UP, LEFT, (from.0, 300.0));
+    assert_eq!(speeds(&mut page, list), [0]);
+}
+
+#[test]
+fn the_zone_is_a_fifth_of_a_short_list() {
+    let mut page = Page::open(GLIDING);
+    page.view.resize(400.0, 200.0, 1.0);
+    let list = page.entry("scroll").1;
+    page.scroll(list, 400.0);
+    let from = page.center("row-11");
+    page.send(DOWN, LEFT, from);
+    page.send(MOVE, LEFT, (from.0, from.1 + 10.0));
+    page.glides();
+    page.send(MOVE, LEFT, (from.0, 200.0 - 20.0));
+    assert_eq!(speeds(&mut page, list), [375], "a zone of 40");
+    page.send(MOVE, LEFT, (from.0, 200.0 - 41.0));
+    assert_eq!(speeds(&mut page, list), [0]);
+}
+
+#[test]
+fn a_list_at_its_start_or_end_does_not_glide_past_it() {
+    let (mut page, list, from) = lifted_over(GLIDING, 0.0, "row-3");
+    page.send(MOVE, LEFT, (from.0, 2.0));
+    assert_eq!(speeds(&mut page, list), [] as [i64; 0], "nothing above the start");
+    page.send(UP, LEFT, (from.0, 2.0));
+    let (mut page, list, from) = lifted_over(GLIDING, 40_000.0 - 600.0, "row-995");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    assert_eq!(speeds(&mut page, list), [] as [i64; 0], "nothing below the end");
+    page.send(MOVE, LEFT, (from.0, 1.0));
+    assert!(speeds(&mut page, list)[0] < -1400);
+    page.send(UP, LEFT, (from.0, 1.0));
+}
+
+#[test]
+fn a_row_lifted_out_of_a_list_that_does_not_scroll_never_glides() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    page.send(MOVE, LEFT, (at.0, 599.0));
+    page.send(MOVE, LEFT, (at.0, 1.0));
+    page.send(UP, LEFT, (at.0, 1.0));
+    assert_eq!(page.glides(), []);
+}
+
+#[test]
+fn the_glide_stops_before_the_drop() {
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    page.glide(0.5);
+    page.events.clear();
+    page.send(UP, LEFT, (from.0, 599.0));
+    let said: Vec<String> = page
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Glide { id, speed, .. } => Some(format!("glide {} {speed}", *id == list)),
+            Event::Named { name, .. } => Some(name.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["glide true 0", "moved"]);
+}
+
+#[test]
+fn escape_stops_the_glide_with_the_drag() {
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    page.glide(0.2);
+    page.glides();
+    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false };
+    assert_eq!(page.view.key(&key), Ok(loom_page::keys::Taken::Used));
+    page.update();
+    assert_eq!(speeds(&mut page, list), [0]);
+    assert_eq!(ran(&page), "[]");
+}
+
+#[test]
+fn a_cancelled_pointer_stops_the_glide() {
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 1.0));
+    assert!(speeds(&mut page, list)[0] < -1400);
+    page.send(CANCEL, LEFT, (from.0, 1.0));
+    assert_eq!(speeds(&mut page, list), [0]);
+}
+
+#[test]
+fn the_slot_follows_the_glide_to_where_a_scroll_would_take_it() {
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    page.glide(1.0);
+    let reached = page.at(list);
+    assert!(reached > 1700.0, "it moved, to {reached}");
+    let (item, _) = page.entry("row-12");
+    let lift = page.view.layout().unwrap().lift(item).expect("still lifted");
+    assert_eq!((lift.scroll, lift.y), (list, 600.0 - 40.0), "held at the end of the list, under the pointer");
+    page.send(UP, LEFT, (from.0, 599.0));
+    let glided = ran(&page);
+
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    page.glides();
+    page.scroll(list, reached);
+    page.send(UP, LEFT, (from.0, 599.0));
+    assert_eq!(glided, ran(&page));
+    let to: i64 = glided.trim_matches(['[', ']']).split(", ").nth(1).unwrap().parse().unwrap();
+    assert_eq!(to, ((reached + 600.0) / 40.0) as i64 - 1);
+}
+
+#[test]
+fn a_glide_builds_the_rows_it_reaches() {
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 700.0));
+    page.glide(2.0);
+    assert_eq!(speeds(&mut page, list), [1500], "one glide for all of it");
+    let reached = page.at(list);
+    assert!(reached > 3000.0, "{reached}");
+    let last = ((reached + 600.0) / 40.0) as i64 - 1;
+    let name = format!("row-{last}");
+    assert!(
+        page.view.drawing().unwrap().entries().iter().any(|e| page
+            .view
+            .items()
+            .value_of(page.view.document(), e.item, loom_page::PropKey::Id)
+            .is_some_and(|v| v.text() == name)),
+        "{name} is built"
+    );
+    page.send(UP, LEFT, (from.0, 700.0));
+}
+
+#[test]
+fn a_reload_while_gliding_stops_it() {
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    page.glides();
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let document: Document = compile(GLIDING, &options).unwrap().document;
+    page.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
+    page.update();
+    assert_eq!(speeds(&mut page, list), [0]);
+}
+
+#[test]
+fn a_list_that_goes_away_stops_its_glide() {
+    let source = GLIDING.replacen("ScrollView {", "state shown = true\nScrollView {\nif shown {", 1).replacen(
+        "}.id(\"scroll\")",
+        "}\n}.id(\"scroll\")",
+        1,
+    );
+    let (mut page, list, from) = lifted_over(&source, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    assert_eq!(speeds(&mut page, list), [1453]);
+    let slot = page.view.slot("shown").unwrap();
+    page.view.set(slot, Value::Bool(false));
+    page.update();
+    page.wait(1.0);
+    assert_eq!(speeds(&mut page, list), [0], "once its rows have left");
+}
+
+#[test]
+fn the_zones_are_at_the_ends_of_the_list_where_it_is_on_the_page() {
+    let below = GLIDING
+        .replacen("ScrollView {", "VStack(spacing: 0) {\nRect().frame(height: 100)\nScrollView {", 1)
+        .replacen("}.id(\"scroll\")", "}.id(\"scroll\").frame(height: 500)\n}", 1);
+    let (mut page, list, from) = lifted_over(&below, 400.0, "row-12");
+    let corners = page.view.corners(list, f64::INFINITY).unwrap();
+    let top = corners[0].1;
+    assert_eq!((top, corners[2].1), (100.0, 600.0));
+    page.send(MOVE, LEFT, (from.0, top + 64.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [-375]);
+    page.send(MOVE, LEFT, (from.0, top + 64.0 + 1.0));
+    assert_eq!(speeds(&mut page, list), [0]);
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [375]);
+    page.send(UP, LEFT, (from.0, 600.0 - 32.0));
+}
+
+#[test]
+fn a_row_lifted_with_the_pointer_off_its_list_still_finds_the_zones() {
+    let below = GLIDING
+        .replacen("ScrollView {", "VStack(spacing: 0) {\nRect().frame(height: 100)\nScrollView {", 1)
+        .replacen("}.id(\"scroll\")", "}.id(\"scroll\").frame(height: 500)\n}", 1);
+    let mut page = Page::open(&below);
+    let list = page.entry("scroll").1;
+    page.scroll(list, 400.0);
+    let from = (100.0, 102.0);
+    page.send(DOWN, LEFT, from);
+    page.send(MOVE, LEFT, (from.0, 96.0));
+    page.glides();
+    page.send(MOVE, LEFT, (from.0, 100.0 + 64.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [-375]);
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [375]);
+    page.send(UP, LEFT, (from.0, 600.0 - 32.0));
+}
+
+#[test]
+fn the_glide_stops_where_the_slot_can_go_no_further() {
+    let fenced = GLIDING.replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").moveDisabled(r == 20)");
+    let (mut page, list, from) = lifted_over(&fenced, 0.0, "row-2");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [375]);
+    page.glide(2.0);
+    assert_eq!(speeds(&mut page, list), [0], "row 20 can't move");
+    let stopped = page.at(list);
+    page.glide(1.0);
+    assert_eq!(page.at(list), stopped);
+    page.send(MOVE, LEFT, (from.0, 64.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [-375], "the other way it can");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    page.glide(0.5);
+    page.glides();
+    page.send(UP, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(ran(&page), "[[2, 19]]");
+}
+
+const FENCED: &str = r#"state rows = range(30)
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(width: 200, height: 100)
+        VStack(spacing: 0) {
+            for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }.onMove {
+                rows.move(from: from, to: to)
+            }
+        }
+        Rect().frame(width: 200, height: 300)
+    }
+}.id("scroll")"#;
+
+fn untils(page: &mut Page) -> Vec<(i64, i64)> {
+    let events = std::mem::take(&mut page.events);
+    let glides = events.iter().filter_map(|e| match *e {
+        Event::Glide { speed, until, .. } => Some((speed.round() as i64, until.round() as i64)),
+        _ => None,
+    });
+    glides.collect()
+}
+
+#[test]
+fn a_glide_stops_where_the_end_of_its_list_comes_into_sight() {
+    let (mut page, list, from) = lifted_over(FENCED, 0.0, "row-1");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(untils(&mut page), [(375, 1300 - 600)], "not at the end of what scrolls, 1000 further");
+    page.glide(3.0);
+    assert_eq!(page.at(list), 700.0);
+    assert_eq!(untils(&mut page), [(0, 0)]);
+    page.send(MOVE, LEFT, (from.0, 32.0));
+    assert_eq!(untils(&mut page), [(-375, 100)], "where the start comes into sight, below the rect above");
+    page.glide(3.0);
+    assert_eq!(page.at(list), 100.0);
+    assert_eq!(untils(&mut page), [(0, 0)]);
+    page.send(UP, LEFT, (from.0, 32.0));
+}
 
 #[test]
 fn a_row_reaches_the_first_and_the_last_place() {

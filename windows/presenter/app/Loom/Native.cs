@@ -163,6 +163,7 @@ namespace Loom
         public double To;
         public double Duration;
         public LoomCurve Curve;
+        public double Until;
     }
 
     [StructLayout(LayoutKind.Sequential)]

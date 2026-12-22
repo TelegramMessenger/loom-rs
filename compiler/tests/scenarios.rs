@@ -507,7 +507,8 @@ impl Run {
                 | Event::Failed { .. }
                 | Event::Scroll { .. }
                 | Event::Focus { .. }
-                | Event::Choose { .. } => continue,
+                | Event::Choose { .. }
+                | Event::Glide { .. } => continue,
             };
             calls.log.push(line);
         }

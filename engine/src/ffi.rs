@@ -882,6 +882,7 @@ pub const LOOM_EVENT_CANCEL: LoomEventKind = 4;
 pub const LOOM_EVENT_FAILED: LoomEventKind = 5;
 pub const LOOM_EVENT_STATE: LoomEventKind = 6;
 pub const LOOM_EVENT_CHOOSE: LoomEventKind = 7;
+pub const LOOM_EVENT_GLIDE: LoomEventKind = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -896,6 +897,7 @@ pub struct LoomEvent {
     pub to: f64,
     pub duration: f64,
     pub curve: LoomCurve,
+    pub until: f64,
 }
 
 #[repr(C)]

@@ -84,7 +84,7 @@ The app scrolls, and tells the engine where each list is and where it will come 
 
 - **What is on screen never jumps.** When older messages load above, they take positions below zero, and the start of the list moves. So a list doesn't always start at 0.
 - **Headers that stay in sight** are described as data, so they don't lag behind when the compositor scrolls. The app draws them above the items beside them.
-- When the page wants to scroll, the app gets an event.
+- When the page wants to scroll, the app gets an event. While a row is held near the end of a list, the event is a glide: the list moves at a speed, up to where the end of the list comes into sight, until the next one, and the app goes on telling the engine where it is.
 
 ### 3D
 

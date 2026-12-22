@@ -182,6 +182,7 @@ static void take_events(LoomView* view)
         case LOOM_EVENT_CALL:    /* an action or an await on the app's function event->function */ break;
         case LOOM_EVENT_STATE:   /* a watched state changed: event->name, event->arguments[0] */ break;
         case LOOM_EVENT_SCROLL:  /* scroll event->item to event->to, over event->duration */ break;
+        case LOOM_EVENT_GLIDE:   /* move event->item at event->to points a second up to event->until, 0 to stop */ break;
         case LOOM_EVENT_FOCUS:   /* move the keyboard to event->item, the page, or the app */ break;
         case LOOM_EVENT_CANCEL:  /* the page stopped waiting for event->call */ break;
         case LOOM_EVENT_FAILED:  /* an await without catch failed: log it */ break;

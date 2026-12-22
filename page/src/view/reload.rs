@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::mem;
 use std::sync::Arc;
 
+use super::drag::Drag;
 use super::{Event, LENGTH_SLOT, Logic, Place, SCALE_SLOT, View, cancel_calls, same};
 use crate::host::Host;
 use crate::items::Items;
@@ -34,6 +35,9 @@ impl View {
         view.subscribed = self.subscribed;
         view.watch_as(self.watch.take());
         view.events = self.last_events(view.document.functions.len() as u32);
+        if let Some(id) = self.drag.as_deref().and_then(Drag::gliding) {
+            view.events.push_back(Event::Glide { id, speed: 0.0, until: 0.0 });
+        }
         if let Some(drawing) = &mut self.drawing {
             view.set_theme(mem::take(&mut drawing.1));
             view.relayout = true;
@@ -87,7 +91,7 @@ impl View {
                 *function = function.saturating_add(functions);
                 true
             }
-            Event::Named { .. } | Event::State { .. } => true,
+            Event::Named { .. } | Event::State { .. } | Event::Glide { .. } => true,
             Event::Scroll { .. } | Event::Focus { .. } | Event::Choose { .. } => false,
         });
         events

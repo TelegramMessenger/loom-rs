@@ -9,6 +9,7 @@ chat/resizing 0 42611 864 0
 chat/scrolling 9497 6431 780 328
 counter 10000 10000 10000 0
 debounce 2 2 2 0
+drag/glide 2881 3341 1410 1740
 drag/long 10922 12902 3660 4045
 drag/over 0 0 0 0
 drag/short 10922 12902 3660 4045

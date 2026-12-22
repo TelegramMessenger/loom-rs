@@ -714,3 +714,79 @@ int loom_abi_spoken(void) {
     loom_view_free(view);
     return 0;
 }
+
+static const char* const GLIDING =
+    "title \"Gliding\"\n"
+    "state rows = range(40)\n"
+    "ScrollView {\n"
+    "    VStack(spacing: 0) {\n"
+    "        for r in rows key r { Text(\"r\").frame(width: 200, height: 40) }.onMove { rows.move(from: from, to: to) }\n"
+    "    }\n"
+    "}\n";
+
+static const LoomEvent* glide_of(LoomView* view) {
+    const LoomEvent* event = NULL;
+    while ((event = loom_view_next_event(view)) != NULL && event->kind != LOOM_EVENT_GLIDE) {
+    }
+    return event;
+}
+
+int loom_abi_glide(void) {
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    const LoomUpdate* update = NULL;
+    int woken = 0;
+    LoomApp app;
+    memset(&app, 0, sizeof app);
+    app.context = &woken;
+    app.wake = wake;
+    app.measure_text = measure_text;
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL}};
+    LoomTheme theme;
+    memset(&theme, 0, sizeof theme);
+    theme.colors = colors;
+    theme.color_count = 1;
+
+    CHECK(compile_page(GLIDING, "", &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
+    loom_page_free(page);
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    CHECK(update->item_count > 1 && update->items[0].kind == LOOM_ITEM_SCROLL);
+    LoomId list = update->items[0].id;
+    LoomPointer pointer;
+    memset(&pointer, 0, sizeof pointer);
+    pointer.kind = LOOM_POINTER_MOUSE;
+    pointer.button = LOOM_BUTTON_LEFT;
+    pointer.clicks = 1;
+    pointer.position.x = 20;
+    pointer.position.y = 60;
+    pointer.time = 1750000000.0;
+    LoomPointerResult result;
+    pointer.action = LOOM_POINTER_DOWN;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    pointer.action = LOOM_POINTER_MOVE;
+    pointer.position.y = 75;
+    pointer.time = 1750000000.1;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    int lifted = 0;
+    for (size_t i = 0; i < update->item_count; ++i) {
+        lifted += update->items[i].lift != NULL;
+    }
+    CHECK(lifted == 1);
+    CHECK(glide_of(view) == NULL);
+    pointer.position.y = 400 - 32;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    const LoomEvent* event = glide_of(view);
+    CHECK(event != NULL && event->item == list && event->to == 375 && event->duration == 0 && event->until == 1200);
+    pointer.action = LOOM_POINTER_UP;
+    CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
+    event = glide_of(view);
+    CHECK(event != NULL && event->item == list && event->to == 0);
+    loom_view_free(view);
+    return 0;
+}

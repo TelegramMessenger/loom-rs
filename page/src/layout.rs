@@ -63,8 +63,11 @@ pub struct Lane {
     pub space: u32,
     pub scroll: u64,
     pub offset: f64,
+    pub shift: f64,
     pub low: f64,
     pub high: f64,
+    pub begin: f64,
+    pub end: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1193,9 +1196,11 @@ impl Layout {
         let live = k != usize::MAX && self.scrolls.get(k).is_some() && self.live_scroll(k);
         let space = if live { scroll } else { container };
         let top = if space == container { 0.0 } else { self.within(container, space).1 };
-        let (mut low, mut high) = (top, top + self.nodes[container as usize].frame.height);
-        let mut offset = 0.0;
+        let (begin, end) = (top, top + self.nodes[container as usize].frame.height);
+        let (mut low, mut high) = (begin, end);
+        let (mut offset, mut shift) = (0.0, 0.0);
         if live {
+            shift = self.scrolls[k].shift;
             let n = &self.nodes[scroll as usize];
             let shape = &self.shapes[n.shape as usize];
             offset = self.scrolls[k].at;
@@ -1203,7 +1208,7 @@ impl Layout {
             high = high.min(offset + n.frame.height - shape.inset_bottom);
         }
         let scroll = if live { self.nodes[scroll as usize].id } else { 0 };
-        Some(Lane { space, scroll, offset, low, high })
+        Some(Lane { space, scroll, offset, shift, low, high, begin, end })
     }
 
     pub fn span(&self, tops: &[u32], space: u32) -> Option<(f64, f64)> {

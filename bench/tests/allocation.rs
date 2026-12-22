@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
-use loom_page::drawing::{Look, Text};
+use loom_page::drawing::{Kind, Look, Text};
 use loom_page::host::{Format, Host, NoHost};
 use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::machine::{Machine, Program};
 use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
-use loom_page::view::{Logic, View};
+use loom_page::view::{Event, Logic, View};
 use loom_page::{LongList, Record, Value};
 
 struct Counting;
@@ -281,4 +281,59 @@ fn asking_which_rows_are_held_allocates_nothing() {
     assert_eq!(held_allocations(&view), (0, 1));
     view.rows_changed(3, &[(0, 0, 1), (4, 1, 1)]).unwrap();
     assert_eq!(held_allocations(&view), (0, 2));
+}
+
+#[test]
+fn a_glide_allocates_no_more_than_scrolling_does() {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let reports = |lifts: bool| {
+        let document = compile(REORDERED, &options).unwrap().document;
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
+        let mut theme = Theme::default();
+        theme.colors.insert("text".into(), 0xff00_0000);
+        view.set_theme(theme);
+        view.resize(400.0, 600.0, 1.0);
+        view.update(1.0);
+        let drawing = view.drawing().unwrap();
+        let list = drawing.entries().iter().find(|e| drawing.look(e).kind == Kind::Scroll).unwrap().id;
+        view.scrolled(list, 10.0, 10.0);
+        view.update(1.0);
+        let pointer =
+            |action, y, time| Pointer { action, kind: MOUSE, button: LEFT, x: 100.0, y, time, ..Pointer::default() };
+        let mut glides = Vec::new();
+        if lifts {
+            view.pointer(&pointer(DOWN, 60.0, 1.0));
+            view.update(1.0);
+            view.pointer(&pointer(MOVE, 70.0, 1.0));
+            view.update(1.0);
+            view.pointer(&pointer(MOVE, 599.0, 1.0));
+        }
+        for k in 0..8 {
+            view.update(1.0 + f64::from(k));
+            while let Some(event) = view.next_event() {
+                if let Event::Glide { speed, .. } = event {
+                    glides.push(speed);
+                }
+            }
+        }
+        let mut most = 0;
+        for k in 1..=9 {
+            let before = ALLOCATIONS.with(Cell::get);
+            view.scrolled(list, 10.0 + f64::from(k), 1000.0);
+            view.update(10.0 + f64::from(k) / 60.0);
+            most = most.max(ALLOCATIONS.with(Cell::get) - before);
+            while let Some(event) = view.next_event() {
+                if let Event::Glide { speed, .. } = event {
+                    glides.push(speed);
+                }
+            }
+        }
+        (most, glides)
+    };
+    let (scrolled, none) = reports(false);
+    let (glided, glides) = reports(true);
+    assert_eq!((none.len(), glides.len()), (0, 1), "one glide: {glides:?}");
+    assert!(glided <= scrolled, "a glide's report {glided}, a scroll's {scrolled}");
 }

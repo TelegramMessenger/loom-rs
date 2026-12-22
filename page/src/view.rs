@@ -96,6 +96,7 @@ pub enum Event {
     Scroll { id: u64, to: f64, motion: Motion },
     Focus { id: u64, args: Vec<Value> },
     Choose { id: u64 },
+    Glide { id: u64, speed: f64, until: f64 },
 }
 
 #[derive(Clone, Copy)]
@@ -1565,6 +1566,9 @@ impl View {
         self.recheck();
         if self.drawing.as_ref().is_some_and(|d| d.2.short_of_rows(item)) {
             self.relayout = true;
+        }
+        if let Some(d) = self.drag.as_deref_mut() {
+            d.scrolled(id);
         }
         true
     }

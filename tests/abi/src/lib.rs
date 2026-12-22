@@ -29,6 +29,7 @@ mod tests {
         fn loom_abi_drawing() -> i32;
         fn loom_abi_rows() -> i32;
         fn loom_abi_pointer() -> i32;
+        fn loom_abi_glide() -> i32;
         fn loom_abi_motion() -> i32;
         fn loom_abi_spoken() -> i32;
         fn loom_header_c() -> i32;
@@ -88,6 +89,11 @@ mod tests {
     #[test]
     fn c_points_and_asks_what_is_where() {
         assert_eq!(unsafe { loom_abi_pointer() }, 0, "the check that failed, by its line in tests/abi/c/drawing.c");
+    }
+
+    #[test]
+    fn c_hears_a_list_glide() {
+        assert_eq!(unsafe { loom_abi_glide() }, 0, "the check that failed, by its line in tests/abi/c/drawing.c");
     }
 
     #[test]

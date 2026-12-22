@@ -103,7 +103,7 @@ The engine prepares the rows around that point. It builds rows from one and a ha
 
 What is on the screen never jumps. When rows are added above what is shown, or a row above it changes height, the rows on the screen keep their positions and `min` moves instead, below 0 if it has to. A correction made under the user's finger would show as a jump.
 
-A page that scrolls a list, with `scroll.to` or by moving the focus, sends a `LOOM_EVENT_SCROLL`, and the app scrolls. A sticky header is an item with a `sticky` record: the list it stays in sight of, its inset and how far it may go. The app pins it, so it stays put while the system scrolls. A row being dragged is drawn from items with a `lift` record: the list and the place in it to draw them, above the rest. The app pins them in the same way, so they stay under the pointer while the list scrolls.
+A page that scrolls a list, with `scroll.to` or by moving the focus, sends a `LOOM_EVENT_SCROLL`, and the app scrolls. A sticky header is an item with a `sticky` record: the list it stays in sight of, its inset and how far it may go. The app pins it, so it stays put while the system scrolls. A row being dragged is drawn from items with a `lift` record: the list and the place in it to draw them, above the rest. The app pins them in the same way, so they stay under the pointer while the list scrolls. A row held near the end of a list sends a `LOOM_EVENT_GLIDE`: the app moves the list at that speed until the next glide, and no further than `until`, where the end of the list comes into sight, and keeps reporting where it is.
 
 ## Long lists from the app
 

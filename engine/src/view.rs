@@ -459,6 +459,7 @@ fn empty_event() -> LoomEvent {
         to: 0.0,
         duration: 0.0,
         curve: LoomCurve { kind: 0, values: [0.0; 4] },
+        until: 0.0,
     }
 }
 
@@ -749,6 +750,13 @@ impl Handle {
                 Event::Choose { id } => {
                     out.kind = LOOM_EVENT_CHOOSE;
                     out.item = id;
+                    Vec::new()
+                }
+                Event::Glide { id, speed, until } => {
+                    out.kind = LOOM_EVENT_GLIDE;
+                    out.item = id;
+                    out.to = speed;
+                    out.until = until;
                     Vec::new()
                 }
                 Event::Failed { function, error } => {

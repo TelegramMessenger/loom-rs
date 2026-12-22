@@ -834,8 +834,11 @@ enum {
     LOOM_EVENT_FAILED, // an `await` with no `catch` failed and its handler stopped; `function` is the app's function
                        // that failed, or LOOM_NO_INDEX, and the one argument is the error
     LOOM_EVENT_STATE,  // the page changed the state `name`, which the app watches; the one argument is its value
-    LOOM_EVENT_CHOOSE  // the user opens the combo box `item`: the app shows its titles, over it, and tells the one
+    LOOM_EVENT_CHOOSE, // the user opens the combo box `item`: the app shows its titles, over it, and tells the one
                        // chosen with loom_view_changed
+    LOOM_EVENT_GLIDE   // the list `item` moves at `to` points a second towards `until`, the place where the end of the
+                       // list, or its start when `to` is negative, comes into sight, and stops there, until the next
+                       // glide; it says where it is with loom_view_scrolled; at 0 it stops where it is
 };
 
 typedef struct LoomEvent {
@@ -846,9 +849,10 @@ typedef struct LoomEvent {
     const LoomValue* arguments;
     size_t argument_count;
     LoomId item; // that it is about
-    double to; // of a scroll
+    double to; // of a scroll, or the speed of a glide
     double duration; // 0 to jump
     LoomCurve curve;
+    double until; // where a glide stops
 } LoomEvent;
 
 // The next thing the page wants done, or null. It can be read until the next call of this function. Read them all
