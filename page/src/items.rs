@@ -1976,7 +1976,7 @@ impl Items {
             }
             self.walk.push((row, numbered));
         }
-        rows.sort_by_key(|&r| self.row_index(r));
+        self.settle_moved(&mut rows);
         self.items[at as usize].children = rows;
         if let Some(h) = self.headers.iter_mut().find(|h| h.0 == at)
             && let Some(index) = h.1.as_mut()
@@ -1985,6 +1985,17 @@ impl Items {
         }
         self.flag(at, CHILDREN);
         self.edits.push(RowEdit { list: list.id, changes: vec![(from, 1, 0), (to, 0, 1)], len: list.len, moved: at });
+    }
+
+    fn settle_moved(&self, rows: &mut [u32]) {
+        for i in 1..rows.len() {
+            let index = self.row_index(rows[i]);
+            let mut j = i;
+            while j > 0 && self.row_index(rows[j - 1]) > index {
+                rows.swap(j - 1, j);
+                j -= 1;
+            }
+        }
     }
 
     fn split_at_mark(&self, edit: &RowEdit) -> Option<(Option<RowEdit>, Option<RowEdit>)> {
