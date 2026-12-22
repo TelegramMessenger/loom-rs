@@ -3,7 +3,7 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::drawing::{Content, Drawing};
-use crate::heights::Heights;
+use crate::heights::{Heights, Hint};
 use crate::host::Host;
 use crate::items::{Items, NO_ITEM, RowEdit};
 use crate::{Document, LongList, NodeKind, PropKey, PropValue, Record, Value};
@@ -3458,6 +3458,7 @@ impl Layout {
                 let estimate = self.regions[r].heights.estimate();
                 let mut changed = false;
                 let mut last = u64::MAX;
+                let mut hint = Hint::default();
                 for &row in env.items.children(item) {
                     let line = env.items.row_index(row) / columns;
                     if line == last {
@@ -3465,7 +3466,7 @@ impl Layout {
                     }
                     last = line;
                     let h = measured.iter().find(|m| m.0 == r as u32 && m.1 == line).map_or(0.0, |m| m.2);
-                    changed |= self.regions[r].heights.set(line, h);
+                    changed |= self.regions[r].heights.set_from(&mut hint, line, h);
                 }
                 if changed {
                     self.remark.push(host);

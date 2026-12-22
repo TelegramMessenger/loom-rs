@@ -57,6 +57,9 @@ impl Leaf {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Hint(Option<(u64, usize, usize)>);
+
 #[derive(Default)]
 pub struct Heights {
     leaves: Vec<Leaf>,
@@ -89,8 +92,35 @@ impl Heights {
         (!h.is_nan()).then_some(f64::from(h))
     }
 
+    #[cfg(test)]
     pub fn set(&mut self, row: u64, height: f64) -> bool {
         let Some((leaf, at)) = self.locate(row) else { return false };
+        self.write(leaf, at, height)
+    }
+
+    pub fn set_from(&mut self, hint: &mut Hint, row: u64, height: f64) -> bool {
+        let found = match hint.0 {
+            Some((last, leaf, at)) if last + 1 == row => {
+                if at + 1 < self.leaves[leaf].heights.len() {
+                    Some((leaf, at + 1))
+                } else if leaf + 1 < self.leaves.len() {
+                    Some((leaf + 1, 0))
+                } else {
+                    None
+                }
+            }
+            Some((last, leaf, at)) if last == row => Some((leaf, at)),
+            _ => self.locate(row),
+        };
+        let Some((leaf, at)) = found else {
+            hint.0 = None;
+            return false;
+        };
+        hint.0 = Some((row, leaf, at));
+        self.write(leaf, at, height)
+    }
+
+    fn write(&mut self, leaf: usize, at: usize, height: f64) -> bool {
         let new = height.max(0.0) as f32;
         let old = self.leaves[leaf].heights[at];
         if (old - new).abs() <= SAME.max(2.0 * f32::EPSILON * new) {
@@ -443,6 +473,19 @@ mod tests {
                     h.remove(at, n);
                     let end = (at + n).min(len) as usize;
                     m.heights.drain(at as usize..end);
+                }
+                2 if len > 0 => {
+                    let mut hint = Hint::default();
+                    let first = next(&mut seed) % len;
+                    for row in first..(first + next(&mut seed) % 300).min(len) {
+                        let v = (next(&mut seed) % 200) as f64 / 4.0;
+                        h.set_from(&mut hint, row, v);
+                        h.set_from(&mut hint, row, v);
+                        m.heights[row as usize] = Some(v);
+                    }
+                    let skip = next(&mut seed) % len;
+                    h.set_from(&mut hint, skip, 7.0);
+                    m.heights[skip as usize] = Some(7.0);
                 }
                 _ if len > 0 => {
                     let at = next(&mut seed) % len;
