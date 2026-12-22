@@ -18,6 +18,7 @@ struct LoomWindowsSession {
 pub enum MaterialShape {
     Flat,
     Fading,
+    Blurred,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -25,6 +26,7 @@ pub struct Material<'a> {
     pub name: &'a str,
     pub shape: MaterialShape,
     pub color: u32,
+    pub blur: f64,
 }
 
 #[repr(C)]
@@ -32,6 +34,7 @@ struct RawMaterial {
     name: LoomString,
     kind: u32,
     color: u32,
+    blur: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -546,8 +549,10 @@ impl Session {
                 kind: match m.shape {
                     MaterialShape::Flat => 0,
                     MaterialShape::Fading => 1,
+                    MaterialShape::Blurred => 2,
                 },
                 color: m.color,
+                blur: m.blur,
             })
             .collect();
         check(unsafe { loom_windows_materials(self.raw.as_ptr(), raw.as_ptr(), raw.len()) })

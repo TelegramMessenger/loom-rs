@@ -1,0 +1,13 @@
+title "Bar"
+
+ZStack(alignment: .top) {
+    VStack(spacing: 0) {
+        for n in range(14) key n {
+            Rect().frame(width: 320, height: 14).fill(n % 3 == 0 ? "#e53935" : n % 3 == 1 ? "#1e88e5" : "#fdd835")
+        }
+    }
+    VStack(spacing: 0) {
+        Rect().frame(width: 320, height: 40)
+        Text("Bar").padding(h: 12).frame(width: 320, height: 48, alignment: .leading).background(.glass)
+    }
+}.padding(8)

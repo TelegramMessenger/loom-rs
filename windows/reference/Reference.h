@@ -5,6 +5,7 @@
 #include "loom.h"
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -19,7 +20,15 @@ namespace loom
 
     using Scrolled = std::unordered_map<LoomId, double>;
 
+    struct ReferenceMaterial
+    {
+        LoomColor tint = 0;
+        double blur = 0;
+    };
+
+    using ReferenceMaterials = std::unordered_map<std::string, ReferenceMaterial>;
+
     Picture DrawReference(
         LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images = {},
-        Texts* texts = nullptr, LoomUpdate const* rest = nullptr, Scrolled const& scrolled = {});
+        Texts* texts = nullptr, LoomUpdate const* rest = nullptr, Scrolled const& scrolled = {}, ReferenceMaterials const& materials = {});
 }

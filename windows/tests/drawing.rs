@@ -4,7 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Difference, Picture, Restyle, Session, compare_near, software_adapter};
+use loom_windows::{
+    Difference, Material, MaterialShape, Picture, Restyle, Session, ThemeColor, compare_near, software_adapter,
+};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
@@ -80,13 +82,18 @@ fn check_with(session: &mut Session, name: &str, compare: Compare, tolerance: u8
 }
 
 fn draw_pages(folder: &str, compare: Compare, tolerance: u8) {
+    draw_prepared_pages(folder, "", compare, tolerance, |_| {});
+}
+
+fn draw_prepared_pages(folder: &str, suffix: &str, compare: Compare, tolerance: u8, prepare: fn(&mut Session)) {
     let mut failures = Vec::new();
     for page in pages(folder) {
         let source = fs::read_to_string(&page).unwrap();
         let stem = page.file_stem().unwrap().to_string_lossy().into_owned();
         for scale in SCALES {
-            let name = format!("{stem}@{scale}");
+            let name = format!("{stem}{suffix}@{scale}");
             let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
+            prepare(&mut session);
             check_with(&mut session, &name, compare, tolerance, &mut failures);
             session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
         }
@@ -107,6 +114,62 @@ fn edges_the_compositor_draws_match_the_reference_within_a_pixel() {
 #[test]
 fn hairlines_the_compositor_draws_are_within_24_of_the_reference() {
     draw_pages("hairlines", compare_near, HAIRLINE_TOLERANCE);
+}
+
+const MATERIAL_TOLERANCE: u8 = 18;
+const GLASS: u32 = 0xff2080f0;
+const FROST: Material = Material { name: "frost", shape: MaterialShape::Blurred, color: 0x66ffffff, blur: 6.0 };
+
+fn glass(session: &mut Session) {
+    session.set_theme(&[ThemeColor { name: "glass", color: GLASS, material: FROST.name }]).unwrap();
+    if let Some(scroll) = session.scroll_index(0) {
+        session.scroll_to(scroll, 100.0).unwrap();
+    }
+}
+
+#[test]
+fn materials_the_compositor_draws_are_within_18_of_the_reference() {
+    draw_prepared_pages("materials", "", compare_near, edge_tolerance(MATERIAL_TOLERANCE), |session| {
+        session.set_materials(&[FROST]).unwrap();
+        glass(session);
+    });
+}
+
+#[test]
+fn materials_off_draw_their_fallback_within_a_pixel() {
+    draw_prepared_pages("materials", ".fallback", compare_near, TOLERANCE, glass);
+}
+
+#[test]
+fn a_moving_shadow_stays_out_from_under_its_material() {
+    let source = r##"state on = false
+ZStack(alignment: .topLeading) {
+    VStack(spacing: 0) { for n in range(14) key n { Rect().frame(width: 320, height: 16).fill(n % 2 == 0 ? "#e53935" : "#ffffff") } }
+    VStack(spacing: 28, alignment: .leading) {
+        Rect().frame(width: on ? 240 : 120, height: 52).background(.glass).cornerRadius(on ? 4 : 24).shadow(radius: on ? 16 : 4, y: on ? 8 : 2).animation(duration: 1, curve: "linear")
+        Rect().frame(width: 120, height: 52).background(.glass).cornerRadius(topLeading: on ? 24 : 0, topTrailing: 4, bottomLeading: 4, bottomTrailing: 4).shadow(radius: on ? 3 : 16, opacity: 0.5).animation(duration: 1, curve: "linear")
+    }.padding(20)
+}.padding(8)
+"##;
+    let mut failures = Vec::new();
+    for scale in [1.0, 1.5] {
+        let mut session = open(source, WIDTH, HEIGHT, scale).unwrap();
+        session.set_materials(&[FROST]).unwrap();
+        glass(&mut session);
+        session.update(NOW).unwrap();
+        session.set("on", &boolean(true)).unwrap();
+        session.update(NOW + 1.0).unwrap();
+        for moment in [0.0, 0.25, 0.5, 0.9, 1.5] {
+            if moment > 1.0 {
+                session.update(NOW + 1.0 + moment).unwrap();
+            }
+            session.seek(NOW + 1.0 + moment).unwrap();
+            session.check_against_fresh().unwrap_or_else(|e| panic!("moving shadow@{scale}+{moment}: {e}"));
+            let name = format!("moving shadow@{scale}+{moment}");
+            check_with(&mut session, &name, compare_near, edge_tolerance(MATERIAL_TOLERANCE), &mut failures);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 const MOTION_TOLERANCE: u8 = 3;
@@ -459,6 +522,49 @@ fn a_lifted_row_is_drawn_where_the_reference_draws_it() {
             press(&mut session, LOOM_POINTER_UP, to, NOW + 2.2);
             look(&mut session, &format!("{name}+dropped"), false, NOW + 4.0);
         }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_lifted_row_takes_its_material_and_shadow_along() {
+    use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
+    let source = r##"state rows = range(12)
+ZStack(alignment: .topLeading) {
+    VStack(spacing: 0) { for n in range(30) key n { Rect().frame(width: 320, height: 16).fill(n % 2 == 0 ? "#e58880" : "#ffffff") } }
+    ScrollView {
+        VStack(spacing: 12) {
+            for r in rows key r {
+                Rect().frame(width: 200, height: 48).background(r == 2 ? "#f0c040" : .glass).cornerRadius(r % 3 * 8)
+            }.onMove { rows.move(from: from, to: to) }
+        }.padding(20)
+    }
+}
+"##;
+    let mut failures = Vec::new();
+    for scale in [1.0, 1.5] {
+        let mut session = open(source, WIDTH, HEIGHT, scale).unwrap();
+        session.set_materials(&[FROST]).unwrap();
+        session.set_theme(&[ThemeColor { name: "glass", color: GLASS, material: FROST.name }]).unwrap();
+        session.update(NOW).unwrap();
+        let still = session.reference().unwrap();
+        let mut look = |session: &mut Session, name: &str, now: f64| {
+            session.update(now).unwrap();
+            session.seek(now).unwrap();
+            let name = format!("lifted material {name}@{scale}");
+            check_with(session, &name, compare_near, edge_tolerance(MATERIAL_TOLERANCE), &mut failures);
+            session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
+        };
+        press(&mut session, LOOM_POINTER_DOWN, 100.0, NOW + 0.1);
+        press(&mut session, LOOM_POINTER_MOVE, 110.0, NOW + 0.2);
+        press(&mut session, LOOM_POINTER_MOVE, 135.0, NOW + 0.3);
+        look(&mut session, "over a color", NOW + 2.0);
+        assert!(compare_near(&session.reference().unwrap(), &still, 60).is_some(), "no row is lifted");
+        press(&mut session, LOOM_POINTER_MOVE, 195.0, NOW + 2.1);
+        look(&mut session, "over a material", NOW + 4.0);
+        press(&mut session, LOOM_POINTER_UP, 195.0, NOW + 4.1);
+        look(&mut session, "landing", NOW + 4.2);
+        look(&mut session, "dropped", NOW + 6.0);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

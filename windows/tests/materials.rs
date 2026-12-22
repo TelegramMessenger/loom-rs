@@ -62,11 +62,11 @@ fn open(source: &str, theme: &[ThemeColor], materials: &[Material]) -> Session {
 }
 
 fn flat(color: u32) -> Material<'static> {
-    Material { name: "test", shape: MaterialShape::Flat, color }
+    Material { name: "test", shape: MaterialShape::Flat, color, blur: 0.0 }
 }
 
 fn fading(color: u32) -> Material<'static> {
-    Material { name: "test", shape: MaterialShape::Fading, color }
+    Material { name: "test", shape: MaterialShape::Fading, color, blur: 0.0 }
 }
 
 fn same(name: &str, drawn: &Picture, expected: &Picture) {

@@ -34,6 +34,13 @@ namespace loom
             std::vector<Matrix> matrices;
             std::vector<Look> looks;
             std::vector<LoomPoint> resting;
+            ReferenceMaterials const* materials = nullptr;
+            LoomColor background = 0;
+            uint32_t drawing = LOOM_NO_INDEX;
+            uint32_t until = LOOM_NO_INDEX;
+            bool stopped = false;
+            bool flattened = false;
+            std::unordered_map<uint32_t, winrt::com_ptr<IWICBitmap>> backdrops;
 
             Target Open()
             {
@@ -299,11 +306,104 @@ namespace loom
                 DrawContent(context, look, k);
             }
 
+            winrt::com_ptr<ID2D1Bitmap> Backdrop(ID2D1DeviceContext* into, uint32_t index)
+            {
+                auto& kept = backdrops[index];
+                if (!kept)
+                {
+                    auto was = until;
+                    auto had = stopped;
+                    until = index;
+                    stopped = false;
+                    Target page = Open();
+                    page.context->Clear(ColorOf(background));
+                    Draw(page.context.get(), 0, false);
+                    until = was;
+                    stopped = had;
+                    winrt::check_hresult(page.context->EndDraw());
+                    kept = page.bitmap;
+                }
+                winrt::com_ptr<ID2D1Bitmap> bitmap;
+                winrt::check_hresult(into->CreateBitmapFromWicBitmap(kept.get(), bitmap.put()));
+                return bitmap;
+            }
+
+            bool DrawMaterial(ID2D1DeviceContext* context, Look const& look, uint32_t index)
+            {
+                if (!materials || flattened || look.Material().empty())
+                {
+                    return false;
+                }
+                auto found = materials->find(look.Material());
+                if (found == materials->end())
+                {
+                    return false;
+                }
+                D2D1_MATRIX_3X2_F placed;
+                context->GetTransform(&placed);
+                if (placed._12 != 0 || placed._21 != 0)
+                {
+                    return false;
+                }
+                float x0 = placed._31;
+                float y0 = placed._32;
+                float x1 = placed._11 * float(look.box.width) + placed._31;
+                float y1 = placed._22 * float(look.box.height) + placed._32;
+                auto bounds = D2D1::RectF(std::min(x0, x1), std::min(y0, y1), std::max(x0, x1), std::max(y0, y1));
+
+                auto backdrop = Backdrop(context, index);
+                winrt::com_ptr<ID2D1Effect> crop;
+                winrt::check_hresult(context->CreateEffect(CLSID_D2D1Crop, crop.put()));
+                crop->SetInput(0, backdrop.get());
+                crop->SetValue(D2D1_CROP_PROP_RECT, D2D1::Vector4F(bounds.left, bounds.top, bounds.right, bounds.bottom));
+                winrt::com_ptr<ID2D1Effect> mirror;
+                winrt::check_hresult(context->CreateEffect(CLSID_D2D1Border, mirror.put()));
+                mirror->SetInputEffect(0, crop.get());
+                mirror->SetValue(D2D1_BORDER_PROP_EDGE_MODE_X, D2D1_BORDER_EDGE_MODE_MIRROR);
+                mirror->SetValue(D2D1_BORDER_PROP_EDGE_MODE_Y, D2D1_BORDER_EDGE_MODE_MIRROR);
+                winrt::com_ptr<ID2D1Effect> blur;
+                winrt::check_hresult(context->CreateEffect(CLSID_D2D1GaussianBlur, blur.put()));
+                blur->SetInputEffect(0, mirror.get());
+                blur->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, float(found->second.blur * scale));
+                blur->SetValue(D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION, D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED);
+                winrt::com_ptr<ID2D1SolidColorBrush> tint;
+                winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(found->second.tint), tint.put()));
+
+                auto const& box = look.box;
+                winrt::com_ptr<ID2D1Geometry> shape;
+                if (box.Inside())
+                {
+                    shape = InnerPath(factory.get(), box).as<ID2D1Geometry>();
+                }
+                else if (box.Rounded())
+                {
+                    shape = OuterPath(factory.get(), box).as<ID2D1Geometry>();
+                }
+                else
+                {
+                    winrt::com_ptr<ID2D1RectangleGeometry> rectangle;
+                    winrt::check_hresult(
+                        factory->CreateRectangleGeometry(D2D1::RectF(0, 0, float(box.width), float(box.height)), rectangle.put()));
+                    shape = rectangle.as<ID2D1Geometry>();
+                }
+                context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.get()), nullptr);
+                context->SetTransform(D2D1::Matrix3x2F::Identity());
+                context->DrawImage(blur.get());
+                context->FillRectangle(bounds, tint.get());
+                context->SetTransform(placed);
+                context->PopLayer();
+                return true;
+            }
+
             void DrawBox(ID2D1DeviceContext* context, Look const& look)
             {
                 winrt::com_ptr<ID2D1SolidColorBrush> solid;
                 winrt::check_hresult(context->CreateSolidColorBrush(D2D1::ColorF(0, 0.0f), solid.put()));
                 Box box = look.box;
+                if (DrawMaterial(context, look, drawing))
+                {
+                    box.background = 0;
+                }
                 if (!look.gradient && !box.shaded)
                 {
                     loom::DrawBox(context, factory.get(), solid.get(), box);
@@ -393,7 +493,9 @@ namespace loom
                 context->SetTarget(local.get());
                 context->Clear(D2D1::ColorF(0, 0.0f));
                 context->SetTransform(D2D1::Matrix3x2F::Scale(float(scale), float(scale)));
+                flattened = true;
                 DrawLook(context, look, k);
+                flattened = false;
                 context->SetTarget(saved.get());
                 D2D1_MATRIX_4X4_F perspective;
                 for (int i = 0; i < 16; ++i)
@@ -407,6 +509,15 @@ namespace loom
 
             void Draw(ID2D1DeviceContext* context, uint32_t i, bool isolated)
             {
+                if (stopped)
+                {
+                    return;
+                }
+                if (i == until)
+                {
+                    stopped = true;
+                    return;
+                }
                 auto const& item = update.items[i];
                 auto const& look = looks[i];
                 if (look.opacity <= 0 || (look.hides_back && !FacesFront(matrices[i], look.box.width, look.box.height)))
@@ -445,6 +556,7 @@ namespace loom
                 {
                     DrawShadow(context, look, m);
                 }
+                drawing = i;
                 DrawFlat(context, look, m, resting[i]);
                 bool clips = look.box.clips && IsAffine(m) && item.end > i + 1;
                 if (clips)
@@ -523,9 +635,11 @@ namespace loom
 
     Picture DrawReference(
         LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images, Texts* texts,
-        LoomUpdate const* rest, Scrolled const& scrolled)
+        LoomUpdate const* rest, Scrolled const& scrolled, ReferenceMaterials const& materials)
     {
         Drawer drawer{ update, width, height, scale, images, texts };
+        drawer.materials = materials.empty() ? nullptr : &materials;
+        drawer.background = background;
         drawer.imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
         winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawer.factory.put()));
         drawer.looks.resize(update.item_count);

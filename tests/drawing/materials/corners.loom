@@ -1,0 +1,14 @@
+title "Corners"
+
+ZStack(alignment: .topLeading) {
+    HStack(spacing: 0) {
+        for n in range(16) key n {
+            Rect().frame(width: 20, height: 200).fill(n % 2 == 0 ? "#1e88e5" : "#ffffff")
+        }
+    }
+    VStack(spacing: 12, alignment: .leading) {
+        Rect().frame(width: 200, height: 48).background(.glass).cornerRadius(24)
+        Rect().frame(width: 120, height: 40).background(.glass).cornerRadius(topLeading: 16, topTrailing: 4, bottomLeading: 10, bottomTrailing: 0)
+        Rect().frame(width: 60, height: 60).background(.glass).cornerRadius(30)
+    }.padding(12)
+}.padding(8)

@@ -1,6 +1,7 @@
 #include "Shared.h"
 
 #include "Keyboard.h"
+#include "Effect.h"
 #include "Pointer.h"
 #include "Renderer.h"
 #include "Text.h"
@@ -205,13 +206,21 @@ namespace
     class TestMaterial final : public Material
     {
     public:
-        TestMaterial(uint32_t kind, LoomColor color) : m_kind(kind), m_color(color)
+        TestMaterial(uint32_t kind, LoomColor color, double blur) : m_kind(kind), m_color(color), m_blur(blur)
         {
         }
 
         std::string Shape() const override
         {
-            return m_kind == LOOM_WINDOWS_MATERIAL_FLAT ? "flat" : "fading";
+            switch (m_kind)
+            {
+            case LOOM_WINDOWS_MATERIAL_FLAT:
+                return "flat";
+            case LOOM_WINDOWS_MATERIAL_BLURRED:
+                return "blurred " + std::to_string(m_blur);
+            default:
+                return "fading";
+            }
         }
 
         CompositionBrush Make(Compositor const& compositor) const override
@@ -219,6 +228,14 @@ namespace
             if (m_kind == LOOM_WINDOWS_MATERIAL_FLAT)
             {
                 return compositor.CreateColorBrush(ColorOf(m_color));
+            }
+            if (m_kind == LOOM_WINDOWS_MATERIAL_BLURRED)
+            {
+                auto blurred = BlurEffect(float(m_blur), true, CompositionEffectSourceParameter(L"Backdrop"));
+                auto factory = compositor.CreateEffectFactory(OverEffect(blurred, FloodEffect(L"Tint", ColorOf(m_color))), { L"Tint.Color" });
+                auto brush = factory.CreateBrush();
+                brush.SetSourceParameter(L"Backdrop", compositor.CreateBackdropBrush());
+                return brush;
             }
             auto brush = compositor.CreateLinearGradientBrush();
             brush.ColorStops().Append(compositor.CreateColorGradientStop(0, ColorOf(m_color)));
@@ -233,6 +250,11 @@ namespace
                 brush.as<CompositionColorBrush>().Color(ColorOf(m_color));
                 return;
             }
+            if (m_kind == LOOM_WINDOWS_MATERIAL_BLURRED)
+            {
+                brush.as<CompositionEffectBrush>().Properties().InsertColor(L"Tint.Color", ColorOf(m_color));
+                return;
+            }
             auto stops = brush.as<CompositionLinearGradientBrush>().ColorStops();
             stops.GetAt(0).Color(ColorOf(m_color));
             stops.GetAt(1).Color(ColorOf(m_color & 0x00ffffffu));
@@ -241,6 +263,15 @@ namespace
     private:
         uint32_t m_kind;
         LoomColor m_color;
+        double m_blur;
+    };
+
+    struct GivenMaterial
+    {
+        std::string name;
+        uint32_t kind = 0;
+        LoomColor color = 0;
+        double blur = 0;
     };
 }
 
@@ -260,6 +291,7 @@ struct LoomWindowsSession
     std::optional<ControlLook> controls;
     std::unique_ptr<loom::Texts> texts;
     MaterialTable materials;
+    std::vector<GivenMaterial> given;
     std::deque<std::string> color_names;
     std::vector<LoomNamedColor> colors;
     LoomTheme theme{};
@@ -788,8 +820,16 @@ bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* pic
     return Guard(
         [&] {
             Sampled sampled(*session->update, session->at);
+            ReferenceMaterials materials;
+            for (auto const& given : session->given)
+            {
+                if (given.kind == LOOM_WINDOWS_MATERIAL_BLURRED)
+                {
+                    materials[given.name] = { given.color, given.blur };
+                }
+            }
             Give(DrawReference(sampled.Update(), session->width, session->height, session->scale, Background, FolderImages(),
-                     session->texts.get(), session->update, ScrolledIn(*session)),
+                     session->texts.get(), session->update, ScrolledIn(*session), materials),
                 picture);
             return true;
         },
@@ -844,10 +884,13 @@ bool loom_windows_materials(LoomWindowsSession* session, const LoomWindowsMateri
     return Guard(
         [&] {
             MaterialTable table;
+            session->given.clear();
             for (size_t i = 0; i < count; ++i)
             {
                 auto const& material = materials[i];
-                table[std::string(material.name.data, material.name.size)] = std::make_shared<TestMaterial>(material.kind, material.color);
+                auto& given = session->given.emplace_back(
+                    GivenMaterial{ std::string(material.name.data, material.name.size), material.kind, material.color, material.blur });
+                table[given.name] = std::make_shared<TestMaterial>(given.kind, given.color, given.blur);
             }
             session->materials = table;
             session->renderer->Materials(std::move(table));

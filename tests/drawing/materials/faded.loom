@@ -1,0 +1,15 @@
+title "Faded"
+
+ZStack(alignment: .topLeading) {
+    VStack(spacing: 0) {
+        for n in range(12) key n {
+            Rect().frame(width: 300, height: 16).fill(n % 2 == 0 ? "#e53935" : "#ffffff")
+        }
+    }
+    VStack(spacing: 12, alignment: .leading) {
+        Rect().frame(width: 200, height: 48).background(.glass).opacity(0.5)
+        VStack {
+            Rect().frame(width: 200, height: 48).background(.glass).cornerRadius(12)
+        }.opacity(0.6)
+    }.padding(10)
+}.padding(8)

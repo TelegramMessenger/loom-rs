@@ -1,0 +1,14 @@
+title "Nested"
+
+ZStack(alignment: .topLeading) {
+    HStack(spacing: 0) {
+        for n in range(15) key n {
+            Rect().frame(width: 20, height: 220).fill(n % 3 == 0 ? "#e53935" : n % 3 == 1 ? "#1e88e5" : "#fdd835")
+        }
+    }
+    VStack(spacing: 0, alignment: .leading) {
+        HStack {
+            Rect().frame(width: 80, height: 40).background(.glass).cornerRadius(8)
+        }.padding(16).background(.glass)
+    }.padding(top: 20, leading: 20)
+}.padding(8)

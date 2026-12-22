@@ -1,0 +1,15 @@
+title "Shadows"
+
+ZStack(alignment: .topLeading) {
+    VStack(spacing: 0) {
+        for n in range(24) key n {
+            Rect().frame(width: 320, height: 16).fill(n % 2 == 0 ? "#e53935" : "#ffffff")
+        }
+    }
+    VStack(spacing: 28, alignment: .leading) {
+        Rect().frame(width: 160, height: 52).background(.glass).shadow(radius: 10)
+        Rect().frame(width: 160, height: 52).background(.glass).cornerRadius(12).shadow(radius: 10)
+        Rect().frame(width: 160, height: 52).background(.glass).cornerRadius(topLeading: 16, topTrailing: 4, bottomLeading: 10, bottomTrailing: 0).shadow(radius: 12, x: 6, y: 8, opacity: 0.5)
+        Rect().frame(width: 160, height: 52).background(.glass).border("#00000040", width: 4, background: .inner).shadow(radius: 10)
+    }.padding(20)
+}.padding(8)

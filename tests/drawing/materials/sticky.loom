@@ -1,0 +1,13 @@
+title "Sticky"
+
+ScrollView {
+    List(spacing: 0) {
+        for n in range(60) key n {
+            if n % 20 == 0 {
+                Text("Section \(n / 20)").padding(h: 16).frame(width: 360, height: 40, alignment: .leading).background(.glass).sticky()
+            } else {
+                Text("Row \(n)").padding(h: 16).frame(width: 360, height: 32, alignment: .leading).background(n % 3 == 0 ? "#e53935" : n % 3 == 1 ? "#1e88e5" : "#43a047")
+            }
+        }
+    }
+}
