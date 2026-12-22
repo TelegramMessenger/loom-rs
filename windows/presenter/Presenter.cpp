@@ -942,6 +942,14 @@ namespace loom
                 }
                 continue;
             }
+            if (event->kind == LOOM_EVENT_GLIDE)
+            {
+                if (auto* scroller = m_renderer->ScrollerOf(event->item))
+                {
+                    scroller->Glide(event->to, event->until);
+                }
+                continue;
+            }
             if (event->kind == LOOM_EVENT_CHOOSE)
             {
                 Choose(event->item);
@@ -1085,7 +1093,10 @@ namespace loom
         HideTip();
         m_pointers->Take(pointer);
         Cursor(m_pointers->Cursor());
-        Plan();
+        if (Events())
+        {
+            Plan();
+        }
     }
 
     KeyPress Presenter::PressOf(KeyRoutedEventArgs const& args, bool down) const

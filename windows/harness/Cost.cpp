@@ -274,8 +274,8 @@ double loom::harness::ThreadSeconds()
     return double(ThreadCycles()) * each;
 }
 
-bool loom_windows_cost_loom(LoomString source, double width, double height, uint32_t pushes, double gap, double seconds,
-    LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled)
+bool loom_windows_cost_loom(LoomString source, double width, double height, uint32_t way, double amount, uint32_t pushes,
+    double gap, double seconds, LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled)
 {
     *cost = {};
     *scrolled = {};
@@ -356,6 +356,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
                     if (loom_view_update(view, now, Utc(), &update) == LOOM_OK)
                     {
                         renderer->Apply(*update);
+                        Obey(view, *renderer);
                         next = update->next;
                         ++scrolled->updates;
                         scrolled->slowest = std::max(scrolled->slowest, Now() - now);
@@ -364,7 +365,39 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
             };
             auto* scroller = renderer->ScrollerOf(list);
             winrt::check_bool(scroller != nullptr);
-            Pushes(pushes, gap, seconds, scrolled, [&](uint32_t) { scroller->Notch(1); });
+            auto point = [&](LoomPointerAction action, double y) {
+                LoomPointer pointer{};
+                pointer.action = action;
+                pointer.kind = LOOM_POINTER_MOUSE;
+                pointer.button = LOOM_BUTTON_LEFT;
+                pointer.clicks = 1;
+                pointer.position = { width / 2, y };
+                pointer.time = Now();
+                LoomPointerResult result{};
+                winrt::check_bool(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
+                next = pointer.time;
+                Wait(0.05);
+            };
+            Pushes(pushes, gap, seconds, scrolled, [&](uint32_t) {
+                if (way == 1)
+                {
+                    scroller->Fling(amount);
+                }
+                else if (way == 3)
+                {
+                    scroller->Glide(amount, amount < 0 ? -INFINITY : INFINITY);
+                }
+                else if (way == 2)
+                {
+                    point(LOOM_POINTER_DOWN, 60);
+                    point(LOOM_POINTER_MOVE, 70);
+                    point(LOOM_POINTER_MOVE, amount);
+                }
+                else
+                {
+                    scroller->Notch(1);
+                }
+            });
             scrolled->at = scroller->At();
             cost->objects = renderer->VisualCount();
         }

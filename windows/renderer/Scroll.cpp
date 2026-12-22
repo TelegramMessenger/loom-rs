@@ -30,6 +30,7 @@ namespace loom
         constexpr double Nearly = 4;
         constexpr int Steps = 32;
         constexpr double Slope = 1e-4;
+        constexpr double Longest = 86400;
 
         double Past(double by, double length)
         {
@@ -467,11 +468,34 @@ namespace loom
         {
             if (side->moving && !(m_look.flags & LOOM_SCROLL_PAGES))
             {
-                side->tracker.TryUpdatePositionBy({});
-                m_stopped = true;
+                Halt(*side);
             }
         }
         return true;
+    }
+
+    void Scroller::Halt(Side& side)
+    {
+        auto animation = m_compositor.CreateVector3KeyFrameAnimation();
+        animation.Duration(std::chrono::milliseconds(1));
+        if (&side == &m_touch)
+        {
+            animation.SetScalarParameter(L"w", float(m_wheel.at * Step()));
+            animation.SetScalarParameter(L"s", float(m_look.scale));
+            animation.InsertExpressionKeyFrame(1, Across()
+                    ? L"Vector3(Round((this.StartingValue.X + w) * s) / s - w, this.StartingValue.Y, this.StartingValue.Z)"
+                    : L"Vector3(this.StartingValue.X, Round((this.StartingValue.Y + w) * s) / s - w, this.StartingValue.Z)");
+            side.glides = false;
+        }
+        else
+        {
+            animation.InsertExpressionKeyFrame(1, L"this.StartingValue");
+            m_stopped = true;
+        }
+        side.request = side.tracker.TryUpdatePositionWithAnimation(animation);
+        side.push = 0;
+        side.waits = true;
+        side.rest = side.at;
     }
 
     void Scroller::Lay(ScrollLook const& look, double width, double height)
@@ -537,7 +561,11 @@ namespace loom
             m_touch.rest += by;
         }
         double total = Total();
-        if (!m_touch.moving && !m_wheel.moving && (before.min != next.min || before.max != next.max) && (total < next.min || total > next.max))
+        if (m_glide != 0 && !m_touch.held && (before.min != next.min || before.max != next.max))
+        {
+            Glide(m_glide, m_until);
+        }
+        else if (!m_touch.moving && !m_wheel.moving && (before.min != next.min || before.max != next.max) && (total < next.min || total > next.max))
         {
             Jump(std::clamp(total, next.min, next.max));
         }
@@ -649,7 +677,7 @@ namespace loom
 
     void Scroller::Send(Side& side, double to)
     {
-        side.request = side.tracker.TryUpdatePosition(Along(to));
+        side.request = side.jump = side.tracker.TryUpdatePosition(Along(to));
         side.push = 0;
         side.waits = true;
         side.moving = false;
@@ -659,6 +687,7 @@ namespace loom
 
     void Scroller::Jump(double to)
     {
+        m_glide = 0;
         if (!m_touch.tracker)
         {
             return;
@@ -680,6 +709,7 @@ namespace loom
 
     void Scroller::Go(double to, double duration, LoomCurve const& curve)
     {
+        m_glide = 0;
         if (!m_touch.tracker)
         {
             return;
@@ -743,10 +773,64 @@ namespace loom
 
     void Scroller::Fling(double velocity)
     {
+        m_glide = 0;
         if (m_touch.tracker)
         {
             m_touch.tracker.TryUpdatePositionWithAdditionalVelocity(Along(velocity));
         }
+    }
+
+    void Scroller::Glide(double speed, double until)
+    {
+        if (!m_touch.tracker || !std::isfinite(speed) || std::isnan(until))
+        {
+            m_glide = 0;
+            return;
+        }
+        if (speed == 0)
+        {
+            bool gliding = m_glide != 0 && m_touch.moving && m_touch.glides;
+            m_glide = 0;
+            if (gliding)
+            {
+                Halt(m_touch);
+            }
+            return;
+        }
+        if (m_wheel.moving)
+        {
+            Jump(Total());
+        }
+        Ends();
+        double there = m_wheel.at * Step();
+        double from = Total();
+        double to = std::clamp(until, m_look.min, std::max(m_look.min, m_look.max));
+        double seconds = (to - from) * speed > 0 ? std::abs(to - from) / std::abs(speed) : 0;
+        if (seconds > Longest)
+        {
+            seconds = Longest;
+            to = from + speed * Longest;
+        }
+        m_glide = speed;
+        m_until = until;
+        if (seconds < 0.001)
+        {
+            if (m_touch.moving && m_touch.glides)
+            {
+                Halt(m_touch);
+            }
+            return;
+        }
+        auto animation = m_compositor.CreateVector3KeyFrameAnimation();
+        animation.Duration(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<double>(seconds)));
+        animation.InsertKeyFrame(1, Along(to - there), m_compositor.CreateLinearEasingFunction());
+        m_touch.request = m_touch.tracker.TryUpdatePositionWithAnimation(animation);
+        m_touch.waits = true;
+        m_touch.moving = true;
+        m_touch.glides = true;
+        m_touch.rest = to - there;
+        Tell();
+        Show(false);
     }
 
     void Scroller::Notch(double notches)
@@ -767,6 +851,10 @@ namespace loom
         if (request >= side.push)
         {
             side.push = 0;
+        }
+        if (request >= side.jump)
+        {
+            side.jump = 0;
         }
     }
 
@@ -817,13 +905,14 @@ namespace loom
     void Scroller::Moved(Side& side, int request, double at)
     {
         Answered(side, request);
-        if (side.waits && request < side.request)
+        if (side.jump > 0)
         {
             return;
         }
-        side.waits = false;
+        side.waits &= request < side.request;
+        bool rests = !side.moving || side.rest == side.at;
         side.at = at;
-        if (!side.moving)
+        if (rests)
         {
             side.rest = at;
         }

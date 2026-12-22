@@ -54,6 +54,7 @@ namespace loom
         void Jump(double to);
         void Go(double to, double duration, LoomCurve const& curve);
         void Fling(double velocity);
+        void Glide(double speed, double until);
         void TakeWheel();
         void Notch(double notches);
         void Bars(BarKit const* kit);
@@ -107,6 +108,7 @@ namespace loom
             bool glides = false;
             bool waits = false;
             int request = 0;
+            int jump = 0;
             int push = 0;
             double aims = 0;
         };
@@ -116,6 +118,7 @@ namespace loom
         void End(Side& side);
         void Listen(Side& side, winrt::UIComposition::Visual const& visual, bool wheel);
         void Send(Side& side, double to);
+        void Halt(Side& side);
         void Answered(Side& side, int request);
         void Entered(Side& side, int request, bool moving, double rest);
         void Moved(Side& side, int request, double at);
@@ -151,6 +154,8 @@ namespace loom
         winrt::Windows::Foundation::Numerics::float2 m_size{};
         bool m_hovers = false;
         bool m_stopped = false;
+        double m_glide = 0;
+        double m_until = 0;
         BarPart m_held = BarPart::None;
         winrt::Windows::Foundation::Numerics::float2 m_pointer{};
         double m_grip = 0;

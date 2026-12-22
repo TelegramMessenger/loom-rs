@@ -1,0 +1,16 @@
+title "Glide"
+state rows = range(30)
+ScrollView {
+    VStack(spacing: 0) {
+        List(spacing: 0) {
+            for n in rows key n {
+                Text("Row \(n)").frame(width: 360, height: 48).background(n % 2 == 0 ? "#f5f7f8" : "#ffffff")
+                    .onTap { emit("row", n) }
+            }.onMove {
+                rows.move(from: from, to: to)
+                emit("moved", from, to)
+            }
+        }
+        Text("After the list").frame(width: 360, height: 400).background("#cfd8dc").onTap { emit("after") }
+    }
+}

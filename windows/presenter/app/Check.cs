@@ -90,6 +90,9 @@ namespace Loom
             Once("and back up", () => DragRow(348, -60), "moved 3 2");
             Once("a row dropped where it was", () => DragRow(300, 10), null);
             Expect("the wheel, then a click", () => { _input.Move(_left + 60, 400); _input.Wheel(-1); Shot("wheel"); Click(60, 300); }, "row 6");
+            var (held, after) = HoldRow(300, 1500, 300, "held");
+            Right("a row held at the bottom edge lands before the next section", Moved(held) is (var from, var to) && to % 10 == 9 && to - from < 10, $"heard {string.Join(", ", held)}");
+            Right("and the list stays where the row can go", after.Count == 1 && after[0].StartsWith("row ") && int.Parse(after[0][4..]) < 25, $"heard {string.Join(", ", after)}");
 
             Log("a tooltip of XAML's");
             _input.Move(40, 30);
@@ -137,6 +140,13 @@ namespace Loom
             Thread.Sleep(500);
             Shot("red");
             Expect("a click after it", () => Click(66, 60), "tap");
+
+            Log("a list with more after it");
+            Ui(() => _window.Open("Pages/glide.loom"));
+            Thread.Sleep(600);
+            var (ended, below) = HoldRow(100, 2500, 0, "ended");
+            Right("a row held at the bottom edge goes to the end of the list", Moved(ended) == (2, 29), $"heard {string.Join(", ", ended)}");
+            Right("and no further", below.Count == 1 && below[0].StartsWith("row "), $"heard {string.Join(", ", below)}");
 
             Log("at rest");
             Thread.Sleep(1500);
@@ -811,6 +821,42 @@ namespace Loom
             Shot(by > 0 ? "lifted" : "lifted-up");
             _input.Button(false);
             Thread.Sleep(500);
+        }
+
+        private (List<string> Dropped, List<string> Clicked) HoldRow(double y, int milliseconds, double then, string shot)
+        {
+            var edge = Ui(() => _window.Presenter.Element.TransformToVisual(_window.Root).TransformPoint(new Windows.Foundation.Point(0, _window.Presenter.Element.ActualHeight)).Y) - 4;
+            lock (_said)
+            {
+                _said.Clear();
+            }
+
+            _input.Move(_left + 60, y);
+            _input.Button(true);
+            for (int i = 1; i <= 10; i++)
+            {
+                _input.Move(_left + 60, y + (edge - y) * i / 10);
+                Thread.Sleep(16);
+            }
+
+            Thread.Sleep(milliseconds);
+            Shot(shot);
+            _input.Button(false);
+            Thread.Sleep(500);
+            var dropped = Heard();
+            lock (_said)
+            {
+                _said.Clear();
+            }
+
+            Click(60, then > 0 ? then : edge - 6);
+            return (dropped, Heard());
+        }
+
+        private static (int From, int To)? Moved(List<string> heard)
+        {
+            var parts = heard.Count == 1 ? heard[0].Split(' ') : [];
+            return parts.Length == 3 && parts[0] == "moved" ? (int.Parse(parts[1]), int.Parse(parts[2])) : null;
         }
 
         private Color[] Pixels(double x, double y, double right, double bottom)

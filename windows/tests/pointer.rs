@@ -6,7 +6,7 @@ use loom_engine::ffi::{
     LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LoomPoint, LoomPointer,
     LoomPointerResult,
 };
-use loom_windows::{Bars, Push, Session, Until, now};
+use loom_windows::{Bars, Push, Session, Until, now, pump};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
@@ -376,4 +376,143 @@ fn a_thousand_moves() {
         hand.moves(100.0, f64::from(i % 600));
     }
     println!("{:.1} us for each move, its update included", start.elapsed().as_secs_f64() * 1_000.0);
+}
+
+#[test]
+fn a_notch_goes_as_far_after_a_press_stops_the_list() {
+    const NOTCH: f64 = 0.15 * HEIGHT;
+    const LEFT_TO_GO: f64 = 8.0;
+    let mut hand = Hand::mouse(ROWS);
+    let list = hand.session.scroll_index(0).unwrap();
+    for notches in [1.0, -1.0] {
+        hand.session.scroll_to(list, 2_000.0).unwrap();
+        let moving = hand.session.scroll_until(list, Push::Wheel(1.0), u32::MAX, 0.0, Until::Moving).unwrap();
+        hand.session.scroll_until(list, Push::Wheel(0.0), 0, 0.0, Until::Past(moving.rest - LEFT_TO_GO)).unwrap();
+        hand.session.notches(list, 0.0, &[notches]).unwrap();
+        pump();
+        let from = hand.at(0);
+        hand.down(100.0, 75.0);
+        hand.up(100.0, 75.0);
+        hand.session.notches(list, 0.0, &[notches]).unwrap();
+        let rested = hand.session.scroll_until(list, Push::Wheel(0.0), 0, 0.0, Until::Rest).unwrap();
+        let by = (rested.at - from) * notches;
+        assert!(by > NOTCH - LEFT_TO_GO - 1.0, "{notches} notch after a press: {by}");
+    }
+}
+
+const MOVABLE: &str = r##"state rows = range(1000)
+ScrollView {
+    List(spacing: 0) {
+        for n in rows key n {
+            Text("row \(n)").frame(width: 360, height: 50).onTap { emit("tap", n) }
+        }.onMove {
+            emit("moved", from, to)
+            rows.move(from: from, to: to)
+        }
+    }
+}
+"##;
+
+#[test]
+fn a_row_held_at_the_end_of_a_list_glides_it_on_the_compositor() {
+    let mut hand = Hand::mouse(MOVABLE);
+    let list = hand.session.scroll_index(0).unwrap();
+    hand.down(100.0, 75.0);
+    hand.moves(100.0, 85.0);
+    hand.moves(100.0, HEIGHT - 1.0);
+    let (glided, samples) = hand.session.glide(list, 1.0).unwrap();
+    let speed = 1500.0 * (63.0f64 / 64.0).powi(2);
+    let mut steps: Vec<f64> = samples.windows(2).map(|w| w[1].value - w[0].value).collect();
+    steps.sort_by(f64::total_cmp);
+    let rate = steps[steps.len() / 2] / loom_windows::refresh_period();
+    assert!((rate - speed).abs() < speed * 0.05, "{rate} a second, not {speed}");
+    let steady = steps.iter().filter(|&&s| (s - steps[steps.len() / 2]).abs() < 0.5).count();
+    assert!(steady * 10 > steps.len() * 9, "linear: {steps:?}");
+    assert!(glided.updates < 3 * samples.len() as u64 / 2, "{} updates over {} frames", glided.updates, samples.len());
+    hand.up(100.0, HEIGHT - 1.0);
+    let dropped = hand.at(0);
+    let (_, after) = hand.session.glide(list, 0.3).unwrap();
+    assert!(
+        after.last().is_none_or(|s| (s.value - dropped).abs() < speed / 10.0),
+        "it stops at the drop: {dropped} {:?}",
+        after.last()
+    );
+    let heard = ((glided.at + HEIGHT - 25.0) / 50.0).floor();
+    let events = hand.session.events();
+    let landed = events.iter().find_map(|e| e.strip_prefix("moved 1 ")).and_then(|to| to.parse::<f64>().ok());
+    let behind_by_an_update = 4.0;
+    assert!(
+        landed.is_some_and(|to| to <= heard && to >= heard - behind_by_an_update),
+        "{events:?}, where {heard} was heard"
+    );
+}
+
+const UNEVEN: &str = r##"state rows = range(1000)
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(width: 360, height: 200)
+        List(spacing: 0) {
+            for n in rows key n {
+                if n % 10 == 0 {
+                    Text("section \(n / 10)").frame(width: 360, height: 32).onTap { emit("tap", n) }
+                } else {
+                    Text("row \(n)").frame(width: 360, height: 48).onTap { emit("tap", n) }
+                }
+            }.onMove {
+                emit("moved", from, to)
+                rows.move(from: from, to: to)
+            }
+        }
+    }
+}
+"##;
+
+#[test]
+fn a_glide_stopped_while_its_list_grows_comes_to_rest() {
+    for _ in 0..3 {
+        let mut hand = Hand::mouse(UNEVEN);
+        let list = hand.session.scroll_index(0).unwrap();
+        hand.down(100.0, 300.0);
+        hand.moves(100.0, 310.0);
+        hand.moves(100.0, HEIGHT - 4.0);
+        hand.session.glide(list, 1.0).unwrap();
+        hand.up(100.0, HEIGHT - 4.0);
+        hand.passes(0.3);
+        hand.session.events();
+        let (at, rest) = hand.session.scroll_at(list).unwrap();
+        assert!(at > 600.0 && (rest - at).abs() < 1.0, "at {at}, resting at {rest}");
+        let tapped = hand.click(100.0, 400.0);
+        assert!(tapped.len() == 1 && tapped[0].starts_with("tap "), "{tapped:?}");
+    }
+}
+
+#[test]
+fn a_glide_stops_where_its_list_ends_not_where_the_page_does() {
+    let source = r##"state rows = range(30)
+ScrollView {
+    VStack(spacing: 0) {
+        List(spacing: 0) {
+            for n in rows key n {
+                Text("row \(n)").frame(width: 360, height: 50).onTap { emit("tap", n) }
+            }.onMove {
+                rows.move(from: from, to: to)
+            }
+        }
+        Rect().frame(width: 360, height: 600).onTap { emit("after") }
+    }
+}
+"##;
+    let mut hand = Hand::mouse(source);
+    let list = hand.session.scroll_index(0).unwrap();
+    hand.down(100.0, 75.0);
+    hand.moves(100.0, 85.0);
+    hand.moves(100.0, HEIGHT - 1.0);
+    let (_, samples) = hand.session.glide(list, 1.5).unwrap();
+    let end = 30.0 * 50.0 - HEIGHT;
+    let furthest = samples.iter().map(|s| s.value).fold(0.0, f64::max);
+    assert!(furthest <= end + 0.5 && furthest > end - 0.5, "{furthest}, where the list ends at {end}");
+    hand.up(100.0, HEIGHT - 1.0);
+    hand.passes(0.6);
+    hand.session.events();
+    assert_eq!(hand.click(100.0, HEIGHT - 10.0), ["tap 1"], "the row it carried, last");
 }

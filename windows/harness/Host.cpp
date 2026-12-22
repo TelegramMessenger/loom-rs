@@ -283,6 +283,13 @@ namespace loom::harness
                     scroller->Go(event->to, event->duration, event->curve);
                 }
             }
+            else if (event->kind == LOOM_EVENT_GLIDE)
+            {
+                if (auto* scroller = renderer.ScrollerOf(event->item))
+                {
+                    scroller->Glide(event->to, event->until);
+                }
+            }
             else if (event->kind == LOOM_EVENT_FOCUS && focused)
             {
                 focused(event->item);

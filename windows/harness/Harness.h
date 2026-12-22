@@ -117,8 +117,8 @@ bool loom_windows_resize(LoomWindowsSession* session, double width, double heigh
 double loom_windows_next(LoomWindowsSession* session);
 void loom_windows_settles(bool settles);
 void loom_windows_pump(void);
-bool loom_windows_cost_loom(LoomString source, double width, double height, uint32_t pushes, double gap, double seconds,
-    LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled);
+bool loom_windows_cost_loom(LoomString source, double width, double height, uint32_t way, double amount, uint32_t pushes,
+    double gap, double seconds, LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled);
 bool loom_windows_cost_list(uint32_t rows, double width, double height, uint32_t pushes, double step, double gap, double seconds,
     LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled);
 bool loom_windows_cost_xaml(uint32_t rows, bool texts, double width, double height, LoomWindowsCost* cost);

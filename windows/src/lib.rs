@@ -228,6 +228,8 @@ unsafe extern "C" {
         source: LoomString,
         width: f64,
         height: f64,
+        way: u32,
+        amount: f64,
         pushes: u32,
         gap: f64,
         seconds: f64,
@@ -855,7 +857,32 @@ pub fn cost_of_page(source: &str, width: f64, height: f64, pushes: Pushes) -> Re
     let (mut cost, mut scrolled) = (Cost::default(), ScrollCost::default());
     let Pushes { count, gap, seconds } = pushes;
     check(unsafe {
-        loom_windows_cost_loom(text(source), width, height, count, gap, seconds, &mut cost, &mut scrolled)
+        loom_windows_cost_loom(text(source), width, height, 0, 0.0, count, gap, seconds, &mut cost, &mut scrolled)
+    })?;
+    Ok((cost, scrolled))
+}
+
+pub enum Moving {
+    Fling(f64),
+    Glide(f64),
+    Held(f64),
+}
+
+pub fn cost_of_moving(
+    source: &str,
+    width: f64,
+    height: f64,
+    moving: Moving,
+    seconds: f64,
+) -> Result<(Cost, ScrollCost), String> {
+    let (mut cost, mut scrolled) = (Cost::default(), ScrollCost::default());
+    let (way, amount) = match moving {
+        Moving::Fling(velocity) => (1, velocity),
+        Moving::Held(y) => (2, y),
+        Moving::Glide(speed) => (3, speed),
+    };
+    check(unsafe {
+        loom_windows_cost_loom(text(source), width, height, way, amount, 1, 0.0, seconds, &mut cost, &mut scrolled)
     })?;
     Ok((cost, scrolled))
 }

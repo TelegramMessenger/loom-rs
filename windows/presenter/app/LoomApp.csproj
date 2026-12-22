@@ -49,6 +49,7 @@
     <None Include="Pages\contents.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\controls.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\glide.loom" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\tests\fonts\icons.ttf" Link="Views\icons.ttf" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Views\Rows.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Views\Strings.xml" CopyToOutputDirectory="PreserveNewest" />

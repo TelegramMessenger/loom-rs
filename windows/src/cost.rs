@@ -11,8 +11,9 @@ mod run {
         LoomRect, LoomRun, LoomString, LoomText, LoomTextSize, LoomValue, LoomValueAs,
     };
     use loom_windows::{
-        Cost, KeyPress, Push, Pushes, ScrollCost, Session, TextWay, Texts, cost_of_page, cost_of_xaml_list,
-        cost_of_xaml_rows, measure_texts, set_settles, set_text_way, text_cases, xaml_texts,
+        Cost, KeyPress, Moving, Push, Pushes, ScrollCost, Session, TextWay, Texts, cost_of_moving, cost_of_page,
+        cost_of_xaml_list, cost_of_xaml_rows, measure_texts, refresh_period, set_settles, set_text_way, text_cases,
+        xaml_texts,
     };
 
     const WIDTH: f64 = 360.0;
@@ -49,6 +50,42 @@ mod run {
         let rows =
             text_rows(count).replace("VStack(spacing: 0) {\n    for", "ScrollView {\n    List(spacing: 0) {\n    for");
         rows + "}\n"
+    }
+
+    fn movable(count: usize) -> String {
+        list(count)
+            .replacen("title \"Rows\"\n", &format!("title \"Rows\"\nstate rows = range({count})\n"), 1)
+            .replacen(&format!("for i in range({count}) key i {{"), "for i in rows key i {", 1)
+            .replacen("}.padding(6)\n    }\n", "}.padding(6)\n    }.onMove { rows.move(from: from, to: to) }\n", 1)
+    }
+
+    fn glided(way: &str, count: usize, seconds: f64) -> Result<(Cost, ScrollCost), String> {
+        let speed = 1500.0 * (63.0f64 / 64.0).powi(2);
+        let moving = match way {
+            "glide" => Moving::Held(HEIGHT - 1.0),
+            "fling" => Moving::Fling(speed),
+            "scroll" => Moving::Glide(speed),
+            _ => return Err(format!("no such way: {way}")),
+        };
+        cost_of_moving(&movable(count), WIDTH, HEIGHT, moving, seconds)
+    }
+
+    fn autoscroll(runs: usize, count: usize) -> Result<(), String> {
+        let names = ["moved pt", "thread ms/s", "process ms/s", "dwm ms/s", "slowest ms", "updates", "us/update"];
+        let mut results = [Vec::new(), Vec::new(), Vec::new()];
+        for _ in 0..runs {
+            for (way, result) in ["glide", "scroll", "fling"].into_iter().zip(&mut results) {
+                result.push(sample::<7>(&["autoscroll-one", way, &count.to_string()])?);
+            }
+        }
+        println!("{count} rows, 2 s at {:.0} Hz, median of {runs} fresh processes each", 1.0 / refresh_period());
+        println!("{:<14} {:>12} {:>12} {:>12}", "", "held row", "same speed", "fling");
+        for (field, name) in names.iter().enumerate() {
+            let [glide, scroll, fling] =
+                results.each_ref().map(|r| median(&mut r.iter().map(|r| r[field]).collect::<Vec<_>>()));
+            println!("{name:<14} {glide:>12.2} {scroll:>12.2} {fling:>12.2}");
+        }
+        Ok(())
     }
 
     fn scrolled(kind: &str, count: usize, rate: f64) -> Result<(Cost, ScrollCost), String> {
@@ -551,13 +588,35 @@ mod run {
                 let rate = args.get(3).and_then(|r| r.parse().ok()).unwrap_or(4.0);
                 scrolled(kind, count, rate).map(|cost| println!("{}", scroll_fields(&cost).map(|v| v.to_string()).join(" ")))
             }
+            Some("autoscroll") => {
+                let runs = args.get(1).and_then(|r| r.parse().ok()).unwrap_or(7);
+                let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
+                autoscroll(runs, count)
+            }
+            Some("autoscroll-one") => {
+                let way = args.get(1).map(String::as_str).unwrap_or("glide");
+                let count = args.get(2).and_then(|c| c.parse().ok()).unwrap_or(1000);
+                glided(way, count, 2.0).map(|(_, s)| {
+                    let per = |v: f64| v * 1000.0 / s.seconds;
+                    let fields = [
+                        s.at,
+                        per(s.thread_seconds),
+                        per(s.process_seconds),
+                        per(s.dwm_seconds),
+                        s.slowest * 1000.0,
+                        s.updates as f64,
+                        s.thread_seconds * 1e6 / s.updates.max(1) as f64,
+                    ];
+                    println!("{}", fields.map(|v| v.to_string()).join(" "));
+                })
+            }
             Some("input") => input(args.get(1).and_then(|c| c.parse().ok()).unwrap_or(1000)),
             Some("busy") => busy(args.get(1).and_then(|c| c.parse().ok()).unwrap_or(1000)),
             Some("updates") => updates(),
             Some("texts") => texts(args.get(1).map(String::as_str) == Some("--check")),
             Some("measuring") => measuring(args.get(1).and_then(|c| c.parse().ok()).unwrap_or(2000)),
             _ => Err(
-                "loom-cost open [runs] [rows] | open-texts [runs] [rows] | scroll [runs] [rows] | input [rows] | busy [rows] | updates | texts [--check] | measuring [count] | one KIND [rows]"
+                "loom-cost open [runs] [rows] | open-texts [runs] [rows] | scroll [runs] [rows] | autoscroll [runs] [rows] | input [rows] | busy [rows] | updates | texts [--check] | measuring [count] | one KIND [rows]"
                     .to_string(),
             ),
         };
