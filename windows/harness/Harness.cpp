@@ -28,6 +28,7 @@ namespace loom::harness
         thread_local std::string error;
         thread_local PathWay paths = PathWay::Shape;
         thread_local TextWay text_way = TextWay::Coverage;
+        thread_local std::wstring text_family;
         thread_local SpringWay springs = SpringWay::Expression;
         thread_local int spring_steps = 0;
         thread_local bool removable = false;
@@ -205,6 +206,7 @@ struct LoomWindowsSession
     double points_wide = 0;
     double points_high = 0;
     double scale = 1;
+    double thought = 0;
     double applied = 0;
     std::vector<LoomItem> items;
     std::deque<LoomStyle> styles;
@@ -276,7 +278,12 @@ namespace
         session->points_wide = width;
         session->points_high = height;
         session->scale = scale;
-        session->texts = std::make_unique<loom::Texts>(loom::Fonts::System());
+        auto fonts = loom::Fonts::System();
+        if (!text_family.empty())
+        {
+            fonts.family = text_family;
+        }
+        session->texts = std::make_unique<loom::Texts>(fonts);
         session->app = AppFor(*session->texts);
         session->compositor = Compositor();
         session->root = session->compositor.CreateSpriteVisual();
@@ -449,10 +456,12 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
 {
     return Guard(
         [&] {
+            double asked = Now();
             if (!Check(loom_view_update(session->view, now, Utc(), &session->update)))
             {
                 return false;
             }
+            session->thought = Now() - asked;
             session->now = now;
             session->at = now;
             if (session->live)
@@ -882,7 +891,7 @@ uint32_t loom_windows_scroll_index(LoomWindowsSession* session, uint32_t nth)
     return LOOM_NO_INDEX;
 }
 
-bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double to)
+bool loom_windows_scrolled(LoomWindowsSession* session, uint32_t index, double to)
 {
     return Guard(
         [&] {
@@ -892,11 +901,28 @@ bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double 
                 return false;
             }
             auto id = item->id;
-            if (!Check(loom_view_scrolled(session->view, session->now, id, to, to)) || !loom_windows_update(session, session->now))
+            double start = Now();
+            bool taken = Check(loom_view_scrolled(session->view, session->now, id, to, to));
+            double told = Now() - start;
+            if (!taken || !loom_windows_update(session, session->now))
             {
                 return false;
             }
+            session->thought += told;
             session->renderer->ScrollerOf(id)->Jump(to);
+            return true;
+        },
+        false);
+}
+
+bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double to)
+{
+    return Guard(
+        [&] {
+            if (!loom_windows_scrolled(session, index, to))
+            {
+                return false;
+            }
             Settle(session->compositor);
             return true;
         },
@@ -1164,9 +1190,30 @@ bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, LoomWindo
         false);
 }
 
+double loom_windows_engine_seconds(LoomWindowsSession* session)
+{
+    return session->thought;
+}
+
 double loom_windows_apply_seconds(LoomWindowsSession* session)
 {
     return session->applied;
+}
+
+double loom_windows_commit_seconds(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            double start = ThreadSeconds();
+            auto committed = session->compositor.RequestCommitAsync();
+            while (committed.Status() == winrt::Windows::Foundation::AsyncStatus::Started)
+            {
+                MsgWaitForMultipleObjectsEx(0, nullptr, 1, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                Pump();
+            }
+            return ThreadSeconds() - start;
+        },
+        0.0);
 }
 
 size_t loom_windows_dwm_private_bytes(void)
@@ -1365,6 +1412,11 @@ void loom_windows_path_way(uint32_t value)
 void loom_windows_text_way(uint32_t value)
 {
     text_way = TextWay(value);
+}
+
+void loom_windows_text_family(LoomString family)
+{
+    text_family = Wide(family);
 }
 
 void loom_windows_picture_free(LoomWindowsPicture* picture)

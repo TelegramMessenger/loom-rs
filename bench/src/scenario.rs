@@ -21,19 +21,19 @@ use loom_page::{LongList, Record, Value, file, json};
 
 const START: f64 = 1_750_000_000.0;
 
-struct Step {
-    verb: String,
-    name: String,
-    value: Value,
+pub(crate) struct Step {
+    pub(crate) verb: String,
+    pub(crate) name: String,
+    pub(crate) value: Value,
 }
 
 pub struct Script {
     pub page: String,
     pub check: Option<String>,
-    runs: usize,
+    pub(crate) runs: usize,
     returns: HashMap<String, Value>,
-    setup: Vec<Step>,
-    measured: Vec<Step>,
+    pub(crate) setup: Vec<Step>,
+    pub(crate) measured: Vec<Step>,
 }
 
 pub fn script(path: &Path) -> Result<Script, String> {
@@ -77,6 +77,7 @@ struct App {
     returns: HashMap<String, Value>,
     sources: Rc<RefCell<Vec<(String, u64)>>>,
     rows: Rc<RefCell<Vec<i64>>>,
+    given: Rc<RefCell<Rc<[Value]>>>,
     texts: Texts,
 }
 
@@ -135,7 +136,12 @@ impl Host for App {
 
     fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
         let rows = self.rows.borrow();
-        (first..first + count).map(|i| row(rows.get(i as usize).copied().unwrap_or(-1))).collect()
+        let given = self.given.borrow();
+        let numbers = (first..first + count).map(|i| rows.get(i as usize).copied().unwrap_or(-1));
+        if given.is_empty() {
+            return numbers.map(row).collect();
+        }
+        numbers.map(|n| given.get(n as usize).cloned().unwrap_or_default()).collect()
     }
 
     fn forget_text(&mut self, layout: u64) {
@@ -178,6 +184,8 @@ struct Run {
     now: f64,
     sources: Rc<RefCell<Vec<(String, u64)>>>,
     rows: Rc<RefCell<Vec<i64>>>,
+    given: Rc<RefCell<Rc<[Value]>>>,
+    folder: PathBuf,
     long: Option<usize>,
     scrolled: f64,
     logic: Arc<Logic>,
@@ -222,8 +230,40 @@ impl Sub for Counts {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Steps {
+    pub median: u64,
+    pub most: u64,
+    pub longest: u64,
+    pub at: usize,
+}
+
+impl Steps {
+    pub(crate) fn of(rounds: &[Vec<u64>]) -> Steps {
+        let count = rounds.iter().map(Vec::len).min().unwrap_or(0);
+        let mut each: Vec<(u64, usize)> = (0..count)
+            .map(|step| {
+                let mut times: Vec<u64> = rounds.iter().map(|r| r[step]).collect();
+                times.sort_unstable();
+                (times[times.len() / 2], step)
+            })
+            .collect();
+        each.sort_unstable();
+        let Some(&(longest, at)) = each.last() else { return Steps::default() };
+        Steps { median: each[count / 2].0, most: each[(count - 1) * 95 / 100].0, longest, at }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ways {
+    pub still: bool,
+    pub reader: bool,
+    pub stepped: bool,
+}
+
 pub struct Outcome {
     pub median: u128,
+    pub steps: Steps,
     pub check: String,
     pub work: Counts,
 }
@@ -253,6 +293,7 @@ impl Run {
             returns: self.returns.clone(),
             sources: self.sources.clone(),
             rows: self.rows.clone(),
+            given: self.given.clone(),
             texts: self.texts.clone(),
         };
         let mut view = View::drawn(self.logic.clone(), document, Box::new(app), theme(self.reader));
@@ -291,7 +332,18 @@ impl Run {
             "open" => self.open()?,
             "long" => {
                 let slot = self.view.slot(&step.name).ok_or_else(|| format!("no state: {}", step.name))?;
-                let len = step.value.as_int().ok_or("no length")?;
+                let len = match step.value.as_list() {
+                    Some([path, len]) => {
+                        let path = self.folder.join(path.as_str().ok_or("no file")?);
+                        let text = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                        let rows = json::read(&text, usize::MAX, 64, false);
+                        let rows = rows.as_ref().and_then(Value::as_list).ok_or("the file isn't a list")?;
+                        *self.given.borrow_mut() = rows.into();
+                        len.as_int()
+                    }
+                    _ => step.value.as_int(),
+                };
+                let len = len.ok_or("no length")?;
                 *self.rows.borrow_mut() = (0..len).collect();
                 self.view.set(slot, Value::LongList(Rc::new(LongList { id: 1, len: len as u64, version: 0 })));
                 self.long = Some(slot);
@@ -306,13 +358,27 @@ impl Run {
                     self.view.rows_changed(1, &[(0, 0, 1)])?;
                 }
             }
-            "scroll" | "scrollby" => {
+            "append" => {
+                let count = step.value.as_int().ok_or("no count")?;
+                for _ in 0..count {
+                    let mut rows = self.rows.borrow_mut();
+                    let n = rows.len();
+                    rows.push(n as i64);
+                    drop(rows);
+                    self.view.rows_changed(1, &[(n as u64, 0, 1)])?;
+                }
+            }
+            "scroll" | "scrollby" | "scrollup" => {
                 let by: f64 = step.name.parse().map_err(|_| format!("no distance: {}", step.name))?;
-                self.scrolled = if step.verb == "scroll" { by } else { self.scrolled + by };
                 let drawing = self.view.drawing().ok_or("nothing drawn")?;
                 let scroll = drawing.entries().iter().find(|e| drawing.look(e).kind == Kind::Scroll);
-                let id = scroll.ok_or("nothing to scroll")?.id;
-                self.view.scrolled(id, self.scrolled, self.scrolled);
+                let scroll = scroll.ok_or("nothing to scroll")?;
+                self.scrolled = match step.verb.as_str() {
+                    "scroll" => by,
+                    "scrollby" => self.scrolled + by,
+                    _ => self.view.layout().and_then(|l| l.position(scroll.item)).ok_or("no position")? - by,
+                };
+                self.view.scrolled(scroll.id, self.scrolled, self.scrolled);
             }
             "key" => {
                 self.view.key(&Key { name: &step.name, modifiers: 0, field: 0, down: true, repeats: false })?;
@@ -360,10 +426,10 @@ pub fn time(
     libraries: &Libraries,
     script: &Script,
     rounds: usize,
-    still: bool,
-    reader: bool,
+    ways: Ways,
     texts: Texts,
 ) -> Result<Outcome, String> {
+    let Ways { still, reader, stepped } = ways;
     let source = fs::read_to_string(root.join(&script.page)).map_err(|e| format!("{}: {e}", script.page))?;
     let options = Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let mut document = compile(&source, &options).map_err(|e| format!("{}: {e}", script.page))?.document;
@@ -376,16 +442,19 @@ pub fn time(
     let names: Vec<String> = document.functions.iter().map(|f| f.to_string()).collect();
     let page = file::write(&document);
     let mut times = Vec::with_capacity(rounds);
+    let mut steps = Vec::with_capacity(rounds);
     let mut check = String::new();
     let mut work = Counts::default();
     for round in 0..=rounds {
         let sources = Rc::new(RefCell::new(Vec::new()));
         let rows = Rc::new(RefCell::new(Vec::new()));
+        let given = Rc::new(RefCell::new(Rc::from([])));
         let app = App {
             names: names.clone(),
             returns: script.returns.clone(),
             sources: sources.clone(),
             rows: rows.clone(),
+            given: given.clone(),
             texts: texts.clone(),
         };
         let mut view = View::drawn(logic.clone(), document.clone(), Box::new(app), theme(reader));
@@ -397,6 +466,8 @@ pub fn time(
             now: START,
             sources,
             rows,
+            given,
+            folder: root.to_path_buf(),
             long: None,
             scrolled: 0.0,
             logic: logic.clone(),
@@ -414,10 +485,17 @@ pub fn time(
             run.play(step)?;
         }
         let before = run.work();
+        let mut each = Vec::with_capacity(if stepped { script.runs * script.measured.len() } else { 0 });
         let start = Instant::now();
         for _ in 0..script.runs {
             for step in &script.measured {
-                run.play(step)?;
+                if stepped {
+                    let start = Instant::now();
+                    run.play(step)?;
+                    each.push(start.elapsed().as_nanos() as u64);
+                } else {
+                    run.play(step)?;
+                }
             }
         }
         let elapsed = start.elapsed().as_nanos();
@@ -433,8 +511,10 @@ pub fn time(
             check = fnv(&value(&Value::list(slots)));
         } else {
             times.push(elapsed);
+            steps.push(each);
         }
     }
     times.sort_unstable();
-    Ok(Outcome { median: times.get(times.len() / 2).copied().unwrap_or(0), check, work })
+    let median = times.get(times.len() / 2).copied().unwrap_or(0);
+    Ok(Outcome { median, steps: Steps::of(&steps), check, work })
 }

@@ -22,6 +22,7 @@ namespace loom::harness
     uint32_t TextWayValue();
     DWORD DwmProcess();
     uint64_t DwmCycles();
+    double ThreadSeconds();
 
     Picture Capture(winrt::Windows::UI::Composition::Visual const& visual, uint32_t width, uint32_t height);
     uint64_t Watch(winrt::Windows::UI::Composition::Visual const& visual, double seconds);

@@ -262,7 +262,10 @@ unsafe extern "C" {
     fn loom_windows_brush_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_surface_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_created_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_engine_seconds(session: *mut LoomWindowsSession) -> f64;
     fn loom_windows_apply_seconds(session: *mut LoomWindowsSession) -> f64;
+    fn loom_windows_commit_seconds(session: *mut LoomWindowsSession) -> f64;
+    fn loom_windows_scrolled(session: *mut LoomWindowsSession, index: u32, to: f64) -> bool;
     fn loom_windows_check(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_item_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_text_count(session: *mut LoomWindowsSession) -> usize;
@@ -273,6 +276,7 @@ unsafe extern "C" {
     fn loom_windows_restyle(session: *mut LoomWindowsSession, index: u32, restyle: *const Restyle) -> bool;
     fn loom_windows_path_way(way: u32);
     fn loom_windows_text_way(way: u32);
+    fn loom_windows_text_family(family: LoomString);
     fn loom_windows_seek(session: *mut LoomWindowsSession, at: f64) -> bool;
     fn loom_windows_play(session: *mut LoomWindowsSession, seconds: f64, play: *mut Play) -> bool;
     fn loom_windows_spring_way(way: u32, steps: u32);
@@ -531,6 +535,10 @@ impl Session {
         (index != LOOM_NO_INDEX).then_some(index)
     }
 
+    pub fn scrolled(&mut self, index: u32, to: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_scrolled(self.raw.as_ptr(), index, to) })
+    }
+
     pub fn scroll_to(&mut self, index: u32, to: f64) -> Result<(), String> {
         check(unsafe { loom_windows_scroll_to(self.raw.as_ptr(), index, to) })
     }
@@ -707,8 +715,16 @@ impl Session {
         errors
     }
 
+    pub fn engine_seconds(&self) -> f64 {
+        unsafe { loom_windows_engine_seconds(self.raw.as_ptr()) }
+    }
+
     pub fn apply_seconds(&self) -> f64 {
         unsafe { loom_windows_apply_seconds(self.raw.as_ptr()) }
+    }
+
+    pub fn commit_seconds(&mut self) -> f64 {
+        unsafe { loom_windows_commit_seconds(self.raw.as_ptr()) }
     }
 }
 
@@ -736,6 +752,10 @@ pub enum TextWay {
 
 pub fn set_text_way(way: TextWay) {
     unsafe { loom_windows_text_way(way as u32) };
+}
+
+pub fn set_text_family(family: &str) {
+    unsafe { loom_windows_text_family(text(family)) };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

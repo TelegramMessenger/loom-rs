@@ -1,0 +1,6 @@
+page tests/benchmarks/chat/messages.loom
+size 700 900
+long messages ["tests/benchmarks/chat/messages.json", 300]
+runs 500
+measure
+scrollup 40

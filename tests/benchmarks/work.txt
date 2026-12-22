@@ -1,6 +1,12 @@
 above 1000 2000 0 45000
 arriving 2600 2000 200 200
 built 0 1934087 116586 0
+chat/arriving 5574 4091 427 164
+chat/article 2648 1631 234 116
+chat/flinging 8399 5529 683 284
+chat/opening 23580 13400 1720 620
+chat/resizing 0 42611 864 0
+chat/scrolling 9497 6431 780 328
 counter 10000 10000 10000 0
 debounce 2 2 2 0
 feed 100 160 60 60

@@ -268,6 +268,12 @@ namespace
     }
 }
 
+double loom::harness::ThreadSeconds()
+{
+    double each = CycleSeconds();
+    return double(ThreadCycles()) * each;
+}
+
 bool loom_windows_cost_loom(LoomString source, double width, double height, uint32_t pushes, double gap, double seconds,
     LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled)
 {

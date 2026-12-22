@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use loom_bench::folder;
-use loom_bench::scenario::{Counts, libraries, script, time};
+use loom_bench::scenario::{Counts, Ways, libraries, script, time};
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::host::NoHost;
@@ -37,10 +37,11 @@ fn every_benchmark_does_the_work_it_did() {
     let mut all = scenarios(&folder(), "");
     all.extend(scenarios(&folder().join("opening"), "opening/"));
     all.extend(scenarios(&folder().join("keys"), "keys/"));
+    all.extend(scenarios(&folder().join("chat"), "chat/"));
     let mut counted = BTreeMap::new();
     for (name, path) in all {
         let script = script(&path).unwrap();
-        let outcome = time(&root, &libraries, &script, 0, false, false, None).unwrap();
+        let outcome = time(&root, &libraries, &script, 0, Ways::default(), None).unwrap();
         if let Some(check) = &script.check {
             assert_eq!(*check, outcome.check, "{name} ends in another state");
         }

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use loom_bench::scenario::{Texts, libraries, script, time};
+use loom_bench::scenario::{Texts, Ways, libraries, script, time};
 
 #[global_allocator]
 static ALLOCATOR: loom_engine::Allocator = loom_engine::Allocator;
@@ -9,9 +9,10 @@ static ALLOCATOR: loom_engine::Allocator = loom_engine::Allocator;
 #[cfg(all(windows, feature = "directwrite"))]
 mod directwrite {
     use std::cell::RefCell;
+    use std::path::Path;
     use std::rc::Rc;
 
-    use loom_bench::scenario::{Measure, Texts};
+    use loom_bench::scenario::{Measure, Script, Steps, Texts};
     use loom_engine::ffi::LoomRun;
     use loom_page::drawing::Text;
     use loom_page::layout::TextSize;
@@ -37,13 +38,32 @@ mod directwrite {
     pub fn open() -> Result<Texts, String> {
         Ok(Some(Rc::new(DirectWrite { texts: loom_windows::Texts::open()?, runs: RefCell::new(Vec::new()) })))
     }
+
+    pub fn draw(name: &str, root: &Path, script: &Script, rounds: usize, emoji: Option<&Path>) -> Result<(), String> {
+        let drawn = loom_bench::drawn::draw(root, script, rounds, emoji)?;
+        let line = |part: &str, s: Steps| println!("{name}\t{part}\t{}\t{}\t{}\t{}", s.median, s.most, s.longest, s.at);
+        line("engine", drawn.engine);
+        line("apply", drawn.apply);
+        line("commit", drawn.commit);
+        line("together", drawn.together);
+        let [engine, apply, commit] = drawn.opened.map(|s| (s * 1e9) as u64);
+        println!("{name}\tfirst\t{engine}\t{apply}\t{commit}");
+        println!("{name}\tvisuals\t{}\t{}", drawn.visuals, drawn.surfaces);
+        Ok(())
+    }
 }
 
 #[cfg(not(all(windows, feature = "directwrite")))]
 mod directwrite {
-    use loom_bench::scenario::Texts;
+    use std::path::Path;
+
+    use loom_bench::scenario::{Script, Texts};
 
     pub fn open() -> Result<Texts, String> {
+        Err("built without the directwrite feature".into())
+    }
+
+    pub fn draw(_: &str, _: &Path, _: &Script, _: usize, _: Option<&Path>) -> Result<(), String> {
         Err("built without the directwrite feature".into())
     }
 }
@@ -51,13 +71,26 @@ mod directwrite {
 fn main() -> ExitCode {
     let mut rounds = 5;
     let mut only = None;
-    let (mut still, mut reader) = (false, false);
+    let mut ways = Ways::default();
+    let mut drawn = false;
+    let mut emoji = None;
     let mut texts: Texts = None;
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     while args.first().is_some_and(|a| a.starts_with("--")) && args.len() > 1 {
-        if args[0] == "--still" || args[0] == "--reader" {
-            still |= args[0] == "--still";
-            reader |= args[0] == "--reader";
+        if args[0] == "--still" || args[0] == "--reader" || args[0] == "--steps" {
+            ways.still |= args[0] == "--still";
+            ways.reader |= args[0] == "--reader";
+            ways.stepped |= args[0] == "--steps";
+            args.remove(0);
+            continue;
+        }
+        if args[0] == "--emoji" && args.len() > 1 {
+            emoji = Some(PathBuf::from(args.remove(1)));
+            args.remove(0);
+            continue;
+        }
+        if args[0] == "--drawn" {
+            drawn = true;
             args.remove(0);
             continue;
         }
@@ -81,7 +114,7 @@ fn main() -> ExitCode {
     }
     let Some((root, paths)) = args.split_first() else {
         eprintln!(
-            "usage: loom-runtime-bench [--rounds n] [--only name] [--still] [--reader] [--directwrite] root scenario..."
+            "usage: loom-runtime-bench [--rounds n] [--only name] [--still] [--reader] [--steps] [--directwrite] [--drawn] [--emoji FONT] root scenario..."
         );
         return ExitCode::from(2);
     };
@@ -99,15 +132,24 @@ fn main() -> ExitCode {
         if only.as_ref().is_some_and(|o| *o != name) {
             continue;
         }
-        let outcome = script(&path)
-            .and_then(|s| time(&root, &libraries, &s, rounds.max(1), still, reader, texts.clone()).map(|t| (s, t)));
+        if drawn {
+            if let Err(error) =
+                script(&path).and_then(|s| directwrite::draw(&name, &root, &s, rounds.max(1), emoji.as_deref()))
+            {
+                eprintln!("{name}: {error}");
+                status = ExitCode::FAILURE;
+            }
+            continue;
+        }
+        let outcome =
+            script(&path).and_then(|s| time(&root, &libraries, &s, rounds.max(1), ways, texts.clone()).map(|t| (s, t)));
         match outcome {
             Ok((script, outcome)) => {
                 let (check, work) = (outcome.check, outcome.work);
                 println!(
                     "{name}\t{}\t{}\t{check}",
-                    match (still, texts.is_some()) {
-                        _ if reader => "rust-reader",
+                    match (ways.still, texts.is_some()) {
+                        _ if ways.reader => "rust-reader",
                         (true, _) => "rust-still",
                         (false, true) => "rust-directwrite",
                         (false, false) => "rust-runtime",
@@ -115,6 +157,10 @@ fn main() -> ExitCode {
                     outcome.median
                 );
                 println!("{name}\twork\t{}\t{}\t{}\t{}", work.described, work.measured, work.texts, work.rows);
+                if ways.stepped {
+                    let steps = outcome.steps;
+                    println!("{name}\tsteps\t{}\t{}\t{}\t{}", steps.median, steps.most, steps.longest, steps.at);
+                }
                 if script.check.as_ref().is_some_and(|c| *c != check) {
                     println!("{name}: RESULTS DIFFER, {check} instead of {}", script.check.unwrap_or_default());
                     status = ExitCode::FAILURE;

@@ -1,3 +1,5 @@
+#[cfg(all(windows, feature = "directwrite"))]
+pub mod drawn;
 pub mod scenario;
 
 use std::fs;

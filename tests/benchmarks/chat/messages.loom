@@ -1,0 +1,191 @@
+title "Chat"
+
+type Part { text: string, weight: string, link: string, color: string }
+type Reply { name: string, text: string }
+type Photo { id: string, width: int, height: int }
+type Reaction { emoji: string, count: string, chosen: bool }
+type Option { text: string, share: int }
+type Block { kind: string, text: string }
+type Message {
+    id: int,
+    kind: string,
+    mine: bool,
+    first: bool,
+    last: bool,
+    name: string,
+    color: string,
+    avatar: string,
+    time: string,
+    read: bool,
+    reply: Reply?,
+    parts: [Part],
+    rows: [[Photo]],
+    title: string,
+    detail: string,
+    image: string,
+    options: [Option],
+    blocks: [Block],
+    reactions: [Reaction]
+}
+
+state messages: [Message] = []
+state menu = -1
+
+component ReplyHeader(reply: Reply?) {
+    HStack(spacing: 8) {
+        Rect().fill("#2080f0").frame(width: 3, height: 34).cornerRadius(1.5)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(reply.name).fontWeight(.semibold).foreground("#2080f0").lineLimit(1)
+            Text(reply.text).foreground("#707579").lineLimit(1)
+        }
+    }
+}
+
+component Photos(rows: [[Photo]]) {
+    VStack(spacing: 2) {
+        for row in slice(rows, 0, 10) {
+            HStack(spacing: 2) {
+                for p in slice(row, 0, 10) key p.id {
+                    Image(p.id).contentMode(.fill).frame(width: p.width, height: p.height).cornerRadius(6).clip().onTap { emit("photo", p.id) }
+                }
+            }
+        }
+    }
+}
+
+component Link(m: Message) {
+    HStack(spacing: 8) {
+        Rect().fill("#2080f0").frame(width: 3, height: 72).cornerRadius(1.5)
+        VStack(alignment: .leading, spacing: 2) {
+            Text("example.com").fontWeight(.semibold).foreground("#2080f0")
+            Text(m.title).fontWeight(.semibold).lineLimit(1)
+            Text(m.detail).lineLimit(3)
+        }
+        Image(m.image).contentMode(.fill).frame(width: 60, height: 60).cornerRadius(6).clip()
+    }.onTap { emit("link", m.id) }
+}
+
+component Voice(m: Message) {
+    HStack(spacing: 10) {
+        ZStack {
+            Circle().frame(width: 40, height: 40).background("#2080f0")
+            Path("M0 0 L12 7 L0 14 Z").fill("#ffffff").frame(width: 12, height: 14)
+        }.onTap { emit("play", m.id) }
+        VStack(alignment: .leading, spacing: 2) {
+            Media("waveform-\(m.id)").frame(width: 160, height: 22)
+            Text(m.title).fontSize(12).foreground("#707579")
+        }
+    }
+}
+
+component File(m: Message) {
+    HStack(spacing: 10) {
+        ZStack {
+            Circle().frame(width: 40, height: 40).background("#2080f0")
+            Image("file").frame(width: 20, height: 20)
+        }.onTap { emit("open", m.id) }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(m.title).fontWeight(.semibold).lineLimit(1)
+            Text(m.detail).fontSize(12).foreground("#707579")
+        }
+    }
+}
+
+component Poll(m: Message) {
+    VStack(alignment: .leading, spacing: 8) {
+        Text(m.title).fontWeight(.semibold)
+        for option, i in slice(m.options, 0, 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(option.text)
+                Rect().fill("#2080f0").frame(width: 40 + option.share * 4, height: 4).cornerRadius(2)
+            }.onTap { emit("vote", m.id, i) }
+        }
+        Text(m.detail).fontSize(12).foreground("#707579")
+    }
+}
+
+component Article(blocks: [Block]) {
+    VStack(alignment: .leading, spacing: 10) {
+        for block in slice(blocks, 0, 1000) {
+            if block.kind == "heading" {
+                Text(block.text).fontSize(18).fontWeight(.semibold)
+            } else {
+                Text(block.text)
+            }
+        }
+    }
+}
+
+component Reactions(m: Message) {
+    Wrap(4) {
+        for r in slice(m.reactions, 0, 20) key r.emoji {
+            HStack(spacing: 4) {
+                Text(r.emoji)
+                Text(r.count).fontSize(12).foreground(r.chosen ? "#ffffff" : "#2080f0")
+            }.padding(h: 8, v: 3).background(r.chosen ? "#2080f0" : "#dcebf8").cornerRadius(12).onTap { emit("react", m.id, r.emoji) }
+        }
+    }
+}
+
+component Footer(m: Message) {
+    HStack(spacing: 4) {
+        Text(m.time).fontSize(12).foreground("#707579")
+        if m.mine { Image(m.read ? "read" : "sent").frame(width: 14, height: 10) }
+    }
+}
+
+component Bubble(m: Message) {
+    ZStack(alignment: .bottomTrailing) {
+        VStack(alignment: .leading, spacing: 4) {
+            if m.name != "" { Text(m.name).fontWeight(.semibold).foreground(m.color).lineLimit(1) }
+            if m.reply != nil { ReplyHeader(m.reply) }
+            if m.kind == "photo" || m.kind == "album" { Photos(m.rows) }
+            if m.kind == "voice" { Voice(m) }
+            if m.kind == "file" { File(m) }
+            if m.kind == "poll" { Poll(m) }
+            if m.kind == "article" { Article(m.blocks) }
+            if count(m.parts) > 0 { Text(spans: m.parts) }
+            if m.kind == "link" { Link(m) }
+            if count(m.reactions) > 0 { Reactions(m) }
+        }
+        Footer(m)
+    }
+    .padding(h: 12, v: 8)
+    .frame(maxWidth: 430)
+    .background(menu == m.id ? "#cccccc" : m.mine ? "#e3fee0" : "#ffffff")
+    .cornerRadius(14)
+    .cornerRadius(bottomLeading: m.mine || !m.last ? 14 : 4, bottomTrailing: m.mine && m.last ? 4 : 14)
+    .onMenu { menu = m.id }
+}
+
+component Row(m: Message) {
+    HStack(alignment: .bottom, spacing: 8) {
+        if m.mine {
+            Spacer()
+        } else if m.last {
+            Image(m.avatar).frame(width: 32, height: 32).cornerRadius(16).clip().onTap { emit("profile", m.id) }
+        } else {
+            Spacer().frame(width: 32)
+        }
+        if m.kind == "sticker" {
+            Image("sticker-\(m.id)").frame(width: 180, height: 180)
+        } else {
+            Bubble(m)
+        }
+        if !m.mine { Spacer() }
+    }.padding(leading: 12, trailing: 12, top: m.first ? 6 : 2, bottom: 0)
+}
+
+ScrollView(anchor: .bottom) {
+    List {
+        for m in messages key m.id {
+            if m.kind == "service" {
+                HStack {
+                    Text(m.title).fontSize(12).padding(h: 10, v: 4).background("#dcebf8").cornerRadius(12)
+                }.padding(top: 8).fillWidth()
+            } else {
+                Row(m)
+            }
+        }
+    }
+}.fontSize(14).id("history")

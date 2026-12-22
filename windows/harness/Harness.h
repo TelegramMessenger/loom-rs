@@ -116,7 +116,9 @@ size_t loom_windows_visual_count(LoomWindowsSession* session);
 size_t loom_windows_brush_count(LoomWindowsSession* session);
 size_t loom_windows_surface_count(LoomWindowsSession* session);
 size_t loom_windows_created_count(LoomWindowsSession* session);
+double loom_windows_engine_seconds(LoomWindowsSession* session);
 double loom_windows_apply_seconds(LoomWindowsSession* session);
+double loom_windows_commit_seconds(LoomWindowsSession* session);
 bool loom_windows_check(LoomWindowsSession* session);
 size_t loom_windows_item_count(LoomWindowsSession* session);
 size_t loom_windows_text_count(LoomWindowsSession* session);
@@ -129,6 +131,7 @@ void loom_windows_texts_close(void* texts);
 bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, const LoomWindowsRestyle* restyle);
 void loom_windows_path_way(uint32_t way);
 void loom_windows_text_way(uint32_t way);
+void loom_windows_text_family(LoomString family);
 bool loom_windows_seek(LoomWindowsSession* session, double at);
 bool loom_windows_play(LoomWindowsSession* session, double seconds, LoomWindowsPlay* play);
 void loom_windows_spring_way(uint32_t value, uint32_t steps);
@@ -140,6 +143,7 @@ size_t loom_windows_probe(LoomWindowsSession* session, uint32_t index, LoomStrin
     size_t capacity);
 bool loom_windows_model(LoomWindowsSession* session, uint32_t index, LoomString what, double at, double* value);
 size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, double spacing, LoomWindowsSample* errors);
+bool loom_windows_scrolled(LoomWindowsSession* session, uint32_t index, double to);
 bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double to);
 bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double* at, double* rest);
 bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
