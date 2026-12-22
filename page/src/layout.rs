@@ -897,6 +897,7 @@ pub struct Layout {
     windows: Vec<Window>,
     inserted: Vec<(u32, u64, u64)>,
     remark: Vec<u32>,
+    flat: Vec<(u32, u32, u64)>,
     before: Vec<(usize, Extent, bool)>,
     width: f64,
     height: f64,
@@ -956,6 +957,7 @@ impl Default for Layout {
             windows: Vec::new(),
             inserted: Vec::new(),
             remark: Vec::new(),
+            flat: Vec::new(),
             before: Vec::new(),
             width: 0.0,
             height: 0.0,
@@ -1291,11 +1293,14 @@ impl Layout {
         self.saved.clear();
         self.moved.clear();
         self.measured.clear();
-        for e in mem::take(&mut self.remark) {
+        let mut remark = mem::take(&mut self.remark);
+        for &e in &remark {
             if self.nodes.get(e as usize).is_some_and(|n| n.live) {
                 self.mark(e);
             }
         }
+        remark.clear();
+        self.remark = remark;
         let root = env.items.root();
         if root == NO_ITEM {
             self.root = NONE;
@@ -1387,7 +1392,7 @@ impl Layout {
         let mut walk = mem::take(&mut self.walk);
         walk.clear();
         walk.push(root);
-        let mut flat: Vec<(u32, u32, u64)> = Vec::new();
+        let mut flat = mem::take(&mut self.flat);
         while let Some(i) = walk.pop() {
             self.ensure(env, i, NONE);
             let start = self.spare.len();
@@ -1430,6 +1435,7 @@ impl Layout {
             }
         }
         self.walk = walk;
+        self.flat = flat;
         mem::swap(&mut self.kids, &mut self.spare);
         let root_node = &mut self.nodes[root as usize];
         root_node.parent = NONE;

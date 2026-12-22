@@ -142,6 +142,7 @@ pub struct View {
     moves: Vec<Move>,
     bounced: Vec<(u32, i64)>,
     windows: Vec<Window>,
+    row_edits: Vec<RowEdit>,
     edits: Vec<RowEdit>,
     gates: Vec<(Rc<str>, Gate)>,
     pages: Vec<(u32, u32, f64)>,
@@ -474,6 +475,7 @@ impl View {
             moves: Vec::new(),
             bounced: Vec::new(),
             windows: Vec::new(),
+            row_edits: Vec::new(),
             edits: Vec::new(),
             gates: Vec::new(),
             pages: Vec::new(),
@@ -1334,10 +1336,10 @@ impl View {
         if !again {
             self.restated = mask != 0 || !edits.is_empty();
         }
-        let View { logic, document, slots, machine, work, items, .. } = self;
+        let View { logic, document, slots, machine, work, items, row_edits, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.update(&mut cx, mask, edits);
-        let mut edits = Vec::new();
+        let mut edits = mem::take(row_edits);
         items.take_edits(&mut edits);
         self.relayout = false;
         let View { drawing, document, items, machine, retheme, pointing, still, drag, .. } = self;
@@ -1363,6 +1365,8 @@ impl View {
                 layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
             }
         }
+        edits.clear();
+        self.row_edits = edits;
         self.settle_rows();
     }
 
