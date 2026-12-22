@@ -25,7 +25,7 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 
 - **No comments in code.** Say it with a name or a test name. The one exception is `loom.h`, whose comments are the interface's documentation.
 - **Commit messages are one line**, at most 72 characters: what changed, and nothing else. No body and no trailers.
-- **Every commit compiles and passes the checks below.** A rebase checks only the tip, so check each commit it rewrites.
+- **Every commit compiles and passes the checks of what it changed.** Whoever lands a branch on `main` runs all of them first, one run at a time on a machine. A rebase checks only the tip, so check each commit it rewrites.
 - **Talk about a change to what the engine does before making it**, in an issue. Such a change gets a commit of its own. That is `page/`, `compiler/`, `engine/` and the behaviour in `loom.h`, also when only Windows needs it.
 - **`loom.h` is not frozen.** Extend it where a change needs it, and keep `tests/abi` and `docs/INTERFACE.md` in step.
 - **Keep each file's line endings.** The sources are LF; some docs are CRLF.
@@ -47,7 +47,7 @@ Performance and memory come first. Measure before and after, keep a page that do
 
 ## Checks
 
-Before every commit, from the top of the repository:
+All of them, from the top of the repository, before a branch lands on `main`. Before each commit, those of the crates it changes, with `-p <crate>` in place of `--workspace`, and the ones below that name what it changes:
 
 ```
 cargo fmt --all --check
