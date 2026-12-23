@@ -198,7 +198,7 @@ VStack {
 }
 ```
 
-It flies only in an animated update, or when the view has its own `.animation`. It takes the view's own curve, or else the default bezier over the update's duration.
+It flies only in an animated update, or when the view has its own `.animation`. It takes the view's own curve, or else the ease-out curve and the duration of the update, like everything else that moves in it.
 
 ## Changing text
 

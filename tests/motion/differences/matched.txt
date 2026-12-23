@@ -1,7 +1,13 @@
 -- tap tile
+- #inner viewer frame (30 70 -60 -60) 0.3 bezier(0.25 0.1 0.25 1)
 - #viewer frame (110 90 -220 -220) spring(1 157.914 25.133)
 + # frame (-40 -60 80 120) 0.3 bezier(0 0 0.58 1)
++ #inner viewer frame (30 70 -60 -60) 0.3 bezier(0 0 0.58 1)
 + #viewer frame (110 90 -220 -220) 0.4 bezier(0.25 0.1 0.25 1)
 -- tap viewer
+- #inner tile frame (-30 -70 60 60) 0.3 bezier(0.25 0.1 0.25 1)
+- #tile frame (-110 -90 220 220) 0.3 bezier(0.25 0.1 0.25 1)
 + # frame (40 60 -80 -120) 0.3 bezier(0 0 0.58 1)
 + #holder frame (-40 -60 0 0) 0.3 bezier(0 0 0.58 1)
++ #inner tile frame (-30 -70 60 60) 0.3 bezier(0 0 0.58 1)
++ #tile frame (-110 -90 220 220) 0.3 bezier(0 0 0.58 1)

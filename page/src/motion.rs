@@ -575,7 +575,7 @@ impl Animations {
             };
             let from = [old.x - parent.x, old.y - parent.y, old.width, old.height];
             let to = [frame.x, frame.y, frame.width, frame.height];
-            let level = (self.animation > 0.0).then(|| Curve::timed(DEFAULT, self.animation));
+            let level = (self.animation > 0.0).then(|| Curve::timed(EASE_OUT, self.animation));
             let curve = own.or(level).unwrap_or(Curve::response(0.5, 0.0));
             let run = Running {
                 id: 0,
