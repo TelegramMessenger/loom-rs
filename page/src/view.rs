@@ -1442,11 +1442,14 @@ impl View {
                 drawing.2.stop_settling();
             }
         }
-        let View { drawing, moves, events, .. } = self;
+        let View { drawing, moves, events, drag, .. } = self;
         let Some(drawing) = drawing else { return };
         let layout = &mut drawing.2;
         layout.take_moves(moves);
         for m in moves.drain(..) {
+            if let Some(d) = drag.as_deref_mut() {
+                d.sent_to_scroll(m.id);
+            }
             events.retain(|e| !matches!(e, Event::Scroll { id, .. } if *id == m.id));
             events.push_back(Event::Scroll { id: m.id, to: m.to, motion: m.motion });
         }
@@ -1572,7 +1575,7 @@ impl View {
             self.relayout = true;
         }
         if let Some(d) = self.drag.as_deref_mut() {
-            d.scrolled();
+            d.scrolled(id, (at - rest).abs() < 0.5);
         }
         true
     }

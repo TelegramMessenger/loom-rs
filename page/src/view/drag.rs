@@ -37,6 +37,8 @@ pub(super) struct Drag {
     speed: f64,
     until: f64,
     glide: Glide,
+    rested: bool,
+    scrolling: u64,
     fixed_ahead: Option<(u32, u64, bool)>,
     dirty: bool,
     caught: f64,
@@ -86,8 +88,19 @@ impl Drag {
         (self.glide.speed != 0.0).then_some(self.glide.list)
     }
 
-    pub(super) fn scrolled(&mut self) {
+    pub(super) fn scrolled(&mut self, list: u64, rests: bool) {
         self.dirty |= self.live;
+        self.rested |= rests && list == self.glide.list;
+        if rests && list == self.scrolling {
+            self.scrolling = 0;
+        }
+    }
+
+    pub(super) fn sent_to_scroll(&mut self, list: u64) {
+        self.scrolling = list;
+        if list == self.glide.list {
+            self.glide = Glide::default();
+        }
     }
 
     fn place(&mut self, lane: &Lane, height: f64) -> f64 {
@@ -107,7 +120,7 @@ impl Drag {
     }
 
     fn glide_owed(&self) -> Option<[Glide; 2]> {
-        let speed = if self.live { self.speed } else { 0.0 };
+        let speed = if self.live && self.list != self.scrolling { self.speed } else { 0.0 };
         let now = Glide { list: self.list, speed, until: if speed != 0.0 { self.until } else { 0.0 } };
         let sent = self.glide;
         if sent.list != now.list && sent.speed != 0.0 {
@@ -117,7 +130,8 @@ impl Drag {
         let changes = if now.speed == 0.0 || sent.speed == 0.0 {
             now.speed != sent.speed
         } else {
-            now.speed.signum() != sent.speed.signum()
+            self.rested
+                || now.speed.signum() != sent.speed.signum()
                 || (now.speed - sent.speed).abs() >= GLIDE_STEP * sent.speed.abs()
                 || (now.until - sent.until).abs() > GLIDE_SLACK
         };
@@ -273,6 +287,7 @@ impl View {
         d.top = span.0;
         d.delta = 0.0;
         d.list = lane.scroll;
+        d.scrolling = 0;
         d.speed = 0.0;
         d.caught = l.y - now;
         d.dirty = true;
@@ -298,7 +313,9 @@ impl View {
 
     fn glide_drag(&mut self) {
         let Some(d) = self.drag.as_deref_mut() else { return };
-        let Some(owed) = d.glide_owed() else { return };
+        let owed = d.glide_owed();
+        d.rested = false;
+        let Some(owed) = owed else { return };
         for glide in owed.into_iter().filter(|g| g.list != 0) {
             self.events.push_back(Event::Glide { id: glide.list, speed: glide.speed, until: glide.until });
             d.glide = glide;

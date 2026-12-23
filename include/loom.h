@@ -837,8 +837,11 @@ enum {
     LOOM_EVENT_CHOOSE, // the user opens the combo box `item`: the app shows its titles, over it, and tells the one
                        // chosen with loom_view_changed
     LOOM_EVENT_GLIDE   // the list `item` moves at `to` points a second towards `until`, the place where the end of the
-                       // list, or its start when `to` is negative, comes into sight, and stops there, until the next
-                       // glide; it says where it is with loom_view_scrolled; at 0 it stops where it is
+                       // list, or its start when `to` is negative, comes into sight, and stops there; at 0 it stops
+                       // where it is. `until` is a place like `at` of loom_view_scrolled, which says where the list is
+                       // on the way, with `until` as its `rest`. A new glide takes the place of the last, and any other
+                       // scroll ends it: once the list rests, with `at` at `rest`, the page sends another if a row is
+                       // still held near the end
 };
 
 typedef struct LoomEvent {

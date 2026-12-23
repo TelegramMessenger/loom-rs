@@ -2177,6 +2177,55 @@ fn a_glide_stops_where_the_end_of_its_list_comes_into_sight() {
     page.send(UP, LEFT, (from.0, 32.0));
 }
 
+fn told(page: &mut Page, list: u64, at: f64, rest: f64) -> Vec<i64> {
+    page.scrolled.retain(|s| s.0 != list);
+    page.scrolled.push((list, at));
+    assert!(page.view.scrolled(list, at, rest));
+    page.update();
+    speeds(page, list)
+}
+
+#[test]
+fn a_page_that_scrolls_a_gliding_list_gets_another_glide_once_it_rests() {
+    let source = GLIDING.replacen(
+        "state ran = []",
+        "import scroll\nstate ran = []\non jump() { scroll.toOffset(\"scroll\", 8000.0) }",
+        1,
+    );
+    let (mut page, list, from) = lifted_over(&source, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    assert_eq!(speeds(&mut page, list), [1453]);
+    page.glide(0.5);
+    page.view.send("jump", &[]);
+    page.update();
+    assert!(matches!(page.events[..], [Event::Scroll { id, to: 8000.0, .. }] if id == list), "{:?}", page.events);
+    page.glides();
+    page.gliding.clear();
+    assert_eq!(told(&mut page, list, 3000.0, 8000.0), [] as [i64; 0], "it still scrolls");
+    page.send(MOVE, LEFT, (from.0, 580.0));
+    assert_eq!(speeds(&mut page, list), [] as [i64; 0], "a move of the pointer doesn't end the scroll");
+    assert_eq!(told(&mut page, list, 8000.0, 8000.0), [709], "it rests, and the row is still near the end");
+    page.glide(1.0);
+    assert!(page.at(list) > 8600.0, "{}", page.at(list));
+    page.send(UP, LEFT, (from.0, 580.0));
+}
+
+#[test]
+fn a_wheel_notch_that_ends_a_glide_is_followed_by_another_glide() {
+    let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+    page.send(MOVE, LEFT, (from.0, 599.0));
+    page.glide(0.5);
+    page.glides();
+    page.gliding.clear();
+    let at = page.at(list);
+    assert_eq!(told(&mut page, list, at + 20.0, at + 120.0), [] as [i64; 0]);
+    assert_eq!(told(&mut page, list, at + 120.0, at + 120.0), [1453]);
+    page.send(MOVE, LEFT, (from.0, 300.0));
+    page.glides();
+    assert_eq!(told(&mut page, list, at, at), [] as [i64; 0], "the row is no longer near the end");
+    page.send(UP, LEFT, (from.0, 300.0));
+}
+
 #[test]
 fn a_row_reaches_the_first_and_the_last_place() {
     let short = GLIDING.replace("range(1000)", "range(5)");
