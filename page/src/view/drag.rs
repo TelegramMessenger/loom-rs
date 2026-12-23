@@ -1,5 +1,5 @@
 use super::{Event, View};
-use crate::items::{Cx, Order};
+use crate::items::Cx;
 use crate::layout::{Lane, Lift, Rect};
 use crate::pointer::{CANCEL, DOWN, KEEPS, LEAVE, LEFT, Lifting, MOVE, Pointer, PointerResult, UP, USED};
 
@@ -188,9 +188,8 @@ impl View {
     pub(super) fn lift(&mut self, l: Lifting, now: f64) {
         let lifted = self.items.has(l.row.item) && self.items.id(l.row.item) == l.row.id;
         let place = if lifted { self.reorderable(l.row.item).ok() } else { None };
-        let placed = place.and_then(|(at, _, row)| self.list_place(at, row, None).ok().map(|p| (at, row, p)));
-        let Some((at, row, (from, mark))) = placed.filter(|_| self.moving.is_none() && self.items.order().is_none())
-        else {
+        let placed = place.and_then(|(at, _, row)| self.list_place(at, row, None).ok().map(|_| (at, row)));
+        let Some((at, row)) = placed.filter(|_| self.moving.is_none() && self.items.order().is_none()) else {
             self.pointing.set_lifted(false);
             return;
         };
@@ -215,8 +214,7 @@ impl View {
             corners.map_or(f64::NAN, |c| c.iter().fold(f64::INFINITY, |y, c| y.min(c.1)))
         };
         let View { logic, document, slots, machine, work, items, .. } = self;
-        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-        items.start_drag(&mut cx, Order { at, id: items.id(at), from, to: from }, row, mark);
+        items.start_drag(&Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work }, at, row);
         d.live = true;
         d.pointer = l.pointer;
         d.at = at;

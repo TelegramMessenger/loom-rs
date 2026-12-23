@@ -1683,11 +1683,20 @@ impl Items {
         }));
     }
 
-    pub fn start_drag(&mut self, cx: &mut Cx, order: Order, row: u32, mark: usize) {
-        self.set_order(cx, order, row, mark);
-        if let Some(o) = self.order.as_deref_mut() {
-            o.dragging = true;
-        }
+    pub fn start_drag(&mut self, cx: &Cx, at: u32, row: u32) {
+        let from = self.row_index(row);
+        self.order = Some(Box::new(Ordered {
+            order: Order { at, id: self.id(at), from, to: from },
+            list: self.shape(cx, at),
+            row,
+            row_id: self.id(row),
+            lazy: self.items[at as usize].lazy,
+            mark: 0,
+            shown: true,
+            ending: false,
+            dragging: true,
+            slid: None,
+        }));
         self.walk.push((row, true));
     }
 

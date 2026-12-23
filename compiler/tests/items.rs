@@ -1878,6 +1878,21 @@ fn a_change_before_the_slot_shows_keeps_the_drop() {
     assert_eq!(page.drop(), [(2, 3)]);
 }
 
+#[test]
+fn changes_that_wait_at_a_lift_count_once() {
+    for (updated, to) in [(false, 2), (true, 3)] {
+        let mut page = Lifted::open((1..=9).collect());
+        page.press(3);
+        page.change(&[(0, 1, 0)], &[2, 3, 4, 5, 6, 7, 8, 9]);
+        page.drag(10.0);
+        if updated {
+            page.update();
+        }
+        page.drag(40.0);
+        assert_eq!(page.drop(), [(1, to)], "updated {updated}");
+    }
+}
+
 fn shown_texts(view: &View) -> Vec<String> {
     let drawing = view.drawing().unwrap();
     let texts = drawing.entries().iter().filter_map(|e| match &drawing.look(e).content {
