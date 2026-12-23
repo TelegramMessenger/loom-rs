@@ -1268,9 +1268,16 @@ impl Describer<'_> {
                 if p.get(PropKey::ScrollIndicators).is_some_and(|v| !v.is_truthy()) {
                     flags |= SCROLL_HIDES_BAR;
                 }
-                if p.get(PropKey::Elastic).is_some_and(|v| !v.is_truthy()) {
-                    flags &= !(SCROLL_BOUNCES_START | SCROLL_BOUNCES_END);
-                }
+                flags &= !match p.get(PropKey::Elastic) {
+                    Some(Value::String(s)) => match &**s {
+                        "" | "none" | "false" | "off" => SCROLL_BOUNCES_START | SCROLL_BOUNCES_END,
+                        "top" => SCROLL_BOUNCES_END,
+                        "bottom" => SCROLL_BOUNCES_START,
+                        _ => 0,
+                    },
+                    Some(v) if !v.is_truthy() => SCROLL_BOUNCES_START | SCROLL_BOUNCES_END,
+                    _ => 0,
+                };
                 let bar = p.get(PropKey::ScrollerInsets).and_then(Value::as_record).map_or((0.0, 0.0), |r| {
                     let side = |name: &str| r.get(name).and_then(Value::as_finite_double).unwrap_or(0.0);
                     (side("top"), side("bottom"))

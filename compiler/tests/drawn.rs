@@ -67,3 +67,27 @@ fn clear_is_a_color_with_any_opacity() {
         .collect();
     assert_eq!(texts, ["#00000000"]);
 }
+
+#[test]
+fn elastic_says_which_ends_bounce() {
+    use loom_page::drawing::{SCROLL_BOUNCES_END, SCROLL_BOUNCES_START};
+    let both = SCROLL_BOUNCES_START | SCROLL_BOUNCES_END;
+    for (value, bounces) in [
+        ("true", both),
+        ("false", 0),
+        ("\"none\"", 0),
+        ("\"off\"", 0),
+        ("\"\"", 0),
+        ("\"false\"", 0),
+        ("\"top\"", SCROLL_BOUNCES_START),
+        ("\"bottom\"", SCROLL_BOUNCES_END),
+        ("\"vertical\"", both),
+    ] {
+        let view = opened(&format!("ScrollView {{ Text(\"a\") }}.elastic({value})"));
+        let flags = looks(&view).iter().find_map(|l| match &l.content {
+            Content::Scroll(s) => Some(s.flags & both),
+            _ => None,
+        });
+        assert_eq!(flags, Some(bounces), "{value}");
+    }
+}

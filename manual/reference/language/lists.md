@@ -31,7 +31,7 @@ A `.onChange` block on a scroll view runs as it scrolls. `.geometry($g)` on it w
 | `contentInsets(top:, bottom:)` | Space before and after the content, inside the scrolled area. Vertical scroll views only. |
 | `scrollerInsets(top:, bottom:)` | Shortens the scroll bar at each end. Vertical scroll views only. |
 | `scrollIndicators(false)` | Hides the scroll bar. |
-| `elastic(false)` | No bounce at either end. |
+| `elastic(false)` | No bounce at either end. `elastic("none")` says the same; `elastic("top")` and `elastic("bottom")` leave the bounce at that end only. |
 
 A wheel over a horizontal scroll view scrolls it only sideways, or with Shift. A vertical wheel there scrolls what is around it. See [input](input.md) for the wheel, `swallowsScroll` and `blocksPaging`.
 
