@@ -2139,21 +2139,34 @@ fn a_row_lifted_out_of_a_list_that_does_not_scroll_never_glides() {
 
 #[test]
 fn the_glide_stops_before_the_drop() {
+    for up in [599.0, 600.0 - 32.0, 32.0] {
+        let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+        page.send(MOVE, LEFT, (from.0, 599.0));
+        page.glide(0.5);
+        page.events.clear();
+        page.send(UP, LEFT, (from.0, up));
+        let said: Vec<String> = page
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Glide { id, speed, .. } => Some(format!("glide {} {speed}", *id == list)),
+                Event::Named { name, .. } => Some(name.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, ["glide true 0", "moved"], "dropped at {up}");
+    }
+}
+
+#[test]
+fn a_held_row_that_goes_away_stops_the_glide() {
     let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
     page.send(MOVE, LEFT, (from.0, 599.0));
-    page.glide(0.5);
-    page.events.clear();
-    page.send(UP, LEFT, (from.0, 599.0));
-    let said: Vec<String> = page
-        .events
-        .iter()
-        .filter_map(|e| match e {
-            Event::Glide { id, speed, .. } => Some(format!("glide {} {speed}", *id == list)),
-            Event::Named { name, .. } => Some(name.to_string()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(said, ["glide true 0", "moved"]);
+    page.glide(0.2);
+    page.glides();
+    page.give("rows", Value::list((0..1000).filter(|&r| r != 12).map(Value::Int).collect()), true);
+    assert_eq!(speeds(&mut page, list), [0]);
+    assert_eq!(ran(&page), "[]");
 }
 
 #[test]

@@ -380,7 +380,9 @@ impl View {
             }
         }
         self.drag = Some(d);
-        self.glide_drag();
+        if !dropping {
+            self.glide_drag();
+        }
     }
 
     fn glide_drag(&mut self) {
@@ -452,6 +454,7 @@ impl View {
         let Some(drawing) = drawing else { return };
         let layout = &mut drawing.2;
         d.lifts.clear();
+        d.dirty |= d.live && items.dragged().is_none();
         if d.live
             && let Some((order, row)) = items.dragged()
         {
