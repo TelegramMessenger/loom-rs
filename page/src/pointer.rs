@@ -1127,6 +1127,7 @@ impl Pointing {
         if live(scene, t)
             && let Some(a) = action(scene, t.item, PropKey::OnLongPress)
         {
+            press.lift = None;
             runs.push(Run { action: a, item: t.item, args: Vec::new(), scope: None });
         }
     }

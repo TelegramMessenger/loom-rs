@@ -63,7 +63,7 @@ A page that declares a state or a parameter with one of these names keeps its ow
 ### Taps, holds and presses
 
 - A tap runs on release, when the pointer is over the view. A press that leaves the view and comes back still taps.
-- A long press starts after 0.35 seconds. The pointer may move 2 points before it is cancelled. After a long press the release doesn't tap.
+- A long press starts after 0.35 seconds. The pointer may move 2 points before it is cancelled. After a long press the release doesn't tap, and moving on lifts no row ([lists](lists.md)).
 - `onDoubleTap` runs on the second click, and `onTap` runs on both clicks. It runs only when a view under the pointer has `onTap` or `onLongPress` as well, the same view or another.
 - `onPress` runs with `pressed` true on the press and false on the release or when the press is cancelled. It doesn't stop the press from tapping.
 - The right button runs `onMenu` when it is released, at the point where it is released, as Windows' menus open. It never taps. A cancelled press opens no menu.

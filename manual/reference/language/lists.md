@@ -352,7 +352,7 @@ ScrollView {
 
 It is known only in the rows of a loop with `.onMove`; a local named `lifted` hides it. A divider in a lifted row is hidden.
 
-A finger, a pen and the keys can't lift a row yet. The mouse lifts one only where the rows go down: in a `VStack`, a `ScrollView` or a vertical `List`, and the rows of a long list the app holds only in a vertical `List`. In a view with `.disabled(true)` it lifts none. Anywhere else, such as in an `HStack`, a grid, a `Wrap` or a `List(.horizontal)`, a page with `.onMove` compiles without an error, but the mouse doesn't lift its rows yet: a press on one does what it does without `.onMove`. `list.move(from:, to:)` moves rows there as well. The engine's scenarios move one with `move <id> <index>`.
+A finger, a pen and the keys can't lift a row yet. The mouse lifts one only where the rows go down: in a `VStack`, a `ScrollView` or a vertical `List`, and the rows of a long list the app holds only in a vertical `List`. In a view with `.disabled(true)` it lifts none, and neither does a press that has run an `.onLongPress`. Anywhere else, such as in an `HStack`, a grid, a `Wrap` or a `List(.horizontal)`, a page with `.onMove` compiles without an error, but the mouse doesn't lift its rows yet: a press on one does what it does without `.onMove`. `list.move(from:, to:)` moves rows there as well. The engine's scenarios move one with `move <id> <index>`.
 
 ## Not yet
 

@@ -1858,6 +1858,31 @@ fn another_pointers_press_cancels_a_drag() {
 }
 
 #[test]
+fn a_press_that_has_run_its_long_press_lifts_no_row() {
+    let mut page = Page::open(
+        r#"state rows = [1, 2, 3]
+state ran = []
+state held = 0
+VStack(spacing: 0) {
+    for r in rows key r {
+        Text("row \(r)").frame(width: 100, height: 40).id("row-\(r)").onLongPress { held = held + 1 }
+    }.onMove { ran.append([from, to]) }
+}"#,
+    );
+    let at = page.center("row-1");
+    for (waits, held, moved) in [(0.4, 1, "[]"), (0.2, 1, "[[0, 1]]")] {
+        page.send(DOWN, LEFT, at);
+        page.wait(waits);
+        page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+        page.wait(0.5);
+        page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+        assert_eq!(page.view.items().order().is_some(), waits < 0.35, "moved after {waits} s");
+        page.send(UP, LEFT, (at.0, at.1 + 50.0));
+        assert_eq!((page.int("held"), ran(&page).as_str()), (held, moved), "moved after {waits} s");
+    }
+}
+
+#[test]
 fn a_drag_inside_a_row_wins_over_lifting_it() {
     let mut page = Page::open(
         r#"state rows = [1, 2, 3]

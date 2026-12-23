@@ -1957,6 +1957,7 @@ const POINTED: [Pointed; 11] = [
             for c in chats key c.id {
                 Text(lifted ? "up" : "row").frame(height: 20 + c.id % 4 * 12)
                     .moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
+                    .onLongPress { emit("held") }
             }.onMove {
                 emit("moved", from, to)
                 chats.move(from: from, to: to)
@@ -2090,6 +2091,7 @@ struct Tally {
     ended: usize,
     checked: usize,
     gliding: usize,
+    held: usize,
 }
 
 struct Reordering<'a> {
@@ -2119,6 +2121,7 @@ struct Reordering<'a> {
     dropped: Option<i64>,
     landing: Option<Landing>,
     said: Vec<(u64, u64)>,
+    held_long: bool,
     log: Vec<String>,
     tally: Tally,
 }
@@ -2183,6 +2186,7 @@ impl Reordering<'_> {
             dropped: None,
             landing: None,
             said: Vec::new(),
+            held_long: false,
             log: vec![format!("{}, {len} rows, every {every} fixed, heads {heads}", page.name)],
             tally: Tally::default(),
         };
@@ -2435,6 +2439,7 @@ impl Reordering<'_> {
                     }
                     self.said.push((args[0].as_int().unwrap() as u64, args[1].as_int().unwrap() as u64));
                 }
+                Event::Named { name, .. } if &*name == "held" => self.held_long = true,
                 Event::Await { call, .. } => {
                     if let Some(landing) = &mut self.landing {
                         landing.call = Some(call);
@@ -2694,9 +2699,11 @@ impl Reordering<'_> {
         let pressed = self.list_seen;
         let free = !self.fixed_now(row.id) && !self.fixed_seen(row.id) && !self.off_seen;
         let could = self.shown && self.holds(row.id, pressed) && free;
-        if used != could && self.fixed_now(row.id) == self.fixed_seen(row.id) {
+        let holds = self.page.page.contains(".onLongPress");
+        if used != could && !holds && self.fixed_now(row.id) == self.fixed_seen(row.id) {
             return Err(format!("the press on {} says it is used: {used}, it can move: {could}", row.id));
         }
+        self.held_long = false;
         let maybe = self.random.below(6);
         match maybe {
             0 | 1 => self.edit(),
@@ -2706,6 +2713,10 @@ impl Reordering<'_> {
         }
         if maybe == 1 || maybe == 2 && self.random.below(2) == 0 {
             self.update(0.016)?;
+        }
+        if holds && self.random.below(3) == 0 {
+            self.log.push("wait for the long press".into());
+            self.update(0.4)?;
         }
         let there = self.holds(row.id, pressed) && !self.fixed_now(row.id) && !self.fixed_seen(row.id);
         let laying = self.laid();
@@ -2718,8 +2729,13 @@ impl Reordering<'_> {
         let lifted = self.view.items().dragged().map(|(_, r)| self.view.items().key(r).clone());
         match lifted {
             Some(id) if id != Value::Int(row.id) => return Err(format!("{id:?} lifted, not {}", row.id)),
+            Some(_) if self.held_long => return Err(format!("{} lifted after its long press", row.id)),
             Some(_) if !self.holds(row.id, pressed) || self.fixed_now(row.id) || self.off_seen => {
                 return Err(format!("{} lifted, that can't move", row.id));
+            }
+            None if self.held_long => {
+                self.hold = None;
+                self.tally.held += 1;
             }
             None if could && there => return Err(format!("{} didn't lift", row.id)),
             None => self.hold = None,
@@ -3046,13 +3062,16 @@ fn rows_dragged_with_the_pointer_follow_the_app() {
             all.ended += r.tally.ended;
             all.checked += r.tally.checked;
             all.gliding += r.tally.gliding;
+            all.held += r.tally.held;
         }
     }
-    let Tally { lifted, moved, placed, ended, checked, gliding } = all;
-    println!("{lifted} lifted, {moved} moved, {placed} placed, {gliding} gliding, {ended} ended, {checked} checked");
+    let Tally { lifted, moved, placed, ended, checked, gliding, held } = all;
+    println!(
+        "{lifted} lifted, {moved} moved, {placed} placed, {gliding} gliding, {ended} ended, {held} held, {checked} checked"
+    );
     let rounds = rounds as usize;
     assert!(lifted > rounds * 6 && moved > rounds * 2 && placed > rounds * 6 && ended > rounds / 2);
-    assert!(gliding >= rounds / 2);
+    assert!(gliding >= rounds / 2 && held >= rounds / 2);
 }
 
 const LIFTED: &str = r#"title "Rows"
