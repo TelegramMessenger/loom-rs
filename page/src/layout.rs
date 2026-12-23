@@ -679,6 +679,12 @@ fn draws_inside(kind: NodeKind) -> bool {
     )
 }
 
+fn rows_around(items: &Items, item: u32) -> impl Iterator<Item = (u32, u64)> {
+    std::iter::successors(Some(item), |&at| Some(items.parent(at)).filter(|&around| around != NO_ITEM))
+        .filter(|&at| items.is_row(at))
+        .map(|row| (items.parent(row), items.row_index(row)))
+}
+
 fn template_of(items: &Items, item: u32) -> u32 {
     if items.is_row(item) { NONE } else { items.node(item) }
 }
@@ -903,6 +909,7 @@ pub struct Layout {
     recent_shapes: Vec<u32>,
     windows: Vec<Window>,
     inserted: Vec<(u32, u64, u64)>,
+    slid: u32,
     remark: Vec<u32>,
     flat: Vec<(u32, u32, u64)>,
     before: Vec<(usize, Extent, bool)>,
@@ -963,6 +970,7 @@ impl Default for Layout {
             recent_shapes: Vec::new(),
             windows: Vec::new(),
             inserted: Vec::new(),
+            slid: NO_ITEM,
             remark: Vec::new(),
             flat: Vec::new(),
             before: Vec::new(),
@@ -1169,6 +1177,7 @@ impl Layout {
 
     pub fn reordered(&mut self, item: u32, from: u64, to: u64) {
         self.inserted.push((item, from.min(to), from.max(to) + 1));
+        self.slid = item;
     }
 
     pub fn relifted(&self) -> &[u32] {
@@ -3307,18 +3316,14 @@ impl Layout {
     }
 
     fn was_inserted(&self, env: &Env, a: u32) -> bool {
-        if self.inserted.is_empty() {
-            return false;
-        }
-        let mut row = a;
-        while row != NO_ITEM && !env.items.is_row(row) {
-            row = env.items.parent(row);
-        }
-        if row == NO_ITEM {
-            return false;
-        }
-        let (list, row) = (env.items.parent(row), env.items.row_index(row));
-        self.inserted.iter().any(|&(item, from, to)| item == list && (from..to).contains(&row))
+        let is_inserted = |list, row| self.inserted.iter().any(|p| p.0 == list && (p.1..p.2).contains(&row));
+        let mut rows = rows_around(env.items, a).enumerate();
+        !self.inserted.is_empty()
+            && rows.any(|(outer, (list, row))| (outer == 0 || list == self.slid) && is_inserted(list, row))
+    }
+
+    fn was_slid(&self, env: &Env, a: u32) -> bool {
+        self.slid != NO_ITEM && rows_around(env.items, a).any(|(list, _)| list == self.slid)
     }
 
     fn owner(&self, e: u32) -> u32 {
@@ -3401,7 +3406,7 @@ impl Layout {
                 let found = list
                     .iter()
                     .find(|a| kept(a) && !self.was_inserted(env, a.0))
-                    .or_else(|| list.iter().find(in_place));
+                    .or_else(|| list.iter().find(|a| in_place(a) && !self.was_slid(env, a.0)));
                 let d = found.map_or(0.0, |&(a, _, y, _)| self.within(a, e).1 - y);
                 if d.abs() > 1e-6 {
                     let s = &mut self.scrolls[k];
@@ -3473,6 +3478,7 @@ impl Layout {
             }
         }
         self.inserted.clear();
+        self.slid = NO_ITEM;
         self.follow_regions(env);
         self.reaim();
         for &(k, old, fresh) in &before {
@@ -3814,12 +3820,9 @@ impl Layout {
             self.remark.push(host);
         }
         for p in self.inserted.iter_mut().filter(|p| p.0 == item && p.1 < p.2) {
-            let (a, b) = (moved(p.1), moved(p.2 - 1));
-            let (mut lo, mut hi) = (a.min(b), a.max(b) + 1);
-            if (p.1..p.2).contains(&from) {
-                (lo, hi) = (lo.min(to), hi.max(to + 1));
-            }
-            *p = (p.0, lo, hi);
+            let (first, last) = (p.1, p.2 - 1);
+            let ends = [first, last, (first + 1).min(last), last.saturating_sub(1).max(first)].map(moved);
+            *p = (p.0, ends.into_iter().fold(u64::MAX, u64::min), ends.into_iter().fold(0, u64::max) + 1);
         }
         self.inserted.push((item, to, to + 1));
         for inner in &mut self.regions {

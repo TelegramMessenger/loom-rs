@@ -2469,6 +2469,10 @@ impl Reordering<'_> {
         }
     }
 
+    fn shift(&self) -> Option<f64> {
+        the_scroll(&self.view).map(|(item, _)| self.view.layout().unwrap().shift(item))
+    }
+
     fn at(&self) -> f64 {
         the_scroll(&self.view).map_or(0.0, |(item, _)| {
             let layout = self.view.layout().unwrap();
@@ -2493,8 +2497,17 @@ impl Reordering<'_> {
             let extent = self.view.layout().unwrap().extent(item).unwrap();
             self.ends = (extent.min, extent.max);
         }
-        self.view.update(self.now);
         let held = self.hold.as_ref().filter(|h| h.live).map(|h| h.id);
+        let is_same = held
+            .is_some_and(|id| self.shown && self.holds(id, self.list_seen) && self.list == self.list_seen)
+            && !self.edited
+            && !self.resized
+            && !self.page.page.contains("List");
+        let start = self.shift();
+        self.view.update(self.now);
+        if is_same && self.shift() != start {
+            return Err(format!("the slot's move shifts the list from {start:?} to {:?}", self.shift()));
+        }
         let gone = held.is_some_and(|id| !self.shown || !self.holds(id, self.list_seen));
         self.seen = self.revised.borrow().clone();
         (self.list_seen, self.fixed_seen, self.off_seen) = (self.list, self.fixed, self.off);

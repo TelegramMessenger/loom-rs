@@ -2563,6 +2563,49 @@ fn a_row_reaches_the_first_and_the_last_place() {
     assert_eq!(ran(&page), "[[0, 4], [4, 0]]");
 }
 
+const HEIGHTS: &str = r#"state heights = []
+state still = -1
+state ran = []
+ScrollView {
+    STACK(spacing: 0) {
+        HEAD
+        for r in range(heights.count) key r {
+            Text("row").frame(width: 200, height: heights[r]).moveDisabled(r == still).id("row-\(r)")
+        }.onMove { ran.append([from, to]) }
+    }
+}.id("scroll")"#;
+
+fn surrounded(stack: &str, row: &str, heights: &[i64]) -> Page {
+    let source = HEIGHTS
+        .replace(r#"Text("row")"#, row)
+        .replace("HEAD", "")
+        .replace("    STACK(", "    VStack(spacing: 0) {\n        Rect().frame(width: 200, height: 130)\n    STACK(")
+        .replace("\n}.id", "\n        Rect().frame(width: 200, height: 170)\n    }\n}.id")
+        .replace("STACK", stack);
+    let mut page = Page::open(&source);
+    page.give("heights", Value::list(heights.iter().copied().map(Value::Int).collect()), true);
+    page
+}
+
+#[test]
+fn a_slot_that_jumps_past_many_rows_leaves_the_list_where_it_is() {
+    let rows =
+        [r#"Text("row")"#, r#"VStack(spacing: 0) { for k in range(2) key k { Text("part").frame(height: 20) } }"#];
+    for (stack, row) in ["VStack", "List"].into_iter().flat_map(|stack| rows.map(|row| (stack, row))) {
+        let mut page = surrounded(stack, row, &[40; 60]);
+        let (item, list) = page.entry("scroll");
+        page.scroll(list, 130.0);
+        let ends = page.view.layout().unwrap().extent(item).unwrap();
+        let from = page.center("row-7");
+        page.send(DOWN, LEFT, from);
+        for (y, to) in [(310.0, 7), (0.0, 0), (590.0, 14), (0.0, 0), (310.0, 7), (590.0, 14), (310.0, 8)] {
+            page.send(MOVE, LEFT, (from.0, y));
+            assert_eq!(page.view.items().order().unwrap().to, to, "{stack} of {row}, held at {y}");
+            assert_eq!(page.view.layout().unwrap().extent(item).unwrap(), ends, "{stack} of {row}, held at {y}");
+        }
+    }
+}
+
 const ROW_BY_ROW: [(&str, bool); 9] = [
     ("VStack(spacing: 0) { ROWS }", true),
     ("ScrollView { ROWS }", true),

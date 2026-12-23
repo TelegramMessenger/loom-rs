@@ -807,6 +807,27 @@ fn a_list_of_uneven_rows_glides_up_at_its_speed_while_its_start_moves() {
 }
 
 #[test]
+fn a_list_that_has_grown_in_front_glides_to_its_new_start() {
+    let source = MOVABLE.replace("state rows", "on grow() { rows = range(-10, 1000) }\nstate rows");
+    let mut hand = Hand::mouse(&source);
+    let list = hand.session.scroll_index(0).unwrap();
+    hand.session.scroll_to(list, 1_000.0).unwrap();
+    hand.passes(0.0);
+    hand.session.send("grow", &[]).unwrap();
+    hand.passes(0.0);
+    assert_eq!(hand.at(0), 1_000.0, "the rows in front move nothing");
+    hand.down(100.0, 275.0);
+    hand.moves(100.0, 265.0);
+    hand.moves(100.0, 1.0);
+    let start = -10.0 * 50.0;
+    let (rested, _) = hand.session.glide_until(list, 1.0, Until::RestAt(start)).unwrap();
+    assert!((rested.at - start).abs() < 0.5, "{rested:?}, not {start}");
+    hand.session.events();
+    hand.up(100.0, 1.0);
+    assert_eq!(hand.session.events(), ["moved 35 0"]);
+}
+
+#[test]
 fn a_page_that_leaves_lets_go_of_what_is_pressed() {
     let (mut hand, list, _) = gliding(MOVABLE);
     assert!(hand.session.cancel(now()));
