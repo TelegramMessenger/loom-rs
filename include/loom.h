@@ -393,10 +393,10 @@ typedef struct LoomSticky {
     double limit;
 } LoomSticky;
 
-// A row being dragged. It is drawn at `at`, in the frame of the scroll view `scroll`, above the rest of its list, and it
-// stays there while the list scrolls under it. When `scroll` is 0, `at` is in the frame of its parent, and it is drawn
-// above the items beside it. Its frame is still its place in the list: when the lift goes, the row moves there, as its
-// animations say.
+// A row being dragged. It is drawn at `at`, in the frame of the scroll view `scroll`, above the rest of its list, sticky
+// items included, and it stays there while the list scrolls under it. The scroll view still clips it. When `scroll` is 0,
+// `at` is in the frame of its parent, and it is drawn above the items beside it. Its frame is still its place in the
+// list: when the lift goes, the row moves there, as its animations say. A row made of several items has a lift in each.
 typedef struct LoomLift {
     LoomId scroll;
     LoomPoint at;
@@ -841,7 +841,8 @@ enum {
                        // where it is. `until` is a place like `at` of loom_view_scrolled, which says where the list is
                        // on the way, with `until` as its `rest`. A new glide takes the place of the last, and any other
                        // scroll ends it: once the list rests, with `at` at `rest`, the page sends another if a row is
-                       // still held near the end
+                       // still held near the end. After a new page is loaded into the view, a stop can be about a list
+                       // that is gone: there is nothing left to stop
 };
 
 typedef struct LoomEvent {

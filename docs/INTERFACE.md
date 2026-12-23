@@ -194,7 +194,7 @@ A saved page is a JSON file with one or more updates, under the same names as in
 
 ## Not in the first version
 
-Each of these gets added when a screen needs it: selecting text, drag and drop, pinch and rotate, swiping a row, reordering rows, gradients and paths that change shape, image masks and shaders.
+Each of these gets added when a screen needs it: selecting text, drag and drop, pinch and rotate, swiping a row, gradients and paths that change shape, image masks and shaders.
 
 Glass has no plan. Acrylic and similar backgrounds work, because the app draws them by name.
 
