@@ -6,7 +6,7 @@ use loom_engine::ffi::{
     LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LoomPoint, LoomPointer,
     LoomPointerResult,
 };
-use loom_windows::{Bars, Push, Sample, Scrolling, Session, Until, now, pump};
+use loom_windows::{Bars, Push, Sample, Scrolling, Session, Until, now, pump, set_settles};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
@@ -94,10 +94,14 @@ impl Hand {
         self.session.glide_until(list, rate, Until::Past(past)).unwrap()
     }
 
-    fn drops_on_the_way(&mut self, x: f64, y: f64) -> f64 {
-        self.session.pace(0.0).unwrap();
+    fn stops_the_clock(&mut self) -> (f64, f64) {
+        let clock = self.session.pace(0.0).unwrap();
         while self.session.hear().unwrap() {}
-        let at = self.at(0);
+        (clock, self.at(0))
+    }
+
+    fn drops_on_the_way(&mut self, x: f64, y: f64) -> f64 {
+        let (_, at) = self.stops_the_clock();
         self.up(x, y);
         at
     }
@@ -119,6 +123,52 @@ impl Hand {
 
     fn list(&self, nth: u32) -> u64 {
         self.session.item_id(self.session.scroll_index(nth).unwrap())
+    }
+
+    fn hears_until(&mut self, at: f64) {
+        self.goes_on(0.0, at, |_| {});
+    }
+
+    fn goes_on(&mut self, from: f64, points: f64, mut each_time: impl FnMut(&mut Hand)) {
+        let begun = now();
+        loop {
+            pump();
+            self.session.hear().unwrap();
+            if (self.at(0) - from) * points.signum() >= points.abs() {
+                return;
+            }
+            assert!(now() - begun < SURELY, "heard of {}, not of {}", self.at(0), from + points);
+            each_time(self);
+        }
+    }
+
+    fn speed_over(&mut self, points: f64, mut each_time: impl FnMut(&mut Hand)) -> f64 {
+        self.goes_on(self.at(0), 50.0 * points.signum(), &mut each_time);
+        let (begun, from) = self.stops_the_clock();
+        self.session.pace(1.0).unwrap();
+        self.goes_on(from, points, &mut each_time);
+        let (ended, to) = self.stops_the_clock();
+        self.session.pace(1.0).unwrap();
+        println!("{:.0} points in {:.3} s of the compositor's clock", to - from, ended - begun);
+        (to - from) / (ended - begun)
+    }
+
+    fn hears_nothing_for(&self, seconds: f64) {
+        std::thread::sleep(std::time::Duration::from_secs_f64(seconds));
+    }
+
+    fn is_told_where_its_list_is(&mut self, first_row: f64, when: &str) {
+        let list = self.session.scroll_index(0).unwrap();
+        let (rested, _) = self.session.glide_until(list, 1.0, Until::Rest).unwrap();
+        let (_, samples) = self.session.glide(list, 0.05).unwrap();
+        let (told, shown) = (self.at(0), samples.last().unwrap().value);
+        assert!((told - shown).abs() < 0.5, "{when}: told {told}, shown at {shown}, {rested:?}");
+        self.passes(0.6);
+        self.session.events();
+        let row = ((shown + 75.0) / 50.0).floor() + first_row;
+        let events = self.click(100.0, 75.0);
+        println!("{when}: told {told}, shown at {shown}: {events:?}");
+        assert!(events.contains(&format!("tap {row}")), "{when}: {events:?}, not row {row}");
     }
 }
 
@@ -445,6 +495,8 @@ ScrollView {
 
 const TICK: f64 = 0.0005;
 
+const HELD_AT_THE_EDGE: f64 = 1500.0 * (63.0 / 64.0) * (63.0 / 64.0);
+
 fn off_a_line(samples: &[Sample], speed: f64) -> f64 {
     let starts = || samples.iter().map(|s| s.value - speed * s.at);
     let (least, most) = (starts().fold(f64::INFINITY, f64::min), starts().fold(f64::NEG_INFINITY, f64::max));
@@ -560,10 +612,134 @@ fn gliding(source: &str) -> (Hand, u32, f64) {
     let list = hand.session.scroll_index(0).unwrap();
     hand.down(100.0, 75.0);
     hand.moves(100.0, 85.0);
+    hand.session.pace(0.0).unwrap();
     hand.moves(100.0, HEIGHT - 1.0);
     let (glided, _) = hand.glides_on(1.0);
     (hand, list, glided.at)
 }
+
+#[test]
+fn a_list_glides_as_fast_and_is_heard_while_the_hand_moves_on() {
+    const LEAST: f64 = 1500.0 * (40.0 / 64.0) * (40.0 / 64.0);
+    let mut hand = Hand::mouse(MOVABLE);
+    hand.down(100.0, 75.0);
+    hand.moves(100.0, 85.0);
+    set_settles(false);
+    let mut near = false;
+    let speed = hand.speed_over(600.0, |hand| {
+        near = !near;
+        hand.moves(100.0, HEIGHT - if near { 20.0 } else { 24.0 });
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    });
+    set_settles(true);
+    assert!(speed > 0.9 * LEAST, "{speed} points a second, not {LEAST} at least");
+    hand.up(100.0, HEIGHT - 20.0);
+}
+
+#[test]
+fn a_late_press_that_stops_the_wheel_knows_where_the_list_is() {
+    for from in [30.0, 60.0, 90.0] {
+        let mut hand = Hand::mouse(ROWS);
+        let list = hand.session.scroll_index(0).unwrap();
+        set_settles(false);
+        hand.session.scroll_until(list, Push::Wheel(6.0), 1, 0.0, Until::Moving).unwrap();
+        hand.hears_until(from);
+        hand.hears_nothing_for(LATE);
+        hand.click(100.0, 75.0);
+        let pressed = now();
+        while now() - pressed < 0.1 {
+            pump();
+            hand.session.hear().unwrap();
+            let (at, rest) = hand.session.scroll_at(list).unwrap();
+            assert!((rest - at).abs() < 0.5, "at {at}, and said to rest at {rest}");
+        }
+        set_settles(true);
+        hand.is_told_where_its_list_is(0.0, &format!("pressed after {from}"));
+    }
+}
+
+#[test]
+fn a_late_drop_or_move_at_the_end_knows_where_the_list_is() {
+    let end = 60.0 * 50.0 - HEIGHT;
+    for drops in [true, false] {
+        for short in [60.0, 40.0] {
+            let (mut hand, _, _) = gliding(&MOVABLE.replace("range(1000)", "range(60)"));
+            hand.session.pace(1.0).unwrap();
+            set_settles(false);
+            hand.hears_until(end - short);
+            hand.hears_nothing_for(LATE);
+            if drops {
+                hand.up(100.0, HEIGHT - 1.0);
+            } else {
+                hand.moves(100.0, HEIGHT - 9.0);
+            }
+            set_settles(true);
+            let list = hand.session.scroll_index(0).unwrap();
+            hand.session.glide_until(list, 1.0, Until::Rest).unwrap();
+            assert!((hand.at(0) - end).abs() < 0.5, "drops {drops}, {short} short: told {}, not {end}", hand.at(0));
+            hand.up(100.0, HEIGHT - 9.0);
+            hand.is_told_where_its_list_is(1.0, &format!("drops {drops}, {short} short"));
+        }
+    }
+}
+
+#[test]
+fn a_press_on_a_scroll_of_the_page_not_heard_of_yet_knows_where_the_list_is() {
+    const TO: f64 = 3_000.0;
+    let source = format!("import scroll\non jump() {{ scroll.toOffset(\"list\", {TO:.1}) }}\n{ROWS}").replacen(
+        "\n}\n",
+        "\n}.id(\"list\")\n",
+        1,
+    );
+    let pushes = [(Push::Wheel(6.0), 0.0), (Push::Fling(3_000.0), 0.0), (Push::Fling(3_000.0), 1.0)];
+    for (push, unheard) in pushes {
+        let mut hand = Hand::mouse(&source);
+        let list = hand.session.scroll_index(0).unwrap();
+        set_settles(false);
+        hand.session.scroll_until(list, push, 1, 0.0, Until::Moving).unwrap();
+        hand.hears_until(30.0);
+        hand.session.send("jump", &[]).unwrap();
+        hand.passes(0.0);
+        pump();
+        hand.hears_nothing_for(unheard);
+        hand.click(100.0, 75.0);
+        let pressed = now();
+        while now() - pressed < 0.3 {
+            pump();
+            hand.session.hear().unwrap();
+            assert!(hand.at(0) >= TO - HEIGHT - 1.0, "back at {}, from before the jump", hand.at(0));
+        }
+        set_settles(true);
+        hand.is_told_where_its_list_is(0.0, &format!("{push:?}, nothing heard for {unheard} s"));
+    }
+}
+
+#[test]
+fn a_glide_far_down_a_long_list_starts_at_once_however_slowly_the_hand_came() {
+    const FROM: f64 = 900_000.0;
+    let mut hand = Hand::mouse(&MOVABLE.replace("range(1000)", "range(20000)"));
+    let list = hand.session.scroll_index(0).unwrap();
+    hand.session.scroll_to(list, FROM).unwrap();
+    hand.down(100.0, 75.0);
+    hand.moves(100.0, 85.0);
+    set_settles(false);
+    hand.moves(100.0, HEIGHT - 63.9);
+    let (begun, from) = hand.stops_the_clock();
+    hand.moves(100.0, HEIGHT - 1.0);
+    hand.session.pace(1.0).unwrap();
+    hand.hears_until(from + 10.0);
+    let (ended, to) = hand.stops_the_clock();
+    hand.session.pace(1.0).unwrap();
+    set_settles(true);
+    let late = ended - begun - (to - from) / HELD_AT_THE_EDGE;
+    println!("{:.0} points, {:.0} ms late", to - from, late * 1000.0);
+    assert!(late < 1.0, "{late} s late");
+    hand.up(100.0, HEIGHT - 1.0);
+}
+
+const LATE: f64 = 0.05;
+
+const SURELY: f64 = 60.0;
 
 const FURTHER: f64 = 500.0;
 
@@ -574,11 +750,12 @@ fn a_scroll_of_the_page_plays_to_its_end_and_the_list_glides_on() {
         .replace("state rows", "import scroll\non jump() { scroll.toOffset(\"list\", 20000.0) }\nstate rows")
         .replacen("\n}\n", "\n}.id(\"list\")\n", 1);
     let (mut hand, list, _) = gliding(&source);
+    hand.session.pace(0.0).unwrap();
     hand.session.send("jump", &[]).unwrap();
     hand.passes(0.0);
     let (reached, _) = hand.session.glide_until(list, 1.0, Until::Past(TO)).unwrap();
     assert!(reached.at >= TO, "{reached:?}");
-    hand.session.glide_until(list, 1.0, Until::Past(TO + FURTHER)).unwrap();
+    hand.glides_on(1.0);
     hand.up(100.0, HEIGHT - 1.0);
 }
 
@@ -596,15 +773,37 @@ fn a_list_glides_to_its_end_whatever_the_wheel_adds() {
 }
 
 #[test]
-fn a_list_that_gets_another_size_glides_on() {
+fn a_list_that_gets_another_size_glides_on_to_its_new_end() {
+    const ROWS: f64 = 60.0;
     for height in [HEIGHT - 150.0, HEIGHT + 20.0] {
-        let (mut hand, list, at) = gliding(MOVABLE);
+        let end = ROWS * 50.0 - height;
+        let (mut hand, list, at) = gliding(&MOVABLE.replace("range(1000)", "range(60)"));
+        assert!(at < end - FURTHER, "{height}: at {at} already");
         hand.session.resize(WIDTH, height).unwrap();
         hand.passes(0.0);
-        let (went_on, _) = hand.session.glide_until(list, 1.0, Until::Past(at + 2.0 * FURTHER)).unwrap();
-        assert!(went_on.at >= at + 2.0 * FURTHER, "{height}: {went_on:?}");
+        let (rested, _) = hand.session.glide_until(list, 1.0, Until::RestAt(end)).unwrap();
+        assert!((rested.at - end).abs() < 0.5, "{height}: {rested:?}, not {end}");
         hand.up(100.0, HEIGHT - 1.0);
     }
+}
+
+#[test]
+fn a_list_of_uneven_rows_glides_up_at_its_speed_while_its_start_moves() {
+    let mut hand = Hand::mouse(UNEVEN);
+    let list = hand.session.scroll_index(0).unwrap();
+    hand.session.scroll_to(list, 20_000.0).unwrap();
+    hand.passes(0.0);
+    hand.down(100.0, 300.0);
+    hand.moves(100.0, 290.0);
+    hand.moves(100.0, 1.0);
+    set_settles(false);
+    let speed = -hand.speed_over(-2_000.0, |hand| {
+        hand.passes(0.0);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    });
+    set_settles(true);
+    assert!(speed > 0.9 * HELD_AT_THE_EDGE, "{speed} points a second, not {HELD_AT_THE_EDGE}");
+    hand.up(100.0, 1.0);
 }
 
 #[test]
