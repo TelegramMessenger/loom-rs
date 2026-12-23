@@ -188,7 +188,7 @@ Text("\(count)")
 | --- | --- |
 | `on key(name, modifiers)` | When a key is pressed while the page has the keyboard. `modifiers` may be left out. |
 | `on keyUp(name)` | When a key that went to `on key` is let go. |
-| `on fieldKey(name, id, send, modifiers)` | When a key is pressed in one of the page's fields. `id` is the `.id` of the field, or of the nearest view around it that has one. `send` is always `false`. |
+| `on fieldKey(name, id, send, modifiers)` | When a key is pressed in one of the page's fields. `id` is the `.id` of the field, or of the nearest view around it that has one. `send` is `true` for the Return that sends what was typed, by the user's settings. The presenter for Windows doesn't say so yet: there it is always `false`. |
 
 A key's name is one of these, or a single character in lower case:
 
@@ -203,13 +203,15 @@ A key's name is one of these, or a single character in lower case:
 
 When the keyboard layout's letters aren't Latin, a letter is the one the key has in a Latin layout, so shortcuts work in every language. Keys that type a character with AltGr aren't sent.
 
+A held key comes again and again, in a field too, and the handler can't tell a repeat from a press.
+
 Which keys reach which handler:
 
 - `on key` gets every key except a character typed without Ctrl or Cmd, the menu key, and Tab. With `meta takesTab = true` at the top of the page, it gets Tab too.
-- `on fieldKey` gets a character with Ctrl or Cmd, and `up`, `down`, `tab`, `escape`, `pageUp` and `pageDown`. While a field has the keyboard, `on key` gets nothing.
+- `on fieldKey` gets a character with Ctrl or Cmd, and `return`, `up`, `down`, `tab`, `escape`, `pageUp` and `pageDown`. While a field has the keyboard, `on key` gets nothing.
 - `modifiers` lists the keys held, in this order: `"shift"`, `"cmd"`, `"option"`, `"ctrl"`.
 
-When a handler runs, the page takes the key, and the app doesn't use it. `ui.pass()` in the handler gives that key back: the handler goes on, and the key is treated as if the page had no handler. It lasts for the one key.
+When a handler runs, the page takes the key, and the app doesn't use it. `ui.pass()` in the handler gives that key back: the handler goes on, and the key is treated as if the page had no handler. It lasts for the one key. A page with `on fieldKey` gets Return too: without `ui.pass()`, the field's `.onTap` doesn't run, and a field of several lines gets no new line.
 
 ```loom
 import ui

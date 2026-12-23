@@ -443,7 +443,7 @@ impl View {
                 false
             }
             Step::To(_) | Step::Stay => {
-                let key = Key { name, modifiers: 0, field: 0, down: true, repeats };
+                let key = Key { name, modifiers: 0, field: 0, down: true, repeats, sends: false };
                 match key.scrolls().filter(|_| !self.lies_ahead(was, name)) {
                     Some(aim) => _ = self.scroll_by_key(aim, !repeats),
                     None => self.show(was, !repeats),

@@ -701,7 +701,8 @@ pub unsafe extern "C" fn loom_view_key(
         };
         let quiet = !handle.needs_update();
         handle.advance(k.time);
-        let key = Key { name, modifiers: k.modifiers, field: k.field, down: k.down, repeats: k.repeats };
+        let key =
+            Key { name, modifiers: k.modifiers, field: k.field, down: k.down, repeats: k.repeats, sends: k.sends };
         let used = match handle.key(&key) {
             Ok(used) => used,
             Err(problem) => return fail(problem),

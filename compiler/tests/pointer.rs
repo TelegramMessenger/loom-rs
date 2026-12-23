@@ -1871,7 +1871,7 @@ fn escape_cancels_a_drag_and_the_row_goes_back() {
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 + 90.0));
     assert_ne!(page.view.layout().unwrap().exact_frame(page.entry("row-1").0), home);
-    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false };
+    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false, sends: false };
     assert_eq!(page.view.key(&key), Ok(loom_page::keys::Taken::Used));
     page.update();
     assert_eq!(text_of(&page, "row-1"), "row 1");
@@ -2329,7 +2329,7 @@ fn escape_stops_the_glide_with_the_drag() {
     page.send(MOVE, LEFT, (from.0, 599.0));
     page.glide(0.2);
     page.glides();
-    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false };
+    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false, sends: false };
     assert_eq!(page.view.key(&key), Ok(loom_page::keys::Taken::Used));
     page.update();
     assert_eq!(speeds(&mut page, list), [0]);
@@ -2958,7 +2958,7 @@ fn what_is_under_the_pointer_when_a_drag_ends_is_hovered() {
     page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
     let third = page.center("row-3");
     page.send(MOVE, LEFT, third);
-    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false };
+    let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false, sends: false };
     page.view.key(&key).unwrap();
     page.update();
     page.wait(1.0);

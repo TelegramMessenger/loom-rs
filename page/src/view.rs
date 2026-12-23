@@ -1029,7 +1029,7 @@ impl View {
             }
             item = self.items.parent(item);
         };
-        let args = [Value::string(key.name), Value::string(&id), Value::Bool(false), key.held()];
+        let args = [Value::string(key.name), Value::string(&id), Value::Bool(key.sends), key.held()];
         self.send_taking("fieldKey", &args)
     }
 

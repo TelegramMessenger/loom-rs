@@ -1550,6 +1550,36 @@ VStack {
     }
 }
 
+#[test]
+fn a_page_hears_which_return_sends() {
+    let page = compiled(
+        r#"title "Sends"
+state name = ""
+on fieldKey(key, id, send) { emit("heard", send) }
+VStack { TextField("", text: $name).id("name") }
+"#,
+    );
+    let woken = Cell::new(0);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app(&woken, &[]), &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        let field = loom_view_find(view, text("name"));
+        for sends in [true, false] {
+            let key =
+                LoomKey { name: text("return"), modifiers: 0, field, down: true, repeats: false, sends, time: 2.0 };
+            let mut used = LOOM_KEY_UNUSED;
+            assert_eq!((loom_view_key(view, &key, &mut used), used), (LOOM_OK, LOOM_KEY_USED));
+            let said = &*(*loom_view_next_event(view)).arguments;
+            assert_eq!((said.kind, said.as_.boolean), (LOOM_VALUE_BOOL, sends));
+        }
+        loom_view_free(view);
+    }
+}
+
 #[derive(Default)]
 struct Layouts {
     live: std::cell::RefCell<std::collections::BTreeSet<u64>>,

@@ -993,6 +993,7 @@ typedef struct LoomKey {
     LoomId field; // or control of the app's own on the page, that has the keyboard; 0 for the page itself
     bool down;
     bool repeats;
+    bool sends; // a "return" in a field that sends what was typed, by the user's settings; a page's fieldKey gets it as `send`
     double time; // on the clock of `now`
 } LoomKey;
 

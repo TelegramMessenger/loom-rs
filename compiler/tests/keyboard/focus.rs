@@ -385,7 +385,7 @@ VStack {
     let mut page = Page::open_quiet(source, SIZE);
     page.key("tab");
     page.took();
-    page.view.key(&Key { name: "end", modifiers: 0, field: 0, down: true, repeats: false }).unwrap();
+    page.view.key(&Key { name: "end", modifiers: 0, field: 0, down: true, repeats: false, sends: false }).unwrap();
     page.view.update(page.now);
     let shown = page.view.slot("shown").unwrap();
     page.view.set(shown, Value::Bool(false));

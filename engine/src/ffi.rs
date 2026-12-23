@@ -990,6 +990,7 @@ pub struct LoomKey {
     pub field: LoomId,
     pub down: bool,
     pub repeats: bool,
+    pub sends: bool,
     pub time: f64,
 }
 

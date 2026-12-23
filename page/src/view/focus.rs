@@ -384,7 +384,7 @@ impl View {
 
     pub(super) fn play(&mut self, key: &Waiting) -> bool {
         let Waiting { name, modifiers, repeats } = *key;
-        let key = Key { name, modifiers, field: 0, down: true, repeats };
+        let key = Key { name, modifiers, field: 0, down: true, repeats, sends: false };
         if name != "tab" {
             self.focus_takes(&key);
             return true;

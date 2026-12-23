@@ -272,6 +272,7 @@ namespace loom
         key.field = press.field;
         key.down = press.down;
         key.repeats = press.repeats;
+        key.sends = press.sends;
         key.time = press.time;
         LoomKeyResult result = LOOM_KEY_UNUSED;
         return loom_view_key(m_view, &key, &result) == LOOM_OK ? result : LOOM_KEY_UNUSED;

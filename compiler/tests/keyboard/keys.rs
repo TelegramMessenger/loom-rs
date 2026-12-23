@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use loom_page::drawing::Content;
-use loom_page::keys::Key;
+use loom_page::keys::{Key, Taken};
 use loom_page::{LongList, Value};
 
 use crate::page::Page;
@@ -28,16 +28,27 @@ fn a_field_s_keys_go_to_field_key_and_the_rest_to_the_field() {
     let mut page = Page::open(FIELDS, (400.0, 600.0));
     let code = page.id("code");
     let mut key = |name| page.press_with(name, code, true, false);
-    let used = ["up", "down", "escape", "pageUp", "pageDown", "ctrl+l", "cmd+1", "ctrl+option+5"];
+    let used = ["return", "up", "down", "escape", "pageUp", "pageDown", "ctrl+l", "cmd+1", "ctrl+option+5"];
     assert!(used.into_iter().all(&mut key));
     assert!(key("tab") && !key("shift+tab"), "from the first stop it leaves the page");
-    let unused = ["return", "space", "left", "right", "home", "end", "delete", "forwardDelete", "menu"];
+    let unused = ["space", "left", "right", "home", "end", "delete", "forwardDelete", "menu"];
     assert!(!unused.into_iter().chain(["a", "7", "shift+a", "option+a"]).any(&mut key));
     let log = page.get("log");
-    assert!(log.starts_with(r#"[["up" "code" false []] ["down" "code" false []]"#), "{log}");
+    assert!(log.starts_with(r#"[["return" "code" false []] ["up" "code" false []]"#), "{log}");
     let end = r#"["l" "code" false ["ctrl"]] ["1" "code" false ["cmd"]] ["5" "code" false ["option" "ctrl"]] ["tab" "code" false []] ["tab" "code" false ["shift"]]]"#;
     assert!(log.ends_with(end), "{log}");
     assert!(page.took().is_empty(), "ui.pass isn't the app's");
+}
+
+#[test]
+fn the_return_that_sends_says_so_in_field_key() {
+    let mut page = Page::open(FIELDS, (400.0, 600.0));
+    let code = page.id("code");
+    let mut press =
+        |sends| page.view.key(&Key { name: "return", modifiers: 0, field: code, down: true, repeats: false, sends });
+    assert_eq!(press(true).unwrap(), Taken::Used);
+    assert_eq!(press(false).unwrap(), Taken::Used);
+    assert_eq!(page.get("log"), r#"[["return" "code" true []] ["return" "code" false []]]"#);
 }
 
 #[test]
@@ -71,7 +82,7 @@ fn signs_and_function_keys_have_names() {
     let log = "\"key f1\" \"key f12\" \"key insert\" \"key +\" \"key ?\" \"key \\u{e9}\" \"up +\"";
     assert_eq!(page.get("log"), format!("[{log} [\"-\" \"code\" false [\"ctrl\"]]]"));
     for name in ["", "f0", "f13", "ab", "A", "\u{416}", "\n", " "] {
-        let key = Key { name, modifiers: 0, field: 0, down: true, repeats: false };
+        let key = Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false };
         assert!(page.view.key(&key).is_err(), "{name:?}");
     }
 }
@@ -97,7 +108,10 @@ fn a_key_let_go_is_told_once_to_the_page_that_heard_it_pressed() {
 fn a_key_with_no_name_of_loom_s_is_refused() {
     let mut page = Page::open(FIELDS, (400.0, 600.0));
     for name in ["", "backspace", "A", "É", "Return", "F1", "ab", "\t"] {
-        assert!(page.view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false }).is_err(), "{name}");
+        assert!(
+            page.view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false }).is_err(),
+            "{name}"
+        );
     }
     assert_eq!(page.get("log"), "[]");
 }

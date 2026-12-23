@@ -125,7 +125,7 @@ fn play_deep(source: String, least: usize, least_said: usize) {
                 return Err("the leaf isn't at its own center".to_string());
             }
             for name in ["tab", "down", "up", "home", "end", "pageDown"] {
-                view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false })?;
+                view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false })?;
                 if view.focused().map(|s| s.id) != Some(leaf) {
                     return Err(format!("{name} left the leaf"));
                 }

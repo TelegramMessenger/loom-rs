@@ -173,7 +173,7 @@ impl Page {
                 _ => panic!("no modifier {p}"),
             }
         });
-        self.view.key(&Key { name, modifiers, field, down, repeats }).unwrap()
+        self.view.key(&Key { name, modifiers, field, down, repeats, sends: false }).unwrap()
     }
 
     pub fn press(&mut self, name: &str) -> bool {

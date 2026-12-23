@@ -655,7 +655,9 @@ fn random_pages_say_every_change() {
             if random.below(12) == 0 {
                 let name = ["tab", "down", "space", "end"][random.below(4)];
                 println!("KEY {name}");
-                page.view.key(&keys::Key { name, modifiers: 0, field: 0, down: true, repeats: false }).unwrap();
+                page.view
+                    .key(&keys::Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false })
+                    .unwrap();
                 page.update();
                 continue;
             }

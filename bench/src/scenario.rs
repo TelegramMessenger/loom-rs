@@ -451,7 +451,14 @@ impl Run {
                 self.view.scrolled(scroll.id, self.scrolled, self.scrolled);
             }
             "key" => {
-                self.view.key(&Key { name: &step.name, modifiers: 0, field: 0, down: true, repeats: false })?;
+                self.view.key(&Key {
+                    name: &step.name,
+                    modifiers: 0,
+                    field: 0,
+                    down: true,
+                    repeats: false,
+                    sends: false,
+                })?;
                 while self.view.needs_update() {
                     self.view.update(self.now);
                     while let Some(event) = self.view.next_event() {

@@ -9,4 +9,4 @@ VStack(spacing: 8) {
     Button("After") { ui.focus("name") }.id("after")
 }
 on key(name) { log.append("key " + name) }
-on fieldKey(name, id, send, mods) { log.append(id + " " + name); if name == "tab" { ui.pass() } }
+on fieldKey(name, id, send, mods) { log.append(id + " " + name); if name == "tab" || name == "return" { ui.pass() } }

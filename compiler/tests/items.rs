@@ -747,7 +747,8 @@ fn kept_drawings_equal_drawings_made_again() {
                     log.push(format!("resize {size:?}"));
                 } else if step % 5 == 2 {
                     let name = PRESSED[random.below(PRESSED.len())];
-                    let key = Key { name, modifiers: 0, field: 0, down: true, repeats: random.below(2) == 0 };
+                    let key =
+                        Key { name, modifiers: 0, field: 0, down: true, repeats: random.below(2) == 0, sends: false };
                     log.push(format!("{name} {:?}", view.key(&key)));
                 } else {
                     log.push(play(&mut view, &mut random, &mut now, &mut calls));
@@ -850,7 +851,7 @@ fn right_to_left_pages_mirror_left_to_right_ones() {
                 for view in &mut views {
                     view.resize(size.0, size.1, size.2);
                     for &name in &presses {
-                        _ = view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false });
+                        _ = view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false });
                     }
                     view.update(1_750_000_000.0 + step as f64);
                     while view.next_event().is_some() {}
@@ -3157,7 +3158,7 @@ impl Reordering<'_> {
         self.landing = Some(Landing { call: None, done: true, fixed: self.fixed });
         match how {
             0 => {
-                let key = Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false };
+                let key = Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false, sends: false };
                 self.view.key(&key).unwrap();
                 self.pointer(UP, 1, hold.x, hold.y)?;
             }

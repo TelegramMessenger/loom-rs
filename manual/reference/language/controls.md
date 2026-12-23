@@ -262,7 +262,7 @@ A text field of the app's own. The page gives it its text, its placeholder and i
 | `.font(…)`, `.color(…)` | The text's font and color. The color is otherwise the theme's `text`. | |
 | `.background(…)` | Its background, otherwise the theme's color named `surface`. | |
 
-Give a field a binding: it shows the state's text, and the engine writes each new text into it. `.onChange` then runs, with the text as `newValue`. `.onTap` runs when the user presses Return in the field, and gets no point. A page can read keys as they are typed with `on fieldKey` ([input](input.md)).
+Give a field a binding: it shows the state's text, and the engine writes each new text into it. `.onChange` then runs, with the text as `newValue`. `.onTap` runs when the user presses Return in the field, unless the page's `on fieldKey` takes it, and gets no point. A page can read keys as they are typed with `on fieldKey` ([input](input.md)).
 
 ```loom
 state name = ""

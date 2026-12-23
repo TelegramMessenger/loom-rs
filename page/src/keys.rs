@@ -56,6 +56,7 @@ pub struct Key<'a> {
     pub field: u64,
     pub down: bool,
     pub repeats: bool,
+    pub sends: bool,
 }
 
 pub(crate) fn code(name: &str) -> Option<u32> {
@@ -85,7 +86,7 @@ impl Key<'_> {
         if self.is_character() {
             return !self.types();
         }
-        matches!(self.name, "up" | "down" | "tab" | "escape" | "pageUp" | "pageDown")
+        matches!(self.name, "return" | "up" | "down" | "tab" | "escape" | "pageUp" | "pageDown")
     }
 
     pub(crate) fn scrolls(&self) -> Option<Aim> {
