@@ -2682,7 +2682,11 @@ struct Lifted {
 
 impl Lifted {
     fn open(rows: Vec<i64>) -> Lifted {
-        let document = compiled(LIFTED);
+        Lifted::with(LIFTED, rows)
+    }
+
+    fn with(source: &str, rows: Vec<i64>) -> Lifted {
+        let document = compiled(source);
         let (data, revised) = (Shared::default(), Revised::default());
         let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
@@ -2738,8 +2742,16 @@ impl Lifted {
         self.view.rows_changed(1, changes).unwrap();
     }
 
+    fn set(&mut self, name: &str, value: Value) {
+        self.view.set(self.view.slot(name).unwrap(), value);
+    }
+
     fn drop(&mut self) -> Vec<(i64, i64)> {
         self.pointer(UP);
+        self.moved()
+    }
+
+    fn moved(&mut self) -> Vec<(i64, i64)> {
         let mut moved = Vec::new();
         while let Some(event) = self.view.next_event() {
             if let Event::Named { name, args } = event
@@ -2811,6 +2823,40 @@ fn a_row_that_changes_as_the_app_moves_it_shows_its_new_content() {
     page.change(&[(2, 1, 0), (2, 0, 1)], &[1, 2, 4, 3, 5, 6, 7, 8, 9]);
     page.update();
     assert_eq!(shown(&page, 2), revised_row(4, 1));
+}
+
+#[test]
+fn a_change_of_another_list_at_the_release_lets_no_row_pass_a_fixed_one() {
+    const TWO: &str = r#"title "Rows"
+state chats = []
+state others = []
+ScrollView {
+    VStack(spacing: 0) {
+        List(spacing: 0) {
+            for c in chats key c.id {
+                Text(lifted ? "up" : "row").frame(width: 200, height: 40).moveDisabled(c.id == 301)
+            }.onMove { emit("moved", from, to) }
+        }
+        List(spacing: 0) {
+            for o in others key o.id { Text("other").frame(width: 200, height: 40) }
+        }
+    }
+}
+"#;
+    for other_changes in [false, true] {
+        let mut page = Lifted::with(TWO, (1..=2000).collect());
+        page.data.borrow_mut().insert(2, (1..=9).collect());
+        page.set("others", long_value(2, 9, 0));
+        page.update();
+        page.lift(4);
+        let (_, scroll) = the_scroll(&page.view).unwrap();
+        page.view.scrolled(scroll, 40_000.0, 40_000.0);
+        if other_changes {
+            page.data.borrow_mut().get_mut(&2).unwrap().push(10);
+            page.view.rows_changed(2, &[(9, 0, 1)]).unwrap();
+        }
+        assert_eq!(page.drop(), [(3, 299)], "the other list changes: {other_changes}");
+    }
 }
 
 #[test]
@@ -2898,6 +2944,54 @@ fn a_row_held_while_its_list_jumps_lands_where_it_is_shown() {
             }
             assert_eq!(page.drop(), [(2, to)], "updated {updated}, fixed {fixed:?}");
         }
+    }
+}
+
+#[test]
+fn a_long_list_swapped_for_another_moves_no_row() {
+    let source = LIFTED
+        .replacen("state chats = []", "state chats = []\nstate others = []\nstate tab = 0", 1)
+        .replacen("in chats key", "in tab == 0 ? chats : others key", 1)
+        .replacen(".moveDisabled(c.head)", ".id(\"row-\\(c.id)\")", 1);
+    for others in [vec![101, 102, 103, 104], (1..=9).collect(), (1..=10).collect()] {
+        let open = || {
+            let page = &mut Lifted::with(&source, (1..=9).collect());
+            page.data.borrow_mut().insert(2, others.clone());
+            page.set("others", long_value(2, others.len(), 0));
+            page.update();
+            std::mem::replace(page, Lifted::open(vec![]))
+        };
+        for updated in [false, true] {
+            let swap = |page: &mut Lifted| {
+                page.set("tab", Value::Int(1));
+                if updated {
+                    page.update();
+                }
+            };
+            let mut page = open();
+            page.lift(3);
+            page.drag(200.0);
+            swap(&mut page);
+            assert_eq!(page.drop(), [], "at the drop, {others:?}, updated {updated}");
+        }
+        let mut page = open();
+        page.lift(3);
+        page.drag(200.0);
+        page.change(&[(0, 0, 1)], &[vec![200], (1..=9).collect()].concat());
+        page.set("tab", Value::Int(1));
+        assert_eq!(page.drop(), [], "at the drop with a new row in the old list, {others:?}");
+
+        let mut page = open();
+        page.press(3);
+        page.set("tab", Value::Int(1));
+        page.drag(10.0);
+        page.drag(40.0);
+        assert_eq!((page.lifted(), page.drop()), (None, vec![]), "at the lift, {others:?}");
+
+        let mut page = open();
+        page.set("tab", Value::Int(1));
+        assert!(page.view.move_row("row-3", 5).is_err(), "list.move, {others:?}");
+        assert_eq!(page.moved(), []);
     }
 }
 

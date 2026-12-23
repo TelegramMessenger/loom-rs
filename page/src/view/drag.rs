@@ -357,7 +357,7 @@ impl View {
 
     pub(super) fn follow_drag(&mut self, dropping: bool) {
         let Some(mut d) = self.drag.take() else { return };
-        if self.restated || !self.changed.is_empty() || !self.edits.is_empty() {
+        if self.restated || self.restates() {
             d.fixed_ahead = None;
         }
         if d.live {
@@ -476,10 +476,10 @@ impl View {
         self.glide_drag();
         self.pointing.set_lifted(false);
         let action = self.reorderable(row).ok().map(|(_, action, _)| action);
+        let restates = self.restates();
         let View { logic, document, slots, machine, work, items, edits, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-        let pending = items.lazy(at).and_then(|l| edits.iter().find(|e| e.list == l.id));
-        let dropped = items.dropped_at(&mut cx, pending);
+        let dropped = if restates { items.dropped_at(&mut cx, edits) } else { items.order().map(|o| (o.from, o.to)) };
         items.end_drag(&mut cx);
         match (dropped, action) {
             (Some((from, to)), Some(action)) if from != to => self.run_move(at, action, from, to),

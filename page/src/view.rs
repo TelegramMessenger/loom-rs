@@ -649,12 +649,14 @@ impl View {
         self.owes_update() || self.next() < self.reported
     }
 
+    fn restates(&self) -> bool {
+        self.relabel || !self.changed.is_empty() || !self.edits.is_empty()
+    }
+
     fn owes_update(&self) -> bool {
-        !self.changed.is_empty()
-            || !self.edits.is_empty()
+        self.restates()
             || !self.requests.is_empty()
             || self.drawing.is_some() && (self.focus.owes_update() || self.lists.is_waiting())
-            || self.relabel
             || !self.sized.is_empty()
             || self.retheme
             || self.relayout
@@ -705,10 +707,12 @@ impl View {
     }
 
     fn list_place(&mut self, at: u32, row: u32, to: Option<u64>) -> Result<(u64, usize), &'static str> {
+        let restates = self.restates();
         let View { logic, document, slots, machine, work, items, edits, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         let pending = items.lazy(at).and_then(|l| edits.iter().find(|e| e.list == l.id));
-        let from = items.list_index(&mut cx, at, row, pending).ok_or("no item has that id")?;
+        let from = if restates { items.list_index(&mut cx, at, row, edits) } else { Some(items.row_index(row)) };
+        let from = from.ok_or("no item has that id")?;
         items.may_move(&mut cx, at, from, to.unwrap_or(from), pending.is_some())?;
         Ok((from, pending.map_or(0, |e| e.changes.len())))
     }
@@ -717,7 +721,7 @@ impl View {
         let base = usize::from(self.document.nodes[self.items.node(at) as usize].locals);
         let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return };
         self.locals.clear();
-        self.locals.extend(self.items.scope(at).iter().take(base).cloned());
+        self.locals.extend(self.items.outer(at).iter().take(base).cloned());
         self.locals.extend([Value::Int(from as i64), Value::Int(to as i64)]);
         let key = Key { action, item: at };
         self.awaits.start(key);
@@ -1208,9 +1212,8 @@ impl View {
         if let Some(drawing) = &self.drawing {
             let (drawing, _, layout) = &**drawing;
             self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
-            let restating = !self.changed.is_empty() || !self.edits.is_empty() || self.relabel;
             let hint = self.animation > 0.0
-                || self.structural > 0.0 && restating
+                || self.structural > 0.0 && self.restates()
                 || self.pressing
                 || self.items.order().is_some();
             self.animations.catch_up(drawing, layout, hint);

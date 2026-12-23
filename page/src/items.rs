@@ -658,6 +658,7 @@ pub struct Items {
     prepared: u64,
     order: Option<Box<Ordered>>,
     reordered: u32,
+    ahead: Option<(u32, Vec<Value>)>,
 }
 
 struct Owned {
@@ -772,6 +773,7 @@ impl Items {
             prepared: 0,
             order: None,
             reordered: NO_ITEM,
+            ahead: None,
         }
     }
 
@@ -1060,6 +1062,7 @@ impl Items {
 
     pub fn update(&mut self, cx: &mut Cx, changed: u64, edits: Vec<RowEdit>) {
         self.clear_changes();
+        self.ahead = None;
         if self.root == NO_ITEM {
             return;
         }
@@ -1394,10 +1397,81 @@ impl Items {
 
     fn prefix(&mut self, cx: &Cx, at: u32) {
         let base = usize::from(cx.document.nodes[self.items[at as usize].node as usize].locals);
-        let Items { buffer, scopes, items, .. } = self;
+        let mut buffer = mem::take(&mut self.buffer);
         buffer.clear();
-        buffer.extend(scopes[items[at as usize].scope as usize].iter().take(base).cloned());
+        buffer.extend(self.outer(at).iter().take(base).cloned());
         buffer.resize(base + 2, Value::Null);
+        self.buffer = buffer;
+    }
+
+    pub fn outer(&self, at: u32) -> &[Value] {
+        match &self.ahead {
+            Some((ahead, locals)) if *ahead == at => locals,
+            _ => self.scope(at),
+        }
+    }
+
+    pub fn look_ahead(&mut self, cx: &mut Cx, at: u32, edits: &[RowEdit]) -> bool {
+        self.ahead = None;
+        let mut around = Vec::new();
+        let mut outer = self.parent(at);
+        while outer != NO_ITEM {
+            around.push(outer);
+            outer = self.parent(outer);
+        }
+        let mut locals = Vec::new();
+        for &i in around.iter().rev() {
+            let item = &self.items[i as usize];
+            let node = &cx.document.nodes[item.node as usize];
+            if item.row {
+                let Some(row) = self.row_ahead(cx, i, locals, edits) else { return false };
+                locals = row;
+            } else if node.kind == NodeKind::Bind {
+                cx.bind(item.node as i32, &mut locals);
+            } else if node.kind == NodeKind::Conditional
+                && item.key != Value::Bool(truthy(cx, node.prop(PropKey::Condition), &locals))
+            {
+                return false;
+            }
+        }
+        self.ahead = Some((at, locals));
+        true
+    }
+
+    fn row_ahead(&mut self, cx: &mut Cx, row: u32, locals: Vec<Value>, edits: &[RowEdit]) -> Option<Vec<Value>> {
+        let at = self.parent(row);
+        self.ahead = Some((at, locals));
+        let index = self.index_ahead(cx, at, row, edits);
+        let value = index.map(|index| match self.current_shape(cx, at) {
+            Value::List(rows) => rows[index as usize].clone(),
+            Value::LongList(l) => self.read_listed(cx, l.id, index, 1).pop().unwrap_or_default(),
+            _ => Value::Int(index as i64),
+        });
+        let (_, mut locals) = self.ahead.take()?;
+        locals.extend([value?, Value::Int(index? as i64)]);
+        Some(locals)
+    }
+
+    fn index_ahead(&mut self, cx: &mut Cx, at: u32, row: u32, edits: &[RowEdit]) -> Option<u64> {
+        let index = self.row_index(row);
+        let shape = self.current_shape(cx, at);
+        if let (Value::LongList(new), Some(old)) = (&shape, self.lazy(at)) {
+            let edit = edits.iter().find(|e| e.list == old.id);
+            if old.id != new.id || edit.map_or(old.len, |e| e.len) != new.len {
+                return None;
+            }
+            return edit.map_or(Some(index), |edit| self.placed_row(cx, at, edit, index, row));
+        }
+        if same_list(&self.shape(cx, at), &shape) {
+            return Some(index);
+        }
+        let rows = match shape {
+            Value::List(rows) => rows,
+            shape => Rc::new(items_of(cx, shape)),
+        };
+        let key = self.items[row as usize].key.clone();
+        self.prefix(cx, at);
+        (0..rows.len()).find(|&j| self.row_key(cx, at, rows[j].clone(), j) == key).map(|j| j as u64)
     }
 
     fn row_key(&mut self, cx: &mut Cx, at: u32, item: Value, index: usize) -> Value {
@@ -1755,24 +1829,28 @@ impl Items {
         self.walk.push((row, true));
     }
 
-    pub fn dropped_at(&mut self, cx: &mut Cx, pending: Option<&RowEdit>) -> Option<(u64, u64)> {
+    pub fn dropped_at(&mut self, cx: &mut Cx, edits: &[RowEdit]) -> Option<(u64, u64)> {
         let o = self.order.as_deref()?;
-        let (order, lazy, row) = (o.order, o.lazy, o.row);
-        if let Some(edit) = pending.filter(|_| lazy) {
-            let list = self.lazy(order.at)?;
-            let from = self.placed_row(cx, order.at, edit, order.from, row)?;
-            let slot = slot_edited(order, list.len, from, edit);
-            let shape = Value::LongList(Rc::new(LongList { len: edit.len, ..list }));
-            return Some((from, self.within_run(cx, order.at, &shape, from, slot, true)));
+        let (order, row, list) = (o.order, o.row, o.list.clone());
+        if !self.look_ahead(cx, order.at, edits) {
+            return None;
         }
         let shape = self.current_shape(cx, order.at);
-        let list = self.order.as_deref()?.list.clone();
-        if matches!(shape, Value::LongList(_)) || same(&list, &shape) {
+        if let Value::LongList(new) = &shape {
+            let old = self.lazy(order.at).filter(|old| old.id == new.id)?;
+            let Some(edit) = edits.iter().find(|e| e.list == old.id) else {
+                return same_list(&list, &shape).then_some((order.from, order.to));
+            };
+            let from = self.placed_row(cx, order.at, edit, order.from, row).filter(|_| edit.len == new.len)?;
+            let slot = slot_edited(order, old.len, from, edit);
+            return Some((from, self.within_run(cx, order.at, &shape, from, slot, true)));
+        }
+        if same(&list, &shape) {
             return Some((order.from, order.to));
         }
-        let (old_rows, rows) = (items_of(cx, list), items_of(cx, shape.clone()));
-        let old_keys = self.keys(cx, order.at, &old_rows);
-        let keys = self.keys(cx, order.at, &rows);
+        let (Value::List(old), Value::List(new)) = (&list, &shape) else { return None };
+        let old_keys = self.keys(cx, order.at, old);
+        let keys = self.keys(cx, order.at, new);
         self.follow_keys(cx, order.at, &old_keys, &keys, &shape).map(|o| (o.from, o.to))
     }
 
@@ -1781,12 +1859,16 @@ impl Items {
     }
 
     pub fn is_fixed_row(&mut self, cx: &mut Cx, at: u32, row: u32) -> bool {
-        let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
-        let scope = self.items[row as usize].scope as usize;
-        let mut locals = mem::take(&mut self.scopes[scope]);
-        let fixed = is_fixed(cx, body, &mut locals);
-        self.scopes[scope] = locals;
-        fixed
+        let node = self.items[at as usize].node as usize;
+        if !cx.plans.nodes[node].stays {
+            return false;
+        }
+        self.prefix(cx, at);
+        let n = self.buffer.len();
+        let scope = &self.scopes[self.items[row as usize].scope as usize];
+        self.buffer[n - 2..].clone_from_slice(&scope[n - 2..]);
+        let body = &cx.document.nodes[node].children;
+        is_fixed(cx, body, &mut self.buffer)
     }
 
     pub fn slot_towards(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64) -> u64 {
@@ -1798,21 +1880,8 @@ impl Items {
         self.built_row(at, index)
     }
 
-    pub fn list_index(&mut self, cx: &mut Cx, at: u32, row: u32, pending: Option<&RowEdit>) -> Option<u64> {
-        let index = self.row_index(row);
-        if let Some(edit) = pending.filter(|e| self.lazy(at).is_some_and(|l| l.id == e.list)) {
-            return self.placed_row(cx, at, edit, index, row);
-        }
-        let rows = match self.current_shape(cx, at) {
-            Value::List(rows) => rows,
-            _ => return Some(index),
-        };
-        if same(&self.shape(cx, at), &Value::List(Rc::clone(&rows))) {
-            return Some(index);
-        }
-        let key = self.items[row as usize].key.clone();
-        self.prefix(cx, at);
-        (0..rows.len()).find(|&j| self.row_key(cx, at, rows[j].clone(), j) == key).map(|j| j as u64)
+    pub fn list_index(&mut self, cx: &mut Cx, at: u32, row: u32, edits: &[RowEdit]) -> Option<u64> {
+        if self.look_ahead(cx, at, edits) { self.index_ahead(cx, at, row, edits) } else { None }
     }
 
     fn placed_row(&mut self, cx: &mut Cx, at: u32, edit: &RowEdit, index: u64, row: u32) -> Option<u64> {
@@ -2136,7 +2205,9 @@ impl Items {
         let now = self.edits[edit].len;
         let shape = self.shape(cx, at);
         let slot = slot_edited(old, len, from, &self.edits[edit]);
+        self.look_ahead(cx, at, &[]);
         let to = self.within_run(cx, at, &shape, from, slot, false);
+        self.ahead = None;
         let list = match shape {
             Value::LongList(l) => Value::LongList(Rc::new(LongList { len: now, ..*l })),
             shape => shape,
@@ -2689,21 +2760,19 @@ impl Items {
         cx.prop(p, &locals[..len.min(locals.len())])
     }
 
-    fn current_shape(&mut self, cx: &mut Cx, at: u32) -> Value {
-        let item = &self.items[at as usize];
-        let plan = cx.plans.nodes[item.node as usize];
+    fn current_shape(&self, cx: &mut Cx, at: u32) -> Value {
+        let plan = cx.plans.nodes[self.items[at as usize].node as usize];
         if plan.shape == NONE {
             return self.shape(cx, at);
         }
-        let p = cx.plans.props[(plan.first + plan.shape) as usize];
-        let scope = item.scope;
-        let len = self.scopes[scope as usize].len();
-        self.value(cx, p, scope, len)
+        cx.prop(cx.plans.props[(plan.first + plan.shape) as usize], self.outer(at))
     }
 
     fn refresh_shape(&mut self, cx: &mut Cx, at: u32) {
         let plan = cx.plans.nodes[self.items[at as usize].node as usize];
+        self.look_ahead(cx, at, &[]);
         let shape = self.current_shape(cx, at);
+        self.ahead = None;
         let k = plan.shape as usize;
         if plan.shape != NONE && matches!(shape, Value::List(_)) && !same(&self.items[at as usize].values[k], &shape) {
             self.items[at as usize].values[k] = shape;

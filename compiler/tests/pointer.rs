@@ -16,7 +16,7 @@ use loom_page::pointer::{
     PHASE_CHANGED, PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, TOUCH, UP, USED, WHEEL,
 };
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, Value};
+use loom_page::{Document, Record, Value};
 
 struct Measurer;
 
@@ -1553,6 +1553,79 @@ fn rows_that_go_away_while_one_is_held_come_back_unlifted() {
     page.view.set(slot, Value::Bool(true));
     page.update();
     assert_eq!(text_of(&page, "row-1"), "row 1");
+    page.wait(1.0);
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    page.give("shown", Value::Bool(false), false);
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!(ran(&page), "[]", "hidden since the last update");
+}
+
+fn numbered(ids: &[i64]) -> Value {
+    let row = |&id: &i64| Value::Record(Record::from_pairs([(Rc::from("id"), Value::Int(id))]));
+    Value::list(ids.iter().map(row).collect())
+}
+
+const THROUGH: [(&str, &str); 5] = [
+    ("", "rows"),
+    ("let shown = rows", "shown"),
+    ("let shown = filter(rows, r => r.id > 0)", "shown"),
+    ("for g in [[id: 1, rows: rows]] key g.id", "g.rows"),
+    ("for g in rows.count > 5 ? [[id: 2, rows: []], [id: 1, rows: rows]] : [[id: 1, rows: rows]] key g.id", "g.rows"),
+];
+
+#[test]
+fn rows_added_since_the_last_update_count_wherever_the_list_comes_from() {
+    for (before, list) in THROUGH {
+        let (open, close) = if before.starts_with("for") { ("{", "}") } else { ("", "") };
+        let source = format!(
+            r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
+state ran = []
+VStack(spacing: 0) {{
+    {before} {open}
+        for r in {list} key r.id {{
+            Text("row \(r.id)").frame(width: 200, height: 40).id("row-\(r.id)")
+        }}.onMove {{
+            ran.append([from, to, {list}[from].id])
+            rows.move(from: from, to: to)
+        }}
+    {close}
+}}"#
+        );
+        for updated in [true, false] {
+            let more = numbered(&[9, 1, 2, 3, 4, 5]);
+            let mut page = Page::open(&source);
+            let at = page.center("row-2");
+            page.send(DOWN, LEFT, at);
+            page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+            page.give("rows", more.clone(), updated);
+            page.send(UP, LEFT, (at.0, at.1 + 50.0));
+            assert_eq!(
+                (&*ran(&page), &*order(&page)),
+                ("[[2, 3, 2]]", "9 1 3 2 4 5"),
+                "{list}, at the drop, {updated}"
+            );
+
+            let mut page = Page::open(&source);
+            page.send(DOWN, LEFT, at);
+            page.give("rows", more.clone(), updated);
+            for y in [10.0, 50.0] {
+                page.send_ahead(MOVE, LEFT, (at.0, at.1 + y));
+            }
+            page.send(UP, LEFT, (at.0, at.1 + 50.0));
+            assert_eq!(
+                (&*ran(&page), &*order(&page)),
+                ("[[2, 3, 2]]", "9 1 3 2 4 5"),
+                "{list}, at the lift, {updated}"
+            );
+
+            let mut page = Page::open(&source);
+            page.give("rows", more, updated);
+            assert_eq!(page.view.move_row("row-2", 4), Ok(()));
+            page.update();
+            assert_eq!((&*ran(&page), &*order(&page)), ("[[2, 4, 2]]", "9 1 3 4 2 5"), "{list}, moved, {updated}");
+        }
+    }
 }
 
 #[test]
