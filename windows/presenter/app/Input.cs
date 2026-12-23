@@ -63,6 +63,17 @@ namespace Loom
             Thread.Sleep(30);
         }
 
+        public void Forget()
+        {
+            _check.Ui(() =>
+            {
+                _captured = false;
+                _inside = false;
+                _held = 0;
+                _pressed = null;
+            });
+        }
+
         public void Click(double x, double y, bool right = false)
         {
             Move(x, y);

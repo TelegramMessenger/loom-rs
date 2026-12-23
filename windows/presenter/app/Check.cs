@@ -28,6 +28,9 @@ namespace Loom
         private const double Switch = 36;
         private const double RowSwitch = 302;
         private const double RowSlider = 200;
+        private const double ButtonInRow = 150;
+        private const double DrawingInRow = 250;
+        private const double RowsPerSecond = 1500 / 44.0;
 
         private double _left;
         private int _failed;
@@ -46,8 +49,18 @@ namespace Loom
             }
         }
 
-        public void Start(Action<Check> run)
+        public void Start(Action<Check> run, int seconds = 0)
         {
+            if (seconds > 0)
+            {
+                new Thread(() =>
+                {
+                    Thread.Sleep(seconds * 1000);
+                    Log($"WRONG: not done after {seconds} seconds");
+                    Process.GetCurrentProcess().Kill();
+                }) { IsBackground = true }.Start();
+            }
+
             new Thread(() =>
             {
                 try
@@ -87,8 +100,8 @@ namespace Loom
             Thread.Sleep(600);
             Expect("a click on a row", () => Click(60, 300), "row 2");
             Once("a row dragged down a place", () => DragRow(300, 60), "moved 2 3");
-            Once("and back up", () => DragRow(348, -60), "moved 3 2");
-            Once("a row dropped where it was", () => DragRow(300, 10), null);
+            Once("and back up", () => DragRow(348, -60, shot: "lifted-up"), "moved 3 2");
+            Once("a row dropped where it was", () => DragRow(300, 10, shot: "dropped"), null);
             Expect("the wheel, then a click", () => { _input.Move(_left + 60, 400); _input.Wheel(-1); Shot("wheel"); Click(60, 300); }, "row 6");
             var (held, after) = HoldRow(300, 1500, 300, "held");
             Right("a row held at the bottom edge lands before the next section", Moved(held) is (var from, var to) && to % 10 == 9 && to - from < 10, $"heard {string.Join(", ", held)}");
@@ -427,6 +440,31 @@ namespace Loom
             Ui(() => _window.Presenter.Close());
             Right("closing drops them all", Ui(() => contents.Alive) == 0, $"{Ui(() => contents.Alive)} left");
             Right("and no XAML is left", Ui(() => Boxes().Any()) == false, "there is");
+        }
+
+        public void Moving()
+        {
+            _input.Move(_left + 150, 420);
+            _input.Wheel(-5);
+            Once("a row dragged by its text", () => DragRow(400, 60), "moved");
+            Once("by a drawing of the app's", () => DragRow(400, 60, DrawingInRow), "moved");
+            Once("not by a button of the app's", () => DragRow(400, 60, ButtonInRow, "pressed"), null);
+
+            var element = Ui(() => _window.Presenter.Element);
+            var place = Ui(() => _window.Root.Children.IndexOf(element));
+            var clock = Stopwatch.StartNew();
+            Glide(400, 800, 300);
+            Ui(() => _window.Root.Children.Remove(element));
+            _input.Forget();
+            var farthest = 20 + (int)(clock.Elapsed.TotalSeconds * RowsPerSecond);
+            Thread.Sleep(1500);
+            Ui(() => _window.Root.Children.Insert(place, element));
+            Thread.Sleep(600);
+            var stopped = ButtonAt(400);
+            Right("a glide stops when the page leaves the window", stopped > 0 && stopped < farthest, $"row {stopped}, not before {farthest}");
+            Thread.Sleep(500);
+            var after = ButtonAt(400);
+            Right("and stays where it is", after == stopped, $"row {stopped}, then row {after}");
         }
 
         public void Text()
@@ -808,17 +846,17 @@ namespace Loom
             Thread.Sleep(250);
         }
 
-        private void DragRow(double y, double by)
+        private void DragRow(double y, double by, double x = 60, string shot = "lifted")
         {
-            _input.Move(_left + 60, y);
+            _input.Move(_left + x, y);
             _input.Button(true);
             for (int i = 1; i <= 10; i++)
             {
-                _input.Move(_left + 60, y + by * i / 10);
+                _input.Move(_left + x, y + by * i / 10);
                 Thread.Sleep(16);
             }
 
-            Shot(by > 0 ? "lifted" : "lifted-up");
+            Shot(shot);
             _input.Button(false);
             Thread.Sleep(500);
         }
@@ -831,15 +869,7 @@ namespace Loom
                 _said.Clear();
             }
 
-            _input.Move(_left + 60, y);
-            _input.Button(true);
-            for (int i = 1; i <= 10; i++)
-            {
-                _input.Move(_left + 60, y + (edge - y) * i / 10);
-                Thread.Sleep(16);
-            }
-
-            Thread.Sleep(milliseconds);
+            Glide(y, edge, milliseconds);
             Shot(shot);
             _input.Button(false);
             Thread.Sleep(500);
@@ -851,6 +881,39 @@ namespace Loom
 
             Click(60, then > 0 ? then : edge - 6);
             return (dropped, Heard());
+        }
+
+        private void Glide(double from, double to, int milliseconds)
+        {
+            _input.Move(_left + 60, from);
+            _input.Button(true);
+            for (int i = 1; i <= 10; i++)
+            {
+                _input.Move(_left + 60, from + (to - from) * i / 10);
+                Thread.Sleep(16);
+            }
+
+            Thread.Sleep(milliseconds);
+        }
+
+        private int ButtonAt(double y)
+        {
+            foreach (var next in new[] { y, y + 16 })
+            {
+                lock (_said)
+                {
+                    _said.Clear();
+                }
+
+                Click(ButtonInRow, next);
+                var row = Heard().FirstOrDefault(x => x.StartsWith("pressed row"));
+                if (row != null)
+                {
+                    return int.Parse(row["pressed row".Length..]);
+                }
+            }
+
+            return -1;
         }
 
         private static (int From, int To)? Moved(List<string> heard)
