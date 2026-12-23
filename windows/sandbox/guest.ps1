@@ -8,21 +8,40 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $runs = Join-Path $Out 'runs.txt'
 
 foreach ($line in Get-Content -LiteralPath (Join-Path $App 'sandbox-checks.txt')) {
-    if (-not $line.Trim()) { continue }
-    $arguments = $line.Trim() -split '\s+'
-    $name = (($arguments -join ' ') -replace '[^A-Za-z0-9]+', '-').Trim('-')
-    Remove-Item (Join-Path $App 'check.txt'), (Join-Path $App 'check-*.png') -ErrorAction SilentlyContinue
-    $run = Start-Process -FilePath (Join-Path $App 'LoomApp.exe') -ArgumentList $arguments -WorkingDirectory $App -PassThru
-    $ended = $run.WaitForExit(15 * 60 * 1000)
-    if (-not $ended) { $run.Kill() }
-    $status = if ($ended) { $run.ExitCode } else { 'killed after 15 minutes' }
-    Add-Content -LiteralPath $runs -Value "$line ended with $status"
-    if (Test-Path (Join-Path $App 'check.txt')) {
-        Copy-Item (Join-Path $App 'check.txt') (Join-Path $Out "check-$name.txt")
+    if ($line -notmatch '^\s*(?:(?<beside>[\w-]+):\s+)?(?<check>\S.*?)\s*(?:\|\s*(?<seconds>\d+)\s*)?$') { continue }
+    $folder = if ($Matches.beside) { Join-Path $App $Matches.beside } else { $App }
+    $limit = if ($Matches.seconds) { [int] $Matches.seconds } else { 900 }
+    $arguments = $Matches.check -split '\s+'
+    $name = ("$($Matches.beside) $($Matches.check)" -replace '[^A-Za-z0-9]+', '-').Trim('-')
+    $log = Join-Path $folder 'check.txt'
+    $kept = Join-Path $Out "check-$name.txt"
+    Remove-Item $log, (Join-Path $folder 'check-*.png') -ErrorAction SilentlyContinue
+
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $run = $null
+    $run = Start-Process -FilePath (Join-Path $folder 'LoomApp.exe') -ArgumentList $arguments -WorkingDirectory $folder -PassThru
+    if (-not $run) {
+        Add-Content -LiteralPath $runs -Value "${name}: did not start"
+        continue
     }
-    $pictures = Get-ChildItem $App -Filter 'check-*.png'
+    $run.Handle | Out-Null
+    while (-not ($ended = $run.WaitForExit(2000)) -and $clock.Elapsed.TotalSeconds -lt $limit) {
+        Copy-Item -LiteralPath $log -Destination $kept -Force -ErrorAction SilentlyContinue
+    }
+    $status = "ended with $($run.ExitCode)"
+    if (-not $ended) {
+        $run.Kill()
+        $run.WaitForExit(10000) | Out-Null
+        $status = "STOPPED at its limit of $limit s"
+    }
+    Copy-Item -LiteralPath $log -Destination $kept -Force -ErrorAction SilentlyContinue
+    $pictures = @(Get-ChildItem $folder -Filter 'check-*.png')
     if ($pictures) {
-        $folder = New-Item -ItemType Directory -Force (Join-Path $Out $name)
-        $pictures | Copy-Item -Destination $folder
+        $pictures | Copy-Item -Destination (New-Item -ItemType Directory -Force (Join-Path $Out $name))
     }
+
+    $lines = @(Get-Content -LiteralPath $kept -ErrorAction SilentlyContinue)
+    $right = @($lines -match ' right: ').Count
+    $wrong = @($lines -match ' WRONG: ').Count
+    Add-Content -LiteralPath $runs -Value ('{0}: {1} after {2:0} s, {3} right, {4} wrong, {5} pictures, last line: {6}' -f $name, $status, $clock.Elapsed.TotalSeconds, $right, $wrong, $pictures.Count, $lines[-1])
 }

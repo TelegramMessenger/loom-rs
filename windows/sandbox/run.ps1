@@ -19,18 +19,56 @@ if (-not (Test-Path (Join-Path $App 'LoomApp.exe'))) { throw "no LoomApp.exe in 
 if (-not $Window -and -not (Get-Command winapp -ErrorAction SilentlyContinue)) { throw 'winapp is not installed: winget install Microsoft.WinAppCli' }
 $env:WINAPP_CLI_TELEMETRY_OPTOUT = '1'
 
+$id = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+
 function Get-Sandboxes {
-    [regex]::Matches(((wsb list) -join ' '), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}') | ForEach-Object Value
+    [regex]::Matches(((wsb list) -join ' '), $id) | ForEach-Object Value
 }
 
-function Invoke-Winapp {
-    & winapp @args
-    if ($LASTEXITCODE -ne 0) { throw "winapp $($args -join ' ') failed with $LASTEXITCODE" }
+function Stop-Sandbox([string] $sandbox) {
+    foreach ($attempt in 1..3) {
+        wsb stop --id $sandbox 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { return $true }
+        $listed = wsb list 2>&1
+        if ($LASTEXITCODE -eq 0 -and ($listed -join ' ') -notmatch $sandbox) { return $true }
+        Start-Sleep -Seconds 2
+    }
+    $false
 }
 
-if ((Get-Sandboxes) -or (Get-Process WindowsSandbox* -ErrorAction SilentlyContinue | Where-Object Name -ne 'WindowsSandboxServer')) {
-    throw 'Windows Sandbox is already running, perhaps for someone else: wait until it closes'
+function Get-Clients {
+    Get-Process WindowsSandbox* -ErrorAction SilentlyContinue | Where-Object Name -ne 'WindowsSandboxServer'
 }
+
+function Assert-NoSandbox {
+    if ((Get-Sandboxes) -or (Get-Clients)) { throw 'Windows Sandbox is already running, perhaps for someone else: wait until it closes' }
+}
+
+function Invoke-Winapp([string[]] $Arguments, [switch] $Quiet, [scriptblock] $Meanwhile) {
+    $start = [Diagnostics.ProcessStartInfo]::new((Get-Command winapp).Source)
+    $Arguments | ForEach-Object { $start.ArgumentList.Add($_) }
+    $start.RedirectStandardOutput = $start.RedirectStandardError = $Quiet
+    $run = [Diagnostics.Process]::Start($start)
+    if ($Quiet) {
+        $run.BeginOutputReadLine()
+        $run.BeginErrorReadLine()
+    }
+    while (-not $run.WaitForExit(10000)) {
+        if ((Get-Date) -ge $deadline) {
+            $run.Kill($true)
+            return 'no answer in time'
+        }
+        if ($Meanwhile) { & $Meanwhile | Out-Null }
+    }
+    $run.ExitCode
+}
+
+function Use-Winapp {
+    $code = Invoke-Winapp $args
+    if ($code -ne 0) { throw "winapp $($args -join ' ') failed: $code" }
+}
+
+Assert-NoSandbox
 
 $staged = Join-Path $work 'app'
 robocopy $App $staged /MIR /XF check*.txt check-*.png /XD @($Beside.Keys) /NFL /NDL /NJH /NJS /NP | Out-Null
@@ -50,10 +88,17 @@ if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
 New-Item -ItemType Directory -Force $Out | Out-Null
 
 $exit = 0
-if ($Window) {
-    $Out = (Resolve-Path $Out).Path
-    $inside = 'C:\Loom'
-    $configuration = @"
+$sandbox = $null
+$clients = @()
+$running = Join-Path $work 'running.txt'
+Remove-Item $running -ErrorAction SilentlyContinue
+$deadline = (Get-Date).AddMinutes($Minutes)
+Assert-NoSandbox
+try {
+    if ($Window) {
+        $Out = (Resolve-Path $Out).Path
+        $inside = 'C:\Loom'
+        $configuration = @"
 <Configuration>
   <Networking>Disable</Networking>
   <AudioInput>Disable</AudioInput>
@@ -82,48 +127,65 @@ if ($Window) {
   </LogonCommand>
 </Configuration>
 "@
-    $wsb = Join-Path $work 'run.wsb'
-    Set-Content -LiteralPath $wsb -Value $configuration -Encoding utf8
-    $since = Get-Date
-    $started = (wsb start --raw --config $configuration) -join ' '
-    $sandbox = [regex]::Match($started, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
-    if (-not $sandbox) { throw "wsb could not start a sandbox: $started" }
-    Start-Process -FilePath wsb -ArgumentList 'connect', '--id', $sandbox -WindowStyle Hidden
-    $done = Join-Path $Out 'done.txt'
-    $deadline = (Get-Date).AddMinutes($Minutes)
-    while (-not (Test-Path $done) -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 5
+        $wsb = Join-Path $work 'run.wsb'
+        Set-Content -LiteralPath $wsb -Value $configuration -Encoding utf8
+        $started = (wsb start --raw --config $configuration) -join ' '
+        $sandbox = [regex]::Match($started, $id).Value
+        if (-not $sandbox) { throw "wsb could not start a sandbox: $started" }
+        Set-Content -LiteralPath $running -Value $sandbox
+        Start-Process -FilePath wsb -ArgumentList 'connect', '--id', $sandbox -WindowStyle Hidden
+        $connected = (Get-Date).AddMinutes(1)
+        $missing = 0
+        $done = Join-Path $Out 'done.txt'
+        while (-not (Test-Path $done) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 5
+            if ((Get-Date) -lt $connected) { $clients = @(Get-Clients | ForEach-Object Id) }
+            $missing = if ((Get-Sandboxes) -contains $sandbox) { 0 } else { $missing + 1 }
+            if ($missing -ge 3) { break }
+        }
+        if (Test-Path $done) {
+            $closing = (Get-Date).AddMinutes(1)
+            while ((Get-Sandboxes) -contains $sandbox -and (Get-Date) -lt $closing) {
+                Start-Sleep -Seconds 5
+            }
+        }
+        else {
+            $exit = if ((Get-Date) -ge $deadline) { "no answer in $Minutes minutes" } else { 'the sandbox closed before the checks were done' }
+        }
     }
-    $closing = (Get-Date).AddMinutes(2)
-    while ((Get-Sandboxes) -and (Get-Date) -lt $closing) {
-        Start-Sleep -Seconds 5
+    else {
+        $inside = 'C:\WinApp\work'
+        try {
+            Use-Winapp target push sandbox $staged app
+        }
+        finally {
+            $new = @(Get-Sandboxes)
+            if ($new.Count -eq 1) {
+                $sandbox = $new[0]
+                Set-Content -LiteralPath $running -Value $sandbox
+            }
+        }
+        if (-not $sandbox) { throw "can't tell which sandbox winapp started: $new" }
+        $env:WINAPP_EXPECT_SANDBOX = $sandbox
+        Use-Winapp target push sandbox $PSScriptRoot guest
+        Use-Winapp target exec sandbox '--' powershell.exe -NoProfile -Command "Remove-Item $inside\out -Recurse -Force -ErrorAction SilentlyContinue; Set-Culture en-US; exit 0"
+        $pull = 'target', 'pull', 'sandbox', 'out', $Out
+        $exit = Invoke-Winapp 'target', 'exec', 'sandbox', '--cwd', $inside, '--', 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$inside\guest\$Guest", '-App', "$inside\app", '-Out', "$inside\out" -Meanwhile { Invoke-Winapp $pull -Quiet }
+        $deadline = (Get-Date).AddMinutes(2)
+        Use-Winapp @pull
     }
-    foreach ($id in Get-Sandboxes) {
-        wsb stop --id $id | Out-Null
-    }
-    Get-Process WindowsSandbox* -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'WindowsSandboxServer' -and $_.StartTime -ge $since } | Stop-Process -Force
-    if (-not (Test-Path $done)) { "the sandbox gave no answer in $Minutes minutes" }
-}
-else {
-$inside = 'C:\WinApp\work'
-try {
-    Invoke-Winapp target push sandbox $staged app
-    Invoke-Winapp target push sandbox $PSScriptRoot guest
-    Invoke-Winapp target exec sandbox '--' powershell.exe -NoProfile -Command "Remove-Item $inside\out -Recurse -Force -ErrorAction SilentlyContinue; Set-Culture en-US; exit 0"
-    & winapp target exec sandbox --cwd $inside '--' powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$inside\guest\$Guest" -App "$inside\app" -Out "$inside\out"
-    $exit = $LASTEXITCODE
-    Invoke-Winapp target pull sandbox out $Out
 }
 finally {
-    foreach ($id in Get-Sandboxes) {
-        wsb stop --id $id | Out-Null
-    }
-}
+    Remove-Item Env:WINAPP_EXPECT_SANDBOX -ErrorAction SilentlyContinue
+    $stopped = -not $sandbox -or (Stop-Sandbox $sandbox)
+    Get-Clients | Where-Object Id -in $clients | Stop-Process -Force -ErrorAction SilentlyContinue
+    if ($stopped) { Remove-Item $running -ErrorAction SilentlyContinue }
+    else { Write-Warning "sandbox $sandbox could not be stopped: wsb stop --id $sandbox" }
 }
 
-if ($exit -ne 0) { "the guest script ended with $exit" }
+if ($exit -ne 0) { "the run ended early: $exit" }
 Get-Content -LiteralPath (Join-Path $Out 'runs.txt') -ErrorAction SilentlyContinue
 foreach ($log in Get-ChildItem $Out -Filter 'check-*.txt') {
     "== $($log.Name)"
-    Get-Content -LiteralPath $log.FullName | Select-String -Pattern 'WRONG|UNHANDLED|ALL RIGHT|skipped' | ForEach-Object { $_.Line }
+    Get-Content -LiteralPath $log.FullName | Select-String -Pattern 'WRONG|UNHANDLED|FAILED|ALL RIGHT|skipped' | ForEach-Object { $_.Line }
 }
