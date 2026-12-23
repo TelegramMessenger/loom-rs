@@ -34,17 +34,31 @@ typedef struct LoomWindowsSample {
     double value;
 } LoomWindowsSample;
 
+enum {
+    LOOM_WINDOWS_UNTIL_TIME,
+    LOOM_WINDOWS_UNTIL_MOVING,
+    LOOM_WINDOWS_UNTIL_PAST,
+    LOOM_WINDOWS_UNTIL_REST,
+    LOOM_WINDOWS_UNTIL_REST_AT,
+};
+
 typedef struct LoomWindowsScrolling {
     double at, rest;
     double room;
     double behind;
+    double promised;
+    uint64_t judged;
+    double spare;
+    double ahead;
     double farthest;
     double fastest;
     double slowest;
     double longest;
+    double unseen;
     uint64_t frames;
     uint64_t updates;
     uint64_t items;
+    uint64_t late;
 } LoomWindowsScrolling;
 
 typedef struct LoomWindowsCost {
@@ -147,7 +161,13 @@ bool loom_windows_scrolled(LoomWindowsSession* session, uint32_t index, double t
 bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double to);
 bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double* at, double* rest);
 bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
-    double seconds, double busy, bool updates, LoomWindowsScrolling* scrolling, LoomWindowsSample* samples, size_t* count);
+    uint32_t until, double value, double busy, bool updates, double rate, LoomWindowsScrolling* scrolling, LoomWindowsSample* samples, size_t* count);
+bool loom_windows_scroll_hear(LoomWindowsSession* session, bool* heard);
+bool loom_windows_scroll_halt(LoomWindowsSession* session, uint32_t index, double* at);
+bool loom_windows_scroll_notches(
+    LoomWindowsSession* session, uint32_t index, double first, double const* notches, size_t count, double* rest, double* apart);
+bool loom_windows_scroll_pace(LoomWindowsSession* session, double rate, double* at);
+bool loom_windows_scroll_pass(LoomWindowsSession* session, double seconds, double* at);
 bool loom_windows_bars(LoomWindowsSession* session, bool shows, bool dark, bool always, bool animates);
 bool loom_windows_controls(LoomWindowsSession* session, bool dark, bool animates, bool right_to_left);
 bool loom_windows_bar_hover(LoomWindowsSession* session, uint32_t index, double x, double y);

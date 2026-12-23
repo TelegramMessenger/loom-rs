@@ -336,13 +336,28 @@ unsafe extern "C" {
         notches: f64,
         times: u32,
         gap: f64,
-        seconds: f64,
+        until: u32,
+        value: f64,
         busy: f64,
         updates: bool,
+        rate: f64,
         scrolling: *mut Scrolling,
         samples: *mut Sample,
         count: *mut usize,
     ) -> bool;
+    fn loom_windows_scroll_hear(session: *mut LoomWindowsSession, heard: *mut bool) -> bool;
+    fn loom_windows_scroll_halt(session: *mut LoomWindowsSession, index: u32, at: *mut f64) -> bool;
+    fn loom_windows_scroll_notches(
+        session: *mut LoomWindowsSession,
+        index: u32,
+        first: f64,
+        notches: *const f64,
+        count: usize,
+        rest: *mut f64,
+        apart: *mut f64,
+    ) -> bool;
+    fn loom_windows_scroll_pace(session: *mut LoomWindowsSession, rate: f64, at: *mut f64) -> bool;
+    fn loom_windows_scroll_pass(session: *mut LoomWindowsSession, seconds: f64, at: *mut f64) -> bool;
     fn loom_windows_model(
         session: *mut LoomWindowsSession,
         index: u32,
@@ -632,52 +647,112 @@ impl Session {
         seconds: f64,
         busy: f64,
     ) -> Result<Scrolling, String> {
-        let (velocity, notches) = match push {
+        let pushes = Pushed { push, times, gap, busy, ..Pushed::default() };
+        self.watch(index, pushes, Until::Time(seconds), &mut Vec::new())
+    }
+
+    pub fn scroll_until(
+        &mut self,
+        index: u32,
+        push: Push,
+        times: u32,
+        gap: f64,
+        until: Until,
+    ) -> Result<Scrolling, String> {
+        self.watch(index, Pushed { push, times, gap, ..Pushed::default() }, until, &mut Vec::new())
+    }
+
+    pub fn fling_until(&mut self, index: u32, velocity: f64, until: Until) -> Result<(Scrolling, Vec<Sample>), String> {
+        let mut samples = vec![Sample::default(); MOST_SAMPLES];
+        let pushed = Pushed { push: Push::Fling(velocity), times: 1, ..Pushed::default() };
+        let scrolling = self.watch(index, pushed, until, &mut samples)?;
+        Ok((scrolling, samples))
+    }
+
+    pub fn glide(&mut self, index: u32, seconds: f64) -> Result<(Scrolling, Vec<Sample>), String> {
+        self.glide_until(index, 1.0, Until::Time(seconds))
+    }
+
+    pub fn glide_until(&mut self, index: u32, rate: f64, until: Until) -> Result<(Scrolling, Vec<Sample>), String> {
+        let mut samples = vec![Sample::default(); MOST_SAMPLES];
+        let pushes = Pushed { updates: true, rate, ..Pushed::default() };
+        let scrolling = self.watch(index, pushes, until, &mut samples)?;
+        Ok((scrolling, samples))
+    }
+
+    fn watch(
+        &mut self,
+        index: u32,
+        pushed: Pushed,
+        until: Until,
+        samples: &mut Vec<Sample>,
+    ) -> Result<Scrolling, String> {
+        let (velocity, notches) = match pushed.push {
             Push::Fling(velocity) => (velocity, 0.0),
             Push::Wheel(notches) => (0.0, notches),
         };
+        let (until, value) = match until {
+            Until::Time(seconds) => (0, seconds),
+            Until::Moving => (1, 0.0),
+            Until::Past(place) => (2, place),
+            Until::Rest => (3, 0.0),
+            Until::RestAt(place) => (4, place),
+        };
         let mut scrolling = Scrolling::default();
+        let mut count = samples.len();
         check(unsafe {
             loom_windows_scroll_watch(
                 self.raw.as_ptr(),
                 index,
                 velocity,
                 notches,
-                times,
-                gap,
-                seconds,
-                busy,
-                false,
-                &mut scrolling,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-            )
-        })?;
-        Ok(scrolling)
-    }
-
-    pub fn glide(&mut self, index: u32, seconds: f64) -> Result<(Scrolling, Vec<Sample>), String> {
-        let mut scrolling = Scrolling::default();
-        let mut samples = vec![Sample::default(); (seconds * 1000.0) as usize + 64];
-        let mut count = samples.len();
-        check(unsafe {
-            loom_windows_scroll_watch(
-                self.raw.as_ptr(),
-                index,
-                0.0,
-                0.0,
-                0,
-                0.0,
-                seconds,
-                0.0,
-                true,
+                pushed.times,
+                pushed.gap,
+                until,
+                value,
+                pushed.busy,
+                pushed.updates,
+                pushed.rate,
                 &mut scrolling,
                 samples.as_mut_ptr(),
                 &mut count,
             )
         })?;
         samples.truncate(count);
-        Ok((scrolling, samples))
+        Ok(scrolling)
+    }
+
+    pub fn hear(&mut self) -> Result<bool, String> {
+        let mut heard = false;
+        check(unsafe { loom_windows_scroll_hear(self.raw.as_ptr(), &mut heard) })?;
+        Ok(heard)
+    }
+
+    pub fn halt(&mut self, index: u32) -> Result<f64, String> {
+        let mut at = 0.0;
+        check(unsafe { loom_windows_scroll_halt(self.raw.as_ptr(), index, &mut at) })?;
+        Ok(at)
+    }
+
+    pub fn notches(&mut self, index: u32, first: f64, then: &[f64]) -> Result<(f64, f64), String> {
+        let (mut rest, mut apart) = (0.0, 0.0);
+        let raw = self.raw.as_ptr();
+        check(unsafe {
+            loom_windows_scroll_notches(raw, index, first, then.as_ptr(), then.len(), &mut rest, &mut apart)
+        })?;
+        Ok((rest, apart))
+    }
+
+    pub fn pace(&mut self, rate: f64) -> Result<f64, String> {
+        let mut at = 0.0;
+        check(unsafe { loom_windows_scroll_pace(self.raw.as_ptr(), rate, &mut at) })?;
+        Ok(at)
+    }
+
+    pub fn pass(&mut self, seconds: f64) -> Result<f64, String> {
+        let mut at = 0.0;
+        check(unsafe { loom_windows_scroll_pass(self.raw.as_ptr(), seconds, &mut at) })?;
+        Ok(at)
     }
 
     pub fn play(&mut self, seconds: f64) -> Result<Play, String> {
@@ -857,6 +932,32 @@ pub enum Push {
     Wheel(f64),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Until {
+    Time(f64),
+    Moving,
+    Past(f64),
+    Rest,
+    RestAt(f64),
+}
+
+const MOST_SAMPLES: usize = 1 << 16;
+
+struct Pushed {
+    push: Push,
+    times: u32,
+    gap: f64,
+    busy: f64,
+    updates: bool,
+    rate: f64,
+}
+
+impl Default for Pushed {
+    fn default() -> Self {
+        Self { push: Push::Fling(0.0), times: 0, gap: 0.0, busy: 0.0, updates: false, rate: 1.0 }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Scrolling {
@@ -864,13 +965,19 @@ pub struct Scrolling {
     pub rest: f64,
     pub room: f64,
     pub behind: f64,
+    pub promised: f64,
+    pub judged: u64,
+    pub spare: f64,
+    pub ahead: f64,
     pub farthest: f64,
     pub fastest: f64,
     pub slowest: f64,
     pub longest: f64,
+    pub unseen: f64,
     pub frames: u64,
     pub updates: u64,
     pub items: u64,
+    pub late: u64,
 }
 
 pub fn now() -> f64 {
