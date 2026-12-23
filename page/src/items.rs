@@ -1045,6 +1045,7 @@ impl Items {
         if self.root == NO_ITEM {
             return;
         }
+        self.slide_drag(cx);
         for edit in edits {
             if let Some((before, after)) = self.split_at_mark(&edit) {
                 if let Some(before) = before {
@@ -1059,7 +1060,6 @@ impl Items {
             }
         }
         self.show_order(cx);
-        self.slide_drag(cx);
         self.end_shown_order(cx);
         if changed != 0 {
             self.walk.push((self.root, false));
@@ -2010,7 +2010,7 @@ impl Items {
     }
 
     fn apply_edit(&mut self, cx: &mut Cx, edit: RowEdit) {
-        if self.takes_move(&edit) {
+        if self.takes_move(cx, &edit) {
             let at = self.order.as_deref().map_or(NO_ITEM, |o| o.order.at);
             if let Some(list) = self.lazy(at) {
                 self.items[at as usize].key = Value::LongList(Rc::new(LongList { version: list.version + 1, ..list }));
@@ -2033,10 +2033,10 @@ impl Items {
         }
     }
 
-    fn takes_move(&self, edit: &RowEdit) -> bool {
+    fn takes_move(&mut self, cx: &mut Cx, edit: &RowEdit) -> bool {
         let Some(o) = self.order.as_deref().filter(|o| o.lazy && o.shown && o.ending) else { return false };
-        let order = o.order;
-        edit.changes[..] == [(order.from, 1, 0), (order.to, 0, 1)]
+        let (order, row, row_id) = (o.order, o.row, o.row_id);
+        let is_move = edit.changes[..] == [(order.from, 1, 0), (order.to, 0, 1)]
             && self.lazy(order.at).is_some_and(|l| l.id == edit.list && l.len == edit.len)
             && self
                 .items
@@ -2044,7 +2044,18 @@ impl Items {
                 .enumerate()
                 .filter(|(i, _)| self.lazy(*i as u32).is_some_and(|l| l.id == edit.list))
                 .count()
-                == 1
+                == 1;
+        if !is_move || !self.has(row) || self.id(row) != row_id {
+            return is_move;
+        }
+        let there = self.read_listed(cx, edit.list, order.to, 1).pop().unwrap_or(Value::Null);
+        let scope = &self.scopes[self.items[row as usize].scope as usize];
+        if scope[scope.len() - 2] != there {
+            return false;
+        }
+        self.prefix(cx, order.at);
+        let key = self.row_key(cx, order.at, there, order.to as usize);
+        self.items[row as usize].key == key
     }
 
     fn follow_edit(&mut self, cx: &mut Cx, old: Order, len: u64, edit: usize) {

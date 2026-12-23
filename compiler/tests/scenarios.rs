@@ -1976,7 +1976,7 @@ fn a_long_list_row_lands_where_the_app_moves_it() {
     view.update(START + 2.0);
     assert_eq!(&shown_texts(&view)[..4], ["row 2", "row 0", "row 1", "row 3"]);
     assert_eq!(text_id(&view, "row 2"), two);
-    assert!(reads.borrow().is_empty());
+    assert_eq!(*reads.borrow(), [(9, 0, 1)], "only the row in the slot is read again, once");
     view.update(START + 3.0);
     assert!(!view.needs_update());
 }
@@ -2005,7 +2005,7 @@ fn a_long_list_row_moved_by_the_app_from_an_emit_never_goes_back() {
     view.update(START + 1.0);
     assert_eq!(&shown_texts(&view)[..4], ["row 2", "row 0", "row 1", "row 3"]);
     assert_eq!(text_id(&view, "row 2"), two);
-    assert!(reads.borrow().is_empty());
+    assert_eq!(*reads.borrow(), [(9, 0, 1)], "only the row in the slot is read again, once");
     assert!(!view.needs_update());
 }
 

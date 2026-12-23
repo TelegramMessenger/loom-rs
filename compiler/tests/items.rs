@@ -16,6 +16,7 @@ use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
 use loom_page::keys::Key;
 use loom_page::layout::{Env, Extent, Layout, Rect, Sticky, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
+use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, PropValue, Record, Value};
 
@@ -1757,6 +1758,124 @@ fn rows_dragged_in_lists_follow_the_app() {
             && kept > rounds
             && stayed > rounds
     );
+}
+
+const LIFTED: &str = r#"title "Rows"
+state chats = []
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id {
+            Text(lifted ? "up" : "row").frame(width: 200, height: 40).moveDisabled(c.head)
+        }.onMove { emit("moved", from, to) }
+    }
+}
+"#;
+
+struct Lifted {
+    view: View,
+    now: f64,
+    at: (f64, f64),
+    data: Shared,
+}
+
+impl Lifted {
+    fn open(rows: Vec<i64>) -> Lifted {
+        let document = compiled(LIFTED);
+        let data = Shared::default();
+        let host = LongHost { data: Rc::clone(&data), revised: Rc::default() };
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
+        view.set_theme(theme(false));
+        view.resize(200.0, 400.0, 1.0);
+        view.set(view.slot("chats").unwrap(), long_value(1, rows.len(), 0));
+        data.borrow_mut().insert(1, rows);
+        let mut page = Lifted { view, now: 1.0, at: (100.0, 0.0), data };
+        page.update();
+        page
+    }
+
+    fn update(&mut self) {
+        self.now += 0.01;
+        for _ in 0..4 {
+            self.view.update(self.now);
+        }
+    }
+
+    fn pointer(&mut self, action: u32) {
+        self.now += 0.01;
+        let (x, y) = self.at;
+        let p = Pointer { action, kind: MOUSE, button: LEFT, clicks: 1, x, y, time: self.now, ..Pointer::default() };
+        self.view.pointer(&p);
+    }
+
+    fn press(&mut self, id: i64) {
+        let (scroll, _) = the_scroll(&self.view).unwrap();
+        let rows = on_screen(&self.view, scroll);
+        let &(_, y, height) = rows.iter().find(|r| r.0 == id).unwrap();
+        self.at.1 = y + height / 2.0;
+        self.pointer(DOWN);
+    }
+
+    fn drag(&mut self, by: f64) {
+        self.at.1 += by;
+        self.pointer(MOVE);
+    }
+
+    fn lift(&mut self, id: i64) {
+        self.press(id);
+        self.drag(10.0);
+        self.update();
+        assert_eq!(self.lifted(), Some(id));
+    }
+
+    fn lifted(&self) -> Option<i64> {
+        self.view.items().dragged().and_then(|(_, row)| self.view.items().key(row).as_int())
+    }
+
+    fn change(&mut self, changes: &[(u64, u64, u64)], rows: &[i64]) {
+        self.data.borrow_mut().insert(1, rows.to_vec());
+        self.view.rows_changed(1, changes).unwrap();
+    }
+
+    fn drop(&mut self) -> Vec<(i64, i64)> {
+        self.pointer(UP);
+        let mut moved = Vec::new();
+        while let Some(event) = self.view.next_event() {
+            if let Event::Named { name, args } = event
+                && &*name == "moved"
+            {
+                moved.push((args[0].as_int().unwrap(), args[1].as_int().unwrap()));
+            }
+        }
+        moved
+    }
+}
+
+#[test]
+fn a_slot_reached_at_the_release_shows_when_the_app_answers_at_once() {
+    let mut page = Lifted::open((1..=9).collect());
+    page.lift(3);
+    page.drag(40.0);
+    assert_eq!(page.drop(), [(2, 3)]);
+    let moved = [1, 2, 4, 3, 5, 6, 7, 8, 9];
+    page.change(&[(2, 1, 0), (3, 0, 1)], &moved);
+    page.update();
+    assert_eq!(built_ids(&page.view, 1), moved);
+    page.now += 1.0;
+    page.update();
+    page.lift(4);
+    page.drag(40.0);
+    assert_eq!(page.drop(), [(2, 3)]);
+}
+
+#[test]
+fn a_change_before_the_slot_shows_keeps_the_drop() {
+    let mut page = Lifted::open((1..=9).collect());
+    page.lift(3);
+    page.drag(40.0);
+    page.change(&[(7, 1, 0)], &[1, 2, 3, 4, 5, 6, 7, 9]);
+    page.update();
+    assert_eq!(built_ids(&page.view, 1), [1, 2, 4, 3, 5, 6, 7, 9]);
+    assert_eq!(page.drop(), [(2, 3)]);
 }
 
 fn shown_texts(view: &View) -> Vec<String> {

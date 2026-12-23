@@ -318,7 +318,7 @@ ScrollView {
 - **A row moves only within its run**: `.moveDisabled(cond)` on a row's top element keeps it in place, and so do `.section()` and `.sticky()` rows. No row moves into or across one.
 - **Only the loop's rows slide**, for 0.25 s on the default curve, whatever the page's `structuralAnimation`. With less motion they jump.
 - **The list can change while a row lands.** Rows added, removed or changed elsewhere move `from` and `to` with them, and the row stays beside the same rows. If its own row goes away, the move ends.
-- **A list the app holds, a long list included, is moved by the app**: `.onMove { emit("moveFolder", from, to) }`. The app sends the move back as one change in two parts, `{from, 1, 0}` and `{to, 0, 1}`, before the next update, and the engine takes it as the end of the move: no row is read again or built. A long list is read once at the drop, for the rows between `from` and `to`, to find a row that can't move.
+- **A list the app holds, a long list included, is moved by the app**: `.onMove { emit("moveFolder", from, to) }`. The app sends the move back as one change in two parts, `{from, 1, 0}` and `{to, 0, 1}`, before the next update, and the engine takes it as the end of the move. It builds no row and reads one again, once for each drop: the row at `to`, since a new row in that place, or new content in the same one, looks no different to it. A long list is read once at the drop, for the rows between `from` and `to`, to find a row that can't move.
 
 ### Dragging a row
 
