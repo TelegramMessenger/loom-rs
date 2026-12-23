@@ -1,5 +1,5 @@
 use loom_compiler::libraries::Libraries;
-use loom_compiler::{CompileError, Compiled, Options, compile};
+use loom_compiler::{CompileError, Compiled, ModuleSource, Options, compile};
 
 fn compiled(source: &str) -> Result<Compiled, CompileError> {
     let libraries = Libraries::standard();
@@ -39,4 +39,26 @@ fn either_branch_can_be_nil_for_an_optional_type() {
     }
     let error = compiled(&page("on ? 3 : nil")).err().unwrap();
     assert_eq!(error.message, "expected string, got int");
+}
+
+#[test]
+fn a_module_that_waits_imports_its_libraries_itself() {
+    let outcome = |module: &str, page: &str| {
+        let resolve = |_: &str, _: Option<&str>| Ok(ModuleSource { id: "parts.loom".into(), text: module.into() });
+        let options = Options {
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: Some(&resolve),
+            source_id: Some("page.loom"),
+            lints: false,
+            pixels: false,
+        };
+        compile(page, &options).map(|_| ()).map_err(|e| (e.file, e.message))
+    };
+    let go = "component Go() { Text(\"\").onTap { await time.sleep(1); scroll.to(\"list\", \"bottom\") } }";
+    assert_eq!(outcome(&format!("import scroll\nimport time\n{go}"), "import \"./parts.loom\"\nGo()"), Ok(()));
+    assert_eq!(
+        outcome(&format!("import scroll\n{go}"), "import time\nimport \"./parts.loom\"\nGo()"),
+        Err((Some("parts.loom".into()), "add `import time` to use time.sleep".into()))
+    );
 }

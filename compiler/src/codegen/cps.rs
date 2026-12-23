@@ -696,7 +696,7 @@ impl Codegen<'_> {
                         return Ok(ops);
                     }
                     self.note_call(name, args, FunctionKind::Action, None, &scope, *loc);
-                    let function = self.host_function(name, args.len(), FunctionKind::Action, *loc, 0)?;
+                    let function = self.host_function(name, args.len(), FunctionKind::Action, *loc, scope.module())?;
                     let args = args.iter().map(|a| self.expr_ref(a, &scope)).collect::<Result<Vec<_>>>()?;
                     ops.push(ActionOp::Host { function, args });
                 }
@@ -816,7 +816,7 @@ impl Codegen<'_> {
     ) -> Result<ActionOp> {
         let waits = self.waits(function);
         self.note_call(function, args, FunctionKind::Async, None, scope, loc);
-        let function = self.host_function(function, args.len(), FunctionKind::Async, loc, 0)?;
+        let function = self.host_function(function, args.len(), FunctionKind::Async, loc, scope.module())?;
         let args = args.iter().map(|a| self.expr_ref(a, scope)).collect::<Result<Vec<_>>>()?;
         let timeout = match timeout {
             Some(t) => self.expr_ref(t, scope)?,
