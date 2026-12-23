@@ -665,7 +665,12 @@ namespace loom
         m_on = reader;
         m_update = nullptr;
         m_told = {};
-        m_indexed = m_itemized = false;
+        m_indexed = m_itemized = m_late = false;
+    }
+
+    void Speech::Opened()
+    {
+        m_open = true;
         if (auto page = PageNow(); page && AutomationPeer::ListenerExists(AutomationEvents::StructureChanged))
         {
             page.RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, nullptr);
@@ -674,6 +679,7 @@ namespace loom
 
     void Speech::Close()
     {
+        m_open = false;
         ++m_generation;
         for (auto& [said, peer] : m_peers)
         {
@@ -701,9 +707,9 @@ namespace loom
 
     void Speech::Detach()
     {
+        m_presenter = nullptr;
         Close();
         m_buried.clear();
-        m_presenter = nullptr;
     }
 
     void Speech::Bury(winrt::com_ptr<EntryPeer> peer)
@@ -716,7 +722,7 @@ namespace loom
         m_buried.push_back(std::move(peer));
     }
 
-    void Speech::Failed()
+    void Speech::Forget()
     {
         m_update = nullptr;
     }
@@ -728,14 +734,20 @@ namespace loom
 
     void Speech::Start()
     {
-        if (m_on || !m_presenter || !m_presenter->m_view || m_presenter->m_failed)
+        if (!m_open || !m_presenter || !m_presenter->m_view || m_presenter->m_failed)
         {
             return;
         }
         auto& presenter = *m_presenter;
-        m_on = true;
-        if (presenter.ApplyTheme() != LOOM_OK)
+        if (m_on)
         {
+            m_fresh |= presenter.m_busy && !m_update;
+            return;
+        }
+        if (presenter.m_busy || !Begin())
+        {
+            m_late = true;
+            presenter.Wake();
             return;
         }
         if (presenter.m_width == 0 || presenter.m_height == 0)
@@ -747,6 +759,21 @@ namespace loom
         {
             presenter.Events();
         }
+    }
+
+    void Speech::Resume()
+    {
+        if (std::exchange(m_late, false) && !m_on)
+        {
+            m_fresh = Begin();
+        }
+    }
+
+    bool Speech::Begin()
+    {
+        m_on = true;
+        m_on = m_presenter->ApplyTheme() == LOOM_OK;
+        return m_on;
     }
 
     void Speech::Index()

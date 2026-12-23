@@ -163,6 +163,8 @@ namespace loom
 
         bool m_dirty = false;
         bool m_failed = false;
+        bool m_busy = false;
+        bool m_updates = false;
         double m_next = INFINITY;
         double m_width = 0;
         double m_height = 0;

@@ -51,6 +51,24 @@ namespace loom
             return double(ticks - 116444736000000000ull) / 1e7;
         }
 
+        struct Busy
+        {
+            explicit Busy(bool& flag) : flag(flag), before(std::exchange(flag, true))
+            {
+            }
+
+            ~Busy()
+            {
+                flag = before;
+            }
+
+            Busy(Busy const&) = delete;
+            Busy& operator=(Busy const&) = delete;
+
+            bool& flag;
+            bool before;
+        };
+
         LoomModifiers Modifiers()
         {
             auto down = [](int key, LoomModifiers modifier) { return GetKeyState(key) < 0 ? modifier : 0; };
@@ -103,19 +121,24 @@ namespace loom
 
     Presenter::~Presenter()
     {
-        try
-        {
-            Close();
-            m_speech->Detach();
+        auto attempt = [](auto const& body) {
+            try
+            {
+                body();
+            }
+            catch (...)
+            {
+            }
+        };
+        attempt([this] { Close(); });
+        attempt([this] { m_speech->Detach(); });
+        attempt([this] {
             Stop();
             if (m_rooted)
             {
                 m_rooted.Changed(m_root_changes);
             }
-        }
-        catch (...)
-        {
-        }
+        });
     }
 
     Panel Presenter::Host() const
@@ -380,6 +403,7 @@ namespace loom
         }
         *view = m_view;
         Host().InvalidateMeasure();
+        m_speech->Opened();
         return LOOM_OK;
     }
 
@@ -598,7 +622,7 @@ namespace loom
         if (m_view && (m_fits_across || m_fits_down))
         {
             Resize(available.Width, available.Height, ScaleNow());
-            if (m_dirty && !m_failed)
+            if (m_dirty && !m_failed && !m_updates)
             {
                 Update();
             }
@@ -665,6 +689,10 @@ namespace loom
 
     void Presenter::Frame()
     {
+        if (m_updates)
+        {
+            return;
+        }
         if (!m_view || m_width == 0 || m_height == 0)
         {
             Stop();
@@ -686,6 +714,7 @@ namespace loom
         {
             return;
         }
+        m_speech->Resume();
         if ((m_dirty || now >= m_next) && (!Update() || !Events()))
         {
             return;
@@ -812,14 +841,16 @@ namespace loom
 
     bool Presenter::Update()
     {
+        Busy busy(m_busy);
+        Busy updates(m_updates);
         m_dirty = false;
         LoomUpdate const* update = nullptr;
         double now = Clock::NextFrame();
+        m_speech->Forget();
         if (loom_view_update(m_view, now, Utc(), &update) != LOOM_OK)
         {
             m_failed = true;
             m_next = INFINITY;
-            m_speech->Failed();
             Stop();
             return false;
         }
@@ -888,6 +919,12 @@ namespace loom
 
     bool Presenter::Events()
     {
+        if (m_busy)
+        {
+            Plan();
+            return true;
+        }
+        Busy busy(m_busy);
         auto opened = m_opened;
         while (auto const* event = loom_view_next_event(m_view))
         {
@@ -914,6 +951,7 @@ namespace loom
             }
             if (opened != m_opened)
             {
+                Plan();
                 return false;
             }
         }

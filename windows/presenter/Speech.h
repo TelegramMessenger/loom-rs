@@ -45,9 +45,10 @@ namespace loom
         winrt::UIPeers::AutomationPeer Page();
 
         void Open(bool reader);
+        void Opened();
         void Close();
         void Detach();
-        void Failed();
+        void Forget();
         void Heard(LoomUpdate const& update);
         void Have(bool has);
         void Editing(LoomId item);
@@ -59,6 +60,7 @@ namespace loom
         }
 
         void Start();
+        void Resume();
         bool Live(uint64_t generation) const;
         uint64_t Generation() const
         {
@@ -90,6 +92,7 @@ namespace loom
         bool Actions(uint32_t index);
 
     private:
+        bool Begin();
         void Index();
         void Items();
         uint32_t ItemOf(LoomId id);
@@ -103,6 +106,7 @@ namespace loom
 
         Presenter* m_presenter;
         LoomUpdate const* m_update = nullptr;
+        bool m_open = false;
         bool m_on = false;
         uint64_t m_generation = 1;
         winrt::weak_ref<winrt::UIPeers::AutomationPeer> m_page;
@@ -118,6 +122,7 @@ namespace loom
         Said m_told{};
         bool m_retell = false;
         bool m_fresh = false;
+        bool m_late = false;
         winrt::hstring m_switch;
         bool m_switched = false;
         winrt::UIControls::MenuFlyout m_menu{ nullptr };

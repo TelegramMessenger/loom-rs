@@ -48,6 +48,8 @@ So a busy UI thread stops new rows, new states and the answer to a press. It doe
 
 `Presenter::Update` calls `loom_view_update` with the time at which the next frame will be on the screen, then `Renderer::Keep` for the clock, then `Renderer::Apply`.
 
+**Events.** The app gets one event at a time. While its callback for an input runs a message loop, as a modal dialog does, the page goes on: its frames run and it takes input. The events of that time wait in the engine, and the app gets them in order once the callback returns. A list that the page scrolls and a combo box that it opens wait with them.
+
 **Idle.** `Frame` stays hooked only while the page is dirty, a list moved in this frame, or something is due within 1/30 second. Otherwise it unhooks. If the engine wants to be called later (`next`, for a timer or a delay), a `DispatcherTimer` hooks it again just before. With nothing due, nothing of ours runs. An animation doesn't keep `Rendering` hooked: the engine isn't called again until something changes.
 
 ## 2. The files
@@ -442,7 +444,7 @@ Every graphics device takes about 15 MB, so `Devices::For` gives all the pages o
 
 A page is described to UI Automation from `spoken`, by [`Speech.cpp`](../windows/presenter/Speech.cpp).
 
-- **When.** Nothing is described until a client asks the panel's peer for its children, its focus or a point, or while a screen reader runs when the page opens (`SPI_GETSCREENREADER`). `screen_reader` in the theme is then on until the page closes, and the presenter runs an update at once, so that the first answer isn't empty. Without a client, a page has no peers and costs what it did before.
+- **When.** Nothing is described until a client asks the panel's peer for its children, its focus or a point, or while a screen reader runs when the page opens (`SPI_GETSCREENREADER`). `screen_reader` in the theme is then on until the page closes, and the presenter runs an update at once, so that the first answer isn't empty. A question that comes in during an update, or while a callback of the app waits, gets an empty answer: the client hears that the page's children changed as soon as they are described. Without a client, a page has no peers and costs what it did before.
 - **Peers.** The panel's peer is `LoomPage`, and its children are the top entries. Each entry gets an `EntryPeer` the first time a client asks for it, by its item and part. Each answers `NavigateCore` itself, and calls `SetParent` on what it gives: XAML builds its parent links only from `GetChildrenCore`, and drops the events of a peer without them.
 - **Fields and content.** A field is its box's own peer, named with the entry's label. The app's XAML element is its own peer, or a group peer of the presenter's if the element has none, so that what is inside it is found.
 - **Where.** A rectangle is `loom_view_corners` through the panel's transform, in physical pixels of the window, with each edge rounded. It is off screen when the page and the lists around it cut all of it away. A point goes to `loom_view_at`, then down to the deepest entry whose visible part holds it.
