@@ -33,7 +33,7 @@ profile=(--config "profile.release.opt-level=3" --config "profile.release.lto='t
 
 for target in $TESTS; do
     echo "::group::Tests, $target"
-    RUSTFLAGS="-D warnings" cargo "+$RUST" test --locked --workspace --target "$target"
+    RUSTFLAGS="-D warnings" cargo "+$RUST" test --locked --workspace --no-fail-fast --target "$target"
     echo "::endgroup::"
 done
 
