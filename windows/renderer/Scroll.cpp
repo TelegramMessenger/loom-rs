@@ -749,7 +749,7 @@ namespace loom
 
     void Scroller::Entered(Side& side, int request, bool moving, double rest)
     {
-        if (side.waits && request != side.request)
+        if (side.waits && request < side.request)
         {
             return;
         }
@@ -792,7 +792,7 @@ namespace loom
 
     void Scroller::Moved(Side& side, int request, double at)
     {
-        if (side.waits && request != side.request)
+        if (side.waits && request < side.request)
         {
             return;
         }
