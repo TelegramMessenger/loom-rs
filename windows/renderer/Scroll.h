@@ -65,6 +65,7 @@ namespace loom
         bool Repeat();
         void Release();
         bool Stop();
+        bool Moving() const;
         bool Rushes() const;
         bool Heard(double& at, double& rest);
         double At() const;
@@ -106,6 +107,8 @@ namespace loom
             bool glides = false;
             bool waits = false;
             int request = 0;
+            int push = 0;
+            double aims = 0;
         };
 
         winrt::Windows::Foundation::Numerics::float3 Along(double value) const;
@@ -113,6 +116,7 @@ namespace loom
         void End(Side& side);
         void Listen(Side& side, winrt::UIComposition::Visual const& visual, bool wheel);
         void Send(Side& side, double to);
+        void Answered(Side& side, int request);
         void Entered(Side& side, int request, bool moving, double rest);
         void Moved(Side& side, int request, double at);
         void Ends();

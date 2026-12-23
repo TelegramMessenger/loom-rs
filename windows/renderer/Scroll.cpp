@@ -36,6 +36,11 @@ namespace loom
             return (1 - 2 / (1 + std::exp(2 * Steep * std::max(0.0, by) / length))) * length * Farthest;
         }
 
+        int Sign(double value)
+        {
+            return (value > 0) - (value < 0);
+        }
+
         void Replace(std::string& text, std::string_view from, std::string_view to)
         {
             for (size_t at = 0; (at = text.find(from, at)) != std::string::npos; at += to.size())
@@ -92,9 +97,10 @@ namespace loom
 
         void RequestIgnored(InteractionTracker const&, InteractionTrackerRequestIgnoredArgs const& args)
         {
-            if (scroller && side->waits && args.RequestId() == side->request)
+            if (scroller)
             {
-                side->waits = false;
+                scroller->Answered(*side, args.RequestId());
+                side->waits &= args.RequestId() != side->request;
             }
         }
 
@@ -340,7 +346,7 @@ namespace loom
             m_area.Children().InsertAtTop(m_bar->Root());
             Frame();
         }
-        m_bar->Show(mouse || m_hovers, m_touch.moving || m_touch.held || m_wheel.moving, ended);
+        m_bar->Show(mouse || m_hovers, Moving(), ended);
     }
 
     void Scroller::Hover(double x, double y)
@@ -439,6 +445,11 @@ namespace loom
     double Scroller::Snapped(double at) const
     {
         return std::clamp(std::round(at * m_look.scale) / m_look.scale, m_look.min, m_look.max);
+    }
+
+    bool Scroller::Moving() const
+    {
+        return m_touch.moving || m_touch.held || m_wheel.moving;
     }
 
     bool Scroller::Rushes() const
@@ -639,6 +650,7 @@ namespace loom
     void Scroller::Send(Side& side, double to)
     {
         side.request = side.tracker.TryUpdatePosition(Along(to));
+        side.push = 0;
         side.waits = true;
         side.moving = false;
         side.glides = false;
@@ -742,13 +754,25 @@ namespace loom
         TakeWheel();
         if (m_wheel.tracker)
         {
-            double start = m_wheel.moving ? 0 : std::copysign(Slowest, notches);
-            m_wheel.tracker.TryUpdatePositionWithAdditionalVelocity(Along(notches * Unit * Decay + start));
+            double before = (m_wheel.push ? m_wheel.aims : m_wheel.rest) - m_wheel.at;
+            double after = before + notches * Unit;
+            double start = Slowest * (Sign(after) - Sign(before));
+            m_wheel.push = m_wheel.tracker.TryUpdatePositionWithAdditionalVelocity(Along(notches * Unit * Decay + start));
+            m_wheel.aims = m_wheel.at + after;
+        }
+    }
+
+    void Scroller::Answered(Side& side, int request)
+    {
+        if (request >= side.push)
+        {
+            side.push = 0;
         }
     }
 
     void Scroller::Entered(Side& side, int request, bool moving, double rest)
     {
+        Answered(side, request);
         if (side.waits && request < side.request)
         {
             return;
@@ -792,6 +816,7 @@ namespace loom
 
     void Scroller::Moved(Side& side, int request, double at)
     {
+        Answered(side, request);
         if (side.waits && request < side.request)
         {
             return;
