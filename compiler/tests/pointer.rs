@@ -1517,6 +1517,21 @@ fn rows_that_go_away_while_one_is_held_come_back_unlifted() {
 }
 
 #[test]
+fn rows_directly_in_a_scroll_view_glide_and_reach_every_place() {
+    let source =
+        GLIDING.replacen("    VStack(spacing: 0) {\n", "", 1).replacen("        }\n    }\n}.id", "        }\n}.id", 1);
+    let (mut page, list, from) = lifted_over(&source, 0.0, "row-2");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [375], "unscrolled");
+    page.send(UP, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(ran(&page), "[[2, 13]]");
+    let (mut page, _, from) = lifted_over(&source, 4_000.0, "row-102");
+    page.send(MOVE, LEFT, (from.0, from.1 + 200.0));
+    page.send(UP, LEFT, (from.0, from.1 + 200.0));
+    assert_eq!(ran(&page), "[[102, 107]]", "scrolled");
+}
+
+#[test]
 fn a_press_on_a_row_that_cant_move_is_not_used() {
     let mut page = Page::open(&REORDER.replace(".onTap { taps = taps + 1 }", ""));
     for (row, used) in [("row-4", USED), ("row-5", 0)] {

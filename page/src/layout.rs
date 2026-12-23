@@ -1218,8 +1218,13 @@ impl Layout {
         let k = if vertical { self.nodes[scroll as usize].scroll as usize } else { usize::MAX };
         let live = k != usize::MAX && self.scrolls.get(k).is_some() && self.live_scroll(k);
         let space = if live { scroll } else { container };
-        let top = if space == container { 0.0 } else { self.within(container, space).1 };
-        let (begin, end) = (top, top + self.nodes[container as usize].frame.height);
+        let (begin, end) = if live && container == scroll {
+            let shape = &self.shapes[self.nodes[scroll as usize].shape as usize];
+            (shape.inset_top, self.scrolls[k].content.h - shape.inset_bottom)
+        } else {
+            let top = if space == container { 0.0 } else { self.within(container, space).1 };
+            (top, top + self.nodes[container as usize].frame.height)
+        };
         let (mut low, mut high) = (begin, end);
         let (mut offset, mut shift) = (0.0, 0.0);
         if live {
