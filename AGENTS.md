@@ -26,7 +26,7 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 
 - **No comments in code.** Say it with a name or a test name. The one exception is `loom.h`, whose comments are the interface's documentation.
 - **Commit messages are one line**, at most 72 characters: what changed, and nothing else. No body and no trailers.
-- **Every commit compiles and passes the checks of what it changed.** Whoever lands a branch on `main` runs all of them first, one run at a time on a machine. A rebase checks only the tip, so check each commit it rewrites.
+- **Every commit compiles and passes the tests that it can affect**; [Checks](#checks) says which. All of them run once, right before the branch lands on `main`, one run at a time on a machine.
 - **Talk about a change to what the engine does before making it**, in an issue. Such a change gets a commit of its own. That is `page/`, `compiler/`, `engine/` and the behaviour in `loom.h`, also when only Windows needs it.
 - **`loom.h` is not frozen.** Extend it where a change needs it, and keep `tests/abi` and `docs/INTERFACE.md` in step.
 - **Keep each file's line endings.** The sources are LF; some docs are CRLF.
@@ -48,7 +48,20 @@ Performance and memory come first. Measure before and after, keep a page that do
 
 ## Checks
 
-All of them, from the top of the repository, before a branch lands on `main`. Before each commit, those of the crates it changes, with `-p <crate>` in place of `--workspace`, and the ones below that name what it changes:
+Before a commit, format and clippy for the crates it changes, and the tests that it can affect:
+
+| What changed | What runs |
+| --- | --- |
+| Only a test | That test file |
+| `page/`, `compiler/` or `engine/` | The tests of all three, not the drawing tests in `windows/` |
+| `windows/` | The tests of `loom-windows` and `loom-presenter`, and the builds against WinUI |
+| Another crate | Its tests |
+| `manual/` | `cargo test -p loom-compiler --test manual` |
+| Nothing, a rebase only moved the commit | Each commit compiles; the tests run once, on the last one |
+
+Right before a branch lands on `main`, all of them run once, on its final version. If one fails, repair it and run what the repair can affect. Start again from the top only if the repair changes the engine or the renderer.
+
+All of them, from the top of the repository:
 
 ```
 cargo fmt --all --check
