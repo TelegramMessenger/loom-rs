@@ -178,8 +178,7 @@ impl Hand {
 
     fn is_told_where_its_list_is(&mut self, first_row: f64, when: &str) {
         let list = self.session.scroll_index(0).unwrap();
-        let (rested, _) = self.session.glide_until(list, 1.0, Until::Rest).unwrap();
-        let (_, samples) = self.session.glide(list, 0.05).unwrap();
+        let (rested, samples) = self.session.glide_until(list, 1.0, Until::Rest).unwrap();
         let (told, shown) = (self.at(0), samples.last().unwrap().value);
         assert!((told - shown).abs() < 0.5, "{when}: told {told}, shown at {shown}, {rested:?}");
         self.passes(0.6);
