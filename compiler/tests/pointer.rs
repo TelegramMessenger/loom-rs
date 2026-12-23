@@ -2221,6 +2221,55 @@ fn a_row_held_at_the_end_of_a_list_lets_it_rest() {
     assert!(sent.is_none(), "{sent:?} for a list a rounding away from its end");
 }
 
+fn kept_at_its_end(content: &str) -> (Page, u64) {
+    let mut page = Page::open(&format!(
+        "state more = 0.0\nScrollView(anchor: .bottom) {{ VStack(spacing: 0) {{ {content} }} }}.id(\"scroll\")"
+    ));
+    page.view.resize(400.0, 600.0, 1.25);
+    page.update();
+    let list = page.entry("scroll").1;
+    page.scroll(list, 0.0);
+    (page, list)
+}
+
+fn sent_to(page: &mut Page, act: impl FnOnce(&mut Page)) -> Option<f64> {
+    page.events.clear();
+    act(page);
+    page.events.iter().find_map(|e| if let Event::Scroll { to, .. } = e { Some(*to) } else { None })
+}
+
+#[test]
+fn a_list_rests_at_its_end_rounded_to_a_32_bit_float_and_no_further_away() {
+    let (mut page, list) = kept_at_its_end("for r in range(333) { Rect().frame(width: 200, height: 50.4) }");
+    let end = 333.0 * 50.4 - 600.0;
+    page.scroll(list, end);
+    let rounded = end as f32;
+    assert_ne!(f64::from(rounded), end);
+    assert_eq!(sent_to(&mut page, |p| p.scroll(list, f64::from(rounded))), None, "at {rounded} of {end}");
+    for away in [rounded.to_bits() - 3, rounded.to_bits() + 3] {
+        let away = f32::from_bits(away);
+        assert_eq!(sent_to(&mut page, |p| p.scroll(list, f64::from(away))), Some(end), "at {away}");
+    }
+}
+
+#[test]
+fn a_list_that_grows_by_less_than_a_32_bit_float_can_tell_goes_to_its_end_with_the_next_change() {
+    let content =
+        "for r in range(4) { Rect().frame(width: 200, height: 10000000) } Rect().frame(width: 200, height: more)";
+    let (mut page, list) = kept_at_its_end(content);
+    let end = 40_000_000.0 - 600.0;
+    page.scroll(list, end);
+    let more = page.view.slot("more").unwrap();
+    let mut grows = |by: f64| {
+        sent_to(&mut page, |p| {
+            p.view.set(more, Value::Double(by));
+            p.update();
+        })
+    };
+    assert_eq!((end as f32, grows(1.6)), ((end + 1.6) as f32, None));
+    assert_eq!(grows(8.0), Some(end + 8.0));
+}
+
 #[test]
 fn escape_stops_the_glide_with_the_drag() {
     let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");

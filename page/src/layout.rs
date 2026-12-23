@@ -3466,7 +3466,7 @@ impl Layout {
                     self.go(k, target, Motion::Page);
                 }
             } else if !across && shape.bottom && s.held {
-                if !opened || (s.rest - max).abs() > 1e-6 {
+                if !opened || (s.rest - max).abs() > 1e-6 + max.abs() * f64::from(f32::EPSILON) {
                     self.go(k, max, Motion::Jump);
                 }
             } else {

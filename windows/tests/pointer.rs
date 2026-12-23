@@ -31,7 +31,11 @@ struct Hand {
 
 impl Hand {
     fn over(source: &str, kind: u32) -> Hand {
-        let mut session = Session::open(source, WIDTH, HEIGHT, 1.0).unwrap();
+        Hand::scaled(source, kind, 1.0)
+    }
+
+    fn scaled(source: &str, kind: u32, scale: f64) -> Hand {
+        let mut session = Session::open(source, WIDTH, HEIGHT, scale).unwrap();
         session.set_bars(Some(Bars { dark: false, always: false, animates: true })).unwrap();
         let time = now();
         session.update(time).unwrap();
@@ -151,6 +155,21 @@ impl Hand {
         self.session.pace(1.0).unwrap();
         println!("{:.0} points in {:.3} s of the compositor's clock", to - from, ended - begun);
         (to - from) / (ended - begun)
+    }
+
+    fn stirs(&mut self) -> u32 {
+        let mut stirred = 0;
+        for _ in 0..60 {
+            pump();
+            stirred += u32::from(self.session.hear().unwrap());
+            self.time = self.time.max(now());
+            if self.session.next() <= self.time {
+                stirred += 1;
+                self.passes(0.0);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        stirred
     }
 
     fn hears_nothing_for(&self, seconds: f64) {
@@ -825,6 +844,29 @@ fn a_list_that_has_grown_in_front_glides_to_its_new_start() {
     hand.session.events();
     hand.up(100.0, 1.0);
     assert_eq!(hand.session.events(), ["moved 35 0"]);
+}
+
+#[test]
+fn a_row_held_at_an_uneven_end_leaves_the_page_at_rest() {
+    let source = MOVABLE
+        .replace("ScrollView {", "ScrollView(anchor: .bottom) {")
+        .replace("range(1000)", "range(333)")
+        .replace("height: 50", "height: 50.4");
+    let mut hand = Hand::scaled(&source, LOOM_POINTER_MOUSE, 1.25);
+    hand.passes(0.1);
+    let end = 333.0 * 50.4 - HEIGHT;
+    assert!((hand.at(0) - end).abs() < 0.01, "{} is not {end}", hand.at(0));
+    hand.down(100.0, HEIGHT - 75.0);
+    hand.moves(100.0, HEIGHT - 65.0);
+    hand.moves(100.0, HEIGHT - 5.0);
+    set_settles(false);
+    let begun = now();
+    while hand.stirs() + hand.stirs() > 0 {
+        assert!(now() - begun < SURELY, "still moving at {} of {end}", hand.at(0));
+    }
+    set_settles(true);
+    println!("quiet after {:.1} s, at {} of {end}", now() - begun, hand.at(0));
+    hand.up(100.0, HEIGHT - 5.0);
 }
 
 #[test]
