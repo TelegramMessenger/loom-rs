@@ -20,7 +20,7 @@ namespace Loom
         private const uint NoIndex = uint.MaxValue;
         private const int Gone = unchecked((int)0x80040201);
 
-        private const uint Press = 1, MenuFlag = 2, ToggleFlag = 4, On = 8, Selectable = 16, Selected = 32, Focusable = 64, Disabled = 128, HasValue = 256;
+        private const uint Press = 1, MenuFlag = 2, ToggleFlag = 4, On = 8, Selectable = 16, Selected = 32, Focusable = 64, Disabled = 128, HasValue = 256, Mixed = 512;
 
         private enum Role : uint { Group, Text, Heading, Image, Link, Button, CheckBox, RadioButton, Switch, Slider, Progress, Tab, List, Row, Field, Content }
 
@@ -436,7 +436,7 @@ namespace Loom
             Is("ScrollItem", Get(Ids.IsScrollItemAvailable), true);
             if ((entry.Flags & ToggleFlag) != 0)
             {
-                Is("the toggle state", Get(Ids.ToggleState), (entry.Flags & On) != 0 ? 1 : 0);
+                Is("the toggle state", Get(Ids.ToggleState), (entry.Flags & Mixed) != 0 ? 2 : (entry.Flags & On) != 0 ? 1 : 0);
             }
 
             if ((entry.Flags & Selectable) != 0)
@@ -820,7 +820,7 @@ namespace Loom
                     Wrong(page, $"no Name event for {entry.Name}, was \"{was.Label}\"");
                 }
 
-                if (((was.Flags ^ entry.Flags) & On) != 0 && !Came(element, Ids.ToggleState))
+                if (((was.Flags ^ entry.Flags) & (On | Mixed)) != 0 && !Came(element, Ids.ToggleState))
                 {
                     Wrong(page, $"no ToggleState event for {entry.Name}");
                 }

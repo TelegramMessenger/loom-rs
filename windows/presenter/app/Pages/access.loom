@@ -14,6 +14,7 @@ ScrollView {
         Segments(titles: ["All", "Unread", "Groups"], binding: $tab).frame(width: 240, height: 28).accessibilityLabel("Filter")
         Slider(value: $level).frame(width: 200).accessibilityLabel("Volume")
         Toggle(isOn: $sounds).accessibilityLabel("Sounds")
+        CheckBox(value: on && sounds, mixed: on != sounds).onChange { on = newValue; sounds = newValue }.accessibilityLabel("Both")
         Progress(value: level).frame(width: 200).accessibilityLabel("Sending")
         Text("Hold or right click").padding(10).background("#cfd8dc").onMenu { last = "menu"; emit("menu") }
         HStack {

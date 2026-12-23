@@ -45,6 +45,12 @@ namespace loom
             throw winrt::hresult_error(ElementNotAvailable);
         }
 
+        winrt::UIAutomation::ToggleState Toggled(LoomSpokenFlags flags)
+        {
+            using State = winrt::UIAutomation::ToggleState;
+            return flags & LOOM_SPOKEN_MIXED ? State::Indeterminate : flags & LOOM_SPOKEN_ON ? State::On : State::Off;
+        }
+
         int32_t Cap(uint64_t value)
         {
             return value ? int32_t(std::min<uint64_t>(value, uint64_t(std::numeric_limits<int32_t>::max()))) : -1;
@@ -293,7 +299,7 @@ namespace loom
 
         winrt::UIAutomation::ToggleState ToggleState()
         {
-            return Spoken().flags & LOOM_SPOKEN_ON ? winrt::UIAutomation::ToggleState::On : winrt::UIAutomation::ToggleState::Off;
+            return Toggled(Spoken().flags);
         }
 
         void Toggle()
@@ -358,7 +364,6 @@ namespace loom
         void Changed(LoomSpokenChange const& change, LoomSpoken const& spoken)
         {
             using namespace winrt::UIAutomation;
-            using State = winrt::UIAutomation::ToggleState;
             if (change.what & LOOM_SPOKEN_CHANGE_ADDED)
             {
                 return;
@@ -395,10 +400,9 @@ namespace loom
             {
                 auto flags = spoken.flags;
                 auto now = [&](uint32_t flag) { return (flags & flag) != 0; };
-                if (change.flags & LOOM_SPOKEN_ON)
+                if (change.flags & (LOOM_SPOKEN_ON | LOOM_SPOKEN_MIXED))
                 {
-                    auto state = now(LOOM_SPOKEN_ON) ? State::On : State::Off;
-                    tell(TogglePatternIdentifiers::ToggleStateProperty(), state == State::On ? State::Off : State::On, state);
+                    tell(TogglePatternIdentifiers::ToggleStateProperty(), Toggled(flags ^ change.flags), Toggled(flags));
                 }
                 if (change.flags & LOOM_SPOKEN_SELECTED)
                 {
