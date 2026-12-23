@@ -1497,6 +1497,26 @@ fn a_row_that_cant_move_doesnt_lift() {
 }
 
 #[test]
+fn rows_that_go_away_while_one_is_held_come_back_unlifted() {
+    let source =
+        REORDER.replacen("VStack(spacing: 0) {", "state shown = true\nVStack(spacing: 0) {\n    if shown {", 1);
+    let mut page = Page::open(&source.replacen("    Text(\"after\")", "    }\n    Text(\"after\")", 1));
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!(text_of(&page, "row-1"), "up 1");
+    let slot = page.view.slot("shown").unwrap();
+    page.view.set(slot, Value::Bool(false));
+    page.view.update(page.now);
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!(ran(&page), "[]");
+    page.wait(1.0);
+    page.view.set(slot, Value::Bool(true));
+    page.update();
+    assert_eq!(text_of(&page, "row-1"), "row 1");
+}
+
+#[test]
 fn a_press_on_a_row_that_cant_move_is_not_used() {
     let mut page = Page::open(&REORDER.replace(".onTap { taps = taps + 1 }", ""));
     for (row, used) in [("row-4", USED), ("row-5", 0)] {
@@ -1987,6 +2007,8 @@ fn a_list_that_goes_away_stops_its_glide() {
     page.update();
     page.wait(1.0);
     assert_eq!(speeds(&mut page, list), [0], "once its rows have left");
+    page.send(UP, LEFT, (from.0, 599.0));
+    assert_eq!(ran(&page), "[]");
 }
 
 #[test]

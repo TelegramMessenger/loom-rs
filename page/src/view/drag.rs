@@ -1,5 +1,5 @@
 use super::{Event, View};
-use crate::items::Cx;
+use crate::items::{Cx, NO_ITEM};
 use crate::layout::{Lane, Lift, Rect};
 use crate::pointer::{CANCEL, DOWN, KEEPS, LEAVE, LEFT, Lifting, MOVE, Pointer, PointerResult, UP, USED};
 
@@ -240,9 +240,10 @@ impl View {
         }
         if d.live {
             d.dirty = false;
-            if !self.slot_drag(&mut d) && self.items.order().is_none() {
+            if !self.slot_drag(&mut d) {
                 d.live = false;
                 self.pointing.set_lifted(false);
+                self.machine.host().lift(NO_ITEM, &[]);
             }
         }
         self.drag = Some(d);
@@ -260,7 +261,7 @@ impl View {
 
     fn slot_drag(&mut self, d: &mut Drag) -> bool {
         d.speed = 0.0;
-        let Some((order, row)) = self.items.dragged() else { return self.items.order().is_some() };
+        let Some((order, row)) = self.items.dragged() else { return false };
         let View { logic, document, slots, machine, work, items, drawing, .. } = self;
         let Some(drawing) = drawing else { return true };
         let layout = &drawing.2;

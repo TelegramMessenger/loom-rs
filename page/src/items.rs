@@ -1278,6 +1278,7 @@ impl Items {
         let mut doomed = mem::take(&mut self.doomed);
         doomed.push(at);
         while let Some(i) = doomed.pop() {
+            self.order.take_if(|o| o.order.at == i || o.dragging && o.row == i);
             let it = &mut self.items[i as usize];
             self.removed.push(it.id);
             it.flags = 0;
@@ -1719,8 +1720,7 @@ impl Items {
     }
 
     pub fn dragged(&self) -> Option<(Order, u32)> {
-        let o = self.order.as_deref().filter(|o| o.dragging)?;
-        (self.items[o.row as usize].id == o.row_id).then_some((o.order, o.row))
+        self.order.as_deref().filter(|o| o.dragging).map(|o| (o.order, o.row))
     }
 
     pub fn move_drag(&mut self, to: u64) {
@@ -1748,13 +1748,11 @@ impl Items {
     }
 
     pub fn end_drag(&mut self, cx: &mut Cx) {
+        cx.machine.host().lift(NO_ITEM, &[]);
         let Some(o) = self.order.as_deref_mut().filter(|o| o.dragging) else { return };
         o.dragging = false;
         let row = o.row;
-        if self.items[row as usize].id == o.row_id {
-            self.walk.push((row, true));
-        }
-        cx.machine.host().lift(NO_ITEM, &[]);
+        self.walk.push((row, true));
     }
 
     pub fn dropped_at(&mut self, cx: &mut Cx, pending: Option<&RowEdit>) -> Option<(u64, u64)> {
@@ -2114,8 +2112,11 @@ impl Items {
     }
 
     fn follow_edit(&mut self, cx: &mut Cx, old: Order, len: u64, edit: usize) {
-        let Some(o) = self.order.as_deref() else { return };
         let at = old.at;
+        let Some(o) = self.order.as_deref() else {
+            self.reordered = at;
+            return;
+        };
         let (row, row_id, ending) = (o.row, o.row_id, o.ending);
         let here = self.items[row as usize].id == row_id && self.items[at as usize].children.contains(&row);
         if ending || !here || !self.alive(old) {
