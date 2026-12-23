@@ -3386,7 +3386,7 @@ impl Layout {
                 || rows.last().is_some_and(|&x| x >= keep.1)
                 || rows.windows(2).any(|w| w[1] != w[0] + 1);
             let sticks = scrolled && !across && columns == 1;
-            if !covered || stray || !pin_built || (sticks && env.items.needs_header(env.document, item)) {
+            if !covered || stray || !pin_built || (sticks && env.items.needs_header(item)) {
                 let top = if sticks { row(rest - behind + self.shape(scroll).inset_top) } else { u64::MAX };
                 self.windows.push(Window { item, from: build.0, to: build.1, keep, pin, top });
             }

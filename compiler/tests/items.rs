@@ -1493,6 +1493,115 @@ fn a_reloaded_list_shows_the_same_rows() {
     }
 }
 
+const HEADED_PAGE: &str = r#"import scroll
+title "Headed"
+state chats = []
+on jump(id) { scroll.to(id, "top") }
+component Named(c) {
+    let name = "row \(c.id)"
+    Text(name).frame(height: 20 + c.id % 5 * 9)
+}
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id {
+            ROW
+        }
+    }
+}
+"#;
+
+const PLAIN_ROW: &str = r#"if c.head { Text("head \(c.id)").frame(height: 24).id("r\(c.id)").sticky(c.head) }
+            else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)").sticky(c.id % 31 == 0) }"#;
+
+const ROWS_BEHIND_A_LET: [&str; 3] = [
+    r#"let head = c.head
+            let name = "r\(c.id)"
+            if head { Text("head \(c.id)").frame(height: 24).id(name).sticky(head) }
+            else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id(name).sticky(c.id % 31 == 0) }"#,
+    r#"if c.head { let head = c.head; let name = "r\(c.id)"; Text("head \(c.id)").frame(height: 24).id(name).sticky(head) }
+            else { let left = c.id % 31; let name = "r\(c.id)"; Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id(name).sticky(left == 0) }"#,
+    r#"let name = "r\(c.id)"
+            if c.head { let head = c.head; Text("head \(c.id)").frame(height: 24).id(name).sticky(head) }
+            else { Named(c).id(name).sticky(c.id % 31 == 0) }"#,
+];
+
+#[test]
+fn a_list_with_lets_shows_what_it_shows_without() {
+    let rounds: usize =
+        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(4, |n: usize| (n / 200).max(4));
+    let mut random = Random(0xBB67_AE85_84CA_A73B);
+    let (mut headers, mut jumps) = (0, 0);
+    for round in 0..rounds {
+        let behind = ROWS_BEHIND_A_LET[round % ROWS_BEHIND_A_LET.len()];
+        let len = [1, 40, 1500, 20_000][random.below(4)];
+        let data: Shared = Rc::default();
+        data.borrow_mut().insert(1, (0..len).collect());
+        let owned = random.below(2) == 0;
+        let mut views = [PLAIN_ROW, behind].map(|row| {
+            let document = compiled(&HEADED_PAGE.replace("ROW", row));
+            let host = LongHost { data: Rc::clone(&data), revised: Rc::default() };
+            let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
+            view.set_theme(theme(false));
+            view.resize(400.0, 700.0, 1.0);
+            view
+        });
+        let mut next = len;
+        let mut log = vec![format!("{len} rows{}, {behind}", if owned { " in state" } else { "" })];
+        for step in 0..40 {
+            let rows = data.borrow()[&1].len();
+            let changed = step == 0 || random.below(3) == 0;
+            let mut change = (0, 0, 0);
+            if step > 0 && changed {
+                let first = random.below(rows + 1);
+                let removed = random.below(4).min(rows - first);
+                let added = random.below(4);
+                data.borrow_mut().get_mut(&1).unwrap().splice(first..first + removed, next..next + added as i64);
+                next += added as i64;
+                change = (first as u64, removed as u64, added as u64);
+                log.push(format!("rows {change:?}"));
+            }
+            let to = (random.below(3) == 0).then(|| random.below(1_000_000) as f64 / 1_000_000.0);
+            let jump = (random.below(4) == 0).then(|| format!("r{}", random.below(next as usize + 1)));
+            log.push(format!("scroll {to:?}, jump {jump:?}"));
+            let shown = views.each_mut().map(|view| {
+                let now = 1.0 + f64::from(step);
+                if owned && changed {
+                    view.set(view.slot("chats").unwrap(), state_rows(&data.borrow()[&1]));
+                } else if step == 0 {
+                    view.set(view.slot("chats").unwrap(), long_value(1, len as usize, 0));
+                } else if changed {
+                    view.rows_changed(1, &[change]).unwrap();
+                }
+                if let (Some(to), Some((item, id))) = (to, the_scroll(view)) {
+                    let extent = view.layout().unwrap().extent(item).unwrap();
+                    let to = (extent.min + (extent.max - extent.min) * to).round();
+                    view.scrolled(id, to, to);
+                }
+                view.update(now);
+                if let Some(id) = &jump {
+                    view.send("jump", &[Value::string(id)]);
+                }
+                let mut scrolls = Vec::new();
+                for k in 1..4 {
+                    view.update(now + f64::from(k) / 8.0);
+                    while let Some(event) = view.next_event() {
+                        if let Event::Scroll { id, to, .. } = event {
+                            scrolls.push(to);
+                            view.scrolled(id, to, to);
+                        }
+                    }
+                }
+                (scrolls, header_of(view, 1), visible(view, 700.0))
+            });
+            jumps += usize::from(jump.is_some() && !shown[0].0.is_empty());
+            headers += usize::from(shown[0].1.is_some());
+            assert_eq!(shown[1], shown[0], "\n{}", log.join("\n"));
+        }
+    }
+    assert!(headers > rounds, "only {headers} headers");
+    assert!(jumps > rounds, "only {jumps} jumps");
+}
+
 const KEPT_PAGE: &str = r#"import ui
 title "Kept"
 state chats = []

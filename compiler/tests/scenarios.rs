@@ -1943,6 +1943,132 @@ ScrollView {
     assert_eq!(scrolls.last().copied(), Some(y));
 }
 
+const NAMED: [(&str, &str); 7] = [
+    ("no let", r#"Text("row \(n)").frame(height: 50).id("r\(n)")"#),
+    ("a let", r#"let name = "r\(n)"; Text("row \(n)").frame(height: 50).id(name)"#),
+    (
+        "a let in a let",
+        r#"let name = "r\(n)"
+            Group { let again = name; Text("row \(n)").frame(height: 50).id(again) }"#,
+    ),
+    (
+        "a let in an if",
+        r#"if n >= 0 { let name = "r\(n)"; Text("row \(n)").frame(height: 50).id(name) } else { Text("none") }"#,
+    ),
+    ("a component", r#"Row(n).id("r\(n)")"#),
+    ("a let deeper in the row", r#"VStack { let name = "r\(n)"; Text("row \(n)").frame(height: 50).id(name) }"#),
+    (
+        "a let after another view's",
+        r#"Group { let name = "r\(n)"; Text("row \(n)").frame(height: 50).id(name) }
+            Group { let none = n < 0; if none { Text("none").id("none") } }"#,
+    ),
+];
+
+#[test]
+fn scrolling_to_an_id_behind_a_let_lands_on_it() {
+    for (what, row) in NAMED {
+        let source = format!(
+            r#"import scroll
+title "Rows"
+state rows = range(3000)
+on find(id) {{ scroll.to(id, "top") }}
+component Row(n) {{
+    let title = "row \(n)"
+    Text(title).frame(height: 50)
+}}
+ScrollView {{
+    List(spacing: 0) {{
+        for n in rows key n {{
+            {row}
+        }}
+    }}
+}}
+"#
+        );
+        let (mut view, _, _) = long_view_with(&source);
+        view.update(START);
+        while view.next_event().is_some() {}
+        view.send("find", &[Value::string("r2000")]);
+        view.update(START + 1.0);
+        let mut scrolls = Vec::new();
+        while let Some(e) = view.next_event() {
+            if let Event::Scroll { to, .. } = e {
+                scrolls.push(to);
+            }
+        }
+        assert!(text_item(&view, "row 2000").is_some(), "{what}: row 2000 isn't built");
+        assert_eq!(scrolls, [100_000.0], "{what}");
+    }
+}
+
+const HEADED: [(&str, &str); 8] = [
+    ("no let", r#"Text("row \(c.n)").frame(height: 50).sticky(c.n % 1500 == 0)"#),
+    ("a let", r#"let head = c.n % 1500 == 0; Text("row \(c.n)").frame(height: 50).sticky(head)"#),
+    (
+        "a let in a let",
+        r#"let left = c.n % 1500
+                Group { let head = left == 0; Text("row \(c.n)").frame(height: 50).sticky(head) }"#,
+    ),
+    (
+        "a let in an if",
+        r#"if c.n % 1500 == 0 { let head = c.n % 1500 == 0; Text("row \(c.n)").frame(height: 50).sticky(head) }
+                else { let head = c.n < 0; Text("row \(c.n)").frame(height: 50).sticky(head) }"#,
+    ),
+    ("a component", r#"Row(c).sticky(c.n % 1500 == 0)"#),
+    ("a component that sticks", r#"Header(c)"#),
+    (
+        "a let beside a let",
+        r#"let n = c.n
+                let head = n % 1500 == 0
+                Text("row \(n)").frame(height: 50).sticky(head)"#,
+    ),
+    (
+        "a let after another view's",
+        r#"Group { let head = c.n % 1500 == 0; Text("row \(c.n)").frame(height: 50).sticky(head) }
+                Group { let none = c.n < 0; if none { Text("none").sticky(none) } }"#,
+    ),
+];
+
+#[test]
+fn a_header_behind_a_let_stays_in_sight() {
+    for (what, row) in HEADED {
+        let source = format!(
+            r#"title "Headers"
+state chats = []
+component Row(c) {{
+    let title = "row \(c.n)"
+    Text(title).frame(height: 50)
+}}
+component Header(c) {{
+    let head = c.n % 1500 == 0
+    Text("row \(c.n)").frame(height: 50).sticky(head)
+}}
+ScrollView {{
+    List(spacing: 0) {{
+        for c in chats key c.id {{
+                {row}
+        }}
+    }}
+}}
+"#
+        );
+        for in_state in [false, true] {
+            let (mut view, _, data) = long_view_with(&source);
+            data.borrow_mut().insert(9, (0..500).collect());
+            view.set(view.slot("chats").unwrap(), if in_state { rows_of(0..500) } else { long(9, 500) });
+            view.update(START);
+            let scroll = scroll_id(&view);
+            view.scrolled(scroll, 10_000.0, 10_000.0);
+            view.update(START + 1.0);
+            let texts = shown_texts(&view);
+            assert!(texts.contains(&"row 200".to_string()), "{what}, in state {in_state}: {texts:?}");
+            let layout = view.layout().unwrap();
+            let header = text_item(&view, "row 0").and_then(|item| layout.sticky(item));
+            assert!(header.is_some(), "{what}, in state {in_state}: {texts:?}");
+        }
+    }
+}
+
 #[test]
 fn load_more_runs_once_per_page() {
     let source = r#"title "More"

@@ -28,11 +28,7 @@ pub struct RowEdit {
 const NEAR: u64 = 64;
 const READ_BACK: u64 = 1000;
 
-fn has_sticky(document: &Document, list: &[i32]) -> bool {
-    has_prop(document, list, PropKey::Sticky, false)
-}
-
-fn has_prop(document: &Document, list: &[i32], key: PropKey, deep: bool) -> bool {
+fn has_section(document: &Document, list: &[i32]) -> bool {
     let mut pending: Vec<&[i32]> = Vec::new();
     let mut current = list;
     loop {
@@ -41,8 +37,7 @@ fn has_prop(document: &Document, list: &[i32], key: PropKey, deep: bool) -> bool
             match node.kind {
                 NodeKind::Conditional | NodeKind::Group => pending.push(&node.children),
                 NodeKind::ForEach | NodeKind::Bind => {}
-                _ if node.prop(key).is_some() => return true,
-                _ if deep => pending.push(&node.children),
+                _ if node.prop(PropKey::Section).is_some() => return true,
                 _ => {}
             }
         }
@@ -62,15 +57,17 @@ fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
     }
 }
 
-fn sticky_row(cx: &mut Cx, list: &[i32], locals: &[Value]) -> bool {
+fn sticky_row(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>) -> bool {
     row_has(cx, list, locals, PropKey::Sticky, None)
 }
 
-fn row_has(cx: &mut Cx, list: &[i32], locals: &[Value], key: PropKey, id: Option<&str>) -> bool {
+fn row_has(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, key: PropKey, id: Option<&str>) -> bool {
     let document = cx.document;
-    let mut pending: Vec<&[i32]> = Vec::new();
+    let known = locals.len();
+    let mut pending: Vec<(&[i32], usize, i32)> = Vec::new();
     let mut current = list;
-    loop {
+    let found = 'found: loop {
+        let within = locals.len();
         for &c in current {
             let node = &document.nodes[c as usize];
             match node.kind {
@@ -79,13 +76,19 @@ fn row_has(cx: &mut Cx, list: &[i32], locals: &[Value], key: PropKey, id: Option
                     let Some(b) = node.children.get(usize::from(!cond)) else { continue };
                     let branch = &document.nodes[*b as usize];
                     if branch.kind == NodeKind::Group {
-                        pending.push(&branch.children);
+                        pending.push((&branch.children, within, -1));
                     } else {
-                        pending.push(std::slice::from_ref(b));
+                        pending.push((std::slice::from_ref(b), within, -1));
                     }
                 }
-                NodeKind::Group => pending.push(&node.children),
-                NodeKind::ForEach | NodeKind::Bind => {}
+                NodeKind::Group => pending.push((&node.children, within, -1)),
+                NodeKind::Bind => {
+                    let plan = &cx.plans.nodes[c as usize];
+                    if if id.is_some() { plan.named } else { plan.sticky } {
+                        pending.push((&node.children, within, c));
+                    }
+                }
+                NodeKind::ForEach => {}
                 _ => {
                     let found = match (id, node.prop(key)) {
                         (None, prop) => truthy(cx, prop, locals),
@@ -97,19 +100,23 @@ fn row_has(cx: &mut Cx, list: &[i32], locals: &[Value], key: PropKey, id: Option
                         _ => false,
                     };
                     if found {
-                        return true;
+                        break 'found true;
                     }
                     if id.is_some() {
-                        pending.push(&node.children);
+                        pending.push((&node.children, within, -1));
                     }
                 }
             }
         }
-        match pending.pop() {
-            Some(next) => current = next,
-            None => return false,
+        let Some((next, outer, bind)) = pending.pop() else { break false };
+        locals.truncate(outer);
+        if bind >= 0 {
+            cx.bind(bind, locals);
         }
-    }
+        current = next;
+    };
+    locals.truncate(known);
+    found
 }
 const MATCHED: u64 = 256;
 
@@ -222,6 +229,7 @@ struct Plan {
     key_field: bool,
     unnumbered: bool,
     sticky: bool,
+    named: bool,
 }
 
 impl Plan {
@@ -262,6 +270,8 @@ impl Plans {
             };
             let mut found = false;
             for (i, p) in node.props.iter().enumerate() {
+                plan.sticky |= p.key == PropKey::Sticky;
+                plan.named |= p.key == PropKey::Id;
                 let shaping = !found && Some(p.key) == structural;
                 found |= shaping;
                 let prop = match p.value {
@@ -288,7 +298,6 @@ impl Plans {
                 props.push(prop);
             }
             if node.kind == NodeKind::ForEach {
-                plan.sticky = has_sticky(document, &node.children);
                 match node.prop(PropKey::Key) {
                     Some(PropValue::Expr(x)) => {
                         let item = i32::from(node.locals);
@@ -315,13 +324,24 @@ impl Plans {
             stack.extend(document.nodes[n].children.iter().map(|&c| c as usize));
         }
         for &n in order.iter().rev() {
-            let (mut inner, mut inner_locals) = (nodes[n].key_mask, nodes[n].inner_locals);
+            let Plan { key_mask: mut inner, mut inner_locals, mut sticky, mut named, .. } = nodes[n];
+            let transparent = document.nodes[n].kind.is_transparent();
+            if transparent {
+                (sticky, named) = (false, false);
+            }
             for &c in &document.nodes[n].children {
-                inner |= nodes[c as usize].below();
-                inner_locals |= nodes[c as usize].below_locals();
+                let child = &nodes[c as usize];
+                inner |= child.below();
+                inner_locals |= child.below_locals();
+                if document.nodes[c as usize].kind != NodeKind::ForEach {
+                    sticky |= transparent && child.sticky;
+                    named |= child.named;
+                }
             }
             nodes[n].inner = inner;
             nodes[n].inner_locals = inner_locals;
+            nodes[n].sticky = sticky;
+            nodes[n].named = named;
         }
         for (n, node) in document.nodes.iter().enumerate() {
             if node.kind != NodeKind::ForEach {
@@ -354,6 +374,7 @@ struct Item {
     owns: bool,
     listed: bool,
     lazy: bool,
+    sticks: bool,
     flags: u8,
     touched: u64,
     key: Value,
@@ -373,6 +394,22 @@ pub struct Cx<'a> {
 impl Cx<'_> {
     fn eval(&mut self, expr: u32, locals: &[Value]) -> Value {
         self.machine.eval(self.program, &self.document.exprs, expr as usize, self.slots, locals, self.work)
+    }
+
+    fn prop(&mut self, p: Prop, locals: &[Value]) -> Value {
+        if p.expr == NONE {
+            return self.slots.get(p.slot as usize).cloned().unwrap_or_default();
+        }
+        self.eval(p.expr, locals)
+    }
+
+    fn bind(&mut self, node: i32, locals: &mut Vec<Value>) {
+        let plans = self.plans;
+        let plan = &plans.nodes[node as usize];
+        for k in 0..plan.count {
+            let value = self.prop(plans.props[(plan.first + k) as usize], locals);
+            locals.push(value);
+        }
     }
 }
 
@@ -609,6 +646,7 @@ impl Items {
                 owns: false,
                 listed: false,
                 lazy: false,
+                sticks: false,
                 flags: 0,
                 touched: 0,
                 key: Value::Null,
@@ -1020,6 +1058,7 @@ impl Items {
                     owns: false,
                     listed: false,
                     lazy: false,
+                    sticks: false,
                     flags: 0,
                     touched: 0,
                     key: Value::Null,
@@ -1119,6 +1158,7 @@ impl Items {
                         shape => self.items[i].key = shape,
                     }
                     self.items[i].lazy = true;
+                    self.items[i].sticks = plan.sticky;
                     if matches!(&self.items[i].key, Value::LongList(l) if l.id & OWNED == 0) {
                         self.listed(at);
                     }
@@ -1220,7 +1260,7 @@ impl Items {
         let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
         let lazy = match shape {
             Value::LongList(_) => true,
-            Value::List(_) => !has_prop(cx.document, body, PropKey::Section, false),
+            Value::List(_) => !has_section(cx.document, body),
             _ => false,
         };
         lazy && (self.deferring || !matches!(shape, Value::List(_))) && self.lazy_container(cx, at)
@@ -1380,16 +1420,17 @@ impl Items {
     pub fn find_row(&mut self, cx: &mut Cx, id: &str) -> Option<(u32, u64)> {
         for o in 0..self.owned.len() {
             let (at, rows) = (self.owned[o].at, Rc::clone(&self.owned[o].rows));
-            let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
-            if !has_prop(cx.document, body, PropKey::Id, true) {
+            let node = self.items[at as usize].node as usize;
+            if !cx.plans.nodes[node].named {
                 continue;
             }
+            let body = &cx.document.nodes[node].children;
             self.prefix(cx, at);
             let n = self.buffer.len();
             for (i, row) in rows.iter().enumerate() {
                 self.buffer[n - 2] = row.clone();
                 self.buffer[n - 1] = Value::Int(i as i64);
-                if row_has(cx, body, &self.buffer, PropKey::Id, Some(id)) {
+                if row_has(cx, body, &mut self.buffer, PropKey::Id, Some(id)) {
                     return Some((at, i as u64));
                 }
             }
@@ -1529,17 +1570,15 @@ impl Items {
         self.headers.iter().find(|h| h.0 == at).and_then(|h| h.1)
     }
 
-    pub fn needs_header(&self, document: &Document, at: u32) -> bool {
-        self.lazy(at).is_some()
-            && !self.headers.iter().any(|h| h.0 == at && h.2)
-            && has_sticky(document, &document.nodes[self.items[at as usize].node as usize].children)
+    pub fn needs_header(&self, at: u32) -> bool {
+        self.items[at as usize].sticks && self.lazy(at).is_some() && !self.headers.iter().any(|h| h.0 == at && h.2)
     }
 
     fn find_header(&mut self, cx: &mut Cx, at: u32, top: u64) -> Option<(u64, Option<Value>)> {
         let list = self.lazy(at)?;
         let document = cx.document;
         let body = &document.nodes[self.items[at as usize].node as usize].children;
-        if top == u64::MAX || list.len == 0 || !has_sticky(document, body) {
+        if top == u64::MAX || list.len == 0 || !self.items[at as usize].sticks {
             return None;
         }
         let top = top.min(list.len - 1);
@@ -1552,8 +1591,8 @@ impl Items {
             let built = self.items[at as usize].children.iter().copied().find(|&r| self.row_index(r) == i);
             if let Some(row) = built {
                 let scope = self.items[row as usize].scope as usize;
-                let locals = mem::take(&mut self.scopes[scope]);
-                let found = sticky_row(cx, body, &locals);
+                let mut locals = mem::take(&mut self.scopes[scope]);
+                let found = sticky_row(cx, body, &mut locals);
                 self.scopes[scope] = locals;
                 if found {
                     return Some((i, None));
@@ -1574,7 +1613,7 @@ impl Items {
             for (k, value) in read.into_iter().enumerate().rev() {
                 self.buffer[n - 2] = value;
                 self.buffer[n - 1] = Value::Int((start + k as u64) as i64);
-                if sticky_row(cx, body, &self.buffer) {
+                if sticky_row(cx, body, &mut self.buffer) {
                     return Some((start + k as u64, Some(mem::take(&mut self.buffer[n - 2]))));
                 }
             }
@@ -1707,6 +1746,7 @@ impl Items {
             self.owned.retain(|o| o.at != at);
             self.headers.retain(|h| h.0 != at);
             self.items[at as usize].lazy = lazy;
+            self.items[at as usize].sticks = cx.plans.nodes[self.items[at as usize].node as usize].sticky;
             self.items[at as usize].key = Value::Null;
             self.flag(at, CHILDREN);
             if !lazy {
@@ -1867,11 +1907,8 @@ impl Items {
     }
 
     fn value(&mut self, cx: &mut Cx, p: Prop, scope: u32, len: usize) -> Value {
-        if p.expr == NONE {
-            return cx.slots.get(p.slot as usize).cloned().unwrap_or_default();
-        }
         let locals = &self.scopes[scope as usize];
-        cx.eval(p.expr, &locals[..len.min(locals.len())])
+        cx.prop(p, &locals[..len.min(locals.len())])
     }
 
     fn shape(&self, cx: &Cx, at: u32) -> Value {
