@@ -15,7 +15,8 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 | `windows/generator/` | The C# source generator that writes a page's half of its class from its contract and view model, and `Loom.targets`, the build step that runs `loom-compile`. Its tests are in `tests/generator`. |
 | `editor/` | Loom in Visual Studio and VS Code ([how](docs/EDITOR.md)): the colors, a VS Code extension, and `loom-server`, which checks and completes pages. Besides the Rust tests there is `node tests/editor/grammar.js`. |
 | `windows/presenter/app-uwp/` | The UWP test app, compiled with .NET Native, with the pages and runtime files of `windows/presenter/app`. |
-| `windows/presenter/` | `loom-presenter`: the XAML element that shows a page inside a WinUI page, with its C calls, and a C# test app in `app`. `LoomApp.exe --check` and `--controls` check it with real input, so run them in Windows Sandbox. |
+| `windows/presenter/` | `loom-presenter`: the XAML element that shows a page inside a WinUI page, with its C calls, and a C# test app in `app`. `LoomApp.exe --check`, `--controls` and `--access` check it in a window of their own, so run them in Windows Sandbox. |
+| `windows/sandbox/` | `run.ps1`, which runs the test app's checks in Windows Sandbox ([how](docs/WINDOWS.md)), and the scripts that it starts there. |
 | `tests/` | Pages, scenarios and Swift's answers: `compiler`, `interpreter`, `runtime`, `layout`, `motion`, `drawing`, `benchmarks`, `fonts`, a small font for the tests, and `abi`, which checks `loom.h` from C. |
 | `tools/` | The oracles that rebuild Swift Loom's parser and compiler and rewrite their expected output. |
 | `docs/` | The roadmap, the interface, the feature list, the builds, the editor, and a guide to the Windows code. |
