@@ -250,7 +250,7 @@ Every call returns a `LoomStatus`:
 | `LOOM_OK` | It worked. |
 | `LOOM_BAD_CALL` | A mistake in the app, such as a call from another thread. `loom_error()` says which. |
 | `LOOM_BAD_PAGE` | A mistake in the page. `loom_error()` says where. |
-| `LOOM_PAGE_FAILED` | The page ran too long or used too much memory, or the engine had a fault. The view has stopped for good: every later call on it fails the same way. The app and its other views go on. |
+| `LOOM_PAGE_FAILED` | The engine had a fault. The view has stopped for good: every later call on it fails the same way. The app and its other views go on. |
 
 `loom_error()` is the last error of the calling thread, until its next call.
 

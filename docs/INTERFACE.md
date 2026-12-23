@@ -157,7 +157,8 @@ The engine keeps what has focus, and the app draws the ring around it. Tab goes 
 | --- | --- |
 | A page that doesn't compile | The app doesn't build |
 | A page that asks for something the app doesn't have | It doesn't load. The app's checks catch this first. |
-| A page that runs for too long or uses too much memory, or a bug in the engine | That view stops, for good. The app and the other views go on. A panic in the engine is caught: the call returns `LOOM_PAGE_FAILED` with the panic's message, every later call on that view does too, and freeing it still works. |
+| A page that runs for too long or makes too much | The page goes on without what it asked for, and no limit stops the view. The manual [lists the limits](../manual/reference/language/state.md#limits). |
+| A bug in the engine | That view stops, for good. The app and the other views go on. A panic in the engine is caught: the call returns `LOOM_PAGE_FAILED` with the panic's message, every later call on that view does too, and freeing it still works. |
 | A callback of the app that throws or unwinds into the engine | The app ends. `loom.h` asks that none do. |
 | A mistake in the app, such as a call from the wrong thread | The call returns an error |
 

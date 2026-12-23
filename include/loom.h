@@ -761,7 +761,7 @@ enum {
     LOOM_OK,
     LOOM_BAD_CALL,    // a mistake in the app, such as the wrong thread
     LOOM_BAD_PAGE,    // a mistake in the page; loom_error says where
-    LOOM_PAGE_FAILED  // a limit or a fault in the engine stopped it, for good; every later call on the view fails
+    LOOM_PAGE_FAILED  // a fault in the engine stopped it, for good; every later call on the view fails
 };
 
 // The last error of this thread, until the next call.
