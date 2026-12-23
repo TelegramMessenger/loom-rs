@@ -5,6 +5,7 @@
 #include "Renderer.h"
 #include "Text.h"
 
+#include <d3d12.h>
 #include <dxgi.h>
 #include <winternl.h>
 
@@ -34,6 +35,17 @@ namespace loom::harness
         thread_local int spring_steps = 0;
         thread_local bool removable = false;
         thread_local bool settles = true;
+
+        void FinishDrawingBeforeRemoval(Graphics const& graphics)
+        {
+            winrt::com_ptr<ID3D11DeviceContext> context;
+            graphics.d3d->GetImmediateContext(context.put());
+            context->Flush();
+            winrt::com_ptr<ID3D12Fence> drawn;
+            winrt::check_hresult(graphics.d3d12.as<ID3D12Device>()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(drawn.put())));
+            winrt::check_hresult(graphics.queue.as<ID3D12CommandQueue>()->Signal(drawn.get(), 1));
+            winrt::check_hresult(drawn->SetEventOnCompletion(1, nullptr));
+        }
 
         double DwmSeconds()
         {
@@ -717,8 +729,16 @@ bool loom_windows_enlarge(LoomWindowsSession* session, double text_scale)
 
 bool loom_windows_lose_device(LoomWindowsSession* session)
 {
-    session->graphics->Remove();
-    return session->graphics->Lost();
+    return Guard(
+        [&] {
+            if (session->graphics->d3d12)
+            {
+                FinishDrawingBeforeRemoval(*session->graphics);
+            }
+            session->graphics->Remove();
+            return session->graphics->Lost();
+        },
+        false);
 }
 
 bool loom_windows_recover(LoomWindowsSession* session)
