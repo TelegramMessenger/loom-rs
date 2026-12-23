@@ -2259,7 +2259,12 @@ impl Layout {
         let fills_w = width.is_none() && s.max_width == Some(INF) && p.w.is_finite();
         let fills_h = height.is_none() && s.max_height == Some(INF) && p.h.is_finite();
         match s.aspect.filter(|&a| a > 0.0) {
-            Some(a) if height.is_none() && (width.is_some() || fills_w || (content.h == 0.0 && !fills_h)) => {
+            Some(a)
+                if height.is_none()
+                    && (width.is_some()
+                        || fills_w
+                        || (!fills_h && (content.h == 0.0 || self.square_by_default(e, p)))) =>
+            {
                 w = held_w(w);
                 h = half_down(w / a, scale);
                 let c = held_h(h);
@@ -2283,6 +2288,10 @@ impl Layout {
             }
         }
         Some(Answer { w: w.max(0.0), h: h.max(0.0), first: content.first + pad.top, last: content.last + pad.top })
+    }
+
+    fn square_by_default(&self, e: u32, offered: Size) -> bool {
+        !offered.h.is_finite() && matches!(self.kind(e), NodeKind::Rect | NodeKind::Circle | NodeKind::Particles)
     }
 
     fn place_run(&mut self, env: &mut Env, e: u32) -> Option<()> {

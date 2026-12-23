@@ -223,7 +223,7 @@ VStack(spacing: 0) {
 
 **Limits.** A view takes the size its content needs, then its `max` limits make it smaller and its `min` limits make it bigger. When a `min` and a `max` disagree, the `min` wins. A `Text` with a `maxWidth` smaller than its text wraps.
 
-**Aspect.** With a `width`, or `fillWidth()` in a parent whose width is known, `.aspect(ratio)` gives the height; with only a `height`, or `fillHeight()`, it gives the width. When a limit then cuts one side, the other side follows so the ratio holds. On a view with neither a `width` nor a `height`, such as a plain `Rect()`, it has no effect.
+**Aspect.** With a `width`, or `fillWidth()` in a parent whose width is known, `.aspect(ratio)` gives the height; with only a `height`, or `fillHeight()`, it gives the width. When a limit then cuts one side, the other side follows so the ratio holds. With neither, it sets the height of a plain `Rect()` or `Circle()` where the parent's height isn't known, as in a `VStack`. On other views with neither a `width` nor a `height` it has no effect.
 
 ```loom
 VStack(spacing: 12) {

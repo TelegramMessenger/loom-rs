@@ -91,3 +91,20 @@ fn elastic_says_which_ends_bounce() {
         assert_eq!(flags, Some(bounces), "{value}");
     }
 }
+
+#[test]
+fn an_aspect_gives_a_shape_that_fills_the_width_its_height() {
+    let view = opened(
+        "VStack {\n    Rect().aspect(2)\n    Circle().fillWidth().aspect(4)\n    Rect().frame(height: 30).aspect(2)\n    Rect().aspect(2).frame(maxHeight: 400)\n    Rect().aspect(2).frame(maxHeight: 30)\n}",
+    );
+    let (items, layout) = (view.items(), view.layout().unwrap());
+    let sizes: Vec<(f64, f64)> = items
+        .children(items.root())
+        .iter()
+        .map(|&c| {
+            let f = layout.exact_frame(c);
+            (f.width, f.height)
+        })
+        .collect();
+    assert_eq!(sizes, [(200.0, 100.0), (200.0, 50.0), (60.0, 30.0), (200.0, 100.0), (60.0, 30.0)]);
+}
