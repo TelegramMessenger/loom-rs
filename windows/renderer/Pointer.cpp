@@ -340,8 +340,30 @@ namespace loom
         }
     }
 
+    bool Pointers::Cancel(double time)
+    {
+        auto pressed = std::exchange(m_down, {});
+        for (auto& pointer : pressed)
+        {
+            pointer.action = LOOM_POINTER_CANCEL;
+            pointer.time = time;
+            Take(pointer);
+        }
+        return !pressed.empty();
+    }
+
     LoomPointerResult Pointers::Take(LoomPointer pointer, Redirect const& redirect)
     {
+        auto down = std::find_if(m_down.begin(), m_down.end(), [&](LoomPointer const& down) { return down.id == pointer.id; });
+        if (pointer.action == LOOM_POINTER_DOWN && down == m_down.end())
+        {
+            m_down.push_back(pointer);
+        }
+        else if (down != m_down.end() &&
+            (pointer.action == LOOM_POINTER_CANCEL || (pointer.action == LOOM_POINTER_UP && pointer.button == down->button)))
+        {
+            m_down.erase(down);
+        }
         auto result = Route(pointer, redirect);
         if (m_grip.item && pointer.id == m_grip.pointer && pointer.action != LOOM_POINTER_DOWN)
         {

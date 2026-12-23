@@ -315,6 +315,7 @@ unsafe extern "C" {
     fn loom_windows_keyboard(session: *mut LoomWindowsSession, has: bool, now: f64) -> bool;
     fn loom_windows_focused(session: *mut LoomWindowsSession, part: *mut u32) -> LoomId;
     fn loom_windows_tick(session: *mut LoomWindowsSession, now: f64) -> f64;
+    fn loom_windows_cancel(session: *mut LoomWindowsSession, now: f64) -> bool;
     fn loom_windows_next_event(session: *mut LoomWindowsSession) -> LoomString;
     fn loom_windows_cursor(session: *mut LoomWindowsSession) -> u32;
     fn loom_windows_tooltip(session: *mut LoomWindowsSession) -> LoomString;
@@ -612,6 +613,10 @@ impl Session {
 
     pub fn tick(&mut self, now: f64) -> f64 {
         unsafe { loom_windows_tick(self.raw.as_ptr(), now) }
+    }
+
+    pub fn cancel(&mut self, now: f64) -> bool {
+        unsafe { loom_windows_cancel(self.raw.as_ptr(), now) }
     }
 
     pub fn events(&mut self) -> Vec<String> {

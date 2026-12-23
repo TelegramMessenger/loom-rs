@@ -27,6 +27,7 @@ namespace loom
         Pointers(LoomView* view, Renderer& renderer, PointerRules const& rules = PointerRules::System());
 
         LoomPointerResult Take(LoomPointer pointer, Redirect const& redirect = {});
+        bool Cancel(double time);
         void Wheel(LoomPointer const& pointer);
         void Tick(double now);
 
@@ -106,6 +107,7 @@ namespace loom
         std::vector<Over> m_over;
         std::vector<Over> m_before;
         Click m_click;
+        std::vector<LoomPointer> m_down;
         LoomId m_held = 0;
         uint32_t m_holder = 0;
         double m_repeats = 0;

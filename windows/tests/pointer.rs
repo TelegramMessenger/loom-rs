@@ -807,6 +807,21 @@ fn a_list_of_uneven_rows_glides_up_at_its_speed_while_its_start_moves() {
 }
 
 #[test]
+fn a_page_that_leaves_lets_go_of_what_is_pressed() {
+    let (mut hand, list, _) = gliding(MOVABLE);
+    assert!(hand.session.cancel(now()));
+    hand.passes(0.0);
+    let (rested, _) = hand.session.glide_until(list, 1.0, Until::Rest).unwrap();
+    assert_eq!(rested.at, rested.rest);
+    assert!(!hand.session.cancel(now()), "nothing is pressed any more");
+    hand.passes(0.6);
+    let events = hand.session.events();
+    assert!(events.iter().all(|e| !e.starts_with("moved")), "{events:?}");
+    assert_eq!(hand.click(100.0, 300.0).len(), 1);
+    assert!(!hand.session.cancel(now()), "a click is over");
+}
+
+#[test]
 fn a_cancelled_pointer_stops_the_glide_and_moves_nothing() {
     let (mut hand, list, _) = gliding(MOVABLE);
     hand.session.pace(0.0).unwrap();

@@ -579,6 +579,11 @@ namespace loom
         HideTip();
         Stop();
         Rooted();
+        m_held = 0;
+        if (m_view && m_pointers->Cancel(Now()))
+        {
+            Events();
+        }
     }
 
     void Presenter::Rooted()

@@ -1022,6 +1022,17 @@ double loom_windows_tick(LoomWindowsSession* session, double now)
         0.0);
 }
 
+bool loom_windows_cancel(LoomWindowsSession* session, double now)
+{
+    return Guard(
+        [&] {
+            bool pressed = PointersOf(*session).Cancel(now);
+            Listen(*session);
+            return pressed;
+        },
+        false);
+}
+
 LoomString loom_windows_next_event(LoomWindowsSession* session)
 {
     if (session->events.empty())
