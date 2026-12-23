@@ -214,7 +214,7 @@ Text(path)
 
 ### Records
 
-`["name": "Ann", "age": 30]` is a record: names with values. `[:]` is an empty record. A key is a string or a name, and a name stands for itself, not for a variable: `[id: 1]` is `["id": 1]`.
+`["name": "Ann", "age": 30]` is a record: names with values. `[:]` is an empty record. A key is a string or a name, and a name stands for itself, not for a variable: `[id: 1]` is `["id": 1]`. Items and fields can't mix: `[1, "a": 2]` doesn't compile.
 
 `[...base, "done": true]` and `{ ...base, done: true }` are a copy of `base` with fields added or replaced. [Expressions](expressions.md#records)
 

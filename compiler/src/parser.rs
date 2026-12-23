@@ -1558,6 +1558,9 @@ impl Parser {
                     }
                     items.push(first);
                 }
+                if !fields.is_empty() && !items.is_empty() {
+                    return Err(self.error("key: value entries cannot mix with list items"));
+                }
             }
             self.comma_or("]")?;
         }
@@ -1568,7 +1571,7 @@ impl Parser {
             }
             return Ok(Expr::Call("mergeRecord".into(), spread_parts, l));
         }
-        if !fields.is_empty() && items.is_empty() {
+        if !fields.is_empty() {
             return Ok(Expr::Record(fields));
         }
         Ok(Expr::List(items))

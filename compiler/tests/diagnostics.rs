@@ -71,3 +71,11 @@ fn a_method_call_needs_its_commas_as_a_call_does() {
     }
     assert!(compiled("state names = [\"\"]\nText(names.join(\", \",))").is_ok());
 }
+
+#[test]
+fn items_and_fields_do_not_mix() {
+    for value in ["[1, \"a\": 2]", "[\"a\": 1, 2]"] {
+        let error = compiled(&format!("state x = {value}\nText(\"\")")).err().unwrap();
+        assert_eq!(error.message, "key: value entries cannot mix with list items", "{value}");
+    }
+}
