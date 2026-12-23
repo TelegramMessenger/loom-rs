@@ -439,39 +439,49 @@ namespace loom
 
     struct Range : winrt::implements<Range, IRangeValueProvider>
     {
-        explicit Range(winrt::com_ptr<EntryPeer> peer) : m_peer(std::move(peer))
+        explicit Range(winrt::weak_ref<EntryPeer> peer) : m_peer(std::move(peer))
         {
+        }
+
+        winrt::com_ptr<EntryPeer> Peer() const
+        {
+            auto peer = m_peer.get();
+            if (!peer)
+            {
+                Vanish();
+            }
+            return peer;
         }
 
         bool IsReadOnly()
         {
-            auto const& spoken = m_peer->Spoken();
+            auto const& spoken = Peer()->Spoken();
             return spoken.role != LOOM_ROLE_SLIDER || (spoken.flags & LOOM_SPOKEN_DISABLED);
         }
 
         double Value()
         {
-            return m_peer->Spoken().value;
+            return Peer()->Spoken().value;
         }
 
         double Minimum()
         {
-            return m_peer->Spoken().min;
+            return Peer()->Spoken().min;
         }
 
         double Maximum()
         {
-            return m_peer->Spoken().max;
+            return Peer()->Spoken().max;
         }
 
         double SmallChange()
         {
-            return m_peer->Spoken().step;
+            return Peer()->Spoken().step;
         }
 
         double LargeChange()
         {
-            auto const& spoken = m_peer->Spoken();
+            auto const& spoken = Peer()->Spoken();
             return std::max(spoken.step, (spoken.max - spoken.min) / 10);
         }
 
@@ -481,10 +491,11 @@ namespace loom
             {
                 throw winrt::hresult_error(NotEnabled);
             }
-            m_peer->m_speech->Set(m_peer->m_index, value);
+            auto peer = Peer();
+            peer->m_speech->Set(peer->Index(), value);
         }
 
-        winrt::com_ptr<EntryPeer> m_peer;
+        winrt::weak_ref<EntryPeer> m_peer;
     };
 
     IInspectable EntryPeer::GetPatternCore(PatternInterface pattern)
@@ -514,7 +525,7 @@ namespace loom
         case PatternInterface::RangeValue:
             if (flags & LOOM_SPOKEN_HAS_VALUE)
             {
-                return winrt::make<Range>(get_strong());
+                return winrt::make<Range>(get_weak());
             }
             break;
         case PatternInterface::Value:
