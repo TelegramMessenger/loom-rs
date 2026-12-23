@@ -163,6 +163,8 @@ namespace loom
                 return AutomationControlType::ListItem;
             case LOOM_ROLE_FIELD:
                 return AutomationControlType::Edit;
+            case LOOM_ROLE_COMBO_BOX:
+                return AutomationControlType::ComboBox;
             default:
                 return AutomationControlType::Group;
             }

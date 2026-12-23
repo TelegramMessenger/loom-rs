@@ -196,6 +196,7 @@ namespace Loom.Uia
 
         public const int Button = 50000;
         public const int CheckBox = 50002;
+        public const int ComboBox = 50003;
         public const int Edit = 50004;
         public const int Hyperlink = 50005;
         public const int Image = 50006;

@@ -22,7 +22,7 @@ namespace Loom
 
         private const uint Press = 1, MenuFlag = 2, ToggleFlag = 4, On = 8, Selectable = 16, Selected = 32, Focusable = 64, Disabled = 128, HasValue = 256, Mixed = 512;
 
-        private enum Role : uint { Group, Text, Heading, Image, Link, Button, CheckBox, RadioButton, Switch, Slider, Progress, Tab, List, Row, Field, Content }
+        private enum Role : uint { Group, Text, Heading, Image, Link, Button, CheckBox, RadioButton, Switch, Slider, Progress, Tab, List, Row, Field, Content, ComboBox }
 
         [StructLayout(LayoutKind.Sequential)]
         private unsafe struct NativeSpoken
@@ -384,6 +384,7 @@ namespace Loom
             Role.List => Ids.List,
             Role.Row => Ids.ListItem,
             Role.Field => Ids.Edit,
+            Role.ComboBox => Ids.ComboBox,
             _ => Ids.Group,
         };
 
@@ -686,6 +687,13 @@ namespace Loom
         private List<string> MenuItems() => Ui(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot)
             .Select(x => x.Child).OfType<MenuFlyoutPresenter>().SelectMany(x => x.Items.OfType<MenuFlyoutItem>()).Select(x => x.Text).ToList());
 
+        private bool CloseTitles() => Ui(() =>
+        {
+            var titles = VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot).Where(x => x.Child is Border).ToList();
+            titles.ForEach(x => x.IsOpen = false);
+            return titles.Count > 0;
+        });
+
         private bool Choose(int index) => Ui(() =>
         {
             var item = VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot).Select(x => x.Child).OfType<MenuFlyoutPresenter>()
@@ -888,6 +896,22 @@ namespace Loom
                     }
 
                     Thread.Sleep(350);
+                    if (entry.Role == Role.ComboBox)
+                    {
+                        if (CloseTitles())
+                        {
+                            happened++;
+                            Log($"  {page}: {what} on {entry.Name}: its titles opened");
+                        }
+                        else
+                        {
+                            Wrong(page, $"{what} on {entry.Name} opened no titles");
+                        }
+
+                        Thread.Sleep(350);
+                        continue;
+                    }
+
                     string change = null;
                     if (index >= 0)
                     {
