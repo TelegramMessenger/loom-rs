@@ -1334,9 +1334,7 @@ impl Parser {
                     while !self.is_symbol(")") {
                         self.skip_label();
                         args.push(self.expr()?);
-                        if self.is_symbol(",") {
-                            self.next();
-                        }
+                        self.comma_or(")")?;
                     }
                     self.next();
                     e = Expr::Call(f, args, self.loc());

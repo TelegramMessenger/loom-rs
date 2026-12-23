@@ -62,3 +62,12 @@ fn a_module_that_waits_imports_its_libraries_itself() {
         Err((Some("parts.loom".into()), "add `import time` to use time.sleep".into()))
     );
 }
+
+#[test]
+fn a_method_call_needs_its_commas_as_a_call_does() {
+    for call in ["join(names, \"a\" \"b\")", "names.join(\"a\" \"b\")"] {
+        let error = compiled(&format!("state names = [\"\"]\nText({call})")).err().unwrap();
+        assert_eq!(error.message, "expected ',' or ')'", "{call}");
+    }
+    assert!(compiled("state names = [\"\"]\nText(names.join(\", \",))").is_ok());
+}
