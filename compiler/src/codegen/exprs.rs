@@ -174,6 +174,9 @@ impl Codegen<'_> {
                 }
             }
             Ast::Binding(name, l) => {
+                if let Some((ast, s)) = scope.lookup_param(name) {
+                    return self.emit(&ast, &s, code);
+                }
                 let Some(&slot) = self.slots.get(name).filter(|_| scope.module() == 0) else {
                     return Err(error(format!("unknown state {name}"), Some(*l)));
                 };

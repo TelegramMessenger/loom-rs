@@ -1029,7 +1029,7 @@ impl Codegen<'_> {
             return Ok(());
         }
         if matches!(e, Ast::Binding(..)) {
-            let value = self.binding_slot(e, loc, None, None)?;
+            let value = self.binding_slot(e, loc, Some(scope), None)?;
             props.push(Prop::new(PropKey::Binding, value));
             return Ok(());
         }
@@ -1068,7 +1068,7 @@ impl Codegen<'_> {
         scope: Option<&Scope>,
         advice: Option<String>,
     ) -> Result<PropValue> {
-        if let (Ast::Ident(name, _), Some(scope)) = (e, scope)
+        if let (Ast::Ident(name, _) | Ast::Binding(name, _), Some(scope)) = (e, scope)
             && let Some((ast, s)) = scope.lookup_param(name)
         {
             return self.binding_slot(&ast, loc, Some(&s), advice);

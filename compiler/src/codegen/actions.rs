@@ -309,8 +309,8 @@ impl Codegen<'_> {
 fn bound_state(name: &str, scope: &Scope) -> Option<String> {
     let (value, scope) = scope.lookup_param(name)?;
     match value {
-        Ast::Binding(state, _) => Some(state),
-        Ast::Ident(next, _) => bound_state(&next, &scope),
+        Ast::Binding(state, _) if scope.lookup_param(&state).is_none() => Some(state),
+        Ast::Ident(next, _) | Ast::Binding(next, _) => bound_state(&next, &scope),
         _ => None,
     }
 }
@@ -324,22 +324,23 @@ struct BoundItem {
 
 fn bound_item(name: &str, scope: &Scope) -> Option<BoundItem> {
     let (value, scope) = scope.lookup_param(name)?;
-    let item = |state: &str, index: Option<&Ast>, field: Option<&str>, scope: Scope| BoundItem {
-        state: state.to_owned(),
-        index: index.cloned(),
-        field: field.map(str::to_owned),
-        scope,
+    let item = |state: &str, index: Option<&Ast>, field: Option<&str>, scope: Scope| {
+        let state = match scope.lookup_param(state) {
+            Some(_) => bound_state(state, &scope)?,
+            None => state.to_owned(),
+        };
+        Some(BoundItem { state, index: index.cloned(), field: field.map(str::to_owned), scope })
     };
     match &value {
-        Ast::Ident(next, _) => bound_item(next, &scope),
+        Ast::Ident(next, _) | Ast::Binding(next, _) => bound_item(next, &scope),
         Ast::Index(base, index) => match &**base {
-            Ast::Binding(state, _) => Some(item(state, Some(index), None, scope)),
+            Ast::Binding(state, _) => item(state, Some(index), None, scope),
             _ => None,
         },
         Ast::Field(base, field, _) => match &**base {
-            Ast::Binding(state, _) => Some(item(state, None, Some(field), scope)),
+            Ast::Binding(state, _) => item(state, None, Some(field), scope),
             Ast::Index(inner, index) => match &**inner {
-                Ast::Binding(state, _) => Some(item(state, Some(index), Some(field), scope)),
+                Ast::Binding(state, _) => item(state, Some(index), Some(field), scope),
                 _ => None,
             },
             _ => None,
