@@ -279,6 +279,7 @@ struct Shape {
     cell_height: f64,
     compact: bool,
     pager: bool,
+    scene: bool,
     hidden: bool,
     inset_top: f64,
     inset_bottom: f64,
@@ -319,6 +320,7 @@ impl Default for Shape {
             cell_height: 0.0,
             compact: false,
             pager: false,
+            scene: false,
             hidden: false,
             inset_top: 0.0,
             inset_bottom: 0.0,
@@ -582,6 +584,7 @@ impl Shape {
                 }
             }
             PropKey::Section => self.section = v.is_truthy(),
+            PropKey::Scene3d => self.scene = !v.is_null(),
             PropKey::LoadMore => self.load_more = !matches!(v, Value::Null),
             PropKey::Value | PropKey::Binding => self.selection = finite(v).map_or(0, |s| s as i64),
             PropKey::ScrollBinding => self.scroll_slot = slot(v),
@@ -2356,6 +2359,7 @@ impl Layout {
             {
                 Some(Answer::of(0.0, 0.0))
             }
+            NodeKind::Scene3D if empty && !s.scene => Some(Answer::of(0.0, 0.0)),
             NodeKind::Vstack => self.stack(env, e, inner, true, self.gap(s.spacing, 8.0), place, origin),
             NodeKind::Hstack => self.stack(env, e, inner, false, self.gap(s.spacing, 8.0), place, origin),
             NodeKind::Button => self.stack(env, e, inner, false, self.gap(s.spacing, 6.0), place, origin),
@@ -2368,11 +2372,11 @@ impl Layout {
             NodeKind::Hscroll => self.hscroll(env, e, inner, place, origin),
             NodeKind::Grid => self.grid(env, e, inner, place, origin),
             NodeKind::Wrap => self.wrap(env, e, inner, place, origin),
-            NodeKind::Scene3D => Some(Answer::of(
+            NodeKind::Scene3D if s.scene => Some(Answer::of(
                 if inner.w.is_finite() { inner.w } else { 320.0 },
                 if inner.h.is_finite() { inner.h } else { 320.0 },
             )),
-            NodeKind::Zstack | NodeKind::Group => self.overlay(env, e, inner, place, origin),
+            NodeKind::Zstack | NodeKind::Group | NodeKind::Scene3D => self.overlay(env, e, inner, place, origin),
             _ => Some(self.leaf(env, e, inner)),
         }
     }

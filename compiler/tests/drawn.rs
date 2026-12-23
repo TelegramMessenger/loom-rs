@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
+use loom_page::Value;
 use loom_page::drawing::{Content, Look};
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
@@ -107,4 +108,38 @@ fn an_aspect_gives_a_shape_that_fills_the_width_its_height() {
         })
         .collect();
     assert_eq!(sizes, [(200.0, 100.0), (200.0, 50.0), (60.0, 30.0), (200.0, 100.0), (60.0, 30.0)]);
+}
+
+#[test]
+fn a_scene_with_only_a_perspective_lays_its_views_out_as_a_zstack() {
+    let view = opened(
+        "Scene3D(perspective: 600) {\n    Rect().frame(width: 50, height: 40)\n    Rect().frame(width: 20, height: 20)\n}",
+    );
+    let (items, layout) = (view.items(), view.layout().unwrap());
+    let frames: Vec<(f64, f64, f64, f64)> = items
+        .children(items.root())
+        .iter()
+        .map(|&c| {
+            let f = layout.exact_frame(c);
+            (f.x, f.y, f.width, f.height)
+        })
+        .collect();
+    assert_eq!(frames, [(75.0, 30.0, 50.0, 40.0), (90.0, 40.0, 20.0, 20.0)]);
+}
+
+#[test]
+fn a_scene_with_nothing_in_it_has_no_size() {
+    let mut view = opened(
+        "state on = true\nHStack { Scene3D(perspective: 600) {}; Scene3D(perspective: 600) { if on { Rect().frame(width: 20, height: 20) } } }",
+    );
+    let sizes = |view: &View| {
+        let (items, layout) = (view.items(), view.layout().unwrap());
+        let frames = items.children(items.root()).iter().map(|&c| layout.exact_frame(c));
+        frames.map(|f| (f.width, f.height)).collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(&view), [(0.0, 0.0), (20.0, 20.0)]);
+    let on = view.slot("on").unwrap();
+    view.set(on, Value::Bool(false));
+    view.update(1.0);
+    assert_eq!(sizes(&view), [(0.0, 0.0), (0.0, 0.0)]);
 }
