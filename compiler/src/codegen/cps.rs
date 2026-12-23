@@ -1,5 +1,6 @@
 use loom_page::{Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, EachOp, TimerTarget, UnaryOp, Value};
 
+use super::actions::bound_item;
 use super::{Codegen, CpsContext, CpsWorkItem, MAX_LOCALS, Result, Scope, error};
 use crate::libraries::FunctionKind;
 use crate::syntax::{Expr as Ast, Location, Stmt, TimerBinding};
@@ -597,7 +598,13 @@ impl Codegen<'_> {
                     }
                     ops.push(self.assignment(name, &combined, &scope, *loc)?);
                 }
-                Stmt::Toggle(name, loc) => ops.push(ActionOp::Toggle { slot: self.slot(name, *loc, &scope)? }),
+                Stmt::Toggle(name, loc) => ops.push(match bound_item(name, &scope) {
+                    Some(item) => {
+                        let flipped = Ast::Unary(UnaryOp::Not, Box::new(Ast::Ident(name.clone(), *loc)));
+                        self.write_item(&item, &flipped, &scope, *loc)?
+                    }
+                    None => ActionOp::Toggle { slot: self.slot(name, *loc, &scope)? },
+                }),
                 Stmt::Append(name, e, loc) => {
                     if contains_await(e) {
                         let (pre, e) = self.lower_expr(e)?;
@@ -689,7 +696,7 @@ impl Codegen<'_> {
                         return Ok(ops);
                     }
                     self.note_call(name, args, FunctionKind::Action, None, &scope, *loc);
-                    let function = self.host_function(name, args.len(), FunctionKind::Action, *loc, 0)?;
+                    let function = self.host_function(name, args.len(), FunctionKind::Action, *loc, scope.module())?;
                     let args = args.iter().map(|a| self.expr_ref(a, &scope)).collect::<Result<Vec<_>>>()?;
                     ops.push(ActionOp::Host { function, args });
                 }
@@ -782,6 +789,11 @@ impl Codegen<'_> {
         if let Some(local) = scope.lookup_mutable(name) {
             return Ok(ActionOp::SetLocal { index: local, expr: self.expr_ref(e, scope)? });
         }
+        if scope.lookup_local(name).is_none()
+            && let Some(item) = bound_item(name, scope)
+        {
+            return self.write_item(&item, e, scope, loc);
+        }
         if scope.lookup_local(name).is_some() && !self.slots.contains_key(name) {
             return Err(error(format!("{name} is a let; declare it with var to change it"), Some(loc)));
         }
@@ -804,7 +816,7 @@ impl Codegen<'_> {
     ) -> Result<ActionOp> {
         let waits = self.waits(function);
         self.note_call(function, args, FunctionKind::Async, None, scope, loc);
-        let function = self.host_function(function, args.len(), FunctionKind::Async, loc, 0)?;
+        let function = self.host_function(function, args.len(), FunctionKind::Async, loc, scope.module())?;
         let args = args.iter().map(|a| self.expr_ref(a, scope)).collect::<Result<Vec<_>>>()?;
         let timeout = match timeout {
             Some(t) => self.expr_ref(t, scope)?,

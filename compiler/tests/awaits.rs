@@ -205,3 +205,39 @@ fn each_answer_runs_with_a_fresh_step_allowance() {
     view.answer(second, Ok(Value::Null));
     assert_eq!(state(&view, "n").as_int(), Some(20_000));
 }
+
+#[test]
+fn a_component_that_waits_or_loops_changes_the_part_it_was_given() {
+    let mut view = view(
+        "type Row { count: int, name: string }\n\
+         state flags = [false, false]\n\
+         state rows: [Row] = [[\"count\": 1, \"name\": \"\"], [\"count\": 1, \"name\": \"\"]]\n\
+         state settings = [\"name\": \"\"]\n\
+         component Flip(on) { Text(\"\").onTap { await api.fetch(1); on.toggle() } }\n\
+         component Add(n) { Text(\"\").onTap { for i in range(3) { n += i } } }\n\
+         component Name(name) { Text(\"\").onTap { name = name == \"\" ? await api.fetch(1) : \"\" } }\n\
+         VStack {\n\
+             for flag, i in flags key i { Flip(on: $flags[i]).id(\"flag\\(i)\") }\n\
+             for row, i in rows key i { Add(n: $rows[i].count).id(\"count\\(i)\") }\n\
+             Name(name: $rows[0].name).id(\"row\")\n\
+             Name(name: $settings.name).id(\"settings\")\n\
+         }",
+    );
+    assert!(view.tap("flag1"));
+    let call = calls(&mut view)[0];
+    assert_eq!(state(&view, "flags").text(), "[false, false]");
+    assert!(view.answer(call, Ok(Value::Null)));
+    assert_eq!(state(&view, "flags").text(), "[false, true]");
+
+    assert!(view.tap("count1"));
+    assert_eq!(state(&view, "rows").text(), "[{count: 1, name: }, {count: 4, name: }]");
+
+    for (id, name, expected) in
+        [("row", "rows", "[{count: 1, name: Ann}, {count: 4, name: }]"), ("settings", "settings", "{name: Ann}")]
+    {
+        assert!(view.tap(id));
+        let call = calls(&mut view)[0];
+        assert!(view.answer(call, Ok(Value::string("Ann"))));
+        assert_eq!(state(&view, name).text(), expected);
+    }
+}

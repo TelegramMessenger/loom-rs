@@ -55,14 +55,18 @@ impl Codegen<'_> {
     }
 
     fn set_item(&mut self, item: &BoundItem, value: &Ast, scope: &Scope, l: Location) -> Result<ActionOp> {
+        if let Some(ty) = self.item_type(item) {
+            self.require_type(value, &ty, scope, Some(l), 0)?;
+        }
+        self.write_item(item, value, scope, l)
+    }
+
+    pub(super) fn write_item(&mut self, item: &BoundItem, value: &Ast, scope: &Scope, l: Location) -> Result<ActionOp> {
         let slot = self
             .slots
             .get(&item.state)
             .copied()
             .ok_or_else(|| error(format!("unknown state {}", item.state), Some(l)))?;
-        if let Some(ty) = self.item_type(item) {
-            self.require_type(value, &ty, scope, Some(l), 0)?;
-        }
         let index = match &item.index {
             Some(i) => self.expr_ref(i, &item.scope)?,
             None => self.expr_ref(&Ast::Literal(Value::Null), &item.scope)?,
@@ -315,14 +319,14 @@ fn bound_state(name: &str, scope: &Scope) -> Option<String> {
     }
 }
 
-struct BoundItem {
+pub(super) struct BoundItem {
     state: String,
     index: Option<Ast>,
     field: Option<String>,
     scope: Scope,
 }
 
-fn bound_item(name: &str, scope: &Scope) -> Option<BoundItem> {
+pub(super) fn bound_item(name: &str, scope: &Scope) -> Option<BoundItem> {
     let (value, scope) = scope.lookup_param(name)?;
     let item = |state: &str, index: Option<&Ast>, field: Option<&str>, scope: Scope| BoundItem {
         state: state.to_owned(),
