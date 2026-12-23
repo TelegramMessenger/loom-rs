@@ -384,6 +384,7 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
                     bottom: 0.0,
                     dash: 0.0,
                     gap: 0.0,
+                    dash_start: 0.0,
                     background_inside: false,
                     gradient: ptr::null(),
                 },
@@ -440,6 +441,7 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
                     bottom,
                     dash: b.dash,
                     gap: b.gap,
+                    dash_start: b.dash_start,
                     background_inside: b.background_inside,
                     gradient: if b.gradient.is_some() { &raw const r.edge } else { ptr::null() },
                 };

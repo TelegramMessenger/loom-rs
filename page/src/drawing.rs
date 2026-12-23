@@ -128,6 +128,7 @@ pub struct Border {
     pub widths: [f64; 4],
     pub dash: f64,
     pub gap: f64,
+    pub dash_start: f64,
     pub background_inside: bool,
     pub gradient: Option<Rc<EdgeGradient>>,
     pub at_once: bool,
@@ -793,7 +794,7 @@ impl Describer<'_> {
         });
         let (color, gradient) = found.unwrap_or_else(|| (self.token("separator"), None));
         let at_once = gradient.is_some() || versions[..2].iter().any(|v| self.props.get(v.0).is_some());
-        let (dash, gap, _) = self.props.get(PropKey::Dash).map(dashes).unwrap_or_default();
+        let (dash, gap, dash_start) = self.props.get(PropKey::Dash).map(dashes).unwrap_or_default();
         let background_inside = self.props.text(PropKey::BorderBackground) == Some("inner");
         if let Some(Value::Record(r)) = self.props.get(PropKey::BorderSides) {
             let side = |k: &str| whole(number_of(r, &[k]).unwrap_or(0.0).max(0.0), self.scale, self.halves_up);
@@ -803,15 +804,25 @@ impl Describer<'_> {
             return widths.iter().any(|&w| w > 0.0).then_some(Border {
                 color,
                 widths,
-                dash,
-                gap,
+                dash: 0.0,
+                gap: 0.0,
+                dash_start: 0.0,
                 background_inside,
                 gradient,
                 at_once,
             });
         }
         let width = whole(self.props.number(PropKey::BorderWidth).unwrap_or(0.0), self.scale, self.halves_up);
-        (width > 0.0).then_some(Border { color, widths: [width; 4], dash, gap, background_inside, gradient, at_once })
+        (width > 0.0).then_some(Border {
+            color,
+            widths: [width; 4],
+            dash,
+            gap,
+            dash_start,
+            background_inside,
+            gradient,
+            at_once,
+        })
     }
 
     fn shadow(&self) -> Option<Shadow> {

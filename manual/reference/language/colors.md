@@ -61,7 +61,7 @@ These draw behind and around a view's content, inside its frame.
 | `tint(c)` | | The color of a control ([controls](controls.md)). |
 | `gradient(…)` | | A gradient over the background; see [Gradients](#gradients). |
 | `border(c, width)` | | A line of that color and width inside the frame. `border()` alone is 1 point of `separator`; with no color it is `separator`. |
-| `border(c, width, dash: [dash, gap])` | | A dashed line. The gap is the dash when it is left out. |
+| `border(c, width, dash: [dash, gap])` | | A dashed line. The gap is the dash when it is left out. The dashes start after the top left corner and run clockwise, from right to left too. |
 | `border(c, top:, bottom:, leading:, trailing:)` | | A line on some sides only, each with its own width; `left:` and `right:` are `leading:` and `trailing:`. |
 | `border(c, width, background: .inner)` | | The background, and its gradient, stop at the border and don't go under it. `.outer`, the default, goes under. |
 | `borderColor(c)`, `borderWidth(n)` | | The border's color and width alone. |

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 27
+#define LOOM_INTERFACE 28
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -187,7 +187,10 @@ typedef struct LoomEdgeGradient {
 typedef struct LoomBorder {
     LoomColor color;
     double left, top, right, bottom; // inside the frame
-    double dash, gap;
+    // A border as wide on every side is dashed along its middle when dash and gap are both more than 0; dash_start is
+    // how far into the pattern it begins. The dashes start after the top left corner and run clockwise, from right to
+    // left too. A border of `borderSides` is never dashed.
+    double dash, gap, dash_start;
     bool background_inside; // the background, its gradient and its material stop at the border, and not under it
     const LoomEdgeGradient* gradient; // drawn in place of the color; null for none
 } LoomBorder;

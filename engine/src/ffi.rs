@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 27;
+pub const LOOM_INTERFACE: u32 = 28;
 
 pub type LoomId = u64;
 
@@ -233,6 +233,7 @@ pub struct LoomBorder {
     pub bottom: f64,
     pub dash: f64,
     pub gap: f64,
+    pub dash_start: f64,
     pub background_inside: bool,
     pub gradient: *const LoomEdgeGradient,
 }

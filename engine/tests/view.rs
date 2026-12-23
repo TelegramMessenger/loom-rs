@@ -573,6 +573,29 @@ fn a_border_gets_the_gradient_of_its_color() {
 }
 
 #[test]
+fn a_border_is_dashed_from_where_its_phase_says() {
+    let page = compiled(
+        "title \"Dashes\"\nVStack {\n    Rect().frame(width: 20, height: 20).border(.text, width: 2).dash([\"pattern\": [6, 3], \"phase\": 4]).id(\"a\")\n    Rect().frame(width: 20, height: 20).borderSides([\"top\": 2]).dash([6, 3]).id(\"b\")\n}\n",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 1.0);
+        let dashes = |name: &str| {
+            let border = &*(*item(first, loom_view_find(view, text(name))).1.style).border;
+            (border.dash, border.gap, border.dash_start)
+        };
+        assert_eq!(dashes("a"), (6.0, 3.0, 4.0));
+        assert_eq!(dashes("b"), (0.0, 0.0, 0.0));
+        loom_view_free(view);
+    }
+}
+
+#[test]
 fn a_background_gets_the_material_of_its_color() {
     let page = compiled(
         "title \"Materials\"\nVStack {\n    Rect().frame(width: 20, height: 20).background(.header).id(\"a\")\n    \
