@@ -465,6 +465,34 @@ namespace Loom
             Thread.Sleep(500);
             var after = ButtonAt(400);
             Right("and stays where it is", after == stopped, $"row {stopped}, then row {after}");
+
+            Closing("a click whose handler closes the page", () => Click(35, 30), "name");
+            Closing("a drop whose handler closes the page", () => DragRow(400, 60), "moved");
+            Once("the page opened after them takes a click", () => Click(35, 30), "name");
+        }
+
+        private void Closing(string what, Action act, string said)
+        {
+            Ui(() => _window.Said += Hide);
+            Once(what, act, said);
+            Right("and it is closed", Ui(() => _window.Presenter) == null, "it is open");
+            Ui(() =>
+            {
+                _window.Said -= Hide;
+                if (_window.Presenter == null)
+                {
+                    _window.Show();
+                }
+            });
+            Thread.Sleep(600);
+        }
+
+        private void Hide(string said)
+        {
+            if (_window.Presenter != null)
+            {
+                _window.Hide();
+            }
         }
 
         public void Text()
