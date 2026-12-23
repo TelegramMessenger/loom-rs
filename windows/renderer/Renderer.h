@@ -208,6 +208,7 @@ namespace loom
             Ring,
             AroundOuter,
             AroundInner,
+            Middle,
         };
 
         struct Moving

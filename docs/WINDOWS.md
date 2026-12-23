@@ -114,7 +114,7 @@ What the item itself draws goes at the bottom of its sprite (`AddDecoration`). I
 **How a box is drawn.** `PlanOf` works out what the item needs, and `Paint` makes it:
 
 - A plain rectangle is the sprite's own color brush.
-- With corners or a border, it is one `ShapeVisual` with a fill and a stroke (`DecorateBox`). There is no surface of our pixels. Four corners with different radii, or four border widths, need a path geometry instead of a rounded rectangle.
+- With corners or a border, it is one `ShapeVisual` with a fill and a stroke (`DecorateBox`). There is no surface of our pixels. Four corners with different radii, or four border widths, need a path geometry instead of a rounded rectangle. A dashed border is a stroke along its middle, always a path geometry, so its dashes start where the reference's do: after the top-left corner, going clockwise.
 - A shadow is a `DropShadow`, and a clip is a `CompositionGeometricClip`.
 - An image is a surface brush, and a path is a shape.
 - Scale, rotation and tilt are one `TransformMatrix`, worked out about the item's anchor. `Scale` and `RotationAngle` aren't used.
@@ -272,7 +272,7 @@ Until the first measurement ends, a few frames after the page opens, the clock r
 
 ### Animations that a path needs
 
-A box with four different corner radii, or a border of different widths, is a path. When its size or corners move, `Renderer::DrivePath` makes 8 to 64 whole paths and a `PathKeyFrameAnimation` over them. Each of these leaves about 10 KB in DWM, which is not given back, not even when the process ends. A box whose corners are the same moves a rounded rectangle and doesn't leak.
+A box with four different corner radii, a border of different widths or a dashed border is a path. When its size or corners move, `Renderer::DrivePath` makes 8 to 64 whole paths and a `PathKeyFrameAnimation` over them. Each of these leaves about 10 KB in DWM, which is not given back, not even when the process ends. A box whose corners are the same moves a rounded rectangle and doesn't leak.
 
 ### What the controls start themselves
 

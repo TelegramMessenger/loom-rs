@@ -1,0 +1,13 @@
+title "Dashes"
+
+ZStack(alignment: .topLeading) {
+    VStack(spacing: 0) {
+        for n in range(8) key n {
+            Rect().frame(width: 300, height: 18).fill(n % 2 == 0 ? "#43a047" : "#8e24aa")
+        }
+    }
+    VStack(spacing: 12, alignment: .leading) {
+        Rect().frame(width: 160, height: 48).background(.glass).border("#000000", width: 3, background: .inner).dash([12, 8])
+        Rect().frame(width: 160, height: 48).background(.glass).border("#ffffff", width: 4).dash([10, 6])
+    }.padding(10)
+}.padding(8)

@@ -112,6 +112,43 @@ fn edges_the_compositor_draws_match_the_reference_within_a_pixel() {
 }
 
 #[test]
+fn a_dashed_border_leaves_gaps_from_where_its_phase_says() {
+    let source = r##"ZStack(alignment: .topLeading) {
+    Rect().fill("#ffffff").frame(width: 100, height: 40)
+    Rect().frame(width: 100, height: 40).border("#000000", width: 4).dash(DASH)
+}
+"##;
+    for (dash, starts) in [("[10, 6]", [2, 18, 34, 50]), (r#"["pattern": [10, 6], "phase": 5]"#, [13, 29, 45, 61])] {
+        let mut session = open(&source.replace("DASH", dash), 100.0, 40.0, 1.0).unwrap();
+        for (picture, name) in [(session.capture().unwrap(), "compositor"), (session.reference().unwrap(), "reference")]
+        {
+            let dark = |x: usize| picture.pixels()[2 * picture.width() as usize + x].to_le_bytes()[0] < 128;
+            for start in starts {
+                assert!(dark(start + 1) && dark(start + 8), "the {name} draws no dash of {dash} at {start}");
+                assert!(!dark(start + 11) && !dark(start + 14), "the {name} leaves no gap of {dash} after {start}");
+            }
+        }
+    }
+}
+
+#[test]
+fn dashes_start_after_the_top_left_corner_from_right_to_left_too() {
+    let source = r##"Rect().frame(width: 100, height: 40).fill("#eeeeee").cornerRadius(CORNERS).border("#5c6bc0", width: 4).dash(["pattern": [10, 6], "phase": 5]).layoutDirection(.DIRECTION)"##;
+    let page = |corners: &str, direction: &str| source.replace("CORNERS", corners).replace("DIRECTION", direction);
+    let mut failures = Vec::new();
+    for scale in SCALES {
+        let corners = "topLeading: 16, topTrailing: 4, bottomLeading: 10, bottomTrailing: 0";
+        let mut right_to_left = open(&page(corners, "rightToLeft"), 100.0, 40.0, scale).unwrap();
+        let name = format!("dashes-right-to-left@{scale}");
+        check_with(&mut right_to_left, &name, compare_near, edge_tolerance(TOLERANCE), &mut failures);
+        let swapped = "topLeading: 4, topTrailing: 16, bottomLeading: 0, bottomTrailing: 10";
+        let mut left_to_right = open(&page(swapped, "leftToRight"), 100.0, 40.0, scale).unwrap();
+        assert!(right_to_left.capture().unwrap().pixels() == left_to_right.capture().unwrap().pixels(), "{name}");
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn hairlines_the_compositor_draws_are_within_24_of_the_reference() {
     draw_pages("hairlines", compare_near, HAIRLINE_TOLERANCE);
 }

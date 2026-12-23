@@ -139,6 +139,11 @@ namespace loom
         return border[0] == border[1] && border[1] == border[2] && border[2] == border[3];
     }
 
+    bool Box::Dashed() const
+    {
+        return dash > 0 && gap > 0 && border[0] > 0 && UniformBorder();
+    }
+
     bool Box::Plain() const
     {
         return !Rounded() && !Bordered() && !Inside() && !clips;
@@ -162,6 +167,9 @@ namespace loom
                 box.border[2] = border->right;
                 box.border[3] = border->bottom;
                 box.inside = border->background_inside;
+                box.dash = border->dash;
+                box.gap = border->gap;
+                box.dash_start = border->dash_start;
                 box.shaded = border->gradient && border->gradient->stop_count > 0;
             }
         }
@@ -172,7 +180,7 @@ namespace loom
     {
         return a.width == b.width && a.height == b.height && std::equal(a.corners, a.corners + 4, b.corners) &&
             std::equal(a.border, a.border + 4, b.border) && a.background == b.background && a.line == b.line && a.clips == b.clips &&
-            a.inside == b.inside && a.shaded == b.shaded;
+            a.inside == b.inside && a.shaded == b.shaded && a.dash == b.dash && a.gap == b.gap && a.dash_start == b.dash_start;
     }
 
     winrt::com_ptr<ID2D1PathGeometry> OuterPath(ID2D1Factory* factory, Box const& box, bool stable)
@@ -201,6 +209,23 @@ namespace loom
         return Path(factory, stable, Rounded{ -reach, -reach, box.width + reach, box.height + reach, {}, {} }, inner ? Inner(box) : Clamped(box));
     }
 
+    winrt::com_ptr<ID2D1PathGeometry> MiddlePath(ID2D1Factory* factory, Box const& box, bool stable)
+    {
+        double half = box.border[0] / 2;
+        return Path(factory, stable, Inset(Clamped(box), half, half, half, half));
+    }
+
+    winrt::com_ptr<ID2D1StrokeStyle> DashStroke(ID2D1Factory* factory, Box const& box)
+    {
+        double width = box.border[0];
+        float const dashes[2] = { float(box.dash / width), float(box.gap / width) };
+        auto properties = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
+            D2D1_LINE_JOIN_MITER_OR_BEVEL, 10.0f, D2D1_DASH_STYLE_CUSTOM, float(box.dash_start / width));
+        winrt::com_ptr<ID2D1StrokeStyle> style;
+        winrt::check_hresult(factory->CreateStrokeStyle(properties, dashes, 2, style.put()));
+        return style;
+    }
+
     D2D1_COLOR_F ColorOf(LoomColor color)
     {
         return { float((color >> 16) & 255) / 255.0f, float((color >> 8) & 255) / 255.0f, float(color & 255) / 255.0f,
@@ -225,7 +250,12 @@ namespace loom
                 target->FillRectangle(D2D1::RectF(0, 0, float(box.width), float(box.height)), brush);
             }
         }
-        if (box.Bordered())
+        if (box.Dashed())
+        {
+            brush->SetColor(ColorOf(box.line));
+            target->DrawGeometry(MiddlePath(factory, box).get(), brush, float(box.border[0]), DashStroke(factory, box).get());
+        }
+        else if (box.Bordered())
         {
             brush->SetColor(ColorOf(box.line));
             target->FillGeometry(RingPath(factory, box).get(), brush);

@@ -370,7 +370,7 @@ namespace loom
                 winrt::check_hresult(context->CreateSolidColorBrush(ColorOf(found->second.tint), tint.put()));
 
                 auto const& box = look.box;
-                bool under_ring = box.Inside() && box.Bordered() && !box.shaded && (box.line >> 24) == 255;
+                bool under_ring = box.Inside() && box.Bordered() && !box.Dashed() && !box.shaded && (box.line >> 24) == 255;
                 winrt::com_ptr<ID2D1Geometry> shape;
                 if (box.Inside() && !under_ring)
                 {
@@ -428,6 +428,12 @@ namespace loom
                     {
                         context->FillRectangle(D2D1::RectF(0, 0, float(box.width), float(box.height)), brush.get());
                     }
+                }
+                if (box.shaded && box.Dashed())
+                {
+                    context->DrawGeometry(MiddlePath(factory.get(), box).get(), ShadeBrush(context, look).get(), float(box.border[0]),
+                        DashStroke(factory.get(), box).get());
+                    return;
                 }
                 if (box.shaded && box.Bordered())
                 {

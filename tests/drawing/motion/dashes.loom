@@ -1,0 +1,8 @@
+state on = false
+
+VStack(spacing: 12, alignment: .leading) {
+    Rect().frame(width: on ? 240 : 120, height: 40).fill("#eeeeee").border("#1e88e5", width: 2).dash([8, 4]).animation(duration: 0.5, curve: "linear")
+    Rect().frame(width: 160, height: 40).cornerRadius(8).border("#e53935", width: on ? 6 : 2).dash([9, 5]).animation(duration: 0.5, curve: "linear")
+    Rect().frame(width: 160, height: 40).border(on ? "#43a047" : "#000000", width: 3).dash(["pattern": [6, 6], "phase": 3]).animation(duration: 0.5, curve: "linear")
+    Rect().frame(width: 160, height: 40).border(on ? .clear : "#8e24aa", width: 3).dash([8, 4]).animation(duration: 0.5, curve: "linear")
+}.padding(10)

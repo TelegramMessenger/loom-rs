@@ -1113,6 +1113,8 @@ namespace loom
             {
             case Edge::Ring:
                 return PathOf(RingPath(m_factory, box, true));
+            case Edge::Middle:
+                return PathOf(MiddlePath(m_factory, box, true));
             case Edge::Inner:
                 return PathOf(InnerPath(m_factory, box, true));
             case Edge::AroundOuter:
@@ -1135,7 +1137,7 @@ namespace loom
         auto& moving = *node.moving;
         moving.bound.push_back({ geometry, L"Path", std::move(controller) });
         char text[160];
-        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", NameOf(geometry).c_str(), (unsigned long long)lead->id, edge == Edge::Ring ? "ring" : edge == Edge::Inner ? "inner" : around ? "around" : "outer",
+        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", NameOf(geometry).c_str(), (unsigned long long)lead->id, edge == Edge::Ring ? "ring" : edge == Edge::Middle ? "middle" : edge == Edge::Inner ? "inner" : around ? "around" : "outer",
             steps + 1);
         moving.plays.push_back(text);
     }

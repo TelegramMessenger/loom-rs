@@ -58,6 +58,9 @@ namespace loom
             Put(key, box.background);
             Put(key, box.line);
             Put(key, box.inside);
+            Put(key, box.dash);
+            Put(key, box.gap);
+            Put(key, box.dash_start);
         }
 
         void PutGradient(std::string& key, Gradient const& gradient)
@@ -78,7 +81,13 @@ namespace loom
             std::snprintf(text, sizeof text, "%g,%g corners %g,%g,%g,%g border %g,%g,%g,%g %08x %08x", box.width, box.height,
                 box.corners[0], box.corners[1], box.corners[2], box.corners[3], box.border[0], box.border[1], box.border[2],
                 box.border[3], box.background, box.line);
-            return box.Inside() ? std::string(text) + " inside" : text;
+            std::string described = box.Inside() ? std::string(text) + " inside" : text;
+            if (box.Dashed())
+            {
+                std::snprintf(text, sizeof text, " dashed %g,%g from %g", box.dash, box.gap, box.dash_start);
+                described += text;
+            }
+            return described;
         }
 
         std::string Describe(Gradient const& gradient, double width, double height)
@@ -1819,7 +1828,7 @@ namespace loom
         bool lines = moves(LOOM_PROPERTY_BORDER_COLOR) && !box.shaded;
         bool filled = box.background || moves(LOOM_PROPERTY_BACKGROUND) || p.worn;
         bool stroked = uniform && box.UniformBorder() && (box.Bordered() || widths);
-        if (stroked && !p.fill && !p.worn && !lines && ((!box.shaded && (box.line >> 24) == 255) || !filled))
+        if (stroked && !box.Dashed() && !p.fill && !p.worn && !lines && ((!box.shaded && (box.line >> 24) == 255) || !filled))
         {
             double width = box.border[0];
             auto inset = InsetOf(box, width, moving);
@@ -1841,7 +1850,7 @@ namespace loom
         {
             if (auto worn = p.worn ? TakeMaterial(node, p.Material()) : nullptr)
             {
-                bool under_ring = inside && box.Bordered() && !box.shaded && !lines && (box.line >> 24) == 255;
+                bool under_ring = inside && box.Bordered() && !box.Dashed() && !box.shaded && !lines && (box.line >> 24) == 255;
                 node.worn = cover(worn, under_ring);
                 if (p.masked)
                 {
@@ -1897,7 +1906,22 @@ namespace loom
             {
                 brush = TakeColor(node, box.line);
             }
-            if (stroked)
+            if (box.Dashed())
+            {
+                auto stroke = shape(path(MiddlePath(m_factory, box, reshapes), Edge::Middle));
+                stroke.StrokeBrush(brush);
+                stroke.StrokeThickness(float(box.border[0]));
+                stroke.StrokeMiterLimit(10);
+                auto dashes = stroke.StrokeDashArray();
+                dashes.Append(float(box.dash));
+                dashes.Append(float(box.gap));
+                stroke.StrokeDashOffset(float(box.dash_start));
+                if (moving)
+                {
+                    moving->stroke = stroke;
+                }
+            }
+            else if (stroked)
             {
                 double width = box.border[0];
                 auto stroke = shape(InsetOf(box, width, moving));
