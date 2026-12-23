@@ -3176,6 +3176,41 @@ fn a_slot_reached_at_the_release_shows_when_the_app_answers_at_once() {
 }
 
 #[test]
+fn a_held_row_far_away_stays_when_rows_change_before_the_list_has_settled() {
+    const UNEVEN: &str = r#"title "Rows"
+state chats = []
+state gap = 0
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id {
+            if c.id % 3 != 0 { Text(lifted ? "up" : "row").frame(width: 200, height: 24 + gap) }
+        }.onMove { emit("moved", from, to) }
+    }
+}
+"#;
+    for (scroll_first, to, gap) in [(true, 66_810.0, 300), (false, 31_851.0, 6)] {
+        let mut page = Lifted::with(UNEVEN, (1..=5000).collect());
+        page.lift(4);
+        let (_, scroll) = the_scroll(&page.view).unwrap();
+        if scroll_first {
+            page.view.scrolled(scroll, to, to);
+        }
+        page.set("gap", Value::Int(if scroll_first { gap } else { 60 }));
+        page.change(&[(0, 0, 1)], &(0..=5000).collect::<Vec<i64>>());
+        page.view.update(page.now);
+        if scroll_first {
+            page.change(&[(0, 0, 1)], &(-1..=5000).collect::<Vec<i64>>());
+        } else {
+            page.view.scrolled(scroll, to, to);
+            page.set("gap", Value::Int(gap));
+            page.view.update(page.now);
+        }
+        page.update();
+        assert_eq!(page.lifted(), Some(4), "scrolled to {to}");
+    }
+}
+
+#[test]
 fn a_new_row_in_the_place_of_a_row_let_go_shows() {
     let mut page = Lifted::open((1..=9).collect());
     page.lift(1);
