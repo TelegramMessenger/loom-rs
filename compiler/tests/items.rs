@@ -3018,6 +3018,10 @@ fn a_long_list_swapped_for_another_moves_no_row() {
             page.lift(3);
             page.drag(200.0);
             swap(&mut page);
+            if updated {
+                let texts = shown_texts(&page.view);
+                assert!(!texts.iter().any(|t| t.starts_with("up")), "{texts:?} after the swap for {others:?}");
+            }
             assert_eq!(page.drop(), [], "at the drop, {others:?}, updated {updated}");
         }
         let mut page = open();

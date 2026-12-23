@@ -681,6 +681,7 @@ pub struct Items {
     order: Option<Box<Ordered>>,
     reordered: u32,
     ahead: Option<(u32, Vec<Value>)>,
+    lifts: bool,
 }
 
 struct Owned {
@@ -796,6 +797,7 @@ impl Items {
             order: None,
             reordered: NO_ITEM,
             ahead: None,
+            lifts: false,
         }
     }
 
@@ -1117,6 +1119,9 @@ impl Items {
                     let node = self.items[o.order.at as usize].node;
                     let scope = &self.scopes[self.items[i].scope as usize];
                     cx.machine.host().lift(node, scope);
+                    self.lifts = true;
+                } else {
+                    self.forget_lift(cx);
                 }
                 if (outer && plan.inner_locals) || plan.inner & changed != 0 {
                     self.prepared += 1;
@@ -1330,7 +1335,15 @@ impl Items {
         self.doomed = doomed;
     }
 
+    fn forget_lift(&mut self, cx: &mut Cx) {
+        if self.lifts && self.dragged().is_none() {
+            self.lifts = false;
+            cx.machine.host().lift(NO_ITEM, &[]);
+        }
+    }
+
     fn finish(&mut self, cx: &mut Cx) {
+        self.forget_lift(cx);
         while let Some(at) = self.fill.pop() {
             let i = at as usize;
             let node = self.items[i].node as usize;
