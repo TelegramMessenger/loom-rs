@@ -352,7 +352,7 @@ ScrollView {
 
 It is known only in the rows of a loop with `.onMove`; a local named `lifted` hides it. A divider in a lifted row is hidden.
 
-A finger, a pen and the keys can't lift a row yet. The engine's scenarios move one with `move <id> <index>`.
+A finger, a pen and the keys can't lift a row yet, and the mouse lifts one only where the rows go down: in a `VStack`, a `ScrollView` or a vertical `List`. In an `HStack`, a grid, a `Wrap` or a `List(.horizontal)`, a press on a row does what it does in a loop without `.onMove`, and `list.move(from:, to:)` still moves its rows. The engine's scenarios move one with `move <id> <index>`.
 
 ## Not yet
 

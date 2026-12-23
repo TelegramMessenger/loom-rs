@@ -2136,6 +2136,110 @@ fn a_row_reaches_the_first_and_the_last_place() {
     assert_eq!(ran(&page), "[[0, 4], [4, 0]]");
 }
 
+const ROW_BY_ROW: [(&str, bool); 9] = [
+    ("VStack(spacing: 0) { ROWS }", true),
+    ("ScrollView { ROWS }", true),
+    ("ScrollView { List(spacing: 0) { ROWS } }", true),
+    ("ScrollView(.horizontal) { HStack(spacing: 0) { VStack(spacing: 0) { ROWS } } }", true),
+    ("HStack(spacing: 0) { ROWS }", false),
+    ("ScrollView { VStack(spacing: 0) { HStack(spacing: 0) { ROWS } } }", false),
+    ("ScrollView(.horizontal) { List(.horizontal, spacing: 0) { ROWS } }", false),
+    ("ScrollView { LazyGrid(columns: 3, spacing: 0) { ROWS } }", false),
+    ("Wrap(spacing: 0) { ROWS }", false),
+];
+
+fn laid_out(around: &str, moves: &str) -> Page {
+    let rows = format!(
+        r#"for r in rows key r {{
+            Text("row \(r)").frame(width: 60, height: 40).id("row-\(r)").onTap {{ taps += 1 }}
+        }}{moves}"#
+    );
+    let source = format!("state rows = range(12)\nstate ran = []\nstate taps = 0\n{}", around.replace("ROWS", &rows));
+    Page::open(&source)
+}
+
+const MOVES: &str = ".onMove { ran.append([from, to]); rows.move(from: from, to: to) }";
+
+#[test]
+fn a_row_lifts_only_where_the_rows_go_down() {
+    for (around, down) in ROW_BY_ROW {
+        let mut page = laid_out(around, MOVES);
+        let at = page.center("row-1");
+        page.send(DOWN, LEFT, at);
+        page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+        page.send(MOVE, LEFT, (at.0, at.1 + 40.0));
+        page.send(UP, LEFT, (at.0, at.1 + 40.0));
+        assert_eq!(ran(&page), if down { "[[1, 2]]" } else { "[]" }, "{around}");
+    }
+}
+
+#[test]
+fn where_no_row_lifts_a_press_does_what_it_does_without_on_move() {
+    for (around, _) in ROW_BY_ROW.into_iter().filter(|&(_, down)| !down) {
+        for kind in [MOUSE, TOUCH] {
+            for by in [(0.0, 0.0), (2.0, 1.0), (30.0, 0.0), (0.0, 60.0)] {
+                let [with, without] = [MOVES, ""].map(|moves| {
+                    let mut page = laid_out(around, moves);
+                    let (x, y) = page.center("row-1");
+                    let answers = [(DOWN, 0.0), (MOVE, 0.5), (MOVE, 1.0), (UP, 1.0)].map(|(action, part)| {
+                        page.now += 0.01;
+                        let p = Pointer {
+                            action,
+                            kind,
+                            id: 3,
+                            button: LEFT,
+                            clicks: 1,
+                            x: x + by.0 * part,
+                            y: y + by.1 * part,
+                            time: page.now,
+                            ..Pointer::default()
+                        };
+                        let r = page.view.pointer(&p);
+                        page.update();
+                        (r.flags, r.item != 0, r.scroll != 0, page.look("row-1").flags)
+                    });
+                    (answers, page.int("taps"))
+                });
+                assert_eq!(with, without, "{around} {kind} {by:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_row_moves_without_a_drag_in_any_container() {
+    for (around, _) in ROW_BY_ROW {
+        let mut page = laid_out(around, MOVES);
+        page.view.move_row("row-1", 4).unwrap();
+        page.wait(1.0);
+        assert_eq!(ran(&page), "[[1, 4]]", "{around}");
+        assert_eq!(page.get("rows").text(), "[0, 2, 3, 4, 1, 5, 6, 7, 8, 9, 10, 11]", "{around}");
+    }
+}
+
+#[test]
+fn a_press_on_a_line_of_chips_lifts_the_row_they_are_in() {
+    let mut page = Page::open(
+        r#"state rows = range(4)
+state chips = range(4)
+state ran = []
+state chosen = []
+VStack(spacing: 0) {
+    for r in rows key r {
+        HStack(spacing: 0) {
+            for c in chips key c { Rect().frame(width: 40, height: 40).id("chip-\(r)-\(c)") }.onMove { chosen.append([from, to]) }
+        }
+    }.onMove { ran.append([from, to]) }
+}"#,
+    );
+    let at = page.center("chip-1-2");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    page.send(MOVE, LEFT, (at.0, at.1 + 40.0));
+    page.send(UP, LEFT, (at.0, at.1 + 40.0));
+    assert_eq!((ran(&page), page.get("chosen").text()), ("[[1, 2]]".to_string(), "[]".to_string()));
+}
+
 #[test]
 fn what_is_under_the_pointer_when_a_drag_ends_is_hovered() {
     let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate over = 0", 1).replacen(

@@ -1188,13 +1188,28 @@ impl Layout {
         out.sort_unstable_by(|a, b| self.nodes[*a as usize].frame.y.total_cmp(&self.nodes[*b as usize].frame.y));
     }
 
-    pub fn lane(&self, tops: &[u32]) -> Option<Lane> {
-        let &first = tops.first()?;
-        let mut container = self.nodes[first as usize].parent;
-        while container != NONE && self.nodes[container as usize].transparent {
+    fn stack_around(&self, item: u32) -> Option<u32> {
+        let mut container = item;
+        while self.nodes.get(container as usize)?.transparent {
             container = self.nodes[container as usize].parent;
         }
-        if container == NONE || !self.in_tree(first) {
+        let n = &self.nodes[container as usize];
+        let down = match n.kind {
+            NodeKind::Vstack | NodeKind::Scroll => true,
+            NodeKind::List => !self.shapes[n.shape as usize].grid,
+            _ => false,
+        };
+        down.then_some(container)
+    }
+
+    pub fn stacks_down(&self, rows: u32) -> bool {
+        self.stack_around(rows).is_some()
+    }
+
+    pub fn lane(&self, tops: &[u32]) -> Option<Lane> {
+        let &first = tops.first()?;
+        let container = self.stack_around(self.nodes[first as usize].parent)?;
+        if !self.in_tree(first) {
             return None;
         }
         let scroll = self.owner(first);

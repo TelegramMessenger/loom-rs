@@ -643,6 +643,7 @@ impl Pointing {
             if items.is_row(at)
                 && parent != NO_ITEM
                 && scene.document.nodes[items.node(parent) as usize].prop(PropKey::OnMove).is_some()
+                && scene.layout.stacks_down(parent)
             {
                 return Some(Target { item: at, id: items.id(at) });
             }
