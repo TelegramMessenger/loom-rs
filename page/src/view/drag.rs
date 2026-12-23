@@ -1,6 +1,8 @@
+use std::cmp::Ordering;
+
 use super::{Event, View};
-use crate::items::{Cx, NO_ITEM};
-use crate::layout::{Lane, Lift, Rect};
+use crate::items::{Cx, Items, NO_ITEM, Order};
+use crate::layout::{Lane, Layout, Lift, Rect};
 use crate::pointer::{CANCEL, DOWN, KEEPS, LEAVE, LEFT, Lifting, MOVE, Pointer, PointerResult, UP, USED};
 
 const GLIDE_SHARE: f64 = 0.2;
@@ -136,6 +138,44 @@ fn glide_of(pointer: f64, lane: &Lane) -> (f64, f64) {
     (GLIDE_FASTEST * share * share * depth.signum(), until)
 }
 
+fn slot_near(
+    items: &mut Items,
+    cx: &mut Cx,
+    layout: &Layout,
+    near: &mut Vec<u32>,
+    order: Order,
+    space: u32,
+    centre: f64,
+) -> (u64, Option<u64>) {
+    let at = order.at;
+    let mut to = order.to;
+    let mut passed = |items: &mut Items, next: Option<u32>, down: bool| {
+        let Some(next) = next else { return false };
+        layout.row_tops(items, next, near);
+        let Some((start, end)) = layout.span(near, space) else { return false };
+        let middle = (start + end) / 2.0;
+        let passed = if down { centre >= middle } else { centre <= middle };
+        passed && !items.is_fixed_row(cx, at, next)
+    };
+    while passed(items, items.row_at(at, to + 1), true) {
+        to += 1;
+    }
+    while to > 0 && to <= order.to && passed(items, items.row_at(at, to - 1), false) {
+        to -= 1;
+    }
+    let Some(list) = items.lazy(at) else { return (to, None) };
+    let unbuilt = |i: u64| i < list.len && items.row_at(at, i).is_none();
+    if !(unbuilt(to + 1) || to > 0 && unbuilt(to - 1)) {
+        return (to, None);
+    }
+    let goal = layout.row_under_place(at, space, centre).map(|(under, middle)| match under.cmp(&to) {
+        Ordering::Greater if centre < middle => under - 1,
+        Ordering::Less if centre > middle => under + 1,
+        _ => under,
+    });
+    (to, goal.filter(|&goal| goal != to))
+}
+
 impl View {
     pub(super) fn dragging(&self) -> bool {
         self.drag.as_deref().is_some_and(Drag::is_live)
@@ -159,7 +199,7 @@ impl View {
             }
             UP if p.button == LEFT => {
                 d.now = p.y;
-                self.follow_drag();
+                self.follow_drag(true);
                 self.drop_drag();
                 Some(PointerResult { flags: USED, ..used })
             }
@@ -233,14 +273,14 @@ impl View {
         self.drag = Some(d);
     }
 
-    pub(super) fn follow_drag(&mut self) {
+    pub(super) fn follow_drag(&mut self, dropping: bool) {
         let Some(mut d) = self.drag.take() else { return };
         if self.restated || !self.changed.is_empty() || !self.edits.is_empty() {
             d.fixed_ahead = None;
         }
         if d.live {
             d.dirty = false;
-            if !self.slot_drag(&mut d) {
+            if !self.slot_drag(&mut d, dropping) {
                 d.live = false;
                 self.pointing.set_lifted(false);
                 self.machine.host().lift(NO_ITEM, &[]);
@@ -259,10 +299,10 @@ impl View {
         }
     }
 
-    fn slot_drag(&mut self, d: &mut Drag) -> bool {
+    fn slot_drag(&mut self, d: &mut Drag, dropping: bool) -> bool {
         d.speed = 0.0;
         let Some((order, row)) = self.items.dragged() else { return false };
-        let View { logic, document, slots, machine, work, items, drawing, .. } = self;
+        let View { logic, document, slots, machine, work, items, drawing, edits, .. } = self;
         let Some(drawing) = drawing else { return true };
         let layout = &drawing.2;
         layout.row_tops(items, row, &mut d.tops);
@@ -276,26 +316,18 @@ impl View {
         let centre = top + height / 2.0;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         let at = order.at;
-        let mut to = order.to;
-        while let Some(next) = items.row_at(at, to + 1) {
-            layout.row_tops(items, next, &mut d.near);
-            let Some((a, b)) = layout.span(&d.near, lane.space) else { break };
-            if centre < (a + b) / 2.0 || items.is_fixed_row(&mut cx, at, next) {
-                break;
+        let (mut to, goal) = slot_near(items, &mut cx, layout, &mut d.near, order, lane.space, centre);
+        if let Some(goal) = goal {
+            let list = items.lazy(at).map(|l| l.id);
+            let edited = edits.iter().any(|e| Some(e.list) == list);
+            if !dropping && edited {
+                d.dirty = true;
+            } else {
+                to = if dropping && edited { goal } else { items.slot_towards(&mut cx, at, to, goal) };
+                if to != goal && (goal > to) == (d.speed > 0.0) {
+                    d.speed = 0.0;
+                }
             }
-            to += 1;
-        }
-        while to <= order.to {
-            if to == 0 {
-                break;
-            }
-            let Some(next) = items.row_at(at, to - 1) else { break };
-            layout.row_tops(items, next, &mut d.near);
-            let Some((a, b)) = layout.span(&d.near, lane.space) else { break };
-            if centre > (a + b) / 2.0 || items.is_fixed_row(&mut cx, at, next) {
-                break;
-            }
-            to -= 1;
         }
         let ahead = if d.speed > 0.0 { to.checked_add(1) } else { to.checked_sub(1) };
         if d.speed != 0.0

@@ -1202,7 +1202,7 @@ impl View {
             self.moving = None;
             self.items.end_order();
         }
-        self.follow_drag();
+        self.follow_drag(false);
         if let Some(drawing) = &self.drawing {
             let (drawing, _, layout) = &**drawing;
             self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();

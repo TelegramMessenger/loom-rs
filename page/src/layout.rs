@@ -1233,6 +1233,14 @@ impl Layout {
         Some(Lane { space, scroll, offset, shift, low, high, begin, end })
     }
 
+    pub fn row_under_place(&self, rows: u32, space: u32, y: f64) -> Option<(u64, f64)> {
+        let r = self.regions.iter().position(|g| !g.free && g.item == rows && g.columns <= 1)?;
+        let (first, ..) = self.row_place(space, r, 0)?;
+        let row = self.regions[r].heights.row_at(y - first, self.row_gap(self.regions[r].host));
+        let (top, height, _) = self.row_place(space, r, row)?;
+        Some((row, top + height / 2.0))
+    }
+
     pub fn span(&self, tops: &[u32], space: u32) -> Option<(f64, f64)> {
         let mut span: Option<(f64, f64)> = None;
         for &t in tops {

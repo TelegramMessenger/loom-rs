@@ -1785,6 +1785,11 @@ impl Items {
         fixed
     }
 
+    pub fn slot_towards(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64) -> u64 {
+        let Some(list) = self.lazy(at) else { return from };
+        self.within_run(cx, at, &Value::LongList(Rc::new(list)), from, to.min(list.len.saturating_sub(1)), false)
+    }
+
     pub fn row_at(&self, at: u32, index: u64) -> Option<u32> {
         self.built_row(at, index)
     }

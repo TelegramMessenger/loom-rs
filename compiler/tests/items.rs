@@ -1936,6 +1936,26 @@ fn a_row_fixed_since_the_last_update_isnt_passed() {
     assert_eq!(page.drop(), [(2, 3)]);
 }
 
+#[test]
+fn a_row_held_while_its_list_jumps_lands_where_it_is_shown() {
+    for updated in [false, true] {
+        for (fixed, to) in [(None, 502), (Some(300), 299)] {
+            let mut rows: Vec<i64> = (0..1000).map(|i| i * 23 + 1).collect();
+            if let Some(row) = fixed {
+                rows[row] = 23;
+            }
+            let mut page = Lifted::open(rows);
+            page.lift(2 * 23 + 1);
+            let (_, id) = the_scroll(&page.view).unwrap();
+            page.view.scrolled(id, 20_000.0, 20_000.0);
+            if updated {
+                page.update();
+            }
+            assert_eq!(page.drop(), [(2, to)], "updated {updated}, fixed {fixed:?}");
+        }
+    }
+}
+
 fn shown_texts(view: &View) -> Vec<String> {
     let drawing = view.drawing().unwrap();
     let texts = drawing.entries().iter().filter_map(|e| match &drawing.look(e).content {
