@@ -1,10 +1,13 @@
 #![cfg(windows)]
 
+use std::collections::HashSet;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LoomValue, LoomValueAs};
-use loom_windows::{Material, MaterialShape, Picture, Session, ThemeColor, compare_near};
+use loom_windows::{Material, MaterialShape, Picture, Session, ThemeColor, compare, compare_near};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 480.0;
@@ -41,6 +44,35 @@ VStack(spacing: 8, alignment: .leading) {
 }
 "##;
 
+const STRIPES: &str = r##"title "Stripes"
+ZStack(alignment: .top) {
+    VStack(spacing: 0) {
+        for n in range(12) key n {
+            Rect().frame(width: 360, height: 40).fill(n % 2 == 0 ? "#e53935" : "#1e88e5")
+        }
+    }
+    Rect().frame(width: 300, height: 120).background(.header)
+}
+"##;
+
+const TWO_COLORS: &str = r##"title "Two colors"
+ZStack(alignment: .topLeading) {
+    HStack(spacing: 0) {
+        Rect().frame(width: 180, height: 200).fill("#000000")
+        Rect().frame(width: 180, height: 200).fill("#ffffff")
+    }
+    Rect().frame(width: 360, height: 200).background(.header)
+}
+"##;
+
+static ONE_REMOVABLE_DEVICE_IN_A_PROCESS: Mutex<()> = Mutex::new(());
+
+fn removable_device() -> MutexGuard<'static, ()> {
+    let alone = ONE_REMOVABLE_DEVICE_IN_A_PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
+    loom_windows::set_removable_device(true);
+    alone
+}
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
@@ -67,6 +99,20 @@ fn flat(color: u32) -> Material<'static> {
 
 fn fading(color: u32) -> Material<'static> {
     Material { name: "test", shape: MaterialShape::Fading, color, blur: 0.0 }
+}
+
+fn acrylic(tint: u32, opacity: f64, luminosity: f64) -> Material<'static> {
+    Material { name: "test", shape: MaterialShape::Acrylic { opacity, luminosity }, color: tint, blur: 0.0 }
+}
+
+fn mean(picture: &Picture, across: Range<usize>, down: Range<usize>) -> [f64; 3] {
+    let count = (across.len() * down.len()) as f64;
+    let rows = down.map(|y| &picture.pixels()[y * picture.width() as usize..][across.clone()]);
+    let sums = rows.flatten().fold([0; 3], |sums: [u32; 3], pixel| {
+        let [blue, green, red, _] = pixel.to_le_bytes();
+        [sums[0] + u32::from(red), sums[1] + u32::from(green), sums[2] + u32::from(blue)]
+    });
+    sums.map(|sum| f64::from(sum) / count)
 }
 
 fn same(name: &str, drawn: &Picture, expected: &Picture) {
@@ -187,8 +233,63 @@ fn a_moving_item_keeps_its_material() {
 }
 
 #[test]
+fn acrylic_over_a_plain_color_has_the_numbers_of_its_recipe() {
+    let mut failures = Vec::new();
+    for (behind, tint, opacity, luminosity, expected) in [
+        ("#f3f3f3", 0xfffcfcfc, 0.0, 1.0, [249.5, 249.5, 249.5]),
+        ("#f3f3f3", 0xff3080ff, 0.4, 0.5, [164.5, 181.6, 208.7]),
+        ("#f3f3f3", 0xff2c2c2c, 0.15, -1.0, [185.7, 185.7, 185.7]),
+        ("#e53935", 0xff3080ff, 0.4, 0.5, [157.0, 87.2, 134.7]),
+        ("#43a047", 0xff3080ff, 0.4, 0.5, [60.8, 146.3, 143.0]),
+        ("#1e88e5", 0xfffcfcfc, 0.0, 1.0, [247.4, 250.1, 252.5]),
+    ] {
+        let page = format!("Rect().frame(width: 360, height: 200).fill(\"{behind}\")");
+        let page = format!(
+            "title \"Plain\"\nZStack(alignment: .topLeading) {{\n    {page}\n    Rect().frame(width: 300, height: 160).background(.header)\n}}\n"
+        );
+        let drawn = picture_of(&page, &header(FALLBACK, "test"), &[acrylic(tint, opacity, luminosity)]);
+        let mean = mean(&drawn, 100..350, 50..190);
+        if mean.iter().zip(expected).any(|(drawn, expected)| (drawn - expected).abs() > 1.0) {
+            failures
+                .push(format!("{tint:08x} at {opacity} and {luminosity} over {behind}: {mean:.1?}, not {expected:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn acrylic_blurs_what_is_behind_it_by_30_points() {
+    let drawn = picture_of(TWO_COLORS, &header(FALLBACK, "test"), &[acrylic(FALLBACK, 0.0, 0.0)]);
+    let across: Vec<f64> = [-60, -30, -15, 0, 15, 30, 60]
+        .map(|x: i32| (270 + x * 3 / 2) as usize)
+        .map(|x| mean(&drawn, x - 1..x + 1, 60..240)[0])
+        .to_vec();
+    let expected = [8.3, 42.2, 79.7, 127.5, 175.3, 212.8, 246.8];
+    let furthest = across.iter().zip(expected).map(|(drawn, expected)| (drawn - expected).abs()).fold(0.0, f64::max);
+    assert!(furthest <= 6.0, "{across:.1?}, not {expected:?}");
+}
+
+#[test]
+fn acrylic_and_its_noise_come_back_after_a_lost_device() {
+    let _alone = removable_device();
+    for opacity in [0.4, 1.0] {
+        let mut session = open(STRIPES, &header(FALLBACK, "test"), &[acrylic(FALLBACK, opacity, 0.5)]);
+        let before = session.capture().unwrap();
+        let row = before.width() as usize * 90;
+        let shades: HashSet<_> = before.pixels()[row + 200..row + 340].iter().collect();
+        assert!(shades.len() > 2, "the acrylic at {opacity} is its fallback or has no noise: {shades:x?}");
+        assert!(session.lose_device());
+        session.recover().unwrap();
+        let changed = compare(&session.capture().unwrap(), &before, 1);
+        assert!(changed.is_none(), "the acrylic at {opacity} changed with the device");
+        session.check_against_fresh().unwrap();
+    }
+    loom_windows::set_removable_device(false);
+}
+
+#[test]
 fn a_material_comes_back_after_a_lost_device_and_a_new_scale() {
-    loom_windows::set_removable_device(true);
+    let _alone = removable_device();
     let mut session = open(PAGE, &header(FALLBACK, "test"), &[flat(RED)]);
     assert!(session.lose_device());
     session.recover().unwrap();

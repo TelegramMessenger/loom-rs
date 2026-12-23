@@ -2,11 +2,26 @@
 
 #include "Effect.h"
 
+#ifdef WINUI3
+#include <winrt/Microsoft.UI.Dispatching.h>
+#else
+#include <winrt/Windows.System.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <utility>
 #include <vector>
+
+namespace winrt
+{
+#ifdef WINUI3
+    namespace UIDispatching = Microsoft::UI::Dispatching;
+#else
+    namespace UIDispatching = Windows::System;
+#endif
+}
 
 namespace loom
 {

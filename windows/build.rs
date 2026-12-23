@@ -6,7 +6,8 @@ mod toolchain;
 
 use toolchain::{LIBRARIES, RENDERER, compile, compiler, experiences, project};
 
-const SOURCES: [&str; 7] = [
+const SOURCES: [&str; 8] = [
+    "presenter/Materials.cpp",
     "reference/Reference.cpp",
     "harness/Harness.cpp",
     "harness/Host.cpp",
@@ -86,12 +87,15 @@ fn main() {
     for folder in ["renderer", "reference", "harness"] {
         println!("cargo::rerun-if-changed={}", manifest.join(folder).display());
     }
+    for file in ["Materials.cpp", "Materials.h", "loom_presenter.h"] {
+        println!("cargo::rerun-if-changed={}", manifest.join("presenter").join(file).display());
+    }
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
         return;
     }
 
     let mut build = compiler(&root, &manifest);
-    build.include(manifest.join("reference")).include(manifest.join("harness"));
+    build.include(manifest.join("reference")).include(manifest.join("harness")).include(manifest.join("presenter"));
     let sources: Vec<_> = RENDERER
         .iter()
         .map(|source| manifest.join("renderer").join(source))

@@ -2,6 +2,7 @@
 
 #include "Keyboard.h"
 #include "Effect.h"
+#include "Materials.h"
 #include "Pointer.h"
 #include "Renderer.h"
 #include "Text.h"
@@ -292,6 +293,7 @@ struct LoomWindowsSession
     std::unique_ptr<loom::Texts> texts;
     MaterialTable materials;
     std::vector<GivenMaterial> given;
+    std::shared_ptr<AcrylicKit> acrylic;
     std::deque<std::string> color_names;
     std::vector<LoomNamedColor> colors;
     LoomTheme theme{};
@@ -320,6 +322,8 @@ struct LoomWindowsSession
         keyboard.reset();
         pointers.reset();
         renderer.reset();
+        materials.clear();
+        acrylic.reset();
         graphics.reset();
         timeline = nullptr;
         page = nullptr;
@@ -403,6 +407,20 @@ namespace
         session->renderer->Springs(springs, spring_steps);
         session->renderer->UseTexts(session->texts.get(), text_way);
         return session;
+    }
+
+    std::shared_ptr<Material const> MaterialOf(LoomWindowsSession& session, LoomWindowsMaterial const& material)
+    {
+        if (material.kind != LOOM_WINDOWS_MATERIAL_ACRYLIC)
+        {
+            return std::make_shared<TestMaterial>(material.kind, material.color, material.blur);
+        }
+        if (!session.acrylic)
+        {
+            session.acrylic = std::make_shared<AcrylicKit>(session.compositor, session.graphics);
+        }
+        LoomPresenterMaterial given{ material.name, material.color, material.opacity, material.luminosity, material.color };
+        return std::make_shared<Acrylic>(session.acrylic, AcrylicLook::Of(given));
     }
 
     LoomTheme const& ThemeOf(LoomWindowsSession& session)
@@ -890,7 +908,7 @@ bool loom_windows_materials(LoomWindowsSession* session, const LoomWindowsMateri
                 auto const& material = materials[i];
                 auto& given = session->given.emplace_back(
                     GivenMaterial{ std::string(material.name.data, material.name.size), material.kind, material.color, material.blur });
-                table[given.name] = std::make_shared<TestMaterial>(given.kind, given.color, given.blur);
+                table[given.name] = MaterialOf(*session, material);
             }
             session->materials = table;
             session->renderer->Materials(std::move(table));

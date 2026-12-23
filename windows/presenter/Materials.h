@@ -1,11 +1,10 @@
 #pragma once
 
-#include "XamlFlavor.h"
-
 #include "Renderer.h"
 #include "loom_presenter.h"
 
 #include <winrt/Windows.System.Power.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 #include <functional>
 #include <memory>

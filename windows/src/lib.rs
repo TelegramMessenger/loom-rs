@@ -14,11 +14,12 @@ struct LoomWindowsSession {
     _private: [u8; 0],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MaterialShape {
     Flat,
     Fading,
     Blurred,
+    Acrylic { opacity: f64, luminosity: f64 },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +36,8 @@ struct RawMaterial {
     kind: u32,
     color: u32,
     blur: f64,
+    opacity: f64,
+    luminosity: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -544,15 +547,14 @@ impl Session {
     pub fn set_materials(&mut self, materials: &[Material]) -> Result<(), String> {
         let raw: Vec<RawMaterial> = materials
             .iter()
-            .map(|m| RawMaterial {
-                name: text(m.name),
-                kind: match m.shape {
-                    MaterialShape::Flat => 0,
-                    MaterialShape::Fading => 1,
-                    MaterialShape::Blurred => 2,
-                },
-                color: m.color,
-                blur: m.blur,
+            .map(|m| {
+                let (kind, opacity, luminosity) = match m.shape {
+                    MaterialShape::Flat => (0, 0.0, 0.0),
+                    MaterialShape::Fading => (1, 0.0, 0.0),
+                    MaterialShape::Blurred => (2, 0.0, 0.0),
+                    MaterialShape::Acrylic { opacity, luminosity } => (3, opacity, luminosity),
+                };
+                RawMaterial { name: text(m.name), kind, color: m.color, blur: m.blur, opacity, luminosity }
             })
             .collect();
         check(unsafe { loom_windows_materials(self.raw.as_ptr(), raw.as_ptr(), raw.len()) })
