@@ -68,6 +68,7 @@ pub struct Pointer {
     pub phase: u32,
     pub momentum: bool,
     pub precise: bool,
+    pub taken: bool,
     pub amount: f64,
     pub time: f64,
 }
@@ -925,6 +926,7 @@ impl Pointing {
         };
         let control = tap.is_some_and(|h| matches!(kind(scene, h.item), Some(Kind::Control | Kind::Field)));
         if p.kind == MOUSE
+            && !p.taken
             && !control
             && link.is_none()
             && spoiler.is_none()

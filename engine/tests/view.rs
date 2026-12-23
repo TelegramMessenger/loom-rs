@@ -719,6 +719,7 @@ unsafe fn point(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, 
         phase: 0,
         momentum: false,
         precise: false,
+        taken: false,
         amount: 0.0,
         time,
     };

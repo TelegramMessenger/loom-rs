@@ -1497,6 +1497,33 @@ fn a_row_that_cant_move_doesnt_lift() {
 }
 
 #[test]
+fn a_press_that_an_element_of_the_app_takes_lifts_no_row() {
+    for taken in [false, true] {
+        let mut page = Page::open(REORDER);
+        let (x, y) = page.center("row-1");
+        for (action, y) in [(DOWN, y), (MOVE, y + 10.0), (MOVE, y + 60.0), (UP, y + 60.0)] {
+            page.now += 0.01;
+            let taken = taken && action == DOWN;
+            let p = Pointer {
+                action,
+                kind: MOUSE,
+                button: LEFT,
+                clicks: 1,
+                x,
+                y,
+                taken,
+                time: page.now,
+                ..Pointer::default()
+            };
+            page.view.pointer(&p);
+            page.update();
+        }
+        assert_eq!(ran(&page), if taken { "[]" } else { "[[0, 1]]" }, "taken: {taken}");
+        assert_eq!(page.int("taps"), 0);
+    }
+}
+
+#[test]
 fn rows_that_go_away_while_one_is_held_come_back_unlifted() {
     let source =
         REORDER.replacen("VStack(spacing: 0) {", "state shown = true\nVStack(spacing: 0) {\n    if shown {", 1);

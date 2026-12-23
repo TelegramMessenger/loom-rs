@@ -61,6 +61,7 @@ impl Hand {
             phase: 0,
             momentum: false,
             precise: false,
+            taken: false,
             amount: 0.0,
             time: self.time,
         };

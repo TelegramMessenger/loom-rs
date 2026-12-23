@@ -281,6 +281,10 @@ ScrollView {\n    VStack(spacing: 0) {\n        for p in people key p.id { Text(
 .onMove { people.move(from: from, to: to) }\n    }\n}\n";
 
 unsafe fn point(view: *mut LoomView, action: LoomPointerAction, y: f64, time: f64) {
+    unsafe { press(view, action, y, time, false) }
+}
+
+unsafe fn press(view: *mut LoomView, action: LoomPointerAction, y: f64, time: f64, taken: bool) {
     let pointer = LoomPointer {
         action,
         kind: LOOM_POINTER_MOUSE,
@@ -293,6 +297,7 @@ unsafe fn point(view: *mut LoomView, action: LoomPointerAction, y: f64, time: f6
         phase: 0,
         momentum: false,
         precise: false,
+        taken,
         amount: 0.0,
         time,
     };
@@ -334,6 +339,23 @@ fn a_lifted_row_is_drawn_where_the_pointer_holds_it_and_idles_without_allocating
         let items = core::slice::from_raw_parts(dropped.items, dropped.item_count);
         assert!(items.iter().all(|i| i.lift.is_null()));
         loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_press_that_the_app_took_lifts_no_row() {
+    let woken = Cell::new(0);
+    for taken in [false, true] {
+        unsafe {
+            let view = open(REORDERED, &woken);
+            update(view, 1.0);
+            press(view, LOOM_POINTER_DOWN, 60.0, 1.0, taken);
+            point(view, LOOM_POINTER_MOVE, 75.0, 1.1);
+            let moved = update(view, 1.1);
+            let items = core::slice::from_raw_parts(moved.items, moved.item_count);
+            assert_eq!(items.iter().any(|i| !i.lift.is_null()), !taken);
+            loom_view_free(view);
+        }
     }
 }
 

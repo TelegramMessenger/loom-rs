@@ -844,6 +844,7 @@ fn a_move_gives_way() {
         phase: 0,
         momentum: false,
         precise: false,
+        taken: false,
         amount: 0.0,
         time: loom_windows::now(),
     };

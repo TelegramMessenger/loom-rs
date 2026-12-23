@@ -396,6 +396,7 @@ fn press(session: &mut Session, action: u32, y: f64, time: f64) {
         phase: 0,
         momentum: false,
         precise: false,
+        taken: false,
         amount: 0.0,
         time,
     };

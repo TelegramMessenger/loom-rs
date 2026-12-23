@@ -1047,8 +1047,9 @@ namespace loom
         }
     }
 
-    LoomPointerFlags Presenter::Point(LoomPointer const& pointer, bool ours, Redirect const& redirect)
+    LoomPointerFlags Presenter::Point(LoomPointer pointer, bool ours, Redirect const& redirect)
     {
+        pointer.taken = !ours && pointer.action == LOOM_POINTER_DOWN;
         auto result = m_pointers->Take(pointer, redirect);
         Cursor(m_pointers->Cursor());
         if (ours && (result.flags & LOOM_POINTER_FOCUSES))

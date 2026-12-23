@@ -955,6 +955,7 @@ pub struct LoomPointer {
     pub phase: LoomPhase,
     pub momentum: bool,
     pub precise: bool,
+    pub taken: bool,
     pub amount: f64,
     pub time: f64,
 }

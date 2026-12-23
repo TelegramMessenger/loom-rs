@@ -56,6 +56,7 @@ impl Hand {
             phase: 0,
             momentum: false,
             precise: false,
+            taken: false,
             amount: 0.0,
             time: self.time,
         };
@@ -355,6 +356,7 @@ fn the_page_may_take_the_wheel() {
         phase: 0,
         momentum: false,
         precise: false,
+        taken: false,
         amount: 0.0,
         time: hand.time,
     };

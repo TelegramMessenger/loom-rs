@@ -90,7 +90,7 @@ namespace loom
         LoomPointer PointerOf(winrt::UIInput::PointerPoint const& point) const;
         void Pointed(winrt::UIXamlInput::PointerRoutedEventArgs const& args);
         void Act(LoomPointer& pointer, bool down, bool up);
-        LoomPointerFlags Point(LoomPointer const& pointer, bool ours, Redirect const& redirect);
+        LoomPointerFlags Point(LoomPointer pointer, bool ours, Redirect const& redirect);
         void Away(winrt::UIXamlInput::PointerRoutedEventArgs const& args, LoomPointerAction action);
         void Leave(LoomPointer pointer, LoomPointerAction action);
         KeyPress PressOf(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down) const;

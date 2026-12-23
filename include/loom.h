@@ -938,6 +938,8 @@ typedef struct LoomPointer {
     LoomPhase phase; // of a wheel on a touchpad, a pinch or a turn; none for a mouse wheel
     bool momentum; // the wheel coasting on after the fingers left
     bool precise; // a touchpad
+    // One of the app's own elements on the page took this press, such as a slider in a row, so it lifts no row.
+    bool taken;
     // Since the last: of a pinch, the change in scale, 0.1 for 10% larger; of a turn, degrees, counterclockwise.
     double amount;
     double time; // on the clock of `now`

@@ -602,6 +602,7 @@ impl Handle {
             phase: p.phase,
             momentum: p.momentum,
             precise: p.precise,
+            taken: p.taken,
             amount: p.amount,
             time: p.time,
         };

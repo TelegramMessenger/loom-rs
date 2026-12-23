@@ -263,6 +263,7 @@ fn a_press_asks_for_the_keyboard() {
         phase: 0,
         momentum: false,
         precise: false,
+        taken: false,
         amount: 0.0,
         time: typist.time,
     };
