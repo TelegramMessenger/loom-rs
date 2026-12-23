@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using Loom.Uia;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -136,6 +137,9 @@ namespace Loom
             Menus();
             Removed();
 
+            _uia.RemoveAllEventHandlers();
+            Asked();
+            Pressed();
             _uia.RemoveAllEventHandlers();
         }
 
@@ -1011,6 +1015,84 @@ namespace Loom
             var said = string.Join(", ", codes.Select(x => $"0x{x:x8}"));
             Right("an entry of a closed view is gone", codes.Take(3).All(x => x == Gone), said);
             Right("and gives nothing to do or walk to", codes.Skip(3).All(x => x == Gone || x == 0), said);
+        }
+
+        private bool Meanwhile(Action<Action> hook, Action cause, Action act)
+        {
+            using var began = new ManualResetEvent(false);
+            using var done = new ManualResetEvent(false);
+            bool waits = false;
+            Ui(() => hook(() =>
+            {
+                hook(null);
+                waits = true;
+                began.Set();
+                done.WaitOne(3000);
+                waits = false;
+            }));
+            cause();
+            bool came = began.WaitOne(3000);
+            act();
+            came &= waits;
+            done.Set();
+            Thread.Sleep(600);
+            Ui(() => hook(null));
+            return came;
+        }
+
+        private void Asked()
+        {
+            FindPage();
+            var id = _page.GetRuntimeId();
+            Ui(() => _window.Open("Pages/contents.loom"));
+            Thread.Sleep(600);
+            Right("a page that nobody asks about isn't described", Describe().Entries.Count == 0, $"{Describe().Entries.Count} entries");
+
+            int questions = 0;
+            int kids = 0;
+            bool came = Meanwhile(x => _window.Contents.Making = x, () => Ui(() => _window.Open("Pages/contents.loom")), () =>
+            {
+                for (int i = 0; i < 5; i++)
+                {
+                    questions += _page.GetCurrentPropertyValue(Ids.ClassName) is "LoomPage" ? 1 : 0;
+                    kids += Kids(_page).Count;
+                }
+
+                _heard.Clear();
+                _uia.AddStructureChangedEventHandler(_page, Ids.Subtree, 0, Client.Pointer<IUIAutomationStructureChangedEventHandler>(_heard));
+            });
+            Right("a client asks 5 times while the app's content waits", came && questions == 5, $"{questions} answers, in time: {came}");
+            Right("and finds an empty page", kids == 0, $"{kids} children");
+            Right("the page is described after that", Describe().Entries.Count > 0, "spoken is still empty");
+            bool told;
+            lock (_heard)
+            {
+                told = _heard.Structures.Any(x => x.SequenceEqual(id));
+            }
+
+            Right("and the client hears of it", told, "no event for the page");
+        }
+
+        private void Pressed()
+        {
+            Ui(() => _window.Open("Pages/access.loom"));
+            Thread.Sleep(600);
+            FindPage();
+            var entry = Walk("pressed", true).Entries.First(x => x.Label == "Press");
+            var button = _elements[entry.Key];
+            Ui(() => _window.Before.Focus(FocusState.Programmatic));
+            Thread.Sleep(200);
+            button.SetFocus();
+            Thread.Sleep(300);
+            lock (_said)
+            {
+                _said.Clear();
+            }
+
+            var view = Ui(() => (TestView)_window.Presenter.View);
+            bool came = Meanwhile(x => view.Hearing = x, () => Task.Run(() => _input.Key(13)), () => ((IUIAutomationInvokePattern)button.GetCurrentPattern(Ids.Invoke)).Invoke());
+            Right("a client presses while the app hears of another press", came, "not in time");
+            Right("and the app hears both, whole and in order", Heard().SequenceEqual(["press 1", "press 2"]), string.Join(", ", Heard()));
         }
 
         private void LongList()

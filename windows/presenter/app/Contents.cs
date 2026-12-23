@@ -16,6 +16,8 @@ namespace Loom
 
         public event Action<string> Pressed;
 
+        public Action Making { get; set; }
+
         public int Made { get; private set; }
 
         public int Alive => _made.Count;
@@ -28,6 +30,8 @@ namespace Loom
 
         public nint Make(LoomView view, LoomItem* item)
         {
+            Making?.Invoke();
+
             var content = item->Content;
             if (content != null && content->Name.Is("measured"u8))
             {

@@ -16,6 +16,8 @@ namespace Loom
 
         public event Action<string> Said;
 
+        public Action Hearing { get; set; }
+
         protected override LoomPage Page => _page;
 
         protected override ILoomContents Contents => _contents;
@@ -24,6 +26,8 @@ namespace Loom
         {
             if (e.Kind == LoomEventKind.Named)
             {
+                Hearing?.Invoke();
+
                 var text = new StringBuilder(e.Name.ToString());
                 for (nuint i = 0; i < e.ArgumentCount; i++)
                 {
