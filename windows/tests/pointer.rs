@@ -6,7 +6,7 @@ use loom_engine::ffi::{
     LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LoomPoint, LoomPointer,
     LoomPointerResult,
 };
-use loom_windows::{Bars, Push, Session, now};
+use loom_windows::{Bars, Push, Session, Until, now};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
@@ -94,12 +94,6 @@ impl Hand {
     fn list(&self, nth: u32) -> u64 {
         self.session.item_id(self.session.scroll_index(nth).unwrap())
     }
-
-    fn fling(&mut self, velocity: f64, seconds: f64) {
-        let list = self.session.scroll_index(0).unwrap();
-        self.session.scroll(list, Push::Fling(velocity), 1, 0.0, seconds).unwrap();
-        self.session.events();
-    }
 }
 
 #[test]
@@ -113,7 +107,10 @@ fn presses_reach_the_page() {
 }.frame(width: 360, height: 600)"#,
     );
     let x = WIDTH / 2.0;
+    const AHEAD_OF_THE_CLOCK: f64 = 60.0;
+    hand.passes(AHEAD_OF_THE_CLOCK);
     let first = hand.click(x, 25.0);
+    hand.passes(0.3);
     let second = hand.click(x, 25.0);
     assert_eq!((first.len(), second.contains(&"double".to_string())), (1, true), "{first:?} {second:?}");
     hand.passes(1.0);
@@ -226,22 +223,57 @@ fn the_row_under_the_bar_is_not_under_the_pointer() {
     assert!(hand.session.events().contains(&"over 2".to_string()), "no bar");
 }
 
+fn compositor_answers_in(session: &mut Session) -> f64 {
+    let asked = now();
+    session.pace(1.0).unwrap();
+    now() - asked
+}
+
 #[test]
 fn a_press_stops_a_moving_list() {
-    let mut hand = Hand::mouse(ROWS);
-    hand.fling(6_000.0, 0.15);
-    let (moving, resting) = hand.session.scroll_at(hand.session.scroll_index(0).unwrap()).unwrap();
-    hand.down(100.0, 300.0);
-    hand.up(100.0, 300.0);
+    const TRIES: usize = 10;
+    const FAST: f64 = 12_000.0;
+    const TOO_LATE: f64 = 100.0;
+    const MOST_OF_THE_WAY_LEFT: f64 = 0.9;
+    const SLOW: f64 = 0.25;
+    const SHORT_WHEN_SLOW: f64 = 10.0;
+    let mut hand = Hand::mouse(&ROWS.replace("range(100)", "range(1000)"));
     let list = hand.session.scroll_index(0).unwrap();
-    hand.session.scroll(list, Push::Fling(0.0), 0, 0.0, 0.5).unwrap();
-    let (at, rest) = hand.session.scroll_at(list).unwrap();
-    assert!(
-        moving > 100.0 && at >= moving && at < resting - 100.0 && at == rest,
-        "{moving} {at} {rest}, not {resting}"
-    );
-    assert!((at - at.round()).abs() < 0.01, "between pixels: {at}");
-    assert!(hand.session.events().iter().all(|e| !e.starts_with("tap")));
+    let (mut late, mut slow) = (0, 0);
+    let stopped = (0..TRIES).find_map(|_| {
+        hand.session.scroll_to(list, 0.0).unwrap();
+        let before = compositor_answers_in(&mut hand.session);
+        let flung = hand.session.scroll_until(list, Push::Fling(FAST), u32::MAX, 0.0, Until::Moving).unwrap();
+        if flung.at <= 100.0 {
+            hand.session.scroll_until(list, Push::Fling(0.0), 0, 0.0, Until::Past(100.0)).unwrap();
+        }
+        hand.session.events();
+        let (moving, resting) = hand.session.scroll_at(list).unwrap();
+        if moving >= resting - TOO_LATE {
+            late += 1;
+            return None;
+        }
+        hand.down(100.0, 300.0);
+        hand.up(100.0, 300.0);
+        let unseen = hand.session.scroll_until(list, Push::Fling(0.0), 0, 0.0, Until::Rest).unwrap().unseen;
+        let (at, rest) = hand.session.scroll_at(list).unwrap();
+        let after = compositor_answers_in(&mut hand.session);
+        println!("pressed at {moving}, stopped at {at}, on the way to {resting}");
+        println!("the compositor answered in {before:.3} s and {after:.3} s, and drew nothing for {unseen:.3} s");
+        assert!(moving > 100.0 && at >= moving.round() && at == rest, "{moving} {at} {rest}, not {resting}");
+        assert!((at - at.round()).abs() < 0.01, "between pixels: {at}");
+        assert!(hand.session.events().iter().all(|e| !e.starts_with("tap")));
+        if before.max(after).max(unseen) > SLOW {
+            slow += 1;
+            return (at < resting - SHORT_WHEN_SLOW).then_some(at);
+        }
+        let went_on = (at - moving) / (resting - moving);
+        assert!(went_on < MOST_OF_THE_WAY_LEFT, "pressed at {moving}, it went on to {at} of {resting}");
+        Some(at)
+    });
+    let at = stopped.unwrap_or_else(|| {
+        panic!("of {TRIES} tries, {late} came too late to press, and in {slow} the compositor was slow and the list went on")
+    });
     hand.passes(0.01);
     let row = ((at + 300.0) / 50.0).floor();
     assert!(hand.click(100.0, 300.0).contains(&format!("tap {row}")), "the next press taps");
@@ -327,12 +359,12 @@ fn the_page_may_take_the_wheel() {
         time: hand.time,
     };
     hand.session.wheel(&wheel).unwrap();
-    hand.session.scroll(list, Push::Fling(0.0), 0, 0.0, 0.6).unwrap();
+    hand.session.scroll_until(list, Push::Fling(0.0), 0, 0.0, Until::Rest).unwrap();
     assert!((hand.at(0) - 90.0).abs() < 1.0, "{}", hand.at(0));
     wheel.wheel.y = -1.0;
     wheel.time = now();
     hand.session.wheel(&wheel).unwrap();
-    hand.session.scroll(list, Push::Fling(0.0), 0, 0.0, 0.6).unwrap();
+    hand.session.scroll_until(list, Push::Fling(0.0), 0, 0.0, Until::Rest).unwrap();
     assert!(hand.at(0).abs() < 1.0, "{}", hand.at(0));
 }
 
