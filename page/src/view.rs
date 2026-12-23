@@ -47,6 +47,7 @@ pub struct Logic {
     pub plans: Plans,
     sources: SourcePlans,
     scroll: [u32; 2],
+    moves_rows: bool,
 }
 
 impl Logic {
@@ -58,6 +59,7 @@ impl Logic {
             plans: Plans::prepare(document),
             sources: SourcePlans::prepare(document),
             scroll: [function("scroll.to"), function("scroll.toOffset")],
+            moves_rows: document.nodes.iter().any(|n| n.prop(PropKey::OnMove).is_some()),
         }
     }
 }
@@ -480,7 +482,7 @@ impl View {
             gates: Vec::new(),
             pages: Vec::new(),
             published: Vec::new(),
-            pointing: Pointing::default(),
+            pointing: Pointing::over(logic.moves_rows),
             animations: Animations::default(),
             still: false,
             restated: false,

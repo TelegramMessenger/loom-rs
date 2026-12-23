@@ -198,12 +198,24 @@ impl Page {
     }
 
     fn send(&mut self, action: u32, button: u32, at: (f64, f64)) -> PointerResult {
+        let r = self.send_ahead(action, button, at);
+        self.update();
+        r
+    }
+
+    fn send_ahead(&mut self, action: u32, button: u32, at: (f64, f64)) -> PointerResult {
         self.now += 0.01;
         let p =
             Pointer { action, kind: MOUSE, button, clicks: 1, x: at.0, y: at.1, time: self.now, ..Pointer::default() };
-        let r = self.view.pointer(&p);
-        self.update();
-        r
+        self.view.pointer(&p)
+    }
+
+    fn give(&mut self, name: &str, value: Value, updated: bool) {
+        let slot = self.view.slot(name).unwrap();
+        self.view.set(slot, value);
+        if updated {
+            self.update();
+        }
     }
 
     fn click(&mut self, at: (f64, f64)) {
@@ -1544,6 +1556,26 @@ fn rows_that_go_away_while_one_is_held_come_back_unlifted() {
 }
 
 #[test]
+fn a_disabled_list_lifts_no_row() {
+    let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate off = true", 1) + ".disabled(off)";
+    let mut page = Page::open(&source);
+    let at = page.center("row-1");
+    let drag = |page: &mut Page| {
+        page.send(DOWN, LEFT, at);
+        page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+        page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    };
+    drag(&mut page);
+    assert_eq!(ran(&page), "[]");
+    page.give("off", Value::Bool(false), true);
+    drag(&mut page);
+    assert_eq!(ran(&page), "[[0, 1]]");
+    let mut page = Page::open(&REORDER.replacen(".onTap", ".disabled(true).onTap", 1));
+    drag(&mut page);
+    assert_eq!((&*ran(&page), page.int("taps")), ("[[0, 1]]", 0), "moveDisabled keeps a row in place, not disabled");
+}
+
+#[test]
 fn rows_directly_in_a_scroll_view_glide_and_reach_every_place() {
     let source =
         GLIDING.replacen("    VStack(spacing: 0) {\n", "", 1).replacen("        }\n    }\n}.id", "        }\n}.id", 1);
@@ -2251,6 +2283,25 @@ fn a_wheel_notch_that_ends_a_glide_is_followed_by_another_glide() {
     page.glides();
     assert_eq!(told(&mut page, list, at, at), [] as [i64; 0], "the row is no longer near the end");
     page.send(UP, LEFT, (from.0, 300.0));
+}
+
+#[test]
+fn a_row_glides_to_the_first_place_whatever_changed_above_it() {
+    for in_front in [0, 10] {
+        let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
+        let rows: Vec<Value> = (-in_front..1000).map(Value::Int).collect();
+        page.give("rows", Value::list(rows), true);
+        page.send(MOVE, LEFT, (from.0, 2.0));
+        page.glide(3.0);
+        let begun = page.glides().len();
+        page.glide(1.0);
+        assert_eq!(page.glides(), [], "{in_front} in front: it has reached the start");
+        assert!(begun < 10, "{in_front} in front: {begun} glides");
+        let item = page.entry("scroll").0;
+        assert_eq!(page.at(list), page.view.layout().unwrap().extent(item).unwrap().min, "{in_front} in front");
+        page.send(UP, LEFT, (from.0, 2.0));
+        assert_eq!(ran(&page), format!("[[{}, 0]]", 12 + in_front));
+    }
 }
 
 #[test]

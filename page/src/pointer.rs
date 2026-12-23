@@ -347,6 +347,14 @@ fn disabled(scene: &Scene, item: u32) -> bool {
     scene.drawing.look_of(item).is_some_and(|l| l.flags & IS_DISABLED != 0)
 }
 
+fn around(scene: &Scene, item: u32) -> Option<u32> {
+    let mut outer = item;
+    while outer != NO_ITEM && scene.drawing.look_of(outer).is_none() {
+        outer = scene.items.parent(outer);
+    }
+    (outer != NO_ITEM).then_some(outer)
+}
+
 fn kind(scene: &Scene, item: u32) -> Option<Kind> {
     scene.drawing.look_of(item).map(|l| l.kind)
 }
@@ -473,9 +481,14 @@ pub struct Pointing {
     lit_next: Vec<Target>,
     lifting: Option<Lifting>,
     lifted: bool,
+    moves_rows: bool,
 }
 
 impl Pointing {
+    pub fn over(moves_rows: bool) -> Pointing {
+        Pointing { moves_rows, ..Pointing::default() }
+    }
+
     pub fn set_gestures(
         &mut self,
         hold_time: f64,
@@ -645,6 +658,7 @@ impl Pointing {
                 && parent != NO_ITEM
                 && scene.document.nodes[items.node(parent) as usize].prop(PropKey::OnMove).is_some()
                 && scene.layout.stacks_down(parent)
+                && !around(scene, parent).is_some_and(|stack| disabled(scene, stack))
             {
                 return Some(Target { item: at, id: items.id(at) });
             }
@@ -925,7 +939,8 @@ impl Pointing {
             lift: None,
         };
         let control = tap.is_some_and(|h| matches!(kind(scene, h.item), Some(Kind::Control | Kind::Field)));
-        if p.kind == MOUSE
+        if self.moves_rows
+            && p.kind == MOUSE
             && !p.taken
             && !control
             && link.is_none()
