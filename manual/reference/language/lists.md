@@ -62,7 +62,7 @@ A `for` builds a row for each item only where it isn't lazy. It is lazy when the
 | The `for` is | Rows built |
 | --- | --- |
 | In a `List` or `LazyGrid` inside a `ScrollView` | Those near the place the list will rest: from a screen and a half above it to two and a half below. Rows beyond two screens above and three below are dropped. |
-| In a `List` with `.section` rows, over a list of the page's own | Every row. |
+| In a `LazyGrid`, or a `List` with `columns:`, with `.section` rows, over a list of the page's own | Every row. |
 | In a `VStack` or anything else | Every row, up to 100,000. |
 
 A row that isn't built takes the average height of the rows measured, or 44 points before any is. When rows above what is on screen change, what is on screen stays where it is.

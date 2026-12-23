@@ -1,6 +1,7 @@
 use std::mem;
 use std::rc::Rc;
 
+use crate::document::Node;
 use crate::hash::{self, Map};
 use crate::layout::Window;
 use crate::limits::COLLECTION_ITEMS;
@@ -1444,7 +1445,8 @@ impl Items {
                     if matches!(shape, Value::LongList(_)) {
                         self.listed(at);
                     }
-                    self.eager |= !self.deferring && matches!(shape, Value::List(_)) && self.lazy_container(cx, at);
+                    self.eager |=
+                        !self.deferring && matches!(shape, Value::List(_)) && self.can_be_lazy(cx, at, &shape);
                     let list = items_of(cx, shape);
                     self.prefix(cx, at);
                     for (index, item) in list.into_iter().enumerate() {
@@ -1602,26 +1604,34 @@ impl Items {
     }
 
     fn lazy_for(&self, cx: &Cx, at: u32, shape: &Value) -> bool {
-        let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
-        let lazy = match shape {
-            Value::LongList(_) => true,
-            Value::List(_) => !has_section(cx.document, body),
-            _ => false,
-        };
-        lazy && (self.deferring || !matches!(shape, Value::List(_))) && self.lazy_container(cx, at)
+        (self.deferring || !matches!(shape, Value::List(_))) && self.can_be_lazy(cx, at, shape)
     }
 
-    fn lazy_container(&self, cx: &Cx, at: u32) -> bool {
+    fn can_be_lazy(&self, cx: &Cx, at: u32, shape: &Value) -> bool {
+        let Some(container) = self.lazy_container(cx, at) else { return false };
+        match shape {
+            Value::LongList(_) => true,
+            Value::List(_) => {
+                let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
+                let grid =
+                    [PropKey::Columns, PropKey::MinCellWidth].into_iter().any(|key| container.prop(key).is_some());
+                !grid || !has_section(cx.document, body)
+            }
+            _ => false,
+        }
+    }
+
+    fn lazy_container<'a>(&self, cx: &Cx<'a>, at: u32) -> Option<&'a Node> {
         let mut p = self.items[at as usize].parent;
         while p != NO_ITEM {
             let it = &self.items[p as usize];
-            let kind = cx.document.nodes[it.node as usize].kind;
-            if !it.row && !kind.is_transparent() {
-                return matches!(kind, NodeKind::List | NodeKind::Hlist);
+            let node = &cx.document.nodes[it.node as usize];
+            if !it.row && !node.kind.is_transparent() {
+                return matches!(node.kind, NodeKind::List | NodeKind::Hlist).then_some(node);
             }
             p = it.parent;
         }
-        false
+        None
     }
 
     fn read(&self, cx: &mut Cx, list: u64, first: u64, count: u64) -> Vec<Value> {
@@ -2672,7 +2682,7 @@ impl Items {
             self.reconcile_lazy(cx, at, shape, lazy);
             return;
         }
-        self.eager |= !self.deferring && matches!(shape, Value::List(_)) && self.lazy_container(cx, at);
+        self.eager |= !self.deferring && matches!(shape, Value::List(_)) && self.can_be_lazy(cx, at, &shape);
         let list = items_of(cx, shape);
         self.reconcile_with(cx, at, list, 0);
     }

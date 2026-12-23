@@ -2387,6 +2387,24 @@ fn a_list_in_state_builds_the_rows_near_where_it_rests() {
 }
 
 #[test]
+fn a_list_in_state_with_section_rows_is_lazy_unless_they_span_a_grid() {
+    let page = |list: &str| {
+        format!(
+            "title \"Sections\"\nstate chats = []\nScrollView {{\n    {list} {{\n        for c in chats key c.id {{\n            Text(\"row \\(c.n)\").frame(height: 40).section(c.n % 10 == 0)\n        }}\n    }}\n}}\n"
+        )
+    };
+    for (list, lazy) in [("List(spacing: 0)", true), ("LazyGrid(columns: 2)", false)] {
+        let (mut view, _, _) = long_view_with(&page(list));
+        let chats = view.slot("chats").unwrap();
+        view.set(chats, rows_of(0..1000));
+        view.update(START);
+        let built = view.items().len();
+        assert_eq!(built < 200, lazy, "{list} built {built} items");
+        assert!(text_item(&view, "row 0").is_some(), "{list}");
+    }
+}
+
+#[test]
 fn scrolling_to_an_id_in_a_row_not_built_lands_on_it() {
     let source = r#"import scroll
 title "Rows"

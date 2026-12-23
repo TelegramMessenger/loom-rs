@@ -36,7 +36,7 @@ Rounded once, equal lengths are equal wherever they are, and items that touch le
 
 **A list is lazy whatever its rows come from.** Inside a `List`, `LazyGrid` or horizontal `List`, a `for` over a list in the page's state or from a source builds only the rows near the screen, as one over the app's long list does. The engine finds what changed by comparing the rows' keys. The other way builds every row of a list the page holds, and made every page with such a list pay for rows nobody sees. Lazy, the list benchmark went from 13.3 ms to 0.54 ms and the resize benchmark from 330.6 ms to 9.6 ms, and the list's peak memory from 38.4 MB to 5.4 MB (Mac mini, 14 December 2026). A page that opened with 10,000 small rows already in its list took 47 MB; it takes 0.7 MB.
 
-The exception is a list whose rows carry `section`: it is built whole. A `VStack` builds every row too, because it is not a list.
+The exception is a grid, a `LazyGrid` or a `List` with `columns:`, over a list in the page's state whose rows carry `section`: it is built whole. A `VStack` builds every row too, because it is not a list.
 
 **A row that isn't built costs its key and its height.** About 30 bytes. 100,000 rows in a `List` take 3.7 MB (Windows x64, 14 December 2026). Heights are kept in a tree of sums, 128 rows to a leaf, so finding the row at a position or the position of a row costs a walk down the tree rather than a pass over every row. Rows not yet measured count as the average of those that are.
 
