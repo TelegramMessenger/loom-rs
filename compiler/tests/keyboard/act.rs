@@ -392,6 +392,18 @@ Text("Chat").accessibilityAction(["Up", "", "Down"]) { log.append("named \(actio
 }
 
 #[test]
+fn on_accessibility_action_takes_the_names_of_its_actions() {
+    let source = r#"state log = []
+Text("Chat").onAccessibilityAction(["Up", "Down"]) { log.append("named \(action)") }"#;
+    let mut page = Page::open(source, SIZE);
+    let chat = said(&page, "Chat");
+    let names: Vec<&str> = chat.actions.iter().map(|a| &**a).collect();
+    assert_eq!(names, ["Up", "Down"]);
+    act(&mut page, &chat, Act::Other(1));
+    assert_eq!(log(&page), ["named 1"]);
+}
+
+#[test]
 fn a_press_of_a_reader_s_own_takes_the_tap_s_place() {
     let source = r#"state log = []
 state on = false

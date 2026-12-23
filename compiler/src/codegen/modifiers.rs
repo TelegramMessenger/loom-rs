@@ -607,6 +607,7 @@ impl Codegen<'_> {
                     "frame" => Some(PropKey::Width),
                     "accessibility" => Some(PropKey::AccessibilityLabel),
                     "weight" => Some(PropKey::FontWeight),
+                    "onAccessibilityAction" => Some(PropKey::AccessibilityAction),
                     name => PropKey::named(name),
                 },
                 None if m.name == "border" => Some(PropKey::BorderWidth),
