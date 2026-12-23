@@ -16,9 +16,9 @@ use loom_page::items::{ADDED, CHILDREN, Items, PROPS};
 use loom_page::keys::Key;
 use loom_page::layout::{Env, Extent, Layout, Rect, Sticky, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
-use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
+use loom_page::pointer::{CANCEL, DOWN, LEFT, MOUSE, MOVE, Pointer, UP, USED};
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, PropValue, Record, Value};
+use loom_page::{Document, PropKey, PropValue, Record, Value};
 
 struct Random(u64);
 
@@ -1760,6 +1760,907 @@ fn rows_dragged_in_lists_follow_the_app() {
     );
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    App,
+    State,
+    Handler,
+}
+
+struct Pointed {
+    name: &'static str,
+    page: &'static str,
+    source: Source,
+    sticky: bool,
+}
+
+const POINTED: [Pointed; 7] = [
+    Pointed {
+        name: "a list of the app",
+        page: r#"
+    ScrollView {
+        List(spacing: gap) {
+            for c in chats key c.id {
+                Text("\(lifted ? "up" : "row") \(c.text)").moveDisabled(heads && c.head || c.id % every == 0)
+            }.onMove {
+                emit("moved", from, to)
+                let done = await api.confirm("", "")
+            }
+        }
+    }
+"#,
+        source: Source::App,
+        sticky: false,
+    },
+    Pointed {
+        name: "a list of the app under a header",
+        page: r#"
+    ScrollView {
+        VStack(spacing: 0) {
+            Text("above").frame(height: 120)
+            List(spacing: gap) {
+                for c in chats key c.id {
+                    if heads && c.head {
+                        Text("head").frame(height: 30).sticky(true)
+                    } else {
+                        Text(lifted ? "up" : "row").frame(height: 20 + c.id % 5 * 9).moveDisabled(c.id % every == 0)
+                    }
+                }.onMove { emit("moved", from, to) }
+            }
+            Text("below").frame(height: 300)
+        }
+    }
+"#,
+        source: Source::App,
+        sticky: true,
+    },
+    Pointed {
+        name: "a list in state",
+        page: r#"
+    ScrollView(anchor: .bottom) {
+        List(spacing: gap) {
+            for c in chats key c.id {
+                Text("\(lifted ? "up" : "row") \(c.text)").moveDisabled(heads && c.head || c.id % every == 0)
+            }.onMove {
+                emit("moved", from, to)
+                let done = await api.confirm("", "")
+            }
+        }
+    }
+"#,
+        source: Source::State,
+        sticky: false,
+    },
+    Pointed {
+        name: "a list the page moves",
+        page: r#"
+    ScrollView {
+        List(spacing: gap) {
+            for c in chats key c.id {
+                Text(lifted ? "up" : "row").frame(height: 20 + c.id % 4 * 12)
+                    .moveDisabled(heads && c.head || c.id % every == 0)
+            }.onMove {
+                emit("moved", from, to)
+                chats.move(from: from, to: to)
+            }
+        }
+    }
+"#,
+        source: Source::Handler,
+        sticky: false,
+    },
+    Pointed {
+        name: "a stack in a scroll view",
+        page: r#"
+    ScrollView {
+        VStack(spacing: 0) {
+            Text("above").frame(height: 40)
+            VStack(spacing: gap) {
+                for c in chats key c.id {
+                    Text("\(lifted ? "up" : "row") \(c.text)").moveDisabled(heads && c.head || c.id % every == 0)
+                }.onMove {
+                    emit("moved", from, to)
+                    let done = await api.confirm("", "")
+                }
+            }
+            Text("below").frame(height: 60)
+        }
+    }
+"#,
+        source: Source::State,
+        sticky: false,
+    },
+    Pointed {
+        name: "rows directly in a scroll view",
+        page: r#"
+    ScrollView {
+        for c in chats key c.id {
+            let still = heads && c.head || c.id % every == 0
+            Text(lifted ? "up" : "row").frame(height: 16 + c.id % 3 * 14 + gap).moveDisabled(still)
+        }.onMove {
+            emit("moved", from, to)
+            let done = await api.confirm("", "")
+        }
+    }
+"#,
+        source: Source::State,
+        sticky: false,
+    },
+    Pointed {
+        name: "a stack that doesn't scroll",
+        page: r#"
+    VStack(spacing: gap) {
+        for c in chats key c.id {
+            Text(lifted ? "up" : "row").frame(height: 10 + c.id % 3 * 8)
+                .moveDisabled(heads && c.head || c.id % every == 0)
+        }.onMove {
+            emit("moved", from, to)
+            chats.move(from: from, to: to)
+        }
+    }
+"#,
+        source: Source::Handler,
+        sticky: false,
+    },
+];
+
+const HAND: (f64, f64) = (400.0, 600.0);
+
+#[derive(Clone, Debug)]
+struct Laid {
+    id: i64,
+    x: f64,
+    top: f64,
+    height: f64,
+}
+
+struct Laying {
+    at: u32,
+    low: f64,
+    high: f64,
+    rows: Vec<Laid>,
+}
+
+struct Hold {
+    id: i64,
+    x: f64,
+    y: f64,
+    grab: f64,
+    live: bool,
+}
+
+struct Landing {
+    call: Option<u64>,
+    done: bool,
+}
+
+#[derive(Default)]
+struct Tally {
+    lifted: usize,
+    moved: usize,
+    placed: usize,
+    ended: usize,
+    checked: usize,
+}
+
+struct Reordering<'a> {
+    page: &'a Pointed,
+    random: Random,
+    view: View,
+    now: f64,
+    list: u64,
+    data: Shared,
+    revised: Revised,
+    seen: HashMap<i64, i64>,
+    elsewhere: HashSet<i64>,
+    every: i64,
+    heads: bool,
+    next: i64,
+    shown: bool,
+    glide: Option<(u64, f64, f64)>,
+    hold: Option<Hold>,
+    landing: Option<Landing>,
+    said: Vec<(u64, u64)>,
+    log: Vec<String>,
+    tally: Tally,
+}
+
+impl Reordering<'_> {
+    fn open<'a>(page: &'a Pointed, libraries: &Libraries, seed: u64) -> Reordering<'a> {
+        let mut random = Random(seed);
+        let source = format!(
+            "import api\ntitle \"Rows\"\nstate chats = []\nstate gap = 0\nstate every = 17\nstate heads = true\n\
+             state shown = true\nVStack(spacing: 0) {{\n    if shown {{{}    }}\n}}\n",
+            page.page
+        );
+        let options =
+            Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
+        let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e:?}\n{source}")).document;
+        let data: Shared = Rc::default();
+        let revised: Revised = Rc::default();
+        let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
+        view.set_theme(theme(false));
+        view.resize(HAND.0, HAND.1, 1.0);
+        let most = if page.name.starts_with("a stack that") {
+            [2, 5, 9, 16]
+        } else if page.name.starts_with("a stack") || page.name.starts_with("rows") {
+            [2, 12, 40, 60]
+        } else {
+            [2, 30, 400, 5000]
+        };
+        let len = most[random.below(4)];
+        let every = [17, 7, i64::MAX][random.below(3)];
+        let heads = random.below(3) != 0;
+        let list = 7;
+        data.borrow_mut().insert(list, (1..=len).collect());
+        let mut made = Reordering {
+            page,
+            random,
+            view,
+            now: 1_750_000_000.0,
+            list,
+            data,
+            revised,
+            seen: HashMap::new(),
+            elsewhere: HashSet::new(),
+            every,
+            heads,
+            next: len,
+            shown: true,
+            glide: None,
+            hold: None,
+            landing: None,
+            said: Vec::new(),
+            log: vec![format!("{}, {len} rows, every {every} fixed, heads {heads}", page.name)],
+            tally: Tally::default(),
+        };
+        made.set("every", Value::Int(every));
+        made.set("heads", Value::Bool(heads));
+        made.give();
+        made
+    }
+
+    fn set(&mut self, name: &str, value: Value) {
+        let slot = self.view.slot(name).unwrap();
+        self.view.set(slot, value);
+    }
+
+    fn give(&mut self) {
+        let value = if self.page.source == Source::App {
+            long_value(self.list, self.data.borrow()[&self.list].len(), 0)
+        } else {
+            let revised = self.revised.borrow();
+            let data = self.data.borrow();
+            let rows = data[&self.list].iter().map(|id| revised_row(*id, revised.get(id).copied().unwrap_or(0)));
+            Value::list(rows.collect())
+        };
+        self.set("chats", value);
+    }
+
+    fn rows(&self) -> Vec<i64> {
+        self.data.borrow()[&self.list].clone()
+    }
+
+    fn is_fixed(&self, id: i64, revision: i64) -> bool {
+        self.heads && (id % 23 == 0 || revision < 0) || id % self.every == 0
+    }
+
+    fn fixed_now(&self, id: i64) -> bool {
+        self.is_fixed(id, self.revised.borrow().get(&id).copied().unwrap_or(0))
+    }
+
+    fn fixed_seen(&self, id: i64) -> bool {
+        self.is_fixed(id, self.seen.get(&id).copied().unwrap_or(0))
+    }
+
+    fn the_loop(&self) -> Option<u32> {
+        let items = self.view.items();
+        let mut stack = vec![items.root()];
+        while let Some(at) = stack.pop() {
+            if self.view.document().nodes[items.node(at) as usize].prop(PropKey::OnMove).is_some() {
+                return Some(at);
+            }
+            stack.extend(items.children(at));
+        }
+        None
+    }
+
+    fn laid(&self) -> Option<Laying> {
+        let at = self.the_loop()?;
+        let (items, layout, drawing) = (self.view.items(), self.view.layout()?, self.view.drawing()?);
+        let entries = drawing.entries();
+        let place = |mut p: u32| {
+            let (mut x, mut y) = (0.0, 0.0);
+            while p != u32::MAX {
+                let frame = layout.exact_frame(entries[p as usize].item);
+                (x, y) = (x + frame.x, y + frame.y);
+                p = entries[p as usize].parent;
+                if p != u32::MAX {
+                    y -= layout.offset(entries[p as usize].item).unwrap_or(0.0);
+                }
+            }
+            (x, y)
+        };
+        let mut found: HashMap<u32, (u32, Laid)> = HashMap::new();
+        for (k, e) in entries.iter().enumerate() {
+            let mut row = e.item;
+            while row != u32::MAX && items.parent(row) != at {
+                row = items.parent(row);
+            }
+            if row != u32::MAX && !drawing.leaving(e) {
+                found.entry(row).or_insert_with(|| {
+                    let ((x, top), frame) = (place(k as u32), layout.exact_frame(e.item));
+                    let id = items.key(row).as_int().unwrap();
+                    (e.parent, Laid { id, x: x + frame.width / 2.0, top, height: frame.height })
+                });
+            }
+        }
+        let rows: Vec<Laid> = items.children(at).iter().filter_map(|r| found.get(r).map(|f| f.1.clone())).collect();
+        let around = found.values().next()?.0;
+        let mut scroll = around;
+        while scroll != u32::MAX && layout.extent(entries[scroll as usize].item).is_none() {
+            scroll = entries[scroll as usize].parent;
+        }
+        let height = |p: u32| layout.exact_frame(entries[p as usize].item).height;
+        let (mut low, mut high) = (place(around).1, place(around).1 + height(around));
+        if scroll != u32::MAX {
+            let top = place(scroll).1;
+            low = low.max(top);
+            high = high.min(top + height(scroll));
+        }
+        Some(Laying { at, low, high, rows })
+    }
+
+    fn change(&mut self, changes: Vec<(u64, u64, u64)>, rows: Vec<i64>) {
+        self.log.push(format!("rows {changes:?}"));
+        self.data.borrow_mut().insert(self.list, rows);
+        if self.page.source == Source::App {
+            self.view.rows_changed(self.list, &changes).unwrap();
+        } else {
+            self.give();
+        }
+    }
+
+    fn edit(&mut self) {
+        let mut rows = self.rows();
+        let held = self.hold.as_ref().map(|h| h.id);
+        let mut changes = Vec::new();
+        for _ in 0..1 + self.random.below(3) {
+            let len = rows.len();
+            let near = held.and_then(|id| rows.iter().position(|&r| r == id)).filter(|_| self.random.below(3) != 0);
+            let first = match near {
+                Some(i) => (i + self.random.below(9)).saturating_sub(4).min(len),
+                None => self.random.below(len + 1),
+            };
+            match self.random.below(4) {
+                0 => {
+                    let count = 1 + self.random.below(3) as i64;
+                    rows.splice(first..first, self.next + 1..=self.next + count);
+                    self.next += count;
+                    changes.push((first as u64, 0, count as u64));
+                }
+                1 if len > 0 => {
+                    let first = first.min(len - 1);
+                    let count = (1 + self.random.below(2)).min(len - first);
+                    if held.is_some_and(|id| rows[first..first + count].contains(&id)) && self.random.below(4) != 0 {
+                        continue;
+                    }
+                    rows.drain(first..first + count);
+                    changes.push((first as u64, count as u64, 0));
+                }
+                2 if len > 0 => {
+                    let first = match held.and_then(|id| rows.iter().position(|&r| r == id)) {
+                        Some(i) if self.random.below(3) == 0 => i,
+                        _ => first.min(len - 1),
+                    };
+                    let id = rows[first];
+                    let mut revised = self.revised.borrow_mut();
+                    let r = revised.entry(id).or_default();
+                    *r = if held != Some(id) && self.random.below(4) == 0 { -1 } else { r.abs() + 1 };
+                    changes.push((first as u64, 1, 1));
+                }
+                _ if len > 1 => {
+                    let from = first.min(len - 1);
+                    let id = rows.remove(from);
+                    let to = self.random.below(len);
+                    rows.insert(to, id);
+                    self.elsewhere.insert(id);
+                    changes.push((from as u64, 1, 0));
+                    changes.push((to as u64, 0, 1));
+                }
+                _ => {}
+            }
+        }
+        if !changes.is_empty() {
+            self.change(changes, rows);
+        }
+    }
+
+    fn events(&mut self) -> Result<(), String> {
+        while let Some(event) = self.view.next_event() {
+            match event {
+                Event::Named { name, args } if &*name == "moved" => {
+                    self.said.push((args[0].as_int().unwrap() as u64, args[1].as_int().unwrap() as u64));
+                }
+                Event::Await { call, .. } => {
+                    if let Some(landing) = &mut self.landing {
+                        landing.call = Some(call);
+                    }
+                }
+                Event::Scroll { id, to, .. } => {
+                    self.view.scrolled(id, to, to);
+                }
+                Event::Glide { id, speed, until } => {
+                    if speed != 0.0 && !self.hold.as_ref().is_some_and(|h| h.live) {
+                        return Err(format!("the list glides at {speed} with no row held"));
+                    }
+                    self.glide = (speed != 0.0).then_some((id, speed, until));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn scroll_to(&mut self, at: f64, rest: f64) {
+        if let Some((item, id)) = the_scroll(&self.view) {
+            let e = self.view.layout().unwrap().extent(item).unwrap();
+            self.view.scrolled(id, at.clamp(e.min, e.max.max(e.min)), rest.clamp(e.min, e.max.max(e.min)));
+        }
+    }
+
+    fn at(&self) -> f64 {
+        the_scroll(&self.view).map_or(0.0, |(item, _)| {
+            let layout = self.view.layout().unwrap();
+            layout.offset(item).unwrap() - layout.shift(item)
+        })
+    }
+
+    fn update(&mut self, seconds: f64) -> Result<(), String> {
+        self.now += seconds;
+        if let Some((_, speed, until)) = self.glide {
+            let to = self.at() + speed * seconds;
+            self.scroll_to(if speed < 0.0 { to.max(until) } else { to.min(until) }, until);
+        }
+        self.view.update(self.now);
+        self.seen = self.revised.borrow().clone();
+        self.elsewhere.clear();
+        if let Some(hold) = &mut self.hold
+            && hold.live
+            && !(self.shown && self.data.borrow()[&self.list].contains(&hold.id))
+        {
+            hold.live = false;
+            self.tally.ended += 1;
+            self.log.push(format!("the held {} is gone", if self.shown { "row" } else { "list" }));
+        }
+        self.events()?;
+        if self.landing.as_ref().is_some_and(|l| l.done) {
+            self.landing = None;
+            if let Some(order) = self.view.items().order() {
+                return Err(format!("{order:?} outlived its handler"));
+            }
+        }
+        self.check()
+    }
+
+    fn check(&mut self) -> Result<(), String> {
+        self.tally.checked += 1;
+        let Some(at) = self.the_loop() else {
+            return if self.shown { Err("the loop isn't shown".into()) } else { Ok(()) };
+        };
+        let items = self.view.items();
+        let data = self.rows();
+        let children = items.children(at);
+        let len = items.lazy(at).map_or(children.len() as u64, |l| l.len);
+        if len != data.len() as u64 {
+            return Err(format!("the list is {len} long, the app's {}", data.len()));
+        }
+        let order = items.order().filter(|o| o.at == at);
+        if let Some(o) = order.filter(|o| o.from.max(o.to) >= len) {
+            return Err(format!("{o:?} in a list of {len}"));
+        }
+        let mut last = None;
+        for &row in children {
+            let index = items.row_index(row);
+            if last.is_some_and(|l| l >= index) || index >= len {
+                return Err(format!("row {index} after {last:?} in a list of {len}"));
+            }
+            last = Some(index);
+            let id = data[order.map_or(index, |o| o.listed(index)) as usize];
+            if *items.key(row) != Value::Int(id) {
+                return Err(format!("row {index} is {:?}, the app's is {id} in the order {order:?}", items.key(row)));
+            }
+            let scope = items.scope(row);
+            if scope[scope.len() - 2] != revised_row(id, self.revised.borrow().get(&id).copied().unwrap_or(0)) {
+                return Err(format!("row {index} has {:?}", scope[scope.len() - 2]));
+            }
+        }
+        if let Some(o) = order {
+            let passed = (o.from.min(o.to)..=o.from.max(o.to)).filter(|&i| i != o.from);
+            if let Some(id) = passed.map(|i| data[i as usize]).find(|&id| self.fixed_now(id)) {
+                return Err(format!("the order {o:?} passes the fixed row {id}"));
+            }
+        }
+        let up: Vec<Value> = children.iter().filter(|&&r| self.is_up(r)).map(|&r| items.key(r).clone()).collect();
+        let live = self.hold.as_ref().filter(|h| h.live).map(|h| h.id);
+        if up != live.map(Value::Int).into_iter().collect::<Vec<_>>() {
+            return Err(format!("the rows {up:?} show as lifted, the pointer holds {live:?}"));
+        }
+        match (live, order) {
+            (Some(id), None) => return Err(format!("the drag of {id} ended with its row in the list")),
+            (Some(id), Some(o)) if data[o.from as usize] != id => {
+                return Err(format!("the drag of {id} is in the order {o:?}, that is {}", data[o.from as usize]));
+            }
+            (None, Some(o)) if self.landing.is_none() => return Err(format!("{o:?} without a drag")),
+            _ => {}
+        }
+        if live.is_none() && self.glide.is_some() {
+            return Err("the list still glides with no row held".into());
+        }
+        Ok(())
+    }
+
+    fn is_up(&self, row: u32) -> bool {
+        let drawing = self.view.drawing().unwrap();
+        let items = self.view.items();
+        let mut stack = vec![row];
+        while let Some(at) = stack.pop() {
+            stack.extend(items.children(at));
+            if let Some(Content::Text(t)) = drawing.look_of(at).map(|l| &l.content) {
+                return t.runs.iter().map(|r| &*r.text).collect::<String>().starts_with("up");
+            }
+        }
+        false
+    }
+
+    fn centre(&self, laying: &Laying, hold: &Hold, height: f64) -> f64 {
+        (hold.y - hold.grab).min(laying.high - height).max(laying.low) + height / 2.0
+    }
+
+    fn settle(&mut self) -> Result<(), String> {
+        let mut passes = 0;
+        while self.view.needs_update() {
+            let glide = self.glide.take();
+            self.update(0.0)?;
+            self.glide = self.glide.or(glide.filter(|_| self.hold.as_ref().is_some_and(|h| h.live)));
+            passes += 1;
+            if passes > 40 {
+                return Err("the page asks for updates without end".into());
+            }
+        }
+        let (Some(hold), Some(laying)) = (self.hold.as_ref().filter(|h| h.live), self.laid()) else { return Ok(()) };
+        let order = self.view.items().order().unwrap();
+        let Some(me) = laying.rows.iter().position(|r| r.id == hold.id) else {
+            return Err("the held row isn't laid out".into());
+        };
+        let centre = self.centre(&laying, hold, laying.rows[me].height);
+        let data = self.rows();
+        let is_fixed = |shown: Option<u64>| {
+            shown.filter(|&i| i < data.len() as u64).is_none_or(|i| self.fixed_now(data[order.listed(i) as usize]))
+        };
+        let middle = |r: &Laid| r.top + r.height / 2.0;
+        let passed = laying.rows[me + 1..].iter().rev().find(|r| middle(r) < centre - 0.5);
+        if let Some(r) = passed.filter(|_| !is_fixed(Some(order.to + 1))) {
+            return Err(format!("{} is held at {centre} below {r:?}, but its slot is {order:?}", hold.id));
+        }
+        let passed = laying.rows[..me].iter().find(|r| middle(r) > centre + 0.5);
+        if let Some(r) = passed.filter(|_| !is_fixed(order.to.checked_sub(1))) {
+            return Err(format!("{} is held at {centre} above {r:?}, but its slot is {order:?}", hold.id));
+        }
+        self.tally.placed += 1;
+        Ok(())
+    }
+
+    fn pointer(&mut self, action: u32, id: u32, x: f64, y: f64) -> Result<u32, String> {
+        self.now += 0.001;
+        let p =
+            Pointer { action, kind: MOUSE, id, button: LEFT, clicks: 1, x, y, time: self.now, ..Pointer::default() };
+        let flags = self.view.pointer(&p).flags;
+        self.events()?;
+        Ok(flags)
+    }
+
+    fn press(&mut self) -> Result<(), String> {
+        for _ in 0..3 {
+            self.update(0.5)?;
+        }
+        let Some(laying) = self.laid() else { return Ok(()) };
+        let low = laying.low.max(0.0) + if self.page.sticky { 40.0 } else { 0.0 };
+        let high = laying.high.min(HAND.1);
+        let seen: Vec<&Laid> =
+            laying.rows.iter().filter(|r| r.top + r.height > low + 2.0 && r.top < high - 2.0).collect();
+        if seen.is_empty() {
+            return Ok(());
+        }
+        let row = seen[self.random.below(seen.len())].clone();
+        let (top, end) = (row.top.max(low) + 1.0, (row.top + row.height).min(high) - 1.0);
+        let y = top + (end - top) * self.random.below(101) as f64 / 100.0;
+        let x = row.x;
+        if self.random.below(4) == 0 {
+            self.edit();
+        }
+        self.log.push(format!("press {} at {y}", row.id));
+        let used = self.pointer(DOWN, 1, x, y)? & USED != 0;
+        let could = self.rows().contains(&row.id) && !self.fixed_now(row.id) && !self.fixed_seen(row.id);
+        if used != could && self.fixed_now(row.id) == self.fixed_seen(row.id) {
+            return Err(format!("the press on {} says it is used: {used}, it can move: {could}", row.id));
+        }
+        let maybe = self.random.below(6);
+        if maybe < 2 {
+            self.edit();
+        }
+        if maybe == 1 {
+            self.update(0.016)?;
+        }
+        let there = self.rows().contains(&row.id) && !self.fixed_now(row.id) && !self.fixed_seen(row.id);
+        let laying = self.laid();
+        let now = laying.as_ref().and_then(|l| l.rows.iter().find(|r| r.id == row.id)).cloned();
+        let (dx, dy) = [(0.0, 5.0), (0.0, -5.0), (6.0, 0.0), (0.0, 80.0), (0.0, -80.0)][self.random.below(5)];
+        self.log.push(format!("move to {}", y + dy));
+        self.hold = Some(Hold { id: row.id, x, y: y + dy, grab: y - now.map_or(row.top, |r| r.top), live: true });
+        self.pointer(MOVE, 1, x + dx, y + dy)?;
+        let lifted = self.view.items().dragged().map(|(_, r)| self.view.items().key(r).clone());
+        match lifted {
+            Some(id) if id != Value::Int(row.id) => return Err(format!("{id:?} lifted, not {}", row.id)),
+            Some(_) if !self.rows().contains(&row.id) || self.fixed_now(row.id) => {
+                return Err(format!("{} lifted, that can't move", row.id));
+            }
+            None if could && there => return Err(format!("{} didn't lift", row.id)),
+            None => self.hold = None,
+            Some(_) => self.tally.lifted += 1,
+        }
+        Ok(())
+    }
+
+    fn wanted(&self, hold: &Hold) -> Option<u64> {
+        let laying = self.laid()?;
+        let me = laying.rows.iter().position(|r| r.id == hold.id)?;
+        let centre = self.centre(&laying, hold, laying.rows[me].height);
+        let index = |k: usize| self.view.items().row_index(self.view.items().children(laying.at)[k]);
+        let len = self.view.items().lazy(laying.at).map_or(laying.rows.len() as u64, |l| l.len);
+        if laying.rows.len() != self.view.items().children(laying.at).len() {
+            return None;
+        }
+        let mut to = me;
+        while to + 1 < laying.rows.len() && index(to + 1) == index(to) + 1 {
+            let r = &laying.rows[to + 1];
+            let middle = r.top + r.height / 2.0;
+            if (centre - middle).abs() < 0.01 {
+                return None;
+            }
+            if centre < middle || self.fixed_seen(r.id) {
+                break;
+            }
+            to += 1;
+        }
+        if to + 1 == laying.rows.len() && index(to) + 1 != len {
+            return None;
+        }
+        while to <= me && to > 0 && index(to - 1) + 1 == index(to) {
+            let r = &laying.rows[to - 1];
+            let middle = r.top + r.height / 2.0;
+            if (centre - middle).abs() < 0.01 {
+                return None;
+            }
+            if centre > middle || self.fixed_seen(r.id) {
+                break;
+            }
+            to -= 1;
+        }
+        if to == 0 && index(to) != 0 {
+            return None;
+        }
+        let mut order: Vec<i64> = laying.rows.iter().map(|r| r.id).collect();
+        let id = order.remove(me);
+        order.insert(to, id);
+        let mut rest = self.rows();
+        let from = rest.iter().position(|&r| r == id)?;
+        rest.remove(from);
+        let place = |id: i64| rest.iter().position(|&r| r == id).filter(|_| !self.elsewhere.contains(&id));
+        let slot = match (to.checked_sub(1).map(|k| order[k]), order.get(to + 1)) {
+            (Some(above), _) => place(above)? + 1,
+            (None, Some(&below)) => place(below)?,
+            (None, None) => return None,
+        };
+        let stop = if slot > from {
+            (from..slot).find(|&i| self.fixed_now(rest[i])).unwrap_or(slot)
+        } else {
+            (slot..from).rev().find(|&i| self.fixed_now(rest[i])).map_or(slot, |i| i + 1)
+        };
+        Some(stop as u64)
+    }
+
+    fn release(&mut self) -> Result<(), String> {
+        let Some(mut hold) = self.hold.take() else { return Ok(()) };
+        if self.random.below(3) == 0 {
+            hold.y = (hold.y + self.random.below(200) as f64 - 100.0).clamp(-40.0, HAND.1 + 40.0);
+        }
+        self.log.push(format!("release at {}", hold.y));
+        let wanted = self.wanted(&hold);
+        self.landing = Some(Landing { call: None, done: false });
+        self.said.clear();
+        self.pointer(UP, 1, hold.x, hold.y)?;
+        let rows = self.rows();
+        let from = rows.iter().position(|&r| r == hold.id).map(|i| i as u64);
+        let said = self.said.pop();
+        match (said, from) {
+            (Some(said), _) if !hold.live => return Err(format!("onMove ran with {said:?} after its drag ended")),
+            (Some(said), None) => return Err(format!("onMove ran with {said:?} for a row not in the list")),
+            (Some((f, t)), Some(from)) => {
+                let (lo, hi) = (f.min(t) as usize, f.max(t) as usize);
+                if f != from || f == t || hi >= rows.len() {
+                    return Err(format!("onMove ran with {f} and {t} for {} at {from} of {}", hold.id, rows.len()));
+                }
+                if let Some(i) = (lo..=hi).filter(|&i| i != f as usize).find(|&i| self.fixed_now(rows[i])) {
+                    return Err(format!("onMove ran with {f} and {t}, past {} that is fixed", rows[i]));
+                }
+                if wanted.is_some_and(|w| w != t) {
+                    return Err(format!("onMove ran with {f} and {t}, not to {wanted:?}"));
+                }
+            }
+            (None, Some(from)) if hold.live && wanted.is_some_and(|w| w != from) => {
+                return Err(format!("onMove didn't run for {} at {from}, dropped at {wanted:?}", hold.id));
+            }
+            _ => {}
+        }
+        let waits = self.landing.as_ref().is_some_and(|l| l.call.is_some());
+        if !waits {
+            self.landing = Some(Landing { call: None, done: true });
+        }
+        let Some((from, to)) = said else { return Ok(()) };
+        self.tally.moved += 1;
+        if self.page.source == Source::Handler {
+            let mut rows = self.rows();
+            let id = rows.remove(from as usize);
+            rows.insert(to as usize, id);
+            self.data.borrow_mut().insert(self.list, rows);
+            return Ok(());
+        }
+        if self.random.below(4) != 0 {
+            let mut rows = self.rows();
+            let id = rows.remove(from as usize);
+            rows.insert(to as usize, id);
+            self.change(vec![(from, 1, 0), (to, 0, 1)], rows);
+        }
+        if waits && self.random.below(2) == 0 {
+            self.answer();
+        }
+        Ok(())
+    }
+
+    fn answer(&mut self) {
+        if let Some(landing) = &mut self.landing
+            && let Some(call) = landing.call.take()
+        {
+            self.log.push("answer".into());
+            assert!(self.view.answer(call, Ok(Value::Bool(true))));
+            landing.done = true;
+        }
+    }
+
+    fn cancel(&mut self) -> Result<(), String> {
+        let Some(hold) = self.hold.take() else { return Ok(()) };
+        self.said.clear();
+        let how = self.random.below(3);
+        self.log.push(format!("cancel {how}"));
+        self.landing = Some(Landing { call: None, done: true });
+        match how {
+            0 => {
+                let key = Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false };
+                self.view.key(&key).unwrap();
+                self.pointer(UP, 1, hold.x, hold.y)?;
+            }
+            1 => {
+                self.pointer(CANCEL, 1, hold.x, hold.y)?;
+            }
+            _ => {
+                self.pointer(DOWN, 2, 390.0, 590.0)?;
+                self.pointer(UP, 2, 390.0, 590.0)?;
+                self.pointer(UP, 1, hold.x, hold.y)?;
+            }
+        }
+        match self.said.pop() {
+            Some(said) => Err(format!("onMove ran with {said:?} after a cancel")),
+            None => Ok(()),
+        }
+    }
+
+    fn step(&mut self) -> Result<(), String> {
+        let held = self.hold.is_some();
+        match self.random.below(16) {
+            0..=3 if !held && self.landing.is_none() && self.shown => self.press()?,
+            0..=3 if held => {
+                let y = match self.random.below(5) {
+                    0 => self.random.below(680) as f64 - 40.0,
+                    1 => [2.0, 590.0, 620.0][self.random.below(3)],
+                    _ => self.hold.as_ref().unwrap().y + self.random.below(121) as f64 - 60.0,
+                };
+                self.log.push(format!("move to {y}"));
+                let hold = self.hold.as_mut().unwrap();
+                hold.y = y;
+                let x = hold.x;
+                self.pointer(MOVE, 1, x, y)?;
+            }
+            4..=5 if held => self.release()?,
+            6 if held && self.random.below(3) == 0 => self.cancel()?,
+            4..=6 => self.answer(),
+            7..=9 => self.edit(),
+            10..=11 => {
+                let e = the_scroll(&self.view).and_then(|(s, _)| self.view.layout().unwrap().extent(s));
+                if let Some(e) = e {
+                    let to = match self.random.below(3) {
+                        0 => e.min + (e.max - e.min) * self.random.below(101) as f64 / 100.0,
+                        _ => self.at() + self.random.below(400) as f64 - 200.0,
+                    };
+                    self.log.push(format!("scrolled to {to}"));
+                    self.scroll_to(to, to);
+                }
+            }
+            12 => {
+                let width = 200.0 + self.random.below(400) as f64;
+                let scale = [1.0, 1.25, 2.0][self.random.below(3)];
+                self.log.push(format!("resize {width} {scale}"));
+                self.view.resize(width, HAND.1, scale);
+            }
+            13 => {
+                let gap = self.random.below(3) as i64 * 3;
+                self.log.push(format!("gap {gap}"));
+                self.set("gap", Value::Int(gap));
+            }
+            14 if !self.shown || self.random.below(4) == 0 => {
+                self.shown = !self.shown;
+                self.log.push(format!("shown {}", self.shown));
+                self.set("shown", Value::Bool(self.shown));
+            }
+            _ => {}
+        }
+        match self.random.below(6) {
+            0..=2 => {
+                let seconds = [0.0, 0.016, 0.3][self.random.below(3)];
+                self.log.push(format!("update {seconds}"));
+                self.update(seconds)
+            }
+            3 => {
+                self.log.push("settle".into());
+                self.settle()
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[test]
+fn rows_dragged_with_the_pointer_follow_the_app() {
+    let number = |name: &str| std::env::var(name).ok().and_then(|s| s.parse::<u64>().ok());
+    let iterations = number("LOOM_FUZZ_ITERATIONS").map_or(3, |n| (n / 400).max(3));
+    let rounds = number("LOOM_POINTED_ROUNDS").unwrap_or(iterations);
+    let first = number("LOOM_POINTED_SEED").unwrap_or(1);
+    let mut libraries = Libraries::standard();
+    let api = fs::read_to_string(root().join("runtime/libraries/api.json")).unwrap();
+    libraries.declare(Library::from_json(&api).unwrap());
+    let mut all = Tally::default();
+    for seed in first..first + rounds {
+        for page in &POINTED {
+            let mut r = Reordering::open(page, &libraries, seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            for step in 0..120 {
+                if let Err(failure) = r.step() {
+                    panic!("seed {seed}, {}, step {step}: {failure}\n{}", page.name, r.log.join("\n"));
+                }
+            }
+            all.lifted += r.tally.lifted;
+            all.moved += r.tally.moved;
+            all.placed += r.tally.placed;
+            all.ended += r.tally.ended;
+            all.checked += r.tally.checked;
+        }
+    }
+    let Tally { lifted, moved, placed, ended, checked } = all;
+    println!("{lifted} lifted, {moved} moved, {placed} placed, {ended} ended, {checked} checked");
+    let rounds = rounds as usize;
+    assert!(lifted > rounds * 6 && moved > rounds * 2 && placed > rounds * 6 && ended > rounds / 2);
+}
+
 const LIFTED: &str = r#"title "Rows"
 state chats = []
 ScrollView {
@@ -1869,6 +2770,50 @@ fn a_slot_reached_at_the_release_shows_when_the_app_answers_at_once() {
 }
 
 #[test]
+fn a_new_row_in_the_place_of_a_row_let_go_shows() {
+    let mut page = Lifted::open((1..=9).collect());
+    page.lift(1);
+    page.pointer(CANCEL);
+    page.change(&[(0, 1, 0), (0, 0, 1)], &[10, 2, 3, 4, 5, 6, 7, 8, 9]);
+    page.update();
+    assert_eq!(built_ids(&page.view, 1), [10, 2, 3, 4, 5, 6, 7, 8, 9]);
+    page.now += 1.0;
+    page.update();
+    page.lift(3);
+    page.drag(40.0);
+    assert_eq!(page.drop(), [(2, 3)]);
+    page.change(&[(2, 1, 0), (3, 0, 1)], &[10, 2, 4, 11, 5, 6, 7, 8, 9]);
+    page.update();
+    assert_eq!(built_ids(&page.view, 1), [10, 2, 4, 11, 5, 6, 7, 8, 9]);
+}
+
+#[test]
+fn a_row_that_changes_as_the_app_moves_it_shows_its_new_content() {
+    let mut page = Lifted::open((1..=9).collect());
+    let shown = |page: &Lifted, place: u64| {
+        let items = page.view.items();
+        let list = (0..items.len() as u32).find(|&at| items.lazy(at).is_some()).unwrap();
+        let scope = items.scope(items.row_at(list, place).unwrap());
+        scope[scope.len() - 2].clone()
+    };
+    page.lift(3);
+    page.drag(40.0);
+    assert_eq!(page.drop(), [(2, 3)]);
+    page.revised.borrow_mut().insert(3, 1);
+    page.change(&[(2, 1, 0), (3, 0, 1)], &[1, 2, 4, 3, 5, 6, 7, 8, 9]);
+    page.update();
+    assert_eq!(shown(&page, 3), revised_row(3, 1));
+    page.now += 1.0;
+    page.update();
+    page.lift(4);
+    page.pointer(CANCEL);
+    page.revised.borrow_mut().insert(4, 1);
+    page.change(&[(2, 1, 0), (2, 0, 1)], &[1, 2, 4, 3, 5, 6, 7, 8, 9]);
+    page.update();
+    assert_eq!(shown(&page, 2), revised_row(4, 1));
+}
+
+#[test]
 fn a_change_before_the_slot_shows_keeps_the_drop() {
     let mut page = Lifted::open((1..=9).collect());
     page.lift(3);
@@ -1877,21 +2822,6 @@ fn a_change_before_the_slot_shows_keeps_the_drop() {
     page.update();
     assert_eq!(built_ids(&page.view, 1), [1, 2, 4, 3, 5, 6, 7, 9]);
     assert_eq!(page.drop(), [(2, 3)]);
-}
-
-#[test]
-fn changes_that_wait_at_a_lift_count_once() {
-    for (updated, to) in [(false, 2), (true, 3)] {
-        let mut page = Lifted::open((1..=9).collect());
-        page.press(3);
-        page.change(&[(0, 1, 0)], &[2, 3, 4, 5, 6, 7, 8, 9]);
-        page.drag(10.0);
-        if updated {
-            page.update();
-        }
-        page.drag(40.0);
-        assert_eq!(page.drop(), [(1, to)], "updated {updated}");
-    }
 }
 
 #[test]
@@ -1923,6 +2853,21 @@ fn a_row_the_app_moves_while_it_is_held_lands_from_its_new_place() {
     page.update();
     page.change(&[(2, 1, 0), (6, 0, 1)], &[1, 2, 4, 5, 6, 7, 3, 8, 9]);
     assert_eq!(page.drop(), [(6, 3)]);
+}
+
+#[test]
+fn changes_that_wait_at_a_lift_count_once() {
+    for (updated, to) in [(false, 2), (true, 3)] {
+        let mut page = Lifted::open((1..=9).collect());
+        page.press(3);
+        page.change(&[(0, 1, 0)], &[2, 3, 4, 5, 6, 7, 8, 9]);
+        page.drag(10.0);
+        if updated {
+            page.update();
+        }
+        page.drag(40.0);
+        assert_eq!(page.drop(), [(1, to)], "updated {updated}");
+    }
 }
 
 #[test]
