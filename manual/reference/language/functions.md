@@ -137,7 +137,7 @@ These ask the app. The app answers in the user's language, once for each key and
 | Function | Other names | What it returns |
 | --- | --- | --- |
 | `l10n(key, values…)` | `tr` | The app's string for the key, with the values filled in. When the app has none, the key itself, filled in as below. |
-| `l10nPlural(key, count, values…)` | | The app's string for `key_other`, asked with the count as the first value; the app picks the plural form of its language. When the app has none, the text `key_other`. |
+| `l10nPlural(key, count, values…)` | | The app's string for `key_other`, asked with the count as the first value; the app picks the plural form of its language. When the app has none, the key as the page wrote it, filled in with the values. |
 | `plural(n, one, other)` | | `one` when `n` is 1, else `other`, with every `#` replaced by `n`: `plural(3, "# file", "# files")` is `"3 files"`. With three or more forms, the first is for 1, 21, 31…, the second for 2 to 4, 22 to 24…, and the third for the rest. The engine picks the form itself; it doesn't ask the app. |
 
 When the app has no string, the engine fills the key in one pass: `%1$@` and `%2$d` take the values by position, `%@` and `%d` take them in order, `{0}` takes one by index, and `%%` is `%`. A value put in is never read again for more. `format` fills a template the same way.

@@ -133,7 +133,7 @@ A page asks the app for its strings by key, so the app answers in the user's lan
 
 The app is asked once for each key and set of values, until the user changes language; then every string is asked again.
 
-When the app has no string for a key, the key is the string, filled in with the values: `%@` and `%d` take them in order, `%1$@` and `%2$d` by position, `{0}` by index, and `%%` is `%`. So a page can be written with English keys and still read well with no strings at all. `l10nPlural` with no answer is the text `key_other`.
+When the app has no string for a key, the key is the string, filled in with the values: `%@` and `%d` take them in order, `%1$@` and `%2$d` by position, `{0}` by index, and `%%` is `%`. So a page can be written with English keys and still read well with no strings at all. `l10nPlural` shows its key as the page wrote it, and the count is the first value.
 
 ```loom
 state count = 3

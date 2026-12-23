@@ -206,10 +206,9 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
         }
         L10nPlural => {
             let (Some(key), Some(count)) = (first.as_str(), second.as_int()) else { return Value::Null };
-            let plural_key = if key.ends_with("_other") { key.to_owned() } else { format!("{key}_other") };
             let mut values = vec![Value::Int(count).text()];
             values.extend(args[2..].iter().map(Value::text));
-            fill(&plural_key, &values).map(|s| Value::string(&s)).unwrap_or_default()
+            fill(key, &values).map(|s| Value::string(&s)).unwrap_or_default()
         }
         _ => Value::Null,
     }
