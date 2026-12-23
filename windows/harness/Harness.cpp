@@ -12,12 +12,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -410,19 +413,31 @@ namespace
     }
 
     constexpr double Patience = 60;
+    constexpr double Doubt = 5;
     constexpr uint64_t MostFrames = 20'000;
+
+    template <typename Ready>
+    std::optional<double> Within(double seconds, Ready&& ready)
+    {
+        double begun = Now();
+        while (!ready())
+        {
+            if (Now() - begun > seconds)
+            {
+                return std::nullopt;
+            }
+            Pump();
+            Sleep(1);
+        }
+        return Now() - begun;
+    }
 
     template <typename Ready>
     void Await(char const* otherwise, Ready&& ready)
     {
-        for (double begun = Now(); !ready();)
+        if (!Within(Patience, ready))
         {
-            if (Now() - begun > Patience)
-            {
-                throw std::runtime_error(otherwise);
-            }
-            Pump();
-            Sleep(1);
+            throw std::runtime_error(otherwise);
         }
     }
 
@@ -448,7 +463,7 @@ namespace
     {
     public:
         explicit Echo(LoomWindowsSession& session)
-            : m_marks(session.compositor.CreatePropertySet()), m_probe(session.compositor, [this](ClockSample const& sample) {
+            : m_session(session), m_marks(session.compositor.CreatePropertySet()), m_probe(session.compositor, [this](ClockSample const& sample) {
                   m_answered = int(std::lround(sample.value));
                   m_at = sample.clock;
               })
@@ -459,25 +474,74 @@ namespace
 
         void Ask()
         {
+            if (Answered())
+            {
+                m_since = Now();
+            }
             m_marks.InsertScalar(L"mark", float(++m_asked));
         }
 
         double Wait()
         {
             Ask();
-            Await("the compositor doesn't answer", [this] { return Answered(); });
+            while (!Answers())
+            {
+                Pump();
+                Sleep(1);
+            }
             return m_at;
         }
 
+        bool Answers()
+        {
+            if (!Answered() && Now() - m_since > Doubt)
+            {
+                Examine();
+            }
+            return Answered();
+        }
+
+    private:
         bool Answered() const
         {
             return m_answered == m_asked;
         }
 
-    private:
+        void Examine()
+        {
+            using winrt::Windows::Foundation::AsyncStatus;
+            int question = m_asked;
+            auto answered = [this] { return Answered(); };
+            auto came = [](std::optional<double> const& seconds) {
+                char text[40];
+                std::snprintf(text, sizeof text, "%.3f s", seconds.value_or(0));
+                return seconds ? std::string(text) : std::string("nothing");
+            };
+            auto commit = m_session.compositor.RequestCommitAsync();
+            auto committed = Within(Doubt, [&] { return commit.Status() != AsyncStatus::Started; });
+            auto late = Within(Doubt, answered);
+            Ask();
+            auto again = Within(Doubt, answered);
+            Echo other(m_session);
+            other.Ask();
+            auto anew = Within(Doubt, [&] { return other.Answered(); });
+            char asked[80];
+            std::snprintf(asked, sizeof asked, "no answer to question %d in %g s, at rate %g", question, Doubt,
+                m_session.compositor.GlobalPlaybackRate());
+            std::string facts = std::string(asked) + ". Then a commit: " + came(committed) + ", the answer: " + came(late) +
+                ", a second question: " + came(again) + ", a new probe: " + came(anew);
+            std::fprintf(stderr, "the compositor: %s\n", facts.c_str());
+            if (!again && !Within(Patience - (Now() - m_since), answered))
+            {
+                throw std::runtime_error("the compositor doesn't answer: " + facts);
+            }
+        }
+
+        LoomWindowsSession& m_session;
         CompositionPropertySet m_marks;
         int m_asked = 0;
         int m_answered = 0;
+        double m_since = 0;
         double m_at = 0;
         ClockProbe m_probe;
     };
@@ -1313,7 +1377,7 @@ bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, doub
                     still = 0;
                     echo.Ask();
                 }
-                else if (echo.Answered() && !scroller().Moving())
+                else if (echo.Answers() && !scroller().Moving())
                 {
                     ++still;
                     ++drawn;
