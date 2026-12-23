@@ -1776,19 +1776,20 @@ struct Lifted {
     now: f64,
     at: (f64, f64),
     data: Shared,
+    revised: Revised,
 }
 
 impl Lifted {
     fn open(rows: Vec<i64>) -> Lifted {
         let document = compiled(LIFTED);
-        let data = Shared::default();
-        let host = LongHost { data: Rc::clone(&data), revised: Rc::default() };
+        let (data, revised) = (Shared::default(), Revised::default());
+        let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
         view.set_theme(theme(false));
         view.resize(200.0, 400.0, 1.0);
         view.set(view.slot("chats").unwrap(), long_value(1, rows.len(), 0));
         data.borrow_mut().insert(1, rows);
-        let mut page = Lifted { view, now: 1.0, at: (100.0, 0.0), data };
+        let mut page = Lifted { view, now: 1.0, at: (100.0, 0.0), data, revised };
         page.update();
         page
     }
@@ -1891,6 +1892,37 @@ fn changes_that_wait_at_a_lift_count_once() {
         page.drag(40.0);
         assert_eq!(page.drop(), [(1, to)], "updated {updated}");
     }
+}
+
+#[test]
+fn a_row_that_changes_under_the_pointer_still_lands() {
+    let mut page = Lifted::open((1..=9).collect());
+    page.lift(3);
+    page.drag(40.0);
+    page.update();
+    page.revised.borrow_mut().insert(3, 1);
+    page.change(&[(2, 1, 1)], &[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(page.drop(), [(2, 3)]);
+}
+
+#[test]
+fn a_row_that_changed_since_the_last_update_lifts() {
+    let mut page = Lifted::open((1..=9).collect());
+    page.revised.borrow_mut().insert(3, 1);
+    page.change(&[(2, 1, 1)], &[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    page.press(3);
+    page.drag(10.0);
+    assert_eq!(page.lifted(), Some(3));
+}
+
+#[test]
+fn a_row_the_app_moves_while_it_is_held_lands_from_its_new_place() {
+    let mut page = Lifted::open((1..=9).collect());
+    page.lift(3);
+    page.drag(40.0);
+    page.update();
+    page.change(&[(2, 1, 0), (6, 0, 1)], &[1, 2, 4, 5, 6, 7, 3, 8, 9]);
+    assert_eq!(page.drop(), [(6, 3)]);
 }
 
 fn shown_texts(view: &View) -> Vec<String> {

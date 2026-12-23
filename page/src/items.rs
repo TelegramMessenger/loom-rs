@@ -278,6 +278,17 @@ fn moved_to(segments: &[(bool, u64, u64)], old: u64) -> Option<u64> {
     None
 }
 
+fn edited(len: u64, changes: &[(u64, u64, u64)]) -> Vec<(bool, u64, u64)> {
+    let mut segments = vec![(true, 0, len)];
+    for &(first, removed, added) in changes {
+        let a = split(&mut segments, first);
+        let b = split(&mut segments, first + removed);
+        segments.splice(a..b, [(false, 0, added)]);
+    }
+    segments.retain(|s| s.2 > 0);
+    segments
+}
+
 fn split(segments: &mut Vec<(bool, u64, u64)>, at: u64) -> usize {
     let mut pos = 0;
     for k in 0..segments.len() {
@@ -1741,10 +1752,10 @@ impl Items {
 
     pub fn dropped_at(&mut self, cx: &mut Cx, pending: Option<&RowEdit>) -> Option<(u64, u64)> {
         let o = self.order.as_deref()?;
-        let (order, lazy) = (o.order, o.lazy);
+        let (order, lazy, row) = (o.order, o.lazy, o.row);
         if let Some(edit) = pending.filter(|_| lazy) {
             let len = self.lazy(order.at)?.len;
-            let from = placed(std::slice::from_ref(edit), edit.list, order.from)?;
+            let from = self.placed_row(cx, order.at, edit, order.from, row)?;
             let above = (order.to > 0).then(|| floor_after(&edit.changes, order.listed(order.to - 1))).flatten();
             let below = (order.to + 1 < len)
                 .then(|| ceil_after(&edit.changes, order.listed(order.to + 1)))
@@ -1778,7 +1789,7 @@ impl Items {
     pub fn list_index(&mut self, cx: &mut Cx, at: u32, row: u32, pending: Option<&RowEdit>) -> Option<u64> {
         let index = self.row_index(row);
         if let Some(edit) = pending.filter(|e| self.lazy(at).is_some_and(|l| l.id == e.list)) {
-            return placed(std::slice::from_ref(edit), edit.list, index);
+            return self.placed_row(cx, at, edit, index, row);
         }
         let rows = match self.current_shape(cx, at) {
             Value::List(rows) => rows,
@@ -1790,6 +1801,32 @@ impl Items {
         let key = self.items[row as usize].key.clone();
         self.prefix(cx, at);
         (0..rows.len()).find(|&j| self.row_key(cx, at, rows[j].clone(), j) == key).map(|j| j as u64)
+    }
+
+    fn placed_row(&mut self, cx: &mut Cx, at: u32, edit: &RowEdit, index: u64, row: u32) -> Option<u64> {
+        let segments = edited(self.lazy(at)?.len, &edit.changes);
+        if let Some(index) = moved_to(&segments, index) {
+            return Some(index);
+        }
+        let added: u64 = segments.iter().filter(|s| !s.0).map(|s| s.2).sum();
+        let near = place_of(&segments, index);
+        let (lo, hi) = if added <= MATCHED { (0, u64::MAX) } else { (near.saturating_sub(NEAR), near + NEAR) };
+        let key = self.items[row as usize].key.clone();
+        self.prefix(cx, at);
+        let mut pos = 0;
+        for (kept, _, len) in segments {
+            let (a, b) = (pos.max(lo), (pos + len).min(hi));
+            pos += len;
+            if kept || a >= b {
+                continue;
+            }
+            let read = self.read_listed(cx, edit.list, a, b - a);
+            let mut keys = read.into_iter().enumerate();
+            if let Some((k, _)) = keys.find(|(k, value)| self.row_key(cx, at, value.clone(), a as usize + k) == key) {
+                return Some(a + k as u64);
+            }
+        }
+        None
     }
 
     pub fn order_unshown(&self) -> bool {
@@ -2176,13 +2213,7 @@ impl Items {
         let Some(old) = self.lazy(at) else { return };
         let header = self.header_row(at);
         let run = self.main_run(at);
-        let mut segments = vec![(true, 0, old.len)];
-        for &(first, removed, added) in &edit.changes {
-            let a = split(&mut segments, first);
-            let b = split(&mut segments, first + removed);
-            segments.splice(a..b, [(false, 0, added)]);
-        }
-        segments.retain(|s| s.2 > 0);
+        let segments = edited(old.len, &edit.changes);
         let rows = mem::take(&mut self.items[at as usize].children);
         let mut placed: Vec<(u64, u32)> = Vec::with_capacity(rows.len());
         let mut limbo = Vec::new();
