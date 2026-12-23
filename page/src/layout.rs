@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::drawing::{Content, Drawing};
 use crate::heights::{Heights, Hint};
 use crate::host::Host;
-use crate::items::{Items, NO_ITEM, RowEdit};
+use crate::items::{Items, NO_ITEM, RowEdit, added_rows};
 use crate::{Document, LongList, NodeKind, PropKey, PropValue, Record, Value};
 
 const INF: f64 = f64::INFINITY;
@@ -3769,19 +3769,7 @@ impl Layout {
                     continue;
                 }
                 let item = region.item;
-                let mark = self.inserted.len();
-                for &(first, removed, added) in &edit.changes {
-                    for p in &mut self.inserted[mark..] {
-                        let moved = |x: u64| first + added + x.saturating_sub(first + removed);
-                        let from = if p.1 < first { p.1 } else { moved(p.1) };
-                        let to = if p.2 <= first { p.2 } else { moved(p.2) };
-                        *p = (p.0, from.min(to), to);
-                    }
-                    if added > 0 {
-                        self.inserted.push((item, first, first + added));
-                    }
-                }
-                let region = &mut self.regions[r];
+                self.inserted.extend(added_rows(region.list.len, &edit.changes).map(|(from, to)| (item, from, to)));
                 if columns == 1 {
                     for &(first, removed, added) in &edit.changes {
                         region.heights.remove(first, removed);

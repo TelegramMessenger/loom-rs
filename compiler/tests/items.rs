@@ -3281,6 +3281,43 @@ fn a_row_fixed_by_state_in_a_long_list_pushes_the_slot_back() {
 }
 
 #[test]
+fn thousands_of_changes_in_one_update_leave_the_rows_of_the_app() {
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    for _ in 0..20 {
+        let mut page = Lifted::open((1..=20_000).collect());
+        let (_, id) = the_scroll(&page.view).unwrap();
+        page.view.scrolled(id, 400_000.0, 400_000.0);
+        page.update();
+        let built = |page: &Lifted| {
+            let items = page.view.items();
+            let mut at = items.root();
+            while items.lazy(at).is_none() {
+                at = items.children(at)[0];
+            }
+            let rows = items.children(at);
+            let row = |&row: &u32| (items.key(row).as_int().unwrap(), (items.id(row), items.row_index(row)));
+            rows.iter().map(row).collect::<HashMap<_, _>>()
+        };
+        let before = built(&page);
+        let mut rows = page.data.borrow()[&1].clone();
+        let mut next = 20_000;
+        for _ in 0..3000 {
+            let first = random.below(rows.len());
+            let (removed, added) = (random.below(3), random.below(4) as i64);
+            let removed = removed.min(rows.len() - first);
+            rows.splice(first..first + removed, next + 1..=next + added);
+            next += added;
+            page.change(&[(first as u64, removed as u64, added as u64)], &rows);
+        }
+        page.update();
+        let after = built(&page);
+        assert!(after.iter().all(|(&id, row)| rows[row.1 as usize] == id));
+        let stayed = before.iter().filter(|(id, row)| after.get(id).is_some_and(|now| now.0 == row.0)).count();
+        assert!(stayed > before.len() / 2, "{stayed} of {} rows stayed", before.len());
+    }
+}
+
+#[test]
 fn a_row_fixed_by_the_size_of_the_page_pushes_the_slot_back_by_the_next_update() {
     let source = LIFTED
         .replacen("state chats = []", "state chats = []\nstate size = [width: 0, height: 0]", 1)

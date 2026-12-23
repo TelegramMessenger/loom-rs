@@ -262,8 +262,19 @@ fn row_has(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, key: PropKey, id:
     found
 }
 const MATCHED: u64 = 256;
+const PIECES: usize = 256;
 
-fn place_of(segments: &[(bool, u64, u64)], old: u64) -> u64 {
+type Piece = (bool, u64, u64);
+
+pub fn added_rows(len: u64, changes: &[(u64, u64, u64)]) -> impl Iterator<Item = (u64, u64)> {
+    let mut end = 0;
+    edited(len, changes).into_iter().filter_map(move |(kept, _, len)| {
+        end += len;
+        (!kept).then_some((end - len, end))
+    })
+}
+
+fn place_of(segments: &[Piece], old: u64) -> u64 {
     let mut pos = 0;
     for &(kept, first, len) in segments {
         if kept && first + len > old {
@@ -274,7 +285,7 @@ fn place_of(segments: &[(bool, u64, u64)], old: u64) -> u64 {
     pos
 }
 
-fn moved_to(segments: &[(bool, u64, u64)], old: u64) -> Option<u64> {
+fn moved_to(segments: &[Piece], old: u64) -> Option<u64> {
     let mut at = 0;
     for &(kept, start, len) in segments {
         if kept && (start..start + len).contains(&old) {
@@ -285,33 +296,71 @@ fn moved_to(segments: &[(bool, u64, u64)], old: u64) -> Option<u64> {
     None
 }
 
-fn edited(len: u64, changes: &[(u64, u64, u64)]) -> Vec<(bool, u64, u64)> {
-    let mut segments = vec![(true, 0, len)];
+fn edited(len: u64, changes: &[(u64, u64, u64)]) -> Vec<Piece> {
+    let mut blocks = vec![(len, vec![(true, 0, len)])];
     for &(first, removed, added) in changes {
-        let a = split(&mut segments, first);
-        let b = split(&mut segments, first + removed);
-        segments.splice(a..b, [(false, 0, added)]);
+        replace(&mut blocks, first, removed, added);
     }
-    segments.retain(|s| s.2 > 0);
-    segments
+    let mut blocks = blocks.into_iter().map(|b| b.1);
+    let mut pieces = blocks.next().unwrap_or_default();
+    pieces.extend(blocks.flatten());
+    pieces.retain(|p| p.2 > 0);
+    pieces
 }
 
-fn split(segments: &mut Vec<(bool, u64, u64)>, at: u64) -> usize {
-    let mut pos = 0;
-    for k in 0..segments.len() {
-        let (kept, start, len) = segments[k];
-        if pos == at {
-            return k;
-        }
-        if at < pos + len {
-            let cut = at - pos;
-            segments[k] = (kept, start, cut);
-            segments.insert(k + 1, (kept, start + cut, len - cut));
-            return k + 1;
-        }
-        pos += len;
+fn replace(blocks: &mut Vec<(u64, Vec<Piece>)>, first: u64, removed: u64, added: u64) {
+    let (mut at, mut rest) = (0, first);
+    while rest > blocks[at].0 && at + 1 < blocks.len() {
+        rest -= blocks[at].0;
+        at += 1;
     }
-    segments.len()
+    let pieces = &mut blocks[at].1;
+    let mut k = 0;
+    while k < pieces.len() && rest >= pieces[k].2 {
+        rest -= pieces[k].2;
+        k += 1;
+    }
+    if rest > 0 && k < pieces.len() {
+        let (kept, start, len) = pieces[k];
+        pieces[k].2 = rest;
+        pieces.insert(k + 1, (kept, start + rest, len - rest));
+        k += 1;
+    }
+    let (mut left, mut from) = (removed, k);
+    for (total, pieces) in &mut blocks[at..] {
+        let whole = pieces[from..].iter().take_while(|p| {
+            let gone = p.2 <= left;
+            left -= if gone { p.2 } else { 0 };
+            gone
+        });
+        let to = from + whole.count();
+        *total -= pieces[from..to].iter().map(|p| p.2).sum::<u64>();
+        if let Some(p) = pieces.get_mut(to) {
+            *p = (p.0, p.1 + left, p.2 - left);
+            *total -= left;
+            left = 0;
+        }
+        pieces.drain(from..to);
+        if left == 0 {
+            break;
+        }
+        from = 0;
+    }
+    if added == 0 {
+        return;
+    }
+    let (total, pieces) = &mut blocks[at];
+    *total += added;
+    match pieces[k.saturating_sub(1)..].iter_mut().take(1 + usize::from(k > 0)).find(|p| !p.0) {
+        Some(beside) => beside.2 += added,
+        None => pieces.insert(k, (false, 0, added)),
+    }
+    if pieces.len() > 2 * PIECES {
+        let half = pieces.split_off(PIECES);
+        let moved = half.iter().map(|p| p.2).sum();
+        *total -= moved;
+        blocks.insert(at + 1, (moved, half));
+    }
 }
 
 pub fn slot_bit(slot: usize) -> u64 {
