@@ -1256,6 +1256,7 @@ impl View {
             let slide = items.take_reordered();
             let parting = Parting { moves: !still && (animation > 0.0 || structural > 0.0), still };
             drawing.finish_parting(items, Some(layout), parting);
+            drawing.keep_leaving(layout);
             items.recycle(|item| drawing.keeps(item));
             let mut released = Vec::new();
             drawing.take_released(&mut released);

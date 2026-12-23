@@ -247,6 +247,110 @@ VStack(alignment: .leading, spacing: 0) {
     }
 }
 
+fn spans(view: &View, now: f64) -> Vec<(u64, f64, f64)> {
+    let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+    let mut lefts: Vec<f64> = Vec::new();
+    let mut found = Vec::new();
+    for entry in drawing.entries() {
+        let still = drawing.look(entry).style.as_deref();
+        let frame = view.animations().frame_at(entry.item, layout.frame(entry.item), now);
+        let style = view.animations().style_at(entry.item, still, now).or_else(|| still.cloned()).unwrap_or_default();
+        let outside = lefts.get(entry.parent as usize).copied().unwrap_or(0.0);
+        let x = outside + frame.x + style.offset.0 + style.shift.0;
+        lefts.push(x);
+        found.push((entry.id, x, frame.width));
+    }
+    found
+}
+
+fn assert_mirrored(what: &str, pair: &[View; 2], width: f64, now: f64) {
+    let [ltr, rtl] = [spans(&pair[0], now), spans(&pair[1], now)];
+    assert_eq!(ltr.len(), rtl.len(), "{what} at {now}");
+    for (l, r) in ltr.iter().zip(&rtl) {
+        assert_eq!(l.0, r.0, "{what} at {now}");
+        let mirrored = width - r.1 - r.2;
+        assert!(
+            (l.1 - mirrored).abs() < 0.01 && (l.2 - r.2).abs() < 0.01,
+            "{what}, item {} at {now}: {} wide {}, but mirrored {mirrored} wide {}",
+            l.0,
+            l.1,
+            l.2,
+            r.2
+        );
+    }
+}
+
+fn assert_moves_as_a_mirror(what: &str, body: &str, updates: &[(f64, bool)]) {
+    let source = format!("state on = false\n{body}");
+    let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
+    for (k, &(at, on)) in updates.iter().enumerate() {
+        for view in &mut pair {
+            view.set(view.slot("on").unwrap(), on.into());
+            view.update(at);
+        }
+        let until = updates.get(k + 1).map_or(at + 3.0, |u| u.0);
+        for step in 0..=6 {
+            assert_mirrored(what, &pair, 300.0, at + (until - at) * f64::from(step) / 6.0);
+        }
+    }
+    for view in &mut pair {
+        view.update(100.0);
+    }
+    assert_mirrored(what, &pair, 300.0, 100.0);
+}
+
+const ONCE: [(f64, bool); 1] = [(1.0, true)];
+const INTERRUPTED: [(f64, bool); 3] = [(1.0, true), (1.4, false), (1.7, true)];
+
+#[test]
+fn a_view_that_leaves_stays_beside_the_views_it_was_beside() {
+    let row = |leaving: &str, meta: &str| {
+        format!(
+            r#"{meta}
+VStack(alignment: .leading, spacing: 0) {{
+    HStack(spacing: 0) {{
+        Rect().fill("red").frame(width: 20, height: 10)
+        if !on {{ HStack(spacing: 0) {{ Rect().fill("blue").frame(width: 30, height: 10) }}{leaving} }}
+    }}
+    Spacer()
+}}
+"#
+        )
+    };
+    let fades = ".animation(duration: 1).transition(.fade)";
+    let slides = ".animation(duration: 1).transition(.slideTrailing)";
+    for updates in [&ONCE[..], &INTERRUPTED] {
+        assert_moves_as_a_mirror("a view fades out", &row(fades, ""), updates);
+        assert_moves_as_a_mirror("a view slides out", &row(slides, ""), updates);
+        assert_moves_as_a_mirror(
+            "the page glides",
+            &row(".transition(.fade)", "meta structuralAnimation = 1"),
+            updates,
+        );
+    }
+    let mut rtl = opened_at(&format!("state on = false\n{}", row(fades, "")), 300.0, 200.0, true);
+    rtl.set(rtl.slot("on").unwrap(), true.into());
+    rtl.update(1.0);
+    let leaving = spans(&rtl, 1.0).into_iter().find(|s| s.2 == 30.0).unwrap();
+    assert_eq!(leaving.1, 250.0);
+}
+
+#[test]
+fn a_text_that_swaps_in_a_row_that_hugs_fades_out_in_its_place() {
+    let body = r#"
+VStack(alignment: .leading, spacing: 0) {
+    HStack(spacing: 0) {
+        Text(on ? "longer words here" : "9").contentTransition(.fade)
+        Rect().fill("red").frame(width: on ? 10 : 40, height: 10)
+    }
+    Spacer()
+}
+"#;
+    for updates in [&ONCE[..], &INTERRUPTED] {
+        assert_moves_as_a_mirror("a text swaps", body, updates);
+    }
+}
+
 const STRIP: &str = r#"
 state seen = 0.0
 ScrollView(.horizontal, offset: $seen) {

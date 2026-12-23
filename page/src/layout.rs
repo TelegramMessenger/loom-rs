@@ -912,6 +912,7 @@ pub struct Layout {
     saved: Vec<Saved>,
     moved: Vec<u32>,
     framed: Vec<u32>,
+    widened: Vec<(u32, f64)>,
     walk: Vec<u32>,
     scrolls: Vec<Scrolling>,
     listed: Vec<u32>,
@@ -946,6 +947,7 @@ pub struct Layout {
     halves_up: bool,
     active: bool,
     resized: bool,
+    turns: bool,
     stamp: u64,
     tick: u32,
     choices: bool,
@@ -973,6 +975,7 @@ impl Default for Layout {
             saved: Vec::new(),
             moved: Vec::new(),
             framed: Vec::new(),
+            widened: Vec::new(),
             walk: Vec::new(),
             scrolls: Vec::new(),
             listed: Vec::new(),
@@ -1007,6 +1010,7 @@ impl Default for Layout {
             halves_up: false,
             active: false,
             resized: false,
+            turns: false,
             stamp: 0,
             tick: 0,
             choices: false,
@@ -1147,6 +1151,22 @@ impl Layout {
 
     pub fn framed(&self) -> &[u32] {
         &self.framed
+    }
+
+    pub fn turns(&self) -> bool {
+        self.turns
+    }
+
+    pub fn widened(&self, item: u32) -> f64 {
+        let first = self.widened.partition_point(|w| w.0 < item);
+        self.widened[first..].iter().take_while(|w| w.0 == item).map(|w| w.1).sum()
+    }
+
+    pub fn slide(&mut self, item: u32, by: f64) {
+        if let Some(n) = self.nodes.get_mut(item as usize) {
+            n.frame.x += by;
+            n.shown.x += by;
+        }
     }
 
     pub fn shown(&self, item: u32) -> bool {
@@ -1383,6 +1403,7 @@ impl Layout {
 
     pub fn update(&mut self, env: &mut Env, everything: bool) {
         self.framed.clear();
+        self.widened.clear();
         self.extended.clear();
         self.stuck.clear();
         if let Some(l) = self.lifts.as_deref_mut() {
@@ -1458,6 +1479,7 @@ impl Layout {
             let right_to_left = env.drawing.right_to_left(i);
             if right_to_left != self.nodes[i as usize].right_to_left() {
                 self.nodes[i as usize].turn(right_to_left);
+                self.turns |= right_to_left;
                 self.mark(i);
             }
         }
@@ -1726,6 +1748,7 @@ impl Layout {
                 listed,
                 ..Node::default()
             };
+            self.turns |= n.right_to_left();
             let at = self.intern(template_of(items, i), &shape);
             self.nodes[i as usize].shape = at;
             self.release(old);
@@ -3506,7 +3529,7 @@ impl Layout {
                     s.rest += d;
                     shifted = d;
                     for i in 0..self.count(e) {
-                        self.reframe(self.kid(e, i));
+                        self.reframe::<true>(self.kid(e, i));
                     }
                     self.framed.sort_unstable();
                     self.framed.dedup();
@@ -4524,11 +4547,10 @@ impl Layout {
             }
             walk.clear();
             walk.push(m);
-            while let Some(e) = walk.pop() {
-                self.reframe(e);
-                for i in 0..self.count(e) {
-                    walk.push(self.kid(e, i));
-                }
+            if self.turns {
+                self.reframe_all::<true>(&mut walk);
+            } else {
+                self.reframe_all::<false>(&mut walk);
             }
         }
         self.walk = walk;
@@ -4536,9 +4558,19 @@ impl Layout {
         self.moved = moved;
         self.framed.sort_unstable();
         self.framed.dedup();
+        self.widened.sort_unstable_by_key(|w| w.0);
     }
 
-    fn reframe(&mut self, e: u32) {
+    fn reframe_all<const TURNS: bool>(&mut self, walk: &mut Vec<u32>) {
+        while let Some(e) = walk.pop() {
+            self.reframe::<TURNS>(e);
+            for i in 0..self.count(e) {
+                walk.push(self.kid(e, i));
+            }
+        }
+    }
+
+    fn reframe<const TURNS: bool>(&mut self, e: u32) {
         let scale = if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 };
         let round = |v: f64| (v * scale).round();
         let parent = self.nodes[e as usize].parent;
@@ -4563,6 +4595,9 @@ impl Layout {
             height: (y1 - y0) / scale,
         };
         if shown != n.shown || n.has(self.tick, RETEXT) {
+            if TURNS && n.right_to_left() && shown.width != n.shown.width {
+                self.widened.push((e, shown.width - n.shown.width));
+            }
             n.shown = shown;
             self.framed.push(e);
         }

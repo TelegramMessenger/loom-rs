@@ -1488,6 +1488,18 @@ impl Drawing {
         self.slots.get(item as usize).filter(|s| s.shown == id).map(|s| s.position)
     }
 
+    pub fn keep_leaving(&mut self, layout: &mut Layout) {
+        for k in 0..self.leaving.len() {
+            let block = &self.leaving[k];
+            let (parent, item) = (block.parent.0, block.entries[0].0);
+            let by = layout.widened(parent);
+            if by != 0.0 {
+                layout.slide(item, by);
+                self.flag(self.slots[item as usize].position, CHANGE_FRAME);
+            }
+        }
+    }
+
     pub fn flag(&mut self, position: u32, what: u32) {
         match self.changes.binary_search_by_key(&position, |c| c.0) {
             Ok(at) => {

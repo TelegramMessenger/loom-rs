@@ -24,6 +24,7 @@ pub const BLUR: u32 = 15;
 pub const VALUE: u32 = 17;
 
 const COLOR: usize = 0;
+const TRAILING: u8 = 1;
 const FRAMED: [(u32, usize, usize); 2] = [(FRAME, 0, 4), (CORNERS, 12, 4)];
 
 const PROPERTIES: [(u32, usize, usize); 16] = [
@@ -497,6 +498,62 @@ impl Animations {
         true
     }
 
+    #[inline(never)]
+    fn edge(&mut self, c: &Changes, entry: &Entry, fresh: bool, glides: &[Running]) -> (f64, Option<Running>) {
+        if entry.parent == NO_ITEM || !c.drawing.leaving(entry) {
+            return (0.0, None);
+        }
+        let parent = c.drawing.entries()[entry.parent as usize];
+        let by = c.layout.widened(parent.item);
+        if !c.layout.right_to_left(parent.item) || !fresh && by == 0.0 {
+            return (0.0, None);
+        }
+        if !fresh && let Some(old) = self.sent[entry.item as usize].as_mut().filter(|s| s.parent == parent.id) {
+            let (x, there) = (old.values[0] + by, c.layout.frame(entry.item).x);
+            old.values[0] = if (x - there).abs() < 1e-6 { there } else { x };
+            if let Some(i) = self.find(entry.item, FRAME) {
+                self.runs[i].from[0] += by;
+                self.runs[i].to[0] += by;
+            }
+        }
+        let glide = glides.iter().rev().find(|g| g.item == parent.item).copied();
+        (by, glide.or_else(|| self.widening(parent.item)))
+    }
+
+    #[inline(never)]
+    fn widening(&self, item: u32) -> Option<Running> {
+        let run = self.fresh.iter().rev().take_while(|r| r.item == item).find(|r| r.property == FRAME && !r.dead);
+        let run = run.or_else(|| self.find(item, FRAME).map(|i| &self.runs[i]).filter(|r| !r.dead));
+        run.filter(|r| r.components & 4 != 0 && r.from[2] != r.to[2]).copied()
+    }
+
+    #[inline(never)]
+    fn trail(&mut self, glide: &Running, item: u32, owner: u64, values: &Values, by: f64, now: f64) {
+        let own = self.fresh.iter_mut().rev().take_while(|r| r.item == item);
+        if let Some(r) = own.into_iter().find(|r| r.property == FRAME && !r.dead) {
+            r.from[0] -= by;
+            return;
+        }
+        let to = read(values, 0, 4);
+        let mut from = to;
+        let mut components = TRAILING;
+        from[0] += glide.from[2] - glide.to[2];
+        self.made += 1;
+        if let Some(i) = self.find(item, FRAME).filter(|&i| !self.runs[i].dead) {
+            let r = &mut self.runs[i];
+            if r.start == glide.start && r.curve == glide.curve {
+                r.from[0] -= by;
+                r.id = self.made;
+                return;
+            }
+            put(&mut from, r.value(now), r.components);
+            from[0] -= by;
+            components = r.components;
+            r.dead = true;
+        }
+        self.fresh.push(Running { id: self.made, item, owner, components, from, to, ..*glide });
+    }
+
     fn arrive(&mut self, c: &Changes, entry: &Entry, values: &Values) -> bool {
         let item = entry.item;
         let animated = c.drawing.animated(item);
@@ -627,6 +684,8 @@ impl Animations {
         let moves = !c.still && !c.theme.less_motion;
         let lift = (!c.still).then(|| Curve::timed(EASE_OUT, LIFT));
         let land = moves.then(|| Curve::timed(DEFAULT, SLIDE));
+        let turns = !idle && c.layout.turns();
+        let mut glides: Vec<Running> = Vec::new();
         for &(position, what) in c.drawing.changes() {
             let entry = &entries[position as usize];
             let item = entry.item;
@@ -663,7 +722,12 @@ impl Animations {
                 continue;
             }
             let animated = if idle { None } else { c.drawing.animated(item) };
+            let (mut by, mut glide) = (0.0, None);
+            if turns && what & (CHANGE_FRAME | CHANGE_ADDED) != 0 {
+                (by, glide) = self.edge(c, entry, fresh, &glides);
+            }
             if !fresh
+                && glide.is_none()
                 && !lifted
                 && landed.is_none()
                 && level.is_none()
@@ -700,13 +764,20 @@ impl Animations {
                     && !leaving
                     && level.is_some_and(|curve| !self.inside_new(c, entry) && self.hold(c, entry, curve, &new));
                 let arrived = self.started && c.appear && !leaving && self.arrive(c, entry, &new);
-                if framed | held | arrived {
+                if let Some(glide) = &glide {
+                    self.trail(glide, item, entry.id, &new, 0.0, now);
+                }
+                if turns && arrived && c.layout.widened(item) != 0.0 {
+                    glides.extend(self.widening(item));
+                }
+                if framed | held | arrived | glide.is_some() {
                     self.changed.push(position);
                 }
                 continue;
             }
             if level.is_none()
                 && !lifted
+                && glide.is_none()
                 && animated.is_none()
                 && !self.moving(item)
                 && let Some(old) = self.sent[item as usize].as_mut()
@@ -757,7 +828,11 @@ impl Animations {
                 } else {
                     None
                 };
+                let trails = |r: &Running| r.property == FRAME && r.components == TRAILING;
                 let mut from = existing.map_or_else(|| read(&old.values, offset, len), |i| self.runs[i].value(now));
+                if turns && existing.is_some_and(|i| trails(&self.runs[i])) {
+                    from[1..].copy_from_slice(&old.values[1..4]);
+                }
                 if from.iter().chain(&to).any(|v| v.is_nan()) {
                     curve = None;
                 } else if len == COLOR {
@@ -788,6 +863,9 @@ impl Animations {
                             self.runs[i].dead = true;
                         } else {
                             self.made += 1;
+                            if turns && trails(&self.runs[i]) {
+                                self.runs[i].from[0] += to[0] - self.runs[i].to[0];
+                            }
                             if len == COLOR {
                                 let run = &mut self.runs[i];
                                 meet(&mut run.from, &mut to);
@@ -799,6 +877,13 @@ impl Animations {
                     }
                     (None, None) => {}
                 }
+            }
+            if let Some(glide) = &glide {
+                self.trail(glide, item, entry.id, &new, by, now);
+                touched = true;
+            }
+            if turns && c.layout.widened(item) != 0.0 {
+                glides.extend(self.widening(item));
             }
             let (keyframes, framed) = self.frames(c, entry, old.keyframes, what);
             touched |= framed;
@@ -891,7 +976,8 @@ impl Animations {
             }
             self.sent[ghost as usize] = Some(Sent { id: ghost_id, parent, values: old, keyframes: None });
             let mut moving = old;
-            for mut r in runs {
+            let trails = self.fresh.iter().any(|r| r.item == ghost && r.property == FRAME && !r.dead);
+            for mut r in runs.into_iter().filter(|r| !trails || r.property != FRAME) {
                 if let Some(&(_, offset, len)) = PROPERTIES.iter().find(|p| p.0 == r.property)
                     && len != COLOR
                 {
