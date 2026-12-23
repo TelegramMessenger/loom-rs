@@ -157,42 +157,103 @@ fn glide_of(pointer: f64, lane: &Lane) -> (f64, f64) {
     (GLIDE_FASTEST * share * share * depth.signum(), until)
 }
 
-fn slot_near(
-    items: &mut Items,
-    cx: &mut Cx,
-    layout: &Layout,
-    near: &mut Vec<u32>,
+#[derive(Clone, Copy)]
+enum Beyond {
+    Drawn(u64, f64),
+    Unbuilt,
+    End,
+}
+
+struct Slots<'a, 'b> {
+    items: &'a mut Items,
+    cx: &'a mut Cx<'b>,
+    layout: &'a Layout,
+    near: &'a mut Vec<u32>,
     order: Order,
     space: u32,
-    centre: f64,
-) -> (u64, Option<u64>) {
-    let at = order.at;
-    let mut to = order.to;
-    let mut passed = |items: &mut Items, next: Option<u32>, down: bool| {
-        let Some(next) = next else { return false };
-        layout.row_tops(items, next, near);
-        let Some((start, end)) = layout.span(near, space) else { return false };
-        let middle = (start + end) / 2.0;
+}
+
+impl Slots<'_, '_> {
+    fn row(&self, to: u64, index: u64) -> Option<u32> {
+        let listed = Order { to, ..self.order }.listed(index);
+        self.items.row_at(self.order.at, self.order.shown(listed))
+    }
+
+    fn middle(&mut self, row: u32) -> Option<f64> {
+        self.layout.row_tops(self.items, row, self.near);
+        self.layout.span(self.near, self.space).map(|(start, end)| (start + end) / 2.0)
+    }
+
+    fn beyond(&mut self, to: u64, down: bool) -> Beyond {
+        let mut index = to;
+        loop {
+            let Some(next) = (if down { index.checked_add(1) } else { index.checked_sub(1) }) else {
+                return Beyond::End;
+            };
+            index = next;
+            match self.row(to, index).map(|row| self.middle(row)) {
+                Some(Some(middle)) => return Beyond::Drawn(index, middle),
+                Some(None) => {}
+                None if index < self.items.row_count(self.order.at) => return Beyond::Unbuilt,
+                None => return Beyond::End,
+            }
+        }
+    }
+
+    fn is_fixed(&mut self, to: u64, index: u64) -> bool {
+        let (first, last) = if index > to { (to + 1, index) } else { (index, to - 1) };
+        (first..=last).any(|i| {
+            let row = self.row(to, i);
+            row.is_some_and(|row| self.items.is_fixed_row(self.cx, self.order.at, row))
+        })
+    }
+
+    fn passed(&mut self, to: u64, down: bool, centre: f64) -> Option<u64> {
+        let Beyond::Drawn(index, middle) = self.beyond(to, down) else { return None };
         let passed = if down { centre >= middle } else { centre <= middle };
-        passed && !items.is_fixed_row(cx, at, next)
-    };
-    while passed(items, items.row_at(at, to + 1), true) {
-        to += 1;
+        (passed && !self.is_fixed(to, index)).then_some(index)
     }
-    while to > 0 && to <= order.to && passed(items, items.row_at(at, to - 1), false) {
-        to -= 1;
+
+    fn near(&mut self, centre: f64) -> (u64, Option<u64>) {
+        let Order { at, from, to: start, .. } = self.order;
+        let mut to = start;
+        while let Some(next) = self.passed(to, true, centre) {
+            to = next;
+        }
+        while to <= start
+            && let Some(next) = self.passed(to, false, centre)
+        {
+            to = next;
+        }
+        while to != from {
+            let beside = if to > from { to - 1 } else { to + 1 };
+            if self.row(to, beside).is_none_or(|row| self.middle(row).is_some()) {
+                break;
+            }
+            to = beside;
+        }
+        if !matches!(self.beyond(to, true), Beyond::Unbuilt) && !matches!(self.beyond(to, false), Beyond::Unbuilt) {
+            return (to, None);
+        }
+        let goal = self.layout.row_under_place(at, self.space, centre).map(|(under, middle)| match under.cmp(&to) {
+            Ordering::Greater if centre < middle => under - 1,
+            Ordering::Less if centre > middle => under + 1,
+            _ => under,
+        });
+        (to, goal.filter(|&goal| goal != to))
     }
-    let Some(list) = items.lazy(at) else { return (to, None) };
-    let unbuilt = |i: u64| i < list.len && items.row_at(at, i).is_none();
-    if !(unbuilt(to + 1) || to > 0 && unbuilt(to - 1)) {
-        return (to, None);
+}
+
+fn is_at_the_end(items: &Items, at: u32, stack: u32, down: bool) -> bool {
+    let mut item = at;
+    while item != stack && items.parent(item) != NO_ITEM {
+        let around = items.children(items.parent(item));
+        if (if down { around.last() } else { around.first() }) != Some(&item) {
+            return false;
+        }
+        item = items.parent(item);
     }
-    let goal = layout.row_under_place(at, space, centre).map(|(under, middle)| match under.cmp(&to) {
-        Ordering::Greater if centre < middle => under - 1,
-        Ordering::Less if centre > middle => under + 1,
-        _ => under,
-    });
-    (to, goal.filter(|&goal| goal != to))
+    true
 }
 
 impl View {
@@ -335,30 +396,33 @@ impl View {
         let centre = d.place(&lane, end - start);
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         let at = order.at;
-        let (mut to, goal) = slot_near(items, &mut cx, layout, &mut d.near, order, lane.space, centre);
+        let edited = items.lazy(at).is_some_and(|list| edits.iter().any(|e| e.list == list.id));
+        let mut slots = Slots { items, cx: &mut cx, layout, near: &mut d.near, order, space: lane.space };
+        let (mut to, goal) = slots.near(centre);
         if let Some(goal) = goal {
-            let list = items.lazy(at).map(|l| l.id);
-            let edited = edits.iter().any(|e| Some(e.list) == list);
             if !dropping && edited {
                 d.dirty = true;
             } else {
-                to = if dropping && edited { goal } else { items.slot_towards(&mut cx, at, to, goal) };
+                to = if dropping && edited { goal } else { slots.items.slot_towards(slots.cx, at, to, goal) };
                 if to != goal && (goal > to) == (d.speed > 0.0) {
                     d.speed = 0.0;
                 }
             }
         }
-        let ahead = if d.speed > 0.0 { to.checked_add(1) } else { to.checked_sub(1) };
-        if d.speed != 0.0
-            && let Some(next) = ahead.and_then(|i| items.row_at(at, i))
-        {
-            let id = items.id(next);
-            let fixed = match d.fixed_ahead {
-                Some((row, was, fixed)) if row == next && was == id => fixed,
-                _ => items.is_fixed_row(&mut cx, at, next),
+        if d.speed != 0.0 {
+            let down = d.speed > 0.0;
+            let stops = match slots.beyond(to, down) {
+                Beyond::Drawn(index, _) => {
+                    let next = slots.row(to, index).map(|next| (next, slots.items.id(next)));
+                    let known = d.fixed_ahead.filter(|&(row, id, _)| next == Some((row, id)));
+                    let fixed = known.map_or_else(|| slots.is_fixed(to, index), |known| known.2);
+                    d.fixed_ahead = next.map(|(row, id)| (row, id, fixed));
+                    fixed
+                }
+                Beyond::Unbuilt => false,
+                Beyond::End => !is_at_the_end(slots.items, at, lane.stack, down),
             };
-            d.fixed_ahead = Some((next, id, fixed));
-            if fixed {
+            if stops {
                 d.speed = 0.0;
             }
         }
@@ -385,8 +449,10 @@ impl View {
                 let centre = d.place(&lane, end - start);
                 if !d.dirty && (*restated || !layout.framed().is_empty()) {
                     let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-                    let (to, goal) = slot_near(items, &mut cx, layout, &mut d.near, order, lane.space, centre);
-                    let to = goal.map_or(to, |goal| items.slot_towards(&mut cx, order.at, to, goal));
+                    let near = &mut d.near;
+                    let mut slots = Slots { items, cx: &mut cx, layout, near, order, space: lane.space };
+                    let (to, goal) = slots.near(centre);
+                    let to = goal.map_or(to, |goal| slots.items.slot_towards(slots.cx, order.at, to, goal));
                     d.dirty = to != order.to;
                 }
                 d.delta = d.top - start;

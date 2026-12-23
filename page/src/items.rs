@@ -1776,6 +1776,10 @@ impl Items {
         self.follow_keys(cx, order.at, &old_keys, &keys, &shape).map(|o| (o.from, o.to))
     }
 
+    pub fn row_count(&self, at: u32) -> u64 {
+        self.lazy(at).map_or(self.items[at as usize].children.len() as u64, |l| l.len)
+    }
+
     pub fn is_fixed_row(&mut self, cx: &mut Cx, at: u32, row: u32) -> bool {
         let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
         let scope = self.items[row as usize].scope as usize;

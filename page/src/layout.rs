@@ -60,6 +60,7 @@ pub struct Lift {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lane {
+    pub stack: u32,
     pub space: u32,
     pub scroll: u64,
     pub offset: f64,
@@ -1236,7 +1237,18 @@ impl Layout {
             high = high.min(offset + n.frame.height - shape.inset_bottom);
         }
         let scroll = if live { self.nodes[scroll as usize].id } else { 0 };
-        Some(Lane { space, scroll, offset, shift, low, high, begin, end, base: self.top_in_window(space) })
+        Some(Lane {
+            stack: container,
+            space,
+            scroll,
+            offset,
+            shift,
+            low,
+            high,
+            begin,
+            end,
+            base: self.top_in_window(space),
+        })
     }
 
     fn top_in_window(&self, e: u32) -> f64 {

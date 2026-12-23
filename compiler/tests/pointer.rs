@@ -1576,6 +1576,40 @@ fn a_disabled_list_lifts_no_row() {
 }
 
 #[test]
+fn rows_that_draw_nothing_are_passed_with_the_row_beyond_them() {
+    for (open, close) in [("VStack(spacing: 0) {", "}"), ("ScrollView { List(spacing: 0) {", "} }")] {
+        for (empty, row, by, ran_with) in [
+            ("r.id == 2", "row-1", &[30.0][..], "[]"),
+            ("r.id == 2", "row-1", &[50.0], "[[0, 2]]"),
+            ("r.id == 2", "row-1", &[100.0], "[[0, 3]]"),
+            ("r.id == 2", "row-1", &[100.0, 0.0], "[]"),
+            ("r.id == 2", "row-3", &[-50.0], "[[2, 0]]"),
+            ("r.id == 2", "row-3", &[-50.0, 0.0], "[]"),
+            ("r.id == 2 || r.id == 3", "row-5", &[-90.0], "[[4, 0]]"),
+            ("r.id == 5", "row-1", &[400.0], "[[0, 3]]"),
+            ("r.id == 1", "row-5", &[-400.0], "[[4, 1]]"),
+        ] {
+            let mut page = Page::open(&format!(
+                r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
+state ran = []
+{open}
+    for r in rows key r.id {{
+        if !({empty}) {{ Text("row \(r.id)").frame(width: 200, height: 40).id("row-\(r.id)") }}
+    }}.onMove {{ ran.append([from, to]) }}
+{close}"#
+            ));
+            let at = page.center(row);
+            page.send(DOWN, LEFT, at);
+            for by in by {
+                page.send(MOVE, LEFT, (at.0, at.1 + by));
+            }
+            page.send(UP, LEFT, (at.0, at.1 + by[by.len() - 1]));
+            assert_eq!(ran(&page), ran_with, "{row} by {by:?} in {open}, empty where {empty}");
+        }
+    }
+}
+
+#[test]
 fn rows_directly_in_a_scroll_view_glide_and_reach_every_place() {
     let source =
         GLIDING.replacen("    VStack(spacing: 0) {\n", "", 1).replacen("        }\n    }\n}.id", "        }\n}.id", 1);
@@ -2179,6 +2213,33 @@ fn a_glide_stops_when_the_row_ahead_of_the_slot_becomes_fixed() {
     page.glide(0.1);
     assert_eq!(speeds(&mut page, list), [0], "every row ahead is fixed now");
     page.send(UP, LEFT, (from.0, 600.0 - 32.0));
+}
+
+#[test]
+fn a_glide_stops_at_its_loops_last_place_with_other_rows_beyond() {
+    let others = "        for o in range(1000) key o { Text(\"other\").frame(width: 200, height: 40) }\n";
+    let few = GLIDING.replacen("range(1000)", "range(30)", 1);
+    let below = few.replacen("        }\n    }\n}.id", &format!("        }}\n{others}    }}\n}}.id"), 1);
+    let (mut page, list, from) = lifted_over(&below, 0.0, "row-1");
+    page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(speeds(&mut page, list), [375]);
+    page.glide(6.0);
+    assert_eq!(speeds(&mut page, list), [0]);
+    let end = page.at(list) + 600.0;
+    assert!((1_200.0..1_260.0).contains(&end), "the last of 30 rows ends at 1200, the list shows {end}");
+    page.send(UP, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(ran(&page), "[[1, 29]]");
+
+    let above = few.replacen("        for r in", &format!("{others}        for r in"), 1);
+    let (mut page, list, from) = lifted_over(&above, 40_600.0, "row-20");
+    page.send(MOVE, LEFT, (from.0, 32.0));
+    assert_eq!(speeds(&mut page, list), [-375]);
+    page.glide(6.0);
+    assert_eq!(speeds(&mut page, list), [0]);
+    let start = page.at(list);
+    assert!((39_940.0..=40_000.0).contains(&start), "the first of 30 rows starts at 40000, the list shows {start}");
+    page.send(UP, LEFT, (from.0, 32.0));
+    assert_eq!(ran(&page), "[[20, 0]]");
 }
 
 #[test]
