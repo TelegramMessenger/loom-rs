@@ -1544,9 +1544,10 @@ impl View {
     }
 
     pub fn scrolled(&mut self, id: u64, at: f64, rest: f64) -> bool {
+        let glides = self.drag.as_deref().and_then(Drag::gliding) == Some(id);
         let Some(drawing) = &mut self.drawing else { return false };
         let layout = &mut drawing.2;
-        let Some((item, paged)) = layout.scrolled(id, at, rest) else { return false };
+        let Some((item, paged)) = layout.scrolled(id, at, rest, glides) else { return false };
         let selected = layout.selected(item);
         let node = &self.document.nodes[self.items.node(item) as usize];
         let on_page = match node.prop(PropKey::OnPage) {

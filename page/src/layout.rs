@@ -138,6 +138,7 @@ struct Scrolling {
     rest: f64,
     sent: bool,
     held: bool,
+    glides: bool,
     selected: i64,
     paged: f64,
     revealed: Option<(Rc<str>, f64)>,
@@ -147,6 +148,10 @@ struct Scrolling {
 }
 
 impl Scrolling {
+    fn heads_to(&self) -> f64 {
+        if self.glides { self.rest.min(self.at) } else { self.rest }
+    }
+
     fn near(&self, viewport: f64) -> f64 {
         if self.sent {
             return self.rest;
@@ -3220,6 +3225,7 @@ impl Layout {
             rest: 0.0,
             sent: false,
             held: true,
+            glides: false,
             selected: 0,
             paged: 0.0,
             revealed: None,
@@ -3354,6 +3360,7 @@ impl Layout {
         }
         s.rest = to;
         s.sent = true;
+        s.glides = false;
         if motion == Motion::Jump {
             s.at = to;
         }
@@ -3444,7 +3451,7 @@ impl Layout {
                     self.go(k, target, Motion::Page);
                 }
             } else if !across && shape.bottom && s.held {
-                if !opened || s.rest != max {
+                if !opened || (s.rest - max).abs() > 1e-6 {
                     self.go(k, max, Motion::Jump);
                 }
             } else {
@@ -3457,7 +3464,7 @@ impl Layout {
                     at.min(max)
                 };
                 s.rest = s.rest.clamp(0.0, max);
-                if !across && shape.bottom && s.rest >= max - 0.5 {
+                if !across && shape.bottom && s.heads_to() >= max - 0.5 {
                     s.held = true;
                 }
                 if across {
@@ -4232,7 +4239,7 @@ impl Layout {
         Some((y - rest - shape.inset_top, f.height, own.height - shape.inset_top - shape.inset_bottom))
     }
 
-    pub fn scrolled(&mut self, id: u64, at: f64, rest: f64) -> Option<(u32, Option<Paged>)> {
+    pub fn scrolled(&mut self, id: u64, at: f64, rest: f64, glides: bool) -> Option<(u32, Option<Paged>)> {
         let k = (0..self.scrolls.len()).find(|&k| self.scrolls[k].id == id && self.live_scroll(k))?;
         let s = &mut self.scrolls[k];
         let (old_at, old_rest) = (s.at, s.rest);
@@ -4244,10 +4251,11 @@ impl Layout {
         s.at = at;
         s.rest = rest;
         s.sent = false;
+        s.glides = glides;
         let item = s.item;
         let shape = self.shapes[self.nodes[item as usize].shape as usize];
         if shape.bottom && self.nodes[item as usize].kind == NodeKind::Scroll {
-            s.held = rest >= s.extent.max - 0.5;
+            s.held = s.heads_to() >= s.extent.max - 0.5;
         }
         if self.nodes[item as usize].kind == NodeKind::Scroll && !shape.pager && at != old_at {
             let resting = at <= 0.5 || (shape.bottom && self.scrolls[k].held);

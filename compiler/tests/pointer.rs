@@ -2157,6 +2157,33 @@ fn the_glide_stops_before_the_drop() {
 }
 
 #[test]
+fn a_glide_in_a_list_that_keeps_to_its_end_does_not_jump_there() {
+    let kept = GLIDING.replace("ScrollView {", "ScrollView(anchor: .bottom) {");
+    for (start, row, hand, rows) in [(400.0, "row-12", 599.0, 1010), (39_400.0, "row-990", 1.0, 994)] {
+        let (mut page, list, from) = lifted_over(&kept, start, row);
+        page.send(MOVE, LEFT, (from.0, hand));
+        page.glide(0.1);
+        let before = page.at(list);
+        assert!((100.0..200.0).contains(&(before - start).abs()), "glided from {start} to {before}");
+        page.events.clear();
+        page.give("rows", Value::list((0..rows).map(Value::Int).collect()), true);
+        let sent = page.events.iter().any(|e| matches!(e, Event::Scroll { .. }));
+        assert!(!sent, "with {rows} rows the list left its glide at {before}");
+        page.send(UP, LEFT, (from.0, hand));
+    }
+}
+
+#[test]
+fn a_row_held_at_the_end_of_a_list_lets_it_rest() {
+    let kept = GLIDING.replace("ScrollView {", "ScrollView(anchor: .bottom) {");
+    let end = 40_000.0 - 600.0;
+    let (mut page, list, _) = lifted_over(&kept, end, "row-990");
+    page.scroll(list, f64::from_bits(end.to_bits() + 1));
+    let sent = page.events.iter().find(|e| matches!(e, Event::Scroll { .. }));
+    assert!(sent.is_none(), "{sent:?} for a list a rounding away from its end");
+}
+
+#[test]
 fn escape_stops_the_glide_with_the_drag() {
     let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
     page.send(MOVE, LEFT, (from.0, 599.0));
