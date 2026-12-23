@@ -3,6 +3,12 @@
 
 use std::cell::RefCell;
 
+pub fn cut(source: &str, most: usize) -> &str {
+    let Some((end, _)) = source.char_indices().nth(most) else { return source };
+    let whole = clusters(source).iter().rfind(|c| c.1 as usize <= end).map_or(0, |c| c.1 as usize);
+    &source[..whole]
+}
+
 pub fn clusters(source: &str) -> Vec<(u32, u32)> {
     let mut out: Vec<(u32, u32)> = Vec::with_capacity(source.len());
     let mut previous: Option<char> = None;

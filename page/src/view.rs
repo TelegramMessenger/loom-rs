@@ -941,7 +941,7 @@ impl View {
                 let text = value.as_str().ok_or("a field takes a string")?;
                 let text: Rc<str> = match f.max_length {
                     0 => text.into(),
-                    most => text.chars().take(most as usize).collect::<String>().into(),
+                    most => crate::text::cut(text, most as usize).into(),
                 };
                 (Value::String(text), false, true)
             }

@@ -80,23 +80,6 @@ namespace loom
             return size_t(std::count_if(text.begin(), text.end(), [](wchar_t c) { return c < 0xdc00 || c > 0xdfff; }));
         }
 
-        std::wstring Cut(std::wstring const& text, size_t most)
-        {
-            size_t at = 0;
-            for (size_t letters = 0; at < text.size(); ++at)
-            {
-                if (text[at] < 0xdc00 || text[at] > 0xdfff)
-                {
-                    if (letters == most)
-                    {
-                        break;
-                    }
-                    ++letters;
-                }
-            }
-            return text.substr(0, at);
-        }
-
         bool SameFont(LoomFont const& a, LoomFont const& b)
         {
             return a.size == b.size && a.weight == b.weight && a.flags == b.flags;
@@ -211,7 +194,8 @@ namespace loom
             box.TextWrapping(form.several ? TextWrapping::Wrap : TextWrapping::NoWrap);
             box.BeforeTextChanging([weak](TextBox const& sender, TextBoxBeforeTextChangingEventArgs const& args) {
                 auto here = weak.lock();
-                if (here && here->most && Letters(args.NewText()) > here->most && Letters(sender.Text()) >= here->most)
+                auto now = Letters(sender.Text());
+                if (here && here->most && now >= here->most && Letters(args.NewText()) > now)
                 {
                     args.Cancel(true);
                 }
@@ -282,13 +266,7 @@ namespace loom
 
     void Fields::Typed(Field& field)
     {
-        auto shown = field.Shown();
-        if (field.most && !field.composes && Letters(shown) > field.most)
-        {
-            shown = Cut(shown, field.most);
-            field.Show(shown);
-        }
-        auto text = Sent(shown);
+        auto text = Sent(field.Shown());
         if (text == field.text)
         {
             return;

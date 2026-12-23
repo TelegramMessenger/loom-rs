@@ -374,6 +374,8 @@ The page is one container visual, set with `ElementCompositionPreview::SetElemen
 - **In a list**, the box goes in a lane: a `Canvas` as large as the list, which clips, with another inside whose `Translation` follows the list's tracker. The list's input moves to the lane, so that the wheel and a finger scroll it from over a box.
 - **While a list moves fast**, its lane takes no clicks, as the rows take none.
 
+The box doesn't cut a text to the field's `limit`. It sends the engine the whole text, and `Fields::Sync` shows what the engine kept, with the next update or once a composition has ended. A `TextBox` that is already full refuses by itself what would make it longer.
+
 All fields are above the whole page, whatever the order of the items.
 
 ### The app's own content

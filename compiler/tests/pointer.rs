@@ -933,6 +933,26 @@ VStack {
 }
 
 #[test]
+fn a_field_s_limit_never_cuts_inside_a_character() {
+    let mut page = Page::open(
+        r#"state name = ""
+TextField("Name", text: $name).id("name").limit(3)"#,
+    );
+    let name = page.entry("name").1;
+    for (typed, kept) in [
+        ("abcd", "abc"),
+        ("a\u{1f44d}\u{1f3fd}cd", "a\u{1f44d}\u{1f3fd}"),
+        ("ab\u{1f44d}\u{1f3fd}cd", "ab"),
+        ("e\u{301}fg", "e\u{301}f"),
+        ("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", ""),
+        ("\u{1f468}\u{200d}\u{1f469}", "\u{1f468}\u{200d}\u{1f469}"),
+    ] {
+        page.view.changed(name, Value::string(typed), false).unwrap();
+        assert_eq!(page.get("name"), Value::string(kept), "{typed}");
+    }
+}
+
+#[test]
 fn a_link_of_several_runs_is_one_link() {
     let mut page = Page::open(
         r#"state opened = []

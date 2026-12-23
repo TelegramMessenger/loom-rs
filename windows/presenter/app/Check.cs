@@ -288,11 +288,26 @@ namespace Loom
             var highest = Ui(() => Editing()?.ActualHeight ?? 0);
             Right("it stops at four", highest > higher && highest < higher + 30, $"{higher} then {highest}");
             Shot("scrolled");
-            Expect("the limit", () => { _input.Key(9); _input.Type("1234567"); }, "code 12345");
+            Expect("a longer text of the page's can be made shorter", () => { _input.Key(9); _input.Key(35); _input.Key(8); }, "code 12345");
+            Kept("down to the limit", "12345", 5);
+            Expect("the limit", () => { _input.Key(0x11, 'A'); _input.Type("1234567"); }, "code 12345");
             Right("no more than five", Ui(() => (Editing() as TextBox)?.Text) == "12345", Ui(() => (Editing() as TextBox)?.Text));
+            Expect("room for one more", () => _input.Key(8), "code 1234");
+            Put(4, "\U0001F44D\U0001F3FD");
+            Kept("no part of an emoji that doesn't fit", "1234", 4);
+            Expect("a cut in the middle", () => Put(2, "ab\U0001F44D\U0001F3FD"), "code 12ab");
+            Kept("nor there", "12ab", 4);
+            Expect("a cut after what was put in", () => Put(2, "xy"), "code 12xya");
+            Kept("the caret stays behind it", "12xya", 4);
+            _input.Key(0x11, 'Z');
+            Kept("undo brings nothing cut back", "12xya");
+            Expect("and typing goes on", () => _input.Key(8), "code 12xa");
             Expect("a secret", () => { _input.Key(9); _input.Type("pw"); }, "secret pw");
             Expect("the page changes what is typed", () => { _input.Key(9); _input.Type("ab"); }, "upper AB");
             Right("the field shows it", Ui(() => (Editing() as TextBox)?.Text) == "AB", Ui(() => (Editing() as TextBox)?.Text));
+            Expect("a cut that the page changes", () => Put(2, "cdefgh"), "upper ABCDEF");
+            Kept("the field shows that", "ABCDEF", 6);
+            Expect("and less again", () => { _input.Key(0x11, 'A'); _input.Type("ab"); }, "upper AB");
             Expect("Tab to the search", () => { _input.Key(9); _input.Type("x"); }, "query x");
             Expect("Escape clears it", () => _input.Key(27), "query");
             Shot("search");
@@ -1218,6 +1233,28 @@ namespace Loom
             var heard = Heard();
             var right = said == null ? heard.Count == 0 : heard.Count == 1 && heard[0].StartsWith(said);
             Right(what, right, $"expected {said ?? "nothing"} once, heard {string.Join(", ", heard)}");
+        }
+
+        private void Put(int at, string text)
+        {
+            Ui(() =>
+            {
+                var box = (TextBox)Editing();
+                box.Select(at, 0);
+                box.SelectedText = text;
+                box.Select(at + text.Length, 0);
+            });
+            Thread.Sleep(200);
+        }
+
+        private void Kept(string what, string text, int caret = -1)
+        {
+            var (now, at) = Ui(() =>
+            {
+                var box = (TextBox)Editing();
+                return (box.Text, box.SelectionStart);
+            });
+            Right(what, now == text && (caret < 0 || at == caret), $"{now} with the caret at {at}");
         }
 
         private object Focused() => Ui(() => FocusManager.GetFocusedElement(_window.Root.XamlRoot));

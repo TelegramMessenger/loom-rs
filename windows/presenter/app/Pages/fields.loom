@@ -12,7 +12,7 @@ state shown = true
 on fieldKey(key, id, send, mods) { if key == "escape" && id != "query" { emit("escape", id) } else { ui.pass() } }
 VStack(spacing: 8, alignment: .leading) {
     HStack(spacing: 8) {
-        Text("set").padding(8).background("#cfd8dc").onTap { name = "From the page"; emit("set") }.id("set")
+        Text("set").padding(8).background("#cfd8dc").onTap { name = "From the page"; code = "12345678"; emit("set") }.id("set")
         Text("focus").padding(8).background("#cfd8dc").onTap { ui.focus("note") }.id("focus")
         Text("turn").padding(8).background("#cfd8dc").onTap { withAnimation(1) { turned = !turned } emit("turn") }.id("turn")
         Text("hide").padding(8).background("#cfd8dc").onTap { shown = !shown; emit("hide") }.id("hide")
@@ -25,7 +25,7 @@ VStack(spacing: 8, alignment: .leading) {
         TextField("Five", text: $code).limit(5).padding(h: 10, v: 8).background("#fff9c4").frame(width: 100).onChange { emit("code", newValue) }.id("code")
         TextField("Secret", text: $secret).secure(true).padding(h: 10, v: 8).background("#ffe0b2").frame(width: 100).onChange { emit("secret", newValue) }.id("secret")
         if shown {
-            TextField("Upper", text: $edits).padding(h: 10, v: 8).background("#c8e6c9").frame(width: 100)
+            TextField("Upper", text: $edits).limit(6).padding(h: 10, v: 8).background("#c8e6c9").frame(width: 100)
                 .rotation(turned ? 10 : 0).onChange { edits = upper(newValue); emit("upper", edits) }.id("upper")
         }
     }

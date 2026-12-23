@@ -257,7 +257,7 @@ A text field of the app's own. The page gives it its text, its placeholder and i
 | Modifier | What it does | Default |
 | --- | --- | --- |
 | `.lineLimit(n)` | The most lines the field holds. | 1 |
-| `.limit(n)` | The longest text, in Unicode code points. The engine cuts a longer text to its first `n`. | Any length |
+| `.limit(n)` | The longest text, in Unicode code points. The engine cuts a longer text to its first `n`, but never inside a character: an emoji of several code points that would be cut is left out. | Any length |
 | `.secure()`, `.secure(condition)` | A password field: the app hides the text, and a screen reader doesn't say it. | Off |
 | `.font(…)`, `.color(…)` | The text's font and color. The color is otherwise the theme's `text`. | |
 | `.background(…)` | Its background, otherwise the theme's color named `surface`. | |
