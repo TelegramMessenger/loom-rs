@@ -136,6 +136,13 @@ fn slot_after(old: Order, len: u64, from: u64, above: Option<u64>, below: Option
     slot.min(len.saturating_sub(1))
 }
 
+fn slot_edited(old: Order, len: u64, from: u64, edit: &RowEdit) -> u64 {
+    let above = (old.to > 0).then(|| floor_after(&edit.changes, old.listed(old.to - 1))).flatten();
+    let below =
+        (old.to + 1 < len).then(|| ceil_after(&edit.changes, old.listed(old.to + 1))).filter(|&below| below < edit.len);
+    slot_after(old, edit.len, from, above, below)
+}
+
 const NEAR: u64 = 64;
 const READ_BACK: u64 = 1000;
 
@@ -1754,13 +1761,11 @@ impl Items {
         let o = self.order.as_deref()?;
         let (order, lazy, row) = (o.order, o.lazy, o.row);
         if let Some(edit) = pending.filter(|_| lazy) {
-            let len = self.lazy(order.at)?.len;
+            let list = self.lazy(order.at)?;
             let from = self.placed_row(cx, order.at, edit, order.from, row)?;
-            let above = (order.to > 0).then(|| floor_after(&edit.changes, order.listed(order.to - 1))).flatten();
-            let below = (order.to + 1 < len)
-                .then(|| ceil_after(&edit.changes, order.listed(order.to + 1)))
-                .filter(|&b| b < edit.len);
-            return Some((from, slot_after(order, edit.len, from, above, below)));
+            let slot = slot_edited(order, list.len, from, edit);
+            let shape = Value::LongList(Rc::new(LongList { len: edit.len, ..list }));
+            return Some((from, self.within_run(cx, order.at, &shape, from, slot, true)));
         }
         let shape = self.current_shape(cx, order.at);
         let list = self.order.as_deref()?.list.clone();
@@ -1897,7 +1902,11 @@ impl Items {
                                 let after = children.get(k).map_or(u64::MAX, |&r| self.row_index(r) - 1);
                                 (i, hi.min(after).min(i + READ - 1))
                             };
-                            let mut rows = self.read(cx, l.id, first, last - first + 1);
+                            let mut rows = if stale {
+                                self.read_listed(cx, l.id, first, last - first + 1)
+                            } else {
+                                self.read(cx, l.id, first, last - first + 1)
+                            };
                             rows.resize((last - first + 1) as usize, Value::Null);
                             read = (first, rows);
                             self.prefix(cx, at);
@@ -1929,12 +1938,12 @@ impl Items {
         scope.len().checked_sub(2).map(|n| scope[n].clone())
     }
 
-    fn within_run(&mut self, cx: &mut Cx, at: u32, shape: &Value, from: u64, to: u64) -> u64 {
+    fn within_run(&mut self, cx: &mut Cx, at: u32, shape: &Value, from: u64, to: u64, stale: bool) -> u64 {
         if from == to {
             return to;
         }
         let next = if to > from { from + 1 } else { from - 1 };
-        match self.fixed(cx, at, shape, next, to, false) {
+        match self.fixed(cx, at, shape, next, to, stale) {
             Some(i) if to > from => i - 1,
             Some(i) => i + 1,
             None => to,
@@ -2114,13 +2123,10 @@ impl Items {
             return;
         }
         let from = self.row_index(row);
-        let RowEdit { changes, len: now, .. } = &self.edits[edit];
-        let above = (old.to > 0).then(|| floor_after(changes, old.listed(old.to - 1))).flatten();
-        let below = (old.to + 1 < len).then(|| ceil_after(changes, old.listed(old.to + 1))).filter(|b| b < now);
-        let now = *now;
+        let now = self.edits[edit].len;
         let shape = self.shape(cx, at);
-        let slot = slot_after(old, now, from, above, below);
-        let to = self.within_run(cx, at, &shape, from, slot);
+        let slot = slot_edited(old, len, from, &self.edits[edit]);
+        let to = self.within_run(cx, at, &shape, from, slot, false);
         let list = match shape {
             Value::LongList(l) => Value::LongList(Rc::new(LongList { len: now, ..*l })),
             shape => shape,
@@ -2181,7 +2187,7 @@ impl Items {
         let above = (0..old.to).rev().find_map(find);
         let below = (old.to + 1..old_keys.len() as u64).find_map(find);
         let slot = slot_after(old, keys.len() as u64, from, above, below);
-        let to = self.within_run(cx, at, shape, from, slot);
+        let to = self.within_run(cx, at, shape, from, slot, false);
         Some(Order { from, to, ..old })
     }
 

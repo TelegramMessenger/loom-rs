@@ -1925,6 +1925,17 @@ fn a_row_the_app_moves_while_it_is_held_lands_from_its_new_place() {
     assert_eq!(page.drop(), [(6, 3)]);
 }
 
+#[test]
+fn a_row_fixed_since_the_last_update_isnt_passed() {
+    let mut page = Lifted::open((1..=9).collect());
+    page.lift(3);
+    page.drag(120.0);
+    page.update();
+    page.revised.borrow_mut().insert(5, -1);
+    page.change(&[(4, 1, 1)], &[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(page.drop(), [(2, 3)]);
+}
+
 fn shown_texts(view: &View) -> Vec<String> {
     let drawing = view.drawing().unwrap();
     let texts = drawing.entries().iter().filter_map(|e| match &drawing.look(e).content {
