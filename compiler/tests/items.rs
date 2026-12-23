@@ -1778,7 +1778,7 @@ struct Pointed {
     room: Option<(f64, f64)>,
 }
 
-const POINTED: [Pointed; 11] = [
+const POINTED: [Pointed; 13] = [
     Pointed {
         name: "a list of the app",
         page: r#"
@@ -2037,6 +2037,52 @@ const POINTED: [Pointed; 11] = [
         below: false,
         room: None,
     },
+    Pointed {
+        name: "low and tall rows of the app",
+        page: r#"
+    ScrollView {
+        VStack(spacing: 0) {
+            Text("above").frame(height: 130)
+            List(spacing: gap) {
+                for c in chats key c.id {
+                    Text(lifted ? "up" : "row").frame(height: [24, 40, 40, 100, 180, 300, 33][c.id % 7])
+                        .moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
+                }.onMove { emit("moved", from, to) }
+            }
+            Text("below").frame(height: 170)
+        }
+    }
+"#,
+        source: Source::App,
+        sticky: false,
+        empty: 0,
+        above: false,
+        below: false,
+        room: Some((130.0, 170.0)),
+    },
+    Pointed {
+        name: "a stack of low and tall rows",
+        page: r#"
+    ScrollView {
+        VStack(spacing: 0) {
+            Text("above").frame(height: 130)
+            VStack(spacing: gap) {
+                for c in chats key c.id {
+                    Text(lifted ? "up" : "row").frame(height: [24, 40, 40, 100, 180, 300, 33][c.id % 7])
+                        .moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
+                }.onMove { emit("moved", from, to) }
+            }
+            Text("below").frame(height: 170)
+        }
+    }
+"#,
+        source: Source::State,
+        sticky: false,
+        empty: 0,
+        above: false,
+        below: false,
+        room: Some((130.0, 170.0)),
+    },
 ];
 
 const HAND: (f64, f64) = (400.0, 600.0);
@@ -2053,7 +2099,22 @@ struct Laid {
 struct Laying {
     low: f64,
     high: f64,
+    start: f64,
+    end: f64,
+    held: Option<(f64, f64)>,
     rows: Vec<Laid>,
+}
+
+impl Laying {
+    fn touched(&self, top: f64, height: f64) -> Option<bool> {
+        if top <= self.low && self.low <= self.start + 0.5 {
+            Some(false)
+        } else if top + height >= self.high && self.high >= self.end - 0.5 {
+            Some(true)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2092,6 +2153,8 @@ struct Tally {
     checked: usize,
     gliding: usize,
     held: usize,
+    touching: usize,
+    rested: usize,
 }
 
 struct Reordering<'a> {
@@ -2109,6 +2172,7 @@ struct Reordering<'a> {
     resized: bool,
     fixed: Fixed,
     fixed_seen: Fixed,
+    high: f64,
     off: bool,
     off_seen: bool,
     next: i64,
@@ -2116,6 +2180,7 @@ struct Reordering<'a> {
     glide: Option<(u64, f64, f64)>,
     ends: (f64, f64),
     on_the_way: bool,
+    built: Vec<Value>,
     glided: bool,
     hold: Option<Hold>,
     dropped: Option<i64>,
@@ -2143,17 +2208,19 @@ impl Reordering<'_> {
         let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
         view.set_theme(theme(false));
-        view.resize(HAND.0, HAND.1, 1.0);
+        let tall = page.name.contains("tall rows");
+        let high = if tall { [120.0, 260.0, HAND.1][random.below(3)] } else { HAND.1 };
+        view.resize(HAND.0, high, 1.0);
         let most = if page.name.starts_with("a stack that") {
             [2, 5, 9, 16]
-        } else if page.name.starts_with("a stack") || page.name.starts_with("rows") {
+        } else if tall || page.name.starts_with("a stack") || page.name.starts_with("rows") {
             [2, 12, 40, 60]
         } else {
             [2, 30, 400, 5000]
         };
         let len = most[random.below(4)];
-        let every = [17, 7, i64::MAX][random.below(3)];
-        let heads = random.below(3) != 0;
+        let every = [17, 7, i64::MAX][if tall { 2 } else { random.below(3) }];
+        let heads = !tall && random.below(3) != 0;
         let list = 7;
         data.borrow_mut().insert(list, (1..=len).collect());
         let others = (1..=len + 3).filter(|i| page.source == Source::App || i % 7 != 0);
@@ -2174,6 +2241,7 @@ impl Reordering<'_> {
             resized: false,
             fixed,
             fixed_seen: fixed,
+            high,
             off: false,
             off_seen: false,
             next: len + 3,
@@ -2181,13 +2249,14 @@ impl Reordering<'_> {
             glide: None,
             ends: (0.0, 0.0),
             on_the_way: false,
+            built: Vec::new(),
             glided: false,
             hold: None,
             dropped: None,
             landing: None,
             said: Vec::new(),
             held_long: false,
-            log: vec![format!("{}, {len} rows, every {every} fixed, heads {heads}", page.name)],
+            log: vec![format!("{}, {len} rows, every {every} fixed, heads {heads}, {high} high", page.name)],
             tally: Tally::default(),
         };
         made.set("every", Value::Int(every));
@@ -2321,7 +2390,8 @@ impl Reordering<'_> {
             scroll = entries[scroll as usize].parent;
         }
         let height = |p: u32| layout.exact_frame(entries[p as usize].item).height;
-        let (mut low, mut high) = (place(around).1, place(around).1 + height(around));
+        let (mut start, mut end) = (place(around).1, place(around).1 + height(around));
+        let (mut low, mut high) = (start, end);
         if scroll != u32::MAX {
             let top = place(scroll).1;
             low = low.max(top);
@@ -2329,10 +2399,16 @@ impl Reordering<'_> {
         }
         if scroll == around {
             let len = items.lazy(at).map_or(items.children(at).len() as u64, |l| l.len);
-            low = rows.first().filter(|r| r.index == 0).map_or(low, |r| low.max(r.top));
-            high = rows.last().filter(|r| r.index + 1 == len).map_or(high, |r| high.min(r.top + r.height));
+            start = rows.first().filter(|r| r.index == 0).map_or(f64::NEG_INFINITY, |r| r.top);
+            end = rows.last().filter(|r| r.index + 1 == len).map_or(f64::INFINITY, |r| r.top + r.height);
+            (low, high) = (low.max(start), high.min(end));
         }
-        Some(Laying { low, high, rows })
+        let held = entries.iter().find_map(|e| {
+            let lift = layout.lift(e.item)?;
+            let top = lift.y + place(if lift.scroll == 0 { around } else { scroll }).1;
+            Some((top, top + layout.exact_frame(e.item).height))
+        });
+        Some(Laying { low, high, start, end, held, rows })
     }
 
     fn change(&mut self, changes: Vec<(u64, u64, u64)>, rows: Vec<i64>) {
@@ -2504,6 +2580,10 @@ impl Reordering<'_> {
             && !self.resized
             && !self.page.page.contains("List");
         let start = self.shift();
+        let items = self.view.items();
+        self.built = self
+            .the_loop()
+            .map_or(Vec::new(), |at| items.children(at).iter().map(|&row| items.key(row).clone()).collect());
         self.view.update(self.now);
         if is_same && self.shift() != start {
             return Err(format!("the slot's move shifts the list from {start:?} to {:?}", self.shift()));
@@ -2644,6 +2724,16 @@ impl Reordering<'_> {
         if let Some(r) = passed.filter(|r| !stops(r.index..order.to)) {
             return Err(format!("{} is held at {centre} above {r:?}, but its slot is {order:?}", hold.id));
         }
+        if let Some((top, end)) = laying.held.filter(|h| h.1 - h.0 <= laying.high - laying.low) {
+            let above = laying.rows[..me].last().filter(|_| top <= laying.start + 0.01);
+            if let Some(r) = above.filter(|r| !stops(r.index..order.to)) {
+                return Err(format!("{} touches the start of its list, but {r:?} is above it: {order:?}", hold.id));
+            }
+            let below = laying.rows.get(me + 1).filter(|_| end >= laying.end - 0.01);
+            if let Some(r) = below.filter(|r| !stops(order.to + 1..r.index + 1)) {
+                return Err(format!("{} touches the end of its list, but {r:?} is below it: {order:?}", hold.id));
+            }
+        }
         let mut between = if order.to > order.from { order.from..order.to } else { order.to + 1..order.from + 1 };
         let beside = if order.to > order.from { order.to.wrapping_sub(1) } else { order.to + 1 };
         let is_known = self.view.items().row_at(order.at, beside).is_some();
@@ -2670,12 +2760,47 @@ impl Reordering<'_> {
             self.tally.gliding += 1;
             let place = &laying.rows[me];
             let returns = if speed > 0.0 { place.top > laying.high } else { place.top + place.height < laying.low };
-            if stops && !returns {
+            let is_known = next.is_none_or(|i| self.built.contains(&Value::Int(shown(i))));
+            if stops && !returns && is_known {
                 return Err(format!("the list glides at {speed}, but {} can go no further: {order:?}", hold.id));
             }
         }
+        let touches = |(top, end)| top <= laying.start + 0.01 || end >= laying.end - 0.01;
+        self.tally.touching += usize::from(laying.held.is_some_and(touches));
         self.tally.placed += 1;
         Ok(())
+    }
+
+    fn rest_at_both_ends(&mut self, down: bool) -> Result<(), String> {
+        for down in [down, !down] {
+            self.hand_to(if down { self.high + 40.0 } else { -40.0 })?;
+            self.rest()?;
+        }
+        Ok(())
+    }
+
+    fn rest(&mut self) -> Result<(), String> {
+        const FRAME: f64 = 0.05;
+        self.settle()?;
+        let far = self.glide.map_or(0.0, |(_, speed, until)| (until - self.at()).abs() / speed.abs());
+        if far > 10.0 {
+            return Ok(());
+        }
+        self.log.push("rest".into());
+        let mut still = 0;
+        let mut slot = None;
+        for _ in 0..(2.0 * far / FRAME) as usize + 40 {
+            self.update(FRAME)?;
+            self.settle()?;
+            let now = self.view.items().order().map(|o| o.to);
+            still = if self.glide.is_none() && now == slot { still + 1 } else { 0 };
+            slot = now;
+            if still == 5 {
+                self.tally.rested += 1;
+                return Ok(());
+            }
+        }
+        Err(format!("the held row never comes to rest: {:?}, {:?}", self.view.items().order(), self.glide))
     }
 
     fn pointer(&mut self, action: u32, id: u32, x: f64, y: f64) -> Result<u32, String> {
@@ -2694,7 +2819,7 @@ impl Reordering<'_> {
         }
         let Some(laying) = self.laid() else { return Ok(()) };
         let low = laying.low.max(0.0) + if self.page.sticky { 40.0 } else { 0.0 };
-        let high = laying.high.min(HAND.1);
+        let high = laying.high.min(self.high);
         let seen: Vec<&Laid> =
             laying.rows.iter().filter(|r| r.top + r.height > low + 2.0 && r.top < high - 2.0).collect();
         if seen.is_empty() {
@@ -2772,7 +2897,12 @@ impl Reordering<'_> {
         }
         let len = items.lazy(at).map_or(built.len() as u64, |l| l.len);
         let mut me = built.iter().position(|b| b.1 == hold.id)?;
-        let centre = self.centre(&laying, hold, built[me].2?.height);
+        let (top, height) = (hold.y - hold.grab, built[me].2?.height);
+        let centre = self.centre(&laying, hold, height);
+        let touched = laying.touched(top, height);
+        if [-0.01, 0.01].iter().any(|by| laying.touched(top + by, height) != touched) {
+            return None;
+        }
         if self.fixed != self.fixed_seen {
             if self.edited {
                 return None;
@@ -2814,14 +2944,15 @@ impl Reordering<'_> {
                 k = next.unwrap();
                 let Some(laid) = laid else { continue };
                 let middle = laid.top + laid.height / 2.0;
-                if (centre - middle).abs() < 0.01 {
+                if touched.is_none() && (centre - middle).abs() < 0.01 {
                     return Err(());
                 }
                 let mut between = if down { to + 1..k + 1 } else { k..to };
                 if between.clone().any(|i| self.fixed_now(built[i].1) && !self.stops(built[i].1)) {
                     return Err(());
                 }
-                let passed = (centre > middle) == down && !between.any(|i| self.stops(built[i].1));
+                let reached = touched.map_or((centre > middle) == down, |end| end == down);
+                let passed = reached && !between.any(|i| self.stops(built[i].1));
                 return Ok(passed.then_some(k));
             }
         };
@@ -2872,7 +3003,7 @@ impl Reordering<'_> {
     fn release(&mut self) -> Result<(), String> {
         let Some(mut hold) = self.hold.take() else { return Ok(()) };
         if self.random.below(3) == 0 {
-            hold.y = (hold.y + self.random.below(200) as f64 - 100.0).clamp(-40.0, HAND.1 + 40.0);
+            hold.y = (hold.y + self.random.below(200) as f64 - 100.0).clamp(-40.0, self.high + 40.0);
         }
         self.log.push(format!("release at {}", hold.y));
         let wanted = self.wanted(&hold);
@@ -2975,21 +3106,30 @@ impl Reordering<'_> {
         }
     }
 
+    fn hand_to(&mut self, y: f64) -> Result<(), String> {
+        self.log.push(format!("move to {y}"));
+        let hold = self.hold.as_mut().unwrap();
+        hold.y = y;
+        let x = hold.x;
+        self.pointer(MOVE, 1, x, y)?;
+        Ok(())
+    }
+
     fn step(&mut self) -> Result<(), String> {
         let held = self.hold.is_some();
         match self.random.below(16) {
             0..=3 if !held && self.landing.is_none() && self.shown => self.press()?,
+            0..=1 if held && self.page.name.contains("tall rows") => {
+                let down = self.random.below(2) == 0;
+                self.rest_at_both_ends(down)?;
+            }
             0..=3 if held => {
                 let y = match self.random.below(5) {
                     0 => self.random.below(680) as f64 - 40.0,
-                    1 => [2.0, 590.0, 620.0][self.random.below(3)],
+                    1 => [2.0, self.high - 10.0, self.high + 20.0][self.random.below(3)],
                     _ => self.hold.as_ref().unwrap().y + self.random.below(121) as f64 - 60.0,
                 };
-                self.log.push(format!("move to {y}"));
-                let hold = self.hold.as_mut().unwrap();
-                hold.y = y;
-                let x = hold.x;
-                self.pointer(MOVE, 1, x, y)?;
+                self.hand_to(y)?;
             }
             4..=5 if held => self.release()?,
             6 if held && self.random.below(3) == 0 => self.cancel()?,
@@ -3011,7 +3151,7 @@ impl Reordering<'_> {
                 let width = 200.0 + self.random.below(400) as f64;
                 let scale = [1.0, 1.25, 2.0][self.random.below(3)];
                 self.log.push(format!("resize {width} {scale}"));
-                self.view.resize(width, HAND.1, scale);
+                self.view.resize(width, self.high, scale);
                 self.resized = true;
             }
             13 => {
@@ -3019,6 +3159,21 @@ impl Reordering<'_> {
                 self.log.push(format!("gap {gap}"));
                 self.set("gap", Value::Int(gap));
                 self.resized = true;
+            }
+            14 if held && self.random.below(2) == 0 => {
+                let down = self.random.below(2) == 0;
+                if self.random.below(2) == 0 {
+                    return self.rest_at_both_ends(down);
+                }
+                let extent = the_scroll(&self.view).and_then(|(s, _)| self.view.layout().unwrap().extent(s));
+                if let Some(e) = extent {
+                    let to = if down { e.max } else { e.min };
+                    self.log.push(format!("scrolled to {to}"));
+                    self.glide = None;
+                    self.scroll_to(to, to);
+                }
+                self.hand_to(if down { self.high + 40.0 } else { -40.0 })?;
+                self.settle()?;
             }
             14 if !self.shown || self.random.below(4) == 0 => {
                 self.shown = !self.shown;
@@ -3075,16 +3230,18 @@ fn rows_dragged_with_the_pointer_follow_the_app() {
             all.ended += r.tally.ended;
             all.checked += r.tally.checked;
             all.gliding += r.tally.gliding;
+            all.touching += r.tally.touching;
+            all.rested += r.tally.rested;
             all.held += r.tally.held;
         }
     }
-    let Tally { lifted, moved, placed, ended, checked, gliding, held } = all;
+    let Tally { lifted, moved, placed, ended, checked, gliding, held, touching, rested } = all;
     println!(
-        "{lifted} lifted, {moved} moved, {placed} placed, {gliding} gliding, {ended} ended, {held} held, {checked} checked"
+        "{lifted} lifted, {moved} moved, {placed} placed, {gliding} gliding, {touching} at an end, {rested} at rest, {ended} ended, {held} held, {checked} checked"
     );
     let rounds = rounds as usize;
     assert!(lifted > rounds * 6 && moved > rounds * 2 && placed > rounds * 6 && ended > rounds / 2);
-    assert!(gliding >= rounds / 2 && held >= rounds / 2);
+    assert!(gliding >= rounds / 2 && held >= rounds / 2 && touching >= rounds && rested >= rounds / 2);
 }
 
 const LIFTED: &str = r#"title "Rows"

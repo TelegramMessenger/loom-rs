@@ -72,6 +72,16 @@ pub struct Lane {
     pub base: f64,
 }
 
+impl Lane {
+    pub fn is_at_start(&self) -> bool {
+        self.low <= self.begin + 0.5
+    }
+
+    pub fn is_at_end(&self) -> bool {
+        self.high >= self.end - 0.5
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Motion {
     Jump,

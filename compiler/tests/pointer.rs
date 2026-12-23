@@ -2575,6 +2575,101 @@ ScrollView {
     }
 }.id("scroll")"#;
 
+fn heights(stack: &str, head: &str, heights: &[i64], still: i64) -> Page {
+    let source = HEIGHTS.replace("STACK", stack).replace("HEAD", head);
+    let mut page = Page::open(&source);
+    page.give("still", Value::Int(still), false);
+    page.give("heights", Value::list(heights.iter().copied().map(Value::Int).collect()), true);
+    page
+}
+
+fn slots_at(page: &mut Page, row: &str, by: &[f64]) -> Vec<u64> {
+    let from = page.center(row);
+    page.send(DOWN, LEFT, from);
+    let slot = |by: &f64| {
+        page.send(MOVE, LEFT, (from.0, from.1 + by));
+        page.view.items().order().unwrap().to
+    };
+    by.iter().map(slot).collect()
+}
+
+fn dropped(mut page: Page, row: &str, by: f64) -> String {
+    let from = page.center(row);
+    page.send(DOWN, LEFT, from);
+    page.send(MOVE, LEFT, (from.0, from.1 + by / 2.0));
+    page.send(MOVE, LEFT, (from.0, from.1 + by));
+    page.send(UP, LEFT, (from.0, from.1 + by));
+    ran(&page)
+}
+
+const ONE_TALL: [i64; 5] = [40, 40, 100, 40, 40];
+
+#[test]
+fn a_tall_row_takes_the_first_and_the_last_place_among_low_ones() {
+    for stack in ["VStack", "List"] {
+        for head in ["", r#"Text("head").frame(height: 10)"#] {
+            assert_eq!(dropped(heights(stack, head, &ONE_TALL, -1), "row-2", -300.0), "[[2, 0]]", "{stack}, {head}");
+        }
+        assert_eq!(dropped(heights(stack, "", &ONE_TALL, -1), "row-2", 300.0), "[[2, 4]]", "{stack}");
+    }
+}
+
+#[test]
+fn a_tall_row_gets_next_to_a_low_row_that_cant_move() {
+    for stack in ["VStack", "List"] {
+        let drop = |rows: &[i64], still, row, by| dropped(heights(stack, "", rows, still), row, by);
+        assert_eq!(drop(&[10, 40, 100, 40, 10], 0, "row-2", -300.0), "[[2, 1]]", "{stack}");
+        assert_eq!(drop(&[10, 40, 100, 40, 10], 4, "row-2", 300.0), "[[2, 3]]", "{stack}");
+        assert_eq!(drop(&[40, 10, 40, 100, 40], 1, "row-3", -300.0), "[[3, 2]]", "{stack}");
+        assert_eq!(drop(&[40, 100, 40, 10, 40], 3, "row-1", 300.0), "[[1, 2]]", "{stack}");
+    }
+}
+
+#[test]
+fn a_tall_row_takes_the_last_place_where_it_touches_the_end_and_goes_back_as_any_row() {
+    let by = [-20.0, -79.0, -80.0, -79.0, -11.0, -9.0, 0.0, 79.0, 80.0, 79.0, 11.0, 9.0];
+    let slots = slots_at(&mut heights("VStack", "", &ONE_TALL, -1), "row-2", &by);
+    assert_eq!(slots, [2, 1, 0, 0, 0, 1, 1, 3, 4, 4, 4, 3]);
+}
+
+#[test]
+fn a_tall_row_that_starts_in_the_first_or_last_place_stays_until_its_centre_passes_a_row() {
+    let first = slots_at(&mut heights("VStack", "", &[100, 40, 40], -1), "row-0", &[-5.0, 1.0, 69.0, 71.0]);
+    assert_eq!(first, [0, 0, 0, 1]);
+    let last = slots_at(&mut heights("VStack", "", &[40, 40, 100], -1), "row-2", &[5.0, -1.0, -69.0, -71.0]);
+    assert_eq!(last, [2, 2, 2, 1]);
+}
+
+#[test]
+fn rows_of_one_height_and_low_rows_pass_the_ones_beside_them_as_their_centre_does() {
+    let by = [-39.0, -41.0, -79.0, -80.0, -79.0, -41.0, -39.0];
+    assert_eq!(slots_at(&mut heights("VStack", "", &[40; 5], -1), "row-2", &by), [2, 1, 1, 0, 0, 0, 1]);
+    let by = [-5.0, -69.0, -71.0, -100.0, -31.0, -29.0, 0.0, 119.0, 121.0];
+    let slots = slots_at(&mut heights("VStack", "", &[100, 40, 40, 40, 40], -1), "row-1", &by);
+    assert_eq!(slots, [1, 1, 0, 0, 0, 1, 1, 3, 4]);
+}
+
+#[test]
+fn a_tall_row_at_the_edge_of_the_screen_takes_the_last_place_only_once_its_list_has_glided_there() {
+    let mut rows = [40; 30];
+    rows[4] = 100;
+    for (y, to) in [(2.0, 0), (598.0, 29)] {
+        let mut page = heights("List", "", &rows, -1);
+        let list = page.entry("scroll").1;
+        page.scroll(list, 110.0);
+        let from = page.center("row-4");
+        let from = (from.0, from.1 + 45.0);
+        page.send(DOWN, LEFT, from);
+        page.send(MOVE, LEFT, (from.0, from.1 - 55.0));
+        assert_eq!(page.view.items().order().unwrap().to, 4, "it touches the edge of the screen");
+        assert_eq!(page.glides(), []);
+        page.send(MOVE, LEFT, (from.0, y));
+        page.glide(3.0);
+        page.send(UP, LEFT, (from.0, y));
+        assert_eq!(ran(&page), format!("[[4, {to}]]"));
+    }
+}
+
 fn surrounded(stack: &str, row: &str, heights: &[i64]) -> Page {
     let source = HEIGHTS
         .replace(r#"Text("row")"#, row)
@@ -2602,6 +2697,34 @@ fn a_slot_that_jumps_past_many_rows_leaves_the_list_where_it_is() {
             page.send(MOVE, LEFT, (from.0, y));
             assert_eq!(page.view.items().order().unwrap().to, to, "{stack} of {row}, held at {y}");
             assert_eq!(page.view.layout().unwrap().extent(item).unwrap(), ends, "{stack} of {row}, held at {y}");
+        }
+    }
+}
+
+#[test]
+fn a_tall_row_held_at_either_end_comes_to_rest_in_the_end_place() {
+    let mut rows = [40; 30];
+    rows[15] = 180;
+    for (stack, high) in [("VStack", 600.0), ("VStack", 200.0), ("List", 600.0), ("List", 200.0)] {
+        for (y, to) in [(-50.0, 0), (3.0, 0), (high - 3.0, 29), (high + 50.0, 29)] {
+            let at = format!("{stack}, {high} high, held at {y}");
+            let mut page = surrounded(stack, r#"Text("row")"#, &rows);
+            page.view.resize(400.0, high, 1.0);
+            page.update();
+            let list = page.entry("scroll").1;
+            page.scroll(list, 130.0 + 15.0 * 40.0 - 10.0);
+            let from = page.center("row-15");
+            page.send(DOWN, LEFT, from);
+            page.send(MOVE, LEFT, (from.0, y));
+            page.glide(3.0);
+            page.glides();
+            let rest = page.at(list);
+            page.glide(0.5);
+            assert_eq!(page.glides(), [], "{at}");
+            assert!(!page.view.needs_update(), "{at}");
+            assert_eq!(page.at(list), rest, "{at}");
+            page.send(UP, LEFT, (from.0, y));
+            assert_eq!(ran(&page), format!("[[15, {to}]]"), "{at}");
         }
     }
 }

@@ -111,8 +111,15 @@ impl Drag {
 
     fn place(&mut self, lane: &Lane, height: f64) -> f64 {
         let top = self.start + (self.now - self.press) + (lane.offset - self.offset) - (lane.base - self.base);
-        self.top = top.min(lane.high - height).max(lane.low);
-        self.top + height / 2.0
+        let last = lane.high - height;
+        self.top = top.min(last).max(lane.low);
+        if top <= lane.low && lane.is_at_start() {
+            f64::NEG_INFINITY
+        } else if top >= last && lane.is_at_end() {
+            f64::INFINITY
+        } else {
+            self.top + height / 2.0
+        }
     }
 
     fn steer(&mut self, lane: &Lane) {
@@ -152,9 +159,9 @@ fn glide_of(pointer: f64, lane: &Lane) -> (f64, f64) {
     }
     let back = lane.low + zone - pointer;
     let ahead = pointer - (lane.high - zone);
-    let (depth, until) = if back > 0.0 && lane.low > lane.begin + 0.5 {
+    let (depth, until) = if back > 0.0 && !lane.is_at_start() {
         (-back, lane.offset - (lane.low - lane.begin))
-    } else if ahead > 0.0 && lane.high < lane.end - 0.5 {
+    } else if ahead > 0.0 && !lane.is_at_end() {
         (ahead, lane.offset + (lane.end - lane.high))
     } else {
         return (0.0, 0.0);
