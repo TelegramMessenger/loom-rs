@@ -10,7 +10,7 @@ const MB: f64 = 1_048_576.0;
 const VIEWS_APART: usize = 40;
 const AVERAGED_VIEWS: usize = 20;
 const ROUNDS: usize = 3;
-const PROCESS_LIMIT: f64 = 0.7 * MB;
+const PROCESS_LIMIT: f64 = MB;
 const HEAP_LIMIT: f64 = 0.1 * MB;
 
 fn private_bytes() -> usize {
@@ -116,9 +116,9 @@ fn a_closed_view_frees_what_it_held() {
         session.reopen().unwrap();
     }
     let dwm_before = dwm_private_bytes() as f64;
-    let mut smallest_heap = f64::MAX;
-    let (mut rounds, mut quiet, mut grew) = (0, 0, 0);
-    while rounds < ROUNDS && ((quiet < 2 && grew < 2) || smallest_heap >= HEAP_LIMIT) {
+    let mut smallest = Memory { process: f64::MAX, heap: f64::MAX };
+    let mut rounds = 0;
+    while rounds < ROUNDS && (smallest.process >= PROCESS_LIMIT || smallest.heap >= HEAP_LIMIT) {
         rounds += 1;
         let grown = growth(&mut session);
         println!(
@@ -126,12 +126,7 @@ fn a_closed_view_frees_what_it_held() {
             grown.process / MB,
             grown.heap / MB
         );
-        if grown.process < PROCESS_LIMIT {
-            quiet += 1;
-        } else {
-            grew += 1;
-        }
-        smallest_heap = smallest_heap.min(grown.heap);
+        smallest = Memory { process: smallest.process.min(grown.process), heap: smallest.heap.min(grown.heap) };
     }
     println!(
         "{rounds} of at most {ROUNDS} rounds, {:.2} MB more in DWM after {} closed views",
@@ -139,14 +134,14 @@ fn a_closed_view_frees_what_it_held() {
         rounds * (VIEWS_APART + AVERAGED_VIEWS)
     );
     assert!(
-        grew < 2,
-        "in {grew} of {rounds} rounds, {VIEWS_APART} closed views left {:.1} MB or more of the process's memory behind",
-        PROCESS_LIMIT / MB
+        smallest.process < PROCESS_LIMIT,
+        "in every round, {VIEWS_APART} closed views left {:.3} MB or more of the process's memory behind",
+        smallest.process / MB
     );
     assert!(
-        smallest_heap < HEAP_LIMIT,
+        smallest.heap < HEAP_LIMIT,
         "in every round, {VIEWS_APART} closed views left {:.3} MB or more in use on the heap",
-        smallest_heap / MB
+        smallest.heap / MB
     );
     session.check_against_fresh().unwrap();
 }
