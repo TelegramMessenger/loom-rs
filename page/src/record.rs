@@ -141,6 +141,10 @@ impl Record {
         self.inner.values.len()
     }
 
+    pub fn same_keys(&self, other: &Record) -> bool {
+        Shape::same(&self.inner.shape, &other.inner.shape)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.inner.values.is_empty()
     }

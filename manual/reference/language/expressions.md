@@ -62,7 +62,7 @@ Operators of one level group from the left: `10 - 2 - 3` is 5. Use parentheses t
 ## Comparisons
 
 - **`==` compares values**, not identity. Lists are equal when their items are equal in order, records when they have the same fields with equal values, in any order.
-- **`==` doesn't convert**: `"2" == 2` is `false`. Inside a list or a record, a whole number and a fraction differ: `[2] == [2.0]` is `false`, where `2 == 2.0` is `true`.
+- **`==` doesn't convert**: `"2" == 2` is `false`. A whole number and a fraction are both numbers, inside a list or a record too: `2 == 2.0` and `[2] == [2.0]` are `true`.
 - **`<` and the others compare numbers, and text with text.** Text compares by its UTF-8 bytes: `"B" < "a"`, and `"10" < "9"`. A number and a string that holds a number compare as numbers: `2 < "10"`. Anything else, such as lists or `nil`, gives `false`.
 
 ## Fields, indexes and `?.`

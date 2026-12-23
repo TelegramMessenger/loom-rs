@@ -145,6 +145,18 @@ fn the_view_calls_the_app() {
 }
 
 #[test]
+fn lists_and_records_compare_their_numbers_as_numbers() {
+    let (page, _) = view(
+        "state n = 2.0\nVStack {\n    Text(\"\\([2] == [n]) \\([\"x\": [1]] == [\"x\": [n - 1]]) \\([1] != [n]) \\(contains([[2]], [n])) \\([\"x\": 2] == [\"y\": n])\")\n}",
+    );
+    assert_eq!(texts(&page), ["true true true true false"]);
+    let (page, _) = view(
+        "state n = 2.0\nVStack { Text(\"\\(unique([[2], [n], [n + 0.5], [\"x\": [2]], [\"x\": [n]], 2, n]).count)\") }",
+    );
+    assert_eq!(texts(&page), ["4"]);
+}
+
+#[test]
 fn strings_are_asked_once_until_the_language_changes() {
     let (mut view, asked) = view(
         "state n = 1\nstate other = 0\non bump() { other += 1 }\nVStack {\n    \

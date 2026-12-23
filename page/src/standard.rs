@@ -1,10 +1,36 @@
 use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 
 use crate::builtins::fill;
-use crate::vm::{COLLECTION_LIMIT, STRING_LIMIT, admitted, compare, equal};
+use crate::vm::{COLLECTION_LIMIT, STRING_LIMIT, admitted, compare, equal, int_exactly};
 use crate::{Builtin, Record, Value, date, json, limits, number, regex, text};
 
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+
+struct ByNumber<'a>(&'a Value);
+
+impl PartialEq for ByNumber<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        equal(self.0, other.0)
+    }
+}
+
+impl Eq for ByNumber<'_> {}
+
+impl Hash for ByNumber<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let mut each = |values: &[Value]| values.iter().for_each(|v| ByNumber(v).hash(state));
+        match self.0 {
+            Value::List(items) => each(items),
+            Value::Record(record) => each(record.values()),
+            Value::Double(number) => match int_exactly(*number) {
+                Some(integer) => Value::Int(integer).hash(state),
+                None => self.0.hash(state),
+            },
+            value => value.hash(state),
+        }
+    }
+}
 
 pub fn call(f: Builtin, args: &[Value]) -> Value {
     use Builtin::*;
@@ -32,19 +58,7 @@ pub fn call(f: Builtin, args: &[Value]) -> Value {
                 return Value::Null;
             }
             let mut seen = HashSet::new();
-            Value::list(
-                items
-                    .iter()
-                    .filter(|item| match item {
-                        Value::Double(number) => match crate::vm::int_exactly(*number) {
-                            Some(integer) => seen.insert(Value::Int(integer)),
-                            None => seen.insert((*item).clone()),
-                        },
-                        _ => seen.insert((*item).clone()),
-                    })
-                    .cloned()
-                    .collect(),
-            )
+            Value::list(items.iter().filter(|&item| seen.insert(ByNumber(item))).cloned().collect())
         }
         Zip => {
             let (Some(left), Some(right)) = (first.as_list(), second.as_list()) else { return Value::Null };

@@ -928,6 +928,10 @@ pub fn equal(a: &Value, b: &Value) -> bool {
         (Value::Int(integer), Value::Double(number)) | (Value::Double(number), Value::Int(integer)) => {
             int_exactly(*number) == Some(*integer)
         }
+        (Value::List(x), Value::List(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| equal(p, q)),
+        (Value::Record(x), Value::Record(y)) => {
+            x.same_keys(y) && x.values().iter().zip(y.values()).all(|(p, q)| equal(p, q))
+        }
         _ => false,
     }
 }
@@ -1146,6 +1150,15 @@ mod tests {
             Instr::Binary(BinaryOp::Add),
         ]);
         assert_eq!(value, Value::String("ab".into()));
+    }
+
+    #[test]
+    fn lists_and_records_are_equal_when_their_numbers_are() {
+        let list = |items: Vec<Value>| Value::list(items);
+        assert!(equal(&list(vec![Value::Int(2)]), &list(vec![Value::Double(2.0)])));
+        assert!(!equal(&list(vec![Value::Int(2)]), &list(vec![Value::Double(2.5)])));
+        assert!(!equal(&list(vec![Value::Int(2)]), &list(vec![Value::Int(2), Value::Int(2)])));
+        assert!(!equal(&list(vec![Value::Double(f64::NAN)]), &list(vec![Value::Double(f64::NAN)])));
     }
 
     #[test]
