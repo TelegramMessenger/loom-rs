@@ -68,6 +68,7 @@ pub struct Lane {
     pub high: f64,
     pub begin: f64,
     pub end: f64,
+    pub base: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1230,7 +1231,19 @@ impl Layout {
             high = high.min(offset + n.frame.height - shape.inset_bottom);
         }
         let scroll = if live { self.nodes[scroll as usize].id } else { 0 };
-        Some(Lane { space, scroll, offset, shift, low, high, begin, end })
+        Some(Lane { space, scroll, offset, shift, low, high, begin, end, base: self.top_in_window(space) })
+    }
+
+    fn top_in_window(&self, e: u32) -> f64 {
+        let mut y = self.nodes[e as usize].frame.y;
+        let mut at = self.nodes[e as usize].parent;
+        while at != NONE {
+            let n = &self.nodes[at as usize];
+            let scrolled = if n.kind == NodeKind::Scroll { self.scrolls.get(n.scroll as usize) } else { None };
+            y += n.frame.y - scrolled.map_or(0.0, |s| s.at);
+            at = n.parent;
+        }
+        y
     }
 
     pub fn row_under_place(&self, rows: u32, space: u32, y: f64) -> Option<(u64, f64)> {

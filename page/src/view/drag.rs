@@ -32,6 +32,7 @@ pub(super) struct Drag {
     top: f64,
     delta: f64,
     origin: f64,
+    base: f64,
     list: u64,
     speed: f64,
     until: f64,
@@ -85,10 +86,14 @@ impl Drag {
         (self.glide.speed != 0.0).then_some(self.glide.list)
     }
 
-    pub(super) fn scrolled(&mut self, list: u64) {
-        if self.live && list == self.list {
-            self.dirty = true;
-        }
+    pub(super) fn scrolled(&mut self) {
+        self.dirty |= self.live;
+    }
+
+    fn place(&mut self, lane: &Lane, height: f64) -> f64 {
+        let top = self.start + (self.now - self.press) + (lane.offset - self.offset) - (lane.base - self.base);
+        self.top = top.min(lane.high - height).max(lane.low);
+        self.top + height / 2.0
     }
 
     fn steer(&mut self, lane: &Lane) {
@@ -96,7 +101,7 @@ impl Drag {
         (self.speed, self.until) = if lane.scroll == 0 || self.origin.is_nan() {
             (0.0, 0.0)
         } else {
-            glide_of(self.now - self.origin + lane.offset, lane)
+            glide_of(self.now - self.origin - (lane.base - self.base) + lane.offset, lane)
         };
         self.until -= lane.shift;
     }
@@ -264,6 +269,7 @@ impl View {
         d.now = now;
         d.start = span.0;
         d.offset = lane.offset;
+        d.base = lane.base;
         d.top = span.0;
         d.delta = 0.0;
         d.list = lane.scroll;
@@ -308,12 +314,8 @@ impl View {
         layout.row_tops(items, row, &mut d.tops);
         let Some(lane) = layout.lane(&d.tops) else { return true };
         let Some((start, end)) = layout.span(&d.tops, lane.space) else { return true };
-        let height = end - start;
         d.steer(&lane);
-        let top = d.start + (d.now - d.press) + (lane.offset - d.offset);
-        let top = top.min(lane.high - height).max(lane.low);
-        d.top = top;
-        let centre = top + height / 2.0;
+        let centre = d.place(&lane, end - start);
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         let at = order.at;
         let (mut to, goal) = slot_near(items, &mut cx, layout, &mut d.near, order, lane.space, centre);
@@ -351,17 +353,25 @@ impl View {
     }
 
     pub(super) fn place_drag(&mut self) {
-        let Some(d) = self.drag.as_deref_mut() else { return };
-        let Some(drawing) = &mut self.drawing else { return };
+        let View { logic, document, slots, machine, work, items, drawing, drag, restated, .. } = self;
+        let Some(d) = drag.as_deref_mut() else { return };
+        let Some(drawing) = drawing else { return };
         let layout = &mut drawing.2;
         d.lifts.clear();
         if d.live
-            && let Some((_, row)) = self.items.dragged()
+            && let Some((order, row)) = items.dragged()
         {
-            layout.row_tops(&self.items, row, &mut d.tops);
+            layout.row_tops(items, row, &mut d.tops);
             if let Some(lane) = layout.lane(&d.tops)
-                && let Some((start, _)) = layout.span(&d.tops, lane.space)
+                && let Some((start, end)) = layout.span(&d.tops, lane.space)
             {
+                let centre = d.place(&lane, end - start);
+                if !d.dirty && (*restated || !layout.framed().is_empty()) {
+                    let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+                    let (to, goal) = slot_near(items, &mut cx, layout, &mut d.near, order, lane.space, centre);
+                    let to = goal.map_or(to, |goal| items.slot_towards(&mut cx, order.at, to, goal));
+                    d.dirty = to != order.to;
+                }
                 d.delta = d.top - start;
                 d.drawn.clear();
                 for &t in &d.tops {

@@ -1543,6 +1543,28 @@ fn a_row_fixed_behind_a_let_neither_lifts_nor_is_passed() {
 }
 
 #[test]
+fn a_held_row_stays_under_the_pointer_when_its_list_moves() {
+    let around =
+        "state above = 0\nVStack(spacing: 0) {\n    Rect().frame(width: 200, height: above)\n    VStack(spacing: 0) {";
+    let mut page = Page::open(&(REORDER.replacen("VStack(spacing: 0) {", around, 1) + "\n}"));
+    let at = page.center("row-4");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    let held = |page: &mut Page| {
+        let (row, top) = (page.entry("row-4").0, page.center("row-1").1 - 20.0);
+        (top, top + page.view.layout().unwrap().lift(row).unwrap().y)
+    };
+    let (top, place) = held(&mut page);
+    let slot = page.view.slot("above").unwrap();
+    page.view.set(slot, Value::Int(160));
+    page.update();
+    page.wait(1.0);
+    assert_eq!(held(&mut page), (top + 80.0, place));
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    assert_eq!(ran(&page), "[[3, 2]]");
+}
+
+#[test]
 fn a_drop_where_it_started_runs_nothing() {
     let mut page = Page::open(REORDER);
     let at = page.center("row-2");

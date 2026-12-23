@@ -1572,7 +1572,7 @@ impl View {
             self.relayout = true;
         }
         if let Some(d) = self.drag.as_deref_mut() {
-            d.scrolled(id);
+            d.scrolled();
         }
         true
     }
