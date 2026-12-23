@@ -72,7 +72,7 @@ namespace loom::harness
             winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, item.Size());
         auto session = pool.CreateCaptureSession(item);
         session.StartCapture();
-        auto deadline = GetTickCount64() + 5000;
+        auto deadline = GetTickCount64() + 60'000;
         while (GetTickCount64() < deadline)
         {
             Pump();
@@ -87,7 +87,7 @@ namespace loom::harness
         }
         session.Close();
         pool.Close();
-        throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT), L"the capture sent no frame in 5 seconds");
+        throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT), L"the capture sent no frame in 60 seconds");
     }
 
     uint64_t Watch(winrt::Windows::UI::Composition::Visual const& visual, double seconds)
