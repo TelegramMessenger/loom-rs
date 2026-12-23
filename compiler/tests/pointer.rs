@@ -1629,6 +1629,47 @@ VStack(spacing: 0) {{
 }
 
 #[test]
+fn a_row_that_the_page_fixes_pushes_the_slot_back() {
+    for (before, locked) in [("", "locked"), ("let closed = locked", "closed")] {
+        let source = REORDER
+            .replacen("VStack(spacing: 0) {", &format!("state locked = 0\nVStack(spacing: 0) {{\n    {before}"), 1)
+            .replacen(".moveDisabled(r.id == 5)", &format!(".moveDisabled(r.id == {locked})"), 1);
+        for updated in [true, false] {
+            for (row, by, fixed, slot, ran_with) in [
+                ("row-1", 130.0, 2, 0, "[]"),
+                ("row-1", 130.0, 3, 1, "[[0, 1]]"),
+                ("row-1", 130.0, 5, 3, "[[0, 3]]"),
+                ("row-1", 130.0, 1, 0, "[]"),
+                ("row-5", -130.0, 3, 3, "[[4, 3]]"),
+                ("row-5", -130.0, 5, 4, "[]"),
+            ] {
+                let mut page = Page::open(&source);
+                let at = page.center(row);
+                let to = (at.0, at.1 + by);
+                page.send(DOWN, LEFT, at);
+                page.send(MOVE, LEFT, to);
+                page.give("locked", Value::Int(fixed), updated);
+                if updated {
+                    assert_eq!(page.view.items().order().map(|o| o.to), Some(slot), "{row}, {fixed} fixed by {locked}");
+                    page.send(MOVE, LEFT, (to.0 + 1.0, to.1));
+                    assert_eq!(page.view.items().order().map(|o| o.to), Some(slot), "{row}, {fixed} fixed by {locked}");
+                }
+                page.send(UP, LEFT, to);
+                assert_eq!(ran(&page), ran_with, "{row}, {fixed} fixed by {locked}, updated {updated}");
+            }
+        }
+        let mut page = Page::open(&source);
+        let at = page.center("row-1");
+        page.send(DOWN, LEFT, at);
+        page.send(MOVE, LEFT, (at.0, at.1 + 130.0));
+        page.give("locked", Value::Int(3), true);
+        page.give("locked", Value::Int(0), true);
+        page.send(UP, LEFT, (at.0, at.1 + 130.0));
+        assert_eq!(ran(&page), "[[0, 3]]", "free again before the drop");
+    }
+}
+
+#[test]
 fn a_disabled_list_lifts_no_row() {
     let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate off = true", 1) + ".disabled(off)";
     let mut page = Page::open(&source);
@@ -2286,6 +2327,7 @@ fn a_glide_stops_when_the_row_ahead_of_the_slot_becomes_fixed() {
     page.glide(0.1);
     assert_eq!(speeds(&mut page, list), [0], "every row ahead is fixed now");
     page.send(UP, LEFT, (from.0, 600.0 - 32.0));
+    assert_eq!(ran(&page), "[]", "so is every row that it passed");
 }
 
 #[test]

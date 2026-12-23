@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::mem;
 
 use super::{Event, View};
 use crate::items::{Cx, Items, NO_ITEM, Order};
@@ -40,6 +41,7 @@ pub(super) struct Drag {
     rested: bool,
     scrolling: u64,
     fixed_ahead: Option<(u32, u64, bool)>,
+    unchecked: u64,
     dirty: bool,
     caught: f64,
     tops: Vec<u32>,
@@ -62,8 +64,12 @@ impl Drag {
         self.live.then_some((self.row, self.row_id))
     }
 
+    pub(super) fn state_changed(&mut self, mask: u64) {
+        self.unchecked |= mask;
+    }
+
     pub(super) fn take_caught(&mut self) -> f64 {
-        std::mem::take(&mut self.caught)
+        mem::take(&mut self.caught)
     }
 
     pub(super) fn landing(&self) -> &[(u32, Rect)] {
@@ -214,8 +220,11 @@ impl Slots<'_, '_> {
         (passed && !self.is_fixed(to, index)).then_some(index)
     }
 
-    fn near(&mut self, centre: f64) -> (u64, Option<u64>) {
-        let Order { at, from, to: start, .. } = self.order;
+    fn near(&mut self, held: u32, start: u64, centre: f64) -> (u64, Option<u64>) {
+        let Order { at, from, .. } = self.order;
+        if self.items.is_fixed_row(self.cx, at, held) {
+            return (from, None);
+        }
         let mut to = start;
         while let Some(next) = self.passed(to, true, centre) {
             to = next;
@@ -349,6 +358,7 @@ impl View {
         d.delta = 0.0;
         d.list = lane.scroll;
         d.scrolling = 0;
+        d.unchecked = 0;
         d.speed = 0.0;
         d.caught = l.y - now;
         d.dirty = true;
@@ -360,6 +370,7 @@ impl View {
         if self.restated || self.restates() {
             d.fixed_ahead = None;
         }
+        d.unchecked |= self.changed_mask();
         if d.live {
             d.dirty = false;
             if !self.slot_drag(&mut d, dropping) {
@@ -397,8 +408,10 @@ impl View {
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         let at = order.at;
         let edited = items.lazy(at).is_some_and(|list| edits.iter().any(|e| e.list == list.id));
+        let changed = mem::take(&mut d.unchecked);
+        let start = if edited { order.to } else { items.pushed_back(&mut cx, order, changed, edits) };
         let mut slots = Slots { items, cx: &mut cx, layout, near: &mut d.near, order, space: lane.space };
-        let (mut to, goal) = slots.near(centre);
+        let (mut to, goal) = slots.near(row, start, centre);
         if let Some(goal) = goal {
             if !dropping && edited {
                 d.dirty = true;
@@ -422,7 +435,7 @@ impl View {
                 Beyond::Unbuilt => false,
                 Beyond::End => !is_at_the_end(slots.items, at, lane.stack, down),
             };
-            if stops {
+            if stops || slots.items.is_fixed_row(slots.cx, at, row) {
                 d.speed = 0.0;
             }
         }
@@ -442,6 +455,7 @@ impl View {
         if d.live
             && let Some((order, row)) = items.dragged()
         {
+            d.dirty |= d.unchecked & items.fixed_by(&logic.plans, order.at) != 0;
             layout.row_tops(items, row, &mut d.tops);
             if let Some(lane) = layout.lane(&d.tops)
                 && let Some((start, end)) = layout.span(&d.tops, lane.space)
@@ -451,7 +465,7 @@ impl View {
                     let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
                     let near = &mut d.near;
                     let mut slots = Slots { items, cx: &mut cx, layout, near, order, space: lane.space };
-                    let (to, goal) = slots.near(centre);
+                    let (to, goal) = slots.near(row, order.to, centre);
                     let to = goal.map_or(to, |goal| slots.items.slot_towards(slots.cx, order.at, to, goal));
                     d.dirty = to != order.to;
                 }

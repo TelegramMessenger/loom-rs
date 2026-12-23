@@ -2948,6 +2948,52 @@ fn a_row_held_while_its_list_jumps_lands_where_it_is_shown() {
 }
 
 #[test]
+fn a_row_fixed_by_state_in_a_long_list_pushes_the_slot_back() {
+    let source = LIFTED.replacen("state chats = []", "state chats = []\nstate locked = 0", 1).replacen(
+        "moveDisabled(c.head)",
+        "moveDisabled(c.id == locked)",
+        1,
+    );
+    for updated in [false, true] {
+        for (locked, to) in [(0, 502), (301, 299), (3, 2)] {
+            let mut page = Lifted::with(&source, (1..=1000).collect());
+            page.lift(3);
+            let (_, id) = the_scroll(&page.view).unwrap();
+            page.view.scrolled(id, 20_000.0, 20_000.0);
+            page.update();
+            assert_eq!(page.view.items().order().unwrap().to, 502);
+            page.set("locked", Value::Int(locked));
+            if updated {
+                page.update();
+                assert_eq!(page.view.items().order().unwrap().to, to, "{locked} fixed");
+            }
+            let ran = if to == 2 { vec![] } else { vec![(2, to as i64)] };
+            assert_eq!(page.drop(), ran, "{locked} fixed, updated {updated}");
+        }
+    }
+}
+
+#[test]
+fn a_row_fixed_by_the_size_of_the_page_pushes_the_slot_back_by_the_next_update() {
+    let source = LIFTED
+        .replacen("state chats = []", "state chats = []\nstate size = [width: 0, height: 0]", 1)
+        .replacen("}\n}\n", "}.geometry($size)\n}\n", 1)
+        .replacen("moveDisabled(c.head)", "moveDisabled(c.id == 5 && size.width < 150)", 1);
+    let mut page = Lifted::with(&source, (1..=9).collect());
+    page.lift(3);
+    page.drag(150.0);
+    page.update();
+    assert_eq!(page.view.items().order().unwrap().to, 6);
+    page.view.resize(100.0, 400.0, 1.0);
+    page.now += 0.01;
+    page.view.update(page.now);
+    assert!(page.view.next() <= page.now, "the slot is past row 5, and no update is due");
+    page.view.update(page.now);
+    assert_eq!(page.view.items().order().unwrap().to, 3);
+    assert_eq!(page.drop(), [(2, 3)]);
+}
+
+#[test]
 fn a_long_list_swapped_for_another_moves_no_row() {
     let source = LIFTED
         .replacen("state chats = []", "state chats = []\nstate others = []\nstate tab = 0", 1)

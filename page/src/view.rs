@@ -1329,17 +1329,23 @@ impl View {
         self.pages = pages;
     }
 
+    fn changed_mask(&self) -> u64 {
+        let relabeled = if self.relabel { ENVIRONMENT } else { 0 };
+        self.changed.iter().fold(relabeled, |mask, &s| mask | slot_bit(s as usize))
+    }
+
     fn recompute(&mut self, again: bool) {
         let relabel = !again && mem::take(&mut self.relabel);
-        let mut mask = if relabel { ENVIRONMENT } else { 0 };
+        let mask = self.changed_mask() | if relabel { ENVIRONMENT } else { 0 };
         for &s in &self.changed {
             self.dirty[s as usize] = false;
-            mask |= slot_bit(s as usize);
         }
         self.changed.clear();
         let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
         if !again {
             self.restated = mask != 0 || !edits.is_empty();
+        } else if let Some(d) = self.drag.as_deref_mut() {
+            d.state_changed(mask);
         }
         let View { logic, document, slots, machine, work, items, row_edits, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };

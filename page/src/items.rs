@@ -385,6 +385,7 @@ struct Plan {
     sticky: bool,
     named: bool,
     stays: bool,
+    fixing: u64,
     lifted: bool,
 }
 
@@ -518,6 +519,27 @@ impl Plans {
                 stack.extend(inner.children.iter().map(|&c| c as usize));
             }
             nodes[n].unnumbered = plain;
+            if nodes[n].stays {
+                stack.extend(node.children.iter().map(|&c| c as usize));
+            }
+            while let Some(c) = stack.pop() {
+                let inner = &document.nodes[c];
+                let transparent = inner.kind.is_transparent();
+                if inner.kind == NodeKind::ForEach {
+                    continue;
+                }
+                for p in inner.props.iter().filter(|p| transparent || FIXED.contains(&p.key)) {
+                    nodes[n].fixing |= match p.value {
+                        PropValue::Expr(x) if (0..index - 1).any(|l| exprs[x as usize].reads(l)) => u64::MAX,
+                        PropValue::Expr(x) => mask(x),
+                        PropValue::Binding(s) => slot_bit(s as usize),
+                        _ => 0,
+                    };
+                }
+                if transparent {
+                    stack.extend(inner.children.iter().map(|&c| c as usize));
+                }
+            }
         }
         Plans { nodes: nodes.into(), props: props.into() }
     }
@@ -1854,6 +1876,19 @@ impl Items {
         self.follow_keys(cx, order.at, &old_keys, &keys, &shape).map(|o| (o.from, o.to))
     }
 
+    pub fn pushed_back(&mut self, cx: &mut Cx, order: Order, changed: u64, edits: &[RowEdit]) -> u64 {
+        let at = order.at;
+        if self.fixed_by(cx.plans, at) & changed == 0 || !self.look_ahead(cx, at, edits) {
+            return order.to;
+        }
+        let shown = self.lazy(at).unwrap_or(LongList { id: 0, len: self.row_count(at), version: 0 });
+        self.fixed(cx, at, &Value::LongList(Rc::new(shown)), order.from, order.to, false).unwrap_or(order.to)
+    }
+
+    pub fn fixed_by(&self, plans: &Plans, at: u32) -> u64 {
+        plans.nodes[self.items[at as usize].node as usize].fixing
+    }
+
     pub fn row_count(&self, at: u32) -> u64 {
         self.lazy(at).map_or(self.items[at as usize].children.len() as u64, |l| l.len)
     }
@@ -2018,8 +2053,8 @@ impl Items {
         if from == to {
             return to;
         }
-        let next = if to > from { from + 1 } else { from - 1 };
-        match self.fixed(cx, at, shape, next, to, stale) {
+        match self.fixed(cx, at, shape, from, to, stale) {
+            Some(i) if i == from => from,
             Some(i) if to > from => i - 1,
             Some(i) => i + 1,
             None => to,
