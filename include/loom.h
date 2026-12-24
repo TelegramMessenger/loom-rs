@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 31
+#define LOOM_INTERFACE 32
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -213,7 +213,7 @@ typedef struct LoomStyle {
     const LoomGradient* gradient; // over the background
     LoomString material; // drawn in place of `background`, which is its fallback: an app that doesn't know the name draws that
     const LoomBorder* border;
-    const LoomShadow* shadow;
+    const LoomShadow* shadow; // stays, with its color and an opacity of 0, while an animation fades it out
     double corners[4]; // top left, top right, bottom right, bottom left
     bool smooth_corners;
     bool clips; // what is inside, to the frame and its corners

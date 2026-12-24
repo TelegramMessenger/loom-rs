@@ -80,6 +80,7 @@ An item always has its final value. An animation says how to get there, as key f
 
 - There is at most one animation for each property and component of an item, so two of one property play separate components: a frame's x can have one, and its y, width and height another. When one is interrupted, the engine starts a new one from where it was.
 - Appearing, leaving and being pressed have their own properties (`fade`, `grow` and `shift`), so they never get in the way of the page's own animations.
+- A shadow that an animation fades out stays in the item's style, with its color and an opacity of 0, until the animation ends. The item then changes once more, without it.
 - From right to left, a child stays beside the right edge of its container. While the container's width animates, the child gets an animation of its x with the same curve: of its frame, or of `shift` or `offset` if its frame already plays another one.
 - An item that leaves stays on the page, marked `LOOM_IS_LEAVING`, until its animation ends.
 

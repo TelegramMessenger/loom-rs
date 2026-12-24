@@ -882,7 +882,8 @@ impl View {
             return self.clock.now;
         }
         let leaves = self.drawing.as_ref().map_or(f64::INFINITY, |d| d.0.leaves_until());
-        self.clock.next().min(self.pointing.next()).min(leaves).min(self.midnight)
+        let next = self.clock.next().min(self.pointing.next()).min(leaves).min(self.midnight);
+        if self.animations.fades() { next.min(self.animations.next_faded()) } else { next }
     }
 
     pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
@@ -1359,6 +1360,9 @@ impl View {
             if drawing.restructured() && !events.is_empty() {
                 let is_drawn = |id| drawing.entries().iter().any(|e| e.id == id);
                 events.retain(|e| !matches!(e, Event::Scroll { id, .. } if !is_drawn(*id)));
+            }
+            if animations.fades() {
+                animations.flag_faded(drawing, clock.now);
             }
             animations.update(&Changes {
                 document,

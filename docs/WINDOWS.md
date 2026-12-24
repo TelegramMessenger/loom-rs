@@ -115,7 +115,7 @@ What the item itself draws goes at the bottom of its sprite (`AddDecoration`). I
 
 - A plain rectangle is the sprite's own color brush.
 - With corners or a border, it is one `ShapeVisual` with a fill and a stroke (`DecorateBox`). There is no surface of our pixels. Four corners with different radii, or four border widths, need a path geometry instead of a rounded rectangle. A dashed border is a stroke along its middle, always a path geometry, so its dashes start where the reference's do: after the top-left corner, going clockwise.
-- A shadow is a `DropShadow`, and a clip is a `CompositionGeometricClip`. A shadow is drawn only outside its item, as WinUI's `ThemeShadow` and CSS do. That is this renderer's choice and no rule of the engine. An opaque item covers what is under it, so its shadow stays on its own sprite; any other has it on one more sprite, clipped to what is outside the item (`Look::Solid`).
+- A shadow is a `DropShadow`, and a clip is a `CompositionGeometricClip`. A shadow is drawn only outside its item, as WinUI's `ThemeShadow` and CSS do. That is this renderer's choice and no rule of the engine. An opaque item covers what is under it, so its shadow stays on its own sprite; any other has it on one more sprite, clipped to what is outside the item (`Look::Solid`). While an animation fades a shadow out, the item keeps it with an opacity of 0, so the cut stays until the end; then the engine reports the item without it.
 - An image is a surface brush, and a path is a shape.
 - Scale, rotation and tilt are one `TransformMatrix`, worked out about the item's anchor. `Scale` and `RotationAngle` aren't used.
 
@@ -279,7 +279,7 @@ A box with four different corner radii, a border of different widths or a dashed
 
 The clip around the shadow of an item that isn't opaque is a path as well, also when its corners are the same. When the size or the corners of such an item move, the clip is animated and leaks. A border whose width moves doesn't animate it.
 
-A lifted row is the exception: it takes its final corners at once, because a lift paints the row again at every pointer move. The edge of the cut is a little off at the corners until the lift ends. Only a row whose size moves in the hand animates the clip, and one whose corners change at the drop animates it once.
+A lifted row is the exception: it takes its final corners at once, because a lift paints the row again at every pointer move. The edge of the cut is a little off at the corners until the lift ends. Only a row whose size moves in the hand animates the clip, and one whose corners change at the drop animates it once. A row with a material is painted as before: in a card with round corners it animates the clip again at each pointer move while its corners go to 0, about 10 times in a lift.
 
 ### What the controls start themselves
 

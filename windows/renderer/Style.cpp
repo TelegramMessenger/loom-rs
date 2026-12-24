@@ -268,7 +268,11 @@ namespace loom
         {
             rare().material.assign(style->material.data, style->material.size);
         }
-        if (auto const* shadow = style->shadow; shadow && (shadow->color >> 24) && shadow->opacity > 0)
+        auto fades = [&] {
+            return std::any_of(item.animations, item.animations + item.animation_count,
+                [](LoomAnimation const& animation) { return animation.property == LOOM_PROPERTY_SHADOW; });
+        };
+        if (auto const* shadow = style->shadow; shadow && (shadow->color >> 24) && (shadow->opacity > 0 || fades()))
         {
             look.shadow = true;
             rare().cast = { shadow->color, shadow->opacity, shadow->radius, shadow->x, shadow->y };

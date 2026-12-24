@@ -81,6 +81,10 @@ impl Running {
         std::array::from_fn(|k| self.from[k] + (self.to[k] - self.from[k]) * progress)
     }
 
+    pub fn fades_a_shadow(&self) -> bool {
+        self.property == SHADOW && self.to[0] <= 0.0
+    }
+
     fn rests(&self) -> bool {
         self.property == FRAME && self.from.iter().zip(&self.to).all(|(from, to)| (from - to).abs() < 1e-9)
     }
@@ -137,6 +141,7 @@ pub struct Animations {
     animation: f64,
     started: bool,
     stale: bool,
+    fades: bool,
     leaving: Vec<(u32, f64)>,
     matched: Vec<(std::rc::Rc<str>, Rect)>,
     tracks: Vec<Track>,
@@ -312,6 +317,23 @@ impl Animations {
 
     pub fn changed(&self) -> &[u32] {
         &self.changed
+    }
+
+    #[inline]
+    pub fn fades(&self) -> bool {
+        self.fades
+    }
+
+    #[inline(never)]
+    pub fn next_faded(&self) -> f64 {
+        self.runs.iter().filter(|r| r.fades_a_shadow()).map(Running::end).fold(f64::INFINITY, f64::min)
+    }
+
+    #[inline(never)]
+    pub fn flag_faded(&self, drawing: &mut Drawing, now: f64) {
+        let ended = self.runs.iter().filter(|r| r.fades_a_shadow() && r.end() <= now);
+        let faded: Vec<u32> = ended.filter_map(|r| drawing.position(r.item, r.owner)).collect();
+        drawing.flag_all(&faded, CHANGE_STYLE);
     }
 
     pub fn animation(&self) -> f64 {
@@ -902,6 +924,7 @@ impl Animations {
                     }
                     (None, None) => {}
                 }
+                self.fades |= property == SHADOW && to[0] <= 0.0;
             }
             let (keyframes, framed) = self.frames(c, entry, old.keyframes, what);
             touched |= framed;
@@ -1054,6 +1077,9 @@ impl Animations {
             merged.extend(old);
             self.fresh.clear();
             self.spare = std::mem::replace(&mut self.runs, merged);
+        }
+        if self.fades {
+            self.fades = self.runs.iter().any(Running::fades_a_shadow);
         }
         let ends = self.runs.iter().map(Running::end).chain(self.tracks.iter().map(Track::end));
         self.until = ends.fold(f64::NEG_INFINITY, f64::max);

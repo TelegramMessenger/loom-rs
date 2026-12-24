@@ -5,12 +5,12 @@ use loom_page::Value;
 use loom_page::curve::Shape;
 use loom_page::drawing::{
     Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_LIFT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit,
-    GradientKind, Kind, LineEnd, LineJoin, Look, SwipeAction, Text, Truncation,
+    GradientKind, Kind, LineEnd, LineJoin, Look, Style, SwipeAction, Text, Truncation,
 };
 use loom_page::keyframes::Track;
 use loom_page::layout::{Layout, Lift, Rect};
 use loom_page::look::{Edge, Font};
-use loom_page::motion::{Animations, Runs};
+use loom_page::motion::{Animations, Running, Runs};
 
 use crate::ffi::*;
 use crate::page::Storage;
@@ -62,6 +62,89 @@ struct Rare {
     edge_stops: Vec<LoomStop>,
     shadow: LoomShadow,
     matrix: [f64; 16],
+}
+
+impl Default for Rare {
+    fn default() -> Rare {
+        Rare {
+            gradient: LoomGradient {
+                kind: LOOM_GRADIENT_LINEAR,
+                start: point((0.0, 0.0)),
+                end: point((0.0, 0.0)),
+                stops: ptr::null(),
+                stop_count: 0,
+            },
+            stops: Vec::new(),
+            border: LoomBorder {
+                color: 0,
+                left: 0.0,
+                top: 0.0,
+                right: 0.0,
+                bottom: 0.0,
+                dash: 0.0,
+                gap: 0.0,
+                dash_start: 0.0,
+                background_inside: false,
+                gradient: ptr::null(),
+            },
+            edge: LoomEdgeGradient {
+                from: LOOM_EDGE_TOP,
+                share: false,
+                length: 0.0,
+                stops: ptr::null(),
+                stop_count: 0,
+            },
+            edge_stops: Vec::new(),
+            shadow: LoomShadow { color: 0, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 },
+            matrix: [0.0; 16],
+        }
+    }
+}
+
+fn style_of(style: &Style, rare: Option<&Rare>, width: f64, height: f64) -> LoomStyle {
+    LoomStyle {
+        opacity: style.opacity,
+        fade: style.fade,
+        anchor: point(style.anchor),
+        offset: point(style.offset),
+        shift: point(style.shift),
+        scale: point(style.scale),
+        grow: point(style.grow),
+        tilt: point(style.tilt),
+        rotation: style.rotation,
+        perspective: style.perspective,
+        matrix: rare.filter(|_| style.matrix.is_some()).map_or(ptr::null(), |r| r.matrix.as_ptr()),
+        background: style.background,
+        gradient: rare.filter(|_| style.gradient.is_some()).map_or(ptr::null(), |r| &r.gradient),
+        material: string(&style.material),
+        border: rare.filter(|_| style.border.is_some()).map_or(ptr::null(), |r| &r.border),
+        shadow: rare.filter(|_| style.shadow.is_some()).map_or(ptr::null(), |r| &r.shadow),
+        corners: style.corners_in(width, height),
+        smooth_corners: style.smooth_corners,
+        clips: style.clips,
+        hides_back: style.hides_back,
+        mirrored: style.mirrored,
+        blur: style.blur,
+    }
+}
+
+impl Stored {
+    fn shadow_color(&self) -> Option<u32> {
+        let rare = self.rare.as_ref()?;
+        self.style.as_ref().filter(|s| !s.shadow.is_null()).map(|_| rare.shadow.color)
+    }
+
+    #[inline(never)]
+    fn keep_fading_shadow(&mut self, color: u32) {
+        if self.shadow_color().is_some() {
+            return;
+        }
+        let rare = self.rare.get_or_insert_default();
+        rare.shadow = LoomShadow { color, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 };
+        let (width, height) = (self.width, self.height);
+        let plain = || Box::new(LoomStyle { material: string(""), ..style_of(&Style::default(), None, width, height) });
+        self.style.get_or_insert_with(plain).shadow = &raw const rare.shadow;
+    }
 }
 
 #[inline]
@@ -372,38 +455,7 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
     }
     if let Some(style) = &s.look.style {
         if style.gradient.is_some() || style.border.is_some() || style.shadow.is_some() || style.matrix.is_some() {
-            s.rare = Some(Box::new(Rare {
-                gradient: LoomGradient {
-                    kind: LOOM_GRADIENT_LINEAR,
-                    start: point((0.0, 0.0)),
-                    end: point((0.0, 0.0)),
-                    stops: ptr::null(),
-                    stop_count: 0,
-                },
-                stops: Vec::new(),
-                border: LoomBorder {
-                    color: 0,
-                    left: 0.0,
-                    top: 0.0,
-                    right: 0.0,
-                    bottom: 0.0,
-                    dash: 0.0,
-                    gap: 0.0,
-                    dash_start: 0.0,
-                    background_inside: false,
-                    gradient: ptr::null(),
-                },
-                edge: LoomEdgeGradient {
-                    from: LOOM_EDGE_TOP,
-                    share: false,
-                    length: 0.0,
-                    stops: ptr::null(),
-                    stop_count: 0,
-                },
-                edge_stops: Vec::new(),
-                shadow: LoomShadow { color: 0, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 },
-                matrix: [0.0; 16],
-            }));
+            s.rare = Some(Box::default());
         }
         let rare = s.rare.as_deref_mut();
         let rare = rare.map(|r| {
@@ -459,30 +511,7 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
             }
             &*r
         });
-        s.style = Some(Box::new(LoomStyle {
-            opacity: style.opacity,
-            fade: style.fade,
-            anchor: point(style.anchor),
-            offset: point(style.offset),
-            shift: point(style.shift),
-            scale: point(style.scale),
-            grow: point(style.grow),
-            tilt: point(style.tilt),
-            rotation: style.rotation,
-            perspective: style.perspective,
-            matrix: rare.filter(|_| style.matrix.is_some()).map_or(ptr::null(), |r| r.matrix.as_ptr()),
-            background: style.background,
-            gradient: rare.filter(|_| style.gradient.is_some()).map_or(ptr::null(), |r| &r.gradient),
-            material: string(&style.material),
-            border: rare.filter(|_| style.border.is_some()).map_or(ptr::null(), |r| &r.border),
-            shadow: rare.filter(|_| style.shadow.is_some()).map_or(ptr::null(), |r| &r.shadow),
-            corners: style.corners_in(width, height),
-            smooth_corners: style.smooth_corners,
-            clips: style.clips,
-            hides_back: style.hides_back,
-            mirrored: style.mirrored,
-            blur: style.blur,
-        }));
+        s.style = Some(Box::new(style_of(style, rare, width, height)));
     }
     stored
 }
@@ -556,6 +585,7 @@ impl Drawn {
         }
         self.removed.extend_from_slice(drawing.removed());
         let entries = drawing.entries();
+        let fades = animations.fades();
         let frame = |item: u32| layout.map_or(Rect::default(), |l| l.frame(item));
         for &(at, mut what) in drawing.changes() {
             let entry = &entries[at as usize];
@@ -566,6 +596,7 @@ impl Drawn {
             }
             let look = drawing.shared_look(entry);
             let before = self.stored[slot].as_deref_mut().and_then(edges);
+            let fading = if fades { self.fading_shadow(entry, animations.runs(entry.item)) } else { None };
             if what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0 {
                 self.stored[slot] = Some(store(entry.id, look, f.width, f.height));
             } else if let Some(stored) = &mut self.stored[slot]
@@ -586,6 +617,9 @@ impl Drawn {
                 follow(stored, layout, entry.item);
                 stored.width = f.width;
                 stored.height = f.height;
+                if let Some(color) = fading {
+                    stored.keep_fading_shadow(color);
+                }
                 if let Parts::Text(t, _) = &mut stored.parts {
                     let within = layout.map_or(LoomRect { x: 0.0, y: 0.0, width: f64::INFINITY, height: 0.0 }, |l| {
                         rect(l.text_box(entry.item))
@@ -657,6 +691,12 @@ impl Drawn {
             }
         }
         self.lift(drawing, layout.map_or(&[], Layout::lifts));
+    }
+
+    #[inline(never)]
+    fn fading_shadow(&self, entry: &Entry, runs: Runs) -> Option<u32> {
+        let stored = self.stored[entry.item as usize].as_deref().filter(|s| s.id == entry.id)?;
+        if runs.iter().any(Running::fades_a_shadow) { stored.shadow_color() } else { None }
     }
 
     fn lift(&mut self, drawing: &Drawing, lifted: &[(u32, Lift)]) {

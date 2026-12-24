@@ -939,6 +939,141 @@ fn only_a_row_that_shows_what_is_behind_it_costs_a_visual_for_the_cut() {
     assert_eq!(visuals_of_a_lift(".background(\"#ffffff80\").cornerRadius(8)"), pin + 1);
 }
 
+fn darkness(session: &mut Session, at: (f64, f64), scale: f64) -> [i32; 2] {
+    let pixel = |p: Picture| {
+        let (x, y) = ((at.0 * scale).round() as usize, (at.1 * scale).round() as usize);
+        255 - i32::from(p.pixels()[y * p.width() as usize + x].to_le_bytes()[0])
+    };
+    [session.capture().unwrap(), session.reference().unwrap()].map(pixel)
+}
+
+#[test]
+fn a_shadow_fades_out_and_leaves_no_visual() {
+    const LOOKS: [&str; 3] = ["", ".background(\"#e5393540\")", ".background(\"#e53935\")"];
+    let mut failures = Vec::new();
+    for (kind, look) in LOOKS.into_iter().enumerate() {
+        for (way, shadow) in
+            ["on ? 0 : 12", "color: \"#000000\", radius: 12, y: 4, opacity: on ? 0 : 0.25"].into_iter().enumerate()
+        {
+            for scale in [1.0, 1.25, 1.5] {
+                let name = format!("fading shadow {kind}.{way}@{scale}");
+                let source = format!(
+                    r##"state on = false
+ZStack(alignment: .topLeading) {{
+    Rect().fill("#ffffff").frame(width: 200, height: 120)
+    VStack {{ HStack {{ Text("Text") }}.frame(width: 120, height: 48){look}.cornerRadius(8).shadow({shadow}).animation(duration: 1, curve: "linear") }}.padding(leading: 40, top: 32)
+}}
+"##
+                );
+                let mut session = open(&source, 200.0, 120.0, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
+                session.update(NOW).unwrap();
+                let (below, inside) = ((100.0, 81.0), (100.0, 74.0));
+                let (full, still) = (darkness(&mut session, below, scale), darkness(&mut session, inside, scale));
+                session.set("on", &boolean(true)).unwrap();
+                session.update(NOW + 1.0).unwrap();
+                let mut last = full;
+                for moment in [0.25, 0.5, 0.75] {
+                    session.seek(NOW + 1.0 + moment).unwrap();
+                    session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, {moment}: {e}"));
+                    check_with(&mut session, &name, compare_near, edge_tolerance(4), &mut failures);
+                    let now = darkness(&mut session, below, scale);
+                    if (0..2).any(|k| now[k] >= last[k] || now[k] == 0) {
+                        failures.push(format!("{name}, {moment}: the shadow went from {last:?} to {now:?}"));
+                    }
+                    let within = darkness(&mut session, inside, scale);
+                    if (0..2).any(|k| within[k].abs_diff(still[k]) > 1) {
+                        failures.push(format!("{name}, {moment}: the inside went from {still:?} to {within:?}"));
+                    }
+                    last = now;
+                }
+                assert_eq!(session.next(), NOW + 2.0, "{name}");
+                session.update(NOW + 2.0).unwrap();
+                session.seek(NOW + 2.0).unwrap();
+                assert_eq!(session.next(), f64::INFINITY, "{name}");
+                assert_eq!(darkness(&mut session, below, scale), [0, 0], "{name}");
+                session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, faded: {e}"));
+                let left = session.visual_count();
+                let mut plain = open(&source.replace(&format!(".shadow({shadow})"), ""), 200.0, 120.0, scale).unwrap();
+                plain.update(NOW).unwrap();
+                assert_eq!(left, plain.visual_count(), "{name}: a visual stays");
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn the_drop_of_a_row_that_keeps_its_corners_animates_no_path() {
+    use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
+    for row in ["", ".background(\"#ffffff80\")", ".background(\"#ffffff80\").cornerRadius(8)"] {
+        let mut session = open(&list_of_rows("", row), WIDTH, HEIGHT, 1.5).unwrap_or_else(|e| panic!("{row}: {e}"));
+        session.update(NOW).unwrap();
+        press(&mut session, LOOM_POINTER_DOWN, 64.0, NOW + 0.1);
+        press(&mut session, LOOM_POINTER_MOVE, 74.0, NOW + 0.2);
+        press(&mut session, LOOM_POINTER_MOVE, 88.0, NOW + 0.3);
+        session.update(NOW + 2.0).unwrap();
+        let created = session.created_count();
+        press(&mut session, LOOM_POINTER_UP, 88.0, NOW + 2.1);
+        session.update(NOW + 2.2).unwrap();
+        session.update(NOW + 4.0).unwrap();
+        assert!(session.created_count() > created, "{row}: the row doesn't land");
+        assert_eq!(session.path_animation_count(), 0, "{row}");
+    }
+}
+
+#[test]
+fn the_shadow_of_a_dropped_row_fades_while_it_lands() {
+    use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
+    let mut failures = Vec::new();
+    for row in ["#ffffff80", "#ffffff"] {
+        for scale in [1.0, 1.25, 1.5] {
+            let name = format!("landing row {}@{scale}", &row[1..]);
+            let source = format!(
+                r##"state rows = range(3)
+ZStack(alignment: .topLeading) {{
+    Rect().fill("#ffffff").frame(width: 360, height: 640)
+    VStack(spacing: 40) {{
+        for r in rows key r {{
+            HStack {{ Spacer() }}.frame(width: 240, height: 48).background("{row}").cornerRadius(8)
+        }}.onMove {{ rows.move(from: from, to: to) }}
+    }}.padding(h: 60).padding(top: 40)
+}}
+"##
+            );
+            let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
+            session.update(NOW).unwrap();
+            let visuals = session.visual_count();
+            press(&mut session, LOOM_POINTER_DOWN, 64.0, NOW + 0.1);
+            press(&mut session, LOOM_POINTER_MOVE, 72.0, NOW + 0.15);
+            press(&mut session, LOOM_POINTER_MOVE, 64.0, NOW + 0.2);
+            session.update(NOW + 2.0).unwrap();
+            session.seek(NOW + 2.0).unwrap();
+            let mut last = darkness(&mut session, (180.0, 92.0), scale);
+            press(&mut session, LOOM_POINTER_UP, 64.0, NOW + 2.1);
+            for moment in [0.05, 0.1] {
+                session.seek(NOW + 2.1 + moment).unwrap();
+                session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, {moment}: {e}"));
+                check_with(&mut session, &name, compare_near, edge_tolerance(4), &mut failures);
+                let now = darkness(&mut session, (180.0, 92.0), scale);
+                if (0..2).any(|k| now[k] >= last[k] || now[k] == 0) {
+                    failures.push(format!("{name}, {moment}: the shadow went from {last:?} to {now:?}"));
+                }
+                let within = darkness(&mut session, (180.0, 70.0), scale);
+                if within.iter().any(|&w| w > 1) {
+                    failures.push(format!("{name}, {moment}: the shadow shows through by {within:?}"));
+                }
+                last = now;
+            }
+            let due = session.next();
+            assert!((due - NOW - 2.35).abs() < 1e-6, "{name}: due {}", due - NOW);
+            session.update(due).unwrap();
+            assert_eq!(session.visual_count(), visuals, "{name}: a visual stays after the landing");
+            session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, landed: {e}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 const GLIDING_TEXTS: &str = r##"state step = 0
 let words = ["OHO", "HOHOHOHOHOHOHOHOHOH", "HOOOOOOH"]
 VStack(alignment: .leading, spacing: 0) {

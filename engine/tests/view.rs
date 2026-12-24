@@ -224,6 +224,86 @@ fn sends_sets_and_queues_events() {
 }
 
 #[test]
+fn a_shadow_that_fades_out_keeps_its_color_until_the_animation_ends() {
+    for (shadow, more) in [
+        ("on ? 0 : 6", ""),
+        ("on ? 0 : 6", ".background(\"#ffffff\")"),
+        ("color: \"#102030\", radius: 6, opacity: on ? 0 : 0.5", ".background(\"#ffffff\")"),
+    ] {
+        let source = format!(
+            r#"state on = false
+HStack {{ }}.frame(width: 40, height: 20){more}.shadow({shadow}).animation(duration: 1, curve: "linear")"#
+        );
+        let page = compiled(&source);
+        let woken = Cell::new(0);
+        let app = app(&woken, &[]);
+        let mut view = ptr::null_mut();
+        let shadows = |update: &LoomUpdate| unsafe {
+            let items = core::slice::from_raw_parts(update.items, update.item_count);
+            let styles = items.iter().filter_map(|i| i.style.as_ref()).filter_map(|s| s.shadow.as_ref());
+            styles.map(|s| (s.color, s.opacity)).collect::<Vec<_>>()
+        };
+        let on = LoomValue { kind: LOOM_VALUE_BOOL, as_: LoomValueAs { boolean: true } };
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            let first = shadows(update(view, 1.0));
+            let [(color, opacity)] = first[..] else { panic!("{source}: {first:?}") };
+            assert!(color >> 24 == 255 && opacity > 0.0, "{source}");
+            assert_eq!(loom_view_set(view, 1.0, text("on"), &on), LOOM_OK);
+            let starts = update(view, 2.0);
+            assert_eq!((shadows(starts), starts.next), (vec![(color, 0.0)], 3.0), "{source}");
+            let fades = update(view, 2.5);
+            assert_eq!((shadows(fades), fades.change_count), (vec![(color, 0.0)], 0), "{source}");
+            let ended = update(view, 3.0);
+            assert_eq!((ended.change_count, ended.next), (1, f64::INFINITY), "{source}");
+            let change = &*ended.changes;
+            assert_ne!(change.what & LOOM_CHANGE_STYLE, 0, "{source}");
+            assert!(animations(&*ended.items.add(change.index as usize)).is_empty(), "{source}");
+            assert_eq!(shadows(ended).is_empty(), !shadow.contains("opacity"), "{source}");
+            loom_view_free(view);
+        }
+    }
+}
+
+#[test]
+fn each_shadow_that_fades_out_ends_at_its_own_time() {
+    let page = compiled(
+        r#"state gone = [false, false, false]
+on toggle(i) { gone[i] = !gone[i] }
+VStack { for i in range(0, 3) {
+    HStack { }.frame(width: 40, height: 20).shadow(gone[i] ? 0 : 6).animation(duration: i + 1, curve: "linear")
+} }"#,
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    let shadows = |update: &LoomUpdate| unsafe {
+        let items = core::slice::from_raw_parts(update.items, update.item_count);
+        items.iter().filter_map(|i| i.style.as_ref()).filter(|s| !s.shadow.is_null()).count()
+    };
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        update(view, 1.0);
+        for i in 0..3 {
+            assert_eq!(loom_view_send(view, 1.0, text("toggle"), &int(i), 1), LOOM_OK);
+        }
+        let at = |now: f64| {
+            let u = update(view, now);
+            (shadows(u), u.change_count, u.next)
+        };
+        assert_eq!(at(10.0), (3, 3, 11.0));
+        assert_eq!(at(11.0), (2, 1, 12.0));
+        assert_eq!(loom_view_send(view, 11.5, text("toggle"), &int(1), 1), LOOM_OK);
+        assert_eq!(at(11.5), (2, 1, 13.0), "the second shadow comes back");
+        assert_eq!(at(13.0), (1, 1, f64::INFINITY));
+        assert_eq!(at(20.0), (1, 0, f64::INFINITY));
+        loom_view_free(view);
+    }
+}
+
+#[test]
 fn runs_timers_when_the_app_says_the_time() {
     let page = page();
     let woken = Cell::new(0);
