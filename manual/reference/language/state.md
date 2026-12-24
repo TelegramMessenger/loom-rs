@@ -229,7 +229,7 @@ Arguments are given in order. Extra ones are dropped, and missing ones are `nil`
 
 `on change` doesn't run when the app sets a state, or when an action does. No handler runs by itself when the page opens: an app that wants one sends it.
 
-`exclusive on name() { … }` ignores the handler while an earlier run of it is waiting in an `await`. `Button("Load", exclusive: true) { … }` and `.onTap(exclusive: true) { … }` do the same for one button; in a list, each row's button is apart. Rows are known by their keys, so a row that goes away and comes back still waits. A run that is ignored is dropped, not queued. [Await](expressions.md#await)
+`exclusive on name() { … }` ignores the handler while an earlier run of it is waiting in an `await`. `Button("Load", exclusive: true) { … }` and `.onTap(exclusive: true) { … }` do the same for one button; in a list, each row's button is apart. Rows are known by their keys, so a row that goes away and comes back still waits. Give the rows a [key](lists.md#keys), or their items an `id`: otherwise a row is known by its position, and a press on another row that is there by then is ignored too. A run that is ignored is dropped, not queued. [Await](expressions.md#await)
 
 ## Events
 

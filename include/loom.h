@@ -838,7 +838,7 @@ LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 // update, and nothing of the page runs. The first value the app sets after that calls `wake`, to update again. A page
 // can also work out the first values of its states: once, in the first update that runs it, from what the app set by
 // then, and never for a state the app set. Events sent to either page before that update run in it, after the first
-// values, and input before it does nothing.
+// values, and input before it does nothing. The same goes for a page whose actions or first values ask for the time.
 LoomStatus loom_view_update(LoomView* view, double now, double utc, const LoomUpdate** update);
 
 typedef uint32_t LoomEventKind;
