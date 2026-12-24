@@ -1,0 +1,10 @@
+page tests/benchmarks/settings.loom
+size 400 800
+check b5a47a0287d2a611
+runs 40
+measure
+send turn [1]
+send slide
+send squeeze
+scrollby 200
+scrollby -200

@@ -1,0 +1,85 @@
+title "Settings"
+state on = []
+state level = 0.4
+state size = 1
+state choice = 0
+state name = "Anna Ivanova"
+state status = ""
+state narrow = false
+
+on turn(n) { on = contains(on, n) ? filter(on, x => x != n) : on + [n] }
+on slide() { level = level > 0.5 ? 0.4 : 0.6 }
+on squeeze() { narrow = !narrow }
+
+component Section(header, footer = "") {
+    VStack(alignment: .leading, spacing: 0) {
+        Text(header).fontSize(14).fontWeight(600).padding(bottom: 8)
+        VStack(spacing: 3) { content }.fillWidth()
+        if footer != "" { Text(footer).fontSize(12).foreground(.secondary).padding(top: 8) }
+    }.padding(top: 16)
+}
+
+component Row() {
+    HStack(spacing: 0) { content }.padding(1).fillWidth().frame(minHeight: 48).background("#fbfbfb").hoverColor("#f6f6f6").pressColor("#f0f0f0").cornerRadius(4).border("#e5e5e5", width: 1)
+}
+
+component Label(title, description = "") {
+    VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+        if description != "" { Text(description).fontSize(12).foreground(.secondary) }
+    }.padding(top: 11, bottom: 12, leading: 16, trailing: 12)
+}
+
+component Link(title, badge = "", description = "") {
+    Row {
+        Circle().frame(width: 24, height: 24).background(.accent).padding(leading: 16)
+        Label(title: title, description: description)
+        Spacer()
+        if badge != "" { Text(badge).foreground(.secondary).padding(trailing: 12) }
+        Path("M4 2 L10 8 L4 14").stroke(.secondary, width: 1.5).frame(width: 16, height: 16).padding(trailing: 16).flipsForRightToLeft()
+    }
+}
+
+component Switch(n, title, description = "") {
+    Row {
+        Label(title: title, description: description)
+        Spacer()
+        Toggle(value: contains(on, n)).padding(trailing: 16)
+    }.onTap { on = contains(on, n) ? filter(on, x => x != n) : on + [n] }
+}
+
+ScrollView {
+    VStack(spacing: 0, alignment: .leading) {
+        Section(header: "Profile", footer: "Your name and your status are shown to everybody you write to.") {
+            Row { TextField("Name", text: $name).padding(h: 16, v: 8).fillWidth() }
+            Row { TextField("Status", text: $status).padding(h: 16, v: 8).fillWidth() }
+        }
+        Section(header: "Appearance") {
+            Row {
+                Label(title: "Text size")
+                Spacer()
+                Slider(value: $level).frame(width: 160).padding(trailing: 16)
+            }
+            Row {
+                Label(title: "Theme")
+                Spacer()
+                Segments(titles: ["Light", "Dark", "System"], binding: $size).frame(width: 220).padding(trailing: 16)
+            }
+            Row {
+                Label(title: "Language")
+                Spacer()
+                ComboBox(titles: ["English", "Italiano", "Deutsch"], selected: $choice).frame(width: 160).padding(trailing: 16)
+            }
+        }
+        for g in range(6) key g {
+            Section(header: "Group \(g + 1)", footer: g % 2 == 0 ? "What you choose here holds for all of your chats, unless a chat has a setting of its own." : "") {
+                Link(title: "Notifications", badge: "On")
+                Link(title: "Privacy and security", description: "Who can see your number, call you and add you to groups")
+                Link(title: "Data and storage", badge: "\(g * 12 + 7) MB")
+                Switch(n: g * 3, title: "Show previews")
+                Switch(n: g * 3 + 1, title: "Play sounds", description: "Also while the window is in front")
+                Switch(n: g * 3 + 2, title: "Count muted chats")
+            }
+        }
+    }.padding(h: narrow ? 40 : 24, bottom: 24).fillWidth()
+}

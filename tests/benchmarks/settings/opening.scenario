@@ -1,0 +1,5 @@
+page tests/benchmarks/settings.loom
+size 400 800
+check b5a47a0287d2a611
+measure
+open
