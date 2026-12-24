@@ -243,7 +243,7 @@ VStack(spacing: 16) {
 | `scale`, `scaleX`, `scaleY` | Factors of its size. |
 | `rotation` | Degrees. |
 | `x`, `y` | Offsets in points. |
-| `width`, `height` | Sizes in points. |
+| `width`, `height` | Sizes in points. `width` grows the view to the right, also from right to left. |
 | `shadowOpacity` | The shadow's opacity. |
 | `background` | Colors. |
 | `foreground`, `color` | Colors of its text or image. |

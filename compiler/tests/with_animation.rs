@@ -205,7 +205,7 @@ fn views_that_come_and_go_take_the_curve() {
             .unwrap()
             .entries()
             .iter()
-            .flat_map(|e| view.animations().runs(e.item))
+            .flat_map(|e| view.animations().runs(e.item).to_vec())
             .filter(|r| r.property == FADE || r.property == GROW)
             .map(|r| (r.property, r.curve))
             .collect();

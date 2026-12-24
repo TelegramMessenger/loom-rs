@@ -1287,14 +1287,16 @@ impl View {
             self.items.end_order();
         }
         self.follow_drag(false);
-        if let Some(drawing) = &self.drawing {
-            let (drawing, _, layout) = &**drawing;
+        let restates = self.restates();
+        if let Some(drawing) = &mut self.drawing {
+            let (drawing, _, layout) = &mut **drawing;
             self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
             let hint = self.animation > 0.0
-                || self.structural > 0.0 && self.restates()
+                || self.structural > 0.0 && restates
                 || self.pressing
                 || self.items.order().is_some();
             self.animations.catch_up(drawing, layout, hint);
+            layout.watch_widths(self.animations.follows() || self.structural > 0.0);
         }
         self.remeasure();
         self.recompute(false);
@@ -1332,7 +1334,6 @@ impl View {
             let slide = items.take_reordered();
             let parting = Parting { moves: !still && (animation > 0.0 || structural > 0.0), still };
             drawing.finish_parting(items, Some(layout), parting);
-            drawing.keep_leaving(layout);
             items.recycle(|item| drawing.keeps(item));
             let mut released = Vec::new();
             drawing.take_released(&mut released);
@@ -1364,9 +1365,7 @@ impl View {
             if let Some(d) = drag.as_deref_mut() {
                 d.landed();
             }
-            for &position in animations.changed() {
-                drawing.flag(position, CHANGE_ANIMATIONS);
-            }
+            drawing.flag_all(animations.changed(), CHANGE_ANIMATIONS);
             for &(item, until) in animations.leaving() {
                 drawing.leave_until(item, until);
             }

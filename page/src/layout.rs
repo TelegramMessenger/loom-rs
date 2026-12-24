@@ -786,6 +786,8 @@ const MARKED: u8 = 4;
 const CHECKED: u8 = 8;
 const MOVED: u8 = 16;
 const RETEXT: u8 = 32;
+const HELD: u8 = 64;
+const FRAMED: u8 = 128;
 
 const TRANSPARENT: u8 = 1;
 const RIGHT_TO_LEFT: u8 = 2;
@@ -898,6 +900,13 @@ struct Asked {
     pending: bool,
 }
 
+#[derive(Default)]
+struct Shifts {
+    widened: Vec<(u32, f64)>,
+    flipped: Vec<(u32, f64)>,
+    shifted: Vec<u32>,
+}
+
 pub struct Layout {
     nodes: Vec<Node>,
     kids: Vec<u32>,
@@ -915,7 +924,7 @@ pub struct Layout {
     saved: Vec<Saved>,
     moved: Vec<u32>,
     framed: Vec<u32>,
-    widened: Vec<(u32, f64)>,
+    shifts: Option<Box<Shifts>>,
     walk: Vec<u32>,
     scrolls: Vec<Scrolling>,
     listed: Vec<u32>,
@@ -951,6 +960,7 @@ pub struct Layout {
     active: bool,
     resized: bool,
     turns: bool,
+    watches: bool,
     stamp: u64,
     tick: u32,
     choices: bool,
@@ -978,7 +988,7 @@ impl Default for Layout {
             saved: Vec::new(),
             moved: Vec::new(),
             framed: Vec::new(),
-            widened: Vec::new(),
+            shifts: None,
             walk: Vec::new(),
             scrolls: Vec::new(),
             listed: Vec::new(),
@@ -1014,6 +1024,7 @@ impl Default for Layout {
             active: false,
             resized: false,
             turns: false,
+            watches: false,
             stamp: 0,
             tick: 0,
             choices: false,
@@ -1092,15 +1103,20 @@ impl Layout {
         true
     }
 
-    pub fn copy(&mut self, from: u32, to: u32) {
+    pub fn copy(&mut self, from: u32, to: u32, parent: u32) {
         if self.nodes.len() <= to.max(from) as usize {
             self.nodes.resize_with(to.max(from) as usize + 1, Node::default);
         }
         let n = &self.nodes[from as usize];
-        let (frame, shown, laid, text_box) = (n.frame, n.shown, n.laid, n.text_box);
+        let (mut frame, mut shown, laid, text_box) = (n.frame, n.shown, n.laid, n.text_box);
+        if !n.placed
+            && let Some(p) = self.nodes.get(parent as usize).filter(|p| p.right_to_left())
+        {
+            (frame.x, shown.x) = (p.frame.width, p.shown.width);
+        }
         let old = self.nodes[to as usize].shape;
         self.release(old);
-        self.nodes[to as usize] = Node { frame, shown, laid, text_box, ..Node::default() };
+        self.nodes[to as usize] = Node { frame, shown, laid, text_box, parent, ..Node::default() };
         self.shape_uses[0] += 1;
     }
 
@@ -1110,6 +1126,17 @@ impl Layout {
 
     pub fn frame(&self, item: u32) -> Rect {
         self.nodes.get(item as usize).map_or(Rect::default(), |n| n.shown)
+    }
+
+    pub fn from_start(&self, item: u32, parent: u32) -> Rect {
+        let frame = self.frame(item);
+        match self.nodes.get(parent as usize).filter(|p| p.right_to_left()) {
+            Some(p) => {
+                let scale = self.pixels();
+                Rect { x: ((frame.x - p.shown.width) * scale).round() / scale, ..frame }
+            }
+            None => frame,
+        }
     }
 
     pub fn exact_frame(&self, item: u32) -> Rect {
@@ -1160,16 +1187,20 @@ impl Layout {
         self.turns
     }
 
-    pub fn widened(&self, item: u32) -> f64 {
-        let first = self.widened.partition_point(|w| w.0 < item);
-        self.widened[first..].iter().take_while(|w| w.0 == item).map(|w| w.1).sum()
+    pub fn flipped(&self) -> &[(u32, f64)] {
+        self.shifts.as_deref().map_or(&[], |s| &s.flipped)
     }
 
-    pub fn slide(&mut self, item: u32, by: f64) {
-        if let Some(n) = self.nodes.get_mut(item as usize) {
-            n.frame.x += by;
-            n.shown.x += by;
-        }
+    pub fn shifted(&self) -> &[u32] {
+        self.shifts.as_deref().map_or(&[], |s| &s.shifted)
+    }
+
+    pub fn is_framed(&self, item: u32) -> bool {
+        self.nodes.get(item as usize).is_some_and(|n| n.has(self.tick, FRAMED))
+    }
+
+    pub fn watch_widths(&mut self, watches: bool) {
+        self.watches = watches;
     }
 
     pub fn shown(&self, item: u32) -> bool {
@@ -1406,7 +1437,10 @@ impl Layout {
 
     pub fn update(&mut self, env: &mut Env, everything: bool) {
         self.framed.clear();
-        self.widened.clear();
+        if let Some(s) = self.shifts.as_deref_mut() {
+            s.flipped.clear();
+            s.shifted.clear();
+        }
         self.extended.clear();
         self.stuck.clear();
         if let Some(l) = self.lifts.as_deref_mut() {
@@ -1437,6 +1471,9 @@ impl Layout {
         self.dirty.clear();
         self.saved.clear();
         self.moved.clear();
+        if let Some(s) = self.shifts.as_deref_mut() {
+            s.widened.clear();
+        }
         self.measured.clear();
         let mut remark = mem::take(&mut self.remark);
         for &e in &remark {
@@ -1481,6 +1518,9 @@ impl Layout {
             }
             let right_to_left = env.drawing.right_to_left(i);
             if right_to_left != self.nodes[i as usize].right_to_left() {
+                let shifts = self.shifts.get_or_insert_default();
+                shifts.flipped.push((i, self.nodes[i as usize].shown.width));
+                shifts.shifted.push(i);
                 self.nodes[i as usize].turn(right_to_left);
                 self.turns |= right_to_left;
                 self.mark(i);
@@ -1525,6 +1565,13 @@ impl Layout {
         }
         let rounded = mem::take(&mut self.resized);
         self.report(rounded);
+        if let Some(mut shifts) = self.shifts.take() {
+            shifts.shifted.extend(shifts.widened.iter().map(|w| w.0));
+            if !shifts.widened.is_empty() && (env.drawing.structure() || env.drawing.has_leaving()) {
+                self.keep_from_start(&mut shifts.widened);
+            }
+            self.shifts = Some(shifts);
+        }
         self.follow(env);
     }
 
@@ -1723,6 +1770,14 @@ impl Layout {
         self.forget(gone);
     }
 
+    #[cold]
+    fn make_again(&mut self, i: u32) {
+        let n = &self.nodes[i as usize];
+        if n.right_to_left() {
+            self.shifts.get_or_insert_default().widened.push((i, -n.shown.width));
+        }
+    }
+
     fn ensure(&mut self, env: &mut Env, i: u32, parent: u32) {
         let items = env.items;
         if self.nodes.len() <= i as usize {
@@ -1730,12 +1785,17 @@ impl Layout {
         }
         let id = items.id(i);
         let tick = self.tick;
-        let n = &mut self.nodes[i as usize];
-        if !n.live || n.id != id {
+        let n = &self.nodes[i as usize];
+        let again = n.id == id;
+        if !n.live || !again {
             let row = items.is_row(i);
             let kind = if row { NodeKind::Group } else { env.document.nodes[items.node(i) as usize].kind };
             let transparent = parent != NONE && (row || kind.is_transparent());
             let shape = shape_of(env.document, items, i);
+            if again {
+                self.make_again(i);
+            }
+            let n = &mut self.nodes[i as usize];
             let listed = n.listed;
             let old = n.shape;
             *n = Node {
@@ -4571,7 +4631,25 @@ impl Layout {
         self.moved = moved;
         self.framed.sort_unstable();
         self.framed.dedup();
-        self.widened.sort_unstable_by_key(|w| w.0);
+    }
+
+    fn keep_from_start(&mut self, widened: &mut [(u32, f64)]) {
+        widened.sort_unstable_by_key(|w| w.0);
+        for &(e, _) in widened.iter() {
+            for i in 0..self.count(e) {
+                let c = self.kid(e, i);
+                self.nodes[c as usize].set(self.tick, HELD);
+            }
+        }
+        for n in &mut self.nodes {
+            if n.parent == NONE || n.transparent() || n.has(self.tick, HELD) {
+                continue;
+            }
+            let first = widened.partition_point(|w| w.0 < n.parent);
+            let by: f64 = widened[first..].iter().take_while(|w| w.0 == n.parent).map(|w| w.1).sum();
+            n.frame.x += by;
+            n.shown.x += by;
+        }
     }
 
     fn reframe_all<const TURNS: bool>(&mut self, walk: &mut Vec<u32>) {
@@ -4584,7 +4662,7 @@ impl Layout {
     }
 
     fn reframe<const TURNS: bool>(&mut self, e: u32) {
-        let scale = if self.scale > 0.0 && self.scale.is_finite() { self.scale } else { 1.0 };
+        let scale = self.pixels();
         let round = |v: f64| (v * scale).round();
         let parent = self.nodes[e as usize].parent;
         let (base, corner) = if parent == NONE {
@@ -4608,8 +4686,17 @@ impl Layout {
             height: (y1 - y0) / scale,
         };
         if shown != n.shown || n.has(self.tick, RETEXT) {
-            if TURNS && n.right_to_left() && shown.width != n.shown.width {
-                self.widened.push((e, shown.width - n.shown.width));
+            if TURNS && self.watches {
+                if n.right_to_left()
+                    && shown.width != n.shown.width
+                    && !matches!(n.kind, NodeKind::Text | NodeKind::Spacer)
+                {
+                    let widened = &mut self.shifts.get_or_insert_default().widened;
+                    if !n.has(self.tick, FRESH) || !widened.is_empty() {
+                        widened.push((e, shown.width - n.shown.width));
+                    }
+                }
+                n.set(self.tick, FRAMED);
             }
             n.shown = shown;
             self.framed.push(e);

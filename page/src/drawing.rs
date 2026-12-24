@@ -16,6 +16,7 @@ pub const CHANGE_CONTENT: u32 = 8;
 pub const CHANGE_ANIMATIONS: u32 = 16;
 pub const CHANGE_CHILDREN: u32 = 32;
 pub const CHANGE_LIFT: u32 = 64;
+const INSERTED: usize = 16;
 
 pub const IS_DISABLED: u32 = 2;
 pub const IS_HOVERED: u32 = 4;
@@ -1507,16 +1508,8 @@ impl Drawing {
         self.slots.get(item as usize).filter(|s| s.shown == id).map(|s| s.position)
     }
 
-    pub fn keep_leaving(&mut self, layout: &mut Layout) {
-        for k in 0..self.leaving.len() {
-            let block = &self.leaving[k];
-            let (parent, item) = (block.parent.0, block.entries[0].0);
-            let by = layout.widened(parent);
-            if by != 0.0 {
-                layout.slide(item, by);
-                self.flag(self.slots[item as usize].position, CHANGE_FRAME);
-            }
-        }
+    pub fn has_leaving(&self) -> bool {
+        !self.leaving.is_empty()
     }
 
     pub fn flag(&mut self, position: u32, what: u32) {
@@ -1528,6 +1521,49 @@ impl Drawing {
             }
             Err(at) => self.changes.insert(at, (position, what)),
         }
+    }
+
+    pub fn flag_all(&mut self, positions: &[u32], what: u32) {
+        let known = self.changes.len();
+        for &position in positions {
+            match self.changes[..known].binary_search_by_key(&position, |c| c.0) {
+                Ok(at) if self.changes[at].1 & CHANGE_ADDED != 0 => {}
+                Ok(at) => self.changes[at].1 |= what,
+                Err(_) => self.changes.push((position, what)),
+            }
+        }
+        if self.changes.len() - known > INSERTED {
+            self.merge_changes();
+            return;
+        }
+        let mut k = known;
+        while k < self.changes.len() {
+            match self.changes[..k].binary_search_by_key(&self.changes[k].0, |c| c.0) {
+                Ok(_) => {
+                    self.changes.swap_remove(k);
+                }
+                Err(at) => {
+                    self.changes[at..=k].rotate_right(1);
+                    k += 1;
+                }
+            }
+        }
+    }
+
+    fn merge_changes(&mut self) {
+        self.changes.sort_unstable();
+        let mut kept = 0;
+        for k in 0..self.changes.len() {
+            let (at, what) = self.changes[k];
+            if kept > 0 && self.changes[kept - 1].0 == at {
+                let merged = self.changes[kept - 1].1 | what;
+                self.changes[kept - 1].1 = if merged & CHANGE_ADDED != 0 { CHANGE_ADDED } else { merged };
+            } else {
+                self.changes[kept] = (at, what);
+                kept += 1;
+            }
+        }
+        self.changes.truncate(kept);
     }
 
     pub fn focus(&mut self, to: Option<(u32, u64)>) {
@@ -1768,20 +1804,21 @@ impl Drawing {
                     }
                 }
             }
-        }
-        self.changes.sort_unstable();
-        let mut kept = 0;
-        for k in 0..self.changes.len() {
-            let (at, what) = self.changes[k];
-            if kept > 0 && self.changes[kept - 1].0 == at {
-                let merged = self.changes[kept - 1].1 | what;
-                self.changes[kept - 1].1 = if merged & CHANGE_ADDED != 0 { CHANGE_ADDED } else { merged };
-            } else {
-                self.changes[kept] = (at, what);
-                kept += 1;
+            for &parent in layout.shifted() {
+                let Some(at) = self.slots.get(parent as usize).and_then(|s| self.position(parent, s.id)) else {
+                    continue;
+                };
+                let mut next = at + 1;
+                while next < self.order[at as usize].end {
+                    let child = &self.order[next as usize];
+                    if !layout.is_framed(child.item) {
+                        self.changes.push((next, CHANGE_FRAME));
+                    }
+                    next = child.end;
+                }
             }
         }
-        self.changes.truncate(kept);
+        self.merge_changes();
     }
 
     fn refresh(
@@ -2473,7 +2510,7 @@ impl Drawing {
                 p => (self.order[p as usize].item, self.order[p as usize].id),
             };
             let (ghost, ghost_id) = items.reserve(item);
-            layout.copy(item, ghost);
+            layout.copy(item, ghost, parent.0);
             if self.slots.len() <= ghost as usize {
                 self.slots.resize_with(ghost as usize + 1, Slot::default);
             }

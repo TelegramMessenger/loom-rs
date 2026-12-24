@@ -726,6 +726,42 @@ fn sends_what_moves_and_where_it_is() {
     }
 }
 
+const GLIDES: &str = "title \"Glides\"\nstate wide = false\non widen() { wide = true }\n\
+VStack(alignment: .leading, spacing: 0) {\n    VStack(alignment: .leading, spacing: 0) {\n\
+        for i in range(200) key i { Rect().fill(\"red\").frame(width: 20, height: 4) }\n\
+    }.frame(width: wide ? 200 : 100).animation(duration: 1).id(\"glides\")\n    Spacer()\n}\n";
+
+#[test]
+fn the_animations_of_a_gliding_container_s_children_stay_until_the_next_update() {
+    let page = compiled(GLIDES);
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &LoomTheme { right_to_left: true, ..theme(false) }), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 300.0, 900.0, 1.0), LOOM_OK);
+        update(view, 1.0);
+        assert_eq!(loom_view_send(view, 0.0, text("widen"), ptr::null(), 0), LOOM_OK);
+        let widened = update(view, 2.0);
+        let glides = item(widened, loom_view_find(view, text("glides"))).0;
+        let items = core::slice::from_raw_parts(widened.items, widened.item_count);
+        let held: Vec<_> = items.iter().filter(|i| i.parent == glides).map(|i| animations(i)).collect();
+        assert_eq!(held.len(), 200);
+        for i in items {
+            corners(view, 2.5, i.id);
+        }
+        for animations in held {
+            let [animation] = animations else { panic!("one animation") };
+            assert_eq!((animation.property, animation.components), (LOOM_PROPERTY_FRAME, 1));
+            let [from, to] = keys(animation) else { panic!("two keys") };
+            assert_eq!((from.value[0], to.value[0]), (-100.0, 0.0));
+        }
+        loom_view_free(view);
+    }
+}
+
 const LEVELS: &str = "title \"Levels\"\nstate level = 0.25\nstate on = false\non slide() { withAnimation(0.4) { level = 0.75; on = true } }\n\
 on jump() { level = 0 }\nVStack {\n    Slider(value: $level).id(\"slider\")\n    Progress(value: level).id(\"progress\")\n    Toggle(isOn: $on).id(\"switch\")\n}\n";
 

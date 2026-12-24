@@ -10,7 +10,7 @@ use loom_page::drawing::{
 use loom_page::keyframes::Track;
 use loom_page::layout::{Layout, Lift, Rect};
 use loom_page::look::{Edge, Font};
-use loom_page::motion::{Animations, Running};
+use loom_page::motion::{Animations, Runs};
 
 use crate::ffi::*;
 use crate::page::Storage;
@@ -64,28 +64,23 @@ struct Rare {
     matrix: [f64; 16],
 }
 
-fn animate(stored: &mut Stored, runs: &[Running], tracks: &[Track]) {
-    if runs.is_empty() && tracks.is_empty() && stored.animations.is_empty() {
-        return;
+#[inline]
+fn animate(stored: &mut Stored, runs: Runs, tracks: &[Track]) {
+    if !runs.is_empty() || !tracks.is_empty() || !stored.animations.is_empty() {
+        write_animations(stored, &runs, tracks);
     }
-    stored.animations.clear();
-    stored.keys.clear();
-    for r in runs {
+}
+
+#[inline(never)]
+fn write_animations(stored: &mut Stored, runs: &Runs, tracks: &[Track]) {
+    let Stored { animations, keys, .. } = stored;
+    animations.clear();
+    keys.clear();
+    for r in runs.iter() {
         let (from, to) = r.keys();
-        stored.keys.push(LoomKeyFrame { at: 0.0, value: from, curve: r.curve.shape.into() });
-        stored.keys.push(LoomKeyFrame { at: 1.0, value: to, curve: LoomCurve::from(Shape::Linear) });
-    }
-    for t in tracks {
-        let last = t.keys.len() - 1;
-        stored.keys.extend(t.keys.iter().enumerate().map(|(k, key)| LoomKeyFrame {
-            at: key.at,
-            value: key.value,
-            curve: if k == last { Shape::Linear.into() } else { key.curve.into() },
-        }));
-    }
-    let mut at = 0;
-    for r in runs {
-        stored.animations.push(LoomAnimation {
+        keys.push(LoomKeyFrame { at: 0.0, value: from, curve: r.curve.shape.into() });
+        keys.push(LoomKeyFrame { at: 1.0, value: to, curve: Shape::Linear.into() });
+        animations.push(LoomAnimation {
             id: r.id,
             property: r.property,
             components: r.components,
@@ -93,13 +88,18 @@ fn animate(stored: &mut Stored, runs: &[Running], tracks: &[Track]) {
             start: r.start,
             duration: r.curve.duration,
             times: 1.0,
-            keys: stored.keys[at..].as_ptr(),
+            keys: ptr::null(),
             key_count: 2,
         });
-        at += 2;
     }
     for t in tracks {
-        stored.animations.push(LoomAnimation {
+        let last = t.keys.len() - 1;
+        keys.extend(t.keys.iter().enumerate().map(|(k, key)| LoomKeyFrame {
+            at: key.at,
+            value: key.value,
+            curve: if k == last { Shape::Linear.into() } else { key.curve.into() },
+        }));
+        animations.push(LoomAnimation {
             id: t.id,
             property: t.property,
             components: t.components,
@@ -107,10 +107,14 @@ fn animate(stored: &mut Stored, runs: &[Running], tracks: &[Track]) {
             start: t.start,
             duration: t.duration,
             times: t.times,
-            keys: stored.keys[at..].as_ptr(),
+            keys: ptr::null(),
             key_count: t.keys.len(),
         });
-        at += t.keys.len();
+    }
+    let mut at = 0;
+    for animation in animations {
+        animation.keys = keys[at..].as_ptr();
+        at += animation.key_count;
     }
 }
 

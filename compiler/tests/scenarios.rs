@@ -1226,7 +1226,8 @@ fn engine_motion(view: &View, now: f64) -> Vec<String> {
     let list = |v: &[f64]| v.iter().map(|x| number(*x + 0.0)).collect::<Vec<_>>().join(" ");
     let rgba = |c: [f64; 4]| format!("rgba({} {} {} {})", number(c[1]), number(c[2]), number(c[3]), number(c[0]));
     for entry in drawing.entries() {
-        let runs: Vec<&Running> = view.animations().runs(entry.item).iter().filter(|r| r.start >= now).collect();
+        let runs = view.animations().runs(entry.item);
+        let runs: Vec<&Running> = runs.iter().filter(|r| r.start >= now).collect();
         let tracks: Vec<&Track> = view.animations().tracks(entry.item).iter().filter(|t| t.start >= now).collect();
         if runs.is_empty() && tracks.is_empty() {
             continue;

@@ -301,17 +301,19 @@ fn assert_moves_as_a_mirror(what: &str, body: &str, updates: &[(f64, bool)]) {
 
 const ONCE: [(f64, bool); 1] = [(1.0, true)];
 const INTERRUPTED: [(f64, bool); 3] = [(1.0, true), (1.4, false), (1.7, true)];
+const BACK_AT_ONCE: [(f64, bool); 2] = [(1.0, true), (1.0, false)];
+const BACK_IN_THE_DELAY: [(f64, bool); 2] = [(1.0, true), (1.1, false)];
 
 #[test]
 fn a_view_that_leaves_stays_beside_the_views_it_was_beside() {
-    let row = |leaving: &str, meta: &str| {
+    let row = |own: &str, leaving: &str, meta: &str| {
         format!(
             r#"{meta}
 VStack(alignment: .leading, spacing: 0) {{
     HStack(spacing: 0) {{
         Rect().fill("red").frame(width: 20, height: 10)
         if !on {{ HStack(spacing: 0) {{ Rect().fill("blue").frame(width: 30, height: 10) }}{leaving} }}
-    }}
+    }}{own}
     Spacer()
 }}
 "#
@@ -320,15 +322,16 @@ VStack(alignment: .leading, spacing: 0) {{
     let fades = ".animation(duration: 1).transition(.fade)";
     let slides = ".animation(duration: 1).transition(.slideTrailing)";
     for updates in [&ONCE[..], &INTERRUPTED] {
-        assert_moves_as_a_mirror("a view fades out", &row(fades, ""), updates);
-        assert_moves_as_a_mirror("a view slides out", &row(slides, ""), updates);
+        assert_moves_as_a_mirror("a view fades out", &row("", fades, ""), updates);
+        assert_moves_as_a_mirror("a view slides out", &row("", slides, ""), updates);
+        assert_moves_as_a_mirror("its row glides", &row(".animation(duration: 0.5)", fades, ""), updates);
         assert_moves_as_a_mirror(
             "the page glides",
-            &row(".transition(.fade)", "meta structuralAnimation = 1"),
+            &row("", ".transition(.fade)", "meta structuralAnimation = 1"),
             updates,
         );
     }
-    let mut rtl = opened_at(&format!("state on = false\n{}", row(fades, "")), 300.0, 200.0, true);
+    let mut rtl = opened_at(&format!("state on = false\n{}", row("", fades, "")), 300.0, 200.0, true);
     rtl.set(rtl.slot("on").unwrap(), true.into());
     rtl.update(1.0);
     let leaving = spans(&rtl, 1.0).into_iter().find(|s| s.2 == 30.0).unwrap();
@@ -342,13 +345,566 @@ VStack(alignment: .leading, spacing: 0) {
     HStack(spacing: 0) {
         Text(on ? "longer words here" : "9").contentTransition(.fade)
         Rect().fill("red").frame(width: on ? 10 : 40, height: 10)
-    }
+    }OWN
     Spacer()
 }
 "#;
     for updates in [&ONCE[..], &INTERRUPTED] {
-        assert_moves_as_a_mirror("a text swaps", body, updates);
+        assert_moves_as_a_mirror("a text swaps", &body.replace("OWN", ""), updates);
+        assert_moves_as_a_mirror("its row glides", &body.replace("OWN", ".animation(duration: 1)"), updates);
     }
+}
+
+#[test]
+fn children_keep_their_distance_from_the_leading_edge_of_a_container_that_widens() {
+    let body = r##"
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        Rect().fill("red").frame(width: 20, height: 10)CHILD
+        Rect().fill("green").frame(height: 10).margin(leading: 5)CHILD
+        Rect().fill("blue").frame(width: 20, height: 10).alignSelf(.trailing)CHILD
+        Rect().fill("pink").frame(width: 20, height: 10).alignSelf(.center)CHILD
+        HStack(spacing: 0) { Spacer(); Rect().fill("teal").frame(width: 8, height: 10) }CHILD
+        if on { Rect().fill("gray").frame(width: 12, height: 10) }
+    }.frame(width: on ? 200 : 100).background("#eeeeee")OWN
+    Spacer()
+}
+"##;
+    let page = |own: &str, child: &str| body.replace("OWN", own).replace("CHILD", child);
+    let glides = ".animation(duration: 1, curve: \"linear\")";
+    for updates in [&ONCE[..], &INTERRUPTED] {
+        assert_moves_as_a_mirror("the container glides", &page(glides, ""), updates);
+        assert_moves_as_a_mirror("the children glide", &page("", glides), updates);
+        assert_moves_as_a_mirror("both glide alike", &page(glides, glides), updates);
+        assert_moves_as_a_mirror("the container springs", &page(".animation(.spring)", ""), updates);
+    }
+}
+
+#[test]
+fn a_view_that_arrives_in_a_container_that_already_widens_stays_at_its_leading_edge() {
+    let source = r##"
+state on = false
+state more = false
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        if more { Rect().fill("gray").frame(width: 12, height: 10) }
+        Rect().fill("red").frame(width: 20, height: 10)
+    }.frame(width: on ? 200 : 100, height: 50).background("#eeeeee").animation(duration: 1)
+    Spacer()
+}
+"##;
+    let mut pair = [false, true].map(|right_to_left| opened_at(source, 300.0, 200.0, right_to_left));
+    for (name, at) in [("on", 1.0), ("more", 1.3)] {
+        for view in &mut pair {
+            view.set(view.slot(name).unwrap(), true.into());
+            view.update(at);
+        }
+        for step in 0..4 {
+            assert_mirrored(name, &pair, 300.0, at + 0.1 * f64::from(step));
+        }
+    }
+}
+
+const GLIDING: [(&str, &str); 9] = [
+    (
+        "a view comes back to a row",
+        r#"HStack(spacing: 0) {
+    Rect().fill("red").frame(width: 20, height: 10)
+    HStack(spacing: 0) {
+        Rect().fill("blue").frame(width: 30, height: 10)KID
+        HStack(spacing: 0) { Rect().fill("teal").frame(width: 12, height: 10)KID }
+    }.background("gray")OWN.transition(.fade).hidden(on)
+}"#,
+    ),
+    (
+        "a container comes back with its child at the other side",
+        r#"ZStack(alignment: .trailing) {
+    HStack(spacing: 0) { Rect().fill("red").frame(width: 20, height: 10)KID; Spacer() }.frame(width: 160)
+}.hidden(on)OWN"#,
+    ),
+    (
+        "a view goes and comes back",
+        r#"HStack(spacing: 0) {
+    Rect().fill("red").frame(width: 20, height: 10)
+    if !on { HStack(spacing: 0) { Rect().fill("blue").frame(width: 30, height: 10)KID }OWN.transition(.fade) }
+}"#,
+    ),
+    (
+        "a view comes at the far side",
+        r#"HStack(spacing: 0) {
+    Spacer()
+    HStack(spacing: 0) {
+        if on { Rect().fill("blue").frame(width: 30, height: 10).transition(.fade)KID }
+        Rect().fill("red").frame(width: 20, height: 10)
+    }.background("gray")OWN
+}"#,
+    ),
+    (
+        "a text swaps in a row that glides",
+        r#"HStack(spacing: 0) { Text(on ? "one" : "two and three").contentTransition(.fade)KID }
+    .frame(width: on ? 168 : 106)OWN"#,
+    ),
+    (
+        "a view comes from another place",
+        r#"HStack(spacing: 0) {
+    if on { Rect().fill("blue").frame(width: 20, height: 10).matchedGeometry("m")KID }
+    Spacer()
+}.frame(width: on ? 200 : 100, height: 20)OWN
+HStack(spacing: 0) {
+    Rect().fill("red").frame(width: 60, height: 10)
+    if !on { Rect().fill("blue").frame(width: 20, height: 10).matchedGeometry("m")KID }
+}"#,
+    ),
+    (
+        "a container opens from nothing",
+        r#"HStack(spacing: 0) { Rect().fill("red").frame(width: 20, height: 10)KID }.frame(width: on ? 200 : 0, height: 20)OWN"#,
+    ),
+    (
+        "a child grows on another curve",
+        r#"VStack(alignment: .leading, spacing: 0) {
+    Rect().fill("red").frame(width: 20, height: on ? 100 : 10).animation(duration: 2, curve: "linear")
+    Rect().fill("blue").frame(width: on ? 60 : 20, height: 10).offset(x: on ? 8 : 0).animation(.bouncy)
+}.frame(width: on ? 200 : 100, height: 120)OWN"#,
+    ),
+    (
+        "both wait before they glide",
+        r#"HStack(spacing: 0) { Rect().fill("red").frame(width: 20, height: 10).animation(duration: 1, delay: 0.2); Spacer() }
+    .frame(width: on ? 200 : 100).background("gray").animation(duration: 1, delay: 0.2)"#,
+    ),
+];
+
+#[test]
+fn a_container_that_glides_wider_moves_its_children_as_a_mirror() {
+    let glides = ".animation(duration: 1)";
+    for (what, body) in GLIDING {
+        for (meta, own, kid) in
+            [("", glides, ""), ("", glides, glides), ("", "", glides), ("meta structuralAnimation = 1", "", "")]
+        {
+            let body = body.replace("OWN", own).replace("KID", kid);
+            let page = format!("{meta}\nVStack(alignment: .leading, spacing: 0) {{\n{body}\nSpacer()\n}}\n");
+            for updates in [&ONCE[..], &INTERRUPTED, &BACK_AT_ONCE, &BACK_IN_THE_DELAY] {
+                assert_moves_as_a_mirror(&format!("{what}, {meta} own '{own}' child '{kid}'"), &page, updates);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_child_beside_a_gliding_edge_is_sent_once() {
+    let source = r#"
+state on = false
+VStack(alignment: .leading, spacing: 0) {
+    HStack(spacing: 0) { Rect().fill("red").frame(width: 20, height: 10).id("child"); Spacer() }
+        .frame(width: on ? 200 : 100).animation(duration: 1)
+    Spacer()
+}
+"#;
+    let mut view = opened_at(source, 300.0, 200.0, true);
+    view.set(view.slot("on").unwrap(), true.into());
+    view.update(1.0);
+    let child = item(&view, "child");
+    let sent = view.animations().runs(child).to_vec();
+    assert_eq!(sent.len(), 1);
+    for now in [1.1, 1.6] {
+        view.update(now);
+        assert!(view.drawing().unwrap().changes().is_empty(), "{now}");
+        assert_eq!(view.animations().runs(child).to_vec(), sent, "{now}");
+    }
+    view.update(2.1);
+    assert!(view.animations().runs(child).is_empty());
+}
+
+#[test]
+fn a_parent_and_the_parent_around_it_may_both_change_their_width() {
+    let body = r##"
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 0) {
+            Rect().fill("red").frame(width: 20, height: 10)
+            Spacer()
+            Rect().fill("blue").frame(width: 10, height: 10)
+        }.frame(width: on ? 60 : 90).background("#cccccc")INNER
+        HStack(spacing: 0) {
+            Rect().fill("green").frame(width: 20, height: 10)
+            if on { Rect().fill("teal").frame(width: 30, height: 10).transition(.fade) }
+        }.background("#dddddd")INNER
+        Rect().fill("pink").frame(width: 15, height: 10)
+    }.frame(width: on ? 200 : 100).background("#eeeeee")OUTER
+    Spacer()
+}
+"##;
+    let glides = ".animation(duration: 1)";
+    for updates in [&ONCE[..], &INTERRUPTED] {
+        for (outer, inner) in [("", ""), (glides, ""), ("", glides), (glides, glides)] {
+            let page = body.replace("OUTER", outer).replace("INNER", inner);
+            assert_moves_as_a_mirror(&format!("outer '{outer}' and inner '{inner}'"), &page, updates);
+        }
+        let page = format!("meta structuralAnimation = 1{}", body.replace("OUTER", "").replace("INNER", ""));
+        assert_moves_as_a_mirror("the page glides", &page, updates);
+    }
+}
+
+fn assert_drawn_mirrored(what: &str, pair: &mut [View; 2], width: f64, now: f64) {
+    let ids: Vec<u64> = pair[0].drawing().unwrap().entries().iter().map(|e| e.id).collect();
+    for id in ids {
+        let [l, r] = pair.each_mut().map(|view| {
+            let xs = view.corners(id, now).unwrap().map(|c| c.0);
+            (xs.iter().copied().fold(f64::INFINITY, f64::min), xs.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+        });
+        let mirrored = (width - r.1, width - r.0);
+        assert!(
+            (l.0 - mirrored.0).abs() < 0.01 && (l.1 - mirrored.1).abs() < 0.01,
+            "{what}, item {id} at {now}: {l:?}, but mirrored {mirrored:?}"
+        );
+    }
+}
+
+#[test]
+fn a_scroll_across_moves_on_while_its_width_glides() {
+    let body = r##"
+state on = false
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                Rect().fill("red").frame(width: 100, height: 10)
+                Rect().fill("blue").frame(width: 400, height: 10)
+            }
+        }.frame(height: 10).id("s")OWN
+    }.frame(width: on ? 200 : 100).background("#eeeeee")AROUND
+    Spacer()
+}
+"##;
+    let glides = ".animation(duration: 1)";
+    for (around, own) in [("", ""), (glides, ""), ("", glides), (glides, glides)] {
+        let source = body.replace("AROUND", around).replace("OWN", own);
+        let what = format!("around '{around}' and own '{own}'");
+        let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
+        for (at, on, to) in [(1.0, true, 0.0), (1.2, true, 40.0), (1.4, true, 90.0), (1.6, false, 120.0)] {
+            for (view, sign) in pair.iter_mut().zip([1.0, -1.0]) {
+                view.set(view.slot("on").unwrap(), on.into());
+                let id = view.items().id(scroll_of(view));
+                view.scrolled(id, sign * to, sign * to);
+                view.update(at);
+            }
+            for step in 0..4 {
+                assert_drawn_mirrored(&what, &mut pair, 300.0, at + 0.05 * f64::from(step));
+            }
+        }
+        assert_drawn_mirrored(&what, &mut pair, 300.0, 9.0);
+    }
+}
+
+#[test]
+fn a_held_row_stays_under_the_pointer_while_its_list_widens() {
+    use loom_page::pointer::{DOWN, MOVE, UP};
+    let body = r##"
+state on = false
+state rows = range(4)
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        for r in rows key r { Text("row \(r)").frame(width: 80, height: 40) }.onMove { rows.move(from: from, to: to) }
+    }.frame(width: on ? 200 : 100).background("#eeeeee")OWN
+    Spacer()
+}
+"##;
+    for (own, [early, late]) in [("", [50.0, 90.0]), (".animation(duration: 1)", [36.0, 38.0])] {
+        let source = body.replace("OWN", own);
+        let what = format!("own '{own}'");
+        let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
+        for (at, on, action, x, y) in [
+            (1.0, false, DOWN, 30.0, 20.0),
+            (1.1, false, MOVE, 30.0, 32.0),
+            (1.2, true, MOVE, 60.0, early),
+            (1.5, true, MOVE, 70.0, late),
+            (2.5, true, MOVE, 40.0, 90.0),
+            (2.9, true, UP, 40.0, 90.0),
+        ] {
+            for (view, right_to_left) in pair.iter_mut().zip([false, true]) {
+                view.set(view.slot("on").unwrap(), on.into());
+                press(view, action, (if right_to_left { 300.0 - x } else { x }, y), at);
+            }
+            for step in 0..3 {
+                assert_drawn_mirrored(&what, &mut pair, 300.0, at + 0.1 * f64::from(step));
+            }
+        }
+        assert_drawn_mirrored(&what, &mut pair, 300.0, 9.0);
+        for view in &pair {
+            assert_ne!(
+                view.slots()[view.slot("rows").unwrap()],
+                Value::list((0..4).map(Value::Int).collect::<Vec<_>>())
+            );
+        }
+    }
+}
+
+#[test]
+fn a_row_dropped_as_its_list_changes_width_lands_where_its_mirror_does() {
+    use loom_page::pointer::{DOWN, MOVE, UP};
+    let body = r##"
+state on = false
+state rows = range(4)
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        for r in rows key r { Text("row \(r)").frame(width: ROW, height: 40) }.onMove { rows.move(from: from, to: to); on = true }
+    }LIST
+    Spacer()
+}
+"##;
+    for (row, list) in [
+        ("80", ".frame(width: on ? 200 : 100)"),
+        ("80", ".frame(width: on ? 200 : 100).animation(duration: 1)"),
+        ("lifted ? 140 : 100", ""),
+    ] {
+        let source = body.replace("ROW", row).replace("LIST", list);
+        let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
+        for (at, action, y) in [(1.0, DOWN, 20.0), (1.05, MOVE, 32.0), (1.1, MOVE, 70.0), (1.5, UP, 70.0)] {
+            for (view, x) in pair.iter_mut().zip([30.0, 270.0]) {
+                press(view, action, (x, y), at);
+            }
+            for step in 0..6 {
+                assert_drawn_mirrored(&format!("{row}{list}"), &mut pair, 300.0, at + 0.05 * f64::from(step));
+            }
+        }
+        for view in &pair {
+            assert_eq!(view.slots()[view.slot("on").unwrap()], true.into());
+        }
+    }
+}
+
+#[test]
+fn a_child_goes_on_from_where_it_is_when_its_gliding_container_turns() {
+    let source = r##"
+state on = false
+state turned = false
+VStack(alignment: .leading, spacing: 0) {
+    HStack(spacing: 0) {
+        Rect().fill("red").frame(width: 20, height: 10).id("kid").animation(duration: 1)
+        Spacer()
+    }.frame(width: on ? 200 : 100, height: 20).layoutDirection(turned ? .leftToRight : .rightToLeft).animation(duration: 1)
+    Spacer()
+}
+"##;
+    let mut view = opened_at(source, 300.0, 200.0, false);
+    view.set(view.slot("on").unwrap(), true.into());
+    view.update(1.0);
+    let id = view.items().id(item(&view, "kid"));
+    let left = |view: &mut View, now: f64| view.corners(id, now).unwrap()[0].0;
+    let before = left(&mut view, 1.4);
+    assert!(before > 81.0 && before < 179.0, "{before}");
+    view.set(view.slot("turned").unwrap(), true.into());
+    view.update(1.4);
+    assert!((left(&mut view, 1.4) - before).abs() < 0.01, "{} and not {before}", left(&mut view, 1.4));
+    let after = left(&mut view, 1.8);
+    assert!(after > 0.0 && after < before, "{after}");
+    assert_eq!(left(&mut view, 3.0), 0.0);
+}
+
+#[test]
+fn an_offset_that_changes_mid_glide_is_told_with_the_glide_that_plays_on_it() {
+    use loom_page::drawing::{CHANGE_ADDED, CHANGE_ANIMATIONS};
+    use loom_page::motion::OFFSET;
+    let source = r##"
+meta structuralAnimation = 1
+state here = false
+state on = false
+state more = false
+state far = false
+VStack(alignment: .leading, spacing: 0) {
+    HStack(spacing: 0) {
+        if more { Rect().fill("blue").frame(width: 30, height: 10) }
+        if here { Rect().fill("red").frame(width: 20, height: 10).offset(x: far ? 14 : 4).transition(.slideLeading).id("kid") }
+        Spacer()
+        if on { Rect().fill("blue").frame(width: 6, height: 10) }
+    }.frame(width: on ? 200 : 100)
+    Spacer()
+}
+"##;
+    let mut view = opened_at(source, 300.0, 200.0, true);
+    let mut told = Vec::new();
+    for (at, name) in [(1.0, "here"), (1.05, "on"), (1.1, "more"), (1.15, "far")] {
+        view.set(view.slot(name).unwrap(), true.into());
+        view.update(at);
+        let (drawing, kid) = (view.drawing().unwrap(), item(&view, "kid"));
+        let position = drawing.position(kid, view.items().id(kid)).unwrap();
+        if drawing.changes().iter().any(|c| c.0 == position && c.1 & (CHANGE_ADDED | CHANGE_ANIMATIONS) != 0) {
+            told = view.animations().runs(kid).to_vec();
+        }
+    }
+    let glide = told.iter().find(|r| r.property == OFFSET).unwrap_or_else(|| panic!("{told:?}"));
+    assert_eq!((glide.start, glide.to[0]), (1.05, -14.0));
+}
+
+const READ: &str = r#"
+state a = false
+state b = false
+state other = 0
+VStack(alignment: .leading, spacing: 0) {
+    Text("other \(other)").id("other")
+    VStack(alignment: .leading, spacing: 0) {
+        Rect().fill("red").frame(width: 20, height: 10).id("still")
+        Rect().fill("red").frame(width: 20, height: 10).margin(leading: a ? 30 : 0).animation(duration: 1).id("with")
+        Rect().fill("red").frame(width: 20, height: 10).offset(x: b ? 9 : 0).animation(duration: 3).id("own")
+    }.frame(width: a ? 200 : 100).animation(duration: 1).id("glides")
+}
+"#;
+
+type Read = Vec<(u32, Vec<loom_page::motion::Running>)>;
+
+fn read(view: &View) -> Read {
+    let items = view.drawing().unwrap().entries().iter().map(|e| e.item);
+    items.map(|i| (i, view.animations().runs(i).to_vec())).collect()
+}
+
+#[test]
+fn the_animations_of_a_gliding_container_s_children_read_the_same_in_any_order() {
+    for right_to_left in [false, true] {
+        let [mut read_each_time, mut read_at_the_end] = [0, 1].map(|_| opened(READ, right_to_left));
+        for (at, name) in [(1.0, "b"), (1.2, "a"), (1.5, "b"), (1.9, "a"), (2.0, "other")] {
+            for view in [&mut read_each_time, &mut read_at_the_end] {
+                let slot = view.slot(name).unwrap();
+                let on = view.slots()[slot] == Value::Bool(true);
+                view.set(slot, if name == "other" { Value::Int(1) } else { (!on).into() });
+                view.update(at);
+            }
+            let forwards = read(&read_each_time);
+            let items = read_each_time.drawing().unwrap().entries().iter().rev().map(|e| e.item);
+            let backwards = items.map(|i| (i, read_each_time.animations().runs(i).to_vec()));
+            let mut backwards: Read = backwards.collect();
+            backwards.reverse();
+            assert_eq!(forwards, backwards);
+        }
+        let last = read(&read_at_the_end);
+        assert_eq!(read(&read_each_time), last);
+        assert_eq!(last.iter().filter(|(_, runs)| !runs.is_empty()).count(), if right_to_left { 4 } else { 3 });
+    }
+}
+
+#[test]
+fn a_child_is_told_a_glide_once_and_keeps_its_id_until_the_next() {
+    let mut view = opened(READ, true);
+    view.set(view.slot("a").unwrap(), true.into());
+    view.update(1.0);
+    let children = ["still", "with", "own"].map(|id| item(&view, id));
+    let told = |view: &View| {
+        let drawing = view.drawing().unwrap();
+        let place = |i: u32| drawing.entries().iter().position(|e| e.item == i).unwrap() as u32;
+        let changes = drawing.changes().iter().filter(|c| c.1 & loom_page::drawing::CHANGE_ANIMATIONS != 0);
+        let changed: Vec<u32> = changes.map(|c| c.0).collect();
+        children.map(|i| changed.contains(&place(i)))
+    };
+    let ids = |view: &View| children.map(|i| view.animations().runs(i).iter().map(|r| r.id).collect::<Vec<_>>());
+    assert_eq!(told(&view), [true; 3]);
+    let first = ids(&view);
+    assert!(first.iter().all(|ids| ids.len() == 1), "{first:?}");
+
+    view.set(view.slot("other").unwrap(), 1.into());
+    view.update(1.2);
+    assert!(!view.drawing().unwrap().changes().is_empty());
+    assert_eq!(told(&view), [false; 3]);
+    assert_eq!(ids(&view), first);
+
+    view.set(view.slot("b").unwrap(), true.into());
+    view.update(1.3);
+    assert_eq!(told(&view), [false, false, true]);
+    assert_eq!(ids(&view)[..2], first[..2]);
+
+    view.set(view.slot("a").unwrap(), false.into());
+    view.update(1.4);
+    assert_eq!(told(&view), [true; 3]);
+    let second = ids(&view);
+    assert!((0..3).all(|k| second[k].iter().any(|id| !first[k].contains(id))), "{first:?} and {second:?}");
+}
+
+#[test]
+fn a_child_that_a_gliding_container_leaves_in_place_plays_nothing() {
+    let source = r#"
+state wide = false
+on widen() { withAnimation(1) { wide = true } }
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .trailing, spacing: 0) {
+        Rect().fill("red").frame(width: 20, height: 10).id("child")
+    }.frame(width: wide ? 200 : 100).id("glides")
+    Rect().fill("red").frame(width: 300, height: 10)
+}
+"#;
+    for (turned, leading, trailing) in [(false, 0, 1), (true, 1, 0)] {
+        for (side, plays) in [(".leading", leading), (".trailing", trailing)] {
+            let mut view = opened(&source.replace(".trailing", side), turned);
+            view.send("widen", &[]);
+            view.update(1.0);
+            let runs = view.animations().runs(item(&view, "child"));
+            assert_eq!((runs.len(), runs.is_empty()), (plays, plays == 0), "{side}: {:?}", runs.to_vec());
+        }
+    }
+}
+
+#[test]
+fn a_child_that_starts_to_move_halfway_through_a_glide_moves_as_a_mirror() {
+    use loom_page::pointer::{DOWN, MOVE, UP};
+    let body = r##"
+state on = false
+state more = false
+state rows = range(3)
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        KIDS
+        for r in rows key r { Text("row \(r)").frame(width: 80, height: 40) }.onMove { rows.move(from: from, to: to) }
+    }.frame(width: on ? 200 : 100).background("#eeeeee").animation(duration: 1)
+    Spacer()
+}
+"##;
+    let kids = [
+        (
+            "an offset",
+            r#"Rect().fill("red").frame(width: 20, height: 10).offset(x: more ? 30 : 0).animation(duration: 0.4)"#,
+        ),
+        ("a slide", r#"if more { Rect().fill("red").frame(width: 20, height: 10).transition(.slideLeading) }"#),
+        (
+            "another place",
+            r#"HStack(spacing: 0) {
+            if more { Rect().fill("blue").frame(width: 30, height: 10).transition(.fade) }
+            Rect().fill("red").frame(width: 20, height: 10).animation(duration: 0.4)
+        }"#,
+        ),
+    ];
+    for (what, kid) in kids {
+        let source = body.replace("KIDS", kid);
+        let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
+        for (at, on, more) in [(1.0, true, false), (1.3, true, true), (1.5, false, true), (1.6, false, false)] {
+            for view in &mut pair {
+                view.set(view.slot("on").unwrap(), on.into());
+                view.set(view.slot("more").unwrap(), more.into());
+                view.update(at);
+            }
+            for step in 0..4 {
+                assert_drawn_mirrored(what, &mut pair, 300.0, at + 0.03 * f64::from(step));
+            }
+        }
+        assert_drawn_mirrored(what, &mut pair, 300.0, 9.0);
+    }
+    let source = body.replace("KIDS", "");
+    let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
+    for (at, on, action, x, y) in [
+        (1.0, true, MOVE, 30.0, 20.0),
+        (1.2, true, DOWN, 30.0, 20.0),
+        (1.3, true, MOVE, 30.0, 34.0),
+        (1.4, false, MOVE, 45.0, 60.0),
+        (1.6, true, MOVE, 40.0, 90.0),
+        (1.8, true, UP, 40.0, 90.0),
+    ] {
+        for (view, right_to_left) in pair.iter_mut().zip([false, true]) {
+            view.set(view.slot("on").unwrap(), on.into());
+            press(view, action, (if right_to_left { 300.0 - x } else { x }, y), at);
+        }
+        for step in 0..4 {
+            assert_drawn_mirrored("a drag", &mut pair, 300.0, at + 0.05 * f64::from(step));
+        }
+        let held = pair[0].layout().unwrap();
+        let lifted = pair[0].drawing().unwrap().entries().iter().any(|e| held.lift(e.item).is_some());
+        assert_eq!(lifted, (1.3..1.8).contains(&at), "{at}");
+    }
+    assert_drawn_mirrored("a drag", &mut pair, 300.0, 9.0);
 }
 
 const STRIP: &str = r#"
