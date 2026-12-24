@@ -233,7 +233,7 @@ What happens to a key, in order:
 
 1. The view that has the keyboard uses it: Space and Return press it, the arrows move a slider or segments, the arrows move in a list.
 2. `on key` gets it.
-3. Tab moves the focus, Escape clears it, and `pageUp`, `pageDown`, `space`, `home` and `end` scroll. Shift with Space scrolls up. A page is the height that shows between the insets, less 24 points.
+3. Tab moves the focus, Escape clears it if it came by the keyboard, and `pageUp`, `pageDown`, `space`, `home` and `end` scroll. Shift with Space scrolls up. A page is the height that shows between the insets, less 24 points.
 4. Anything left goes back to the app.
 
 ## Focus and Tab
@@ -290,6 +290,16 @@ VStack(spacing: 12) {
 ### Clicks and the keyboard
 
 A press on the page asks the app to give the page the keyboard, unless it lands on one of the app's own fields or views, which take it themselves. `takesFocus(false)` on a view keeps a press there from taking the keyboard from the app.
+
+When the app gives the page the keyboard, as the presenter for Windows does, the focus moves with the press:
+
+- **To what was pressed**, if it is a Tab stop: a link, a control, a row, or the nearest stop around what is under the pointer. A view that takes no press, such as an icon laid over a button, leaves the press and the focus to what is under it. The right button does the same, except on a link: the focus then goes to the stop around the text. Nothing scrolls, and `onFocus` runs.
+- **Nowhere, where there is no stop.** The focus stays on the view that had it, and Tab goes on from the press. One of the app's own fields loses it.
+- **With a finger, not on the press but on the tap**, or when it drags what it pressed, such as a slider. A switch that a finger slides takes it only when the finger is let go over it. When it goes on to scroll, or its hold runs `onLongPress`, the focus doesn't move. A pen moves the focus on the press, like the mouse.
+- **Then the keys go on from there.** The arrows move a slider that was dragged, or go on from a row that was clicked. Space presses a button again that was clicked, and no longer scrolls the page; `pageDown` still does.
+- **Escape isn't used** to clear a focus that came by a press, until Tab or an arrow moves it to another view. It goes to `on key`, and then to the app.
+
+When the app keeps the keyboard, a press moves no focus.
 
 ## Not yet
 
