@@ -84,6 +84,10 @@ namespace loom
         void Devices();
     };
 
+    bool IsLoss(HRESULT result);
+    winrt::UIComposition::CompositionDrawingSurface MakeSurface(winrt::UIComposition::CompositionGraphicsDevice const& device, uint32_t width,
+        uint32_t height,
+        winrt::GraphicsDirectX::DirectXPixelFormat format = winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized);
     bool Fill(Graphics const& graphics, winrt::UIComposition::CompositionDrawingSurface const& surface, uint32_t width, uint32_t height,
         void const* pixels, uint32_t stride);
 

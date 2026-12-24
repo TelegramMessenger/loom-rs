@@ -170,7 +170,10 @@ namespace loom
         catch (winrt::hresult_error const&)
         {
         }
-        m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) { Repaint(); });
+        m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) {
+            m_lost = false;
+            Repaint();
+        });
     }
 
     Renderer::~Renderer()
@@ -2869,17 +2872,18 @@ namespace loom
         auto ph = uint32_t(pixels.height);
         auto format = coverage ? winrt::GraphicsDirectX::DirectXPixelFormat::A8UIntNormalized
                                : winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
-        auto surface = m_graphics->composition.CreateDrawingSurface(
-            { float(pw), float(ph) }, format, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
+        auto surface = MakeSurface(m_graphics->composition, pw, ph, format);
+        if (!surface)
+        {
+            m_lost = true;
+            return false;
+        }
         ++m_created;
         auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
-        auto lost = [](HRESULT result) {
-            return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
-        };
         HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
-        if (lost(began))
+        if (IsLoss(began))
         {
             m_lost = true;
             return false;
@@ -2893,7 +2897,7 @@ namespace loom
         m_texts->Draw(context.get(), text, size, { 0, 0 }, coverage, m_images);
         context->PopAxisAlignedClip();
         HRESULT ended = interop->EndDraw();
-        if (lost(ended))
+        if (IsLoss(ended))
         {
             m_lost = true;
             return false;
@@ -2934,14 +2938,35 @@ namespace loom
 
     CompositionDrawingSurface Renderer::Upload(uint32_t width, uint32_t height, void const* pixels, uint32_t stride)
     {
-        auto surface = m_graphics->composition.CreateDrawingSurface({ float(width), float(height) },
-            winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
+        auto surface = MakeSurface(m_graphics->composition, width, height);
         ++m_created;
-        if (!Fill(*m_graphics, surface, width, height, pixels, stride))
+        if (!surface || !Fill(*m_graphics, surface, width, height, pixels, stride))
         {
             m_lost = true;
         }
         return surface;
+    }
+
+    bool IsLoss(HRESULT result)
+    {
+        return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
+    }
+
+    CompositionDrawingSurface MakeSurface(
+        CompositionGraphicsDevice const& device, uint32_t width, uint32_t height, winrt::GraphicsDirectX::DirectXPixelFormat format)
+    {
+        try
+        {
+            return device.CreateDrawingSurface({ float(width), float(height) }, format, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
+        }
+        catch (winrt::hresult_error const& failed)
+        {
+            if (IsLoss(failed.code()))
+            {
+                return nullptr;
+            }
+            throw;
+        }
     }
 
     bool Fill(Graphics const& graphics, CompositionDrawingSurface const& surface, uint32_t width, uint32_t height, void const* pixels,
@@ -2950,11 +2975,8 @@ namespace loom
         auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<IDXGISurface> target;
         POINT offset{};
-        auto lost = [](HRESULT result) {
-            return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
-        };
         HRESULT began = interop->BeginDraw(nullptr, __uuidof(IDXGISurface), target.put_void(), &offset);
-        if (lost(began))
+        if (IsLoss(began))
         {
             return false;
         }
@@ -2964,7 +2986,7 @@ namespace loom
         D3D11_BOX area{ UINT(offset.x), UINT(offset.y), 0, UINT(offset.x) + width, UINT(offset.y) + height, 1 };
         context->UpdateSubresource(target.as<ID3D11Resource>().get(), 0, &area, pixels, stride, 0);
         HRESULT ended = interop->EndDraw();
-        if (lost(ended))
+        if (IsLoss(ended))
         {
             return false;
         }

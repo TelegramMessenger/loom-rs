@@ -188,7 +188,7 @@ namespace loom
 
     AcrylicKit::~AcrylicKit()
     {
-        if (m_surface)
+        if (m_replaced)
         {
             m_graphics->composition.RenderingDeviceReplaced(m_replaced);
         }
@@ -224,25 +224,32 @@ namespace loom
     {
         if (!m_noise)
         {
-            if (!m_surface)
+            if (!m_replaced)
             {
-                m_surface = m_graphics->composition.CreateDrawingSurface({ float(NoiseSide), float(NoiseSide) },
-                    winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
                 m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) { Draw(); });
             }
-            Draw();
-            m_noise = m_compositor.CreateSurfaceBrush(m_surface);
+            m_noise = m_compositor.CreateSurfaceBrush();
             m_noise.Stretch(CompositionStretch::None);
             m_noise.HorizontalAlignmentRatio(0);
             m_noise.VerticalAlignmentRatio(0);
+            Draw();
         }
         return m_noise;
     }
 
     void AcrylicKit::Draw()
     {
+        if (!m_surface)
+        {
+            m_surface = MakeSurface(m_graphics->composition, NoiseSide, NoiseSide);
+        }
+        if (!m_surface)
+        {
+            return;
+        }
         auto pixels = NoisePixels();
         Fill(*m_graphics, m_surface, NoiseSide, NoiseSide, pixels.data(), NoiseSide * 4);
+        m_noise.Surface(m_surface);
     }
 
     AcrylicLook AcrylicLook::Of(LoomPresenterMaterial const& material)

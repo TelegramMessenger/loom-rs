@@ -460,7 +460,7 @@ A XAML app usually finds the `ScrollViewer` of a page, to move its title with it
 
 ### Devices
 
-Every graphics device takes about 15 MB, so `Devices::For` gives all the pages of a compositor the same one. It stays for 30 seconds after the last page closes. Opening a page takes 0.6 ms with it and 44.5 ms with a new one (Windows Sandbox, 16 December 2026). When the device is lost, `Devices::Replace` tries every half second to make another, and each renderer then draws its surfaces again.
+Every graphics device takes about 15 MB, so `Devices::For` gives all the pages of a compositor the same one. It stays for 30 seconds after the last page closes. Opening a page takes 0.6 ms with it and 44.5 ms with a new one (Windows Sandbox, 16 December 2026). When the device is lost, `Devices::Replace` tries every half second to make another, and each renderer then draws its surfaces again. A change that comes before the new device is applied in full: what it would have drawn stays empty until then.
 
 ### Screen readers
 

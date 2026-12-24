@@ -1,5 +1,7 @@
 #include "Dust.h"
 
+#include "Renderer.h"
+
 #include <dxgi.h>
 
 #include <algorithm>
@@ -319,8 +321,7 @@ namespace loom
           field(std::max(1, int32_t(std::ceil(at.width * scale))), std::max(1, int32_t(std::ceil(at.height * scale))), scale, color)
     {
         pixels.resize(size_t(field.Width()) * size_t(field.Height()));
-        surface = graphics.CreateDrawingSurface({ float(field.Width()), float(field.Height()) },
-            winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, winrt::GraphicsDirectX::DirectXAlphaMode::Premultiplied);
+        surface = MakeSurface(graphics, uint32_t(field.Width()), uint32_t(field.Height()));
         auto brush = compositor.CreateSurfaceBrush(surface);
         brush.Stretch(winrt::UIComposition::CompositionStretch::Fill);
         visual = compositor.CreateSpriteVisual();
@@ -331,15 +332,16 @@ namespace loom
 
     bool Dust::Draw()
     {
+        if (!surface)
+        {
+            return false;
+        }
         field.Render(pixels.data());
         auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
-        auto lost = [](HRESULT result) {
-            return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
-        };
         HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
-        if (lost(began))
+        if (IsLoss(began))
         {
             return false;
         }
@@ -365,7 +367,7 @@ namespace loom
         context->DrawBitmap(bitmap.get(), box, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         context->PopAxisAlignedClip();
         HRESULT ended = interop->EndDraw();
-        if (lost(ended))
+        if (IsLoss(ended))
         {
             return false;
         }

@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
 use loom_windows::{Controls, Picture, Session, compare_near, set_removable_device};
@@ -12,6 +13,14 @@ const NOW: f64 = 1_750_000_000.0;
 const TOLERANCE: u8 = 2;
 const MOTION_TOLERANCE: u8 = 3;
 const HAIRLINE_TOLERANCE: u8 = 24;
+
+static THE_ONE_REMOVABLE_DEVICE_OF_A_PROCESS: Mutex<()> = Mutex::new(());
+
+fn removable_device() -> MutexGuard<'static, ()> {
+    let turn = THE_ONE_REMOVABLE_DEVICE_OF_A_PROCESS.lock().unwrap_or_else(|failed| failed.into_inner());
+    set_removable_device(true);
+    turn
+}
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -62,7 +71,7 @@ fn stem(path: &Path) -> String {
 
 #[test]
 fn a_lost_device_draws_every_surface_again() {
-    set_removable_device(true);
+    let _turn = removable_device();
     let mut failures = Vec::new();
     for page in pages(&["pages", "edges", "text"]) {
         let name = format!("lost {}", stem(&page));
@@ -95,6 +104,36 @@ fn a_lost_device_draws_every_surface_again() {
     assert!(compare_near(&session.capture().unwrap(), &before, 0).is_none(), "the titles of a control are not back");
     set_removable_device(false);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_page_that_changes_while_its_device_is_lost_draws_all_of_it() {
+    let source = r##"title "Lost"
+state n = 0
+VStack(spacing: 8) {
+    Text("First \(n)")
+    Text("Second \(n)")
+    Rect().frame(width: 40, height: 40).background(n > 0 ? "#c00000" : "#0000c0")
+    if n > 0 {
+        Rect().frame(width: 60, height: 20).background("#00a000")
+        Rect().frame(width: 60, height: 60).gradient(type: "conic", colors: ["#e53935", "#1e88e5", "#e53935"])
+        Text { Span("Hidden").spoiler() }
+        Image("photo").frame(width: 40, height: 40)
+    }
+}.frame(width: 360, height: 400)
+"##;
+    let _turn = removable_device();
+    let mut session = open(source, 1.5);
+    session.update(NOW).unwrap();
+    assert!(session.lose_device());
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    session.recover().unwrap();
+    session.check_against_fresh().unwrap();
+    session.set("n", &integer(2)).unwrap();
+    session.update(NOW + 2.0).unwrap();
+    session.check_against_fresh().unwrap();
+    set_removable_device(false);
 }
 
 #[test]
