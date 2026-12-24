@@ -89,7 +89,7 @@ The drawing tests in `windows/tests` compare the compositor's picture of every p
 
 **Read the exit status, not only the test lines.** A stack overflow aborts `cargo test` before it prints a summary, so grepping for `test result: ok` can show only passes while a test binary crashed. `LOOM_TEST_STACK` sets the stack of the depth tests.
 
-The fuzz tests (`items`, `mutated`, `file`) run more rounds with a larger `LOOM_FUZZ_ITERATIONS`. Run them long after any change to items, layout or drawing. The keyboard's, in `compiler/tests/keyboard/fuzz.rs`, take `LOOM_FUZZED_ROUNDS` and `LOOM_FUZZED_SEED` for random pages under any input, and `LOOM_CLICKED_ROUNDS` and `LOOM_CLICKED_SEED` for a click against a key. Run them long after any change to focus, lists or `spoken`.
+The fuzz tests (`items`, `mutated`, `file`) run more rounds with a larger `LOOM_FUZZ_ITERATIONS`. Run them long after any change to items, layout or drawing. The keyboard's, in `compiler/tests/keyboard/fuzz.rs`, take `LOOM_FUZZED_ROUNDS` and `LOOM_FUZZED_SEED` for random pages under any input, and `LOOM_CLICKED_ROUNDS` and `LOOM_CLICKED_SEED` for a click against a key. Run them long after any change to focus, lists or `spoken`. `compiler/tests/mirror.rs` opens random pages in both directions, changes them, and compares each moment with its mirror; it takes `LOOM_MIRRORED_ROUNDS` and `LOOM_MIRRORED_SEED`. Run it long after any change to layout or motion. About one page in 2,500 still differs there: a view that plays three animations of its x at once, or one in a hidden `Group` that leaves. The test names those of the first 40,000, and fails for any other.
 
 ## Measuring
 
