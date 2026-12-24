@@ -722,6 +722,7 @@ VStack(alignment: .leading, spacing: 0) {
 "##;
     let mut view = opened_at(source, 300.0, 200.0, true);
     let mut told = Vec::new();
+    let mut ids = Vec::new();
     for (at, name) in [(1.0, "here"), (1.05, "on"), (1.1, "more"), (1.15, "far")] {
         view.set(view.slot(name).unwrap(), true.into());
         view.update(at);
@@ -730,9 +731,11 @@ VStack(alignment: .leading, spacing: 0) {
         if drawing.changes().iter().any(|c| c.0 == position && c.1 & (CHANGE_ADDED | CHANGE_ANIMATIONS) != 0) {
             told = view.animations().runs(kid).to_vec();
         }
+        ids.push(told.iter().find(|r| r.property == OFFSET).map(|r| r.id));
     }
     let glide = told.iter().find(|r| r.property == OFFSET).unwrap_or_else(|| panic!("{told:?}"));
     assert_eq!((glide.start, glide.to[0]), (1.05, -14.0));
+    assert!(ids[2].is_some() && ids[2] != ids[3], "{ids:?}");
 }
 
 const READ: &str = r#"

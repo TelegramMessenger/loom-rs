@@ -371,17 +371,22 @@ impl Seen {
     }
 }
 
-fn seen(run: &Running, style: &Style) -> Seen {
+fn whole(run: &Running) -> Seen {
     let &Running { id, property, components, start, curve, .. } = run;
+    Seen::Whole { id, property, components, keys: run.keys(), start, curve }
+}
+
+fn seen(run: &Running, style: &Style) -> Seen {
+    let &Running { property, components, start, curve, .. } = run;
     let keys = run.keys();
     let rest = match property {
         FRAME => 0.0,
         SHIFT => style.shift.0,
         OFFSET => style.offset.0,
-        _ => return Seen::Whole { id, property, components, keys, start, curve },
+        _ => return whole(run),
     };
     if components != 1 {
-        return Seen::Whole { id, property, components, keys, start, curve };
+        return whole(run);
     }
     Seen::Across { by: keys.0[0] - keys.1[0], to: keys.1[0] - rest, start, curve }
 }
@@ -424,9 +429,17 @@ impl Mirrors {
             let (drawing, animations) = (view.drawing().unwrap(), view.animations());
             let plays = |item: u32| (animations.runs(item).to_vec(), animations.tracks(item).to_vec());
             let entries = drawing.entries();
-            for &(position, _) in drawing.changes().iter().filter(|c| c.1 & (CHANGE_ADDED | CHANGE_ANIMATIONS) != 0) {
+            for &(position, what) in drawing.changes().iter().filter(|c| c.1 & (CHANGE_ADDED | CHANGE_ANIMATIONS) != 0)
+            {
                 let entry = &entries[position as usize];
-                told.insert(entry.id, plays(entry.item));
+                let new = plays(entry.item);
+                let old = told.insert(entry.id, new.clone()).filter(|_| what & CHANGE_ADDED == 0).unwrap_or_default();
+                for r in &new.0 {
+                    let known = old.0.iter().find(|o| o.id == r.id && o.end() > now);
+                    if let Some(o) = known.filter(|o| whole(o) != whole(r)) {
+                        return Some(format!("item {} keeps an id for another animation: {o:?} and {r:?}", entry.id));
+                    }
+                }
             }
             for entry in entries {
                 let heard = told.get(&entry.id).cloned().unwrap_or_default();
