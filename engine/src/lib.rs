@@ -25,6 +25,7 @@ use page::Page;
 use view::{Guard, Handle, Shell};
 
 pub use allocator::Allocator;
+pub use drawn::Drawn;
 pub use view::measure_text;
 
 thread_local! {

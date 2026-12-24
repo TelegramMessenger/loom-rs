@@ -77,10 +77,12 @@ fn main() -> ExitCode {
     let mut texts: Texts = None;
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     while args.first().is_some_and(|a| a.starts_with("--")) && args.len() > 1 {
-        if args[0] == "--still" || args[0] == "--reader" || args[0] == "--steps" {
+        if matches!(&*args[0], "--still" | "--reader" | "--steps" | "--written" | "--right-to-left") {
             ways.still |= args[0] == "--still";
             ways.reader |= args[0] == "--reader";
             ways.stepped |= args[0] == "--steps";
+            ways.written |= args[0] == "--written";
+            ways.right_to_left |= args[0] == "--right-to-left";
             args.remove(0);
             continue;
         }
@@ -114,7 +116,7 @@ fn main() -> ExitCode {
     }
     let Some((root, paths)) = args.split_first() else {
         eprintln!(
-            "usage: loom-runtime-bench [--rounds n] [--only name] [--still] [--reader] [--steps] [--directwrite] [--drawn] [--emoji FONT] root scenario..."
+            "usage: loom-runtime-bench [--rounds n] [--only name] [--still] [--reader] [--steps] [--written] [--right-to-left] [--directwrite] [--drawn] [--emoji FONT] root scenario..."
         );
         return ExitCode::from(2);
     };

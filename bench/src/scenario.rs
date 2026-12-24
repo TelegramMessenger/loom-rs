@@ -11,6 +11,7 @@ use std::time::Instant;
 use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, compile};
+use loom_engine::Drawn;
 use loom_page::drawing::{Content, Kind, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::keys::Key;
@@ -223,6 +224,7 @@ struct Run {
     closed: Counts,
     earlier: Vec<View>,
     texts: Texts,
+    drawn: Option<Drawn>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -286,6 +288,8 @@ pub struct Ways {
     pub still: bool,
     pub reader: bool,
     pub stepped: bool,
+    pub written: bool,
+    pub right_to_left: bool,
 }
 
 pub struct Outcome {
@@ -305,6 +309,9 @@ fn theme() -> Theme {
 impl Run {
     fn update(&mut self, now: f64) {
         self.view.update(now);
+        if let (Some(drawn), Some(drawing)) = (&mut self.drawn, self.view.drawing()) {
+            drawn.update(drawing, self.view.layout(), self.view.animations());
+        }
         while let Some(event) = self.view.next_event() {
             if let Event::Glide { id, speed, until } = event {
                 self.glide = (speed != 0.0).then_some((id, speed, until));
@@ -348,6 +355,7 @@ impl Run {
         }
         self.closed = self.work();
         self.earlier.push(mem::replace(&mut self.view, view));
+        self.drawn = self.drawn.take().map(|_| Drawn::default());
         Ok(())
     }
 
@@ -526,7 +534,7 @@ pub fn time(
     ways: Ways,
     texts: Texts,
 ) -> Result<Outcome, String> {
-    let Ways { still, reader, stepped } = ways;
+    let Ways { still, reader, stepped, written, right_to_left } = ways;
     let source = fs::read_to_string(root.join(&script.page)).map_err(|e| format!("{}: {e}", script.page))?;
     let options = Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let mut document = compile(&source, &options).map_err(|e| format!("{}: {e}", script.page))?.document;
@@ -542,7 +550,8 @@ pub fn time(
     let mut steps = Vec::with_capacity(rounds);
     let mut check = String::new();
     let mut work = Counts::default();
-    let theme = Theme { screen_reader: reader, ..script.theme.clone() };
+    let mut theme = Theme { screen_reader: reader, ..script.theme.clone() };
+    theme.right_to_left |= right_to_left;
     for round in 0..=rounds {
         let sources = Rc::new(RefCell::new(Vec::new()));
         let rows = Rc::new(RefCell::new(Vec::new()));
@@ -578,6 +587,7 @@ pub fn time(
             earlier: Vec::new(),
             texts: texts.clone(),
             theme: theme.clone(),
+            drawn: written.then(Drawn::default),
         };
         run.update(START);
         for step in &script.setup {

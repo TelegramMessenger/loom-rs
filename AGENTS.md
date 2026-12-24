@@ -95,7 +95,7 @@ The fuzz tests (`items`, `mutated`, `file`) run more rounds with a larger `LOOM_
 
 Measure on a quiet machine, Swift Loom and the engine in turn, and take the median of several runs of 5 rounds each. A laptop's timings vary too much to compare small changes.
 
-- `loom-runtime-bench --rounds 5 . tests/benchmarks/<name>.scenario` runs one benchmark and prints its name, the time in nanoseconds for all the measured runs, and the hash of its final state, which must match the scenario's `check` line. `--still` runs it with animations off, to see what animating costs.
+- `loom-runtime-bench --rounds 5 . tests/benchmarks/<name>.scenario` runs one benchmark and prints its name, the time in nanoseconds for all the measured runs, and the hash of its final state, which must match the scenario's `check` line. `--still` runs it with animations off, to see what animating costs. `--written` also writes each update as the app reads it, and `--right-to-left` turns the page around.
 - `bench/run.sh` compares the interpreter with Swift's and CPython's; it needs `LOOM_SWIFT`, a checkout of Swift Loom.
 - `bench/runtime.sh` compares whole pages with Swift's, with the CPU time and peak memory of each, on macOS; it needs `LOOM_SWIFT` too. `NAMES` picks benchmarks.
 - `bench/profile.sh <benchmark> [seconds] [engine|swift]` samples one benchmark on macOS and prints where the time goes, by function and with what each calls.
