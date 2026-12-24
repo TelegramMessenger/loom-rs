@@ -572,18 +572,36 @@ struct Reordered {
     from: f64,
     to: f64,
     scrolls: bool,
+    tolerance: u8,
 }
 
-fn reordered() -> [Reordered; 3] {
+fn reordered() -> [Reordered; 4] {
     let still = REORDERED.replace("range(40)", "range(8)").replace("ScrollView {", "VStack {");
     let headed = REORDERED.replace(
         "        for r in rows",
         "        Rect().fill(\"#33aa55\").frame(width: 300, height: 100).sticky()\n        for r in rows",
     );
+    let translucent =
+        REORDERED.replace(".padding(h: 10, v: 0)", ".padding(h: 10, v: 0).background(\"#1e88e540\").cornerRadius(8)");
     [
-        Reordered { name: "lifted", source: REORDERED.to_string(), from: 90.0, to: 155.0, scrolls: true },
-        Reordered { name: "lifted-still", source: still, from: 90.0, to: 155.0, scrolls: false },
-        Reordered { name: "lifted-headed", source: headed, from: 190.0, to: 70.0, scrolls: true },
+        Reordered {
+            name: "lifted",
+            source: REORDERED.to_string(),
+            from: 90.0,
+            to: 155.0,
+            scrolls: true,
+            tolerance: TOLERANCE,
+        },
+        Reordered { name: "lifted-still", source: still, from: 90.0, to: 155.0, scrolls: false, tolerance: TOLERANCE },
+        Reordered { name: "lifted-headed", source: headed, from: 190.0, to: 70.0, scrolls: true, tolerance: TOLERANCE },
+        Reordered {
+            name: "lifted-translucent",
+            source: translucent,
+            from: 90.0,
+            to: 155.0,
+            scrolls: true,
+            tolerance: edge_tolerance(4),
+        },
     ]
 }
 
@@ -591,7 +609,7 @@ fn reordered() -> [Reordered; 3] {
 fn a_lifted_row_is_drawn_where_the_reference_draws_it() {
     use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
     let mut failures = Vec::new();
-    for Reordered { name, source, from, to, scrolls } in reordered() {
+    for Reordered { name, source, from, to, scrolls, tolerance } in reordered() {
         for scale in [1.0, 1.5] {
             let name = format!("{name}@{scale}");
             let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
@@ -605,7 +623,7 @@ fn a_lifted_row_is_drawn_where_the_reference_draws_it() {
                     session.update(now).unwrap();
                     session.seek(now).unwrap();
                 }
-                check(session, name, &mut failures);
+                check_with(session, name, compare_near, tolerance, &mut failures);
                 session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
                 if lifted {
                     let (lifted, unlifted) = (session.reference().unwrap(), unlifted.reference().unwrap());
@@ -666,6 +684,154 @@ ZStack(alignment: .topLeading) {
         look(&mut session, "dropped", NOW + 6.0);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_lifted_row_keeps_its_own_colors() {
+    use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
+    const SHAPES: [(&str, f64); 4] = [
+        ("", 1.5),
+        (".cornerRadius(8)", 1.0),
+        (".cornerRadius(topLeading: 16, bottomTrailing: 4)", 1.5),
+        (".cornerRadius(8).clip().border(\"#80808060\", width: 3, background: .inner)", 1.25),
+    ];
+    const MOVED: f64 = 12.0;
+    let apart = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max().unwrap();
+    let pixel =
+        |picture: &Picture, x: usize, y: usize| picture.pixels()[y * picture.width() as usize + x].to_le_bytes();
+    let mut failures = Vec::new();
+    for (page, row, direction) in [
+        ("#f3f3f3", "\"#ffffffb3\"", "leftToRight"),
+        ("#f3f3f3", "\"#ffffffb3\"", "rightToLeft"),
+        ("#202020", "\"#ffffff0d\"", "leftToRight"),
+        ("#f3f3f3", ".glass", "leftToRight"),
+    ] {
+        for (shape, scale) in SHAPES {
+            let name = format!("{row}{shape} on {page} at {scale}, {direction}");
+            let source = format!(
+                r##"state rows = range(3)
+ZStack(alignment: .topLeading) {{
+    Rect().fill("{page}").frame(width: 360, height: 640)
+    VStack(spacing: 40) {{
+        for r in rows key r {{
+            HStack {{ Rect().fill("#3366cc").frame(width: 24, height: 24); Spacer() }}.padding(h: 12).frame(width: 240, height: 48).background({row}){shape}
+        }}.onMove {{ rows.move(from: from, to: to) }}
+    }}.padding(h: 60).padding(top: 40).layoutDirection(.{direction})
+}}
+"##
+            );
+            let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
+            session.set_materials(&[FROST]).unwrap();
+            session.set_theme(&[ThemeColor { name: "glass", color: GLASS, material: FROST.name }]).unwrap();
+            session.update(NOW).unwrap();
+            let size = |points: f64| (points * scale).round() as usize;
+            let (left, top, moved) = (size(60.0), size(40.0), size(MOVED));
+            let stills = [session.capture().unwrap(), session.reference().unwrap()];
+            let [row, page] = [left + size(200.0), left - size(20.0)].map(|x| pixel(&stills[1], x, top + size(24.0)));
+            assert!(apart(row, page) > 3, "{name}: no row at the pointer");
+            let visuals = session.visual_count();
+            let mut look = |session: &mut Session, now: f64, when: &str| {
+                session.update(now).unwrap();
+                session.seek(now).unwrap();
+                let drawn = [session.capture().unwrap(), session.reference().unwrap()];
+                let (x, y) = (left + size(200.0), top + size(24.0 + MOVED / 2.0));
+                for ((drawn, still), by) in drawn.iter().zip(&stills).zip(["compositor", "reference"]) {
+                    let (is, was) = (pixel(drawn, x, y), pixel(still, x, y));
+                    if apart(is, was) > 1 {
+                        failures.push(format!("{name}, {when}, {by}: the middle went from {was:?} to {is:?}"));
+                    }
+                }
+                drawn
+            };
+            press(&mut session, LOOM_POINTER_DOWN, 64.0, NOW + 0.1);
+            press(&mut session, LOOM_POINTER_MOVE, 64.0 + MOVED / 2.0, NOW + 0.15);
+            press(&mut session, LOOM_POINTER_MOVE, 64.0 + MOVED, NOW + 0.2);
+            look(&mut session, NOW + 0.25, "lifting");
+            let lifted = look(&mut session, NOW + 2.0, "lifted");
+            press(&mut session, LOOM_POINTER_UP, 64.0 + MOVED, NOW + 2.1);
+            look(&mut session, NOW + 2.15, "landing");
+            look(&mut session, NOW + 4.0, "dropped");
+            assert_eq!(session.visual_count(), visuals, "{name}: a visual stays after the drop");
+
+            for ((lifted, still), by) in lifted.iter().zip(&stills).zip(["compositor", "reference"]) {
+                let (x, y) = (left + size(120.0), top + moved + size(52.0));
+                let (shaded, plain) = (pixel(lifted, x, y), pixel(still, x, y));
+                if shaded[0] + 1 >= plain[0] {
+                    failures.push(format!("{name}, {by}: no shadow below the row, {plain:?} and {shaded:?}"));
+                }
+                let near = |at: usize, length: f64| at.min(size(length) - at) < size(16.0);
+                let worst = (1..size(48.0) - 1)
+                    .flat_map(|y| (1..size(240.0) - 1).map(move |x| (x, y)))
+                    .filter(|&(x, y)| !(near(x, 240.0) && near(y, 48.0)))
+                    .map(|(x, y)| apart(pixel(lifted, left + x, top + moved + y), pixel(still, left + x, top + y)))
+                    .max();
+                if worst > Some(1) {
+                    failures.push(format!("{name}, {by}: its own colors differ by up to {}", worst.unwrap()));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn list_of_rows(list: &str, row: &str) -> String {
+    format!(
+        r##"state rows = range(4)
+ZStack(alignment: .topLeading) {{
+    Rect().fill("#f3f3f3").frame(width: 360, height: 640)
+    VStack {{ VStack(spacing: 4) {{
+        for r in rows key r {{
+            HStack {{ Rect().fill("#3366cc").frame(width: 24, height: 24); Spacer() }}.padding(h: 12).frame(width: 240, height: 48){row}
+        }}.onMove {{ rows.move(from: from, to: to) }}
+    }}{list} }}.padding(h: 60).padding(top: 40)
+}}
+"##
+    )
+}
+
+#[test]
+fn a_lift_animates_no_path() {
+    use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE};
+    let mut failures = Vec::new();
+    for (list, row) in [
+        (".background(\"#ffffff\").cornerRadius(12).clip()", ""),
+        (".background(\"#ffffff80\").cornerRadius(12).clip()", ""),
+        (".cornerRadius(12).clip()", ".background(\"#ffffff80\")"),
+        ("", ".background(\"#ffffff80\").cornerRadius(8).border(\"#80808040\", width: 1, background: .inner)"),
+    ] {
+        let name = format!("row{row} in list{list}");
+        let mut session = open(&list_of_rows(list, row), WIDTH, HEIGHT, 1.5).unwrap_or_else(|e| panic!("{name}: {e}"));
+        session.update(NOW).unwrap();
+        let created = session.created_count();
+        press(&mut session, LOOM_POINTER_DOWN, 64.0, NOW + 0.1);
+        for step in 1..=12 {
+            press(&mut session, LOOM_POINTER_MOVE, 64.0 + 2.0 * f64::from(step), NOW + 0.1 + 0.016 * f64::from(step));
+        }
+        session.update(NOW + 2.0).unwrap();
+        assert!(session.created_count() > created, "{name}: no row is lifted");
+        let animations = session.path_animation_count();
+        if animations != 0 {
+            failures.push(format!("{name}: {animations}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn only_a_row_that_shows_what_is_behind_it_costs_a_visual_for_the_cut() {
+    use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE};
+    let visuals_of_a_lift = |row: &str| {
+        let mut session = open(&list_of_rows("", row), WIDTH, HEIGHT, 1.0).unwrap_or_else(|e| panic!("{row}: {e}"));
+        session.update(NOW).unwrap();
+        let still = session.visual_count();
+        press(&mut session, LOOM_POINTER_DOWN, 64.0, NOW + 0.1);
+        press(&mut session, LOOM_POINTER_MOVE, 74.0, NOW + 0.2);
+        session.update(NOW + 2.0).unwrap();
+        session.visual_count() - still
+    };
+    let pin = 1;
+    assert_eq!(visuals_of_a_lift(".background(\"#ffffff\").cornerRadius(8)"), pin);
+    assert_eq!(visuals_of_a_lift(".background(\"#ffffff80\").cornerRadius(8)"), pin + 1);
 }
 
 const GLIDING_TEXTS: &str = r##"state step = 0

@@ -115,7 +115,7 @@ What the item itself draws goes at the bottom of its sprite (`AddDecoration`). I
 
 - A plain rectangle is the sprite's own color brush.
 - With corners or a border, it is one `ShapeVisual` with a fill and a stroke (`DecorateBox`). There is no surface of our pixels. Four corners with different radii, or four border widths, need a path geometry instead of a rounded rectangle. A dashed border is a stroke along its middle, always a path geometry, so its dashes start where the reference's do: after the top-left corner, going clockwise.
-- A shadow is a `DropShadow`, and a clip is a `CompositionGeometricClip`.
+- A shadow is a `DropShadow`, and a clip is a `CompositionGeometricClip`. The shadow of a lifted row that isn't opaque is on a sprite of its own, clipped to what is outside the row, because it would show through.
 - An image is a surface brush, and a path is a shape.
 - Scale, rotation and tilt are one `TransformMatrix`, worked out about the item's anchor. `Scale` and `RotationAngle` aren't used.
 
@@ -276,6 +276,8 @@ Until the first measurement ends, a few frames after the page opens, the clock r
 ### Animations that a path needs
 
 A box with four different corner radii, a border of different widths or a dashed border is a path. When its size or corners move, `Renderer::DrivePath` makes 8 to 64 whole paths and a `PathKeyFrameAnimation` over them. Each of these leaves about 10 KB in DWM, which is not given back, not even when the process ends. A box whose corners are the same moves a rounded rectangle and doesn't leak.
+
+The clip around the shadow of a material or of a lifted row is a path as well. A material's follows its box. A lifted row's takes the row's final corners at once, because a lift paints the row again at every pointer move: only a size that moves animates it. The edge of the cut is a little off at the corners until the lift ends.
 
 ### What the controls start themselves
 

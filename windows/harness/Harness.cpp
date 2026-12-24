@@ -1051,6 +1051,11 @@ size_t loom_windows_surface_count(LoomWindowsSession* session)
     return session->renderer->SurfaceCount();
 }
 
+size_t loom_windows_path_animation_count(LoomWindowsSession* session)
+{
+    return session->renderer->PathAnimationCount();
+}
+
 size_t loom_windows_created_count(LoomWindowsSession* session)
 {
     return session->renderer->CreatedCount();

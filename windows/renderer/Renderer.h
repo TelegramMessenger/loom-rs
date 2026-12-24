@@ -160,6 +160,7 @@ namespace loom
         size_t MaterialCount() const;
         size_t SurfaceCount() const;
         size_t CreatedCount() const;
+        size_t PathAnimationCount() const;
         size_t RepaintCount() const;
 
     private:
@@ -172,6 +173,8 @@ namespace loom
             int fill = 0;
             bool masked = false;
             bool shadow = false;
+            bool hollow = false;
+            bool in_hand = false;
             double blur = 0;
             uint32_t moving = 0;
             bool worn = false;
@@ -436,6 +439,7 @@ namespace loom
         LoomId m_top = 0;
         uint64_t m_stamp = 0;
         size_t m_created = 0;
+        size_t m_path_animations = 0;
         size_t m_visuals = 0;
         size_t m_surfaces = 0;
         std::unordered_map<LoomId, Node> m_nodes;

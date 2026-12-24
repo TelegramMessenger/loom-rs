@@ -29,6 +29,7 @@ namespace loom
         bool UniformBorder() const;
         bool Dashed() const;
         bool Plain() const;
+        bool Solid() const;
     };
 
     Box BoxOf(LoomItem const& item);

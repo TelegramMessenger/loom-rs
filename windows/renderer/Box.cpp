@@ -129,6 +129,11 @@ namespace loom
         return inside && (border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0);
     }
 
+    bool Box::Solid() const
+    {
+        return (background >> 24) == 255 && (!Inside() || ((line >> 24) == 255 && !shaded && !Dashed()));
+    }
+
     bool Box::UniformCorners() const
     {
         return corners[0] == corners[1] && corners[1] == corners[2] && corners[2] == corners[3];

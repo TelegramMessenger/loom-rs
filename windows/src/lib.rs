@@ -301,6 +301,7 @@ unsafe extern "C" {
     fn loom_windows_materials(session: *mut LoomWindowsSession, materials: *const RawMaterial, count: usize) -> bool;
     fn loom_windows_surface_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_created_count(session: *mut LoomWindowsSession) -> usize;
+    fn loom_windows_path_animation_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_engine_seconds(session: *mut LoomWindowsSession) -> f64;
     fn loom_windows_apply_seconds(session: *mut LoomWindowsSession) -> f64;
     fn loom_windows_commit_seconds(session: *mut LoomWindowsSession) -> f64;
@@ -592,6 +593,10 @@ impl Session {
 
     pub fn recover(&mut self) -> Result<(), String> {
         check(unsafe { loom_windows_recover(self.raw.as_ptr()) })
+    }
+
+    pub fn path_animation_count(&self) -> usize {
+        unsafe { loom_windows_path_animation_count(self.raw.as_ptr()) }
     }
 
     pub fn created_count(&self) -> usize {

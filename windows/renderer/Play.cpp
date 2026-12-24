@@ -1199,6 +1199,7 @@ namespace loom
         };
         auto animation = m_compositor.CreatePathKeyFrameAnimation();
         ++m_created;
+        ++m_path_animations;
         animation.Duration(Seconds(Long));
         animation.InsertKeyFrame(0, path(shape(0)));
         for (int i = 1; i <= steps; ++i)

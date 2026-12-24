@@ -148,6 +148,7 @@ bool loom_windows_theme(LoomWindowsSession* session, const LoomNamedColor* color
 bool loom_windows_materials(LoomWindowsSession* session, const LoomWindowsMaterial* materials, size_t count);
 size_t loom_windows_surface_count(LoomWindowsSession* session);
 size_t loom_windows_created_count(LoomWindowsSession* session);
+size_t loom_windows_path_animation_count(LoomWindowsSession* session);
 double loom_windows_engine_seconds(LoomWindowsSession* session);
 double loom_windows_apply_seconds(LoomWindowsSession* session);
 double loom_windows_commit_seconds(LoomWindowsSession* session);

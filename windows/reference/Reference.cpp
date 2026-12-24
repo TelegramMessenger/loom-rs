@@ -445,7 +445,7 @@ namespace loom
                 loom::DrawBox(context, factory.get(), solid.get(), ring);
             }
 
-            void DrawShadow(ID2D1DeviceContext* context, Look const& look, Matrix const& m)
+            void DrawShadow(ID2D1DeviceContext* context, Look const& look, Matrix const& m, bool hollow)
             {
                 Target layer = Open();
                 winrt::com_ptr<ID2D1SolidColorBrush> solid;
@@ -472,7 +472,19 @@ namespace loom
                 D2D1_MATRIX_3X2_F saved;
                 context->GetTransform(&saved);
                 context->SetTransform(D2D1::Matrix3x2F::Identity());
+                if (hollow)
+                {
+                    auto const& cast = look.Cast();
+                    double reach = 2 * cast.radius + std::max(std::abs(cast.x), std::abs(cast.y));
+                    context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), AroundPath(factory.get(), look.box, false, reach).get(),
+                                           D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, Flat(m)),
+                        nullptr);
+                }
                 context->DrawImage(opacity.get());
+                if (hollow)
+                {
+                    context->PopLayer();
+                }
                 context->SetTransform(saved);
             }
 
@@ -561,7 +573,8 @@ namespace loom
                 auto const& m = matrices[i];
                 if (look.shadow && IsAffine(m))
                 {
-                    DrawShadow(context, look, m);
+                    bool worn = materials && materials->contains(look.Material());
+                    DrawShadow(context, look, m, item.lift && (worn || !look.box.Solid()));
                 }
                 drawing = i;
                 DrawFlat(context, look, m, resting[i]);
