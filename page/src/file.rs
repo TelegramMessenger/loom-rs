@@ -478,6 +478,7 @@ impl Writer {
             }
             self.body.push(u8::from(extra.own_names));
             self.optional(extra.time.unwrap_or(-1));
+            self.body.push(u8::from(extra.sleeps_give_nothing));
         }
     }
 }
@@ -1015,24 +1016,25 @@ impl<'a> Reader<'a> {
         let mut changes = Vec::with_capacity(change_count);
         for _ in 0..change_count {
             let (source, action) = (self.index(c.sources)?, self.index(c.actions)?);
-            let takes_values = match self.u8()? {
-                0 => false,
-                1 => true,
-                _ => return self.fail("bad change"),
-            };
+            let takes_values = self.flag("bad change")?;
             changes.push(Change { source, action, takes_values });
         }
-        let own_names = match self.u8()? {
-            0 => false,
-            1 => true,
-            _ => return self.fail("bad names"),
-        };
+        let own_names = self.flag("bad names")?;
         let time = Some(self.optional(c.state)?).filter(|&slot| slot >= 0);
         if time.is_some_and(|slot| needed.contains(&slot) || first.iter().any(|f| f.slot == slot)) {
             return self.fail("the state with the time has another value");
         }
-        let extra = Extra { needed, first, changes, own_names, time };
+        let sleeps_give_nothing = self.flag("bad sleeps")?;
+        let extra = Extra { needed, first, changes, own_names, time, sleeps_give_nothing };
         Ok((extra != Extra::default()).then(|| Box::new(extra)))
+    }
+
+    fn flag(&mut self, otherwise: &str) -> Result<bool> {
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => self.fail(otherwise),
+        }
     }
 }
 

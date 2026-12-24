@@ -1236,7 +1236,8 @@ impl View {
                 }
                 Due::Source(source) => self.fire_source(source, periods),
                 Due::Sleep(call) => {
-                    self.reply(call, Ok(Value::Bool(true)));
+                    let is_silent = self.document.extra.as_ref().is_some_and(|e| e.sleeps_give_nothing);
+                    self.reply(call, Ok(if is_silent { Value::Null } else { Value::Bool(true) }));
                     self.refresh();
                 }
                 Due::Timeout(waiting) => {

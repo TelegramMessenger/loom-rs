@@ -321,6 +321,7 @@ fn extended() -> Document {
         changes,
         own_names: true,
         time: Some(3),
+        sleeps_give_nothing: true,
     }));
     document
 }
@@ -353,7 +354,7 @@ fn a_page_that_needs_nothing_stays_in_format_3() {
     assert_eq!(file::write(&document), bytes);
     let mut longer = bytes.clone();
     longer[4..6].copy_from_slice(&5u16.to_le_bytes());
-    longer.extend([0, 0, 0, 0, 0]);
+    longer.extend([0, 0, 0, 0, 0, 0]);
     assert_eq!(file::write(&file::read(&longer).unwrap()), bytes);
 }
 
@@ -367,7 +368,7 @@ fn a_page_with_names_of_its_own_needs_format_5() {
     assert_eq!(read.extra, document.extra);
     assert_eq!(file::write(&read), bytes);
     assert!(dump(&read, &[]).ends_with("\nown names"));
-    let at = bytes.len() - 2;
+    let at = bytes.len() - 3;
     bytes[at] = 2;
     assert_eq!(file::read(&bytes).unwrap_err().message, "bad names");
 }

@@ -475,6 +475,7 @@ pub struct Extra {
     pub changes: Vec<Change>,
     pub own_names: bool,
     pub time: Option<i32>,
+    pub sleeps_give_nothing: bool,
 }
 
 impl Document {
