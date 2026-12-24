@@ -3,9 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
+use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomRect, LoomValue, LoomValueAs};
 use loom_windows::{
-    Difference, Material, MaterialShape, Picture, Restyle, Session, ThemeColor, compare_near, software_adapter,
+    Controls, Difference, Material, MaterialShape, Picture, Restyle, Session, ThemeColor, compare_near,
+    software_adapter,
 };
 
 const WIDTH: f64 = 360.0;
@@ -344,10 +345,29 @@ fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
 #[test]
 fn fuzzed_changes_to_moving_items_leave_the_tree_a_fresh_renderer_builds() {
     let source = fs::read_to_string(root().join("tests/drawing/fuzz/moving.loom")).unwrap();
-    let mut random = Random(0x2545_f491_4f6c_dd1d);
     let mut failures = Vec::new();
+    fuzz_moving_items(&source, |session, name| {
+        check_with(session, name, compare_near, FUZZED_MOTION_TOLERANCE, &mut failures);
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn fuzzed_changes_to_moving_texts_from_right_to_left_leave_the_tree_a_fresh_renderer_builds() {
+    let source = fs::read_to_string(root().join("tests/drawing/fuzz/moving.loom")).unwrap();
+    let texts = r##"
+    Text(a ? "On" : "Switched off").background(b ? "#ffcc80" : "#00000000").animation(0.3)
+    Text { Span(c ? "Hidden for a while" : "Hidden").spoiler() }.animation(0.4)
+}.padding(8).layoutDirection(.rightToLeft)
+"##;
+    let page = source.trim_end().strip_suffix("\n}.padding(8)").unwrap().to_owned() + texts;
+    fuzz_moving_items(&page, |_, _| {});
+}
+
+fn fuzz_moving_items(source: &str, mut look: impl FnMut(&mut Session, &str)) {
+    let mut random = Random(0x2545_f491_4f6c_dd1d);
     for scale in [1.0, 1.5] {
-        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open(source, WIDTH, HEIGHT, scale).unwrap();
         let mut now = NOW;
         for step in 0..200 {
             let (name, value) = match random.below(5) {
@@ -362,17 +382,10 @@ fn fuzzed_changes_to_moving_items_leave_the_tree_a_fresh_renderer_builds() {
             session.update(now).unwrap();
             session.check_against_fresh().unwrap_or_else(|e| panic!("moving@{scale}, step {step}, {name}: {e}"));
             if step % 25 == 24 {
-                check_with(
-                    &mut session,
-                    &format!("moving@{scale}.{step}"),
-                    compare_near,
-                    FUZZED_MOTION_TOLERANCE,
-                    &mut failures,
-                );
+                look(&mut session, &format!("moving@{scale}.{step}"));
             }
         }
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
@@ -653,4 +666,176 @@ ZStack(alignment: .topLeading) {
         look(&mut session, "dropped", NOW + 6.0);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+const GLIDING_TEXTS: &str = r##"state step = 0
+let words = ["OHO", "HOHOHOHOHOHOHOHOHOH", "HOOOOOOH"]
+VStack(alignment: .leading, spacing: 0) {
+    Text(words[step]).animation(duration: 1, curve: "linear").frame(height: 40)
+    Text(words[step]).padding(8).background("#ddeeff").cornerRadius(6).animation(duration: 1, curve: "linear").frame(height: 40)
+    Text("HOH").textAlign(.center).frame(width: [100, 280, 160][step], height: 40).animation(duration: 1, curve: "linear")
+    VStack { Text(words[step]).animation(duration: 1, curve: "linear") }.frame(width: 340, height: 40)
+}.frame(width: 340, height: 160, alignment: .topLeading).background("#ffffff").layoutDirection(.leftToRight)
+"##;
+
+const GLIDING_CONTROLS: &str = r##"state step = 0
+state level = 0.5
+state on = true
+VStack(alignment: .leading, spacing: 0) {
+    Slider(value: $level).frame(width: [100, 280, 160][step], height: 40).animation(duration: 1, curve: "linear")
+    Toggle(isOn: $on).frame(width: [100, 280, 160][step], height: 40).animation(duration: 1, curve: "linear")
+}.frame(width: 340, height: 80, alignment: .topLeading).background("#ffffff").layoutDirection(.leftToRight)
+"##;
+
+fn dark_across(picture: &Picture, rows: std::ops::Range<u32>) -> (u32, u32) {
+    let dark =
+        |x: &u32| rows.clone().any(|y| (picture.pixels()[(y * picture.width() + x) as usize] >> 16) as u8 <= 150);
+    (0..picture.width()).find(dark).zip((0..picture.width()).rev().find(dark)).expect("nothing is drawn")
+}
+
+fn glide_both_ways(source: &str, rows: u32, prepare: fn(&mut Session), check: fn(&mut Session)) {
+    for scale in [1.0, 1.5] {
+        let mut sessions = [".leftToRight", ".rightToLeft"].map(|direction| {
+            let mut session =
+                open(&source.replace(".leftToRight", direction), 340.0, f64::from(rows) * 40.0, scale).unwrap();
+            prepare(&mut session);
+            session.update(NOW).unwrap();
+            session
+        });
+        for (step, since) in [(1, 1.0), (2, 1.6)] {
+            for session in &mut sessions {
+                session.set("step", &integer(step)).unwrap();
+                session.update(NOW + since).unwrap();
+                check(session);
+            }
+            for moment in if step == 1 { vec![0.0, 0.25, 0.5, 0.59] } else { vec![0.0, 0.3, 0.8, 1.5] } {
+                let pictures = sessions.each_mut().map(|session| {
+                    if moment > 1.0 {
+                        session.update(NOW + since + moment).unwrap();
+                        check(session);
+                    }
+                    session.seek(NOW + since + moment).unwrap();
+                    session.capture().unwrap()
+                });
+                for row in 0..rows {
+                    let at = |row: u32| (f64::from(row) * 40.0 * scale) as u32;
+                    let [(left, right), (turned_left, turned_right)] =
+                        pictures.each_ref().map(|picture| dark_across(picture, at(row)..at(row + 1)));
+                    let last = pictures[0].width() - 1;
+                    assert!(
+                        left.abs_diff(last - turned_right) <= 1 && right.abs_diff(last - turned_left) <= 1,
+                        "row {row} at {moment} s of step {step}, scale {scale}: \
+                         {left} to {right}, but {turned_left} to {turned_right} from right to left"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn texts_keep_to_their_leading_edge_while_their_width_glides() {
+    glide_both_ways(GLIDING_TEXTS, 4, |_| {}, |session| session.check_against_fresh().unwrap());
+}
+
+#[test]
+fn controls_keep_to_their_leading_edge_while_their_width_glides() {
+    glide_both_ways(GLIDING_CONTROLS, 2, |session| session.set_controls(Controls::default()).unwrap(), |_| {});
+}
+
+#[test]
+fn a_path_stays_where_it_is_while_its_width_glides() {
+    let source = r##"state step = 0
+VStack(alignment: .leading, spacing: 0) {
+    Rect("M0 0 L40 0 L20 30 Z").frame(width: [100, 280][step], height: 30).fill("#000000").animation(duration: 1, curve: "linear")
+}.frame(width: 340, height: 40, alignment: .topLeading).background("#ffffff").layoutDirection(.leftToRight)
+"##;
+    let flipped = source.replace(".animation", ".flipsForRightToLeft().animation");
+    for (page, direction) in [(source, ".leftToRight"), (source, ".rightToLeft"), (&flipped, ".rightToLeft")] {
+        let mut session = open(&page.replace(".leftToRight", direction), 340.0, 40.0, 1.5).unwrap();
+        session.update(NOW).unwrap();
+        session.set("step", &integer(1)).unwrap();
+        session.update(NOW + 1.0).unwrap();
+        session.check_against_fresh().unwrap();
+        let places = [0.0, 0.3, 0.7, 1.5].map(|moment| {
+            if moment > 1.0 {
+                session.update(NOW + 1.0 + moment).unwrap();
+            }
+            session.seek(NOW + 1.0 + moment).unwrap();
+            dark_across(&session.capture().unwrap(), 0..45)
+        });
+        assert!(
+            places.iter().all(|place| place.0.abs_diff(places[3].0) <= 1 && place.1.abs_diff(places[3].1) <= 1),
+            "{direction}, flipped {}: {places:?}",
+            page == flipped
+        );
+    }
+}
+
+#[test]
+fn a_part_with_its_own_direction_stands_still_while_its_width_glides() {
+    let source = r##"state step = 0
+let words = ["OHO", "HOHOHOHOHOHOHOHOHOH", "HOOOOOOH"]
+VStack(alignment: .leading, spacing: 0) {
+    Text(words[step]).layoutDirection(.PART).animation(duration: 1, curve: "linear").frame(height: 40)
+    Text(words[step]).padding(8).background("#ddeeff").layoutDirection(.PART).animation(duration: 1, curve: "linear").frame(height: 40)
+}.frame(width: 340, height: 80, alignment: .topLeading).background("#ffffff").layoutDirection(.PAGE)
+"##;
+    for (page, part) in [("leftToRight", "rightToLeft"), ("rightToLeft", "leftToRight")] {
+        let mut session = open(&source.replace("PAGE", page).replace("PART", part), 340.0, 80.0, 1.0).unwrap();
+        session.update(NOW).unwrap();
+        for step in [1, 2] {
+            let since = NOW + 3.0 * step as f64;
+            session.set("step", &integer(step)).unwrap();
+            session.update(since).unwrap();
+            session.check_against_fresh().unwrap();
+            let places = [0.0, 0.3, 0.7, 1.5].map(|moment| {
+                if moment > 1.0 {
+                    session.update(since + moment).unwrap();
+                }
+                session.seek(since + moment).unwrap();
+                let picture = session.capture().unwrap();
+                [0..40, 40..80].map(|rows| dark_across(&picture, rows))
+            });
+            assert!(places.iter().all(|place| place == &places[3]), "{part} in {page}, step {step}: {places:?}");
+        }
+    }
+}
+
+#[test]
+fn a_visual_of_the_app_keeps_its_place_while_a_width_glides() {
+    let source = r##"state wide = false
+VStack(alignment: .leading, spacing: 0) {
+    Rect().frame(width: wide ? 280 : 100, height: 40).background("#eeeeee").animation(duration: 1, curve: "linear")
+    Rect().frame(width: 100, height: 40).background("#eeeeee")
+}.frame(width: 340, height: 80, alignment: .topLeading).background("#ffffff").layoutDirection(.leftToRight)
+"##;
+    for (direction, place) in [(".leftToRight", (10, 29)), (".rightToLeft", (310, 329))] {
+        let turned = direction == ".rightToLeft";
+        let at = |width: f64| {
+            Some(LoomRect { x: if turned { width - 30.0 } else { 10.0 }, y: 5.0, width: 20.0, height: 30.0 })
+        };
+        let mut session = open(&source.replace(".leftToRight", direction), 340.0, 80.0, 1.0).unwrap();
+        session.update(NOW).unwrap();
+        session.give(1, at(100.0)).unwrap();
+        session.set("wide", &boolean(true)).unwrap();
+        session.update(NOW + 1.0).unwrap();
+        session.give(1, at(280.0)).unwrap();
+        let look = |session: &mut Session, moment: f64, rows: std::ops::Range<u32>, what: &str| {
+            session.seek(NOW + 1.0 + moment).unwrap();
+            assert_eq!(dark_across(&session.capture().unwrap(), rows), place, "{direction}, {what}");
+        };
+        look(&mut session, 0.0, 0..40, "at the start");
+        look(&mut session, 0.5, 0..40, "halfway");
+        session.give(1, None).unwrap();
+        session.give(1, at(280.0)).unwrap();
+        look(&mut session, 0.6, 0..40, "given again");
+        session.give(1, None).unwrap();
+        session.give(2, at(100.0)).unwrap();
+        look(&mut session, 0.7, 40..80, "given to another");
+        session.give(2, None).unwrap();
+        session.give(1, at(280.0)).unwrap();
+        session.update(NOW + 3.0).unwrap();
+        look(&mut session, 2.0, 0..40, "at rest");
+    }
 }

@@ -16,10 +16,18 @@ component Part(name, word: string) {
             TextField("Name", text: $name).padding(leading: 10, trailing: 10, top: 8, bottom: 8).background("#fff9c4").frame(width: 200)
         }.frame(width: 46, alignment: .leading).clip()
         TextField("Secret", text: $secret).secure(true).padding(leading: 40, trailing: 6, top: 8, bottom: 8).background("#ffe0b2").frame(width: 200)
-        SearchField(word, text: $query).frame(width: 200)
+        SearchField(word, text: $query).frame(width: moved ? 120 : 200).animation(duration: 2, curve: "linear")
         ComboBox(titles: ["HOH", "OHO", "HHOHH"], selected: $chosen).frame(width: 200)
         Text("HOH").padding(leading: 40, trailing: 6, top: 8, bottom: 8).background("#cfd8dc").tooltip("HOH").onTap { withAnimation(0.1) { moved = !moved } emit("moved") }
-    }.padding(8).frame(width: 320, height: 300, alignment: .topLeading)
+        ScrollView {
+            HStack(spacing: 0) {
+                TextField("Name", text: $name).padding(leading: 40, trailing: 10, top: 8, bottom: 8).background("#d1c4e9").frame(width: 90)
+                Rect().frame(width: 6, height: 35).background("#000000")
+                Media("button").frame(width: 48, height: 35).id(word)
+            }
+        }.frame(width: moved ? 160 : 200, height: 35).animation(duration: 2, curve: "linear")
+        TextField("Name", text: $name).padding(leading: 40, trailing: 6, top: 8, bottom: 8).background("#ffcdd2").frame(width: moved ? 120 : 200).scale(moved ? 0.5 : 1).animation(duration: 2, curve: "linear")
+    }.padding(8).frame(width: 320, height: 380, alignment: .topLeading)
 }
 VStack(spacing: 0) {
     Part(name: $name, word: "HOH")

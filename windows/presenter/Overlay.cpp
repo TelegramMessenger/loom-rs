@@ -79,7 +79,8 @@ namespace loom
             if (auto passage = m_renderer.PassageOf(item.id); passage.visual)
             {
                 float3 origin{ float(x - passage.pad), float(y - passage.pad), 0 };
-                links.push_back({ passage.visual, passage.pin, origin, passage.base });
+                bool hangs = *at == index && passage.hangs;
+                links.push_back({ passage.visual, passage.pin, origin, passage.base, hangs ? float(*passage.hangs + 2 * passage.pad) : 0 });
             }
             if (*at == index)
             {
@@ -120,8 +121,10 @@ namespace loom
         for (size_t i = 0; i < follow.links.size(); ++i)
         {
             auto n = std::to_wstring(i);
-            transform += L"*Matrix4x4.CreateTranslation(-o" + n + L")*v" + n + L".TransformMatrix*Matrix4x4.CreateTranslation(o" + n + L"+v" + n +
-                L".Offset-b" + n + (follow.links[i].pin ? L"+p" + n + L".Offset)" : L")");
+            transform += L"*Matrix4x4.CreateTranslation(" +
+                (follow.links[i].hangs_from ? L"Vector3(v" + n + L".Size.X-w" + n + L",0,0)" : std::wstring()) + L"-o" + n + L")*v" + n +
+                L".TransformMatrix*Matrix4x4.CreateTranslation(o" + n + L"+v" + n + L".Offset-b" + n +
+                (follow.links[i].pin ? L"+p" + n + L".Offset)" : L")");
             opacity += (i ? L"*v" : L"v") + n + L".Opacity";
         }
         transform += mirrored ? L"*Matrix4x4.CreateTranslation(-at)*mirror" : L"*Matrix4x4.CreateTranslation(-at)";
@@ -139,6 +142,10 @@ namespace loom
             turns.SetReferenceParameter(L"v" + n, link.visual);
             turns.SetVector3Parameter(L"o" + n, link.origin);
             turns.SetVector3Parameter(L"b" + n, link.base);
+            if (link.hangs_from)
+            {
+                turns.SetScalarParameter(L"w" + n, link.hangs_from);
+            }
             if (link.pin)
             {
                 turns.SetReferenceParameter(L"p" + n, link.pin);

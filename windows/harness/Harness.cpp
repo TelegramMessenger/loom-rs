@@ -282,6 +282,7 @@ struct LoomWindowsSession
     Compositor compositor{ nullptr };
     SpriteVisual root{ nullptr };
     ContainerVisual page{ nullptr };
+    SpriteVisual guest{ nullptr };
     std::shared_ptr<Graphics> graphics;
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<Pointers> pointers;
@@ -326,6 +327,7 @@ struct LoomWindowsSession
         acrylic.reset();
         graphics.reset();
         timeline = nullptr;
+        guest = nullptr;
         page = nullptr;
         root = nullptr;
         compositor = nullptr;
@@ -1240,6 +1242,22 @@ LoomCursor loom_windows_cursor(LoomWindowsSession* session)
 LoomString loom_windows_tooltip(LoomWindowsSession* session)
 {
     return session->update ? session->update->tooltip : LoomString{};
+}
+
+bool loom_windows_give(LoomWindowsSession* session, uint32_t index, LoomRect const* at)
+{
+    return Guard(
+        [&] {
+            if (!session->guest)
+            {
+                session->guest = session->compositor.CreateSpriteVisual();
+                session->guest.Brush(session->compositor.CreateColorBrush({ 255, 0, 0, 0 }));
+            }
+            session->renderer->Give(session->update->items[index].id, at ? session->guest : nullptr, at ? *at : LoomRect{});
+            Settle(session->compositor);
+            return true;
+        },
+        false);
 }
 
 LoomId loom_windows_item_id(LoomWindowsSession* session, uint32_t index)

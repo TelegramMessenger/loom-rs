@@ -333,7 +333,8 @@ namespace loom
         {
             return {};
         }
-        return { node.visual, node.pin, { float(node.written.x - offset.x), float(node.written.y - offset.y), 0 }, PadOf(node) };
+        return { node.visual, node.pin, { float(node.written.x - offset.x), float(node.written.y - offset.y), 0 }, PadOf(node),
+            node.moving ? node.moving->hangs : std::nullopt };
     }
 
     ControlPicture* Renderer::ControlOf(LoomId id) const
@@ -1036,6 +1037,11 @@ namespace loom
         {
             visual.Offset({ float(at.x), float(at.y), 0 });
             visual.Size({ float(at.width), float(at.height) });
+            visual.RelativeOffsetAdjustment({ 0, 0, 0 });
+            if (node.moving && node.moving->hangs)
+            {
+                HangOnTheRight(visual, *node.moving->hangs);
+            }
         }
     }
 
@@ -3050,6 +3056,10 @@ namespace loom
         {
             std::snprintf(text, sizeof text, " relative %g,%g", relative.x, relative.y);
             line += text;
+        }
+        if (visual.RelativeOffsetAdjustment().x != 0)
+        {
+            line += " from the right";
         }
         if (visual.Opacity() != 1)
         {

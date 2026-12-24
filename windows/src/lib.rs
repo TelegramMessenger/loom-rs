@@ -6,7 +6,7 @@ use std::ptr::NonNull;
 
 use loom_engine::ffi::{
     LOOM_NO_INDEX, LoomApp, LoomFocus, LoomId, LoomKeyResult, LoomModifiers, LoomNamedColor, LoomPointer,
-    LoomPointerResult, LoomString, LoomTextSize, LoomValue,
+    LoomPointerResult, LoomRect, LoomString, LoomTextSize, LoomValue,
 };
 
 #[repr(C)]
@@ -356,6 +356,7 @@ unsafe extern "C" {
     fn loom_windows_next_event(session: *mut LoomWindowsSession) -> LoomString;
     fn loom_windows_cursor(session: *mut LoomWindowsSession) -> u32;
     fn loom_windows_tooltip(session: *mut LoomWindowsSession) -> LoomString;
+    fn loom_windows_give(session: *mut LoomWindowsSession, index: u32, at: *const LoomRect) -> bool;
     fn loom_windows_item_id(session: *mut LoomWindowsSession, index: u32) -> LoomId;
     fn loom_windows_live(session: *mut LoomWindowsSession, wait: f64) -> bool;
     fn loom_windows_probe(
@@ -703,6 +704,11 @@ impl Session {
 
     pub fn tooltip(&self) -> String {
         owned(unsafe { loom_windows_tooltip(self.raw.as_ptr()) }).unwrap_or_default()
+    }
+
+    pub fn give(&mut self, index: u32, at: Option<LoomRect>) -> Result<(), String> {
+        let at = at.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
+        check(unsafe { loom_windows_give(self.raw.as_ptr(), index, at) })
     }
 
     pub fn item_id(&self, index: u32) -> LoomId {

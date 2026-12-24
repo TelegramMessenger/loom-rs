@@ -213,6 +213,7 @@ The engine doesn't send a value for each frame. It sends the item's final value,
 - **Several tracks on the same property** can't each animate it, for example an offset from a style and a move from a new layout. Their values go into a `CompositionPropertySet` of the item, and one expression adds them up (`Express`).
 - **Scale, rotation and tilt** always go through that property set, and an expression builds the whole `TransformMatrix`. The order of scale and rotation about a moving anchor can't be had from the separate properties.
 - **Colors, corners, border width, shadow, gradient and the ends of a stroke** animate the brush or the geometry of that item (`Renderer::BindLooks`). When the size moves, the shapes and the clip of the box move with it.
+- **A width in a parent from right to left** animates the item's left edge as well, since its right edge stays. A text, a path, a control and the app's content have a place in the item that is counted from the left, so `Renderer::Hang` counts it from the right for as long as the tracks are bound, with `RelativeOffsetAdjustment`. A list is left out. So is an item that `flipsForRightToLeft` turns over: its contents are mirrored across the width as it moves, and stay on the right by that. A text field over the page does the same as its item, in `Overlay::Trail`.
 
 A moving frame is a difference: the value of the track is added to the item's final frame. So the resting value is always the one the engine laid out.
 

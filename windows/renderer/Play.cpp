@@ -555,6 +555,18 @@ namespace loom
             Unname(node, moving.channels);
             moving.channels = nullptr;
         }
+        if (moving.hangs)
+        {
+            if (node.control)
+            {
+                PutBack(node.control->Root(), *moving.hangs);
+            }
+            if (node.guest)
+            {
+                PutBack(node.guest, *moving.hangs);
+            }
+            moving.hangs.reset();
+        }
         moving.sized = false;
         moving.offsets = false;
         float nan = std::numeric_limits<float>::quiet_NaN();
@@ -598,6 +610,47 @@ namespace loom
                 Drive(node, glide.target, glide.property, { &track, 0 }, glide.by * by, glide.by * from + glide.from,
                     glide.by * control.Part() + glide.from);
             }
+        }
+    }
+
+    bool Renderer::PlacedFromTheRight(Node const& node) const
+    {
+        auto parent = m_nodes.find(node.parent);
+        return (parent == m_nodes.end() ? node.flags : parent->second.flags) & LOOM_IS_RIGHT_TO_LEFT;
+    }
+
+    void Renderer::HangOnTheRight(Visual const& visual, double width)
+    {
+        auto at = visual.Offset();
+        visual.RelativeOffsetAdjustment({ 1, 0, 0 });
+        visual.Offset({ float(at.x - width), at.y, at.z });
+    }
+
+    void Renderer::PutBack(Visual const& visual, double width)
+    {
+        auto at = visual.Offset();
+        visual.RelativeOffsetAdjustment({ 0, 0, 0 });
+        visual.Offset({ float(at.x + width), at.y, at.z });
+    }
+
+    void Renderer::Hang(Node& node)
+    {
+        double width = node.frame.width;
+        node.moving->hangs = width;
+        for (auto const& decoration : node.decorations)
+        {
+            if (decoration.RelativeSizeAdjustment().x == 0)
+            {
+                HangOnTheRight(decoration, width);
+            }
+        }
+        if (node.control)
+        {
+            HangOnTheRight(node.control->Root(), width);
+        }
+        if (node.guest)
+        {
+            HangOnTheRight(node.guest, width);
         }
     }
 
@@ -748,6 +801,11 @@ namespace loom
                     }
                 }
             }
+        }
+
+        if (moves(FW) && !pose.mirrored && !node.scroller && PlacedFromTheRight(node))
+        {
+            Hang(node);
         }
 
         if (moves(Opacity) || moves(Fade))

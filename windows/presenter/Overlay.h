@@ -19,6 +19,7 @@ namespace loom
             winrt::UIComposition::Visual pin{ nullptr };
             winrt::Windows::Foundation::Numerics::float3 origin{};
             winrt::Windows::Foundation::Numerics::float3 base{};
+            float hangs_from = 0;
 
             bool operator==(Link const&) const = default;
         };

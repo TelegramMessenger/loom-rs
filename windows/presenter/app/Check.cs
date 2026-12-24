@@ -477,13 +477,15 @@ namespace Loom
 
         public void Turned()
         {
-            const double Wide = 320, High = 300;
+            const double Wide = 320, High = 380;
             var parts = new (string Name, double Y, double Height)[]
             {
                 ("a field", 8, 35), ("a field in a part that moves", 49, 35), ("a field cut off", 90, 35), ("a secret field", 131, 35),
-                ("a search field", 172, 32), ("a combo box", 210, 32), ("a text", 248, 35)
+                ("a search field", 172, 32), ("a combo box", 210, 32), ("a text", 248, 35),
+                ("a field in a list", 289, 35), ("a field that shrinks", 330, 35)
             };
             List<(double From, double To)> Inks(int part) => [Ink(0, Wide, parts[part].Y, parts[part].Height), Ink(0, Wide, parts[part].Y + High, parts[part].Height)];
+            List<List<double>> Rows(int part) => [Parts(0, Wide, parts[part].Y, parts[part].Height), Parts(0, Wide, parts[part].Y + High, parts[part].Height)];
             void Mirrored(string when)
             {
                 for (int i = 0; i < parts.Length; i++)
@@ -505,19 +507,42 @@ namespace Loom
                 Click(x, y, settle);
             }
 
+            void Glide(string how, bool turned)
+            {
+                var rest = Inks(4);
+                var row = Rows(7);
+                var (x, y) = Middle(6, turned);
+                var glides = Stopwatch.StartNew();
+                Expect("a click on the text" + (turned ? " from right to left" : ""), () => Click(x, y, 800), "moved");
+                var now = Inks(4);
+                var listed = Rows(7);
+                var shrinks = Inks(8);
+                var seconds = glides.Elapsed.TotalSeconds;
+                Shot($"while it {how}");
+                Right($"a field that {how} keeps to its side", seconds < 1.8 && Math.Abs(now[0].From - rest[0].From) < 2.5 && Math.Abs(now[1].To - rest[1].To) < 2.5,
+                    $"after {seconds:0.0} s from {now[0].From:0.#}, was {rest[0].From:0.#}, and to {now[1].To:0.#}, was {rest[1].To:0.#}");
+                for (int side = 0; side < 2; side++)
+                {
+                    Right($"a field and a button stay in their row while its list {how}, {(side == 0 ? "left to right" : "right to left")}",
+                        row[side].Count == 3 && listed[side].Count == 3 && listed[side].Zip(row[side]).All(x => Math.Abs(x.First - x.Second) < 2.5),
+                        $"at {string.Join(" ", listed[side].Select(x => $"{x:0.#}"))}, were at {string.Join(" ", row[side].Select(x => $"{x:0.#}"))}");
+                }
+
+                Right($"a field that shrinks is mirrored while it {how}", Math.Abs(shrinks[0].From - (Wide - shrinks[1].To)) < 4,
+                    $"{shrinks[0].From:0.#} to {shrinks[0].To:0.#}, and {shrinks[1].From:0.#} to {shrinks[1].To:0.#}");
+                Thread.Sleep(2500);
+                _input.Move(_left + 200, 790);
+            }
+
             Shot("turned");
             Mirrored("at rest");
             var cut = Inks(2);
             Right("nothing of a field is drawn past the end of its box", cut[0].To < 55.5 && cut[1].From > Wide - 55.5, $"{cut[0].To:0.#} and {cut[1].From:0.#}");
-            Expect("a click on the text", () => Press(6, false), "moved");
-            Thread.Sleep(600);
-            _input.Move(_left + 200, 700);
+            Glide("gets narrower", false);
             Shot("moved");
             Right("the field moves with its part", Math.Abs(Inks(1)[0].From - Inks(0)[0].From) > 20, $"{Inks(1)[0].From:0.#}");
             Mirrored("after moving");
-            Expect("a click on the text from right to left", () => Press(6, true), "moved");
-            Thread.Sleep(600);
-            _input.Move(_left + 200, 700);
+            Glide("gets wider", true);
             Mirrored("back again");
 
             var lists = new List<double>();
@@ -551,7 +576,7 @@ namespace Loom
                 });
                 Right($"the tooltip reads {direction}", tip == direction, $"{tip}");
                 tips.Add(turned ? Wide - middle : middle);
-                _input.Move(_left + 200, 700);
+                _input.Move(_left + 200, 790);
                 Thread.Sleep(400);
             }
 
@@ -574,10 +599,21 @@ namespace Loom
 
         private (double From, double To) Ink(double left, double right, double top, double height)
         {
+            var inked = Inked(left, right, top, height);
+            return inked.Count == 0 ? (double.NaN, double.NaN) : (left + inked[0] / _input.Scale, left + (inked[^1] + 1) / _input.Scale);
+        }
+
+        private List<double> Parts(double left, double right, double top, double height)
+        {
+            var inked = Inked(left, right, top, height);
+            return inked.Where((x, i) => i == 0 || x - inked[i - 1] > 6 * _input.Scale).Select(x => (x - inked[0]) / _input.Scale).ToList();
+        }
+
+        private List<int> Inked(double left, double right, double top, double height)
+        {
             var pixels = Pixels(left, top + 7, right, top + height - 7);
             var across = _input.Screen(_left + right, 0).X - _input.Screen(_left + left, 0).X;
-            var inked = Enumerable.Range(0, across).Where(x => Enumerable.Range(0, pixels.Length / across).Any(y => Dark(pixels[y * across + x]))).ToList();
-            return inked.Count == 0 ? (double.NaN, double.NaN) : (left + inked[0] / _input.Scale, left + (inked[^1] + 1) / _input.Scale);
+            return Enumerable.Range(0, across).Where(x => Enumerable.Range(0, pixels.Length / across).Any(y => Dark(pixels[y * across + x]))).ToList();
         }
 
         public void Contents()

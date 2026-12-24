@@ -108,6 +108,7 @@ namespace loom
         winrt::UIComposition::Visual pin{ nullptr };
         winrt::Windows::Foundation::Numerics::float3 base{};
         double pad = 0;
+        std::optional<double> hangs;
     };
 
     class Renderer
@@ -225,6 +226,7 @@ namespace loom
             winrt::UIComposition::CompositionPropertySet channels{ nullptr };
             bool sized = false;
             bool offsets = false;
+            std::optional<double> hangs;
             uint32_t looks = 0;
             winrt::UIComposition::CompositionColorBrush fill{ nullptr };
             winrt::UIComposition::CompositionColorBrush line{ nullptr };
@@ -338,6 +340,10 @@ namespace loom
         void Loosen(Node& node);
         void DriveControl(Node& node);
         void FollowRows();
+        bool PlacedFromTheRight(Node const& node) const;
+        void Hang(Node& node);
+        static void HangOnTheRight(winrt::UIComposition::Visual const& visual, double width);
+        static void PutBack(winrt::UIComposition::Visual const& visual, double width);
         void Bind(Node& node);
         int SpringSteps(LoomCurve const& curve, double distance, double precision);
         bool DriveSpring(Node& node, winrt::UIComposition::CompositionObject const& target, wchar_t const* property, Use const& use, double a,

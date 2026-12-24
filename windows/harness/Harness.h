@@ -202,6 +202,7 @@ bool loom_windows_cancel(LoomWindowsSession* session, double now);
 LoomString loom_windows_next_event(LoomWindowsSession* session);
 LoomCursor loom_windows_cursor(LoomWindowsSession* session);
 LoomString loom_windows_tooltip(LoomWindowsSession* session);
+bool loom_windows_give(LoomWindowsSession* session, uint32_t index, LoomRect const* at);
 LoomId loom_windows_item_id(LoomWindowsSession* session, uint32_t index);
 uint32_t loom_windows_scroll_index(LoomWindowsSession* session, uint32_t nth);
 void loom_windows_images(LoomString folder);
