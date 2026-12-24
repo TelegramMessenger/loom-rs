@@ -571,6 +571,14 @@ impl View {
     }
 
     pub fn send(&mut self, name: &str, args: &[Value]) -> bool {
+        !name.starts_with('.') && self.run_handler(name, args)
+    }
+
+    fn tell(&mut self, dotted: &'static str, args: &[Value]) -> bool {
+        self.run_handler(self.document.engine_name(dotted), args)
+    }
+
+    fn run_handler(&mut self, name: &str, args: &[Value]) -> bool {
         let Some(h) = self.logic.handlers.handler(name) else { return false };
         let entry = self.logic.handlers.entries[h as usize];
         let count = entry.parameters as usize;
@@ -921,7 +929,7 @@ impl View {
     }
 
     fn follow_link(&mut self, url: Rc<str>) {
-        if !self.send("link", &[Value::String(url.clone())]) {
+        if !self.tell(".link", &[Value::String(url.clone())]) {
             self.report_states();
             self.events.push_back(Event::Named { name: "link".into(), args: vec![Value::String(url)] });
         }
@@ -1016,9 +1024,9 @@ impl View {
         Ok(())
     }
 
-    fn send_taking(&mut self, name: &str, args: &[Value]) -> bool {
+    fn tell_taking(&mut self, dotted: &'static str, args: &[Value]) -> bool {
         self.passed = false;
-        self.send(name, args) && !self.passed
+        self.tell(dotted, args) && !self.passed
     }
 
     pub fn key(&mut self, key: &Press) -> Result<Taken, &'static str> {
@@ -1033,7 +1041,7 @@ impl View {
         let held = self.keys.iter().position(|&k| k == code);
         if !key.down {
             let told = held.map(|at| self.keys.swap_remove(at)).is_some();
-            return Ok(Taken::by(told && self.send_taking("keyUp", &[Value::string(key.name)])));
+            return Ok(Taken::by(told && self.tell_taking(".keyUp", &[Value::string(key.name)])));
         }
         if key.field != 0 {
             return Ok(match key.name {
@@ -1049,7 +1057,7 @@ impl View {
             if held.is_none() {
                 self.keys.push(code);
             }
-            if self.send_taking("key", &[Value::string(key.name), key.held()]) {
+            if self.tell_taking(".key", &[Value::string(key.name), key.held()]) {
                 return Ok(Taken::Used);
             }
         }
@@ -1061,7 +1069,7 @@ impl View {
     }
 
     fn field_key(&mut self, key: &Press) -> bool {
-        if self.logic.handlers.handler("fieldKey").is_none() {
+        if self.logic.handlers.handler(self.document.engine_name(".fieldKey")).is_none() {
             return false;
         }
         let Some(d) = &self.drawing else { return false };
@@ -1079,7 +1087,7 @@ impl View {
             item = self.items.parent(item);
         };
         let args = [Value::string(key.name), Value::string(&id), Value::Bool(key.sends), key.held()];
-        self.send_taking("fieldKey", &args)
+        self.tell_taking(".fieldKey", &args)
     }
 
     fn scroll_by_key(&mut self, aim: Aim, animated: bool) -> bool {
@@ -1394,7 +1402,7 @@ impl View {
                 }
             };
             if self.gates[at].1.fire(&more, remaining) {
-                self.send("loadMore", &[Value::String(id)]);
+                self.tell(".loadMore", &[Value::String(id)]);
             }
         }
         self.pages = pages;
@@ -1836,7 +1844,7 @@ impl View {
         }
         if self.logic.sources.change {
             let name = Value::String(self.document.state[slot].name.clone());
-            self.send("change", &[name]);
+            self.tell(".change", &[name]);
         }
     }
 

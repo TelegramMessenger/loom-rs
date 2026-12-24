@@ -473,6 +473,13 @@ pub struct Extra {
     pub needed: Vec<i32>,
     pub first: Vec<FirstValue>,
     pub changes: Vec<Change>,
+    pub own_names: bool,
+}
+
+impl Document {
+    pub(crate) fn engine_name(&self, dotted: &'static str) -> &'static str {
+        if self.extra.as_ref().is_some_and(|e| e.own_names) { dotted } else { &dotted[1..] }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

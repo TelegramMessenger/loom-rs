@@ -315,8 +315,12 @@ fn extended() -> Document {
         action.overlap = Overlap::Latest;
     }
     let changes = vec![change(0, 0), Change { takes_values: true, ..change(0, 1) }];
-    document.extra =
-        Some(Box::new(Extra { needed: vec![1, 0], first: vec![FirstValue { slot: 2, expr: 0 }], changes }));
+    document.extra = Some(Box::new(Extra {
+        needed: vec![1, 0],
+        first: vec![FirstValue { slot: 2, expr: 0 }],
+        changes,
+        own_names: true,
+    }));
     document
 }
 
@@ -348,8 +352,22 @@ fn a_page_that_needs_nothing_stays_in_format_3() {
     assert_eq!(file::write(&document), bytes);
     let mut longer = bytes.clone();
     longer[4..6].copy_from_slice(&5u16.to_le_bytes());
-    longer.extend([0, 0, 0]);
+    longer.extend([0, 0, 0, 0]);
     assert_eq!(file::write(&file::read(&longer).unwrap()), bytes);
+}
+
+#[test]
+fn a_page_with_names_of_its_own_needs_format_5() {
+    let mut document = plain();
+    document.extra = Some(Box::new(Extra { own_names: true, ..Extra::default() }));
+    let mut bytes = file::write(&document);
+    assert_eq!(bytes[4..6], 5u16.to_le_bytes());
+    let read = file::read(&bytes).unwrap();
+    assert_eq!(read.extra, document.extra);
+    assert_eq!(file::write(&read), bytes);
+    assert!(dump(&read, &[]).ends_with("\nown names"));
+    *bytes.last_mut().unwrap() = 2;
+    assert_eq!(file::read(&bytes).unwrap_err().message, "bad names");
 }
 
 #[test]
@@ -366,7 +384,7 @@ fn a_file_can_only_need_states_it_has() {
         (vec![], vec![], vec![change(1, 0)], "index 1 is out of range 1"),
         (vec![], vec![], vec![change(0, actions)], "is out of range"),
     ] {
-        document.extra = Some(Box::new(Extra { needed, first, changes }));
+        document.extra = Some(Box::new(Extra { needed, first, changes, own_names: false }));
         let refused = file::read(&file::write(&document)).unwrap_err().to_string();
         assert!(refused.contains(why), "{refused}");
     }

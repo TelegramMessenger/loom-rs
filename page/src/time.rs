@@ -67,7 +67,8 @@ impl SourcePlans {
                 SourcePlan { kind, deps: deps.into() }
             })
             .collect();
-        let change = document.handlers.iter().any(|h| &*h.name == "change");
+        let change = document.engine_name(".change");
+        let change = document.handlers.iter().any(|h| &*h.name == change);
         SourcePlans { sources, deps: all.into(), change }
     }
 }

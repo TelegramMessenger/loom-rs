@@ -476,6 +476,7 @@ impl Writer {
                 self.index(c.action);
                 self.body.push(u8::from(c.takes_values));
             }
+            self.body.push(u8::from(extra.own_names));
         }
     }
 }
@@ -1020,7 +1021,12 @@ impl<'a> Reader<'a> {
             };
             changes.push(Change { source, action, takes_values });
         }
-        let extra = Extra { needed, first, changes };
+        let own_names = match self.u8()? {
+            0 => false,
+            1 => true,
+            _ => return self.fail("bad names"),
+        };
+        let extra = Extra { needed, first, changes, own_names };
         Ok((extra != Extra::default()).then(|| Box::new(extra)))
     }
 }

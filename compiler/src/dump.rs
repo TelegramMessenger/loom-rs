@@ -197,6 +197,7 @@ pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
         out.extend(extra.first.iter().map(|f| format!("first {} {}", f.slot, f.expr)));
         let values = |c: &Change| if c.takes_values { " values" } else { "" };
         out.extend(extra.changes.iter().map(|c| format!("change {} {}{}", c.source, c.action, values(c))));
+        out.extend(extra.own_names.then(|| "own names".to_string()));
     }
     for w in warnings {
         out.push(format!("warning {}:{} {}", w.line, w.column, w.message));
