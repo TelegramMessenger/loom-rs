@@ -2071,3 +2071,89 @@ fn spoken_strings_outlive_an_entry_rebuilt_the_same() {
         loom_view_free(view);
     }
 }
+
+const PROFILE: &str = "title \"Profile\"\nstate user = \"\"\nstate title = \"\"\nstate photo = \"\"\nstate n = 0\n\
+on add(by) { n += by; emit(\"added\", n, user) }\nText(\"\\(user) \\(n)\")\n";
+
+fn needing(source: &str, names: &[&str]) -> *mut LoomPage {
+    let libraries = loom_compiler::libraries::Libraries::standard();
+    let options = loom_compiler::Options {
+        prelude: None,
+        libraries: &libraries,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let mut document = loom_compiler::compile(source, &options).unwrap().document;
+    let slot = |name: &&str| document.state.iter().position(|s| &*s.name == *name).unwrap() as i32;
+    document.extra = Some(Box::new(loom_page::Extra { needed: names.iter().map(slot).collect() }));
+    let bytes = loom_page::file::write(&document);
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_load(bytes.as_ptr().cast(), bytes.len(), &mut page) }, LOOM_OK, "{}", error());
+    page
+}
+
+#[test]
+fn a_page_without_the_states_it_needs_names_them() {
+    let woken = Cell::new(0);
+    let functions: [LoomString; 0] = [];
+    let app = app(&woken, &functions);
+    let mut view = ptr::null_mut();
+    let name = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("Anna") } };
+    unsafe {
+        let page = needing(PROFILE, &["user", "title", "photo"]);
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("add"), &int(5), 1), LOOM_OK);
+        let refused = |now: f64, what: &str| {
+            let mut made = ptr::dangling();
+            assert_eq!(loom_view_update(view, now, 0.0, &mut made), LOOM_NOT_READY);
+            assert_eq!(error(), what);
+            assert!(made.is_null());
+            assert!(loom_view_next_event(view).is_null());
+        };
+        refused(1.0, "the page needs a value for `user`, `title` and `photo`");
+        refused(1.5, "the page needs a value for `user`, `title` and `photo`");
+
+        woken.set(0);
+        assert_eq!(loom_view_resize(view, 300.0, 400.0, 1.0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 1.5, text("add"), &int(2), 1), LOOM_OK);
+        assert_eq!(woken.get(), 0, "neither gives the page what it needs");
+        assert_eq!(loom_view_set(view, 1.5, text("title"), &name), LOOM_OK);
+        assert_eq!(woken.get(), 1);
+        assert_eq!(loom_view_set(view, 1.5, text("n"), &int(100)), LOOM_OK);
+        assert_eq!(woken.get(), 1, "an update is already due");
+        refused(2.0, "the page needs a value for `user` and `photo`");
+        assert_eq!(loom_view_set(view, 2.0, text("photo"), &text_value("")), LOOM_OK);
+        assert_eq!(woken.get(), 2, "an empty value is one too");
+        refused(3.0, "the page needs a value for `user`");
+        assert_eq!(loom_view_set(view, 3.0, text("user"), &name), LOOM_OK);
+        assert_eq!(woken.get(), 3);
+
+        update(view, 4.0);
+        let next = || {
+            let arguments = (*loom_view_next_event(view)).arguments;
+            ((*arguments).as_.integer, string((*arguments.add(1)).as_.string))
+        };
+        assert_eq!([next(), next()], [(105, "Anna".into()), (107, "Anna".into())]);
+        assert!(loom_view_next_event(view).is_null());
+
+        let more = needing(&PROFILE.replace("state n", "state badge = 0\nstate n"), &["user", "badge"]);
+        woken.set(0);
+        assert_eq!(loom_view_reload(view, more), LOOM_OK, "{}", error());
+        loom_page_free(more);
+        assert_eq!(woken.get(), 1);
+        refused(5.0, "the page needs a value for `badge`");
+        assert_eq!(loom_view_set(view, 5.0, text("badge"), &int(0)), LOOM_OK);
+        assert_eq!(woken.get(), 2);
+        update(view, 6.0);
+        loom_view_free(view);
+    }
+}
+
+fn text_value(s: &str) -> LoomValue {
+    LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text(s) } }
+}

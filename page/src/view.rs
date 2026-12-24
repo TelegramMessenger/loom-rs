@@ -24,6 +24,7 @@ use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm
 use drag::Drag;
 use focus::{Focus, Wanted};
 use lists::Lists;
+use start::Beginning;
 use watch::Watch;
 
 mod act;
@@ -32,6 +33,7 @@ mod focus;
 mod lists;
 mod reload;
 mod spoken;
+mod start;
 mod watch;
 
 pub use act::Act;
@@ -127,9 +129,9 @@ pub struct View {
     work: i64,
     items: Items,
     clock: Clock,
-    subscriptions: Vec<Subscription>,
+    subscriptions: Box<[Subscription]>,
     fresh: Vec<u64>,
-    before: Vec<u64>,
+    before: Box<[u64]>,
     reported: f64,
     midnight: f64,
     sized: Vec<u64>,
@@ -171,6 +173,7 @@ pub struct View {
     watch: Option<Box<Watch>>,
     moving: Option<Key>,
     drag: Option<Box<Drag>>,
+    start: Option<Box<Beginning>>,
 }
 
 enum Place {
@@ -474,9 +477,9 @@ impl View {
             work: 0,
             items,
             clock: Clock::new(),
-            subscriptions: Vec::new(),
+            subscriptions: Box::default(),
             fresh: vec![0; time::words(document.state.len())],
-            before: vec![0; time::words(document.state.len())],
+            before: vec![0; time::words(document.state.len())].into(),
             reported: f64::INFINITY,
             midnight: f64::INFINITY,
             sized: Vec::new(),
@@ -523,10 +526,11 @@ impl View {
             watch: None,
             moving: None,
             drag: None,
+            start: Beginning::of(&document),
             logic,
             document,
         };
-        if view.scale_slot.is_none() {
+        if view.scale_slot.is_none() && view.has_begun() {
             view.build_items_now();
         }
         view
@@ -539,7 +543,7 @@ impl View {
     }
 
     fn build_waiting_items(&mut self) {
-        if self.scale_slot.is_some() && !self.items.built() {
+        if !self.items.built() {
             self.build_items_now();
         }
     }
@@ -565,6 +569,10 @@ impl View {
         let Some(h) = self.logic.handlers.handler(name) else { return false };
         let entry = self.logic.handlers.entries[h as usize];
         let count = entry.parameters as usize;
+        if !self.has_begun() {
+            self.keep_event(name, &args[..args.len().min(count)]);
+            return true;
+        }
         self.locals.clear();
         self.locals.extend(args.iter().take(count).cloned());
         self.locals.resize(count, Value::Null);
@@ -662,7 +670,10 @@ impl View {
     }
 
     pub fn needs_update(&self) -> bool {
-        self.owes_update() || self.next() < self.reported
+        if self.is_refused() {
+            return false;
+        }
+        self.owes_beginning() || self.owes_update() || self.next() < self.reported
     }
 
     fn restates(&self) -> bool {
@@ -977,6 +988,9 @@ impl View {
 
     pub fn key(&mut self, key: &Press) -> Result<Taken, &'static str> {
         let code = keys::code(key.name).ok_or("no key has that name")?;
+        if !self.has_begun() {
+            return Ok(Taken::Unused);
+        }
         if key.down && key.name == "escape" && self.dragging() {
             self.cancel_drag();
             return Ok(Taken::Used);
@@ -1218,6 +1232,9 @@ impl View {
     }
 
     fn run_update(&mut self, now: f64) {
+        if !self.has_begun() && !self.begin(now) {
+            return;
+        }
         self.build_waiting_items();
         self.run_to(now);
         if self.moving.is_some_and(|k| !self.awaits.is_running(k)) {
@@ -1681,7 +1698,7 @@ impl View {
                     self.slots[slot] = Value::Double(value);
                 }
             }
-            if !built {
+            if !built && self.has_begun() {
                 self.build_items_now();
             }
         }
@@ -1772,8 +1789,7 @@ impl View {
     }
 
     fn start_sources(&mut self) {
-        self.subscriptions.clear();
-        self.subscriptions.resize_with(self.document.sources.len(), Subscription::default);
+        self.subscriptions = self.document.sources.iter().map(|_| Subscription::default()).collect();
         for source in 0..self.document.sources.len() {
             let args = self.arguments(source);
             self.subscribe(source, args, None);
@@ -1830,7 +1846,7 @@ impl View {
         let plans = &logic.sources;
         self.before.fill(0);
         let mut pass = 0;
-        while pass < 8 && self.fresh != self.before && time::meets(&self.fresh, &plans.deps) {
+        while pass < 8 && self.fresh[..] != self.before[..] && time::meets(&self.fresh, &plans.deps) {
             self.before.copy_from_slice(&self.fresh);
             for source in 0..plans.sources.len() {
                 if !time::meets(&plans.sources[source].deps, &self.before) {

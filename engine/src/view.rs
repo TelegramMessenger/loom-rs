@@ -95,6 +95,13 @@ pub struct Answer {
     pub value: Option<Value>,
 }
 
+fn needs(names: &[&str]) -> Option<String> {
+    let (last, others) = names.split_last()?;
+    let others = others.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+    let and = if others.is_empty() { "" } else { " and " };
+    Some(format!("the page needs a value for {others}{and}`{last}`"))
+}
+
 const STRINGS: usize = 4096;
 
 struct AppHost {
@@ -557,9 +564,15 @@ impl Handle {
         self.view.advance(now);
     }
 
-    pub fn update(&mut self, now: f64, utc: f64) -> *const LoomUpdate {
-        self.view.time_of_day(now, utc);
+    pub fn update(&mut self, now: f64, utc: f64) -> Result<*const LoomUpdate, String> {
+        let missing = needs(&self.view.missing());
+        if missing.is_none() {
+            self.view.time_of_day(now, utc);
+        }
         self.view.update(now);
+        if let Some(missing) = missing {
+            return Err(missing);
+        }
         self.view.take_shown_animation();
         let moving_until = self.view.animations().moving_until();
         self.update = LoomUpdate { next: self.view.next(), moving_until, ..empty_update() };
@@ -584,7 +597,7 @@ impl Handle {
         self.tooltip = pointing.tooltip().map_or_else(drawing::empty, |t| t.1.clone());
         self.update.tooltip_item = pointing.tooltip().map_or(0, |t| t.0);
         self.update.tooltip = LoomString { data: self.tooltip.as_ptr().cast(), size: self.tooltip.len() };
-        &self.update
+        Ok(&self.update)
     }
 
     pub fn pointer(&mut self, p: &LoomPointer) -> LoomPointerResult {

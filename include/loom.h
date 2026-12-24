@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 28
+#define LOOM_INTERFACE 29
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -761,7 +761,8 @@ enum {
     LOOM_OK,
     LOOM_BAD_CALL,    // a mistake in the app, such as the wrong thread
     LOOM_BAD_PAGE,    // a mistake in the page; loom_error says where
-    LOOM_PAGE_FAILED  // a fault in the engine stopped it, for good; every later call on the view fails
+    LOOM_PAGE_FAILED, // a fault in the engine stopped it, for good; every later call on the view fails
+    LOOM_NOT_READY    // the page needs states that the app hasn't set; loom_error names every one
 };
 
 // The last error of this thread, until the next call.
@@ -825,13 +826,16 @@ LoomStatus loom_view_resize(LoomView* view, double width, double height, double 
 // scrolled, by its `id` or its order on the page. The focus goes to the item with the same `id`, or nowhere. The calls
 // the page waits for are cancelled, its subscriptions end and its timers stop. The next update says that every item was
 // removed and the new page's were added, and `item` and the other ids go on counting. A page that doesn't load leaves
-// the view as it was.
+// the view as it was. A state that the new page needs keeps the value the app set, even its first one.
 LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 
 // Runs the page up to `now` and lays it out. `now` is in seconds on any clock that only goes forward, such as the
 // app's frame clock; animations and `next` are on it too. `utc` is the time of day then, in seconds since 1970 in UTC,
 // which the page reads as the time. Every call below that takes `now`, and the input's `time`, is on the same clock:
 // the page first runs up to it, so what was due before it happens first.
+// A page can need states from the app. Until each of them was set once, with any value, this gives LOOM_NOT_READY and no
+// update, and nothing of the page runs. The first value the app sets after that calls `wake`, to update again. Events
+// sent to such a page before its first update run then, and input does nothing.
 LoomStatus loom_view_update(LoomView* view, double now, double utc, const LoomUpdate** update);
 
 typedef uint32_t LoomEventKind;

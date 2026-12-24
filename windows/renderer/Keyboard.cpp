@@ -275,6 +275,7 @@ namespace loom
         key.sends = press.sends;
         key.time = press.time;
         LoomKeyResult result = LOOM_KEY_UNUSED;
-        return loom_view_key(m_view, &key, &result) == LOOM_OK ? result : LOOM_KEY_UNUSED;
+        m_status = loom_view_key(m_view, &key, &result);
+        return m_status == LOOM_OK ? result : LOOM_KEY_UNUSED;
     }
 }

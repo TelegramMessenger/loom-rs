@@ -6,7 +6,7 @@ use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::machine::{Machine, Program};
-use loom_page::{Prop, PropKey, PropValue, Value, file, vm};
+use loom_page::{Document, Extra, Prop, PropKey, PropValue, Value, file, vm};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
@@ -112,9 +112,18 @@ fn mutate(bytes: &mut Vec<u8>, random: &mut Random) {
 
 #[test]
 fn survives_broken_files() {
+    breaks_files(compiled_pages);
+}
+
+#[test]
+fn survives_broken_files_of_format_5() {
+    breaks_files(|| vec![("format 5".into(), file::write(&extended()), String::new())]);
+}
+
+fn breaks_files(pages: impl FnOnce() -> Vec<(String, Vec<u8>, String)> + Send + 'static) {
     let iterations: usize = std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|n| n.parse().ok()).unwrap_or(20_000);
     on_big_stack(move || {
-        let pages = compiled_pages();
+        let pages = pages();
         let mut random = Random(0x9e37_79b9_7f4a_7c15);
         let mut loaded = 0;
         for i in 0..iterations {
@@ -168,7 +177,7 @@ fn format() -> PathBuf {
     corpus().join("format")
 }
 
-fn compiled(source: &str) -> loom_page::Document {
+fn compiled(source: &str) -> Document {
     let libraries = Libraries::standard();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
@@ -208,7 +217,7 @@ fn a_key_beyond_the_first_byte_needs_format_4() {
     let mut narrow = bytes.clone();
     narrow[4..6].copy_from_slice(&4u16.to_le_bytes());
     assert_eq!(file::write(&file::read(&narrow).unwrap()), bytes);
-    for version in [2u16, 5] {
+    for version in [2u16, 6] {
         narrow[4..6].copy_from_slice(&version.to_le_bytes());
         assert!(file::read(&narrow).is_err(), "format {version}");
     }
@@ -226,4 +235,65 @@ fn a_page_with_a_key_beyond_the_first_byte_round_trips_in_format_4() {
     let mut old = bytes.clone();
     old[4..6].copy_from_slice(&3u16.to_le_bytes());
     assert!(file::read(&old).is_err(), "format 3 can't hold it");
+}
+
+#[test]
+fn a_page_written_in_format_5_loads_and_is_written_back_byte_for_byte() {
+    let source = fs::read_to_string(format().join("v5.loom")).unwrap().replace("\r\n", "\n");
+    let mut document = compiled(&source);
+    document.extra = Some(Box::new(Extra { needed: vec![0] }));
+    let bytes = fs::read(format().join("v5.page")).unwrap();
+    assert_eq!(bytes[4..6], 5u16.to_le_bytes());
+    assert_eq!(file::write(&file::read(&bytes).unwrap()), bytes);
+    assert_eq!(file::write(&document), bytes);
+}
+
+fn extended() -> Document {
+    let mut document = compiled(
+        "state user = \"\"\nstate title = \"\"\nstate n = 0\non add(by) { n += by }\n\
+         VStack { Text(user); Text(title).onTap { n = 0 } }",
+    );
+    document.extra = Some(Box::new(Extra { needed: vec![1, 0] }));
+    document
+}
+
+#[test]
+fn a_page_that_needs_states_round_trips_in_format_5() {
+    let document = extended();
+    let bytes = file::write(&document);
+    assert_eq!(bytes[4..6], 5u16.to_le_bytes());
+    let read = file::read(&bytes).unwrap();
+    assert_eq!(read.extra, document.extra);
+    assert_eq!(dump(&read, &[]), dump(&document, &[]));
+    assert_eq!(file::write(&read), bytes);
+    for version in [3u16, 4] {
+        let mut old = bytes.clone();
+        old[4..6].copy_from_slice(&version.to_le_bytes());
+        assert!(file::read(&old).is_err(), "format {version} can't hold it");
+    }
+    let mut newer = bytes.clone();
+    newer[4..6].copy_from_slice(&6u16.to_le_bytes());
+    assert_eq!(file::read(&newer).unwrap_err().to_string(), "version 6 isn't supported at byte 4");
+}
+
+#[test]
+fn a_page_that_needs_nothing_stays_in_format_3() {
+    let mut document = extended();
+    document.extra = None;
+    let bytes = file::write(&document);
+    assert_eq!(bytes[4..6], 3u16.to_le_bytes());
+    document.extra = Some(Box::default());
+    assert_eq!(file::write(&document), bytes);
+    let mut longer = bytes.clone();
+    longer[4..6].copy_from_slice(&5u16.to_le_bytes());
+    longer.push(0);
+    assert_eq!(file::write(&file::read(&longer).unwrap()), bytes);
+}
+
+#[test]
+fn a_file_can_only_need_states_it_has() {
+    let mut document = extended();
+    document.extra = Some(Box::new(Extra { needed: vec![3] }));
+    let refused = file::read(&file::write(&document)).unwrap_err().to_string();
+    assert!(refused.contains("index 3 is out of range 3"), "{refused}");
 }

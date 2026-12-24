@@ -379,6 +379,7 @@ namespace loom
         }
         ++m_opened;
         m_failed = false;
+        m_told.clear();
         BOOL reader = FALSE;
         m_speech->Open(SystemParametersInfoW(SPI_GETSCREENREADER, 0, &reader, 0) && reader);
 
@@ -856,7 +857,7 @@ namespace loom
         bool moved = false;
         while (m_renderer->NextScrolled(list, at, rest))
         {
-            loom_view_scrolled(m_view, now, list, at, rest);
+            Ran(loom_view_scrolled(m_view, now, list, at, rest));
             moved = true;
         }
         return moved;
@@ -949,13 +950,15 @@ namespace loom
         LoomUpdate const* update = nullptr;
         double now = Clock::NextFrame();
         m_speech->Forget();
-        if (loom_view_update(m_view, now, Utc(), &update) != LOOM_OK)
+        if (auto status = loom_view_update(m_view, now, Utc(), &update); status != LOOM_OK)
         {
-            m_failed = true;
+            m_failed = status != LOOM_NOT_READY;
             m_next = INFINITY;
             Stop();
+            Tell(status);
             return false;
         }
+        m_told.clear();
         m_renderer->Keep(now);
         m_renderer->Apply(*update);
         m_next = update->next;
@@ -988,6 +991,30 @@ namespace loom
             }
         }
         return true;
+    }
+
+    void Presenter::Tell(LoomStatus status)
+    {
+        auto error = loom_error();
+        std::string text(error.data, error.size);
+        if (!m_owner.stopped || text == m_told)
+        {
+            return;
+        }
+        m_told = text;
+        winrt::UIDispatching::DispatcherQueue::GetForCurrentThread().TryEnqueue(
+            [this, host = winrt::make_weak(Host()), opened = m_opened, status, text = std::move(text)] {
+                auto kept = host.get();
+                if (kept && opened == m_opened && text == m_told)
+                {
+                    m_owner.stopped(m_owner.context, status, { text.data(), text.size() });
+                }
+            });
+    }
+
+    void Presenter::Ran(LoomStatus status)
+    {
+        m_dirty |= status == LOOM_PAGE_FAILED && !m_failed;
     }
 
     void Presenter::Reach(LoomUpdate const& update)
@@ -1065,6 +1092,8 @@ namespace loom
                 return false;
             }
         }
+        Ran(m_pointers->Status());
+        Ran(m_keyboard->Status());
         return true;
     }
 

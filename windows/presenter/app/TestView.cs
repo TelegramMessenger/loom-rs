@@ -16,11 +16,17 @@ namespace Loom
 
         public event Action<string> Said;
 
+        public event Action<string> Stopped;
+
         public Action Hearing { get; set; }
 
         protected override LoomPage Page => _page;
 
         protected override ILoomContents Contents => _contents;
+
+        public void Give(string name, string value) => Set(Encoding.UTF8.GetBytes(name), value);
+
+        protected override void OnStopped(LoomStatus status, string error) => Stopped?.Invoke($"{status}: {error}");
 
         protected override void OnEvent(in LoomEvent e)
         {

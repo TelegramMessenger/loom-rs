@@ -93,6 +93,8 @@ namespace loom
         void Stop();
         void Frame();
         bool Update();
+        void Tell(LoomStatus status);
+        void Ran(LoomStatus status);
         bool Events();
         bool Hear(double now);
         bool Restore();
@@ -179,6 +181,7 @@ namespace loom
 
         bool m_dirty = false;
         bool m_failed = false;
+        std::string m_told;
         bool m_busy = false;
         bool m_updates = false;
         double m_next = INFINITY;

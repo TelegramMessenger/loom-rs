@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 28;
+pub const LOOM_INTERFACE: u32 = 29;
 
 pub type LoomId = u64;
 
@@ -833,6 +833,7 @@ pub const LOOM_OK: LoomStatus = 0;
 pub const LOOM_BAD_CALL: LoomStatus = 1;
 pub const LOOM_BAD_PAGE: LoomStatus = 2;
 pub const LOOM_PAGE_FAILED: LoomStatus = 3;
+pub const LOOM_NOT_READY: LoomStatus = 4;
 
 #[repr(C)]
 pub struct LoomPage {

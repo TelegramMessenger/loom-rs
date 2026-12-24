@@ -44,6 +44,9 @@ impl View {
         if let Some(watch) = &mut self.watch {
             watch.touched.retain(|&s| s != slot as u32);
         }
+        if let Some(start) = &mut self.start {
+            start.give(slot);
+        }
         changed
     }
 

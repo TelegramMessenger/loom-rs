@@ -36,6 +36,7 @@ typedef struct LoomPresenterApp {
     bool (*change)(void* context, const LoomItem* item);
     void (*drop)(void* context, LoomId item);
     void (*playable)(void* context, LoomId item, bool playable);
+    void (*stopped)(void* context, LoomStatus status, LoomString error);
 } LoomPresenterApp;
 
 LoomStatus loom_presenter_fonts(LoomString folder, const LoomString* files, size_t count);

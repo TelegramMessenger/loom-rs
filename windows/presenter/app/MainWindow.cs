@@ -113,9 +113,10 @@ namespace Loom
             }
         }
 
-        public void Open(string page)
+        public void Open(string page) => Open(new TestView(LoomPage.Compile(page, "Pages/unigram.prelude.loom"), Contents));
+
+        internal void Open(TestView view)
         {
-            var view = new TestView(LoomPage.Compile(page, "Pages/unigram.prelude.loom"), Contents);
             view.Said += OnSaid;
             Presenter.Open(view);
         }

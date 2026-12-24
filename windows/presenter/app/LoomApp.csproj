@@ -55,6 +55,7 @@
     <Content Include="..\..\..\tests\fonts\icons.ttf" Link="Views\icons.ttf" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Views\Rows.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Views\Strings.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\tests\compiler\format\v5.page" Link="Pages\v5.page" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\harness\trial.loom" Link="Pages\trial.loom" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="..\..\generator\Loom.targets" />

@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::{
-    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Document, EachOp, Expr, Handler, Instr, Node,
+    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Document, EachOp, Expr, Extra, Handler, Instr, Node,
     NodeKind, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind, TimerTarget, UnaryOp, Value,
     limits,
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
+const WIDE_VERSION: u16 = 4;
 const NARROW_VERSION: u16 = 3;
 pub const VALUE_TAG_BITS: u32 = 2;
 pub const ENCODABLE_KEYS: usize = 1 << (16 - VALUE_TAG_BITS);
@@ -85,6 +86,7 @@ struct Writer {
     shapes: Vec<Vec<usize>>,
     shape_index: HashMap<Vec<usize>, usize>,
     wide: bool,
+    extended: bool,
 }
 
 impl Writer {
@@ -452,6 +454,11 @@ impl Writer {
             self.args(&s.args);
         }
         self.value(&Value::Record(d.meta.clone()));
+        let extra = d.extra.as_deref().filter(|&e| *e != Extra::default());
+        self.extended |= extra.is_some();
+        if self.extended {
+            self.args(extra.map_or(&[], |e| &e.needed));
+        }
     }
 }
 
@@ -460,7 +467,12 @@ pub fn write(document: &Document) -> Vec<u8> {
     w.document(document);
     let body = std::mem::take(&mut w.body);
     w.body.extend_from_slice(MAGIC);
-    w.body.extend_from_slice(&(if w.wide { VERSION } else { NARROW_VERSION }).to_le_bytes());
+    let version = match (w.extended, w.wide) {
+        (true, _) => VERSION,
+        (_, true) => WIDE_VERSION,
+        _ => NARROW_VERSION,
+    };
+    w.body.extend_from_slice(&version.to_le_bytes());
     w.uint(w.strings.len() as u64);
     for s in std::mem::take(&mut w.strings) {
         w.uint(s.len() as u64);
@@ -897,7 +909,7 @@ impl<'a> Reader<'a> {
                 let low = self.u8()?;
                 let tag = self.u8()?;
                 let high = tag >> VALUE_TAG_BITS;
-                if high != 0 && self.version < VERSION {
+                if high != 0 && self.version < WIDE_VERSION {
                     return self.fail("bad property");
                 }
                 let Some(key) = PropKey::ALL.get(usize::from(high) << 8 | usize::from(low)).copied() else {
@@ -938,11 +950,29 @@ impl<'a> Reader<'a> {
             Value::Record(m) if m.len() <= MAX_META => m,
             _ => return self.fail("bad meta"),
         };
+        let extra = if self.version < VERSION { None } else { self.extra(&c)? };
         if self.pos != self.bytes.len() {
             return self.fail("trailing bytes");
         }
         validate_tree(&nodes, root)?;
-        Ok(Document { title, state, exprs, actions, nodes, root, functions, handlers, sources, meta })
+        Ok(Document {
+            title,
+            state,
+            exprs,
+            actions,
+            nodes,
+            root,
+            functions,
+            handlers,
+            sources: sources.into(),
+            meta,
+            extra,
+        })
+    }
+
+    fn extra(&mut self, c: &Counts) -> Result<Option<Box<Extra>>> {
+        let extra = Extra { needed: self.args(MAX_STATE, c.state)? };
+        Ok((extra != Extra::default()).then(|| Box::new(extra)))
     }
 }
 
@@ -980,7 +1010,7 @@ pub fn read(bytes: &[u8]) -> Result<Document> {
         return Err(LoadError { message: "not a compiled page".into(), offset: 0 });
     }
     let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-    if version != VERSION && version != NARROW_VERSION {
+    if !(NARROW_VERSION..=VERSION).contains(&version) {
         return Err(LoadError { message: format!("version {version} isn't supported"), offset: 4 });
     }
     let mut reader = Reader {

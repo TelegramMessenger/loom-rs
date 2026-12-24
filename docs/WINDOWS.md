@@ -418,7 +418,7 @@ A new `RasterizationScale` arrives through `XamlRoot.Changed`, and `Renderer::Re
 
 ### Rendering
 
-`Plan` hooks `Rendering` only if there is a view, the element is loaded, and no update has failed. `Stop` unhooks it. `Unloaded` calls `Stop`, cancels what is still pressed, since no release will come, and keeps the page, and `Loaded` goes on. If `loom_view_update` fails, the presenter doesn't update that page again until it is opened anew (`m_failed`), and the last picture stays.
+`Plan` hooks `Rendering` only if there is a view, the element is loaded, and no update has failed. `Stop` unhooks it. `Unloaded` calls `Stop`, cancels what is still pressed, since no release will come, and keeps the page, and `Loaded` goes on. If a fault in the engine stops the page, the presenter doesn't update it again until it is opened anew (`m_failed`), and the last picture stays. The app gets `stopped` with the error, `OnStopped` in C#, also when the fault was in a call for a click or a key.
 
 ### Focus
 

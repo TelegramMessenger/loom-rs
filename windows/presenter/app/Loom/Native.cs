@@ -12,7 +12,8 @@ namespace Loom
         Ok,
         BadCall,
         BadPage,
-        PageFailed
+        PageFailed,
+        NotReady
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -314,6 +315,7 @@ namespace Loom
         public void* Change;
         public void* Drop;
         public void* Playable;
+        public void* Stopped;
     }
 
     [StructLayout(LayoutKind.Sequential)]

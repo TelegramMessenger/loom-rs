@@ -48,6 +48,11 @@ namespace loom
             return m_shows;
         }
 
+        LoomStatus Status() const
+        {
+            return m_status;
+        }
+
     private:
         LoomKeyResult Send(std::string const& name, KeyPress const& press);
         void Ring();
@@ -57,6 +62,7 @@ namespace loom
         RingLook m_look;
         bool m_has = false;
         bool m_shows = true;
+        LoomStatus m_status = LOOM_OK;
         std::vector<std::pair<uint32_t, std::string>> m_down;
     };
 }

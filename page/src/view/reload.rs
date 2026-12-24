@@ -23,7 +23,7 @@ fn is_alike(a: &Value, b: &Value) -> bool {
 impl View {
     pub fn reload(&mut self, logic: Arc<Logic>, document: Document, host: Box<dyn Host>) {
         self.report_states();
-        let slots = self.slots_for(&document);
+        let (slots, given): (Vec<Value>, Vec<bool>) = self.slots_for(&document).into_iter().unzip();
         let mut items = Items::new();
         items.number_after(&self.items);
         if self.drawing.is_some() {
@@ -48,6 +48,7 @@ impl View {
         view.still = true;
         view.requests = self.resting();
         view.focus.wanted = self.keep_focus();
+        view.begin_as(self.start.take(), &given);
         *self = view;
     }
 
@@ -64,17 +65,25 @@ impl View {
         out
     }
 
-    fn slots_for(&self, document: &Document) -> Vec<Value> {
-        let kept = |name: &str, first: &Value| {
+    fn slots_for(&self, document: &Document) -> Vec<(Value, bool)> {
+        let needs = |slot: usize| document.extra.as_ref().is_some_and(|e| e.needed.contains(&(slot as i32)));
+        let kept = |at: usize, name: &str, first: &Value| {
             if name == SCALE_SLOT || name.starts_with(LENGTH_SLOT) {
                 return None;
             }
             let slot = self.slot(name)?;
             let value = &self.slots[slot];
             let was_changed = !same(&self.document.state[slot].initial, value);
-            (was_changed && is_alike(value, first) && !is_handle(value)).then(|| value.clone())
+            let was_given = needs(at) && self.start.as_ref().is_some_and(|s| s.has(slot));
+            ((was_changed || was_given) && is_alike(value, first) && !is_handle(value)).then(|| value.clone())
         };
-        document.state.iter().map(|s| kept(&s.name, &s.initial).unwrap_or_else(|| s.initial.clone())).collect()
+        let states = document.state.iter().enumerate();
+        states
+            .map(|(at, s)| match kept(at, &s.name, &s.initial) {
+                Some(value) => (value, true),
+                None => (s.initial.clone(), false),
+            })
+            .collect()
     }
 
     fn last_events(&mut self, functions: u32) -> VecDeque<Event> {

@@ -1234,7 +1234,7 @@ namespace loom
     {
         auto const& spoken = m_update->spoken[index];
         auto& presenter = *m_presenter;
-        loom_view_do(presenter.m_view, Now(), spoken.item, spoken.part, action, which);
+        presenter.Ran(loom_view_do(presenter.m_view, Now(), spoken.item, spoken.part, action, which));
         if (presenter.Events())
         {
             presenter.Plan();

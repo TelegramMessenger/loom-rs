@@ -388,8 +388,13 @@ pub unsafe extern "C" fn loom_view_update(
         if !now.is_finite() || !utc.is_finite() {
             return fail("now or utc isn't a finite number");
         }
-        unsafe { *update = handle.update(now, utc) };
-        report(LOOM_OK, "")
+        match handle.update(now, utc) {
+            Ok(made) => {
+                unsafe { *update = made };
+                report(LOOM_OK, "")
+            }
+            Err(missing) => report(LOOM_NOT_READY, &missing),
+        }
     })
 }
 

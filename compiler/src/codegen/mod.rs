@@ -759,8 +759,9 @@ impl<'a> Codegen<'a> {
             root,
             functions: self.functions.iter().map(|f| f.as_str().into()).collect(),
             handlers,
-            sources,
+            sources: sources.into(),
             meta,
+            extra: None,
         })
     }
 

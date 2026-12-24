@@ -17,6 +17,7 @@ namespace Loom
             app->Unsubscribe = (delegate* unmanaged[Cdecl]<void*, ulong, void>)&Unsubscribe;
             host->Event = (delegate* unmanaged[Cdecl]<void*, LoomEvent*, void>)&Event;
             host->Glyph = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomNativeGlyph*, byte>)&GlyphOf;
+            host->Stopped = (delegate* unmanaged[Cdecl]<void*, LoomStatus, LoomString, void>)&Stopped;
 
             if (hasContents)
             {
@@ -32,6 +33,9 @@ namespace Loom
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Event(void* context, LoomEvent* e) => Of(context).Hear(e);
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void Stopped(void* context, LoomStatus status, LoomString error) => Of(context).OnStopped(status, error.ToString());
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static byte GlyphOf(void* context, LoomString name, LoomNativeGlyph* glyph) => Of(context).AnswerGlyph(name, glyph) ? (byte)1 : (byte)0;

@@ -455,6 +455,11 @@ pub struct StateSlot {
     pub initial: Value,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Extra {
+    pub needed: Vec<i32>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TimerTarget {
     Discard,
@@ -530,6 +535,7 @@ pub struct Document {
     pub root: i32,
     pub functions: Vec<Rc<str>>,
     pub handlers: Vec<Handler>,
-    pub sources: Vec<Source>,
+    pub sources: Box<[Source]>,
     pub meta: Record,
+    pub extra: Option<Box<Extra>>,
 }
