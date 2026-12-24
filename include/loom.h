@@ -132,7 +132,7 @@ typedef struct LoomKeyFrame {
 } LoomKeyFrame;
 
 typedef struct LoomAnimation {
-    uint64_t id;
+    uint64_t id; // tells the animations of one item apart; two items can have the same one
     LoomProperty property;
     uint8_t components; // bit k set plays value[k] of every key; the others are left to the rest
     bool reverses; // every second time plays backwards

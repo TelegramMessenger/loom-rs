@@ -79,6 +79,7 @@ The app sets `right_to_left` in its theme, and the page is laid out as a mirror 
 An item always has its final value. An animation says how to get there, as key frames: the property, the values, the curves, when it starts and how long it takes. The app plays it. If the app does nothing, the page is still right.
 
 - There is at most one animation for each property and component of an item, so two of one property play separate components: a frame's x can have one, and its y, width and height another. When one is interrupted, the engine starts a new one from where it was.
+- An animation's id tells it apart from the others of the same item. Two items can have the same id: from right to left, the children of a container whose width animates often do. So look an animation up by its item and its id.
 - Appearing, leaving and being pressed have their own properties (`fade`, `grow` and `shift`), so they never get in the way of the page's own animations.
 - A shadow that an animation fades out stays in the item's style, with its color and an opacity of 0, until the animation ends. The item then changes once more, without it.
 - From right to left, a child stays beside the right edge of its container. While the container's width animates, the child gets an animation of its x with the same curve: of its frame, or of `shift` or `offset` if its frame already plays another one.
