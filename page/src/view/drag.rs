@@ -13,6 +13,7 @@ const GLIDE_ZONE: f64 = 64.0;
 const GLIDE_FASTEST: f64 = 1500.0;
 const GLIDE_STEP: f64 = 0.1;
 const GLIDE_SLACK: f64 = 0.5;
+const ROUNDING: f64 = 1e-6;
 
 #[derive(Clone, Copy, Default)]
 struct Glide {
@@ -115,9 +116,9 @@ impl Drag {
         let top = self.start + (self.now - self.press) + (lane.offset - self.offset) - (lane.base - self.base);
         let last = lane.high - height;
         self.top = top.min(last).max(lane.low);
-        if top <= lane.low && lane.is_at_start() {
+        if top <= lane.low + ROUNDING && lane.is_at_start() {
             f64::NEG_INFINITY
-        } else if top >= last && lane.is_at_end() {
+        } else if top >= last - ROUNDING && lane.is_at_end() {
             f64::INFINITY
         } else {
             self.top + height / 2.0

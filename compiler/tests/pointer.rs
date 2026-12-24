@@ -2985,6 +2985,14 @@ fn a_tall_row_takes_the_last_place_where_it_touches_the_end_and_goes_back_as_any
 }
 
 #[test]
+fn a_row_that_misses_the_end_of_its_list_by_rounding_touches_it() {
+    let by = [-20.0, -80.0 + 1e-3, -80.0 + 1e-9, 0.0, 80.0 - 1e-3, 80.0 - 1e-9];
+    for stack in ["VStack", "List"] {
+        assert_eq!(slots_at(&mut heights(stack, "", &ONE_TALL, -1), "row-2", &by), [2, 1, 0, 1, 3, 4], "{stack}");
+    }
+}
+
+#[test]
 fn a_tall_row_that_starts_in_the_first_or_last_place_stays_until_its_centre_passes_a_row() {
     let first = slots_at(&mut heights("VStack", "", &[100, 40, 40], -1), "row-0", &[-5.0, 1.0, 69.0, 71.0]);
     assert_eq!(first, [0, 0, 0, 1]);
