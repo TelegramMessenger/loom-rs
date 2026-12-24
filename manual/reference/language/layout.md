@@ -527,9 +527,10 @@ An overlay covers the page's own items. A text field, and a `Media` the app fill
 
 ## Right to left
 
-When the app's theme says right to left, the page is laid out as its own mirror: stacks run from the right, padding and margins swap sides, `leading` and `trailing` swap, and offsets, corners, borders, gradients, anchors and slide transitions follow. Horizontal scroll views, lists and pagers start at their right edge. A gesture's `x` and `dx` count from the leading edge, and Left and Right follow the screen in sliders, segments and lists.
+When the app's theme says right to left, the page is laid out as its own mirror: stacks run from the right, padding and margins swap sides, `leading` and `trailing` swap, and offsets, corners, borders, gradients, anchors and slide transitions follow. Horizontal scroll views, lists and pagers start at their right edge, and the scroll bar of a list that goes down is on the left. A gesture's `x` and `dx` count from the leading edge, and Left and Right follow the screen in sliders, segments and lists.
 
 - `.layoutDirection(.leftToRight)` keeps a part of the page left to right, such as a phone number or a media timeline, and `.layoutDirection(.rightToLeft)` turns a part right to left.
+- A text's letters go by the text itself, whatever the direction: it reads in the direction of its first letter, and in the part's when it has none, such as `12:30`. Where its lines stand goes by the part: `.leading` is the right from right to left, and `.textAlign(.natural)` goes by the text ([text](text.md)). In a text field, the app decides.
 - `.flipsForRightToLeft()` mirrors an icon that points somewhere, such as a back arrow, a chevron or a send icon, when it is right to left. It doesn't go on a `Text`, a `TextField` or a `SearchField`: glyphs never mirror.
 - `env.rtl` is true when the page is right to left, for what the mirror can't express, such as an arrow inside a string:
 

@@ -77,7 +77,7 @@ These go on a `Text`, or on any view to give the text inside it a default. A fon
 | `lineHeight(points: n)` | | The line height in points. |
 | `lineLimit(n)` | `lines` | At most `n` lines. 0, or none, is any number. |
 | `truncation(t)` | `lineBreak` | Where a text too long for its lines is cut: `.tail` (the default), `.middle`, or `.head` (also `.start`). Any other word is the end. `.middle` and `.head` with no `lineLimit` make the text one line. |
-| `textAlign(a)` | | How the lines line up across the text's width: `.leading` (the default), `.center`, or `.trailing` (also `.end`). |
+| `textAlign(a)` | | How the lines line up across the text's width: `.leading` (the default), `.center`, or `.trailing` (also `.end`). From right to left, `.leading` is the right ([right to left](layout.md#right-to-left)). `.natural` puts each paragraph on the side it starts from: Latin on the left and Arabic on the right. On Windows, a text of several paragraphs goes to the side of its first letter as a whole. |
 | `underline()`, `underline(false)` | | A line under the whole text. It isn't passed to the text inside a stack. |
 | `strikethrough()`, `strikethrough(false)` | | A line through the whole text. It isn't passed to the text inside a stack either. |
 | `foreground(c)` | `color` | The text's color ([colors](colors.md)). |

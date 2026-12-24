@@ -207,7 +207,7 @@ The app sets `posts` and `loading` back to false when the rows arrive.
 
 ## Swipe actions
 
-`.reveal(leading:, trailing:) { ... }` gives a row actions that a sideways swipe uncovers, such as Pin or Archive. The app draws them and tells the engine which one was chosen, and the block runs with `action`, the id of that one.
+`.reveal(leading:, trailing:) { ... }` gives a row actions that a sideways swipe uncovers, such as Pin or Archive. The app draws them and tells the engine which one was chosen, and the block runs with `action`, the id of that one. On Windows they aren't drawn yet, from left to right or from right to left.
 
 ```loom
 type Chat { id: int, title: string }
