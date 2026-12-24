@@ -77,6 +77,7 @@ impl SourcePlans {
 pub(crate) enum Due {
     Timer(u64),
     Source(u32),
+    Now(u32),
     Sleep(u64),
     Timeout(u64),
 }
@@ -191,8 +192,8 @@ impl Clock {
 
     pub fn realign(&mut self, source: u32) {
         let time = self.time_of_day();
-        if let Some(e) = self.entries.iter_mut().find(|e| e.what == Due::Source(source) && e.interval > 0.0) {
-            e.due = self.now + e.interval - time.rem_euclid(e.interval);
+        if let Some(e) = self.entries.iter_mut().find(|e| e.what == Due::Now(source)) {
+            e.due = self.now - time.rem_euclid(e.interval);
         }
     }
 
@@ -214,8 +215,15 @@ impl Clock {
         }
         let i = best?;
         let entry = self.entries[i];
-        self.now = entry.due;
-        if entry.interval > 0.0 {
+        self.now = self.now.max(entry.due);
+        if let Due::Now(_) = entry.what {
+            let mut due = until + entry.interval - (until + self.utc).rem_euclid(entry.interval);
+            if due - entry.due < entry.interval / 2.0 {
+                due += entry.interval;
+            }
+            self.entries[i].due = due.max(until.next_up());
+            Some((entry.what, 1))
+        } else if entry.interval > 0.0 {
             let mut due = entry.due + entry.interval;
             let mut periods: u32 = 1;
             if due <= until {
@@ -282,10 +290,12 @@ impl Clock {
 
     pub fn unsubscribe(&mut self, source: u32) {
         self.drop_entry(Due::Source(source));
+        self.drop_entry(Due::Now(source));
     }
 
-    pub fn add_source(&mut self, source: u32, after: f64, interval: f64) {
-        self.add(after, interval, Due::Source(source));
+    pub fn add_source(&mut self, source: u32, running: &Running, after: f64, interval: f64) {
+        let what = if let Running::Now = running { Due::Now(source) } else { Due::Source(source) };
+        self.add(after, interval, what);
     }
 
     pub fn subscribe(&self, kind: Kind, args: &[Value], previous: Option<&[Value]>, current: &Value) -> Start {
@@ -344,9 +354,10 @@ impl Clock {
                 Some(Value::Int(*count))
             }
             Running::Now => {
-                let entry = self.entries.iter().find(|e| e.what == Due::Source(source)).filter(|_| periods > 1);
-                let newest = entry.map_or(self.now, |e| e.due - e.interval);
-                Some(Value::Double(newest + self.utc))
+                let entry = self.entries.iter().find(|e| e.what == Due::Now(source))?;
+                let half = entry.interval / 2.0;
+                let middle = entry.due + self.utc - half;
+                Some(Value::Double(middle - middle.rem_euclid(entry.interval)))
             }
             Running::Frame { elapsed } => {
                 let interval = self.entries.iter().find(|e| e.what == Due::Source(source)).map_or(0.0, |e| e.interval);

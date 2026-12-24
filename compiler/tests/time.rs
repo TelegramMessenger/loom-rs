@@ -139,6 +139,66 @@ fn a_clock_stands_while_the_app_s_time_goes_back() {
 }
 
 #[test]
+fn a_clock_shows_the_minute_that_began_when_the_two_times_waver() {
+    for wavers in [1e-6, 0.016] {
+        let mut view = view(MINUTES);
+        at(&mut view, 0.0);
+        let runs = int(&view, "runs");
+        for minute in 1..200 {
+            let seconds = f64::from(minute) * 60.0;
+            for (after, behind) in [(-0.02, 0.0), (0.0, wavers), (0.02, 0.0)] {
+                view.time_of_day(START + seconds + after, MIDNIGHT + seconds + after - behind);
+                view.update(START + seconds + after);
+            }
+            assert_eq!((clock(&view), int(&view, "runs")), (seconds, runs + i64::from(minute)), "{wavers}");
+        }
+    }
+}
+
+#[test]
+fn a_clock_follows_the_time_of_day_when_it_is_set() {
+    let mut view = view(MINUTES);
+    at(&mut view, 0.0);
+    at(&mut view, 70.0);
+    for (now, time) in [(75.0, 675.0), (80.0, -3520.0), (81.0, 86400.0 * 30.0 + 59.0)] {
+        view.time_of_day(START + now, MIDNIGHT + time);
+        view.update(START + now);
+        let minute = (time / 60.0).floor() * 60.0;
+        assert_eq!(clock(&view), minute, "at {time}");
+        assert_eq!(view.next(), START + now + minute + 60.0 - time);
+    }
+}
+
+#[test]
+fn a_clock_runs_once_an_update_and_gives_whole_intervals() {
+    let mut seed = 11_u64;
+    let mut random = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as f64 / (1_u64 << 31) as f64
+    };
+    for ms in [100, 1000, 7000, 60000, 3_600_000] {
+        let mut view = view(&MINUTES.replace("60000", &ms.to_string()));
+        let interval = f64::from(ms) / 1000.0;
+        at(&mut view, 0.0);
+        let mut now = 0.0;
+        for _ in 0..2000 {
+            now += [0.016, interval * random(), interval * 40.0 * random()][(random() * 3.0) as usize];
+            let wavers = 0.016 * random();
+            let runs = int(&view, "runs");
+            view.time_of_day(START + now, MIDNIGHT + now - wavers);
+            view.update(START + now);
+            let shown = clock(&view);
+            let count = (shown + MIDNIGHT) / interval;
+            assert!((count - count.round()).abs() < 1e-4, "{shown} every {interval}");
+            assert!(shown < now + 0.017 && shown > now - interval - 0.017, "{shown} at {now} every {interval}");
+            assert!(int(&view, "runs") <= runs + 1);
+            let next = view.next() - START - now;
+            assert!(next > 0.0 && next < interval + 0.017, "{next} every {interval}");
+        }
+    }
+}
+
+#[test]
 fn what_a_clock_changes_after_a_gap_runs_as_before() {
     let mut view = view(
         "state clock = 0 from time.now(60000)\nstate ticks = 0 from time.tick(1000)\nstate log = []\n\

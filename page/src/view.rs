@@ -1234,7 +1234,7 @@ impl View {
                     self.fire_timer(handle);
                     self.refresh();
                 }
-                Due::Source(source) => self.fire_source(source, periods),
+                Due::Source(source) | Due::Now(source) => self.fire_source(source, periods),
                 Due::Sleep(call) => {
                     let is_silent = self.document.extra.as_ref().is_some_and(|e| e.sleeps_give_nothing);
                     self.reply(call, Ok(if is_silent { Value::Null } else { Value::Bool(true) }));
@@ -1891,7 +1891,7 @@ impl View {
             }
         }
         if let Some((after, interval)) = start.every {
-            self.clock.add_source(source as u32, after, interval);
+            self.clock.add_source(source as u32, &self.subscriptions[source].running, after, interval);
         }
     }
 
