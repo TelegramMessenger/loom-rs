@@ -649,18 +649,12 @@ namespace loom
 
     double Texts::OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width)
     {
-        DWRITE_TEXT_METRICS metrics{};
-        winrt::check_hresult(layout->GetMetrics(&metrics));
-        double x = -metrics.left;
+        double room = width - layout->GetMaxWidth();
         if (text.align == LOOM_ALIGN_CENTER)
         {
-            x += (width - metrics.width) / 2;
+            return room / 2;
         }
-        else if (OnTheRight(text, layout->GetReadingDirection() == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT))
-        {
-            x += width - metrics.width;
-        }
-        return x;
+        return OnTheRight(text, layout->GetReadingDirection() == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT) ? room : 0;
     }
 
     D2D1_POINT_2F Texts::Origin(Made const& made, LoomText const& text, LoomPoint size)

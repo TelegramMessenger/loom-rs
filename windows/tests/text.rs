@@ -324,6 +324,40 @@ fn every_line_goes_to_the_side_of_its_text() {
 }
 
 #[test]
+fn wrapped_lines_stand_where_a_short_line_does() {
+    for word in ["הגדרות", "Settings", "12345"] {
+        for direction in ["leftToRight", "rightToLeft"] {
+            for align in ["leading", "trailing", "center"] {
+                let source = format!(
+                    "VStack(spacing: 0) {{\n    Text(\"{word}\").textAlign(.{align}).fillWidth()\n    \
+                    Text(\"{word} {word} {word} {word} {word} {word}\").textAlign(.{align}).fillWidth()\n}}\
+                    .foreground(\"#000000\").padding(20).frame(width: 200, height: 160, alignment: .top)\
+                    .background(\"#ffffff\").layoutDirection(.{direction})"
+                );
+                let mut session = Session::open(&source, 200.0, 160.0, 2.0).unwrap();
+                session.update(NOW).unwrap();
+                let picture = session.capture().unwrap();
+                let rows: Vec<u32> =
+                    (0..picture.height()).filter(|&y| ink_across(&picture, y..y + 1).is_some()).collect();
+                let lines: Vec<_> = rows.chunk_by(|a, b| a + 1 == *b).filter(|l| l.len() > 8).collect();
+                assert!(lines.len() > 2, "{word} {direction} {align}: {lines:?}");
+                let places: Vec<u32> = lines
+                    .iter()
+                    .map(|l| ink_across(&picture, l[0]..l[l.len() - 1] + 1).unwrap())
+                    .map(|(left, right)| match (align, direction) {
+                        ("center", _) => (left + right) / 2,
+                        ("leading", "leftToRight") | ("trailing", "rightToLeft") => left,
+                        _ => right,
+                    })
+                    .collect();
+                let apart = places.iter().max().unwrap() - places.iter().min().unwrap();
+                assert!(apart <= 2, "{word} {direction} {align}: {places:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_text_without_letters_reads_in_its_parts_direction() {
     let page = "VStack(spacing: 8, alignment: .leading) {\n    \
         Text { Span(\"123\"); Span(\"!\") }.id(\"left\")\n    \
