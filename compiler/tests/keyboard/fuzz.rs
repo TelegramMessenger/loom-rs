@@ -4,7 +4,9 @@ use loom_page::NodeKind;
 use loom_page::drawing::{Content, Entry, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES};
 use loom_page::items::NO_ITEM;
 use loom_page::keys::Taken;
-use loom_page::pointer::{CANCEL, DOWN, LEAVE, MOVE, PHASE_BEGAN, PHASE_CHANGED, Pointer, RIGHT, TOUCH, UP, WHEEL};
+use loom_page::pointer::{
+    CANCEL, DOWN, FOCUSES, LEAVE, MOVE, PHASE_BEGAN, PHASE_CHANGED, Pointer, RIGHT, TOUCH, UP, WHEEL,
+};
 use loom_page::view::{Act, Spot, To, WHOLE};
 
 use crate::page::Page;
@@ -143,12 +145,21 @@ impl Fuzzed {
                 let button = if random.below(5) == 0 { RIGHT } else { 0 };
                 let kind = if random.below(5) == 0 { TOUCH } else { 0 };
                 let last = if random.below(6) == 0 { CANCEL } else { UP };
-                println!("CLICK {x} {y} button {button} kind {kind} last {last}");
+                let gives = random.below(4) != 0;
+                println!("CLICK {x} {y} button {button} kind {kind} last {last} gives {gives}");
                 self.both(|page| {
                     let time = page.now;
                     let p = Pointer { kind, button, clicks: 1, x, y, time, ..Pointer::default() };
                     let flags = page.view.pointer(&Pointer { action: DOWN, ..p }).flags;
-                    (flags, page.view.pointer(&Pointer { action: last, ..p }).flags)
+                    let took = if gives { press_focuses(page, flags, kind) } else { 0 };
+                    let pressed = page.view.focused();
+                    let then = page.view.pointer(&Pointer { action: last, ..p }).flags;
+                    let now = page.view.focused();
+                    if now != pressed {
+                        assert!(kind == TOUCH && gives && last == UP, "{pressed:?} became {now:?}");
+                        assert!(is_in_a_list(page, now.unwrap()) || page.view.stops().contains(&now.unwrap()));
+                    }
+                    (flags, took, then)
                 });
             }
             7 => {
@@ -238,6 +249,36 @@ impl Fuzzed {
         });
         check(&self.page);
     }
+}
+
+fn press_focuses(page: &mut Page, flags: u32, kind: u32) -> u64 {
+    let (was, stops) = (page.view.focused(), page.view.stops());
+    let was_the_app_s = was.is_some_and(|s| page.takes_keyboard(s.id) != 0);
+    let took = page.give_keyboard(flags);
+    let now = page.view.focused();
+    if flags & FOCUSES == 0 {
+        assert_eq!((took, now), (0, was), "the press leaves the keyboard alone");
+    } else if took != 0 {
+        assert_eq!(now.map(|s| s.id), Some(took));
+        assert_ne!(kind, TOUCH, "a finger may go on to scroll");
+        let spot = now.unwrap();
+        assert!(stops.contains(&spot) || is_in_a_list(page, spot), "{spot:?} isn't a stop");
+    } else {
+        assert!(now == was || was_the_app_s && now.is_none(), "{was:?} became {now:?}");
+    }
+    took
+}
+
+fn is_in_a_list(page: &Page, spot: Spot) -> bool {
+    let items = page.view.items();
+    let mut at = spot.item;
+    while at != NO_ITEM {
+        if matches!(page.view.document().nodes[items.node(at) as usize].kind, NodeKind::List | NodeKind::Hlist) {
+            return true;
+        }
+        at = items.parent(at);
+    }
+    false
 }
 
 fn check(page: &Page) {
@@ -357,8 +398,8 @@ fn random_pages_hold_under_any_input() {
     let mut random = Random(setting("LOOM_FUZZED_SEED", 0xD1B5_4A32_D192_ED03));
     for round in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
         let source = wide_page(&mut random);
-        let quiet = (random.below(2) == 0).then(|| Page::open_quiet(&source, SIZE));
-        let mut fuzzed = Fuzzed { page: Page::open(&source, SIZE), quiet };
+        let quiet = (random.below(2) == 0).then(|| Page::open_quiet(&source, SIZE).find_links());
+        let mut fuzzed = Fuzzed { page: Page::open(&source, SIZE).find_links(), quiet };
         if round % 2 == 1 {
             turn(&mut fuzzed.page, true);
             if let Some(quiet) = &mut fuzzed.quiet {
@@ -409,7 +450,8 @@ fn by_click(page: &mut Page) -> BTreeSet<String> {
         let (x, y) = ((at % 20 * 20 + at / 20 % 20) as f64 + 0.25, (at / 20 * 16) as f64 + 0.25);
         let p = Pointer { clicks: 1, x, y, time: page.now, ..Pointer::default() };
         out.extend(did(page, |page| {
-            page.view.pointer(&Pointer { action: DOWN, ..p });
+            let flags = page.view.pointer(&Pointer { action: DOWN, ..p }).flags;
+            press_focuses(page, flags, p.kind);
             page.view.pointer(&Pointer { action: UP, ..p });
         }));
     }
@@ -466,21 +508,60 @@ fn by_key(page: &mut Page) -> BTreeSet<String> {
     out
 }
 
+fn page_that_keys_can_work(random: &mut Random) -> String {
+    let source = wide_page(random)
+        .replace("\"none\"", "\"group\"")
+        .replace("\"checkBox\"", "\"button\"")
+        .replace("\"radioButton\"", "\"button\"")
+        .replace(".takesFocus(false)", "")
+        .replace(" \\(x) \\(y)", "")
+        .replace("meta takesTab = true", "")
+        .replace("meta structuralAnimation = 0.2", "");
+    source.split("\non key").next().unwrap().to_string()
+}
+
+#[test]
+fn a_key_does_again_what_a_click_did() {
+    let mut random = Random(setting("LOOM_REPEATED_SEED", 0xA076_1D64_78BD_642F));
+    let mut repeated = 0;
+    for round in 0..setting("LOOM_REPEATED_ROUNDS", 100) {
+        let mut source = page_that_keys_can_work(&mut random);
+        if round % 2 == 1 {
+            source = source.replace("HStack {", "ZStack {");
+        }
+        println!("REPEATED\n{source}");
+        let mut page = Page::open_quiet(&source, SIZE).find_links();
+        for _ in 0..8 {
+            let (x, y) = (random.below(400) as f64 + 0.25, random.below(600) as f64 + 0.25);
+            let kind = if random.below(3) == 0 { TOUCH } else { 0 };
+            println!("CLICK {x} {y} kind {kind}");
+            let mut on_a_field = false;
+            let clicked = did(&mut page, |page| {
+                for action in [DOWN, UP] {
+                    let p = Pointer { kind, action, clicks: 1, x, y, time: page.now, ..Pointer::default() };
+                    let result = page.view.pointer(&p);
+                    on_a_field |= page.takes_keyboard(result.item) != 0;
+                    press_focuses(page, result.flags, kind);
+                }
+            });
+            if clicked.is_empty() || on_a_field {
+                continue;
+            }
+            let pressed = did(&mut page, |page| _ = page.send("return", 0, true, false));
+            assert_eq!(pressed, clicked, "Return, with the focus on {:?}", page.view.focused());
+            repeated += 1;
+        }
+    }
+    println!("REPEATED {repeated}");
+    assert!(repeated > 0);
+}
+
 #[test]
 fn what_a_click_does_a_key_does_too() {
     let mut random = Random(setting("LOOM_CLICKED_SEED", 0x9E6C_63D0_876A_68EE));
     let mut all = 0;
     for round in 0..setting("LOOM_CLICKED_ROUNDS", 12) {
-        let source = wide_page(&mut random)
-            .replace("\"none\"", "\"group\"")
-            .replace("\"checkBox\"", "\"button\"")
-            .replace("\"radioButton\"", "\"button\"")
-            .replace(".takesFocus(false)", "")
-            .replace(" \\(x) \\(y)", "")
-            .replace("meta takesTab = true", "")
-            .replace("meta structuralAnimation = 0.2", "");
-        let source = source.split("\non key").next().unwrap();
-        let mut page = Page::open_quiet(source, SIZE);
+        let mut page = Page::open_quiet(&page_that_keys_can_work(&mut random), SIZE);
         if round % 2 == 1 {
             turn(&mut page, false);
         }

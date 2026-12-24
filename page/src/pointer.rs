@@ -469,6 +469,7 @@ pub struct Pointing {
     at: Option<(f64, f64)>,
     press: Option<Press>,
     menu_press: Option<u32>,
+    acting: Option<[u32; 2]>,
     hovered: Vec<(Target, u32, Vec<Value>)>,
     now: Vec<Target>,
     lit: Option<Target>,
@@ -601,8 +602,29 @@ impl Pointing {
         self.hits.iter().find(|h| h.id == id).copied()
     }
 
-    pub fn under(&self) -> Option<Hit> {
-        self.hits.first().copied()
+    pub fn acting(&self) -> Option<[u32; 2]> {
+        self.acting
+    }
+
+    fn act_on(&mut self, t: Target) {
+        if let (Some(hit), Some(acting)) = (self.hit_of(t), &mut self.acting) {
+            acting[0] = hit.entry;
+        }
+    }
+
+    fn acting_at(&self, scene: &Scene) -> Option<[u32; 2]> {
+        let top = self.hits.first()?.entry;
+        let acts = self.first(|h| interactive(scene, h.item)).map_or(top, |h| h.entry);
+        let holds_top = (acts..scene.drawing.entries()[acts as usize].end).contains(&top);
+        Some([if holds_top { top } else { acts }, top])
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.press.as_ref().is_some_and(|p| p.dragging)
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.press.as_ref().is_some_and(|p| p.held)
     }
 
     pub fn pressed_link(&self) -> Option<(Target, u32)> {
@@ -784,6 +806,7 @@ impl Pointing {
             }
             DOWN => {
                 self.at = Some((p.x, p.y));
+                self.acting = self.acting_at(scene);
                 self.hover(scene, runs);
                 if p.button == RIGHT {
                     self.menu_press = Some(p.id);
@@ -802,6 +825,7 @@ impl Pointing {
             }
             UP => {
                 self.at = Some((p.x, p.y));
+                self.acting = self.acting_at(scene);
                 if p.button == RIGHT && self.menu_press.take_if(|id| *id == p.id).is_some() {
                     self.menu(scene, p, runs, &mut result);
                 }
@@ -932,6 +956,9 @@ impl Pointing {
         let tap = if link.is_some() || spoiler.is_some() { None } else { self.first(|h| interactive(scene, h.item)) };
         let on_press = self.handler(scene, PropKey::OnPress, false);
         let drag = self.handler(scene, PropKey::OnDrag, false);
+        if let Some(t) = spoiler {
+            self.act_on(t);
+        }
         let target = |h: Hit| Target { item: h.item, id: h.id };
         let mut press = Press {
             pointer: p.id,
@@ -1101,6 +1128,7 @@ impl Pointing {
             if at != t || now != run {
                 return;
             }
+            self.act_on(t);
             match self.first(|h| handles(scene, h.item, PropKey::OnLink)) {
                 Some(h) => {
                     let a = action(scene, h.item, PropKey::OnLink).unwrap_or_else(|| unreachable!());

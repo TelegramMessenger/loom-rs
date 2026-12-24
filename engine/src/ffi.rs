@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 29;
+pub const LOOM_INTERFACE: u32 = 30;
 
 pub type LoomId = u64;
 
@@ -1006,6 +1006,7 @@ pub const LOOM_FOCUS_NONE: LoomFocus = 0;
 pub const LOOM_FOCUS_ITEM: LoomFocus = 1;
 pub const LOOM_FOCUS_FIRST: LoomFocus = 2;
 pub const LOOM_FOCUS_LAST: LoomFocus = 3;
+pub const LOOM_FOCUS_PRESSED: LoomFocus = 4;
 
 pub type LoomSpokenAction = u32;
 pub const LOOM_DO_PRESS: LoomSpokenAction = 0;

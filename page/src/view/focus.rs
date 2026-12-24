@@ -11,7 +11,7 @@ use crate::drawing::{
 use crate::items::NO_ITEM;
 use crate::keys::{Key, Taken};
 use crate::layout::Layout;
-use crate::pointer::{ALT, COMMAND, CONTROL, Run, SHIFT};
+use crate::pointer::{ALT, CANCEL, COMMAND, CONTROL, LEFT, MOVE, Pointer, Run, SHIFT, TOUCH, UP};
 use crate::value::Value;
 
 pub const WHOLE: u32 = u32::MAX;
@@ -30,18 +30,28 @@ pub enum To {
     Item(u64, u32),
     First,
     Last,
+    Pressed,
 }
 
 pub(super) enum Wanted {
     Item(Rc<str>, Vec<Value>),
-    Kept(Rc<str>, u32, bool),
+    Kept { name: Rc<str>, part: u32, had_keyboard: bool, by_press: bool },
     Back,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Clicked {
+    top: Option<Spot>,
+    acts: Option<Spot>,
 }
 
 #[derive(Default)]
 pub(super) struct Focus {
     at: Option<Spot>,
-    clicked: Option<Spot>,
+    clicked: Clicked,
+    finger: Option<u32>,
+    awaits_finger: bool,
+    by_press: bool,
     in_app: bool,
     heard: Option<(u32, u32, Vec<Value>)>,
     pub(super) wanted: Option<Wanted>,
@@ -54,7 +64,7 @@ impl Focus {
     }
 
     fn is_idle(&self) -> bool {
-        self.at.is_none() && self.clicked.is_none() && !self.owes_update()
+        self.at.is_none() && self.clicked.top.is_none() && !self.owes_update()
     }
 }
 
@@ -263,9 +273,10 @@ impl View {
     }
 
     pub(super) fn set_focus(&mut self, to: Option<Spot>) {
-        let clicked = self.focus.clicked.take();
+        self.focus.by_press = false;
+        let clicked = mem::take(&mut self.focus.clicked);
         if self.focus.at == to {
-            if clicked.is_some() {
+            if clicked.top.is_some() {
                 self.remember_rows(to);
             }
             return;
@@ -308,6 +319,7 @@ impl View {
             }
             To::First => self.next_stop(None, true),
             To::Last => self.next_stop(None, false),
+            To::Pressed => return self.focus_pressed(),
             To::Item(id, part) => {
                 let e = self.drawing.as_ref().and_then(|d| d.0.entries().iter().position(|e| e.id == id));
                 e.and_then(|e| self.stop_in(e as u32, part))
@@ -322,24 +334,87 @@ impl View {
         spot.id
     }
 
-    pub(super) fn click(&mut self) {
-        let Some(hit) = self.pointing.under() else { return };
-        let Some(d) = &self.drawing else { return };
-        let entries = d.0.entries();
-        let spot = |e: &Entry| Spot { item: e.item, id: e.id, part: WHOLE };
-        let link = self.pointing.pressed_link().map(|(t, part)| Spot { item: t.item, id: t.id, part });
-        let clicked = link.unwrap_or_else(|| {
-            let mut at = hit.entry;
-            while at != NO_ITEM {
-                let e = &entries[at as usize];
-                if self.is_own_stop(e) {
-                    return spot(e);
-                }
-                at = e.parent;
-            }
-            spot(&entries[hit.entry as usize])
+    fn focus_pressed(&mut self) -> u64 {
+        if self.focus.finger.is_none() {
+            return self.focus_clicked();
+        }
+        let clicked = self.focus.clicked;
+        self.focus.awaits_finger = clicked.acts.is_some();
+        if self.focus.in_app {
+            self.set_focus(None);
+            self.focus.clicked = clicked;
+        }
+        0
+    }
+
+    pub(super) fn follow_finger(&mut self, p: &Pointer, is_held: bool) {
+        if !self.focus.awaits_finger || self.focus.finger != Some(p.id) {
+            return;
+        }
+        let takes = match p.action {
+            MOVE => self.pointing.is_dragging(),
+            UP => !is_held && self.is_over_clicked(),
+            _ => false,
+        };
+        self.focus.awaits_finger = !takes && !matches!(p.action, UP | CANCEL);
+        if takes {
+            self.focus_clicked();
+        }
+    }
+
+    pub(super) fn finger_changes(&mut self, id: u64) {
+        if self.focus.awaits_finger && self.focus.clicked.acts.is_some_and(|c| c.id == id) {
+            self.focus.awaits_finger = false;
+            self.focus_clicked();
+        }
+    }
+
+    fn is_over_clicked(&self) -> bool {
+        let clicked = self.focus.clicked.acts.and_then(|c| self.position(c));
+        let (Some(e), Some(over), Some(d)) = (clicked, self.pointing.acting(), &self.drawing) else { return false };
+        let within = e..d.0.entries()[e as usize].end;
+        over.iter().any(|o| within.contains(o))
+    }
+
+    fn focus_clicked(&mut self) -> u64 {
+        let clicked = self.focus.clicked;
+        let Some(acts) = clicked.acts else { return 0 };
+        let stop = self.position(acts).and_then(|e| {
+            let entry = self.drawing.as_ref()?.0.entries().get(e as usize)?;
+            (self.is_stop(entry, acts.part) && self.is_reachable(e)).then_some(acts)
         });
-        self.focus.clicked = Some(clicked);
+        if let Some(stop) = stop {
+            self.set_focus(Some(stop));
+            if self.focus.in_app {
+                self.send_keyboard(stop.id, Vec::new());
+            }
+        } else if self.focus.in_app {
+            self.set_focus(None);
+            self.focus.clicked = clicked;
+        }
+        self.focus.by_press = true;
+        stop.map_or(0, |s| s.id)
+    }
+
+    pub(super) fn click(&mut self, p: &Pointer) {
+        self.focus.finger = (p.kind == TOUCH).then_some(p.id);
+        self.focus.awaits_finger = false;
+        let Some([acts, top]) = self.pointing.acting() else { return };
+        let link = self.pointing.pressed_link().map(|(t, part)| Spot { item: t.item, id: t.id, part });
+        self.focus.clicked = Clicked {
+            top: link.or_else(|| self.own_stop_around(top)),
+            acts: link.filter(|_| p.button == LEFT).or_else(|| self.own_stop_around(acts)),
+        };
+    }
+
+    fn own_stop_around(&self, over: u32) -> Option<Spot> {
+        let entries = self.drawing.as_ref()?.0.entries();
+        let mut at = over;
+        while at != NO_ITEM && !self.is_own_stop(&entries[at as usize]) {
+            at = entries[at as usize].parent;
+        }
+        let e = &entries[if at == NO_ITEM { over } else { at } as usize];
+        Some(Spot { item: e.item, id: e.id, part: WHOLE })
     }
 
     pub(super) fn tab(&mut self, key: &Key) -> Taken {
@@ -354,8 +429,8 @@ impl View {
         }
         let forward = key.modifiers & SHIFT == 0;
         if key.field != 0 {
-            self.focus.clicked = None;
-        } else if let Some(clicked) = self.focus.clicked {
+            self.focus.clicked = Clicked::default();
+        } else if let Some(clicked) = self.focus.clicked.top {
             self.remember_click(clicked);
         }
         match self.tab_stop(key.field, forward) {
@@ -402,7 +477,7 @@ impl View {
 
     fn tab_stop(&self, field: u64, forward: bool) -> Step {
         let spot = if field == 0 {
-            self.focus.clicked.or(self.focus.at)
+            self.focus.clicked.top.or(self.focus.at)
         } else {
             let entries = self.drawing.as_ref().map_or(&[][..], |d| d.0.entries());
             entries.iter().find(|e| e.id == field).map(|e| Spot { item: e.item, id: e.id, part: WHOLE })
@@ -518,6 +593,9 @@ impl View {
 
     pub(super) fn clear_focus(&mut self) -> bool {
         self.lists.stop_waiting();
+        if self.focus.by_press {
+            return false;
+        }
         let had = self.focus.at.is_some();
         self.set_focus(None);
         had
@@ -659,21 +737,31 @@ impl View {
     pub(super) fn keep_focus(&self) -> Option<Wanted> {
         let at = self.focus.at?;
         let look = self.drawing.as_ref()?.0.look_of(at.item)?;
-        Some(Wanted::Kept(look.name.clone(), at.part, self.focus.in_app))
+        Some(Wanted::Kept {
+            name: look.name.clone(),
+            part: at.part,
+            had_keyboard: self.focus.in_app,
+            by_press: self.focus.by_press,
+        })
+    }
+
+    fn spot_after_update(&self, spot: Spot) -> Option<Spot> {
+        if self.position(spot).is_some() {
+            return Some(spot);
+        }
+        let place = self.place_after_update(spot)?;
+        let e = self.drawing.as_ref()?.0.entries().get(place.0 as usize)?;
+        Some(Spot { item: e.item, id: e.id, part: WHOLE })
     }
 
     pub(super) fn settle_focus(&mut self) {
         if self.focus.is_idle() && self.lists.is_empty() {
             return;
         }
-        if let Some(clicked) = self.focus.clicked
-            && self.position(clicked).is_none()
-        {
-            let place = self.place_after_update(clicked);
-            let entries = self.drawing.as_ref().map_or(&[][..], |d| d.0.entries());
-            let entry = place.and_then(|p| entries.get(p.0 as usize));
-            self.focus.clicked = entry.map(|e| Spot { item: e.item, id: e.id, part: WHOLE });
-        }
+        let Clicked { top, acts } = self.focus.clicked;
+        let after = |spot: Option<Spot>| spot.and_then(|s| self.spot_after_update(s));
+        let new_top = after(top);
+        self.focus.clicked = Clicked { top: new_top, acts: if acts == top { new_top } else { after(acts) } };
         if let Some(at) = self.focus.at
             && !self.can_hold(at)
         {
@@ -684,18 +772,20 @@ impl View {
                 .or_else(|| self.next_stop(from, true))
                 .or_else(|| self.next_stop(from, false));
             let clicked = self.focus.clicked;
-            let had_keyboard = self.focus.in_app;
+            let (had_keyboard, by_press) = (self.focus.in_app, self.focus.by_press);
             self.set_focus(next);
+            self.focus.by_press = by_press;
             self.focus.clicked = clicked;
             if had_keyboard || self.focus.in_app {
                 self.send_keyboard(next.map_or(0, |s| s.id), Vec::new());
             }
         }
         match self.focus.wanted.take() {
-            Some(Wanted::Kept(name, part, had_keyboard)) => {
+            Some(Wanted::Kept { name, part, had_keyboard, by_press }) => {
                 let named = self.named(&name);
                 let spot = named.and_then(|e| self.stop_in(e, part).or_else(|| self.stop_in(e, WHOLE)));
                 self.set_focus(spot);
+                self.focus.by_press = by_press;
                 if had_keyboard || self.focus.in_app {
                     self.send_keyboard(spot.map_or(0, |s| s.id), Vec::new());
                 }

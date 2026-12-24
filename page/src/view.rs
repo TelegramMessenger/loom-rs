@@ -889,6 +889,7 @@ impl View {
         if let Some(result) = self.drag_pointer(p) {
             return result;
         }
+        let is_held = self.pointing.is_held();
         let mut runs = mem::take(&mut self.runs);
         let View { drawing, document, items, pointing, machine, animations, clock, .. } = self;
         let now = clock.now;
@@ -911,13 +912,14 @@ impl View {
             }
             None => PointerResult::default(),
         };
+        self.follow_finger(p, is_held);
         self.perform_runs(&mut runs);
         self.runs = runs;
         if p.action == DOWN {
             if self.may_lift() {
                 result.flags |= USED;
             }
-            self.click();
+            self.click(p);
         }
         if let Some(lifting) = self.pointing.take_lifting() {
             self.lift(lifting, p.y);
@@ -944,6 +946,7 @@ impl View {
     }
 
     pub fn changed(&mut self, id: u64, value: Value, done: bool) -> Result<(), &'static str> {
+        self.finger_changes(id);
         let d = self.drawing.as_ref().ok_or("no item has that id")?;
         let drawing = &d.0;
         let entry = drawing.entries().iter().find(|e| e.id == id).ok_or("no item has that id")?;

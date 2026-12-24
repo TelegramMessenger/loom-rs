@@ -508,6 +508,7 @@ int loom_abi_pointer(void) {
     key.modifiers = 0;
     CHECK(loom_view_key(view, &key, &used) == LOOM_OK && used == LOOM_KEY_LEAVES_FORWARD);
     CHECK(loom_view_focus(view, 1750000000.0, LOOM_FOCUS_ITEM, 1234567, 0, &focused) == LOOM_OK && focused == 0);
+    CHECK(loom_view_focus(view, 1750000000.0, LOOM_FOCUS_PRESSED, 0, 0, &focused) == LOOM_OK && focused == 0);
     CHECK(loom_view_focus(view, 1750000000.0, LOOM_FOCUS_NONE, 0, 0, NULL) == LOOM_OK);
     CHECK(loom_view_focus(view, 1750000000.0, 99, 0, 0, &focused) == LOOM_BAD_CALL);
     CHECK(loom_view_focus(view, NAN, LOOM_FOCUS_NONE, 0, 0, &focused) == LOOM_BAD_CALL);

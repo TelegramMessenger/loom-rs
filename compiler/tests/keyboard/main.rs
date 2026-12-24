@@ -4,5 +4,6 @@ mod fuzz;
 mod keys;
 mod lists;
 mod page;
+mod pressed;
 mod scenarios;
 mod spoken;

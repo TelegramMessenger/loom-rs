@@ -234,12 +234,13 @@ Setting a state the page doesn't have fails. The page hears nothing of the app's
 | Mouse, touch, pen, wheel, pinch | `loom_view_pointer(view, &pointer, &result)` | Whether the page used it, what is under it, which list should scroll, and whether the page keeps the pointer until it is up |
 | Keys | `loom_view_key(view, &key, &result)` | Used, unused, or Tab leaving the page forward or back |
 | The keyboard comes to the page | `loom_view_focus(view, now, LOOM_FOCUS_FIRST, 0, LOOM_NO_INDEX, &focused)` | What took focus, or 0 when nothing did |
+| A press with `LOOM_POINTER_FOCUSES` brought the keyboard to the page | `loom_view_focus(view, now, LOOM_FOCUS_PRESSED, 0, LOOM_NO_INDEX, &focused)` | What was pressed, or 0 when nothing there takes the focus, and for a finger, which moves it on the tap |
 | A list the app scrolled | `loom_view_scrolled(view, now, scroll, at, rest)` | |
 | A control or field the app draws changed | `loom_view_changed(view, now, item, &value, done)` | |
 
 Keys go by name: `"return"`, `"space"`, `"tab"`, `"left"`, a letter in lower case, and the others `loom.h` lists. Send the page every key with such a name while it or one of its fields has the keyboard, and do what the app would have done with those the page didn't use. Take the app's own shortcuts first.
 
-The engine keeps the focus. `update->focused` is what has it, and the app draws the ring around it, at `loom_view_corners`.
+The engine keeps the focus. `update->focused` is what has it, and the app draws the ring around it, at `loom_view_corners`. After `LOOM_FOCUS_PRESSED`, draw no ring until the page uses a key. An app that leaves the keyboard where it is on a press doesn't make that call, and the press then moves no focus.
 
 ## 10. When something fails
 

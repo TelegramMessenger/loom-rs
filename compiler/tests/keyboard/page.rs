@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -11,10 +11,10 @@ use loom_compiler::{Options, compile};
 use loom_page::drawing::{Content, IS_FOCUSED, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::keys::{Key, Taken};
-use loom_page::layout::TextSize;
+use loom_page::layout::{Rect, TextSize};
 use loom_page::look::Theme;
-use loom_page::pointer::{ALT, COMMAND, CONTROL, SHIFT};
-use loom_page::view::{Event, Logic, View, WHOLE};
+use loom_page::pointer::{ALT, COMMAND, CONTROL, FOCUSES, SHIFT};
+use loom_page::view::{Event, Logic, To, View, WHOLE};
 use loom_page::{Document, LongList, Value};
 
 use crate::spoken::Mirror;
@@ -22,6 +22,7 @@ use crate::spoken::Mirror;
 #[derive(Clone, Default)]
 struct Rows {
     given: Rc<RefCell<Option<Vec<i64>>>>,
+    finds_links: Rc<Cell<bool>>,
 }
 
 impl Host for Rows {
@@ -58,6 +59,18 @@ impl Host for Rows {
         TextSize { width: length as f64 * 8.0, height: 19.2, baseline: 16.0, last_baseline: 16.0, lines: 1 }
     }
 
+    fn text_at(&mut self, text: &Text, within: Rect, _: (f64, f64), point: (f64, f64)) -> Option<u32> {
+        if !self.finds_links.get() {
+            return None;
+        }
+        let mut end = within.x;
+        let at = text.runs.iter().position(|run| {
+            end += run.text.chars().count() as f64 * 8.0;
+            point.0 < end
+        });
+        at.map(|at| at as u32)
+    }
+
     fn measure(&mut self, look: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
         matches!(look.content, Content::Field(_)).then_some((100.0, 22.0))
     }
@@ -77,6 +90,15 @@ pub struct Page {
     mirror: Mirror,
 }
 
+fn compiled(source: &str) -> Document {
+    let mut libraries = Libraries::standard();
+    let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();
+    libraries.declare(Library::from_json(&ui).unwrap());
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document
+}
+
 impl Page {
     pub fn open(source: &str, size: (f64, f64)) -> Page {
         Page::open_with(source, size, |_| {})
@@ -90,19 +112,15 @@ impl Page {
         Page::open_as(source, size, true, before)
     }
 
+    pub fn reload(&mut self, source: &str) {
+        let document = compiled(source);
+        self.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(self.given.clone()));
+        self.mirror = Mirror::default();
+        self.update();
+    }
+
     fn open_as(source: &str, size: (f64, f64), screen_reader: bool, before: impl Fn(&mut View)) -> Page {
-        let mut libraries = Libraries::standard();
-        let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();
-        libraries.declare(Library::from_json(&ui).unwrap());
-        let options = Options {
-            prelude: None,
-            libraries: &libraries,
-            resolver: None,
-            source_id: None,
-            lints: false,
-            pixels: false,
-        };
-        let document: Document = compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document;
+        let document = compiled(source);
         let given = Rows::default();
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(given.clone()));
         before(&mut view);
@@ -231,6 +249,19 @@ impl Page {
             .find(|e| e.id == id)
             .is_some_and(|e| matches!(drawing.look(e).content, Content::Field(_) | Content::Content { .. }));
         if app_s { id } else { 0 }
+    }
+
+    pub fn find_links(self) -> Page {
+        self.given.finds_links.set(true);
+        self
+    }
+
+    pub fn give_keyboard(&mut self, flags: u32) -> u64 {
+        if flags & FOCUSES == 0 {
+            return 0;
+        }
+        self.keyboard = 0;
+        self.view.focus(To::Pressed)
     }
 
     pub fn key(&mut self, name: &str) -> Taken {

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 29
+#define LOOM_INTERFACE 30
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -972,7 +972,7 @@ enum {
     LOOM_POINTER_KEEPS_ACROSS = 4, // the same, if it moves sideways
     LOOM_POINTER_KEEPS_DOWN = 8, // or up and down
     // This press should bring the keyboard to the page. The press itself moves no focus: the app calls loom_view_focus
-    // if it does give the page the keyboard, and can leave it where it is.
+    // with LOOM_FOCUS_PRESSED if it does give the page the keyboard, and can leave it where it is.
     LOOM_POINTER_FOCUSES = 16
 };
 
@@ -1016,12 +1016,18 @@ enum {
 LoomStatus loom_view_key(LoomView* view, const LoomKey* key, LoomKeyResult* result);
 
 typedef uint32_t LoomFocus;
-enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST };
+enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST, LOOM_FOCUS_PRESSED };
 
 // When the keyboard comes to the page, with LOOM_FOCUS_FIRST or LOOM_FOCUS_LAST for Tab and Shift-Tab; when one of the
 // app's own controls on it gets the keyboard, or a screen reader moves there, with its `item`; and to clear it. `part` is
 // the index of a link's first run in a text, and LOOM_NO_INDEX for the whole item. `focused` is what took focus, 0 when
 // nothing did, and can be NULL: the app goes past a page where nothing does.
+//
+// LOOM_FOCUS_PRESSED is for a press with LOOM_POINTER_FOCUSES that did bring the keyboard to the page, right after it.
+// What was pressed takes focus and nothing scrolls; the app shows no ring until the page uses a key. Where nothing takes
+// it, `focused` is 0, one of the page's items keeps the focus it had, and Tab goes on from the press. Until the focus
+// moves on, the page doesn't use Escape to clear it. A finger may go on to scroll, so `focused` is 0 then too, and the
+// focus moves when it taps, or drags what it pressed, and not after LOOM_POINTER_CANCEL or a hold that did something.
 LoomStatus loom_view_focus(LoomView* view, double now, LoomFocus focus, LoomId item, uint32_t part, LoomId* focused);
 
 // Where the app has a list now, and where it will come to rest.

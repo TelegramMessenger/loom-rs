@@ -739,6 +739,7 @@ pub unsafe extern "C" fn loom_view_focus(
             LOOM_FOCUS_ITEM => To::Item(item, part),
             LOOM_FOCUS_FIRST => To::First,
             LOOM_FOCUS_LAST => To::Last,
+            LOOM_FOCUS_PRESSED => To::Pressed,
             _ => return fail("no such focus"),
         };
         if !now.is_finite() {
