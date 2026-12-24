@@ -826,8 +826,8 @@ LoomStatus loom_view_resize(LoomView* view, double width, double height, double 
 // scrolled, by its `id` or its order on the page. The focus goes to the item with the same `id`, or nowhere. The calls
 // the page waits for are cancelled, its subscriptions end and its timers stop. The next update says that every item was
 // removed and the new page's were added, and `item` and the other ids go on counting. A page that doesn't load leaves
-// the view as it was. From a page that needs states or works out first values, the values the app set are all kept, also
-// one that is the state's first.
+// the view as it was. From a page that needs states or works out first values, a value the app set is kept also if it is
+// the state's first. One that is of another kind than the new page's state isn't, and a page that needs it asks again.
 LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 
 // Runs the page up to `now` and lays it out. `now` is in seconds on any clock that only goes forward, such as the

@@ -997,7 +997,7 @@ namespace loom
     {
         auto error = loom_error();
         std::string text(error.data, error.size);
-        if (!m_owner.stopped || text == m_told)
+        if (!m_owner.update_failed || text == m_told)
         {
             return;
         }
@@ -1007,7 +1007,7 @@ namespace loom
                 auto kept = host.get();
                 if (kept && opened == m_opened && text == m_told)
                 {
-                    m_owner.stopped(m_owner.context, status, { text.data(), text.size() });
+                    m_owner.update_failed(m_owner.context, status, { text.data(), text.size() });
                 }
             });
     }

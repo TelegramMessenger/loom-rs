@@ -180,11 +180,11 @@ namespace Loom
         private void Waiting()
         {
             Log("a page that needs a state");
-            var stopped = new List<string>();
+            var failures = new List<string>();
             var page = Ui(() =>
             {
                 var view = new TestView(LoomPage.Load("Pages/v5.page"), _window.Contents);
-                view.Stopped += stopped.Add;
+                view.UpdateFailed += failures.Add;
                 _window.Open(view);
                 return view;
             });
@@ -192,13 +192,13 @@ namespace Loom
             Once("a click before it has it", () => Click(200, 200), null);
             Ui(() => _window.Resize(700, 700));
             Thread.Sleep(500);
-            var told = Ui(() => string.Join(", ", stopped));
+            var told = Ui(() => string.Join(", ", failures));
             Right("the app hears once what it needs", told == "NotReady: the page needs a value for `name`", told);
             Ui(() => page.Give("name", "Anna"));
             Thread.Sleep(300);
             Shot("given");
             Once("a click once it has it", () => Click(200, 200), "hello Anna 0");
-            Right("the app hears nothing more", Ui(() => stopped.Count) == 1, Ui(() => string.Join(", ", stopped)));
+            Right("the app hears nothing more", Ui(() => failures.Count) == 1, Ui(() => string.Join(", ", failures)));
         }
 
         public void Controls()

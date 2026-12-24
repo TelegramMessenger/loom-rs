@@ -166,7 +166,7 @@ namespace Loom
         {
         }
 
-        protected virtual void OnStopped(LoomStatus status, string error) => Debug.WriteLine(error);
+        protected virtual void OnUpdateFailed(LoomStatus status, string error) => Debug.WriteLine(error);
 
         protected virtual LoomValue OnRows(ulong list, ulong first, ulong count) => default;
 

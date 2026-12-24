@@ -315,7 +315,7 @@ namespace Loom
         public void* Change;
         public void* Drop;
         public void* Playable;
-        public void* Stopped;
+        public void* UpdateFailed;
     }
 
     [StructLayout(LayoutKind.Sequential)]

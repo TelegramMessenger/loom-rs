@@ -16,7 +16,7 @@ namespace Loom
 
         public event Action<string> Said;
 
-        public event Action<string> Stopped;
+        public event Action<string> UpdateFailed;
 
         public Action Hearing { get; set; }
 
@@ -26,7 +26,7 @@ namespace Loom
 
         public void Give(string name, string value) => Set(Encoding.UTF8.GetBytes(name), value);
 
-        protected override void OnStopped(LoomStatus status, string error) => Stopped?.Invoke($"{status}: {error}");
+        protected override void OnUpdateFailed(LoomStatus status, string error) => UpdateFailed?.Invoke($"{status}: {error}");
 
         protected override void OnEvent(in LoomEvent e)
         {
