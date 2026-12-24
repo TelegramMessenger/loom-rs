@@ -325,6 +325,7 @@ unsafe extern "C" {
     fn loom_windows_removable_device(removable: bool);
     fn loom_windows_rescale(session: *mut LoomWindowsSession, scale: f64) -> bool;
     fn loom_windows_lose_device(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_fail_to_recover(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_recover(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_repaint_count(session: *mut LoomWindowsSession) -> usize;
     fn loom_windows_reopen(session: *mut LoomWindowsSession) -> bool;
@@ -583,6 +584,10 @@ impl Session {
 
     pub fn reopen(&mut self) -> Result<(), String> {
         check(unsafe { loom_windows_reopen(self.raw.as_ptr()) })
+    }
+
+    pub fn fail_to_recover(&mut self) -> bool {
+        unsafe { loom_windows_fail_to_recover(self.raw.as_ptr()) }
     }
 
     pub fn recover(&mut self) -> Result<(), String> {

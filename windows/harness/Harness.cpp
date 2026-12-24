@@ -982,6 +982,19 @@ bool loom_windows_lose_device(LoomWindowsSession* session)
         false);
 }
 
+bool loom_windows_fail_to_recover(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            auto removed = session->graphics->d3d12;
+            session->graphics->removable = true;
+            bool replaced = session->graphics->Replace();
+            session->graphics->removable = false;
+            return !replaced;
+        },
+        false);
+}
+
 bool loom_windows_recover(LoomWindowsSession* session)
 {
     return Guard(

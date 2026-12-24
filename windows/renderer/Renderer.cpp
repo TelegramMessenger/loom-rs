@@ -3197,7 +3197,7 @@ namespace loom
 
     bool Graphics::Lost() const
     {
-        return d3d && d3d->GetDeviceRemovedReason() != S_OK;
+        return !d3d || d3d->GetDeviceRemovedReason() != S_OK;
     }
 
     bool Graphics::Replace()
@@ -3211,6 +3211,7 @@ namespace loom
         }
         catch (...)
         {
+            d3d = nullptr;
             return false;
         }
     }

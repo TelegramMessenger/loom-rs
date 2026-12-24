@@ -137,6 +137,24 @@ VStack(spacing: 8) {
 }
 
 #[test]
+fn a_device_that_could_not_be_replaced_is_tried_again() {
+    let source = r##"title "Lost"
+VStack(spacing: 8) {
+    Text("First")
+    Rect().frame(width: 40, height: 40).cornerRadius(8).background("#0000c0")
+}.frame(width: 360, height: 400)
+"##;
+    let _turn = removable_device();
+    let mut session = open(source, 1.5);
+    session.update(NOW).unwrap();
+    assert!(session.lose_device());
+    assert!(session.fail_to_recover());
+    session.recover().unwrap();
+    session.check_against_fresh().unwrap();
+    set_removable_device(false);
+}
+
+#[test]
 fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
     let mut failures = Vec::new();
     for page in pages(&["pages", "edges", "hairlines", "text"]) {
