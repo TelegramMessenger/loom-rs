@@ -477,6 +477,7 @@ impl Writer {
                 self.body.push(u8::from(c.takes_values));
             }
             self.body.push(u8::from(extra.own_names));
+            self.optional(extra.time.unwrap_or(-1));
         }
     }
 }
@@ -1026,7 +1027,11 @@ impl<'a> Reader<'a> {
             1 => true,
             _ => return self.fail("bad names"),
         };
-        let extra = Extra { needed, first, changes, own_names };
+        let time = Some(self.optional(c.state)?).filter(|&slot| slot >= 0);
+        if time.is_some_and(|slot| needed.contains(&slot) || first.iter().any(|f| f.slot == slot)) {
+            return self.fail("the state with the time has another value");
+        }
+        let extra = Extra { needed, first, changes, own_names, time };
         Ok((extra != Extra::default()).then(|| Box::new(extra)))
     }
 }

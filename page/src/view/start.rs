@@ -15,7 +15,7 @@ pub(super) struct Beginning {
 
 impl Beginning {
     pub fn of(document: &Document) -> Option<Box<Beginning>> {
-        document.extra.as_ref().filter(|e| !e.needed.is_empty() || !e.first.is_empty())?;
+        document.extra.as_ref().filter(|e| !e.needed.is_empty() || !e.first.is_empty() || e.time.is_some())?;
         let given = vec![false; document.state.len()].into();
         Some(Box::new(Beginning {
             given,
@@ -90,6 +90,12 @@ impl View {
         worked.unwrap_or(&self.document.state[slot].initial)
     }
 
+    pub(super) fn write_time(&mut self, now: f64) {
+        if let Some(slot) = self.document.extra.as_ref().and_then(|e| e.time) {
+            self.slots[slot as usize] = Value::Double(now + self.clock.utc);
+        }
+    }
+
     fn work_out_first(&mut self) {
         let View { start, document, logic, slots, machine, work, watch, .. } = self;
         let (Some(beginning), Some(extra)) = (start, &document.extra) else { return };
@@ -119,6 +125,7 @@ impl View {
         beginning.begun = true;
         let sent = mem::take(&mut beginning.sent);
         self.clock.start(if now.is_finite() { now } else { 0.0 });
+        self.write_time(self.clock.now);
         self.work_out_first();
         for (name, args) in sent {
             self.send(&name, &args);

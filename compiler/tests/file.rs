@@ -320,6 +320,7 @@ fn extended() -> Document {
         first: vec![FirstValue { slot: 2, expr: 0 }],
         changes,
         own_names: true,
+        time: Some(3),
     }));
     document
 }
@@ -352,7 +353,7 @@ fn a_page_that_needs_nothing_stays_in_format_3() {
     assert_eq!(file::write(&document), bytes);
     let mut longer = bytes.clone();
     longer[4..6].copy_from_slice(&5u16.to_le_bytes());
-    longer.extend([0, 0, 0, 0]);
+    longer.extend([0, 0, 0, 0, 0]);
     assert_eq!(file::write(&file::read(&longer).unwrap()), bytes);
 }
 
@@ -366,8 +367,31 @@ fn a_page_with_names_of_its_own_needs_format_5() {
     assert_eq!(read.extra, document.extra);
     assert_eq!(file::write(&read), bytes);
     assert!(dump(&read, &[]).ends_with("\nown names"));
-    *bytes.last_mut().unwrap() = 2;
+    let at = bytes.len() - 2;
+    bytes[at] = 2;
     assert_eq!(file::read(&bytes).unwrap_err().message, "bad names");
+}
+
+#[test]
+fn the_state_with_the_time_has_no_other_value() {
+    let mut document = plain();
+    let first = vec![FirstValue { slot: 2, expr: 0 }];
+    for (time, refused) in [
+        (0, None),
+        (4, Some("5 is over the limit of 4")),
+        (1, Some("the state with the time has another value")),
+        (2, Some("the state with the time has another value")),
+    ] {
+        let extra = Extra { needed: vec![1], first: first.clone(), time: Some(time), ..Extra::default() };
+        document.extra = Some(Box::new(extra));
+        let bytes = file::write(&document);
+        assert_eq!(bytes[4..6], 5u16.to_le_bytes());
+        match (file::read(&bytes), refused) {
+            (Ok(read), None) => assert_eq!(read.extra, document.extra),
+            (Err(error), Some(why)) => assert_eq!(error.message, why),
+            (read, _) => panic!("{time}: {:?}", read.err()),
+        }
+    }
 }
 
 #[test]
@@ -384,7 +408,7 @@ fn a_file_can_only_need_states_it_has() {
         (vec![], vec![], vec![change(1, 0)], "index 1 is out of range 1"),
         (vec![], vec![], vec![change(0, actions)], "is out of range"),
     ] {
-        document.extra = Some(Box::new(Extra { needed, first, changes, own_names: false }));
+        document.extra = Some(Box::new(Extra { needed, first, changes, ..Extra::default() }));
         let refused = file::read(&file::write(&document)).unwrap_err().to_string();
         assert!(refused.contains(why), "{refused}");
     }

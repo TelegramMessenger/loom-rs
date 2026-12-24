@@ -474,6 +474,7 @@ pub struct Extra {
     pub first: Vec<FirstValue>,
     pub changes: Vec<Change>,
     pub own_names: bool,
+    pub time: Option<i32>,
 }
 
 impl Document {

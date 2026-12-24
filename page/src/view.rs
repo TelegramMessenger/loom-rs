@@ -1226,6 +1226,7 @@ impl View {
                 self.clock.now
             }
         };
+        self.write_time(now);
         self.refresh();
         while let Some((due, periods)) = self.clock.due(now) {
             match due {
