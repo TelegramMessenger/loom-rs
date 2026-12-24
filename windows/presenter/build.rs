@@ -28,7 +28,7 @@ const SOURCES: [&str; 9] = [
     "Materials.cpp",
 ];
 
-const EXPORTS: [&str; 12] = [
+const EXPORTS: [&str; 13] = [
     "loom_presenter_fonts",
     "loom_presenter_create",
     "loom_presenter_open",
@@ -41,6 +41,7 @@ const EXPORTS: [&str; 12] = [
     "loom_presenter_close",
     "loom_presenter_spoken",
     "loom_presenter_pretend_pointer",
+    "loom_presenter_choosing",
 ];
 
 fn page(source: &Path, output: &Path) {

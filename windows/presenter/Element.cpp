@@ -155,4 +155,9 @@ extern "C"
     {
         return Of(presenter).Pretend(action, button, modifiers, at, wheel, handled);
     }
+
+    LoomPresenter* loom_presenter_choosing(LoomPresenter* presenter)
+    {
+        return Of(presenter).Choosing();
+    }
 }

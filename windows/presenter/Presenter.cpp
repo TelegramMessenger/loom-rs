@@ -1459,6 +1459,11 @@ namespace loom
         }
     }
 
+    LoomPresenter* Presenter::Choosing() const
+    {
+        return m_choices ? m_choices->Shown() : nullptr;
+    }
+
     void Presenter::Take()
     {
         m_enters = LOOM_FOCUS_NONE;

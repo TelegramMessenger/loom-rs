@@ -54,10 +54,16 @@ namespace loom
             return m_view != nullptr;
         }
 
+        LoomPresenter* Shown() const
+        {
+            return m_view ? m_presenter : nullptr;
+        }
+
     private:
         static void Heard(void* context, LoomEvent const* event);
         void Sized();
         void Reveal(double top, double height);
+        void Lift();
         void Fold();
         void Ended();
         void Finish(int64_t index, bool focus);

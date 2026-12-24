@@ -1,0 +1,18 @@
+title "Choices"
+state titles = ["Month", "Week", "Year", "Never"]
+state span = 1
+
+component Choice(title, titles, chosen) {
+    HStack(spacing: 12) {
+        Text(title)
+        ComboBox(titles: titles, binding: chosen).frame(width: 160).accessibilityLabel(title)
+    }
+}
+
+ScrollView {
+    VStack(spacing: 12, alignment: .leading) {
+        Text("Chosen \(span)")
+        Choice(title: "Away for", titles: titles, chosen: $span)
+        Choice(title: "Back for", titles: titles, chosen: $span).layoutDirection(.rightToLeft)
+    }.padding(16)
+}

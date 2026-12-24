@@ -63,6 +63,7 @@ namespace loom
         winrt::UIPeers::AutomationPeer Peer();
         size_t Spoken(LoomSpoken const*& spoken, LoomId& focused, uint32_t& focused_part) const;
         LoomPointerFlags Pretend(LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled);
+        LoomPresenter* Choosing() const;
 
         winrt::UIComposition::CompositionPropertySet const& Scroll() const;
         double Scrolled() const;

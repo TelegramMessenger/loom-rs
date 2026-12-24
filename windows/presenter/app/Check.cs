@@ -174,6 +174,7 @@ namespace Loom
             Thread.Sleep(3000);
             var spent = (Process.GetCurrentProcess().TotalProcessorTime - before).TotalMilliseconds;
             Right("it rests", spent < 60, $"{spent:0} ms in 3 s");
+            Choosing();
             Waiting();
         }
 

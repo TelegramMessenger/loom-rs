@@ -47,6 +47,7 @@
     <None Include="$(LoomTarget)loom_presenter.pdb" Link="loom_presenter.pdb" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(LoomTarget)loom_presenter.pdb')" />
     <None Include="Pages\access.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\unigram.prelude.loom" CopyToOutputDirectory="PreserveNewest" Condition="'$(LoomReload)' != 'true'" />
+    <None Include="Pages\choices.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\contents.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\controls.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />

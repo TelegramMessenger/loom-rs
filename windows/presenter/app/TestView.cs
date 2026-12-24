@@ -20,17 +20,36 @@ namespace Loom
 
         public Action Hearing { get; set; }
 
+        public string Watched { get; init; }
+
         protected override LoomPage Page => _page;
 
         protected override ILoomContents Contents => _contents;
 
         public void Give(string name, string value) => Set(Encoding.UTF8.GetBytes(name), value);
 
+        public void Give(string name, long value) => Set(Encoding.UTF8.GetBytes(name), value);
+
+        protected override void Watch()
+        {
+            if (Watched == null)
+            {
+                return;
+            }
+
+            var name = Encoding.UTF8.GetBytes(Watched);
+            fixed (byte* data = name)
+            {
+                var watched = new LoomString { Data = data, Size = (nuint)name.Length };
+                Watch(&watched, 1);
+            }
+        }
+
         protected override void OnUpdateFailed(LoomStatus status, string error) => UpdateFailed?.Invoke($"{status}: {error}");
 
         protected override void OnEvent(in LoomEvent e)
         {
-            if (e.Kind == LoomEventKind.Named)
+            if (e.Kind is LoomEventKind.Named or LoomEventKind.State)
             {
                 Hearing?.Invoke();
 
