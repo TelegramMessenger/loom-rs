@@ -115,6 +115,16 @@ fn a_source_is_never_ahead_of_it() {
 }
 
 #[test]
+fn after_a_gap_a_source_gives_the_last_whole_minute_before_it() {
+    let mut view = open(
+        "state clock = 0 from time.now(60000)\non change(name) { log.append(now); log.append(clock) }\nText(\"x\")",
+    );
+    update(&mut view, 0.0);
+    update(&mut view, 700.0);
+    assert_eq!(log(&view), [0.0, 0.0, 700.0, 689.75]);
+}
+
+#[test]
 fn a_timer_that_runs_late_gets_the_time_it_runs_at() {
     let mut view = open("on wait() { after(5) { log.append(now) } }\nText(\"x\")");
     update(&mut view, 0.0);

@@ -343,7 +343,11 @@ impl Clock {
                 }
                 Some(Value::Int(*count))
             }
-            Running::Now => Some(Value::Double(self.time_of_day())),
+            Running::Now => {
+                let entry = self.entries.iter().find(|e| e.what == Due::Source(source)).filter(|_| periods > 1);
+                let newest = entry.map_or(self.now, |e| e.due - e.interval);
+                Some(Value::Double(newest + self.utc))
+            }
             Running::Frame { elapsed } => {
                 let interval = self.entries.iter().find(|e| e.what == Due::Source(source)).map_or(0.0, |e| e.interval);
                 *elapsed += (interval * f64::from(periods)).min(MAX_FRAME) * 1000.0;

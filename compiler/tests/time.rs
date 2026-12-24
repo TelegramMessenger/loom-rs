@@ -94,6 +94,66 @@ fn a_late_update_runs_a_repeating_timer_once() {
     assert_eq!(int(&view, "ticks"), 2);
 }
 
+const MINUTES: &str = "state clock = 0 from time.now(60000)\nstate runs = 0\non change(name) { runs += 1 }";
+const MIDNIGHT: f64 = 1_765_497_600.0;
+
+fn at(view: &mut View, seconds: f64) {
+    view.time_of_day(START + seconds, MIDNIGHT + seconds);
+    view.update(START + seconds);
+}
+
+fn clock(view: &View) -> f64 {
+    state(view, "clock").as_double().unwrap() - MIDNIGHT
+}
+
+#[test]
+fn a_clock_shows_the_newest_minute_after_a_gap() {
+    let day = 86400.0;
+    for (gap, newest) in
+        [(600.5, 600.0), (600.0, 600.0), (3.0 * day + 119.9, 3.0 * day + 60.0), (365.0 * day, 365.0 * day)]
+    {
+        let mut view = view(MINUTES);
+        at(&mut view, 0.0);
+        at(&mut view, 60.0);
+        let runs = int(&view, "runs");
+        at(&mut view, gap);
+        assert_eq!((clock(&view), int(&view, "runs")), (newest, runs + 1), "after {gap} s");
+        assert_eq!(view.next(), START + newest + 60.0);
+        at(&mut view, newest + 60.0);
+        assert_eq!((clock(&view), int(&view, "runs")), (newest + 60.0, runs + 2));
+    }
+}
+
+#[test]
+fn a_clock_stands_while_the_app_s_time_goes_back() {
+    let mut view = view(MINUTES);
+    at(&mut view, 0.0);
+    at(&mut view, 660.0);
+    let runs = int(&view, "runs");
+    for seconds in [100.0, 659.0, 719.0] {
+        view.update(START + seconds);
+        assert_eq!((clock(&view), int(&view, "runs")), (660.0, runs));
+    }
+    at(&mut view, 1000.0);
+    assert_eq!((clock(&view), int(&view, "runs")), (960.0, runs + 1));
+}
+
+#[test]
+fn what_a_clock_changes_after_a_gap_runs_as_before() {
+    let mut view = view(
+        "state clock = 0 from time.now(60000)\nstate ticks = 0 from time.tick(1000)\nstate log = []\n\
+         on change(name) { if name == \"clock\" { log.append(\"clock\"); after(5) { log.append(\"after\") } } }\n\
+         on start() { log = []; every(90) { log.append(\"every\") } }",
+    );
+    at(&mut view, 0.0);
+    at(&mut view, 10.0);
+    view.send("start", &[]);
+    at(&mut view, 600.0);
+    let log: Vec<&str> = state(&view, "log").as_list().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(log, ["clock", "after", "every"]);
+    assert_eq!((clock(&view), int(&view, "ticks")), (600.0, 2));
+}
+
 #[test]
 fn time_never_goes_back() {
     let mut view = view("state n = 0\non start() { after(1) { n += 1 } }");
