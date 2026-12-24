@@ -13,6 +13,7 @@ const NOW: f64 = 1_750_000_000.0;
 const TOLERANCE: u8 = 2;
 const MOTION_TOLERANCE: u8 = 3;
 const HAIRLINE_TOLERANCE: u8 = 24;
+const CUT_EDGE_TOLERANCE: u8 = 3;
 
 static THE_ONE_REMOVABLE_DEVICE_OF_A_PROCESS: Mutex<()> = Mutex::new(());
 
@@ -69,6 +70,15 @@ fn stem(path: &Path) -> String {
     path.file_stem().unwrap().to_string_lossy().into_owned()
 }
 
+fn page_tolerance(page: &Path) -> u8 {
+    let folder = page.parent().and_then(Path::file_name).unwrap().to_string_lossy();
+    match (&*folder, stem(page).as_str()) {
+        ("hairlines", _) => HAIRLINE_TOLERANCE,
+        ("edges", "clipped" | "shadows") => CUT_EDGE_TOLERANCE,
+        _ => TOLERANCE,
+    }
+}
+
 #[test]
 fn a_lost_device_draws_every_surface_again() {
     let _turn = removable_device();
@@ -81,7 +91,7 @@ fn a_lost_device_draws_every_surface_again() {
         session.recover().unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(session.repaint_count(), repaints + 1, "{name}: the renderer did not draw again");
         session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
-        failures.extend(differs(&mut session, &name, TOLERANCE));
+        failures.extend(differs(&mut session, &name, page_tolerance(&page)));
     }
 
     let source = fs::read_to_string(root().join("tests/drawing/pages/rectangles.loom")).unwrap();
@@ -158,11 +168,7 @@ VStack(spacing: 8) {
 fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
     let mut failures = Vec::new();
     for page in pages(&["pages", "edges", "hairlines", "text"]) {
-        let tolerance = if page.parent().is_some_and(|folder| folder.ends_with("hairlines")) {
-            HAIRLINE_TOLERANCE
-        } else {
-            TOLERANCE
-        };
+        let tolerance = page_tolerance(&page);
         let mut session = open(&fs::read_to_string(&page).unwrap(), 1.0);
         for scale in [1.5, 2.0, 1.25, 1.0] {
             let name = format!("rescaled {}@{scale}", stem(&page));

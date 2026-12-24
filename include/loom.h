@@ -407,7 +407,6 @@ typedef struct LoomSticky {
 // items included, and it stays there while the list scrolls under it. The scroll view still clips it. When `scroll` is 0,
 // `at` is in the frame of its parent, and it is drawn above the items beside it. Its frame is still its place in the
 // list: when the lift goes, the row moves there, as its animations say. A row made of several items has a lift in each.
-// Its shadow is drawn only outside it, so that it doesn't show through a translucent row.
 typedef struct LoomLift {
     LoomId scroll;
     LoomPoint at;

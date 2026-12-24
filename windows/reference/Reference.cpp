@@ -476,7 +476,7 @@ namespace loom
                 {
                     auto const& cast = look.Cast();
                     double reach = 2 * cast.radius + std::max(std::abs(cast.x), std::abs(cast.y));
-                    context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), AroundPath(factory.get(), look.box, false, reach).get(),
+                    context->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), AroundPath(factory.get(), look.box, reach).get(),
                                            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, Flat(m)),
                         nullptr);
                 }
@@ -571,13 +571,18 @@ namespace loom
                     return;
                 }
                 auto const& m = matrices[i];
-                if (look.shadow && IsAffine(m))
+                bool shaded = look.shadow && IsAffine(m);
+                bool worn = materials && materials->contains(look.Material());
+                if (shaded && !worn)
                 {
-                    bool worn = materials && materials->contains(look.Material());
-                    DrawShadow(context, look, m, item.lift && (worn || !look.box.Solid()));
+                    DrawShadow(context, look, m, !look.Solid());
                 }
                 drawing = i;
                 DrawFlat(context, look, m, resting[i]);
+                if (shaded && worn)
+                {
+                    DrawShadow(context, look, m, true);
+                }
                 bool clips = look.box.clips && IsAffine(m) && item.end > i + 1;
                 if (clips)
                 {

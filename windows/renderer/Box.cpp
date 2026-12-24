@@ -129,11 +129,6 @@ namespace loom
         return inside && (border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0);
     }
 
-    bool Box::Solid() const
-    {
-        return (background >> 24) == 255 && (!Inside() || ((line >> 24) == 255 && !shaded && !Dashed()));
-    }
-
     bool Box::UniformCorners() const
     {
         return corners[0] == corners[1] && corners[1] == corners[2] && corners[2] == corners[3];
@@ -209,9 +204,9 @@ namespace loom
         return Path(factory, stable, outer, inner);
     }
 
-    winrt::com_ptr<ID2D1PathGeometry> AroundPath(ID2D1Factory* factory, Box const& box, bool inner, double reach, bool stable)
+    winrt::com_ptr<ID2D1PathGeometry> AroundPath(ID2D1Factory* factory, Box const& box, double reach, bool stable)
     {
-        return Path(factory, stable, Rounded{ -reach, -reach, box.width + reach, box.height + reach, {}, {} }, inner ? Inner(box) : Clamped(box));
+        return Path(factory, stable, Rounded{ -reach, -reach, box.width + reach, box.height + reach, {}, {} }, Clamped(box));
     }
 
     winrt::com_ptr<ID2D1PathGeometry> MiddlePath(ID2D1Factory* factory, Box const& box, bool stable)

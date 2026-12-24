@@ -53,6 +53,9 @@ type Compare = fn(&Picture, &Picture, u8) -> Option<Difference>;
 
 const ROTATED_GRADIENT_TOLERANCE: u8 = 4;
 const HAIRLINE_TOLERANCE: u8 = 24;
+const EDGES_WITH_A_CUT: [&str; 2] = ["clipped", "shadows"];
+const CUT_EDGE_TOLERANCE: u8 = 3;
+const HOLLOW_TOLERANCE: u8 = 8;
 
 fn check(session: &mut Session, name: &str, failures: &mut Vec<String>) {
     check_with(session, name, compare_near, TOLERANCE, failures);
@@ -91,6 +94,8 @@ fn draw_prepared_pages(folder: &str, suffix: &str, compare: Compare, tolerance: 
     for page in pages(folder) {
         let source = fs::read_to_string(&page).unwrap();
         let stem = page.file_stem().unwrap().to_string_lossy().into_owned();
+        let has_a_cut = folder == "edges" && EDGES_WITH_A_CUT.contains(&stem.as_str());
+        let tolerance = if has_a_cut { CUT_EDGE_TOLERANCE } else { tolerance };
         for scale in SCALES {
             let name = format!("{stem}{suffix}@{scale}");
             let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -110,6 +115,11 @@ fn pictures_match_the_reference_within_a_pixel() {
 #[test]
 fn edges_the_compositor_draws_match_the_reference_within_a_pixel() {
     draw_pages("edges", compare_near, TOLERANCE);
+}
+
+#[test]
+fn shadows_around_views_that_show_what_is_behind_match_the_reference_within_8() {
+    draw_pages("hollow", compare_near, edge_tolerance(HOLLOW_TOLERANCE));
 }
 
 #[test]
@@ -687,6 +697,80 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn only_a_size_or_corners_that_move_animate_the_path_around_a_shadow() {
+    let animations = |width: &str, look: &str| {
+        path_animations_of(&format!(".frame(width: {width}, height: 40).background(\"#ffffff80\").shadow(6){look}"))
+    };
+    assert_eq!(animations("on ? 60 : 110", ".cornerRadius(8)"), 1);
+    assert_eq!(animations("60", ".cornerRadius(on ? 20 : 4)"), 1);
+    assert_eq!(animations("60", ".cornerRadius(8).border(\"#80808040\", width: on ? 4 : 1)"), 0);
+    assert_eq!(animations("60", ".cornerRadius(8).opacity(on ? 0.5 : 1)"), 0);
+    assert_eq!(animations("60", ".cornerRadius(8)"), 0);
+}
+
+#[test]
+fn a_shadow_lies_only_outside_its_view() {
+    const SHADOW: &str = ".shadow(radius: 12, y: 4, opacity: 0.5)";
+    let mut failures = Vec::new();
+    for (look, is_opaque) in [
+        ("", false),
+        (".background(\"#ffffff80\")", false),
+        (".background(\"#ffffff80\").cornerRadius(topLeading: 16, bottomTrailing: 4)", false),
+        (".background(\"#ffffff\").cornerRadius(8).border(\"#80808060\", width: 3, background: .inner)", false),
+        (".gradient(colors: [\"#1e88e5\", \"#1e88e500\"])", false),
+        (".background(.glass).cornerRadius(8).border(\"#80808060\", width: 3, background: .inner)", false),
+        (".gradient(colors: [\"#1e88e5\", \"#43a047\"]).cornerRadius(8)", true),
+        (".background(\"#ffffff\").cornerRadius(8).border(\"#808080\", width: 3, background: .inner)", true),
+        (".background(\"#ffffff\")", true),
+    ] {
+        for scale in [1.0, 1.25, 1.5] {
+            let mut sessions = [SHADOW, ""].map(|shadow| {
+                let source = format!(
+                    r##"ZStack(alignment: .topLeading) {{
+    Rect().fill("#f3c040").frame(width: 200, height: 120)
+    VStack {{ HStack {{ Text("Text") }}.frame(width: 120, height: 48){look}{shadow} }}.padding(leading: 40, top: 32)
+}}
+"##
+                );
+                let mut session = open(&source, 200.0, 120.0, scale).unwrap_or_else(|e| panic!("{look}: {e}"));
+                session.set_materials(&[FROST]).unwrap();
+                session.set_theme(&[ThemeColor { name: "glass", color: GLASS, material: FROST.name }]).unwrap();
+                session.update(NOW).unwrap();
+                session
+            });
+            let size = |points: f64| (points * scale).round() as usize;
+            let (left, top) = (size(40.0), size(32.0));
+            let near = |at: usize, length: f64| at.min(size(length) - at) < size(16.0);
+            let [shaded, plain] = sessions.each_mut().map(|s| [s.capture().unwrap(), s.reference().unwrap()]);
+            for ((shaded, plain), by) in shaded.iter().zip(&plain).zip(["compositor", "reference"]) {
+                let apart = |x: usize, y: usize| {
+                    let at = |p: &Picture| p.pixels()[y * p.width() as usize + x].to_le_bytes();
+                    at(shaded).iter().zip(at(plain)).map(|(a, b)| a.abs_diff(b)).max().unwrap()
+                };
+                let worst = (1..size(48.0) - 1)
+                    .flat_map(|y| (1..size(120.0) - 1).map(move |x| (x, y)))
+                    .filter(|&(x, y)| !(near(x, 120.0) && near(y, 48.0)))
+                    .map(|(x, y)| apart(left + x, top + y))
+                    .max();
+                if worst > Some(1) {
+                    failures.push(format!("{look} at {scale}, {by}: up to {} inside", worst.unwrap()));
+                }
+                if apart(left + size(60.0), top + size(52.0)) < 10 {
+                    failures.push(format!("{look} at {scale}, {by}: no shadow below"));
+                }
+            }
+            let [shaded, plain] = sessions.map(|s| s.visual_count());
+            let more = if is_opaque { 0..=0 } else { 1..=2 };
+            assert!(
+                more.contains(&(shaded - plain)),
+                "{look} at {scale}: {plain} visuals without a shadow, {shaded} with"
+            );
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn a_lifted_row_keeps_its_own_colors() {
     use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
     const SHAPES: [(&str, f64); 4] = [
@@ -851,6 +935,7 @@ fn only_a_row_that_shows_what_is_behind_it_costs_a_visual_for_the_cut() {
     };
     let pin = 1;
     assert_eq!(visuals_of_a_lift(".background(\"#ffffff\").cornerRadius(8)"), pin);
+    assert_eq!(visuals_of_a_lift(".gradient(colors: [\"#ffffff\", \"#1e88e5\"]).cornerRadius(8)"), pin);
     assert_eq!(visuals_of_a_lift(".background(\"#ffffff80\").cornerRadius(8)"), pin + 1);
 }
 

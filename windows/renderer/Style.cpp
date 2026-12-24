@@ -104,6 +104,13 @@ namespace loom
         return (extra ? *extra : Plain()).text;
     }
 
+    bool Look::Solid() const
+    {
+        auto opaque = [](LoomStop const& stop) { return (stop.color >> 24) == 255; };
+        bool filled = (box.background >> 24) == 255 || (gradient && std::ranges::all_of(Fill().stops, opaque));
+        return filled && (!box.Inside() || ((box.line >> 24) == 255 && !box.shaded && !box.Dashed()));
+    }
+
     bool Gradient::operator==(Gradient const& other) const
     {
         return kind == other.kind && start.x == other.start.x && start.y == other.start.y && end.x == other.end.x &&

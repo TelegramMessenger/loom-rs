@@ -1,0 +1,16 @@
+title "Shadows of views that show what is behind them"
+
+VStack(alignment: .leading, spacing: 24) {
+    HStack(spacing: 24) {
+        Rect().frame(width: 40, height: 30).fill("#1e88e540").shadow(6)
+        Rect().frame(width: 40, height: 30).fill("#1e88e540").cornerRadius(10).shadow(color: "#1e88e5", radius: 8, x: 3, y: 4, opacity: 0.25)
+        Rect().frame(width: 40, height: 30).shadow(radius: 8, opacity: 0.25)
+        Text("Shadow").padding(6).shadow(radius: 8, opacity: 0.25)
+    }
+    HStack(spacing: 24) {
+        Rect().frame(width: 40, height: 30).gradient(colors: ["#1e88e5", "#1e88e500"]).cornerRadius(6).shadow(radius: 8, opacity: 0.25)
+        Rect().frame(width: 40, height: 30).gradient(colors: ["#1e88e5", "#43a047"]).cornerRadius(6).shadow(radius: 8, opacity: 0.25)
+        Rect().frame(width: 40, height: 30).fill("#ffffff").cornerRadius(8).border("#e5393560", width: 3, background: .inner).shadow(radius: 8, opacity: 0.25)
+        VStack { Rect().frame(width: 36, height: 14).fill("#e5393580") }.cornerRadius(topLeading: 12, bottomTrailing: 4).clip().shadow(radius: 8, opacity: 0.25)
+    }
+}.padding(24)

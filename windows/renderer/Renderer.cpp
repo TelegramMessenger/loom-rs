@@ -1574,8 +1574,8 @@ namespace loom
         auto const& box = plan.box;
         plan.worn = !look.Material().empty() && m_materials.contains(look.Material());
         plan.moving = node.moving && !node.tracks ? 0 : node.moving ? node.moving->looks : 0;
-        bool solid = box.Solid() && !plan.worn && !(plan.moving & (1u << LOOM_PROPERTY_BACKGROUND));
-        plan.hollow = look.shadow && node.lifts && !solid;
+        bool solid = look.Solid() && !plan.worn && !(plan.moving & (1u << LOOM_PROPERTY_BACKGROUND));
+        plan.hollow = look.shadow && !solid;
         plan.in_hand = plan.hollow && node.lifts && !plan.worn;
         bool shaped = plan.hollow || box.Rounded() || box.Bordered() || box.Inside();
         if (!shaped)
@@ -1890,20 +1890,20 @@ namespace loom
             shapes = nullptr;
             return sprite;
         };
-        auto surround = [&](bool inner) {
-            bool follows = p.in_hand ? moving && (p.moving & SizeBit) : reshapes;
+        auto surround = [&] {
+            bool follows = moving && ((p.moving & SizeBit) || (moves(LOOM_PROPERTY_CORNERS) && !p.in_hand));
             auto caster = m_compositor.CreateSpriteVisual();
             caster.RelativeSizeAdjustment({ 1, 1 });
             double reach = ReachOf(node);
-            auto around = PathGeometry(AroundPath(m_factory, box, inner, reach, follows));
+            auto around = PathGeometry(AroundPath(m_factory, box, reach, follows));
             if (follows)
             {
-                moving->paths.emplace_back(around.as<CompositionPathGeometry>(), inner ? Edge::AroundInner : Edge::AroundOuter);
+                moving->paths.emplace_back(around.as<CompositionPathGeometry>(), Edge::Around);
             }
             auto clip = m_compositor.CreateGeometricClip(around);
             m_created += 2;
             char text[48];
-            std::snprintf(text, sizeof text, "clip %g around %s ", reach, inner ? "inner" : "outer");
+            std::snprintf(text, sizeof text, "clip %g around ", reach);
             Name(node, clip, text + Describe(box));
             caster.Clip(clip);
             AddDecoration(node, caster);
@@ -1911,7 +1911,7 @@ namespace loom
         auto worn = p.worn ? TakeMaterial(node, p.Material()) : nullptr;
         if (p.hollow && !worn)
         {
-            surround(false);
+            surround();
         }
         bool lines = moves(LOOM_PROPERTY_BORDER_COLOR) && !box.shaded;
         bool filled = box.background || moves(LOOM_PROPERTY_BACKGROUND) || p.worn;
@@ -1940,9 +1940,9 @@ namespace loom
             {
                 bool under_ring = inside && box.Bordered() && !box.Dashed() && !box.shaded && !lines && (box.line >> 24) == 255;
                 node.worn = cover(worn, under_ring);
-                if (p.masked)
+                if (p.hollow)
                 {
-                    surround(inside && !under_ring && !p.hollow);
+                    surround();
                 }
             }
             else if (moves(LOOM_PROPERTY_BACKGROUND))
@@ -2035,11 +2035,7 @@ namespace loom
 
     SpriteVisual Renderer::Caster(Node const& node) const
     {
-        if (!node.plan.masked || !(node.worn || node.plan.hollow))
-        {
-            return node.sprite;
-        }
-        return node.decorations[node.worn ? 1 : 0].as<SpriteVisual>();
+        return node.plan.hollow ? node.decorations[node.worn ? 1 : 0].as<SpriteVisual>() : node.sprite;
     }
 
     double Renderer::ReachOf(Node const& node) const

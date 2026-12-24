@@ -29,7 +29,6 @@ namespace loom
         bool UniformBorder() const;
         bool Dashed() const;
         bool Plain() const;
-        bool Solid() const;
     };
 
     Box BoxOf(LoomItem const& item);
@@ -38,7 +37,7 @@ namespace loom
     winrt::com_ptr<ID2D1PathGeometry> OuterPath(ID2D1Factory* factory, Box const& box, bool stable = false);
     winrt::com_ptr<ID2D1PathGeometry> InnerPath(ID2D1Factory* factory, Box const& box, bool stable = false);
     winrt::com_ptr<ID2D1PathGeometry> RingPath(ID2D1Factory* factory, Box const& box, bool stable = false);
-    winrt::com_ptr<ID2D1PathGeometry> AroundPath(ID2D1Factory* factory, Box const& box, bool inner, double reach, bool stable = false);
+    winrt::com_ptr<ID2D1PathGeometry> AroundPath(ID2D1Factory* factory, Box const& box, double reach, bool stable = false);
     winrt::com_ptr<ID2D1PathGeometry> MiddlePath(ID2D1Factory* factory, Box const& box, bool stable = false);
     winrt::com_ptr<ID2D1StrokeStyle> DashStroke(ID2D1Factory* factory, Box const& box);
     void DrawBox(ID2D1RenderTarget* target, ID2D1Factory* factory, ID2D1SolidColorBrush* brush, Box const& box);

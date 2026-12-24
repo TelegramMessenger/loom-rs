@@ -217,8 +217,7 @@ namespace loom
             Outer,
             Inner,
             Ring,
-            AroundOuter,
-            AroundInner,
+            Around,
             Middle,
         };
 

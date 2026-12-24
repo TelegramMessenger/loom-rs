@@ -1179,7 +1179,7 @@ namespace loom
                 break;
             }
         }
-        bool around = edge == Edge::AroundOuter || edge == Edge::AroundInner;
+        bool around = edge == Edge::Around;
         double reach = around ? ReachOf(node) : 0;
         auto path = [&](Box const& box) {
             switch (edge)
@@ -1190,9 +1190,8 @@ namespace loom
                 return PathOf(MiddlePath(m_factory, box, true));
             case Edge::Inner:
                 return PathOf(InnerPath(m_factory, box, true));
-            case Edge::AroundOuter:
-            case Edge::AroundInner:
-                return PathOf(AroundPath(m_factory, box, edge == Edge::AroundInner, reach, true));
+            case Edge::Around:
+                return PathOf(AroundPath(m_factory, box, reach, true));
             default:
                 return PathOf(OuterPath(m_factory, box, true));
             }

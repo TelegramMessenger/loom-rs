@@ -102,6 +102,8 @@ namespace loom
         bool turned = false;
         bool moved = false;
         bool hides_back = false;
+
+        bool Solid() const;
     };
 
     Look LookOf(LoomItem const& item);
