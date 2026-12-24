@@ -70,7 +70,7 @@ pub const SCALE_SLOT: &str = "#scale";
 pub const DIRECTION_SLOT: &str = "env.rtl";
 
 pub const LENGTH_SLOT: &str = "#px:";
-const ROW_PASSES: usize = 4;
+pub const ROW_PASSES: usize = 4;
 
 struct Published {
     item: u32,

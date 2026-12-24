@@ -17,7 +17,7 @@ use loom_page::keys::Key;
 use loom_page::layout::{Env, Extent, Layout, Rect, Sticky, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::pointer::{CANCEL, DOWN, LEFT, MOUSE, MOVE, Pointer, UP, USED};
-use loom_page::view::{Event, Logic, View};
+use loom_page::view::{Event, Logic, ROW_PASSES, View};
 use loom_page::{Document, PropKey, PropValue, Record, Value};
 
 struct Random(u64);
@@ -713,6 +713,22 @@ impl Replica {
     }
 }
 
+fn settle_rows(layout: &mut Layout, env: &mut Env) -> Result<(), String> {
+    let mut unbuilt = Vec::new();
+    for _ in 0..ROW_PASSES {
+        layout.take_windows(&mut unbuilt);
+        if !layout.unsettled() {
+            return Ok(());
+        }
+        layout.again(env);
+    }
+    layout.take_windows(&mut unbuilt);
+    if layout.unsettled() {
+        return Err(format!("the page made again is still open after {ROW_PASSES} passes"));
+    }
+    Ok(())
+}
+
 #[test]
 fn kept_drawings_equal_drawings_made_again() {
     let rounds: usize =
@@ -767,10 +783,9 @@ fn kept_drawings_equal_drawings_made_again() {
                 let mut made_layout = Layout::new();
                 made_layout.resize(size.0, size.1, size.2);
                 made.prepare(view.document(), &built, view.theme().unwrap(), true);
-                made_layout.update(
-                    &mut Env { document: view.document(), items: &built, drawing: &made, host: &mut Measurer },
-                    true,
-                );
+                let mut env = Env { document: view.document(), items: &built, drawing: &made, host: &mut Measurer };
+                made_layout.update(&mut env, true);
+                let settled = settle_rows(&mut made_layout, &mut env);
                 made.finish(&built, Some(&made_layout));
                 let kept = view.drawing().unwrap();
                 let kept_layout = view.layout().unwrap();
@@ -780,7 +795,8 @@ fn kept_drawings_equal_drawings_made_again() {
                     let at = kept.entries().iter().filter(|e| !kept.leaving(e)).position(|e| e.id == spot.id).unwrap();
                     made.focus(made.entries().get(at).map(|e| (e.item, e.id)));
                 }
-                if let Err(failure) = same_drawing(kept, &made)
+                if let Err(failure) = settled
+                    .and_then(|_| same_drawing(kept, &made))
                     .and_then(|_| {
                         let history = settled_by_history(view.items(), view.document());
                         same_frames(kept, kept_layout, &made, &made_layout, &history)
