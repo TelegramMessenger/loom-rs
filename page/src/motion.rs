@@ -105,7 +105,7 @@ struct Sent {
     keyframes: Option<Value>,
 }
 
-const SLIDE: f64 = 0.25;
+pub const SLIDE: f64 = 0.25;
 const RELEASE: f64 = 0.25;
 const LIFT: f64 = 0.15;
 const CATCH_UP: f64 = 0.2;
@@ -264,7 +264,7 @@ fn values(look: &Look, frame: Rect) -> Values {
     v[9] = s.rotation;
     v[10..12].copy_from_slice(&[s.tilt.0, s.tilt.1]);
     v[12..16].copy_from_slice(&s.corners_in(frame.width, frame.height));
-    v[16] = f64::from(s.background);
+    v[16] = if s.at_once { f64::NAN } else { f64::from(s.background) };
     if let Some(b) = &s.border {
         v[17] = if b.at_once { f64::NAN } else { f64::from(b.color) };
         let w = b.widths;

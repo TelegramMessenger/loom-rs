@@ -885,8 +885,8 @@ impl View {
         if self.owes_update() {
             return self.clock.now;
         }
-        let leaves = self.drawing.as_ref().map_or(f64::INFINITY, |d| d.0.leaves_until());
-        let next = self.clock.next().min(self.pointing.next()).min(leaves).min(self.midnight);
+        let drawn = self.drawing.as_ref().map_or(f64::INFINITY, |d| d.0.next_due());
+        let next = self.clock.next().min(self.pointing.next()).min(drawn).min(self.midnight);
         let next = next.min(self.animations.next_release());
         if self.animations.fades() { next.min(self.animations.next_faded()) } else { next }
     }
@@ -1508,7 +1508,7 @@ impl View {
         let known = row_edits.len();
         items.take_edits(row_edits);
         self.relayout = false;
-        let View { drawing, document, items, machine, retheme, pointing, still, drag, .. } = self;
+        let View { drawing, document, items, machine, retheme, pointing, still, drag, clock, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
             layout.edit_rows(&row_edits[known..]);
@@ -1526,7 +1526,7 @@ impl View {
                 let pair = |t: Option<crate::pointer::Target>| t.map(|t| (t.item, t.id));
                 let lit = pointing.lit_all().iter().map(|t| (t.item, t.id));
                 drawing.restyle(document, items, theme, lit, pair(pointing.pressed()), &changed);
-                drawing.raise(document, items, theme, drag.as_deref().and_then(Drag::row));
+                drawing.raise(document, items, theme, drag.as_deref().and_then(Drag::row), clock.now);
                 drawing.part_texts(items, layout, *still);
                 layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
             }

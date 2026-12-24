@@ -6,6 +6,7 @@ use crate::curve::Curve;
 use crate::items::{ADDED, CHILDREN, FIXED, Items, NO_ITEM, PROPS};
 use crate::layout::{Layout, whole};
 use crate::look::{EdgeGradient, Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
+use crate::motion::SLIDE;
 use crate::path::{self, Shape};
 use crate::{Document, Node, NodeKind, Prop, PropKey, PropValue, Record, Value};
 
@@ -123,6 +124,19 @@ pub struct Gradient {
     pub stops: Vec<(f64, u32)>,
 }
 
+impl Gradient {
+    fn average(&self) -> u32 {
+        let sum = |of: &dyn Fn(u32) -> u32| self.stops.iter().map(|&(_, color)| u64::from(of(color))).sum::<u64>();
+        let alpha = sum(&|color| color >> 24);
+        if alpha == 0 {
+            return 0;
+        }
+        let count = self.stops.len() as u64;
+        let channel = |shift: u32| ((sum(&|c| (c >> 24) * (c >> shift & 255)) + alpha / 2) / alpha) << shift;
+        (((alpha + count / 2) / count) << 24 | channel(16) | channel(8) | channel(0)) as u32
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Border {
     pub color: u32,
@@ -158,6 +172,7 @@ pub struct Style {
     pub perspective: f64,
     pub matrix: Option<Box<[f64; 16]>>,
     pub background: u32,
+    pub at_once: bool,
     pub gradient: Option<Box<Gradient>>,
     pub material: Rc<str>,
     pub border: Option<Box<Border>>,
@@ -186,6 +201,7 @@ impl Default for Style {
             perspective: 0.0,
             matrix: None,
             background: 0,
+            at_once: false,
             gradient: None,
             material: empty(),
             border: None,
@@ -537,12 +553,28 @@ pub struct Drawing {
     raised: Option<Box<Raised>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Debug, Default)]
 struct Raised {
     row: u32,
     id: u64,
+    plates: Vec<u32>,
     plate: u32,
+    behind: Option<u32>,
     corners: [f64; 4],
+    until: f64,
+}
+
+fn is_opaque(color: u32) -> bool {
+    color >> 24 == 255
+}
+
+fn over(color: u32, opaque: u32) -> u32 {
+    let alpha = color >> 24;
+    let channel = |shift: u32| {
+        let (above, below) = (color >> shift & 255, opaque >> shift & 255);
+        ((above * alpha + below * (255 - alpha) + 127) / 255) << shift
+    };
+    0xff00_0000 | channel(16) | channel(8) | channel(0)
 }
 
 pub const LIFT_SHADOW: Shadow = Shadow { color: 0xff00_0000, opacity: 0.22, radius: 12.0, x: 0.0, y: 4.0 };
@@ -1671,51 +1703,75 @@ impl Drawing {
         }
     }
 
-    pub fn raise(&mut self, document: &Document, items: &Items, theme: &Theme, row: Option<(u32, u64)>) {
-        let was = self.raised.as_deref().map(|r| (r.row, r.id));
-        if was == row {
-            return;
-        }
+    pub fn raise(&mut self, document: &Document, items: &Items, theme: &Theme, row: Option<(u32, u64)>, now: f64) {
         let mut structure = false;
-        if let Some((item, id)) = was {
-            self.raised = None;
-            if items.has(item) && items.id(item) == id {
+        if let Some(mut r) = self.raised.take() {
+            let item = r.row;
+            let is_here = items.has(item) && items.id(item) == r.id;
+            let lands = r.until < f64::INFINITY;
+            let stays = if lands { is_here && row.is_none() && now < r.until } else { row == Some((item, r.id)) };
+            let drops = is_here && row.is_none() && !lands && r.behind.is_some() && !theme.less_motion;
+            if drops {
+                r.until = now + SLIDE;
+            }
+            let recolored = stays && is_here && self.surround(items, theme, &mut r);
+            if stays || drops {
+                self.raised = Some(r);
+            }
+            if is_here && (!stays || recolored) {
                 self.refresh(document, items, theme, item, true, &mut structure);
+            }
+            if stays {
+                self.structure |= structure;
+                self.rearranged |= structure;
+                return;
             }
         }
         if let Some((item, id)) = row {
-            let (mut plate, mut corners) = (0, None);
-            let mut at = items.parent(item);
-            while at != NO_ITEM && (plate == 0 || corners.is_none()) {
-                let style =
-                    self.slots.get(at as usize).and_then(|s| s.look.as_deref()).and_then(|l| l.style.as_deref());
-                if let Some(style) = style {
-                    if plate == 0 && style.gradient.is_none() {
-                        plate = style.background;
-                    }
-                    if corners.is_none() && style.clips {
-                        corners = Some(style.corners);
-                    }
-                }
-                at = items.parent(at);
-            }
-            if plate == 0 {
-                plate = theme.colors.get("background").copied().unwrap_or(0);
-            }
-            self.raised = Some(Box::new(Raised { row: item, id, plate, corners: corners.unwrap_or_default() }));
+            let mut raised = Box::new(Raised { row: item, id, until: f64::INFINITY, ..Raised::default() });
+            self.surround(items, theme, &mut raised);
+            self.raised = Some(raised);
             self.refresh(document, items, theme, item, true, &mut structure);
         }
         self.structure |= structure;
         self.rearranged |= structure;
     }
 
+    fn surround(&self, items: &Items, theme: &Theme, r: &mut Raised) -> bool {
+        r.plates.clear();
+        let mut corners = None;
+        let mut at = items.parent(r.row);
+        while at != NO_ITEM && (!r.plates.iter().any(|&p| is_opaque(p)) || corners.is_none()) {
+            let style = self.slots.get(at as usize).and_then(|s| s.look.as_deref()).and_then(|l| l.style.as_deref());
+            if let Some(style) = style {
+                let shade = style.gradient.as_deref().map_or(0, Gradient::average);
+                r.plates.extend([shade, style.background].into_iter().filter(|&color| color != 0));
+                if corners.is_none() && style.clips {
+                    corners = Some(style.corners);
+                }
+            }
+            at = items.parent(at);
+        }
+        r.plates.extend(theme.colors.get("background"));
+        let nearest = r.plates.iter().position(|&p| is_opaque(p));
+        let behind = nearest.map(|k| r.plates[..k].iter().rev().fold(r.plates[k], |under, &p| over(p, under)));
+        let plate = r.plates.iter().rev().copied().max_by_key(|p| p >> 24).unwrap_or(0);
+        let around = (plate, behind, corners.unwrap_or_default());
+        let changed = around != (r.plate, r.behind, r.corners);
+        (r.plate, r.behind, r.corners) = around;
+        changed
+    }
+
     fn raise_look(&self, items: &Items, i: u32, kind: NodeKind, look: &mut Look) {
         let Some(r) = self.raised.as_deref() else { return };
-        if !items.is_inside(i, r.row) {
+        if items.id(r.row) != r.id || !items.is_inside(i, r.row) {
             return;
         }
+        let lands = r.until < f64::INFINITY;
         if kind == NodeKind::Divider {
-            look.style.get_or_insert_with(Box::default).opacity = 0.0;
+            if !lands {
+                look.style.get_or_insert_with(Box::default).opacity = 0.0;
+            }
             return;
         }
         let mut at = items.parent(i);
@@ -1726,10 +1782,21 @@ impl Drawing {
             at = items.parent(at);
         }
         let style = look.style.get_or_insert_with(Box::default);
-        style.shadow = Some(Box::new(LIFT_SHADOW));
-        if style.background == 0 && style.gradient.is_none() && style.material.is_empty() {
+        if let Some(behind) = r.behind.filter(|_| style.material.is_empty()) {
+            style.background = over(style.background, behind);
+            style.at_once = true;
+            if let Some(border) = style.border.as_deref_mut().filter(|b| b.background_inside) {
+                border.color = over(border.color, behind);
+                border.gradient = border.gradient.as_ref().map(|g| g.recolored(|c| over(c, behind)));
+                border.at_once = true;
+            }
+        } else if style.background == 0 && style.gradient.is_none() && style.material.is_empty() {
             style.background = r.plate;
         }
+        if lands {
+            return;
+        }
+        style.shadow = Some(Box::new(LIFT_SHADOW));
         if style.corners == [0.0; 4] && !style.round {
             style.corners = r.corners;
         }
@@ -2753,8 +2820,9 @@ impl Drawing {
         }
     }
 
-    pub fn leaves_until(&self) -> f64 {
-        self.leaving.iter().map(|b| b.until).fold(f64::INFINITY, f64::min)
+    pub fn next_due(&self) -> f64 {
+        let lands = self.raised.as_deref().map_or(f64::INFINITY, |r| r.until);
+        self.leaving.iter().map(|b| b.until).fold(lands, f64::min)
     }
 
     pub fn expire(&mut self, now: f64) {

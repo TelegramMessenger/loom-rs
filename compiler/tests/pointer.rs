@@ -2258,6 +2258,166 @@ fn with_less_motion_a_lifted_row_lands_at_once_and_its_shadow_still_shows() {
     assert!(playing(&page, "row-1").contains(&SHADOW), "{:?}", playing(&page, "row-1"));
 }
 
+const TINTED: &str = r##"state rows = range(4)
+VStack(spacing: 0) {
+    VStack(spacing: 0) {
+        for r in rows key r {
+            HStack { Text("row \(r)") }.frame(width: 200, height: 40).id("row-\(r)")
+                .background(["", "#ffffff80", "#336699", "#ffffff80"][r])
+                .border("#00000080", width: r == 3 ? 2 : 0, background: .inner)
+        }.onMove { rows.move(from: from, to: to) }
+    }.background("#ffffff80").cornerRadius(6).clip()
+}"##;
+
+fn style(page: &Page, name: &str) -> loom_page::drawing::Style {
+    page.look(name).style.as_deref().cloned().unwrap_or_default()
+}
+
+fn drag(page: &mut Page, name: &str) -> (f64, f64) {
+    let at = page.center(name);
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+    at
+}
+
+#[test]
+fn a_lifted_row_is_solid_in_the_colors_behind_it_until_it_has_landed() {
+    use loom_page::motion::{BACKGROUND, BORDER_COLOR, SHADOW};
+    for (row, held, border) in [
+        ("row-0", 0xff90_9090, None),
+        ("row-1", 0xffc8_c8c8, None),
+        ("row-2", 0xff33_6699, None),
+        ("row-3", 0xffc8_c8c8, Some(0xff48_4848)),
+    ] {
+        let mut page = Page::open(TINTED);
+        let mut theme = test_theme();
+        theme.colors.insert("background".into(), 0xff20_2020);
+        page.view.set_theme(theme);
+        page.update();
+        let rest = style(&page, row);
+        let at = drag(&mut page, row);
+        let lifted = style(&page, row);
+        assert_eq!(lifted.background, held, "{row}: {:08x}", lifted.background);
+        if let Some(border) = border {
+            let color = lifted.border.as_ref().unwrap().color;
+            assert_eq!(color, border, "{row}: {color:08x}");
+        }
+        let is_colored = |page: &Page| playing(page, row).iter().any(|p| [BACKGROUND, BORDER_COLOR].contains(p));
+        assert!(!is_colored(&page), "{row}: the colors don't animate");
+        page.wait(1.0);
+        page.send(UP, LEFT, (at.0, at.1 + 10.0));
+        let landing = style(&page, row);
+        assert_eq!((landing.background, landing.shadow), (held, None), "{row}");
+        assert!(playing(&page, row).contains(&SHADOW) && !is_colored(&page), "{row}");
+        let due = page.view.next();
+        assert!((due - page.now - 0.25).abs() < 1e-9, "{row}: {}", due - page.now);
+        page.wait(0.25);
+        assert_eq!(style(&page, row), rest, "{row}");
+        assert!(playing(&page, row).is_empty(), "{row}");
+        assert_eq!(page.view.next(), f64::INFINITY, "{row}");
+    }
+}
+
+#[test]
+fn a_lifted_row_lies_on_the_average_of_a_gradient_around_its_list() {
+    for (row, around, behind, held) in [
+        ("#ffffff0d", ".gradient(colors: [\"#102040\", \"#305080\"])", Some(0xfff3_f3f3), 0xff2b_4268),
+        ("#ffffff0d", ".gradient(colors: [\"#102040\", \"#305080\"])", None, 0xff2b_4268),
+        ("", ".background(\"#204060\").gradient(colors: [\"#ff000080\", \"#00000000\"])", None, 0xff58_3048),
+        ("", ".background(\"#204060\").gradient(colors: [\"#ff000000\", \"#00000000\"])", None, 0xff20_4060),
+        ("", ".gradient(colors: [\"#ff000080\", \"#00000000\"])", None, 0x40ff_0000),
+        ("", ".gradient(colors: [\"#00000008\", \"#00000000\"])", Some(0xb3ff_ffff), 0xb3ff_ffff),
+    ] {
+        let mut page = Page::open(&format!(
+            r##"state rows = range(4)
+VStack(spacing: 0) {{
+    for r in rows key r {{
+        HStack {{ Text("row \(r)") }}.frame(width: 200, height: 40).id("row-\(r)").background("{row}")
+    }}.onMove {{ rows.move(from: from, to: to) }}
+}}{around}"##
+        ));
+        let mut theme = test_theme();
+        theme.colors.extend(behind.map(|color| ("background".into(), color)));
+        page.view.set_theme(theme);
+        page.update();
+        drag(&mut page, "row-1");
+        let background = style(&page, "row-1").background;
+        assert_eq!(background, held, "{row:?} in {around}: {background:08x}");
+    }
+}
+
+#[test]
+fn a_lifted_row_keeps_its_translucent_colors_when_the_app_gives_none_for_behind_the_page() {
+    use loom_page::motion::BACKGROUND;
+    let mut page = Page::open(TINTED);
+    let at = drag(&mut page, "row-1");
+    assert_eq!(style(&page, "row-1").background, 0x80ff_ffff);
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    page.wait(1.0);
+    let at = drag(&mut page, "row-0");
+    assert_eq!(style(&page, "row-0").background, 0x80ff_ffff, "the nearest one around the list");
+    assert!(playing(&page, "row-0").contains(&BACKGROUND));
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    assert_eq!(style(&page, "row-0").background, 0);
+}
+
+#[test]
+fn a_row_lifted_while_it_or_another_lands_is_solid() {
+    let mut page = Page::open(TINTED);
+    let mut theme = test_theme();
+    theme.colors.insert("background".into(), 0xff20_2020);
+    page.view.set_theme(theme);
+    page.update();
+    for next in ["row-1", "row-0"] {
+        let at = drag(&mut page, "row-1");
+        page.send(UP, LEFT, (at.0, at.1 + 10.0));
+        page.wait(0.1);
+        let at = drag(&mut page, next);
+        let lifted = style(&page, next);
+        assert!(lifted.background >> 24 == 255 && lifted.shadow.is_some(), "{next}: {:08x}", lifted.background);
+        assert_eq!(style(&page, "row-1").background >> 24 == 255, next == "row-1", "after {next}");
+        page.wait(1.0);
+        assert!(style(&page, next).shadow.is_some(), "{next} is still held");
+        page.send(UP, LEFT, (at.0, at.1 + 10.0));
+        page.wait(1.0);
+        assert_eq!(style(&page, "row-0").background, 0);
+        assert_eq!(style(&page, "row-1").background, 0x80ff_ffff);
+    }
+}
+
+#[test]
+fn a_held_and_a_landing_row_follow_the_colors_behind_them() {
+    let mut page = Page::open(TINTED);
+    let paint = |page: &mut Page, color: u32| {
+        let mut theme = test_theme();
+        theme.colors.insert("background".into(), color);
+        page.view.set_theme(theme);
+        page.update();
+        style(page, "row-1").background
+    };
+    let at = drag(&mut page, "row-1");
+    assert_eq!(paint(&mut page, 0xff20_2020), 0xffc8_c8c8);
+    assert_eq!(paint(&mut page, 0xffff_ffff), 0xffff_ffff);
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    page.wait(0.1);
+    assert_eq!(paint(&mut page, 0xff20_2020), 0xffc8_c8c8);
+    page.wait(0.15);
+    assert_eq!(style(&page, "row-1").background, 0x80ff_ffff);
+}
+
+#[test]
+fn with_less_motion_a_dropped_row_gets_its_own_colors_back_at_once() {
+    let mut page = Page::open(TINTED);
+    let mut theme = Theme { less_motion: true, ..test_theme() };
+    theme.colors.insert("background".into(), 0xff20_2020);
+    page.view.set_theme(theme);
+    page.update();
+    let at = drag(&mut page, "row-1");
+    assert_eq!(style(&page, "row-1").background, 0xffc8_c8c8);
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    assert_eq!(style(&page, "row-1").background, 0x80ff_ffff);
+}
+
 #[test]
 fn lifted_is_true_only_in_the_row_being_dragged() {
     let mut page = Page::open(

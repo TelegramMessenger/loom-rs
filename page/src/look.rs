@@ -44,7 +44,7 @@ pub struct EdgeGradient {
 }
 
 impl EdgeGradient {
-    fn recolored(&self, with: impl Fn(u32) -> u32) -> Rc<EdgeGradient> {
+    pub fn recolored(&self, with: impl Fn(u32) -> u32) -> Rc<EdgeGradient> {
         let stops = self.stops.iter().map(|&(at, color)| (at, with(color))).collect();
         Rc::new(EdgeGradient { stops, ..*self })
     }

@@ -38,6 +38,7 @@ LoomThemeColor[] colors =
 The rules:
 
 - **`text` is required.** Text without a color of its own takes it. A theme without it is refused: `the theme has no `text` color`.
+- **`background` is the color behind the page**, for a page that draws none of its own: the window's color, or the plain one that stands in for its material. A row dragged in a list is drawn on it ([lists](../reference/language/lists.md#dragging-a-row)). Without it, a translucent row stays translucent while it is dragged.
 - Colors are `0xAARRGGBB`, in sRGB, not premultiplied.
 - **A name the theme doesn't have is no color**: a background with it isn't drawn, and a text with it takes `text`.
 - A page can write `.accent.darker` and `.accent.lighter`: the app's color 15% darker or lighter. It can write `"accent@0.5"` for the color at half its opacity, and `"text|accent"` for one color in a light theme and another in a dark one. The app gives only the plain names.

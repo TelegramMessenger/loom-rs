@@ -582,7 +582,6 @@ struct Reordered {
     from: f64,
     to: f64,
     scrolls: bool,
-    tolerance: u8,
 }
 
 fn reordered() -> [Reordered; 4] {
@@ -594,24 +593,10 @@ fn reordered() -> [Reordered; 4] {
     let translucent =
         REORDERED.replace(".padding(h: 10, v: 0)", ".padding(h: 10, v: 0).background(\"#1e88e540\").cornerRadius(8)");
     [
-        Reordered {
-            name: "lifted",
-            source: REORDERED.to_string(),
-            from: 90.0,
-            to: 155.0,
-            scrolls: true,
-            tolerance: TOLERANCE,
-        },
-        Reordered { name: "lifted-still", source: still, from: 90.0, to: 155.0, scrolls: false, tolerance: TOLERANCE },
-        Reordered { name: "lifted-headed", source: headed, from: 190.0, to: 70.0, scrolls: true, tolerance: TOLERANCE },
-        Reordered {
-            name: "lifted-translucent",
-            source: translucent,
-            from: 90.0,
-            to: 155.0,
-            scrolls: true,
-            tolerance: edge_tolerance(4),
-        },
+        Reordered { name: "lifted", source: REORDERED.to_string(), from: 90.0, to: 155.0, scrolls: true },
+        Reordered { name: "lifted-still", source: still, from: 90.0, to: 155.0, scrolls: false },
+        Reordered { name: "lifted-headed", source: headed, from: 190.0, to: 70.0, scrolls: true },
+        Reordered { name: "lifted-translucent", source: translucent, from: 90.0, to: 155.0, scrolls: true },
     ]
 }
 
@@ -619,7 +604,7 @@ fn reordered() -> [Reordered; 4] {
 fn a_lifted_row_is_drawn_where_the_reference_draws_it() {
     use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
     let mut failures = Vec::new();
-    for Reordered { name, source, from, to, scrolls, tolerance } in reordered() {
+    for Reordered { name, source, from, to, scrolls } in reordered() {
         for scale in [1.0, 1.5] {
             let name = format!("{name}@{scale}");
             let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
@@ -633,7 +618,7 @@ fn a_lifted_row_is_drawn_where_the_reference_draws_it() {
                     session.update(now).unwrap();
                     session.seek(now).unwrap();
                 }
-                check_with(session, name, compare_near, tolerance, &mut failures);
+                check_with(session, name, compare_near, edge_tolerance(4), &mut failures);
                 session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
                 if lifted {
                     let (lifted, unlifted) = (session.reference().unwrap(), unlifted.reference().unwrap());
@@ -1069,6 +1054,80 @@ ZStack(alignment: .topLeading) {{
             session.update(due).unwrap();
             assert_eq!(session.visual_count(), visuals, "{name}: a visual stays after the landing");
             session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, landed: {e}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_lifted_row_is_solid_over_the_rows_it_passes_and_looks_as_it_does_at_rest() {
+    use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
+    let mut failures = Vec::new();
+    for (page, color) in [(0xfff3_f3f3, "#ffffffb3"), (0xff20_2020, "#ffffff0d")] {
+        for (row, list) in [
+            (
+                format!(".background(\"{color}\").cornerRadius(8).border(\"#80808040\", width: 1, background: .inner)"),
+                "",
+            ),
+            (format!(".gradient(colors: [\"{color}\", \"#1e88e520\"])"), ""),
+            (String::new(), color),
+        ] {
+            for scale in [1.0, 1.25, 1.5] {
+                let name = format!("solid row{row} in {list} on {page:08x} at {scale}");
+                let list = if list.is_empty() { String::new() } else { format!(".background(\"{list}\")") };
+                let source = format!(
+                    r##"state rows = range(3)
+ZStack(alignment: .topLeading) {{
+    Rect().fill("#{:06x}").frame(width: 360, height: 640)
+    VStack {{ VStack(spacing: 4) {{
+        for r in rows key r {{
+            HStack {{ Rect().fill(r == 2 ? "#3366cc" : "#cc3333").frame(width: 24, height: 24); Spacer() }}.padding(h: 12).frame(width: 240, height: 48){row}
+        }}.onMove {{ rows.move(from: from, to: to) }}
+    }}{list} }}.padding(h: 60).padding(top: 40)
+}}
+"##,
+                    page & 0xff_ffff
+                );
+                let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
+                session.set_theme(&[ThemeColor { name: "background", color: page, material: "" }]).unwrap();
+                session.update(NOW).unwrap();
+                let size = |points: f64| (points * scale).round() as usize;
+                let still = [session.capture().unwrap(), session.reference().unwrap()];
+                let visuals = session.visual_count();
+                let mut look = |session: &mut Session, now: f64, moved: f64, when: &str| {
+                    session.seek(now).unwrap();
+                    session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, {when}: {e}"));
+                    let drawn = [session.capture().unwrap(), session.reference().unwrap()];
+                    for ((drawn, still), by) in drawn.iter().zip(&still).zip(["compositor", "reference"]) {
+                        let at = |p: &Picture, x: usize, y: usize| {
+                            p.pixels()[y * p.width() as usize + size(60.0) + x].to_le_bytes()
+                        };
+                        let worst = (size(10.0)..size(38.0))
+                            .flat_map(|y| (size(10.0)..size(230.0)).map(move |x| (x, y)))
+                            .flat_map(|(x, y)| {
+                                let (is, was) = (at(drawn, x, size(144.0 - moved) + y), at(still, x, size(144.0) + y));
+                                is.into_iter().zip(was).map(|(a, b)| a.abs_diff(b))
+                            })
+                            .max();
+                        if worst > Some(1) {
+                            failures
+                                .push(format!("{name}, {when}, {by}: up to {} from its look at rest", worst.unwrap()));
+                        }
+                    }
+                };
+                press(&mut session, LOOM_POINTER_DOWN, 168.0, NOW + 0.1);
+                press(&mut session, LOOM_POINTER_MOVE, 158.0, NOW + 0.15);
+                press(&mut session, LOOM_POINTER_MOVE, 148.0, NOW + 0.2);
+                session.update(NOW + 2.0).unwrap();
+                look(&mut session, NOW + 2.0, 20.0, "held");
+                assert!(session.visual_count() <= visuals + 2, "{name}: {visuals} and {}", session.visual_count());
+                press(&mut session, LOOM_POINTER_UP, 148.0, NOW + 2.1);
+                look(&mut session, NOW + 2.1, 20.0, "dropped");
+                look(&mut session, NOW + 2.349, 0.0, "about to land");
+                session.update(NOW + 2.35).unwrap();
+                look(&mut session, NOW + 2.35, 0.0, "landed");
+                assert_eq!(session.visual_count(), visuals, "{name}: a visual stays");
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
