@@ -939,6 +939,21 @@ impl Items {
         (item as usize) < self.items.len()
     }
 
+    pub fn is_built(&self, item: u32, id: u64) -> bool {
+        if !self.has(item) || self.items[item as usize].id != id {
+            return false;
+        }
+        let mut at = item;
+        while at != self.root {
+            let parent = self.items[at as usize].parent;
+            if parent == NO_ITEM || !self.items[parent as usize].children.contains(&at) {
+                return false;
+            }
+            at = parent;
+        }
+        true
+    }
+
     pub fn id(&self, item: u32) -> u64 {
         self.items[item as usize].id
     }

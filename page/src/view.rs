@@ -4,7 +4,9 @@ use std::mem;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::awaits::{Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Waiting, set_local};
+use crate::awaits::{
+    Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Place as Here, Waiting, set_local,
+};
 use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
@@ -584,14 +586,34 @@ impl View {
         let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return };
         let mut key = None;
         if self.logic.handlers.exclusive[action as usize] {
-            let k = Key { action, item };
-            if self.awaits.is_running(k) {
+            key = self.start_alone(action, item);
+            if key.is_none() {
                 return;
             }
-            self.awaits.start(k);
-            key = Some(k);
         }
         self.run_at(start, key);
+    }
+
+    #[inline(never)]
+    fn start_alone(&mut self, action: u32, item: u32) -> Option<Key> {
+        let here = self.here(action, item);
+        let is_running = self.awaits.running_at(&here, |item, id| self.items.is_built(item, id)).is_some();
+        (!is_running).then(|| self.awaits.start(here))
+    }
+
+    fn here(&self, action: u32, item: u32) -> Here {
+        if !self.items.has(item) {
+            return Here { item, ..Here::of_handler(action) };
+        }
+        let mut rows = Vec::new();
+        let mut at = item;
+        while self.items.has(at) {
+            if self.items.is_row(at) {
+                rows.push(self.items.key(at).clone());
+            }
+            at = self.items.parent(at);
+        }
+        Here { action, item, id: self.items.id(item), node: self.items.node(item), rows }
     }
 
     pub fn perform(&mut self, action: u32, item: u32, scope: &[Value], args: &[Value]) {
@@ -750,8 +772,7 @@ impl View {
         self.locals.clear();
         self.locals.extend(self.items.outer(at).iter().take(base).cloned());
         self.locals.extend([Value::Int(from as i64), Value::Int(to as i64)]);
-        let key = Key { action, item: at };
-        self.awaits.start(key);
+        let key = self.awaits.start(self.here(action, at));
         self.moving = Some(key);
         self.run_at(start, Some(key));
     }
@@ -2056,12 +2077,11 @@ impl View {
                         let Some(&to) = handlers.actions.get(entry.action as usize) else { continue };
                         let mut own = None;
                         if handlers.exclusive[entry.action as usize] {
-                            let k = Key { action: entry.action, item: NO_ITEM };
-                            if awaits.is_running(k) {
+                            let here = Here::of_handler(entry.action);
+                            if awaits.running_at(&here, |_, _| true).is_some() {
                                 continue;
                             }
-                            awaits.start(k);
-                            own = Some(k);
+                            own = Some(awaits.start(here));
                         }
                         frames.push(Frame {
                             pc,

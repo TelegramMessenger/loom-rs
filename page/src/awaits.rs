@@ -1,5 +1,8 @@
+use std::num::NonZeroU64;
+
 use crate::Value;
 use crate::handlers::{Group, NONE};
+use crate::items::NO_ITEM;
 
 pub(crate) const MAX_CALLS: usize = 256;
 pub(crate) const DEFAULT_TIMEOUT: f64 = 60.0;
@@ -7,9 +10,31 @@ pub(crate) const MAX_TIMEOUT: f64 = 3600.0;
 pub(crate) const MAX_SLEEP_MS: f64 = 3_600_000.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Key {
+pub(crate) struct Key(NonZeroU64);
+
+pub(crate) struct Place {
     pub action: u32,
     pub item: u32,
+    pub id: u64,
+    pub node: u32,
+    pub rows: Vec<Value>,
+}
+
+impl Place {
+    pub fn of_handler(action: u32) -> Place {
+        Place { action, item: NO_ITEM, id: 0, node: NO_ITEM, rows: Vec::new() }
+    }
+
+    fn is(&self, other: &Place, is_built: impl Fn(u32, u64) -> bool) -> bool {
+        let is_same = (self.item, self.id) == (other.item, other.id);
+        let is_there = self.node != NO_ITEM && self.node == other.node && self.rows == other.rows;
+        self.action == other.action && (is_same || is_there && !is_built(self.item, self.id))
+    }
+}
+
+struct Running {
+    key: Key,
+    place: Box<Place>,
 }
 
 pub(crate) struct Waiting {
@@ -39,7 +64,7 @@ pub(crate) struct Call {
 pub(crate) struct Awaits {
     pub waiting: Vec<Waiting>,
     pub calls: Vec<Call>,
-    exclusive: Vec<Key>,
+    running: Vec<Running>,
     calls_made: u64,
     waits_made: u64,
 }
@@ -50,18 +75,25 @@ impl Awaits {
     }
 
     pub fn is_running(&self, key: Key) -> bool {
-        self.exclusive.contains(&key)
+        self.running.iter().any(|r| r.key == key)
     }
 
-    pub fn start(&mut self, key: Key) {
-        self.exclusive.push(key);
+    pub fn running_at(&self, place: &Place, is_built: impl Fn(u32, u64) -> bool) -> Option<Key> {
+        self.running.iter().find(|r| r.place.is(place, &is_built)).map(|r| r.key)
+    }
+
+    pub fn start(&mut self, place: Place) -> Key {
+        self.waits_made += 1;
+        let key = Key(NonZeroU64::MIN.saturating_add(self.waits_made));
+        self.running.push(Running { key, place: Box::new(place) });
+        key
     }
 
     pub fn release(&mut self, key: Option<Key>) {
         if let Some(key) = key
-            && let Some(i) = self.exclusive.iter().position(|k| *k == key)
+            && let Some(i) = self.running.iter().position(|r| r.key == key)
         {
-            self.exclusive.swap_remove(i);
+            self.running.swap_remove(i);
         }
     }
 
