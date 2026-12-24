@@ -127,7 +127,7 @@ namespace Loom
             }
 
             Thread.Sleep(1200);
-            var tip = Ui(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot).Select(x => (x.Child as ToolTip)?.Content as string).FirstOrDefault(x => x != null));
+            var tip = Ui(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot).Select(x => ((x.Child as ToolTip)?.Content as TextBlock)?.Text).FirstOrDefault(x => x != null));
             Right("the tooltip opens", tip == "Counts every tap", tip);
             Shot("tooltip");
             _input.Move(_left + 60, 300);
@@ -474,6 +474,103 @@ namespace Loom
         }
 
         private static bool Dark(Color color) => Math.Max(color.R, Math.Max(color.G, color.B)) < 200;
+
+        public void Turned()
+        {
+            const double Wide = 320, High = 300;
+            var parts = new (string Name, double Y, double Height)[]
+            {
+                ("a field", 8, 35), ("a field in a part that moves", 49, 35), ("a field cut off", 90, 35), ("a secret field", 131, 35),
+                ("a search field", 172, 32), ("a combo box", 210, 32), ("a text", 248, 35)
+            };
+            List<(double From, double To)> Inks(int part) => [Ink(0, Wide, parts[part].Y, parts[part].Height), Ink(0, Wide, parts[part].Y + High, parts[part].Height)];
+            void Mirrored(string when)
+            {
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    var (left, right) = (Inks(i)[0], Inks(i)[1]);
+                    Right($"{parts[i].Name} is mirrored {when}", Math.Abs(left.From - (Wide - right.To)) < 2.5, $"{left.From:0.#} to {left.To:0.#}, and {right.From:0.#} to {right.To:0.#}");
+                }
+            }
+
+            (double X, double Y) Middle(int part, bool turned)
+            {
+                var ink = Inks(part)[turned ? 1 : 0];
+                return ((ink.From + ink.To) / 2, parts[part].Y + parts[part].Height / 2 + (turned ? High : 0));
+            }
+
+            void Press(int part, bool turned, int settle = 250)
+            {
+                var (x, y) = Middle(part, turned);
+                Click(x, y, settle);
+            }
+
+            Shot("turned");
+            Mirrored("at rest");
+            var cut = Inks(2);
+            Right("nothing of a field is drawn past the end of its box", cut[0].To < 55.5 && cut[1].From > Wide - 55.5, $"{cut[0].To:0.#} and {cut[1].From:0.#}");
+            Expect("a click on the text", () => Press(6, false), "moved");
+            Thread.Sleep(600);
+            _input.Move(_left + 200, 700);
+            Shot("moved");
+            Right("the field moves with its part", Math.Abs(Inks(1)[0].From - Inks(0)[0].From) > 20, $"{Inks(1)[0].From:0.#}");
+            Mirrored("after moving");
+            Expect("a click on the text from right to left", () => Press(6, true), "moved");
+            Thread.Sleep(600);
+            _input.Move(_left + 200, 700);
+            Mirrored("back again");
+
+            var lists = new List<double>();
+            foreach (var turned in new[] { false, true })
+            {
+                Press(5, turned, 700);
+                Shot(turned ? "turned list" : "list");
+                lists.Add(Ui(() =>
+                {
+                    var popup = VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot).FirstOrDefault(x => x.Child is Border);
+                    return popup == null ? double.NaN : turned ? _left + Wide - 8 - popup.HorizontalOffset - ((Border)popup.Child).ActualWidth : popup.HorizontalOffset - _left - 8;
+                }));
+                _input.Key(27);
+                Thread.Sleep(400);
+            }
+
+            Right("the combo box's list is mirrored", Math.Abs(lists[0] - lists[1]) < 1.5, $"{lists[0]:0.#} from the left, {lists[1]:0.#} from the right");
+
+            var tips = new List<double>();
+            foreach (var turned in new[] { false, true })
+            {
+                var direction = turned ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                var (x, y) = Middle(6, turned);
+                _input.Move(_left + x, y);
+                Thread.Sleep(1500);
+                Shot($"tip {direction}");
+                var (tip, middle) = Ui(() =>
+                {
+                    var words = VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot).Select(x => (x.Child as ToolTip)?.Content as TextBlock).FirstOrDefault(x => x != null);
+                    return (words?.FlowDirection, words?.TransformToVisual(_window.Root).TransformPoint(new((float)words.ActualWidth / 2, 0)).X - _left ?? double.NaN);
+                });
+                Right($"the tooltip reads {direction}", tip == direction, $"{tip}");
+                tips.Add(turned ? Wide - middle : middle);
+                _input.Move(_left + 200, 700);
+                Thread.Sleep(400);
+            }
+
+            var item = Ink(0, Wide, parts[6].Y, parts[6].Height);
+            Right("the tooltip is mirrored", Math.Abs(tips[0] - tips[1]) < 1.5, $"its middle is {tips[0]:0.#} from the left, {tips[1]:0.#} from the right, and the text is at {item.From:0.#} to {item.To:0.#}");
+
+            Expect("typing from right to left", () => { Press(0, true); _input.Key(35); _input.Type("abc 12!"); }, "name \u05d7\u05d5\u05d7abc 12!");
+            Shot("typed");
+            Expect("Arabic too", () => { _input.Key(0x11, 'A'); _input.Type("\u0645\u0631\u062d\u0628\u0627!"); }, "name \u0645\u0631\u062d\u0628\u0627!");
+            Shot("arabic");
+        }
+
+        private (double From, double To) Ink(double left, double right, double top, double height)
+        {
+            var pixels = Pixels(left, top + 7, right, top + height - 7);
+            var across = _input.Screen(_left + right, 0).X - _input.Screen(_left + left, 0).X;
+            var inked = Enumerable.Range(0, across).Where(x => Enumerable.Range(0, pixels.Length / across).Any(y => Dark(pixels[y * across + x]))).ToList();
+            return inked.Count == 0 ? (double.NaN, double.NaN) : (left + inked[0] / _input.Scale, left + (inked[^1] + 1) / _input.Scale);
+        }
 
         public void Contents()
         {

@@ -596,15 +596,10 @@ namespace loom
         m_keyboard->Look(theme.dark ? RingLook::Dark() : RingLook{});
         auto accent = AccentOf(theme, settings);
         m_dark = theme.dark;
-        m_right_to_left = theme.right_to_left;
         m_accent = accent;
         if (m_fields)
         {
-            m_fields->Theme(m_dark, m_right_to_left, m_accent);
-            if (m_contents)
-            {
-                m_contents->Theme(m_right_to_left);
-            }
+            m_fields->Theme(m_dark, m_accent);
         }
         auto controls = theme.dark ? ControlLook::Dark(accent) : ControlLook::Light(accent);
         controls.animates = animates;
@@ -1435,12 +1430,13 @@ namespace loom
         theme.dark = m_dark;
         theme.colors = colors.data();
         theme.color_count = colors.size();
+        theme.right_to_left = control->RightToLeft();
         if (!m_choices)
         {
             m_choices = std::make_unique<Choices>([this](LoomId chosen, int64_t index, bool focus) { Chosen(chosen, index, focus); });
         }
         m_choices->Open(Host(), theme, item, control->Titles(), std::lround(control->Value()), { left, top, right - left, bottom - top },
-            m_right_to_left, m_keyboard->Showing());
+            m_keyboard->Showing());
     }
 
     void Presenter::Chosen(LoomId item, int64_t index, bool focus)
@@ -1502,7 +1498,7 @@ namespace loom
         };
         calls.wakes = [this] { Wake(); };
         m_fields = std::make_unique<Fields>(m_over, *m_overlay, *m_texts, std::move(calls));
-        m_fields->Theme(m_dark, m_right_to_left, m_accent);
+        m_fields->Theme(m_dark, m_accent);
         if (m_owner.make)
         {
             Contents::Calls passed;
@@ -1512,7 +1508,6 @@ namespace loom
                 Take();
             };
             m_contents = std::make_unique<Contents>(m_over, *m_overlay, *m_renderer, m_owner, std::move(passed));
-            m_contents->Theme(m_right_to_left);
         }
     }
 
@@ -1641,7 +1636,11 @@ namespace loom
         auto [left, right] = std::minmax({ corners[0].x, corners[1].x, corners[2].x, corners[3].x });
         auto [top, bottom] = std::minmax({ corners[0].y, corners[1].y, corners[2].y, corners[3].y });
         m_tip.PlacementRect(winrt::Windows::Foundation::Rect{ float(left), float(top), float(right - left), float(bottom - top) });
-        m_tip.Content(winrt::box_value(winrt::to_hstring(m_tip_text)));
+        TextBlock words;
+        words.Text(winrt::to_hstring(m_tip_text));
+        words.TextWrapping(TextWrapping::Wrap);
+        words.FlowDirection(m_renderer->RightToLeft(m_tip_item) ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
+        m_tip.Content(words);
         m_tip.IsOpen(true);
     }
 }

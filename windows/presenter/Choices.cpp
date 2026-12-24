@@ -181,7 +181,7 @@ namespace loom
     }
 
     void Choices::Open(FrameworkElement const& host, LoomTheme const& theme, LoomId item, std::vector<std::string> const& titles,
-        int64_t chosen, LoomRect box, bool right_to_left, bool ring)
+        int64_t chosen, LoomRect box, bool ring)
     {
         Close();
         Release();
@@ -235,7 +235,7 @@ namespace loom
         m_item = item;
         m_count = uint32_t(titles.size());
         m_index = chosen;
-        m_right_to_left = right_to_left;
+        m_right_to_left = theme.right_to_left;
         m_ring = ring;
         m_placed = false;
 

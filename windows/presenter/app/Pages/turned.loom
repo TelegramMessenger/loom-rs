@@ -1,0 +1,28 @@
+title "Turned"
+state name = "HOH"
+state other = "חוח"
+state secret = "123456"
+state query = ""
+state chosen = 1
+state moved = false
+component Part(name, word: string) {
+    VStack(spacing: 6, alignment: .leading) {
+        TextField("Name", text: $name).padding(leading: 40, trailing: 6, top: 8, bottom: 8).background("#eceff1").frame(width: 200).onChange { emit("name", newValue) }
+        HStack {
+            TextField("Name", text: $name).padding(leading: 40, trailing: 6, top: 8, bottom: 8).background("#c8e6c9").frame(width: 120)
+        }.offset(x: moved ? 60 : 0).scale(moved ? 0.8 : 1)
+        HStack(spacing: 0) {
+            Rect().frame(width: 20, height: 20)
+            TextField("Name", text: $name).padding(leading: 10, trailing: 10, top: 8, bottom: 8).background("#fff9c4").frame(width: 200)
+        }.frame(width: 46, alignment: .leading).clip()
+        TextField("Secret", text: $secret).secure(true).padding(leading: 40, trailing: 6, top: 8, bottom: 8).background("#ffe0b2").frame(width: 200)
+        SearchField(word, text: $query).frame(width: 200)
+        ComboBox(titles: ["HOH", "OHO", "HHOHH"], selected: $chosen).frame(width: 200)
+        Text("HOH").padding(leading: 40, trailing: 6, top: 8, bottom: 8).background("#cfd8dc").tooltip("HOH").onTap { withAnimation(0.1) { moved = !moved } emit("moved") }
+    }.padding(8).frame(width: 320, height: 300, alignment: .topLeading)
+}
+VStack(spacing: 0) {
+    Part(name: $name, word: "HOH")
+    Part(name: $other, word: "חוח").layoutDirection(.rightToLeft)
+    Spacer()
+}.frame(width: 320, alignment: .topLeading)

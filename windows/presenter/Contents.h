@@ -26,7 +26,6 @@ namespace loom
         Contents(Contents const&) = delete;
         Contents& operator=(Contents const&) = delete;
 
-        void Theme(bool right_to_left);
         void Apply(LoomUpdate const& update, std::vector<uint32_t> const& items);
         void Watch(double width, double height, bool shown);
 
@@ -81,6 +80,5 @@ namespace loom
         std::unordered_map<LoomId, std::unique_ptr<Content>> m_contents;
         std::vector<List> m_lists;
         uint64_t m_stamp = 0;
-        bool m_right_to_left = false;
     };
 }

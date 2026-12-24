@@ -95,15 +95,16 @@ namespace loom
         return spot;
     }
 
-    void Overlay::Trail(UIElement const& element, Follow& follow, std::vector<Follow::Link> links, double x, double y)
+    void Overlay::Trail(UIElement const& element, Follow& follow, std::vector<Follow::Link> links, double x, double y, double mirrored)
     {
-        if (links == follow.links && (links.empty() || (follow.x == x && follow.y == y)))
+        if (links == follow.links && (links.empty() || (follow.x == x && follow.y == y && follow.mirrored == mirrored)))
         {
             return;
         }
         follow.links = std::move(links);
         follow.x = x;
         follow.y = y;
+        follow.mirrored = mirrored;
         if (follow.links.empty())
         {
             element.StopAnimation(follow.transform);
@@ -114,7 +115,7 @@ namespace loom
             follow.opacity = nullptr;
             return;
         }
-        std::wstring transform = L"Matrix4x4.CreateTranslation(at)";
+        std::wstring transform = mirrored ? L"mirror*Matrix4x4.CreateTranslation(at)" : L"Matrix4x4.CreateTranslation(at)";
         std::wstring opacity;
         for (size_t i = 0; i < follow.links.size(); ++i)
         {
@@ -123,10 +124,14 @@ namespace loom
                 L".Offset-b" + n + (follow.links[i].pin ? L"+p" + n + L".Offset)" : L")");
             opacity += (i ? L"*v" : L"v") + n + L".Opacity";
         }
-        transform += L"*Matrix4x4.CreateTranslation(-at)";
+        transform += mirrored ? L"*Matrix4x4.CreateTranslation(-at)*mirror" : L"*Matrix4x4.CreateTranslation(-at)";
         auto turns = m_compositor.CreateExpressionAnimation(transform);
         auto fades = m_compositor.CreateExpressionAnimation(opacity);
         turns.SetVector3Parameter(L"at", { float(x), float(y), 0 });
+        if (mirrored)
+        {
+            turns.SetMatrix4x4Parameter(L"mirror", make_float4x4_scale(-1, 1, 1) * make_float4x4_translation(float(mirrored), 0, 0));
+        }
         for (size_t i = 0; i < follow.links.size(); ++i)
         {
             auto const& link = follow.links[i];
@@ -225,7 +230,8 @@ namespace loom
         {
             frame = { frame.x + inside->x, frame.y + inside->y, inside->width, inside->height };
         }
-        if (!guest.placed || !Same(frame, guest.frame))
+        bool fresh = !guest.placed;
+        if (fresh || !Same(frame, guest.frame))
         {
             Canvas::SetLeft(element, frame.x);
             Canvas::SetTop(element, frame.y);
@@ -234,8 +240,18 @@ namespace loom
             guest.frame = frame;
             guest.placed = true;
         }
+        bool right_to_left = item.flags & LOOM_IS_RIGHT_TO_LEFT;
+        if (fresh || right_to_left != guest.right_to_left)
+        {
+            element.FlowDirection(right_to_left ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
+            guest.right_to_left = right_to_left;
+        }
         bool cut = spot.clipped && !Same(Shared(spot.clip, frame), frame);
         LoomRect clip = cut ? LoomRect{ spot.clip.x - frame.x, spot.clip.y - frame.y, spot.clip.width, spot.clip.height } : LoomRect{};
+        if (right_to_left && cut)
+        {
+            clip.x = frame.width - clip.x - clip.width;
+        }
         if (cut != guest.clipped || !Same(clip, guest.clip))
         {
             winrt::UIMedia::RectangleGeometry geometry{ nullptr };
@@ -254,7 +270,7 @@ namespace loom
             guest.leaves = leaves;
             element.IsHitTestVisible(!leaves);
         }
-        Trail(element, guest.follow, std::move(links), frame.x, frame.y);
+        Trail(element, guest.follow, std::move(links), frame.x, frame.y, right_to_left ? frame.width : 0);
         auto parent = Over(update, spot.list);
         if (parent != guest.parent)
         {

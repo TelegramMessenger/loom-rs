@@ -126,15 +126,13 @@ namespace loom
         }
     }
 
-    void Fields::Theme(bool dark, bool right_to_left, LoomColor accent)
+    void Fields::Theme(bool dark, LoomColor accent)
     {
         m_root.RequestedTheme(dark ? ElementTheme::Dark : ElementTheme::Light);
-        m_right_to_left = right_to_left;
         m_accent = accent;
         for (auto& [id, field] : m_fields)
         {
             Paint(*field);
-            field->guest.element.FlowDirection(right_to_left ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
         }
     }
 
@@ -231,7 +229,6 @@ namespace loom
             box.VerticalContentAlignment(form.several ? VerticalAlignment::Top : VerticalAlignment::Center);
             field->guest.element = box;
         }
-        field->guest.element.FlowDirection(m_right_to_left ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
         return field;
     }
 
@@ -358,7 +355,11 @@ namespace loom
             }
         }
         LoomRect const inner = look.bounds;
-        LoomRect const edges{ inner.x, inner.y, item.frame.width - inner.x - inner.width, item.frame.height - inner.y - inner.height };
+        LoomRect edges{ inner.x, inner.y, item.frame.width - inner.x - inner.width, item.frame.height - inner.y - inner.height };
+        if (item.flags & LOOM_IS_RIGHT_TO_LEFT)
+        {
+            std::swap(edges.x, edges.width);
+        }
         if (first || edges.x != field.inner.x || edges.y != field.inner.y || edges.width != field.inner.width || edges.height != field.inner.height)
         {
             field.inner = edges;

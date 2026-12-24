@@ -26,6 +26,7 @@ namespace loom
         std::vector<Link> links;
         double x = 0;
         double y = 0;
+        double mirrored = 0;
         winrt::UIComposition::CompositionAnimation transform{ nullptr };
         winrt::UIComposition::CompositionAnimation opacity{ nullptr };
     };
@@ -40,6 +41,7 @@ namespace loom
         bool placed = false;
         bool clipped = false;
         bool leaves = false;
+        bool right_to_left = false;
     };
 
     class Overlay
@@ -83,7 +85,8 @@ namespace loom
 
         Spot Find(LoomUpdate const& update, uint32_t index, std::vector<Follow::Link>& links);
         winrt::UIControls::Canvas Over(LoomUpdate const& update, uint32_t list);
-        void Trail(winrt::UIXaml::UIElement const& element, Follow& follow, std::vector<Follow::Link> links, double x, double y);
+        void Trail(winrt::UIXaml::UIElement const& element, Follow& follow, std::vector<Follow::Link> links, double x, double y,
+            double mirrored = 0);
 
         winrt::UIControls::Canvas m_root;
         Renderer& m_renderer;

@@ -170,7 +170,6 @@ namespace loom
         LoomId m_editing = 0;
         bool m_backwards = false;
         bool m_dark = false;
-        bool m_right_to_left = false;
         LoomColor m_accent = 0;
 
         winrt::UIComposition::CompositionPropertySet m_scroll{ nullptr };

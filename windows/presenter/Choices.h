@@ -46,7 +46,7 @@ namespace loom
         Choices& operator=(Choices const&) = delete;
 
         void Open(winrt::UIXaml::FrameworkElement const& host, LoomTheme const& theme, LoomId item,
-            std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool right_to_left, bool ring);
+            std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool ring);
         void Close();
 
         bool IsOpen() const

@@ -31,7 +31,7 @@ namespace loom
         Fields(Fields const&) = delete;
         Fields& operator=(Fields const&) = delete;
 
-        void Theme(bool dark, bool right_to_left, LoomColor accent);
+        void Theme(bool dark, LoomColor accent);
         void Enlarge();
         void Apply(LoomUpdate const& update, std::vector<uint32_t> const& items, Contents const* replaced);
         bool Measure(LoomFieldItem const& field, double max_width, LoomPoint& size);
@@ -115,7 +115,6 @@ namespace loom
         std::map<std::tuple<std::string, double, uint32_t, LoomFontFlags>, double> m_lines;
         uint64_t m_stamp = 0;
         bool m_stale = false;
-        bool m_right_to_left = false;
         LoomColor m_accent = 0;
     };
 }

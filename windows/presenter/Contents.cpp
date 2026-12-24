@@ -52,18 +52,6 @@ namespace loom
         }
     }
 
-    void Contents::Theme(bool right_to_left)
-    {
-        m_right_to_left = right_to_left;
-        for (auto& [id, content] : m_contents)
-        {
-            if (content->guest.element)
-            {
-                content->guest.element.FlowDirection(right_to_left ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
-            }
-        }
-    }
-
     std::unique_ptr<Contents::Content> Contents::Make(LoomItem const& item, std::string name)
     {
         auto content = std::make_unique<Content>();
@@ -79,7 +67,6 @@ namespace loom
         content->made = true;
         if (auto const& element = content->guest.element)
         {
-            element.FlowDirection(m_right_to_left ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
             auto* it = content.get();
             content->got = element.GotFocus(winrt::auto_revoke, [this, it](auto&&, auto&&) {
                 if (it->takes_focus)
