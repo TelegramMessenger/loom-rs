@@ -3,7 +3,7 @@ use std::sync::Arc;
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::view::{Event, Logic, View};
-use loom_page::{ActionOp, Document, Extra, FirstValue, Value};
+use loom_page::{ActionOp, Document, Extra, FirstValue, Value, file};
 
 const START: f64 = 1000.0;
 const UTC: f64 = 1_765_540_830.25;
@@ -24,7 +24,7 @@ fn document(body: &str) -> Document {
         }
     }
     document.extra = Some(Box::new(Extra { first, time, ..Extra::default() }));
-    document
+    file::read(&file::write(&document)).unwrap()
 }
 
 fn open(body: &str) -> View {

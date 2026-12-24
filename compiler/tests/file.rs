@@ -315,6 +315,7 @@ fn extended() -> Document {
         action.overlap = Overlap::Latest;
     }
     let changes = vec![change(0, 0), Change { takes_values: true, ..change(0, 1) }];
+    document.handlers[0].name = ".link".into();
     document.extra = Some(Box::new(Extra {
         needed: vec![1, 0],
         first: vec![FirstValue { slot: 2, expr: 0 }],
@@ -371,6 +372,33 @@ fn a_page_with_names_of_its_own_needs_format_5() {
     let at = bytes.len() - 3;
     bytes[at] = 2;
     assert_eq!(file::read(&bytes).unwrap_err().message, "bad names");
+}
+
+#[test]
+fn a_page_with_names_of_its_own_can_have_the_engine_s_handlers() {
+    let own_names = Extra { own_names: true, ..Extra::default() };
+    let silent = Extra { sleeps_give_nothing: true, ..Extra::default() };
+    let named = |name: &str, extra: Option<&Extra>| {
+        let mut document = plain();
+        document.handlers[0].name = name.into();
+        document.extra = extra.map(|e| Box::new(e.clone()));
+        file::write(&document)
+    };
+    for name in [".change", ".link", ".loadMore", ".fieldKey", ".key", ".keyUp"] {
+        let bytes = named(name, Some(&own_names));
+        let read = file::read(&bytes).unwrap();
+        assert_eq!(&*read.handlers[0].name, name);
+        assert_eq!(file::write(&read), bytes);
+        for (extra, version) in [(None, 3u16), (None, 4), (Some(&silent), 5)] {
+            let mut bytes = named(name, extra);
+            bytes[4..6].copy_from_slice(&version.to_le_bytes());
+            assert_eq!(file::read(&bytes).unwrap_err().message, "bad handler name", "{name} in format {version}");
+        }
+    }
+    for name in [".", "..link", ".link.", ".Link", ".load", "a.link", "link."] {
+        let refused = file::read(&named(name, Some(&own_names))).unwrap_err();
+        assert_eq!(refused.message, "bad handler name", "{name}");
+    }
 }
 
 #[test]

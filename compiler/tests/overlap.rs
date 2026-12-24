@@ -7,7 +7,7 @@ use loom_compiler::{Options, compile};
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, Overlap, PropKey, PropValue, Record, Value};
+use loom_page::{Document, Overlap, PropKey, PropValue, Record, Value, file};
 
 const START: f64 = 1_750_000_000.0;
 
@@ -30,6 +30,7 @@ fn latest(body: &str) -> Document {
 }
 
 fn open(document: Document) -> View {
+    let document = file::read(&file::write(&document)).unwrap();
     let mut view = View::drawn(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost), Theme::default());
     view.resize(300.0, 200.0, 1.0);
     view.update(START);

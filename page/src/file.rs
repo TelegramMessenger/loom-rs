@@ -4,7 +4,7 @@ use std::rc::Rc;
 use crate::{
     Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Change, Document, EachOp, Expr, Extra, FirstValue,
     Handler, Instr, Node, NodeKind, Overlap, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind,
-    TimerTarget, UnaryOp, Value, limits,
+    TimerTarget, UnaryOp, Value, document::ENGINE_NAMES, limits,
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
@@ -962,7 +962,7 @@ impl<'a> Reader<'a> {
         let mut handlers = Vec::with_capacity(handler_count);
         for _ in 0..handler_count {
             let name = self.string()?;
-            if !valid_name(&name, 64, false) {
+            if !valid_name(&name, 64, false) && !ENGINE_NAMES.contains(&&*name) {
                 return self.fail("bad handler name");
             }
             handlers.push(Handler { name, parameters: self.uint(16)?, action: self.index(c.actions)? });
@@ -982,6 +982,10 @@ impl<'a> Reader<'a> {
             _ => return self.fail("bad meta"),
         };
         let extra = if self.version < VERSION { None } else { self.extra(&c)? };
+        let has_own_names = extra.as_ref().is_some_and(|e| e.own_names);
+        if !has_own_names && handlers.iter().any(|h| h.name.starts_with('.')) {
+            return self.fail("bad handler name");
+        }
         if self.pos != self.bytes.len() {
             return self.fail("trailing bytes");
         }

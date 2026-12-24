@@ -478,8 +478,11 @@ pub struct Extra {
     pub sleeps_give_nothing: bool,
 }
 
+pub(crate) const ENGINE_NAMES: [&str; 6] = [".change", ".link", ".loadMore", ".fieldKey", ".key", ".keyUp"];
+
 impl Document {
     pub(crate) fn engine_name(&self, dotted: &'static str) -> &'static str {
+        debug_assert!(ENGINE_NAMES.contains(&dotted));
         if self.extra.as_ref().is_some_and(|e| e.own_names) { dotted } else { &dotted[1..] }
     }
 }

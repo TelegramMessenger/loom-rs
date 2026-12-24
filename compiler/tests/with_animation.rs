@@ -8,7 +8,7 @@ use loom_page::look::Theme;
 use loom_page::motion::{FRAME, OPACITY, Running};
 use loom_page::transition::{FADE, GROW};
 use loom_page::view::{Logic, View};
-use loom_page::{ActionOp, Document, PropKey, Value};
+use loom_page::{ActionOp, Document, PropKey, Value, file};
 
 const START: f64 = 1_750_000_000.0;
 
@@ -30,7 +30,7 @@ fn curved(body: &str) -> Document {
 }
 
 fn open(body: &str) -> View {
-    let document = curved(body);
+    let document = file::read(&file::write(&curved(body))).unwrap();
     let mut view = View::drawn(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost), Theme::default());
     view.resize(400.0, 400.0, 1.0);
     view.update(START);

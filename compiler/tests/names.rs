@@ -8,7 +8,7 @@ use loom_page::host::NoHost;
 use loom_page::keys::{Key, Taken};
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, To, View, WHOLE};
-use loom_page::{Document, Extra, PropKey, Value};
+use loom_page::{Document, Extra, PropKey, Value, file};
 
 const START: f64 = 1_750_000_000.0;
 
@@ -37,7 +37,7 @@ fn document(own: bool, dotted: bool) -> Document {
         }
     }
     document.extra = own.then(|| Box::new(Extra { own_names: true, ..Extra::default() }));
-    document
+    file::read(&file::write(&document)).unwrap()
 }
 
 struct Page {
@@ -108,7 +108,7 @@ const HEARD: &str = "[loadMore feed][change feed][key f1][keyUp f1][fieldKey up]
 
 #[test]
 fn the_engine_calls_the_page_by_its_plain_names() {
-    let mut page = Page::driven(document(false, true));
+    let mut page = Page::driven(document(false, false));
     assert_eq!(page.log(), HEARD);
     assert_eq!(page.used, [Taken::Used; 4]);
     assert_eq!(page.links(), []);
@@ -137,7 +137,7 @@ fn a_page_with_names_of_its_own_can_leave_the_engine_s_out() {
 #[test]
 fn the_app_reaches_no_dotted_name() {
     for own in [true, false] {
-        let mut page = Page::driven(document(own, true));
+        let mut page = Page::driven(document(own, own));
         let log = page.log();
         for name in NAMES {
             assert!(!page.view.send(&format!(".{name}"), &[Value::Int(1)]), "{name}");
@@ -150,7 +150,7 @@ fn the_app_reaches_no_dotted_name() {
 fn a_reload_changes_the_names_with_the_page() {
     let mut page = Page::driven(document(true, true));
     for (n, own) in [(6, false), (7, true), (8, false)] {
-        page.reload(document(own, true));
+        page.reload(document(own, own));
         page.drive(n);
         let heard = if own { HEARD.replace('[', "[engine_") } else { HEARD.into() };
         assert_eq!(page.log(), heard, "{own}");

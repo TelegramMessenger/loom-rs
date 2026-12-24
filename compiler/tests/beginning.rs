@@ -13,7 +13,7 @@ use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::pointer::{DOWN, LEFT, MOUSE, Pointer, PointerResult, UP};
 use loom_page::view::{Act, Event, Logic, To, View};
-use loom_page::{ActionOp, Document, Extra, FirstValue, LongList, Value};
+use loom_page::{ActionOp, Document, Extra, FirstValue, LongList, Value, file};
 
 const START: f64 = 1000.0;
 
@@ -107,6 +107,7 @@ impl Page {
     fn open(document: Document) -> Page {
         let asked = Rc::new(RefCell::new(Vec::new()));
         let theme = Theme { screen_reader: true, ..Theme::default() };
+        let document = file::read(&file::write(&document)).unwrap();
         let mut view = View::drawn(Arc::new(Logic::prepare(&document)), document, Box::new(App(asked.clone())), theme);
         view.resize(300.0, 400.0, 1.0);
         Page { view, asked, now: START }
@@ -114,6 +115,7 @@ impl Page {
 
     fn reload(&mut self, document: Document) {
         let app = Box::new(App(self.asked.clone()));
+        let document = file::read(&file::write(&document)).unwrap();
         self.view.reload(Arc::new(Logic::prepare(&document)), document, app);
     }
 

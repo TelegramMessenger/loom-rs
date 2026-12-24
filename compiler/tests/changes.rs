@@ -5,7 +5,7 @@ use std::sync::Arc;
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, compile};
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Change, Document, Extra, Overlap, Value};
+use loom_page::{Change, Document, Extra, Overlap, Value, file};
 
 const START: f64 = 1_750_000_000.0;
 
@@ -32,6 +32,7 @@ fn changing(body: &str) -> Document {
 }
 
 fn open(document: Document) -> View {
+    let document = file::read(&file::write(&document)).unwrap();
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.update(START);
     view
