@@ -2292,6 +2292,44 @@ fn the_glide_stops_before_the_drop() {
 }
 
 #[test]
+fn a_list_that_gets_shorter_during_a_drag_keeps_the_drag_only_with_its_row() {
+    for around in ["List(spacing: 0)", "VStack(spacing: 0)"] {
+        let cases: [(&[i64], bool, &str, &[i64]); 5] = [
+            (&[1, 2], false, "[]", &[1, 2]),
+            (&[1, 2, 3, 5], false, "[]", &[1, 2, 3, 5]),
+            (&[], false, "[]", &[]),
+            (&[3, 4], true, "[[1, 0]]", &[4, 3]),
+            (&[4], true, "[]", &[4]),
+        ];
+        for (given, stays, moves, ends) in cases {
+            for moved in [false, true] {
+                let mut page = Page::open(&format!(
+                    "state rows = [1, 2, 3, 4, 5]\nstate ran = []\nstate taps = 0\nScrollView {{ {around} {{ for r in rows key r {{ Text(lifted ? \"up \\(r)\" : \"row \\(r)\").frame(width: 200, height: 40).onTap {{ taps = taps + 1 }}.id(\"row-\\(r)\") }}.onMove {{ ran.append([from, to]); rows.move(from: from, to: to) }} }} }}"
+                ));
+                let at = page.center("row-4");
+                page.send(DOWN, LEFT, at);
+                page.send(MOVE, LEFT, (at.0, at.1 - 10.0));
+                assert!(page.view.items().dragged().is_some());
+                if moved {
+                    page.send_ahead(MOVE, LEFT, (at.0, 2.0));
+                } else {
+                    page.send(MOVE, LEFT, (at.0, 2.0));
+                }
+                page.give("rows", Value::list(given.iter().copied().map(Value::Int).collect()), true);
+                let name = format!("{around} {given:?}, moved ahead {moved}");
+                assert_eq!(page.view.items().dragged().is_some(), stays, "{name}");
+                page.send(UP, LEFT, (at.0, 2.0));
+                page.wait(1.0);
+                let mut shown: Vec<i64> = (1..=5).filter(|r| given.contains(r)).collect();
+                shown.sort_by_key(|r| page.center(&format!("row-{r}")).1 as i64);
+                assert_eq!((&*ran(&page), &shown[..], page.int("taps")), (moves, ends, 0), "{name}");
+                assert_eq!(page.view.items().order(), None, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_held_row_that_goes_away_stops_the_glide() {
     let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
     page.send(MOVE, LEFT, (from.0, 599.0));

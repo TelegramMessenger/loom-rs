@@ -1054,7 +1054,7 @@ fn built_rows(view: &View, list: u64) -> Vec<u64> {
     let mut stack = vec![items.root()];
     while let Some(at) = stack.pop() {
         stack.extend(items.children(at));
-        if items.lazy(at).is_some_and(|l| l.id == list) {
+        if items.lazy(at).is_some_and(|l| l.id == list || list == u64::MAX) {
             built.extend(items.children(at).iter().map(|&r| items.row_index(r)));
         }
     }
@@ -2531,7 +2531,7 @@ fn built_ids(view: &View, list: u64) -> Vec<i64> {
     let mut stack = vec![items.root()];
     while let Some(at) = stack.pop() {
         stack.extend(items.children(at));
-        if items.lazy(at).is_some_and(|l| l.id == list) {
+        if items.lazy(at).is_some_and(|l| l.id == list || list == u64::MAX) {
             ids.extend(items.children(at).iter().filter_map(|&r| items.key(r).as_int()));
         }
     }
@@ -2586,6 +2586,7 @@ fn rows_dragged_in_lists_follow_the_app() {
     libraries.declare(Library::from_json(&api).unwrap());
     let mut random = Random(0xD1B5_4A32_D192_ED03);
     let (mut checked, mut dropped, mut taken, mut followed, mut kept, mut stayed) = (0, 0, 0, 0, 0, 0);
+    let mut waited = 0;
     for round in 0..rounds {
         for (p, source) in DRAGGED_PAGES.iter().enumerate() {
             let options = Options {
@@ -2607,6 +2608,7 @@ fn rows_dragged_in_lists_follow_the_app() {
             let slot = view.slot("chats").unwrap();
             let list = 1 + round as u64;
             let owned = round % 2 == 1;
+            let shown_list = if owned { u64::MAX } else { list };
             let give = |view: &mut View, data: &Shared| {
                 let value = if owned {
                     let revised = revised.borrow();
@@ -2625,17 +2627,19 @@ fn rows_dragged_in_lists_follow_the_app() {
             let mut now = 1_750_000_000.0;
             let mut log = vec![format!("page {p}, {len} rows{}", if owned { " in state" } else { "" })];
             let mut dragged: Option<Dragged> = None;
+            let mut waits = false;
             for step in 0..80 {
                 let len = data.borrow()[&list].len();
                 let mut changes: Vec<(u64, u64, u64)> = Vec::new();
                 let mut still = None;
-                let above = the_order(&view, list).filter(|o| o.to > 0).map(|o| {
+                let above = the_order(&view, shown_list).filter(|o| o.to > 0).map(|o| {
                     let rows = &data.borrow()[&list];
                     (rows[o.listed(o.to - 1) as usize], rows[o.from as usize], o.from, o.listed(o.to - 1))
                 });
-                match random.below(13) {
-                    0..=3 if dragged.is_none() && !built_rows(&view, list).is_empty() => {
-                        let built = built_ids(&view, list);
+                let before = dropped;
+                match if waits { 6 } else { random.below(13) } {
+                    0..=3 if dragged.is_none() && !built_rows(&view, shown_list).is_empty() => {
+                        let built = built_ids(&view, shown_list);
                         let top = the_scroll(&view).and_then(|(s, _)| {
                             let mut rows = on_screen(&view, s);
                             rows.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -2741,7 +2745,7 @@ fn rows_dragged_in_lists_follow_the_app() {
                     }
                     5 if dragged.is_some() => {
                         let id = dragged.as_ref().unwrap().id;
-                        if let Some(order) = the_order(&view, list)
+                        if let Some(order) = the_order(&view, shown_list)
                             && data.borrow()[&list].get(order.from as usize) == Some(&id)
                         {
                             let mut rows = data.borrow_mut().remove(&list).unwrap();
@@ -2831,6 +2835,12 @@ fn rows_dragged_in_lists_follow_the_app() {
                         view.rows_changed(list, &changes).map_err(|e| format!("{e}\n{}", log.join("\n"))).unwrap();
                     }
                 }
+                waits = dropped > before && random.below(2) == 0;
+                if waits {
+                    log.push("not yet updated".into());
+                    waited += 1;
+                    continue;
+                }
                 let answered = dragged.as_ref().is_some_and(|d| d.answered);
                 for _ in 0..2 {
                     now += 0.25;
@@ -2842,7 +2852,7 @@ fn rows_dragged_in_lists_follow_the_app() {
                     }
                 }
                 if let Some((s, id, y)) = still
-                    && the_order(&view, list).is_some()
+                    && the_order(&view, shown_list).is_some()
                 {
                     let layout = view.layout().unwrap();
                     let e = layout.extent(s).unwrap();
@@ -2875,10 +2885,16 @@ fn rows_dragged_in_lists_follow_the_app() {
                     dragged = None;
                 }
                 let rows = data.borrow()[&list].clone();
+                if let Some(d) = &dragged
+                    && let Some(o) = the_order(&view, u64::MAX)
+                    && rows.get(o.from as usize) != Some(&d.id)
+                {
+                    panic!("step {step}: the order {o:?} moves another row than {}\n{}", d.id, log.join("\n"));
+                }
                 let untouched =
                     |i: u64| moved_by(&changes, i).is_some() && !changes.iter().any(|c| c.0 == i && c.1 == 1);
                 if let Some((a, id, from, at)) = above
-                    && let Some(o) = the_order(&view, list)
+                    && let Some(o) = the_order(&view, shown_list)
                     && untouched(from)
                     && untouched(at)
                     && rows[o.from as usize] == id
@@ -2905,6 +2921,7 @@ fn rows_dragged_in_lists_follow_the_app() {
     }
     assert!(
         checked > 100
+            && waited > rounds
             && dropped > rounds
             && taken > rounds / 2
             && followed > rounds / 2

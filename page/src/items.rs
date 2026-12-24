@@ -2268,10 +2268,16 @@ impl Items {
         }
         let stale = self.shape(cx, order.at);
         self.refresh_shape(cx, order.at);
-        if lazy && !same(&stale, &self.shape(cx, order.at)) {
+        let shape = self.shape(cx, order.at);
+        let is_new = !same(&stale, &shape);
+        if lazy && is_new {
             self.reconcile(cx, order.at);
         }
+        if lazy && (is_new || matches!(shape, Value::List(_))) {
+            self.follow_loop(cx, order.at, &shape);
+        }
         let Some(o) = self.order.as_deref_mut() else { return };
+        let order = o.order;
         o.shown = true;
         self.reordered = order.at;
         if lazy {
@@ -2828,7 +2834,8 @@ impl Items {
         let mut shape = self.shape(cx, at);
         if let Some(o) = self.order.as_deref().filter(|o| o.order.at == at) {
             if o.lazy {
-                if matches!(shape, Value::LongList(_)) && !same_list(&o.list, &shape) {
+                let in_state = matches!((&o.list, &shape), (Value::List(_), Value::List(_)));
+                if !in_state && !same_list(&o.list, &shape) {
                     self.unshift(cx);
                     self.drop_order(at);
                 }

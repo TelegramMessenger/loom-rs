@@ -17,7 +17,7 @@ use loom_page::layout::{Motion, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::{self, Running};
 use loom_page::transition;
-use loom_page::view::{Event, Logic, View};
+use loom_page::view::{Event, Logic, To, View, WHOLE};
 use loom_page::{Document, LongList, PropKey, PropValue, Record, Value, json};
 
 const RUN: [&str; 16] = [
@@ -1997,6 +1997,158 @@ fn a_list_changed_while_a_row_lands_follows_its_row() {
         view.update(START + 3.0);
         assert_eq!(shown(&view, row), texts(&[&[9, 1, 2, 3][..], tail].concat()), "{name}");
         assert!(!view.needs_update());
+    }
+}
+
+fn changing(rows: &str, around: &str, answers: &str) -> View {
+    let source = format!(
+        "import api\nstate rows = {rows}\n{around} for r in rows key r {{ Text(\"row \\(r)\").frame(width: 300, height: 20 + r * 9).onTap {{}}.id(\"r\\(r)\") }}.onMove {{ {answers} }} }} }}"
+    );
+    let (mut view, _) = long_view(&source);
+    for k in 0..3 {
+        view.update(START + f64::from(k));
+    }
+    view
+}
+
+fn give(view: &mut View, name: &str, rows: &str) {
+    let slot = view.slot(name).unwrap();
+    view.set(slot, json::parse(rows).unwrap());
+}
+
+fn tops(view: &mut View, rows: &[String]) -> Vec<(f64, f64)> {
+    let ids: Vec<u64> = rows.iter().map(|r| text_id(view, r).unwrap()).collect();
+    ids.iter().map(|&id| view.corners(id, f64::INFINITY).unwrap()).map(|c| (c[0].1, c[2].1)).collect()
+}
+
+const AROUND: [&str; 3] = ["ScrollView { List(spacing: 0) {", "ScrollView { VStack(spacing: 0) {", "VStack { VStack {"];
+
+#[test]
+fn a_list_that_changes_right_after_a_move_shows_the_app_s_rows() {
+    for around in AROUND {
+        for answers in ["emit(\"moved\")", "rows.move(from: from, to: to)"] {
+            for (row, to) in [(3, 0), (3, 1), (1, 2)] {
+                for given in ["[7, 8]", "[1, 2]", "[1]", "[]", "[3]", "[3, 1, 2, 4]", "[7, 8, 9]", "[2, 3]"] {
+                    let name = format!("{around} {answers}, {row} to {to}, then {given}");
+                    let mut view = changing("[1, 2, 3]", around, answers);
+                    let ids = [1, 2, 3].map(|r| text_id(&view, &format!("row {r}")).unwrap());
+                    assert_ne!(view.focus(To::Item(ids[1], WHOLE)), 0);
+                    view.move_row(&format!("r{row}"), to).unwrap();
+                    give(&mut view, "rows", given);
+                    for k in 4..7 {
+                        view.update(START + f64::from(k));
+                    }
+                    let mut fresh = changing(given, around, answers);
+                    let rows = shown(&view, "row");
+                    assert_eq!(rows, shown(&fresh, "row"), "{name}");
+                    assert_eq!(tops(&mut view, &rows), tops(&mut fresh, &rows), "{name}");
+                    for (r, id) in (1..).zip(ids) {
+                        let now = text_id(&view, &format!("row {r}"));
+                        assert!(now.is_none_or(|now| now == id), "{name}: row {r} was built again");
+                    }
+                    let kept = rows.contains(&"row 2".into());
+                    let focused = view.focused().map(|s| s.id);
+                    assert_eq!(focused == Some(ids[1]), kept, "{name}: {focused:?}");
+                    assert_eq!((view.items().order(), view.needs_update()), (None, false), "{name}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_waiting_move_follows_its_row_when_the_list_changes_before_it_shows() {
+    let cases: [(&str, &[&str]); 5] = [
+        ("[9, 1, 2, 3]", &["row 9", "row 3", "row 1", "row 2"]),
+        ("[3, 1, 2, 4]", &["row 3", "row 1", "row 2", "row 4"]),
+        ("[2, 3]", &["row 3", "row 2"]),
+        ("[1, 2]", &["row 1", "row 2"]),
+        ("[7, 8, 9]", &["row 7", "row 8", "row 9"]),
+    ];
+    for around in AROUND {
+        for (given, wanted) in cases {
+            let mut view = changing("[1, 2, 3]", around, "let done = await api.confirm(\"\", \"\")");
+            view.move_row("r3", 0).unwrap();
+            give(&mut view, "rows", given);
+            for k in 4..7 {
+                view.update(START + f64::from(k));
+                assert_eq!(shown(&view, "row"), wanted, "{around} {given}, update {k}");
+            }
+            assert_eq!(view.items().order().is_some(), given.contains('3'), "{around} {given}");
+            confirm(&mut view, true);
+            view.update(START + 8.0);
+            let rows: Vec<String> = given.trim_matches(['[', ']']).split(", ").map(|r| format!("row {r}")).collect();
+            assert_eq!(shown(&view, "row"), rows, "{around} {given}");
+        }
+    }
+}
+
+#[test]
+fn a_list_that_changes_back_before_a_move_shows_has_its_rows() {
+    let given = "[1, 2, 3, 4, 5]";
+    for around in AROUND {
+        for changed in ["[9, 8, 1, 2, 3, 4, 5]", "[1, 2, 3]", "[2]", "[5, 4, 3, 2, 1]"] {
+            for to in [0, 1, 2, 6] {
+                let mut view = changing(given, around, "emit(\"moved\")");
+                give(&mut view, "rows", changed);
+                _ = view.move_row("r2", to);
+                give(&mut view, "rows", given);
+                for k in 4..7 {
+                    view.update(START + f64::from(k));
+                }
+                let mut fresh = changing(given, around, "emit(\"moved\")");
+                let rows = shown(&view, "row");
+                assert_eq!(rows, shown(&fresh, "row"), "{around} {changed} to {to}");
+                assert_eq!(tops(&mut view, &rows), tops(&mut fresh, &rows), "{around} {changed} to {to}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_move_ends_when_its_loop_changes_between_the_app_s_list_and_the_state_s() {
+    let source = r#"import api
+state chats = 0
+state rows = []
+state tab = 0
+ScrollView {
+    List {
+        for c in tab == 0 ? chats : rows key c.id {
+            Text("row \(c.n)").frame(height: 40).id("r\(c.n)")
+        }.onMove {
+            let done = await api.confirm("", "")
+        }
+    }
+}"#;
+    for first in [0, 1] {
+        for updated in [false, true] {
+            for (name, to) in [("r1", 0), ("r2", 3), ("r2", 0)] {
+                let (mut view, _, data) = long_view_with(source);
+                let ids = if first == 0 { 1..3 } else { 1..5 };
+                let rows: Vec<String> = ids.rev().map(|i| format!(r#"{{"id": {i}, "n": {i}}}"#)).collect();
+                let len = if first == 0 { 6 } else { 1 };
+                data.borrow_mut().insert(9, (0..len).collect());
+                let (chats, tab) = (view.slot("chats").unwrap(), view.slot("tab").unwrap());
+                view.set(chats, long(9, len as u64));
+                give(&mut view, "rows", &format!("[{}]", rows.join(", ")));
+                view.set(tab, Value::Int(first));
+                view.update(START);
+                view.update(START + 1.0);
+                view.move_row(name, to).unwrap();
+                if updated {
+                    view.update(START + 2.0);
+                }
+                view.set(tab, Value::Int(1 - first));
+                view.update(START + 3.0);
+                let wanted: &[&str] = if first == 0 { &["row 2", "row 1"] } else { &["row 0"] };
+                let case = format!("{name} to {to} from {first}, updated {updated}");
+                assert_eq!(shown(&view, "row"), wanted, "{case}");
+                assert_eq!(view.items().order(), None, "{case}");
+                confirm(&mut view, true);
+                view.update(START + 4.0);
+                assert_eq!(shown(&view, "row"), wanted, "{case}");
+            }
+        }
     }
 }
 
