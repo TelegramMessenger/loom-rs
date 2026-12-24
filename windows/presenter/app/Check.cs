@@ -562,6 +562,14 @@ namespace Loom
             Shot("typed");
             Expect("Arabic too", () => { _input.Key(0x11, 'A'); _input.Type("\u0645\u0631\u062d\u0628\u0627!"); }, "name \u0645\u0631\u062d\u0628\u0627!");
             Shot("arabic");
+
+            var wide = Ui(() => _window.Presenter.Element.ActualWidth);
+            var before = Ink(0, wide, parts[6].Y, parts[6].Height);
+            Ui(() => _window.Presenter.Theme(false, Look.Colors(false), Look.Fonts, rightToLeft: true));
+            Thread.Sleep(500);
+            Shot("theme");
+            var after = Ink(0, wide, parts[6].Y, parts[6].Height);
+            Right("a theme from right to left mirrors the page", Math.Abs(before.From - (wide - after.To)) < 2.5, $"{before.From:0.#} to {before.To:0.#}, then {after.From:0.#} to {after.To:0.#} of {wide:0.#}");
         }
 
         private (double From, double To) Ink(double left, double right, double top, double height)

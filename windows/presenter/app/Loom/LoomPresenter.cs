@@ -75,7 +75,7 @@ namespace Loom
 
         public void Dispose() => Close();
 
-        public void Theme(bool dark, ReadOnlySpan<LoomThemeColor> colors, ReadOnlySpan<LoomTextStyle> fonts = default)
+        public void Theme(bool dark, ReadOnlySpan<LoomThemeColor> colors, ReadOnlySpan<LoomTextStyle> fonts = default, bool rightToLeft = false)
         {
             using var arena = new LoomArena();
             var named = (LoomNamedColor*)arena.Alloc((nuint)(colors.Length * sizeof(LoomNamedColor)));
@@ -123,6 +123,7 @@ namespace Loom
                 Fonts = styles,
                 FontCount = (nuint)fonts.Length,
                 Dark = dark ? (byte)1 : (byte)0,
+                RightToLeft = rightToLeft ? (byte)1 : (byte)0,
                 HalvesUp = 1
             };
 

@@ -168,7 +168,7 @@ From C#, the runtime answers them itself, in `LoomView.Culture` and `LoomView.Ti
 
 | Field | What it does | Default |
 | --- | --- | --- |
-| `right_to_left` | Lays the page out from right to left, and makes `env.rtl` true ([right to left](../reference/language/layout.md#right-to-left)). | Off |
+| `right_to_left` | Lays the page out from right to left, and makes `env.rtl` true ([right to left](../reference/language/layout.md#right-to-left)). From C#, `Theme(…, rightToLeft: true)`. | Off |
 | `less_motion` | The user asked for less motion: `motion.reduced()` is true. | Off |
 | `screen_reader` | A screen reader runs: each update describes the page in `spoken`. | Off |
 | `hold_time` | Seconds a press must last to become a hold. | 0.35 |
