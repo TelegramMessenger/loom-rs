@@ -100,6 +100,13 @@ impl Key<'_> {
         })
     }
 
+    pub(crate) fn goes_down(&self) -> Option<bool> {
+        match self.name {
+            "up" | "down" if self.is_plain() => Some(self.name == "down"),
+            _ => None,
+        }
+    }
+
     pub(crate) fn static_name(&self) -> Option<&'static str> {
         NAMES.iter().copied().find(|n| *n == self.name)
     }

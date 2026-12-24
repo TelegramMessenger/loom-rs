@@ -327,7 +327,7 @@ The engine's answer has flags. `USED` marks the XAML event handled. `FOCUSES` me
 
 **A finger can press and scroll.** On a finger's press, the page gets the press, and `Pointers::Scroll` also hands the finger to the innermost list of each direction, unless a flag keeps it. If the finger moves, the tracker takes over, XAML raises `PointerCaptureLost`, and the page gets a cancel instead of a release. So no button is clicked by a scroll.
 
-**The keyboard.** `NameOfKey` turns a virtual key into the engine's name for it, for example `return` or a letter of the layout. `Keyboard::Press` sends it. The engine moves the focus, and scrolls the list to it with an event. Escape after a click goes to the app: the engine clears only a focus that came by the keyboard.
+**The keyboard.** `NameOfKey` turns a virtual key into the engine's name for it, for example `return` or a letter of the layout. `Keyboard::Press` sends it. The engine moves the focus, and scrolls the list to it with an event. Escape after a click goes to the app: the engine clears only a focus that came by the keyboard. Up and Down that nothing else uses scroll by 0.15 of the visible height in 0.25 s, slowing down evenly, and a held key adds a step with each repeat. Those are a `ScrollViewer`'s numbers (Windows App SDK 2.7.0, heights of 600 and 300, Windows Sandbox, 24 December 2026). WinUI's source doesn't have them, as it hands the keys to DirectManipulation. At the end of the page they go back to XAML, which can scroll what is around the page.
 
 **The ring.** The update says which item is focused. While the page has the keyboard (`Keyboard::Have`), `Renderer::Encircle` puts the ring around it, as XAML does only when the focus came by the keyboard: a press hides it, and a key the page uses or focus arriving by Tab shows it again (`Keyboard::Shows`). So what was clicked has the focus and no ring, and the ring comes with the first key. It is one visual of its own, the topmost one in the innermost list's content. Its `ParentForTransform` is the focused item, so the compositor moves it with the item during a scroll or an animation.
 
@@ -627,7 +627,6 @@ The first draws every page in `tests/drawing` on the compositor and with Direct2
 
 **Works differently from a XAML page:**
 
-- **Up and Down don't scroll the page.** XAML scrolls a little when nothing that has focus uses them. Here only Page Up, Page Down, Home, End and Space scroll. To match, `Key::scrolls` in `page/src/keys.rs` would need a small step for the arrows, used only when the focused item, its list and the page's `on key` leave them. That is a change to the engine, so it needs an agreement first.
 - **Nothing has focus when a page opens.** The first Tab goes to the first item. In Unigram's XAML pages, the first item has it already.
 
 **Traps in the code:**

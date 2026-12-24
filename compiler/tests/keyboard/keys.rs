@@ -2,6 +2,8 @@ use std::rc::Rc;
 
 use loom_page::drawing::Content;
 use loom_page::keys::{Key, Taken};
+use loom_page::layout::Motion;
+use loom_page::view::{Event, To, WHOLE};
 use loom_page::{LongList, Value};
 
 use crate::page::Page;
@@ -158,12 +160,175 @@ fn keys_scroll_the_first_list_that_can() {
     assert_eq!(page.took(), ["scroll #long 0"]);
     assert!(page.press("home") && page.press("pageUp"), "at the top already, and still the list's");
     assert!(page.took().is_empty());
-    assert!(!page.press("down") && !page.press("return") && !page.press("tab"));
+    assert!(!page.press("up") && !page.press("return") && !page.press("tab"));
     assert!(page.press("end"));
     assert_eq!(page.took(), ["scroll #long 1000"]);
 
     let short = scroll_page(r#"ScrollView { Rect().frame(width: 40, height: 10) }.id("short")"#);
     assert!(!Page::open(&short, (300.0, 400.0)).press("pageDown"));
+}
+
+#[test]
+fn up_and_down_scroll_what_is_around_the_focus_and_then_what_is_around_that() {
+    let source = scroll_page(
+        r#"ScrollView { VStack(spacing: 0) {
+    ScrollView { VStack(spacing: 0) {
+        Button("In") {}.frame(height: 40).id("in")
+        Rect().frame(width: 40, height: 220)
+    } }.frame(height: 200).id("inner")
+    Rect().frame(width: 40, height: 400)
+    ScrollView { Rect().frame(width: 40, height: 900) }.frame(height: 200).id("other")
+} }.id("outer")"#,
+    );
+    let mut page = Page::open(&source, (300.0, 400.0));
+    assert!(!page.press("up"), "at the top it is the app's");
+    assert!(page.press("down"));
+    assert_eq!(page.took(), ["scroll #outer 60"], "0.15 of what shows, and nothing has the focus");
+    assert!(page.press("up"));
+    assert_eq!(page.took(), ["scroll #outer 0"]);
+    page.press("tab");
+    page.took();
+    assert!(page.press("down"));
+    assert_eq!(page.took(), ["scroll #inner 30"]);
+    assert!(page.press("down"));
+    assert_eq!(page.took(), ["scroll #inner 60"], "its end");
+    assert!(page.press("down"));
+    assert_eq!(page.took(), ["scroll #outer 60"]);
+    let outer = page.id("outer");
+    page.view.scrolled(outer, 400.0, 400.0);
+    page.update();
+    assert!(!page.press("down"), "no other list takes it");
+    for key in ["shift+down", "ctrl+down", "option+down", "cmd+up", "option+shift+up"] {
+        assert!(!page.press(key), "{key}");
+    }
+    assert!(page.took().is_empty());
+}
+
+#[test]
+fn down_leaves_another_list_alone_unless_the_focus_is_in_none_that_scrolls() {
+    let source = scroll_page(
+        r#"VStack(spacing: 0) {
+    ScrollView { Rect().frame(width: 40, height: 900) }.frame(height: 100).id("first")
+    ScrollView { VStack(spacing: 0) {
+        Button("In") {}.frame(height: 40).id("in")
+        Rect().frame(width: 40, height: 65)
+    } }.frame(height: 100).id("second")
+    ScrollView { Button("Short") {}.frame(height: 40).id("short") }.frame(height: 100)
+}"#,
+    );
+    let mut page = Page::open(&source, (300.0, 400.0));
+    let at = page.id("in");
+    page.view.focus(To::Item(at, WHOLE));
+    page.update();
+    assert!(page.press("down"), "5 points are left");
+    assert_eq!(page.took(), ["scroll #second 5"]);
+    assert!(!page.press("down"));
+    assert!(page.took().is_empty());
+    let at = page.id("short");
+    page.view.focus(To::Item(at, WHOLE));
+    page.update();
+    assert!(page.press("down"));
+    assert_eq!(page.took(), ["scroll #first 15"]);
+}
+
+#[test]
+fn a_key_turns_back_a_scroll_that_has_only_begun() {
+    let source = scroll_page(r#"ScrollView { Rect().frame(width: 40, height: 1200) }.id("page")"#);
+    let mut page = Page::open(&source, (300.0, 400.0));
+    let scroll = page.id("page");
+    for (from, to, there, back) in [(0.0, 60.0, "down", "up"), (800.0, 740.0, "up", "down")] {
+        page.view.scrolled(scroll, from, from);
+        page.update();
+        assert!(!page.press(back), "it is at that end");
+        assert_eq!(page.send(there, 0, true, false), Taken::Used);
+        page.step();
+        while page.view.next_event().is_some() {}
+        page.view.scrolled(scroll, from, to);
+        page.step();
+        assert_eq!(page.send(back, 0, true, false), Taken::Used, "{back}");
+        page.update();
+        assert_eq!(page.took(), [format!("scroll #page {from}")]);
+    }
+}
+
+#[test]
+fn what_uses_the_arrows_keeps_up_and_down() {
+    let source = r#"
+import ui
+state level = 0.5
+state tab = 0
+state color = 1
+state takes = false
+state heard = []
+ScrollView { VStack(spacing: 0) {
+    Slider(value: $level).frame(width: 200, height: 20).id("slider")
+    Segments(titles: ["One", "Two"], binding: $tab).frame(width: 200, height: 30).id("segments")
+    ComboBox(titles: ["Red", "Green", "Blue"], binding: $color).frame(width: 200, height: 30).id("combo")
+    List(spacing: 0) { for r in range(3) key r { Button("Row \(r)") {}.frame(height: 40).id("r\(r)") } }
+    Button("Last") {}.frame(height: 40).id("last")
+    Rect().frame(width: 40, height: 2000)
+} }.id("page")
+on key(name) { heard.append(name); if !takes { ui.pass() } }
+"#;
+    let mut page = Page::open(source, (300.0, 400.0));
+    let scroll = page.id("page");
+    page.view.scrolled(scroll, 5.0, 5.0);
+    page.update();
+    for (id, uses) in [("slider", true), ("segments", false)] {
+        let at = page.id(id);
+        page.view.focus(To::Item(at, WHOLE));
+        page.update();
+        page.took();
+        assert_eq!((page.press("down"), page.press("up")), (uses, uses), "{id}");
+        page.update();
+        assert!(page.took().is_empty(), "{id}");
+    }
+    let combo = page.id("combo");
+    page.view.focus(To::Item(combo, WHOLE));
+    assert!(page.press("down"));
+    assert_eq!(page.get("color"), "2");
+    let row = page.id("r2");
+    page.view.focus(To::Item(row, WHOLE));
+    page.update();
+    page.took();
+    assert!(page.press("down"), "the list's, at its end too");
+    assert!(page.took().is_empty());
+    let last = page.id("last");
+    page.view.focus(To::Item(last, WHOLE));
+    let takes = page.view.slot("takes").unwrap();
+    page.view.set(takes, Value::Bool(true));
+    page.update();
+    page.took();
+    assert!(page.press("down"));
+    assert!(page.took().is_empty(), "the page's handler took it");
+    page.view.set(takes, Value::Bool(false));
+    page.view.scrolled(scroll, 5.0, 5.0);
+    page.update();
+    page.took();
+    assert!(page.press("down"));
+    assert_eq!(page.took(), ["scroll #page 65"]);
+}
+
+#[test]
+fn a_held_arrow_adds_up() {
+    let source = scroll_page(
+        r#"ScrollView { Rect().frame(width: 40, height: 1200) }.contentInsets(top: 50, bottom: 50).id("long")"#,
+    );
+    let mut page = Page::open(&source, (300.0, 300.0));
+    let mut went = Vec::new();
+    for repeats in [false, true, true] {
+        page.view
+            .key(&Key { name: "down", modifiers: 0, field: 0, down: true, repeats, sends: false })
+            .map(|taken| assert_eq!(taken, Taken::Used))
+            .unwrap();
+        page.step();
+        while let Some(event) = page.view.next_event() {
+            if let Event::Scroll { to, motion, .. } = event {
+                went.push((to, motion));
+            }
+        }
+    }
+    assert_eq!(went, [30.0, 60.0, 90.0].map(|to| (to, Motion::Line)), "it glides on, also while the key repeats");
 }
 
 #[test]

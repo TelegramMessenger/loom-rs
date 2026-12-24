@@ -1067,7 +1067,11 @@ impl View {
         Ok(match key.name {
             "tab" => self.tab(key),
             "escape" => Taken::by(self.clear_focus()),
-            _ => Taken::by(key.scrolls().is_some_and(|aim| self.scroll_by_key(aim, !key.repeats))),
+            _ => Taken::by(match (key.scrolls(), key.goes_down()) {
+                (Some(aim), _) => self.scroll_by_key(aim, !key.repeats),
+                (_, Some(down)) => self.scroll_by_line(down),
+                _ => false,
+            }),
         })
     }
 
@@ -1094,8 +1098,17 @@ impl View {
     }
 
     fn scroll_by_key(&mut self, aim: Aim, animated: bool) -> bool {
-        let Some(scroll) = self.scroll_for_keys() else { return false };
+        let Some(scroll) = self.scroll_for_keys(None) else { return false };
         self.requests.push((Place::Scroll(scroll), aim, animated));
+        true
+    }
+
+    fn scroll_by_line(&mut self, down: bool) -> bool {
+        if self.focused().is_some_and(|at| self.adjusts(at, "left")) {
+            return false;
+        }
+        let Some(scroll) = self.scroll_for_keys(Some(down)) else { return false };
+        self.requests.push((Place::Scroll(scroll), Aim::Line(if down { 1.0 } else { -1.0 }), true));
         true
     }
 

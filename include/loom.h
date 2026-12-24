@@ -1012,7 +1012,8 @@ enum {
     LOOM_KEY_LEAVES_BACK
 };
 
-// The app takes its own shortcuts first, such as Ctrl-Tab. Tab moves the focus only alone or with Shift.
+// The app takes its own shortcuts first, such as Ctrl-Tab. Tab moves the focus only alone or with Shift. "up" and "down"
+// alone scroll the page a little when nothing on it uses them, and are LOOM_KEY_UNUSED at its end.
 LoomStatus loom_view_key(LoomView* view, const LoomKey* key, LoomKeyResult* result);
 
 typedef uint32_t LoomFocus;

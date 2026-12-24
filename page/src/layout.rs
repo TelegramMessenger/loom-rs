@@ -88,6 +88,7 @@ pub enum Motion {
     Ease,
     Spring,
     Page,
+    Line,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +104,7 @@ pub enum Aim {
     Edge(Rc<str>),
     Offset(f64),
     Page(f64),
+    Line(f64),
     Row(u64, Rc<str>),
     Inside(usize, u64, f64),
     Near,
@@ -117,6 +119,7 @@ pub enum Paged {
 const ANCHORS: usize = 3;
 const NO_ROW: u64 = u64::MAX;
 const PAGE_OVERLAP: f64 = 24.0;
+const LINE: f64 = 0.15;
 const NEAR: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -4254,6 +4257,7 @@ impl Layout {
         let across = n.kind == NodeKind::Hscroll;
         let motion = match (animated, across, self.shapes[n.shape as usize].pager) {
             (false, ..) => Motion::Jump,
+            _ if matches!(aim, Aim::Line(_)) => Motion::Line,
             (true, false, _) => Motion::Ease,
             (true, true, false) => Motion::Spring,
             (true, true, true) => Motion::Page,
@@ -4269,7 +4273,12 @@ impl Layout {
                 let page = (viewport - insets - PAGE_OVERLAP).max(1.0);
                 (self.scrolls[k].rest + pages * page).clamp(0.0, max)
             }
-            Aim::Offset(_) | Aim::Page(_) | Aim::Near => return None,
+            Aim::Line(lines) if scroll == e => {
+                let shape = &self.shapes[n.shape as usize];
+                let shows = (n.frame.height - shape.inset_top - shape.inset_bottom).max(1.0);
+                (self.scrolls[k].rest + lines * LINE * shows).clamp(0.0, max)
+            }
+            Aim::Offset(_) | Aim::Page(_) | Aim::Line(_) | Aim::Near => return None,
             &Aim::Inside(nth, row, inside) => {
                 let r = self.regions_of(e, scroll).nth(nth)?;
                 let (start, length, exact) = self.row_place(scroll, r, row)?;
@@ -4547,6 +4556,12 @@ impl Layout {
 
     pub fn overflows(&self, item: u32) -> bool {
         self.extent(item).is_some_and(|e| e.max - e.min > 0.5)
+    }
+
+    pub fn has_more(&self, item: u32, down: bool) -> bool {
+        let (Some(at), Some(e)) = (self.position(item), self.extent(item)) else { return false };
+        let to = self.target(item).unwrap_or(at);
+        if down { e.max - at.min(to) >= 1.0 } else { at.max(to) - e.min >= 1.0 }
     }
 
     pub fn length(&self, item: u32) -> Option<f64> {

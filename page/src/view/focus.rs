@@ -714,7 +714,7 @@ impl View {
         true
     }
 
-    pub(super) fn scroll_for_keys(&self) -> Option<u64> {
+    pub(super) fn scroll_for_keys(&self, down: Option<bool>) -> Option<u64> {
         let (drawing, _, layout) = &**self.drawing.as_ref()?;
         let entries = drawing.entries();
         let scrolls = |e: &Entry| {
@@ -722,15 +722,21 @@ impl View {
                 && !drawing.leaving(e)
                 && layout.overflows(e.item)
         };
+        let moves = |e: &Entry| down.is_none_or(|down| layout.has_more(e.item, down));
+        let mut is_inside = false;
         let mut at = self.focus.at.and_then(|s| self.position(s)).unwrap_or(NO_ITEM);
         while at != NO_ITEM {
             let e = &entries[at as usize];
             if scrolls(e) {
-                return Some(e.id);
+                if moves(e) {
+                    return Some(e.id);
+                }
+                is_inside = true;
             }
             at = e.parent;
         }
-        entries.iter().find(|e| scrolls(e)).map(|e| e.id)
+        let first = entries.iter().find(|e| scrolls(e)).filter(|e| !is_inside && moves(e));
+        first.map(|e| e.id)
     }
 
     fn named(&self, name: &str) -> Option<u32> {

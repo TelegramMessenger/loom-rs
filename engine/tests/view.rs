@@ -1323,6 +1323,41 @@ fn a_function_without_a_timeout_is_awaited_as_long_as_it_takes() {
     }
 }
 
+const TALL: &str = "title \"Tall\"\nScrollView { Rect().frame(width: 40, height: 1200) }\n";
+
+#[test]
+fn an_arrow_scrolls_as_far_and_as_fast_as_xaml_s() {
+    let page = compiled(TALL);
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    let mut update = ptr::null();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_resize(view, 300.0, 600.0, 1.0), LOOM_OK);
+        assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK, "{}", error());
+        let key = LoomKey {
+            name: text("down"),
+            modifiers: 0,
+            field: 0,
+            down: true,
+            repeats: false,
+            sends: false,
+            time: 100.0,
+        };
+        let mut used = LOOM_KEY_UNUSED;
+        assert_eq!((loom_view_key(view, &key, &mut used), used), (LOOM_OK, LOOM_KEY_USED));
+        assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK);
+        let event = &*loom_view_next_event(view);
+        assert_eq!((event.kind, event.to, event.duration), (LOOM_EVENT_SCROLL, 90.0, 0.25));
+        for (at, part) in [(0.25, 0.4375), (0.5, 0.75), (0.75, 0.9375)] {
+            assert!((loom_curve_at(&event.curve, at) - part).abs() < 1e-3, "it slows down evenly");
+        }
+        loom_view_free(view);
+    }
+}
+
 const PICTURE: &str = "title \"Picture\"\nVStack(spacing: 0) {\n    Image(\"star\").id(\"picture\")\n\
     Rect().frame(width: 10, height: 10).id(\"below\")\n}\n";
 

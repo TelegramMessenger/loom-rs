@@ -451,6 +451,7 @@ fn glide(motion: Motion) -> (f64, LoomCurve) {
         Motion::Ease => (0.35, LoomCurve { kind: LOOM_CURVE_BEZIER, values: [0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0] }),
         Motion::Spring => (0.35, spring()),
         Motion::Page => (0.4, spring()),
+        Motion::Line => (0.25, LoomCurve { kind: LOOM_CURVE_BEZIER, values: [1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0, 1.0] }),
     }
 }
 

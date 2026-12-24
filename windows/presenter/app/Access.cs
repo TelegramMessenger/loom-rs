@@ -654,6 +654,17 @@ namespace Loom
 
             Right("each of ten clicks is told as often as a XAML button's", uneven.Count == 0, $"{uneven.Count} weren't: {string.Join(" and ", uneven)}");
 
+            double Place() => Walk("focus", true).Entries.First(x => x.Label == "Sending").Top;
+            var line = Ui(() => _window.Presenter.Element.ActualHeight) * 0.15 * _input.Scale;
+            var place = Place();
+            _input.Key(0x28);
+            Thread.Sleep(600);
+            var scrolled = place - Place();
+            Right("Down scrolls the page as far as XAML does", Math.Abs(scrolled - line) < 2, $"{scrolled}, not {line}");
+            _input.Key(0x26);
+            Thread.Sleep(600);
+            Right("Up scrolls it back", Math.Abs(place - Place()) < 2, $"{place - Place()}");
+
             var now = Walk("focus", true);
             var target = now.Entries.LastOrDefault(x => (x.Flags & Focusable) != 0 && x.Key != (now.Focused, now.FocusedPart) && x.Role == Role.Row);
             if (target != null && _elements.TryGetValue(target.Key, out var row))
