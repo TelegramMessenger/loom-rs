@@ -66,20 +66,19 @@ impl View {
     }
 
     fn slots_for(&self, document: &Document) -> Vec<(Value, bool)> {
-        let needs = |slot: usize| document.extra.as_ref().is_some_and(|e| e.needed.contains(&(slot as i32)));
-        let kept = |at: usize, name: &str, first: &Value| {
+        let kept = |name: &str, first: &Value| {
             if name == SCALE_SLOT || name.starts_with(LENGTH_SLOT) {
                 return None;
             }
             let slot = self.slot(name)?;
             let value = &self.slots[slot];
-            let was_changed = !same(&self.document.state[slot].initial, value);
-            let was_given = needs(at) && self.start.as_ref().is_some_and(|s| s.has(slot));
+            let was_changed = !same(self.first_value(slot), value);
+            let was_given = self.start.as_ref().is_some_and(|s| s.has(slot));
             ((was_changed || was_given) && is_alike(value, first) && !is_handle(value)).then(|| value.clone())
         };
-        let states = document.state.iter().enumerate();
+        let states = document.state.iter();
         states
-            .map(|(at, s)| match kept(at, &s.name, &s.initial) {
+            .map(|s| match kept(&s.name, &s.initial) {
                 Some(value) => (value, true),
                 None => (s.initial.clone(), false),
             })

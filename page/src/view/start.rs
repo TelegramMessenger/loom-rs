@@ -6,6 +6,7 @@ use crate::{Document, Extra, Value};
 
 pub(super) struct Beginning {
     given: Box<[bool]>,
+    first: Vec<Value>,
     sent: Vec<(Rc<str>, Vec<Value>)>,
     begun: bool,
     refused: bool,
@@ -14,9 +15,16 @@ pub(super) struct Beginning {
 
 impl Beginning {
     pub fn of(document: &Document) -> Option<Box<Beginning>> {
-        document.extra.as_ref().filter(|e| !e.needed.is_empty())?;
+        document.extra.as_ref().filter(|e| !e.needed.is_empty() || !e.first.is_empty())?;
         let given = vec![false; document.state.len()].into();
-        Some(Box::new(Beginning { given, sent: Vec::new(), begun: false, refused: false, stirred: false }))
+        Some(Box::new(Beginning {
+            given,
+            first: Vec::new(),
+            sent: Vec::new(),
+            begun: false,
+            refused: false,
+            stirred: false,
+        }))
     }
 
     pub fn give(&mut self, slot: usize) {
@@ -74,6 +82,32 @@ impl View {
         extra.missing(&beginning.given).map(|s| &*self.document.state[s].name).collect()
     }
 
+    pub(super) fn first_value(&self, slot: usize) -> &Value {
+        let worked = self.start.as_ref().zip(self.document.extra.as_ref()).and_then(|(beginning, extra)| {
+            let at = extra.first.iter().position(|f| f.slot as usize == slot)?;
+            beginning.first.get(at)
+        });
+        worked.unwrap_or(&self.document.state[slot].initial)
+    }
+
+    fn work_out_first(&mut self) {
+        let View { start, document, logic, slots, machine, work, watch, .. } = self;
+        let (Some(beginning), Some(extra)) = (start, &document.extra) else { return };
+        for first in &extra.first {
+            let slot = first.slot as usize;
+            if !beginning.given[slot] {
+                let value = machine.eval(&logic.program, &document.exprs, first.expr as usize, slots, &[], work);
+                if !value.is_null() {
+                    slots[slot] = value;
+                }
+                if let Some(watch) = watch {
+                    watch.touch(slot);
+                }
+            }
+            beginning.first.push(slots[slot].clone());
+        }
+    }
+
     #[inline(never)]
     pub(super) fn begin(&mut self, now: f64) -> bool {
         let (Some(beginning), Some(extra)) = (&mut self.start, &self.document.extra) else { return true };
@@ -83,8 +117,10 @@ impl View {
             return false;
         }
         beginning.begun = true;
+        let sent = mem::take(&mut beginning.sent);
         self.clock.start(if now.is_finite() { now } else { 0.0 });
-        for (name, args) in mem::take(&mut beginning.sent) {
+        self.work_out_first();
+        for (name, args) in sent {
             self.send(&name, &args);
         }
         self.build_waiting_items();

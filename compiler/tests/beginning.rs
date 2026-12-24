@@ -13,7 +13,7 @@ use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::pointer::{DOWN, LEFT, MOUSE, Pointer, PointerResult, UP};
 use loom_page::view::{Act, Event, Logic, To, View};
-use loom_page::{Document, Extra, LongList, Value};
+use loom_page::{ActionOp, Document, Extra, FirstValue, LongList, Value};
 
 const START: f64 = 1000.0;
 
@@ -87,9 +87,19 @@ fn slot(document: &Document, name: &str) -> i32 {
 }
 
 fn needing(body: &str, names: &[&str]) -> Document {
-    let mut document = document(body);
-    let needed = names.iter().map(|n| slot(&document, n)).collect();
-    document.extra = Some(Box::new(Extra { needed }));
+    starting(body, names, "")
+}
+
+fn starting(body: &str, needed: &[&str], first: &str) -> Document {
+    let mut document = document(&format!("on first() {{ {first} }}\n{body}"));
+    let needed = needed.iter().map(|n| slot(&document, n)).collect();
+    let at = document.handlers.iter().position(|h| &*h.name == "first").unwrap();
+    let sets = &document.actions[document.handlers.remove(at).action as usize].ops;
+    let first = sets.iter().map(|op| match op {
+        ActionOp::Set { slot, expr } => FirstValue { slot: *slot, expr: *expr },
+        other => panic!("{other:?}"),
+    });
+    document.extra = Some(Box::new(Extra { needed, first: first.collect() }));
     document
 }
 
@@ -347,4 +357,83 @@ fn rows_that_change_before_the_first_update_are_read_once() {
     assert_eq!(changed.asked(), given.asked());
     assert_eq!(changed.drawn(), given.drawn());
     assert!(changed.drawn() > 5);
+}
+
+const TOTALS: &str = "state user = \"\"\nstate about = \"\"\nstate title = \"none\"\nstate n = 1\nstate log = \"\"\n\
+    on note(text) { log = \"\\(log)[\\(text) \\(title)]\" }\n\
+    on change(name) { log = \"\\(log)[\\(name)]\" }\n\
+    on put(text) { title = text }\n\
+    Text(\"\\(title) \\(api.lookup(title))\").onTap { emit(\"tap\", title) }";
+const FIRST: &str = "about = api.lookup(user); title = \"\\(about), \\(n)\"";
+
+#[test]
+fn first_values_are_worked_out_in_order_from_what_the_app_gave() {
+    let mut page = Page::open(starting(TOTALS, &["user"], FIRST));
+    page.give("user", Value::string("Anna"));
+    page.give("n", Value::Int(5));
+    assert!(page.view.send("note", &[Value::string("one")]));
+    assert_eq!((page.asked(), page.state("title")), (vec![], "none".into()), "nothing is worked out yet");
+    page.update();
+    assert_eq!(page.state("title"), "about Anna, 5");
+    assert_eq!(page.asked(), ["call Anna", "call about Anna, 5"], "once each, and the items are built once");
+    assert_eq!(page.state("log"), "[one about Anna, 5]", "an event kept for later sees them");
+    page.give("user", Value::string("Bo"));
+    page.update();
+    assert_eq!((page.asked(), page.state("title")), (vec![], "about Anna, 5".into()), "they aren't worked out again");
+}
+
+#[test]
+fn a_first_value_the_app_gave_is_not_worked_out() {
+    for given in ["none", "Mine", ""] {
+        let mut page = Page::open(starting(TOTALS, &[], FIRST));
+        page.give("title", Value::string(given));
+        page.give("about", Value::string(""));
+        page.update();
+        assert_eq!(page.state("title"), given);
+        assert_eq!(page.asked(), [format!("call {given}")]);
+    }
+}
+
+#[test]
+fn a_first_value_that_gives_nothing_leaves_the_state_as_it_is() {
+    let mut page = Page::open(starting(TOTALS, &[], "title = user.missing; n = title"));
+    page.update();
+    assert_eq!((page.state("title"), page.state("n")), ("none".into(), "none".into()));
+}
+
+#[test]
+fn the_app_hears_first_values_it_watches() {
+    let mut page = Page::open(starting(TOTALS, &[], FIRST));
+    page.view.watch(["title", "about", "n"].map(Rc::from).into());
+    page.give("about", Value::string("Given"));
+    page.update();
+    let title = Event::State { name: "title".into(), value: Value::string("Given, 1") };
+    assert_eq!(page.view.next_event(), Some(title));
+    assert_eq!(page.view.next_event(), None);
+}
+
+#[test]
+fn a_reload_works_out_the_first_values_nobody_changed() {
+    let mut page = Page::open(starting(TOTALS, &["user"], FIRST));
+    page.give("user", Value::string("Anna"));
+    page.update();
+    page.reload(starting(TOTALS, &["user"], "about = api.lookup(user); title = \"\\(about)!\""));
+    page.update();
+    assert_eq!((page.state("user"), page.state("title")), ("Anna".into(), "about Anna!".into()));
+    page.view.send("put", &[Value::string("Mine")]);
+    page.reload(starting(TOTALS, &["user"], FIRST));
+    page.update();
+    assert_eq!((page.state("about"), page.state("title")), ("about Anna".into(), "Mine".into()));
+    page.give("title", Value::string("none"));
+    page.reload(starting(TOTALS, &["user"], FIRST));
+    page.update();
+    assert_eq!(page.state("title"), "none", "given by the app, though it is the first value written down");
+}
+
+#[test]
+fn a_first_value_from_a_source_sees_the_state_before_it() {
+    let mut page = Page::open(starting(PAGE, &[], "title = \"feed \\(feed)\""));
+    page.update();
+    assert_eq!(page.state("title"), "feed 0");
+    assert_eq!(page.asked(), ["call ", "subscribe "]);
 }

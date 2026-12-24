@@ -826,7 +826,8 @@ LoomStatus loom_view_resize(LoomView* view, double width, double height, double 
 // scrolled, by its `id` or its order on the page. The focus goes to the item with the same `id`, or nowhere. The calls
 // the page waits for are cancelled, its subscriptions end and its timers stop. The next update says that every item was
 // removed and the new page's were added, and `item` and the other ids go on counting. A page that doesn't load leaves
-// the view as it was. A state that the new page needs keeps the value the app set, even its first one.
+// the view as it was. From a page that needs states or works out first values, the values the app set are all kept, also
+// one that is the state's first.
 LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 
 // Runs the page up to `now` and lays it out. `now` is in seconds on any clock that only goes forward, such as the
@@ -834,8 +835,10 @@ LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
 // which the page reads as the time. Every call below that takes `now`, and the input's `time`, is on the same clock:
 // the page first runs up to it, so what was due before it happens first.
 // A page can need states from the app. Until each of them was set once, with any value, this gives LOOM_NOT_READY and no
-// update, and nothing of the page runs. The first value the app sets after that calls `wake`, to update again. Events
-// sent to such a page before its first update run then, and input does nothing.
+// update, and nothing of the page runs. The first value the app sets after that calls `wake`, to update again. A page
+// can also work out the first values of its states: once, in the first update that runs it, from what the app set by
+// then, and never for a state the app set. Events sent to either page before that update run in it, after the first
+// values, and input before it does nothing.
 LoomStatus loom_view_update(LoomView* view, double now, double utc, const LoomUpdate** update);
 
 typedef uint32_t LoomEventKind;

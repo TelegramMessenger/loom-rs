@@ -2087,7 +2087,8 @@ fn needing(source: &str, names: &[&str]) -> *mut LoomPage {
     };
     let mut document = loom_compiler::compile(source, &options).unwrap().document;
     let slot = |name: &&str| document.state.iter().position(|s| &*s.name == *name).unwrap() as i32;
-    document.extra = Some(Box::new(loom_page::Extra { needed: names.iter().map(slot).collect() }));
+    document.extra =
+        Some(Box::new(loom_page::Extra { needed: names.iter().map(slot).collect(), ..Default::default() }));
     let bytes = loom_page::file::write(&document);
     let mut page = ptr::null_mut();
     assert_eq!(unsafe { loom_page_load(bytes.as_ptr().cast(), bytes.len(), &mut page) }, LOOM_OK, "{}", error());

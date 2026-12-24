@@ -6,7 +6,7 @@ use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::machine::{Machine, Program};
-use loom_page::{Document, Extra, Prop, PropKey, PropValue, Value, file, vm};
+use loom_page::{Document, Extra, FirstValue, Prop, PropKey, PropValue, Value, file, vm};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
@@ -241,7 +241,7 @@ fn a_page_with_a_key_beyond_the_first_byte_round_trips_in_format_4() {
 fn a_page_written_in_format_5_loads_and_is_written_back_byte_for_byte() {
     let source = fs::read_to_string(format().join("v5.loom")).unwrap().replace("\r\n", "\n");
     let mut document = compiled(&source);
-    document.extra = Some(Box::new(Extra { needed: vec![0] }));
+    document.extra = Some(Box::new(Extra { needed: vec![0], ..Extra::default() }));
     let bytes = fs::read(format().join("v5.page")).unwrap();
     assert_eq!(bytes[4..6], 5u16.to_le_bytes());
     assert_eq!(file::write(&file::read(&bytes).unwrap()), bytes);
@@ -253,7 +253,7 @@ fn extended() -> Document {
         "state user = \"\"\nstate title = \"\"\nstate n = 0\non add(by) { n += by }\n\
          VStack { Text(user); Text(title).onTap { n = 0 } }",
     );
-    document.extra = Some(Box::new(Extra { needed: vec![1, 0] }));
+    document.extra = Some(Box::new(Extra { needed: vec![1, 0], first: vec![FirstValue { slot: 2, expr: 0 }] }));
     document
 }
 
@@ -286,14 +286,23 @@ fn a_page_that_needs_nothing_stays_in_format_3() {
     assert_eq!(file::write(&document), bytes);
     let mut longer = bytes.clone();
     longer[4..6].copy_from_slice(&5u16.to_le_bytes());
-    longer.push(0);
+    longer.extend([0, 0]);
     assert_eq!(file::write(&file::read(&longer).unwrap()), bytes);
 }
 
 #[test]
 fn a_file_can_only_need_states_it_has() {
     let mut document = extended();
-    document.extra = Some(Box::new(Extra { needed: vec![3] }));
-    let refused = file::read(&file::write(&document)).unwrap_err().to_string();
-    assert!(refused.contains("index 3 is out of range 3"), "{refused}");
+    let exprs = document.exprs.len() as i32;
+    let first = |slot, expr| vec![FirstValue { slot, expr }];
+    for (needed, first, why) in [
+        (vec![3], vec![], "index 3 is out of range 3"),
+        (vec![], first(3, 0), "index 3 is out of range 3"),
+        (vec![], first(0, exprs), "is out of range"),
+        (vec![1], first(1, 0), "a state the page needs has a first value"),
+    ] {
+        document.extra = Some(Box::new(Extra { needed, first }));
+        let refused = file::read(&file::write(&document)).unwrap_err().to_string();
+        assert!(refused.contains(why), "{refused}");
+    }
 }

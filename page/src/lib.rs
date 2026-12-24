@@ -40,8 +40,8 @@ pub mod vm;
 
 pub use color::ColorRef;
 pub use document::{
-    Action, ActionOp, AwaitBranch, AwaitSite, Document, Extra, Handler, Node, NodeKind, Prop, PropKey, PropValue,
-    Source, StateSlot, TimerTarget,
+    Action, ActionOp, AwaitBranch, AwaitSite, Document, Extra, FirstValue, Handler, Node, NodeKind, Prop, PropKey,
+    PropValue, Source, StateSlot, TimerTarget,
 };
 pub use expr::{CALL_DEPTH_LIMIT, Expr, Instr, SlotField};
 pub use number::{double_text, parse_double, parse_int};

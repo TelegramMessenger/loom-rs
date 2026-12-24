@@ -455,9 +455,16 @@ pub struct StateSlot {
     pub initial: Value,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirstValue {
+    pub slot: i32,
+    pub expr: i32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extra {
     pub needed: Vec<i32>,
+    pub first: Vec<FirstValue>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

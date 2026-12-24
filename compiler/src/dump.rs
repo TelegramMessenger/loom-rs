@@ -184,6 +184,10 @@ pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
         out.push(format!("source {} {} {}", s.slot, s.function, ints(&s.args)));
     }
     out.push(format!("meta {}", value(&Value::Record(d.meta.clone()))));
+    if let Some(extra) = &d.extra {
+        out.push(format!("needed {}", ints(&extra.needed)));
+        out.extend(extra.first.iter().map(|f| format!("first {} {}", f.slot, f.expr)));
+    }
     for w in warnings {
         out.push(format!("warning {}:{} {}", w.line, w.column, w.message));
     }

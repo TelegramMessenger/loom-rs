@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::{
-    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Document, EachOp, Expr, Extra, Handler, Instr, Node,
-    NodeKind, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind, TimerTarget, UnaryOp, Value,
-    limits,
+    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Document, EachOp, Expr, Extra, FirstValue, Handler,
+    Instr, Node, NodeKind, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind, TimerTarget, UnaryOp,
+    Value, limits,
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
@@ -454,10 +454,16 @@ impl Writer {
             self.args(&s.args);
         }
         self.value(&Value::Record(d.meta.clone()));
-        let extra = d.extra.as_deref().filter(|&e| *e != Extra::default());
-        self.extended |= extra.is_some();
+        let none = Extra::default();
+        let extra = d.extra.as_deref().unwrap_or(&none);
+        self.extended |= *extra != none;
         if self.extended {
-            self.args(extra.map_or(&[], |e| &e.needed));
+            self.args(&extra.needed);
+            self.uint(extra.first.len() as u64);
+            for f in &extra.first {
+                self.index(f.slot);
+                self.index(f.expr);
+            }
         }
     }
 }
@@ -971,7 +977,17 @@ impl<'a> Reader<'a> {
     }
 
     fn extra(&mut self, c: &Counts) -> Result<Option<Box<Extra>>> {
-        let extra = Extra { needed: self.args(MAX_STATE, c.state)? };
+        let needed = self.args(MAX_STATE, c.state)?;
+        let first_count = self.count(MAX_STATE)?;
+        let mut first = Vec::with_capacity(first_count);
+        for _ in 0..first_count {
+            let value = FirstValue { slot: self.index(c.state)?, expr: self.index(c.exprs)? };
+            if needed.contains(&value.slot) {
+                return self.fail("a state the page needs has a first value");
+            }
+            first.push(value);
+        }
+        let extra = Extra { needed, first };
         Ok((extra != Extra::default()).then(|| Box::new(extra)))
     }
 }
