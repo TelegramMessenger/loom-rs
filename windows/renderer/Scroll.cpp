@@ -327,7 +327,8 @@ namespace loom
         }
         if (m_bar)
         {
-            m_bar->Set({ Across(), m_size.x, m_size.y, m_look.min, m_look.max, m_look.bar_start, m_look.bar_end, m_look.scale });
+            m_bar->Set({ Across(), !Across() && m_look.right_to_left, m_size.x, m_size.y, m_look.min, m_look.max, m_look.bar_start, m_look.bar_end,
+                m_look.scale });
         }
     }
 

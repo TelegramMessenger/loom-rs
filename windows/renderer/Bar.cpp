@@ -186,7 +186,7 @@ namespace loom
         {
             return;
         }
-        bool turns = !m_laid || frame.across != m_frame.across;
+        bool turns = !m_laid || frame.across != m_frame.across || frame.left != m_frame.left;
         m_frame = frame;
         m_laid = true;
         bool across = frame.across;
@@ -194,6 +194,10 @@ namespace loom
         double range = std::max(0.0, frame.max - frame.min);
         double extent = std::max(1.0, viewport + range);
         double aside = Round((across ? frame.height : frame.width) - Across - Apart);
+        if (frame.left)
+        {
+            aside = frame.width - Across - aside;
+        }
         double along = Round(frame.start + Apart);
         m_x = across ? along : aside;
         m_y = across ? aside : along;
@@ -241,11 +245,12 @@ namespace loom
         m_thumb.StopAnimation(still);
         m_touch.StopAnimation(still);
         m_thumb.Offset({});
-        m_touch.Offset(across ? float3{ 0, float(TouchAt), 0 } : float3{ float(TouchAt), 0, 0 });
+        double touch = m_frame.left ? Across - TouchAt - TouchAcross : TouchAt;
+        m_touch.Offset(across ? float3{ 0, float(touch), 0 } : float3{ float(touch), 0, 0 });
         express(m_thumb, moves, L"v.rooms.X+Floor(" + at + L"*v.rooms.Y*v.range.Z+0.5)/v.range.Z");
         express(m_touch, moves, L"v.rooms.Z+Floor(" + at + L"*v.rooms.W*v.range.Z+0.5)/v.range.Z");
         express(m_line, L"Size", across ? L"Vector2(v.thumb,2+4*v.wide)" : L"Vector2(2+4*v.wide,v.thumb)");
-        express(m_line, L"Offset", across ? L"Vector2(3,7-4*v.wide)" : L"Vector2(7-4*v.wide,3)");
+        express(m_line, L"Offset", across ? L"Vector2(3,7-4*v.wide)" : m_frame.left ? L"Vector2(3,3)" : L"Vector2(7-4*v.wide,3)");
         express(m_line, L"CornerRadius", across ? L"Vector2(3,1+2*v.wide)" : L"Vector2(1+2*v.wide,3)");
     }
 

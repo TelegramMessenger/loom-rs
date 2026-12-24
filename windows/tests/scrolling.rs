@@ -554,6 +554,46 @@ fn the_bar_looks_like_winui() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+#[test]
+fn the_bar_is_on_the_left_in_a_list_from_right_to_left() {
+    const LOOKS: [&str; 4] = ["touch", "line", "hover", "wide"];
+    let draw = |direction: &str, look: &str, scale: f64| {
+        let source = format!(
+            "ScrollView {{ Rect().frame(width: 360, height: 950).background(\"#ffffff\") }}.layoutDirection(.{direction})\n"
+        );
+        let mut session = Session::open(&source, 360.0, 600.0, scale).unwrap();
+        session.set_bars(Some(Bars { dark: false, always: false, animates: false })).unwrap();
+        let index = session.scroll_index(0).unwrap();
+        session.pace(0.0).unwrap();
+        session.scroll_to(index, 123.0).unwrap();
+        let bar = if direction == "rightToLeft" { 6.0 } else { 354.0 };
+        match look {
+            "touch" => {}
+            "line" => session.hover(index, 100.0, 20.0).unwrap(),
+            _ => session.hover(index, bar, 6.0).unwrap(),
+        }
+        if look == "wide" {
+            session.pass(0.5).unwrap();
+        }
+        session.capture().unwrap()
+    };
+    for scale in [1.0, 1.25, 1.5] {
+        for look in LOOKS {
+            let (left, right) = (draw("rightToLeft", look, scale), draw("leftToRight", look, scale));
+            let wide = right.width() as usize;
+            let mut inked = 0;
+            for (y, (a, b)) in left.pixels().chunks(wide).zip(right.pixels().chunks(wide)).enumerate() {
+                for (x, (&a, &b)) in a.iter().zip(b.iter().rev()).enumerate() {
+                    let (a, b) = (a as u8, b as u8);
+                    assert!(a.abs_diff(b) < 60, "{look} at {scale}, {x} {y}: {a} and {b}");
+                    inked += usize::from(a < 200);
+                }
+            }
+            assert!(inked > 100, "{look} at {scale}: no bar");
+        }
+    }
+}
+
 fn bar_of(session: &mut Session) -> (Option<(u32, u32)>, bool) {
     let drawn = session.capture().unwrap();
     let (w, h) = (drawn.width(), drawn.height());

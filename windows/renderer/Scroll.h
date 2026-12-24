@@ -20,6 +20,7 @@ namespace loom
         double scale = 1;
         double bar_start = 0;
         double bar_end = 0;
+        bool right_to_left = false;
 
         bool operator==(ScrollLook const&) const = default;
 

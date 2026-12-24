@@ -28,6 +28,7 @@ namespace loom
     struct BarFrame
     {
         bool across = false;
+        bool left = false;
         double width = 0;
         double height = 0;
         double min = 0;

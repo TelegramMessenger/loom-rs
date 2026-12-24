@@ -3,8 +3,8 @@
 use loom_engine::ffi::{
     LOOM_BUTTON_LEFT, LOOM_BUTTON_RIGHT, LOOM_CURSOR_ARROW, LOOM_CURSOR_HAND, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN,
     LOOM_POINTER_KEEPS, LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_LEAVE, LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE,
-    LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LoomPoint, LoomPointer,
-    LoomPointerResult,
+    LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LOOM_VALUE_BOOL, LoomPoint,
+    LoomPointer, LoomPointerResult, LoomValue, LoomValueAs,
 };
 use loom_windows::{Bars, Push, Sample, Scrolling, Session, Until, now, pump, set_settles};
 
@@ -431,6 +431,57 @@ fn a_bar_is_pressed_where_it_is_drawn() {
     hand.up(ax, ay);
     assert_eq!(hand.at(0), 16.0);
     assert!(hand.session.events().iter().all(|e| !e.starts_with("tap")));
+}
+
+fn use_the_bar(hand: &mut Hand, bar: f64, page: &str) {
+    let other_side = WIDTH - bar;
+    hand.moves(other_side, 125.0);
+    assert!(hand.session.events().contains(&"over 2".to_string()), "{page}: no bar on the other side");
+    hand.moves(bar, 125.0);
+    assert!(hand.session.events().contains(&"out 2".to_string()), "{page}: the bar is over the row");
+    for (y, to) in [(HEIGHT - 6.0, 16.0), (400.0, 616.0), (14.0, 16.0), (6.0, 0.0)] {
+        hand.down(bar, y);
+        hand.up(bar, y);
+        assert_eq!(hand.at(0), to, "{page}: pressed at {y}");
+    }
+    hand.down(bar, 30.0);
+    for y in [130.0, 330.0, 30.0] {
+        hand.moves(bar, y);
+        let to = (y - 30.0) / (598.0 - 24.0 - 69.0) * 4_400.0;
+        assert!((hand.at(0) - to).abs() < 1.0, "{page}: {} at {y}, not {to}", hand.at(0));
+    }
+    hand.up(bar, 30.0);
+    assert!(hand.session.events().iter().all(|e| !e.starts_with("tap")), "{page}");
+}
+
+#[test]
+fn a_bar_is_used_on_the_side_of_its_own_list() {
+    let list = |page: &str, list: &str| {
+        format!(
+            "VStack {{ {}.frame(width: 360, height: 600).layoutDirection(.{list}) }}.layoutDirection(.{page})\n",
+            ROWS.trim_end()
+        )
+    };
+    for (page, own, bar) in [
+        ("rightToLeft", "rightToLeft", WIDTH - BAR),
+        ("leftToRight", "rightToLeft", WIDTH - BAR),
+        ("rightToLeft", "leftToRight", BAR),
+    ] {
+        use_the_bar(&mut Hand::mouse(&list(page, own)), bar, &format!("{own} in {page}"));
+    }
+}
+
+#[test]
+fn a_bar_changes_sides_with_the_direction() {
+    let page =
+        format!("state turned = false\n{}.layoutDirection(turned ? .rightToLeft : .leftToRight)\n", ROWS.trim_end());
+    let mut hand = Hand::mouse(&page);
+    for (turned, bar) in [(false, BAR), (true, WIDTH - BAR), (false, BAR)] {
+        let value = LoomValue { kind: LOOM_VALUE_BOOL, as_: LoomValueAs { boolean: turned } };
+        hand.session.set("turned", &value).unwrap();
+        hand.session.update(hand.time).unwrap();
+        use_the_bar(&mut hand, bar, &format!("turned {turned}"));
+    }
 }
 
 #[test]

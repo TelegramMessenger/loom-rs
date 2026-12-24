@@ -629,7 +629,8 @@ namespace loom
             if (item.kind == LOOM_ITEM_SCROLL)
             {
                 auto const& scroll = *item.as.scroll;
-                node->scroll = { scroll.flags, scroll.min, scroll.max, 0, m_scale, scroll.bar_start, scroll.bar_end };
+                node->scroll = { scroll.flags, scroll.min, scroll.max, 0, m_scale, scroll.bar_start, scroll.bar_end,
+                    (item.flags & LOOM_IS_RIGHT_TO_LEFT) != 0 };
                 if (!node->scroller)
                 {
                     node->scroller = std::make_unique<Scroller>(m_compositor, &m_scrolled);
