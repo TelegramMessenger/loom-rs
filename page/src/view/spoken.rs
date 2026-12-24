@@ -4,6 +4,7 @@ use std::rc::Rc;
 use super::View;
 use super::focus::{WHOLE, links, off_page};
 use super::reorder::{AHEAD, BACK, Search, Ways, Words};
+use super::sections::Places;
 use crate::document::{Document, NodeKind, PropKey, PropValue};
 use crate::drawing::{
     CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, Content, Control, ControlKind, Drawing, Entry, IS_DISABLED, Look,
@@ -308,8 +309,7 @@ pub struct Speech {
     parts: Vec<Rc<str>>,
     made: Vec<(u32, u32)>,
     top: u64,
-    runs: Vec<(u32, u64)>,
-    walk: Vec<u32>,
+    pub(super) places: Places,
     edited: bool,
     ways: Vec<Ways>,
     words: Words,
@@ -519,7 +519,6 @@ impl Speech {
         if drawing.restructured() || self.marked.first() == Some(&true) || entries.is_empty() != self.list.is_empty() {
             self.rebuild(scene);
         }
-        self.count_rows(scene);
     }
 
     fn rebuild(&mut self, scene: &Scene) {
@@ -1125,56 +1124,13 @@ impl Speech {
         self.before.clear();
     }
 
-    fn count_rows(&mut self, scene: &Scene) {
-        let items = scene.items;
-        let mut at = 0;
-        while at < self.list.len() {
-            let said = &self.list[at];
-            let is_list =
-                matches!(scene.document.nodes[items.node(said.item) as usize].kind, NodeKind::List | NodeKind::Hlist);
-            if !is_list || said.part != WHOLE {
-                at += 1;
-                continue;
+    pub(super) fn place_rows(&mut self) {
+        for said in self.list.iter_mut().filter(|s| s.part == WHOLE) {
+            let place = if said.role == Role::Heading { (0, 0) } else { self.places.of(said.item) };
+            if (said.place, said.places) != place {
+                (said.place, said.places) = place;
+                self.edited = true;
             }
-            let (list, end) = (said.item, said.end as usize);
-            self.runs.clear();
-            self.walk.clear();
-            self.walk.push(list);
-            let mut places = 0;
-            while let Some(item) = self.walk.pop() {
-                let children = items.children(item);
-                let lazy = items.lazy(item);
-                if lazy.is_some() || children.first().is_some_and(|&c| items.is_row(c)) {
-                    self.runs.push((item, places));
-                    places += lazy.map_or(children.len() as u64, |l| l.len);
-                } else if item == list || scene.drawing.look_of(item).is_none() {
-                    self.walk.extend(children.iter().rev());
-                }
-            }
-            let mut k = at + 1;
-            while k < end {
-                let said = &self.list[k];
-                let mut row = said.item;
-                while row != list && !items.is_row(row) {
-                    row = items.parent(row);
-                }
-                let mut place = 0;
-                if row != list
-                    && said.role != Role::Heading
-                    && let Some(&(_, before)) = self.runs.iter().find(|r| r.0 == items.parent(row))
-                {
-                    place = before + items.row_index(row) + 1;
-                }
-                let of = if place == 0 { 0 } else { places };
-                let next = said.end as usize;
-                let said = &mut self.list[k];
-                if (said.place, said.places) != (place, of) {
-                    (said.place, said.places) = (place, of);
-                    self.edited = true;
-                }
-                k = next;
-            }
-            at += 1;
         }
     }
 }
@@ -1226,14 +1182,17 @@ impl View {
         if let Some(known) = &self.speech {
             speech.ways.clone_from(&known.ways);
             speech.words = known.words.clone();
+            speech.places = known.places.clone();
         }
         speech.update(&Scene { document: &self.document, items: &self.items, drawing, layout }, &[], None);
+        speech.place_rows();
         speech.list
     }
 
     pub(super) fn speak(&mut self) {
         let Some(d) = &self.drawing else { return };
         if !d.1.screen_reader {
+            self.items.forget_headings();
             match &mut self.speech {
                 Some(speech) if !speech.list.is_empty() => {
                     speech.settle();
@@ -1262,5 +1221,9 @@ impl View {
         speech.update(&scene, &heard, search.as_mut().map(|s| &mut s.ways));
         speech.search = search.unwrap_or_default();
         drawing.give_heard(heard);
+        if let Some(mut speech) = self.speech.take() {
+            self.number_rows(&mut speech);
+            self.speech = Some(speech);
+        }
     }
 }

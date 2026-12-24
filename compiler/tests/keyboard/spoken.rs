@@ -243,7 +243,7 @@ List {
 }
 
 #[test]
-fn headers_are_headings_and_rows_count_through_every_for_each() {
+fn headers_are_headings_and_rows_count_through_every_loop() {
     says(
         r#"List {
     Text("Before")
@@ -263,9 +263,9 @@ fn headers_are_headings_and_rows_count_through_every_for_each() {
         r#"List { for i in range(3) { Text(i == 1 ? "Friends" : "Row \(i)").sticky(i == 1) } }"#,
         r#"
         AXList
-          AXRow "Row 0" 1 of 3
+          AXRow "Row 0" 1 of 1
           AXHeading "Friends"
-          AXRow "Row 2" 3 of 3
+          AXRow "Row 2" 1 of 1
         "#,
     );
 }

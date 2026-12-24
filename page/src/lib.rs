@@ -11,6 +11,7 @@ mod expr;
 pub mod file;
 mod handlers;
 mod hash;
+mod headings;
 mod heights;
 pub mod host;
 pub mod items;

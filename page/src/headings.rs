@@ -1,0 +1,177 @@
+use crate::value::Value;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heading {
+    pub index: u64,
+    pub before: bool,
+    pub after: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Views {
+    has_heading: bool,
+    before: bool,
+    after: bool,
+}
+
+impl Views {
+    pub(crate) fn add(&mut self, is_heading: bool) {
+        if is_heading {
+            (self.has_heading, self.after) = (true, false);
+        } else if self.has_heading {
+            self.after = true;
+        } else {
+            self.before = true;
+        }
+    }
+
+    pub(crate) fn heading(&self, index: u64) -> Option<Heading> {
+        self.has_heading.then_some(Heading { index, before: self.before, after: self.after })
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Headings {
+    pub(crate) at: u32,
+    pub(crate) id: u64,
+    pub(crate) list: u64,
+    pub(crate) reads: u64,
+    numbered: bool,
+    pub(crate) is_used: bool,
+    pub(crate) outer: Vec<Value>,
+    known: Vec<(u64, u64)>,
+    found: Vec<Heading>,
+}
+
+fn join(ranges: &mut Vec<(u64, u64)>, (from, to): (u64, u64)) {
+    match ranges.last_mut() {
+        _ if from >= to => {}
+        Some(last) if last.1 >= from => last.1 = last.1.max(to),
+        _ => ranges.push((from, to)),
+    }
+}
+
+impl Headings {
+    pub(crate) fn of(at: u32, id: u64, list: u64, reads: u64, numbered: bool) -> Headings {
+        Headings { at, id, list, reads, numbered, ..Headings::default() }
+    }
+
+    pub(crate) fn behind(&self, index: u64) -> Result<(u64, Option<Heading>), u64> {
+        let k = self.known.partition_point(|r| r.0 < index);
+        let range = k.checked_sub(1).map_or((0, 0), |k| self.known[k]);
+        if range.1 < index {
+            return Err(range.1);
+        }
+        let k = self.found.partition_point(|h| h.index < index);
+        let heading = k.checked_sub(1).map(|k| self.found[k]);
+        Ok((range.0, heading.filter(|h| h.index >= range.0)))
+    }
+
+    pub(crate) fn ahead(&self, index: u64) -> Result<(u64, Option<Heading>), u64> {
+        let k = self.known.partition_point(|r| r.1 <= index);
+        let range = self.known.get(k).copied().unwrap_or((u64::MAX, u64::MAX));
+        if range.0 > index {
+            return Err(range.0);
+        }
+        let heading = self.found.get(self.found.partition_point(|h| h.index < index)).copied();
+        Ok((range.1, heading.filter(|h| h.index < range.1)))
+    }
+
+    pub(crate) fn note(&mut self, from: u64, to: u64, found: &[Heading]) {
+        let k = self.found.partition_point(|h| h.index < from);
+        self.found.splice(k..k, found.iter().copied());
+        let k = self.known.partition_point(|r| r.1 < from);
+        let mut range = (from, to);
+        let mut end = k;
+        while let Some(next) = self.known.get(end).filter(|r| r.0 <= range.1) {
+            range = (range.0.min(next.0), range.1.max(next.1));
+            end += 1;
+        }
+        self.known.splice(k..end, [range]);
+    }
+
+    pub(crate) fn forget(&mut self) {
+        self.known.clear();
+        self.found.clear();
+    }
+
+    pub(crate) fn edit(&mut self, changes: &[(u64, u64, u64)]) {
+        if self.numbered {
+            self.forget();
+        }
+        for &(first, removed, added) in changes {
+            let gone = first + removed;
+            let mut known = Vec::with_capacity(self.known.len() + 1);
+            for &(from, to) in &self.known {
+                join(&mut known, (from, to.min(first)));
+                join(&mut known, (from.max(gone) - removed + added, to.max(gone) - removed + added));
+            }
+            self.known = known;
+            self.found.retain_mut(|h| {
+                if h.index >= gone {
+                    h.index = h.index - removed + added;
+                    return true;
+                }
+                h.index < first
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heading(index: u64) -> Heading {
+        Heading { index, before: false, after: false }
+    }
+
+    fn known(ranges: &[(u64, u64)], found: &[u64]) -> Headings {
+        Headings { known: ranges.to_vec(), found: found.iter().map(|&i| heading(i)).collect(), ..Headings::default() }
+    }
+
+    fn state(headings: &Headings) -> (Vec<(u64, u64)>, Vec<u64>) {
+        (headings.known.clone(), headings.found.iter().map(|h| h.index).collect())
+    }
+
+    #[test]
+    fn what_is_known_is_found_from_both_sides() {
+        let headings = known(&[(10, 20), (30, 40)], &[12, 15, 35]);
+        assert_eq!(headings.behind(20), Ok((10, Some(heading(15)))));
+        assert_eq!(headings.behind(15), Ok((10, Some(heading(12)))));
+        assert_eq!(headings.behind(12), Ok((10, None)));
+        assert_eq!(headings.behind(35), Ok((30, None)));
+        assert_eq!((headings.behind(10), headings.behind(25), headings.behind(50)), (Err(0), Err(20), Err(40)));
+        assert_eq!(headings.ahead(10), Ok((20, Some(heading(12)))));
+        assert_eq!(headings.ahead(12), Ok((20, Some(heading(12)))));
+        assert_eq!(headings.ahead(16), Ok((20, None)));
+        assert_eq!((headings.ahead(5), headings.ahead(20), headings.ahead(40)), (Err(10), Err(30), Err(u64::MAX)));
+    }
+
+    #[test]
+    fn ranges_that_touch_become_one() {
+        let mut headings = known(&[(10, 20), (30, 40)], &[12, 35]);
+        headings.note(20, 30, &[heading(25)]);
+        assert_eq!(state(&headings), (vec![(10, 40)], vec![12, 25, 35]));
+        headings.note(50, 60, &[]);
+        headings.note(0, 5, &[heading(1)]);
+        assert_eq!(state(&headings), (vec![(0, 5), (10, 40), (50, 60)], vec![1, 12, 25, 35]));
+    }
+
+    #[test]
+    fn an_edit_moves_what_is_known_and_forgets_what_it_changed() {
+        let edited = |changes: &[(u64, u64, u64)]| {
+            let mut headings = known(&[(10, 20), (30, 40)], &[12, 15, 35]);
+            headings.edit(changes);
+            state(&headings)
+        };
+        assert_eq!(edited(&[(0, 0, 5)]), (vec![(15, 25), (35, 45)], vec![17, 20, 40]));
+        assert_eq!(edited(&[(15, 1, 0)]), (vec![(10, 19), (29, 39)], vec![12, 34]));
+        assert_eq!(edited(&[(15, 1, 1)]), (vec![(10, 15), (16, 20), (30, 40)], vec![12, 35]));
+        assert_eq!(edited(&[(15, 0, 3)]), (vec![(10, 15), (18, 23), (33, 43)], vec![12, 18, 38]));
+        assert_eq!(edited(&[(5, 30, 0)]), (vec![(5, 10)], vec![5]));
+        assert_eq!(edited(&[(20, 10, 0)]), (vec![(10, 30)], vec![12, 15, 25]));
+        assert_eq!(edited(&[(50, 5, 1)]), (vec![(10, 20), (30, 40)], vec![12, 15, 35]));
+        assert_eq!(edited(&[(12, 1, 0), (14, 0, 1)]), (vec![(10, 14), (15, 20), (30, 40)], vec![15, 35]));
+    }
+}

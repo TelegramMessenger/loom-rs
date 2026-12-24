@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::document::Node;
 use crate::hash::{self, Map};
+use crate::headings::{Heading, Headings, Views};
 use crate::layout::Window;
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
@@ -176,6 +177,16 @@ fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
     }
 }
 
+const HEADS: [PropKey; 3] = [PropKey::Section, PropKey::Sticky, PropKey::AccessibilityRole];
+
+fn makes_heading(key: PropKey, value: &Value) -> bool {
+    match key {
+        PropKey::Section | PropKey::Sticky => value.is_truthy(),
+        PropKey::AccessibilityRole => value.as_str() == Some("heading"),
+        _ => false,
+    }
+}
+
 pub(crate) const FIXED: [PropKey; 3] = [PropKey::MoveDisabled, PropKey::Sticky, PropKey::Section];
 
 fn is_fixed(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>) -> bool {
@@ -199,6 +210,39 @@ fn is_fixed(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>) -> bool {
             _ => FIXED.iter().any(|&key| truthy(cx, node.prop(key), locals)),
         }
     })
+}
+
+fn find_views(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, views: &mut Views) {
+    let document = cx.document;
+    for &c in list {
+        let node = &document.nodes[c as usize];
+        match node.kind {
+            NodeKind::Conditional => {
+                let shown = truthy(cx, node.prop(PropKey::Condition), locals);
+                if let Some(branch) = node.children.get(usize::from(!shown)) {
+                    find_views(cx, std::slice::from_ref(branch), locals, views);
+                }
+            }
+            NodeKind::Group => find_views(cx, &node.children, locals, views),
+            NodeKind::Bind => {
+                let outer = locals.len();
+                cx.bind(c, locals);
+                find_views(cx, &node.children, locals, views);
+                locals.truncate(outer);
+            }
+            NodeKind::ForEach => views.add(false),
+            _ => views.add(node.props.iter().any(|p| HEADS.contains(&p.key) && heads(cx, p.key, &p.value, locals))),
+        }
+    }
+}
+
+fn heads(cx: &mut Cx, key: PropKey, value: &PropValue, locals: &[Value]) -> bool {
+    match value {
+        PropValue::Constant(v) => makes_heading(key, v),
+        PropValue::Expr(x) => makes_heading(key, &cx.eval(*x as u32, locals)),
+        PropValue::Binding(s) => cx.slots.get(*s as usize).is_some_and(|v| makes_heading(key, v)),
+        PropValue::Action(_) => false,
+    }
 }
 
 fn sticky_row(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>) -> bool {
@@ -490,6 +534,10 @@ struct Plan {
     named: bool,
     stays: bool,
     fixing: u64,
+    heads: bool,
+    heading: u64,
+    heads_with_outer: bool,
+    numbers_headings: bool,
     lifted: bool,
 }
 
@@ -534,6 +582,10 @@ impl Plans {
                 plan.sticky |= p.key == PropKey::Sticky;
                 plan.named |= p.key == PropKey::Id;
                 plan.stays |= FIXED.contains(&p.key);
+                plan.heads |= match &p.value {
+                    PropValue::Constant(v) => makes_heading(p.key, v),
+                    _ => HEADS.contains(&p.key),
+                };
                 let shaping = !found && Some(p.key) == structural;
                 found |= shaping;
                 let prop = match p.value {
@@ -591,7 +643,7 @@ impl Plans {
             plan.inner = plan.key_mask;
             let transparent = document.nodes[n].kind.is_transparent();
             if transparent {
-                (plan.sticky, plan.named, plan.stays) = (false, false, false);
+                (plan.sticky, plan.named, plan.stays, plan.heads) = (false, false, false, false);
             }
             for &c in &document.nodes[n].children {
                 let child = &nodes[c as usize];
@@ -602,6 +654,7 @@ impl Plans {
                     plan.sticky |= transparent && child.sticky;
                     plan.named |= child.named;
                     plan.stays |= transparent && child.stays;
+                    plan.heads |= transparent && child.heads;
                 }
             }
             nodes[n] = plan;
@@ -623,7 +676,8 @@ impl Plans {
                 stack.extend(inner.children.iter().map(|&c| c as usize));
             }
             nodes[n].unnumbered = plain;
-            if nodes[n].stays {
+            let Plan { stays, heads, .. } = nodes[n];
+            if stays || heads {
                 stack.extend(node.children.iter().map(|&c| c as usize));
             }
             while let Some(c) = stack.pop() {
@@ -632,13 +686,27 @@ impl Plans {
                 if inner.kind == NodeKind::ForEach {
                     continue;
                 }
-                for p in inner.props.iter().filter(|p| transparent || FIXED.contains(&p.key)) {
+                let decides = |key: PropKey, keys: &[PropKey]| transparent || keys.contains(&key);
+                for p in inner.props.iter().filter(|p| stays && decides(p.key, &FIXED)) {
                     nodes[n].fixing |= match p.value {
                         PropValue::Expr(x) if (0..index - 1).any(|l| exprs[x as usize].reads(l)) => u64::MAX,
                         PropValue::Expr(x) => mask(x),
                         PropValue::Binding(s) => slot_bit(s as usize),
                         _ => 0,
                     };
+                }
+                for p in inner.props.iter().filter(|p| heads && decides(p.key, &HEADS)) {
+                    let plan = &mut nodes[n];
+                    match p.value {
+                        PropValue::Expr(x) => {
+                            let reads = |local| exprs[x as usize].reads(local);
+                            plan.heading |= mask(x);
+                            plan.heads_with_outer |= (0..index - 1).any(reads);
+                            plan.numbers_headings |= reads(index);
+                        }
+                        PropValue::Binding(s) => plan.heading |= slot_bit(s as usize),
+                        _ => {}
+                    }
                 }
                 if transparent {
                     stack.extend(inner.children.iter().map(|&c| c as usize));
@@ -793,6 +861,7 @@ pub struct Items {
     reordered: u32,
     ahead: Option<(u32, Vec<Value>)>,
     lifts: bool,
+    headings: Vec<Headings>,
 }
 
 struct Owned {
@@ -915,6 +984,7 @@ impl Items {
             reordered: NO_ITEM,
             ahead: None,
             lifts: false,
+            headings: Vec::new(),
         }
     }
 
@@ -1238,6 +1308,7 @@ impl Items {
     pub fn update(&mut self, cx: &mut Cx, changed: u64, edits: Vec<RowEdit>) {
         self.clear_changes();
         self.ahead = None;
+        self.headings.retain(|h| h.reads & changed == 0);
         if self.root == NO_ITEM {
             return;
         }
@@ -1897,7 +1968,7 @@ impl Items {
         let edited = !changes.is_empty();
         if edited {
             self.items[at as usize].key = Value::LongList(Rc::new(LongList { len, version: list.version + 1, ..list }));
-            self.edits.push(RowEdit { list: list.id, changes, len, moved: NO_ITEM });
+            self.add_edit(RowEdit { list: list.id, changes, len, moved: NO_ITEM });
         }
         if !lost.is_empty() || edited {
             self.flag(at, CHILDREN);
@@ -2092,6 +2163,144 @@ impl Items {
         self.buffer[n - 2..].clone_from_slice(&scope[n - 2..]);
         let body = &cx.document.nodes[node].children;
         is_fixed(cx, body, &mut self.buffer)
+    }
+
+    pub fn is_heading(&self, document: &Document, item: u32) -> bool {
+        let it = &self.items[item as usize];
+        let mut values = it.values.iter();
+        !it.row
+            && document.nodes[it.node as usize].props.iter().any(|p| {
+                let value = match &p.value {
+                    PropValue::Constant(v) => Some(v),
+                    PropValue::Expr(_) | PropValue::Binding(_) => values.next(),
+                    PropValue::Action(_) => None,
+                };
+                value.is_some_and(|v| makes_heading(p.key, v))
+            })
+    }
+
+    pub fn row_views(&self, document: &Document, row: u32, views: &mut Vec<(u32, bool)>) {
+        views.clear();
+        self.each_view(document, row, &mut |item, is_heading| views.push((item, is_heading)));
+    }
+
+    fn each_view(&self, document: &Document, item: u32, found: &mut impl FnMut(u32, bool)) {
+        for &child in self.children(item) {
+            match document.nodes[self.node(child) as usize].kind {
+                NodeKind::ForEach => found(child, false),
+                kind if kind.is_transparent() => self.each_view(document, child, found),
+                _ => found(child, self.is_heading(document, child)),
+            }
+        }
+    }
+
+    fn heading_of(&self, document: &Document, row: u32) -> Option<Heading> {
+        let mut views = Views::default();
+        self.each_view(document, row, &mut |_, is_heading| views.add(is_heading));
+        views.heading(self.row_index(row))
+    }
+
+    pub fn counts_sections(&self, cx: &Cx, at: u32) -> bool {
+        self.lazy(at).is_none_or(|l| l.id & OWNED != 0) || !self.can_have_headings(cx, at)
+    }
+
+    fn can_have_headings(&self, cx: &Cx, at: u32) -> bool {
+        cx.plans.nodes[self.items[at as usize].node as usize].heads
+    }
+
+    fn headings_of(&mut self, cx: &Cx, at: u32, list: u64) -> usize {
+        let id = self.items[at as usize].id;
+        let found = self.headings.iter().position(|h| h.at == at && h.id == id);
+        let k = found.unwrap_or(self.headings.len());
+        let plan = &cx.plans.nodes[self.items[at as usize].node as usize];
+        if found.is_none() {
+            self.headings.push(Headings::of(at, id, list, plan.heading, plan.numbers_headings));
+        }
+        let is_used = mem::replace(&mut self.headings[k].is_used, true);
+        if plan.heads_with_outer && !is_used {
+            self.prefix(cx, at);
+            let outer = &self.buffer[..self.buffer.len() - 2];
+            let known = &mut self.headings[k];
+            if known.outer.len() != outer.len() || known.outer.iter().zip(outer).any(|(a, b)| !same(a, b)) {
+                known.outer = outer.to_vec();
+                known.forget();
+            }
+        }
+        k
+    }
+
+    fn read_headings(&mut self, cx: &mut Cx, k: usize, from: u64, to: u64) {
+        let Headings { at, list, .. } = self.headings[k];
+        let mut rows = self.read(cx, list, from, to - from);
+        rows.resize((to - from) as usize, Value::Null);
+        let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
+        self.prefix(cx, at);
+        let n = self.buffer.len();
+        let mut found = Vec::new();
+        for (index, value) in (from..to).zip(rows) {
+            self.buffer[n - 2] = value;
+            self.buffer[n - 1] = Value::Int(index as i64);
+            let mut views = Views::default();
+            find_views(cx, body, &mut self.buffer, &mut views);
+            found.extend(views.heading(index));
+        }
+        self.headings[k].note(from, to, &found);
+    }
+
+    pub fn heading_before(&mut self, cx: &mut Cx, at: u32, index: u64) -> Option<Heading> {
+        if index == 0 || !self.can_have_headings(cx, at) {
+            return None;
+        }
+        let Some(list) = self.lazy(at) else {
+            let rows = &self.items[at as usize].children[..index as usize];
+            return rows.iter().rev().find_map(|&row| self.heading_of(cx.document, row));
+        };
+        let k = self.headings_of(cx, at, list.id);
+        let mut next = index;
+        let mut heading = None;
+        while next > 0 && heading.is_none() {
+            match self.headings[k].behind(next) {
+                Ok(known) => (next, heading) = known,
+                Err(known) => self.read_headings(cx, k, known.max(next.saturating_sub(READ)), next),
+            }
+        }
+        heading
+    }
+
+    pub fn heading_after(&mut self, cx: &mut Cx, at: u32, index: u64) -> Option<Heading> {
+        let len = self.row_count(at);
+        if index >= len || !self.can_have_headings(cx, at) {
+            return None;
+        }
+        let Some(list) = self.lazy(at) else {
+            let rows = &self.items[at as usize].children[index as usize..];
+            return rows.iter().find_map(|&row| self.heading_of(cx.document, row));
+        };
+        let k = self.headings_of(cx, at, list.id);
+        let mut next = index;
+        let mut heading = None;
+        while next < len && heading.is_none() {
+            match self.headings[k].ahead(next) {
+                Ok(known) => (next, heading) = known,
+                Err(known) => self.read_headings(cx, k, next, known.min(next + READ).min(len)),
+            }
+        }
+        heading
+    }
+
+    pub fn settle_headings(&mut self) {
+        self.headings.retain_mut(|h| mem::take(&mut h.is_used));
+    }
+
+    pub fn forget_headings(&mut self) {
+        self.headings.clear();
+    }
+
+    fn add_edit(&mut self, edit: RowEdit) {
+        for h in self.headings.iter_mut().filter(|h| h.list == edit.list) {
+            h.edit(&edit.changes);
+        }
+        self.edits.push(edit);
     }
 
     pub fn slot_towards(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64) -> u64 {
@@ -2344,7 +2553,7 @@ impl Items {
             *index = order.shown(*index);
         }
         self.flag(at, CHILDREN);
-        self.edits.push(RowEdit { list: list.id, changes: vec![(from, 1, 0), (to, 0, 1)], len: list.len, moved: at });
+        self.add_edit(RowEdit { list: list.id, changes: vec![(from, 1, 0), (to, 0, 1)], len: list.len, moved: at });
     }
 
     fn settle_moved(&self, rows: &mut [u32]) {
@@ -2387,7 +2596,7 @@ impl Items {
                 self.edit_rows(cx, at, &edit);
             }
         }
-        self.edits.push(edit);
+        self.add_edit(edit);
         if let Some(old) = old {
             self.follow_edit(cx, old, len, self.edits.len() - 1);
         }
@@ -2883,6 +3092,7 @@ impl Items {
             }
             self.owned.retain(|o| o.at != at);
             self.headers.retain(|h| h.0 != at);
+            self.headings.retain(|h| h.at != at);
             self.items[at as usize].lazy = lazy;
             self.items[at as usize].sticks = cx.plans.nodes[self.items[at as usize].node as usize].sticky;
             self.items[at as usize].key = Value::Null;

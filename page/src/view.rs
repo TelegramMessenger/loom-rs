@@ -38,6 +38,7 @@ mod focus;
 mod lists;
 mod reload;
 mod reorder;
+mod sections;
 mod spoken;
 mod start;
 mod watch;

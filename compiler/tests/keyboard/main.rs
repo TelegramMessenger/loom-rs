@@ -7,4 +7,5 @@ mod page;
 mod pressed;
 mod reorder;
 mod scenarios;
+mod sections;
 mod spoken;

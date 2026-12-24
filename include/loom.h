@@ -594,8 +594,9 @@ typedef struct LoomSpoken {
     LoomString label, value_text, help;
     double value, min, max;
     double step; // of a slider, by one key
-    // Which row this is, from 1, and of how many, though only those that are built are here; 0 for none, and
-    // for rows inside another row.
+    // Which row of its section this is, from 1, and of how many, though only those that are built are here. A heading
+    // starts a section and isn't counted, but a list whose headings are among rows the app holds is counted whole.
+    // 0 for none, and for rows inside another row.
     uint64_t place, places;
     const LoomString* actions; // others it has, by name
     size_t action_count;

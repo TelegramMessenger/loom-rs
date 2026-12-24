@@ -14,7 +14,7 @@ While a screen reader is on, the app tells the engine, and each update carries a
 | Value | Its value as text, and for a slider or a progress bar a number with its range and step. |
 | Help | A hint about what it does. |
 | State | Whether it can be pressed, has a menu, is on, is selected, takes the keyboard, or is disabled. |
-| Place | For a row of a list: which one, and of how many. |
+| Place | For a row of a list: which one of its section, and of how many. |
 | Actions | Other things it does, by name. |
 
 Entries nest: the children of a list, a row or a group come after it, inside it. The app hands the list to the platform's screen reader, and is told which entries changed, so the screen reader can say a change.
@@ -105,7 +105,7 @@ Button "Delete"
 
 The order is the order the views are written in the page, each view before what is inside it. In a `ZStack`, later children are read after earlier ones, so an overlay written last is read last. Tab goes through the views that take the keyboard in the same order ([input](input.md)).
 
-A list's rows are in the list's order. Each row says its place among all the list's rows, including rows that aren't built because they are off screen; a row inside another row says no place.
+A list's rows are in the list's order. Each row says its place among the rows of its section, including rows that aren't built because they are off screen; a row inside another row says no place. [Lists](#lists) says what a section is.
 
 ## The modifiers
 
@@ -214,7 +214,9 @@ HStack(spacing: 4) {
 ## Lists
 
 - A `List` is a list, and its label and help come from `.accessibility` on it, or on the `ScrollView` around it.
-- Each row is said as a row with its place, "3 of 120", counting every row of the list, built or not.
+- Each row is said as a row with its place, "3 of 120", counting every row of its section, built or not.
+- A heading among the rows of a `for` starts a new section: a `.section` or `.sticky` row, or one with the role `heading`. It isn't counted. A list without headings is one section.
+- A list with a `for` over a [long list from the app](lists.md#long-lists-from-the-app) whose rows can be headings is one section too, and its headings are counted: the engine reads only some of those rows.
 - A row with `.onTap` can be pressed; its texts are its name and value, as for a button.
 - A section header and a sticky row are headings, without a place.
 - Moving the screen reader to a row that isn't on screen scrolls the list to it.
