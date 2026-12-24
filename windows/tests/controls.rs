@@ -312,3 +312,24 @@ fn a_control_goes_inside_its_padding() {
     assert_eq!(hand.click(250.0, 86.0), ["tab 1"]);
     assert_eq!(hand.click(150.0, 86.0), ["tab 0"]);
 }
+
+#[test]
+fn a_combo_box_shows_the_title_chosen() {
+    let source = r##"state chosen = 0
+VStack(spacing: 0, alignment: .leading) {
+    ComboBox(titles: ["|", "MMMMMM"], selected: $chosen).frame(width: 240)
+    Text("turn").frame(width: 200, height: 40).onTap { chosen = 1 emit("chosen", chosen) }
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading).background("#ffffff")
+"##;
+    let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
+    let inked = |hand: &mut Hand| {
+        let picture = hand.session.capture().unwrap();
+        (10..100)
+            .filter(|x| (6..26).any(|y| (picture.pixels()[(y * picture.width() + x) as usize] as u8) < 160))
+            .count()
+    };
+    assert!(inked(&mut hand) < 5);
+    assert_eq!(hand.click(20.0, 52.0), ["chosen 1"]);
+    assert!(inked(&mut hand) > 30, "{}", inked(&mut hand));
+}

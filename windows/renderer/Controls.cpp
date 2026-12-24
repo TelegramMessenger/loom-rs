@@ -344,6 +344,7 @@ namespace loom
         m_disabled = disabled;
         m_hovered = hovered;
         m_tint = control.tint;
+        m_retitles |= control.kind == LOOM_CONTROL_COMBO_BOX && control.value != m_value;
         m_value = control.value;
         bool mixed = control.kind == LOOM_CONTROL_CHECK_BOX && control.mixed;
         m_remarks |= mixed != m_mixed;
@@ -351,10 +352,6 @@ namespace loom
         m_min = control.min;
         m_max = control.max;
         m_step = control.step;
-        if (m_kind == LOOM_CONTROL_COMBO_BOX && control.value != m_value)
-        {
-            m_retitles = true;
-        }
         bool same = control.title_count == m_titles.size();
         for (size_t i = 0; same && i < m_titles.size(); ++i)
         {
