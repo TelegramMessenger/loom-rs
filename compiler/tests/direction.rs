@@ -1258,6 +1258,45 @@ fn a_press_reaches_what_a_flipped_item_draws_there() {
 }
 
 #[test]
+fn a_flipped_item_reports_logical_points_also_from_outside_and_from_a_child() {
+    use loom_page::keys::Key;
+    use loom_page::pointer::{MAGNIFY, PHASE_BEGAN, PHASE_CHANGED, Pointer};
+    let source = r#"
+state held = 0.0
+state opened = 0.0
+VStack(spacing: 0, alignment: .leading) {
+    HStack(spacing: 0) {
+        Button("a") { }.frame(width: 20, height: 40)
+        Spacer()
+    }.frame(width: 100, height: 40)FLIP.onMagnify { held = x }.onMenu { opened = x }
+    Spacer()
+}
+"#;
+    let read = |view: &View, name: &str| view.slots()[view.slot(name).unwrap()].as_double().unwrap();
+    for (right_to_left, flips) in [(false, false), (true, false), (true, true)] {
+        let source = source.replace("FLIP", if flips { ".flipsForRightToLeft()" } else { "" });
+        let mut view = opened_at(&source, 300.0, 100.0, right_to_left);
+        for (phase, x) in [(PHASE_BEGAN, 10.0), (PHASE_CHANGED, 90.0), (PHASE_CHANGED, 105.0), (PHASE_CHANGED, -5.0)] {
+            let across = if flips {
+                200.0 + x
+            } else if right_to_left {
+                300.0 - x
+            } else {
+                x
+            };
+            view.pointer(&Pointer { action: MAGNIFY, x: across, y: 20.0, amount: 0.1, phase, ..Pointer::default() });
+            view.update(1.0);
+            assert_eq!(read(&view, "held"), x, "{right_to_left} {flips}");
+        }
+        for name in ["tab", "menu"] {
+            view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false }).unwrap();
+            view.update(2.0);
+        }
+        assert_eq!(read(&view, "opened"), 10.0, "{right_to_left} {flips}");
+    }
+}
+
+#[test]
 fn glyphs_never_flip() {
     let libraries = Libraries::standard();
     let options =

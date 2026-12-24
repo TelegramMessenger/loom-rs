@@ -1671,6 +1671,10 @@ impl Drawing {
         self.slots.get(item as usize).is_some_and(|s| s.context.0.right_to_left)
     }
 
+    pub fn mirrored(&self, item: u32) -> bool {
+        self.look_of(item).and_then(|l| l.style.as_deref()).is_some_and(|s| s.mirrored)
+    }
+
     pub fn version(&self, item: u32) -> u64 {
         self.slots.get(item as usize).map_or(0, |s| s.version)
     }

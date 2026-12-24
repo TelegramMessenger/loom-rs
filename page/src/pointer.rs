@@ -710,11 +710,12 @@ impl Pointing {
         let Some(a) = action(scene, t.item, key) else { return };
         let (x, y) = match self.hit_of(t) {
             Some(h) => (h.x, h.y),
-            None => scene
-                .drawing
-                .position(t.item, t.id)
-                .and_then(|e| self.finder.place(scene, e))
-                .map_or((0.0, 0.0), |c| (p.x - c[0].0, p.y - c[0].1)),
+            None => {
+                scene.drawing.position(t.item, t.id).and_then(|e| self.finder.place(scene, e)).map_or((0.0, 0.0), |c| {
+                    let across = if scene.drawing.mirrored(t.item) { c[0].0 - p.x } else { p.x - c[0].0 };
+                    (across, p.y - c[0].1)
+                })
+            }
         };
         let x = logical(scene, t.item, x);
         let args =

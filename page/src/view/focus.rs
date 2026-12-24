@@ -582,7 +582,11 @@ impl View {
                 let id = self.items.id(item);
                 let own = self.corners(id, now).map_or((0.0, 0.0), |c| (x - c[0].0, y - c[0].1));
                 match self.drawing.as_ref().map(|d| &d.2).filter(|l| l.right_to_left(item)) {
-                    Some(layout) => (layout.frame(item).width - own.0, own.1),
+                    Some(layout) => {
+                        let mirrored = self.drawing.as_ref().is_some_and(|d| d.0.mirrored(item));
+                        let across = if mirrored { -own.0 } else { own.0 };
+                        (layout.frame(item).width - across, own.1)
+                    }
                     None => own,
                 }
             };
