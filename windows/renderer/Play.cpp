@@ -593,6 +593,21 @@ namespace loom
         }
     }
 
+    uint64_t Renderer::ValueAnimation(Node const& node)
+    {
+        if (node.tracks)
+        {
+            for (auto const& track : *node.tracks)
+            {
+                if (track.property == LOOM_PROPERTY_VALUE)
+                {
+                    return track.id;
+                }
+            }
+        }
+        return 0;
+    }
+
     void Renderer::DriveControl(Node& node)
     {
         auto const& control = *node.control;
@@ -601,7 +616,7 @@ namespace loom
         control.Map(by, from);
         for (auto const& track : *node.moving->tracks)
         {
-            if (track.property != LOOM_PROPERTY_VALUE || !(track.components & 1))
+            if (track.property != LOOM_PROPERTY_VALUE || !(track.components & 1) || control.Ignores(track.id))
             {
                 continue;
             }

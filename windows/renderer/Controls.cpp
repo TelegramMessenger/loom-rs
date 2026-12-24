@@ -395,6 +395,11 @@ namespace loom
         from = fixed ? 0 : -low / (high - low);
     }
 
+    double ControlPicture::Held(double value) const
+    {
+        return std::clamp(value, std::min(m_min, m_max), std::max(m_min, m_max));
+    }
+
     double ControlPicture::PartOf(double value) const
     {
         double by = 0;

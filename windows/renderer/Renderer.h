@@ -141,7 +141,9 @@ namespace loom
         Scroller* ScrollerOf(LoomId id) const;
         ControlPicture* ControlOf(LoomId id) const;
         bool RightToLeft(LoomId id) const;
+        void Expect(LoomId id);
         void Expect(LoomId id, double part);
+        void Drop(LoomId id, double told);
         void Give(LoomId id, winrt::UIComposition::Visual const& visual, LoomRect const& at);
         Passage PassageOf(LoomId id) const;
         void ListsOver(LoomId id, std::vector<LoomId>& lists) const;
@@ -339,6 +341,8 @@ namespace loom
         void Unbind(Node& node);
         void Loosen(Node& node);
         void DriveControl(Node& node);
+        bool Expects(LoomId id) const;
+        static uint64_t ValueAnimation(Node const& node);
         void FollowRows();
         bool PlacedFromTheRight(Node const& node) const;
         void Hang(Node& node);

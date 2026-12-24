@@ -349,13 +349,46 @@ namespace loom
         return found != m_nodes.end() && found->second.flags & LOOM_IS_RIGHT_TO_LEFT;
     }
 
+    void Renderer::Expect(LoomId id)
+    {
+        if (!Expects(id))
+        {
+            m_expected.push_back(id);
+        }
+    }
+
     void Renderer::Expect(LoomId id, double part)
     {
         if (auto* control = ControlOf(id))
         {
             control->Expect(part);
-            m_expected.push_back(id);
+            Expect(id);
         }
+    }
+
+    void Renderer::Drop(LoomId id, double told)
+    {
+        auto found = m_nodes.find(id);
+        if (found == m_nodes.end() || !found->second.control || !found->second.control->Dragged())
+        {
+            return;
+        }
+        auto& control = *found->second.control;
+        if (Expects(id))
+        {
+            control.Land();
+            control.Expect(control.PartOf(told));
+        }
+        else
+        {
+            control.Landed(ValueAnimation(found->second));
+            control.Expect(control.Part());
+        }
+    }
+
+    bool Renderer::Expects(LoomId id) const
+    {
+        return std::find(m_expected.begin(), m_expected.end(), id) != m_expected.end();
     }
 
     void Renderer::ListsOver(LoomId id, std::vector<LoomId>& lists) const
@@ -847,10 +880,17 @@ namespace loom
         m_rebound.clear();
         for (auto id : m_expected)
         {
-            if (auto* control = ControlOf(id))
+            auto found = m_nodes.find(id);
+            if (found == m_nodes.end() || !found->second.control)
             {
-                control->Settle();
+                continue;
             }
+            auto& control = *found->second.control;
+            if (control.Lands())
+            {
+                control.Landed(ValueAnimation(found->second));
+            }
+            control.Settle();
         }
         m_expected.clear();
         Stick();

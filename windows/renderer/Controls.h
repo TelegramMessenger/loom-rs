@@ -165,6 +165,37 @@ namespace loom
             return m_right_to_left;
         }
 
+        bool Steps() const
+        {
+            return m_step > 0 && m_min != m_max;
+        }
+
+        bool Dragged() const
+        {
+            return m_dragged;
+        }
+
+        void Land()
+        {
+            m_lands = true;
+        }
+
+        void Landed(uint64_t animation)
+        {
+            m_lands = false;
+            m_landed = animation;
+        }
+
+        bool Lands() const
+        {
+            return m_lands;
+        }
+
+        bool Ignores(uint64_t animation) const
+        {
+            return m_dragged || m_lands || animation == m_landed;
+        }
+
         double Value() const
         {
             return m_value;
@@ -192,6 +223,7 @@ namespace loom
 
         void Map(double& by, double& from) const;
         double Part() const;
+        double Held(double value) const;
         double PartOf(double value) const;
         double ValueOf(double part) const;
         double Along(double x) const;
@@ -253,6 +285,8 @@ namespace loom
         bool m_retitles = false;
         bool m_slides = false;
         bool m_dragged = false;
+        bool m_lands = false;
+        uint64_t m_landed = 0;
         int m_pressed = -1;
         int m_over = -1;
         int m_gripped = -1;

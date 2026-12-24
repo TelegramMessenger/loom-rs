@@ -96,6 +96,7 @@ namespace loom
         void Grab(LoomPointer const& pointer, LoomPointerResult& result);
         void Hold(LoomPointer const& pointer);
         void Turn(ControlPicture& control, double part, double time);
+        void Change(ControlPicture& control, double next, double time);
         void Tell(LoomValue const& value, double time);
         void Title(LoomPointer const& pointer, LoomId item);
         void Hover();

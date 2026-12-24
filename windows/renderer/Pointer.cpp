@@ -179,13 +179,28 @@ namespace loom
 
     void Pointers::Turn(ControlPicture& control, double part, double time)
     {
-        double next = control.ValueOf(part);
+        if (control.Steps() || control.Dragged())
+        {
+            control.Drag(part);
+        }
+        Change(control, control.ValueOf(part), time);
+    }
+
+    void Pointers::Change(ControlPicture& control, double next, double time)
+    {
         if (next == m_grip.value)
         {
             return;
         }
         m_grip.value = next;
-        m_renderer.Expect(m_grip.item, control.PartOf(next));
+        if (control.Dragged())
+        {
+            m_renderer.Expect(m_grip.item);
+        }
+        else
+        {
+            m_renderer.Expect(m_grip.item, control.PartOf(next));
+        }
         LoomValue value{};
         value.kind = LOOM_VALUE_NUMBER;
         value.as.number = next;
@@ -240,7 +255,8 @@ namespace loom
                 control->Press(-1);
                 if (control->Kind() == LOOM_CONTROL_SLIDER && control->Changes())
                 {
-                    Turn(*control, control->PartOf(m_grip.before), pointer.time);
+                    Change(*control, control->Held(m_grip.before), pointer.time);
+                    m_renderer.Drop(m_grip.item, m_grip.value);
                 }
                 else
                 {
@@ -260,6 +276,10 @@ namespace loom
             if (m_grip.moves || ends)
             {
                 Turn(*control, along + m_grip.by, pointer.time);
+            }
+            if (ends)
+            {
+                m_renderer.Drop(m_grip.item, m_grip.value);
             }
         }
         else if (control->Flips())

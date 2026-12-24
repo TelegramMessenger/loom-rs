@@ -48,6 +48,12 @@ impl Hand {
     }
 
     fn send(&mut self, action: u32, x: f64, y: f64) -> LoomPointerFlags {
+        let flags = self.point(action, x, y);
+        self.session.update(self.time).unwrap();
+        flags
+    }
+
+    fn point(&mut self, action: u32, x: f64, y: f64) -> LoomPointerFlags {
         self.time = self.time.max(now());
         let pointer = LoomPointer {
             action,
@@ -65,9 +71,19 @@ impl Hand {
             amount: 0.0,
             time: self.time,
         };
-        let sent = self.session.point(&pointer).unwrap();
-        self.session.update(self.time).unwrap();
-        sent.0.flags
+        self.session.point(&pointer).unwrap().0.flags
+    }
+
+    fn after(&mut self, action: u32, x: f64) -> (Vec<String>, f64) {
+        self.send(action, x, STEPPED);
+        (self.session.events(), self.thumb(STEPPED))
+    }
+
+    fn thumb(&mut self, y: f64) -> f64 {
+        let blue = self.row(y as usize);
+        let knob = blue.iter().rposition(|blue| *blue).unwrap();
+        let long = blue[..=knob].iter().rev().take_while(|blue| **blue).count();
+        (knob + 1) as f64 - long as f64 / 2.0
     }
 
     fn drag(&mut self, y: f64, places: &[f64]) -> Vec<String> {
@@ -167,6 +183,300 @@ fn a_cancelled_drag_puts_a_slider_back() {
     hand.send(LOOM_POINTER_MOVE, 10.0 + 9.0 + 200.0, SLIDER);
     hand.send(LOOM_POINTER_CANCEL, 10.0 + 9.0 + 200.0, SLIDER);
     assert_eq!(hand.session.events(), ["level 1", "level 0.5"]);
+}
+
+const STEPPED: f64 = 40.0;
+
+const STEPPED_PAGE: &str = r##"state level = 1.0
+VStack(spacing: 0, alignment: .leading) {
+    Slider(level, min: 0, max: 4, step: 1).frame(width: 218, height: 80).onChange { CHANGE; emit("level", newValue) }
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading)
+"##;
+
+fn stepped(kind: u32, change: &str) -> Hand {
+    Hand::over(&STEPPED_PAGE.replace("CHANGE", change), kind, Controls::default())
+}
+
+fn step(n: f64) -> f64 {
+    9.0 + 50.0 * n
+}
+
+fn is_at(thumb: f64, n: f64) -> bool {
+    (thumb - step(n)).abs() <= 1.0
+}
+
+#[test]
+fn a_thumb_follows_the_pointer_between_steps_and_snaps_when_let_go() {
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    let expected: [(u32, f64, &[&str], f64); 7] = [
+        (LOOM_POINTER_DOWN, 1.0, &[], 1.0),
+        (LOOM_POINTER_MOVE, 1.3, &[], 1.3),
+        (LOOM_POINTER_MOVE, 1.45, &[], 1.45),
+        (LOOM_POINTER_MOVE, 1.6, &["level 2"], 1.6),
+        (LOOM_POINTER_MOVE, 2.4, &[], 2.4),
+        (LOOM_POINTER_MOVE, 2.3, &[], 2.3),
+        (LOOM_POINTER_UP, 2.3, &[], 2.0),
+    ];
+    for (action, at, events, thumb) in expected {
+        let (told, stands) = hand.after(action, step(at));
+        assert_eq!(told, events, "at {at}");
+        assert!(is_at(stands, thumb), "the thumb is at {stands} and not at {}", step(thumb));
+    }
+}
+
+#[test]
+fn a_press_between_steps_brings_the_thumb_there_until_it_is_let_go() {
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    let (told, thumb) = hand.after(LOOM_POINTER_DOWN, step(2.7));
+    assert_eq!(told, ["level 3"]);
+    assert!(is_at(thumb, 2.7), "{thumb}");
+    let (told, thumb) = hand.after(LOOM_POINTER_UP, step(2.7));
+    assert!(told.is_empty() && is_at(thumb, 3.0), "{told:?} {thumb}");
+}
+
+#[test]
+fn a_thumb_stops_at_the_ends_of_its_track() {
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    hand.after(LOOM_POINTER_DOWN, step(1.0));
+    assert!(is_at(hand.after(LOOM_POINTER_MOVE, 290.0).1, 4.0));
+    assert!(is_at(hand.after(LOOM_POINTER_MOVE, 0.0).1, 0.0));
+}
+
+#[test]
+fn a_cancelled_drag_puts_the_thumb_back_on_its_step() {
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    hand.after(LOOM_POINTER_DOWN, step(1.0));
+    assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(1.3)).1, 1.3));
+    let (told, thumb) = hand.after(LOOM_POINTER_CANCEL, step(1.3));
+    assert!(told.is_empty() && is_at(thumb, 1.0), "{told:?} {thumb}");
+    hand.after(LOOM_POINTER_DOWN, step(1.0));
+    hand.after(LOOM_POINTER_MOVE, step(2.8));
+    let (told, thumb) = hand.after(LOOM_POINTER_CANCEL, step(2.8));
+    assert_eq!(told, ["level 1"]);
+    assert!(is_at(thumb, 1.0), "{thumb}");
+}
+
+#[test]
+fn a_cancelled_drag_gives_back_a_value_between_two_steps() {
+    let mut hand = stepped(LOOM_POINTER_TOUCH, "level = newValue == 4 ? 2.4 : newValue");
+    hand.drag(STEPPED, &[step(1.0), step(4.0)]);
+    hand.after(LOOM_POINTER_DOWN, step(2.0));
+    let (told, thumb) = hand.after(LOOM_POINTER_CANCEL, step(2.0));
+    assert!(told.is_empty() && is_at(thumb, 2.4), "{told:?} {thumb}");
+}
+
+#[test]
+fn a_finger_drags_a_thumb_between_steps_once_it_moves() {
+    let mut hand = stepped(LOOM_POINTER_TOUCH, "level = newValue");
+    let (told, thumb) = hand.after(LOOM_POINTER_DOWN, step(2.4));
+    assert!(told.is_empty() && is_at(thumb, 1.0), "{told:?} {thumb}");
+    let (told, thumb) = hand.after(LOOM_POINTER_MOVE, step(2.7));
+    assert_eq!(told, ["level 3"]);
+    assert!(is_at(thumb, 2.7), "{thumb}");
+    assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(3.3)).1, 3.3));
+    let (told, thumb) = hand.after(LOOM_POINTER_UP, step(3.3));
+    assert!(told.is_empty() && is_at(thumb, 3.0), "{told:?} {thumb}");
+}
+
+#[test]
+fn a_thumb_let_go_stands_at_the_value_the_page_kept() {
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = min(newValue, 2)");
+    hand.after(LOOM_POINTER_DOWN, step(1.0));
+    assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(3.4)).1, 3.4));
+    hand.point(LOOM_POINTER_UP, step(3.4), STEPPED);
+    assert!(is_at(hand.thumb(STEPPED), 2.0));
+    hand.session.update(hand.time).unwrap();
+    hand.point(LOOM_POINTER_DOWN, step(2.0), STEPPED);
+    hand.point(LOOM_POINTER_MOVE, step(3.4), STEPPED);
+    hand.point(LOOM_POINTER_UP, step(3.4), STEPPED);
+    assert!(is_at(hand.thumb(STEPPED), 3.0));
+    hand.session.update(hand.time).unwrap();
+    assert!(is_at(hand.thumb(STEPPED), 2.0));
+}
+
+#[test]
+fn a_dragged_thumb_stays_under_the_pointer_while_its_value_animates() {
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "withAnimation(1) { level = newValue }");
+    hand.after(LOOM_POINTER_DOWN, step(1.0));
+    hand.after(LOOM_POINTER_MOVE, step(2.7));
+    hand.session.seek(hand.time + 0.3).unwrap();
+    assert!(is_at(hand.thumb(STEPPED), 2.7), "{}", hand.thumb(STEPPED));
+    hand.after(LOOM_POINTER_MOVE, step(2.8));
+    assert!(is_at(hand.thumb(STEPPED), 2.8), "{}", hand.thumb(STEPPED));
+    hand.after(LOOM_POINTER_UP, step(2.8));
+    assert!(is_at(hand.thumb(STEPPED), 3.0), "{}", hand.thumb(STEPPED));
+    hand.session.seek(hand.time + 0.3).unwrap();
+    assert!(is_at(hand.thumb(STEPPED), 3.0), "{}", hand.thumb(STEPPED));
+}
+
+#[test]
+fn a_thumb_that_the_page_moves_is_taken_over_by_a_press() {
+    let source = r##"state level = 1.0
+VStack(spacing: 0, alignment: .leading) {
+    Slider(value: $level, min: 0, max: 4, step: 1).frame(width: 218, height: 80)
+    Text("go").frame(width: 200, height: 40).onTap { withAnimation(1) { level = 4 } }
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading)
+"##;
+    let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
+    hand.click(50.0, 100.0);
+    hand.time += 0.2;
+    hand.session.update(hand.time).unwrap();
+    hand.point(LOOM_POINTER_DOWN, step(3.7), STEPPED);
+    hand.session.seek(hand.time + 0.1).unwrap();
+    assert!(is_at(hand.thumb(STEPPED), 3.7), "{}", hand.thumb(STEPPED));
+    hand.after(LOOM_POINTER_MOVE, step(3.6));
+    hand.session.seek(hand.time + 0.2).unwrap();
+    assert!(is_at(hand.thumb(STEPPED), 3.6), "{}", hand.thumb(STEPPED));
+    hand.after(LOOM_POINTER_UP, step(3.6));
+    assert!(is_at(hand.thumb(STEPPED), 4.0), "{}", hand.thumb(STEPPED));
+}
+
+#[test]
+fn a_thumb_is_dragged_between_steps_from_right_to_left() {
+    let part = (".onChange", ".layoutDirection(.rightToLeft).onChange", 0.0);
+    let page = (".topLeading)", ".topLeading).layoutDirection(.rightToLeft)", WIDTH - 218.0);
+    for (place, turned, left) in [part, page] {
+        let source = STEPPED_PAGE.replace("CHANGE", "level = newValue").replace(place, turned);
+        let mut hand = Hand::over(&source, LOOM_POINTER_MOUSE, Controls::default());
+        let knob = |hand: &mut Hand| {
+            let blue = hand.row(STEPPED as usize);
+            let start = blue.iter().position(|blue| *blue).unwrap();
+            start as f64 + blue[start..].iter().take_while(|blue| **blue).count() as f64 / 2.0 - left
+        };
+        hand.after(LOOM_POINTER_DOWN, left + step(3.0));
+        let (told, _) = hand.after(LOOM_POINTER_MOVE, left + step(2.3));
+        assert_eq!(told, ["level 2"], "{turned}");
+        assert!(is_at(knob(&mut hand), 2.3), "{turned}");
+        let (told, _) = hand.after(LOOM_POINTER_UP, left + step(2.3));
+        assert!(told.is_empty() && is_at(knob(&mut hand), 2.0), "{turned}");
+    }
+}
+
+#[test]
+fn a_thumb_let_go_is_not_moved_by_the_animation_that_plays() {
+    let delayed = STEPPED_PAGE
+        .replace(".onChange", ".animation(duration: 1, delay: 0.3).onChange")
+        .replace("CHANGE", "level = newValue");
+    let eased = STEPPED_PAGE.replace("CHANGE", "withAnimation(1) { level = newValue }");
+    for (name, page) in [("delayed", delayed), ("eased", eased)] {
+        for (last, lands) in [(2.9, 3.0), (2.3, 2.0)] {
+            for updated in [true, false] {
+                let case = format!("{name}, let go at {last}, updated {updated}");
+                let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
+                hand.send(LOOM_POINTER_DOWN, step(1.0), STEPPED);
+                hand.point(LOOM_POINTER_MOVE, step(2.9), STEPPED);
+                if updated {
+                    hand.session.update(hand.time).unwrap();
+                }
+                hand.point(LOOM_POINTER_UP, step(last), STEPPED);
+                assert!(is_at(hand.thumb(STEPPED), lands), "{case}");
+                hand.time += 0.05;
+                hand.session.update(hand.time).unwrap();
+                assert!(is_at(hand.thumb(STEPPED), lands), "{case}: {}", hand.thumb(STEPPED));
+                hand.time += 0.1;
+                hand.send(LOOM_POINTER_MOVE, step(last), 150.0);
+                for later in [0.0, 0.1, 0.4, 2.0] {
+                    hand.session.seek(hand.time + later).unwrap();
+                    assert!(
+                        is_at(hand.thumb(STEPPED), lands),
+                        "{case}, {later} s after it left: {}",
+                        hand.thumb(STEPPED)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_thumb_let_go_glides_with_the_next_animation() {
+    let source = r##"state level = 1.0
+VStack(spacing: 0, alignment: .leading) {
+    Slider(level, min: 0, max: 4, step: 1).frame(width: 218, height: 80).onChange { withAnimation(1) { level = newValue } }
+    Text("go").frame(width: 200, height: 40).onTap { withAnimation(1) { level = 0 } }
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading)
+"##;
+    let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
+    hand.drag(STEPPED, &[step(1.0), step(3.9)]);
+    assert!(is_at(hand.thumb(STEPPED), 4.0));
+    hand.time += 2.0;
+    hand.session.update(hand.time).unwrap();
+    hand.click(50.0, 100.0);
+    hand.session.seek(hand.time + 0.5).unwrap();
+    let thumb = hand.thumb(STEPPED);
+    assert!(thumb > step(0.2) && thumb < step(3.8), "{thumb}");
+    hand.session.seek(hand.time + 2.0).unwrap();
+    assert!(is_at(hand.thumb(STEPPED), 0.0));
+}
+
+#[test]
+fn a_slider_without_a_step_shows_what_the_page_does_with_its_value() {
+    let page = |change: &str| STEPPED_PAGE.replace(", step: 1", "").replace("CHANGE", change);
+    let mut hand = Hand::over(&page("level = min(newValue, 2)"), LOOM_POINTER_MOUSE, Controls::default());
+    hand.after(LOOM_POINTER_DOWN, step(1.0));
+    assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(1.6)).1, 1.6));
+    assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(3.4)).1, 2.0), "the page's value shows during the drag");
+    assert!(is_at(hand.after(LOOM_POINTER_UP, step(3.4)).1, 2.0));
+
+    let mut hand = Hand::over(&page("withAnimation(1) { level = newValue }"), LOOM_POINTER_MOUSE, Controls::default());
+    hand.drag(STEPPED, &[step(1.0), step(3.4)]);
+    hand.send(LOOM_POINTER_MOVE, step(3.4), 150.0);
+    hand.session.seek(hand.time + 0.3).unwrap();
+    let thumb = hand.thumb(STEPPED);
+    assert!(thumb > step(1.1) && thumb < step(3.3), "it glides after it is let go: {thumb}");
+}
+
+#[test]
+fn a_slider_with_nowhere_to_go_keeps_its_thumb() {
+    let page = STEPPED_PAGE.replace("min: 0, max: 4", "min: 1, max: 1").replace("CHANGE", "level = newValue");
+    let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
+    for action in [LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP] {
+        let (told, thumb) = hand.after(action, step(2.5));
+        assert!(told.is_empty() && is_at(thumb, 0.0), "{told:?} {thumb}");
+    }
+}
+
+#[test]
+fn a_thumb_follows_the_pointer_when_its_step_goes_away_during_the_drag() {
+    let page = STEPPED_PAGE
+        .replace("state level = 1.0", "state level = 1.0\nstate pace = 1.0")
+        .replace("step: 1", "step: pace")
+        .replace("CHANGE", "level = newValue; pace = 0");
+    let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
+    hand.after(LOOM_POINTER_DOWN, step(1.0));
+    hand.after(LOOM_POINTER_MOVE, step(2.3));
+    for at in [2.7, 3.3, 0.4] {
+        let (told, thumb) = hand.after(LOOM_POINTER_MOVE, step(at));
+        assert_eq!(told.len(), 1);
+        assert!(is_at(thumb, at), "{thumb}");
+    }
+    assert!(is_at(hand.after(LOOM_POINTER_UP, step(0.4)).1, 0.4));
+}
+
+#[test]
+fn a_cancelled_drag_of_a_value_past_the_end_tells_the_page_once() {
+    let page = STEPPED_PAGE.replace("level = 1.0", "level = 7.0").replace("CHANGE; ", "");
+    for page in [page.replace(", step: 1", ""), page] {
+        let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
+        assert_eq!(hand.after(LOOM_POINTER_DOWN, step(4.0)).0, ["level 4"]);
+        let (told, thumb) = hand.after(LOOM_POINTER_CANCEL, step(4.0));
+        assert!(told.is_empty() && is_at(thumb, 4.0), "{told:?} {thumb}");
+    }
+}
+
+#[test]
+fn a_move_within_a_step_tells_the_page_nothing() {
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    hand.after(LOOM_POINTER_DOWN, step(1.0));
+    hand.after(LOOM_POINTER_MOVE, step(1.1));
+    for at in [1.2, 1.3, 1.4, 1.45] {
+        hand.point(LOOM_POINTER_MOVE, step(at), STEPPED);
+    }
+    assert!(hand.session.events().is_empty());
+    assert!(is_at(hand.thumb(STEPPED), 1.45));
 }
 
 #[test]

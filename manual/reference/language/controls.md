@@ -187,7 +187,9 @@ VStack(spacing: 8, alignment: .leading) {
 | `max:` (`maxValue:`), or `.maxValue(n)` | The highest value. | 1 |
 | `step:`, or `.step(n)` | The step the app's slider moves in. 0 moves freely. | 0 |
 
-The engine holds every change between `min` and `max`. The app rounds a drag to the step; the presenter for XAML does. With the focus, which a click or a drag gives it on Windows, Left and Right move it by one step, or by a twentieth of the range when the step is 0. Up raises it and Down lowers it by as much, in both directions of the text, `home` moves it to `min` and `end` to `max`.
+The engine holds every change between `min` and `max`. The app rounds a drag to the step; the presenter for XAML does. There the thumb follows the pointer between two steps, `.onChange` runs once for each new step, and the thumb goes to its step when it is let go.
+
+With the focus, which a click or a drag gives it on Windows, Left and Right move it by one step, or by a twentieth of the range when the step is 0. Up raises it and Down lowers it by as much, in both directions of the text, `home` moves it to `min` and `end` to `max`.
 
 ```loom
 state volume = 40.0

@@ -339,9 +339,9 @@ A switch, a check box, a radio button, a slider, a progress bar, a spinner, segm
 - `ControlKit` is what all the controls of a page share: brushes, geometries, the segments' titles.
 - `ControlLook::Light` and `ControlLook::Dark` hold the colors of WinUI 2.7's styles, as numbers. The accent is the theme's color named `accent`, or the system's.
 
-**Input.** The press goes to the page first. Then `Pointers::Grab` gives the control the pointer, and `Pointers::Hold` follows it. The control keeps a finger that moves across, and the list around it can still take one that moves down. A slider reports each new value. A switch and segments report on release.
+**Input.** The press goes to the page first. Then `Pointers::Grab` gives the control the pointer, and `Pointers::Hold` follows it. The control keeps a finger that moves across, and the list around it can still take one that moves down. A slider reports each new value. One with a step reports each new step, while its thumb follows the pointer between them (`ControlPicture::Drag`) and goes to its step on release (`Renderer::Drop`), at once, as WinUI's does. After a cancel, a slider goes back to the value it had before the press; WinUI's stays at the last step. A switch and segments report on release.
 
-**Who owns the value.** The page does. The control shows the new value at once (`Renderer::Expect`) and tells the engine (`loom_view_changed`). After the next update, `ControlPicture::Settle` compares it with the page's value. If the page refused it, the control slides back.
+**Who owns the value.** The page does. The control shows the new value at once (`Renderer::Expect`) and tells the engine (`loom_view_changed`). After the next update, `ControlPicture::Settle` compares it with the page's value. If the page refused it, the control slides back. A thumb dragged between steps does so when it is let go. An animation of the value that plays then no longer moves it (`Renderer::Drop`): only a later one does.
 
 **Keys** go to the engine, which changes the value itself: Space for a switch, the arrows, Home and End for a slider and segments. The renderer sees only the new value.
 
