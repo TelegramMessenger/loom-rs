@@ -21,8 +21,6 @@ namespace loom
         Devices(Devices const&) = delete;
         Devices& operator=(Devices const&) = delete;
 
-        static void Release(std::shared_ptr<Devices> devices);
-
         std::shared_ptr<Graphics> const& Shared() const
         {
             return m_graphics;
@@ -39,7 +37,6 @@ namespace loom
 
         void Begin();
         void Replace();
-        void Drop();
 
         winrt::UIComposition::Compositor m_compositor;
         std::shared_ptr<Graphics> m_graphics;
@@ -48,9 +45,7 @@ namespace loom
         HANDLE m_wait = nullptr;
         winrt::UIDispatching::DispatcherQueueTimer m_again{ nullptr };
         winrt::event_token m_ticks{};
-        std::shared_ptr<Devices> m_kept;
-        winrt::UIDispatching::DispatcherQueueTimer m_leaves{ nullptr };
-        winrt::event_token m_left{};
+        std::shared_ptr<Devices> m_kept_until_the_thread_ends;
         winrt::event_token m_ends{};
     };
 }

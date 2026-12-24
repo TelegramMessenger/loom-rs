@@ -446,7 +446,7 @@ namespace loom
         m_renderer.reset();
         loom_view_free(std::exchange(m_view, nullptr));
         m_texts.reset();
-        Devices::Release(std::move(m_devices));
+        m_devices.reset();
         ElementCompositionPreview::SetElementChildVisual(m_page, nullptr);
         m_root = nullptr;
         m_next = INFINITY;

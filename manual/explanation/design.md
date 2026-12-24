@@ -86,7 +86,7 @@ Text is antialiased in grayscale, never ClearType. ClearType blends with the bac
 
 **Every animation reads one clock.** The renderer keeps one property set with the time, and every animation's expression reads it, rather than relying on the compositor's own clock in each animation. The compositor's clock ran 4% slow at 240 Hz, and its key frames start on whole milliseconds. The renderer measures the compositor's time with a tracker that follows it, anchors its own clock to that, and starts the clock again from 0 after 64 seconds. Animations that share a timing share one controller: a message arriving in a chat went from 4.8 ms of the renderer's work to 1.4 ms (Windows 11 x64, 14 December 2026).
 
-**The graphics device is shared.** Every Direct3D and Direct2D device takes about 15 MB, so all the pages on one compositor share one. It stays 30 seconds after the last page closes, so a page that is opened again doesn't make a new one. Opening a page takes 0.6 ms with the shared device and 44.5 ms with a new one (Windows Sandbox, 16 December 2026).
+**The graphics device is shared.** Every Direct3D and Direct2D device takes about 15 MB, so all the pages on one compositor share one. It stays for as long as the app runs, so only the first page makes one. Opening a page takes 0.6 ms with the shared device and 44.5 ms with a new one (Windows Sandbox, 16 December 2026).
 
 ## Scrolling on Windows
 
