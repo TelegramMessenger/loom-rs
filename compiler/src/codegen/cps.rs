@@ -78,7 +78,7 @@ fn make_action(ops: Vec<ActionOp>, anim_duration: i32, overlap: Overlap) -> Acti
         if ops.len() == 1 && matches!(ops[0], ActionOp::Jump { .. }) {
             return Action { ops, overlap };
         }
-        return Action { ops: vec![ActionOp::Animate { duration: anim_duration, ops }], overlap };
+        return Action { ops: vec![ActionOp::Animate { duration: anim_duration, curve: None, ops }], overlap };
     }
     Action { ops, overlap }
 }
@@ -763,7 +763,7 @@ impl Codegen<'_> {
                         let mut inline = ctx;
                         inline.next_action = -1;
                         let inner = self.compile_cps_raw(inner, &scope.child(), inline)?;
-                        ops.push(ActionOp::Animate { duration: ms, ops: inner });
+                        ops.push(ActionOp::Animate { duration: ms, curve: None, ops: inner });
                     } else {
                         let after = self.compile_tail(tail, &scope, ctx)?;
                         let mut anim = ctx;

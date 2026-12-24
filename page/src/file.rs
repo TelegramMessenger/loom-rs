@@ -315,9 +315,13 @@ impl Writer {
                     self.string(field);
                     self.index(*expr);
                 }
-                ActionOp::Animate { duration, ops } => {
-                    self.body.push(6);
+                ActionOp::Animate { duration, curve, ops } => {
+                    self.extended |= curve.is_some();
+                    self.body.push(if curve.is_some() { 17 } else { 6 });
                     self.index(*duration);
+                    if let Some(curve) = curve {
+                        self.index(*curve);
+                    }
                     self.ops(ops);
                 }
                 ActionOp::IfElse { cond, then, otherwise } => {
@@ -800,7 +804,9 @@ impl<'a> Reader<'a> {
                     field: self.string()?,
                     expr: self.index(c.exprs)?,
                 },
-                6 => ActionOp::Animate { duration: self.uint(60_000)? as i32, ops: self.ops(c, depth + 1)? },
+                6 => {
+                    ActionOp::Animate { duration: self.uint(60_000)? as i32, curve: None, ops: self.ops(c, depth + 1)? }
+                }
                 7 => ActionOp::IfElse {
                     cond: self.index(c.exprs)?,
                     then: self.ops(c, depth + 1)?,
@@ -855,6 +861,11 @@ impl<'a> Reader<'a> {
                     }
                     ActionOp::AwaitGroup { race: mode == 1, branches, site: self.site(c)? }
                 }
+                17 if self.version >= VERSION => ActionOp::Animate {
+                    duration: self.uint(60_000)? as i32,
+                    curve: Some(self.index(c.exprs)?),
+                    ops: self.ops(c, depth + 1)?,
+                },
                 _ => return self.fail("bad action op"),
             });
         }

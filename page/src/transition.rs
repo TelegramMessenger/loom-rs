@@ -43,6 +43,7 @@ impl Moves {
 
 pub struct Owner {
     pub curve: Option<Curve>,
+    pub given: Option<Curve>,
     pub level: f64,
     pub size: (f64, f64),
     pub right: f64,
@@ -88,7 +89,7 @@ fn side<'a>(text: &'a str, owner: &Owner) -> Side<'a> {
     let curve = match duration {
         Some(d) => Curve::timed(named.and_then(Shape::named).unwrap_or(EASE_IN_OUT), d.clamp(0.0, LONGEST)),
         None if soft_kind => Curve::timed(EASE_IN_OUT, 0.3),
-        None => owner.curve.unwrap_or(Curve::timed(EASE_IN_OUT, 0.2)),
+        None => owner.curve.or(owner.given).unwrap_or(Curve::timed(EASE_IN_OUT, 0.2)),
     };
     Side { name, scale, curve, spring: named == Some("spring"), named: named.is_some(), drift }
 }
@@ -152,7 +153,8 @@ fn appearing(transition: &str, owner: &Owner) -> Moves {
             moves.push(FADE, [0.0; 2], s.curve);
         }
         "fade" | "opacity" => {
-            let curve = if s.named || owner.curve.is_some() { fading(&s) } else { linear(owner.level.max(0.2)) };
+            let is_curved = s.named || owner.curve.or(owner.given).is_some();
+            let curve = if is_curved { fading(&s) } else { linear(owner.level.max(0.2)) };
             moves.push(FADE, [0.0; 2], curve);
         }
         "scale" | "pop" => {
@@ -172,7 +174,9 @@ fn appearing(transition: &str, owner: &Owner) -> Moves {
             moves.push(SHIFT, [0.0, 12.0], Curve::timed(EASE_OUT, 0.25));
             moves.push(FADE, [0.0; 2], linear(0.25));
         }
-        _ if owner.level > 0.0 => moves.push(FADE, [0.0; 2], Curve::timed(EASE_OUT, owner.level)),
+        _ if owner.level > 0.0 => {
+            moves.push(FADE, [0.0; 2], owner.given.unwrap_or(Curve::timed(EASE_OUT, owner.level)));
+        }
         _ => {}
     }
     moves
@@ -185,7 +189,7 @@ pub fn exit(transition: &str, owner: &Owner) -> Moves {
 fn exiting(transition: &str, owner: &Owner) -> Moves {
     let mut moves = Moves::default();
     let Some((_, text)) = transition.split_once('|') else {
-        let linear = (owner.level > 0.0).then(|| Curve::timed(Shape::Linear, owner.level));
+        let linear = (owner.level > 0.0).then(|| owner.given.unwrap_or(Curve::timed(Shape::Linear, owner.level)));
         let curve = if matches!(transition, "fade" | "opacity") && owner.curve.is_some() {
             owner.curve
         } else if linear.is_some() || transition.is_empty() {

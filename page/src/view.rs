@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::awaits::{
     Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Place as Here, Waiting, set_local,
 };
+use crate::curve::Curve;
 use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
@@ -122,6 +123,7 @@ pub struct View {
     dirty: Vec<bool>,
     changed: Vec<u32>,
     animation: f64,
+    curve: Option<Box<Curve>>,
     events: VecDeque<Event>,
     names: Box<[Rc<str>]>,
     machine: Machine,
@@ -470,6 +472,7 @@ impl View {
             slots,
             changed: Vec::new(),
             animation: 0.0,
+            curve: None,
             events: VecDeque::new(),
             names,
             machine,
@@ -1306,6 +1309,7 @@ impl View {
         self.place_drag();
         let still = mem::take(&mut self.still);
         self.animated = mem::take(&mut self.animation);
+        let curve = self.curve.take();
         let pressing = mem::take(&mut self.pressing);
         let caught = self.drag.as_deref_mut().map_or(0.0, Drag::take_caught);
         let View { drawing, items, document, animations, clock, animated, restated, structural, events, drag, .. } =
@@ -1337,6 +1341,7 @@ impl View {
                 theme,
                 now: clock.now,
                 animation,
+                curve: curve.as_deref(),
                 structural,
                 still,
                 pressing,
@@ -1961,6 +1966,7 @@ impl View {
             dirty,
             changed,
             animation,
+            curve: given,
             events,
             names,
             machine,
@@ -2078,9 +2084,21 @@ impl View {
                         pc = otherwise;
                     }
                 }
-                Ins::Animate { duration } => {
+                Ins::Animate { duration, curve } => {
                     step!();
-                    *animation = animation.max(f64::from(duration) / 1000.0);
+                    let mut seconds = f64::from(duration) / 1000.0;
+                    let mut moves = None;
+                    if curve != NONE {
+                        let value = eval!(curve);
+                        let is_time = matches!(value, Value::Int(_) | Value::Double(_));
+                        let curve = Curve::parse(&value);
+                        seconds = curve.map_or(0.0, |c| c.delay + c.duration);
+                        moves = curve.filter(|_| !is_time);
+                    }
+                    if seconds > 0.0 && seconds >= *animation {
+                        *animation = seconds;
+                        *given = moves.map(Box::new);
+                    }
                 }
                 Ins::Open => marks.push(locals.len() as u32),
                 Ins::Close => {

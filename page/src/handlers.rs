@@ -50,7 +50,7 @@ pub(crate) enum Ins {
     SetLocal { local: u32, expr: u32 },
     Bind { expr: u32 },
     If { cond: u32, otherwise: u32 },
-    Animate { duration: u32 },
+    Animate { duration: u32, curve: u32 },
     Open,
     Close,
     Goto { to: u32 },
@@ -198,8 +198,8 @@ impl Builder<'_> {
                 ActionOp::AwaitGroup { race, branches, site } => {
                     self.wait(if *race { Group::Race } else { Group::All }, branches, site)
                 }
-                ActionOp::Animate { duration, ops } => {
-                    self.code.push(Ins::Animate { duration: index(*duration) });
+                ActionOp::Animate { duration, curve, ops } => {
+                    self.code.push(Ins::Animate { duration: index(*duration), curve: curve.map_or(NONE, index) });
                     self.block(ops);
                     continue;
                 }

@@ -242,7 +242,7 @@ impl Codegen<'_> {
                 }
                 Stmt::Animate(d, inner) => {
                     let duration = (d * 1000.0).clamp(0.0, 60_000.0) as i32;
-                    ops.push(ActionOp::Animate { duration, ops: self.action_ops(inner, &scope)? });
+                    ops.push(ActionOp::Animate { duration, curve: None, ops: self.action_ops(inner, &scope)? });
                 }
                 Stmt::IfElse(c, t, o) => {
                     let cond = self.expr_ref(c, &scope)?;

@@ -103,7 +103,10 @@ fn op(o: &ActionOp) -> String {
         ActionOp::SetField { slot, index, field, expr } => {
             format!("(setField {slot} {index} {} {expr})", escape(field))
         }
-        ActionOp::Animate { duration, ops: inner } => format!("(animate {duration} {})", ops(inner)),
+        ActionOp::Animate { duration, curve: None, ops: inner } => format!("(animate {duration} {})", ops(inner)),
+        ActionOp::Animate { duration, curve: Some(curve), ops: inner } => {
+            format!("(animate {duration} curve {curve} {})", ops(inner))
+        }
         ActionOp::Timer { kind, key, delay, target: t, ops: inner } => {
             let key = key.map_or("-".to_owned(), |k| k.to_string());
             format!("(timer {} {key} {delay} ({}) {})", case_name(kind), target(t), ops(inner))

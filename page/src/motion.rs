@@ -108,6 +108,7 @@ pub struct Changes<'a> {
     pub theme: &'a Theme,
     pub now: f64,
     pub animation: f64,
+    pub curve: Option<&'a Curve>,
     pub structural: f64,
     pub still: bool,
     pub pressing: bool,
@@ -575,7 +576,8 @@ impl Animations {
             };
             let from = [old.x - parent.x, old.y - parent.y, old.width, old.height];
             let to = [frame.x, frame.y, frame.width, frame.height];
-            let level = (self.animation > 0.0).then(|| Curve::timed(EASE_OUT, self.animation));
+            let level =
+                (self.animation > 0.0).then(|| c.curve.copied().unwrap_or(Curve::timed(EASE_OUT, self.animation)));
             let curve = own.or(level).unwrap_or(Curve::response(0.5, 0.0));
             let run = Running {
                 id: 0,
@@ -600,6 +602,7 @@ impl Animations {
             transition,
             &Owner {
                 curve: own,
+                given: c.curve.copied(),
                 level: self.animation,
                 size: (frame.width, frame.height),
                 right: c.layout.reach(item),
@@ -621,7 +624,7 @@ impl Animations {
         let (level, everything) = if c.still {
             (None, false)
         } else if c.animation > 0.0 {
-            (Some(Curve::timed(EASE_OUT, c.animation)), true)
+            (Some(c.curve.copied().unwrap_or(Curve::timed(EASE_OUT, c.animation))), true)
         } else if c.structural > 0.0 && c.drawing.structure() {
             (Some(Curve::timed(EASE_OUT, c.structural)), false)
         } else {
@@ -952,6 +955,7 @@ impl Animations {
                 owner.map_or("", |a| &*a.transition),
                 &Owner {
                     curve: owner.and_then(|a| a.curve),
+                    given: c.curve.filter(|_| !c.still).copied(),
                     level: self.animation,
                     size: (frame.width, frame.height),
                     right: c.layout.reach(item),

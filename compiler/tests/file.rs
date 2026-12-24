@@ -6,7 +6,7 @@ use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::machine::{Machine, Program};
-use loom_page::{Change, Document, Extra, FirstValue, Overlap, Prop, PropKey, PropValue, Value, file, vm};
+use loom_page::{ActionOp, Change, Document, Extra, FirstValue, Overlap, Prop, PropKey, PropValue, Value, file, vm};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
@@ -269,7 +269,7 @@ fn an_action_that_ends_its_earlier_run_needs_format_5() {
 fn plain() -> Document {
     compiled(
         "import time\nstate user = \"\"\nstate title = \"\"\nstate n = 0\nstate ticks = 0 from time.tick(100)\n\
-         on add(by) { n += by }\n\
+         on add(by) { withAnimation(0.3) { n += by } }\n\
          VStack { Text(user); Text(title).onTap { n = 0 } }",
     )
 }
@@ -278,8 +278,39 @@ fn change(source: i32, action: i32) -> Change {
     Change { source, action, takes_values: false }
 }
 
+#[test]
+fn a_curve_for_changes_needs_format_5() {
+    let mut document = compiled("state n = 0\nText(\"x\").onTap { withAnimation(0.4) { n = 1 } }");
+    let timed = file::write(&document);
+    assert_eq!(timed[4..6], 3u16.to_le_bytes());
+    assert!(has_curve(&mut document, 0));
+    let bytes = file::write(&document);
+    assert_eq!(bytes[4..6], 5u16.to_le_bytes());
+    let read = file::read(&bytes).unwrap();
+    assert_eq!(read.actions, document.actions);
+    assert_eq!(file::write(&read), bytes);
+    let mut old = bytes.clone();
+    old[4..6].copy_from_slice(&4u16.to_le_bytes());
+    assert_eq!(file::read(&old).unwrap_err().message, "bad action op", "format 4 can't hold it");
+    has_curve(&mut document, 1000);
+    let refused = file::read(&file::write(&document)).unwrap_err().message;
+    assert!(refused.contains("index 1000 is out of range"), "{refused}");
+}
+
+fn has_curve(document: &mut Document, expr: i32) -> bool {
+    let mut found = false;
+    for op in document.actions.iter_mut().flat_map(|a| &mut a.ops) {
+        if let ActionOp::Animate { curve, .. } = op {
+            *curve = Some(expr);
+            found = true;
+        }
+    }
+    found
+}
+
 fn extended() -> Document {
     let mut document = plain();
+    assert!(has_curve(&mut document, 0));
     for action in &mut document.actions {
         action.overlap = Overlap::Latest;
     }

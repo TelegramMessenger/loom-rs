@@ -507,7 +507,7 @@ pub enum ActionOp {
     Toggle { slot: i32 },
     Emit { name: Rc<str>, args: Vec<i32> },
     SetField { slot: i32, index: i32, field: Rc<str>, expr: i32 },
-    Animate { duration: i32, ops: Vec<ActionOp> },
+    Animate { duration: i32, curve: Option<i32>, ops: Vec<ActionOp> },
     Timer { kind: TimerKind, key: Option<i32>, delay: i32, target: TimerTarget, ops: Vec<ActionOp> },
     CancelTimer { expr: i32 },
     IfElse { cond: i32, then: Vec<ActionOp>, otherwise: Vec<ActionOp> },
