@@ -698,7 +698,7 @@ impl View {
         let Some(source) = self.subscriptions.iter().position(|s| s.id == subscription && subscription != 0) else {
             return false;
         };
-        self.deliver_to(self.document.sources[source].slot as usize, value);
+        self.deliver_to(source, value);
         true
     }
 
@@ -1708,7 +1708,7 @@ impl View {
         if was != reduced && self.clock.started {
             for source in 0..self.document.sources.len() {
                 if self.reduces(source) {
-                    self.deliver_to(self.document.sources[source].slot as usize, Value::Bool(reduced));
+                    self.deliver_to(source, Value::Bool(reduced));
                 }
             }
         }
@@ -1813,8 +1813,23 @@ impl View {
         mem::take(&mut self.animated).max(mem::take(&mut self.animation))
     }
 
-    fn deliver_to(&mut self, slot: usize, value: Value) {
-        if self.set(slot, value) && self.logic.sources.change {
+    fn deliver_to(&mut self, source: usize, value: Value) {
+        let slot = self.document.sources[source].slot as usize;
+        let changes = self.document.extra.as_ref().map_or(&[][..], |e| &e.changes);
+        let count = changes.len();
+        let is_taken = changes.iter().any(|c| c.source as usize == source && c.takes_values);
+        let values = is_taken.then(|| [self.slots[slot].clone(), value.clone()]);
+        if !self.set(slot, value) {
+            return;
+        }
+        for i in 0..count {
+            let Some(change) = self.document.extra.as_ref().map(|e| e.changes[i]) else { break };
+            if change.source as usize == source {
+                let values = values.as_ref().filter(|_| change.takes_values).map_or(&[][..], |v| v);
+                self.perform(change.action as u32, NO_ITEM, &[], values);
+            }
+        }
+        if self.logic.sources.change {
             let name = Value::String(self.document.state[slot].name.clone());
             self.send("change", &[name]);
         }
@@ -1845,11 +1860,11 @@ impl View {
         sub.args = args;
         sub.running = start.running;
         if let Some(value) = start.emitted {
-            self.deliver_to(slot, value);
+            self.deliver_to(source, value);
         }
         if kind == Kind::App && self.reduces(source) {
             let reduced = self.drawing.as_ref().is_some_and(|d| d.1.less_motion);
-            self.deliver_to(slot, Value::Bool(reduced));
+            self.deliver_to(source, Value::Bool(reduced));
         } else if kind == Kind::App {
             self.subscribed += 1;
             let id = self.subscribed;
@@ -1857,7 +1872,7 @@ impl View {
             let function = self.document.sources[source].function as u32;
             let args = self.subscriptions[source].args.clone();
             if let Some(value) = self.machine.host().subscribe(id, function, &args) {
-                self.deliver_to(slot, value);
+                self.deliver_to(source, value);
             }
         }
         if let Some((after, interval)) = start.every {
@@ -1910,7 +1925,7 @@ impl View {
         let value = self.clock.fire(source, &mut running, periods);
         self.subscriptions[source as usize].running = running;
         if let Some(value) = value {
-            self.deliver_to(self.document.sources[source as usize].slot as usize, value);
+            self.deliver_to(source as usize, value);
         }
     }
 

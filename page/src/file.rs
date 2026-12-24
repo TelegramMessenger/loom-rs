@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::{
-    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Document, EachOp, Expr, Extra, FirstValue, Handler,
-    Instr, Node, NodeKind, Overlap, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind, TimerTarget,
-    UnaryOp, Value, limits,
+    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Change, Document, EachOp, Expr, Extra, FirstValue,
+    Handler, Instr, Node, NodeKind, Overlap, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind,
+    TimerTarget, UnaryOp, Value, limits,
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
@@ -27,6 +27,7 @@ const MAX_OPS: usize = 1024;
 const MAX_ACTION_DEPTH: usize = 16;
 const MAX_HANDLERS: usize = 256;
 const MAX_SOURCES: usize = 64;
+const MAX_CHANGES: usize = 256;
 const MAX_META: usize = 64;
 const MAX_PROPS: usize = 64;
 
@@ -465,6 +466,12 @@ impl Writer {
                 self.index(f.slot);
                 self.index(f.expr);
             }
+            self.uint(extra.changes.len() as u64);
+            for c in &extra.changes {
+                self.index(c.source);
+                self.index(c.action);
+                self.body.push(u8::from(c.takes_values));
+            }
         }
     }
 }
@@ -512,6 +519,7 @@ struct Counts {
     functions: usize,
     exprs: usize,
     actions: usize,
+    sources: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -871,7 +879,7 @@ impl<'a> Reader<'a> {
             functions.push(name);
         }
         let expr_count = self.count(MAX_EXPRS)?;
-        let mut c = Counts { state: state_count, functions: function_count, exprs: expr_count, actions: 0 };
+        let mut c = Counts { state: state_count, functions: function_count, exprs: expr_count, actions: 0, sources: 0 };
         let mut exprs = Vec::with_capacity(expr_count);
         for _ in 0..expr_count {
             let n = self.count(MAX_CODE)?;
@@ -946,6 +954,7 @@ impl<'a> Reader<'a> {
             handlers.push(Handler { name, parameters: self.uint(16)?, action: self.index(c.actions)? });
         }
         let source_count = self.count(MAX_SOURCES)?;
+        c.sources = source_count;
         let mut sources = Vec::with_capacity(source_count);
         for _ in 0..source_count {
             sources.push(Source {
@@ -989,7 +998,18 @@ impl<'a> Reader<'a> {
             }
             first.push(value);
         }
-        let extra = Extra { needed, first };
+        let change_count = self.count(MAX_CHANGES)?;
+        let mut changes = Vec::with_capacity(change_count);
+        for _ in 0..change_count {
+            let (source, action) = (self.index(c.sources)?, self.index(c.actions)?);
+            let takes_values = match self.u8()? {
+                0 => false,
+                1 => true,
+                _ => return self.fail("bad change"),
+            };
+            changes.push(Change { source, action, takes_values });
+        }
+        let extra = Extra { needed, first, changes };
         Ok((extra != Extra::default()).then(|| Box::new(extra)))
     }
 }

@@ -99,7 +99,7 @@ fn starting(body: &str, needed: &[&str], first: &str) -> Document {
         ActionOp::Set { slot, expr } => FirstValue { slot: *slot, expr: *expr },
         other => panic!("{other:?}"),
     });
-    document.extra = Some(Box::new(Extra { needed, first: first.collect() }));
+    document.extra = Some(Box::new(Extra { needed, first: first.collect(), ..Extra::default() }));
     document
 }
 
@@ -436,4 +436,26 @@ fn a_first_value_from_a_source_sees_the_state_before_it() {
     page.update();
     assert_eq!(page.state("title"), "feed 0");
     assert_eq!(page.asked(), ["call ", "subscribe "]);
+}
+
+#[test]
+fn a_state_with_a_source_has_its_first_value_until_the_source_answers() {
+    let first = "user = \"Anna\"; feed = user == \"Anna\" ? 7 : 8; title = \"feed \\(feed)\"";
+    let mut page = Page::open(starting(PAGE, &[], first));
+    page.update();
+    assert_eq!((page.state("feed"), page.state("title")), ("7".into(), "feed 7".into()));
+    assert_eq!(page.asked(), ["call Anna", "subscribe Anna"], "the source gets the first value of its argument");
+    assert!(page.view.deliver(1, Value::Int(9)));
+    page.update();
+    assert_eq!((page.state("feed"), page.state("title")), ("9".into(), "feed 7".into()));
+    assert_eq!(page.asked(), [""; 0]);
+}
+
+#[test]
+fn a_first_value_the_app_gave_reaches_a_source() {
+    let mut page = Page::open(starting(PAGE, &[], "user = \"Anna\"; feed = 7"));
+    page.give("user", Value::string("Bo"));
+    page.give("feed", Value::Int(1));
+    page.update();
+    assert_eq!((page.state("feed"), page.asked()), ("1".into(), vec!["call Bo".into(), "subscribe Bo".into()]));
 }

@@ -461,10 +461,18 @@ pub struct FirstValue {
     pub expr: i32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub source: i32,
+    pub action: i32,
+    pub takes_values: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extra {
     pub needed: Vec<i32>,
     pub first: Vec<FirstValue>,
+    pub changes: Vec<Change>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

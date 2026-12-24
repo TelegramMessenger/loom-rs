@@ -6,7 +6,7 @@ use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::machine::{Machine, Program};
-use loom_page::{Document, Extra, FirstValue, Overlap, Prop, PropKey, PropValue, Value, file, vm};
+use loom_page::{Change, Document, Extra, FirstValue, Overlap, Prop, PropKey, PropValue, Value, file, vm};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
@@ -268,9 +268,14 @@ fn an_action_that_ends_its_earlier_run_needs_format_5() {
 
 fn plain() -> Document {
     compiled(
-        "state user = \"\"\nstate title = \"\"\nstate n = 0\non add(by) { n += by }\n\
+        "import time\nstate user = \"\"\nstate title = \"\"\nstate n = 0\nstate ticks = 0 from time.tick(100)\n\
+         on add(by) { n += by }\n\
          VStack { Text(user); Text(title).onTap { n = 0 } }",
     )
+}
+
+fn change(source: i32, action: i32) -> Change {
+    Change { source, action, takes_values: false }
 }
 
 fn extended() -> Document {
@@ -278,7 +283,9 @@ fn extended() -> Document {
     for action in &mut document.actions {
         action.overlap = Overlap::Latest;
     }
-    document.extra = Some(Box::new(Extra { needed: vec![1, 0], first: vec![FirstValue { slot: 2, expr: 0 }] }));
+    let changes = vec![change(0, 0), Change { takes_values: true, ..change(0, 1) }];
+    document.extra =
+        Some(Box::new(Extra { needed: vec![1, 0], first: vec![FirstValue { slot: 2, expr: 0 }], changes }));
     document
 }
 
@@ -310,7 +317,7 @@ fn a_page_that_needs_nothing_stays_in_format_3() {
     assert_eq!(file::write(&document), bytes);
     let mut longer = bytes.clone();
     longer[4..6].copy_from_slice(&5u16.to_le_bytes());
-    longer.extend([0, 0]);
+    longer.extend([0, 0, 0]);
     assert_eq!(file::write(&file::read(&longer).unwrap()), bytes);
 }
 
@@ -319,13 +326,16 @@ fn a_file_can_only_need_states_it_has() {
     let mut document = extended();
     let exprs = document.exprs.len() as i32;
     let first = |slot, expr| vec![FirstValue { slot, expr }];
-    for (needed, first, why) in [
-        (vec![3], vec![], "index 3 is out of range 3"),
-        (vec![], first(3, 0), "index 3 is out of range 3"),
-        (vec![], first(0, exprs), "is out of range"),
-        (vec![1], first(1, 0), "a state the page needs has a first value"),
+    let actions = document.actions.len() as i32;
+    for (needed, first, changes, why) in [
+        (vec![4], vec![], vec![], "index 4 is out of range 4"),
+        (vec![], first(4, 0), vec![], "index 4 is out of range 4"),
+        (vec![], first(0, exprs), vec![], "is out of range"),
+        (vec![1], first(1, 0), vec![], "a state the page needs has a first value"),
+        (vec![], vec![], vec![change(1, 0)], "index 1 is out of range 1"),
+        (vec![], vec![], vec![change(0, actions)], "is out of range"),
     ] {
-        document.extra = Some(Box::new(Extra { needed, first }));
+        document.extra = Some(Box::new(Extra { needed, first, changes }));
         let refused = file::read(&file::write(&document)).unwrap_err().to_string();
         assert!(refused.contains(why), "{refused}");
     }
