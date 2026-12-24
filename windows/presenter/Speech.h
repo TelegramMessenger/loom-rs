@@ -120,7 +120,6 @@ namespace loom
         bool m_indexed = false;
         bool m_itemized = false;
         Said m_told{};
-        bool m_retell = false;
         bool m_fresh = false;
         bool m_late = false;
         winrt::hstring m_switch;

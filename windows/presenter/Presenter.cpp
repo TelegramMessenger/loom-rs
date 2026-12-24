@@ -1174,7 +1174,20 @@ namespace loom
         {
             m_enters = LOOM_FOCUS_NONE;
             m_keys.IsTabStop(true);
+            auto editing = std::exchange(m_editing, 0);
             m_keys.Focus(FocusState::Pointer);
+            if (!m_view)
+            {
+                return result.flags;
+            }
+            if (m_keys.FocusState() == FocusState::Unfocused)
+            {
+                m_editing = editing;
+            }
+            else
+            {
+                m_keyboard->Enter(LOOM_FOCUS_PRESSED, Now());
+            }
         }
         if (Events())
         {

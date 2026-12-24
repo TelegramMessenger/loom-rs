@@ -58,6 +58,7 @@ namespace Loom
             Right($"the open list has its shadow{how}", Distance(under, page) >= 8, $"{under} under it, {page} on the page");
             Once($"a click on a row chooses it{how}", () => ClickList(2), "span 2");
             Chosen($"the list closes, and the page and the box have it{how}", 2, "Year");
+            Once($"Down goes on from the box{how}", () => _input.Key(0x28), "span 3");
 
             OpenList(box, 2, how);
             var rows = Ui(() => Enumerable.Range(0, 4).Select(row => Row(OpenedList(), row)).Select(at => _input.Screen(at.X, at.Y)).ToList());

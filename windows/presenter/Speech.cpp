@@ -1357,9 +1357,11 @@ namespace loom
 
     void Speech::Have(bool has)
     {
-        m_told = {};
-        m_retell = has;
-        if (has && m_on && m_presenter)
+        if (!has)
+        {
+            m_told = {};
+        }
+        else if (m_on && m_presenter)
         {
             m_presenter->Wake();
         }
@@ -1431,8 +1433,7 @@ namespace loom
         {
             told = { update.focused, update.focused_part };
         }
-        bool retell = std::exchange(m_retell, false);
-        if (told != m_told || retell)
+        if (told != m_told)
         {
             m_told = told;
             if (told.item && AutomationPeer::ListenerExists(AutomationEvents::AutomationFocusChanged))

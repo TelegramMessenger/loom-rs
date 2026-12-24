@@ -581,6 +581,23 @@ namespace Loom
             }
         }
 
+        private bool ToldEvenly()
+        {
+            lock (_heard)
+            {
+                var times = _heard.Focuses.GroupBy(x => string.Join(".", x)).Select(x => x.Count()).ToList();
+                return times.Count > 1 && times.Max() == times.Min();
+            }
+        }
+
+        private string Focuses()
+        {
+            lock (_heard)
+            {
+                return string.Join(", ", _heard.Focuses.Select(x => string.Join(".", x)));
+            }
+        }
+
         private void Focusing()
         {
             Ui(() => _window.Open("Pages/access.loom"));
@@ -609,6 +626,33 @@ namespace Loom
             var moved = ElementOfFocus(next);
             Right("Tab moves it on", next.Focused != described.Focused && IsFocus(moved), $"focused {next.Focused}");
             Right("a focus event comes for the next", Told(moved), "none did");
+
+            var pressed = next.Entries.First(x => x.Label == "Press");
+            var (left, top) = _input.Screen(0, 0);
+            void Press()
+            {
+                _heard.Clear();
+                Ui(() => _window.Before.Focus(FocusState.Programmatic));
+                _input.Click(((pressed.Left + pressed.Right) / 2 - left) / _input.Scale, ((pressed.Top + pressed.Bottom) / 2 - top) / _input.Scale);
+            }
+
+            Press();
+            var clicked = Walk("focus", true);
+            Right("a click brings the page's focus", clicked.Focused == pressed.Item, $"focused {clicked.Focused}");
+            Right("and UI Automation's", IsFocus(ElementOfFocus(clicked)), "it doesn't");
+            Right("a focus event comes for what was clicked", Told(ElementOfFocus(clicked)), "none did");
+            var uneven = new List<string>();
+            for (int i = 0; i < 10; i++)
+            {
+                Press();
+                Thread.Sleep(300);
+                if (!ToldEvenly())
+                {
+                    uneven.Add(Focuses());
+                }
+            }
+
+            Right("each of ten clicks is told as often as a XAML button's", uneven.Count == 0, $"{uneven.Count} weren't: {string.Join(" and ", uneven)}");
 
             var now = Walk("focus", true);
             var target = now.Entries.LastOrDefault(x => (x.Flags & Focusable) != 0 && x.Key != (now.Focused, now.FocusedPart) && x.Role == Role.Row);

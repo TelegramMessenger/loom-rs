@@ -1,9 +1,9 @@
 #![cfg(windows)]
 
 use loom_engine::ffi::{
-    LOOM_ALT, LOOM_BUTTON_LEFT, LOOM_COMMAND, LOOM_CONTROL, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST, LOOM_KEY_LEAVES_BACK,
-    LOOM_KEY_LEAVES_FORWARD, LOOM_KEY_UNUSED, LOOM_KEY_USED, LOOM_POINTER_DOWN, LOOM_POINTER_FOCUSES,
-    LOOM_POINTER_MOUSE, LOOM_SHIFT, LoomPoint, LoomPointer,
+    LOOM_ALT, LOOM_BUTTON_LEFT, LOOM_COMMAND, LOOM_CONTROL, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST, LOOM_FOCUS_PRESSED,
+    LOOM_KEY_LEAVES_BACK, LOOM_KEY_LEAVES_FORWARD, LOOM_KEY_UNUSED, LOOM_KEY_USED, LOOM_POINTER_DOWN,
+    LOOM_POINTER_FOCUSES, LOOM_POINTER_MOUSE, LOOM_SHIFT, LoomPoint, LoomPointer,
 };
 use loom_windows::{KeyPress, Picture, Push, Session, now};
 
@@ -270,9 +270,14 @@ fn a_press_asks_for_the_keyboard() {
     let (result, _) = typist.session.point(&pointer).unwrap();
     assert!(result.flags & LOOM_POINTER_FOCUSES != 0);
     typist.session.update(typist.time).unwrap();
-    assert_eq!(typist.session.focused().0, 0, "a press focuses nothing");
-    typist.press(TAB);
+    assert_eq!(typist.session.focused().0, 0, "the press leaves the keyboard to the app");
+    assert!(typist.session.enter(LOOM_FOCUS_PRESSED, typist.time).unwrap());
+    typist.session.update(typist.time).unwrap();
     assert_ne!(typist.session.focused().0, 0);
+    assert_eq!(typist.press(ESCAPE), LOOM_KEY_UNUSED);
+    typist.session.events();
+    typist.press(RETURN);
+    assert!(typist.session.events().contains(&"one".to_string()));
 }
 
 #[test]

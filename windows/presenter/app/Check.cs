@@ -226,6 +226,11 @@ namespace Loom
             Right("a value is animated", seen.Count > 6 && seen.Max() >= 298, string.Join(" ", seen));
             Expect("a drag of a slider", () => Drag(219, 74, 190, 148), "top 0.5");
             Right("the progress follows a drag", Math.Abs(Length(99) - 150) < 4, Length(99).ToString());
+            Right("a drag brings the keyboard", Focused() is UserControl, Focused()?.ToString());
+            Shot("dragged");
+            Once("an arrow after the drag", () => _input.Key(0x27), "top 0.55");
+            Shot("ring after a drag");
+            Once("and back", () => _input.Key(0x25), "top 0.5");
             Once("a click on a segment", () => Click(166, 120), "tab 1");
             Once("a click on it again", () => Click(166, 120), null);
             Once("a disabled switch", () => Click(Switch, 195), null);
@@ -298,6 +303,7 @@ namespace Loom
             Expect("the page sets the text", () => Click(30, 30), "set");
             Right("it is there", Ui(() => Boxes().Any(x => x.Text == "From the page")), "it is not");
             Shot("set");
+            Expect("Return presses what was clicked, not the field", () => _input.Key(13), "set");
 
             Log("keyboard");
             Click(60, 76);

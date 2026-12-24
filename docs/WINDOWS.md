@@ -323,13 +323,13 @@ The report is 2 to 3 frames old when it comes. Flings of up to 15,000 points a s
 3. **A moving list.** A press on a list that still has 4 points or more to go stops it, and the page never hears of the press (`Pointers::Stop`).
 4. **The page**, with `loom_view_pointer`. The engine finds the item, and knows about scrolling, transforms and running animations.
 
-The engine's answer has flags. `USED` marks the XAML event handled. `FOCUSES` means that the press should take the keyboard. `KEEPS`, `KEEPS_ACROSS` and `KEEPS_DOWN` mean that the page wants the finger itself, for both directions or one.
+The engine's answer has flags. `USED` marks the XAML event handled. `FOCUSES` means that the press should take the keyboard. `Presenter::Point` then gives `m_keys` XAML's focus, and if they have it then, tells the engine with `LOOM_FOCUS_PRESSED`, which moves the page's focus to what was pressed: at once for the mouse and a pen, and for a finger on the tap or when it drags a control. If an app's `GettingFocus` cancels that or sends the focus elsewhere, the page's focus doesn't move. `KEEPS`, `KEEPS_ACROSS` and `KEEPS_DOWN` mean that the page wants the finger itself, for both directions or one.
 
 **A finger can press and scroll.** On a finger's press, the page gets the press, and `Pointers::Scroll` also hands the finger to the innermost list of each direction, unless a flag keeps it. If the finger moves, the tracker takes over, XAML raises `PointerCaptureLost`, and the page gets a cancel instead of a release. So no button is clicked by a scroll.
 
-**The keyboard.** `NameOfKey` turns a virtual key into the engine's name for it, for example `return` or a letter of the layout. `Keyboard::Press` sends it. The engine moves the focus, and scrolls the list to it with an event.
+**The keyboard.** `NameOfKey` turns a virtual key into the engine's name for it, for example `return` or a letter of the layout. `Keyboard::Press` sends it. The engine moves the focus, and scrolls the list to it with an event. Escape after a click goes to the app: the engine clears only a focus that came by the keyboard.
 
-**The ring.** The update says which item is focused. While the page has the keyboard (`Keyboard::Have`), `Renderer::Encircle` puts the ring around it, as XAML does only when the focus came by the keyboard: a press hides it, and a key the page uses or focus arriving by Tab shows it again (`Keyboard::Shows`). It is one visual of its own, the topmost one in the innermost list's content. Its `ParentForTransform` is the focused item, so the compositor moves it with the item during a scroll or an animation.
+**The ring.** The update says which item is focused. While the page has the keyboard (`Keyboard::Have`), `Renderer::Encircle` puts the ring around it, as XAML does only when the focus came by the keyboard: a press hides it, and a key the page uses or focus arriving by Tab shows it again (`Keyboard::Shows`). So what was clicked has the focus and no ring, and the ring comes with the first key. It is one visual of its own, the topmost one in the innermost list's content. Its `ParentForTransform` is the focused item, so the compositor moves it with the item during a scroll or an animation.
 
 ## 8. The drawn controls
 
@@ -476,7 +476,7 @@ A page is described to UI Automation from `spoken`, by [`Speech.cpp`](../windows
 - **Peers.** The panel's peer is `LoomPage`, and its children are the top entries. Each entry gets an `EntryPeer` the first time a client asks for it, by its item and part. Each answers `NavigateCore` itself, and calls `SetParent` on what it gives: XAML builds its parent links only from `GetChildrenCore`, and drops the events of a peer without them.
 - **Fields and content.** A field is its box's own peer, named with the entry's label. The app's XAML element is its own peer, or a group peer of the presenter's if the element has none, so that what is inside it is found.
 - **Where.** A rectangle is `loom_view_corners` through the panel's transform, in physical pixels of the window, with each edge rounded. It is off screen when the page and the lists around it cut all of it away. A point goes to `loom_view_at`, then down to the deepest entry whose visible part holds it.
-- **Focus.** XAML's focus stays on `m_keys`, whose peer points at the engine's focused entry. A reader that sets focus sends `loom_view_focus`. A new focused entry raises the focus event.
+- **Focus.** XAML's focus stays on `m_keys`, whose peer points at the engine's focused entry. A reader that sets focus sends `loom_view_focus`. A new focused entry raises the focus event, also when a click moved it there, as for a XAML control.
 - **Changes.** `spoken_changes` become property events, and a change of children a structure event on the parent. A peer whose entry is gone fails with `UIA_E_ELEMENTNOTAVAILABLE`. The last 64 are kept for that, as XAML gives empty answers for a freed peer.
 - **Actions.** The menu key, Shift+F10 and a reader's menu command open a `MenuFlyout` with the entry's actions, when it has no `onMenu`. The one chosen goes to `loom_view_do`.
 

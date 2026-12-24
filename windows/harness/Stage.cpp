@@ -258,6 +258,10 @@ namespace loom::harness
             Tab(result == LOOM_KEY_LEAVES_FORWARD);
             return true;
         }
+        if (press.down && result == LOOM_KEY_USED)
+        {
+            m_keyboard->Shows(true);
+        }
         return result == LOOM_KEY_USED;
     }
 
@@ -295,6 +299,7 @@ namespace loom::harness
             }
             if (Spot(at) == Spot::Page && m_keyboard->Enter(forward ? LOOM_FOCUS_FIRST : LOOM_FOCUS_LAST, Now()))
             {
+                m_keyboard->Shows(true);
                 Hold(Spot::Page);
                 return;
             }
@@ -342,6 +347,8 @@ namespace loom::harness
         });
         if (result.flags & LOOM_POINTER_FOCUSES)
         {
+            m_keyboard->Shows(false);
+            m_keyboard->Enter(LOOM_FOCUS_PRESSED, Now());
             Hold(Spot::Page);
         }
         return result;
