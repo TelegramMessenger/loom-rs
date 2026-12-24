@@ -371,6 +371,24 @@ fn a_text_without_letters_reads_in_its_parts_direction() {
 }
 
 #[test]
+fn an_emoji_says_nothing_about_the_direction_of_its_text() {
+    let texts = [
+        ("hebrew", "Span(\"👍\"); Span(\"הגד\")", "leftToRight", true),
+        ("digits", "Span(\"👍\"); Span(\"123\")", "rightToLeft", true),
+        ("latin", "Span(\"👍\"); Span(\"abc\")", "rightToLeft", false),
+        ("adlam", "Span(\"𞤀𞤣\"); Span(\"!\")", "leftToRight", true),
+        ("bold", "Span(\"𝐀𝐛\"); Span(\"!\")", "rightToLeft", false),
+    ];
+    for (name, spans, direction, backwards) in texts {
+        let page = format!("VStack {{ Text {{ {spans} }}.layoutDirection(.{direction}).id(\"text\") }}\n");
+        let mut session = Session::open(&page, 360.0, 200.0, 1.0).unwrap();
+        session.update(NOW).unwrap();
+        let runs: Vec<u32> = runs_across(&session, "text", 8.0, 0.5, 100.0).into_iter().flatten().collect();
+        assert_eq!(runs, if backwards { [1, 0] } else { [0, 1] }, "{name}");
+    }
+}
+
+#[test]
 fn a_text_turns_with_its_part() {
     let page = "state turned = false\n\
         Text(\"one two three four five six\\nseven\").textAlign(.trailing).frame(width: 120, height: 100)\

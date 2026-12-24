@@ -383,6 +383,15 @@ namespace loom
             return { text.data(), text.size() };
         }
 
+        WORD DirectionOfPair(wchar_t high, wchar_t low)
+        {
+            uint32_t point = 0x10000 + ((uint32_t(high) - 0xd800) << 10) + (uint32_t(low) - 0xdc00);
+            auto within = [point](uint32_t from, uint32_t to) { return point >= from && point < to; };
+            bool backwards = within(0x10800, 0x11000) || within(0x1e800, 0x1f000);
+            bool symbol = within(0x1f000, 0x1f100) || within(0x1f300, 0x1fc00);
+            return backwards ? C2_RIGHTTOLEFT : symbol ? C2_OTHERNEUTRAL : C2_LEFTTORIGHT;
+        }
+
         bool StartsRightToLeft(std::wstring const& string, bool otherwise)
         {
             std::vector<WORD> types(string.size());
@@ -390,8 +399,14 @@ namespace loom
             {
                 return otherwise;
             }
-            for (auto type : types)
+            for (size_t i = 0; i < types.size(); ++i)
             {
+                WORD type = types[i];
+                if (i + 1 < types.size() && IS_SURROGATE_PAIR(string[i], string[i + 1]))
+                {
+                    type = DirectionOfPair(string[i], string[i + 1]);
+                    ++i;
+                }
                 if (type == C2_LEFTTORIGHT)
                 {
                     return false;
