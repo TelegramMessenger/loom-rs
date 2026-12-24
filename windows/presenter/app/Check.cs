@@ -33,6 +33,9 @@ namespace Loom
         private const double ButtonInRow = 150;
         private const double DrawingInRow = 250;
         private const double RowsPerSecond = 1500 / 44.0;
+        private const double FirstRow = 248;
+        private const double RowHeight = 48;
+        private const double Notch = 0.15;
 
         private double _left;
         private int _failed;
@@ -104,7 +107,9 @@ namespace Loom
             Once("a row dragged down a place", () => DragRow(300, 60), "moved 2 3");
             Once("and back up", () => DragRow(348, -60, shot: "lifted-up"), "moved 3 2");
             Once("a row dropped where it was", () => DragRow(300, 10, shot: "dropped"), null);
-            Expect("the wheel, then a click", () => { _input.Move(_left + 60, 400); _input.Wheel(-1); Shot("wheel"); Click(60, 300); }, "row 6");
+            var height = Ui(() => _window.Presenter.Element.ActualHeight);
+            Log($"the list is {height} high");
+            Expect("the wheel, then a click", () => { _input.Move(_left + 60, 400); _input.Wheel(-1); Shot("wheel"); Click(60, 300); }, $"row {RowAt(300 + height * Notch)}");
             var (held, after) = HoldRow(300, 1500, 300, "held");
             Right("a row held at the bottom edge lands before the next section", Moved(held) is (var from, var to) && to % 10 == 9 && to - from < 10, $"heard {string.Join(", ", held)}");
             Right("and the list stays where the row can go", after.Count == 1 && after[0].StartsWith("row ") && int.Parse(after[0][4..]) < 25, $"heard {string.Join(", ", after)}");
@@ -1168,6 +1173,8 @@ namespace Loom
 
             return -1;
         }
+
+        private static int RowAt(double y) => 1 + (int)((y - FirstRow) / RowHeight);
 
         private static (int From, int To)? Moved(List<string> heard)
         {
