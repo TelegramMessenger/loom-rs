@@ -308,13 +308,13 @@ namespace loom
         return brush;
     }
 
-    std::shared_ptr<Title const> ControlKit::TitleOf(std::string const& title)
+    std::shared_ptr<Title const> ControlKit::TitleOf(std::string const& title, bool right_to_left)
     {
-        auto& kept = m_titles[title];
+        auto& kept = m_titles[right_to_left][title];
         auto made = kept.lock();
         if (!made && m_draw)
         {
-            made = m_draw(title);
+            made = m_draw(title, right_to_left);
             kept = made;
         }
         return made;
@@ -322,7 +322,7 @@ namespace loom
 
     void ControlKit::ForgetTitles()
     {
-        m_titles.clear();
+        m_titles = {};
     }
 
     ControlPicture::ControlPicture(ControlKit& kit) : m_kit(kit), m_root(kit.compositor.CreateContainerVisual())
@@ -334,11 +334,19 @@ namespace loom
         auto const& control = *item.as.control;
         bool disabled = item.flags & LOOM_IS_DISABLED;
         bool hovered = item.flags & LOOM_IS_HOVERED;
+        bool right_to_left = item.flags & LOOM_IS_RIGHT_TO_LEFT;
         m_edges = EdgesOf(control.bounds, item.frame);
         if (control.kind != m_kind)
         {
             m_built = false;
             m_kind = control.kind;
+        }
+        if (right_to_left != m_right_to_left)
+        {
+            m_right_to_left = right_to_left;
+            m_over = m_over < 0 ? -1 : int(m_titles.size()) - 1 - m_over;
+            m_scale = 0;
+            m_retitles = true;
         }
         m_restyles |= disabled != m_disabled || hovered != m_hovered || control.tint != m_tint;
         m_disabled = disabled;
@@ -412,7 +420,7 @@ namespace loom
 
     double ControlPicture::Along(double x) const
     {
-        if (m_kit.look.right_to_left)
+        if (m_right_to_left)
         {
             x = m_width - x;
         }
@@ -427,7 +435,7 @@ namespace loom
         }
         int count = int(m_titles.size());
         int at = std::min(count - 1, int(x / m_width * count));
-        return m_kit.look.right_to_left ? count - 1 - at : at;
+        return m_right_to_left ? count - 1 - at : at;
     }
 
     int ControlPicture::State() const
@@ -598,7 +606,7 @@ namespace loom
     {
         double w = m_width;
         double h = m_height;
-        bool mirrored = m_kit.look.right_to_left && Mirrors(m_kind);
+        bool mirrored = m_right_to_left && Mirrors(m_kind);
         m_root.Size({ float(w), float(h) });
         m_root.CenterPoint({ float(w / 2), 0, 0 });
         m_root.Scale({ mirrored ? -1.0f : 1.0f, 1, 1 });
@@ -656,7 +664,7 @@ namespace loom
             tile.visual.Size({ float(cell), float(h) });
             tile.shapes[1].Offset({ float((cell - MarkWide) / 2), float(h - MarkHigh - MarkUp) });
             double travel = w - cell;
-            m_glides = { { m_moves, L"Offset.X", m_kit.look.right_to_left ? -travel : travel, m_kit.look.right_to_left ? travel : 0 } };
+            m_glides = { { m_moves, L"Offset.X", m_right_to_left ? -travel : travel, m_right_to_left ? travel : 0 } };
             m_retitles = true;
             break;
         }
@@ -664,7 +672,7 @@ namespace loom
         {
             m_shown[0].visual.Size({ float(w), float(h) });
             m_first.Size({ float(std::max(0.0, w - 1)), float(std::max(0.0, h - 1)) });
-            double x = m_kit.look.right_to_left ? GlyphEnd : w - GlyphEnd - Glyph;
+            double x = m_right_to_left ? GlyphEnd : w - GlyphEnd - Glyph;
             m_shown[1].visual.Offset({ float(Snapped(x)), float(Snapped((h - Glyph) / 2)), 0 });
             m_retitles = true;
             break;
@@ -704,11 +712,11 @@ namespace loom
                 continue;
             }
             Label label;
-            label.title = m_kit.TitleOf(m_titles[i]);
+            label.title = m_kit.TitleOf(m_titles[i], m_right_to_left);
             if (label.title && label.title->brush)
             {
                 auto const& title = *label.title;
-                size_t place = m_kit.look.right_to_left ? m_titles.size() - 1 - i : i;
+                size_t place = m_right_to_left ? m_titles.size() - 1 - i : i;
                 label.visual = m_kit.compositor.CreateSpriteVisual();
                 label.visual.Brush(title.brush);
                 if (!title.colored)
@@ -723,7 +731,7 @@ namespace loom
                 double y = (m_height - title.height) / 2;
                 if (field)
                 {
-                    x = m_kit.look.right_to_left ? m_width - FieldLead - title.width : FieldLead;
+                    x = m_right_to_left ? m_width - FieldLead - title.width : FieldLead;
                     y = FieldTop + (m_height - FieldTop - FieldBottom - title.height) / 2;
                 }
                 label.visual.Offset({ float(Snapped(x)) + title.at.x, float(Snapped(y)) + title.at.y, 0 });
@@ -797,7 +805,7 @@ namespace loom
             if (lit >= 0 && !m_titles.empty())
             {
                 int count = int(m_titles.size());
-                int place = look.right_to_left ? count - 1 - lit : lit;
+                int place = m_right_to_left ? count - 1 - lit : lit;
                 m_shown[0].shapes[1].Offset({ float(m_width / count * place), 0 });
             }
             fill(0, 1, lit >= 0 ? m_kit.Brush(m_pressed >= 0 ? look.pressed : look.hovered) : nullptr);

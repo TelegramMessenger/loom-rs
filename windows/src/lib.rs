@@ -336,8 +336,7 @@ unsafe extern "C" {
         always: bool,
         animates: bool,
     ) -> bool;
-    fn loom_windows_controls(session: *mut LoomWindowsSession, dark: bool, animates: bool, right_to_left: bool)
-    -> bool;
+    fn loom_windows_controls(session: *mut LoomWindowsSession, dark: bool, animates: bool) -> bool;
     fn loom_windows_bar_hover(session: *mut LoomWindowsSession, index: u32, x: f64, y: f64) -> bool;
     fn loom_windows_bar_leave(session: *mut LoomWindowsSession, index: u32) -> bool;
     fn loom_windows_point(
@@ -642,7 +641,7 @@ impl Session {
     }
 
     pub fn set_controls(&mut self, look: Controls) -> Result<(), String> {
-        check(unsafe { loom_windows_controls(self.raw.as_ptr(), look.dark, look.animates, look.right_to_left) })
+        check(unsafe { loom_windows_controls(self.raw.as_ptr(), look.dark, look.animates) })
     }
 
     pub fn hover(&mut self, index: u32, x: f64, y: f64) -> Result<(), String> {
@@ -1030,7 +1029,6 @@ pub struct Bars {
 pub struct Controls {
     pub dark: bool,
     pub animates: bool,
-    pub right_to_left: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

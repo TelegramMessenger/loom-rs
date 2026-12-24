@@ -39,7 +39,6 @@ namespace loom
         LoomColor pressed = 0;
         bool edge_below = false;
         bool animates = true;
-        bool right_to_left = false;
 
         static ControlLook Light(LoomColor accent);
         static ControlLook Dark(LoomColor accent);
@@ -56,7 +55,7 @@ namespace loom
         double height = 0;
     };
 
-    using Titles = std::function<std::shared_ptr<Title const>(std::string const& title)>;
+    using Titles = std::function<std::shared_ptr<Title const>(std::string const& title, bool right_to_left)>;
 
     LoomPoint ControlSize(LoomControl const& control, Texts& texts, double max_width);
 
@@ -69,7 +68,7 @@ namespace loom
 
         void Set(ControlLook const& look);
         winrt::UIComposition::CompositionColorBrush Brush(LoomColor color);
-        std::shared_ptr<Title const> TitleOf(std::string const& title);
+        std::shared_ptr<Title const> TitleOf(std::string const& title, bool right_to_left);
         void ForgetTitles();
 
         ControlLook look;
@@ -103,7 +102,7 @@ namespace loom
 
         Titles m_draw;
         std::unordered_map<LoomColor, winrt::UIComposition::CompositionColorBrush> m_brushes;
-        std::unordered_map<std::string, std::weak_ptr<Title const>> m_titles;
+        std::array<std::unordered_map<std::string, std::weak_ptr<Title const>>, 2> m_titles;
     };
 
     struct Glide
@@ -159,6 +158,11 @@ namespace loom
         bool Follows() const
         {
             return m_kind == LOOM_CONTROL_CHECK_BOX || m_kind == LOOM_CONTROL_RADIO_BUTTON;
+        }
+
+        bool RightToLeft() const
+        {
+            return m_right_to_left;
         }
 
         double Value() const
@@ -227,6 +231,7 @@ namespace loom
         winrt::UIComposition::ContainerVisual m_root{ nullptr };
         bool m_built = false;
         LoomControlKind m_kind = 0;
+        bool m_right_to_left = false;
         double m_value = 0;
         bool m_mixed = false;
         bool m_remarks = false;

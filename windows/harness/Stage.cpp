@@ -159,7 +159,6 @@ namespace loom::harness
         m_renderer->Bars(bars);
         auto controls_look = ControlLook::Light(0xff2080f0);
         controls_look.animates = bars.animates;
-        controls_look.right_to_left = FixedTheme().right_to_left;
         m_renderer->Controls(controls_look);
         m_renderer->Run(Now());
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);

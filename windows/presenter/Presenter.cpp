@@ -608,7 +608,6 @@ namespace loom
         }
         auto controls = theme.dark ? ControlLook::Dark(accent) : ControlLook::Light(accent);
         controls.animates = animates;
-        controls.right_to_left = theme.right_to_left;
         m_renderer->Controls(controls);
         LoomColor text = (theme.dark ? PlainDark : PlainLight)[0].color;
         for (size_t i = 0; i < theme.color_count; ++i)

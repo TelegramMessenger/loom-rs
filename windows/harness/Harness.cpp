@@ -1084,12 +1084,11 @@ bool loom_windows_bars(LoomWindowsSession* session, bool shows, bool dark, bool 
         false);
 }
 
-bool loom_windows_controls(LoomWindowsSession* session, bool dark, bool animates, bool right_to_left)
+bool loom_windows_controls(LoomWindowsSession* session, bool dark, bool animates)
 {
     bool first = !session->controls;
     session->controls = dark ? ControlLook::Dark(0xff2080f0) : ControlLook::Light(0xff2080f0);
     session->controls->animates = animates;
-    session->controls->right_to_left = right_to_left;
     if (first)
     {
         return loom_windows_reopen(session);

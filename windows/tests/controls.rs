@@ -193,11 +193,75 @@ fn a_progress_bar_is_as_long_as_its_value() {
 
 #[test]
 fn controls_are_mirrored_from_right_to_left() {
-    let mut hand = Hand::over(PAGE, LOOM_POINTER_MOUSE, Controls { right_to_left: true, ..Controls::default() });
-    assert!(hand.blue(10.0 + 218.0 - 50.0, SLIDER));
-    assert!(!hand.blue(60.0, SLIDER));
-    assert_eq!(hand.click(10.0 + 9.0 + 50.0, SLIDER), ["level 0.75"]);
-    assert_eq!(hand.click(20.0, SEGMENTS), ["tab 2"]);
+    let page = PAGE.replace(".padding(10)", ".padding(10).layoutDirection(.rightToLeft)");
+    let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
+    assert!(hand.blue(WIDTH - 10.0 - 50.0, SLIDER));
+    assert!(!hand.blue(WIDTH - 10.0 - 218.0 + 50.0, SLIDER));
+    assert_eq!(hand.click(WIDTH - 10.0 - 218.0 + 9.0 + 50.0, SLIDER), ["level 0.75"]);
+    assert_eq!(hand.click(WIDTH - 10.0 - 240.0 + 10.0, SEGMENTS), ["tab 2"]);
+    assert_eq!(hand.click(WIDTH - 30.0, SWITCH), ["on true"]);
+    assert!(hand.blue(WIDTH - 14.0, SWITCH));
+    assert!(hand.blue(WIDTH - 10.0 - 100.0, PROGRESS));
+    assert!(!hand.blue(WIDTH - 10.0 - 180.0, PROGRESS));
+}
+
+#[test]
+fn a_segment_stays_lit_under_a_pointer_that_rests_while_it_turns() {
+    let source = r##"state turned = false
+on turn() { turned = !turned }
+Segments(titles: ["One", "Two", "Three"], selected: 1).frame(width: 240).padding(30)
+    .frame(width: 300, height: 200, alignment: .topLeading).background("#ffffff").layoutDirection(turned ? .rightToLeft : .leftToRight)
+"##;
+    let turned = |hand: &mut Hand| {
+        hand.session.send("turn", &[]).unwrap();
+        hand.session.update(hand.time).unwrap();
+    };
+    for x in [70.0, 230.0] {
+        let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
+        hand.send(LOOM_POINTER_MOVE, x, 46.0);
+        turned(&mut hand);
+        let resting = hand.session.capture().unwrap();
+        hand.send(LOOM_POINTER_MOVE, x + 0.5, 46.0);
+        let moved = hand.session.capture().unwrap();
+        assert!(loom_windows::compare(&resting, &moved, 1).is_none(), "at {x}");
+    }
+}
+
+#[test]
+fn each_control_follows_the_direction_of_its_own_part() {
+    let source = r##"state turned = false
+VStack(spacing: 0, alignment: .leading) {
+    Slider(0.25).frame(width: 200, height: 40).onChange { emit("one", newValue) }
+    Slider(0.25).frame(width: 200, height: 40).layoutDirection(turned ? .leftToRight : .rightToLeft).onChange { emit("two", newValue) }
+    Text("turn").frame(width: 200, height: 40).onTap { turned = true }
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading)
+"##;
+    let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
+    assert!(hand.blue(20.0, 20.0) && !hand.blue(180.0, 20.0));
+    assert!(!hand.blue(20.0, 60.0) && hand.blue(180.0, 60.0));
+    assert_eq!(hand.click(9.0 + 182.0 * 0.25, 60.0), ["two 0.75"]);
+    hand.click(50.0, 100.0);
+    assert!(hand.blue(20.0, 60.0) && !hand.blue(180.0, 60.0));
+    assert_eq!(hand.click(9.0 + 182.0 * 0.75, 60.0), ["two 0.75"]);
+}
+
+#[test]
+fn a_title_without_letters_reads_in_its_controls_direction() {
+    let first_glyph = |direction: &str, from: usize, to: usize| {
+        let source = format!(
+            "VStack {{ ComboBox(titles: [\"88!\"], selected: 0).frame(width: 240) }}\
+            .frame(width: 300, height: 200, alignment: .topLeading).background(\"#ffffff\").layoutDirection(.{direction})\n"
+        );
+        let mut hand = Hand::over(&source, LOOM_POINTER_MOUSE, Controls::default());
+        let picture = hand.session.capture().unwrap();
+        let wide = picture.width() as usize;
+        let inked = |x: &usize| (90..110).any(|y| (picture.pixels()[y * wide + x] as u8) < 160);
+        let start = (from..to).find(inked).unwrap();
+        (start..to).take_while(inked).count()
+    };
+    assert!(first_glyph("leftToRight", 6, 200) > 4, "an eight comes first");
+    assert!(first_glyph("rightToLeft", 100, 294) < 4, "the exclamation mark comes first");
 }
 
 #[test]

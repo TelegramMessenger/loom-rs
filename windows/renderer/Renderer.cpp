@@ -342,6 +342,12 @@ namespace loom
         return found == m_nodes.end() ? nullptr : found->second.control.get();
     }
 
+    bool Renderer::RightToLeft(LoomId id) const
+    {
+        auto found = m_nodes.find(id);
+        return found != m_nodes.end() && found->second.flags & LOOM_IS_RIGHT_TO_LEFT;
+    }
+
     void Renderer::Expect(LoomId id, double part)
     {
         if (auto* control = ControlOf(id))
@@ -399,7 +405,8 @@ namespace loom
         if (!m_control_kit)
         {
             m_control_kit = std::make_unique<ControlKit>(
-                m_compositor, m_factory, [this](auto const& path) { return PathOf(path); }, [this](std::string const& title) { return TitleOf(title); });
+                m_compositor, m_factory, [this](auto const& path) { return PathOf(path); },
+                [this](std::string const& title, bool right_to_left) { return TitleOf(title, right_to_left); });
             m_control_kit->scale = m_scale;
         }
         m_control_kit->Set(look);
@@ -2825,7 +2832,7 @@ namespace loom
         return shown;
     }
 
-    std::shared_ptr<Title const> Renderer::TitleOf(std::string const& name)
+    std::shared_ptr<Title const> Renderer::TitleOf(std::string const& name, bool right_to_left)
     {
         auto title = std::make_shared<Title>();
         if (!m_texts || m_lost)
@@ -2833,7 +2840,7 @@ namespace loom
             return title;
         }
         LoomTextSize measured{};
-        auto const& text = m_texts->Title(name, false, measured);
+        auto const& text = m_texts->Title(name, right_to_left, measured);
         title->width = measured.width;
         title->height = measured.height;
         title->colored = m_text_way != TextWay::Coverage || m_texts->Colored(text);

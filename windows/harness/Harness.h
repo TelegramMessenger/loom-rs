@@ -187,7 +187,7 @@ bool loom_windows_scroll_notches(
 bool loom_windows_scroll_pace(LoomWindowsSession* session, double rate, double* at);
 bool loom_windows_scroll_pass(LoomWindowsSession* session, double seconds, double* at);
 bool loom_windows_bars(LoomWindowsSession* session, bool shows, bool dark, bool always, bool animates);
-bool loom_windows_controls(LoomWindowsSession* session, bool dark, bool animates, bool right_to_left);
+bool loom_windows_controls(LoomWindowsSession* session, bool dark, bool animates);
 bool loom_windows_bar_hover(LoomWindowsSession* session, uint32_t index, double x, double y);
 bool loom_windows_bar_leave(LoomWindowsSession* session, uint32_t index);
 bool loom_windows_point(LoomWindowsSession* session, const LoomPointer* pointer, LoomPointerResult* result, LoomId redirected[2]);

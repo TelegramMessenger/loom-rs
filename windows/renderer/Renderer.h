@@ -139,6 +139,7 @@ namespace loom
         winrt::UIComposition::Visual VisualOf(LoomId id) const;
         Scroller* ScrollerOf(LoomId id) const;
         ControlPicture* ControlOf(LoomId id) const;
+        bool RightToLeft(LoomId id) const;
         void Expect(LoomId id, double part);
         void Give(LoomId id, winrt::UIComposition::Visual const& visual, LoomRect const& at);
         Passage PassageOf(LoomId id) const;
@@ -395,7 +396,7 @@ namespace loom
         bool Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked);
         bool Ink(LoomText const& text, LoomPoint size, double sx, double sy, LoomRect pixels, bool coverage, Inked& inked);
         winrt::UIComposition::CompositionDrawingSurface DrawGlyph(Bitmap const& glyph, LoomColor color, double shown);
-        std::shared_ptr<Title const> TitleOf(std::string const& title);
+        std::shared_ptr<Title const> TitleOf(std::string const& title, bool right_to_left);
         void ClipContent(Node& node, winrt::UIComposition::Visual const& visual, Box const& box, LoomPoint at);
         Shared* Find(Node& node, std::string const& key);
         Shared& Keep(Node& node, std::string const& key, winrt::UIComposition::CompositionBrush const& brush, std::string name);
