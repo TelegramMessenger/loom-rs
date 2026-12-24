@@ -446,7 +446,7 @@ on key(name) { log.append(name) }
         page.key("right");
     }
     assert_eq!(page.get("level"), format!("d{:x}", 1.0f64.to_bits()), "it stops at the end");
-    page.key("up");
+    page.key("pageUp");
     page.key("shift+left");
     page.key("tab");
     page.key("left");
@@ -461,7 +461,7 @@ on key(name) { log.append(name) }
         went.push(page.get("tab"));
     }
     assert_eq!(went, ["2", "2", "1", "0", "0", "2"]);
-    assert_eq!(page.get("log"), r#"["up" "left"]"#);
+    assert_eq!(page.get("log"), r#"["pageUp" "left"]"#);
     for key in ["home", "right", "right", "left"] {
         assert!(page.press_with(key, 0, true, false));
     }
@@ -736,6 +736,59 @@ ScrollView { List(spacing: 0) { for r in rows key r {
     assert_eq!(page.key("shift+tab"), Taken::Used);
     assert_eq!(page.focus(), "button29", "the row before is built for it");
     assert_eq!(page.view.stops(), [page.view.focused().unwrap()]);
+}
+
+#[test]
+fn a_slider_takes_the_keys_that_xaml_s_does() {
+    let source = r#"
+state level = 20
+state log = []
+ScrollView { VStack {
+    Slider(value: $level, min: 10, max: 50, step: 5).id("slider")
+    Rect().frame(width: 40, height: 2000)
+} }.id("page")
+on key(name) { log.append(name) }
+"#;
+    for right_to_left in [false, true] {
+        let mut page = Page::open(source, SIZE);
+        page.view.set_theme(loom_page::look::Theme { right_to_left, screen_reader: true, ..Default::default() });
+        page.update();
+        page.key("tab");
+        page.took();
+        let mut went = Vec::new();
+        for key in ["up", "up", "down", "end", "up", "down", "home", "down", "up"] {
+            assert_eq!(page.key(key), Taken::Used, "{key}");
+            went.push(page.view.slots()[page.view.slot("level").unwrap()].as_double().unwrap());
+        }
+        assert_eq!(went, [25.0, 30.0, 25.0, 50.0, 50.0, 45.0, 10.0, 10.0, 15.0]);
+        assert_eq!(page.get("log"), "[]", "the page hears none of them");
+        assert!(page.took().is_empty(), "nothing scrolls");
+        for key in ["up", "up", "end", "down"] {
+            assert!(page.press(key));
+        }
+        page.update();
+        assert_eq!(page.view.slots()[page.view.slot("level").unwrap()].as_double(), Some(45.0), "before an update too");
+    }
+}
+
+#[test]
+fn tab_goes_on_from_a_slider_in_a_list_to_the_next_row() {
+    let source = r#"
+state level = 0.5
+VStack {
+    ScrollView { List { for r in range(40) key r { Slider(value: $level).frame(width: 100, height: 30).id("s\(r)") } } }.frame(height: 90)
+    Button("After") {}.id("after")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    let mut all: Vec<String> = (0..40).map(|r| format!("s{r}")).collect();
+    let there = walk(&mut page, "tab", 60);
+    assert_eq!(there[..40], all);
+    assert_eq!(there[40..], ["after"]);
+    all.reverse();
+    page.view.focus(To::Last);
+    page.update();
+    assert_eq!(walk(&mut page, "shift+tab", 60), all);
 }
 
 #[test]

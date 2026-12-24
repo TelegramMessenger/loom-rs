@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use loom_page::NodeKind;
-use loom_page::drawing::{Content, Entry, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES};
+use loom_page::drawing::{Content, ControlKind, Entry, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES};
 use loom_page::items::NO_ITEM;
 use loom_page::keys::Taken;
 use loom_page::pointer::{
@@ -342,6 +342,7 @@ fn keeps_the_arrows(page: &Page, spot: Spot) -> bool {
     }
     match &drawing.look_of(spot.item).unwrap().content {
         Content::Field(_) => !lists.is_empty(),
+        Content::Control(c) if c.kind == ControlKind::Slider => !lists.is_empty(),
         Content::Control(_) => lists.len() > 1 || lists.contains(&false),
         _ => lists.len() > 1,
     }

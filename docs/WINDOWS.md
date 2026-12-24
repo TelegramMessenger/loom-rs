@@ -343,7 +343,7 @@ A switch, a check box, a radio button, a slider, a progress bar, a spinner, segm
 
 **Who owns the value.** The page does. The control shows the new value at once (`Renderer::Expect`) and tells the engine (`loom_view_changed`). After the next update, `ControlPicture::Settle` compares it with the page's value. If the page refused it, the control slides back.
 
-**Keys** go to the engine, which changes the value itself: Space for a switch, the arrows for a slider and segments. The renderer sees only the new value.
+**Keys** go to the engine, which changes the value itself: Space for a switch, the arrows, Home and End for a slider and segments. The renderer sees only the new value.
 
 **Check boxes and radio buttons** are the page's `CheckBox` and `RadioButton`. Both are 20 by 20 points, with WinUI's shapes, colors and times: the check mark draws itself in 317 ms, and the dot grows to its size in 250 ms.
 

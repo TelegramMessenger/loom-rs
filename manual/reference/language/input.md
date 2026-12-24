@@ -231,7 +231,7 @@ TextField("Search", text: $query).id("search")
 
 What happens to a key, in order:
 
-1. The view that has the keyboard uses it: Space and Return press it, the arrows move a slider or segments, the arrows move in a list.
+1. The view that has the keyboard uses it: Space and Return press it, the arrows, `home` and `end` move a slider or segments, the arrows move in a list.
 2. `on key` gets it.
 3. Tab moves the focus, Escape clears it if it came by the keyboard, and `pageUp`, `pageDown`, `space`, `home` and `end` scroll. Shift with Space scrolls up. A page is the height that shows between the insets, less 24 points.
 4. Anything left goes back to the app.
@@ -252,7 +252,7 @@ A view that is disabled, inside a view with `accessibilityRole("none")`, or on a
 
 Tab goes through the stops in page order, alone or with Shift. It starts from the last view clicked. At the last stop it leaves the page, and the app moves on to its own next control.
 
-A `List` is one stop. The arrows move among its rows, along the list's direction, and in a grid sideways too. `pageUp` and `pageDown` move a screen, `home` and `end` to the first and last row. Rows that aren't built yet are built when the focus reaches them.
+A `List` is one stop. The arrows move among its rows, along the list's direction, and in a grid sideways too. `pageUp` and `pageDown` move a screen, `home` and `end` to the first and last row. Rows that aren't built yet are built when the focus reaches them. A slider in a row keeps the arrows, `home` and `end` to itself, so Tab goes on from it to the next row.
 
 The view that has the keyboard reacts to keys:
 
@@ -260,7 +260,8 @@ The view that has the keyboard reacts to keys:
 | --- | --- |
 | Space, Return | Turns a switch, check box or radio button; runs `onTap` at the middle of the view; or else `onLongPress`. Once per press, not on repeats. |
 | Left, Right | Moves a slider by its step, or by a twentieth of its range; moves segments. |
-| Home, End | Moves segments to the first or last. |
+| Up, Down | Raises or lowers a slider by the same step, whatever the direction of the page. |
+| Home, End | Moves a slider to its `min` or `max`; moves segments to the first or last. |
 | The menu key, Shift-F10 | Runs the nearest `onMenu`. |
 
 When the view that has the keyboard goes away, the focus moves to the next stop.

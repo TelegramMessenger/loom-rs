@@ -528,7 +528,7 @@ impl View {
         let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return false };
         let Content::Control(c) = &look.content else { return false };
         match c.kind {
-            ControlKind::Slider => matches!(name, "left" | "right"),
+            ControlKind::Slider => matches!(name, "left" | "right" | "up" | "down" | "home" | "end"),
             ControlKind::Segments => matches!(name, "left" | "right" | "home" | "end"),
             ControlKind::ComboBox => matches!(name, "up" | "down" | "home" | "end"),
             _ => false,
@@ -568,7 +568,12 @@ impl View {
         let value = match (c.kind, name) {
             (ControlKind::Slider, _) => {
                 let step = slider_step(c);
-                let to = if name == "right" { c.value + step } else { c.value - step };
+                let to = match name {
+                    "right" | "up" => c.value + step,
+                    "home" => c.min,
+                    "end" => c.max,
+                    _ => c.value - step,
+                };
                 Value::Double(to.clamp(c.min.min(c.max), c.max.max(c.min)))
             }
             _ => {
