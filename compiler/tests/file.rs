@@ -6,7 +6,7 @@ use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::machine::{Machine, Program};
-use loom_page::{Document, Extra, FirstValue, Prop, PropKey, PropValue, Value, file, vm};
+use loom_page::{Document, Extra, FirstValue, Overlap, Prop, PropKey, PropValue, Value, file, vm};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
@@ -248,11 +248,36 @@ fn a_page_written_in_format_5_loads_and_is_written_back_byte_for_byte() {
     assert_eq!(file::write(&document), bytes);
 }
 
-fn extended() -> Document {
-    let mut document = compiled(
+#[test]
+fn an_action_that_ends_its_earlier_run_needs_format_5() {
+    let mut document = compiled("exclusive on load() { }\nText(\"x\")");
+    let action = document.handlers[0].action as usize;
+    let exclusive = file::write(&document);
+    assert_eq!(exclusive[4..6], 3u16.to_le_bytes());
+    document.actions[action].overlap = Overlap::Latest;
+    let latest = file::write(&document);
+    assert_eq!(latest[4..6], 5u16.to_le_bytes());
+    let read = file::read(&latest).unwrap();
+    assert_eq!((read.actions[action].overlap, &read.extra), (Overlap::Latest, &None));
+    assert_eq!(file::write(&read), latest);
+    let mut old = exclusive.clone();
+    let at = (6..old.len()).find(|&i| latest[i] != old[i]).unwrap();
+    old[at] = 2;
+    assert_eq!(file::read(&old).unwrap_err().message, "bad action", "format 3 can't hold it");
+}
+
+fn plain() -> Document {
+    compiled(
         "state user = \"\"\nstate title = \"\"\nstate n = 0\non add(by) { n += by }\n\
          VStack { Text(user); Text(title).onTap { n = 0 } }",
-    );
+    )
+}
+
+fn extended() -> Document {
+    let mut document = plain();
+    for action in &mut document.actions {
+        action.overlap = Overlap::Latest;
+    }
     document.extra = Some(Box::new(Extra { needed: vec![1, 0], first: vec![FirstValue { slot: 2, expr: 0 }] }));
     document
 }
@@ -278,8 +303,7 @@ fn a_page_that_needs_states_round_trips_in_format_5() {
 
 #[test]
 fn a_page_that_needs_nothing_stays_in_format_3() {
-    let mut document = extended();
-    document.extra = None;
+    let mut document = plain();
     let bytes = file::write(&document);
     assert_eq!(bytes[4..6], 3u16.to_le_bytes());
     document.extra = Some(Box::default());

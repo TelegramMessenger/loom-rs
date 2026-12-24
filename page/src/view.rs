@@ -22,7 +22,7 @@ use crate::machine::{Machine, Program};
 use crate::motion::{Animations, Changes};
 use crate::pointer::{DOWN, Pointer, PointerResult, Pointing, Run, Scene, USED};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
-use crate::{Document, LongList, PropKey, PropValue, Record, TimerKind, Value, vm};
+use crate::{Document, LongList, Overlap, PropKey, PropValue, Record, TimerKind, Value, vm};
 use drag::Drag;
 use focus::{Focus, Wanted};
 use lists::Lists;
@@ -584,13 +584,17 @@ impl View {
 
     fn run(&mut self, action: u32, item: u32) {
         let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return };
-        let mut key = None;
-        if self.logic.handlers.exclusive[action as usize] {
-            key = self.start_alone(action, item);
-            if key.is_none() {
-                return;
+        let key = match self.logic.handlers.overlap[action as usize] {
+            Overlap::Together => None,
+            Overlap::Exclusive => {
+                let key = self.start_alone(action, item);
+                if key.is_none() {
+                    return;
+                }
+                key
             }
-        }
+            Overlap::Latest => Some(self.start_latest(action, item)),
+        };
         self.run_at(start, key);
     }
 
@@ -599,6 +603,13 @@ impl View {
         let here = self.here(action, item);
         let is_running = self.awaits.running_at(&here, |item, id| self.items.is_built(item, id)).is_some();
         (!is_running).then(|| self.awaits.start(here))
+    }
+
+    #[inline(never)]
+    fn start_latest(&mut self, action: u32, item: u32) -> Key {
+        let here = self.here(action, item);
+        let View { awaits, clock, events, cancelled, items, .. } = self;
+        start_latest(awaits, clock, events, cancelled, here, |item, id| items.is_built(item, id))
     }
 
     fn here(&self, action: u32, item: u32) -> Here {
@@ -2075,14 +2086,20 @@ impl View {
                     } else if depth < HANDLER_DEPTH {
                         let entry = handlers.entries[handler as usize];
                         let Some(&to) = handlers.actions.get(entry.action as usize) else { continue };
-                        let mut own = None;
-                        if handlers.exclusive[entry.action as usize] {
-                            let here = Here::of_handler(entry.action);
-                            if awaits.running_at(&here, |_, _| true).is_some() {
-                                continue;
+                        let own = match handlers.overlap[entry.action as usize] {
+                            Overlap::Together => None,
+                            Overlap::Exclusive => {
+                                let here = Here::of_handler(entry.action);
+                                if awaits.running_at(&here, |_, _| true).is_some() {
+                                    continue;
+                                }
+                                Some(awaits.start(here))
                             }
-                            own = Some(awaits.start(here));
-                        }
+                            Overlap::Latest => {
+                                let here = Here::of_handler(entry.action);
+                                Some(start_latest(awaits, clock, events, cancelled, here, |_, _| true))
+                            }
+                        };
                         frames.push(Frame {
                             pc,
                             base: base as u32,
@@ -2189,6 +2206,10 @@ impl View {
                 }
                 Ins::Await { at } => {
                     step!();
+                    if key.is_some_and(|k| !awaits.is_running(k)) {
+                        leave!();
+                        continue;
+                    }
                     let plan = handlers.awaits[at as usize];
                     let branches = &handlers.branches[plan.branches as usize..(plan.branches + plan.count) as usize];
                     let mut arguments = Vec::with_capacity(branches.len());
@@ -2283,6 +2304,24 @@ impl View {
         frames.clear();
         marks.clear();
     }
+}
+
+#[inline(never)]
+fn start_latest(
+    awaits: &mut Awaits,
+    clock: &mut Clock,
+    events: &mut VecDeque<Event>,
+    out: &mut Vec<Call>,
+    here: Here,
+    is_built: impl Fn(u32, u64) -> bool,
+) -> Key {
+    let earlier = awaits.running_at(&here, is_built);
+    awaits.release(earlier);
+    if let Some(id) = awaits.waiting.iter().find(|w| earlier.is_some() && w.key == earlier).map(|w| w.id) {
+        cancel_calls(awaits, clock, events, id, out);
+        awaits.take_waiting(id);
+    }
+    awaits.start(here)
 }
 
 fn cancel_calls(

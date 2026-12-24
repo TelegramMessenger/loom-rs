@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use crate::{
     Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Document, EachOp, Expr, Extra, FirstValue, Handler,
-    Instr, Node, NodeKind, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind, TimerTarget, UnaryOp,
-    Value, limits,
+    Instr, Node, NodeKind, Overlap, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind, TimerTarget,
+    UnaryOp, Value, limits,
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
@@ -410,7 +410,8 @@ impl Writer {
         }
         self.uint(d.actions.len() as u64);
         for a in &d.actions {
-            self.body.push(u8::from(a.exclusive));
+            self.extended |= a.overlap == Overlap::Latest;
+            self.body.push(a.overlap as u8);
             self.ops(&a.ops);
         }
         self.uint(d.nodes.len() as u64);
@@ -892,12 +893,13 @@ impl<'a> Reader<'a> {
         c.actions = self.count(MAX_EXPRS)?;
         let mut actions = Vec::with_capacity(c.actions);
         for _ in 0..c.actions {
-            let exclusive = match self.u8()? {
-                0 => false,
-                1 => true,
+            let overlap = match self.u8()? {
+                0 => Overlap::Together,
+                1 => Overlap::Exclusive,
+                2 if self.version >= VERSION => Overlap::Latest,
                 _ => return self.fail("bad action"),
             };
-            actions.push(Action { ops: self.ops(&c, 0)?, exclusive });
+            actions.push(Action { ops: self.ops(&c, 0)?, overlap });
         }
         let node_count = self.count(MAX_NODES)?;
         if node_count == 0 {

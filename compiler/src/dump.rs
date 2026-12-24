@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 use std::fmt::Write;
 
-use loom_page::{ActionOp, AwaitSite, Document, Instr, Prop, PropValue, TimerTarget, Value};
+use loom_page::{ActionOp, AwaitSite, Document, Instr, Overlap, Prop, PropValue, TimerTarget, Value};
 
 use crate::CompileError;
 
@@ -162,7 +162,12 @@ pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
         out.push(format!("expr[{i}] deps={} fields=[{}] {}", ints(e.deps()), fields.join(" "), code.join("; ")));
     }
     for (i, a) in d.actions.iter().enumerate() {
-        out.push(format!("action[{i}] {}{}", if a.exclusive { "exclusive " } else { "" }, ops(&a.ops)));
+        let overlap = match a.overlap {
+            Overlap::Together => "",
+            Overlap::Exclusive => "exclusive ",
+            Overlap::Latest => "latest ",
+        };
+        out.push(format!("action[{i}] {overlap}{}", ops(&a.ops)));
     }
     for (i, n) in d.nodes.iter().enumerate() {
         let props: Vec<String> = n.props.iter().map(prop).collect();

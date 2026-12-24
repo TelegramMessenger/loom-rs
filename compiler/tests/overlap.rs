@@ -7,7 +7,7 @@ use loom_compiler::{Options, compile};
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, PropKey, PropValue, Record, Value};
+use loom_page::{Document, Overlap, PropKey, PropValue, Record, Value};
 
 const START: f64 = 1_750_000_000.0;
 
@@ -21,11 +21,24 @@ fn compiled(body: &str) -> Document {
     compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
+fn latest(body: &str) -> Document {
+    let mut document = compiled(body);
+    for action in document.actions.iter_mut().filter(|a| a.overlap == Overlap::Exclusive) {
+        action.overlap = Overlap::Latest;
+    }
+    document
+}
+
 fn open(document: Document) -> View {
     let mut view = View::drawn(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost), Theme::default());
     view.resize(300.0, 200.0, 1.0);
     view.update(START);
     view
+}
+
+fn log(view: &View) -> String {
+    let log = view.slots()[view.slot("log").unwrap()].as_list().unwrap();
+    log.iter().map(Value::text).collect::<Vec<_>>().join(" ")
 }
 
 fn row(id: i64) -> Value {
@@ -44,6 +57,7 @@ fn show(view: &mut View, now: f64, ids: impl IntoIterator<Item = i64>) {
 enum Heard {
     Asks(u64),
     Ends(u64),
+    Fails,
 }
 use Heard::{Asks, Ends};
 
@@ -53,6 +67,7 @@ fn heard(view: &mut View) -> Vec<Heard> {
         match event {
             Event::Await { call, .. } => out.push(Asks(call)),
             Event::Cancel { call, .. } => out.push(Ends(call)),
+            Event::Failed { .. } => out.push(Heard::Fails),
             _ => {}
         }
     }
@@ -251,4 +266,165 @@ fn a_drop_that_waits_holds_up_only_other_drops() {
             show(&mut view, START + now + 1.5, 0..4);
         }
     }
+}
+
+const LOAD: &str = "exclusive on load(id) {\n    log.append(\"start \\(id)\")\n    try {\n\
+    let v = await api.fetch(id)\n        log.append(v)\n    } catch e {\n        log.append(\"caught\")\n    }\n}";
+
+#[test]
+fn a_new_run_ends_the_one_that_waits() {
+    let mut view = open(latest(&format!("{LOAD}\nText(\"x\")")));
+    view.send("load", &[Value::Int(1)]);
+    assert_eq!(heard(&mut view), [Asks(1)]);
+    view.send("load", &[Value::Int(2)]);
+    assert_eq!(heard(&mut view), [Ends(1), Asks(2)]);
+    assert!(!view.answer(1, Ok(Value::string("late"))));
+    assert!(!view.answer(1, Err(Value::string("late"))));
+    assert!(view.answer(2, Ok(Value::string("done"))));
+    assert_eq!(log(&view), "start 1 start 2 done", "the run that ended catches nothing");
+    view.send("load", &[Value::Int(3)]);
+    assert_eq!(heard(&mut view), [Asks(3)], "there was nothing to end");
+}
+
+#[test]
+fn runs_that_were_ended_make_room() {
+    let mut view = open(latest(&format!("{LOAD}\nText(\"x\")")));
+    for n in 0..1000 {
+        view.send("load", &[Value::Int(n)]);
+    }
+    let heard = heard(&mut view);
+    assert_eq!(heard.len(), 1999);
+    assert_eq!(heard.last(), Some(&Asks(1000)));
+    assert!(!heard.contains(&Heard::Fails));
+}
+
+#[test]
+fn a_search_waits_for_the_last_letter() {
+    let mut view = open(latest(
+        "exclusive on search(text) {\n    let ok = await time.sleep(300)\n\
+         let v = await all(api.fetch(text), api.fetch(2))\n    log.append(text)\n}\nText(\"x\")",
+    ));
+    for (n, text) in ["c", "ca", "cat"].into_iter().enumerate() {
+        view.send("search", &[Value::string(text)]);
+        view.update(START + 0.2 * (n as f64 + 1.0));
+        assert_eq!(heard(&mut view), []);
+    }
+    view.update(START + 1.0);
+    let asked = heard(&mut view);
+    assert!(matches!(asked[..], [Asks(a), Asks(b)] if b == a + 1), "{asked:?}");
+    view.send("search", &[Value::string("cats")]);
+    let ended = heard(&mut view);
+    assert!(matches!(ended[..], [Ends(a), Ends(b)] if b == a + 1), "both calls end: {ended:?}");
+    view.update(START + 2.0);
+    let Asks(first) = heard(&mut view)[0] else { panic!() };
+    view.answer(first, Ok(Value::Int(1)));
+    view.answer(first + 1, Ok(Value::Int(1)));
+    assert_eq!(log(&view), "cats");
+}
+
+#[test]
+fn a_run_that_starts_a_newer_one_stops_where_it_would_wait() {
+    let mut view = open(latest(
+        "exclusive on load(n) {\n    if n > 0 {\n        emit(\"load\", n - 1)\n    }\n    log.append(n)\n\
+         let v = await api.fetch(n)\n    log.append(\"after \\(n)\")\n}\nText(\"x\")",
+    ));
+    view.send("load", &[Value::Int(2)]);
+    assert_eq!(heard(&mut view), [Asks(1)]);
+    assert_eq!(log(&view), "0 1 2");
+    view.answer(1, Ok(Value::Null));
+    assert_eq!(log(&view), "0 1 2 after 0");
+    view.send("load", &[Value::Int(0)]);
+    assert_eq!(heard(&mut view), [Asks(2)]);
+}
+
+#[test]
+fn an_action_that_two_views_share_waits_for_each() {
+    let view =
+        |id| format!("Text(\"x\").id(\"{id}\").onTap(exclusive: true) {{ let v = await api.fetch(1); log.append(v) }}");
+    let mut document = latest(&format!("VStack {{ {}; {} }}", view("a"), view("b")));
+    let mut first = None;
+    for prop in document.nodes.iter_mut().flat_map(|n| &mut n.props).filter(|p| p.key == PropKey::OnTap) {
+        if let PropValue::Action(action) = &mut prop.value {
+            *action = *first.get_or_insert(*action);
+        }
+    }
+    let mut view = open(document);
+    assert_eq!(press(&mut view, "a"), [Asks(1)]);
+    assert_eq!(press(&mut view, "b"), [Asks(2)]);
+    assert_eq!(press(&mut view, "a"), [Ends(1), Asks(3)]);
+}
+
+#[test]
+fn each_row_ends_its_own_run_wherever_it_is() {
+    for body in lists() {
+        let mut view = open(latest(&body));
+        show(&mut view, START + 1.0, 0..4);
+        assert_eq!(press(&mut view, "r2"), [Asks(1)]);
+        assert_eq!(press(&mut view, "r1"), [Asks(2)]);
+        show(&mut view, START + 2.0, [0, 1, 3]);
+        view.update(START + 3.0);
+        show(&mut view, START + 4.0, [0, 1, 3, 7]);
+        assert_eq!(press(&mut view, "r7"), [Asks(3)], "a new row ends no other's");
+        show(&mut view, START + 5.0, [2, 0, 1, 3, 7]);
+        assert_eq!(press(&mut view, "r2"), [Ends(1), Asks(4)], "a row that is back ends its own");
+        assert!(view.answer(2, Ok(Value::Int(1))));
+        assert_eq!(press(&mut view, "r1"), [Asks(5)]);
+    }
+}
+
+#[test]
+fn a_row_scrolled_away_and_back_ends_its_own_run() {
+    let mut view = open(latest(&lists().nth(1).unwrap()));
+    let mut now = START + 1.0;
+    show(&mut view, now, 0..1000);
+    assert_eq!(press(&mut view, "r1"), [Asks(1)]);
+    scroll(&mut view, &mut now, (1..=8).map(|i| i * 1000));
+    for (call, id) in (2..).zip([159, 160, 161]) {
+        assert_eq!(press(&mut view, &format!("r{id}")), [Asks(call)]);
+    }
+    scroll(&mut view, &mut now, (0..8).rev().map(|i| i * 1000));
+    assert_eq!(press(&mut view, "r1"), [Ends(1), Asks(5)]);
+}
+
+#[test]
+fn a_list_in_a_row_of_a_list_ends_the_run_of_its_own_row() {
+    let mut view = open(latest(NESTED));
+    let mut now = START + 1.0;
+    show(&mut view, now, 0..300);
+    assert_eq!(press(&mut view, "r0-1"), [Asks(1)]);
+    assert_eq!(press(&mut view, "r1-1"), [Asks(2)], "the same row of another list");
+    scroll(&mut view, &mut now, (1..=8).map(|i| i * 1000));
+    assert_eq!(press(&mut view, "r54-1"), [Asks(3)]);
+    scroll(&mut view, &mut now, (0..8).rev().map(|i| i * 1000));
+    assert_eq!(press(&mut view, "r1-1"), [Ends(2), Asks(4)]);
+    assert_eq!(press(&mut view, "r0-2"), [Asks(5)]);
+    show(&mut view, now + 1.0, [1, 0]);
+    assert_eq!(press(&mut view, "r0-1"), [Ends(1), Asks(6)]);
+}
+
+#[test]
+fn a_row_known_by_its_position_ends_the_run_that_started_there() {
+    for body in [
+        "VStack { for r, i in rows key i { ROW } }",
+        "ScrollView { List(spacing: 0) { for r, i in rows key i { ROW } } }",
+    ] {
+        let mut view = open(latest(&body.replace("ROW", TEXT)));
+        show(&mut view, START + 1.0, [10, 11]);
+        assert_eq!(press(&mut view, "r10"), [Asks(1)]);
+        assert_eq!(press(&mut view, "r11"), [Asks(2)]);
+        show(&mut view, START + 2.0, [9, 10, 11]);
+        assert_eq!(press(&mut view, "r11"), [Asks(3)], "nothing was pressed in the third place");
+        assert_eq!(press(&mut view, "r10"), [Ends(2), Asks(4)], "it is where r11 was");
+        assert_eq!(press(&mut view, "r9"), [Ends(1), Asks(5)], "it is where r10 was");
+    }
+}
+
+#[test]
+fn rows_with_the_same_key_end_only_their_own_runs() {
+    let mut view = open(latest(&format!("VStack {{ for r in rows {{ {TEXT} }} }}")));
+    show(&mut view, START + 1.0, [5, 5, 6]);
+    assert_eq!(press_nth(&mut view, 0), [Asks(1)]);
+    assert_eq!(press_nth(&mut view, 1), [Asks(2)]);
+    assert_eq!(press_nth(&mut view, 1), [Ends(2), Asks(3)]);
+    assert_eq!(press_nth(&mut view, 0), [Ends(1), Asks(4)]);
 }

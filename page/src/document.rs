@@ -512,10 +512,18 @@ pub enum ActionOp {
     Jump { action: i32 },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Overlap {
+    #[default]
+    Together,
+    Exclusive,
+    Latest,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Action {
     pub ops: Vec<ActionOp>,
-    pub exclusive: bool,
+    pub overlap: Overlap,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

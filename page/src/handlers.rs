@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::{ActionOp, AwaitBranch, AwaitSite, Document, TimerKind, TimerTarget};
+use crate::{ActionOp, AwaitBranch, AwaitSite, Document, Overlap, TimerKind, TimerTarget};
 
 pub(crate) const NONE: u32 = u32::MAX;
 
@@ -77,7 +77,7 @@ pub struct Handlers {
     pub(crate) args: Box<[u32]>,
     pub(crate) awaits: Box<[AwaitPlan]>,
     pub(crate) branches: Box<[Branch]>,
-    pub(crate) exclusive: Box<[bool]>,
+    pub(crate) overlap: Box<[Overlap]>,
     pub(crate) sleep: u32,
     pub(crate) cancel_awaits: u32,
     pub(crate) pass: u32,
@@ -258,7 +258,7 @@ impl Handlers {
             args: builder.args.into(),
             awaits: builder.awaits.into(),
             branches: builder.branches.into(),
-            exclusive: document.actions.iter().map(|a| a.exclusive).collect(),
+            overlap: document.actions.iter().map(|a| a.overlap).collect(),
             sleep: function("time.sleep"),
             cancel_awaits: function("time.cancelAwaits"),
             pass: function("ui.pass"),

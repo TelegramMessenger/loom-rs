@@ -1,4 +1,4 @@
-use loom_page::{Action, ActionOp, TimerKind, TimerTarget, UnaryOp, Value};
+use loom_page::{Action, ActionOp, Overlap, TimerKind, TimerTarget, UnaryOp, Value};
 
 use super::{Codegen, MAX_LOCALS, Result, Scope, error};
 use crate::libraries::FunctionKind;
@@ -10,7 +10,7 @@ impl Codegen<'_> {
             return self.compile_async_action(stmts, scope, exclusive);
         }
         let ops = self.action_ops(stmts, scope)?;
-        Ok(self.intern_action(Action { ops, exclusive }))
+        Ok(self.intern_action(Action { ops, overlap: Overlap::Together }))
     }
 
     pub(super) fn intern_action(&mut self, a: Action) -> i32 {

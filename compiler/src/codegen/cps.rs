@@ -1,4 +1,6 @@
-use loom_page::{Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, EachOp, TimerTarget, UnaryOp, Value};
+use loom_page::{
+    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, EachOp, Overlap, TimerTarget, UnaryOp, Value,
+};
 
 use super::{Codegen, CpsContext, CpsWorkItem, MAX_LOCALS, Result, Scope, error};
 use crate::libraries::FunctionKind;
@@ -59,7 +61,7 @@ fn uses_v7(action: &Action) -> bool {
             _ => false,
         })
     }
-    action.exclusive || visit(&action.ops)
+    action.overlap != Overlap::Together || visit(&action.ops)
 }
 
 fn writes_local(op: &ActionOp) -> bool {
@@ -71,14 +73,14 @@ fn writes_local(op: &ActionOp) -> bool {
     }
 }
 
-fn make_action(ops: Vec<ActionOp>, anim_duration: i32, exclusive: bool) -> Action {
+fn make_action(ops: Vec<ActionOp>, anim_duration: i32, overlap: Overlap) -> Action {
     if anim_duration > 0 && !ops.is_empty() {
         if ops.len() == 1 && matches!(ops[0], ActionOp::Jump { .. }) {
-            return Action { ops, exclusive };
+            return Action { ops, overlap };
         }
-        return Action { ops: vec![ActionOp::Animate { duration: anim_duration, ops }], exclusive };
+        return Action { ops: vec![ActionOp::Animate { duration: anim_duration, ops }], overlap };
     }
-    Action { ops, exclusive }
+    Action { ops, overlap }
 }
 
 fn stmts(prefix: Vec<Stmt>, last: Stmt) -> Vec<Stmt> {
@@ -291,13 +293,13 @@ impl Codegen<'_> {
             return Err(error(format!("more than {MAX_GENERATED_ACTIONS} generated actions"), None));
         }
         self.generated_action_count += 1;
-        self.actions.push(Action { ops: vec![], exclusive: false });
+        self.actions.push(Action { ops: vec![], overlap: Overlap::Together });
         Ok(self.actions.len() as i32 - 1)
     }
 
     fn add_cps_action(&mut self, ops: Vec<ActionOp>, anim_duration: i32) -> Result<i32> {
         let action = self.reserve_action()?;
-        self.actions[action as usize] = make_action(ops, anim_duration, false);
+        self.actions[action as usize] = make_action(ops, anim_duration, Overlap::Together);
         Ok(action)
     }
 
@@ -312,10 +314,12 @@ impl Codegen<'_> {
         while let Some(item) = self.pending_cps.pop() {
             let ops = self.compile_cps_raw(&item.statements, &item.scope, item.context)?;
             let duration = item.context.anim_duration;
-            let action = make_action(ops.clone(), duration, item.action == entry && exclusive);
+            let overlap = if item.action == entry && exclusive { Overlap::Exclusive } else { Overlap::Together };
+            let action = make_action(ops.clone(), duration, overlap);
             if item.action == entry && !uses_v7(&action) && ops.iter().any(writes_local) {
                 let body = self.add_cps_action(ops, duration)?;
-                self.actions[entry as usize] = Action { ops: vec![ActionOp::Jump { action: body }], exclusive: false };
+                self.actions[entry as usize] =
+                    Action { ops: vec![ActionOp::Jump { action: body }], overlap: Overlap::Together };
             } else {
                 self.actions[item.action as usize] = action;
             }
@@ -881,7 +885,7 @@ impl Codegen<'_> {
         self.actions[header as usize] = make_action(
             vec![ActionOp::IfElse { cond: condition, then: enter, otherwise: exit }],
             ctx.anim_duration,
-            false,
+            Overlap::Together,
         );
         Ok(vec![
             ActionOp::SetLocal { index: list_slot, expr: self.expr_ref(items, scope)? },
