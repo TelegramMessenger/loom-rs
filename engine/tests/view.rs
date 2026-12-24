@@ -728,8 +728,9 @@ fn sends_what_moves_and_where_it_is() {
 
 const GLIDES: &str = "title \"Glides\"\nstate wide = false\non widen() { wide = true }\n\
 VStack(alignment: .leading, spacing: 0) {\n    VStack(alignment: .leading, spacing: 0) {\n\
-        for i in range(200) key i { Rect().fill(\"red\").frame(width: 20, height: 4) }\n\
-    }.frame(width: wide ? 200 : 100).animation(duration: 1).id(\"glides\")\n    Spacer()\n}\n";
+        for i in range(200) key i {\n\
+            Rect().fill(\"red\").frame(width: 20, height: 4).margin(leading: wide ? i : 0).animation(duration: 1)\n\
+        }\n    }.frame(width: wide ? 400 : 100).animation(duration: 1).id(\"glides\")\n    Spacer()\n}\n";
 
 #[test]
 fn the_animations_of_a_gliding_container_s_children_stay_until_the_next_update() {
@@ -741,7 +742,7 @@ fn the_animations_of_a_gliding_container_s_children_stay_until_the_next_update()
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
         loom_page_free(page);
         assert_eq!(loom_view_theme(view, &LoomTheme { right_to_left: true, ..theme(false) }), LOOM_OK);
-        assert_eq!(loom_view_resize(view, 300.0, 900.0, 1.0), LOOM_OK);
+        assert_eq!(loom_view_resize(view, 500.0, 900.0, 1.0), LOOM_OK);
         update(view, 1.0);
         assert_eq!(loom_view_send(view, 0.0, text("widen"), ptr::null(), 0), LOOM_OK);
         let widened = update(view, 2.0);
@@ -752,11 +753,11 @@ fn the_animations_of_a_gliding_container_s_children_stay_until_the_next_update()
         for i in items {
             corners(view, 2.5, i.id);
         }
-        for animations in held {
+        for (i, animations) in held.into_iter().enumerate() {
             let [animation] = animations else { panic!("one animation") };
-            assert_eq!((animation.property, animation.components), (LOOM_PROPERTY_FRAME, 1));
+            assert_eq!((animation.property, animation.components & 1), (LOOM_PROPERTY_FRAME, 1));
             let [from, to] = keys(animation) else { panic!("two keys") };
-            assert_eq!((from.value[0], to.value[0]), (-100.0, 0.0));
+            assert_eq!((from.value[0], to.value[0]), (i as f64 - 300.0, 0.0));
         }
         loom_view_free(view);
     }
