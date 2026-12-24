@@ -276,6 +276,7 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
                 min: c.min,
                 max: c.max,
                 step: c.step,
+                ticks: c.ticks,
                 titles: ptr::null(),
                 title_count: titles.len(),
                 tint: c.tint,

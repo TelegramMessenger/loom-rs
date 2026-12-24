@@ -30,6 +30,11 @@ namespace loom
         constexpr double Thumb = 18;
         constexpr double ThumbOuter = 22;
         constexpr double ThumbRoom = 24;
+        constexpr double TickMarkHigh = 4;
+        constexpr double TickMarkAway = 4;
+        constexpr double TickMarkGap = 20;
+        constexpr double MostTickMarks = 1e9;
+        constexpr double Slight = 1e-6;
         constexpr double Dot = 12;
         constexpr float DotRests = 0.86f;
         constexpr float DotHovered = 1.167f;
@@ -207,8 +212,9 @@ namespace loom
     }
 
     ControlKit::ControlKit(Compositor const& made, ID2D1Factory1* factory, Paths const& paths, Titles titles)
-        : compositor(made), m_draw(std::move(titles))
+        : compositor(made), m_paths(paths), m_draw(std::move(titles))
     {
+        m_factory.copy_from(factory);
         auto rounded = [&](double at, double width, double height, double radius) {
             auto geometry = compositor.CreateRoundedRectangleGeometry();
             geometry.Offset({ float(at), float(at) });
@@ -320,6 +326,35 @@ namespace loom
         return made;
     }
 
+    CompositionPath ControlKit::TickMarks(double first, double gap, size_t count, double below) const
+    {
+        winrt::com_ptr<ID2D1PathGeometry> path;
+        winrt::com_ptr<ID2D1GeometrySink> sink;
+        winrt::check_hresult(m_factory->CreatePathGeometry(path.put()));
+        winrt::check_hresult(path->Open(sink.put()));
+        float wide = float(1 / scale);
+        float high = float(Snapped(TickMarkHigh));
+        for (size_t i = 0; i < count; ++i)
+        {
+            float x = float(Snapped(first + gap * double(i)));
+            for (float y : { 0.0f, float(below) })
+            {
+                sink->BeginFigure({ x, y }, D2D1_FIGURE_BEGIN_FILLED);
+                sink->AddLine({ x + wide, y });
+                sink->AddLine({ x + wide, y + high });
+                sink->AddLine({ x, y + high });
+                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            }
+        }
+        winrt::check_hresult(sink->Close());
+        return m_paths(path);
+    }
+
+    double ControlKit::Snapped(double value) const
+    {
+        return std::round(value * scale) / scale;
+    }
+
     void ControlKit::ForgetTitles()
     {
         m_titles = {};
@@ -357,6 +392,8 @@ namespace loom
         bool mixed = control.kind == LOOM_CONTROL_CHECK_BOX && control.mixed;
         m_remarks |= mixed != m_mixed;
         m_mixed = mixed;
+        m_reticks |= control.ticks != m_ticks || (control.ticks > 0 && (control.min != m_min || control.max != m_max));
+        m_ticks = control.ticks;
         m_min = control.min;
         m_max = control.max;
         m_step = control.step;
@@ -452,7 +489,7 @@ namespace loom
 
     double ControlPicture::Snapped(double value) const
     {
-        return std::round(value * m_kit.scale) / m_kit.scale;
+        return m_kit.Snapped(value);
     }
 
     CompositionRoundedRectangleGeometry ControlPicture::Rounded(double width, double height, double radius) const
@@ -644,6 +681,7 @@ namespace loom
                 { m_second, L"Size.X", travel, Thumb / 2 },
                 { m_moves, L"Offset.X", travel, (Thumb - ThumbRoom) / 2 },
             };
+            m_reticks |= m_ticks > 0;
             break;
         }
         case LOOM_CONTROL_PROGRESS:
@@ -746,6 +784,44 @@ namespace loom
         }
     }
 
+    void ControlPicture::Retick()
+    {
+        m_reticks = false;
+        if (m_kind != LOOM_CONTROL_SLIDER)
+        {
+            return;
+        }
+        bool drawn = m_shown.size() > 2;
+        if (m_ticks <= 0)
+        {
+            if (drawn)
+            {
+                m_root.Children().Remove(m_shown[2].visual);
+                m_shown.pop_back();
+            }
+            return;
+        }
+        if (!drawn)
+        {
+            auto made = Add(0, 0, { m_kit.compositor.CreatePathGeometry() }, m_root).visual;
+            m_root.Children().Remove(made);
+            m_root.Children().InsertAbove(made, m_shown[0].visual);
+            m_restyles = true;
+        }
+        double gaps = std::min(MostTickMarks, std::max(1.0, std::abs(m_max - m_min) / m_ticks));
+        double gap = std::max(0.0, m_width - Thumb) / gaps;
+        double thinned = std::max(1.0, std::ceil(TickMarkGap / gap - Slight));
+        size_t count = size_t(gaps / thinned + Slight) + 1;
+        double track = m_shown[0].visual.Offset().y;
+        double top = Snapped(track - TickMarkAway - TickMarkHigh);
+        double below = Snapped(track + TrackHigh + TickMarkAway) - top;
+        auto const& marks = m_shown[2];
+        marks.visual.Size({ float(m_width), float(below + Snapped(TickMarkHigh)) });
+        marks.visual.Offset({ 0, float(top), 0 });
+        marks.shapes[0].Geometry().as<CompositionPathGeometry>().Path(
+            m_kit.TickMarks((Thumb - 1 / m_kit.scale) / 2, count > 1 ? gap * thinned : 0, count, below));
+    }
+
     void ControlPicture::Restyle()
     {
         m_restyles = false;
@@ -797,6 +873,10 @@ namespace loom
             fill(1, 0, m_kit.Brush(look.thumb));
             line(1, 0, m_kit.thumb_edge);
             fill(1, 1, accent);
+            if (m_shown.size() > 2)
+            {
+                fill(2, 0, m_kit.Brush(look.track[m_disabled]));
+            }
             break;
         case LOOM_CONTROL_PROGRESS:
             fill(0, 0, m_kit.Brush(look.line));
@@ -1017,6 +1097,10 @@ namespace loom
         if (m_retitles)
         {
             Retitle();
+        }
+        if (m_reticks)
+        {
+            Retick();
         }
         if (m_remarks)
         {

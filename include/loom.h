@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 30
+#define LOOM_INTERFACE 31
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -350,6 +350,7 @@ typedef struct LoomControl {
     double value; // 0 or 1 when it turns on and off; of segments, the chosen one, with a fraction while it moves
     bool mixed; // a check box that is neither on nor off, drawn with a dash; a click still turns `value` over
     double min, max, step;
+    double ticks; // of a slider, how far apart its tick marks are, from `min` on; 0 for none
     const LoomString* titles; // of segments
     size_t title_count;
     LoomColor tint;

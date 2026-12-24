@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 30;
+pub const LOOM_INTERFACE: u32 = 31;
 
 pub type LoomId = u64;
 
@@ -405,6 +405,7 @@ pub struct LoomControl {
     pub min: f64,
     pub max: f64,
     pub step: f64,
+    pub ticks: f64,
     pub titles: *const LoomString,
     pub title_count: usize,
     pub tint: LoomColor,

@@ -345,6 +345,8 @@ A switch, a check box, a radio button, a slider, a progress bar, a spinner, segm
 
 **Keys** go to the engine, which changes the value itself: Space for a switch, the arrows, Home and End for a slider and segments. The renderer sees only the new value.
 
+**A slider's ticks** are one path of small rectangles, one pixel wide, above and below the track (`ControlKit::TickMarks`), in the places and colors of WinUI's outside `TickBar`. WinUI's go on past the track when they would be less than a point apart; Loom's end where the thumb does. `ControlPicture::Retick` makes it only for a slider with `ticks`, and again when its width or range changes.
+
 **Check boxes and radio buttons** are the page's `CheckBox` and `RadioButton`. Both are 20 by 20 points, with WinUI's shapes, colors and times: the check mark draws itself in 317 ms, and the dot grows to its size in 250 ms.
 
 **A combo box** is drawn closed: its box, the chosen title and WinUI's chevron, which sinks 1.9 points in 150 ms while it is pressed and springs back in 317 ms. A click released on it, like `LOOM_EVENT_CHOOSE` from a key or a screen reader, asks the presenter to open its titles (`Pointers::Choosing`).

@@ -282,6 +282,7 @@ pub struct Control {
     pub min: f64,
     pub max: f64,
     pub step: f64,
+    pub ticks: f64,
     pub titles: Vec<Rc<str>>,
     pub tint: u32,
 }
@@ -1196,6 +1197,7 @@ impl Describer<'_> {
             min: p.number(PropKey::MinValue).unwrap_or(0.0),
             max: p.number(PropKey::MaxValue).unwrap_or(1.0),
             step: p.number(PropKey::Step).unwrap_or(0.0).max(0.0),
+            ticks: p.number(PropKey::Ticks).unwrap_or(0.0).max(0.0),
             titles,
             tint: self.color(PropKey::Tint).or_else(|| self.color(PropKey::Foreground)).unwrap_or(0),
         }

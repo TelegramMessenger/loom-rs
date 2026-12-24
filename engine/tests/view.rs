@@ -573,6 +573,28 @@ fn a_border_gets_the_gradient_of_its_color() {
 }
 
 #[test]
+fn a_slider_says_how_far_apart_its_ticks_are() {
+    let page = compiled(
+        "title \"Ticks\"\nstate apart = -1\nVStack {\n    Slider(2, max: 6, step: 1, ticks: 1).id(\"a\")\n    Slider(2, max: 6, step: 1).id(\"b\")\n    Slider(2).ticks(0.25).id(\"c\")\n    Slider(2, ticks: apart).id(\"d\")\n}\n",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+        let first = update(view, 1.0);
+        let ticks = |name: &str| {
+            let control = &*item(first, loom_view_find(view, text(name))).1.as_.control;
+            (control.step, control.ticks)
+        };
+        assert_eq!(["a", "b", "c", "d"].map(ticks), [(1.0, 1.0), (1.0, 0.0), (0.0, 0.25), (0.0, 0.0)]);
+        loom_view_free(view);
+    }
+}
+
+#[test]
 fn a_border_is_dashed_from_where_its_phase_says() {
     let page = compiled(
         "title \"Dashes\"\nVStack {\n    Rect().frame(width: 20, height: 20).border(.text, width: 2).dash([\"pattern\": [6, 3], \"phase\": 4]).id(\"a\")\n    Rect().frame(width: 20, height: 20).borderSides([\"top\": 2]).dash([6, 3]).id(\"b\")\n}\n",

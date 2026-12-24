@@ -186,6 +186,7 @@ VStack(spacing: 8, alignment: .leading) {
 | `min:` (`minValue:`), or `.minValue(n)` | The lowest value. | 0 |
 | `max:` (`maxValue:`), or `.maxValue(n)` | The highest value. | 1 |
 | `step:`, or `.step(n)` | The step the app's slider moves in. 0 moves freely. | 0 |
+| `ticks:`, or `.ticks(n)` | How far apart the tick marks are, in the slider's own values, from `min` on. 0 draws none. | 0 |
 
 The engine holds every change between `min` and `max`. The app rounds a drag to the step; the presenter for XAML does. There the thumb follows the pointer between two steps, `.onChange` runs once for each new step, and the thumb goes to its step when it is let go.
 
@@ -198,6 +199,14 @@ HStack(spacing: 12) {
     Slider(value: $volume, min: 0, max: 100, step: 5).accessibilityLabel("Volume").id("volume")
     Text("\(round(volume))%").frame(width: 48)
 }.padding(16)
+```
+
+Ticks don't depend on the step: a slider with a step of 0.01 can have a tick at every quarter, with `ticks: 0.25`. The presenter for XAML draws them above and below the track, as WinUI does. Where they would be less than 20 points apart, it leaves some out: every second, or every third, and so on.
+
+```loom
+state delay = 0
+
+Slider(value: $delay, min: 0, max: 6, step: 1, ticks: 1).accessibilityLabel("Slow mode").padding(16)
 ```
 
 ## `Progress` and `Spinner`

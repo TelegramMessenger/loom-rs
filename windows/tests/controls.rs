@@ -2,8 +2,8 @@
 
 use loom_engine::ffi::{
     LOOM_BUTTON_LEFT, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN, LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_MOUSE,
-    LOOM_POINTER_MOVE, LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LoomPoint, LoomPointer,
-    LoomPointerFlags,
+    LOOM_POINTER_MOVE, LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_VALUE_INT, LoomPoint, LoomPointer,
+    LoomPointerFlags, LoomValue, LoomValueAs,
 };
 use loom_windows::{Controls, Session, now};
 
@@ -477,6 +477,158 @@ fn a_move_within_a_step_tells_the_page_nothing() {
     }
     assert!(hand.session.events().is_empty());
     assert!(is_at(hand.thumb(STEPPED), 1.45));
+}
+
+fn ticked(slider: &str, look: Controls) -> Hand {
+    let back = if look.dark { "#000000" } else { "#ffffff" };
+    let source = r##"state level = 0
+state apart = 1
+state most = 4
+on set(ticks, max) { apart = ticks; most = max }
+VStack(spacing: 0, alignment: .leading) {
+    SLIDER
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading).background("BACK")
+"##;
+    Hand::over(&source.replace("SLIDER", slider).replace("BACK", back), LOOM_POINTER_MOUSE, look)
+}
+
+const TICKED: &str = "Slider(value: $level, max: most, step: 1, ticks: apart).frame(width: 218)";
+
+fn grey(hand: &mut Hand, x: usize, y: usize) -> u8 {
+    let picture = hand.session.capture().unwrap();
+    picture.pixels()[y * picture.width() as usize + x] as u8
+}
+
+fn ticks(hand: &mut Hand, y: usize) -> Vec<usize> {
+    let picture = hand.session.capture().unwrap();
+    let wide = picture.width() as usize;
+    let row = &picture.pixels()[y * wide..][..wide];
+    (0..wide).filter(|x| (row[*x] as u8) < 200).collect()
+}
+
+fn set_ticks(hand: &mut Hand, ticks: i64, max: i64) {
+    let number = |value: i64| LoomValue { kind: LOOM_VALUE_INT, as_: LoomValueAs { integer: value } };
+    hand.session.send("set", &[number(ticks), number(max)]).unwrap();
+    hand.session.update(hand.time).unwrap();
+}
+
+#[test]
+fn ticks_stand_above_and_below_the_track_where_winui_draws_them() {
+    let mut hand = ticked(TICKED, Controls::default());
+    for y in [6, 9, 22, 25] {
+        assert_eq!(ticks(&mut hand, y).split_off(ticks(&mut hand, y).len() - 4), [59, 109, 159, 209], "row {y}");
+    }
+    let picture = hand.session.capture().unwrap();
+    let inked: Vec<u32> =
+        (0..32).filter(|y| picture.pixels()[(y * picture.width() + 109) as usize] as u8 != 0xff).collect();
+    assert_eq!(inked, [6, 7, 8, 9, 14, 15, 16, 17, 22, 23, 24, 25]);
+}
+
+#[test]
+fn a_thumb_covers_the_tick_of_its_step() {
+    let mut hand = ticked(TICKED, Controls::default());
+    let places: Vec<f64> = [8, 58, 108, 158, 208]
+        .map(|x| {
+            hand.click(f64::from(x) + 1.0, 16.0);
+            hand.thumb(16.0)
+        })
+        .into();
+    hand.click(9.0, 16.0);
+    let stand = ticks(&mut hand, 24);
+    assert_eq!(stand.len(), 4, "{stand:?}");
+    for (n, thumb) in places.iter().enumerate().skip(1) {
+        let tick = stand[n - 1] as f64 + 0.5;
+        assert!((tick - thumb).abs() <= 1.0, "step {n}: the thumb is at {thumb}, its tick at {tick}");
+    }
+}
+
+#[test]
+fn ticks_have_the_color_of_the_track() {
+    let disabled = &format!("{TICKED}.disabled(true)");
+    for (dark, slider, shade) in
+        [(false, TICKED, 141), (false, disabled, 174), (true, TICKED, 139), (true, disabled, 63)]
+    {
+        let mut hand = ticked(slider, Controls { dark, ..Controls::default() });
+        let tick = grey(&mut hand, 109, 7);
+        assert!(tick.abs_diff(shade) <= 1, "dark {dark}, {slider}: {tick} and not {shade}");
+        assert_eq!(grey(&mut hand, 109, 16), tick);
+    }
+}
+
+#[test]
+fn ticks_are_mirrored_with_their_slider() {
+    let direction = "layoutDirection(most == 5 ? .rightToLeft : .leftToRight)";
+    let mut hand =
+        ticked(&format!("Slider(value: $level, max: 5, ticks: 2).frame(width: 218).{direction}"), Controls::default());
+    let from_left = ticks(&mut hand, 24);
+    set_ticks(&mut hand, 1, 5);
+    let mut from_right: Vec<usize> = ticks(&mut hand, 24).into_iter().map(|x| 217 - x).collect();
+    from_right.reverse();
+    assert_eq!(from_left, [89, 169]);
+    assert_eq!(from_left, from_right);
+}
+
+#[test]
+fn ticks_less_than_20_points_apart_are_thinned_out() {
+    let mut hand = ticked(TICKED, Controls::default());
+    for (max, apart) in [(10, 20), (11, 200 * 2 / 11), (100, 20), (130, 200 * 13 / 130), (1_000_000, 20)] {
+        set_ticks(&mut hand, 1, max);
+        let stand = ticks(&mut hand, 24);
+        let last = stand.len() - 1;
+        assert!((stand[last] - stand[last - 1]).abs_diff(apart) <= 1, "{max}: {stand:?}");
+        assert!(stand[last] <= 209, "{max}: {stand:?}");
+    }
+    set_ticks(&mut hand, 11, 10);
+    assert_eq!(ticks(&mut hand, 24).last(), Some(&209), "one that is wider than the range stands at the end");
+}
+
+#[test]
+fn ticks_come_and_go_with_the_page() {
+    let mut hand = ticked(TICKED, Controls::default());
+    let mut plain = ticked("Slider(value: $level, max: most, step: 1).frame(width: 218)", Controls::default());
+    let ticked = hand.session.capture().unwrap();
+    let plain = plain.session.capture().unwrap();
+    assert!(loom_windows::compare(&plain, &ticked, 0).is_some());
+    set_ticks(&mut hand, 0, 4);
+    assert!(loom_windows::compare(&plain, &hand.session.capture().unwrap(), 0).is_none());
+    set_ticks(&mut hand, 1, 4);
+    assert!(loom_windows::compare(&ticked, &hand.session.capture().unwrap(), 0).is_none());
+}
+
+#[test]
+fn ticks_go_when_their_slider_changes_in_the_same_update() {
+    for (changes, changed) in [
+        ("frame(width: apart > 0 ? 218 : 268)", "frame(width: 268)"),
+        ("frame(width: 218, height: apart > 0 ? 32 : 40)", "frame(width: 218, height: 40)"),
+        (
+            "frame(width: 218).layoutDirection(apart > 0 ? .leftToRight : .rightToLeft)",
+            "frame(width: 218).layoutDirection(.rightToLeft)",
+        ),
+    ] {
+        let mut hand = ticked(&format!("Slider(value: $level, max: 4, ticks: apart).{changes}"), Controls::default());
+        let mut plain = ticked(&format!("Slider(value: $level, max: 4).{changed}"), Controls::default());
+        set_ticks(&mut hand, 0, 4);
+        let left = hand.session.capture().unwrap();
+        assert!(loom_windows::compare(&plain.session.capture().unwrap(), &left, 0).is_none(), "{changes}");
+    }
+}
+
+#[test]
+fn ticks_are_one_pixel_wide_at_every_scale() {
+    let mut hand = ticked(TICKED, Controls::default());
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        hand.session.rescale(scale).unwrap();
+        let at = |points: f64| (points * scale).round() as usize;
+        for y in [at(24.0), at(8.0)] {
+            let stand = ticks(&mut hand, y);
+            let ends = &stand[stand.len() - 4..];
+            for (n, tick) in ends.iter().enumerate() {
+                assert!(tick.abs_diff(at(9.0 - 0.5 / scale + 50.0 * (n + 1) as f64)) <= 1, "{scale}: {ends:?}");
+                assert_eq!(grey(&mut hand, *tick, y).abs_diff(141).min(2), grey(&mut hand, *tick, y).abs_diff(141));
+            }
+        }
+    }
 }
 
 #[test]

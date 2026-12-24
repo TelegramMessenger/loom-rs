@@ -186,6 +186,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
 | `value`, `minValue`, `maxValue`, `step`, `compact` | Supported | |
+| `ticks` | Supported | Not in Swift Loom. How far apart a `Slider`'s tick marks are, in its own values. |
 | `steps` | Supported | It gives a `Segments` its titles. |
 | `Slider.steps` | Not yet | A slider with titled steps is a `StepSlider`. |
 | `Segments.position` | Not yet | Where the selection of a `Segments` sits. |

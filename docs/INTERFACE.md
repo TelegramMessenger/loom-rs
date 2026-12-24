@@ -48,7 +48,7 @@ A page is a flat list of items. An item comes before the items inside it, and is
 | --- | --- |
 | Group | Draws its style, if it has one |
 | Text, image, path | Draws it |
-| Control: switch, slider, progress, spinner, segments | Draws it in the app's own look |
+| Control: switch, slider, progress, spinner, segments | Draws it in the app's own look, a slider with its tick marks `ticks` apart, or without any when `ticks` is 0 |
 | Field | Puts the app's own text field there |
 | Content | Draws something the engine knows only by name, or puts one of the app's own controls there |
 | Scroll | Scrolls what is inside |

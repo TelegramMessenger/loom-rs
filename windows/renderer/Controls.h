@@ -69,6 +69,8 @@ namespace loom
         void Set(ControlLook const& look);
         winrt::UIComposition::CompositionColorBrush Brush(LoomColor color);
         std::shared_ptr<Title const> TitleOf(std::string const& title, bool right_to_left);
+        winrt::UIComposition::CompositionPath TickMarks(double first, double gap, size_t count, double below) const;
+        double Snapped(double value) const;
         void ForgetTitles();
 
         ControlLook look;
@@ -100,6 +102,8 @@ namespace loom
     private:
         winrt::UIComposition::CompositionLinearGradientBrush Edge(double top, double bottom, std::array<LoomColor, 2> const& colors, bool below);
 
+        winrt::com_ptr<ID2D1Factory1> m_factory;
+        Paths m_paths;
         Titles m_draw;
         std::unordered_map<LoomColor, winrt::UIComposition::CompositionColorBrush> m_brushes;
         std::array<std::unordered_map<std::string, std::weak_ptr<Title const>>, 2> m_titles;
@@ -250,6 +254,7 @@ namespace loom
         void Build();
         void Arrange();
         void Retitle();
+        void Retick();
         void Grip();
         void Tick(bool animates);
         void Place(double part);
@@ -270,6 +275,7 @@ namespace loom
         double m_min = 0;
         double m_max = 0;
         double m_step = 0;
+        double m_ticks = 0;
         LoomColor m_tint = 0;
         Edges m_edges;
         bool m_disabled = false;
@@ -283,6 +289,7 @@ namespace loom
         double m_part = 0;
         bool m_restyles = false;
         bool m_retitles = false;
+        bool m_reticks = false;
         bool m_slides = false;
         bool m_dragged = false;
         bool m_lands = false;

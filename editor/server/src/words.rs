@@ -70,7 +70,7 @@ pub const VIEWS: &[(&str, &str)] = &[
     ),
     ("SearchField", "(placeholder, text: $state)"),
     ("Segments", "(titles: , binding: $state)"),
-    ("Slider", "(value: $state, minValue: , maxValue: , step: )"),
+    ("Slider", "(value: $state, minValue: , maxValue: , step: , ticks: )"),
     ("Spacer", "()"),
     ("Span", "(text)"),
     ("Spinner", "()"),
