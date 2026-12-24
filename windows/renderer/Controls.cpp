@@ -184,7 +184,7 @@ namespace loom
             for (size_t i = 0; i < control.title_count; ++i)
             {
                 LoomTextSize size{};
-                texts.Title({ control.titles[i].data, control.titles[i].size }, size);
+                texts.Title({ control.titles[i].data, control.titles[i].size }, false, size);
                 widest = std::max(widest, std::ceil(size.width));
             }
             return { (widest + 2 * SegmentPad) * double(std::max<size_t>(control.title_count, 1)), SegmentHigh };
@@ -196,7 +196,7 @@ namespace loom
             if (chosen >= 0 && size_t(chosen) < control.title_count)
             {
                 LoomTextSize size{};
-                texts.Title({ control.titles[chosen].data, control.titles[chosen].size }, size);
+                texts.Title({ control.titles[chosen].data, control.titles[chosen].size }, false, size);
                 shown = std::ceil(size.width);
             }
             return { std::max(FieldLeast, FieldLead + shown + FieldEnd), FieldHigh };

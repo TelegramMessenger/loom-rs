@@ -404,6 +404,11 @@ namespace loom
             return otherwise;
         }
 
+        bool OnTheRight(LoomText const& text, bool backwards)
+        {
+            return text.align == LOOM_ALIGN_NATURAL ? backwards : (text.align == LOOM_ALIGN_END) != text.right_to_left;
+        }
+
         constexpr float Unbounded = 1e6f;
         constexpr size_t KeptWidths = 4;
     }
@@ -424,6 +429,7 @@ namespace loom
         look.truncation = text.truncation;
         look.max_lines = text.max_lines;
         look.line_height = text.line_height;
+        look.right_to_left = text.right_to_left;
         look.bounds = { text.bounds.x, text.bounds.y, text.bounds.width, text.bounds.height };
         look.runs.reserve(text.run_count);
         for (size_t i = 0; i < text.run_count; ++i)
@@ -467,6 +473,7 @@ namespace loom
         text.truncation = truncation;
         text.max_lines = max_lines;
         text.line_height = line_height;
+        text.right_to_left = right_to_left;
         text.bounds = { bounds.x, bounds.y, bounds.width, bounds.height };
         return text;
     }
@@ -546,15 +553,6 @@ namespace loom
         }
     }
 
-    void Texts::RightToLeft(bool value)
-    {
-        if (m_right_to_left != value)
-        {
-            m_right_to_left = value;
-            m_kept.clear();
-        }
-    }
-
     bool Texts::Enlarge(double text_scale)
     {
         if (m_text_scale == text_scale)
@@ -581,16 +579,17 @@ namespace loom
         size = Make(text).size;
     }
 
-    LoomText const& Texts::Title(std::string_view title, LoomTextSize& size)
+    LoomText const& Texts::Title(std::string_view title, bool right_to_left, LoomTextSize& size)
     {
-        auto [found, fresh] = m_titles.try_emplace(std::string(title));
+        auto [found, fresh] = m_titles[right_to_left].try_emplace(std::string(title));
         auto& named = found->second;
         if (fresh)
         {
             named.run.text = { found->first.data(), found->first.size() };
             named.run.font = { {}, 14, 400, 0 };
             named.run.color = 0xff000000;
-            named.text.layout = ~uint64_t(0) - m_titles.size();
+            named.text.layout = ~uint64_t(0) - m_titles[0].size() - m_titles[1].size();
+            named.text.right_to_left = right_to_left;
             named.text.max_width = INFINITY;
             named.text.runs = &named.run;
             named.text.run_count = 1;
@@ -648,25 +647,23 @@ namespace loom
         return LOOM_NO_INDEX;
     }
 
-    double Texts::OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width) const
+    double Texts::OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width)
     {
         DWRITE_TEXT_METRICS metrics{};
         winrt::check_hresult(layout->GetMetrics(&metrics));
         double x = -metrics.left;
-        bool right = text.align == LOOM_ALIGN_NATURAL ? layout->GetReadingDirection() == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT
-                                                      : (text.align == LOOM_ALIGN_END) != m_right_to_left;
         if (text.align == LOOM_ALIGN_CENTER)
         {
             x += (width - metrics.width) / 2;
         }
-        else if (right)
+        else if (OnTheRight(text, layout->GetReadingDirection() == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT))
         {
             x += width - metrics.width;
         }
         return x;
     }
 
-    D2D1_POINT_2F Texts::Origin(Made const& made, LoomText const& text, LoomPoint size) const
+    D2D1_POINT_2F Texts::Origin(Made const& made, LoomText const& text, LoomPoint size)
     {
         LoomRect bounds = text.bounds;
         if (bounds.width <= 0 && bounds.height <= 0)
@@ -1200,7 +1197,7 @@ namespace loom
         auto fallback = FamiliesOf(firstFamily).fallback;
         double line_height = text.line_height * Growth(first);
         auto firstFace = FaceOf(firstFamily, Weight(first), Style(first));
-        bool backwards = StartsRightToLeft(string, m_right_to_left);
+        bool backwards = StartsRightToLeft(string, text.right_to_left);
         auto key = std::make_tuple(firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, backwards, float(line_height));
         auto& format = m_formats[key];
         if (!format)
@@ -1221,9 +1218,9 @@ namespace loom
         float box = std::isfinite(width) ? float(width) : Unbounded;
         winrt::com_ptr<IDWriteTextLayout> layout;
         winrt::check_hresult(m_factory->CreateTextLayout(string.data(), UINT32(string.size()), format.get(), box, Unbounded, layout.put()));
-        DWRITE_TEXT_ALIGNMENT alignment = text.align == LOOM_ALIGN_CENTER ? DWRITE_TEXT_ALIGNMENT_CENTER
-                                          : text.align == LOOM_ALIGN_END  ? DWRITE_TEXT_ALIGNMENT_TRAILING
-                                                                          : DWRITE_TEXT_ALIGNMENT_LEADING;
+        DWRITE_TEXT_ALIGNMENT alignment = text.align == LOOM_ALIGN_CENTER             ? DWRITE_TEXT_ALIGNMENT_CENTER
+                                          : OnTheRight(text, backwards) == backwards ? DWRITE_TEXT_ALIGNMENT_LEADING
+                                                                                     : DWRITE_TEXT_ALIGNMENT_TRAILING;
         winrt::check_hresult(layout->SetTextAlignment(alignment));
         for (size_t i = 0; i < text.run_count && i < spans.size(); ++i)
         {

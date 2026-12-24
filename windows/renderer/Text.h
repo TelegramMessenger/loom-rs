@@ -7,6 +7,7 @@
 #include "Content.h"
 #include "loom.h"
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -77,6 +78,7 @@ namespace loom
         LoomTruncation truncation = LOOM_TRUNCATE_END;
         uint32_t max_lines = 0;
         double line_height = 0;
+        bool right_to_left = false;
         TextBounds bounds;
         std::vector<TextRun> runs;
 
@@ -94,7 +96,7 @@ namespace loom
         explicit Texts(Fonts fonts);
 
         void Measure(LoomText const& text, LoomTextSize& size);
-        LoomText const& Title(std::string_view title, LoomTextSize& size);
+        LoomText const& Title(std::string_view title, bool right_to_left, LoomTextSize& size);
         LoomText const& Glyph(std::string_view glyph, std::string_view family, double size, LoomColor color);
         uint32_t At(LoomText const& text, LoomPoint size, LoomPoint point);
         void Words(LoomText const& text, LoomPoint size, uint32_t run, std::vector<LoomRect>& lines);
@@ -103,7 +105,6 @@ namespace loom
         bool Colored(LoomText const& text);
         TextInk InkOf(LoomText const& text, LoomPoint size);
         void Draw(ID2D1DeviceContext* context, LoomText const& text, LoomPoint size, D2D1_POINT_2F at, bool coverage, Images const& images);
-        void RightToLeft(bool value);
         bool Enlarge(double text_scale);
         size_t Kept() const;
 
@@ -167,8 +168,8 @@ namespace loom
         bool Fits(IDWriteTextLayout* layout, LoomText const& text, double width) const;
         void Trim(IDWriteTextLayout* layout, LoomText const& text, double width) const;
         LoomTextSize SizeOf(IDWriteTextLayout* layout, LoomText const& text) const;
-        double OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width) const;
-        D2D1_POINT_2F Origin(Made const& made, LoomText const& text, LoomPoint size) const;
+        static double OriginOf(IDWriteTextLayout* layout, LoomText const& text, double width);
+        static D2D1_POINT_2F Origin(Made const& made, LoomText const& text, LoomPoint size);
         static winrt::com_ptr<IDWriteFont> Closest(Family const& family, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style);
         Face FaceOf(std::wstring const& names, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style) const;
 
@@ -179,10 +180,9 @@ namespace loom
         mutable std::map<std::tuple<std::wstring, int, int, float, bool, bool, float>, winrt::com_ptr<IDWriteTextFormat>> m_formats;
         Fonts m_fonts;
         std::wstring m_locale;
-        bool m_right_to_left = false;
         double m_text_scale = 1;
         std::unordered_map<uint64_t, std::vector<Made>> m_kept;
-        std::unordered_map<std::string, Named> m_titles;
+        std::array<std::unordered_map<std::string, Named>, 2> m_titles;
         std::unordered_map<std::string, Named> m_glyphs;
     };
 }

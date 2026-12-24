@@ -1,0 +1,16 @@
+title "Directions"
+
+component Words() {
+    Text("Notifications of all kinds\nand sounds").frame(width: 150).background("#dddddd")
+    Text("התראות מכל הסוגים וגם צלילים").frame(width: 150).background("#dddddd")
+    Text("مرحبا بالعالم، هذا نص عربي").textAlign(.center).frame(width: 150).background("#dddddd")
+    Text("English, then עברית").textAlign(.trailing).frame(width: 150).background("#dddddd")
+    Text("עברית, then English").textAlign(.natural).frame(width: 150).background("#dddddd")
+    Text("+44 20 7946 0958").padding(leading: 12, trailing: 2).frame(width: 150).background("#dddddd")
+    Text { Span("An image "); Span("").image("icon"); Span(" (12:30)!") }.lineLimit(1).frame(width: 150).background("#dddddd")
+}
+
+HStack(spacing: 8) {
+    VStack(spacing: 4) { Words() }
+    VStack(spacing: 4) { Words() }.layoutDirection(.rightToLeft)
+}

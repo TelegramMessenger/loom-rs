@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use loom_engine::ffi::{LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
+use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
 use loom_windows::{Session, TextCase, compare_near, measure_texts, text_cases, use_fonts};
 
 const TOLERANCE: u8 = 2;
@@ -271,4 +271,82 @@ fn points_find_the_run_under_them() {
         assert!(first > 40.0, "the centred text starts at {first}");
         assert_eq!(runs_across(&session, "backwards", 8.0, 0.5, 200.0), [Some(1), Some(0), None], "right to left");
     }
+}
+
+fn ink_across(picture: &loom_windows::Picture, rows: std::ops::Range<u32>) -> Option<(u32, u32)> {
+    let inked = |x: &u32| rows.clone().any(|y| (picture.pixels()[(y * picture.width() + x) as usize] as u8) < 160);
+    (0..picture.width()).find(inked).zip((0..picture.width()).rev().find(inked))
+}
+
+#[test]
+fn every_line_goes_to_the_side_of_its_text() {
+    const WIDE: f64 = 200.0;
+    const LINE: f64 = 24.0;
+    let texts = [("Notifications\\nall", 'l'), ("הגדרות התראות\\nכן", 'r'), ("1234567\\n89", 'n')];
+    let mut wrong = Vec::new();
+    for direction in ["leftToRight", "rightToLeft"] {
+        let (start, end) = if direction == "leftToRight" { ('l', 'r') } else { ('r', 'l') };
+        for (align, side) in [("leading", start), ("trailing", end), ("center", 'c'), ("natural", 'n')] {
+            for (text, own) in texts {
+                let source = format!(
+                    "Text(\"{text}\").font(size: 16).lineHeight(points: {LINE}).foreground(\"#000000\").textAlign(.{align})\
+                    .frame(width: {WIDE}, height: {}).background(\"#ffffff\").layoutDirection(.{direction})",
+                    2.0 * LINE
+                );
+                let mut session = Session::open(&source, WIDE, 2.0 * LINE, 1.0).unwrap();
+                session.update(NOW).unwrap();
+                let picture = session.capture().unwrap();
+                let expected = match (side, own) {
+                    ('n', 'n') => start,
+                    ('n', own) => own,
+                    (side, _) => side,
+                };
+                for line in 0..2 {
+                    let rows = line * LINE as u32..(line + 1) * LINE as u32;
+                    let Some((left, right)) = ink_across(&picture, rows) else {
+                        wrong.push(format!("{direction} {align} {text} line {line}: nothing is drawn"));
+                        continue;
+                    };
+                    let right = WIDE as u32 - 1 - right;
+                    let fits = match expected {
+                        'l' => left < 5,
+                        'r' => right < 5,
+                        _ => left.abs_diff(right) < 5,
+                    };
+                    if !fits {
+                        wrong.push(format!("{direction} {align} {text} line {line}: {left} left, {right} right"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_text_without_letters_reads_in_its_parts_direction() {
+    let page = "VStack(spacing: 8, alignment: .leading) {\n    \
+        Text { Span(\"123\"); Span(\"!\") }.id(\"left\")\n    \
+        Text { Span(\"123\"); Span(\"!\") }.layoutDirection(.rightToLeft).id(\"right\")\n    \
+        Text { Span(\"abc\"); Span(\"!\") }.layoutDirection(.rightToLeft).id(\"latin\")\n}\n";
+    let mut session = Session::open(page, 360.0, 200.0, 1.0).unwrap();
+    session.update(NOW).unwrap();
+    assert_eq!(runs_across(&session, "left", 8.0, 0.5, 100.0), [Some(0), Some(1), None]);
+    assert_eq!(runs_across(&session, "right", 8.0, 0.5, 100.0), [Some(1), Some(0), None]);
+    assert_eq!(runs_across(&session, "latin", 8.0, 0.5, 100.0), [Some(0), Some(1), None]);
+}
+
+#[test]
+fn a_text_turns_with_its_part() {
+    let page = "state turned = false\n\
+        Text(\"one two three four five six\\nseven\").textAlign(.trailing).frame(width: 120, height: 100)\
+        .layoutDirection(turned ? .rightToLeft : .leftToRight)\n";
+    let mut session = Session::open(page, 120.0, 100.0, 1.0).unwrap();
+    session.update(NOW).unwrap();
+    let before = session.capture().unwrap();
+    let turned = LoomValue { kind: LOOM_VALUE_BOOL, as_: LoomValueAs { boolean: true } };
+    session.set("turned", &turned).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    assert!(session.capture().unwrap().pixels() != before.pixels(), "it stays where it was");
+    session.check_against_fresh().unwrap();
 }

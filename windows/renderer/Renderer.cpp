@@ -2833,7 +2833,7 @@ namespace loom
             return title;
         }
         LoomTextSize measured{};
-        auto const& text = m_texts->Title(name, measured);
+        auto const& text = m_texts->Title(name, false, measured);
         title->width = measured.width;
         title->height = measured.height;
         title->colored = m_text_way != TextWay::Coverage || m_texts->Colored(text);

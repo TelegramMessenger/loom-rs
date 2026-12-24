@@ -437,7 +437,6 @@ namespace
 
     bool Begin(LoomWindowsSession& session, double width, double height)
     {
-        session.texts->RightToLeft(FixedTheme().right_to_left);
         return Check(loom_view_theme(session.view, &ThemeOf(session))) &&
             Check(loom_view_resize(session.view, width, height, session.scale)) && loom_windows_update(&session, Now());
     }
@@ -1682,7 +1681,6 @@ void* loom_windows_texts_open(LoomApp* app)
     try
     {
         auto texts = std::make_unique<loom::Texts>(loom::Fonts::System());
-        texts->RightToLeft(FixedTheme().right_to_left);
         *app = AppFor(*texts);
         return texts.release();
     }

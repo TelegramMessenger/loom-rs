@@ -118,7 +118,6 @@ namespace loom::harness
                 loom_page_free(page);
             }
         }
-        m_texts->RightToLeft(FixedTheme().right_to_left);
         if (status != LOOM_OK || loom_view_theme(m_view, &FixedTheme()) != LOOM_OK)
         {
             Report("open");

@@ -588,7 +588,6 @@ namespace loom
         }
         auto around = VisualTreeHelper::GetParent(host).try_as<FrameworkElement>();
         theme.right_to_left = theme.right_to_left || (around && around.FlowDirection() == FlowDirection::RightToLeft);
-        m_texts->RightToLeft(theme.right_to_left);
         auto bars = theme.dark ? BarLook::Dark() : BarLook{};
         auto hiding = settings.try_as<winrt::Windows::UI::ViewManagement::IUISettings5>();
         bars.always = hiding && !hiding.AutoHideScrollBars();
