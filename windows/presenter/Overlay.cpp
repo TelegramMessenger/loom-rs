@@ -162,12 +162,14 @@ namespace loom
             kept = std::make_unique<Lane>();
             kept->id = id;
             winrt::UIMedia::SolidColorBrush clear(winrt::Windows::UI::Color{});
+            kept->moved = Canvas();
             kept->view = Canvas();
             kept->view.Background(clear);
             kept->view.Clip(winrt::UIMedia::RectangleGeometry());
             kept->area = Canvas();
             kept->area.Background(clear);
             kept->content = Canvas();
+            kept->moved.Children().Append(kept->view);
             kept->view.Children().Append(kept->area);
             kept->area.Children().Append(kept->content);
             ElementCompositionPreview::SetIsTranslationEnabled(kept->content, true);
@@ -183,8 +185,8 @@ namespace loom
         if (made || !Same(frame, lane.frame))
         {
             lane.frame = frame;
-            Canvas::SetLeft(lane.view, frame.x);
-            Canvas::SetTop(lane.view, frame.y);
+            Canvas::SetLeft(lane.moved, frame.x);
+            Canvas::SetTop(lane.moved, frame.y);
             for (auto const& canvas : { lane.view, lane.area })
             {
                 canvas.Width(frame.width);
@@ -192,12 +194,12 @@ namespace loom
             }
             lane.view.Clip().Rect({ 0, 0, float(frame.width), float(frame.height) });
         }
-        Trail(lane.view, lane.follow, std::move(links), frame.x, frame.y);
+        Trail(lane.moved, lane.follow, std::move(links), frame.x, frame.y);
         auto parent = Over(update, spot.list);
         if (parent != lane.parent)
         {
-            Detach(lane.parent, lane.view);
-            parent.Children().Append(lane.view);
+            Detach(lane.parent, lane.moved);
+            parent.Children().Append(lane.moved);
             lane.parent = parent;
         }
         auto* scroller = m_renderer.ScrollerOf(id);
@@ -282,7 +284,7 @@ namespace loom
             {
                 scroller->Through(nullptr, nullptr);
             }
-            Detach(lane.parent, lane.view);
+            Detach(lane.parent, lane.moved);
             it = m_lanes.erase(it);
         }
     }

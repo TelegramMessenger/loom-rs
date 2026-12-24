@@ -403,6 +403,78 @@ namespace Loom
             Right("it rests", spent < 60, $"{spent:0} ms in 3 s");
         }
 
+        public void Lists(string only)
+        {
+            var lists = new (string Name, double Tap, double Top, double By)[] { ("fade", 44, 58, 0), ("move", 108, 154, 16), ("widen", 172, 250, 0), ("content", 236, 346, 16) };
+            Shot("lists");
+            foreach (var (name, tap, top, by) in lists.Where(x => only == null || only == x.Name))
+            {
+                Log(name);
+                var place = Ui(() => Named($"{name} 0"));
+                Right("what is in the list is there", place != null, "it is not");
+                Expect($"a tap on {name}", () => Click(tap, 33, 200), name);
+                Shot(name);
+                Thread.Sleep(800);
+                if (name == "fade")
+                {
+                    Right("it goes away with its list", Ui(() => Named($"{name} 0")) == null, "it is there");
+                    Expect("and comes back", () => Click(tap, 33, 1000), name);
+                }
+
+                var now = Ui(() => Named($"{name} 0"));
+                Right(by == 0 ? "it stands where it stood" : $"it has moved by {by}", now is { } to && place is { } from && Math.Abs(to.X - from.X - by) < 1 && Math.Abs(to.Y - from.Y) < 1, $"{place}, then {now}");
+                var left = now?.X ?? 96;
+
+                List<double> Texts() => Lines(left - 68, left - 10, top, top + 88);
+                List<double> Things() => Lines(left + 10, left + 110, top, top + 88);
+                double Apart() => Texts().SelectMany(text => Things().Select(thing => thing - text)).DefaultIfEmpty(double.NaN).MinBy(Math.Abs);
+
+                var (texts, apart) = (Texts(), Apart());
+                _input.Move(_left + left + 40, top + 30);
+                var scrolled = texts;
+                for (int i = 0; i < 5 && scrolled.SequenceEqual(texts); i++)
+                {
+                    _input.Wheel(-5);
+                    Thread.Sleep(600);
+                    scrolled = Texts();
+                }
+
+                Shot(name + " scrolled");
+                Right("the list scrolls", scrolled.Count > 0 && !scrolled.SequenceEqual(texts), $"rows at {string.Join(" ", texts)}, then at {string.Join(" ", scrolled)}");
+                Right("it stays in its row", Math.Abs(Apart() - apart) < 1.5, $"{apart:0.#} below the text of its row, then {Apart():0.#}");
+                var line = Things().Where(y => y > top + 8 && y < top + 72).DefaultIfEmpty(top + 44).First() + 5;
+                var row = Math.Round(Pixels(left + 124, line, left + 184, line).Count(Dark) / _input.Scale / 4);
+                Expect($"a click there finds that of row {row}", () => { Click(left + 40, line); if (name != "content") { _input.Type("x"); } }, name == "content" ? $"pressed content {row}" : $"row {name} {row} x");
+            }
+
+            if (only is null or "plain")
+            {
+                Log("plain");
+                var elements = Ui(() => Inside(_window.Presenter.Element).Count());
+                Expect("a tap on plain", () => Click(300, 33, 1000), "plain");
+                Shot("plain");
+                Right("the list of texts is there", Lines(28, 84, 442, 530).Count > 0, "it is not");
+                Right("it needs no element of XAML's", Ui(() => Inside(_window.Presenter.Element).Count()) == elements, $"{elements} elements, then {Ui(() => Inside(_window.Presenter.Element).Count())}");
+            }
+
+            Ui(() => _window.Presenter.Close());
+            Right("closing takes them all", Ui(() => !Inside(_window.Presenter.Element).Any(x => x is TextBox or Button)), "one is left");
+        }
+
+        private Windows.Foundation.Point? Named(string name) => Inside(_window.Presenter.Element).OfType<Control>()
+            .FirstOrDefault(x => x is TextBox box && box.PlaceholderText == name || x is Button button && button.Content as string == name)
+            ?.TransformToVisual(_window.Presenter.Element).TransformPoint(default);
+
+        private List<double> Lines(double left, double right, double top, double bottom)
+        {
+            var pixels = Pixels(left, top, right, bottom);
+            var across = _input.Screen(_left + right, 0).X - _input.Screen(_left + left, 0).X;
+            var inked = Enumerable.Range(0, pixels.Length / across).Select(y => Enumerable.Range(0, across).Any(x => Dark(pixels[y * across + x]))).ToList();
+            return Enumerable.Range(1, inked.Count - 1).Where(y => inked[y] && !inked[y - 1]).Select(y => top + y / _input.Scale).ToList();
+        }
+
+        private static bool Dark(Color color) => Math.Max(color.R, Math.Max(color.G, color.B)) < 200;
+
         public void Contents()
         {
             var contents = _window.Contents;

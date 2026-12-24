@@ -70,6 +70,7 @@ namespace loom
         {
             LoomId id = 0;
             winrt::UIControls::Canvas parent{ nullptr };
+            winrt::UIControls::Canvas moved{ nullptr };
             winrt::UIControls::Canvas view{ nullptr };
             winrt::UIControls::Canvas area{ nullptr };
             winrt::UIControls::Canvas content{ nullptr };
