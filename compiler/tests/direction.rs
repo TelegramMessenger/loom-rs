@@ -840,6 +840,26 @@ VStack(alignment: .leading, spacing: 0) {
 }
 
 #[test]
+fn a_view_without_an_offset_plays_none_when_it_gets_a_style() {
+    let source = r#"
+state a = false
+VStack {
+    Rect().frame(width: 100, height: 40).id("still").animation(duration: 1).opacity(a ? 0.5 : 1)
+}
+"#;
+    for right_to_left in [false, true] {
+        let mut view = opened(source, right_to_left);
+        for (at, a) in [(1.0, true), (1.2, false)] {
+            view.set(view.slot("a").unwrap(), a.into());
+            view.update(at);
+            let runs = view.animations().runs(item(&view, "still"));
+            assert!(!runs.is_empty());
+            assert!(runs.iter().all(|r| r.property == loom_page::motion::OPACITY), "{:?}", runs.to_vec());
+        }
+    }
+}
+
+#[test]
 fn a_child_that_starts_to_move_halfway_through_a_glide_moves_as_a_mirror() {
     use loom_page::pointer::{DOWN, MOVE, UP};
     let body = r##"
@@ -908,7 +928,9 @@ VStack(alignment: .leading, spacing: 0) {
 }
 
 const STRIP: &str = r#"
+import scroll
 state seen = 0.0
+on jump() { scroll.toOffset("s", 0.0) }
 ScrollView(.horizontal, offset: $seen) {
     HStack(spacing: 0) {
         Rect().fill("red").frame(width: 100, height: 10).id("first")
@@ -942,6 +964,35 @@ fn a_horizontal_scroll_tells_the_page_how_far_it_is_from_its_start() {
     rtl.update(1.0);
     assert_eq!(rtl.slots()[rtl.slot("seen").unwrap()].as_double(), Some(50.0));
     assert_eq!(rtl.layout().unwrap().position(scroll_of(&rtl)), Some(-50.0));
+}
+
+#[test]
+fn a_horizontal_scroll_at_its_start_is_at_zero_without_a_sign() {
+    let mut rtl = opened_at(STRIP, 100.0, 10.0, true);
+    let id = rtl.items().id(scroll_of(&rtl));
+    assert!(rtl.scrolled(id, -50.0, -50.0));
+    rtl.update(1.0);
+    assert!(rtl.scrolled(id, 0.0, 0.0));
+    rtl.update(2.0);
+    let seen = rtl.slots()[rtl.slot("seen").unwrap()].as_double().unwrap();
+    let (layout, scroll) = (rtl.layout().unwrap(), scroll_of(&rtl));
+    for at in [layout.position(scroll).unwrap(), layout.target(scroll).unwrap()] {
+        assert!(at == 0.0 && at.is_sign_positive(), "{at}");
+    }
+    assert!(rtl.scrolled(id, -50.0, -50.0));
+    rtl.update(3.0);
+    rtl.send("jump", &[]);
+    rtl.update(4.0);
+    let told = std::iter::from_fn(|| rtl.next_event()).find_map(|e| match e {
+        loom_page::view::Event::Scroll { to, .. } => Some(to),
+        _ => None,
+    });
+    let (layout, scroll) = (rtl.layout().unwrap(), scroll_of(&rtl));
+    let extent = layout.extent(scroll).unwrap();
+    assert_eq!(extent.min, -200.0);
+    for at in [seen, extent.max, told.unwrap()] {
+        assert!(at == 0.0 && at.is_sign_positive(), "{at}");
+    }
 }
 
 #[test]

@@ -885,7 +885,7 @@ impl Describer<'_> {
             s.anchor = if self.context.right_to_left { (1.0 - a.0, a.1) } else { a };
         }
         let x = p.number(PropKey::OffsetX).unwrap_or(0.0);
-        s.offset = (if self.turned { -x } else { x }, p.number(PropKey::OffsetY).unwrap_or(0.0));
+        s.offset = (if self.turned { 0.0 - x } else { x }, p.number(PropKey::OffsetY).unwrap_or(0.0));
         let scale = p.number(PropKey::Scale).unwrap_or(1.0);
         s.scale = (scale * p.number(PropKey::ScaleX).unwrap_or(1.0), scale * p.number(PropKey::ScaleY).unwrap_or(1.0));
         s.rotation = p.number(PropKey::Rotation).unwrap_or(0.0);
@@ -1415,7 +1415,7 @@ fn placed(style: &mut Style, document: &Document, items: &Items, item: u32, turn
             _ => {}
         }
     }
-    style.offset = if turned { (-offset.0, offset.1) } else { offset };
+    style.offset = if turned { (0.0 - offset.0, offset.1) } else { offset };
     style.scale = (scale * across, scale * down);
     style.rotation = rotation;
     style.opacity = opacity.clamp(0.0, 1.0);

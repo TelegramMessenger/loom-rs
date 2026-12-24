@@ -1221,7 +1221,12 @@ impl Layout {
         }
         if self.turned_scroll(item) {
             let w = n.frame.width;
-            return Some(Extent { min: -e.max, max: -e.min, ready_from: w - e.ready_to, ready_to: w - e.ready_from });
+            return Some(Extent {
+                min: 0.0 - e.max,
+                max: 0.0 - e.min,
+                ready_from: w - e.ready_to,
+                ready_to: w - e.ready_from,
+            });
         }
         Some(Extent { min: e.min - d, max: e.max - d, ready_from: e.ready_from - d, ready_to: e.ready_to - d })
     }
@@ -1418,7 +1423,7 @@ impl Layout {
             if let Some(s) = self.scrolls.get(n.scroll as usize).filter(|s| s.id == m.id) {
                 m.to = s.rest.min(s.extent.max).max(0.0) - s.shift;
                 if n.kind == NodeKind::Hscroll && n.right_to_left() {
-                    m.to = -m.to;
+                    m.to = 0.0 - m.to;
                 }
             }
             into.push(m);
@@ -4466,7 +4471,7 @@ impl Layout {
 
     pub fn scrolled(&mut self, id: u64, at: f64, rest: f64, glides: bool) -> Option<(u32, Option<Paged>)> {
         let k = (0..self.scrolls.len()).find(|&k| self.scrolls[k].id == id && self.live_scroll(k))?;
-        let (at, rest) = if self.turned_scroll(self.scrolls[k].item) { (-at, -rest) } else { (at, rest) };
+        let (at, rest) = if self.turned_scroll(self.scrolls[k].item) { (0.0 - at, 0.0 - rest) } else { (at, rest) };
         let s = &mut self.scrolls[k];
         let (old_at, old_rest) = (s.at, s.rest);
         let (at, rest) = (at + s.shift, rest + s.shift);
@@ -4536,7 +4541,7 @@ impl Layout {
     pub fn position(&self, item: u32) -> Option<f64> {
         let n = self.nodes.get(item as usize)?;
         let s = self.scrolls.get(n.scroll as usize)?;
-        let at = if self.turned_scroll(item) { -s.at } else { s.at - s.shift };
+        let at = if self.turned_scroll(item) { 0.0 - s.at } else { s.at - s.shift };
         (s.id == n.id && !s.free).then_some(at)
     }
 
@@ -4553,7 +4558,7 @@ impl Layout {
     pub fn target(&self, item: u32) -> Option<f64> {
         let n = self.nodes.get(item as usize)?;
         let s = self.scrolls.get(n.scroll as usize)?;
-        let rest = if self.turned_scroll(item) { -s.rest } else { s.rest - s.shift };
+        let rest = if self.turned_scroll(item) { 0.0 - s.rest } else { s.rest - s.shift };
         (s.id == n.id && !s.free).then_some(rest)
     }
 
