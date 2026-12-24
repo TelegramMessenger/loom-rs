@@ -371,6 +371,13 @@ namespace Loom
 
             Log("focus");
             Expect("the page moves the keyboard", () => { Click(80, 30); _input.Type("z"); }, "note");
+            Click(60, 76);
+            Once("a finger that goes on to scroll leaves the field the keyboard", () => { Tap(30, 30, false); _input.Type("k"); }, "name ");
+            Right("and it is still edited", Ui(() => Editing()) != null, Focused()?.ToString());
+            Expect("a finger's tap takes it", () => Tap(30, 30), "name focus false");
+            Right("XAML's focus is on the keys", Focused() is UserControl, Focused()?.ToString());
+            Expect("Return presses what was tapped", () => _input.Key(13), "set");
+            Expect("a tap that moves the keyboard itself", () => { Tap(80, 30); _input.Type("y"); }, "note");
             Expect("a click elsewhere ends it", () => { Click(60, 76); Ui(() => _window.Before.Focus(FocusState.Programmatic)); Thread.Sleep(200); }, "name focus false");
 
             Log("turned and gone");
@@ -1687,6 +1694,13 @@ namespace Loom
             _input.Move(_left + x, y);
             _input.Button(true);
             _input.Button(false);
+            Thread.Sleep(settle);
+        }
+
+        private void Tap(double x, double y, bool taps = true, int settle = 250)
+        {
+            _input.Finger(PointerPresses, _left + x, y);
+            _input.Finger(taps ? PointerReleases : PointerCancels, _left + x, y);
             Thread.Sleep(settle);
         }
 

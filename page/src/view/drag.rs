@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::mem;
 
+use super::focus::Finger;
 use super::{Event, View};
 use crate::items::{Cx, Items, NO_ITEM, Order};
 use crate::layout::{Lane, Layout, Lift, Rect};
@@ -329,7 +330,7 @@ impl View {
     }
 
     pub(super) fn lift(&mut self, l: Lifting) -> bool {
-        self.focus.awaits_finger = false;
+        self.focus.finger = Finger::Done;
         let lifted = self.items.is_built(l.row.item, l.row.id);
         let place = if lifted { self.reorderable(l.row.item).ok() } else { None };
         let placed = place.and_then(|(at, _, row)| self.list_place(at, row, None).ok().map(|_| (at, row)));

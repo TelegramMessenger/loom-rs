@@ -150,10 +150,10 @@ extern "C"
         return Of(presenter).Spoken(*spoken, *focused, *focused_part);
     }
 
-    LoomPointerFlags loom_presenter_pretend_pointer(LoomPresenter* presenter, LoomPointerAction action, LoomButton button, LoomModifiers modifiers,
-        LoomPoint at, LoomPoint wheel, bool handled)
+    LoomPointerFlags loom_presenter_pretend_pointer(LoomPresenter* presenter, LoomPointerKind kind, LoomPointerAction action, LoomButton button,
+        LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled)
     {
-        return Of(presenter).Pretend(action, button, modifiers, at, wheel, handled);
+        return Of(presenter).Pretend(kind, action, button, modifiers, at, wheel, handled);
     }
 
     LoomPresenter* loom_presenter_choosing(LoomPresenter* presenter)

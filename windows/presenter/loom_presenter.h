@@ -55,7 +55,7 @@ double loom_presenter_scrolled(LoomPresenter* presenter);
 void loom_presenter_scroll_to(LoomPresenter* presenter, double position);
 void loom_presenter_close(LoomPresenter* presenter);
 size_t loom_presenter_spoken(LoomPresenter* presenter, const LoomSpoken** spoken, LoomId* focused, uint32_t* focused_part);
-LoomPointerFlags loom_presenter_pretend_pointer(LoomPresenter* presenter, LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled);
+LoomPointerFlags loom_presenter_pretend_pointer(LoomPresenter* presenter, LoomPointerKind kind, LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled);
 LoomPresenter* loom_presenter_choosing(LoomPresenter* presenter);
 
 #ifdef __cplusplus

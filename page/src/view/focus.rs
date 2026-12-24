@@ -11,7 +11,7 @@ use crate::drawing::{
 use crate::items::{Items, NO_ITEM};
 use crate::keys::{Key, Taken};
 use crate::layout::Layout;
-use crate::pointer::{ALT, CANCEL, COMMAND, CONTROL, LEFT, MOVE, Pointer, Run, SHIFT, TOUCH, UP};
+use crate::pointer::{ALT, CANCEL, COMMAND, CONTROL, FOCUSES, LEFT, MOVE, Pointer, Run, SHIFT, TOUCH, UP};
 use crate::value::Value;
 
 pub const WHOLE: u32 = u32::MAX;
@@ -45,12 +45,19 @@ struct Clicked {
     acts: Option<Spot>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(super) enum Finger {
+    #[default]
+    Done,
+    Pressed(u32),
+    Changed(u32),
+}
+
 #[derive(Default)]
 pub(super) struct Focus {
     at: Option<Spot>,
     clicked: Clicked,
-    finger: Option<u32>,
-    pub(super) awaits_finger: bool,
+    pub(super) finger: Finger,
     by_press: bool,
     in_app: bool,
     heard: Option<(u32, u32, Vec<Value>)>,
@@ -339,7 +346,7 @@ impl View {
             }
             To::First => self.next_stop(None, true),
             To::Last => self.next_stop(None, false),
-            To::Pressed => return self.focus_pressed(),
+            To::Pressed => return self.focus_clicked(),
             To::Item(id, part) => {
                 let e = self.drawing.as_ref().and_then(|d| d.0.entries().iter().position(|e| e.id == id));
                 e.and_then(|e| self.stop_in(e as u32, part))
@@ -354,38 +361,25 @@ impl View {
         spot.id
     }
 
-    fn focus_pressed(&mut self) -> u64 {
-        if self.focus.finger.is_none() {
-            return self.focus_clicked();
-        }
-        let clicked = self.focus.clicked;
-        self.focus.awaits_finger = clicked.acts.is_some();
-        if self.focus.in_app {
-            self.set_focus(None);
-            self.focus.clicked = clicked;
-        }
-        0
-    }
-
-    pub(super) fn follow_finger(&mut self, p: &Pointer, is_held: bool) {
-        if !self.focus.awaits_finger || self.focus.finger != Some(p.id) {
-            return;
-        }
-        let takes = match p.action {
-            MOVE => self.pointing.is_dragging(),
-            UP => !is_held && self.is_over_clicked(),
+    pub(super) fn finger_focuses(&mut self, p: &Pointer, is_held: bool) -> bool {
+        let takes = match (self.focus.finger, p.action) {
+            (Finger::Pressed(id) | Finger::Changed(id), _) if id != p.id => return false,
+            (Finger::Pressed(_), MOVE) => self.pointing.is_dragging(),
+            (Finger::Pressed(_), UP) => !is_held && self.is_over_clicked(),
+            (Finger::Changed(_), MOVE | UP) => true,
             _ => false,
         };
-        self.focus.awaits_finger = !takes && !matches!(p.action, UP | CANCEL);
-        if takes {
-            self.focus_clicked();
+        if takes || matches!(p.action, UP | CANCEL) {
+            self.focus.finger = Finger::Done;
         }
+        takes && self.focus.clicked.acts.is_some()
     }
 
     pub(super) fn finger_changes(&mut self, id: u64) {
-        if self.focus.awaits_finger && self.focus.clicked.acts.is_some_and(|c| c.id == id) {
-            self.focus.awaits_finger = false;
-            self.focus_clicked();
+        if let Finger::Pressed(finger) = self.focus.finger
+            && self.focus.clicked.acts.is_some_and(|c| c.id == id)
+        {
+            self.focus.finger = Finger::Changed(finger);
         }
     }
 
@@ -416,9 +410,14 @@ impl View {
         stop.map_or(0, |s| s.id)
     }
 
-    pub(super) fn click(&mut self, p: &Pointer) {
-        self.focus.finger = (p.kind == TOUCH).then_some(p.id);
-        self.focus.awaits_finger = false;
+    pub(super) fn click(&mut self, p: &Pointer, flags: &mut u32) {
+        self.focus.finger = Finger::Done;
+        if p.kind == TOUCH && *flags & FOCUSES != 0 {
+            *flags &= !FOCUSES;
+            if !p.taken {
+                self.focus.finger = Finger::Pressed(p.id);
+            }
+        }
         let Some([acts, top]) = self.pointing.acting() else { return };
         let link = self.pointing.pressed_link().map(|(t, part)| Spot { item: t.item, id: t.id, part });
         self.focus.clicked = Clicked {

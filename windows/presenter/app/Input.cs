@@ -17,6 +17,7 @@ namespace Loom
     internal sealed class Input
     {
         private const uint Moves = 0, Downs = 1, Ups = 2, Wheels = 3, Leaves = 4, Cancels = 5;
+        private const uint Mouse = 0, Touch = 1;
         private const int ShiftKey = 0x10, ControlKey = 0x11, AltKey = 0x12;
 
         private readonly MainWindow _window;
@@ -253,7 +254,7 @@ namespace Loom
             return (null, within.X >= 0 && within.Y >= 0 && within.X < host.ActualWidth && within.Y < host.ActualHeight);
         }
 
-        private uint Pretend(uint action, uint button, Point at, double wheel = 0, bool handled = false)
+        private uint Pretend(uint action, uint button, Point at, double wheel = 0, bool handled = false, uint kind = Mouse)
         {
             var page = Page;
             if (page == null)
@@ -262,7 +263,13 @@ namespace Loom
             }
 
             var within = Within(at);
-            return loom_presenter_pretend_pointer(page.Handle, action, button, 0, new Spot { X = within.X, Y = within.Y }, new Spot { Y = wheel }, handled);
+            return loom_presenter_pretend_pointer(page.Handle, kind, action, button, 0, new Spot { X = within.X, Y = within.Y }, new Spot { Y = wheel }, handled);
+        }
+
+        public void Finger(uint action, double x, double y)
+        {
+            _check.Ui(() => Pretend(action, 0, new Point(x, y), kind: Touch));
+            Thread.Sleep(60);
         }
 
         private void Moved(Point at)
@@ -380,7 +387,7 @@ namespace Loom
         }
 
         [DllImport("loom_presenter")]
-        private static extern uint loom_presenter_pretend_pointer(nint presenter, uint action, uint button, uint modifiers, Spot at, Spot wheel,
+        private static extern uint loom_presenter_pretend_pointer(nint presenter, uint kind, uint action, uint button, uint modifiers, Spot at, Spot wheel,
             [MarshalAs(UnmanagedType.U1)] bool handled);
 
         private delegate bool EachWindow(nint window, nint context);

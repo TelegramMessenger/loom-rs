@@ -2,8 +2,9 @@
 
 use loom_engine::ffi::{
     LOOM_BUTTON_LEFT, LOOM_FOCUS_FIRST, LOOM_FOCUS_PRESSED, LOOM_KEY_USED, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN,
-    LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE, LOOM_POINTER_TOUCH, LOOM_POINTER_UP,
-    LOOM_POINTER_USED, LOOM_VALUE_INT, LoomPoint, LoomPointer, LoomPointerFlags, LoomValue, LoomValueAs,
+    LOOM_POINTER_FOCUSES, LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE, LOOM_POINTER_TOUCH,
+    LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_VALUE_INT, LoomPoint, LoomPointer, LoomPointerFlags, LoomValue,
+    LoomValueAs,
 };
 use loom_windows::{Controls, KeyPress, Session, now};
 
@@ -1102,6 +1103,17 @@ fn a_finger_on_a_slider_still_scrolls_the_list() {
     assert!(flags & LOOM_POINTER_USED != 0 && flags & LOOM_POINTER_KEEPS_ACROSS != 0);
     hand.send(LOOM_POINTER_CANCEL, 60.0, 90.0);
     assert!(hand.session.events().is_empty());
+}
+
+#[test]
+fn a_finger_on_a_slider_asks_for_the_keyboard_once_it_drags() {
+    let mut hand = Hand::over(PAGE, LOOM_POINTER_TOUCH, Controls::default());
+    let mut asks = |action, x| hand.send(action, x, SLIDER) & LOOM_POINTER_FOCUSES != 0;
+    assert!(!asks(LOOM_POINTER_DOWN, 60.0));
+    let moves = [90.0, 120.0, 150.0].map(|x| asks(LOOM_POINTER_MOVE, x));
+    assert_eq!(moves.iter().filter(|asks| **asks).count(), 1, "{moves:?}");
+    assert!(!asks(LOOM_POINTER_UP, 150.0));
+    assert!(!hand.session.events().is_empty());
 }
 
 #[test]

@@ -1029,8 +1029,12 @@ enum {
     LOOM_POINTER_KEEPS = 2, // until it is up: the app should not scroll with it
     LOOM_POINTER_KEEPS_ACROSS = 4, // the same, if it moves sideways
     LOOM_POINTER_KEEPS_DOWN = 8, // or up and down
-    // This press should bring the keyboard to the page. The press itself moves no focus: the app calls loom_view_focus
-    // with LOOM_FOCUS_PRESSED if it does give the page the keyboard, and can leave it where it is.
+    // This should bring the keyboard to the page: a press of the mouse or a pen, and with a finger the tap when it is up,
+    // or the move with which it drags what it pressed. When the app moves a control with the finger, it is the finger's
+    // next move or release after loom_view_changed. A switch that a finger slides has it only when the finger is up over
+    // it. A finger's press never has it, since it may go on to scroll, nor does a cancel, so an app looks at it after
+    // every action and not only after a press. By itself it moves no focus: the app calls loom_view_focus with
+    // LOOM_FOCUS_PRESSED if it does give the page the keyboard, and can leave it where it is.
     LOOM_POINTER_FOCUSES = 16
 };
 
@@ -1084,11 +1088,10 @@ enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST, LOOM
 // the index of a link's first run in a text, and LOOM_NO_INDEX for the whole item. `focused` is what took focus, 0 when
 // nothing did, and can be NULL: the app goes past a page where nothing does.
 //
-// LOOM_FOCUS_PRESSED is for a press with LOOM_POINTER_FOCUSES that did bring the keyboard to the page, right after it.
+// LOOM_FOCUS_PRESSED is for a pointer with LOOM_POINTER_FOCUSES that did bring the keyboard to the page, right after it.
 // What was pressed takes focus and nothing scrolls; the app shows no ring until the page uses a key. Where nothing takes
 // it, `focused` is 0, one of the page's items keeps the focus it had, and Tab goes on from the press. Until the focus
-// moves on, the page doesn't use Escape to clear it. A finger may go on to scroll, so `focused` is 0 then too, and the
-// focus moves when it taps, or drags what it pressed, and not after LOOM_POINTER_CANCEL or a hold that did something.
+// moves on, the page doesn't use Escape to clear it.
 LoomStatus loom_view_focus(LoomView* view, double now, LoomFocus focus, LoomId item, uint32_t part, LoomId* focused);
 
 // Where the app has a list now, and where it will come to rest. Report it also when the app moves the list because its

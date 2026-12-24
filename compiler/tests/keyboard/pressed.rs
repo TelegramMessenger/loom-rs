@@ -52,9 +52,7 @@ fn point_with(page: &mut Page, kind: u32, action: u32, button: u32, (x, y): (f64
     let p = Pointer { kind, action, button, clicks: 1, x, y, time: page.now, ..Pointer::default() };
     page.view.advance(page.now);
     let flags = page.view.pointer(&p).flags;
-    if action == DOWN {
-        page.give_keyboard(flags);
-    }
+    page.give_keyboard(flags);
     page.update();
     flags
 }
@@ -495,11 +493,11 @@ fn a_finger_moves_the_focus_when_it_taps_and_not_when_it_scrolls() {
     page.key("tab");
     let at = middle(&mut page, "check");
     for (last, then) in [(CANCEL, "first"), (UP, "check")] {
-        assert_ne!(touch(&mut page, DOWN, at) & FOCUSES, 0);
+        assert_eq!(touch(&mut page, DOWN, at) & FOCUSES, 0);
         assert_eq!(page.focus(), "first", "it may go on to scroll");
-        touch(&mut page, MOVE, (at.0 + 1.0, at.1));
+        assert_eq!(touch(&mut page, MOVE, (at.0 + 1.0, at.1)) & FOCUSES, 0);
         assert_eq!(page.focus(), "first");
-        touch(&mut page, last, at);
+        assert_eq!(touch(&mut page, last, at) & FOCUSES != 0, last == UP);
         assert_eq!(page.focus(), then);
         assert_eq!(page.key("escape"), if last == UP { Taken::Unused } else { Taken::Used });
         page.view.focus(To::First);
@@ -560,7 +558,7 @@ fn a_scroll_tells_a_page_nothing_of_the_focus() {
     assert_eq!((page.get("log").as_str(), page.focus().as_str()), ("[]", ""));
     touch(&mut page, DOWN, at);
     touch(&mut page, UP, at);
-    assert_eq!((page.get("log").as_str(), page.focus().as_str()), ("[[3 true] 3]", "r3"));
+    assert_eq!((page.get("log").as_str(), page.focus().as_str()), ("[3 [3 true]]", "r3"));
     page.key("down");
     assert_eq!(page.focus(), "r4");
 }
@@ -580,6 +578,12 @@ fn a_finger_that_drags_a_control_brings_it_the_focus() {
     page.key("right");
     assert!((number(&page, "level") - 0.8).abs() < 1e-9);
 
+    let mut page = Page::open(PAGE, SIZE).find_links();
+    touch(&mut page, DOWN, (x, y));
+    page.view.changed(slider, Value::Double(0.7), true).unwrap();
+    assert_ne!(touch(&mut page, UP, (x, y)) & FOCUSES, 0);
+    assert_eq!(page.focus(), "slider", "a tap that moved the slider");
+
     let source = r#"
 state log = []
 Rect().frame(width: 100, height: 40).onTap {}.onDrag { log.append("drag") }.onFocus { log.append(focused) }.id("knob")
@@ -589,22 +593,169 @@ Rect().frame(width: 100, height: 40).onTap {}.onDrag { log.append("drag") }.onFo
     touch(&mut page, DOWN, (x, y));
     assert_eq!(page.focus(), "");
     touch(&mut page, MOVE, (x + 20.0, y));
-    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("knob", r#"[true "drag"]"#));
+    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("knob", r#"["drag" true]"#));
 }
 
 #[test]
-fn a_finger_takes_the_keyboard_from_a_field_on_its_press() {
-    let mut page = Page::open(PAGE, SIZE).find_links();
+fn a_field_keeps_the_keyboard_until_a_finger_taps() {
+    let source = r#"
+state log = []
+VStack {
+    TextField("Name").frame(width: 200, height: 22).onFocus { log.append(focused) }.id("name")
+    TextField("Other").frame(width: 200, height: 22).id("other")
+    Rect().frame(width: 100, height: 40).onTap { log.append("tap") }.onLongPress { log.append("held") }.id("row")
+    Rect().frame(width: 100, height: 40).id("empty")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
     let name = page.id("name");
     page.view.focus(To::Item(name, WHOLE));
     page.keyboard = name;
     page.update();
-    let at = middle(&mut page, "check");
-    touch(&mut page, DOWN, at);
-    assert_eq!((page.focus().as_str(), page.keyboard, page.get("log").as_str()), ("", 0, "[true false]"));
-    touch(&mut page, UP, at);
-    assert_eq!(page.focus(), "check");
-    assert!(page.moved.is_empty());
+    let edits = |page: &Page, log: &str| {
+        assert_eq!((page.focus().as_str(), page.keyboard, page.get("log").as_str()), ("name", name, log));
+        assert!(page.moved.is_empty());
+    };
+    for id in ["row", "empty"] {
+        let at = middle(&mut page, id);
+        for (action, to) in [(DOWN, at), (MOVE, (at.0, at.1 - 3.0)), (CANCEL, (at.0, at.1 - 6.0))] {
+            assert_eq!(touch(&mut page, action, to) & FOCUSES, 0, "it goes on to scroll");
+            edits(&page, "[true]");
+        }
+    }
+    let row = middle(&mut page, "row");
+    touch(&mut page, DOWN, row);
+    page.now += 1.0;
+    page.update();
+    assert_eq!(touch(&mut page, UP, row) & FOCUSES, 0);
+    edits(&page, r#"[true "held"]"#);
+
+    for id in ["name", "other"] {
+        let at = middle(&mut page, id);
+        assert_eq!((touch(&mut page, DOWN, at) | touch(&mut page, UP, at)) & FOCUSES, 0, "the app's field takes it");
+        edits(&page, r#"[true "held"]"#);
+    }
+    let other = page.id("other");
+    page.view.focus(To::Item(other, WHOLE));
+    page.keyboard = other;
+    page.update();
+    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("other", r#"[true "held" false]"#));
+
+    touch(&mut page, DOWN, row);
+    assert_eq!((page.focus().as_str(), page.keyboard), ("other", other));
+    assert_ne!(touch(&mut page, UP, row) & FOCUSES, 0);
+    assert_eq!((page.focus().as_str(), page.keyboard), ("row", 0));
+    assert_eq!(page.get("log"), r#"[true "held" false "tap"]"#);
+}
+
+#[test]
+fn a_finger_on_what_lies_over_a_control_focuses_the_control() {
+    let source = r#"
+state level = 0.5
+state log = []
+VStack(spacing: 20) {
+    ZStack { Slider(value: $level).frame(width: 200, height: 20).id("slider"); Rect().frame(width: 20, height: 20).id("dot") }
+    ZStack { Button("B") { log.append("b") }.frame(width: 200, height: 40).id("b"); Rect().frame(width: 20, height: 20).id("over") }
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    let ((x, y), slider) = (middle(&mut page, "dot"), page.id("slider"));
+    touch(&mut page, DOWN, (x, y));
+    page.view.changed(slider, Value::Double(0.7), true).unwrap();
+    touch(&mut page, UP, (x + 40.0, y + 200.0));
+    assert_eq!(page.focus(), "slider");
+
+    let mut page = Page::open(source, SIZE);
+    let (x, y) = middle(&mut page, "over");
+    touch(&mut page, DOWN, (x, y));
+    touch(&mut page, MOVE, (x + 14.0, y));
+    touch(&mut page, UP, (x + 14.0, y));
+    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("b", r#"["b"]"#));
+}
+
+#[test]
+fn a_finger_asks_for_the_keyboard_once_and_only_for_its_own_view() {
+    let source = r#"
+import ui
+state level = 0.5
+state on = false
+VStack {
+    TextField("Name").frame(width: 200, height: 22).id("name")
+    Slider(value: $level).frame(width: 200, height: 20).id("slider")
+    CheckBox(isOn: $on).id("check")
+    Rect().frame(width: 100, height: 40).onTap {}.onDrag {}.id("knob")
+    Rect().frame(width: 100, height: 40).onTap {}.onPress { if pressed { ui.focus("name") } }.onDrag {}.id("edits")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    let asks = |page: &mut Page, action, at| touch(page, action, at) & FOCUSES != 0;
+    let (x, y) = middle(&mut page, "knob");
+    assert!(!asks(&mut page, DOWN, (x, y)));
+    let moves = [5.0, 20.0, 40.0, 60.0].map(|by| {
+        let p = Pointer { kind: TOUCH, action: MOVE, x: x + by, y, ..Pointer::default() };
+        page.view.pointer(&p).flags & FOCUSES != 0
+    });
+    assert_eq!(moves.iter().filter(|m| **m).count(), 1, "{moves:?}");
+    assert!(!asks(&mut page, UP, (x + 60.0, y)));
+
+    let (slider, check) = (page.id("slider"), page.id("check"));
+    let (x, y) = middle(&mut page, "slider");
+    touch(&mut page, DOWN, (x, y));
+    page.view.changed(check, Value::Bool(true), false).unwrap();
+    assert!(!asks(&mut page, MOVE, (x, y + 2.0)), "another control changed");
+    for last in [CANCEL, UP] {
+        touch(&mut page, DOWN, (x, y));
+        assert!(!asks(&mut page, last, (x, y + 300.0)));
+        page.view.changed(slider, Value::Double(0.7), true).unwrap();
+        assert!(!asks(&mut page, MOVE, (x, y)) && !asks(&mut page, UP, (x, y)), "it was over before the change");
+    }
+
+    let (x, y) = middle(&mut page, "edits");
+    touch(&mut page, DOWN, (x, y));
+    assert_eq!(page.focus(), "name");
+    assert!(!asks(&mut page, MOVE, (x + 20.0, y)), "the page has moved the focus since");
+    assert_eq!(page.focus(), "name");
+}
+
+#[test]
+fn a_finger_s_press_that_the_app_s_own_element_took_never_asks() {
+    let mut page = Page::open(PAGE, SIZE).find_links();
+    let (x, y) = middle(&mut page, "check");
+    let p = Pointer { kind: TOUCH, clicks: 1, x, y, ..Pointer::default() };
+    assert_eq!(page.view.pointer(&Pointer { action: DOWN, taken: true, ..p }).flags & FOCUSES, 0);
+    assert_eq!(page.view.pointer(&Pointer { action: UP, ..p }).flags & FOCUSES, 0);
+}
+
+#[test]
+fn an_app_that_keeps_the_keyboard_after_a_tap_keeps_the_focus() {
+    let mut page = Page::open(PAGE, SIZE).find_links();
+    page.key("tab");
+    let (x, y) = middle(&mut page, "last");
+    let p = Pointer { kind: TOUCH, clicks: 1, x, y, ..Pointer::default() };
+    assert_eq!(page.view.pointer(&Pointer { action: DOWN, ..p }).flags & FOCUSES, 0);
+    assert_ne!(page.view.pointer(&Pointer { action: UP, ..p }).flags & FOCUSES, 0);
+    page.update();
+    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("first", r#"["last"]"#));
+}
+
+#[test]
+fn a_tap_that_moves_the_focus_itself_has_the_last_word() {
+    for modifier in ["", ".tapOnPress()"] {
+        let source = format!(
+            r#"
+import ui
+VStack {{
+    TextField("Name").frame(width: 200, height: 22).id("name")
+    Button("Edit") {{ ui.focus("name") }}{modifier}.id("edit")
+}}
+"#
+        );
+        let mut page = Page::open(&source, SIZE);
+        let at = middle(&mut page, "edit");
+        touch(&mut page, DOWN, at);
+        touch(&mut page, UP, at);
+        assert_eq!((page.focus().as_str(), page.keyboard), ("name", page.id("name")), "{modifier}");
+    }
 }
 
 #[test]
@@ -613,11 +764,11 @@ fn a_second_finger_ends_what_the_first_would_have_focused() {
     let (first, second) = (middle(&mut page, "first"), middle(&mut page, "check"));
     touch(&mut page, DOWN, first);
     let p = Pointer { kind: TOUCH, id: 1, action: DOWN, clicks: 1, x: second.0, y: second.1, ..Pointer::default() };
-    let flags = page.view.pointer(&p).flags;
-    page.give_keyboard(flags);
-    touch(&mut page, UP, first);
+    assert_eq!(page.view.pointer(&p).flags & FOCUSES, 0);
+    assert_eq!(touch(&mut page, UP, first) & FOCUSES, 0);
     assert_eq!(page.focus(), "");
-    page.view.pointer(&Pointer { action: UP, ..p });
+    let flags = page.view.pointer(&Pointer { action: UP, ..p }).flags;
+    page.give_keyboard(flags);
     page.update();
     assert_eq!(page.focus(), "check");
 }
@@ -699,15 +850,15 @@ VStack(spacing: 0) {
         page.key("tab");
         let (x, y) = middle(&mut page, "handle1");
         touch(&mut page, DOWN, (x, y));
-        touch(&mut page, MOVE, (x, y + 90.0));
+        let mut flags = touch(&mut page, MOVE, (x, y + 90.0));
         let end = if last == "escape" { y } else { y + 90.0 };
         if last == "escape" {
             assert_eq!(page.key("escape"), Taken::Used, "it cancels the drag");
             page.now += 1.0;
             page.update();
-            touch(&mut page, MOVE, (x, y));
+            flags |= touch(&mut page, MOVE, (x, y));
         }
-        let flags = touch(&mut page, if last == "cancel" { CANCEL } else { UP }, (x, end));
+        flags |= touch(&mut page, if last == "cancel" { CANCEL } else { UP }, (x, end));
         assert_eq!((page.focus().as_str(), flags & FOCUSES), ("top", 0), "{last}");
         assert_eq!(page.get("rows"), if last == "up" { "[2 3 1 4]" } else { "[1 2 3 4]" });
     }

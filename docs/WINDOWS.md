@@ -326,7 +326,7 @@ The report is 2 to 3 frames old when it comes. Flings of up to 15,000 points a s
 3. **A moving list.** A press on a list that still has 4 points or more to go stops it, and the page never hears of the press (`Pointers::Stop`).
 4. **The page**, with `loom_view_pointer`. The engine finds the item, and knows about scrolling, transforms and running animations.
 
-The engine's answer has flags. `USED` marks the XAML event handled. `FOCUSES` means that the press should take the keyboard. `Presenter::Point` then gives `m_keys` XAML's focus, and if they have it then, tells the engine with `LOOM_FOCUS_PRESSED`, which moves the page's focus to what was pressed: at once for the mouse and a pen, and for a finger on the tap or when it drags a control. If an app's `GettingFocus` cancels that or sends the focus elsewhere, the page's focus doesn't move. `KEEPS`, `KEEPS_ACROSS` and `KEEPS_DOWN` mean that the page wants the finger itself, for both directions or one.
+The engine's answer has flags. `USED` marks the XAML event handled. `FOCUSES` means that the page should take the keyboard: it comes on the press of the mouse or a pen, and for a finger on the tap, or when it drags a control. A finger that scrolls or holds never has it, so a field that is being edited keeps the keyboard and the touch keyboard stays. `Presenter::Point` then gives `m_keys` XAML's focus, and if they have it then, tells the engine with `LOOM_FOCUS_PRESSED`, which moves the page's focus to what was pressed. A combo box opens its titles only after that (`m_opens`), so that they have the keyboard last. If an app's `GettingFocus` cancels that or sends the focus elsewhere, the page's focus doesn't move. `KEEPS`, `KEEPS_ACROSS` and `KEEPS_DOWN` mean that the page wants the finger itself, for both directions or one.
 
 **A finger can press and scroll, and so can a pen.** On its press, the page gets the press, and `Pointers::Scroll` also hands the finger to the innermost list of each direction, unless a flag keeps it. If the finger moves, the tracker takes over, XAML raises `PointerCaptureLost`, and the page gets a cancel instead of a release. So no button is clicked by a scroll. The mouse and the button of a pen scroll nothing. The list also takes them from an element of the app's that is dragged down, such as a vertical slider or a drawing, where XAML's `ScrollViewer` leaves the finger to the element.
 
@@ -525,7 +525,7 @@ The app can drop its last reference to the panel on any thread, and C# does so o
 | `loom_presenter_scroll_to` | Puts it there. |
 | `loom_presenter_close` | Frees the page. |
 | `loom_presenter_spoken` | What the page last described to UI Automation, and its focused entry. For tests. |
-| `loom_presenter_pretend_pointer` | A press, a move, a release, a leave or the wheel, handed to the presenter's own handlers as if XAML had sent it. For tests. |
+| `loom_presenter_pretend_pointer` | A press, a move, a release, a leave or the wheel, of the mouse, a finger or a pen, handed to the presenter's own handlers as if XAML had sent it. For tests. |
 | `loom_presenter_choosing` | The presenter of the open drop-down list, or null. For tests. |
 
 For the rest, the app calls the engine's own functions on the view: `loom_view_set` for a value, `loom_view_send` for an event. It must call `loom_presenter_refresh` after them. The presenter answers the engine's questions about text itself (`Presenter::Wrapped`). Images, events and calls go to the app.

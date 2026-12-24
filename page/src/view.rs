@@ -24,7 +24,7 @@ use crate::limits::{
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::motion::{Animations, Changes};
-use crate::pointer::{DOWN, HeldMenu, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED};
+use crate::pointer::{DOWN, FOCUSES, HeldMenu, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, NodeKind, Overlap, PropKey, PropValue, Record, TimerKind, Value, vm};
 use drag::Drag;
@@ -917,7 +917,9 @@ impl View {
             }
             None => PointerResult::default(),
         };
-        self.follow_finger(p, is_held);
+        if self.finger_focuses(p, is_held) {
+            result.flags |= FOCUSES;
+        }
         self.perform_runs(&mut runs);
         self.runs = runs;
         if p.action == DOWN {
@@ -925,7 +927,7 @@ impl View {
                 let at_once = p.kind != MOUSE && self.pointing.lift_due().is_none();
                 result.flags |= if at_once { USED | KEEPS } else { USED };
             }
-            self.click(p);
+            self.click(p, &mut result.flags);
         }
         if let Some(lifting) = self.pointing.take_lifting() {
             self.lift(lifting);

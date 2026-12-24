@@ -72,7 +72,9 @@ impl Held {
         self.page.now += 0.01;
         let p = Pointer { kind, id, action, clicks: 1, x, y, time: self.page.now, ..Pointer::default() };
         let flags = self.page.view.pointer(&p).flags;
-        assert!(action == DOWN || flags & FOCUSES == 0);
+        let asks = flags & FOCUSES != 0;
+        assert!(!asks || (action == DOWN) == (kind != TOUCH), "a finger asks for the keyboard with its tap");
+        assert!(!asks || id != FINGER || !self.holds(), "a finger that held something asks for it");
         self.page.give_keyboard(flags);
         self.page.update();
     }

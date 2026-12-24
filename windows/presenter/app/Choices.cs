@@ -16,7 +16,7 @@ namespace Loom
 {
     internal sealed partial class Check
     {
-        private const uint PointerMoves = 0, PointerPresses = 1, PointerReleases = 2;
+        private const uint PointerMoves = 0, PointerPresses = 1, PointerReleases = 2, PointerCancels = 5;
         private const double ChoiceTop = 25, ChoiceHeight = 35;
 
         private void Choosing()
@@ -85,6 +85,16 @@ namespace Loom
                 Thread.Sleep(300);
             }, "span 1");
             Chosen($"the list closes again, and the page and the box have it{how}", 1, "Week");
+
+            Tap(box.X, box.Y, settle: 600);
+            Right($"a finger's tap opens the list{how}", Ui(() => OpenedList() != null), "it isn't open");
+            Once($"the arrows are the list's then{how}", () =>
+            {
+                _input.Key(0x28);
+                _input.Key(13);
+                Thread.Sleep(300);
+            }, "span 2");
+            Once($"and the box's after it{how}", () => _input.Key(0x28), "span 3");
         }
 
         private void OpenList(Point box, int chosen, string how)
@@ -138,7 +148,7 @@ namespace Loom
                 if (_listPressed || found.Contains(popup.Child))
                 {
                     var within = ((Border)popup.Child).Child.TransformToVisual(null).Inverse.TransformPoint(at);
-                    loom_presenter_pretend_pointer(list, action, 0, 0, new Spot { X = within.X, Y = within.Y }, default, false);
+                    loom_presenter_pretend_pointer(list, 0, action, 0, 0, new Spot { X = within.X, Y = within.Y }, default, false);
                 }
                 else if (action == PointerPresses)
                 {
@@ -192,7 +202,7 @@ namespace Loom
         private static extern nint loom_presenter_choosing(nint presenter);
 
         [DllImport("loom_presenter")]
-        private static extern uint loom_presenter_pretend_pointer(nint presenter, uint action, uint button, uint modifiers, Spot at, Spot wheel,
+        private static extern uint loom_presenter_pretend_pointer(nint presenter, uint kind, uint action, uint button, uint modifiers, Spot at, Spot wheel,
             [MarshalAs(UnmanagedType.U1)] bool handled);
 
         [DllImport("user32", EntryPoint = "SystemParametersInfoW")]

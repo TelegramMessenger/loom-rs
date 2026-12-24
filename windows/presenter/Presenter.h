@@ -62,7 +62,7 @@ namespace loom
         void Close();
         winrt::UIPeers::AutomationPeer Peer();
         size_t Spoken(LoomSpoken const*& spoken, LoomId& focused, uint32_t& focused_part) const;
-        LoomPointerFlags Pretend(LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled);
+        LoomPointerFlags Pretend(LoomPointerKind kind, LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled);
         LoomPresenter* Choosing() const;
 
         winrt::UIComposition::CompositionPropertySet const& Scroll() const;
@@ -203,6 +203,7 @@ namespace loom
         LoomPoint m_natural{};
         uint32_t m_held = 0;
         LoomFocus m_enters = LOOM_FOCUS_NONE;
+        LoomId m_opens = 0;
         LoomCursor m_cursor = LOOM_CURSOR_ARROW;
 
         winrt::UIControls::ToolTip m_tip{ nullptr };

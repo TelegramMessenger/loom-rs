@@ -252,7 +252,7 @@ Setting a state the page doesn't have fails. The page hears nothing of the app's
 | Mouse, touch, pen, wheel, pinch | `loom_view_pointer(view, &pointer, &result)` | Whether the page used it, what is under it, which list should scroll, and whether the page keeps the pointer until it is up |
 | Keys | `loom_view_key(view, &key, &result)` | Used, unused, or Tab leaving the page forward or back |
 | The keyboard comes to the page | `loom_view_focus(view, now, LOOM_FOCUS_FIRST, 0, LOOM_NO_INDEX, &focused)` | What took focus, or 0 when nothing did |
-| A press with `LOOM_POINTER_FOCUSES` brought the keyboard to the page | `loom_view_focus(view, now, LOOM_FOCUS_PRESSED, 0, LOOM_NO_INDEX, &focused)` | What was pressed, or 0 when nothing there takes the focus, and for a finger, which moves it on the tap |
+| `LOOM_POINTER_FOCUSES` came back, on a press, or on a finger's tap or drag, and the app gave the page the keyboard | `loom_view_focus(view, now, LOOM_FOCUS_PRESSED, 0, LOOM_NO_INDEX, &focused)` | What was pressed, or 0 when nothing there takes the focus |
 | A list the app scrolled | `loom_view_scrolled(view, now, scroll, at, rest)` | |
 | A control or field the app draws changed | `loom_view_changed(view, now, item, &value, done)` | |
 

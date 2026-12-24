@@ -178,15 +178,15 @@ impl Fuzzed {
                     let time = page.now;
                     let p = Pointer { kind, button, clicks: 1, x, y, time, ..Pointer::default() };
                     let flags = page.view.pointer(&Pointer { action: DOWN, ..p }).flags;
-                    let took = if gives { press_focuses(page, flags, kind) } else { 0 };
+                    let took = if gives { press_focuses(page, flags) } else { 0 };
                     let pressed = page.view.focused();
                     let then = page.view.pointer(&Pointer { action: last, ..p }).flags;
-                    let now = page.view.focused();
-                    if now != pressed {
-                        assert!(kind == TOUCH && gives && last == UP, "{pressed:?} became {now:?}");
-                        assert!(is_in_a_list(page, now.unwrap()) || page.view.stops().contains(&now.unwrap()));
-                    }
-                    (flags, took, then)
+                    assert_eq!(page.view.focused(), pressed);
+                    let asks = [flags, then].map(|f| f & FOCUSES != 0);
+                    assert!(!asks[usize::from(kind != TOUCH)], "a finger asks on its tap, the mouse on its press");
+                    assert!(last == UP || !asks[1], "it went on to scroll");
+                    let tapped = if gives { press_focuses(page, then) } else { 0 };
+                    (flags, took, then, tapped)
                 });
             }
             7 => {
@@ -280,7 +280,7 @@ impl Fuzzed {
     }
 }
 
-fn press_focuses(page: &mut Page, flags: u32, kind: u32) -> u64 {
+fn press_focuses(page: &mut Page, flags: u32) -> u64 {
     let (was, stops) = (page.view.focused(), page.view.stops());
     let was_the_app_s = was.is_some_and(|s| page.takes_keyboard(s.id) != 0);
     let took = page.give_keyboard(flags);
@@ -289,7 +289,6 @@ fn press_focuses(page: &mut Page, flags: u32, kind: u32) -> u64 {
         assert_eq!((took, now), (0, was), "the press leaves the keyboard alone");
     } else if took != 0 {
         assert_eq!(now.map(|s| s.id), Some(took));
-        assert_ne!(kind, TOUCH, "a finger may go on to scroll");
         let spot = now.unwrap();
         assert!(stops.contains(&spot) || is_in_a_list(page, spot), "{spot:?} isn't a stop");
     } else {
@@ -691,7 +690,7 @@ fn by_click(page: &mut Page) -> BTreeSet<String> {
         let p = Pointer { clicks: 1, x, y, time: page.now, ..Pointer::default() };
         out.extend(did(page, |page| {
             let flags = page.view.pointer(&Pointer { action: DOWN, ..p }).flags;
-            press_focuses(page, flags, p.kind);
+            press_focuses(page, flags);
             page.view.pointer(&Pointer { action: UP, ..p });
         }));
     }
@@ -791,7 +790,7 @@ fn a_key_does_again_what_a_click_did() {
                     let p = Pointer { kind, action, clicks: 1, x, y, time: page.now, ..Pointer::default() };
                     let result = page.view.pointer(&p);
                     on_a_field |= page.takes_keyboard(result.item) != 0;
-                    focused |= press_focuses(page, result.flags, kind);
+                    focused |= press_focuses(page, result.flags);
                 }
             });
             let is_row = |s: Spot| s.id == focused && page.view.drawing().unwrap().is_row_stop(s.item);

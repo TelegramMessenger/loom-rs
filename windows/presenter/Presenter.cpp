@@ -413,7 +413,7 @@ namespace loom
         m_renderer->Recovers([this] { Watch(); });
         m_renderer->Run(Now());
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
-        m_pointers->Choosing([this](LoomId item) { Choose(item); });
+        m_pointers->Choosing([this](LoomId item) { m_opens = item; });
         m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
         status = ApplyTheme();
         if (status != LOOM_OK)
@@ -1215,6 +1215,7 @@ namespace loom
     LoomPointerFlags Presenter::Point(LoomPointer pointer, bool ours, Redirect const& redirect)
     {
         pointer.taken = !ours && pointer.action == LOOM_POINTER_DOWN;
+        m_opens = 0;
         auto result = m_pointers->Take(pointer, redirect);
         Cursor(m_pointers->Cursor());
         if (ours && (result.flags & LOOM_POINTER_FOCUSES))
@@ -1235,6 +1236,10 @@ namespace loom
             {
                 m_keyboard->Enter(LOOM_FOCUS_PRESSED, Now());
             }
+        }
+        if (auto item = std::exchange(m_opens, 0))
+        {
+            Choose(item);
         }
         if (Events())
         {
@@ -1375,14 +1380,14 @@ namespace loom
         }
     }
 
-    LoomPointerFlags Presenter::Pretend(LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled)
+    LoomPointerFlags Presenter::Pretend(LoomPointerKind kind, LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled)
     {
         if (!m_view)
         {
             return 0;
         }
         LoomPointer pointer{};
-        pointer.kind = LOOM_POINTER_MOUSE;
+        pointer.kind = kind;
         pointer.id = 1;
         pointer.button = button;
         pointer.modifiers = modifiers;
