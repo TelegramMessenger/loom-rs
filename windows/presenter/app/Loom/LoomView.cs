@@ -7,11 +7,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
-#if LOOM_LEGACY
-using Windows.System;
-#else
 using Microsoft.UI.Dispatching;
-#endif
 
 namespace Loom
 {

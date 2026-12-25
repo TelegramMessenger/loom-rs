@@ -50,8 +50,8 @@ loom-rs runs the same pages on other systems, but it doesn't do everything Swift
 | | State |
 | --- | --- |
 | The language and the engine | Every system Rust runs on. Pages compile, run, lay out, animate and answer input. |
-| Drawing | Windows 10 and 11: a renderer on the system compositor, and a XAML element for WinUI 3 and UWP. Other systems draw from the same items, and have no renderer here yet. |
-| C# | Pages generate their C# classes, on WinUI 3 and on UWP with .NET Native. |
+| Drawing | Windows 10 and 11: a renderer on the system compositor, and a XAML element for WinUI 3. Other systems draw from the same items, and have no renderer here yet. |
+| C# | Pages generate their C# classes, on WinUI 3. |
 | Editors | VS Code, with mistakes, completion and definitions; Visual Studio, with colors. |
 | `loom.h` | Changes often. Each version has a number, and the engine refuses an app built against another. |
 

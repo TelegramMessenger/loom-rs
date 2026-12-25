@@ -6,7 +6,7 @@ Where Loom stands and what comes next. Nothing here has a date, and the order ca
 
 - **The language**: states, views, components, modules, functions, handlers, timers and `async` actions, compiled to a checked binary page.
 - **The engine**: running a page, layout with stacks, grids and lazy lists, scrolling, animation and transitions, keys and focus, and text measured by the app. It runs wherever Rust does.
-- **Windows**: a renderer on the system compositor, a XAML element for WinUI 3 and UWP, controls and text fields from XAML, UI Automation for screen readers, and C# classes generated for each page.
+- **Windows**: a renderer on the system compositor, a XAML element for WinUI 3, controls and text fields from XAML, UI Automation for screen readers, and C# classes generated for each page.
 - **Editors**: VS Code and Visual Studio.
 
 ## Next

@@ -99,9 +99,6 @@ namespace Loom
 
         private static string[] Declared()
         {
-#if LOOM_LEGACY
-            return [];
-#else
             var paths = new List<string>();
             foreach (var data in typeof(LoomPages).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
             {
@@ -112,14 +109,13 @@ namespace Loom
             }
 
             return paths.ToArray();
-#endif
         }
 
         public static LoomPage Get(string path, string? prelude = null)
         {
             if (!_pages.TryGetValue(path, out var page))
             {
-#if DEBUG && !LOOM_LEGACY
+#if DEBUG
                 _pages[path] = page = LoomPage.Compile(path, prelude);
 #else
                 _pages[path] = page = LoomPage.Load(Path.ChangeExtension(path, ".loomp"));

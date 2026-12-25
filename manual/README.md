@@ -52,8 +52,8 @@ The engine runs wherever Rust does and has a C interface, [`loom.h`](../include/
 | | State |
 | --- | --- |
 | The language and the engine | Every system Rust runs on. Pages compile, run, lay out, animate and answer input. |
-| Drawing | Windows 10 and 11: a renderer on the compositor, and a XAML element for WinUI 3 and UWP. |
-| C# | Pages generate their C# classes, on WinUI 3 and on UWP with .NET Native. |
+| Drawing | Windows 10 and 11: a renderer on the compositor, and a XAML element for WinUI 3. |
+| C# | Pages generate their C# classes, on WinUI 3. |
 | Editors | VS Code, with mistakes, completion and definitions; Visual Studio, with colors. |
 | `loom.h` | Still changes. Each version has a number, and a view refuses an app built with another. |
 

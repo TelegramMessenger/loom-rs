@@ -26,7 +26,6 @@ function Copy-Presenter([string] $Triple, [string] $Output, [string[]] $Features
 $x64 = 'x86_64-pc-windows-msvc'
 $arm64 = 'aarch64-pc-windows-msvc'
 $presenters = [ordered]@{
-    'x64-uwp'             = $x64, 'uwp', @()
     'x64-windows'         = $x64, 'winui', @('--features', 'winui')
     'arm64-windows'       = $arm64, 'winui', @('--features', 'winui')
     'x64-windows\debug'   = $x64, 'debug', @('--features', 'winui,compiler')

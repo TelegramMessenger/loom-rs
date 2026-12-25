@@ -3,13 +3,8 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-#if LOOM_LEGACY
-using Windows.UI.Composition;
-using Windows.UI.Xaml.Controls;
-#else
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml.Controls;
-#endif
 
 namespace Loom
 {

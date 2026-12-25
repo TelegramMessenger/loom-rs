@@ -2,11 +2,7 @@
 
 using System;
 using System.Linq;
-#if LOOM_LEGACY
-using Windows.UI.Xaml.Media;
-#else
 using Microsoft.UI.Xaml.Media;
-#endif
 
 namespace Loom
 {

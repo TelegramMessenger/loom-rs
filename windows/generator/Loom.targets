@@ -6,8 +6,7 @@
     <LoomRuntime>$(MSBuildThisFileDirectory)runtime\</LoomRuntime>
     <LoomCompile Condition="'$(LoomCompile)' == ''">$(MSBuildThisFileDirectory)loom-compile.exe</LoomCompile>
     <LoomGenerator>$(MSBuildThisFileDirectory)Loom.Generator.dll</LoomGenerator>
-    <LoomReload Condition="'$(Configuration)' == 'Debug' and '$(LoomLegacy)' != 'true'">true</LoomReload>
-    <DefineConstants Condition="'$(LoomLegacy)' == 'true'">$(DefineConstants);LOOM_LEGACY</DefineConstants>
+    <LoomReload Condition="'$(Configuration)' == 'Debug'">true</LoomReload>
   </PropertyGroup>
 
   <ItemDefinitionGroup>
@@ -32,8 +31,7 @@
 
   <ItemGroup Condition="Exists('$(LoomRuntime)')">
     <Compile Include="$(LoomRuntime)*.cs" Link="Loom\%(Filename)%(Extension)" />
-    <Compile Include="$(LoomRuntime)Modern\*.cs" Link="Loom\Modern\%(Filename)%(Extension)" Condition="'$(LoomLegacy)' != 'true'" />
-    <Compile Include="$(LoomRuntime)Legacy\*.cs" Link="Loom\Legacy\%(Filename)%(Extension)" Condition="'$(LoomLegacy)' == 'true'" />
+    <Compile Include="$(LoomRuntime)Modern\*.cs" Link="Loom\Modern\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <Target Name="CheckLoomPresenter" BeforeTargets="BeforeBuild">

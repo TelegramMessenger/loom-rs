@@ -1,6 +1,6 @@
 #nullable enable
 
-#if DEBUG && !LOOM_LEGACY
+#if DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;

@@ -14,7 +14,6 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 | `windows/` | `loom-windows`: the compositor renderer, a Direct2D reference renderer, and `loom-window`, the test app that opens a page in a window. C++, built by its `build.rs`. Empty on other systems. |
 | `windows/generator/` | The C# source generator that writes a page's half of its class from its contract and view model, and `Loom.targets`, the build step that runs `loom-compile`. Its tests are in `tests/generator`. |
 | `editor/` | Loom in Visual Studio and VS Code ([how](docs/EDITOR.md)): the colors, a VS Code extension, and `loom-server`, which checks and completes pages. Besides the Rust tests there is `node tests/editor/grammar.js`. |
-| `windows/presenter/app-uwp/` | The UWP test app, compiled with .NET Native, with the pages and runtime files of `windows/presenter/app`. |
 | `windows/presenter/` | `loom-presenter`: the XAML element that shows a page inside a WinUI page, with its C calls, and a C# test app in `app`. `LoomApp.exe --check`, `--controls` and `--access` check it in a window of their own, so run them in Windows Sandbox. |
 | `windows/sandbox/` | `run.ps1`, which runs the test app's checks in Windows Sandbox ([how](docs/WINDOWS.md)), and the scripts that it starts there. |
 | `tests/` | Pages, scenarios and Swift's answers: `compiler`, `interpreter`, `runtime`, `layout`, `motion`, `drawing`, `benchmarks`, `fonts`, a small font for the tests, and `abi`, which checks `loom.h` from C. |
@@ -81,7 +80,7 @@ cargo build -p loom-presenter --features winui
 cargo build -p loom-presenter --no-default-features --features winui
 ```
 
-After a change to `windows/generator`, run `dotnet run --project tests/generator -c Release`, which needs `cargo build --release -p loom-compile`, and the test app's `--settings`. After a change to `windows/presenter/app/Loom`, also build the UWP app ([how](docs/WINDOWS.md#the-uwp-app)).
+After a change to `windows/generator`, run `dotnet run --project tests/generator -c Release`, which needs `cargo build --release -p loom-compile`, and the test app's `--settings`.
 
 The drawing tests in `windows/tests` compare the compositor's picture of every page in `tests/drawing/pages` with the reference's, and of every page in `tests/drawing/edges` within a pixel of it. After each of the fuzzer's changes to `tests/drawing/fuzz/fuzz.loom`, the compositor's tree must equal the one a new renderer builds. A picture that differs is saved in `target/loom-windows`, with the reference beside it; `LOOM_WINDOWS_PICTURES=1` saves them all. `cargo test -p loom-windows --release --test paths -- --ignored --nocapture --test-threads=1` measures the ways of drawing a path; `LOOM_WINDOWS_WAY` limits it to one and adds its memory. How the renderer and the presenter work is in [`docs/WINDOWS.md`](docs/WINDOWS.md).
 

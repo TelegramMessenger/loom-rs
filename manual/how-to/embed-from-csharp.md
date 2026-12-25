@@ -1,7 +1,7 @@
 <!-- verified=68e82b7 sources=windows/package.ps1 windows/generator windows/presenter/app/Loom windows/presenter/app/LoomApp.csproj windows/presenter/app/Views windows/presenter/app/MainWindow.cs windows/presenter/loom_presenter.h -->
 # Put a page in a XAML app from C#
 
-This guide puts a Loom page into a WinUI 3 or UWP app written in C#. The page's C# class is generated from the page and an ordinary view model, and a XAML element, the presenter, draws it. You write the page and a one-line class. The test app in [`windows/presenter/app`](../../windows/presenter/app) does everything below.
+This guide puts a Loom page into a WinUI 3 app written in C#. The page's C# class is generated from the page and an ordinary view model, and a XAML element, the presenter, draws it. You write the page and a one-line class. The test app in [`windows/presenter/app`](../../windows/presenter/app) does everything below.
 
 ## How it fits together
 
@@ -27,7 +27,6 @@ The folder has everything an app's build needs:
 | Path | What it is |
 | --- | --- |
 | `x64-windows`, `arm64-windows` | `loom_presenter.dll` and its symbols, for WinUI 3 |
-| `x64-uwp` | The same, for UWP |
 | `x64-windows\debug`, `arm64-windows\debug` | The same with the compiler inside, so that a Debug build reloads pages as they are edited |
 | `loom-compile.exe`, `Loom.Generator.dll` | What runs while the app builds |
 | `Loom.targets`, `runtime` | What the app's project imports, and the C# classes it compiles |
@@ -64,11 +63,11 @@ Each presenter it keeps gets a `STALE` file with the commit it came from, and `V
 - **`LoomStrings`**: the app's strings, so that the build checks each key a page uses. Optional.
 - **`LoomLibrary`**: each [library manifest](../reference/library-manifest.md) of the app's own functions, which pages `import`. It goes to `loom-compile --library`, and a Debug build copies it to the output to compile pages with. Optional.
 - **`LoomRoot`**: the folder that pages and their modules are under. The project's folder if not set.
-- **The DLL**: copy the one for the app's flavour and processor. Take the one from `debug` for a Debug build to have pages reload.
+- **The DLL**: copy the one for the app's processor. Take the one from `debug` for a Debug build to have pages reload.
 
 `Loom.targets` runs `loom-compile` on the pages that changed before C# compiles, adds the generator, and adds the C# runtime from `runtime`. Visual Studio runs the same step in the background when a page is saved, so the generated names are there before a build. A mistake in a page fails the build and is listed in the error list, at its line.
 
-For UWP, set `<LoomLegacy>true</LoomLegacy>`: it takes the runtime's files for .NET Native, and pages are always loaded compiled.
+Loom doesn't support UWP any more. An app on UWP can stay on the last commit that has `windows/presenter/app-uwp`, and take nothing newer.
 
 ## 3. Write the page
 
@@ -371,8 +370,6 @@ These exceptions don't come here:
 
 - **In an `async void` method**, before or after its first `await`, an exception goes where any such method's goes in a WinUI app. With CsWinRT 3 that is XAML's `Application.UnhandledException`. With CsWinRT 2 nothing hears of it and the app ends, so catch it inside the method (both tried with Windows App SDK 2.7).
 - **In C# code that Loom didn't call**, an exception goes to whoever called it. Setting a property whose `PropertyChanged` makes the page read a state is one example, and `Open` and `Close` are others. After an exception out of either, the page is closed.
-
-A UWP app has no such event: there, an exception in a callback ends the app.
 
 ## While you develop
 
