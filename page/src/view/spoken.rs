@@ -1193,7 +1193,8 @@ impl View {
         }
         let mut search = Search::default();
         if self.logic.moves_rows {
-            self.find_ways(&mut search, true);
+            let shows_the_state = !self.needs_update();
+            self.find_ways(&mut search, shows_the_state);
         }
         let Some(d) = &self.drawing else { return Vec::new() };
         let mut speech = Speech { ways: search.ways, ..Speech::default() };

@@ -80,6 +80,37 @@ fn alt_shift_and_an_arrow_move_the_focused_row_by_one_place() {
 }
 
 #[test]
+fn a_waiting_key_that_locks_a_row_leaves_it_no_way_to_move() {
+    let mut page = list(
+        "Text(\"row \\(r)\").frame(width: 300, height: 40).onTap { locked = r }.id(\"r\\(r)\").moveDisabled(r == locked)",
+    );
+    focus_on(&mut page, "r2");
+    for key in [DOWN_KEY, "space"] {
+        assert_eq!(page.send(key, 0, true, false), Taken::Used);
+    }
+    page.update();
+    assert_eq!((order(&page), page.get("locked")), (vec![1, 3, 2, 4, 5], "2".into()));
+    assert_eq!(actions(&page, "r2"), [""; 0]);
+    assert_eq!((actions(&page, "r3"), actions(&page, "r4")), (vec!["Move up".into()], vec!["Move down".into()]));
+}
+
+#[test]
+fn a_waiting_key_on_a_button_that_locks_its_row_leaves_the_row_no_way_to_move() {
+    let row = "HStack { Text(\"row \\(r)\")\nButton(\"lock\") { locked = r }.id(\"b\\(r)\") }.id(\"r\\(r)\").moveDisabled(r == locked)";
+    let mut page =
+        page(&format!("VStack {{ for r in rows key r {{ {row} }}.onMove {{ rows.move(from: from, to: to) }} }}"));
+    focus_on(&mut page, "b2");
+    for key in [DOWN_KEY, "space"] {
+        assert_eq!(page.send(key, 0, true, false), Taken::Used);
+    }
+    page.update();
+    assert_eq!((order(&page), page.get("locked")), (vec![1, 3, 2, 4, 5], "2".into()));
+    let spoken = page.view.spoken().unwrap().entries();
+    assert!(spoken.iter().all(|s| s.id != page.id("r2")));
+    assert_eq!((actions(&page, "r3"), actions(&page, "r4")), (vec!["Move up".into()], vec!["Move down".into()]));
+}
+
+#[test]
 fn a_row_at_the_end_of_its_list_stays_and_the_page_isn_t_asked() {
     let mut page = list(ROW);
     focus_on(&mut page, "r1");
