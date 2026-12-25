@@ -305,7 +305,7 @@ chats.ImplementAsync("chats.search", async (arguments, call) =>
 
 A view offers the page the functions its `LoomLibraries` has when it opens: a page that calls one it doesn't have doesn't load, and says which. Functions implemented later reach the views that open after.
 
-`LoomArguments` reads the arguments as `LoomValue`s, and an argument past the end is none. They live only while the body runs: take what you need out of them, such as `ToText()`, before an `await`. `ToText()` is a `string?`: null when the argument isn't a string. A value back is a `LoomArgument`: a `bool`, `long`, `double` or `string` converts to one, and `LoomArgument.List(…)` and `LoomArgument.Record((name, value), …)` build the others.
+`LoomArguments` reads the arguments as `LoomValue`s, and an argument past the end is none. They live only while the body runs: take what you need out of them, such as `ToText()`, before an `await`, and before the body closes the page or opens another in its place. `ToText()` is a `string?`: null when the argument isn't a string. A value back is a `LoomArgument`: a `bool`, `long`, `double` or `string` converts to one, and `LoomArgument.List(…)` and `LoomArgument.Record((name, value), …)` build the others.
 
 ### Threads, and a page that closes
 

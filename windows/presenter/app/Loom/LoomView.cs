@@ -346,7 +346,12 @@ namespace Loom
             if (e->Kind == LoomEventKind.Cancel && _calls.TryGetValue(e->Call, out var cancelled))
             {
                 _calls.Remove(e->Call);
+                var opened = _opened;
                 cancelled.Cancel();
+                if (!IsOpen || opened != _opened)
+                {
+                    return;
+                }
             }
             else if (e->Kind == LoomEventKind.Call && Run(e))
             {

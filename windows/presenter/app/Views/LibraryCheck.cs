@@ -76,6 +76,29 @@ namespace Loom.Views
             pushed(30);
             await Task.Delay(200);
             right("an answer after closing is dropped", !view.IsOpen, "the view is open");
+
+            libraries.ImplementAction("people.note", (arguments, call) => presenter.Close());
+            view = new LibraryLoom(model) { Libraries = libraries };
+            presenter.Open(view);
+            view.Note("close");
+            await Task.Delay(200);
+            right("an action closes its own page", !view.IsOpen, "the view is open");
+
+            libraries.ImplementAsync("people.wait", (arguments, call) => call.OnCancel(presenter.Close));
+            view = new LibraryLoom(model) { Libraries = libraries };
+            presenter.Open(view);
+            view.Hang();
+            await Task.Delay(200);
+            view.Stop();
+            await Task.Delay(200);
+            right("a cancelled await closes its own page", !view.IsOpen, "the view is open");
+
+            libraries.ImplementAction("people.note", (arguments, call) => presenter.Open(view));
+            view = new LibraryLoom(model) { Libraries = libraries };
+            presenter.Open(view);
+            view.Note("open");
+            await Says("an action opens its own page again", () => { }, "Hello, Ann 10   1,234.5 1.5 MB 1:05");
+            presenter.Close();
         }
     }
 }

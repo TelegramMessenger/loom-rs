@@ -1,5 +1,6 @@
 import people
 import format
+import time
 
 state start = 10
 state ticks = 0 from people.ticks(start)
@@ -20,6 +21,10 @@ on find(text) {
 
 on hang() {
     found = await people.wait()
+}
+
+on stop() {
+    time.cancelAwaits()
 }
 
 on restart(to) {

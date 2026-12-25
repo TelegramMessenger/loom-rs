@@ -37,12 +37,19 @@ namespace Loom
                 return;
             }
 
-            while (_block != position.Block)
+            while (_block != null && _block != position.Block)
             {
                 var previous = *(byte**)_block;
                 LoomNative.Free(_block);
                 _block = previous;
-                _size = *(nuint*)(_block + 8);
+                _size = previous == null ? 0 : *(nuint*)(previous + 8);
+            }
+
+            if (_block == null)
+            {
+                _first = null;
+                _used = 0;
+                return;
             }
 
             _used = position.Used;
