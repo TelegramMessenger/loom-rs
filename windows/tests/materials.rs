@@ -288,6 +288,23 @@ fn acrylic_and_its_noise_come_back_after_a_lost_device() {
 }
 
 #[test]
+fn acrylic_first_drawn_on_a_lost_device_gets_its_noise_with_the_next_one() {
+    let _alone = removable_device();
+    for opacity in [0.4, 1.0] {
+        let given = [acrylic(FALLBACK, opacity, 0.5)];
+        let expected = picture_of(STRIPES, &header(FALLBACK, "test"), &given);
+        let mut session = open(STRIPES, &header(FALLBACK, "test"), &[flat(RED)]);
+        assert!(session.lose_device());
+        session.set_materials(&given).unwrap();
+        session.recover().unwrap();
+        let changed = compare(&session.capture().unwrap(), &expected, 1);
+        assert!(changed.is_none(), "the acrylic at {opacity} is not what it is on a device");
+        session.check_against_fresh().unwrap();
+    }
+    loom_windows::set_removable_device(false);
+}
+
+#[test]
 fn a_material_comes_back_after_a_lost_device_and_a_new_scale() {
     let _alone = removable_device();
     let mut session = open(PAGE, &header(FALLBACK, "test"), &[flat(RED)]);

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Controls, Picture, Session, compare_near, set_removable_device};
+use loom_windows::{Controls, Picture, Session, compare, compare_near, set_removable_device};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
@@ -187,6 +187,70 @@ VStack { Text { Span("Hidden \(n)").spoiler() } }.frame(width: 360, height: 400)
     assert!(session.sparkles(), "nobody heard that the dots are back");
     assert!(session.shake());
     set_removable_device(false);
+}
+
+const PICTURES: &str = r##"title "Lost"
+state n = 0
+state chosen = 0
+VStack(spacing: 6) {
+    Text("First \(n)")
+    Rect().frame(width: 40, height: 20).background(n > 0 ? "#c00000" : "#0000c0")
+    if n > 0 {
+        Rect().frame(width: 60, height: 20).background("#00a000").shadow(color: "#000000", radius: 4, y: 2)
+        Rect().frame(width: 60, height: 60).gradient(type: "conic", colors: ["#e53935", "#1e88e5", "#e53935"])
+        Rect().frame(width: 60, height: 30).gradient(type: "linear", colors: ["#e53935", "#1e88e5"])
+        Image("photo").frame(width: 40, height: 40)
+        Text("Some \(n) more")
+        Segments(titles: ["One", "Two"], selected: 1).frame(width: 200)
+        ComboBox(titles: ["Left", "Right"], selected: $chosen).frame(width: 200)
+    }
+}.frame(width: 360, height: 640)
+"##;
+
+fn pictures(n: i64) -> Session {
+    let mut session = open(PICTURES, 1.5);
+    session.set_controls(Controls::default()).unwrap();
+    session.set("n", &integer(n)).unwrap();
+    session.update(NOW).unwrap();
+    session
+}
+
+fn has_every_picture(name: &str, session: &mut Session, n: i64) {
+    set_removable_device(false);
+    let expected = pictures(n).capture().unwrap();
+    let drawn = session.capture().unwrap();
+    if let Some(difference) = compare(&drawn, &expected, TOLERANCE) {
+        let folder = root().join("target/loom-windows");
+        fs::create_dir_all(&folder).unwrap();
+        drawn.save_png(&folder.join(format!("{name}.drawn.png"))).unwrap();
+        expected.save_png(&folder.join(format!("{name}.expected.png"))).unwrap();
+        panic!("{name}: {} pixels differ, by up to {}", difference.pixels, difference.largest);
+    }
+}
+
+#[test]
+fn what_a_page_first_draws_on_a_lost_device_is_there_with_the_next_one() {
+    let _turn = removable_device();
+    let mut session = pictures(0);
+    assert!(session.lose_device());
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    assert!(session.fail_to_recover());
+    session.set("n", &integer(2)).unwrap();
+    session.update(NOW + 2.0).unwrap();
+    session.recover().unwrap();
+    has_every_picture("first drawn on a lost device", &mut session, 2);
+}
+
+#[test]
+fn a_device_that_the_compositor_refused_counts_as_lost() {
+    let _turn = removable_device();
+    let mut session = pictures(1);
+    assert!(session.lose_device());
+    assert!(session.refuse_device());
+    assert!(session.device_is_lost(), "nobody tries again");
+    session.recover().unwrap();
+    has_every_picture("refused by the compositor", &mut session, 1);
 }
 
 #[test]

@@ -41,6 +41,21 @@ namespace loom::harness
         thread_local bool removable = false;
         thread_local bool settles = true;
 
+        struct Refuses : winrt::implements<Refuses, winrt::Windows::Foundation::IInspectable,
+                             winrt::UICompositionInterop::ICompositionGraphicsDeviceInterop>
+        {
+            HRESULT STDMETHODCALLTYPE GetRenderingDevice(IUnknown** device) noexcept override
+            {
+                *device = nullptr;
+                return E_FAIL;
+            }
+
+            HRESULT STDMETHODCALLTYPE SetRenderingDevice(IUnknown*) noexcept override
+            {
+                return DXGI_ERROR_DEVICE_REMOVED;
+            }
+        };
+
         void FinishDrawingBeforeRemoval(Graphics const& graphics)
         {
             winrt::com_ptr<ID3D11DeviceContext> context;
@@ -1017,6 +1032,19 @@ bool loom_windows_fail_to_recover(LoomWindowsSession* session)
             session->graphics->removable = true;
             bool replaced = session->graphics->Replace();
             session->graphics->removable = false;
+            return !replaced;
+        },
+        false);
+}
+
+bool loom_windows_refuse_device(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            CompositionGraphicsDevice refuses{ winrt::detach_abi(winrt::make<Refuses>()), winrt::take_ownership_from_abi };
+            std::swap(session->graphics->composition, refuses);
+            bool replaced = session->graphics->Replace();
+            std::swap(session->graphics->composition, refuses);
             return !replaced;
         },
         false);
