@@ -1,5 +1,6 @@
 #include "Shared.h"
 
+#include "Devices.h"
 #include "Keyboard.h"
 #include "Effect.h"
 #include "Materials.h"
@@ -39,6 +40,7 @@ namespace loom::harness
         thread_local SpringWay springs = SpringWay::Expression;
         thread_local int spring_steps = 0;
         thread_local bool removable = false;
+        thread_local bool shares_device = false;
         thread_local bool settles = true;
 
         struct Refuses : winrt::implements<Refuses, winrt::Windows::Foundation::IInspectable,
@@ -298,6 +300,7 @@ struct LoomWindowsSession
     SpriteVisual root{ nullptr };
     ContainerVisual page{ nullptr };
     SpriteVisual guest{ nullptr };
+    std::shared_ptr<Devices> devices;
     std::shared_ptr<Graphics> graphics;
     winrt::com_ptr<IUnknown> removed;
     bool sparkles = false;
@@ -343,6 +346,7 @@ struct LoomWindowsSession
         materials.clear();
         acrylic.reset();
         graphics.reset();
+        devices.reset();
         timeline = nullptr;
         guest = nullptr;
         page = nullptr;
@@ -419,7 +423,20 @@ namespace
         session->page.Scale({ float(scale), float(scale), 1.0f });
         session->root.Children().InsertAtTop(session->page);
 
-        session->graphics = Graphics::Create(session->compositor, removable);
+        if (shares_device)
+        {
+            session->devices = Devices::For(session->compositor);
+            session->graphics = session->devices->Shared();
+            session->graphics->removable = removable;
+            if (!session->graphics->Replace())
+            {
+                throw std::runtime_error("the shared device was not replaced");
+            }
+        }
+        else
+        {
+            session->graphics = Graphics::Create(session->compositor, removable);
+        }
         session->renderer =
             std::make_unique<Renderer>(session->compositor, session->page, scale, session->graphics, MaterialTable{}, FolderImages());
         session->renderer->Paths(paths);
@@ -944,6 +961,11 @@ void loom_windows_removable_device(bool value)
     removable = value;
 }
 
+void loom_windows_shared_device(bool value)
+{
+    shares_device = value;
+}
+
 bool loom_windows_rescale(LoomWindowsSession* session, double scale)
 {
     return Guard(
@@ -1033,6 +1055,36 @@ bool loom_windows_fail_to_recover(LoomWindowsSession* session)
             bool replaced = session->graphics->Replace();
             session->graphics->removable = false;
             return !replaced;
+        },
+        false);
+}
+
+void loom_windows_devices_fail(LoomWindowsSession* session, bool fail)
+{
+    session->graphics->removable = fail;
+}
+
+void loom_windows_doubt_device(LoomWindowsSession* session)
+{
+    session->graphics->Lose();
+}
+
+bool loom_windows_device_outlives_its_page(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            std::weak_ptr<Graphics> kept = session->graphics;
+            session->keyboard.reset();
+            session->pointers.reset();
+            session->renderer.reset();
+            session->materials.clear();
+            session->acrylic.reset();
+            session->graphics.reset();
+            session->devices.reset();
+            Settle(session->compositor);
+            auto before = kept.lock();
+            session->devices = Devices::For(session->compositor);
+            return before && before == session->devices->Shared();
         },
         false);
 }

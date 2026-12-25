@@ -325,12 +325,16 @@ unsafe extern "C" {
     fn loom_windows_utc_at(now: f64) -> f64;
     fn loom_windows_next_frame() -> f64;
     fn loom_windows_removable_device(removable: bool);
+    fn loom_windows_shared_device(shared: bool);
     fn loom_windows_rescale(session: *mut LoomWindowsSession, scale: f64) -> bool;
     fn loom_windows_lose_device(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_device_is_lost(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_shake(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_sparkles(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_fail_to_recover(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_devices_fail(session: *mut LoomWindowsSession, fail: bool);
+    fn loom_windows_doubt_device(session: *mut LoomWindowsSession);
+    fn loom_windows_device_outlives_its_page(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_refuse_device(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_replace_device(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_recover(session: *mut LoomWindowsSession) -> bool;
@@ -607,6 +611,18 @@ impl Session {
 
     pub fn fail_to_recover(&mut self) -> bool {
         unsafe { loom_windows_fail_to_recover(self.raw.as_ptr()) }
+    }
+
+    pub fn devices_fail(&mut self, fail: bool) {
+        unsafe { loom_windows_devices_fail(self.raw.as_ptr(), fail) }
+    }
+
+    pub fn doubt_device(&mut self) {
+        unsafe { loom_windows_doubt_device(self.raw.as_ptr()) }
+    }
+
+    pub fn device_outlives_its_page(self) -> bool {
+        unsafe { loom_windows_device_outlives_its_page(self.raw.as_ptr()) }
     }
 
     pub fn refuse_device(&mut self) -> bool {
@@ -1024,6 +1040,10 @@ pub fn cost_of_xaml_rows(rows: u32, texts: bool, width: f64, height: f64) -> Res
 
 pub fn set_removable_device(removable: bool) {
     unsafe { loom_windows_removable_device(removable) };
+}
+
+pub fn set_shared_device(shared: bool) {
+    unsafe { loom_windows_shared_device(shared) };
 }
 
 pub fn set_spring_way(way: SpringWay, steps: u32) {

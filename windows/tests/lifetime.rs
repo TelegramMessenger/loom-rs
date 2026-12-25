@@ -3,9 +3,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Controls, Picture, Session, compare, compare_near, set_removable_device};
+use loom_windows::{Controls, Picture, Session, compare, compare_near, set_removable_device, set_shared_device};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
@@ -251,6 +253,59 @@ fn a_device_that_the_compositor_refused_counts_as_lost() {
     assert!(session.device_is_lost(), "nobody tries again");
     session.recover().unwrap();
     has_every_picture("refused by the compositor", &mut session, 1);
+}
+
+fn on_the_shared_device(n: i64) -> Session {
+    set_shared_device(true);
+    let mut session = pictures(n);
+    set_shared_device(false);
+    session.recover().unwrap();
+    session
+}
+
+fn has_a_device_within(session: &Session, seconds: f64) -> bool {
+    let begun = Instant::now();
+    while session.device_is_lost() && begun.elapsed().as_secs_f64() < seconds {
+        loom_windows::pump();
+        sleep(Duration::from_millis(5));
+    }
+    !session.device_is_lost()
+}
+
+#[test]
+fn the_shared_device_is_tried_again_until_there_is_one() {
+    let _turn = removable_device();
+    let mut session = on_the_shared_device(0);
+    session.devices_fail(true);
+    assert!(session.lose_device());
+    assert!(!has_a_device_within(&session, 1.2));
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    session.devices_fail(false);
+    assert!(has_a_device_within(&session, 10.0), "nobody tried again");
+    session.recover().unwrap();
+    has_every_picture("on the next shared device", &mut session, 1);
+}
+
+#[test]
+fn the_shared_device_is_replaced_when_only_drawing_on_it_fails() {
+    let _turn = removable_device();
+    let mut session = on_the_shared_device(1);
+    let repaints = session.repaint_count();
+    session.doubt_device();
+    assert!(session.device_is_lost());
+    assert!(has_a_device_within(&session, 10.0), "nobody heard of it");
+    session.recover().unwrap();
+    assert_eq!(session.repaint_count(), repaints + 1);
+    has_every_picture("after a drawing that failed", &mut session, 1);
+}
+
+#[test]
+fn the_shared_device_stays_when_its_last_page_closes() {
+    set_shared_device(true);
+    let session = pictures(0);
+    set_shared_device(false);
+    assert!(session.device_outlives_its_page());
 }
 
 #[test]

@@ -6,7 +6,8 @@ mod toolchain;
 
 use toolchain::{LIBRARIES, RENDERER, compile, compiler, experiences, project};
 
-const SOURCES: [&str; 8] = [
+const SOURCES: [&str; 9] = [
+    "presenter/Devices.cpp",
     "presenter/Materials.cpp",
     "reference/Reference.cpp",
     "harness/Harness.cpp",
@@ -87,7 +88,7 @@ fn main() {
     for folder in ["renderer", "reference", "harness"] {
         println!("cargo::rerun-if-changed={}", manifest.join(folder).display());
     }
-    for file in ["Materials.cpp", "Materials.h", "loom_presenter.h"] {
+    for file in ["Devices.cpp", "Devices.h", "Materials.cpp", "Materials.h", "XamlFlavor.h", "loom_presenter.h"] {
         println!("cargo::rerun-if-changed={}", manifest.join("presenter").join(file).display());
     }
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
