@@ -140,7 +140,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 
 | Modifiers | Status | Notes |
 | --- | --- | --- |
-| `onTap`, `onDoubleTap`, `onLongPress`, `onPress`, `onHover`, `onMenu`, `onDrag`, `onScroll`, `onMagnify`, `onRotate`, `onChange`, `onFocus`, `onLink` | Supported | |
+| `onTap`, `onDoubleTap`, `onLongPress`, `onPress`, `onHover`, `onMenu`, `onDrag`, `onScroll`, `onMagnify`, `onRotate`, `onChange`, `onFocus`, `onLink` | Supported | `onMenu` also runs when a finger or a pen is held still for the hold time; Swift Loom takes no touch. |
 | `tapPoint`, `menuPoint` | Supported | Made from `onTap` and `onMenu` blocks that read `x`, `y`, `rootX`, `rootY` or `modifiers`. |
 | `disabled`, `takesFocus`, `tapOnPress`, `yieldsToControls`, `swallowsScroll`, `blocksPaging` | Supported | |
 | `hoverColor`, `pressColor`, `hoverBorder`, `pressBorder`, `pressOpacity`, `pressScale`, `hoverImage`, `pressImage`, `hoverTint`, `pressTint`, `cursor`, `tooltip` | Supported | |

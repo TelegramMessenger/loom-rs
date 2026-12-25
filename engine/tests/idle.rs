@@ -225,6 +225,48 @@ fn a_finger_on_a_row_wakes_the_app_for_the_hold_and_is_kept_until_it_is_up() {
     }
 }
 
+const MENU: &str = "title \"Menu\"\n\
+VStack(spacing: 0) {\n    Rect().frame(width: 100, height: 40).id(\"row\").onMenu { emit(\"menu\") }\n}\n";
+
+unsafe fn named(view: *mut LoomView) -> Vec<String> {
+    let mut names = Vec::new();
+    while let Some(event) = unsafe { loom_view_next_event(view).as_ref() } {
+        if event.kind == LOOM_EVENT_NAMED {
+            let name = unsafe { core::slice::from_raw_parts(event.name.data.cast::<u8>(), event.name.size) };
+            names.push(String::from_utf8_lossy(name).into_owned());
+        }
+    }
+    names
+}
+
+#[test]
+fn a_finger_on_a_view_with_a_menu_wakes_the_app_for_the_hold_and_is_kept_until_it_is_up() {
+    const FINGER: u32 = 1_000_007;
+    let woken = Cell::new(0);
+    unsafe {
+        let view = open(MENU, &woken);
+        for _ in 0..3 {
+            update(view, 1.0);
+        }
+        let mut corners = [LoomPoint { x: 0.0, y: 0.0 }; 4];
+        assert!(loom_view_corners(view, 1.0, loom_view_find(view, text("row")), corners.as_mut_ptr()));
+        let y = (corners[0].y + corners[2].y) / 2.0;
+        woken.set(0);
+        touch(view, LOOM_POINTER_DOWN, FINGER, y, 2.0);
+        assert_eq!(woken.get(), 1, "the hold is due sooner than anything else");
+        let waits = update(view, 2.0);
+        assert_eq!((waits.next, waits.keeps_pointer), (2.0 + 0.35, false));
+        assert!(named(view).is_empty());
+        let held = update(view, 2.0 + 0.35);
+        assert_eq!((held.next, held.keeps_pointer, held.kept_pointer), (f64::INFINITY, true, FINGER));
+        assert_eq!(named(view), ["menu"]);
+        touch(view, LOOM_POINTER_UP, FINGER, y, 3.0);
+        assert!(!update(view, 3.0).keeps_pointer);
+        assert!(named(view).is_empty(), "the release opens nothing more");
+        loom_view_free(view);
+    }
+}
+
 #[test]
 fn nothing_is_asked_while_the_app_plays_animations() {
     let woken = Cell::new(0);

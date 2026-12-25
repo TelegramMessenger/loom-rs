@@ -27,7 +27,7 @@ VStack(spacing: 12) {
 | `onLongPress` | When a press is held for 0.35 seconds | |
 | `onPress` | When a press starts, and again when it ends | `pressed`, `x`, `y` |
 | `onHover` | When the pointer comes over the view, and when it leaves | `hovering` |
-| `onMenu` | When the right button is released, or on the menu key | `x`, `y`, `rootX`, `rootY`, `modifiers` |
+| `onMenu` | When the right button is released, when a finger or a pen is held for 0.35 seconds, or on the menu key | `x`, `y`, `rootX`, `rootY`, `modifiers` |
 | `onDrag` | While a press moves, from 3 points on, and once when it ends | `dx`, `dy`, `ended`, `x`, `y` |
 | `onScroll` | For each wheel or touchpad event | `dx`, `dy`, `phase`, `momentum`, `x`, `y`, `t`, `precise`, `modifiers` |
 | `onMagnify` | For each step of a pinch | `magnification`, `ended`, `cancelled`, `x`, `y` |
@@ -51,7 +51,7 @@ What the names hold:
 | `momentum` | bool | `true` while the touchpad coasts on after the fingers left. |
 | `precise` | bool | `true` for a touchpad. |
 | `t` | number | The time of the event, on the app's clock. |
-| `modifiers` | list of strings | The keys held, in this order: `"shift"`, `"ctrl"`, `"option"`, `"cmd"`. For `onTap` and `onMenu`, those held when the button is let go; empty when the keyboard, a screen reader or the app taps. Swift Loom's `onTap` and `onMenu` have no `modifiers`. |
+| `modifiers` | list of strings | The keys held, in this order: `"shift"`, `"ctrl"`, `"option"`, `"cmd"`. For `onTap` and `onMenu`, those held when the button is let go, or when a finger or a pen that opens a menu went down; empty when the keyboard, a screen reader or the app taps. Swift Loom's `onTap` and `onMenu` have no `modifiers`. |
 | `magnification` | number | The change in scale since the last event: `0.1` is 10% larger. |
 | `degrees` | number | The turn since the last event, counterclockwise. |
 | `newValue` | any | The control's new value. |
@@ -67,6 +67,9 @@ A page that declares a state or a parameter with one of these names keeps its ow
 - `onDoubleTap` runs on the second click, and `onTap` runs on both clicks. It runs only when a view under the pointer has `onTap` or `onLongPress` as well, the same view or another.
 - `onPress` runs with `pressed` true on the press and false on the release or when the press is cancelled. It doesn't stop the press from tapping.
 - The right button runs `onMenu` when it is released, at the point where it is released, as Windows' menus open. It never taps. A cancelled press opens no menu.
+- A finger or a pen held still for 0.35 seconds runs the nearest `onMenu`, at the point where it went down. As with a long press, it may move 2 points before that, and a list that scrolls with it cancels the hold. Once the menu runs, the press ends as a cancelled one does, with `onPress` and its look: the release doesn't tap, a drag doesn't start, and lists don't scroll with that finger until it is up. A mouse never holds for a menu.
+- **On a row that can be moved, the hold lifts the row**, and the menu opens when the finger goes up again, if it has moved less than the drag distance since it went down and the row is where it was ([lists](lists.md)). A drag that is cancelled opens no menu.
+- **Of an `onLongPress` and an `onMenu` under the finger, the nearer one runs**, and for the same view that is `onLongPress`. A hold on a control or a field of the app's, or on the `moveHandle` of a row, opens no menu.
 - The app can change the hold time and the drag distance in its theme, to match its own controls. 0 keeps 0.35 seconds and 3 points.
 
 `tapOnPress(true)` runs `onTap` when the press starts, and the release then doesn't run it again. Use it for tabs and segments that should react at once.

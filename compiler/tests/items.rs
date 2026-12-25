@@ -3326,6 +3326,7 @@ struct Tally {
     touching: usize,
     rested: usize,
     kept: usize,
+    menus: usize,
 }
 
 struct Reordering<'a> {
@@ -3361,6 +3362,10 @@ struct Reordering<'a> {
     hands: Random,
     kind: u32,
     kept: bool,
+    has_menu: bool,
+    menus: usize,
+    pressed: (f64, f64),
+    strayed: bool,
     log: Vec<String>,
     tally: Tally,
 }
@@ -3368,11 +3373,14 @@ struct Reordering<'a> {
 impl Reordering<'_> {
     fn open<'a>(page: &'a Pointed, libraries: &Libraries, seed: u64) -> Reordering<'a> {
         let mut random = Random(seed);
+        let mut hands = Random(!seed | 1);
+        let has_menu = hands.below(2) == 0;
         let source = format!(
             "import api\ntitle \"Rows\"\nstate chats = []\nstate others = []\nstate tab = 0\nstate gap = 0\n\
              state every = 17\nstate heads = true\nstate locked = 0\nstate off = false\nstate shown = true\n\
-             ZStack {{\n    if shown {{{}    }}\n}}.disabled(off)\n",
-            page.page
+             ZStack {{\n    if shown {{{}    }}\n}}{}.disabled(off)\n",
+            page.page,
+            if has_menu { ".onMenu { emit(\"menu\") }" } else { "" }
         );
         let options =
             Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
@@ -3430,9 +3438,13 @@ impl Reordering<'_> {
             landing: None,
             said: Vec::new(),
             held_long: false,
-            hands: Random(!seed | 1),
+            hands,
             kind: MOUSE,
             kept: false,
+            has_menu,
+            menus: 0,
+            pressed: (0.0, 0.0),
+            strayed: false,
             log: vec![format!("{}, {len} rows, every {every} fixed, heads {heads}, {high} high", page.name)],
             tally: Tally::default(),
         };
@@ -3693,6 +3705,7 @@ impl Reordering<'_> {
                     self.said.push((args[0].as_int().unwrap() as u64, args[1].as_int().unwrap() as u64));
                 }
                 Event::Named { name, .. } if &*name == "held" => self.held_long = true,
+                Event::Named { name, .. } if &*name == "menu" => self.menus += 1,
                 Event::Await { call, .. } => {
                     if let Some(landing) = &mut self.landing {
                         landing.call = Some(call);
@@ -3994,6 +4007,11 @@ impl Reordering<'_> {
             time: self.now,
             ..Pointer::default()
         };
+        match action {
+            DOWN if id == 1 => (self.pressed, self.strayed) = ((x, y), false),
+            _ if id == 1 => self.strayed |= (x - self.pressed.0).hypot(y - self.pressed.1) >= 3.0,
+            _ => {}
+        }
         let flags = self.view.pointer(&p).flags;
         self.glided = false;
         self.kept &= id != 1 || action == MOVE;
@@ -4040,10 +4058,12 @@ impl Reordering<'_> {
         let free = !self.fixed_now(row.id) && !self.fixed_seen(row.id) && !self.off_seen;
         let could = self.shown && self.holds(row.id, pressed) && free;
         let holds = self.page.page.contains(".onLongPress");
-        if used != could && !holds && self.fixed_now(row.id) == self.fixed_seen(row.id) {
-            return Err(format!("the press on {} says it is used: {used}, it can move: {could}", row.id));
+        let uses = could || finger && self.has_menu && !self.off_seen;
+        if used != uses && !holds && self.fixed_now(row.id) == self.fixed_seen(row.id) {
+            return Err(format!("the press on {} says it is used: {used}, it should: {uses}", row.id));
         }
         self.held_long = false;
+        self.menus = 0;
         let maybe = self.random.below(6);
         match maybe {
             0 | 1 => self.edit(),
@@ -4069,9 +4089,14 @@ impl Reordering<'_> {
         if finger {
             self.now += 0.4;
             self.view.advance(self.now);
-            self.kept = self.view.items().dragged().is_some();
-            self.keeps()?;
             self.events()?;
+            let lifts = self.view.items().dragged().is_some();
+            let opens = self.has_menu && !lifts && !self.held_long && !self.off_seen;
+            if (self.menus == 1) != opens || self.menus > 1 {
+                return Err(format!("{} menus at the hold, one is expected: {opens}", self.menus));
+            }
+            self.kept = lifts || opens;
+            self.keeps()?;
         } else {
             self.pointer(MOVE, 1, x + dx, y + dy)?;
         }
@@ -4224,7 +4249,14 @@ impl Reordering<'_> {
         self.landing = Some(Landing { call: None, done: false, fixed: self.fixed });
         self.said.clear();
         self.dropped = Some(hold.id);
+        self.menus = 0;
         self.pointer(UP, 1, hold.x, hold.y)?;
+        let opens =
+            self.has_menu && !self.off_seen && self.kind == TOUCH && hold.live && !self.strayed && self.said.is_empty();
+        if self.menus != usize::from(opens) {
+            return Err(format!("{} menus at the release, one is expected: {opens}", self.menus));
+        }
+        self.tally.menus += self.menus;
         if self.glided {
             return Err("a glide began with the drop".into());
         }
@@ -4296,6 +4328,7 @@ impl Reordering<'_> {
     fn cancel(&mut self) -> Result<(), String> {
         let Some(hold) = self.hold.take() else { return Ok(()) };
         self.said.clear();
+        self.menus = 0;
         let how = self.random.below(3);
         self.log.push(format!("cancel {how}"));
         self.landing = Some(Landing { call: None, done: true, fixed: self.fixed });
@@ -4316,6 +4349,7 @@ impl Reordering<'_> {
         }
         match self.said.pop() {
             Some(said) => Err(format!("onMove ran with {said:?} after a cancel")),
+            None if self.menus > 0 => Err("a menu opened after a cancel".into()),
             None => Ok(()),
         }
     }
@@ -4448,16 +4482,17 @@ fn rows_dragged_with_the_pointer_follow_the_app() {
             all.rested += r.tally.rested;
             all.held += r.tally.held;
             all.kept += r.tally.kept;
+            all.menus += r.tally.menus;
         }
     }
-    let Tally { lifted, moved, placed, ended, checked, gliding, held, touching, rested, kept } = all;
+    let Tally { lifted, moved, placed, ended, checked, gliding, held, touching, rested, kept, menus } = all;
     println!(
-        "{lifted} lifted, {kept} of them by a finger, {moved} moved, {placed} placed, {gliding} gliding, {touching} at an end, {rested} at rest, {ended} ended, {held} held, {checked} checked"
+        "{lifted} lifted, {kept} of them by a finger, {menus} menus, {moved} moved, {placed} placed, {gliding} gliding, {touching} at an end, {rested} at rest, {ended} ended, {held} held, {checked} checked"
     );
     let rounds = rounds as usize;
     assert!(lifted > rounds * 6 && moved > rounds * 2 && placed > rounds * 6 && ended > rounds / 2);
     assert!(gliding >= rounds / 2 && held >= rounds / 2 && touching >= rounds && rested >= rounds / 2);
-    assert!(kept >= rounds);
+    assert!(kept >= rounds && menus >= rounds / 4);
 }
 
 const LIFTED: &str = r#"title "Rows"

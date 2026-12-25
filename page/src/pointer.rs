@@ -108,6 +108,27 @@ pub struct Target {
     pub id: u64,
 }
 
+pub struct HeldMenu {
+    hit: Hit,
+    press: Pointer,
+    due: f64,
+}
+
+impl HeldMenu {
+    fn action(&self, scene: &Scene) -> Option<u32> {
+        let Hit { item, id, .. } = self.hit;
+        let opens = is_shown(scene, Target { item, id }) && !disabled(scene, item);
+        if opens { action(scene, item, PropKey::OnMenu) } else { None }
+    }
+
+    pub fn open(&self, scene: &Scene, runs: &mut Vec<Run>) {
+        if let Some(a) = self.action(scene) {
+            let args = point(scene, PropKey::MenuPoint, self.hit, &self.press);
+            runs.push(Run { action: a, item: self.hit.item, args, scope: None });
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lifting {
     pub row: Target,
@@ -405,6 +426,11 @@ fn live(scene: &Scene, t: Target) -> bool {
     scene.items.has(t.item) && scene.items.id(t.item) == t.id && scene.drawing.look_of(t.item).is_some()
 }
 
+fn is_shown(scene: &Scene, t: Target) -> bool {
+    let at = scene.drawing.position(t.item, t.id);
+    at.and_then(|at| scene.drawing.entries().get(at as usize)).is_some_and(|e| !scene.drawing.leaving(e))
+}
+
 fn only_shows(scene: &Scene, item: u32) -> bool {
     let node = &scene.document.nodes[scene.items.node(item) as usize];
     let acts = [PropKey::OnTap, PropKey::OnLongPress, PropKey::OnChange].iter();
@@ -475,6 +501,16 @@ fn forward_of(scene: &Scene, item: u32, dx: f64) -> f64 {
     if scene.layout.right_to_left(item) { -dx } else { dx }
 }
 
+fn end_press(scene: &Scene, press: Option<(Target, f64, f64)>, runs: &mut Vec<Run>) {
+    if let Some((t, x, y)) = press
+        && live(scene, t)
+        && let Some(a) = action(scene, t.item, PropKey::OnPress)
+    {
+        let args = vec![Value::Bool(false), number(x), number(y)];
+        runs.push(Run { action: a, item: t.item, args, scope: None });
+    }
+}
+
 fn phase_name(phase: u32) -> &'static str {
     match phase {
         PHASE_BEGAN => "began",
@@ -497,6 +533,7 @@ struct Press {
     link: Option<(Target, u32)>,
     spoiler: Option<Target>,
     long: Option<(Target, f64)>,
+    menu: Option<Box<HeldMenu>>,
     held: bool,
     opened: bool,
     lift: Option<(Target, Option<f64>)>,
@@ -512,6 +549,7 @@ pub struct Pointing {
     press: Option<Press>,
     menu_press: Option<u32>,
     acting: Option<[u32; 2]>,
+    held_menu: Option<Box<HeldMenu>>,
     hovered: Vec<(Target, u32, Vec<Value>)>,
     now: Vec<Target>,
     lit: Option<Target>,
@@ -567,8 +605,8 @@ impl Pointing {
 
     pub fn next(&self) -> f64 {
         let Some(press) = &self.press else { return f64::INFINITY };
-        let long = press.long.map_or(f64::INFINITY, |(_, due)| due);
-        self.lift_due().map_or(long, |due| due.min(long))
+        let menu = press.menu.as_ref().map(|m| m.due);
+        [press.long.map(|(_, due)| due), self.lift_due(), menu].into_iter().flatten().fold(f64::INFINITY, f64::min)
     }
 
     pub fn lift_due(&self) -> Option<f64> {
@@ -615,7 +653,17 @@ impl Pointing {
         self.kept.take_if(|kept| ends && *kept == p.contact());
     }
 
+    pub fn holds_menu(&self) -> bool {
+        self.held_menu.is_some()
+    }
+
+    pub fn take_held_menu(&mut self) -> Option<Box<HeldMenu>> {
+        self.held_menu.take()
+    }
+
     pub fn follow(&mut self, p: &Pointer) {
+        let distance = self.drag_distance();
+        self.held_menu.take_if(|m| (p.x - m.press.x).hypot(p.y - m.press.y) >= distance);
         match p.action {
             UP | CANCEL if p.kind != MOUSE => {
                 self.at = None;
@@ -1056,12 +1104,14 @@ impl Pointing {
             link: link.as_ref().map(|l| (l.0, l.1)),
             spoiler,
             long: None,
+            menu: None,
             held: false,
             opened: false,
             lift: None,
             now: p.y,
         };
         let control = tap.is_some_and(|h| matches!(kind(scene, h.item), Some(Kind::Control | Kind::Field)));
+        let mut on_handle = false;
         if self.moves_rows
             && !p.taken
             && !control
@@ -1070,7 +1120,8 @@ impl Pointing {
             && let Some(row) = self.row_under(scene)
             && drag.is_none_or(|d| !scene.items.is_inside(d.item, row.item))
         {
-            press.lift = if self.has_handles && self.is_on_handle(scene, row.item) {
+            on_handle = self.has_handles && self.is_on_handle(scene, row.item);
+            press.lift = if on_handle {
                 Some((row, None))
             } else if self.has_handles && has_handle(scene, row.item) {
                 None
@@ -1079,6 +1130,11 @@ impl Pointing {
             } else {
                 self.kept.is_none().then(|| (row, Some(p.time + self.hold_time())))
             };
+        }
+        let may_hold = p.kind != MOUSE && !p.taken && !control && !on_handle;
+        let menu = if may_hold { self.menu_to_hold(scene, tap) } else { None };
+        if let Some(hit) = menu.filter(|_| self.kept.is_none()) {
+            press.menu = Some(Box::new(HeldMenu { hit, press: *p, due: p.time + self.hold_time() }));
         }
         if let Some(h) = on_press
             && let Some(a) = action(scene, h.item, PropKey::OnPress)
@@ -1098,7 +1154,7 @@ impl Pointing {
             } else {
                 press.tap = Some(t);
                 result.flags |= USED;
-                if handles(scene, h.item, PropKey::OnLongPress) {
+                if menu.is_none() && handles(scene, h.item, PropKey::OnLongPress) {
                     press.long = Some((t, p.time + self.hold_time()));
                 }
                 if flag(scene, h.item, PropKey::TapOnPress)
@@ -1114,7 +1170,7 @@ impl Pointing {
         if drag.is_some() {
             result.flags |= USED | KEEPS;
         }
-        if link.is_some() || spoiler.is_some() {
+        if link.is_some() || spoiler.is_some() || press.menu.is_some() {
             result.flags |= USED;
         }
         self.press = Some(press);
@@ -1130,6 +1186,7 @@ impl Pointing {
         let (dx, dy) = (p.x - press.x, p.y - press.y);
         if !press.held && (dx.abs() > LONG_PRESS_SLOP || dy.abs() > LONG_PRESS_SLOP) {
             press.long = None;
+            press.menu = None;
             press.lift.take_if(|(_, due)| due.is_some());
         }
         if let Some((row, None)) = press.lift
@@ -1144,6 +1201,7 @@ impl Pointing {
                 press.dragging = true;
                 press.tap = None;
                 press.long = None;
+                press.menu = None;
                 press.lift = None;
             }
             if press.dragging {
@@ -1167,20 +1225,11 @@ impl Pointing {
         let holds = waited && press.drag.is_none();
         self.lifting = Some(Lifting { row, pointer: press.pointer, y: press.y, now: press.now, waited, holds });
         self.lifted = true;
+        self.held_menu = press.menu;
         self.cursor = CURSOR_ARROW;
         self.tooltip = None;
         self.set_pressed(None);
-        if let Some((t, x, y)) = press.press
-            && live(scene, t)
-            && let Some(a) = action(scene, t.item, PropKey::OnPress)
-        {
-            runs.push(Run {
-                action: a,
-                item: t.item,
-                args: vec![Value::Bool(false), number(x), number(y)],
-                scope: None,
-            });
-        }
+        end_press(scene, press.press, runs);
     }
 
     fn up(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
@@ -1272,23 +1321,32 @@ impl Pointing {
             && due <= now
         {
             self.raise(scene, row, true, runs);
+            return;
         }
+        let menu = press.menu.take_if(|m| m.due <= now);
+        let Some(menu) = menu.filter(|m| m.action(scene).is_some()) else { return };
+        press.held = true;
+        press.tap = None;
+        let pressed = press.press.take();
+        if press.drag.take().is_none() {
+            self.kept = Some(press.pointer);
+        }
+        self.set_pressed(None);
+        end_press(scene, pressed, runs);
+        menu.open(scene, runs);
+    }
+
+    fn menu_to_hold(&self, scene: &Scene, tap: Option<Hit>) -> Option<Hit> {
+        let at = self.hits.iter().position(|h| handles(scene, h.item, PropKey::OnMenu))?;
+        let long = tap.filter(|h| handles(scene, h.item, PropKey::OnLongPress));
+        let nearer = long.and_then(|t| self.hits.iter().position(|h| h.entry == t.entry)).is_some_and(|k| k <= at);
+        (!nearer).then(|| self.hits[at])
     }
 
     fn cancel(&mut self, scene: &Scene, runs: &mut Vec<Run>) {
         let Some(press) = self.press.take() else { return };
         self.set_pressed(None);
-        if let Some((t, x, y)) = press.press
-            && live(scene, t)
-            && let Some(a) = action(scene, t.item, PropKey::OnPress)
-        {
-            runs.push(Run {
-                action: a,
-                item: t.item,
-                args: vec![Value::Bool(false), number(x), number(y)],
-                scope: None,
-            });
-        }
+        end_press(scene, press.press, runs);
         if press.dragging
             && let Some((t, gx, gy)) = press.drag
             && live(scene, t)

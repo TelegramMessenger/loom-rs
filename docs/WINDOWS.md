@@ -331,7 +331,7 @@ The engine's answer has flags. `USED` marks the XAML event handled. `FOCUSES` me
 
 **A finger can press and scroll.** On a finger's press, the page gets the press, and `Pointers::Scroll` also hands the finger to the innermost list of each direction, unless a flag keeps it. If the finger moves, the tracker takes over, XAML raises `PointerCaptureLost`, and the page gets a cancel instead of a release. So no button is clicked by a scroll.
 
-The presenter doesn't read `keeps_pointer` yet. A finger that has held a row in a list until it lifted still scrolls the list when it moves, so the page gets the cancel, and the row goes back.
+The presenter doesn't read `keeps_pointer` yet. A finger that has held a row in a list until it lifted, or a view until its menu opened, still scrolls the list when it moves. The page then gets the cancel, and a lifted row goes back.
 
 **The keyboard.** `NameOfKey` turns a virtual key into the engine's name for it, for example `return` or a letter of the layout. `Keyboard::Press` sends it. The engine moves the focus, and scrolls the list to it with an event. Escape after a click goes to the app: the engine clears only a focus that came by the keyboard. Up and Down that nothing else uses scroll by 0.15 of the visible height in 0.25 s, slowing down evenly, and a held key adds a step with each repeat. Those are a `ScrollViewer`'s numbers (Windows App SDK 2.7.0, heights of 600 and 300, Windows Sandbox, 24 December 2026). WinUI's source doesn't have them, as it hands the keys to DirectManipulation. At the end of the page they go back to XAML, which can scroll what is around the page.
 

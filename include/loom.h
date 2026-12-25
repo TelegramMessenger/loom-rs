@@ -648,10 +648,10 @@ typedef struct LoomUpdate {
     double moving_until; // when the last animation ends; less than now when none runs
     LoomCursor cursor;
     // The page keeps the pointer with this `id` until it is up, although the answer to its press didn't say so: a
-    // finger or a pen held a row until it lifted. While `keeps_pointer` is true, the app's lists must not scroll with
-    // it, in either direction. It is true from the hold on, before the pointer moves too, and until that pointer is up
-    // or cancelled, also if the row goes back before that. It is false for the next press with the same `id`, from the
-    // update after that press on.
+    // finger or a pen held a row until it lifted, or a view until its menu opened. While `keeps_pointer` is true, the
+    // app's lists must not scroll with it, in either direction. It is true from the hold on, before the pointer moves
+    // too, and until that pointer is up or cancelled, also if the row goes back or the menu closes before that. It is
+    // false for the next press with the same `id`, from the update after that press on.
     bool keeps_pointer;
     uint32_t kept_pointer;
     // What has focus, 0 for nothing, and which part of it, as in loom_view_focus. The app draws the ring, around
@@ -999,7 +999,7 @@ typedef struct LoomPointerResult {
 } LoomPointerResult;
 
 // Input that is waiting goes in before loom_view_update. A finger that went up in time still counts as holding if the
-// update runs first, so a short tap could lift a row.
+// update runs first, so a short tap could open a menu or lift a row.
 LoomStatus loom_view_pointer(LoomView* view, const LoomPointer* pointer, LoomPointerResult* result);
 
 typedef struct LoomKey {

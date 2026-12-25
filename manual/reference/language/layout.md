@@ -496,7 +496,7 @@ ZStack(alignment: .topLeading) {
 
 ### A menu at the pointer
 
-`.onMenu` runs when the right button is released, with the point in `rootX` and `rootY` ([input](input.md)). `clamp` keeps the menu inside the page, whose size the root's `geometry` gives:
+`.onMenu` runs when the right button is released, or when a finger or a pen is held still, with the point in `rootX` and `rootY` ([input](input.md)). `clamp` keeps the menu inside the page, whose size the root's `geometry` gives:
 
 ```loom
 state menu = ["open": false, "x": 0, "y": 0]

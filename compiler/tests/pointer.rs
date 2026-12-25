@@ -786,6 +786,163 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu
 }
 
 #[test]
+fn a_touch_or_pen_held_still_opens_the_menu_where_it_is_held() {
+    let mut page = Page::open(
+        r#"state n = 0
+state mx = -1
+state my = -1
+state down = false
+state presses = 0
+state menus = 0
+VStack { Rect().frame(width: 100, height: 50).pressColor("red").id("a").onTap { n = n + 1 }.onPress { down = pressed
+presses = presses + 1 }.onMenu { mx = x
+my = y
+menus = menus + 1 } }"#,
+    );
+    let (_, id) = page.entry("a");
+    let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
+    let at = (c.0 + 7.0, c.1 + 5.0);
+    for (k, kind) in [TOUCH, PEN].into_iter().enumerate() {
+        page.contact(DOWN, kind, FINGER, at);
+        page.contact(MOVE, kind, FINGER, (at.0 + 2.0, at.1 - 2.0));
+        page.wait(0.2);
+        assert_eq!(page.int("menus"), k as i64, "{kind}: before the hold time");
+        assert_ne!(page.look("a").flags & IS_PRESSED, 0, "{kind}: pressed while it waits");
+        page.wait(0.2);
+        assert_eq!(
+            (page.int("menus"), page.int("mx"), page.int("my")),
+            (k as i64 + 1, 7, 5),
+            "{kind}: where it went down"
+        );
+        assert_eq!(page.look("a").flags & IS_PRESSED, 0, "{kind}: the press ends with the hold");
+        assert_eq!((page.get("down"), page.int("presses")), (Value::Bool(false), 2 * k as i64 + 2), "{kind}");
+        page.contact(MOVE, kind, FINGER, (at.0 + 1.0, at.1));
+        assert_eq!(page.look("a").flags & IS_PRESSED, 0, "{kind}: nor does it come back as the finger moves");
+        let r = page.contact(UP, kind, FINGER, (at.0 + 2.0, at.1 - 2.0));
+        assert_eq!(r.flags & USED, USED, "{kind}");
+        assert_eq!(
+            (page.int("n"), page.int("presses")),
+            (0, 2 * k as i64 + 2),
+            "{kind}: the release neither taps nor presses"
+        );
+    }
+}
+
+#[test]
+fn the_app_sets_how_long_a_touch_holds_for_a_menu() {
+    let mut page = Page::open(
+        r#"state n = 0
+VStack { Rect().frame(width: 100, height: 50).id("a").onMenu { n = n + 1 } }"#,
+    );
+    page.gestures(0.5, 0.0);
+    let at = page.center("a");
+    let r = page.finger(DOWN, at);
+    assert_eq!(r.flags & (USED | KEEPS | KEEPS_ACROSS | KEEPS_DOWN), USED, "the app may still scroll with it");
+    page.wait(0.4);
+    assert_eq!(page.int("n"), 0, "the engine's 0.35 s passed, the app's 0.5 s didn't");
+    page.wait(0.15);
+    assert_eq!(page.int("n"), 1);
+    page.wait(1.0);
+    page.finger(UP, at);
+    assert_eq!(page.int("n"), 1, "once");
+}
+
+#[test]
+fn a_touch_that_moves_past_the_slop_or_is_cancelled_does_not_hold() {
+    let mut page = Page::open(
+        r#"state n = 0
+state menus = 0
+VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu { menus = menus + 1 } }"#,
+    );
+    let at = page.center("a");
+    page.finger(DOWN, at);
+    page.finger(MOVE, (at.0, at.1 + 3.0));
+    page.finger(MOVE, at);
+    page.wait(0.5);
+    assert_eq!(page.int("menus"), 0, "moved 3 points and back");
+    page.finger(UP, at);
+    assert_eq!(page.int("n"), 1, "so it is a tap, as before");
+    page.finger(DOWN, at);
+    page.finger(CANCEL, at);
+    page.wait(0.5);
+    assert_eq!((page.int("n"), page.int("menus")), (1, 0), "the app took it to scroll");
+}
+
+#[test]
+fn a_mouse_held_still_is_a_press_and_not_a_menu() {
+    let mut page = Page::open(
+        r#"state n = 0
+state menus = 0
+VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu { menus = menus + 1 } }"#,
+    );
+    let at = page.center("a");
+    page.send(DOWN, LEFT, at);
+    page.wait(1.0);
+    assert_eq!(page.int("menus"), 0);
+    page.send(UP, LEFT, at);
+    assert_eq!((page.int("n"), page.int("menus")), (1, 0));
+}
+
+#[test]
+fn a_touch_hold_without_on_menu_does_what_it_did() {
+    let mut page = Page::open(
+        r#"state n = 0
+state held = 0
+state menus = 0
+VStack {
+    Rect().frame(width: 100, height: 50).id("tap").onTap { n = n + 1 }
+    Rect().frame(width: 100, height: 50).id("long").onTap { n = n + 1 }.onLongPress { held = held + 1 }
+    Rect().frame(width: 100, height: 50).id("both").onLongPress { held = held + 1 }.onMenu { menus = menus + 1 }
+    VStack { Rect().frame(width: 100, height: 50).id("inner").onMenu { menus = menus + 1 } }.onLongPress { held = held + 1 }
+}"#,
+    );
+    let at = page.center("tap");
+    page.finger(DOWN, at);
+    page.wait(1.0);
+    page.finger(UP, at);
+    assert_eq!((page.int("n"), page.int("held"), page.int("menus")), (1, 0, 0), "a tap however long");
+    let at = page.center("long");
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    page.finger(UP, at);
+    assert_eq!((page.int("n"), page.int("held"), page.int("menus")), (1, 1, 0), "a long press");
+    let at = page.center("both");
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    page.finger(UP, at);
+    assert_eq!((page.int("held"), page.int("menus")), (2, 0), "its own long press comes first");
+    let at = page.center("inner");
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    page.finger(UP, at);
+    assert_eq!((page.int("held"), page.int("menus")), (2, 1), "the nearer menu comes first");
+}
+
+#[test]
+fn a_touch_on_a_control_or_field_in_a_row_with_a_menu_stays_the_control_s() {
+    let mut page = Page::open(
+        r#"state on = false
+state name = ""
+state menus = 0
+VStack {
+    Toggle(isOn: $on).id("toggle")
+    TextField("Name", text: $name).id("field")
+}.onMenu { menus = menus + 1 }"#,
+    );
+    for name in ["toggle", "field"] {
+        let at = page.center(name);
+        page.finger(DOWN, at);
+        page.wait(1.0);
+        page.finger(UP, at);
+        assert_eq!(page.int("menus"), 0, "{name}");
+    }
+    let at = page.center("toggle");
+    page.send(DOWN, RIGHT, at);
+    page.send(UP, RIGHT, at);
+    assert_eq!(page.int("menus"), 1, "the right button still opens it");
+}
+
+#[test]
 fn the_wheel_scrolls_along_its_axis() {
     let mut page = Page::open(
         r#"state rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
@@ -3762,4 +3919,389 @@ fn a_second_finger_can_lift_by_a_handle_while_the_first_is_kept() {
     assert_eq!((ran(&page).as_str(), page.kept()), ("[[2, 1]]", Some(FINGER)));
     page.finger(UP, at);
     assert_eq!(page.kept(), None);
+}
+
+const MENUS: &str = r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
+state ran = []
+state taps = 0
+state menus = []
+state shown = true
+VStack(spacing: 0) {
+    if shown {
+        for r in rows key r.id {
+            Text(lifted ? "up \(r.id)" : "row \(r.id)").frame(width: 200, height: 40).moveDisabled(r.id == 5)
+                .id("row-\(r.id)").onTap { taps = taps + 1 }.onMenu { menus.append([r.id, x, y]) }
+        }.onMove {
+            ran.append([from, to])
+            rows.move(from: from, to: to)
+        }
+    }
+    Text("after").frame(width: 200, height: 40).id("after")
+}"#;
+
+fn menus(page: &Page) -> String {
+    page.get("menus").text()
+}
+
+fn holding(source: &str, row: &str) -> (Page, (f64, f64)) {
+    let mut page = Page::open(source);
+    let at = page.center(row);
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    (page, at)
+}
+
+#[test]
+fn a_row_that_can_move_opens_its_menu_when_a_still_hold_ends() {
+    for kind in [TOUCH, PEN] {
+        let mut page = Page::open(MENUS);
+        let (_, id) = page.entry("row-2");
+        let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
+        let at = (c.0 + 7.0, c.1 + 5.0);
+        page.contact(DOWN, kind, FINGER, at);
+        page.wait(0.4);
+        assert_eq!((is_lifted(&page, "row-2"), page.kept()), (true, Some(FINGER)), "{kind}");
+        page.wait(1.0);
+        assert_eq!(menus(&page), "[]", "{kind}: not while it is held");
+        page.contact(MOVE, kind, FINGER, (at.0 + 2.0, at.1 - 2.0));
+        let r = page.contact(UP, kind, FINGER, (at.0 + 2.0, at.1 - 2.0));
+        assert_eq!(r.flags & USED, USED, "{kind}");
+        assert_eq!(menus(&page), "[[2, 7, 5]]", "{kind}: where it went down");
+        assert_eq!((is_lifted(&page, "row-2"), page.kept()), (false, None), "{kind}");
+        assert_eq!((&*ran(&page), &*order(&page), page.int("taps")), ("[]", "1 2 3 4 5", 0), "{kind}");
+        page.wait(1.0);
+        assert_eq!(menus(&page), "[[2, 7, 5]]", "{kind}: once");
+    }
+}
+
+#[test]
+fn a_hold_that_moves_the_drag_distance_opens_no_menu() {
+    for (by, back) in [((0.0, 3.0), false), ((3.0, 0.0), true), ((0.0, -50.0), true), ((0.0, 50.0), false)] {
+        let (mut page, at) = holding(MENUS, "row-2");
+        let to = (at.0 + by.0, at.1 + by.1);
+        page.finger(MOVE, to);
+        page.finger(UP, if back { at } else { to });
+        let moved = if by.1 == 50.0 { "[[1, 2]]" } else { "[]" };
+        assert_eq!((&*menus(&page), &*ran(&page)), ("[]", moved), "{by:?} {back}");
+        let (mut page, at) = holding(MENUS, "row-2");
+        page.finger(UP, (at.0 + by.0, at.1 + by.1));
+        let moved = if by.1 == -50.0 { "[[1, 0]]" } else { moved };
+        assert_eq!((&*menus(&page), &*ran(&page)), ("[]", moved), "{by:?} at the release");
+    }
+    let mut page = Page::open(MENUS);
+    page.gestures(0.0, 20.0);
+    let at = page.center("row-2");
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    page.finger(MOVE, (at.0, at.1 + 19.0));
+    page.finger(UP, at);
+    assert_eq!(menus(&page).matches('[').count(), 2, "the app's distance is 20");
+    page.gestures(0.0, 100.0);
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    page.finger(UP, (at.0, at.1 + 50.0));
+    assert_eq!((menus(&page).matches('[').count(), &*ran(&page)), (2, "[[1, 2]]"), "a row that took another place");
+}
+
+#[test]
+fn a_menu_that_went_or_was_disabled_while_its_row_was_held_does_not_open() {
+    let row = "Text(lifted ? \"up \\(r.id)\" : \"row \\(r.id)\").frame(width: 200, height: 40).moveDisabled(r.id == 5)";
+    let menu = ".onTap { taps = taps + 1 }.onMenu { menus.append([r.id, x, y]) }";
+    let name = "\n                .id(\"row-\\(r.id)\")";
+    assert!(MENUS.contains(&format!("{row}{name}{menu}")));
+    let inside = |inner: &str| {
+        MENUS.replacen(&format!("{row}{name}{menu}"), inner, 1).replacen("state taps", "state on = true\nstate taps", 1)
+    };
+    let plain = "Rect().frame(width: 200, height: 40).id(\"row-\\(r.id)\")";
+    let disabled = inside(&format!("VStack {{ {plain}{menu}.disabled(!on) }}"));
+    let gone = inside(&format!("ZStack {{ Rect().frame(width: 200, height: 40)\nif on {{ {plain}{menu} }} }}"));
+    for (name, source) in [("disabled", disabled), ("gone", gone)] {
+        for on in [true, false] {
+            let (mut page, at) = holding(&source, "row-2");
+            page.give("on", Value::Bool(on), true);
+            assert!(page.view.items().order().is_some(), "{name}: the row stays lifted");
+            page.finger(UP, at);
+            assert_eq!(menus(&page).matches('[').count(), 1 + usize::from(on), "{name} {on}");
+        }
+    }
+}
+
+#[test]
+fn a_row_that_went_before_the_hold_was_due_leaves_it_to_the_menu_around_the_list() {
+    let source = MENUS.replacen(".onMenu { menus.append([r.id, x, y]) }", "", 1);
+    let source = format!("{source}.onMenu {{ menus.append(\"list\") }}");
+    for updated in [true, false] {
+        let mut page = Page::open(&source);
+        let at = page.center("row-2");
+        page.finger(DOWN, at);
+        page.give("shown", Value::Bool(false), updated);
+        page.wait(0.4);
+        assert_eq!((&*menus(&page), page.kept()), ("[list]", Some(FINGER)), "updated {updated}");
+        page.finger(UP, at);
+        assert_eq!((&*menus(&page), page.kept(), page.int("taps")), ("[list]", None, 0), "updated {updated}");
+    }
+}
+
+#[test]
+fn a_row_that_can_no_longer_move_when_the_hold_is_due_opens_its_menu_then() {
+    let source = MENUS.replacen("state taps", "state locked = 0\nstate taps", 1);
+    let mut page = Page::open(&source.replacen("moveDisabled(r.id == 5)", "moveDisabled(r.id == locked)", 1));
+    let at = page.center("row-2");
+    page.finger(DOWN, at);
+    page.give("locked", Value::Int(2), true);
+    page.wait(0.4);
+    assert_eq!((menus(&page).matches('[').count(), is_lifted(&page, "row-2")), (2, false));
+    page.finger(UP, at);
+    assert_eq!((menus(&page).matches('[').count(), page.int("taps")), (2, 0));
+}
+
+#[test]
+fn what_ends_a_hold_opens_no_menu() {
+    type Ends = fn(&mut Page, (f64, f64));
+    let ends: [(&str, Ends); 5] = [
+        ("Escape", |page, _| page.escape()),
+        ("a cancel", |page, at| {
+            page.finger(CANCEL, at);
+        }),
+        ("a second finger", |page, _| {
+            page.contact(DOWN, TOUCH, 9, (300.0, 500.0));
+        }),
+        ("the list went", |page, _| page.give("shown", Value::Bool(false), true)),
+        ("a reload", |page, _| page.reload(MENUS)),
+    ];
+    for (name, end) in ends {
+        let (mut page, at) = holding(MENUS, "row-2");
+        end(&mut page, at);
+        page.finger(UP, at);
+        page.wait(1.0);
+        assert_eq!((&*menus(&page), &*ran(&page), page.int("taps")), ("[]", "[]", 0), "{name}");
+        assert_eq!(page.kept(), None, "{name}");
+    }
+}
+
+#[test]
+fn a_menu_around_the_list_does_not_open_for_a_held_row_that_went() {
+    let source = MENUS.replacen(".onMenu { menus.append([r.id, x, y]) }", "", 1);
+    let source = format!("{source}.onMenu {{ menus.append(\"list\") }}");
+    for updates in [1, 2] {
+        let (mut page, at) = holding(&source, "row-2");
+        page.give("shown", Value::Bool(false), false);
+        for _ in 0..updates {
+            page.view.update(page.now);
+        }
+        page.finger(UP, at);
+        assert_eq!((&*menus(&page), page.kept(), page.int("taps")), ("[]", None, 0), "{updates} updates");
+    }
+}
+
+#[test]
+fn a_menu_that_waited_in_a_cancelled_drag_does_not_open_after_the_next_one() {
+    let (mut page, at) = holding(MENUS, "row-2");
+    page.escape();
+    page.finger(UP, at);
+    page.wait(1.0);
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0 + 10.0, at.1));
+    page.send(MOVE, LEFT, at);
+    assert!(is_lifted(&page, "row-2"));
+    page.send(UP, LEFT, at);
+    assert_eq!((&*menus(&page), &*ran(&page), page.int("taps")), ("[]", "[]", 0));
+}
+
+#[test]
+fn a_menu_waits_for_the_release_only_where_a_row_lifts() {
+    let locked = MENUS.replacen(".moveDisabled(r.id == 5)", ".moveDisabled(r.id == 2)", 1);
+    let across = MENUS.replacen("VStack(spacing: 0)", "HStack(spacing: 0)", 1);
+    let moves = MENUS.find(".onMove {").unwrap();
+    let after = MENUS[moves..].find("\n        }").unwrap() + moves + "\n        }".len();
+    let still = format!("{}{}", &MENUS[..moves], &MENUS[after..]).replacen("lifted ? \"up \\(r.id)\" : ", "", 1);
+    for (name, source) in [("a row that can't move", locked), ("rows across", across), ("no onMove", still)] {
+        let (mut page, at) = holding(&source, "row-2");
+        assert_eq!(menus(&page).matches('[').count(), 2, "{name}: at the hold");
+        assert_eq!((page.view.items().order().is_some(), page.kept()), (false, Some(FINGER)), "{name}");
+        page.finger(MOVE, (at.0, at.1 + 50.0));
+        assert_eq!(page.kept(), Some(FINGER), "{name}: no list scrolls under the menu");
+        page.finger(UP, (at.0, at.1 + 50.0));
+        assert_eq!((menus(&page).matches('[').count(), page.int("taps"), page.kept()), (2, 0, None), "{name}");
+        assert_eq!(ran(&page), "[]", "{name}");
+    }
+}
+
+#[test]
+fn a_row_with_a_handle_opens_its_menu_at_the_hold_and_its_handle_opens_none() {
+    let source = HANDLES.replacen("state on = false", "state menus = []", 1);
+    let source = source.replacen(".onTap {", ".onMenu { menus.append(r.id) }.onTap {", 1);
+    let (mut page, at) = holding(&source, "row-2");
+    assert_eq!((&*menus(&page), lifts(&page), page.kept()), ("[2]", false, Some(FINGER)));
+    page.finger(UP, at);
+    assert_eq!((&*menus(&page), page.int("taps")), ("[2]", 0));
+    let (mut page, at) = holding(&source, "grip-2");
+    assert_eq!((&*menus(&page), lifts(&page)), ("[]", false));
+    page.finger(MOVE, (at.0, at.1 + 50.0));
+    assert!(lifts(&page), "a hold on the handle doesn't stop the drag");
+    page.finger(UP, (at.0, at.1 + 50.0));
+    assert_eq!((&*menus(&page), &*ran(&page)), ("[]", "[[1, 2]]"));
+}
+
+#[test]
+fn a_long_press_and_a_menu_on_a_row_that_can_move_go_by_which_is_nearer() {
+    let row = |inner: &str, outer: &str| {
+        let text = "Text(lifted ? \"up \\(r.id)\" : \"row \\(r.id)\").frame(width: 200, height: 40).moveDisabled(r.id == 5)\n                .id(\"row-\\(r.id)\").onTap { taps = taps + 1 }.onMenu { menus.append([r.id, x, y]) }";
+        assert_eq!(MENUS.matches(text).count(), 1);
+        MENUS.replacen(
+            text,
+            &format!(
+                "VStack {{ Text(\"row \\(r.id)\").frame(width: 200, height: 40).id(\"row-\\(r.id)\"){inner} }}{outer}"
+            ),
+            1,
+        )
+    };
+    let (long, menu) = (".onLongPress { taps = taps + 1 }", ".onMenu { menus.append(r.id) }");
+    for (inner, outer, runs_long) in [(long, menu, true), (menu, long, false), (&*format!("{long}{menu}"), "", true)] {
+        let (mut page, at) = holding(&row(inner, outer), "row-2");
+        assert_eq!((page.int("taps"), &*menus(&page)), (i64::from(runs_long), "[]"), "{inner} {outer}");
+        assert_eq!(page.view.items().order().is_some(), !runs_long, "{inner} {outer}");
+        page.finger(UP, at);
+        let menu = if runs_long { "[]" } else { "[2]" };
+        assert_eq!((page.int("taps"), &*menus(&page)), (i64::from(runs_long), menu), "{inner} {outer}");
+    }
+}
+
+#[test]
+fn a_finger_is_kept_only_when_its_menu_opens() {
+    let view = "Rect().frame(width: 200, height: 40).onTap { taps = taps + 1 }.onMenu { menus.append(1) }";
+    let disabled = format!("{view}.disabled(!on).id(\"view\")");
+    let gone = format!("if on {{ {view}.id(\"view\") }}");
+    for (name, inner, taps) in [("disabled", disabled, 1), ("gone", gone, 0)] {
+        let source = format!(
+            "state on = true\nstate taps = 0\nstate menus = []\nScrollView {{ VStack {{ {inner}\nText(\"after\") }} }}"
+        );
+        for on in [true, false] {
+            let mut page = Page::open(&source);
+            let at = page.center("view");
+            page.finger(DOWN, at);
+            page.give("on", Value::Bool(on), true);
+            page.wait(0.4);
+            let opened = if on { (Some(FINGER), "[1]") } else { (None, "[]") };
+            assert_eq!((page.kept(), &*menus(&page)), opened, "{name} {on}");
+            page.give("on", Value::Bool(true), true);
+            page.finger(UP, at);
+            assert_eq!(page.int("taps"), if on { 0 } else { taps }, "{name} {on}");
+        }
+    }
+}
+
+#[test]
+fn a_second_finger_runs_no_long_press_around_a_nearer_menu() {
+    let view = |inside: &str, around: &str| {
+        format!(
+            "state longs = 0\nstate menus = []\nVStack {{ Rect().frame(width: 200, height: 40).id(\"first\").onMenu {{ menus.append(1) }}\nVStack {{ Rect().frame(width: 200, height: 40).id(\"second\"){inside} }}{around} }}"
+        )
+    };
+    let (menu, long) = (".onMenu { menus.append(2) }", ".onLongPress { longs = longs + 1 }");
+    let cases = [(menu, long, "[2]", 0, 0), (long, menu, "[]", 1, 1)];
+    for (inside, around, alone, longs_alone, longs) in cases {
+        let source = view(inside, around);
+        let (page, _) = holding(&source, "second");
+        assert_eq!((&*menus(&page), page.int("longs")), (alone, longs_alone));
+        let (mut page, _) = holding(&source, "first");
+        let at = page.center("second");
+        page.contact(DOWN, TOUCH, 9, at);
+        page.wait(0.4);
+        assert_eq!((&*menus(&page), page.int("longs")), ("[1]", longs), "beside a kept finger");
+    }
+}
+
+#[test]
+fn a_finger_on_an_element_of_the_app_or_beside_a_kept_one_opens_no_menu() {
+    let still = MENUS.replacen(".moveDisabled(r.id == 5)", ".moveDisabled(true)", 1);
+    let mut page = Page::open(&still);
+    let at = page.center("row-2");
+    let p = Pointer { action: DOWN, kind: TOUCH, x: at.0, y: at.1, taken: true, time: page.now, ..Pointer::default() };
+    page.view.pointer(&p);
+    page.wait(0.4);
+    assert_eq!((&*menus(&page), page.kept()), ("[]", None));
+    let (mut page, _) = holding(&still, "row-1");
+    let at = page.center("row-3");
+    page.contact(DOWN, TOUCH, 9, at);
+    page.wait(0.4);
+    page.contact(UP, TOUCH, 9, at);
+    assert_eq!((menus(&page).matches('[').count(), page.kept()), (2, Some(FINGER)));
+    assert_eq!(page.int("taps"), 1, "it taps, as a press without a hold");
+}
+
+#[test]
+fn a_still_finger_near_the_end_of_a_list_glides_it_only_where_it_waits_for_no_menu() {
+    let source = glides_a("Text(\"row \\(r)\").onMenu { menus.append(r) }");
+    let mut page = Page::open(&source.replacen("state ran = []", "state ran = []\nstate menus = []", 1));
+    let list = page.entry("scroll").1;
+    let at = (100.0, 590.0);
+    page.finger(DOWN, at);
+    page.wait(1.0);
+    assert!(speeds(&mut page, list).is_empty(), "the menu may still open");
+    page.finger(UP, at);
+    assert_eq!((&*menus(&page), &*ran(&page)), ("[14]", "[]"));
+    page.finger(DOWN, at);
+    page.wait(1.0);
+    page.finger(MOVE, (at.0, at.1 + 4.0));
+    let started = speeds(&mut page, list);
+    assert!(started.len() == 1 && started[0] > 500, "{started:?}");
+    page.finger(UP, at);
+    assert_eq!(menus(&page), "[14]");
+}
+
+#[test]
+fn a_finger_held_on_a_link_or_a_spoiler_opens_the_menu_around_it() {
+    let mut page = Page::open(
+        r#"state menus = 0
+state links = 0
+VStack {
+    Text { Span("a link that is long").link("https://a.b") }.id("link").onLink { links = links + 1 }
+    Text { Span("hidden and long").spoiler(true) }.id("spoiler")
+}.onMenu { menus = menus + 1 }"#,
+    );
+    let hidden = |page: &Page| match page.look("spoiler").content {
+        Content::Text(t) => t.runs.iter().all(|r| r.flags & RUN_SPOILER != 0),
+        _ => false,
+    };
+    for (k, name) in ["link", "spoiler"].into_iter().enumerate() {
+        let at = page.center(name);
+        page.finger(DOWN, at);
+        page.wait(0.4);
+        page.finger(UP, at);
+        assert_eq!((page.int("menus"), page.int("links"), hidden(&page)), (k as i64 + 1, 0, true), "{name}");
+    }
+    for name in ["link", "spoiler"] {
+        let at = page.center(name);
+        page.finger(DOWN, at);
+        page.finger(UP, at);
+    }
+    assert_eq!((page.int("menus"), page.int("links"), hidden(&page)), (2, 1, false), "a shorter press opens each");
+}
+
+#[test]
+fn a_view_that_drags_opens_its_menu_and_then_drags_no_more() {
+    let mut page = Page::open(
+        r#"state menus = 0
+state drags = 0
+VStack { Rect().frame(width: 100, height: 50).id("a").onDrag { drags = drags + 1 }.onMenu { menus = menus + 1 } }"#,
+    );
+    let at = page.center("a");
+    let r = page.finger(DOWN, at);
+    assert_eq!(r.flags & KEEPS, KEEPS);
+    page.wait(0.4);
+    assert_eq!((page.int("menus"), page.kept()), (1, None), "the answer to the press kept it already");
+    page.finger(MOVE, (at.0, at.1 + 50.0));
+    page.finger(UP, (at.0, at.1 + 50.0));
+    assert_eq!((page.int("menus"), page.int("drags")), (1, 0));
+    page.finger(DOWN, at);
+    page.finger(MOVE, (at.0, at.1 + 50.0));
+    page.wait(0.4);
+    page.finger(UP, (at.0, at.1 + 50.0));
+    assert_eq!((page.int("menus"), page.int("drags")), (1, 2));
+    page.gestures(0.0, 1.0);
+    page.finger(DOWN, at);
+    page.finger(MOVE, (at.0, at.1 + 1.5));
+    page.wait(0.4);
+    assert_eq!((page.int("menus"), page.int("drags")), (1, 3), "a drag that began within the slop");
 }

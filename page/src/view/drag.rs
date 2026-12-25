@@ -299,7 +299,11 @@ impl View {
             UP if p.button == LEFT => {
                 d.now = p.y;
                 self.follow_drag(true);
-                self.drop_drag();
+                let menu = self.pointing.take_held_menu().filter(|_| self.dragging());
+                let moves = self.drop_drag();
+                if let Some(menu) = menu.filter(|_| !moves) {
+                    self.open_held_menu(&menu);
+                }
                 Some(PointerResult { flags: USED, ..used })
             }
             CANCEL => {
@@ -323,13 +327,13 @@ impl View {
         lifts
     }
 
-    pub(super) fn lift(&mut self, l: Lifting) {
+    pub(super) fn lift(&mut self, l: Lifting) -> bool {
         let lifted = self.items.is_built(l.row.item, l.row.id);
         let place = if lifted { self.reorderable(l.row.item).ok() } else { None };
         let placed = place.and_then(|(at, _, row)| self.list_place(at, row, None).ok().map(|_| (at, row)));
         let Some((at, row)) = placed.filter(|_| self.moving.is_none() && self.items.order().is_none()) else {
             self.pointing.set_lifted(false);
-            return;
+            return false;
         };
         let mut d = self.drag.take().unwrap_or_default();
         let found = self.drawing.as_ref().and_then(|drawing| {
@@ -341,7 +345,7 @@ impl View {
         let Some((lane, span)) = found else {
             self.drag = Some(d);
             self.pointing.set_lifted(false);
-            return;
+            return false;
         };
         d.origin = if lane.scroll == 0 {
             f64::NAN
@@ -375,6 +379,7 @@ impl View {
         d.caught = l.y - l.now;
         d.dirty = true;
         self.drag = Some(d);
+        true
     }
 
     pub(super) fn follow_drag(&mut self, dropping: bool) {
@@ -411,13 +416,16 @@ impl View {
     fn slot_drag(&mut self, d: &mut Drag, dropping: bool) -> bool {
         d.speed = 0.0;
         let Some((order, row)) = self.items.dragged() else { return false };
-        let View { logic, document, slots, machine, work, items, drawing, edits, .. } = self;
+        let View { logic, document, slots, machine, work, items, drawing, edits, pointing, .. } = self;
         let Some(drawing) = drawing else { return true };
         let layout = &drawing.2;
         layout.row_tops(items, row, &mut d.tops);
         let Some(lane) = layout.lane(&d.tops) else { return true };
         let Some((start, end)) = layout.span(&d.tops, lane.space) else { return true };
         d.steer(&lane);
+        if pointing.holds_menu() {
+            d.speed = 0.0;
+        }
         let centre = d.place(&lane, end - start);
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         let at = order.at;
@@ -498,8 +506,8 @@ impl View {
         layout.set_lifts(&d.lifts);
     }
 
-    pub(super) fn drop_drag(&mut self) {
-        let Some(d) = self.drag.as_deref_mut().filter(|d| d.live) else { return };
+    pub(super) fn drop_drag(&mut self) -> bool {
+        let Some(d) = self.drag.as_deref_mut().filter(|d| d.live) else { return false };
         d.land();
         let (at, row) = (d.at, d.row);
         self.glide_drag();
@@ -510,10 +518,12 @@ impl View {
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         let dropped = if restates { items.dropped_at(&mut cx, edits) } else { items.order().map(|o| (o.from, o.to)) };
         items.end_drag(&mut cx);
-        match (dropped, action) {
-            (Some((from, to)), Some(action)) if from != to => self.run_move(at, action, from, to),
-            _ => self.items.end_order(),
+        let moved = dropped.filter(|(from, to)| from != to).zip(action);
+        match moved {
+            Some(((from, to), action)) => self.run_move(at, action, from, to),
+            None => self.items.end_order(),
         }
+        moved.is_some()
     }
 
     pub(super) fn cancel_drag(&mut self) {

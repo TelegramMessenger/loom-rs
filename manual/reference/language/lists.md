@@ -326,6 +326,7 @@ A row is dragged with the left mouse button, a finger or a pen, pressed anywhere
 
 - **The mouse lifts the row by moving** the drag distance in any direction. That distance is 3 points, unless the app's theme gives another: on Windows it is the system's, normally 4.
 - **A finger or a pen lifts it by holding still** for 0.35 s, unless the app's theme gives another time, and the row lifts before the finger moves. Until then the list scrolls with the finger as it does without `.onMove`: a finger that moves more than 2 points before the hold lifts nothing. After it, the list doesn't scroll with that finger until it is up, also when the drag has been cancelled. In the presenter for XAML a list that scrolls still takes the finger as soon as it moves, and the row goes back.
+- **A row with an `.onMenu`, its own or one around it, opens it when the finger or the pen goes up without having moved** the drag distance ([input](input.md)). Until it has moved that far, a finger near the end of a list doesn't make it scroll.
 
 **`.moveHandle()` on a view inside a row makes it the place to lift the row by.** A row that has one is lifted only there, by the mouse too, and anywhere else on it a finger scrolls the list and a tap taps, as without `.onMove`. A finger or a pen on a handle never scrolls the list: it lifts the row by moving the drag distance, with no hold. Use one for rows that are mostly controls and fields, such as the tasks of a checklist:
 

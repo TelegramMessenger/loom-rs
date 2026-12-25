@@ -21,7 +21,7 @@ use crate::limits::{
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::motion::{Animations, Changes};
-use crate::pointer::{DOWN, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED};
+use crate::pointer::{DOWN, HeldMenu, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, Overlap, PropKey, PropValue, Record, TimerKind, Value, vm};
 use drag::Drag;
@@ -1197,9 +1197,29 @@ impl View {
         }
         self.perform_runs(&mut runs);
         self.runs = runs;
-        if let Some(lifting) = self.pointing.take_lifting() {
-            self.lift(lifting);
+        let Some(lifting) = self.pointing.take_lifting() else { return };
+        let kept = lifting.holds.then_some(lifting.pointer);
+        if !self.lift(lifting)
+            && let Some(menu) = self.pointing.take_held_menu()
+            && self.open_held_menu(&menu)
+            && let Some(pointer) = kept
+        {
+            self.pointing.keep(pointer);
         }
+    }
+
+    fn open_held_menu(&mut self, menu: &HeldMenu) -> bool {
+        let mut runs = mem::take(&mut self.runs);
+        let View { drawing, document, items, machine, animations, clock, .. } = self;
+        if let Some(d) = drawing {
+            let (drawing, _, layout) = &**d;
+            let host = RefCell::new(machine.host());
+            menu.open(&Scene { document, items, drawing, layout, host, motion: animations, now: clock.now }, &mut runs);
+        }
+        let opens = !runs.is_empty();
+        self.perform_runs(&mut runs);
+        self.runs = runs;
+        opens
     }
 
     fn perform_runs(&mut self, runs: &mut Vec<Run>) {
