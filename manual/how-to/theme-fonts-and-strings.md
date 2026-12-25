@@ -75,7 +75,7 @@ LoomThemeColor[] colors =
 ```
 
 - **`new LoomMaterial(tint, tintOpacity, luminosityOpacity)`** is XAML's in-app acrylic. `LoomThemeColor.From(name, brush)` makes it of an `AcrylicBrush`.
-- **`LoomMaterial.Blur(tint, saturation)`** is what is behind the item, blurred by 30 points, with the tint over it. The alpha of the tint is how much of it covers. The saturation is 0 for gray, 1, the default, for the colors as they are, and 2 at most.
+- **`LoomMaterial.Blur(tint, saturation)`** is what is behind the item, blurred by 30 points, with the tint over it. The alpha of the tint is how much of it covers. The saturation is 0 for gray, 1, the default, for the colors as they are, and 2 at most; a value outside that is held to it.
 
 The color of the name is drawn instead while Windows has transparency off, saves energy or can't draw effects fast. It can be translucent.
 
