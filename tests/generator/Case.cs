@@ -22,7 +22,7 @@ namespace Loom.Generator.Tests
             """;
 
         private const string Xaml = """
-            namespace Windows.System
+            namespace Microsoft.UI.Dispatching
             {
                 public delegate void DispatcherQueueHandler();
 
@@ -34,17 +34,32 @@ namespace Loom.Generator.Tests
                 }
             }
 
+            namespace WinRT
+            {
+                public static class MarshalInspectable<T>
+                {
+                    public static T? FromAbi(nint value) => default;
+
+                    public static nint FromManaged(T value) => 0;
+                }
+            }
+
             namespace Loom
             {
                 public enum LoomEdge : uint { Top }
 
-                public sealed class LoomPresenter { internal nint Handle => 0; }
+                public sealed class LoomPresenter
+                {
+                    internal nint Handle => 0;
+
+                    internal bool IsUpdating { get; set; }
+                }
             }
             """;
 
         private static readonly string[] _drawn = ["LoomPresenter.cs", "LoomThemeColor.cs"];
 
-        private static readonly CSharpParseOptions _parsing = new CSharpParseOptions(LanguageVersion.CSharp14).WithPreprocessorSymbols("LOOM_LEGACY");
+        private static readonly CSharpParseOptions _parsing = new(LanguageVersion.CSharp14);
 
         private static readonly MetadataReference[] _references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
             .Split(Path.PathSeparator).Where(x => Path.GetFileName(x).StartsWith("System.")).Select(x => MetadataReference.CreateFromFile(x)).ToArray();
@@ -126,7 +141,7 @@ namespace Loom.Generator.Tests
         private static IEnumerable<SyntaxTree> Runtime(string folder)
         {
             yield return CSharpSyntaxTree.ParseText(Xaml, _parsing, "Xaml.cs");
-            foreach (var file in Directory.GetFiles(folder, "*.cs").Concat(Directory.GetFiles(Path.Combine(folder, "Legacy"), "*.cs")).Where(x => !_drawn.Contains(Path.GetFileName(x))))
+            foreach (var file in Directory.GetFiles(folder, "*.cs").Concat(Directory.GetFiles(Path.Combine(folder, "Modern"), "*.cs")).Where(x => !_drawn.Contains(Path.GetFileName(x))))
             {
                 yield return CSharpSyntaxTree.ParseText(File.ReadAllText(file), _parsing, file);
             }
