@@ -708,6 +708,19 @@ namespace Loom
             Ui(() => _window.Presenter.Close());
             Right("closing drops them all", Ui(() => contents.Alive) == 0, $"{Ui(() => contents.Alive)} left");
             Right("and no XAML is left", Ui(() => Boxes().Any()) == false, "there is");
+
+            Log("at rest");
+            Ui(() => _window.Open("Pages/rest.loom"));
+            Thread.Sleep(600);
+            string Lefts(int by = 0) => Ui(() => string.Join(", ", Inside(_window.Presenter.Element).OfType<FrameworkElement>().Where(x => x is TextBox { Text: "Field" } or Button { Content: "element" })
+                .Select(x => Math.Round(x.TransformToVisual(_window.Presenter.Element).TransformPoint(default).X) + by)));
+            var (still, shifted) = (Lefts(), Lefts(40));
+            Right("there are two", still.Split(", ").Length == 2, $"there is '{still}'");
+            Expect("the page shifts an element and a field at once", () => Click(35, 30), "put true");
+            Right("both go along", Lefts() == shifted, $"{Lefts()}, not {shifted}");
+            Expect("it puts them back at once", () => Click(35, 30), "put false");
+            Right("both are back", Lefts() == still, $"{Lefts()}, not {still}");
+            Shot("rest");
         }
 
         public void Moving()

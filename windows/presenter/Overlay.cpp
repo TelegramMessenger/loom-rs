@@ -29,6 +29,13 @@ namespace loom
                 std::max(0.0, std::min(a.y + a.height, b.y + b.height) - y) };
         }
 
+        void PutBack(UIElement const& element)
+        {
+            auto not_the_default = make_float4x4_translation(1, 0, 0);
+            element.TransformMatrix(not_the_default);
+            element.TransformMatrix(float4x4::identity());
+        }
+
         void Detach(Canvas const& parent, UIElement const& element)
         {
             uint32_t index = 0;
@@ -110,7 +117,7 @@ namespace loom
         {
             element.StopAnimation(follow.transform);
             element.StopAnimation(follow.opacity);
-            element.TransformMatrix(float4x4::identity());
+            PutBack(element);
             element.Opacity(1);
             follow.transform = nullptr;
             follow.opacity = nullptr;

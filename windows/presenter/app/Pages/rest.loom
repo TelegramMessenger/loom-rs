@@ -1,0 +1,9 @@
+title "Rest"
+state on = false
+state text = "Field"
+VStack(spacing: 8, alignment: .leading) {
+    Text("put").padding(8).background("#cfd8dc").onTap { on = !on; emit("put", on) }.id("put")
+    Media("button").frame(width: 120, height: 40).background("#c8e6c9").offset(x: on ? 40 : 0).id("element")
+    TextField("Field", text: $text).frame(width: 120, height: 32).background("#c8e6c9").offset(x: on ? 40 : 0).id("field")
+    Spacer()
+}.padding(16).frame(width: 372, alignment: .topLeading)
