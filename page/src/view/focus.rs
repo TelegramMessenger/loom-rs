@@ -1,7 +1,7 @@
 use std::mem;
 use std::rc::Rc;
 
-use super::lists::{Step, Waiting};
+use super::lists::{Step, TRIES, Waiting};
 use super::{Event, View};
 use crate::document::{PropKey, PropValue};
 use crate::drawing::{
@@ -282,6 +282,7 @@ impl View {
             }
             return;
         }
+        self.lists.passed = None;
         let old = mem::replace(&mut self.focus.at, to);
         if self.focus.in_app
             && let Some(old) = old
@@ -440,7 +441,7 @@ impl View {
                 Taken::Used
             }
             Step::Unbuilt(rows, row) => {
-                self.ask_for(rows, row, !key.repeats);
+                self.search(rows, row, forward, !key.repeats);
                 Taken::by(self.lists.wait(key))
             }
             Step::Stay => {
@@ -465,20 +466,46 @@ impl View {
             self.focus_takes(&key);
             return true;
         }
-        match self.tab_stop(0, modifiers & SHIFT == 0) {
-            Step::To(spot) => self.tab_to(spot, &key, self.focus.in_app),
-            Step::Unbuilt(rows, row) => {
-                self.ask_for(rows, row, !repeats);
+        let forward = modifiers & SHIFT == 0;
+        let mut step = self.tab_stop(0, forward);
+        if let Step::Unbuilt(rows, row) = step
+            && self.lists.tries < TRIES
+            && self.lists.searched == Some((rows, mark(row, forward)))
+        {
+            self.lists.searched = None;
+            step = self.tab_stop(0, forward);
+        }
+        if let Step::Unbuilt(rows, row) = step {
+            if self.lists.tries < TRIES {
+                self.search(rows, row, forward, !repeats);
                 return false;
             }
-            Step::Stay => {}
+            self.lists.passed = self.tabbed_from().map(|from| (from, forward));
+            step = self.tab_stop(0, forward);
+        }
+        let from = self.tabbed_from().filter(|_| self.lists.searched.take().is_some());
+        if let Some(from) = from {
+            self.show(from, !repeats);
+        }
+        match step {
+            Step::To(spot) => self.tab_to(spot, &key, self.focus.in_app),
+            _ => self.lists.passed = self.tabbed_from().map(|from| (from, forward)),
         }
         true
     }
 
+    fn tabbed_from(&self) -> Option<Spot> {
+        self.focus.clicked.top.or(self.focus.at)
+    }
+
+    fn search(&mut self, rows: u32, row: u64, forward: bool, animated: bool) {
+        self.lists.searched = Some((rows, mark(row, forward)));
+        self.ask_for(rows, row, animated);
+    }
+
     fn tab_stop(&self, field: u64, forward: bool) -> Step {
         let spot = if field == 0 {
-            self.focus.clicked.top.or(self.focus.at)
+            self.tabbed_from()
         } else {
             let entries = self.drawing.as_ref().map_or(&[][..], |d| d.0.entries());
             entries.iter().find(|e| e.id == field).map(|e| Spot { item: e.item, id: e.id, part: WHOLE })
@@ -835,4 +862,8 @@ impl View {
             d.0.focus(self.focus.at.map(|s| (s.item, s.id)));
         }
     }
+}
+
+fn mark(row: u64, forward: bool) -> u64 {
+    if forward { row } else { row + 1 }
 }

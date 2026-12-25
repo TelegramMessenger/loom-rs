@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use loom_page::drawing::{Content, ControlKind, Entry, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES, TAKES_FOCUS};
 use loom_page::items::NO_ITEM;
 use loom_page::keys::Taken;
+use loom_page::look::Theme;
 use loom_page::pointer::{
     CANCEL, DOWN, FOCUSES, LEAVE, MOVE, PHASE_BEGAN, PHASE_CHANGED, Pointer, RIGHT, TOUCH, UP, WHEEL,
 };
@@ -487,6 +488,119 @@ fn random_pages_hold_under_any_input() {
         row_stops += fuzzed.row_stops;
     }
     assert!(row_stops > rounds || rounds < 100, "{row_stops} rows took the focus themselves");
+}
+
+const KEEP_THE_ARROWS: [&str; 2] = ["Slider(value: $level)", "TextField(\"Name\", text: $name)"];
+
+#[test]
+fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
+    let mut random = Random(setting("LOOM_FUZZED_SEED", 0x5851_F42D_4C95_7F2D));
+    let (mut found, mut left) = (0, 0);
+    for _ in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
+        let most = [10, 100, 1000][random.below(3)];
+        let count = 2 + random.below(most);
+        let apart = [3, 15, 60, 400][random.below(4)];
+        let start = random.below(count);
+        let mut stops: BTreeSet<usize> = (0..count / apart).map(|_| random.below(count)).collect();
+        stops.insert(start);
+        let named: Vec<usize> = stops.iter().copied().collect();
+        let control = KEEP_THE_ARROWS[random.below(KEEP_THE_ARROWS.len())];
+        let cell = |row: &str| {
+            format!(
+                "if {named:?}.contains({row}) {{ {control}.frame(width: 90, height: 40).id(\"\\({row})\") }} else {{ Text(\"row\").frame(width: 90, height: 40) }}"
+            )
+        };
+        let half = count / 2;
+        let form = random.below(5);
+        let list = match form {
+            0 => format!("ScrollView {{ List {{ for r in range({count}) key r {{ {} }} }} }}", cell("r")),
+            1 => format!(
+                "ScrollView(.horizontal) {{ List(.horizontal) {{ for r in range({count}) key r {{ {} }} }} }}",
+                cell("r")
+            ),
+            2 => format!(
+                "ScrollView {{ LazyGrid(columns: 3, spacing: 0) {{ for r in range({count}) key r {{ {} }} }} }}",
+                cell("r")
+            ),
+            3 => format!(
+                "ScrollView {{ List {{ for r in range({half}) key r {{ {} }}\nText(\"between\")\nfor r in range({}) key r {{ {} }} }} }}",
+                cell("r"),
+                count - half,
+                cell(&format!("(r + {half})")),
+            ),
+            _ => format!(
+                "ScrollView {{ List {{ for s in range({}) key s {{ VStack {{ List {{ for r in range(12) key r {{ {} }} }} }} }} }} }}",
+                count.div_ceil(12),
+                cell("(s * 12 + r)"),
+            ),
+        };
+        let around = random.below(2) == 0;
+        let button = |name: &str| if around { format!("Button(\"b\") {{}}.id(\"{name}\")") } else { String::new() };
+        let source = format!(
+            "state level = 0.5\nstate name = \"\"\nVStack {{\n{}\n{list}.frame(width: 300, height: 200).id(\"list\")\n{}\n}}",
+            button("before"),
+            button("after"),
+        );
+        let forward = random.below(2) == 0;
+        let right_to_left = random.below(2) == 0;
+        println!("LONG from {start} forward {forward} right to left {right_to_left}\n{source}");
+        let mut page = Page::open_quiet(&source, SIZE);
+        page.view.set_theme(Theme { right_to_left, ..Theme::default() });
+        page.update();
+        let list = page.id("list");
+        let spot = |page: &Page, name: &str| {
+            let drawing = page.view.drawing().unwrap();
+            drawing.entries().iter().find(|e| &*drawing.look(e).name == name).map(|e| e.id)
+        };
+        for _ in 0..6 {
+            let at = match form {
+                1 if right_to_left => start as f64 * -90.0,
+                1 => start as f64 * 90.0,
+                2 => (start / 3) as f64 * 40.0,
+                _ => start as f64 * 40.0,
+            };
+            page.view.scrolled(list, at, at);
+            page.update();
+        }
+        let item = page.view.drawing().unwrap().entries().iter().find(|e| e.id == list).unwrap().item;
+        let rests = page.view.layout().unwrap().target(item).unwrap();
+        page.view.scrolled(list, rests, rests);
+        page.update();
+        let built = |r: &&usize| spot(&page, &r.to_string()).is_some();
+        let Some(&start) = stops.iter().filter(built).min_by_key(|r| r.abs_diff(start)) else { continue };
+        let id = spot(&page, &start.to_string()).unwrap();
+        assert_ne!(page.view.focus(To::Item(id, WHOLE)), 0);
+        page.keyboard = page.takes_keyboard(id);
+        page.update();
+        let (key, end, leaves) =
+            if forward { ("tab", "after", Taken::LeavesForward) } else { ("shift+tab", "before", Taken::LeavesBack) };
+        let mut at = start;
+        loop {
+            let ahead = if forward { stops.range(at + 1..).next() } else { stops.range(..at).next_back() };
+            let mut taken = page.key(key);
+            if page.focus() == at.to_string() {
+                assert!(!around, "{key} stays on {at}");
+                taken = page.key(key);
+            }
+            let to = page.focus();
+            if to == end || taken == leaves {
+                assert_eq!(taken == leaves, !around);
+                assert!(ahead.is_none_or(|a| a.abs_diff(at) > 30), "{key} from {at} passes {ahead:?}");
+                left += 1;
+                break;
+            }
+            let to: usize = to.parse().unwrap();
+            let enters_a_list = form == 4 && to / 12 != at / 12;
+            let of = |row: usize| if enters_a_list { row / 12 } else { row };
+            assert_eq!(Some(of(to)), ahead.map(|&a| of(a)), "{key} from {at} to {to}");
+            at = to;
+            let focused = page.view.focused().unwrap();
+            is_on_screen(&mut page, focused);
+            found += 1;
+        }
+    }
+    println!("LONG {found} found, {left} left");
+    assert!(found > 0 && left > 0);
 }
 
 fn did(page: &mut Page, act: impl FnOnce(&mut Page)) -> BTreeSet<String> {

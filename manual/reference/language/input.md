@@ -258,7 +258,7 @@ A view that is disabled, inside a view with `accessibilityRole("none")`, or on a
 
 Tab goes through the stops in page order, alone or with Shift. It starts from the last view clicked. At the last stop it leaves the page, and the app moves on to its own next control.
 
-A `List` is one stop. The arrows move among its rows, along the list's direction, and in a grid sideways too. `pageUp` and `pageDown` move a screen, `home` and `end` to the first and last row. Rows that aren't built yet are built when the focus reaches them. A slider in a row keeps the arrows, `home` and `end` to itself, so Tab goes on from it to the next row.
+A `List` is one stop. The arrows move among its rows, along the list's direction, and in a grid sideways too. `pageUp` and `pageDown` move a screen, `home` and `end` to the first and last row. Rows that aren't built yet are built when the focus reaches them. A slider in a row keeps the arrows, `home` and `end` to itself, so Tab goes on from it to the next row. Rows that take no focus are passed: Tab looks about 40 rows ahead, and leaves the list when none of those takes it.
 
 The view that has the keyboard reacts to keys:
 

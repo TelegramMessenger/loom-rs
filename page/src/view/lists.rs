@@ -3,12 +3,12 @@ use std::mem;
 use super::focus::{Spot, WHOLE};
 use super::{Place, View};
 use crate::document::{NodeKind, PropKey};
-use crate::drawing::Entry;
+use crate::drawing::{Content, Entry};
 use crate::items::NO_ITEM;
 use crate::keys::Key;
 use crate::layout::{Aim, Rect};
 
-const TRIES: u32 = 4;
+pub(super) const TRIES: u32 = 4;
 const WAITING: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,7 +29,9 @@ pub(super) struct Row {
 pub(super) struct Lists {
     rows: Vec<Row>,
     waiting: Vec<Waiting>,
-    tries: u32,
+    pub(super) tries: u32,
+    pub(super) searched: Option<(u32, u64)>,
+    pub(super) passed: Option<(Spot, bool)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -65,6 +67,8 @@ impl Lists {
     pub(super) fn stop_waiting(&mut self) {
         self.waiting.clear();
         self.tries = 0;
+        self.searched = None;
+        self.passed = None;
     }
 
     pub(super) fn wait(&mut self, key: &Key) -> bool {
@@ -126,15 +130,27 @@ impl View {
         })
     }
 
-    fn parts(&self, list: u32, item: u32, out: &mut Vec<Part>) {
+    fn parts(&self, list: u32, item: u32, searched: Option<(u32, u64)>, out: &mut Vec<Part>) -> Option<usize> {
         let mut within = vec![(item, 0, 0)];
+        let mut place = None;
+        let mut gap = |out: &mut Vec<Part>, at: u32, first: u64, end: u64| {
+            let row = searched.filter(|&(rows, row)| place.is_none() && rows == at && row <= end);
+            let cut = row.map_or(first, |r| r.1.max(first));
+            if first < cut {
+                out.push(Part::Unbuilt(at, first, cut));
+            }
+            if row.is_some() {
+                place = Some(out.len());
+            }
+            if cut < end {
+                out.push(Part::Unbuilt(at, cut, end));
+            }
+        };
         while let Some((at, k, next)) = within.last_mut() {
             let rows = self.items.lazy(*at);
             let Some(&child) = self.items.children(*at).get(*k) else {
-                if let Some(rows) = rows
-                    && *next < rows.len
-                {
-                    out.push(Part::Unbuilt(*at, *next, rows.len));
+                if let Some(rows) = rows {
+                    gap(out, *at, *next, rows.len);
                 }
                 within.pop();
                 continue;
@@ -142,9 +158,7 @@ impl View {
             *k += 1;
             if rows.is_some() {
                 let index = self.items.row_index(child);
-                if index > *next {
-                    out.push(Part::Unbuilt(*at, *next, index));
-                }
+                gap(out, *at, *next, index);
                 *next = index + 1;
             }
             let is_drawn = self.drawing.as_ref().is_some_and(|d| d.0.look_of(child).is_some());
@@ -156,6 +170,7 @@ impl View {
                 out.push(Part::Kid(e));
             }
         }
+        place
     }
 
     pub(super) fn current_row(&self, list: u32) -> Option<u32> {
@@ -306,11 +321,73 @@ impl View {
         out
     }
 
+    fn fresh(&self, parts: &[Part], place: Option<usize>, forward: bool) -> Option<std::ops::Range<usize>> {
+        let Some((rows, _)) = self.lists.searched else { return Some(0..parts.len()) };
+        let holds = |part: &Part| match part {
+            Part::Kid(k) => self.entry(*k).is_some_and(|e| self.is_within(rows, e.item)),
+            Part::Unbuilt(..) => false,
+        };
+        let inside = || parts.iter().position(holds).map(|i| if forward { i } else { i + 1 });
+        let place = place.or_else(inside)?;
+        Some(if forward { place..parts.len() } else { 0..place })
+    }
+
+    fn gap_within(&self, kid: u32, forward: bool) -> Option<Step> {
+        let (item, end) = self.entry(kid).map(|e| (e.item, e.end))?;
+        let mut lists: Vec<u32> = (kid..end)
+            .filter(|&e| self.entry(e).is_some_and(|l| self.is_list(l)) && self.scrolls_with(e, kid))
+            .collect();
+        if !forward {
+            lists.reverse();
+        }
+        let mut is_past = self.lists.searched.is_none_or(|s| !self.is_within(s.0, item));
+        for list in lists {
+            let mut parts = Vec::new();
+            let place = self.parts(list, self.entry(list)?.item, self.lists.searched, &mut parts);
+            let fresh = if is_past { Some(0..parts.len()) } else { self.fresh(&parts, place, forward) };
+            is_past |= fresh.is_some();
+            let mut gaps = parts[fresh.unwrap_or(0..0)].iter().filter_map(|p| match *p {
+                Part::Unbuilt(rows, first, last) => Some((rows, first, last)),
+                Part::Kid(_) => None,
+            });
+            if let Some((rows, first, last)) = if forward { gaps.next() } else { gaps.next_back() } {
+                return Some(Step::Unbuilt(rows, if forward { first } else { last - 1 }));
+            }
+        }
+        None
+    }
+
+    fn scrolls_with(&self, entry: u32, around: u32) -> bool {
+        let mut at = entry;
+        while let Some(e) = self.entry(at) {
+            if self.drawing.as_ref().is_some_and(|d| matches!(d.0.look(e).content, Content::Scroll(_))) {
+                return false;
+            }
+            if at == around {
+                return true;
+            }
+            at = e.parent;
+        }
+        false
+    }
+
+    fn is_within(&self, item: u32, around: u32) -> bool {
+        let mut at = item;
+        while at != NO_ITEM && self.items.has(at) {
+            if at == around {
+                return true;
+            }
+            at = self.items.parent(at);
+        }
+        false
+    }
+
     pub(super) fn next_row(&self, from: Spot, next: Option<Spot>, forward: bool) -> Option<Step> {
         let next = next.and_then(|n| self.position(n));
         let is_app_s = self.is_the_app_s(from);
         let mut no_right = is_app_s || self.adjusts(from, "right");
         let mut no_down = is_app_s || no_right && self.adjusts(from, "down");
+        let asks = self.lists.passed != Some((from, forward));
         for (list, kid) in self.lists_around(self.position(from)?) {
             if next.is_some_and(|n| kid <= n && self.entry(kid).is_some_and(|k| n < k.end)) {
                 return None;
@@ -320,20 +397,25 @@ impl View {
             let right = !down || self.drawing.as_ref()?.2.is_grid(entry.item);
             if down && no_down || right && no_right {
                 let mut parts = Vec::new();
-                self.parts(list, entry.item, &mut parts);
+                let place = self.parts(list, entry.item, self.lists.searched, &mut parts);
                 let here = parts.iter().position(|p| matches!(p, Part::Kid(k) if *k == kid))?;
-                let mut ahead = if forward { parts.split_off(here + 1) } else { parts[..here].to_vec() };
-                if !forward {
-                    ahead.reverse();
-                }
-                for part in ahead {
-                    match part {
+                let fresh = self.fresh(&parts, place, forward);
+                let ahead = if forward { here + 1..parts.len() } else { 0..here };
+                for i in 0..ahead.len() {
+                    let i = if forward { ahead.start + i } else { ahead.end - 1 - i };
+                    let is_fresh = fresh.as_ref().is_some_and(|f| f.contains(&i));
+                    match parts[i] {
+                        Part::Unbuilt(..) if !is_fresh => {}
+                        Part::Unbuilt(..) if !asks => return None,
                         Part::Unbuilt(rows, first, last) => {
                             return Some(Step::Unbuilt(rows, if forward { first } else { last - 1 }));
                         }
                         Part::Kid(k) => {
                             if let Some(spot) = if forward { self.first_stop(k) } else { self.last_stop(k) } {
                                 return Some(Step::To(spot));
+                            }
+                            if is_fresh && let Some(gap) = self.gap_within(k, forward) {
+                                return asks.then_some(gap);
                             }
                         }
                     }
@@ -367,7 +449,7 @@ impl View {
         let item = self.entry(kid)?.item;
         let across = self.kind_of(entry) == NodeKind::Hlist;
         let mut parts = Vec::new();
-        self.parts(list, entry.item, &mut parts);
+        self.parts(list, entry.item, None, &mut parts);
         let here = parts.iter().position(|p| matches!(p, Part::Kid(k) if *k == kid))?;
         let from = layout.frame(item);
         let mut way = Way { forward: true, across, grid: layout.is_grid(entry.item), from, until: None };

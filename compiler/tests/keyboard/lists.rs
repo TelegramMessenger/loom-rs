@@ -1,7 +1,7 @@
 use loom_page::drawing::Content;
 use loom_page::keys::Taken;
 use loom_page::pointer::{DOWN, Pointer, UP};
-use loom_page::view::{To, WHOLE};
+use loom_page::view::{Event, To, WHOLE};
 use loom_page::{Value, json};
 
 use crate::page::Page;
@@ -789,6 +789,197 @@ VStack {
     page.view.focus(To::Last);
     page.update();
     assert_eq!(walk(&mut page, "shift+tab", 60), all);
+}
+
+const PLAIN: &str = r#"
+state rows = []
+state stops = [0]
+state name = ""
+state level = 0.5
+state around = true
+VStack {
+    if around { Button("Before") {}.id("before") }
+    ScrollView { List { for r in rows key r {
+        if stops.contains(r) { CONTROL.id("stop\(r)") } else { Text("Row \(r)").frame(height: 40) }
+    } } }.frame(height: 200).id("list")
+    if around { Button("After") {}.id("after") }
+}
+"#;
+
+fn plain(control: &str, stops: &str, count: i64, at: i64) -> Page {
+    let mut page = Page::open(&PLAIN.replace("CONTROL", control), SIZE);
+    set(&mut page, "stops", stops);
+    page.give_rows("rows", (0..count).collect());
+    for _ in 0..4 {
+        scroll(&mut page, at as f64 * 40.0);
+    }
+    let name = format!("stop{at}");
+    focus_on(&mut page, &name);
+    if control.starts_with("TextField") {
+        page.keyboard = page.id(&name);
+    }
+    page.took();
+    page
+}
+
+const KEEPS_THE_ARROWS: [&str; 2] =
+    ["Slider(value: $level).frame(height: 40)", "TextField(\"Name\", text: $name).frame(height: 40)"];
+
+#[test]
+fn tab_leaves_a_list_whose_other_rows_take_no_focus() {
+    for control in KEEPS_THE_ARROWS {
+        for (count, at) in [(2, 0), (8, 0), (30, 0), (1000, 0), (1000, 500), (1000, 999)] {
+            for (key, end) in [("tab", "after"), ("shift+tab", "before")] {
+                let mut page = plain(control, &format!("[{at}]"), count, at);
+                assert_eq!(page.key(key), Taken::Used);
+                assert_eq!(page.focus(), end, "{key} from {at} of {count}, {control}");
+                assert!(shows(&page, &format!("stop{at}")), "the list is where it was");
+            }
+        }
+    }
+}
+
+#[test]
+fn tab_leaves_a_page_whose_other_rows_take_no_focus() {
+    for control in KEEPS_THE_ARROWS {
+        for (key, end) in [("tab", Taken::LeavesForward), ("shift+tab", Taken::LeavesBack)] {
+            let mut page = plain(control, "[500]", 1000, 500);
+            set(&mut page, "around", "false");
+            assert_eq!((page.key(key), page.focus().as_str()), (Taken::Used, "stop500"));
+            assert!(shows(&page, "stop500"));
+            assert_eq!((page.key(key), page.focus().as_str()), (end, ""));
+        }
+    }
+}
+
+#[test]
+fn a_held_tab_leaves_a_page_whose_other_rows_take_no_focus() {
+    for control in KEEPS_THE_ARROWS {
+        for (key, end) in [("tab", Taken::LeavesForward), ("shift+tab", Taken::LeavesBack)] {
+            for updates in [1, 2, 3] {
+                let mut page = plain(control, "[500]", 1000, 500);
+                set(&mut page, "around", "false");
+                let mut presses = 1;
+                while page.send(key, page.keyboard, true, presses > 1) != end {
+                    presses += 1;
+                    assert!(presses < 10, "{key}, {updates} updates a press, {control}");
+                    for _ in 0..updates {
+                        page.step();
+                        while let Some(event) = page.view.next_event() {
+                            if let Event::Scroll { id, to, .. } = event {
+                                page.view.scrolled(id, to, to);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tab_finds_a_stop_that_came_after_it_found_none() {
+    for control in KEEPS_THE_ARROWS {
+        let mut page = plain(control, "[500]", 1000, 500);
+        set(&mut page, "around", "false");
+        page.key("tab");
+        assert_eq!(page.focus(), "stop500");
+        set(&mut page, "stops", "[500, 503]");
+        assert_eq!((page.key("tab"), page.focus().as_str()), (Taken::Used, "stop503"));
+    }
+}
+
+#[test]
+fn tab_leaves_a_list_rather_than_go_past_rows_it_did_not_search() {
+    let source = r#"
+state level = 0.5
+VStack {
+    ScrollView { List {
+        for r in range(400) key r {
+            if r % 200 == 0 { Slider(value: $level).frame(height: 40).id("\(r)") } else { Text("Row").frame(height: 40) }
+        }
+        for r in range(400) key r {
+            if r == 0 { Slider(value: $level).frame(height: 40).id("second") } else { Text("Row").frame(height: 40) }
+        }
+    } }.frame(height: 200).id("list")
+    Button("After") {}.id("after")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    assert!(page.view.drawing().is_some_and(|d| d.entries().len() < 100));
+    assert_eq!(walk(&mut page, "tab", 9), ["0", "after"]);
+}
+
+#[test]
+fn tab_finds_the_stops_in_rows_that_hold_lists() {
+    let source = r#"
+state level = 0.5
+VStack {
+    ScrollView { List { for s in range(5) key s { VStack { List { for r in range(12) key r {
+        if (s * 12 + r) % 11 == 0 { Slider(value: $level).frame(height: 90).id("\(s * 12 + r)") }
+        else { Text("Row").frame(height: 90) }
+    } } } } } }.frame(height: 200).id("list")
+    Button("After") {}.id("after")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    assert_eq!(walk(&mut page, "tab", 20), ["0", "11", "22", "33", "44", "55", "after"]);
+}
+
+#[test]
+fn tab_searches_again_when_the_section_it_asked_for_was_not_built() {
+    let source = r#"
+state level = 0.5
+VStack {
+    ScrollView { List { for s in range(58) key s { VStack { List { for r in range(12) key r {
+        if s * 12 + r == 663 || s * 12 + r == 676 { Slider(value: $level).frame(height: 40).id("\(s * 12 + r)") }
+        else { Text("Row").frame(height: 40) }
+    } } } } } }.frame(height: 200).id("list")
+    Button("After") {}.id("after")
+}
+"#;
+    for start in [27040.0, 27120.0] {
+        let mut page = Page::open(source, SIZE);
+        let list = page.id("list");
+        for _ in 0..6 {
+            page.view.scrolled(list, start, start);
+            page.update();
+        }
+        focus_on(&mut page, "663");
+        assert_eq!((page.key("tab"), page.focus().as_str()), (Taken::Used, "676"), "from {start}");
+    }
+}
+
+#[test]
+fn tab_leaves_a_list_across_in_a_row_where_it_is() {
+    let source = r#"
+state level = 0.5
+VStack {
+    ScrollView { List { for s in range(3) key s {
+        if s == 1 {
+            ScrollView(.horizontal) { List(.horizontal) {
+                for r in range(500) key r { Text("Picture").frame(width: 60, height: 40) }
+            } }.frame(width: 200, height: 40).id("across")
+        } else { Slider(value: $level).frame(height: 40).id("\(s)") }
+    } } }.frame(height: 200).id("list")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    page.took();
+    assert_eq!(walk(&mut page, "tab", 9), ["0", "2"]);
+    assert!(page.took().is_empty(), "nothing scrolls");
+}
+
+#[test]
+fn tab_finds_the_next_stop_behind_rows_without_one() {
+    for control in KEEPS_THE_ARROWS {
+        for (key, stops, to) in [("tab", "[500, 515]", 515), ("shift+tab", "[500, 485]", 485)] {
+            let mut page = plain(control, stops, 1000, 500);
+            assert_eq!(page.key(key), Taken::Used);
+            let name = format!("stop{to}");
+            assert_eq!((page.focus(), shows(&page, &name)), (name, true), "{key}, {control}");
+        }
+    }
 }
 
 #[test]
