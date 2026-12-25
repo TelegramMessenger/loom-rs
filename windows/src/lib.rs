@@ -328,6 +328,7 @@ unsafe extern "C" {
     fn loom_windows_lose_device(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_device_is_lost(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_shake(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_sparkles(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_fail_to_recover(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_replace_device(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_recover(session: *mut LoomWindowsSession) -> bool;
@@ -596,6 +597,10 @@ impl Session {
 
     pub fn shake(&mut self) -> bool {
         unsafe { loom_windows_shake(self.raw.as_ptr()) }
+    }
+
+    pub fn sparkles(&self) -> bool {
+        unsafe { loom_windows_sparkles(self.raw.as_ptr()) }
     }
 
     pub fn fail_to_recover(&mut self) -> bool {

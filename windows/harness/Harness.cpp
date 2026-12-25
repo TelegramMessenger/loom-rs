@@ -285,6 +285,7 @@ struct LoomWindowsSession
     SpriteVisual guest{ nullptr };
     std::shared_ptr<Graphics> graphics;
     winrt::com_ptr<IUnknown> removed;
+    bool sparkles = false;
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<Pointers> pointers;
     std::unique_ptr<Keyboard> keyboard;
@@ -409,6 +410,9 @@ namespace
         session->renderer->Paths(paths);
         session->renderer->Springs(springs, spring_steps);
         session->renderer->UseTexts(session->texts.get(), text_way);
+        session->renderer->Recovers([session = session.get()] {
+            session->sparkles = session->renderer->Watch(session->points_wide, session->points_high, true);
+        });
         return session;
     }
 
@@ -995,9 +999,15 @@ bool loom_windows_shake(LoomWindowsSession* session)
     return Guard(
         [&] {
             session->renderer->Watch(session->points_wide, session->points_high, true);
-            return session->renderer->Shake();
+            session->sparkles = session->renderer->Shake();
+            return session->sparkles;
         },
         false);
+}
+
+bool loom_windows_sparkles(LoomWindowsSession* session)
+{
+    return session->sparkles;
 }
 
 bool loom_windows_fail_to_recover(LoomWindowsSession* session)

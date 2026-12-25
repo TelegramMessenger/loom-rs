@@ -173,6 +173,10 @@ namespace loom
         m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) {
             m_lost = false;
             Repaint();
+            if (m_repainted)
+            {
+                m_repainted();
+            }
         });
     }
 
@@ -423,6 +427,11 @@ namespace loom
     void Renderer::Listen(std::function<void()> scrolled)
     {
         m_scrolled = std::move(scrolled);
+    }
+
+    void Renderer::Recovers(std::function<void()> repainted)
+    {
+        m_repainted = std::move(repainted);
     }
 
     void Renderer::Bars(std::optional<BarLook> const& look)

@@ -188,7 +188,7 @@ A new line takes 9.3 µs to measure and a paragraph of 300 characters 44 µs. As
 
 Anti-aliasing is grayscale. Direct2D adjusts the coverage to the brightness of the color, so the coverage is drawn with the text's own color. That is why a new color draws the surface again (`Paint` sees a different plan), and not only the brush. While a color animates, only the brush changes.
 
-**Spoilers.** A spoiler run is drawn with a transparent brush, so its glyphs leave nothing in either kind of surface. Over each of its lines (`Texts::Spoilers`) `Renderer::Sprinkle` puts a `Dust`: a sprite of its own surface, with dots in the run's color that the CPU draws as Unigram's XAML text draws them, at the device scale. The presenter's 30 fps timer calls `Renderer::Shake` while one is on screen (`Renderer::Shows`, which follows the lists' scrolling), and stops when none is.
+**Spoilers.** A spoiler run is drawn with a transparent brush, so its glyphs leave nothing in either kind of surface. Over each of its lines (`Texts::Spoilers`) `Renderer::Sprinkle` puts a `Dust`: a sprite of its own surface, with dots in the run's color that the CPU draws as Unigram's XAML text draws them, at the device scale. The presenter's 30 fps timer calls `Renderer::Shake` while one is on screen (`Renderer::Shows`, which follows the lists' scrolling), and stops when none is. After a lost device the renderer tells the presenter through `Renderer::Recovers` that there are dots again.
 
 **When surfaces are drawn again.** `Renderer::Repaint` draws all of them again after a new scale, a new text size or a new graphics device. Nothing has to be read back, because the node keeps the text.
 

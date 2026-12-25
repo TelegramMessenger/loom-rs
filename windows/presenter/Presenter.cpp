@@ -394,6 +394,7 @@ namespace loom
         m_renderer = std::make_unique<Renderer>(compositor, m_root, m_scale, m_devices->Shared(), MaterialsNow(), ImagesOf());
         m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
         m_renderer->Listen([this] { Plan(); });
+        m_renderer->Recovers([this] { Watch(); });
         m_renderer->Run(Now());
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
         m_pointers->Choosing([this](LoomId item) { Choose(item); });

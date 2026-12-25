@@ -151,6 +151,7 @@ namespace loom
         void ListsOver(LoomId id, std::vector<LoomId>& lists) const;
         bool NextScrolled(LoomId& id, double& at, double& rest);
         void Listen(std::function<void()> scrolled);
+        void Recovers(std::function<void()> repainted);
         void Clear();
         bool Watch(double width, double height, bool shown);
         bool Shake();
@@ -450,6 +451,7 @@ namespace loom
         std::unordered_map<void*, std::string> m_names;
         std::unordered_map<double, winrt::UIComposition::CompositionEffectFactory> m_blurs;
         winrt::event_token m_replaced{};
+        std::function<void()> m_repainted;
         bool m_lost = false;
         std::vector<LoomId> m_dusty;
         double m_seen_width = 0;

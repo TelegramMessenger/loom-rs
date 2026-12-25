@@ -213,6 +213,7 @@ bool loom_windows_rescale(LoomWindowsSession* session, double scale);
 bool loom_windows_lose_device(LoomWindowsSession* session);
 bool loom_windows_device_is_lost(LoomWindowsSession* session);
 bool loom_windows_shake(LoomWindowsSession* session);
+bool loom_windows_sparkles(LoomWindowsSession* session);
 bool loom_windows_fail_to_recover(LoomWindowsSession* session);
 bool loom_windows_replace_device(LoomWindowsSession* session);
 bool loom_windows_recover(LoomWindowsSession* session);
