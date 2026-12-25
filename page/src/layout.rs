@@ -988,7 +988,9 @@ pub struct Layout {
     stamp: u64,
     tick: u32,
     choices: bool,
+    top: u32,
     root: u32,
+    shown_root: u32,
     measured_items: u64,
     measured_texts: u64,
 }
@@ -1054,7 +1056,9 @@ impl Default for Layout {
             stamp: 0,
             tick: 0,
             choices: false,
+            top: NONE,
             root: NONE,
+            shown_root: NONE,
             measured_items: 0,
             measured_texts: 0,
         }
@@ -1173,16 +1177,20 @@ impl Layout {
         self.nodes.get(item as usize).is_some_and(Node::right_to_left)
     }
 
+    fn around(&self, item: u32) -> Option<&Node> {
+        let parent = if item == self.root { self.top } else { self.nodes.get(item as usize)?.parent };
+        self.nodes.get(parent as usize).filter(|_| parent != item)
+    }
+
     pub fn turned(&self, item: u32) -> bool {
-        self.nodes.get(item as usize).is_some_and(|n| n.parent != NONE && self.nodes[n.parent as usize].right_to_left())
+        self.around(item).is_some_and(Node::right_to_left)
     }
 
     pub fn reach(&self, item: u32) -> f64 {
         let Some(n) = self.nodes.get(item as usize) else { return 0.0 };
-        if n.parent != NONE && self.nodes[n.parent as usize].right_to_left() {
-            self.nodes[n.parent as usize].shown.width - n.shown.x
-        } else {
-            n.shown.x + n.shown.width
+        match self.around(item).filter(|p| p.right_to_left()) {
+            Some(p) => p.shown.width - n.shown.x,
+            None => n.shown.x + n.shown.width,
         }
     }
 
@@ -1525,13 +1533,13 @@ impl Layout {
         }
         remark.clear();
         self.remark = remark;
-        let root = env.items.root();
-        if root == NO_ITEM {
-            self.root = NONE;
+        let top = env.items.root();
+        if top == NO_ITEM {
+            (self.top, self.root, self.shown_root) = (NONE, NONE, NONE);
             return;
         }
         let fresh_root =
-            self.root != root || self.nodes.get(root as usize).is_none_or(|n| !n.live || n.id != env.items.id(root));
+            self.top != top || self.nodes.get(top as usize).is_none_or(|n| !n.live || n.id != env.items.id(top));
         for &i in env.drawing.refreshed() {
             let Some(n) = self.nodes.get(i as usize) else { continue };
             if !n.live || n.id != env.items.id(i) {
@@ -1569,9 +1577,10 @@ impl Layout {
             }
         }
         if fresh_root || env.drawing.structure() {
-            self.restructure(env, root);
+            self.find_root(env, top);
+            self.restructure(env, self.root);
         }
-        self.root = root;
+        let root = self.root;
         if everything {
             for i in 0..self.nodes.len() {
                 let n = &mut self.nodes[i];
@@ -1596,9 +1605,12 @@ impl Layout {
         let n = &mut self.nodes[root as usize];
         let resized = !n.placed || n.laid.w != frame.width || n.laid.h != frame.height;
         if n.frame != frame || !n.placed {
-            n.frame = frame;
-            n.placed = true;
-            self.moved_node(root);
+            for e in [top, root] {
+                let n = &mut self.nodes[e as usize];
+                n.frame = frame;
+                n.placed = true;
+                self.moved_node(e);
+            }
         }
         let n = &self.nodes[root as usize];
         if resized || n.needs_place || n.subtree {
@@ -1622,6 +1634,33 @@ impl Layout {
         if shape.listed() && !n.listed {
             n.listed = true;
             self.listed.push(i);
+        }
+    }
+
+    fn find_root(&mut self, env: &mut Env, top: u32) {
+        let (document, items) = (env.document, env.items);
+        let mut view = top;
+        let mut hidden = false;
+        let alone = loop {
+            let &[inside] = items.children(view) else { break false };
+            view = inside;
+            match document.nodes[items.node(view) as usize].kind {
+                NodeKind::ForEach => break false,
+                kind if kind.is_transparent() => {
+                    self.ensure(env, view, top);
+                    hidden |= self.shapes[self.nodes[view as usize].shape as usize].hidden;
+                }
+                _ => break items.value_of(document, view, PropKey::Alone).is_some(),
+            }
+        };
+        let root = if alone { view } else { top };
+        if self.top == top && self.root != top && self.root != root {
+            self.nodes[self.root as usize].parent = top;
+        }
+        (self.top, self.root, self.shown_root) = (top, root, if alone && hidden { NONE } else { root });
+        if alone {
+            self.ensure(env, top, NONE);
+            self.nodes[top as usize].kids = (0, 0);
         }
     }
 
@@ -1830,9 +1869,12 @@ impl Layout {
         let n = &self.nodes[i as usize];
         let again = n.id == id;
         if !n.live || !again {
-            let row = items.is_row(i);
-            let kind = if row { NodeKind::Group } else { env.document.nodes[items.node(i) as usize].kind };
-            let transparent = parent != NONE && (row || kind.is_transparent());
+            let kind = match env.document.nodes[items.node(i) as usize].kind {
+                _ if items.is_row(i) => NodeKind::Group,
+                kind if parent == NONE && kind.is_transparent() => NodeKind::Zstack,
+                kind => kind,
+            };
+            let transparent = kind.is_transparent();
             let shape = shape_of(env.document, items, i);
             if again {
                 self.make_again(i);
@@ -3480,7 +3522,7 @@ impl Layout {
                 return false;
             }
             if n.parent == NONE {
-                return at == self.root;
+                return at == self.shown_root;
             }
             at = n.parent;
         }
@@ -4696,6 +4738,9 @@ impl Layout {
             moved.clear();
             if self.root != NONE {
                 moved.push(self.root);
+            }
+            if self.top != self.root {
+                moved.push(self.top);
             }
         }
         let tick = self.tick;

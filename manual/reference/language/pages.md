@@ -82,6 +82,9 @@ What follows the declarations is the page's root view. A page needs at least one
 
 - **Several root views are stacked** in a `VStack`, as if the page had written one around them.
 - **The root view fills the view.** It is as wide and as tall as the size the app gives the view. When the app gives no limit for a side, the root takes the size it measures on that side.
+- **An `if`, a `for`, a `Group` or a component at the top has no frame of its own.** The page is laid out as if its views were written there: the one view of a branch or a `Group` fills the view, and several are stacked in a `VStack`. An `if` beside a view counts as a second one, also while it shows nothing, unless its condition never changes, as in `if false`. A `for` is always stacked, with one row too.
+- **The views of a branch come and leave by themselves**, each with its own `.transition`, whether one or several.
+- **A `ScrollView` scrolls at the top only as the one view.** With another view or an `if` beside it, it is in a `VStack`, where it is as tall as its content. Give it `.frame(maxHeight: .infinity)` there.
 - **A stack places what it holds in the middle** of the space it has. So a root `VStack` shorter than the view is centred. End it with `Spacer()` to put its content at the top, or use a `ScrollView`.
 
 ```loom
@@ -90,6 +93,22 @@ VStack(alignment: .leading, spacing: 12) {
     Text("Everything below the title starts at the top.")
     Spacer()
 }.padding(16)
+```
+
+Here the `VStack` and the `ScrollView` each fill the view while they are shown:
+
+```loom
+state names = ["Ann", "Bo", "Cy"]
+
+if count(names) == 0 {
+    VStack { Text("Nobody here") }
+} else {
+    ScrollView {
+        List {
+            for name in names key name { Text(name).padding(8) }
+        }
+    }
+}
 ```
 
 ## View blocks

@@ -20,7 +20,7 @@ use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::FRAME;
 use loom_page::pointer::{CANCEL, DOWN, LEFT, MOUSE, MOVE, Pointer, TOUCH, UP, USED};
 use loom_page::view::{Event, Logic, ROW_PASSES, View};
-use loom_page::{Document, PropKey, PropValue, Record, Value};
+use loom_page::{Document, Node, NodeKind, Prop, PropKey, PropValue, Record, Value};
 
 struct Random(u64);
 
@@ -1005,6 +1005,118 @@ ScrollView {
 type Shared = Rc<std::cell::RefCell<HashMap<u64, Vec<i64>>>>;
 
 type Revised = Rc<std::cell::RefCell<HashMap<i64, i64>>>;
+
+fn behind_ifs(document: &Document, count: usize) -> Document {
+    let mut document = document.clone();
+    let mut add = |kind, props, children| {
+        document.nodes.push(Node::new(kind, props, children));
+        document.nodes.len() as i32 - 1
+    };
+    let mut root = document.root;
+    if count == 0 {
+        return document;
+    }
+    for _ in 0..count {
+        let branch = add(NodeKind::Group, Vec::new(), vec![root]);
+        let condition = Prop::new(PropKey::Condition, PropValue::Constant(Value::Int(1)));
+        root = add(NodeKind::Conditional, vec![condition], vec![branch]);
+    }
+    let stack = add(NodeKind::Vstack, Vec::new(), vec![root]);
+    let alone = Prop::new(PropKey::Alone, PropValue::Constant(Value::Bool(true)));
+    document.nodes[document.root as usize].props.push(alone);
+    document.root = stack;
+    document
+}
+
+fn drawn_alike(behind: &View, plainly: &View, more: u64) -> Result<usize, String> {
+    let (at, bt) = (behind.drawing().unwrap(), plainly.drawing().unwrap());
+    let (al, bl) = (behind.layout().unwrap(), plainly.layout().unwrap());
+    let root = |view: &View| view.items().id(view.items().root());
+    let (page, twin) = (al.frame(behind.items().root()), bl.frame(plainly.items().root()));
+    if page != twin {
+        return Err(format!("the page is at {page:?}, without the if at {twin:?}"));
+    }
+    let extra = at.entries().len().wrapping_sub(bt.entries().len());
+    if extra > 1 {
+        return Err(format!("{} items drawn, {} without the if", at.entries().len(), bt.entries().len()));
+    }
+    for (k, (x, y)) in at.entries()[extra..].iter().zip(bt.entries()).enumerate() {
+        let moved = extra as u32;
+        let own_root = k == 0 && extra == 0;
+        let same_place = x.parent == y.parent.wrapping_add(moved) && x.end == y.end + moved;
+        if !same_place
+            || !own_root && x.id - root(behind) != y.id - root(plainly) + more
+            || at.leaving(x) != bt.leaving(y)
+        {
+            return Err(format!("item {k} is {x:?}, without the if {y:?}"));
+        }
+        let (f, g) = (al.exact_frame(x.item), bl.exact_frame(y.item));
+        let shown = al.frame(x.item) == bl.frame(y.item);
+        if f != g || !shown || al.extent(x.item) != bl.extent(y.item) || al.sticky(x.item) != bl.sticky(y.item) {
+            return Err(format!("item {k} is at {f:?}, without the if at {g:?}"));
+        }
+        if plain(at.look(x)) != plain(bt.look(y)) {
+            return Err(format!("item {k} looks like\n{:?}\nwithout the if\n{:?}", at.look(x), bt.look(y)));
+        }
+    }
+    Ok(bt.entries().len())
+}
+
+fn said(view: &mut View, more: u64) -> Vec<String> {
+    let first = view.items().id(view.items().root()) + more;
+    let spoken = view.spoken_from_nothing();
+    spoken
+        .iter()
+        .map(|s| {
+            let words = (&s.label, &s.value_text, &s.help, &s.actions);
+            let numbers = (s.value, s.min, s.max, s.step, s.place, s.places);
+            format!("{} {} {} {} {:?} {} {words:?} {numbers:?}", s.id - first, s.part, s.parent, s.end, s.role, s.flags)
+        })
+        .collect()
+}
+
+#[test]
+fn every_page_is_the_same_behind_an_if() {
+    let (mut drawn, mut heard) = (0, 0);
+    for (n, (path, document)) in documents().iter().enumerate() {
+        let ifs = 1 + n % 2;
+        let mut pages = [ifs, 0].map(|ifs| {
+            let document = behind_ifs(document, ifs);
+            let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
+            view.set_theme(Theme { right_to_left: n % 4 > 1, screen_reader: n % 3 > 0, ..theme(false) });
+            view.resize(400.0, 800.0, 1.5);
+            (view, Random(0x51_7CC1 + n as u64), 1_750_000_000.0, Vec::new(), Vec::new())
+        });
+        for step in 0..20 {
+            for (view, random, now, calls, log) in &mut pages {
+                if step % 7 == 3 {
+                    let size = (100.0 + random.below(600) as f64 * 0.5, 100.0 + random.below(900) as f64);
+                    view.resize(size.0, size.1, [1.0, 1.25, 2.0][random.below(3)]);
+                    log.push(format!("resize {size:?}"));
+                } else {
+                    log.push(play(view, random, now, calls));
+                }
+                view.update(*now);
+                while let Some(event) = view.next_event() {
+                    match event {
+                        Event::Await { call, .. } => calls.push(call),
+                        Event::Cancel { call, .. } => calls.retain(|&c| c != call),
+                        _ => {}
+                    }
+                }
+            }
+            let [(a, _, _, _, log), (b, ..)] = &mut pages;
+            match drawn_alike(a, b, ifs as u64 + 1) {
+                Ok(count) => drawn += count,
+                Err(failure) => panic!("{}\nafter {}\n{failure}", path.display(), log.join("\n")),
+            }
+            let words = said(b, 0);
+            assert_eq!(said(a, ifs as u64 + 1), words, "{}\nafter {}", path.display(), log.join("\n"));
+            heard += words.len();
+        }
+    }
+    assert!(drawn > 10_000 && heard > 1_000, "only {drawn} items drawn and {heard} spoken");
+}
 
 struct LongHost {
     data: Shared,

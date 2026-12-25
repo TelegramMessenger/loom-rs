@@ -305,7 +305,7 @@ So at a scale of 1.5, `.frame(width: 5)` is 7 pixels (4.67 points), and three eq
 
 ## The root view
 
-The root view's frame is the whole page, whatever size modifiers it has. Its children are laid out inside it as in any other view, so a root `VStack` shorter than the page has its children centred, both ways.
+The root view's frame is the whole page, whatever size modifiers it has. Its children are laid out inside it as in any other view, so a root `VStack` shorter than the page has its children centred, both ways. When an `if` or a `Group` is all there is at the top, the one view in it is the root view ([pages](pages.md#the-root-view)).
 
 To start at the top, end the root `VStack` with a `Spacer()`, give it `.justify(.top)`, or make the root a `ScrollView`. To start at the leading edge, give it `alignment: .leading`.
 

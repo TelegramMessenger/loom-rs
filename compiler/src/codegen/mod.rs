@@ -13,7 +13,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use loom_page::{Action, Builtin, Document, EachOp, Expr, Instr, Node, NodeKind, Record, Source, StateSlot, Value};
+use loom_page::{
+    Action, Builtin, Document, EachOp, Expr, Instr, Node, NodeKind, Prop, PropKey, PropValue, Record, Source,
+    StateSlot, Value,
+};
 
 use crate::contract::{Contract, Notes};
 use crate::features::{self, Kind, Status};
@@ -692,11 +695,7 @@ impl<'a> Codegen<'a> {
             return Err(error("no views", None));
         }
         let root_views = self.views(&file.roots, &global)?;
-        let root = if root_views.len() == 1 {
-            root_views[0]
-        } else {
-            self.add(Node::new(NodeKind::Vstack, vec![], root_views))
-        };
+        let root = self.root_of(root_views);
         let mut sources: Vec<Source> = Vec::new();
         for s in &file.sources {
             let Some(&slot) = self.slots.get(&s.slot) else {
@@ -977,6 +976,34 @@ impl<'a> Codegen<'a> {
     fn add(&mut self, node: Node) -> i32 {
         self.nodes.push(node);
         self.nodes.len() as i32 - 1
+    }
+
+    fn root_of(&mut self, views: Vec<i32>) -> i32 {
+        if let [view] = views[..]
+            && !self.nodes[view as usize].kind.is_transparent()
+        {
+            return view;
+        }
+        self.mark_alone(&views);
+        self.add(Node::new(NodeKind::Vstack, vec![], views))
+    }
+
+    fn mark_alone(&mut self, views: &[i32]) {
+        let &[view] = views else { return };
+        let node = &mut self.nodes[view as usize];
+        match node.kind {
+            NodeKind::ForEach => {}
+            NodeKind::Conditional => {
+                for branch in node.children.clone() {
+                    self.mark_alone(&[branch]);
+                }
+            }
+            NodeKind::Bind | NodeKind::Group => {
+                let inside = node.children.clone();
+                self.mark_alone(&inside);
+            }
+            _ => node.props.push(Prop::new(PropKey::Alone, PropValue::Constant(Value::Bool(true)))),
+        }
     }
 
     fn warn_about_eager_repeats(&mut self, root: i32, written: &HashSet<i32>) {

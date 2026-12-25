@@ -9,7 +9,7 @@ use loom_compiler::dump::{fnv, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::curve::{Curve, Shape};
-use loom_page::drawing::{Content, Look, Text};
+use loom_page::drawing::{Content, Entry, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::items::NO_ITEM;
 use loom_page::keyframes::Track;
@@ -18,7 +18,7 @@ use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::{self, Running};
 use loom_page::transition;
 use loom_page::view::{Event, Logic, To, View, WHOLE};
-use loom_page::{Document, LongList, PropKey, PropValue, Record, Value, json};
+use loom_page::{Document, LongList, NodeKind, Prop, PropKey, PropValue, Record, Value, file, json};
 
 const RUN: [&str; 16] = [
     "actions",
@@ -1678,6 +1678,704 @@ fn a_long_list_builds_the_rows_near_where_it_rests() {
     assert_eq!((e.ready_from, e.ready_to), (9100.0, 11550.0));
     let frames = frames(&view);
     assert!(frames.contains("0 text: 0 9100 400 50"), "{frames}");
+}
+
+fn fills_the_page(view: &View) -> bool {
+    let (document, items) = (view.document(), view.items());
+    let mut at = items.root();
+    while let &[inside] = items.children(at) {
+        at = inside;
+        if items.is_row(at) {
+            break;
+        }
+        if !document.nodes[items.node(at) as usize].kind.is_transparent() {
+            return items.value_of(document, at, PropKey::Alone).is_some();
+        }
+    }
+    false
+}
+
+fn boxes(view: &View) -> Vec<String> {
+    let frames = frames(view);
+    frames
+        .lines()
+        .skip(usize::from(fills_the_page(view)))
+        .filter_map(|l| l.trim().split_once(' ').filter(|l| l.1.contains(": ")))
+        .map(|l| l.1.to_string())
+        .collect()
+}
+
+fn root_page(page: &str) -> View {
+    let (mut view, _) = long_view(&format!(
+        r#"title "Root"
+state tab = 0
+state one = [7]
+state chats = 0
+state rows = 40
+state at = 0.0
+state more = false
+state loads = 0
+state turn = 0
+on loadMore(id) {{ loads = loads + 1 }}
+{page}
+"#
+    ));
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, 60));
+    view
+}
+
+fn set(view: &mut View, name: &str, value: Value) {
+    let slot = view.slot(name).unwrap();
+    view.set(slot, value);
+}
+
+fn loads(view: &View) -> i64 {
+    let Value::Int(loads) = view.slots()[view.slot("loads").unwrap()] else { panic!() };
+    loads
+}
+
+fn scroll_if_any(view: &mut View, to: f64) {
+    let drawing = view.drawing().unwrap();
+    if drawing.entries().iter().any(|e| drawing.look(e).kind == loom_page::drawing::Kind::Scroll) {
+        let (id, to) = (scroll_id(view), scroll_extent(view).max.min(to));
+        view.scrolled(id, to, to);
+    }
+}
+
+const ALONE: [&str; 15] = [
+    r#"Text("one").margin(20)"#,
+    r#"VStack { Text("one").margin(6) }.margin(left: 12, top: 30).frame(width: 100, height: 40)"#,
+    r#"Text("one")"#,
+    r#"Text("one").padding(8).background(.primary).frame(width: 100, height: 40)"#,
+    r#"VStack(alignment: .leading) { Text("one"); Spacer() }.padding(8)"#,
+    r#"VStack { Text("one"); if tab == 5 { Text("two") } }.frame(width: 90)"#,
+    r#"HStack { Text("one"); Rect().frame(maxWidth: .infinity) }.padding(8)"#,
+    r#"ScrollView { List { for c in chats key c.id { Text("row \(c.n)").frame(height: 50) } } }"#,
+    r#"ScrollView { List { for i in range(rows) key i { Text("row \(i)").frame(height: 50) } } }"#,
+    r#"ScrollView { VStack(spacing: 0) { for i in range(rows) key i { Text("row \(i)").frame(height: 50) } } }"#,
+    r#"ScrollView(anchor: .bottom) { List { for i in range(rows) key i { Text("row \(i)").frame(height: 50) } } }"#,
+    r#"ScrollView { List { for i in range(rows) key i { Text("row \(i)").frame(height: 50) } } }.contentInsets(top: 20, bottom: 30)"#,
+    r#"ScrollView(offset: $at) { LazyGrid(columns: 3) { for c in chats key c.id { Text("\(c.n)").frame(height: 90) } } }"#,
+    r#"ScrollView(.horizontal) { LazyHStack { for i in range(rows) key i { Text("row \(i)").frame(width: 50) } } }"#,
+    r#"ScrollView { VStack { Text("row").frame(height: 900) } }.loadMore(id: "feed", token: "\(rows) \(turn)").hidden(rows == 50)"#,
+];
+
+const SEVERAL: [&str; 7] = [
+    "Text(\"one\").margin(20).frame(width: 90, height: 30)\nText(\"two\").margin(top: 4)",
+    "Text(\"one\").frame(height: 50)\nText(\"two\").frame(width: 90, height: 30)",
+    "Text(\"one\")\nif tab == 5 { Text(\"two\") }",
+    "if rows > 0 { Text(\"one\").frame(width: 90, height: 30) }\nif tab == 5 { Text(\"two\") }",
+    "Text(\"one\")\nSpacer()",
+    "Text(\"one\")\nScrollView { List { for i in range(rows) key i { Text(\"row \\(i)\").frame(height: 50) } } }.frame(maxHeight: .infinity)",
+    "for i in range(rows / 10) key i { Text(\"row \\(i)\").frame(height: 50) }",
+];
+
+#[test]
+fn a_branch_at_the_root_is_laid_out_as_if_it_were_written_there() {
+    let statements: [fn(&str) -> String; 10] = [
+        |body| format!("if tab == 0 {{\n{body}\n}}"),
+        |body| format!("if tab == 0 {{ Group {{\n{body}\n}} }}"),
+        |body| format!("Group {{ if tab == 0 {{\n{body}\n}} else {{ Text(\"other\") }} }}"),
+        |body| format!("component Page() {{\nlet first = tab\nGroup {{\n{body}\n}}\n}}\nif tab == 0 {{ Page() }}"),
+        |body| format!("if tab == 1 {{ Text(\"other\") }} else {{\n{body}\n}}"),
+        |body| format!("if tab == 1 {{ Text(\"other\") }} else if tab == 0 {{\n{body}\n}}"),
+        |body| format!("if rows > 0 {{ if tab == 0 {{\n{body}\n}} }}"),
+        |body| format!("component Page() {{\nlet first = tab == 0\nif first {{\n{body}\n}}\n}}\nPage()"),
+        |body| format!("component Page() {{\nlet first = tab\n{body}\n}}\nif tab == 0 {{ Page() }}"),
+        |body| format!("component Page() {{\n{body}\n}}\nif tab == 0 {{ Page() }} else {{ Text(\"a\"); Text(\"b\") }}"),
+    ];
+    let stacked = SEVERAL.map(|body| format!("VStack {{\n{body}\n}}"));
+    let twins = ALONE.iter().map(|b| (*b, *b)).chain(SEVERAL.into_iter().zip(stacked.iter().map(String::as_str)));
+    for (body, alone) in twins {
+        for statement in statements {
+            let page = statement(body);
+            let (mut view, mut twin) = (root_page(&page), root_page(alone));
+            let (mut rows, mut size, mut before) = (40, (400.0, 600.0, 1.0), 0);
+            for step in 0..15_i64 {
+                let now = START + step as f64;
+                match step {
+                    3 | 8 => set(&mut view, "tab", Value::Int(1)),
+                    4 | 9 => {
+                        set(&mut view, "tab", Value::Int(0));
+                        twin = root_page(alone);
+                        twin.resize(size.0, size.1, size.2);
+                        set(&mut twin, "rows", Value::Int(rows));
+                        set(&mut view, "at", Value::Double(0.0));
+                        set(&mut view, "turn", Value::Int(step));
+                        before = loads(&view);
+                    }
+                    6 | 12 => rows = if step == 6 { 50 } else { 20 },
+                    11 => size = (300.0, 500.0, 1.5),
+                    14 => size.1 = f64::INFINITY,
+                    _ => {}
+                }
+                for view in [&mut view, &mut twin] {
+                    match step {
+                        2 | 5 | 10 => scroll_if_any(view, 700.0),
+                        6 | 12 => set(view, "rows", Value::Int(rows)),
+                        11 | 14 => view.resize(size.0, size.1, size.2),
+                        _ => {}
+                    }
+                    view.update(now);
+                }
+                if [3, 8].contains(&step) {
+                    assert!(!shown_texts(&view).iter().any(|t| t.contains("one") || t.contains("row")), "{page}");
+                    continue;
+                }
+                assert_eq!(boxes(&view), boxes(&twin), "{page}\nafter step {step}");
+                assert_eq!(shown_texts(&view), shown_texts(&twin), "{page}\nafter step {step}");
+                assert_eq!(loads(&view) - before, loads(&twin), "{page}\nafter step {step}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_group_at_the_root_is_laid_out_as_what_it_holds() {
+    let stacked = SEVERAL.map(|body| format!("VStack {{\n{body}\n}}"));
+    let twins = ALONE.iter().map(|b| (*b, *b)).chain(SEVERAL.into_iter().zip(stacked.iter().map(String::as_str)));
+    for (body, alone) in twins {
+        for page in [format!("Group {{\n{body}\n}}"), format!("Group {{ Group {{\n{body}\n}} }}")] {
+            let (mut view, mut twin) = (root_page(&page), root_page(alone));
+            for step in 0..4 {
+                for view in [&mut view, &mut twin] {
+                    match step {
+                        1 => scroll_if_any(view, 700.0),
+                        2 => set(view, "rows", Value::Int(20)),
+                        3 => view.resize(300.0, 500.0, 1.5),
+                        _ => {}
+                    }
+                    view.update(START + step as f64);
+                }
+                assert_eq!(boxes(&view), boxes(&twin), "{page}\nafter step {step}");
+                assert_eq!(shown_texts(&view), shown_texts(&twin), "{page}\nafter step {step}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_loop_at_the_root_is_a_stack_with_one_row_too() {
+    let row = "Text(\"row \\(i)\").frame(width: 90, height: 50)";
+    for page in [
+        format!("for i in range(rows) key i {{ {row} }}"),
+        format!("if tab == 0 {{ for i in range(rows) key i {{ {row} }} }}"),
+        format!("if tab == 0 {{ Group {{ for i in range(rows) key i {{ {row} }} }} }}"),
+        format!("Group {{ for i in range(rows) key i {{ if tab == 0 {{ {row} }} }} }}"),
+    ] {
+        let mut view = root_page(&page);
+        for (rows, expected) in [
+            (1, vec!["text: 155 275 90 50"]),
+            (2, vec!["text: 155 246 90 50", "text: 155 304 90 50"]),
+            (0, vec![]),
+            (1, vec!["text: 155 275 90 50"]),
+        ] {
+            set(&mut view, "rows", Value::Int(rows));
+            view.update(START + rows as f64);
+            let shown: Vec<String> = boxes(&view).into_iter().filter(|b| b.contains("text")).collect();
+            assert_eq!(shown, expected, "{page}\n{}", frames(&view));
+        }
+    }
+}
+
+fn page_size(view: &View) -> (f64, f64) {
+    let page = view.layout().unwrap().frame(view.drawing().unwrap().entries()[0].item);
+    (page.width, page.height)
+}
+
+#[test]
+fn a_page_without_a_height_takes_the_height_of_the_branch_it_shows() {
+    let mut view = root_page(
+        "if tab == 0 { VStack { Text(\"a\") }.frame(height: 300) } else if tab == 1 { Text(\"b\").frame(height: 90); if more { Text(\"c\").frame(height: 50) } }",
+    );
+    view.resize(400.0, f64::INFINITY, 1.0);
+    for (step, (tab, more, height)) in
+        [(0, false, 300.0), (1, false, 90.0), (1, true, 148.0), (2, true, 0.0), (0, true, 300.0), (1, true, 148.0)]
+            .into_iter()
+            .chain([(0, false, 300.0)])
+            .enumerate()
+    {
+        set(&mut view, "tab", Value::Int(tab));
+        set(&mut view, "more", Value::Bool(more));
+        view.update(START + step as f64);
+        assert_eq!(page_size(&view), (400.0, height), "tab {tab}, more: {more}\n{}", frames(&view));
+    }
+}
+
+#[test]
+fn a_branch_at_the_root_is_measured_as_if_it_were_written_there() {
+    let rows = r#"for i in range(100) key i { Text("row \(i)").frame(height: 50) }"#;
+    let views = [
+        (r#"VStack { Text("a") }.frame(height: 300)"#.to_string(), None, Some(300.0)),
+        (format!("List {{ {rows} }}.frame(maxHeight: 300)"), None, Some(300.0)),
+        (format!("ScrollView {{ List {{ {rows} }} }}.frame(maxHeight: 300)"), None, Some(300.0)),
+        (r#"VStack { Text("a") }.frame(width: 120, height: 40).margin(10)"#.to_string(), Some(140.0), Some(60.0)),
+        (r#"VStack { Text("a") }.frame(minWidth: 90, minHeight: 70)"#.to_string(), Some(90.0), Some(70.0)),
+        (r#"Rect().frame(width: 200).aspect(2)"#.to_string(), Some(200.0), None),
+        (r#"Text("a").margin(top: 9, left: 4)"#.to_string(), None, None),
+        (r#"HStack { Text("a"); Spacer(); Text("b") }.padding(8)"#.to_string(), None, None),
+    ];
+    let statements: [fn(&str) -> String; 7] = [
+        |body| format!("if tab == 0 {{ {body} }}"),
+        |body| format!("Group {{ {body} }}"),
+        |body| format!("if tab == 0 {{ Group {{ {body} }} }}"),
+        |body| format!("if tab == 0 {{ if rows > 0 {{ {body} }} }}"),
+        |body| format!("component Page() {{\n{body}\n}}\nif tab == 0 {{ Page() }}"),
+        |body| format!("component Page() {{\nlet first = tab\n{body}\n}}\nPage()"),
+        |body| format!("component Page() {{\nlet first = tab == 0\nif first {{ {body} }}\n}}\nPage()"),
+    ];
+    const FREE: f64 = f64::INFINITY;
+    for (body, width, height) in &views {
+        for statement in statements {
+            let page = statement(body);
+            let (mut view, mut twin) = (root_page(&page), root_page(body));
+            for (step, size) in
+                [(400.0, FREE), (FREE, 500.0), (FREE, FREE), (400.0, 600.0), (400.0, FREE)].into_iter().enumerate()
+            {
+                for view in [&mut view, &mut twin] {
+                    view.resize(size.0, size.1, 1.0);
+                    view.update(START + step as f64);
+                }
+                let (w, h) = page_size(&view);
+                assert_eq!((w, h), page_size(&twin), "{page}\n{size:?}");
+                assert_eq!(boxes(&view), boxes(&twin), "{page}\n{size:?}");
+                let own = |limit: f64, own: Option<f64>| if limit.is_finite() { Some(limit) } else { own };
+                assert!(own(size.0, *width).is_none_or(|own| own == w), "{page}\n{size:?} gives {w}");
+                assert!(own(size.1, *height).is_none_or(|own| own == h), "{page}\n{size:?} gives {h}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_branch_that_shows_nothing_is_an_empty_page() {
+    let body = r#"ScrollView { List { for i in range(rows) key i { Text("row \(i)").frame(height: 50) } } }"#;
+    for page in [
+        format!("if tab == 1 {{ {body} }}"),
+        format!("if tab == 0 {{ }} else {{ {body} }}"),
+        format!("if tab == 0 {{ if more {{ Text(\"never\") }} }} else {{ {body} }}"),
+        format!("if tab == 0 {{ for i in range(0) key i {{ Text(\"never\") }} }} else {{ {body} }}"),
+        format!("component Page() {{\nlet second = tab == 1\nif second {{ {body} }}\n}}\nPage()"),
+    ] {
+        let mut view = root_page(&page);
+        for step in 0..6 {
+            set(&mut view, "tab", Value::Int(step % 2));
+            view.update(START + step as f64);
+            if step % 2 == 0 {
+                assert!(shown_texts(&view).is_empty(), "{page}\n{}", frames(&view));
+                view.resize(400.0, 600.0 + step as f64, 1.0);
+                continue;
+            }
+            let mut twin = root_page(body);
+            twin.resize(400.0, 600.0 + (step - 1) as f64, 1.0);
+            twin.update(START);
+            assert_eq!(boxes(&view), boxes(&twin), "{page}");
+            assert_eq!(scroll_extent(&view).max, 1400.0 - (step - 1) as f64, "{page}");
+        }
+    }
+}
+
+#[test]
+fn a_view_at_the_root_keeps_its_state_when_another_comes_beside_it() {
+    let list = r#"ScrollView { List { for i in range(rows) key i { Button("row \(i)") {}.frame(height: 50) } } }"#;
+    let beside = "if more { Text(\"more\").frame(height: 60) }";
+    for (scroll, max, with_more) in [(".frame(maxHeight: .infinity)", 1400.0, 1468.0), ("", 0.0, 0.0)] {
+        for page in [format!("{list}{scroll}\n{beside}"), format!("if tab == 0 {{ {list}{scroll}\n{beside} }}")] {
+            let mut view = root_page(&page);
+            view.update(START);
+            let id = scroll_id(&view);
+            assert_eq!(scroll_extent(&view).max, max, "{page}\n{}", frames(&view));
+            scroll_if_any(&mut view, 700.0);
+            view.update(START + 1.0);
+            let drawing = view.drawing().unwrap();
+            let layout = view.layout().unwrap();
+            let button = drawing
+                .entries()
+                .iter()
+                .find(|e| drawing.look(e).name.as_ref() == "" && layout.exact_frame(e.item).height == 50.0)
+                .unwrap()
+                .id;
+            assert_ne!(view.focus(To::Item(button, WHOLE)), 0, "{page}");
+            let at = view.layout().unwrap().offset(scroll_item(&view)).unwrap();
+            assert_eq!(at, if max > 0.0 { 700.0 } else { 0.0 }, "{page}");
+            for (step, more) in [true, false, true].into_iter().enumerate() {
+                set(&mut view, "more", Value::Bool(more));
+                view.update(START + 2.0 + step as f64);
+                assert_eq!(scroll_id(&view), id, "{page}");
+                assert_eq!(scroll_extent(&view).max, if more { with_more } else { max }, "{page}\n{}", frames(&view));
+                assert_eq!(view.layout().unwrap().offset(scroll_item(&view)), Some(at), "{page}\nmore: {more}");
+                assert_eq!(view.focused().map(|s| s.id), Some(button), "{page}\nmore: {more}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_row_of_a_loop_never_fills_the_page() {
+    let (mut plain, _) = long_view("for i in range(1) key i { Rect().frame(width: 90, height: 50) }");
+    let mut document = plain.document().clone();
+    let row = document.nodes.iter_mut().find(|n| n.kind == NodeKind::Rect).unwrap();
+    row.props.push(Prop::new(PropKey::Alone, PropValue::Constant(Value::Bool(true))));
+    let mut marked = View::new(Arc::new(Logic::prepare(&document)), document);
+    marked.resize(400.0, 600.0, 1.0);
+    marked.set_theme(theme());
+    for view in [&mut plain, &mut marked] {
+        view.update(START);
+    }
+    assert_eq!(boxes(&marked), boxes(&plain));
+}
+
+#[test]
+fn a_root_whose_branch_was_given_no_stack_is_drawn_as_a_zstack() {
+    let source = "state tab = 0\nVStack { if tab == 0 { Text(\"a\").frame(width: 90, height: 50); Text(\"b\").frame(height: 30) } else { Text(\"c\").frame(width: 70, height: 40) } }";
+    let (plain, _) = long_view(source);
+    let mut document = plain.document().clone();
+    document.root = document.nodes[document.root as usize].children[0];
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    view.resize(400.0, 600.0, 1.0);
+    view.set_theme(theme());
+    for step in 0..6 {
+        set(&mut view, "tab", Value::Int(step % 2));
+        view.resize(400.0, 600.0, 1.0 + (step / 2) as f64);
+        view.update(START + step as f64);
+        let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+        let shown: Vec<_> = drawing.entries()[1..]
+            .iter()
+            .map(|e| layout.frame(e.item))
+            .map(|f| (f.x, f.y, f.width, f.height))
+            .collect();
+        if step % 2 == 0 {
+            assert_eq!(shown[0], (155.0, 275.0, 90.0, 50.0));
+            assert_eq!((shown.len(), shown[1].1, shown[1].3), (2, 285.0, 30.0));
+        } else {
+            assert_eq!(shown, [(165.0, 280.0, 70.0, 40.0)]);
+        }
+    }
+}
+
+#[test]
+fn a_hidden_branch_at_the_root_loads_nothing() {
+    let list = r#"ScrollView { Rect().frame(height: 900) }.loadMore(id: "feed", token: turn)"#;
+    let pages = [list.to_string(), format!("if tab == 0 {{ {list} }}")]
+        .map(|body| format!("component Page() {{\n{body}\n}}\nPage().hidden(more)"));
+    let groups = [
+        format!("Group {{ {list} }}.hidden(more)"),
+        format!("if tab == 0 {{ Group {{ {list} }}.hidden(more) }}"),
+        format!("Group {{ if tab == 0 {{ {list} }} }}.hidden(more)"),
+        format!("Group {{ Text(\"above\"); {list}.frame(height: 90) }}.hidden(more)"),
+    ];
+    for body in pages.into_iter().chain(groups) {
+        let mut view = root_page(&body);
+        view.update(START);
+        assert_eq!(loads(&view), 1, "{body}");
+        for (turn, hidden, expected) in [(1, true, 1), (2, true, 1), (2, false, 2), (3, false, 3)] {
+            set(&mut view, "turn", Value::Int(turn));
+            set(&mut view, "more", Value::Bool(hidden));
+            view.update(START + 1.0);
+            view.update(START + 2.0);
+            assert_eq!(loads(&view), expected, "{body}, turn {turn}, hidden: {hidden}");
+        }
+    }
+}
+
+fn moves(view: &View) -> Vec<String> {
+    let (drawing, layout, motion) = (view.drawing().unwrap(), view.layout().unwrap(), view.animations());
+    let name = |e: &Entry| match &drawing.look(e).content {
+        Content::Text(t) => t.runs.iter().map(|r| &*r.text).collect(),
+        _ => format!("{:?}", drawing.look(e).kind),
+    };
+    drawing
+        .entries()
+        .iter()
+        .map(|e| {
+            let f = layout.exact_frame(e.item);
+            let (leaving, runs) = (drawing.leaving(e), motion.runs(e.item).to_vec());
+            format!(
+                "{} in {} at {} {} {} {}, leaving: {leaving}, {runs:?}",
+                name(e),
+                e.parent,
+                f.x,
+                f.y,
+                f.width,
+                f.height
+            )
+        })
+        .collect()
+}
+
+const TURNS: &str = "on turn(to) { tab = to }\non glide(to) { withAnimation(0.5) { tab = to } }";
+
+const SIDES: [&str; 2] = [
+    "Text(\"a\").frame(width: 90, height: 50).transition(.fade)\nText(\"b\").frame(width: 60, height: 30).transition(\"slideBottom|slideBottom\")",
+    "Text(\"c\").frame(height: 40).transition(.scale)\nif rows > 0 { Text(\"d\").frame(height: 20).transition(.fade) }\nText(\"e\")",
+];
+
+#[test]
+fn several_views_of_a_branch_at_the_root_come_and_leave_as_in_a_stack() {
+    let [first, second] = SIDES;
+    for page in [
+        format!("if tab == 0 {{\n{first}\n}}"),
+        format!("if tab == 0 {{\n{first}\n}} else {{\n{second}\n}}"),
+        format!("if tab == 0 {{ Group {{\n{first}\n}} }} else if tab == 1 {{\n{second}\n}}"),
+        format!("Group {{ if tab == 0 {{\n{first}\n}} else {{\n{second}\n}} }}"),
+        format!("if rows > 0 {{ if tab == 0 {{\n{first}\n}} else {{\n{second}\n}} }}"),
+    ] {
+        let pages = [page.clone(), format!("VStack {{\n{page}\n}}")];
+        let [mut view, mut twin] = pages.map(|page| root_page(&format!("{TURNS}\n{page}")));
+        let (mut faded, mut slid) = (0, 0);
+        let events = [("", 0), ("turn", 1), ("turn", 0), ("glide", 1), ("glide", 0), ("glide", 1), ("turn", 0)];
+        for (step, (event, to)) in events.into_iter().enumerate() {
+            for later in [0.0, 0.05, 0.1, if step % 2 == 0 { 2.0 } else { 0.2 }] {
+                for view in [&mut view, &mut twin] {
+                    if later == 0.0 && !event.is_empty() {
+                        assert!(view.send(event, &[Value::Int(to)]));
+                    }
+                    view.update(START + step as f64 * 3.0 + later);
+                }
+                let moves = moves(&view);
+                assert_eq!(moves, self::moves(&twin), "{page}\nstep {step}, {later} later");
+                let runs = |name: &str, property: u32| {
+                    let found = moves.iter().filter(|m| m.starts_with(name) && m.contains("leaving: true"));
+                    found.filter(|m| m.contains(&format!("property: {property},"))).count()
+                };
+                faded += runs("a in 0 ", transition::FADE);
+                slid += runs("b in 0 ", transition::SHIFT);
+            }
+        }
+        assert!(faded > 3 && slid > 3, "{page}\na fades {faded} times and b slides {slid} times");
+    }
+}
+
+#[test]
+fn a_branch_that_replaces_another_at_the_root_has_its_place_at_once() {
+    const WHOLE_PAGE: &str = "0 0 400 600";
+    let (faded, slid) = (vec![transition::FADE], vec![transition::SHIFT]);
+    let branches = [
+        ("Text(\"one\").background(.primary).transition(.opacity)", vec![(WHOLE_PAGE, &faded)]),
+        (
+            "ScrollView { VStack(spacing: 0) { for i in range(rows) key i { Rect().frame(height: 50) } } }.transition(.fade)",
+            vec![(WHOLE_PAGE, &faded)],
+        ),
+        ("Group { VStack { Text(\"loading\") }.transition(\"slideTop|slideTop\") }", vec![(WHOLE_PAGE, &slid)]),
+        (SIDES[0], vec![("155 256 90 50", &faded), ("170 314 60 30", &slid)]),
+        ("if more { Text(\"never\") }", vec![]),
+    ];
+    for (first, before) in &branches {
+        for (second, after) in &branches {
+            let page = format!("if tab == 0 {{\n{first}\n}} else {{\n{second}\n}}");
+            for (page, event) in
+                [(page.clone(), "turn"), (page.clone(), "glide"), (format!("Group {{ {page} }}"), "turn")]
+            {
+                let mut view = root_page(&format!("{TURNS}\n{page}"));
+                view.update(START);
+                let sides = [(1, before, after), (0, after, before)];
+                for (step, (to, old, new)) in sides.into_iter().enumerate() {
+                    let now = START + 1.0 + step as f64 * 3.0;
+                    assert!(view.send(event, &[Value::Int(to)]));
+                    for (later, moving) in [(0.0, true), (0.05, true), (2.0, false)] {
+                        view.update(now + later);
+                        view.update(now + later);
+                        let (drawing, layout, motion) =
+                            (view.drawing().unwrap(), view.layout().unwrap(), view.animations());
+                        let shown = |leaving: bool| -> Vec<(String, Vec<u32>)> {
+                            let own = drawing.entries().iter().filter(|e| e.parent == 0);
+                            own.filter(|e| drawing.leaving(e) == leaving)
+                                .map(|e| {
+                                    let f = layout.exact_frame(e.item);
+                                    let runs = motion.runs(e.item).iter().map(|r| r.property).collect();
+                                    (format!("{} {} {} {}", f.x, f.y, f.width, f.height), runs)
+                                })
+                                .collect()
+                        };
+                        let expected = |side: &[(&str, &Vec<u32>)]| -> Vec<(String, Vec<u32>)> {
+                            let runs = |r: &Vec<u32>| if moving { r.clone() } else { Vec::new() };
+                            side.iter().map(|(place, r)| (place.to_string(), runs(r))).collect()
+                        };
+                        assert_eq!(shown(false), expected(new), "{page}\n{event} to {to}, {later} later");
+                        let old = if moving { &old[..] } else { &[] };
+                        assert_eq!(shown(true), expected(old), "{page}\n{event} to {to}, {later} later");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_branch_that_fills_the_page_comes_and_leaves_as_a_view_of_that_size() {
+    let transitions = ["slideLeading|fade", "slideLeft|slideRight", "slideTop|slideBottom", "fade", "pop|shrink+x20"];
+    let own = "background(.primary).offset(x: rows)";
+    for (n, first) in transitions.iter().enumerate() {
+        let second = transitions[(n + 1) % transitions.len()];
+        let views = |size: &str| {
+            format!(
+                "if tab == 0 {{ Text(\"a\").{own}.transition(\"{first}\"){size} }} else {{ Text(\"b\").{own}.transition(\"{second}\"){size} }}"
+            )
+        };
+        let filled = views(".frame(maxWidth: .infinity, maxHeight: .infinity)");
+        let pages = [format!("{TURNS}\n{}", views("")), format!("{TURNS}\nZStack {{ {filled} }}")];
+        for right_to_left in [false, true] {
+            let [mut view, mut twin] = pages.each_ref().map(|page| {
+                let mut view = root_page(page);
+                view.set_theme(Theme { right_to_left, ..theme() });
+                view
+            });
+            let mut left = 0;
+            for step in 0..16_i64 {
+                for view in [&mut view, &mut twin] {
+                    match step % 8 {
+                        1 | 5 => assert!(view.send("turn", &[Value::Int(1 - step / 4 % 2)])),
+                        2 | 6 => view.resize(400.0 - 20.0 * step as f64, 500.0, 1.0),
+                        7 => set(view, "rows", Value::Int(step)),
+                        _ => {}
+                    }
+                    view.update(START + step as f64 * 0.06 + (step / 4) as f64);
+                }
+                let moves = moves(&view);
+                left += moves.iter().filter(|m| m.contains("leaving: true")).count();
+                assert_eq!(moves, self::moves(&twin), "{}\nright to left: {right_to_left}, step {step}", pages[0]);
+                let frames = |view: &View| -> Vec<_> {
+                    let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+                    drawing.entries().iter().map(|e| layout.frame(e.item)).collect()
+                };
+                assert_eq!(frames(&view), frames(&twin), "{}\nright to left: {right_to_left}, step {step}", pages[0]);
+            }
+            assert!(left > 3, "{}: only {left} seen leaving", pages[0]);
+        }
+    }
+}
+
+#[test]
+fn a_page_without_a_height_follows_its_branch_while_the_old_one_leaves() {
+    let mut view = root_page(&format!(
+        "{TURNS}\nif tab == 0 {{ Text(\"a\").frame(height: 300).transition(.fade) }} else {{\n{}\n}}",
+        SIDES[0]
+    ));
+    view.resize(400.0, f64::INFINITY, 1.0);
+    view.update(START);
+    assert_eq!(page_size(&view), (400.0, 300.0));
+    for (step, (to, height, left)) in
+        [(1, 88.0, vec![300.0]), (0, 300.0, vec![50.0, 30.0]), (1, 88.0, vec![300.0])].into_iter().enumerate()
+    {
+        assert!(view.send("turn", &[Value::Int(to)]));
+        view.update(START + 1.0 + step as f64);
+        view.update(START + 1.05 + step as f64);
+        assert_eq!(page_size(&view), (400.0, height), "{to}");
+        let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+        let leaving = drawing.entries().iter().filter(|e| drawing.leaving(e));
+        assert_eq!(leaving.map(|e| layout.exact_frame(e.item).height).collect::<Vec<_>>(), left, "{to}");
+    }
+}
+
+#[test]
+fn a_group_gives_its_modifiers_to_the_view_that_is_the_root() {
+    let looks = |view: &View| -> Vec<Look> {
+        let drawing = view.drawing().unwrap();
+        let mut looks: Vec<Look> = drawing.entries()[1..].iter().map(|e| drawing.look(e).clone()).collect();
+        for look in &mut looks {
+            if let Content::Text(text) = &mut look.content {
+                text.layout = 0;
+            }
+        }
+        looks
+    };
+    let line = "HStack { Button(\"one\") { tab = 0 }; Text(\"two\") }";
+    let modifiers = [
+        "hidden(more)",
+        "disabled(more)",
+        "foreground(more ? \"#ff0000\" : \"#0000ff\")",
+        "font(size: more ? 30 : 10)",
+    ];
+    for modifier in modifiers {
+        for page in [
+            format!("Group {{ {line} }}.{modifier}"),
+            format!("if tab == 0 {{ Group {{ {line} }}.{modifier} }}"),
+            format!("Group {{ if tab == 0 {{ {line} }} }}.{modifier}"),
+        ] {
+            let pages = [page.clone(), format!("VStack {{ {page} }}")];
+            let [mut view, mut twin] = pages.map(|page| root_page(&page));
+            let mut seen = Vec::new();
+            for step in 0..4 {
+                for view in [&mut view, &mut twin] {
+                    set(view, "more", Value::Bool(step % 2 == 1));
+                    view.update(START + step as f64);
+                }
+                let shown = looks(&view);
+                assert_eq!(shown, looks(&twin), "{page}\nstep {step}");
+                assert_eq!(shown.is_empty(), modifier == "hidden(more)" && step % 2 == 1, "{page}\nstep {step}");
+                if !shown.is_empty() {
+                    let line = view.drawing().unwrap().entries()[1].item;
+                    let f = view.layout().unwrap().exact_frame(line);
+                    assert_eq!((f.x, f.y, f.width, f.height), (0.0, 0.0, 400.0, 600.0), "{page}\nstep {step}");
+                }
+                seen.push(shown);
+            }
+            assert!(seen[0] == seen[2] && seen[1] == seen[3] && seen[0] != seen[1], "{page} changes nothing");
+        }
+    }
+}
+
+fn compiled(source: &str) -> Result<Document, String> {
+    let libraries = libraries();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    compile(source, &options).map(|page| page.document).map_err(|e| e.to_string())
+}
+
+#[test]
+fn only_a_view_alone_where_it_is_written_can_be_the_root() {
+    let pages: [(&str, &[&str]); 24] = [
+        ("Text(\"a\")", &[]),
+        ("Text(\"a\"); Text(\"b\")", &[]),
+        ("Text(\"a\"); if on { Text(\"b\") }", &[]),
+        ("VStack { if on { Text(\"a\") } }", &[]),
+        ("if on { Text(\"a\") }\nif tab > 0 { Text(\"b\") }", &[]),
+        ("Group { if on { Text(\"a\") }\nif tab > 0 { Text(\"b\") } }", &[]),
+        ("if on { List { Text(\"a\") } } else { ScrollView { List { Text(\"b\") } } }", &["list", "scroll"]),
+        ("if on { Text(\"a\") }", &["a"]),
+        ("if on { VStack { Text(\"a\") } } else { Text(\"b\") }", &["vstack", "b"]),
+        ("if on { Text(\"a\"); Text(\"b\") } else { Text(\"c\") }", &["c"]),
+        ("if on { Text(\"a\"); if tab > 0 { Text(\"b\") } } else if tab > 1 { Text(\"c\") }", &["c"]),
+        ("if on { if tab > 0 { Text(\"a\") } else { Text(\"b\") } } else { Text(\"c\"); Text(\"d\") }", &["a", "b"]),
+        ("Group { Text(\"a\") }", &["a"]),
+        ("Group { Text(\"a\"); Text(\"b\") }", &[]),
+        ("Group { if on { Group { Text(\"a\") } } else { Group { Text(\"b\"); Text(\"c\") } } }", &["a"]),
+        ("for i in range(1) { Text(\"a\") }", &[]),
+        ("for i in range(1) { if on { Text(\"a\") } }", &[]),
+        ("if on { for i in range(1) { Text(\"a\") } } else { Text(\"b\") }", &["b"]),
+        ("if on { Text(\"a\"); if false { Text(\"b\") } }", &["a"]),
+        ("if on { Text(\"a\"); if true { Text(\"b\") } }", &[]),
+        ("if on { if false { Text(\"a\") } else { Text(\"b\") } }", &["b"]),
+        ("component Page() {\nlet next = tab + 1\nText(\"a\")\n}\nPage()", &["a"]),
+        ("component Page() {\nlet next = tab + 1\nText(\"a\")\nText(\"b\")\n}\nPage()", &[]),
+        ("component Page() {\nText(\"a\")\nif on { Text(\"b\") }\n}\nif tab == 0 { Page() }", &[]),
+    ];
+    for (page, expected) in pages {
+        let document = compiled(&format!("state on = true\nstate tab = 0\n{page}")).unwrap();
+        let mut alone = Vec::new();
+        let mut stack = vec![document.root];
+        while let Some(at) = stack.pop() {
+            let node = &document.nodes[at as usize];
+            if node.prop(PropKey::Alone).is_some() {
+                let text = node.prop(PropKey::Text).and_then(|p| match p {
+                    PropValue::Constant(text) => text.as_str(),
+                    _ => None,
+                });
+                alone.push(text.unwrap_or(node.kind.name()).to_string());
+            }
+            stack.extend(node.children.iter().rev());
+        }
+        assert_eq!(alone, expected, "{page}");
+        let format = if expected.is_empty() { 3 } else { 4 };
+        assert_eq!(file::write(&document)[4], format, "{page}");
+    }
+    assert!(compiled("Text(\"a\").alone()").is_err(), "a page can't say it itself");
+}
+
+fn scroll_item(view: &View) -> u32 {
+    let drawing = view.drawing().unwrap();
+    drawing.entries().iter().find(|e| drawing.look(e).kind == loom_page::drawing::Kind::Scroll).unwrap().item
 }
 
 #[test]
