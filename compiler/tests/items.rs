@@ -4147,19 +4147,31 @@ impl Reordering<'_> {
         Ok(())
     }
 
+    fn to_glide(&self) -> f64 {
+        self.glide.map_or(0.0, |(_, speed, until)| (until - self.at()).abs() / speed.abs())
+    }
+
     fn rest(&mut self) -> Result<(), String> {
         const FRAME: f64 = 0.05;
         self.settle()?;
-        let far = self.glide.map_or(0.0, |(_, speed, until)| (until - self.at()).abs() / speed.abs());
-        if far > 10.0 {
+        if self.to_glide() > 10.0 {
             return Ok(());
         }
         self.log.push("rest".into());
         let mut still = 0;
         let mut slot = None;
-        for _ in 0..(2.0 * far / FRAME) as usize + 40 {
+        let mut frames = 40 + (2.0 * self.to_glide() / FRAME) as usize;
+        let mut frame = 0;
+        while frame < frames {
             self.update(FRAME)?;
             self.settle()?;
+            frame += 1;
+            if frame == 1 {
+                if self.to_glide() > 10.0 {
+                    return Ok(());
+                }
+                frames = frames.max(40 + (2.0 * self.to_glide() / FRAME) as usize);
+            }
             let now = self.view.items().order().map(|o| o.to);
             still = if self.glide.is_none() && now == slot { still + 1 } else { 0 };
             slot = now;
