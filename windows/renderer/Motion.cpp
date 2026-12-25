@@ -61,6 +61,12 @@ namespace loom
             std::equal(keys.begin(), keys.end(), other.keys.begin(), other.keys.end(), SameKey);
     }
 
+    bool Track::Resizes() const
+    {
+        auto moves = [&](LoomKeyFrame const& key, int c) { return (components & (1 << c)) && std::abs(key.value[c]) > 1e-4; };
+        return property == LOOM_PROPERTY_FRAME && std::ranges::any_of(keys, [&](LoomKeyFrame const& key) { return moves(key, 2) || moves(key, 3); });
+    }
+
     Tracks TracksOf(LoomItem const& item)
     {
         if (item.animation_count == 0)

@@ -711,7 +711,7 @@ namespace loom
                         {
                             looks |= 1u << track.property;
                         }
-                        else if (track.components & 12)
+                        else if (track.Resizes())
                         {
                             looks |= SizeBit;
                         }

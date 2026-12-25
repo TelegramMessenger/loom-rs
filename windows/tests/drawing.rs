@@ -774,6 +774,26 @@ ZStack(alignment: .topLeading) {{
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+fn path_animations_of(view: &str) -> usize {
+    let source = format!(
+        r##"state on = false
+HStack(spacing: 0) {{ Rect().frame(width: on ? 60 : 20, height: 10); Rect(){view}.animation(duration: 1) }}.frame(width: 300, height: 100, alignment: .leading)
+"##
+    );
+    let mut session = open(&source, 300.0, 100.0, 1.5).unwrap_or_else(|e| panic!("{view}: {e}"));
+    session.update(NOW).unwrap();
+    session.set("on", &boolean(true)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    session.path_animation_count()
+}
+
+#[test]
+fn a_view_that_moves_without_changing_its_size_animates_no_path() {
+    let dashed = ".cornerRadius(8).border(\"#808080\", width: 2).dash([4, 2])";
+    assert_eq!(path_animations_of(&format!(".frame(width: 60, height: 40){dashed}")), 0);
+    assert_eq!(path_animations_of(&format!(".frame(width: on ? 60 : 110, height: 40){dashed}")), 1);
+}
+
 fn list_of_rows(list: &str, row: &str) -> String {
     format!(
         r##"state rows = range(4)

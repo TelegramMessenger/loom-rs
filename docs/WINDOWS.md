@@ -275,7 +275,7 @@ Until the first measurement ends, a few frames after the page opens, the clock r
 
 ### Animations that a path needs
 
-A box with four different corner radii, a border of different widths or a dashed border is a path. When its size or corners move, `Renderer::DrivePath` makes 8 to 64 whole paths and a `PathKeyFrameAnimation` over them. Each of these leaves about 10 KB in DWM, which is not given back, not even when the process ends. A box whose corners are the same moves a rounded rectangle and doesn't leak.
+A box with four different corner radii, a border of different widths or a dashed border is a path. When its size or corners move, `Renderer::DrivePath` makes 8 to 64 whole paths and a `PathKeyFrameAnimation` over them. Each of these leaves about 10 KB in DWM, which is not given back, not even when the process ends. A frame that only changes its place animates none of them, although the engine sends its size along. A box whose corners are the same moves a rounded rectangle and doesn't leak.
 
 The clip around the shadow of a material or of a lifted row is a path as well. A material's follows its box. A lifted row's takes the row's final corners at once, because a lift paints the row again at every pointer move: only a size that moves animates it. The edge of the cut is a little off at the corners until the lift ends.
 

@@ -22,6 +22,7 @@ namespace loom
         std::vector<LoomKeyFrame> keys;
 
         double End() const;
+        bool Resizes() const;
         bool operator==(Track const& other) const;
     };
 
