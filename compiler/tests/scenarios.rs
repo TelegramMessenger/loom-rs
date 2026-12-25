@@ -2764,6 +2764,221 @@ ScrollView {
     assert_eq!(view.slots()[calls], Value::Int(2));
 }
 
+fn first_loads(views: &str) -> Vec<(String, f64)> {
+    let source = format!(
+        "title \"Loads\"\nstate asked = []\non loadMore(id) {{ asked = asked + [id] }}\n{}",
+        views.replace("ROWS", "for i in range(40) key i { Text(\"\\(i)\").frame(height: 50) }")
+    );
+    let (mut view, _, _) = long_view_with(&source);
+    let asked = view.slot("asked").unwrap();
+    view.update(START);
+    let id = scroll_id(&view);
+    let max = scroll_extent(&view).max;
+    let mut found: Vec<(String, f64)> = Vec::new();
+    let mut at = 0.0;
+    while at <= max {
+        view.scrolled(id, at, at);
+        view.update(START + at);
+        let Value::List(names) = view.slots()[asked].clone() else { panic!() };
+        for name in names.iter().skip(found.len()) {
+            found.push((name.text(), at));
+        }
+        at += 50.0;
+    }
+    found
+}
+
+#[test]
+fn load_more_measures_to_the_end_of_the_view_that_it_is_on() {
+    let loads = |views: &str| {
+        let found = first_loads(views);
+        found.iter().map(|(id, at)| format!("{id} {at}")).collect::<Vec<_>>().join(", ")
+    };
+    let below = "Rect().frame(height: 2000)";
+    let on = |view: &str, id: &str| format!("{view} {{ ROWS }}.loadMore(id: \"{id}\", threshold: 100)");
+    for list in ["List", "VStack(spacing: 0)"] {
+        let (a, b) = (on(list, "a"), on(list, "b"));
+        assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {a} }} }}")), "a 1300");
+        assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {a} {below} }} }}")), "a 1300");
+        assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {below} {a} }} }}")), "a 3300");
+        assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {a} {b} }} }}")), "a 1300, b 3300");
+    }
+    let whole = format!("VStack(spacing: 0) {{ List {{ ROWS }} {below} }}");
+    assert_eq!(loads(&format!("ScrollView {{ {whole} }}.loadMore(id: \"all\", threshold: 100)")), "all 3300");
+    let few = "VStack(spacing: 0) { Text(\"One\").frame(height: 50) }.loadMore(id: \"few\", threshold: 100)";
+    assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {few} {below} }} }}")), "few 0");
+}
+
+#[test]
+fn a_list_above_what_is_visible_loads_nothing_until_it_is_back() {
+    let source = r#"title "Two lists"
+state first = 40
+state asked = 0
+state asked2 = 0
+on loadMore(id) { if id == "a" { asked = asked + 1 first = first + 30 } else { asked2 = asked2 + 1 } }
+ScrollView {
+    VStack(spacing: 0) {
+        List { for i in range(first) key i { Text("\(i)").frame(height: 50) } }.loadMore(id: "a", threshold: 100, token: first)
+        List { for i in range(100) key i { Text("\(i)").frame(height: 50) } }.loadMore(id: "b", threshold: 100)
+    }
+}
+"#;
+    let loads = |at: f64| {
+        let (mut view, _, _) = long_view_with(source);
+        view.update(START);
+        let (asked, id) = (view.slot("asked").unwrap(), scroll_id(&view));
+        let mut now = START;
+        let mut scroll = |view: &mut View, at: f64| {
+            for _ in 0..30 {
+                now += 1.0;
+                view.scrolled(id, at, at);
+                view.update(now);
+            }
+        };
+        scroll(&mut view, at);
+        let there = view.slots()[asked].clone();
+        scroll(&mut view, 1500.0);
+        (there, view.slots()[asked].clone())
+    };
+    let (none, one) = (Value::Int(0), Value::Int(1));
+    for at in [2000.0, 2050.0, 2700.0, 6350.0] {
+        assert_eq!(loads(at), (none.clone(), one.clone()), "at {at}");
+    }
+    for at in [1500.0, 1950.0] {
+        assert_eq!(loads(at).0, one, "at {at}");
+    }
+}
+
+#[test]
+fn an_empty_list_asks_for_its_first_rows() {
+    let asks = |views: &str| {
+        let views = views.replace("ROWS", "for i in range(rows) key i { Text(\"\\(i)\").frame(height: 50) }");
+        let views = views.replace("MORE", "loadMore(threshold: 600, token: rows)");
+        let head = "title \"Empty\"\nstate rows = 0\nstate asked = 0\non fill(n) { rows = n }";
+        let source = format!("{head}\non loadMore(id) {{ asked = asked + 1 }}\n{views}");
+        let (mut view, _, _) = long_view_with(&source);
+        let asked = view.slot("asked").unwrap();
+        let mut now = START;
+        [0, 5, 0].map(|rows| {
+            view.send("fill", &[Value::Int(rows)]);
+            for _ in 0..4 {
+                now += 1.0;
+                view.update(now);
+            }
+            view.slots()[asked].clone()
+        })
+    };
+    let below = "Rect().frame(height: 2000)";
+    for list in ["List { ROWS }.MORE", "VStack(spacing: 0) { ROWS }.MORE", "List { ROWS }.padding(8).MORE"] {
+        let pages = [
+            format!("ScrollView {{ {list} }}"),
+            format!("ScrollView {{ VStack(spacing: 0) {{ {list} {below} }} }}"),
+            format!("ScrollView {{ VStack(spacing: 0) {{ Text(\"Title\") {list} }} }}"),
+            format!("ScrollView {{ {list} }}.contentInsets(top: 48)"),
+            format!("ScrollView(anchor: .bottom) {{ {list} }}"),
+        ];
+        for page in pages {
+            assert_eq!(asks(&page), [1, 2, 3].map(Value::Int), "{page}");
+        }
+        assert_eq!(asks(&format!("ScrollView(.horizontal) {{ {list} }}")), [0, 0, 0].map(Value::Int));
+    }
+}
+
+#[test]
+fn a_list_that_ends_at_the_top_edge_asks_no_more() {
+    for past in [0.0, 0.1, 0.25, 0.4, 0.5] {
+        let source = r#"title "Edge"
+state rows = 40
+state asked = 0
+on loadMore(id) { asked = asked + 1 rows = rows + 30 }
+ScrollView {
+    VStack(spacing: 0) {
+        List { for i in range(rows) key i { Text("\(i)").frame(height: 50) } }.loadMore(threshold: 100, token: rows)
+        List { for i in range(100) key i { Text("\(i)").frame(height: 50) } }
+    }
+}
+"#;
+        let (mut view, _, _) = long_view_with(source);
+        view.update(START);
+        let (asked, id) = (view.slot("asked").unwrap(), scroll_id(&view));
+        view.scrolled(id, 2000.0 - past, 2000.0 - past);
+        for step in 1..30 {
+            view.update(START + f64::from(step));
+        }
+        assert_eq!(view.slots()[asked], Value::Int(0), "{past} below the edge");
+    }
+}
+
+#[test]
+fn a_list_that_loads_while_it_is_above_asks_again() {
+    let source = r#"title "Late"
+state rows = 40
+state loading = false
+state asked = 0
+on busy(b) { loading = b }
+on land() { rows = rows + 30 loading = false }
+on loadMore(id) { asked = asked + 1 }
+ScrollView {
+    VStack(spacing: 0) {
+        List { for i in range(rows) key i { Text("\(i)").frame(height: 50) } }.loadMore(threshold: 100, loading: loading)
+        List { for i in range(100) key i { Text("\(i)").frame(height: 50) } }
+    }
+}
+"#;
+    let (mut view, _, _) = long_view_with(source);
+    view.update(START);
+    let (asked, id) = (view.slot("asked").unwrap(), scroll_id(&view));
+    let mut now = START;
+    let scroll = view.drawing().unwrap().entries().iter().find(|e| e.id == id).unwrap().item;
+    let mut to = |view: &mut View, offset: f64| {
+        now += 1.0;
+        let layout = view.layout().unwrap();
+        let at = offset - (layout.offset(scroll).unwrap() - layout.position(scroll).unwrap());
+        view.scrolled(id, at, at);
+        view.update(now);
+    };
+    to(&mut view, 1400.0);
+    assert_eq!(view.slots()[asked], Value::Int(1));
+    to(&mut view, 3000.0);
+    view.send("busy", &[Value::Bool(true)]);
+    to(&mut view, 3000.0);
+    view.send("land", &[]);
+    to(&mut view, 4500.0);
+    assert_eq!(view.slots()[asked], Value::Int(1));
+    to(&mut view, 2900.0);
+    assert_eq!(view.slots()[asked], Value::Int(2));
+}
+
+#[test]
+fn an_empty_list_that_fills_above_others_stops_at_the_edge() {
+    let source = r#"title "Fills"
+state rows = 0
+state asked = 0
+on loadMore(id) { asked = asked + 1 rows = rows + 20 }
+ScrollView {
+    VStack(spacing: 0) {
+        List { for i in range(rows) key i { Text("\(i)").frame(height: 50) } }.loadMore(threshold: 100, token: rows)
+        List { for i in range(100) key i { Text("\(i)").frame(height: 50) } }
+    }
+}
+"#;
+    let (mut view, _, _) = long_view_with(source);
+    let asked = view.slot("asked").unwrap();
+    for step in 0..30 {
+        view.update(START + f64::from(step));
+    }
+    assert_eq!(view.slots()[asked], Value::Int(1));
+}
+
+#[test]
+fn load_more_leaves_out_what_covers_the_ends_of_the_scroll() {
+    let rows = "List { ROWS }.loadMore(id: \"a\", threshold: 100) Rect().frame(height: 2000)";
+    let page = |insets: &str| first_loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {rows} }} }}{insets}"));
+    assert_eq!(page(".contentInsets(top: 50, bottom: 100)"), [("a".to_string(), 1350.0)]);
+    let whole = "ScrollView { List { ROWS } }.contentInsets(top: 50, bottom: 100)";
+    assert_eq!(first_loads(&format!("{whole}.loadMore(id: \"a\", threshold: 100)")), [("a".to_string(), 1350.0)]);
+}
+
 fn work_in_a_list_of(len: i64) -> Vec<String> {
     let (mut view, reads, data) = long_view_with(
         r#"title "Rows"

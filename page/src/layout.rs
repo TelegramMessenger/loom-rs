@@ -4015,7 +4015,13 @@ impl Layout {
             }
             let s = &self.scrolls[k];
             let f = &self.nodes[scroll as usize];
-            into.push((i, scroll, s.content.h - self.shapes[f.shape as usize].inset_bottom - s.at - f.frame.height));
+            let end = if scroll == i {
+                s.content.h - self.shapes[f.shape as usize].inset_bottom
+            } else {
+                self.start_in(i, scroll, false) + n.frame.height
+            };
+            let is_above = scroll != i && s.at > 0.0 && end <= s.at + 0.5;
+            into.push((i, scroll, if is_above { f64::INFINITY } else { end - s.at - f.frame.height }));
         }
     }
 

@@ -170,7 +170,7 @@ A scroll to a row of a long list aims at an estimate, builds the rows there, and
 
 ## Loading more
 
-`.loadMore(...)` on a vertical `ScrollView`, or on a view inside one, runs the page's `on loadMore(id)` when the end of the content comes near.
+`.loadMore(...)` on a vertical `ScrollView`, or on a view inside one, runs the page's `on loadMore(id)` when the end comes near. On the `ScrollView` that is the end of all that scrolls. On a view inside it, such as one of two lists, it is the end of that view, and nothing runs while that end is above what is visible.
 
 | Label | Default | Meaning |
 | --- | --- | --- |

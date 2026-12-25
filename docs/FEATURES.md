@@ -171,7 +171,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `section` | Partly | A `section` in a `LazyGrid` over a long list doesn't work yet. Whether a list is long is known only when the page runs, so the compiler can't refuse it. |
 | `reveal`, `onReveal`, `onPage` | Supported | |
 | `onSwipeDrag` | Partly | It takes the swipe actions of a row, `leading:` and `trailing:`. In Swift Loom it reports the swipe to the page as it moves. |
-| `loadMore` | Supported | |
+| `loadMore` | Supported | On a view inside a `ScrollView` it measures to the end of that view; Swift measures to the end of all that scrolls |
 | `loading` | Not yet | A spinner in a `SearchField`. |
 | `scrollIndicators`, `elastic`, `contentInsets`, `scrollerInsets` | Supported | |
 | `pager`, `scrollBinding` | Supported | Made from `Pager` and `ScrollView(offset:)`. |
