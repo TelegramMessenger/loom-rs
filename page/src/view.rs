@@ -57,7 +57,7 @@ pub struct Logic {
     pub handlers: Handlers,
     pub plans: Plans,
     sources: SourcePlans,
-    scroll: [u32; 2],
+    scroll: [u32; 3],
     moves_rows: bool,
     has_split_rows: bool,
     has_handles: bool,
@@ -72,7 +72,7 @@ impl Logic {
             handlers: Handlers::prepare(document),
             plans: Plans::prepare(document),
             sources: SourcePlans::prepare(document),
-            scroll: [function("scroll.to"), function("scroll.toOffset")],
+            scroll: ["scroll.to", "scroll.toOffset", "scroll.toRow"].map(function),
             moves_rows: document.nodes.iter().any(moves_rows),
             has_split_rows: document.nodes.iter().any(|n| moves_rows(n) && !has_one_view(document, n)),
             has_handles: document.nodes.iter().any(|n| n.prop(PropKey::MoveHandle).is_some()),
@@ -192,6 +192,11 @@ pub struct View {
     start: Option<Box<Beginning>>,
 }
 
+enum Found {
+    Listed(u32, u64),
+    Shown(Vec<u32>),
+}
+
 struct Unbuilt {
     scroll: u32,
     list: u32,
@@ -203,6 +208,7 @@ struct Unbuilt {
 
 enum Place {
     Named(Rc<str>),
+    Row(Rc<str>, Value),
     Ordered(usize),
     Scroll(u64),
     Item(u32, u64),
@@ -406,6 +412,16 @@ impl State<'_> {
             _ => {}
         }
     }
+}
+
+fn row_request(args: &[Value]) -> Option<(Place, Aim, bool)> {
+    let id = args.first().and_then(Value::as_str)?;
+    let place = Place::Row(id.into(), args.get(1)?.clone());
+    let (edge, animated) = match args.get(2) {
+        animated @ Some(Value::Bool(_)) => ("", animated),
+        edge => (edge.and_then(Value::as_str).unwrap_or(""), args.get(3)),
+    };
+    Some((place, Aim::Edge(edge.into()), animated.is_none_or(Value::is_truthy)))
 }
 
 fn scroll_request(to: bool, args: &[Value]) -> Option<(Place, Aim, bool)> {
@@ -1540,9 +1556,43 @@ impl View {
         if !requests.is_empty() {
             let mut short = false;
             let mut unbuilt: Vec<Unbuilt> = Vec::new();
+            let mut looked: Vec<(Rc<str>, Value, Option<Found>)> = Vec::new();
             for (place, aim, animated) in requests.drain(..) {
                 let id = match place {
                     Place::Named(id) => id,
+                    Place::Row(id, key) => {
+                        let Aim::Edge(edge) = aim else { continue };
+                        let known = looked.iter().position(|(of, k, _)| *of == id && vm::equal(k, &key));
+                        let nth = known.unwrap_or_else(|| {
+                            let env = Env { document, items, drawing, host: machine.host() };
+                            let inside = layout.find(&env, &id);
+                            let mut cx =
+                                Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+                            let found = inside.and_then(|e| {
+                                items.loops_in(e).into_iter().find_map(|at| {
+                                    if items.lazy(at).is_some() {
+                                        let row = items.row_with_key(&mut cx, at, &key)?;
+                                        return layout.shows_row(at, row).then_some(Found::Listed(at, row));
+                                    }
+                                    items.rows_with_key(at, &key).find_map(|row| {
+                                        let mut views = items.views_of(document, row);
+                                        views.retain(|&e| layout.shows(e));
+                                        (!views.is_empty()).then_some(Found::Shown(views))
+                                    })
+                                })
+                            });
+                            looked.push((id, key, found));
+                            looked.len() - 1
+                        });
+                        let scroll = match &looked[nth].2 {
+                            Some(Found::Listed(at, row)) => layout.scroll_at(*at, &Aim::Row(*row, edge), animated),
+                            Some(Found::Shown(views)) => layout.scroll_to_views(views, &edge, animated),
+                            None => None,
+                        };
+                        unbuilt.retain(|late| Some(late.scroll) != scroll);
+                        short |= scroll.is_some_and(|s| layout.short_of_rows(s));
+                        continue;
+                    }
                     Place::Ordered(order) => {
                         let scroll = layout.landmark(order).and_then(|e| layout.scroll_at(e, &aim, animated));
                         unbuilt.retain(|late| Some(late.scroll) != scroll);
@@ -2277,7 +2327,11 @@ impl View {
                     } else if function == handlers.return_focus {
                         focus.wanted = Some(Wanted::Back);
                     } else if drawing.is_some() && logic.scroll.contains(&function) {
-                        requests.extend(scroll_request(function == logic.scroll[0], &values));
+                        requests.extend(if function == logic.scroll[2] {
+                            row_request(&values)
+                        } else {
+                            scroll_request(function == logic.scroll[0], &values)
+                        });
                     } else {
                         state.report(document, events);
                         events.push_back(Event::Call { function, args: values });

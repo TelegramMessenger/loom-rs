@@ -4365,13 +4365,7 @@ impl Layout {
         }
         let n = &self.nodes[scroll as usize];
         let across = n.kind == NodeKind::Hscroll;
-        let motion = match (animated, across, self.shapes[n.shape as usize].pager) {
-            (false, ..) => Motion::Jump,
-            _ if matches!(aim, Aim::Line(_)) => Motion::Line,
-            (true, false, _) => Motion::Ease,
-            (true, true, false) => Motion::Spring,
-            (true, true, true) => Motion::Page,
-        };
+        let motion = if animated && matches!(aim, Aim::Line(_)) { Motion::Line } else { self.motion(scroll, animated) };
         let max = self.scrolls[k].extent.max;
         self.scrolls[k].aimed = None;
         let to = match aim {
@@ -4422,6 +4416,46 @@ impl Layout {
         };
         self.go(k, to, motion);
         Some(scroll)
+    }
+
+    pub fn shows_row(&self, list: u32, row: u64) -> bool {
+        let scroll = self.owner(list);
+        scroll != NONE && self.regions_of(list, scroll).next().is_some_and(|r| self.row_place(scroll, r, row).is_some())
+    }
+
+    pub fn shows(&self, e: u32) -> bool {
+        self.in_tree(e) && self.owner(e) != NONE
+    }
+
+    pub fn scroll_to_views(&mut self, views: &[u32], edge: &str, animated: bool) -> Option<u32> {
+        self.settling = None;
+        let scroll = self.owner(*views.first()?);
+        let k = self.nodes.get(scroll as usize)?.scroll as usize;
+        if k >= self.scrolls.len() || !self.live_scroll(k) {
+            return None;
+        }
+        let across = self.kind(scroll) == NodeKind::Hscroll;
+        let spans = views.iter().filter(|&&e| self.owner(e) == scroll).map(|&e| {
+            let f = self.nodes[e as usize].frame;
+            let start = self.start_in(e, scroll, across);
+            (start, start + if across { f.width } else { f.height })
+        });
+        let (start, end) = spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+        let max = self.scrolls[k].extent.max;
+        self.scrolls[k].aimed = None;
+        let to = self.aim_span(k, scroll, start, end - start, edge, max)?;
+        self.go(k, to, self.motion(scroll, animated));
+        Some(scroll)
+    }
+
+    fn motion(&self, scroll: u32, animated: bool) -> Motion {
+        let n = &self.nodes[scroll as usize];
+        match (animated, n.kind == NodeKind::Hscroll, self.shapes[n.shape as usize].pager) {
+            (false, ..) => Motion::Jump,
+            (true, false, _) => Motion::Ease,
+            (true, true, false) => Motion::Spring,
+            (true, true, true) => Motion::Page,
+        }
     }
 
     fn regions_of(&self, e: u32, scroll: u32) -> impl Iterator<Item = usize> + '_ {

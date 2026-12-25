@@ -7,6 +7,7 @@ use crate::headings::{Heading, Headings, Views};
 use crate::layout::Window;
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
+use crate::vm::equal;
 use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
 
 pub const NO_ITEM: u32 = u32::MAX;
@@ -2030,6 +2031,57 @@ impl Items {
             }
         }
         None
+    }
+
+    pub fn row_with_key(&mut self, cx: &mut Cx, at: u32, key: &Value) -> Option<u64> {
+        let list = self.lazy(at)?;
+        if let Some(o) = self.owned.iter().find(|o| o.at == at) {
+            let listed = o.keys.iter().position(|k| equal(k, key))? as u64;
+            return Some(self.applied(at).map_or(listed, |o| o.shown(listed)));
+        }
+        if let Some(&row) = self.children(at).iter().find(|&&row| equal(&self.items[row as usize].key, key)) {
+            return Some(self.row_index(row));
+        }
+        self.prefix(cx, at);
+        for from in (0..list.len).step_by(READ as usize) {
+            let rows = self.read_listed(cx, list.id, from, READ.min(list.len - from));
+            for (listed, row) in (from..).zip(rows) {
+                if equal(&self.row_key(cx, at, row, listed as usize), key) {
+                    return Some(self.applied(at).map_or(listed, |o| o.shown(listed)));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn loops_in(&self, inside: u32) -> Vec<u32> {
+        let mut loops = Vec::new();
+        let mut walk = vec![inside];
+        while let Some(at) = walk.pop() {
+            let children = self.children(at);
+            if self.lazy(at).is_some() || children.first().is_some_and(|&c| self.is_row(c)) {
+                loops.push(at);
+            }
+            walk.extend(children.iter().rev());
+        }
+        loops
+    }
+
+    pub fn rows_with_key<'a>(&'a self, at: u32, key: &'a Value) -> impl Iterator<Item = u32> + 'a {
+        self.children(at).iter().copied().filter(|&row| self.is_row(row) && equal(self.key(row), key))
+    }
+
+    pub fn views_of(&self, document: &Document, row: u32) -> Vec<u32> {
+        let mut views = Vec::new();
+        let mut walk = vec![row];
+        while let Some(item) = walk.pop() {
+            if self.is_row(item) || document.nodes[self.node(item) as usize].kind.is_transparent() {
+                walk.extend(self.children(item).iter().rev());
+            } else {
+                views.push(item);
+            }
+        }
+        views
     }
 
     pub fn order(&self) -> Option<Order> {

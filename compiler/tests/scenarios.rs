@@ -4029,6 +4029,272 @@ ScrollView {
     }
 }
 
+fn keyed(rows: &str) -> String {
+    format!(
+        r#"title "Keyed"
+import scroll
+state chats = []
+on find(id, key, edge) {{ scroll.toRow(id, key, edge, false) }}
+on add(more, key) {{ chats = more + chats scroll.toRow("list", key, "top", false) }}
+ScrollView {{ {rows} }}.id("page")
+"#
+    )
+}
+
+const KEYED: &str = r#"List(spacing: 0) {
+    for c in chats key c.id { Text("row \(c.n)").frame(height: 30 + c.n % 3 * 20) }
+}.id("list")"#;
+
+fn found(view: &mut View, id: &str, key: Value, edge: &str) -> Option<f64> {
+    view.send("find", &[Value::string(id), key, Value::string(edge)]);
+    view.update(START + 1.0);
+    let mut to = None;
+    while let Some(event) = view.next_event() {
+        if let Event::Scroll { to: at, .. } = event {
+            to = Some(at);
+        }
+    }
+    to
+}
+
+fn key_of(list: u64, n: i64) -> Value {
+    Value::Int(list as i64 * 1_000_000 + n)
+}
+
+#[test]
+fn a_row_of_a_list_in_state_is_found_by_its_key() {
+    for id in ["list", "page"] {
+        let (mut view, _, _) = long_view_with(&keyed(KEYED));
+        let chats = view.slot("chats").unwrap();
+        view.set(chats, rows_of(0..1000));
+        view.update(START);
+        assert_eq!(found(&mut view, id, key_of(1, 5), "nearest"), None, "it shows already");
+        assert_eq!(found(&mut view, id, Value::Int(700), "top"), None, "a place in the list is no key");
+        assert_eq!(found(&mut view, id, Value::string("none"), "top"), None);
+        assert_eq!(found(&mut view, "none", key_of(1, 700), "top"), None);
+        let to = found(&mut view, id, key_of(1, 700), "top").unwrap();
+        let item = text_item(&view, "row 700").expect("row 700 is built");
+        assert_eq!(view.layout().unwrap().exact_frame(item).y + scroll_extent(&view).min, to);
+        let to = found(&mut view, id, key_of(1, 0), "top");
+        assert_eq!(to, Some(scroll_extent(&view).min));
+    }
+}
+
+#[test]
+fn a_row_that_the_same_handler_adds_is_found_by_its_key() {
+    let (mut view, _, _) = long_view_with(&keyed(KEYED));
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, rows_of(0..1000));
+    view.update(START);
+    view.send("add", &[rows_of(2000..2300), key_of(1, 2200)]);
+    view.update(START + 1.0);
+    let item = text_item(&view, "row 2200").expect("the new row is built");
+    let y = view.layout().unwrap().exact_frame(item).y + scroll_extent(&view).min;
+    let to = std::iter::from_fn(|| view.next_event()).filter_map(|event| match event {
+        Event::Scroll { to, .. } => Some(to),
+        _ => None,
+    });
+    assert_eq!(to.last(), Some(y));
+}
+
+#[test]
+fn a_row_that_the_app_holds_is_found_by_its_key() {
+    let (mut view, reads, data) = long_view_with(&keyed(&KEYED.replace("c.n % 3 * 20", "20")));
+    data.borrow_mut().insert(9, (0..1000).rev().collect());
+    view.set(view.slot("chats").unwrap(), long(9, 1000));
+    view.update(START);
+    reads.borrow_mut().clear();
+    assert_eq!(found(&mut view, "list", key_of(9, 997), "top"), Some(100.0));
+    assert!(reads.borrow().is_empty(), "a built row: {:?}", reads.borrow());
+    assert_eq!(found(&mut view, "list", key_of(9, 399), "top"), Some(30000.0));
+    assert_eq!(reads.borrow()[..3], [(9, 0, 256), (9, 256, 256), (9, 512, 256)]);
+    assert_eq!(found(&mut view, "list", key_of(9, 5000), "top"), None);
+}
+
+#[test]
+fn a_whole_number_finds_a_key_with_a_fraction_part() {
+    for (rows, held) in
+        [(KEYED.to_string(), false), (KEYED.to_string(), true), (KEYED.replace("List", "VStack"), false)]
+    {
+        for (written, key) in [("c.n * 1.0", Value::Int(500)), ("c.n", Value::Double(500.0))] {
+            let rows = rows.replace("key c.id", &format!("key {written}")).replace("c.n % 3 * 20", "20");
+            let (mut view, _, _) = long_view_with(&keyed(&rows));
+            view.set(view.slot("chats").unwrap(), if held { long(9, 1000) } else { rows_of(0..1000) });
+            view.update(START);
+            assert_eq!(found(&mut view, "list", key, "top"), Some(25000.0), "{written}, held: {held}");
+            assert_eq!(found(&mut view, "list", Value::Double(500.5), "top"), None);
+        }
+    }
+}
+
+#[test]
+fn a_row_outside_a_list_is_found_by_its_key() {
+    let inner = r#"for c in chats key c.id {
+        VStack(spacing: 0) { for i in range(3) key 1000100 + i { Text("part \(i)").frame(height: 20) } }
+    }"#;
+    for around in ["VStack(spacing: 0)", "List(spacing: 0)", "LazyGrid(columns: 1, spacing: 0)"] {
+        let (mut view, _, _) = long_view_with(&keyed(&format!("{around} {{ {inner} }}.id(\"list\")")));
+        let chats = view.slot("chats").unwrap();
+        view.set(chats, rows_of(0..200));
+        view.update(START);
+        for id in ["list", "page"] {
+            let to = found(&mut view, id, key_of(1, 100), "top");
+            assert_eq!(to, Some(6000.0), "{around}: the row, not what stands in an earlier one");
+            assert_eq!(found(&mut view, id, key_of(1, 100), "bottom"), Some(5460.0), "{around}");
+        }
+    }
+}
+
+#[test]
+fn a_row_of_a_strip_is_found_by_its_key() {
+    for strip in ["HStack(spacing: 0)", "HList(spacing: 0)"] {
+        let source = format!(
+            r#"title "Strip"
+import scroll
+state names = map(range(60), i => "n\(i)")
+on find(id, key, edge) {{ scroll.toRow(id, key, edge, false) }}
+ScrollView(.horizontal) {{
+    {strip} {{ for name in names key name {{ Text(name).frame(width: 100, height: 40) }} }}
+}}.id("strip")
+"#
+        );
+        let (mut view, _, _) = long_view_with(&source);
+        view.update(START);
+        assert_eq!(found(&mut view, "strip", Value::string("n30"), "center"), Some(2850.0), "{strip}");
+        assert_eq!(found(&mut view, "strip", Value::string("n30"), "nearest"), None, "{strip}");
+        assert_eq!(found(&mut view, "strip", Value::string("n2"), "nearest"), Some(200.0), "{strip}");
+    }
+}
+
+#[test]
+fn a_row_outside_a_list_is_aimed_at_by_all_that_it_shows() {
+    let rows = [
+        "if c.n % 2 == 0 { Text(\"even\").frame(height: 50) } else { Text(\"odd\").frame(height: 50) }",
+        "if c.n < 0 { Text(\"never\") } Text(\"row\").frame(height: 50)",
+        "Group { Text(\"row\").frame(height: 50) }",
+        "Row(n: c.n)",
+        "Text(\"a\").frame(height: 20) Text(\"b\").frame(height: 30)",
+        "Text(\"gone\").hidden(true) Text(\"row\").frame(height: 50)",
+        "ScrollView { Text(\"tall\").frame(height: 500) }.frame(height: 50)",
+        "for i in range(2) key 1000300 + i { Text(\"part\").frame(height: 25) }",
+    ];
+    for row in rows {
+        let page = keyed(&format!(
+            r#"VStack(spacing: 0) {{
+                Text("head").frame(height: 1000)
+                VStack(spacing: 0) {{ for c in chats key c.id {{ {row} }} }}.id("list")
+            }}"#
+        ));
+        let page = format!("{page}component Row(n) {{ let x = n + 1\n Text(\"row \\(x)\").frame(height: 50) }}\n");
+        let (mut view, _, _) = long_view_with(&page);
+        view.set(view.slot("chats").unwrap(), rows_of(0..300));
+        view.update(START);
+        for id in ["list", "page"] {
+            assert_eq!(found(&mut view, id, key_of(1, 200), "top"), Some(11000.0), "{row}");
+            assert_eq!(found(&mut view, id, key_of(1, 200), "bottom"), Some(10450.0), "{row}");
+        }
+    }
+}
+
+#[test]
+fn a_row_that_shows_nothing_is_passed_for_the_next_with_its_key() {
+    let (mut view, _, _) = long_view_with(&keyed(
+        r#"VStack(spacing: 0) {
+            for c in chats key c.id { if c.n != 200 { Text("a").frame(height: 50) } }
+            for c in chats key c.id { Text("b").frame(height: 50) }
+        }.id("list")"#,
+    ));
+    view.set(view.slot("chats").unwrap(), rows_of(0..300));
+    view.update(START);
+    assert_eq!(found(&mut view, "list", key_of(1, 200), "top"), Some(299.0 * 50.0 + 200.0 * 50.0));
+}
+
+#[test]
+fn every_list_below_the_view_is_searched_for_a_key() {
+    let list = r#"List(spacing: 0) { for c in chats key c.id { Text("x").frame(height: 50) } }"#;
+    for (inside, top) in [
+        (format!("VStack(spacing: 0) {{ Text(\"head\").frame(height: 50) {list} }}.id(\"list\")"), 10050.0),
+        (
+            format!(
+                "VStack(spacing: 0) {{ VStack {{ Text(\"head\").frame(height: 50) VStack {{ {list} }} }} }}.id(\"list\")"
+            ),
+            10058.0,
+        ),
+        (format!("VStack(spacing: 0) {{ ScrollView {{ {list} }}.frame(height: 300) }}.id(\"list\")"), 10000.0),
+    ] {
+        for held in [false, true] {
+            for id in ["list", "page"] {
+                let (mut view, _, _) = long_view_with(&keyed(&inside));
+                view.set(view.slot("chats").unwrap(), if held { long(1, 300) } else { rows_of(0..300) });
+                view.update(START);
+                assert_eq!(found(&mut view, id, key_of(1, 200), "top"), Some(top), "{inside}, held: {held}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_first_of_two_lists_with_a_key_is_the_first_in_the_page() {
+    let page = keyed(
+        r#"VStack(spacing: 0) {
+            if first { List(spacing: 0) { for c in chats key c.id { Text("a").frame(height: 50) } } }
+            List(spacing: 0) { for c in chats key c.id { Text("b").frame(height: 40) } }
+        }.id("list")"#,
+    )
+    .replace("state chats", "state first = false\nstate chats");
+    let (mut view, _, _) = long_view_with(&page);
+    let first = view.slot("first").unwrap();
+    view.set(view.slot("chats").unwrap(), rows_of(0..100));
+    view.update(START);
+    assert_eq!(found(&mut view, "list", key_of(1, 50), "top"), Some(2000.0));
+    for _ in 0..2 {
+        view.set(first, Value::Bool(true));
+        view.update(START + 1.0);
+        found(&mut view, "list", key_of(1, 0), "top");
+        let to = found(&mut view, "list", key_of(1, 50), "top").unwrap();
+        assert_eq!(to - scroll_extent(&view).min, 2500.0);
+        view.set(first, Value::Bool(false));
+        view.update(START + 1.0);
+    }
+}
+
+#[test]
+fn a_key_is_looked_for_once_in_an_update() {
+    let source = format!(
+        "{}on often(key) {{ for i in range(10) {{ scroll.toRow(\"list\", key, \"top\", false) }} }}\n",
+        keyed(&KEYED.replace("c.n % 3 * 20", "20"))
+    );
+    let (mut view, reads, _) = long_view_with(&source);
+    view.set(view.slot("chats").unwrap(), long(9, 1000));
+    view.update(START);
+    reads.borrow_mut().clear();
+    view.send("often", &[key_of(9, 5000)]);
+    view.update(START + 1.0);
+    assert_eq!(reads.borrow().iter().map(|r| r.2).sum::<u64>(), 1000);
+}
+
+#[test]
+fn a_true_or_false_after_the_key_says_whether_it_animates() {
+    let source = format!(
+        "{}on third(animated) {{ scroll.toRow(\"list\", 1000500, animated) }}\non none() {{ scroll.toRow(\"list\", 1000500) }}\n",
+        keyed(KEYED)
+    );
+    for (name, args, moves_at_once) in
+        [("third", vec![Value::Bool(false)], true), ("third", vec![Value::Bool(true)], false), ("none", vec![], false)]
+    {
+        let (mut view, _, _) = long_view_with(&source);
+        view.set(view.slot("chats").unwrap(), rows_of(0..1000));
+        view.update(START);
+        view.send(name, &args);
+        view.update(START + 1.0);
+        let animated = std::iter::from_fn(|| view.next_event()).find_map(|event| match event {
+            Event::Scroll { motion, .. } => Some(motion != Motion::Jump),
+            _ => None,
+        });
+        assert_eq!(animated, Some(!moves_at_once), "{name} {args:?}");
+    }
+}
+
 fn work_in_a_list_of(len: i64) -> Vec<String> {
     let (mut view, reads, data) = long_view_with(
         r#"title "Rows"

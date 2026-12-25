@@ -299,9 +299,12 @@ Scrolls from an action. The scroll happens after the action's changes are laid o
 | Function | Kind | What it does |
 | --- | --- | --- |
 | `scroll.to(id, anchor?, edge?, animated?)` | Action | When `id` names a `ScrollView`, scrolls it to `"top"` (the default) or `"bottom"`, `"leading"` or `"trailing"` for one that goes across. When `id` names a view inside one, scrolls the nearest until it shows: `"nearest"` (the default, only as far as needed), `"top"`, `"center"` or `"bottom"`. `"bottom"` also keeps a `ScrollView(anchor: .bottom)` at the bottom again. When `anchor` is a number and `id` names a `List` or `LazyGrid` over the app's long list, scrolls to that row; the third argument is then the edge, `"nearest"` (the default), `"top"`, `"center"` or `"bottom"`, or `animated` when it is `true` or `false`. `animated` is `true` unless it is given. A row that isn't built yet is built first. Nothing happens when no view has the id. |
+| `scroll.toRow(id, key, edge?, animated?)` | Action | Scrolls to the row with that key, in the `List`, `LazyGrid` or other view with that id, or in any `for` below it. The key is what the row's `for` gives after `key`. `edge` is `"nearest"` (the default), `"top"`, `"center"` or `"bottom"`; the third argument is `animated` when it is `true` or `false`. `animated` is `true` unless it is given. Which row wins when several have the key is in [lists](lists.md). |
 | `scroll.toOffset(id, offset, animated?)` | Action | Scrolls the `ScrollView` with that id to `offset` points from its top, or its leading edge when it goes across, held inside its content. When `id` names a view inside one, `offset` counts from the start of that view. `animated` is `true` unless it is given. |
 
-With an id that no built view has, both look through the rows of every list: 0.1 ms for 1,000 rows and 10 ms for 100,000 on a Mac mini (December 2026).
+With an id that no built view has, `scroll.to` and `scroll.toOffset` look through the rows of every list: 0.1 ms for 1,000 rows and 10 ms for 100,000 on a Mac mini (December 2026).
+
+`scroll.toRow` takes 0.15 ms for a list of 1,000 rows in a state and 1 ms for 100,000. Rows that the app holds are read until one has the key, 256 at a time. That takes about 1 ms for each 1,000 rows, in a test whose app makes them anew (a PC with Windows, December 2026). A key that no row has reads the whole list, 100 ms or more for 100,000 rows, on every update that asks for it. In a long list of the app's, give the row's number to `scroll.to` when the page knows it.
 
 ### ui
 

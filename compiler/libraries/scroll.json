@@ -24,6 +24,19 @@
         "animated"
       ],
       "summary" : "Scrolls the ScrollView with that id to offset points from its top (from its leading edge when horizontal), clamped to its content. animated defaults to true."
+    },
+    {
+      "access" : "public",
+      "kind" : "action",
+      "name" : "scroll.toRow",
+      "optional" : 2,
+      "parameters" : [
+        "id",
+        "key",
+        "edge",
+        "animated"
+      ],
+      "summary" : "Scrolls to the row with that key, in the List, LazyGrid or other view with that id: edge \"nearest\" (the default: only as far as needed), \"top\", \"center\" or \"bottom\". The key is what the row's for gives after key. animated defaults to true. Does nothing when no view has the id or no row has the key."
     }
   ],
   "name" : "scroll",

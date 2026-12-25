@@ -144,8 +144,12 @@ The `scroll` library scrolls a scroll view from an action. The scroll happens af
 | `scroll.to(id, anchor, animated)` | The same, without animation when `animated` is false. After a row and an edge, `animated` is the fourth argument. |
 | `scroll.toOffset(id, offset)` | Scrolls the `ScrollView` to `offset` points from its top, clamped to its content. When `id` names a view inside one, scrolls to `offset` points from the start of that view. |
 | `scroll.toOffset(id, offset, animated)` | The same, without animation when `animated` is false. |
+| `scroll.toRow(id, key, edge)` | Scrolls to the row with that key, in the view that `id` names or in any `for` below it. `edge` is as for a row's number. Does nothing without such a row. |
+| `scroll.toRow(id, key, edge, animated)` | The same, without animation when `animated` is false. `scroll.toRow(id, key, false)` leaves out the edge. |
 
 A scroll animates unless `animated` is false. `scroll.to(id, "bottom")` also pins a `ScrollView(anchor: .bottom)` to the bottom again.
+
+The key for `scroll.toRow` is what the row's `for` gives after `key`. When rows of several `for`s have it, the first `for` in the page wins, and the rows of a `for` go before the rows inside them. In a list whose rows the app holds, a row that is built goes before one that isn't. Lists inside a row that isn't built aren't searched. A row that shows nothing is passed over, except in a `List`, `HList` or `LazyGrid`: there the page goes to where the row would be. In a list whose rows the app holds, a key that no row has reads the whole list ([what it costs](functions.md#scroll)).
 
 ```loom
 import scroll
