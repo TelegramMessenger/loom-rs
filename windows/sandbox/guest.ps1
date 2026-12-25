@@ -7,6 +7,12 @@ $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $runs = Join-Path $Out 'runs.txt'
 
+$turnOn = Add-Type -PassThru -Namespace Guest -Name Animations -MemberDefinition @'
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+public static extern bool Set(uint action, uint wide, IntPtr value, uint flags);
+'@
+$turnOn::Set(0x1043, 0, [IntPtr] 1, 2) | Out-Null
+
 foreach ($line in Get-Content -LiteralPath (Join-Path $App 'sandbox-checks.txt')) {
     if ($line -notmatch '^\s*(?:(?<beside>[\w-]+):\s+)?(?<check>\S.*?)\s*(?:\|\s*(?<seconds>\d+)\s*)?$') { continue }
     $folder = if ($Matches.beside) { Join-Path $App $Matches.beside } else { $App }
