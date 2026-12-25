@@ -84,6 +84,7 @@ An item always has its final value. An animation says how to get there, as key f
 - A shadow that an animation fades out stays in the item's style, with its color and an opacity of 0, until the animation ends. The item then changes once more, without it.
 - From right to left, a child stays beside the right edge of its container. While the container's width animates, the child gets an animation of its x with the same curve: of its frame, or of `shift` or `offset` if its frame already plays another one.
 - An item that leaves stays on the page, marked `LOOM_IS_LEAVING`, until its animation ends.
+- A row that was dropped is marked `LOOM_IS_LANDING` for the 0.25 s it takes to its place, or back when the drag is cancelled. The app draws it above the items beside it, sticky ones too, as it drew the lifted row; without that, the row slides under the next one at the drop. With less motion the row is there at once, and nothing is marked.
 
 ### Scrolling
 

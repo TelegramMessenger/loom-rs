@@ -26,6 +26,7 @@ namespace loom
     {
         constexpr size_t New = std::numeric_limits<size_t>::max();
         constexpr uint32_t Flipped = 0x80000000u;
+        constexpr uint32_t Restacked = 0x40000000u;
         constexpr uint32_t BoxBits = (1u << LOOM_PROPERTY_BACKGROUND) | (1u << LOOM_PROPERTY_BORDER_COLOR) |
             (1u << LOOM_PROPERTY_BORDER_WIDTH) | (1u << LOOM_PROPERTY_CORNERS);
         constexpr uint32_t LookBits = BoxBits | (1u << LOOM_PROPERTY_FOREGROUND) | (1u << LOOM_PROPERTY_SHADOW) | (1u << LOOM_PROPERTY_STROKE);
@@ -702,6 +703,7 @@ namespace loom
                 }
             }
             follows |= node->flags != item.flags;
+            uint32_t restacked = (node->flags ^ item.flags) & LOOM_IS_LANDING ? Restacked : 0;
             node->flags = item.flags;
             if (item.animation_count > 0 || node->moving)
             {
@@ -766,7 +768,7 @@ namespace loom
                 }
             }
             m_changed.push_back(item.id);
-            m_what.push_back(change.what);
+            m_what.push_back(change.what | restacked);
         }
 
         for (size_t k = 0; k < update.removed_count; ++k)
@@ -818,7 +820,7 @@ namespace loom
             {
                 m_dirty.push_back(node.needs ? node.id : HostOf(node));
             }
-            if ((what & (LOOM_CHANGE_ADDED | Flipped)) && node.parent != 0)
+            if ((what & (LOOM_CHANGE_ADDED | Flipped | Restacked)) && node.parent != 0)
             {
                 m_dirty.push_back(HostOf(node));
             }
@@ -1186,8 +1188,9 @@ namespace loom
 
     void Renderer::Collect(Node const& node)
     {
+        auto on_top = [](Node const& child) { return child.needs && (child.lifts || (child.flags & LOOM_IS_LANDING)); };
         bool sticks = false;
-        bool lifts = false;
+        bool rises = false;
         for (auto child : node.children)
         {
             auto found = m_nodes.find(child);
@@ -1195,9 +1198,9 @@ namespace loom
             {
                 continue;
             }
-            if (found->second.lifts && found->second.needs)
+            if (on_top(found->second))
             {
-                lifts = true;
+                rises = true;
             }
             else if (found->second.sticky)
             {
@@ -1215,15 +1218,15 @@ namespace loom
         for (size_t i = 0; sticks && i < node.children.size(); ++i)
         {
             auto found = m_nodes.find(node.children[i]);
-            if (found != m_nodes.end() && found->second.parent == node.id && found->second.sticky && !found->second.lifts)
+            if (found != m_nodes.end() && found->second.parent == node.id && found->second.sticky && !on_top(found->second))
             {
                 m_wanted.push_back(found->first);
             }
         }
-        for (size_t i = 0; lifts && i < node.children.size(); ++i)
+        for (size_t i = 0; rises && i < node.children.size(); ++i)
         {
             auto found = m_nodes.find(node.children[i]);
-            if (found != m_nodes.end() && found->second.parent == node.id && found->second.lifts && found->second.needs)
+            if (found != m_nodes.end() && found->second.parent == node.id && on_top(found->second))
             {
                 m_wanted.push_back(found->first);
             }

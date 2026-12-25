@@ -577,6 +577,7 @@ pub const LOOM_IS_FOCUSED: LoomItemFlags = 16;
 pub const LOOM_TAKES_FOCUS: LoomItemFlags = 32;
 pub const LOOM_IS_ON_MODEL: LoomItemFlags = 64;
 pub const LOOM_IS_RIGHT_TO_LEFT: LoomItemFlags = 128;
+pub const LOOM_IS_LANDING: LoomItemFlags = 256;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

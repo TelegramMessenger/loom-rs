@@ -595,7 +595,7 @@ namespace loom
                     for (uint32_t j = i + 1; j < item.end; j = update.items[j].end)
                     {
                         auto const& child = update.items[j];
-                        if ((child.lift ? 2 : child.sticky ? 1 : 0) == layer)
+                        if ((child.lift || (child.flags & LOOM_IS_LANDING) ? 2 : child.sticky ? 1 : 0) == layer)
                         {
                             Draw(context, j, false);
                         }

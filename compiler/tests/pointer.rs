@@ -4,7 +4,7 @@ use std::sync::Arc;
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::drawing::{
-    Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_PRESSED, IS_REVEALED, Look, RUN_LINK, RUN_SPOILER,
+    Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_LANDING, IS_PRESSED, IS_REVEALED, Look, RUN_LINK, RUN_SPOILER,
     RUN_STARTS_LINK, Text,
 };
 use loom_page::host::{Format, Host};
@@ -2416,6 +2416,211 @@ fn with_less_motion_a_dropped_row_gets_its_own_colors_back_at_once() {
     assert_eq!(style(&page, "row-1").background, 0xffc8_c8c8);
     page.send(UP, LEFT, (at.0, at.1 + 10.0));
     assert_eq!(style(&page, "row-1").background, 0x80ff_ffff);
+}
+
+fn landing(page: &Page) -> Vec<String> {
+    let drawing = page.view.drawing().unwrap();
+    let looks = drawing.entries().iter().map(|e| drawing.look(e));
+    looks.filter(|l| l.flags & IS_LANDING != 0).map(|l| l.name.to_string()).collect()
+}
+
+#[test]
+fn a_dropped_row_is_marked_until_it_has_landed() {
+    let several = REORDER.replace(
+        "    }.onMove {",
+        "        Divider().id(\"line-\\(r.id)\")\n        HStack { Text(\"more\").id(\"inner-\\(r.id)\") }.frame(height: 20).id(\"more-\\(r.id)\")\n    }.onMove {",
+    );
+    for (source, marked) in [(REORDER, vec!["row-1"]), (&several, vec!["row-1", "line-1", "more-1"])] {
+        for ends in ["dropped", "escape", "cancelled"] {
+            let mut page = Page::open(source);
+            let at = page.center("row-1");
+            page.send(DOWN, LEFT, at);
+            page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+            page.send(MOVE, LEFT, (at.0, at.1 + 90.0));
+            page.wait(1.0);
+            assert!(landing(&page).is_empty(), "{ends}: still held");
+            match ends {
+                "dropped" => drop(page.send(UP, LEFT, (at.0, at.1 + 90.0))),
+                "escape" => page.escape(),
+                _ => drop(page.send(CANCEL, LEFT, (at.0, at.1 + 90.0))),
+            };
+            page.update();
+            assert_eq!(landing(&page), marked, "{ends}");
+            page.wait(0.2);
+            assert_eq!(landing(&page), marked, "{ends}: on its way");
+            assert!((page.view.next() - page.now - 0.05).abs() < 1e-9, "{ends}");
+            page.wait(0.05);
+            assert!(landing(&page).is_empty(), "{ends}: it is there");
+            assert_eq!(page.view.next(), f64::INFINITY, "{ends}");
+        }
+    }
+}
+
+#[test]
+fn with_less_motion_a_dropped_row_is_not_marked() {
+    let mut page = Page::open(REORDER);
+    page.view.set_theme(Theme { less_motion: true, ..test_theme() });
+    page.update();
+    let at = drag(&mut page, "row-1");
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    assert!(landing(&page).is_empty());
+}
+
+#[test]
+fn a_row_lifted_while_another_lands_leaves_only_itself_on_top() {
+    let mut page = Page::open(REORDER);
+    let at = drag(&mut page, "row-1");
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    assert_eq!(landing(&page), ["row-1"]);
+    page.wait(0.1);
+    let at = drag(&mut page, "row-3");
+    assert!(landing(&page).is_empty());
+    page.send(UP, LEFT, (at.0, at.1 + 10.0));
+    assert_eq!(landing(&page), ["row-3"]);
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as usize % n
+    }
+}
+
+struct Rows {
+    source: String,
+    colors: [&'static str; 3],
+    behind: Option<u32>,
+}
+
+const COLORS: [&str; 5] = ["", "#ffffff80", "#336699", "#20c04040", "#10101008"];
+
+impl Rows {
+    fn random(random: &mut Random) -> Rows {
+        let mut some = |of: usize, text: &'static str| if random.below(of) == 0 { text } else { "" };
+        let border = some(3, ".border(\"#00000080\", width: 2, background: .inner)");
+        let rounded = some(3, ".cornerRadius(5).clip()");
+        let line = some(3, "Divider()");
+        let more = some(3, "Text(\"more\").frame(height: 20).id(\"more-\\(r)\").background(row)");
+        let clips = some(2, ".cornerRadius(8).clip()");
+        let head = some(3, "Text(\"head\").frame(width: 200, height: 20).id(\"head\").sticky()");
+        let glass = some(5, ".background(.glass)");
+        let shade = some(4, ".gradient(colors: [\"#ff800080\", \"#10204000\"])");
+        let sky = some(4, ".gradient(colors: [\"#102040\", \"#305080\"])");
+        let lists = [("VStack(spacing: 0) {", "}"), ("ScrollView { VStack(spacing: 0) {", "} }.frame(height: 160)")];
+        let (list, end) = [lists[0], lists[1], ("List {", "}.frame(height: 160)")][random.below(3)];
+        let source = format!(
+            r##"
+state rows = [1, 2, 3, 4, 5]
+state outer = ""
+state inner = ""
+state row = ""
+state words = "row"
+VStack(spacing: 0) {{
+    VStack(spacing: 0) {{
+        {list}
+        {head}
+        for r in rows key r {{
+            HStack {{ Text("\(words) \(r)") }}.frame(width: 200, height: 40).id("row-\(r)").background(row){border}{rounded}{glass}
+            {line}
+            {more}
+        }}.onMove {{ rows.move(from: from, to: to) }}
+        {end}
+    }}.background(inner){clips}{shade}
+}}.background(outer){sky}"##
+        );
+        let mut rows = Rows { source, colors: [""; 3], behind: None };
+        for _ in 0..4 {
+            rows.change(random);
+        }
+        rows
+    }
+
+    fn change(&mut self, random: &mut Random) {
+        match random.below(4) {
+            3 => self.behind = [None, Some(0xff20_2020), Some(0xfff3_f3f3)][random.below(3)],
+            k => self.colors[k] = COLORS[random.below(COLORS.len())],
+        }
+    }
+
+    fn set(&self, page: &mut Page) {
+        for (name, to) in ["outer", "inner", "row"].into_iter().zip(self.colors) {
+            page.view.set(page.view.slot(name).unwrap(), Value::string(to));
+        }
+        let mut theme = test_theme();
+        theme.colors.insert("glass".into(), 0x4080_ff80);
+        theme.colors.extend(self.behind.map(|color| ("background".into(), color)));
+        page.view.set_theme(theme);
+        page.update();
+    }
+
+    fn open(&self) -> Page {
+        let mut page = Page::open(&self.source);
+        self.set(&mut page);
+        page
+    }
+}
+
+type Drawn = (String, u32, Option<Box<loom_page::drawing::Style>>, Option<loom_page::layout::Lift>);
+
+fn drawn(page: &Page) -> Vec<Drawn> {
+    let (drawing, layout) = (page.view.drawing().unwrap(), page.view.layout().unwrap());
+    let entries = drawing.entries().iter().map(|e| (e, drawing.look(e)));
+    entries.map(|(e, l)| (l.name.to_string(), l.flags, l.style.clone(), layout.lift(e.item))).collect()
+}
+
+#[test]
+fn a_held_and_a_landing_row_look_as_on_a_page_that_opened_with_the_same_colors() {
+    let number = |name, otherwise: u64| std::env::var(name).map_or(otherwise, |v| v.parse().unwrap());
+    let (first, rounds) = (number("LOOM_LANDED_SEED", 1), number("LOOM_LANDED_ROUNDS", 300));
+    let mut landed = 0;
+    for seed in first..first + rounds {
+        let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut rows = Rows::random(&mut random);
+        let mut changed = rows.open();
+        let at = changed.center("row-2");
+        let by = [10.0, 45.0, -30.0][random.below(3)];
+        let hold = |page: &mut Page| {
+            page.send(DOWN, LEFT, at);
+            page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
+            page.send(MOVE, LEFT, (at.0, at.1 + by));
+        };
+        let seen = |changed: &Page, anew: &Page, when: &str, rows: &Rows| {
+            let (a, b) = (drawn(changed), drawn(anew));
+            assert_eq!(a, b, "seed {seed}, {when}, {:?} on {:?}{}", rows.colors, rows.behind, rows.source);
+        };
+        hold(&mut changed);
+        for _ in 0..random.below(3) {
+            rows.change(&mut random);
+            rows.set(&mut changed);
+            let mut anew = rows.open();
+            hold(&mut anew);
+            seen(&changed, &anew, "held", &rows);
+        }
+        changed.send(UP, LEFT, (at.0, at.1 + by));
+        landed += landing(&changed).len();
+        for _ in 0..random.below(3) {
+            changed.wait(0.05);
+            rows.change(&mut random);
+            rows.set(&mut changed);
+            let mut anew = rows.open();
+            hold(&mut anew);
+            anew.send(UP, LEFT, (at.0, at.1 + by));
+            anew.wait(0.05);
+            seen(&changed, &anew, "landing", &rows);
+        }
+        changed.wait(1.0);
+        let mut anew = rows.open();
+        hold(&mut anew);
+        anew.send(UP, LEFT, (at.0, at.1 + by));
+        anew.wait(1.0);
+        seen(&changed, &anew, "landed", &rows);
+        assert!(landing(&changed).is_empty(), "seed {seed}");
+    }
+    assert!(landed as u64 >= rounds, "{landed} landed");
 }
 
 #[test]

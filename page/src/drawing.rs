@@ -27,6 +27,7 @@ pub const IS_FOCUSED: u32 = 16;
 pub const TAKES_FOCUS: u32 = 32;
 pub const IS_REVEALED: u32 = 64;
 pub const IS_RIGHT_TO_LEFT: u32 = 128;
+pub const IS_LANDING: u32 = 256;
 
 pub const RUN_UNDERLINE: u32 = 1;
 pub const RUN_STRIKETHROUGH: u32 = 2;
@@ -1710,7 +1711,7 @@ impl Drawing {
             let is_here = items.has(item) && items.id(item) == r.id;
             let lands = r.until < f64::INFINITY;
             let stays = if lands { is_here && row.is_none() && now < r.until } else { row == Some((item, r.id)) };
-            let drops = is_here && row.is_none() && !lands && r.behind.is_some() && !theme.less_motion;
+            let drops = is_here && row.is_none() && !lands && !theme.less_motion;
             if drops {
                 r.until = now + SLIDE;
             }
@@ -1768,18 +1769,22 @@ impl Drawing {
             return;
         }
         let lands = r.until < f64::INFINITY;
+        let mut at = items.parent(i);
+        while at != r.row && self.slots.get(at as usize).is_none_or(|s| s.look.is_none()) {
+            at = items.parent(at);
+        }
+        let is_top = at == r.row;
+        if is_top && lands {
+            look.flags |= IS_LANDING;
+        }
         if kind == NodeKind::Divider {
             if !lands {
                 look.style.get_or_insert_with(Box::default).opacity = 0.0;
             }
             return;
         }
-        let mut at = items.parent(i);
-        while at != r.row {
-            if self.slots.get(at as usize).is_some_and(|s| s.look.is_some()) {
-                return;
-            }
-            at = items.parent(at);
+        if !is_top || lands && r.behind.is_none() {
+            return;
         }
         let style = look.style.get_or_insert_with(Box::default);
         if let Some(behind) = r.behind.filter(|_| style.material.is_empty()) {

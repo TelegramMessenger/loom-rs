@@ -632,6 +632,7 @@ fn a_lifted_row_is_drawn_where_the_reference_draws_it() {
             look(&mut session, &name, true, NOW + 2.0);
             look(&mut session, &format!("{name}+scrolled"), true, NOW + 2.1);
             press(&mut session, LOOM_POINTER_UP, to, NOW + 2.2);
+            look(&mut session, &format!("{name}+landing"), false, NOW + 2.3);
             look(&mut session, &format!("{name}+dropped"), false, NOW + 4.0);
         }
     }
@@ -1072,8 +1073,10 @@ fn a_lifted_row_is_solid_over_the_rows_it_passes_and_looks_as_it_does_at_rest() 
             (format!(".gradient(colors: [\"{color}\", \"#1e88e520\"])"), ""),
             (String::new(), color),
         ] {
-            for scale in [1.0, 1.25, 1.5] {
-                let name = format!("solid row{row} in {list} on {page:08x} at {scale}");
+            for (scale, (top, by)) in
+                [1.0, 1.25, 1.5].into_iter().flat_map(|s| [(s, (144.0, -20.0)), (s, (40.0, 20.0))])
+            {
+                let name = format!("solid row{row} in {list} on {page:08x} at {scale} moved by {by}");
                 let list = if list.is_empty() { String::new() } else { format!(".background(\"{list}\")") };
                 let source = format!(
                     r##"state rows = range(3)
@@ -1081,7 +1084,7 @@ ZStack(alignment: .topLeading) {{
     Rect().fill("#{:06x}").frame(width: 360, height: 640)
     VStack {{ VStack(spacing: 4) {{
         for r in rows key r {{
-            HStack {{ Rect().fill(r == 2 ? "#3366cc" : "#cc3333").frame(width: 24, height: 24); Spacer() }}.padding(h: 12).frame(width: 240, height: 48){row}
+            HStack {{ Rect().fill(r == 1 ? "#3366cc" : "#cc3333").frame(width: 24, height: 24); Spacer() }}.padding(h: 12).frame(width: 240, height: 48){row}
         }}.onMove {{ rows.move(from: from, to: to) }}
     }}{list} }}.padding(h: 60).padding(top: 40)
 }}
@@ -1105,7 +1108,7 @@ ZStack(alignment: .topLeading) {{
                         let worst = (size(10.0)..size(38.0))
                             .flat_map(|y| (size(10.0)..size(230.0)).map(move |x| (x, y)))
                             .flat_map(|(x, y)| {
-                                let (is, was) = (at(drawn, x, size(144.0 - moved) + y), at(still, x, size(144.0) + y));
+                                let (is, was) = (at(drawn, x, size(top + moved) + y), at(still, x, size(top) + y));
                                 is.into_iter().zip(was).map(|(a, b)| a.abs_diff(b))
                             })
                             .max();
@@ -1115,14 +1118,14 @@ ZStack(alignment: .topLeading) {{
                         }
                     }
                 };
-                press(&mut session, LOOM_POINTER_DOWN, 168.0, NOW + 0.1);
-                press(&mut session, LOOM_POINTER_MOVE, 158.0, NOW + 0.15);
-                press(&mut session, LOOM_POINTER_MOVE, 148.0, NOW + 0.2);
+                press(&mut session, LOOM_POINTER_DOWN, top + 24.0, NOW + 0.1);
+                press(&mut session, LOOM_POINTER_MOVE, top + 24.0 + by / 2.0, NOW + 0.15);
+                press(&mut session, LOOM_POINTER_MOVE, top + 24.0 + by, NOW + 0.2);
                 session.update(NOW + 2.0).unwrap();
-                look(&mut session, NOW + 2.0, 20.0, "held");
+                look(&mut session, NOW + 2.0, by, "held");
                 assert!(session.visual_count() <= visuals + 2, "{name}: {visuals} and {}", session.visual_count());
-                press(&mut session, LOOM_POINTER_UP, 148.0, NOW + 2.1);
-                look(&mut session, NOW + 2.1, 20.0, "dropped");
+                press(&mut session, LOOM_POINTER_UP, top + 24.0 + by, NOW + 2.1);
+                look(&mut session, NOW + 2.1, by, "dropped");
                 look(&mut session, NOW + 2.349, 0.0, "about to land");
                 session.update(NOW + 2.35).unwrap();
                 look(&mut session, NOW + 2.35, 0.0, "landed");

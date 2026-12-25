@@ -406,7 +406,8 @@ typedef struct LoomSticky {
 // A row being dragged. It is drawn at `at`, in the frame of the scroll view `scroll`, above the rest of its list, sticky
 // items included, and it stays there while the list scrolls under it. The scroll view still clips it. When `scroll` is 0,
 // `at` is in the frame of its parent, and it is drawn above the items beside it. Its frame is still its place in the
-// list: when the lift goes, the row moves there, as its animations say. A row made of several items has a lift in each.
+// list: when the lift goes, the row moves there, as its animations say, and `LOOM_IS_LANDING` keeps it above the items
+// beside it until it is there. A row made of several items has a lift, and then the flag, in each.
 typedef struct LoomLift {
     LoomId scroll;
     LoomPoint at;
@@ -498,7 +499,8 @@ enum {
     LOOM_IS_FOCUSED = 16,
     LOOM_TAKES_FOCUS = 32, // the keyboard can reach it, or a link in it
     LOOM_IS_ON_MODEL = 64, // drawn on a 3D model, with everything in it, and nowhere else
-    LOOM_IS_RIGHT_TO_LEFT = 128 // laid out right to left; the app draws its controls, fields and content that way too
+    LOOM_IS_RIGHT_TO_LEFT = 128, // laid out right to left; the app draws its controls, fields and content that way too
+    LOOM_IS_LANDING = 256 // a row that was dropped, on its way to its place: still above the items beside it, sticky ones too
 };
 
 typedef struct LoomItem {

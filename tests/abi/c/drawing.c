@@ -825,6 +825,16 @@ int loom_abi_glide(void) {
     CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
     event = glide_of(view);
     CHECK(event != NULL && event->item == list && event->to == 0);
+    for (int landed = 0; landed < 2; ++landed) {
+        double now = 1750000000.0 + landed;
+        CHECK(loom_view_update(view, now, now, &update) == LOOM_OK);
+        int landing = 0;
+        for (size_t i = 0; i < update->item_count; ++i) {
+            CHECK(update->items[i].lift == NULL);
+            landing += (update->items[i].flags & LOOM_IS_LANDING) != 0;
+        }
+        CHECK(landing == 1 - landed);
+    }
     loom_view_free(view);
     return 0;
 }
