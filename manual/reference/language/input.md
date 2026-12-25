@@ -231,7 +231,7 @@ TextField("Search", text: $query).id("search")
 
 What happens to a key, in order:
 
-1. The view that has the keyboard uses it: Space and Return press it, the arrows, `home` and `end` move a slider or segments, the arrows move in a list.
+1. The view that has the keyboard uses it: Space and Return press it, the arrows, `home` and `end` move a slider or segments, the arrows move in a list, and with Alt+Shift they move a row that can be moved.
 2. `on key` gets it.
 3. Tab moves the focus, Escape clears it if it came by the keyboard, and `pageUp`, `pageDown`, `space`, `home` and `end` scroll. Shift with Space scrolls up. A page is the height that shows between the insets, less 24 points. `up` and `down` alone scroll by 0.15 of that height, as XAML does, and glide on while the key is held. They scroll the `ScrollView` around the view with the focus, or the one around that if it is at its end; without a focus, or with nothing around it that can scroll at all, the first on the page, as `pageDown` does. They don't scroll while a slider, segments, a combo box or a view in a `List` has the focus.
 4. Anything left goes back to the app.
@@ -263,6 +263,7 @@ The view that has the keyboard reacts to keys:
 | Up, Down | Raises or lowers a slider by the same step, whatever the direction of the page. |
 | Home, End | Moves a slider to its `min` or `max`; moves segments to the first or last. |
 | The menu key, Shift-F10 | Runs the nearest `onMenu`. |
+| Alt+Shift with an arrow key | Moves the row around the view by one place, in a loop with `.onMove` ([lists](lists.md)). |
 
 When the view that has the keyboard goes away, the focus moves to the next stop.
 

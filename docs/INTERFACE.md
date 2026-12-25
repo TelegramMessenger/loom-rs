@@ -99,7 +99,7 @@ A scene has a camera, lights and models. The engine moves the models and animate
 
 ### Screen readers
 
-When one is running, the engine describes the page: the role, name, value and actions of each item, in reading order. The app passes this to the system, and tells the engine what the screen reader wants to do: press an item, open its menu, run one of its own actions, or bring it on screen. Each update says which items were added, changed or removed.
+When one is running, the engine describes the page: the role, name, value and actions of each item, in reading order. The app passes this to the system, and tells the engine what the screen reader wants to do: press an item, open its menu, run one of its own actions, or bring it on screen. A row that can be moved has actions of the engine's, such as "Move up", and a help that names the keys: the engine asks the app's `string` for these six texts, with the English text as the key. Each update says which items were added, changed or removed.
 
 ## What the app gives
 
@@ -154,7 +154,7 @@ A finger or a pen on a row that can be moved scrolls the app's list as anywhere 
 
 A key goes by its name in Loom, listed in `loom.h`. The app sends a page every key with such a name while the page or one of its fields has the keyboard, and does what it would have done with those the page didn't use.
 
-The engine keeps what has focus, and the app draws the ring around it. Tab goes from item to item, a list is one stop, and the arrows move among its rows, those that aren't built yet included. One of the app's own controls, such as a field, has the keyboard itself: the engine says when the keyboard should go there, back to the page or back to the app, and the app says when the control got it some other way. A press moves the focus only if the app gives the page the keyboard for it and says so, with `LOOM_FOCUS_PRESSED`; an app that keeps the keyboard, as a chat app may do in its message field, doesn't. The page's `on fieldKey` gets a field's keys before the field: Return, the arrows up and down, Tab, Escape, the page keys and shortcuts. The app sets `sends` on the Return that sends what was typed, by the user's settings, and the page gets it as `send`.
+The engine keeps what has focus, and the app draws the ring around it. Tab goes from item to item, a list is one stop, and the arrows move among its rows, those that aren't built yet included. Alt+Shift with an arrow moves the row around the focus by one place, where the page lets its rows be moved, and the page's own keys don't get it. One of the app's own controls, such as a field, has the keyboard itself: the engine says when the keyboard should go there, back to the page or back to the app, and the app says when the control got it some other way. A press moves the focus only if the app gives the page the keyboard for it and says so, with `LOOM_FOCUS_PRESSED`; an app that keeps the keyboard, as a chat app may do in its message field, doesn't. The page's `on fieldKey` gets a field's keys before the field: Return, the arrows up and down, Tab, Escape, the page keys and shortcuts. The app sets `sends` on the Return that sends what was typed, by the user's settings, and the page gets it as `send`.
 
 ## When something goes wrong
 

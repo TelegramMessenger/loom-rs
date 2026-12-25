@@ -490,8 +490,16 @@ impl View {
     pub(super) fn focus_takes(&mut self, key: &Key) -> bool {
         let Some(at) = self.focus.at.filter(|_| !self.focus.in_app) else { return false };
         let is_press = matches!(key.name, "space" | "return" | "menu");
-        if self.lists.is_waiting() && (is_press || key.moves().is_some()) {
+        let waits = self.lists.is_waiting() || self.items.order_unshown();
+        if waits && (is_press || key.moves().is_some()) {
             return self.lists.wait(key);
+        }
+        if self.moves_row(at, key) {
+            if self.owes_update() {
+                return self.lists.wait(key);
+            }
+            self.move_focused_row(key.name, key.repeats);
+            return true;
         }
         if self.opens_titles(at, key) {
             if !key.repeats {

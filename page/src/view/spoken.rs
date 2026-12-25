@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use super::View;
 use super::focus::{WHOLE, links, off_page};
+use super::reorder::{AHEAD, BACK, Search, Ways, Words};
 use crate::document::{Document, NodeKind, PropKey, PropValue};
 use crate::drawing::{
     CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, Content, Control, ControlKind, Drawing, Entry, IS_DISABLED, Look,
@@ -243,6 +244,10 @@ impl Facts {
         facts
     }
 
+    pub(super) fn has_label(&self) -> bool {
+        self.label.is_some()
+    }
+
     pub(super) fn actions(&self) -> impl Iterator<Item = (usize, &Rc<str>)> {
         self.names.iter().enumerate().filter(|(_, name)| !name.is_empty())
     }
@@ -310,6 +315,10 @@ pub struct Speech {
     runs: Vec<(u32, u64)>,
     walk: Vec<u32>,
     edited: bool,
+    ways: Vec<Ways>,
+    words: Words,
+    renamed: bool,
+    search: Search,
 }
 
 struct Scene<'a> {
@@ -419,6 +428,40 @@ impl Speech {
         self.top = 0;
     }
 
+    pub(super) fn forget_words(&mut self) {
+        self.words = Words::default();
+    }
+
+    pub(super) fn ways_of(&self, item: u32, id: u64) -> u8 {
+        let found = self.ways.binary_search_by_key(&item, |w| w.item).ok().map(|at| self.ways[at]);
+        found.filter(|w| w.id == id).map_or(0, |w| w.ways)
+    }
+
+    fn mark_moved(&mut self, drawing: &Drawing, found: Option<&mut Vec<Ways>>) {
+        let mut ways = mem::take(&mut self.ways);
+        let renamed = mem::take(&mut self.renamed);
+        if let Some(other) = found {
+            mem::swap(&mut ways, other);
+            if ways != *other {
+                for (one, two) in [(&ways, &*other), (&*other, &ways)] {
+                    let is_in_two =
+                        |w: &Ways| two.binary_search_by_key(&w.item, |o| o.item).is_ok_and(|at| two[at] == *w);
+                    self.mark_rows(drawing, one.iter().filter(|w| !is_in_two(w)));
+                }
+            }
+        }
+        if renamed {
+            self.mark_rows(drawing, ways.iter());
+        }
+        self.ways = ways;
+    }
+
+    fn mark_rows<'a>(&mut self, drawing: &Drawing, rows: impl Iterator<Item = &'a Ways>) {
+        for at in rows.filter_map(|w| drawing.position(w.item, w.id)) {
+            self.mark(drawing.entries(), at);
+        }
+    }
+
     fn mark(&mut self, entries: &[Entry], position: u32) {
         let mut at = position;
         while at != NO_ITEM && !mem::replace(&mut self.marked[at as usize], true) {
@@ -426,7 +469,7 @@ impl Speech {
         }
     }
 
-    fn update(&mut self, scene: &Scene, heard: &[u32]) {
+    fn update(&mut self, scene: &Scene, heard: &[u32], ways: Option<&mut Vec<Ways>>) {
         self.settle();
         let (drawing, items) = (scene.drawing, scene.items);
         let entries = drawing.entries();
@@ -476,6 +519,7 @@ impl Speech {
             true
         });
         self.watched = watched;
+        self.mark_moved(drawing, ways);
         if drawing.restructured() || self.marked.first() == Some(&true) || entries.is_empty() != self.list.is_empty() {
             self.rebuild(scene);
         }
@@ -561,7 +605,8 @@ impl Speech {
         };
         let tapped = around.map_or(NO_INDEX, |o| o.tapped);
         let is_under = gatherer != NO_INDEX && !exposed;
-        let has_actions = facts.actions().next().is_some() || look.swipes().next().is_some();
+        let moves = self.ways_of(entry.item, entry.id) & (BACK | AHEAD) != 0;
+        let has_actions = moves || facts.actions().next().is_some() || look.swipes().next().is_some();
         let says_state = facts.role().is_some_and(is_state);
         let gives_state = !facts.acts()
             && tapped != NO_INDEX
@@ -884,6 +929,9 @@ impl Speech {
         if !is_disabled {
             said.actions.extend(facts.actions().map(|(_, name)| name.clone()));
             said.actions.extend(look.swipes().map(|a| a.title.clone()));
+            if said.part == WHOLE {
+                said.actions.extend(self.words.actions(self.ways_of(said.item, said.id)).cloned());
+            }
         }
         said.flags = flags;
     }
@@ -918,6 +966,13 @@ impl Speech {
         if is_spoken {
             let at = start as usize;
             self.finish(at, &open);
+            let ways = self.ways_of(entry.item, entry.id);
+            let said = &mut self.list[at];
+            if said.help.is_empty()
+                && let Some(help) = self.words.help(ways)
+            {
+                said.help = help.clone();
+            }
             self.parts.truncate(open.parts as usize);
             let mut k = at + 1;
             while k < end as usize {
@@ -1171,11 +1226,27 @@ impl View {
             return Vec::new();
         }
         let mut speech = Speech::default();
-        speech.update(&Scene { document: &self.document, items: &self.items, drawing, layout }, &[]);
+        if let Some(known) = &self.speech {
+            speech.ways.clone_from(&known.ways);
+            speech.words = known.words.clone();
+        }
+        speech.update(&Scene { document: &self.document, items: &self.items, drawing, layout }, &[], None);
         speech.list
     }
 
     pub(super) fn speak(&mut self) {
+        let reads = self.logic.moves_rows && self.drawing.as_ref().is_some_and(|d| d.1.screen_reader);
+        let mut search = None;
+        if reads {
+            if self.speech.as_ref().is_none_or(|s| s.words.is_empty()) {
+                let words = self.words_for_moving();
+                let speech = self.speech.get_or_insert_default();
+                (speech.words, speech.renamed) = (words, true);
+            }
+            let mut found = mem::take(&mut self.speech.get_or_insert_default().search);
+            self.find_ways(&mut found);
+            search = Some(found);
+        }
         let Some(d) = &mut self.drawing else { return };
         let (drawing, theme, layout) = &mut **d;
         if !theme.screen_reader {
@@ -1190,7 +1261,9 @@ impl View {
         }
         let heard = drawing.take_heard();
         let scene = Scene { document: &self.document, items: &self.items, drawing, layout };
-        self.speech.get_or_insert_default().update(&scene, &heard);
+        let speech = self.speech.get_or_insert_default();
+        speech.update(&scene, &heard, search.as_mut().map(|s| &mut s.ways));
+        speech.search = search.unwrap_or_default();
         drawing.give_heard(heard);
     }
 }

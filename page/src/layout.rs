@@ -1340,11 +1340,16 @@ impl Layout {
         out.sort_unstable_by(|a, b| self.nodes[*a as usize].frame.y.total_cmp(&self.nodes[*b as usize].frame.y));
     }
 
-    fn stack_around(&self, item: u32) -> Option<u32> {
+    fn container_around(&self, item: u32) -> Option<u32> {
         let mut container = item;
         while self.nodes.get(container as usize)?.transparent() {
             container = self.nodes[container as usize].parent;
         }
+        Some(container)
+    }
+
+    fn stack_around(&self, item: u32) -> Option<u32> {
+        let container = self.container_around(item)?;
         let n = &self.nodes[container as usize];
         let down = match n.kind {
             NodeKind::Vstack | NodeKind::Scroll => true,
@@ -1356,6 +1361,12 @@ impl Layout {
 
     pub fn stacks_down(&self, rows: u32) -> bool {
         self.stack_around(rows).is_some()
+    }
+
+    pub fn stack_across(&self, rows: u32) -> Option<u32> {
+        let container = self.container_around(rows)?;
+        let kind = self.nodes[container as usize].kind;
+        matches!(kind, NodeKind::Hstack | NodeKind::Hscroll | NodeKind::Hlist).then_some(container)
     }
 
     pub fn lane(&self, tops: &[u32]) -> Option<Lane> {

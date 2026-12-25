@@ -105,11 +105,11 @@ ScrollView {
 }
 "#;
 
-fn idle_allocations(screen_reader: bool, materials: bool) -> usize {
+fn idle_allocations(page: &str, screen_reader: bool, materials: bool) -> usize {
     let libraries = Libraries::standard();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(LAID_OUT, &options).unwrap().document;
+    let document = compile(page, &options).unwrap().document;
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     let mut theme = Theme { screen_reader, ..Theme::default() };
     theme.colors.insert("text".into(), 0xff00_0000);
@@ -134,9 +134,11 @@ fn idle_allocations(screen_reader: bool, materials: bool) -> usize {
 
 #[test]
 fn an_update_with_nothing_to_do_allocates_nothing() {
-    assert_eq!(idle_allocations(false, false), 0);
-    assert_eq!(idle_allocations(true, false), 0);
-    assert_eq!(idle_allocations(false, true), 0);
+    assert_eq!(idle_allocations(LAID_OUT, false, false), 0);
+    assert_eq!(idle_allocations(LAID_OUT, true, false), 0);
+    assert_eq!(idle_allocations(LAID_OUT, false, true), 0);
+    assert_eq!(idle_allocations(REORDERED, false, false), 0);
+    assert_eq!(idle_allocations(REORDERED, true, false), 0);
 }
 
 const REORDERED: &str = r#"

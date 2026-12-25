@@ -23,6 +23,7 @@ use crate::spoken::Mirror;
 struct Rows {
     given: Rc<RefCell<Option<Vec<i64>>>>,
     finds_links: Rc<Cell<bool>>,
+    before_names: Rc<RefCell<Option<&'static str>>>,
 }
 
 impl Host for Rows {
@@ -36,8 +37,8 @@ impl Host for Rows {
         Value::Null
     }
 
-    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
-        None
+    fn string(&mut self, key: &str, _: &[Value]) -> Option<Rc<str>> {
+        self.before_names.borrow().map(|before| format!("{before}{key}").into())
     }
 
     fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
@@ -227,6 +228,10 @@ impl Page {
         let mut given = self.given.given.borrow_mut();
         given.as_mut().unwrap().splice(first..first + removed, added.iter().copied());
         self.view.rows_changed(1, &[(first as u64, removed as u64, added.len() as u64)]).unwrap();
+    }
+
+    pub fn names(&mut self, before: &'static str) {
+        *self.given.before_names.borrow_mut() = Some(before);
     }
 
     pub fn rows(&self) -> Vec<i64> {

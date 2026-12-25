@@ -5,5 +5,6 @@ mod keys;
 mod lists;
 mod page;
 mod pressed;
+mod reorder;
 mod scenarios;
 mod spoken;

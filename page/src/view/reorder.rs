@@ -1,0 +1,220 @@
+use std::rc::Rc;
+
+use super::View;
+use super::focus::{Spot, WHOLE};
+use super::spoken::Facts;
+use crate::document::{Document, PropKey};
+use crate::drawing::{Content, Drawing, Entry, IS_DISABLED, TAKES_FOCUS};
+use crate::items::{Cx, Items, NO_ITEM, Order};
+use crate::keys::Key;
+use crate::layout::Layout;
+
+pub(super) const BACK: u8 = 1;
+pub(super) const AHEAD: u8 = 2;
+pub(super) const ACROSS: u8 = 4;
+pub(super) const BY_KEYS: u8 = 8;
+
+const NAMES: [&str; 4] = ["Move up", "Move down", "Move earlier", "Move later"];
+const HELP: [&str; 2] =
+    ["Press Alt+Shift+Up or Alt+Shift+Down to move it", "Press Alt+Shift+Left or Alt+Shift+Right to move it"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Ways {
+    pub(super) item: u32,
+    pub(super) id: u64,
+    pub(super) ways: u8,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Words(Vec<Rc<str>>);
+
+impl Words {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn actions(&self, ways: u8) -> impl Iterator<Item = &Rc<str>> {
+        let first = if ways & ACROSS != 0 { 2 } else { 0 };
+        directions(ways).filter_map(move |ahead| self.0.get(first + usize::from(ahead)))
+    }
+
+    pub(super) fn help(&self, ways: u8) -> Option<&Rc<str>> {
+        let at = NAMES.len() + usize::from(ways & ACROSS != 0);
+        self.0.get(at).filter(|_| ways & BY_KEYS != 0)
+    }
+}
+
+fn directions(ways: u8) -> impl Iterator<Item = bool> {
+    [(BACK, false), (AHEAD, true)].into_iter().filter(move |w| ways & w.0 != 0).map(|w| w.1)
+}
+
+struct Top {
+    list: u32,
+    row: u32,
+    item: u32,
+    id: u64,
+    has_focus: bool,
+    at: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Search {
+    pub(super) ways: Vec<Ways>,
+    tops: Vec<Top>,
+    near: Vec<u32>,
+}
+
+fn beside(items: &Items, layout: &Layout, list: u32, row: u32, ahead: bool, tops: &mut Vec<u32>) -> Option<u64> {
+    let count = items.row_count(list);
+    let mut index = items.row_index(row);
+    loop {
+        index = if ahead { index.checked_add(1).filter(|&i| i < count)? } else { index.checked_sub(1)? };
+        let Some(next) = items.row_at(list, index) else { return Some(index) };
+        layout.row_tops(items, next, tops);
+        if !tops.is_empty() {
+            return Some(index);
+        }
+    }
+}
+
+fn movable_row(document: &Document, items: &Items, drawing: &Drawing, entry: &Entry) -> Option<(u32, u32)> {
+    let around = drawing.entries().get(entry.parent as usize).map_or(NO_ITEM, |e| e.item);
+    let mut row = entry.item;
+    while row != around && row != NO_ITEM {
+        let list = items.parent(row);
+        if items.is_row(row)
+            && list != NO_ITEM
+            && document.nodes[items.node(list) as usize].prop(PropKey::OnMove).is_some()
+        {
+            return Some((list, row));
+        }
+        row = list;
+    }
+    None
+}
+
+fn find_tops(document: &Document, items: &Items, drawing: &Drawing, tops: &mut Vec<Top>) {
+    let entries = drawing.entries();
+    tops.clear();
+    for (at, entry) in entries.iter().enumerate() {
+        if drawing.leaving(entry) {
+            continue;
+        }
+        let Some((list, row)) = movable_row(document, items, drawing, entry) else { continue };
+        let inside = &entries[at..entry.end as usize];
+        let has_focus = inside.iter().any(|e| drawing.look(e).flags & TAKES_FOCUS != 0);
+        let says = |e: &Entry| {
+            matches!(drawing.look(e).content, Content::Text(_)) || Facts::of(document, items, e.item).has_label()
+        };
+        if has_focus || inside.iter().any(says) {
+            tops.push(Top { list, row, item: entry.item, id: entry.id, has_focus, at });
+        }
+    }
+    tops.sort_unstable_by_key(|t| (t.row, !t.has_focus, t.at));
+    tops.dedup_by_key(|t| t.row);
+}
+
+impl View {
+    fn row_along(&self, item: u32, name: &str) -> Option<((u32, u32, u32), bool)> {
+        let layout = &self.drawing.as_ref()?.2;
+        let mut inside = item;
+        loop {
+            let found = self.reorderable(inside).ok()?;
+            let list = found.0;
+            match name {
+                "up" | "down" if layout.stacks_down(list) => return Some((found, name == "down")),
+                "left" | "right" => {
+                    if let Some(stack) = layout.stack_across(list) {
+                        return Some((found, self.facing(stack, name) == "right"));
+                    }
+                }
+                _ => {}
+            }
+            inside = list;
+        }
+    }
+
+    pub(super) fn moves_row(&self, at: Spot, key: &Key) -> bool {
+        let Some(name) = key.reorders() else { return false };
+        let look = self.drawing.as_ref().and_then(|d| d.0.look_of(at.item));
+        look.is_some_and(|l| l.flags & IS_DISABLED == 0) && self.row_along(at.item, name).is_some()
+    }
+
+    pub(super) fn move_focused_row(&mut self, name: &str, repeats: bool) {
+        let Some(at) = self.focused() else { return };
+        let Some((found, ahead)) = self.row_along(at.item, name).filter(|_| !self.dragging()) else { return };
+        self.move_beside(found, ahead);
+        self.show(at, !repeats);
+    }
+
+    pub(super) fn move_spoken_row(&mut self, at: Spot, index: usize) {
+        let ways = self.speech.as_ref().map_or(0, |s| s.ways_of(at.item, at.id));
+        let Some(ahead) = directions(ways).nth(index) else { return };
+        let Ok(found) = self.reorderable(at.item) else { return };
+        self.move_beside(found, ahead);
+        self.show(Spot { part: WHOLE, ..at }, true);
+    }
+
+    fn move_beside(&mut self, (list, action, row): (u32, u32, u32), ahead: bool) {
+        let Some(drawing) = &self.drawing else { return };
+        let Some(to) = beside(&self.items, &drawing.2, list, row, ahead, &mut Vec::new()) else { return };
+        let was = self.items.row_index(row);
+        let Ok((from, _)) = self.list_place(list, row, None) else { return };
+        let Some(to) = (from + to).checked_sub(was) else { return };
+        _ = self.send_row((list, action, row), to);
+    }
+
+    pub(super) fn send_row(&mut self, (list, action, row): (u32, u32, u32), to: u64) -> Result<(), &'static str> {
+        if self.moving.is_some() || self.items.order().is_some() {
+            return Err("a move is still landing");
+        }
+        let (from, mark) = self.list_place(list, row, Some(to))?;
+        if from == to {
+            return Ok(());
+        }
+        let View { logic, document, slots, machine, work, items, .. } = self;
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        items.set_order(&mut cx, Order { at: list, id: items.id(list), from, to }, row, mark);
+        self.run_move(list, action, from, to);
+        Ok(())
+    }
+
+    pub(super) fn words_for_moving(&mut self) -> Words {
+        let host = self.machine.host();
+        Words(NAMES.iter().chain(&HELP).map(|key| host.string(key, &[]).unwrap_or_else(|| Rc::from(*key))).collect())
+    }
+
+    pub(super) fn find_ways(&mut self, search: &mut Search) {
+        let View { logic, document, slots, machine, work, items, drawing, .. } = self;
+        let Search { ways: found, tops, near } = search;
+        found.clear();
+        let Some(d) = drawing else { return };
+        let (drawing, _, layout) = &**d;
+        find_tops(document, items, drawing, tops);
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        for &Top { list, row, item, id, has_focus, .. } in &*tops {
+            let mut ways = if layout.stacks_down(list) {
+                0
+            } else if layout.stack_across(list).is_some() {
+                ACROSS
+            } else {
+                continue;
+            };
+            if items.is_fixed_row(&mut cx, list, row) {
+                continue;
+            }
+            let from = items.row_index(row);
+            for (way, ahead) in [(BACK, false), (AHEAD, true)] {
+                let Some(to) = beside(items, layout, list, row, ahead, near) else { continue };
+                let mut passed = if ahead { from + 1..to + 1 } else { to..from };
+                if !passed.any(|i| items.row_at(list, i).is_some_and(|row| items.is_fixed_row(&mut cx, list, row))) {
+                    ways |= way;
+                }
+            }
+            if ways & (BACK | AHEAD) != 0 {
+                found.push(Ways { item, id, ways: if has_focus { ways | BY_KEYS } else { ways } });
+            }
+        }
+        found.sort_unstable_by_key(|w| w.item);
+    }
+}

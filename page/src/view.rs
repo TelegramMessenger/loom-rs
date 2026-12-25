@@ -11,7 +11,7 @@ use crate::curve::Curve;
 use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
-use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Order, Plans, RowEdit, slot_bit};
+use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Plans, RowEdit, slot_bit};
 use crate::keys::{self, Key as Press, Taken};
 use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
 use crate::library::{self, Environment};
@@ -35,6 +35,7 @@ mod drag;
 mod focus;
 mod lists;
 mod reload;
+mod reorder;
 mod spoken;
 mod start;
 mod watch;
@@ -747,19 +748,8 @@ impl View {
 
     pub fn move_row(&mut self, id: &str, to: u64) -> Result<(), &'static str> {
         let Some(found) = self.find(id) else { return Err("no item has that id") };
-        let (at, action, row) = self.reorderable(found)?;
-        if self.moving.is_some() || self.items.order().is_some() {
-            return Err("a move is still landing");
-        }
-        let (from, mark) = self.list_place(at, row, Some(to))?;
-        if from == to {
-            return Ok(());
-        }
-        let View { logic, document, slots, machine, work, items, .. } = self;
-        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-        items.set_order(&mut cx, Order { at, id: items.id(at), from, to }, row, mark);
-        self.run_move(at, action, from, to);
-        Ok(())
+        let found = self.reorderable(found)?;
+        self.send_row(found, to)
     }
 
     fn reorderable(&self, item: u32) -> Result<(u32, u32, u32), &'static str> {
@@ -876,6 +866,9 @@ impl View {
 
     pub fn locale(&mut self) {
         self.machine.host().locale();
+        if let Some(speech) = &mut self.speech {
+            speech.forget_words();
+        }
         self.relabel = true;
         self.still = true;
     }

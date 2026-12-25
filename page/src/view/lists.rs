@@ -473,12 +473,18 @@ impl View {
         for key in &waiting {
             let adjusted = self.focused().filter(|&at| key.modifiers == 0 && self.adjusts(at, key.name));
             let is_press = matches!(key.name, "space" | "return" | "menu");
-            if (is_press || adjusted.is_some()) && self.owes_update() {
+            let moves_row = !is_press && key.name != "tab" && key.modifiers != 0;
+            let needs_rest = is_press || moves_row || adjusted.is_some();
+            if self.items.order_unshown() || needs_rest && self.owes_update() {
                 self.lists.tries = 0;
                 break;
             }
             let moved = match key.name {
                 "space" | "return" | "menu" | "tab" => self.play(key),
+                name if moves_row => {
+                    self.move_focused_row(name, key.repeats);
+                    true
+                }
                 name => match adjusted {
                     Some(at) => {
                         self.adjust(at, name);

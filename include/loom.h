@@ -745,6 +745,9 @@ typedef struct LoomApp {
     void (*read_rows)(void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer);
     // A string of the app's, in the user's language, with the arguments filled in. Asked once for each key and
     // arguments, until loom_view_locale. With no answer, the key is the string, with the arguments put in its %@.
+    // For rows that can be moved and a screen reader, the engine asks for six of its own: "Move up", "Move down",
+    // "Move earlier", "Move later", "Press Alt+Shift+Up or Alt+Shift+Down to move it" and
+    // "Press Alt+Shift+Left or Alt+Shift+Right to move it".
     void (*string)(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer);
     // In the user's language, region and time zone. Asked once for each format and arguments, until
     // loom_view_locale, but the offset from UTC now, which is asked each time, and a date with "Today" or

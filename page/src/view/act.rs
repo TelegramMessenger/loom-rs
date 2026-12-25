@@ -71,10 +71,13 @@ impl View {
             }
             return;
         }
-        let named = facts.actions().count();
+        let index = index - facts.actions().count();
         let look = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item));
-        if let Some(id) = look.and_then(|l| l.swipes().nth(index - named)).map(|a| a.id.clone()) {
+        if let Some(id) = look.and_then(|l| l.swipes().nth(index)).map(|a| a.id.clone()) {
             _ = self.changed(spot.id, Value::String(id), true);
+            return;
         }
+        let swipes = look.map_or(0, |l| l.swipes().count());
+        self.move_spoken_row(spot, index - swipes);
     }
 }

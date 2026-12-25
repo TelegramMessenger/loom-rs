@@ -120,6 +120,12 @@ impl Key<'_> {
         matches!(name, "left" | "right" | "up" | "down" | "pageUp" | "pageDown" | "home" | "end").then_some(name)
     }
 
+    pub(crate) fn reorders(&self) -> Option<&'static str> {
+        let held = self.modifiers & (SHIFT | CONTROL | COMMAND | ALT);
+        let name = self.static_name().filter(|_| held == SHIFT | ALT)?;
+        matches!(name, "left" | "right" | "up" | "down").then_some(name)
+    }
+
     pub(crate) fn held(&self) -> Value {
         let held = [(SHIFT, "shift"), (COMMAND, "cmd"), (ALT, "option"), (CONTROL, "ctrl")];
         let held = held.into_iter().filter(|m| self.modifiers & m.0 != 0);

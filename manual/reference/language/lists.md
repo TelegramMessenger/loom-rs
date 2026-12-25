@@ -380,7 +380,16 @@ ScrollView {
 
 It is known only in the rows of a loop with `.onMove`; a local named `lifted` hides it. A divider in a lifted row is hidden.
 
-The keys can't move a row yet. A pointer lifts one only where the rows go down: in a `VStack`, a `ScrollView` or a vertical `List`, and the rows of a long list the app holds only in a vertical `List`. In a view with `.disabled(true)` it lifts none, and neither does a press that has run an `.onLongPress`, or one that began while the block of the move before still awaited. Anywhere else, such as in an `HStack`, a grid, a `Wrap` or a `List(.horizontal)`, a page with `.onMove` compiles without an error, but no pointer lifts its rows yet: a press on one does what it does without `.onMove`. `list.move(from:, to:)` moves rows there as well. The engine's scenarios move one with `move <id> <index>`.
+**Alt+Shift with an arrow key moves the row around the view that has the keyboard by one place**: Up and Down where the rows go down, Left and Right where they go across. Left and Right follow the screen, so from right to left Left moves a row later. Among loops inside one another, the nearest that goes along the key moves its row.
+
+- **Each press is a whole move**: the block runs at once, the keyboard stays with the same view, and the list scrolls to keep it in view. A held key goes on moving the row. An app that changes the list later, not in the block, gets the same `from` and `to` again for a key pressed before it has.
+- **A row stays where it is** when it is the loop's first or last, when it or the row beside it has `.moveDisabled(true)`, while a row is dragged, and while a block that awaits hasn't finished. `on key` doesn't get the key then either: along a loop with `.onMove` it is the engine's. It gets one that goes across the loop, and any in a view that is disabled.
+- **A field keeps its keys**, so typing in a row moves nothing.
+- **A row with nothing in it that takes the keyboard** can't be reached by the keys, so they can't move it. A screen reader can.
+
+A screen reader is told the same moves as actions of the row ([accessibility](accessibility.md)).
+
+A pointer lifts a row only where the rows go down: in a `VStack`, a `ScrollView` or a vertical `List`, and the rows of a long list the app holds only in a vertical `List`. In a view with `.disabled(true)` it lifts none, and neither does a press that has run an `.onLongPress`, or one that began while the block of the move before still awaited. Anywhere else, such as in an `HStack`, a grid, a `Wrap` or a `List(.horizontal)`, a page with `.onMove` compiles without an error, but no pointer lifts its rows yet: a press on one does what it does without `.onMove`. In an `HStack` and a `List(.horizontal)` the keys and the actions move them; in a grid and a `Wrap` neither does yet. `list.move(from:, to:)` moves rows everywhere. The engine's scenarios move one with `move <id> <index>`.
 
 ## Not yet
 

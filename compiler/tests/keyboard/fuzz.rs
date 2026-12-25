@@ -13,7 +13,7 @@ use crate::page::Page;
 use crate::spoken::{Random, items, random_change, says_about, setting};
 
 const SIZE: (f64, f64) = (400.0, 600.0);
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 24] = [
     "tab",
     "tab",
     "shift+tab",
@@ -32,11 +32,17 @@ const KEYS: [&str; 18] = [
     "escape",
     "cmd+k",
     "delete",
+    "option+shift+down",
+    "option+shift+down",
+    "option+shift+up",
+    "option+shift+up",
+    "option+shift+left",
+    "option+shift+right",
 ];
 
 fn section(random: &mut Random, out: &mut String) {
     let n = out.len();
-    let (open, close) = match random.below(10) {
+    let (open, close) = match random.below(13) {
         0 => ("ScrollView { List { for r in rows key r { HStack {".into(), "} } } }.frame(height: 200)"),
         1 => (
             "ScrollView { List { for r in rows key r { if r % 5 == 0 { Text(\"head\").sticky() }\nVStack {".into(),
@@ -56,6 +62,18 @@ fn section(random: &mut Random, out: &mut String) {
         7 => (
             format!("Button(\"go\") {{ ui.focus(\"place{}\") }}.id(\"place{}\")\nVStack {{", random.below(6), n % 6),
             "}.onFocus { log.append(\"focused \\(focused)\") }",
+        ),
+        8 => (
+            "ScrollView { List { for r in rows key r { HStack {".into(),
+            "}.moveDisabled(r == s1) }.onMove { rows.move(from: from, to: to) } } }.frame(height: 200)",
+        ),
+        9 => (
+            "VStack { for r in rows key r { if r != s2 { VStack {".into(),
+            "} } }.onMove { log.append(\"moves \\(from) \\(to)\"); rows.move(from: from, to: to) } }",
+        ),
+        10 => (
+            "ScrollView(.horizontal) { List(.horizontal) { for r in rows key r { VStack {".into(),
+            "} }.onMove { rows.move(from: from, to: to) } } }.frame(width: 200, height: 100)",
         ),
         _ => ("VStack {".into(), "}"),
     };
@@ -245,7 +263,8 @@ impl Fuzzed {
             page.update();
             keep_inside(page);
             let state = format!("{:?}", page.view.slots());
-            (page.took(), page.keyboard, page.view.focused(), state)
+            let focus = page.view.focused().map(|at| (at.id, at.part));
+            (page.took(), page.keyboard, focus, state)
         });
         check(&self.page);
     }
@@ -396,7 +415,7 @@ fn turn(page: &mut Page, screen_reader: bool) {
 
 #[test]
 fn random_pages_hold_under_any_input() {
-    let mut random = Random(setting("LOOM_FUZZED_SEED", 0xD1B5_4A32_D192_ED03));
+    let mut random = Random(setting("LOOM_FUZZED_SEED", 0xD1B5_4A32_D192_ED05));
     for round in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
         let source = wide_page(&mut random);
         let quiet = (random.below(2) == 0).then(|| Page::open_quiet(&source, SIZE).find_links());

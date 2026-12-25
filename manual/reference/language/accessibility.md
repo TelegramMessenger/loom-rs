@@ -62,6 +62,7 @@ More rules:
 - A chevron at either end of a button's or a row's text, `>`, `›`, `→` or `❯`, isn't said. `Button("Next →")` is the button "Next".
 - Inside a tappable row, a button, a field, a link or a slider is said inside the row, and can be pressed or set on its own.
 - Inside a tappable row, a switch, a check box or a radio button is the row's state: the row is said as a switch, a check box or a radio button, with the row's text as its name.
+- A row of a loop with `.onMove` that is not in a list, such as an `HStack` in a `VStack`, is said as one group while it can be moved, with its texts as for a button.
 - A text with links is a text with each link inside it. A link of several spans is one link.
 - A view that is `.hidden`, or left out by `if` or by a `ViewThatFits`, says nothing.
 
@@ -189,6 +190,8 @@ HStack {
 The names can be given apart from the block: `.accessibilityAction(["Archive", "Mute"]).onAccessibilityAction { … }`.
 
 A row's swipe actions, from `.reveal`, are offered after the named ones ([lists](lists.md)). A disabled view offers none.
+
+A row of a loop with `.onMove` offers "Move up" and "Move down" after those, or "Move earlier" and "Move later" where the rows go across, each only when the row can go there. The row's help names the keys that do the same, when something in the row takes the keyboard and the row has no `.accessibilityHelp`. The app gives these texts in the user's language ([strings](../../how-to/theme-fonts-and-strings.md)).
 
 ### `onAccessibilityPress`
 
