@@ -4,6 +4,7 @@
 
 #include "Renderer.h"
 
+#include <chrono>
 #include <memory>
 
 namespace loom
@@ -43,6 +44,7 @@ namespace loom
         std::shared_ptr<AcrylicKit> m_acrylic;
         std::unique_ptr<Watch> m_watch;
         HANDLE m_wait = nullptr;
+        std::chrono::steady_clock::time_point m_tried{};
         winrt::UIDispatching::DispatcherQueueTimer m_again{ nullptr };
         winrt::event_token m_ticks{};
         std::shared_ptr<Devices> m_kept_until_the_thread_ends;

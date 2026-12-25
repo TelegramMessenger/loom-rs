@@ -301,6 +301,20 @@ fn the_shared_device_is_replaced_when_only_drawing_on_it_fails() {
 }
 
 #[test]
+fn the_shared_device_is_not_replaced_twice_within_half_a_second() {
+    let _turn = removable_device();
+    let mut session = on_the_shared_device(0);
+    let begun = Instant::now();
+    for _ in 0..2 {
+        session.doubt_device();
+        assert!(has_a_device_within(&session, 10.0));
+    }
+    let seconds = begun.elapsed().as_secs_f64();
+    assert!(seconds >= 0.5, "two devices in {seconds} s");
+    set_removable_device(false);
+}
+
+#[test]
 fn the_shared_device_stays_when_its_last_page_closes() {
     set_shared_device(true);
     let session = pictures(0);

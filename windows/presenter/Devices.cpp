@@ -96,9 +96,18 @@ namespace loom
         {
             m_again.Stop();
         }
-        if (!m_graphics->Lost() || m_graphics->Replace())
+        if (!m_graphics->Lost())
         {
             return;
+        }
+        auto now = std::chrono::steady_clock::now();
+        if (now - m_tried >= Retries)
+        {
+            m_tried = now;
+            if (m_graphics->Replace())
+            {
+                return;
+            }
         }
         if (!m_again)
         {
