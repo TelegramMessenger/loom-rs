@@ -6,7 +6,7 @@ use loom_engine::ffi::{
     LOOM_POINTER_PEN, LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LOOM_VALUE_BOOL,
     LoomPoint, LoomPointer, LoomPointerResult, LoomValue, LoomValueAs,
 };
-use loom_windows::{Bars, Push, Sample, Scrolling, Session, Until, now, pump, set_settles};
+use loom_windows::{Bars, Push, Sample, Scrolling, Session, Touch, Until, now, pump, set_settles};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
@@ -123,6 +123,10 @@ impl Hand {
 
     fn at(&self, nth: u32) -> f64 {
         self.session.scroll_at(self.session.scroll_index(nth).unwrap()).unwrap().0
+    }
+
+    fn touch(&self, nth: u32) -> Touch {
+        self.session.scroll_touch(self.session.scroll_index(nth).unwrap()).unwrap()
     }
 
     fn list(&self, nth: u32) -> u64 {
@@ -410,6 +414,186 @@ fn a_row_that_swipes_keeps_the_finger_across() {
     let (result, redirected) = hand.down(50.0, 100.0);
     assert_eq!(result.flags & LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_KEEPS_ACROSS);
     assert_eq!(redirected, [hand.list(0), 0], "it still scrolls down");
+}
+
+const TAKEN: Touch = Touch { on: true, listed: true };
+const LET_GO: Touch = Touch { on: false, listed: false };
+const LET_GO_LATE: Touch = Touch { on: false, listed: true };
+
+fn movable() -> String {
+    let rows = ROWS.trim_end().strip_suffix("        }\n    }\n}").unwrap();
+    format!("{rows}        }}.onMove {{ emit(\"moved\", from, to) }}\n    }}\n}}\n")
+}
+
+#[test]
+fn a_list_lets_go_of_a_finger_or_a_pen_that_lifts_a_row_until_it_is_up() {
+    for kind in [LOOM_POINTER_TOUCH, LOOM_POINTER_PEN] {
+        for ends in [LOOM_POINTER_UP, LOOM_POINTER_CANCEL] {
+            let mut hand = Hand::over(&movable(), kind);
+            assert_eq!(hand.down(50.0, 125.0).1, [hand.list(0), 0], "{kind} scrolls the list");
+            hand.passes(0.2);
+            assert_eq!(hand.touch(0), TAKEN, "{kind} still scrolls before the hold");
+            hand.passes(0.2);
+            assert_eq!(hand.touch(0), LET_GO, "{kind} holds a row");
+            hand.moves(50.0, 185.0);
+            assert_eq!(hand.touch(0), LET_GO, "{kind} moves the row");
+            let end = hand.pointer(ends, LOOM_BUTTON_LEFT, 50.0, 185.0);
+            hand.session.point(&end).unwrap();
+            assert_eq!(hand.touch(0), TAKEN, "{kind} is done with {ends}, before any update");
+            hand.passes(0.0);
+            assert_eq!(hand.touch(0), TAKEN, "{kind} is done with {ends}");
+            let moved = hand.session.events().contains(&"moved 2 3".to_string());
+            assert_eq!(moved, ends == LOOM_POINTER_UP, "{kind} ended with {ends}");
+        }
+    }
+}
+
+#[test]
+fn a_list_that_hears_late_of_a_hold_is_only_turned_off() {
+    let mut hand = Hand::over(&movable(), LOOM_POINTER_TOUCH);
+    for late in [0.47, 0.6] {
+        hand.down(50.0, 125.0);
+        hand.passes(late);
+        assert_eq!(hand.touch(0), LET_GO_LATE, "{late} s");
+        hand.up(50.0, 125.0);
+        assert_eq!(hand.touch(0), TAKEN, "{late} s");
+    }
+}
+
+#[test]
+fn a_list_goes_by_the_finger_that_rests_on_it_longest() {
+    let source = r##"ScrollView {
+    List(spacing: 0) {
+        for n in range(100) key n {
+            if n == 2 { Rect().frame(width: 360, height: 50).onMenu { emit("menu") } } else { Rect().frame(width: 360, height: 50) }
+        }
+    }
+}"##;
+    for (rests, let_go) in [(0.0, LET_GO), (0.2, LET_GO_LATE), (0.7, LET_GO_LATE)] {
+        let mut hand = Hand::over(source, LOOM_POINTER_TOUCH);
+        let resting = LoomPointer { id: 2, ..hand.pointer(LOOM_POINTER_DOWN, LOOM_BUTTON_LEFT, 50.0, 375.0) };
+        hand.session.point(&resting).unwrap();
+        let holding = LoomPointer {
+            time: resting.time + rests,
+            ..hand.pointer(LOOM_POINTER_DOWN, LOOM_BUTTON_LEFT, 50.0, 125.0)
+        };
+        hand.session.point(&holding).unwrap();
+        hand.time = holding.time;
+        hand.passes(0.4);
+        assert_eq!(hand.session.events(), ["menu"], "after {rests} s");
+        assert_eq!(hand.touch(0), let_go, "after {rests} s");
+        hand.up(50.0, 125.0);
+        assert_eq!(hand.touch(0), TAKEN, "after {rests} s");
+    }
+}
+
+#[test]
+fn a_list_that_scrolls_again_during_a_hold_leaves_the_finger_alone() {
+    let mut hand = Hand::over(&movable(), LOOM_POINTER_TOUCH);
+    hand.down(50.0, 125.0);
+    hand.passes(0.4);
+    let list = hand.session.scroll_index(0).unwrap();
+    hand.session.resize(WIDTH, 6_000.0).unwrap();
+    hand.passes(0.0);
+    assert_eq!(hand.session.scroll_touch(list), None, "all its rows are on the page");
+    hand.session.resize(WIDTH, HEIGHT).unwrap();
+    hand.passes(0.0);
+    assert_eq!(hand.touch(0), LET_GO);
+    hand.up(50.0, 125.0);
+    assert_eq!(hand.touch(0), TAKEN);
+}
+
+#[test]
+fn a_page_that_leaves_gives_the_list_its_finger_back() {
+    for kind in [LOOM_POINTER_TOUCH, LOOM_POINTER_PEN] {
+        let mut hand = Hand::over(&movable(), kind);
+        hand.down(50.0, 125.0);
+        hand.passes(0.4);
+        hand.moves(50.0, 185.0);
+        assert_eq!(hand.touch(0), LET_GO);
+        assert!(hand.session.kept(), "{kind}");
+        assert!(hand.session.cancel(now()));
+        assert!(!hand.session.kept(), "{kind}");
+        assert_eq!(hand.touch(0), TAKEN, "{kind}");
+        assert!(!hand.session.cancel(now()), "nothing is pressed any more");
+        hand.up(50.0, 185.0);
+        hand.passes(0.4);
+        assert_eq!(hand.touch(0), TAKEN, "{kind}");
+        let events = hand.session.events();
+        assert!(events.iter().all(|e| !e.starts_with("moved")), "{kind}: {events:?}");
+    }
+}
+
+#[test]
+fn a_finger_on_a_page_that_leaves_leaves_the_bar_to_the_mouse() {
+    let mut hand = Hand::over(ROWS, LOOM_POINTER_TOUCH);
+    hand.down(50.0, 125.0);
+    assert!(hand.session.cancel(now()));
+    hand.passes(0.1);
+    hand.kind = LOOM_POINTER_MOUSE;
+    hand.moves(BAR, HEIGHT - 6.0);
+    hand.down(BAR, HEIGHT - 6.0);
+    hand.up(BAR, HEIGHT - 6.0);
+    hand.passes(0.0);
+    assert!(hand.at(0) > 0.0);
+    let events = hand.session.events();
+    assert!(events.iter().all(|e| !e.starts_with("tap")), "{events:?}");
+}
+
+#[test]
+fn a_pen_that_hovers_after_a_tap_stays_over_its_row() {
+    let mut hand = Hand::over(ROWS, LOOM_POINTER_PEN);
+    assert!(hand.click(50.0, 125.0).contains(&"tap 2".to_string()));
+    hand.moves(50.0, 125.0);
+    assert_eq!(hand.session.events(), ["over 2"]);
+    hand.send(LOOM_POINTER_CANCEL, LOOM_BUTTON_LEFT, 50.0, 125.0);
+    let events = hand.session.events();
+    assert!(events.is_empty(), "its capture ended, not the hover: {events:?}");
+}
+
+#[test]
+fn a_finger_that_moves_before_the_hold_scrolls_the_list() {
+    let mut hand = Hand::over(&movable(), LOOM_POINTER_TOUCH);
+    hand.down(50.0, 125.0);
+    hand.moves(50.0, 105.0);
+    hand.passes(1.0);
+    assert_eq!(hand.touch(0), TAKEN);
+}
+
+#[test]
+fn a_row_that_goes_back_keeps_its_finger_off_the_list() {
+    let mut hand = Hand::over(&movable(), LOOM_POINTER_TOUCH);
+    hand.down(50.0, 125.0);
+    hand.passes(0.4);
+    hand.moves(50.0, 185.0);
+    let second = LoomPointer { id: 2, ..hand.pointer(LOOM_POINTER_DOWN, LOOM_BUTTON_LEFT, 50.0, 400.0) };
+    hand.session.point(&second).unwrap();
+    hand.passes(0.0);
+    assert_eq!(hand.touch(0), LET_GO, "a second finger puts the row back");
+    hand.session.point(&LoomPointer { action: LOOM_POINTER_UP, ..second }).unwrap();
+    hand.passes(0.0);
+    assert_eq!(hand.touch(0), LET_GO, "the first is still down");
+    hand.up(50.0, 185.0);
+    assert_eq!(hand.touch(0), TAKEN);
+}
+
+#[test]
+fn a_menu_opened_by_a_hold_keeps_its_finger_off_every_list_it_was_given_to() {
+    let source = r##"ScrollView {
+    VStack(spacing: 0) {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) { for n in range(20) key n { Rect().frame(width: 100, height: 100).onMenu { emit("menu", n) } } }
+        }.frame(width: 360, height: 100)
+        Rect().frame(width: 360, height: 2000)
+    }
+}"##;
+    let mut hand = Hand::over(source, LOOM_POINTER_TOUCH);
+    assert_eq!(hand.down(50.0, 50.0).1, [hand.list(1), hand.list(0)]);
+    hand.passes(0.4);
+    assert!(hand.session.events().contains(&"menu 0".to_string()));
+    assert_eq!([hand.touch(0), hand.touch(1)], [LET_GO, LET_GO]);
+    hand.up(50.0, 50.0);
+    assert_eq!([hand.touch(0), hand.touch(1)], [TAKEN, TAKEN]);
 }
 
 #[test]

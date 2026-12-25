@@ -795,6 +795,10 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
             LARGE_INTEGER start, end, frequency;
             QueryPerformanceCounter(&start);
             session->renderer->Apply(*session->update);
+            if (session->pointers)
+            {
+                session->pointers->Keeps(*session->update, now);
+            }
             Listen(*session);
             QueryPerformanceCounter(&end);
             QueryPerformanceFrequency(&frequency);
@@ -1346,6 +1350,11 @@ bool loom_windows_cancel(LoomWindowsSession* session, double now)
         false);
 }
 
+bool loom_windows_kept(LoomWindowsSession* session)
+{
+    return Guard([&] { return PointersOf(*session).Kept(); }, false);
+}
+
 LoomString loom_windows_next_event(LoomWindowsSession* session)
 {
     if (session->events.empty())
@@ -1448,6 +1457,21 @@ bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double*
     auto const* scroller = session->renderer->ScrollerOf(item->id);
     *at = scroller->At();
     *rest = scroller->Rest();
+    return true;
+}
+
+bool loom_windows_scroll_touch(LoomWindowsSession* session, uint32_t index, bool* on, bool* listed)
+{
+    auto const* item = ScrollAt(session, index);
+    auto const* scroller = item ? session->renderer->ScrollerOf(item->id) : nullptr;
+    auto source = scroller ? scroller->Source() : nullptr;
+    if (!source)
+    {
+        return false;
+    }
+    auto mode = scroller->Across() ? source.PositionXSourceMode() : source.PositionYSourceMode();
+    *on = mode != winrt::UIInteractions::InteractionSourceMode::Disabled;
+    *listed = scroller->Tracker().InteractionSources().Count() == 1;
     return true;
 }
 

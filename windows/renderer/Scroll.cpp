@@ -239,14 +239,7 @@ namespace loom
     {
         side.tracker.InteractionSources().RemoveAll();
         side.source = VisualInteractionSource::Create(visual);
-        if (Across())
-        {
-            side.source.PositionXSourceMode(InteractionSourceMode::EnabledWithInertia);
-        }
-        else
-        {
-            side.source.PositionYSourceMode(InteractionSourceMode::EnabledWithInertia);
-        }
+        Mode(side);
         if (!wheel)
         {
             side.source.PositionXChainingMode(InteractionChainingMode::Never);
@@ -254,7 +247,55 @@ namespace loom
         }
         side.source.ManipulationRedirectionMode(wheel ? VisualInteractionSourceRedirectionMode::PointerWheelOnly
                                                       : VisualInteractionSourceRedirectionMode::CapableTouchpadOnly);
-        side.tracker.InteractionSources().Add(side.source);
+        if (!Off(side))
+        {
+            side.tracker.InteractionSources().Add(side.source);
+        }
+    }
+
+    bool Scroller::Off(Side const& side) const
+    {
+        return m_lets_go && &side == &m_touch;
+    }
+
+    void Scroller::Mode(Side const& side) const
+    {
+        auto mode = Off(side) ? InteractionSourceMode::Disabled : InteractionSourceMode::EnabledWithInertia;
+        if (Across())
+        {
+            side.source.PositionXSourceMode(mode);
+        }
+        else
+        {
+            side.source.PositionYSourceMode(mode);
+        }
+    }
+
+    void Scroller::LetGo(bool early)
+    {
+        if (std::exchange(m_lets_go, true) || !m_touch.source)
+        {
+            return;
+        }
+        Mode(m_touch);
+        if (early)
+        {
+            m_touch.tracker.InteractionSources().RemoveAll();
+        }
+    }
+
+    void Scroller::Take()
+    {
+        if (!std::exchange(m_lets_go, false) || !m_touch.source)
+        {
+            return;
+        }
+        Mode(m_touch);
+        auto sources = m_touch.tracker.InteractionSources();
+        if (sources.Count() == 0)
+        {
+            sources.Add(m_touch.source);
+        }
     }
 
     void Scroller::Attach(ContainerVisual const& outer)

@@ -87,6 +87,7 @@ namespace loom
         void Resize(double width, double height, double scale);
         void Entered();
         void Left();
+        void Release();
         void Rooted();
 
         void Wake();

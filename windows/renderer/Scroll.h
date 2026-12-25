@@ -52,6 +52,8 @@ namespace loom
         void Attach(winrt::UIComposition::ContainerVisual const& outer);
         void Detach();
         void Through(winrt::UIComposition::Visual const& wheel, winrt::UIComposition::Visual const& touch);
+        void LetGo(bool early);
+        void Take();
         void Set(ScrollLook const& look, double width, double height);
         void Jump(double to);
         void Go(double to, double duration, LoomCurve const& curve);
@@ -83,6 +85,11 @@ namespace loom
         winrt::Windows::Foundation::Numerics::float2 Size() const
         {
             return m_size;
+        }
+
+        winrt::UIInteractions::InteractionTracker const& Tracker() const
+        {
+            return m_touch.tracker;
         }
 
         winrt::UIInteractions::VisualInteractionSource const& Source() const
@@ -127,6 +134,8 @@ namespace loom
         void Begin(Side& side);
         void End(Side& side);
         void Listen(Side& side, winrt::UIComposition::Visual const& visual, bool wheel);
+        bool Off(Side const& side) const;
+        void Mode(Side const& side) const;
         void Send(Side& side, double to);
         void Shift(double by);
         void Halt(Side& side);
@@ -161,6 +170,7 @@ namespace loom
         Side m_touch;
         Side m_wheel;
         bool m_takes_wheel = false;
+        bool m_lets_go = false;
         bool m_heard = false;
         BarKit const* m_bars = nullptr;
         std::unique_ptr<Bar> m_bar;

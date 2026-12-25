@@ -197,7 +197,7 @@ From C#, the runtime answers them itself, in `LoomView.Culture` and `LoomView.Ti
 | `right_to_left` | Lays the page out from right to left, and makes `env.rtl` true ([right to left](../reference/language/layout.md#right-to-left)). From C#, `Theme(…, rightToLeft: true)`. | Off |
 | `less_motion` | The user asked for less motion: `motion.reduced()` is true. | Off |
 | `screen_reader` | A screen reader runs: each update describes the page in `spoken`. | Off |
-| `hold_time` | Seconds a press must last to become a hold: a long press, and a finger or a pen that lifts a row or opens a menu. | 0.35 |
+| `hold_time` | Seconds a press must last to become a hold: a long press, and a finger or a pen that lifts a row or opens a menu. In the presenter for XAML keep it at 0.4 or less: XAML's own hold begins at 0.5, and a list doesn't glide under a row that was lifted that late. | 0.35 |
 | `drag_distance` | Points a press must move to become a drag. | 3 |
 | `hover_keeps_press` | What is pressed stays hovered until the release, wherever the pointer goes. | Off |
 | `hover_includes_parents` | Every hoverable item that the hovered one is inside is hovered too. Off, only the topmost is. | Off |

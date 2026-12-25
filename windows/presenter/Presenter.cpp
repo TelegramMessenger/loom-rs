@@ -175,6 +175,14 @@ namespace loom
         host.AddHandler(UIElement::PointerCanceledEvent(), away(LOOM_POINTER_CANCEL), true);
         host.AddHandler(UIElement::PointerCaptureLostEvent(), away(LOOM_POINTER_CANCEL), true);
 
+        host.ContextRequested([this](auto const&, ContextRequestedEventArgs const& args) {
+            winrt::Windows::Foundation::Point at{};
+            if (m_pointers && m_pointers->Kept() && args.TryGetPosition(Host(), at))
+            {
+                args.Handled(true);
+            }
+        });
+
         host.KeyDown([this](auto const&, KeyRoutedEventArgs const& args) { Pressed(args, true); });
         host.KeyUp([this](auto const&, KeyRoutedEventArgs const& args) { Pressed(args, false); });
         host.PreviewKeyDown([this](auto const&, KeyRoutedEventArgs const& args) { Typing(args, true); });
@@ -451,10 +459,10 @@ namespace loom
         m_tip_item = 0;
         m_tip_text.clear();
         m_natural = {};
-        m_held = 0;
         m_keys.IsTabStop(false);
         m_app = {};
         m_owner = {};
+        Release();
     }
 
     winrt::UIPeers::AutomationPeer Presenter::Peer()
@@ -659,10 +667,19 @@ namespace loom
         HideTip();
         Stop();
         Rooted();
-        m_held = 0;
         if (m_view && m_pointers->Cancel(Now()))
         {
             Events();
+        }
+        Release();
+    }
+
+    void Presenter::Release()
+    {
+        auto host = Host();
+        if (std::exchange(m_held, 0) && host.XamlRoot())
+        {
+            host.ReleasePointerCaptures();
         }
     }
 
@@ -959,6 +976,9 @@ namespace loom
         m_focused = update->focused != 0;
         m_renderer->Keep(now);
         m_renderer->Apply(*update);
+        bool kept = m_pointers->Kept();
+        m_pointers->Keeps(*update, Now());
+        bool keeps = !kept && m_pointers->Kept();
         m_next = update->next;
         Reach(*update);
         bool changed = update->change_count || update->removed_count;
@@ -987,6 +1007,10 @@ namespace loom
             {
                 Host().InvalidateMeasure();
             }
+        }
+        if (keeps)
+        {
+            Host().CancelDirectManipulations();
         }
         return true;
     }
@@ -1134,13 +1158,12 @@ namespace loom
         pointer.button = right ? LOOM_BUTTON_RIGHT : middle ? LOOM_BUTTON_MIDDLE : LOOM_BUTTON_LEFT;
         Act(pointer, down, up);
         bool ours = !args.Handled();
-        bool mouse = ours && pointer.kind == LOOM_POINTER_MOUSE;
-        if (mouse && pointer.action == LOOM_POINTER_DOWN)
+        if (ours && pointer.action == LOOM_POINTER_DOWN)
         {
             host.CapturePointer(args.Pointer());
         }
         auto flags = Point(pointer, ours, [&](LoomId, winrt::UIInteractions::VisualInteractionSource const& source) { source.TryRedirectForManipulation(point); });
-        if (mouse && pointer.action == LOOM_POINTER_UP && !point.IsInContact())
+        if (ours && pointer.kind != LOOM_POINTER_TOUCH && pointer.action == LOOM_POINTER_UP && !point.IsInContact())
         {
             host.ReleasePointerCapture(args.Pointer());
         }

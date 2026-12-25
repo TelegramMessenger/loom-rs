@@ -429,6 +429,7 @@ namespace loom::harness
         }
         m_renderer->Keep(now);
         m_renderer->Apply(*update);
+        m_pointers->Keeps(*update, now);
         Events();
         m_next = update->next;
         if (update->cursor != cursor)

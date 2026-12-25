@@ -14,6 +14,7 @@ namespace loom
         constexpr double RepeatsAfter = 0.5;
         constexpr double RepeatsEvery = 0.05;
         constexpr double Moves = 4;
+        constexpr double HeldByWindows = 0.45;
         constexpr double ThumbReach = 11;
         constexpr double ThumbTravel = 18;
     }
@@ -168,6 +169,38 @@ namespace loom
             if (scroller->Source() && !(result.flags & kept) && !std::exchange(taken, true))
             {
                 redirect(list, scroller->Source());
+                m_lent.push_back({ list, pointer.id, pointer.time });
+            }
+        }
+    }
+
+    void Pointers::Return(uint32_t pointer)
+    {
+        std::erase_if(m_lent, [&](Lent const& lent) {
+            auto* scroller = lent.pointer == pointer && lent.kept ? m_renderer.ScrollerOf(lent.list) : nullptr;
+            if (scroller)
+            {
+                scroller->Take();
+            }
+            return lent.pointer == pointer;
+        });
+    }
+
+    void Pointers::Keeps(LoomUpdate const& update, double now)
+    {
+        m_kept = update.keeps_pointer;
+        for (auto& lent : m_lent)
+        {
+            bool keeps = update.keeps_pointer && update.kept_pointer == lent.pointer;
+            auto* scroller = std::exchange(lent.kept, keeps) != keeps ? m_renderer.ScrollerOf(lent.list) : nullptr;
+            if (scroller && keeps)
+            {
+                scroller->LetGo(std::none_of(m_lent.begin(), m_lent.end(),
+                    [&](Lent const& other) { return other.list == lent.list && now - other.time >= HeldByWindows; }));
+            }
+            else if (scroller)
+            {
+                scroller->Take();
             }
         }
     }
@@ -366,13 +399,14 @@ namespace loom
 
     bool Pointers::Cancel(double time)
     {
-        auto pressed = std::exchange(m_down, {});
+        auto pressed = m_down;
         for (auto& pointer : pressed)
         {
             pointer.action = LOOM_POINTER_CANCEL;
             pointer.time = time;
             Take(pointer);
         }
+        m_kept = false;
         return !pressed.empty();
     }
 
@@ -387,6 +421,11 @@ namespace loom
             (pointer.action == LOOM_POINTER_CANCEL || (pointer.action == LOOM_POINTER_UP && pointer.button == down->button)))
         {
             m_down.erase(down);
+            Return(pointer.id);
+        }
+        else if (pointer.action == LOOM_POINTER_CANCEL && pointer.kind != LOOM_POINTER_MOUSE)
+        {
+            return { LOOM_POINTER_USED, 0, 0 };
         }
         auto result = Route(pointer, redirect);
         if (m_grip.item && pointer.id == m_grip.pointer && pointer.action != LOOM_POINTER_DOWN)

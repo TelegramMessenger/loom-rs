@@ -367,6 +367,7 @@ unsafe extern "C" {
     fn loom_windows_focused(session: *mut LoomWindowsSession, part: *mut u32) -> LoomId;
     fn loom_windows_tick(session: *mut LoomWindowsSession, now: f64) -> f64;
     fn loom_windows_cancel(session: *mut LoomWindowsSession, now: f64) -> bool;
+    fn loom_windows_kept(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_next_event(session: *mut LoomWindowsSession) -> LoomString;
     fn loom_windows_cursor(session: *mut LoomWindowsSession) -> u32;
     fn loom_windows_tooltip(session: *mut LoomWindowsSession) -> LoomString;
@@ -384,6 +385,12 @@ unsafe extern "C" {
     fn loom_windows_scroll_index(session: *mut LoomWindowsSession, nth: u32) -> u32;
     fn loom_windows_scroll_to(session: *mut LoomWindowsSession, index: u32, to: f64) -> bool;
     fn loom_windows_scroll_at(session: *mut LoomWindowsSession, index: u32, at: *mut f64, rest: *mut f64) -> bool;
+    fn loom_windows_scroll_touch(
+        session: *mut LoomWindowsSession,
+        index: u32,
+        on: *mut bool,
+        listed: *mut bool,
+    ) -> bool;
     fn loom_windows_scroll_watch(
         session: *mut LoomWindowsSession,
         index: u32,
@@ -746,6 +753,10 @@ impl Session {
         unsafe { loom_windows_cancel(self.raw.as_ptr(), now) }
     }
 
+    pub fn kept(&self) -> bool {
+        unsafe { loom_windows_kept(self.raw.as_ptr()) }
+    }
+
     pub fn events(&mut self) -> Vec<String> {
         std::iter::from_fn(|| owned(unsafe { loom_windows_next_event(self.raw.as_ptr()) })).collect()
     }
@@ -771,6 +782,12 @@ impl Session {
         let (mut at, mut rest) = (0.0, 0.0);
         check(unsafe { loom_windows_scroll_at(self.raw.as_ptr(), index, &mut at, &mut rest) })?;
         Ok((at, rest))
+    }
+
+    pub fn scroll_touch(&self, index: u32) -> Option<Touch> {
+        let mut touch = Touch { on: false, listed: false };
+        unsafe { loom_windows_scroll_touch(self.raw.as_ptr(), index, &mut touch.on, &mut touch.listed) }
+            .then_some(touch)
     }
 
     pub fn scroll(&mut self, index: u32, push: Push, times: u32, gap: f64, seconds: f64) -> Result<Scrolling, String> {
@@ -1123,6 +1140,12 @@ impl Default for Pushed {
     fn default() -> Self {
         Self { push: Push::Fling(0.0), times: 0, gap: 0.0, busy: 0.0, updates: false, rate: 1.0 }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Touch {
+    pub on: bool,
+    pub listed: bool,
 }
 
 #[repr(C)]

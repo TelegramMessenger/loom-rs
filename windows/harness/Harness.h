@@ -183,6 +183,7 @@ size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, do
 bool loom_windows_scrolled(LoomWindowsSession* session, uint32_t index, double to);
 bool loom_windows_scroll_to(LoomWindowsSession* session, uint32_t index, double to);
 bool loom_windows_scroll_at(LoomWindowsSession* session, uint32_t index, double* at, double* rest);
+bool loom_windows_scroll_touch(LoomWindowsSession* session, uint32_t index, bool* on, bool* listed);
 bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, double velocity, double notches, uint32_t times, double gap,
     uint32_t until, double value, double busy, bool updates, double rate, LoomWindowsScrolling* scrolling, LoomWindowsSample* samples, size_t* count);
 bool loom_windows_scroll_hear(LoomWindowsSession* session, bool* heard);
@@ -204,6 +205,7 @@ bool loom_windows_keyboard(LoomWindowsSession* session, bool has, double now);
 LoomId loom_windows_focused(LoomWindowsSession* session, uint32_t* part);
 double loom_windows_tick(LoomWindowsSession* session, double now);
 bool loom_windows_cancel(LoomWindowsSession* session, double now);
+bool loom_windows_kept(LoomWindowsSession* session);
 LoomString loom_windows_next_event(LoomWindowsSession* session);
 LoomCursor loom_windows_cursor(LoomWindowsSession* session);
 LoomString loom_windows_tooltip(LoomWindowsSession* session);

@@ -30,6 +30,12 @@ namespace loom
         bool Cancel(double time);
         void Wheel(LoomPointer const& pointer);
         void Tick(double now);
+        void Keeps(LoomUpdate const& update, double now);
+
+        bool Kept() const
+        {
+            return m_kept;
+        }
 
         double Next() const
         {
@@ -78,6 +84,14 @@ namespace loom
             double y = 0;
         };
 
+        struct Lent
+        {
+            LoomId list = 0;
+            uint32_t pointer = 0;
+            double time = 0;
+            bool kept = false;
+        };
+
         struct Click
         {
             LoomPointerKind kind = 0;
@@ -104,6 +118,7 @@ namespace loom
         uint32_t Count(LoomPointer const& pointer);
         bool Stop();
         void Scroll(LoomPointer const& pointer, LoomPointerResult const& result, Redirect const& redirect);
+        void Return(uint32_t pointer);
 
         LoomView* m_view;
         Renderer& m_renderer;
@@ -115,6 +130,8 @@ namespace loom
         std::vector<Over> m_before;
         Click m_click;
         std::vector<LoomPointer> m_down;
+        std::vector<Lent> m_lent;
+        bool m_kept = false;
         LoomId m_held = 0;
         uint32_t m_holder = 0;
         double m_repeats = 0;
