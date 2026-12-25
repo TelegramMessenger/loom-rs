@@ -985,6 +985,21 @@ bool loom_windows_lose_device(LoomWindowsSession* session)
         false);
 }
 
+bool loom_windows_device_is_lost(LoomWindowsSession* session)
+{
+    return session->graphics->Lost();
+}
+
+bool loom_windows_shake(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            session->renderer->Watch(session->points_wide, session->points_high, true);
+            return session->renderer->Shake();
+        },
+        false);
+}
+
 bool loom_windows_fail_to_recover(LoomWindowsSession* session)
 {
     return Guard(

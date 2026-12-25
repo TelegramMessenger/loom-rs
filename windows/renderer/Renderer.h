@@ -71,12 +71,14 @@ namespace loom
         winrt::com_ptr<IWICImagingFactory> imaging;
         winrt::UIComposition::CompositionGraphicsDevice composition{ nullptr };
         bool removable = false;
+        bool fails = false;
         winrt::handle removed{ CreateEventW(nullptr, FALSE, FALSE, nullptr) };
         DWORD cookie = 0;
 
         ~Graphics();
         static std::shared_ptr<Graphics> Create(winrt::UIComposition::Compositor const& compositor, bool removable = false);
         bool Lost() const;
+        void Lose();
         bool Replace();
         void Remove();
 
@@ -405,6 +407,7 @@ namespace loom
         void PaintText(Node& node, TextLook const& look);
         void Sprinkle(Node& node, LoomText const& text, LoomPoint size, double scale);
         bool Shows(Node const& node, LoomRect at) const;
+        void Lose();
         bool Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked);
         bool Ink(LoomText const& text, LoomPoint size, double sx, double sy, LoomRect pixels, bool coverage, Inked& inked);
         winrt::UIComposition::CompositionDrawingSurface DrawGlyph(Bitmap const& glyph, LoomColor color, double shown);

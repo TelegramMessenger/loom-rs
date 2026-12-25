@@ -903,11 +903,6 @@ namespace loom
         m_focused = update.focused;
         m_focused_part = update.focused_part;
         Encircle();
-        if (m_lost)
-        {
-            m_lost = false;
-            m_lost = !m_graphics->Replace();
-        }
     }
 
     int Renderer::FormOf(Node const& node) const
@@ -2800,7 +2795,7 @@ namespace loom
             auto dust = std::make_unique<Dust>(m_compositor, m_graphics->composition, at, scale, color);
             if (!dust->Draw())
             {
-                m_lost = true;
+                Lose();
                 return;
             }
             AddDecoration(node, dust->visual);
@@ -2888,15 +2883,17 @@ namespace loom
                 shown = true;
                 if (!dust->Draw())
                 {
-                    m_lost = true;
+                    Lose();
                 }
             }
         }
-        if (m_lost)
-        {
-            m_lost = !m_graphics->Replace();
-        }
         return shown;
+    }
+
+    void Renderer::Lose()
+    {
+        m_lost = true;
+        m_graphics->Lose();
     }
 
     std::shared_ptr<Title const> Renderer::TitleOf(std::string const& name, bool right_to_left)
@@ -2949,7 +2946,7 @@ namespace loom
         auto surface = MakeSurface(m_graphics->composition, pw, ph, format);
         if (!surface)
         {
-            m_lost = true;
+            Lose();
             return false;
         }
         ++m_created;
@@ -2959,7 +2956,7 @@ namespace loom
         HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
         if (IsLoss(began))
         {
-            m_lost = true;
+            Lose();
             return false;
         }
         winrt::check_hresult(began);
@@ -2973,7 +2970,7 @@ namespace loom
         HRESULT ended = interop->EndDraw();
         if (IsLoss(ended))
         {
-            m_lost = true;
+            Lose();
             return false;
         }
         winrt::check_hresult(ended);
@@ -3016,7 +3013,7 @@ namespace loom
         ++m_created;
         if (!surface || !Fill(*m_graphics, surface, width, height, pixels, stride))
         {
-            m_lost = true;
+            Lose();
         }
         return surface;
     }
@@ -3241,6 +3238,7 @@ namespace loom
         d3d = nullptr;
         queue = nullptr;
         d3d12 = nullptr;
+        fails = false;
         if (removable)
         {
             winrt::com_ptr<ID3D12Device> twelve;
@@ -3279,7 +3277,16 @@ namespace loom
 
     bool Graphics::Lost() const
     {
-        return !d3d || d3d->GetDeviceRemovedReason() != S_OK;
+        return fails || !d3d || d3d->GetDeviceRemovedReason() != S_OK;
+    }
+
+    void Graphics::Lose()
+    {
+        if (!Lost())
+        {
+            fails = true;
+            SetEvent(removed.get());
+        }
     }
 
     bool Graphics::Replace()

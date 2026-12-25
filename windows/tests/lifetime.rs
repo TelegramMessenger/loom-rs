@@ -147,6 +147,29 @@ VStack(spacing: 8) {
 }
 
 #[test]
+fn a_page_leaves_its_lost_device_to_whoever_replaces_it() {
+    let source = r##"title "Lost"
+state n = 0
+VStack(spacing: 8) {
+    Text("First \(n)")
+    Text { Span("Hidden").spoiler() }
+}.frame(width: 360, height: 400)
+"##;
+    let _turn = removable_device();
+    let mut session = open(source, 1.5);
+    session.update(NOW).unwrap();
+    assert!(session.lose_device());
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    assert!(session.device_is_lost(), "the page replaced its device at the end of an update");
+    session.shake();
+    assert!(session.device_is_lost(), "the page replaced its device to move the dots of a spoiler");
+    session.recover().unwrap();
+    session.check_against_fresh().unwrap();
+    set_removable_device(false);
+}
+
+#[test]
 fn a_device_that_could_not_be_replaced_is_tried_again() {
     let source = r##"title "Lost"
 VStack(spacing: 8) {

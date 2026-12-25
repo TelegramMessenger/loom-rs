@@ -211,6 +211,8 @@ size_t loom_windows_dwm_private_bytes(void);
 void loom_windows_removable_device(bool removable);
 bool loom_windows_rescale(LoomWindowsSession* session, double scale);
 bool loom_windows_lose_device(LoomWindowsSession* session);
+bool loom_windows_device_is_lost(LoomWindowsSession* session);
+bool loom_windows_shake(LoomWindowsSession* session);
 bool loom_windows_fail_to_recover(LoomWindowsSession* session);
 bool loom_windows_replace_device(LoomWindowsSession* session);
 bool loom_windows_recover(LoomWindowsSession* session);
