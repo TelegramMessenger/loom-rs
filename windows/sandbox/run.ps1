@@ -40,8 +40,28 @@ function Get-Clients {
     Get-Process WindowsSandbox* -ErrorAction SilentlyContinue | Where-Object Name -ne 'WindowsSandboxServer'
 }
 
-function Assert-NoSandbox {
-    if ((Get-Sandboxes) -or (Get-Clients)) { throw 'Windows Sandbox is already running, perhaps for someone else: wait until it closes' }
+function Wait-NoSandbox {
+    $closing = (Get-Date).AddSeconds(20)
+    while ((Get-Sandboxes) -or (Get-Clients)) {
+        if ((Get-Date) -ge $closing) { throw 'Windows Sandbox is already running, perhaps for someone else: wait until it closes' }
+        Start-Sleep -Seconds 1
+    }
+}
+
+function Close-LeftClients {
+    $left = @(Get-Clients | Where-Object StartTime -ge $begun)
+    if (-not $left) { return }
+    $left | Wait-Process -Timeout 60 -ErrorAction SilentlyContinue
+    $listed = wsb list 2>&1
+    if ($LASTEXITCODE -eq 0 -and ($listed -join ' ') -notmatch $id) {
+        $left | Where-Object HasExited -eq $false | Stop-Process -Force -PassThru -ErrorAction SilentlyContinue | Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+    }
+}
+
+function Reset-Sandbox($failure) {
+    Write-Warning "Windows Sandbox did not start, trying once more: $failure"
+    Close-LeftClients
+    Wait-NoSandbox
 }
 
 function Invoke-Winapp([string[]] $Arguments, [switch] $Quiet, [scriptblock] $Meanwhile) {
@@ -68,7 +88,7 @@ function Use-Winapp {
     if ($code -ne 0) { throw "winapp $($args -join ' ') failed: $code" }
 }
 
-Assert-NoSandbox
+Wait-NoSandbox
 
 $staged = Join-Path $work 'app'
 robocopy $App $staged /MIR /XF check*.txt check-*.png /XD @($Beside.Keys) /NFL /NDL /NJH /NJS /NP | Out-Null
@@ -93,7 +113,8 @@ $clients = @()
 $running = Join-Path $work 'running.txt'
 Remove-Item $running -ErrorAction SilentlyContinue
 $deadline = (Get-Date).AddMinutes($Minutes)
-Assert-NoSandbox
+Wait-NoSandbox
+$begun = Get-Date
 try {
     if ($Window) {
         $Out = (Resolve-Path $Out).Path
@@ -129,8 +150,12 @@ try {
 "@
         $wsb = Join-Path $work 'run.wsb'
         Set-Content -LiteralPath $wsb -Value $configuration -Encoding utf8
-        $started = (wsb start --raw --config $configuration) -join ' '
-        $sandbox = [regex]::Match($started, $id).Value
+        foreach ($attempt in 1..2) {
+            $started = (wsb start --raw --config $configuration) -join ' '
+            $sandbox = [regex]::Match($started, $id).Value
+            if ($sandbox -or $attempt -eq 2) { break }
+            Reset-Sandbox $started
+        }
         if (-not $sandbox) { throw "wsb could not start a sandbox: $started" }
         Set-Content -LiteralPath $running -Value $sandbox
         Start-Process -FilePath wsb -ArgumentList 'connect', '--id', $sandbox -WindowStyle Hidden
@@ -155,16 +180,22 @@ try {
     }
     else {
         $inside = 'C:\WinApp\work'
-        try {
-            Use-Winapp target push sandbox $staged app
-        }
-        finally {
-            $new = @(Get-Sandboxes)
-            if ($new.Count -eq 1) {
-                $sandbox = $new[0]
-                Set-Content -LiteralPath $running -Value $sandbox
+        foreach ($attempt in 1..2) {
+            $pushed = 'interrupted'
+            try {
+                $pushed = Invoke-Winapp 'target', 'push', 'sandbox', $staged, 'app'
             }
+            finally {
+                $new = @(Get-Sandboxes)
+                if ($new.Count -eq 1) {
+                    $sandbox = $new[0]
+                    Set-Content -LiteralPath $running -Value $sandbox
+                }
+            }
+            if ($pushed -eq 0 -or $new -or $attempt -eq 2 -or (Get-Date) -ge $deadline) { break }
+            Reset-Sandbox $pushed
         }
+        if ($pushed -ne 0) { throw "winapp target push sandbox $staged app failed: $pushed" }
         if (-not $sandbox) { throw "can't tell which sandbox winapp started: $new" }
         $env:WINAPP_EXPECT_SANDBOX = $sandbox
         Use-Winapp target push sandbox $PSScriptRoot guest
@@ -179,7 +210,10 @@ finally {
     Remove-Item Env:WINAPP_EXPECT_SANDBOX -ErrorAction SilentlyContinue
     $stopped = -not $sandbox -or (Stop-Sandbox $sandbox)
     Get-Clients | Where-Object Id -in $clients | Stop-Process -Force -ErrorAction SilentlyContinue
-    if ($stopped) { Remove-Item $running -ErrorAction SilentlyContinue }
+    if ($stopped) {
+        Close-LeftClients
+        Remove-Item $running -ErrorAction SilentlyContinue
+    }
     else { Write-Warning "sandbox $sandbox could not be stopped: wsb stop --id $sandbox" }
 }
 
