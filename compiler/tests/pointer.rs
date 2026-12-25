@@ -3419,6 +3419,70 @@ fn a_second_finger_before_the_hold_begins_a_hold_of_its_own() {
 }
 
 #[test]
+fn the_start_of_a_pinch_or_a_turn_ends_the_wait_of_a_finger() {
+    let mut page = Page::open(
+        r#"state rows = [1, 2]
+state holds = 0
+state taps = 0
+VStack(spacing: 0) {
+    for r in rows key r { Rect().frame(width: 200, height: 40).id("row-\(r)").onTap { taps = taps + 1 } }.onMove {}
+    Rect().frame(width: 200, height: 40).id("menu").onTap { taps = taps + 1 }.onMenu { holds = holds + 1 }
+    Rect().frame(width: 200, height: 40).id("long").onTap { taps = taps + 1 }.onLongPress { holds = holds + 1 }
+}"#,
+    );
+    let gesture = |page: &mut Page, action, phase| {
+        let p = Pointer { action, phase, amount: 0.1, x: 200.0, y: 300.0, time: page.now, ..Pointer::default() };
+        page.view.pointer(&p);
+        page.update();
+    };
+    let held = |page: &Page| page.view.items().dragged().is_some() || page.int("holds") > 0;
+    let steps: [(&[u32], bool); 5] = [
+        (&[PHASE_BEGAN], false),
+        (&[PHASE_BEGAN, PHASE_CHANGED, PHASE_ENDED], false),
+        (&[PHASE_CHANGED], false),
+        (&[PHASE_ENDED], true),
+        (&[PHASE_CANCELLED], true),
+    ];
+    for name in ["row-1", "menu", "long"] {
+        let at = page.center(name);
+        for (action, kind) in [(MAGNIFY, TOUCH), (ROTATE, TOUCH), (MAGNIFY, PEN)] {
+            for (phases, holds) in steps {
+                let which = format!("{name}, {action}, {kind}, {phases:?}");
+                page.give("holds", Value::Int(0), true);
+                page.give("taps", Value::Int(0), true);
+                page.contact(DOWN, TOUCH, 9, (200.0, 300.0));
+                page.contact(DOWN, kind, FINGER, at);
+                page.wait(0.3);
+                assert!(!held(&page), "{which}");
+                phases.iter().for_each(|&phase| gesture(&mut page, action, phase));
+                assert_eq!(page.view.next() < f64::INFINITY, holds, "{which}: whether it still waits");
+                page.wait(1.0);
+                assert_eq!(held(&page), holds, "{which}");
+                page.contact(UP, kind, FINGER, at);
+                assert_eq!(page.int("taps"), i64::from(!holds), "{which}: without a hold it is a tap");
+                page.contact(UP, TOUCH, 9, (200.0, 300.0));
+                gesture(&mut page, action, PHASE_ENDED);
+                page.wait(1.0);
+            }
+        }
+        page.contact(DOWN, TOUCH, FINGER, at);
+        page.wait(0.4);
+        assert!(held(&page), "{name}: the next press waits again");
+        gesture(&mut page, MAGNIFY, PHASE_BEGAN);
+        assert!(held(&page), "{name}: a pinch undoes no hold");
+        gesture(&mut page, MAGNIFY, PHASE_ENDED);
+        page.contact(UP, TOUCH, FINGER, at);
+        page.wait(1.0);
+    }
+    page.give("holds", Value::Int(0), true);
+    let at = page.center("long");
+    page.send(DOWN, LEFT, at);
+    gesture(&mut page, MAGNIFY, PHASE_BEGAN);
+    page.wait(0.4);
+    assert_eq!(page.int("holds"), 1, "the mouse's long press goes on");
+}
+
+#[test]
 fn a_press_with_the_id_of_a_kept_finger_begins_anew() {
     let mut page = Page::open(REORDER);
     let at = page.center("row-1");

@@ -100,6 +100,8 @@ Rect().fill(.blue).frame(width: 80, height: 80)
 
 `onMagnify` and `onRotate` take a pinch and a turn on a touchpad or touch screen. A gesture goes to the handler under the pointer when it began, until it ends or is cancelled.
 
+When a pinch or a turn starts, a finger or a pen that is already down stops waiting for a hold, whether or not a view hears the gesture: it runs no `onLongPress`, opens no menu and lifts no row. A hold that has already begun goes on.
+
 ### Hover
 
 Every view with `onHover` under the pointer hears its own enter and leave, nested ones too. The engine checks again after every update and scroll, so a view that moves away from a still pointer, or is removed, hears that it left.

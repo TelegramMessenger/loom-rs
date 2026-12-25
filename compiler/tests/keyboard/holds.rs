@@ -1,6 +1,8 @@
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
-use loom_page::pointer::{CANCEL, DOWN, FOCUSES, MOUSE, MOVE, Pointer, TOUCH, UP};
+use loom_page::pointer::{
+    CANCEL, DOWN, FOCUSES, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CHANGED, PHASE_ENDED, Pointer, ROTATE, TOUCH, UP,
+};
 use loom_page::view::{To, WHOLE};
 use loom_page::{Value, json};
 
@@ -75,6 +77,16 @@ impl Held {
         self.page.update();
     }
 
+    fn pinch(&mut self, action: u32) {
+        for phase in [PHASE_BEGAN, PHASE_CHANGED, PHASE_ENDED] {
+            self.said.push(format!("gesture {action} in phase {phase}"));
+            self.page.now += 0.01;
+            let p = Pointer { action, phase, x: 100.0, y: 100.0, time: self.page.now, ..Pointer::default() };
+            assert_eq!(self.page.view.pointer(&p).flags & FOCUSES, 0);
+            self.page.update();
+        }
+    }
+
     fn change_the_slider(&mut self, to: f64) {
         let drawing = self.page.view.drawing().unwrap();
         if drawing.entries().iter().any(|e| &*drawing.look(e).name == "slider") {
@@ -109,11 +121,11 @@ impl Held {
         let on = ["row1", "row2", "row4", "handle1", "handle2"][random.below(5)];
         let Some((x, y)) = self.middle(on) else { return false };
         self.point(TOUCH, FINGER, DOWN, (x, y));
-        let (mut at, mut another) = (y, false);
+        let (mut at, mut another, mut pinched) = (y, false, false);
         for _ in 0..random.below(8) {
             let focus = self.page.focus();
             let mut moves_it = false;
-            match random.below(9) {
+            match random.below(10) {
                 0..=2 => self.wait([0.05, 0.2, 0.36, 0.8][random.below(4)]),
                 3 | 4 => {
                     at = y + [3.0, -4.0, 30.0, -45.0, 90.0][random.below(5)];
@@ -135,6 +147,10 @@ impl Held {
                     self.set("rows", ["[2, 1, 3, 4]", "[1, 3, 4]", "[2, 3, 4, 5]", "[]"][random.below(4)]);
                     continue;
                 }
+                9 => {
+                    pinched |= !self.holds();
+                    self.pinch([MAGNIFY, ROTATE][random.below(2)]);
+                }
                 7 if self.lifted => {
                     self.said.push("escape".into());
                     self.page.key("escape");
@@ -146,6 +162,7 @@ impl Held {
                     moves_it = on == "row4";
                 }
             }
+            assert!(!pinched || on.starts_with("handle") || !self.holds());
             if self.holds() || another || !moves_it {
                 assert_eq!(self.page.focus(), focus);
             }
@@ -173,7 +190,7 @@ fn a_finger_that_held_something_leaves_the_focus_on_random_pages() {
         let source = random_rows(&mut random);
         let page = Page::open(&source, (300.0, 400.0));
         let mut round = Held { page, said: Vec::new(), lifted: false };
-        let result = catch_unwind(AssertUnwindSafe(|| (0..4).filter(|_| round.hold(&mut random)).count()));
+        let result = catch_unwind(AssertUnwindSafe(|| (0..5).filter(|_| round.hold(&mut random)).count()));
         match result {
             Ok(n) => held += n,
             Err(e) => {

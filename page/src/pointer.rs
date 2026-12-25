@@ -542,6 +542,14 @@ struct Press {
     now: (f64, f64),
 }
 
+impl Press {
+    fn stop_waiting(&mut self) {
+        self.long = None;
+        self.menu = None;
+        self.lift.take_if(|(_, due)| due.is_some());
+    }
+}
+
 #[derive(Default)]
 pub struct Pointing {
     finder: Finder,
@@ -850,7 +858,12 @@ impl Pointing {
         let target = match latched {
             Some(t) if ended || p.phase != PHASE_BEGAN => t,
             _ if ended => None,
-            _ => self.handler(scene, key, false).map(|h| Target { item: h.item, id: h.id }),
+            _ => {
+                if let Some(press) = self.press.as_mut().filter(|press| press.pointer.kind != MOUSE) {
+                    press.stop_waiting();
+                }
+                self.handler(scene, key, false).map(|h| Target { item: h.item, id: h.id })
+            }
         };
         let latched = (!ended).then_some(target);
         if p.action == MAGNIFY {
@@ -1191,9 +1204,7 @@ impl Pointing {
         let (dx, dy) = (p.x - press.x, p.y - press.y);
         let slop = if p.kind == MOUSE { LONG_PRESS_SLOP } else { TOUCH_SLOP };
         if !press.held && (dx.abs() > slop || dy.abs() > slop) {
-            press.long = None;
-            press.menu = None;
-            press.lift.take_if(|(_, due)| due.is_some());
+            press.stop_waiting();
         }
         if let Some((row, None)) = press.lift
             && (dx * dx + dy * dy).sqrt() >= drag_start
