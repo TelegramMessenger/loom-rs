@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use crate::Value;
 use crate::drawing::{Look, Text};
+use crate::faults::{Failure, Fault};
 use crate::layout::{Rect, TextSize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +84,14 @@ pub trait Host {
     fn lifted(&self, _node: u32, _locals: &[Value]) -> bool {
         false
     }
+
+    fn fault(&mut self, _fault: &Fault) {}
+
+    fn fault_place(&mut self, _expr: usize, _at: usize) -> Option<u32> {
+        None
+    }
+
+    fn failed(&mut self, _place: u32, _failure: Failure) {}
 }
 
 pub struct NoHost;

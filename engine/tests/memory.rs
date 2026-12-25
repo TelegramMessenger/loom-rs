@@ -179,6 +179,7 @@ fn view_bytes(source: &str, rows: Option<usize>) -> (isize, usize) {
         string: None,
         format: None,
         wake: Some(wake),
+        fault: None,
         functions: ptr::null(),
         function_count: 0,
     };

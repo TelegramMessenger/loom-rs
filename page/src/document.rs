@@ -476,6 +476,22 @@ pub struct Extra {
     pub own_names: bool,
     pub time: Option<i32>,
     pub sleeps_give_nothing: bool,
+    pub places: Rc<[FaultPlace]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum FaultCode {
+    Index { expr: i32, at: u32 },
+    Write { action: i32, op: u32 },
+    Loop { action: i32 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FaultPlace {
+    pub code: FaultCode,
+    pub component: Rc<str>,
+    pub file: Rc<str>,
+    pub line: u32,
 }
 
 pub(crate) const ENGINE_NAMES: [&str; 6] = [".change", ".link", ".loadMore", ".fieldKey", ".key", ".keyUp"];

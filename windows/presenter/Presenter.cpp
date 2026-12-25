@@ -250,6 +250,13 @@ namespace loom
                 to.format(to.context, format, arguments, count, answer);
             };
         }
+        if (m_app.fault)
+        {
+            app.fault = [](void* context, LoomFault const* fault) {
+                auto const& to = static_cast<Presenter*>(context)->m_app;
+                to.fault(to.context, fault);
+            };
+        }
         app.measure_text = [](void* context, LoomText const* text, LoomTextSize* size) {
             try
             {

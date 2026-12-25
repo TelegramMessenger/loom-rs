@@ -149,7 +149,8 @@ Text layouts are numbered across every view in the process, so views on one thre
 | --- | --- |
 | A page doesn't compile | The app doesn't build |
 | A page calls a function the app doesn't have | `loom_view_create` fails with `LOOM_BAD_PAGE`; the page doesn't open |
-| A handler runs for more than 100,000 steps | The handler stops there; the view goes on |
+| A handler runs for more than 100,000 steps | The handler stops there; the view goes on. If a loop did it, `fault` [can name](../how-to/embed-from-c.md#3-say-what-the-app-answers) the loop that last went round, which can have ended since |
+| An index is outside its list | A read gives `nil` and a write does nothing; `fault` can say where |
 | An `await` fails with no `catch` | `LOOM_EVENT_FAILED`; the handler stops; the view goes on |
 | The app calls the view from another thread, or from inside a callback | That call fails with `LOOM_BAD_CALL`; the view goes on |
 | A fault in the engine | The call returns `LOOM_PAGE_FAILED` with the message, every later call on that view does too, and `loom_view_free` still works. Other views go on |

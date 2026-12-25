@@ -57,6 +57,7 @@ fn app(context: &Cell<u32>) -> LoomApp {
         string: None,
         format: None,
         wake: Some(wake),
+        fault: None,
         functions: ptr::null(),
         function_count: 0,
     }

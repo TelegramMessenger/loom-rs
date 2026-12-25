@@ -9,5 +9,9 @@ publish = false
 [dependencies]
 loom-engine = { path = "../../engine", features = ["compiler"] }
 
+[dev-dependencies]
+loom-compiler = { path = "../../compiler" }
+loom-page = { path = "../../page" }
+
 [build-dependencies]
 cc = "1"

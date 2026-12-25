@@ -1,10 +1,11 @@
 use std::rc::Rc;
 
 use crate::drawing::{Look, Text};
+use crate::faults::{Failure, Faults};
 use crate::host::{DateStyle, DurationStyle, Format, Host, RowPlace};
 use crate::layout::{Rect, TextSize};
 use crate::unicode;
-use crate::{Record, Value};
+use crate::{Document, Record, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Standard {
@@ -47,12 +48,14 @@ pub(crate) struct Environment {
     standard: Box<[Option<Standard>]>,
     dated: bool,
     lifted: Option<Box<(u32, Vec<Value>)>>,
+    faults: Option<Box<Faults>>,
 }
 
 impl Environment {
-    pub(crate) fn new(functions: &[Rc<str>], app: Box<dyn Host>) -> Environment {
-        let standard = functions.iter().map(|f| Standard::named(f)).collect();
-        Environment { app, standard, dated: false, lifted: None }
+    pub(crate) fn new(document: &Document, app: Box<dyn Host>) -> Environment {
+        let standard = document.functions.iter().map(|f| Standard::named(f)).collect();
+        let faults = document.extra.as_ref().and_then(|e| Faults::of(&e.places));
+        Environment { app, standard, dated: false, lifted: None, faults }
     }
 }
 
@@ -132,6 +135,16 @@ impl Host for Environment {
     fn lifted(&self, node: u32, locals: &[Value]) -> bool {
         let Some((lifted, scope)) = self.lifted.as_deref() else { return false };
         *lifted == node && locals.len() == scope.len() && locals.iter().rev().eq(scope.iter().rev())
+    }
+
+    fn fault_place(&mut self, expr: usize, at: usize) -> Option<u32> {
+        self.faults.as_mut()?.place(expr, at)
+    }
+
+    fn failed(&mut self, place: u32, failure: Failure) {
+        if let Some(faults) = &mut self.faults {
+            faults.tell(place, failure, &mut *self.app);
+        }
     }
 }
 

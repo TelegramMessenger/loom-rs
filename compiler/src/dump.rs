@@ -1,7 +1,9 @@
 use std::fmt::Debug;
 use std::fmt::Write;
 
-use loom_page::{ActionOp, AwaitSite, Change, Document, Instr, Overlap, Prop, PropValue, TimerTarget, Value};
+use loom_page::{
+    ActionOp, AwaitSite, Change, Document, FaultCode, Instr, Overlap, Prop, PropValue, TimerTarget, Value,
+};
 
 use crate::CompileError;
 
@@ -200,6 +202,14 @@ pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
         out.extend(extra.own_names.then(|| "own names".to_string()));
         out.extend(extra.time.map(|slot| format!("time {slot}")));
         out.extend(extra.sleeps_give_nothing.then(|| "sleeps give nothing".to_string()));
+        out.extend(extra.places.iter().map(|p| {
+            let code = match p.code {
+                FaultCode::Index { expr, at } => format!("index {expr} {at}"),
+                FaultCode::Write { action, op } => format!("write {action} {op}"),
+                FaultCode::Loop { action } => format!("loop {action}"),
+            };
+            format!("place {code} {} {} {}", escape(&p.component), escape(&p.file), p.line)
+        }));
     }
     for w in warnings {
         out.push(format!("warning {}:{} {}", w.line, w.column, w.message));

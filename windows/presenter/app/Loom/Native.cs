@@ -283,6 +283,30 @@ namespace Loom
         Nowhere
     }
 
+    public enum LoomFaultKind : uint
+    {
+        Index,
+        Steps
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomSource
+    {
+        public LoomString File;
+        public uint Line;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomFault
+    {
+        public LoomFaultKind Kind;
+        public nint View;
+        public LoomString Component;
+        public LoomSource At;
+        public LoomString Message;
+        public LoomString Details;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public unsafe struct LoomApp
     {
@@ -299,6 +323,7 @@ namespace Loom
         public void* String;
         public void* Format;
         public void* Wake;
+        public void* Fault;
         public LoomString* Functions;
         public nuint FunctionCount;
     }

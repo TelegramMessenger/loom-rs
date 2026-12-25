@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
 
+use crate::faults::Failure;
 use crate::host::{Host, NoHost};
 use crate::vm::{self, CALL_DEPTH_LIMIT, STACK_LIMIT, STEP_LIMIT, STRING_LIMIT, TAIL_DEPTH_LIMIT, TAIL_DEPTH_UNIT};
 use crate::{BinaryOp, Builtin, EachOp, Expr, Instr, Record, Shape, UnaryOp, Value, builtins, limits};
@@ -135,7 +136,8 @@ struct Code {
     body: Option<Body>,
     after: Box<[u32]>,
     flags: Box<[u8]>,
-    registers: usize,
+    registers: u32,
+    expr: u32,
 }
 
 #[derive(Debug)]
@@ -1214,7 +1216,8 @@ fn lower(builder: &mut Builder, program: &mut Program, index: usize, mode: Mode)
         body,
         after: after.into(),
         flags: flags.into(),
-        registers,
+        registers: registers as u32,
+        expr: index as u32,
     })
 }
 
@@ -1404,9 +1407,14 @@ fn field_slow(cx: &Context, base: &Value, site: u32, cache: &mut (u32, u32), ste
 }
 
 #[inline(never)]
-fn index_slow(b: &Value, i: &Value, steps: &mut i64) -> Value {
+fn index_slow(b: &Value, i: &Value, steps: &mut i64, code: &Code, pc: usize, host: &mut dyn Host) -> Value {
     if let Value::String(s) = b {
         *steps += (s.len() >> 5) as i64;
+    }
+    if let Some(items) = vm::outside(b, i)
+        && let Some(place) = host.fault_place(code.expr as usize, code.origin[pc] as usize)
+    {
+        host.failed(place, Failure::Outside { index: i, items });
     }
     vm::subscript(b, i)
 }
@@ -1638,9 +1646,12 @@ fn exec(
                     let i = cx.get(index, regs);
                     match (b, i) {
                         (Value::List(items), Value::Int(k)) => {
-                            usize::try_from(*k).ok().and_then(|k| items.get(k)).cloned().unwrap_or_default()
+                            match usize::try_from(*k).ok().and_then(|k| items.get(k)) {
+                                Some(item) => item.clone(),
+                                None => index_slow(b, i, &mut steps, code, pc, host),
+                            }
                         }
-                        _ => index_slow(b, i, &mut steps),
+                        _ => index_slow(b, i, &mut steps, code, pc, host),
                     }
                 };
                 put(&mut regs[dst as usize], v);
@@ -1876,7 +1887,7 @@ impl Machine {
     fn run(&mut self, program: &Program, entry: u32, slots: &[Value], locals: &[Value], start: i64) -> (Value, i64) {
         let code = program.code(entry);
         let Machine { registers: regs, constants, caches, host, .. } = self;
-        let size = code.registers;
+        let size = code.registers as usize;
         if regs.len() < size {
             regs.resize(size, Value::Null);
         }
@@ -1910,7 +1921,7 @@ impl Machine {
         let mut depth = 0usize;
         let mut high = 0usize;
         let mut out = Value::Null;
-        ensure(regs, code.registers, &mut high);
+        ensure(regs, code.registers as usize, &mut high);
         let value = 'run: loop {
             let returned = 'exec: loop {
                 macro_rules! check {
@@ -1955,7 +1966,7 @@ impl Machine {
                             pc += 1;
                         } else {
                             let callee = program.code(call.callee);
-                            ensure(regs, dst + callee.registers, &mut high);
+                            ensure(regs, dst + callee.registers as usize, &mut high);
                             for r in &mut regs[dst + call.count as usize..dst + call.size as usize] {
                                 *r = Value::Null;
                             }
@@ -1997,7 +2008,7 @@ impl Machine {
                             _ => Rc::new(Vec::new()),
                         };
                         let body = program.code(call.callee);
-                        ensure(regs, dst + body.registers, &mut high);
+                        ensure(regs, dst + body.registers as usize, &mut high);
                         for (j, src) in call.copies.iter().enumerate() {
                             let v = cx.get(*src, &regs[fp..]).clone();
                             put(&mut regs[dst + j], v);

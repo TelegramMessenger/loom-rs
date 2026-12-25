@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::{ActionOp, AwaitBranch, AwaitSite, Document, Overlap, TimerKind, TimerTarget};
+use crate::{ActionOp, AwaitBranch, AwaitSite, Document, FaultCode, Overlap, TimerKind, TimerTarget};
 
 pub(crate) const NONE: u32 = u32::MAX;
 
@@ -45,8 +45,8 @@ pub(crate) enum Ins {
     Append { slot: u32, expr: u32 },
     Remove { slot: u32, index: u32 },
     Toggle { slot: u32 },
-    SetField { slot: u32, index: u32, field: u32, expr: u32 },
-    SetIndex { slot: u32, index: u32, expr: u32 },
+    SetField { slot: u32, index: u32, field: u32, expr: u32, place: u32 },
+    SetIndex { slot: u32, index: u32, expr: u32, place: u32 },
     SetLocal { local: u32, expr: u32 },
     Bind { expr: u32 },
     If { cond: u32, otherwise: u32 },
@@ -57,6 +57,7 @@ pub(crate) enum Ins {
     Emit { name: u32, handler: u32, args: u32, count: u32 },
     Host { function: u32, args: u32, count: u32 },
     Jump { action: u32 },
+    Loop { action: u32, place: u32 },
     Timer { kind: TimerKind, key: u32, delay: u32, target: Target, end: u32 },
     CancelTimer { expr: u32 },
     Await { at: u32 },
@@ -95,6 +96,9 @@ struct Builder<'a> {
     args: Vec<u32>,
     awaits: Vec<AwaitPlan>,
     branches: Vec<Branch>,
+    places: HashMap<FaultCode, u32>,
+    action: i32,
+    op: u32,
 }
 
 fn index(i: i32) -> u32 {
@@ -139,6 +143,10 @@ impl Builder<'_> {
         Ins::Await { at }
     }
 
+    fn place(&self, code: FaultCode) -> u32 {
+        self.places.get(&code).copied().unwrap_or(NONE)
+    }
+
     fn here(&self) -> u32 {
         self.code.len() as u32
     }
@@ -151,16 +159,22 @@ impl Builder<'_> {
 
     fn ops(&mut self, ops: &[ActionOp]) {
         for op in ops {
+            let place = self.place(FaultCode::Write { action: self.action, op: self.op });
+            self.op += 1;
             let ins = match op {
                 ActionOp::Set { slot, expr } => Ins::Set { slot: index(*slot), expr: index(*expr) },
                 ActionOp::Append { slot, expr } => Ins::Append { slot: index(*slot), expr: index(*expr) },
                 ActionOp::Remove { slot, index: i } => Ins::Remove { slot: index(*slot), index: index(*i) },
                 ActionOp::Toggle { slot } => Ins::Toggle { slot: index(*slot) },
-                ActionOp::SetField { slot, index: i, field, expr } => {
-                    Ins::SetField { slot: index(*slot), index: index(*i), field: self.name(field), expr: index(*expr) }
-                }
+                ActionOp::SetField { slot, index: i, field, expr } => Ins::SetField {
+                    slot: index(*slot),
+                    index: index(*i),
+                    field: self.name(field),
+                    expr: index(*expr),
+                    place,
+                },
                 ActionOp::SetIndex { slot, index: i, expr } => {
-                    Ins::SetIndex { slot: index(*slot), index: index(*i), expr: index(*expr) }
+                    Ins::SetIndex { slot: index(*slot), index: index(*i), expr: index(*expr), place }
                 }
                 ActionOp::SetLocal { index: i, expr } => Ins::SetLocal { local: index(*i), expr: index(*expr) },
                 ActionOp::Bind { expr } => Ins::Bind { expr: index(*expr) },
@@ -174,7 +188,10 @@ impl Builder<'_> {
                     let (args, count) = self.arguments(args);
                     Ins::Host { function: index(*function), args, count }
                 }
-                ActionOp::Jump { action } => Ins::Jump { action: index(*action) },
+                ActionOp::Jump { action } => match self.place(FaultCode::Loop { action: *action }) {
+                    NONE => Ins::Jump { action: index(*action) },
+                    place => Ins::Loop { action: index(*action), place },
+                },
                 ActionOp::Timer { kind, key, delay, target, ops } => {
                     let target = match *target {
                         TimerTarget::Discard => Target::Discard,
@@ -237,9 +254,16 @@ impl Handlers {
             args: Vec::new(),
             awaits: Vec::new(),
             branches: Vec::new(),
+            places: HashMap::new(),
+            action: 0,
+            op: 0,
         };
+        for (i, p) in document.extra.iter().flat_map(|e| e.places.iter()).enumerate() {
+            builder.places.entry(p.code).or_insert(i as u32);
+        }
         let mut actions = Vec::with_capacity(document.actions.len());
-        for action in &builder.document.actions {
+        for (i, action) in builder.document.actions.iter().enumerate() {
+            (builder.action, builder.op) = (i as i32, 0);
             actions.push(builder.here());
             builder.ops(&action.ops);
             builder.code.push(Ins::End);

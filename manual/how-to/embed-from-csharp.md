@@ -371,6 +371,24 @@ These exceptions don't come here:
 - **In an `async void` method**, before or after its first `await`, an exception goes where any such method's goes in a WinUI app. With CsWinRT 3 that is XAML's `Application.UnhandledException`. With CsWinRT 2 nothing hears of it and the app ends, so catch it inside the method (both tried with Windows App SDK 2.7).
 - **In C# code that Loom didn't call**, an exception goes to whoever called it. Setting a property whose `PropertyChanged` makes the page read a state is one example, and `Open` and `Close` are others. After an exception out of either, the page is closed.
 
+## When the page makes a mistake
+
+An index outside its list, and a loop that runs out of steps, don't stop a page. `LoomView.PageFault`, a static event for every page, says where they happened:
+
+```csharp
+LoomView.PageFault += (sender, args) => Log.Warning($"{args.File}:{args.Line} in {args.Component}: {args.Message}");
+```
+
+- `sender` is the page's `LoomView`. `args.Kind` is `Index` or `Steps`, and `args.Component` is empty when the mistake isn't in a component.
+- `args.Message` is the same text for every fault of its kind. `args.Details` is such as `index 7, 3 items`, or `index a text, 3 items` for an index that isn't a number. The number can be one of the page's, so leave it out of a report that leaves the device. `args.ToString()` leaves it out too.
+- For a loop, `args.Line` is that of the loop that last went round, which can have ended since.
+- A page tells each kind once for each line, until it is reloaded or opened again.
+- The event comes in the middle of what the page is doing. As in [the other handler](#when-the-apps-code-throws), don't close a page or open another in it: post that.
+- An exception in the handler goes to `LoomView.UnhandledException` if anybody subscribes to that, and to the debugger's output otherwise. It never ends the app.
+- With no subscriber, the mistake is written to the debugger's output in a Debug build.
+
+Only a page whose compiled file says where these mistakes can be tells of them, and the compiler doesn't write that.
+
 ## While you develop
 
 A Debug build copies the `.loom` files to the output as well, and compiles them when a page opens, so that an edited page reloads while the app runs: its states keep their values when the new page has states of the same name and kind. That takes the DLL from a `debug` folder. A Release build loads only the compiled pages.

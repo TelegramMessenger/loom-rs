@@ -192,9 +192,9 @@ pub unsafe extern "C" fn loom_view_create(
         if page.is_null() || app.is_null() {
             return fail("no page or no app");
         }
-        match unsafe { Handle::create(&*page.cast::<Page>(), &*app) } {
+        match Shell::open(|at| unsafe { Handle::create(&*page.cast::<Page>(), &*app, at) }) {
             Ok(created) => {
-                unsafe { *view = Box::into_raw(Box::new(Shell::new(created))).cast() };
+                unsafe { *view = created };
                 report(LOOM_OK, "")
             }
             Err((status, error)) => report(status, &error),
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn loom_view_reload(view: *mut LoomView, page: *mut LoomPa
             Err(status) => return status,
         };
         let quiet = !handle.needs_update();
-        if let Err((status, error)) = handle.reload(unsafe { &*page.cast::<Page>() }) {
+        if let Err((status, error)) = handle.reload(unsafe { &*page.cast::<Page>() }, view) {
             return report(status, &error);
         }
         let app = handle.app();

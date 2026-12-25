@@ -156,6 +156,7 @@ fn app(context: &Cell<u32>, functions: &[LoomString]) -> LoomApp {
         string: None,
         format: None,
         wake: Some(wake),
+        fault: None,
         functions: functions.as_ptr(),
         function_count: functions.len(),
     }
@@ -357,6 +358,7 @@ fn subscribes_to_the_app_s_sources() {
         subscribe: Some(subscribe),
         unsubscribe: Some(unsubscribe),
         wake: None,
+        fault: None,
         ..app(&woken, &functions)
     };
     let mut view = ptr::null_mut();
@@ -1796,6 +1798,7 @@ fn a_text_that_leaves_keeps_its_layout_until_it_has_gone() {
         measure_text: Some(measure_kept),
         forget_text: Some(forget_kept),
         wake: None,
+        fault: None,
         ..app(&woken, &[])
     };
     let mut view = ptr::null_mut();
@@ -1827,6 +1830,7 @@ fn views_that_share_texts_keep_their_layouts_apart_and_forget_them_when_freed() 
         measure_text: Some(measure_kept),
         forget_text: Some(forget_kept),
         wake: None,
+        fault: None,
         ..app(&woken, &[])
     };
     let open = || {
@@ -1866,6 +1870,7 @@ fn texts_of_rows_that_scroll_away_are_forgotten() {
         measure_text: Some(measure_kept),
         forget_text: Some(forget_kept),
         wake: None,
+        fault: None,
         ..app(&woken, &[])
     };
     let mut view = ptr::null_mut();
@@ -1906,6 +1911,7 @@ fn forgets(source: &str) {
         measure_text: Some(measure_kept),
         forget_text: Some(forget_kept),
         wake: None,
+        fault: None,
         ..app(&woken, &[])
     };
     let mut view = ptr::null_mut();
@@ -2027,6 +2033,7 @@ fn a_reloaded_view_goes_on_where_it_was() {
         measure_text: Some(reload_measure),
         forget_text: Some(reload_forget),
         wake: None,
+        fault: None,
         ..app(&woken, &functions)
     };
     let mut view = ptr::null_mut();

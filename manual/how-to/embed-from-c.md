@@ -78,6 +78,7 @@ app.row_with_key = row_with_key;   /* where in a long list the row with a key is
 app.string = string;               /* a string by key, in the user's language */
 app.format = format;               /* a number, date, size or duration in the user's language */
 app.wake = wake;                   /* the view needs an update on the next frame */
+app.fault = fault;                 /* a mistake in the page, for the app's log */
 app.functions = functions;
 app.function_count = 2;
 ```
@@ -103,6 +104,8 @@ static void call(void* context, uint32_t function, const LoomValue* arguments, s
 ```
 
 `loom_answer` copies the value, so it can point at the app's own memory.
+
+`fault` hears of two mistakes that don't stop a page: an index outside its list, and a loop that runs out of steps. The page goes on: such a read gives `nil`, such a write does nothing, and the loop's action ends. `LoomFault` has the file and the line, a `message` that is the same for every fault of its kind, and `details` such as `index 7, 3 items`. For a loop, the line is that of the loop that last went round, which can have ended since. `details` never holds a text of the page's: an index that isn't a number is named by its kind, as in `index a text, 3 items`. A number can be one of the page's, so leave `details` out of a report that leaves the device. A view tells each kind once for each line, until the page is reloaded. Only a page whose compiled file says where these mistakes can be tells of them, and the compiler doesn't write that.
 
 ## 4. Open a view
 

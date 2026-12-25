@@ -10,6 +10,7 @@ use crate::awaits::{
 use crate::curve::Curve;
 use crate::document::Node;
 use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
+use crate::faults::Failure;
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, ENVIRONMENT, Items, NO_ITEM, OWNED, Plans, RowEdit, slot_bit};
@@ -472,7 +473,7 @@ impl View {
     fn open(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, items: Items, slots: Vec<Value>) -> View {
         let mut machine = Machine::new(&logic.program);
         machine.allow(APP_EXPRESSION_STEPS);
-        machine.set_host(Box::new(Environment::new(&document.functions, host)));
+        machine.set_host(Box::new(Environment::new(&document, host)));
         let names = logic.handlers.names.iter().map(|n| Rc::from(&**n)).collect();
         let mut view = View {
             dirty: vec![false; slots.len()],
@@ -2146,6 +2147,7 @@ impl View {
         let mut state = State { slots, dirty, changed, fresh, watch };
         let (mut pc, mut base, mut mark, mut depth) = (start, 0usize, 0usize, 0usize);
         let mut steps = 0i64;
+        let mut looped = NONE;
         frames.clear();
         marks.clear();
         macro_rules! eval {
@@ -2158,6 +2160,24 @@ impl View {
                 steps += 1;
                 if steps > ACTION_STEPS {
                     break;
+                }
+            };
+        }
+        macro_rules! jump {
+            ($action:expr) => {
+                step!();
+                step!();
+                let Some(&to) = handlers.actions.get($action as usize) else { break };
+                marks.truncate(mark);
+                pc = to;
+            };
+        }
+        macro_rules! check {
+            ($place:expr, $slot:expr, $index:expr) => {
+                if $place != NONE
+                    && let Some(items) = vm::outside(&state.slots[$slot as usize], $index)
+                {
+                    machine.host().failed($place, Failure::Outside { index: $index, items });
                 }
             };
         }
@@ -2201,16 +2221,18 @@ impl View {
                     let v = Value::Bool(!state.slots[slot as usize].is_truthy());
                     state.set(slot as usize, v);
                 }
-                Ins::SetField { slot, index, field, expr } => {
+                Ins::SetField { slot, index, field, expr, place } => {
                     step!();
                     let v = eval!(expr);
                     let i = eval!(index);
+                    check!(place, slot, &i);
                     state.set_field(slot as usize, &i, &handlers.names[field as usize], v);
                 }
-                Ins::SetIndex { slot, index, expr } => {
+                Ins::SetIndex { slot, index, expr, place } => {
                     step!();
                     let v = eval!(expr);
                     let i = eval!(index);
+                    check!(place, slot, &i);
                     state.set_index(slot as usize, &i, v);
                 }
                 Ins::SetLocal { local, expr } => {
@@ -2340,11 +2362,11 @@ impl View {
                     }
                 }
                 Ins::Jump { action } => {
-                    step!();
-                    step!();
-                    let Some(&to) = handlers.actions.get(action as usize) else { break };
-                    marks.truncate(mark);
-                    pc = to;
+                    jump!(action);
+                }
+                Ins::Loop { action, place } => {
+                    jump!(action);
+                    looped = place;
                 }
                 Ins::Timer { kind, key, delay, target, end } => {
                     step!();
@@ -2488,6 +2510,9 @@ impl View {
                     leave!();
                 }
             }
+        }
+        if steps > ACTION_STEPS && looped != NONE {
+            machine.host().failed(looped, Failure::OutOfSteps { limit: ACTION_STEPS });
         }
         awaits.release(key);
         for frame in frames.iter() {

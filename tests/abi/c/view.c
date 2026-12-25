@@ -41,6 +41,10 @@ typedef struct App {
     int64_t looked_up;
     int strings;
     int formats;
+    LoomView* faulty;
+    int read_faults;
+    int text_faults;
+    int step_faults;
 } App;
 
 static LoomString text(const char* s) {
@@ -124,6 +128,55 @@ static void format(void* context, LoomFormat kind, const LoomValue* arguments, s
         ((App*)context)->formats++;
         loom_answer(answer, &result);
     }
+}
+
+static void fault(void* context, const LoomFault* told) {
+    App* app = (App*)context;
+    int is_index = told->kind == LOOM_FAULT_INDEX;
+    int is_whole = same(told->component, "Row") && same(told->at.file, "a.loom") && told->message.size > 0 &&
+                   loom_view_locale(told->view) == LOOM_BAD_CALL;
+    if (is_whole && is_index && told->at.line == 7 && same(told->details, "index 3, 2 items")) {
+        app->read_faults++;
+    }
+    if (is_whole && told->kind == LOOM_FAULT_STEPS && told->at.line == 9 && same(told->details, "100000 steps")) {
+        app->step_faults++;
+    }
+    if (is_whole && is_index && told->at.line == 8 && same(told->details, "index 5, 2 items")) {
+        app->text_faults++;
+    }
+    app->faulty = told->view;
+}
+
+int loom_abi_fault(const void* file, size_t size) {
+    LoomApp app_calls;
+    App app;
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    LoomValue three = integer(3);
+
+    memset(&app, 0, sizeof app);
+    memset(&app_calls, 0, sizeof app_calls);
+    app_calls.context = &app;
+    app_calls.fault = fault;
+    CHECK(loom_page_load(file, size, &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app_calls, &view) == LOOM_OK);
+    CHECK(app.text_faults == 1 && app.faulty == view);
+    CHECK(loom_view_send(view, 1.0, text("read"), &three, 1) == LOOM_OK);
+    CHECK(loom_view_send(view, 1.0, text("read"), &three, 1) == LOOM_OK);
+    CHECK(app.read_faults == 1 && app.faulty == view);
+    CHECK(loom_view_reload(view, page) == LOOM_OK);
+    CHECK(loom_view_send(view, 1.0, text("read"), &three, 1) == LOOM_OK);
+    CHECK(app.read_faults == 2 && app.text_faults == 2 && app.faulty == view);
+    CHECK(loom_view_send(view, 1.0, text("spin"), NULL, 0) == LOOM_OK);
+    CHECK(loom_view_send(view, 1.0, text("spin"), NULL, 0) == LOOM_OK);
+    CHECK(app.step_faults == 1 && app.read_faults == 2 && app.text_faults == 2);
+    app_calls.fault = NULL;
+    loom_view_free(view);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app_calls, &view) == LOOM_OK);
+    CHECK(app.text_faults == 2);
+    loom_page_free(page);
+    loom_view_free(view);
+    return 0;
 }
 
 int loom_abi_view(void) {

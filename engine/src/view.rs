@@ -1,5 +1,6 @@
 use core::fmt::Write;
-use core::{mem, ptr, slice};
+use core::mem::{self, ManuallyDrop, MaybeUninit};
+use core::{ptr, slice};
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
@@ -9,6 +10,7 @@ use std::thread::{self, ThreadId};
 
 use loom_page::curve::Curve;
 use loom_page::drawing::{self, Look, Text};
+use loom_page::faults::{Fault, FaultKind};
 use loom_page::host::{DateStyle, Format, Host, RowPlace};
 use loom_page::keys::{Key, Taken};
 use loom_page::layout::{Motion, Rect, TextSize};
@@ -32,19 +34,27 @@ pub struct Shell {
     thread: ThreadId,
     busy: Cell<bool>,
     failure: RefCell<Option<Box<str>>>,
-    handle: UnsafeCell<Handle>,
+    made: Cell<bool>,
+    handle: UnsafeCell<MaybeUninit<Handle>>,
 }
 
 pub struct Guard<'a>(&'a Shell);
 
 impl Shell {
-    pub fn new(handle: Handle) -> Shell {
-        Shell {
+    pub fn open(make: impl FnOnce(*mut LoomView) -> Result<Handle, Refusal>) -> Result<*mut LoomView, Refusal> {
+        let opening = Opening(Box::into_raw(Box::new(Shell {
             thread: thread::current().id(),
-            busy: Cell::new(false),
+            busy: Cell::new(true),
             failure: RefCell::new(None),
-            handle: UnsafeCell::new(handle),
-        }
+            made: Cell::new(false),
+            handle: UnsafeCell::new(MaybeUninit::uninit()),
+        })));
+        let handle = make(opening.0.cast())?;
+        let shell = unsafe { &*opening.0 };
+        unsafe { (*shell.handle.get()).write(handle) };
+        shell.made.set(true);
+        shell.busy.set(false);
+        Ok(ManuallyDrop::new(opening).0.cast())
     }
 
     pub fn is_home(&self) -> bool {
@@ -71,17 +81,33 @@ impl Shell {
     }
 }
 
+impl Drop for Shell {
+    fn drop(&mut self) {
+        if self.made.get() {
+            unsafe { self.handle.get_mut().assume_init_drop() };
+        }
+    }
+}
+
+struct Opening(*mut Shell);
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        drop(unsafe { Box::from_raw(self.0) });
+    }
+}
+
 impl Deref for Guard<'_> {
     type Target = Handle;
 
     fn deref(&self) -> &Handle {
-        unsafe { &*self.0.handle.get() }
+        unsafe { (*self.0.handle.get()).assume_init_ref() }
     }
 }
 
 impl DerefMut for Guard<'_> {
     fn deref_mut(&mut self) -> &mut Handle {
-        unsafe { &mut *self.0.handle.get() }
+        unsafe { (*self.0.handle.get()).assume_init_mut() }
     }
 }
 
@@ -106,6 +132,7 @@ const STRINGS: usize = 4096;
 
 struct AppHost {
     app: LoomApp,
+    view: *mut LoomView,
     functions: Box<[u32]>,
     storage: Storage,
     strings: HashMap<Box<str>, Option<Rc<str>>>,
@@ -144,9 +171,10 @@ fn write_key(out: &mut String, v: &Value) {
 }
 
 impl AppHost {
-    fn new(app: LoomApp, functions: Box<[u32]>) -> AppHost {
+    fn new(app: LoomApp, view: *mut LoomView, functions: Box<[u32]>) -> AppHost {
         AppHost {
             app,
+            view,
             functions,
             storage: Storage::default(),
             strings: HashMap::new(),
@@ -168,6 +196,23 @@ impl AppHost {
 }
 
 impl Host for AppHost {
+    fn fault(&mut self, fault: &Fault) {
+        let Some(tell) = self.app.fault else { return };
+        let text = |s: &str| LoomString { data: s.as_ptr().cast(), size: s.len() };
+        let told = LoomFault {
+            kind: match fault.kind {
+                FaultKind::Index => LOOM_FAULT_INDEX,
+                FaultKind::Steps => LOOM_FAULT_STEPS,
+            },
+            view: self.view,
+            component: text(fault.component),
+            at: LoomSource { file: text(fault.file), line: fault.line },
+            message: text(fault.kind.message()),
+            details: text(fault.details),
+        };
+        unsafe { tell(self.app.context, &told) };
+    }
+
     fn subscribe(&mut self, subscription: u64, function: u32, args: &[Value]) -> Option<Value> {
         let to = self.function(function)?;
         let subscribe = self.app.subscribe?;
@@ -487,7 +532,7 @@ fn empty_event() -> LoomEvent {
 }
 
 type Offered = Rc<[Box<str>]>;
-type Refusal = (LoomStatus, String);
+pub type Refusal = (LoomStatus, String);
 
 thread_local! {
     static OFFERED: RefCell<Vec<Weak<[Box<str>]>>> = const { RefCell::new(Vec::new()) };
@@ -519,7 +564,7 @@ fn open(page: &Page, offered: &[Box<str>]) -> Result<(Document, Box<[u32]>), Ref
 }
 
 impl Handle {
-    pub unsafe fn create(page: &Page, app: &LoomApp) -> Result<Handle, Refusal> {
+    pub unsafe fn create(page: &Page, app: &LoomApp, at: *mut LoomView) -> Result<Handle, Refusal> {
         let offered: Vec<&str> = if app.function_count == 0 {
             Vec::new()
         } else if app.functions.is_null() {
@@ -536,7 +581,7 @@ impl Handle {
         let (document, functions) = open(page, &offered)?;
         let logic = page.logic();
         let app = LoomApp { functions: core::ptr::null(), function_count: 0, ..*app };
-        let host = AppHost::new(app, functions.clone());
+        let host = AppHost::new(app, at, functions.clone());
         let view = View::drawn(logic.clone(), document, Box::new(host), Theme::default());
         Ok(Handle {
             view,
@@ -553,10 +598,10 @@ impl Handle {
         })
     }
 
-    pub fn reload(&mut self, page: &Page) -> Result<(), Refusal> {
+    pub fn reload(&mut self, page: &Page, at: *mut LoomView) -> Result<(), Refusal> {
         let (document, functions) = open(page, &self.offered)?;
         let logic = page.logic();
-        let host = AppHost::new(self.app(), functions.clone());
+        let host = AppHost::new(self.app(), at, functions.clone());
         self.view.reload(logic.clone(), document, Box::new(host));
         self.functions =
             if self.view.has_events() { functions.iter().chain(&self.functions).copied().collect() } else { functions };

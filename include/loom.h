@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 34
+#define LOOM_INTERFACE 35
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -731,6 +731,33 @@ enum {
     LOOM_ROW_NOWHERE  // no row of the list has the key, and none is read to check it
 };
 
+// A view belongs to the thread that made it.
+typedef struct LoomView LoomView;
+
+// A mistake in the page that doesn't stop it.
+typedef uint32_t LoomFaultKind;
+enum {
+    LOOM_FAULT_INDEX, // an index outside its list: a read gives nil, a write does nothing
+    // Too many steps in an action: it stops there. `at` is the loop that last went round, which can have ended since.
+    LOOM_FAULT_STEPS
+};
+
+typedef struct LoomSource {
+    LoomString file;
+    uint32_t line; // from 1
+} LoomSource;
+
+typedef struct LoomFault {
+    LoomFaultKind kind;
+    LoomView* view;       // that it happened in, also while the view is being created
+    LoomString component; // empty when it isn't in one
+    LoomSource at;
+    LoomString message; // the same text for every fault of this kind
+    // Such as "index 7, 3 items" or "index a text, 3 items". It holds no text of the page's, but a number can be one of
+    // the page's, so it isn't for a report that leaves the device.
+    LoomString details;
+} LoomFault;
+
 // None of these may call the view; a call made from inside one fails. None may throw or unwind into the engine: that
 // ends the app.
 typedef struct LoomApp {
@@ -773,6 +800,10 @@ typedef struct LoomApp {
 
     // The view needs an update on the next frame.
     void (*wake)(void* context);
+
+    // Called at once, inside the call that ran the page, for a page whose file says where its mistakes can be. A view
+    // tells each kind of fault once for each line, and starts over when the page is reloaded.
+    void (*fault)(void* context, const LoomFault* fault);
 
     // What pages can call. A page that uses another doesn't load.
     const LoomString* functions;
@@ -832,8 +863,6 @@ typedef struct LoomTheme {
     bool halves_up; // a length of half a pixel rounds up, as in XAML, and not down
 } LoomTheme;
 
-// A view belongs to the thread that made it.
-typedef struct LoomView LoomView;
 LoomStatus loom_view_create(uint32_t interface_version, LoomPage* page, const LoomApp* app, LoomView** view);
 // Unsubscribes its sources. The calls it waits for are not cancelled one by one. A view that failed is freed too; if
 // freeing it faults, its memory is kept rather than the app stopped.

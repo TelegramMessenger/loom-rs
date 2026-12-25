@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use crate::builtins;
+use crate::faults::Failure;
 use crate::host::{Host, NoHost};
 use crate::{BinaryOp, EachOp, Expr, Instr, Record, Shape, UnaryOp, Value, limits, text};
 
@@ -402,7 +403,7 @@ fn advance<'a>(
                         if let Value::String(s) = &base {
                             *steps += (s.len() >> 5) as i64;
                         }
-                        subscript(&base, &Value::Int(*k as i64))
+                        indexed(&base, &Value::Int(*k as i64), act.expr, pc as usize, program, host)
                     }
                     None => Value::Null,
                 };
@@ -424,7 +425,7 @@ fn advance<'a>(
                 if let Value::String(s) = &base {
                     *steps += (s.len() >> 5) as i64;
                 }
-                stack.push(subscript(&base, &i));
+                stack.push(indexed(&base, &i, act.expr, pc as usize, program, host));
             }
             Instr::Unary(op) => {
                 let v = pop(stack, bottom);
@@ -823,6 +824,27 @@ pub fn field(base: &Value, name: &str) -> Value {
         },
         _ => Value::Null,
     }
+}
+
+fn indexed(base: &Value, i: &Value, expr: &Expr, at: usize, program: &[Expr], host: &mut dyn Host) -> Value {
+    if let Some(items) = outside(base, i)
+        && let Some(expr) = position(expr, program)
+        && let Some(place) = host.fault_place(expr, at)
+    {
+        host.failed(place, Failure::Outside { index: i, items });
+    }
+    subscript(base, i)
+}
+
+fn position(expr: &Expr, program: &[Expr]) -> Option<usize> {
+    let bytes = std::ptr::from_ref(expr).addr().checked_sub(program.as_ptr().addr())?;
+    let at = bytes / size_of::<Expr>();
+    program.get(at).filter(|e| std::ptr::eq(*e, expr)).map(|_| at)
+}
+
+pub(crate) fn outside(base: &Value, i: &Value) -> Option<usize> {
+    let Value::List(list) = base else { return None };
+    (!i.as_int().is_some_and(|i| (0..list.len() as i64).contains(&i))).then_some(list.len())
 }
 
 pub fn subscript(base: &Value, i: &Value) -> Value {

@@ -6,7 +6,10 @@ use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::machine::{Machine, Program};
-use loom_page::{ActionOp, Change, Document, Extra, FirstValue, Overlap, Prop, PropKey, PropValue, Value, file, vm};
+use loom_page::{
+    ActionOp, Change, Document, Expr, Extra, FaultCode, FaultPlace, FirstValue, Instr, Overlap, Prop, PropKey,
+    PropValue, Value, file, vm,
+};
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler")
@@ -249,6 +252,26 @@ fn a_page_written_in_format_5_loads_and_is_written_back_byte_for_byte() {
 }
 
 #[test]
+fn a_page_written_in_format_6_loads_and_is_written_back_byte_for_byte() {
+    let source = fs::read_to_string(format().join("v6.loom")).unwrap().replace("\r\n", "\n");
+    let mut document = compiled(&source);
+    let is_index = |i: &Instr| matches!(i, Instr::Index | Instr::LocalIndex(..));
+    let ats = document.exprs.iter().map(|e| e.code.iter().position(is_index));
+    let codes = ats.enumerate().filter_map(|(expr, at)| Some(FaultCode::Index { expr: expr as i32, at: at? as u32 }));
+    let first = source.lines().position(|line| line.contains("rows[first]")).unwrap() as u32 + 1;
+    let places: Vec<FaultPlace> = codes
+        .zip(first..)
+        .map(|(code, line)| FaultPlace { code, component: "Row".into(), file: "v6.loom".into(), line })
+        .collect();
+    assert_eq!(places.len(), 4);
+    document.extra = Some(Box::new(Extra { places: places.into(), ..Extra::default() }));
+    let bytes = fs::read(format().join("v6.page")).unwrap();
+    assert_eq!(bytes[4..6], 6u16.to_le_bytes());
+    assert_eq!(file::write(&file::read(&bytes).unwrap()), bytes);
+    assert_eq!(file::write(&document), bytes);
+}
+
+#[test]
 fn an_action_that_ends_its_earlier_run_needs_format_5() {
     let mut document = compiled("exclusive on load() { }\nText(\"x\")");
     let action = document.handlers[0].action as usize;
@@ -323,6 +346,7 @@ fn extended() -> Document {
         own_names: true,
         time: Some(3),
         sleeps_give_nothing: true,
+        ..Extra::default()
     }));
     document
 }
@@ -342,8 +366,105 @@ fn a_page_that_needs_states_round_trips_in_format_5() {
         assert!(file::read(&old).is_err(), "format {version} can't hold it");
     }
     let mut newer = bytes.clone();
-    newer[4..6].copy_from_slice(&6u16.to_le_bytes());
-    assert_eq!(file::read(&newer).unwrap_err().to_string(), "version 6 isn't supported at byte 4");
+    newer[4..6].copy_from_slice(&7u16.to_le_bytes());
+    assert_eq!(file::read(&newer).unwrap_err().to_string(), "version 7 isn't supported at byte 4");
+}
+
+fn place(code: FaultCode, line: u32) -> FaultPlace {
+    FaultPlace { code, component: "Row".into(), file: "rows.loom".into(), line }
+}
+
+fn with_an_index() -> (Document, i32) {
+    let mut document = extended();
+    let index = Expr::new(vec![Instr::Slot(0), Instr::Push(Value::Int(9)), Instr::Index]);
+    document.exprs.push(index);
+    let expr = document.exprs.len() as i32 - 1;
+    let write = ActionOp::SetIndex { slot: 0, index: 0, expr: 0 };
+    document.actions[0].ops = vec![ActionOp::IfElse {
+        cond: 0,
+        then: vec![write.clone(), ActionOp::Toggle { slot: 0 }],
+        otherwise: vec![write],
+    }];
+    (document, expr)
+}
+
+#[test]
+fn a_page_that_says_where_its_mistakes_can_be_needs_format_6() {
+    let (mut document, expr) = with_an_index();
+    let without = file::write(&document);
+    assert_eq!(without[4..6], 5u16.to_le_bytes());
+    document.extra.as_mut().unwrap().places = [
+        place(FaultCode::Index { expr, at: 2 }, 12),
+        place(FaultCode::Write { action: 0, op: 1 }, 1),
+        FaultPlace { component: "".into(), ..place(FaultCode::Write { action: 0, op: 3 }, 90_000) },
+        place(FaultCode::Loop { action: 1 }, 7),
+    ]
+    .into();
+    let bytes = file::write(&document);
+    assert_eq!(bytes[4..6], 6u16.to_le_bytes());
+    let read = file::read(&bytes).unwrap();
+    assert_eq!(read.extra, document.extra);
+    assert_eq!(file::write(&read), bytes);
+    let dumped = dump(&read, &[]);
+    assert!(dumped.contains(&format!("\nplace index {expr} 2 \"Row\" \"rows.loom\" 12\nplace write 0 1")), "{dumped}");
+    assert!(dumped.ends_with("\nplace loop 1 \"Row\" \"rows.loom\" 7"), "{dumped}");
+    let mut older = bytes.clone();
+    older[4..6].copy_from_slice(&5u16.to_le_bytes());
+    assert!(file::read(&older).is_err());
+
+    document.extra.as_mut().unwrap().places = [].into();
+    assert_eq!(file::write(&document), without);
+}
+
+#[test]
+fn a_place_has_an_index_a_write_or_an_action() {
+    let (mut document, expr) = with_an_index();
+    let (exprs, actions) = (document.exprs.len() as i32, document.actions.len() as i32);
+    for (code, why) in [
+        (FaultCode::Index { expr, at: 1 }, "a place with no index"),
+        (FaultCode::Index { expr, at: 3 }, "a place with no index"),
+        (FaultCode::Index { expr: exprs, at: 0 }, "is out of range"),
+        (FaultCode::Write { action: 0, op: 0 }, "a place with no write"),
+        (FaultCode::Write { action: 0, op: 2 }, "a place with no write"),
+        (FaultCode::Write { action: 0, op: 4 }, "a place with no write"),
+        (FaultCode::Write { action: actions, op: 0 }, "is out of range"),
+        (FaultCode::Loop { action: actions }, "is out of range"),
+    ] {
+        document.extra.as_mut().unwrap().places = [place(code, 1)].into();
+        let refused = file::read(&file::write(&document)).unwrap_err().to_string();
+        assert!(refused.contains(why), "{code:?}: {refused}");
+    }
+}
+
+#[test]
+fn a_mistake_has_one_place_and_a_line() {
+    let (mut document, expr) = with_an_index();
+    for code in [FaultCode::Index { expr, at: 2 }, FaultCode::Write { action: 0, op: 1 }, FaultCode::Loop { action: 1 }]
+    {
+        for (places, why) in [
+            (vec![place(code, 0)], "a place with no line"),
+            (vec![place(code, 1), place(code, 2)], "two places for one mistake"),
+            (vec![place(code, 1), place(code, 1)], "two places for one mistake"),
+        ] {
+            document.extra.as_mut().unwrap().places = places.into();
+            let refused = file::read(&file::write(&document)).unwrap_err().to_string();
+            assert!(refused.contains(why), "{code:?}: {refused}");
+        }
+    }
+}
+
+#[test]
+fn a_place_has_a_file_name_of_4_kilobytes_at_most() {
+    let (mut document, expr) = with_an_index();
+    let mut read = |bytes: usize| {
+        let file = "é".repeat(bytes / 2) + &"a".repeat(bytes % 2);
+        let place = FaultPlace { file: file.into(), ..place(FaultCode::Index { expr, at: 2 }, 1) };
+        document.extra.as_mut().unwrap().places = [place].into();
+        file::read(&file::write(&document))
+    };
+    assert_eq!(read(4096).unwrap().extra.unwrap().places[0].file.len(), 4096);
+    let refused = read(4097).unwrap_err().to_string();
+    assert!(refused.contains("a place in a file with too long a name"), "{refused}");
 }
 
 #[test]

@@ -85,7 +85,7 @@ namespace Loom
         {
             if (IsUpdating)
             {
-                throw new InvalidOperationException("LoomView.UnhandledException can't close a page or open another while the page updates. Post it with DispatcherQueue.TryEnqueue.");
+                throw new InvalidOperationException("LoomView.UnhandledException and LoomView.PageFault can't close a page or open another while the page updates. Post it with DispatcherQueue.TryEnqueue.");
             }
 
             var view = _view;

@@ -1,14 +1,15 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::{
-    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Change, Document, EachOp, Expr, Extra, FirstValue,
-    Handler, Instr, Node, NodeKind, Overlap, Prop, PropKey, PropValue, Record, Shape, Source, StateSlot, TimerKind,
-    TimerTarget, UnaryOp, Value, document::ENGINE_NAMES, limits,
+    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Change, Document, EachOp, Expr, Extra, FaultCode,
+    FaultPlace, FirstValue, Handler, Instr, Node, NodeKind, Overlap, Prop, PropKey, PropValue, Record, Shape, Source,
+    StateSlot, TimerKind, TimerTarget, UnaryOp, Value, document::ENGINE_NAMES, limits,
 };
 
 pub const MAGIC: &[u8; 4] = b"LMPG";
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 6;
+const EXTENDED_VERSION: u16 = 5;
 const WIDE_VERSION: u16 = 4;
 const NARROW_VERSION: u16 = 3;
 pub const VALUE_TAG_BITS: u32 = 2;
@@ -28,6 +29,8 @@ const MAX_ACTION_DEPTH: usize = 16;
 const MAX_HANDLERS: usize = 256;
 const MAX_SOURCES: usize = 64;
 const MAX_CHANGES: usize = 256;
+const MAX_PLACES: usize = 1 << 16;
+const MAX_FILE_NAME: usize = 4096;
 const MAX_META: usize = 64;
 const MAX_PROPS: usize = 64;
 
@@ -88,6 +91,7 @@ struct Writer {
     shape_index: HashMap<Vec<usize>, usize>,
     wide: bool,
     extended: bool,
+    placed: bool,
 }
 
 impl Writer {
@@ -480,6 +484,25 @@ impl Writer {
             self.optional(extra.time.unwrap_or(-1));
             self.body.push(u8::from(extra.sleeps_give_nothing));
         }
+        self.placed = !extra.places.is_empty();
+        if self.placed {
+            self.uint(extra.places.len() as u64);
+            for p in extra.places.iter() {
+                let (kind, index, at) = match p.code {
+                    FaultCode::Index { expr, at } => (0, expr, Some(at)),
+                    FaultCode::Write { action, op } => (1, action, Some(op)),
+                    FaultCode::Loop { action } => (2, action, None),
+                };
+                self.body.push(kind);
+                self.index(index);
+                if let Some(at) = at {
+                    self.uint(u64::from(at));
+                }
+                self.string(&p.component);
+                self.string(&p.file);
+                self.uint(u64::from(p.line));
+            }
+        }
     }
 }
 
@@ -488,9 +511,10 @@ pub fn write(document: &Document) -> Vec<u8> {
     w.document(document);
     let body = std::mem::take(&mut w.body);
     w.body.extend_from_slice(MAGIC);
-    let version = match (w.extended, w.wide) {
-        (true, _) => VERSION,
-        (_, true) => WIDE_VERSION,
+    let version = match (w.placed, w.extended, w.wide) {
+        (true, ..) => VERSION,
+        (_, true, _) => EXTENDED_VERSION,
+        (.., true) => WIDE_VERSION,
         _ => NARROW_VERSION,
     };
     w.body.extend_from_slice(&version.to_le_bytes());
@@ -864,7 +888,7 @@ impl<'a> Reader<'a> {
                     }
                     ActionOp::AwaitGroup { race: mode == 1, branches, site: self.site(c)? }
                 }
-                17 if self.version >= VERSION => ActionOp::Animate {
+                17 if self.version >= EXTENDED_VERSION => ActionOp::Animate {
                     duration: self.uint(60_000)? as i32,
                     curve: Some(self.index(c.exprs)?),
                     ops: self.ops(c, depth + 1)?,
@@ -918,7 +942,7 @@ impl<'a> Reader<'a> {
             let overlap = match self.u8()? {
                 0 => Overlap::Together,
                 1 => Overlap::Exclusive,
-                2 if self.version >= VERSION => Overlap::Latest,
+                2 if self.version >= EXTENDED_VERSION => Overlap::Latest,
                 _ => return self.fail("bad action"),
             };
             actions.push(Action { ops: self.ops(&c, 0)?, overlap });
@@ -981,7 +1005,7 @@ impl<'a> Reader<'a> {
             Value::Record(m) if m.len() <= MAX_META => m,
             _ => return self.fail("bad meta"),
         };
-        let extra = if self.version < VERSION { None } else { self.extra(&c)? };
+        let extra = if self.version < EXTENDED_VERSION { None } else { self.extra(&c, &exprs, &actions)? };
         let has_own_names = extra.as_ref().is_some_and(|e| e.own_names);
         if !has_own_names && handlers.iter().any(|h| h.name.starts_with('.')) {
             return self.fail("bad handler name");
@@ -1005,7 +1029,49 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn extra(&mut self, c: &Counts) -> Result<Option<Box<Extra>>> {
+    fn places(&mut self, exprs: &[Expr], actions: &[Action]) -> Result<Rc<[FaultPlace]>> {
+        let count = self.count(MAX_PLACES)?;
+        let writes: Vec<Vec<bool>> = actions.iter().map(|a| writes(&a.ops)).collect();
+        let mut places = Vec::with_capacity(count);
+        let mut seen = HashSet::with_capacity(count);
+        for _ in 0..count {
+            let code = match self.u8()? {
+                0 => {
+                    let (expr, at) = (self.index(exprs.len())?, self.uint(u32::MAX as usize)?);
+                    let is_index =
+                        matches!(exprs[expr as usize].code.get(at), Some(Instr::Index | Instr::LocalIndex(..)));
+                    if !is_index {
+                        return self.fail("a place with no index");
+                    }
+                    FaultCode::Index { expr, at: at as u32 }
+                }
+                1 => {
+                    let (action, op) = (self.index(actions.len())?, self.uint(u32::MAX as usize)?);
+                    if writes[action as usize].get(op) != Some(&true) {
+                        return self.fail("a place with no write");
+                    }
+                    FaultCode::Write { action, op: op as u32 }
+                }
+                2 => FaultCode::Loop { action: self.index(actions.len())? },
+                _ => return self.fail("bad place"),
+            };
+            let (component, file) = (self.string()?, self.string()?);
+            if file.len() > MAX_FILE_NAME {
+                return self.fail("a place in a file with too long a name");
+            }
+            let line = self.uint(u32::MAX as usize)? as u32;
+            if line == 0 {
+                return self.fail("a place with no line");
+            }
+            if !seen.insert(code) {
+                return self.fail("two places for one mistake");
+            }
+            places.push(FaultPlace { code, component, file, line });
+        }
+        Ok(places.into())
+    }
+
+    fn extra(&mut self, c: &Counts, exprs: &[Expr], actions: &[Action]) -> Result<Option<Box<Extra>>> {
         let needed = self.args(MAX_STATE, c.state)?;
         let first_count = self.count(MAX_STATE)?;
         let mut first = Vec::with_capacity(first_count);
@@ -1029,7 +1095,8 @@ impl<'a> Reader<'a> {
             return self.fail("the state with the time has another value");
         }
         let sleeps_give_nothing = self.flag("bad sleeps")?;
-        let extra = Extra { needed, first, changes, own_names, time, sleeps_give_nothing };
+        let places = if self.version < VERSION { Rc::default() } else { self.places(exprs, actions)? };
+        let extra = Extra { needed, first, changes, own_names, time, sleeps_give_nothing, places };
         Ok((extra != Extra::default()).then(|| Box::new(extra)))
     }
 
@@ -1066,6 +1133,25 @@ fn validate_tree(nodes: &[Node], root: i32) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn writes(ops: &[ActionOp]) -> Vec<bool> {
+    fn add(ops: &[ActionOp], out: &mut Vec<bool>) {
+        for op in ops {
+            out.push(matches!(op, ActionOp::SetIndex { .. } | ActionOp::SetField { .. }));
+            match op {
+                ActionOp::Animate { ops, .. } | ActionOp::Timer { ops, .. } => add(ops, out),
+                ActionOp::IfElse { then, otherwise, .. } => {
+                    add(then, out);
+                    add(otherwise, out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    add(ops, &mut out);
+    out
 }
 
 pub fn read(bytes: &[u8]) -> Result<Document> {

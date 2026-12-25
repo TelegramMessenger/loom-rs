@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -15,9 +16,28 @@ namespace Loom
         public bool Handled { get; set; }
     }
 
+    public sealed class LoomPageFaultEventArgs(in LoomFault fault) : EventArgs
+    {
+        public LoomFaultKind Kind { get; } = fault.Kind;
+
+        public string Component { get; } = fault.Component.ToString();
+
+        public string File { get; } = fault.At.File.ToString();
+
+        public int Line { get; } = (int)fault.At.Line;
+
+        public string Message { get; } = fault.Message.ToString();
+
+        public string Details { get; } = fault.Details.ToString();
+
+        public override string ToString() => $"{File}:{Line}: {Message}";
+    }
+
     public abstract unsafe partial class LoomView
     {
         public static event EventHandler<LoomUnhandledExceptionEventArgs>? UnhandledException;
+
+        public static event EventHandler<LoomPageFaultEventArgs>? PageFault;
 
         static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents)
         {
@@ -28,6 +48,7 @@ namespace Loom
             app->Call = (delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Call;
             app->Subscribe = (delegate* unmanaged[Cdecl]<void*, ulong, uint, LoomValue*, nuint, LoomAnswer*, void>)&Subscribe;
             app->Unsubscribe = (delegate* unmanaged[Cdecl]<void*, ulong, void>)&Unsubscribe;
+            app->Fault = (delegate* unmanaged[Cdecl]<void*, LoomFault*, void>)&Fault;
             host->Event = (delegate* unmanaged[Cdecl]<void*, LoomEvent*, void>)&Event;
             host->Glyph = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomNativeGlyph*, byte>)&GlyphOf;
             host->UpdateFailed = (delegate* unmanaged[Cdecl]<void*, LoomStatus, LoomString, void>)&UpdateFailed;
@@ -47,18 +68,9 @@ namespace Loom
         private void Report(Exception error, bool isUpdating = true)
         {
             var args = new LoomUnhandledExceptionEventArgs(error);
-            var presenter = isUpdating ? _presenter : null;
-            if (presenter is { IsUpdating: false })
+            if (isUpdating)
             {
-                presenter.IsUpdating = true;
-                try
-                {
-                    UnhandledException?.Invoke(this, args);
-                }
-                finally
-                {
-                    presenter.IsUpdating = false;
-                }
+                KeepOpen(() => UnhandledException?.Invoke(this, args));
             }
             else
             {
@@ -68,6 +80,61 @@ namespace Loom
             if (!args.Handled)
             {
                 ExceptionDispatchInfo.Throw(error);
+            }
+        }
+
+        private void KeepOpen(Action raise)
+        {
+            if (_presenter is not { IsUpdating: false } presenter)
+            {
+                raise();
+                return;
+            }
+
+            presenter.IsUpdating = true;
+            try
+            {
+                raise();
+            }
+            finally
+            {
+                presenter.IsUpdating = false;
+            }
+        }
+
+        private void Tell(LoomPageFaultEventArgs fault)
+        {
+            if (PageFault == null)
+            {
+                Debug.WriteLine($"{fault} ({fault.Details})");
+                return;
+            }
+
+            try
+            {
+                KeepOpen(() => PageFault?.Invoke(this, fault));
+            }
+            catch (Exception error)
+            {
+                TellUnhandled(error);
+            }
+        }
+
+        private void TellUnhandled(Exception error)
+        {
+            if (UnhandledException == null)
+            {
+                Debug.WriteLine(error);
+                return;
+            }
+
+            try
+            {
+                KeepOpen(() => UnhandledException?.Invoke(this, new LoomUnhandledExceptionEventArgs(error)));
+            }
+            catch (Exception again)
+            {
+                Debug.WriteLine(again);
             }
         }
 
@@ -107,6 +174,9 @@ namespace Loom
                 Report(each);
             }
         }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void Fault(void* context, LoomFault* fault) => Of(context).Tell(new LoomPageFaultEventArgs(*fault));
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Event(void* context, LoomEvent* e)

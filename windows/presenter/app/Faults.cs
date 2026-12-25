@@ -153,12 +153,70 @@ namespace Loom
             Ui(() => _window.Presenter.Close());
             Right("a content that throws as its page closes", Ui(() => _caught.Count > 0 && _caught.All(x => x == "drop")), string.Join(", ", _caught));
 
+            Mistakes();
+
             var isNative = !RuntimeFeature.IsDynamicCodeSupported;
             Ends("alone", "nobody handles it", mayStay: !isNative);
             Ends("refused", "the app doesn't handle it", "told now", !isNative);
             Ends("broken", "the app's handler throws", "told now", !isNative);
             Ends("inside", "a row throws inside an event and the app doesn't handle it", "told row 10", !isNative);
             Ends("async", "an async event throws, which the app doesn't hear of");
+        }
+
+        private void Mistakes()
+        {
+            var told = new List<string>();
+            Action also = null;
+            TestView page = null;
+            LoomView.PageFault += (sender, args) =>
+            {
+                told.Add($"{(sender == page ? "" : "another page: ")}{args.Kind} {args.Component} {args}; {args.Details}");
+                Interlocked.Exchange(ref also, null)?.Invoke();
+            };
+
+            void Hears(string what, string wanted)
+            {
+                Thread.Sleep(300);
+                var heard = Ui(() => { var all = string.Join(" | ", told); told.Clear(); return all; });
+                Right(what, heard == wanted, heard);
+            }
+
+            void Look(string name, Action then) => Ui(() => { also = then; page.Give(name, 7); });
+            string Outside(int line, int index) => $"Index Row v6.loom:{line}: an index is outside its list; index {index}, 3 items";
+
+            Ui(() =>
+            {
+                _caught.Clear();
+                page = new TestView(LoomPage.Load("Pages/v6.page"), null);
+                _window.Presenter.Open(page);
+            });
+            Hears("a mistake while the page opens is told", Outside(10, 3));
+            Ui(() => page.Give("first", 8));
+            Hears("and not again for its line", "");
+
+            Look("second", () => throw new InvalidOperationException("the listener"));
+            Hears("a mistake later is told too", Outside(11, 7));
+            Right("what the listener throws goes to UnhandledException", Ui(() => _caught.Count == 1 && _caught[0].Contains("the listener")), Ui(() => string.Join(" | ", _caught)));
+
+            string refused = null;
+            Look("third", () =>
+            {
+                try
+                {
+                    _window.Presenter.Close();
+                }
+                catch (InvalidOperationException error)
+                {
+                    refused = error.Message;
+                }
+            });
+            Hears("a listener that closes the presenter hears the mistake", Outside(12, 7));
+            Right("is refused, and the page stays open", Ui(() => page.IsOpen) && refused?.Contains("TryEnqueue") == true, refused);
+
+            Look("fourth", () => DispatcherQueue.GetForCurrentThread().TryEnqueue(_window.Presenter.Close));
+            Hears("a listener can post the close", Outside(13, 7));
+            Right("which closes the page", Ui(() => !page.IsOpen), "it's open");
+            Ui(_caught.Clear);
         }
 
         public void Fault(string how)

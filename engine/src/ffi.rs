@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 34;
+pub const LOOM_INTERFACE: u32 = 35;
 
 pub type LoomId = u64;
 
@@ -795,6 +795,28 @@ pub const LOOM_ROW_UNKNOWN: LoomRowPlace = 0;
 pub const LOOM_ROW_FOUND: LoomRowPlace = 1;
 pub const LOOM_ROW_NOWHERE: LoomRowPlace = 2;
 
+pub type LoomFaultKind = u32;
+pub const LOOM_FAULT_INDEX: LoomFaultKind = 0;
+pub const LOOM_FAULT_STEPS: LoomFaultKind = 1;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomSource {
+    pub file: LoomString,
+    pub line: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomFault {
+    pub kind: LoomFaultKind,
+    pub view: *mut LoomView,
+    pub component: LoomString,
+    pub at: LoomSource,
+    pub message: LoomString,
+    pub details: LoomString,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LoomApp {
@@ -811,6 +833,7 @@ pub struct LoomApp {
     pub string: Option<unsafe extern "C" fn(*mut c_void, LoomString, *const LoomValue, usize, *mut LoomAnswer)>,
     pub format: Option<unsafe extern "C" fn(*mut c_void, LoomFormat, *const LoomValue, usize, *mut LoomAnswer)>,
     pub wake: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub fault: Option<unsafe extern "C" fn(*mut c_void, *const LoomFault)>,
     pub functions: *const LoomString,
     pub function_count: usize,
 }
