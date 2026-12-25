@@ -2152,9 +2152,13 @@ impl Items {
         self.lazy(at).map_or(self.items[at as usize].children.len() as u64, |l| l.len)
     }
 
+    pub fn can_have_fixed_rows(&self, plans: &Plans, at: u32) -> bool {
+        plans.nodes[self.items[at as usize].node as usize].stays
+    }
+
     pub fn is_fixed_row(&mut self, cx: &mut Cx, at: u32, row: u32) -> bool {
         let node = self.items[at as usize].node as usize;
-        if !cx.plans.nodes[node].stays {
+        if !self.can_have_fixed_rows(cx.plans, at) {
             return false;
         }
         self.prefix(cx, at);
@@ -2163,6 +2167,18 @@ impl Items {
         self.buffer[n - 2..].clone_from_slice(&scope[n - 2..]);
         let body = &cx.document.nodes[node].children;
         is_fixed(cx, body, &mut self.buffer)
+    }
+
+    pub fn is_fixed_now(&self, cx: &Cx, at: u32, row: u32) -> bool {
+        self.can_have_fixed_rows(cx.plans, at) && self.has_fixed_view(cx.document, row)
+    }
+
+    fn has_fixed_view(&self, document: &Document, item: u32) -> bool {
+        self.children(item).iter().any(|&child| match document.nodes[self.node(child) as usize].kind {
+            NodeKind::ForEach => false,
+            kind if kind.is_transparent() => self.has_fixed_view(document, child),
+            _ => FIXED.iter().any(|&key| self.value_of(document, child, key).is_some_and(|v| v.is_truthy())),
+        })
     }
 
     pub fn is_heading(&self, document: &Document, item: u32) -> bool {

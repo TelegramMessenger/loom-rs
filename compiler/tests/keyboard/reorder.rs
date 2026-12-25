@@ -1,7 +1,7 @@
 use loom_page::drawing::{CHANGE_CONTENT, TAKES_FOCUS};
 use loom_page::keys::Taken;
 use loom_page::look::Theme;
-use loom_page::pointer::{DOWN, MOVE, Pointer};
+use loom_page::pointer::{self, DOWN, MOVE, Pointer};
 use loom_page::view::{Act, Event, FOCUSABLE, Role, Spoken, To, WHOLE};
 use loom_page::{Value, json};
 
@@ -322,6 +322,31 @@ fn a_key_moves_nothing_while_a_row_is_dragged() {
 }
 
 #[test]
+fn rows_say_where_they_can_go_after_one_was_held() {
+    for rule in ["moveDisabled(lifted)", "sticky(lifted)", "section(lifted)", "disabled(lifted)"] {
+        let mut page = list(&format!("Text(\"row \\(r)\").frame(width: 300, height: 40).id(\"r\\(r)\").{rule}"));
+        let says = |page: &Page| ["r1", "r2", "r3"].map(|row| (actions(page, row), said(page, row).help));
+        let before = says(&page);
+        for drops in [true, false] {
+            let press = Pointer { action: DOWN, clicks: 1, x: 20.0, y: 60.0, time: page.now, ..Pointer::default() };
+            page.view.pointer(&press);
+            page.view.pointer(&Pointer { action: MOVE, y: 70.0, ..press });
+            page.update();
+            assert!(page.view.items().dragged().is_some());
+            set(&mut page, "log", "[1]");
+            assert_ne!(says(&page), before, "{rule}");
+            if drops {
+                page.view.pointer(&Pointer { action: pointer::UP, y: 61.0, ..press });
+                page.update();
+            } else {
+                page.key("escape");
+            }
+            assert_eq!(says(&page), before, "{rule}");
+        }
+    }
+}
+
+#[test]
 fn a_key_scrolls_nothing_while_a_row_is_dragged() {
     let mut page = Page::open(CHATS, SIZE);
     page.give_rows("rows", (0..1000).collect());
@@ -474,6 +499,27 @@ fn a_reader_is_told_where_a_row_can_go() {
     page.view.act(page.id("r2"), WHOLE, Act::Other(1));
     page.update();
     assert_eq!(order(&page), [2, 1, 3, 4, 5]);
+}
+
+#[test]
+fn the_last_row_has_no_place_to_go_whatever_a_list_beside_it_shows() {
+    let list = |rows: &str, name: &str| {
+        format!(
+            r#"ScrollView {{ List(spacing: 0) {{ for r in {rows} key r {{ Text("\(r)").frame(height: 20).id("{name}\(r)") }}.onMove {{ }} }} }}.id("{name}").frame(width: 50, height: 100)"#
+        )
+    };
+    let mut page = page(&format!("HStack {{\n{}\n{}\n}}", list("rows", "a"), list("range(100)", "b")));
+    let id = page.id("b");
+    for step in 0..40 {
+        let at = 20.0 * f64::from(step);
+        page.view.scrolled(id, at, at);
+        page.update();
+        for count in 2..6 {
+            let rows: Vec<i64> = (1..=count).collect();
+            set(&mut page, "rows", &format!("{rows:?}"));
+            assert_eq!(actions(&page, &format!("a{count}")), ["Move up"], "{count} rows beside row {step}");
+        }
+    }
 }
 
 #[test]
@@ -805,7 +851,7 @@ fn only_rows_that_come_are_looked_at_for_the_focus() {
     let came = page.view.work().rows - rows;
     let asked = page.strings_asked();
     assert!((1..20).contains(&came), "{came}");
-    assert_eq!(asked, 2 * came);
+    assert_eq!(asked, came);
 }
 
 #[test]
@@ -1009,6 +1055,94 @@ impl Model {
             let from = self.rows.iter().position(|&r| r == row).unwrap();
             self.rows.remove(from);
             self.rows.insert(to, row);
+        }
+    }
+}
+
+fn random_rows(random: &mut Random) -> String {
+    let mut rule = |name: &str| {
+        let conditions = [
+            "r == a",
+            "r % 5 == b",
+            "i % 7 == b + 2",
+            "b == 1",
+            "lifted",
+            "count(rows) < 9",
+            "l10n(\"\\(r)\") == \"7\"",
+        ];
+        let rules = ["moveDisabled", "section", "sticky"];
+        let (rule, condition) = (rules[random.below(3)], conditions[random.below(conditions.len())]);
+        format!("Text(\"{name} \\(r)\").frame(width: 60, height: 40).{rule}({condition})")
+    };
+    let (one, other) = (rule("one"), rule("other"));
+    match random.below(7) {
+        0 | 1 => one,
+        2 => format!("if r % 3 == b {{ {one} }} else {{ {other} }}"),
+        3 => format!("if r % 4 != b {{ {one} }}"),
+        4 => format!("let far = r + b\n{}", one.replace("r ==", "far ==").replace("r %", "far %")),
+        5 => format!("{one}\n{other}"),
+        _ => format!("{one}\nHStack {{ {other} }}\nfor k in range(2) {{ {other} }}"),
+    }
+}
+
+#[test]
+fn random_rows_say_the_moves_that_are_worked_out_anew() {
+    let give = |page: &mut Page, name: &str, value: Value| {
+        let slot = page.view.slot(name).unwrap();
+        page.view.set(slot, value);
+    };
+    let listed = |rows: &[i64]| Value::list(rows.iter().map(|&r| Value::Int(r)).collect());
+    let seed = setting("LOOM_RULED_SEED", 1);
+    for seed in seed..seed + setting("LOOM_RULED_ROUNDS", 100) {
+        let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let (open, close) = [
+            ("ScrollView { List(spacing: 0) {", "} }"),
+            ("VStack(spacing: 0) {", "}"),
+            ("ScrollView(.horizontal) { List(.horizontal, spacing: 0) {", "} }"),
+        ][random.below(3)];
+        let row = random_rows(&mut random);
+        let mut page = Page::open(
+            &format!(
+                "state rows = []\nstate a = 0\nstate b = 0\n{open}\nfor r, i in rows key r % 50 {{\n{row}\n}}.onMove {{ rows.move(from: from, to: to) }}\n{close}"
+            ),
+            SIZE,
+        );
+        give(&mut page, "rows", listed(&(0..random.below(40) as i64).collect::<Vec<_>>()));
+        page.step();
+        for _ in 0..30 {
+            let mut rows = order(&page);
+            let (x, y) = (20.0 + random.below(200) as f64, 20.0 + random.below(300) as f64);
+            let pointer = Pointer { clicks: 1, x, y, time: page.now, ..Pointer::default() };
+            match random.below(8) {
+                0 => give(&mut page, "a", Value::Int(random.below(40) as i64)),
+                1 => give(&mut page, "b", Value::Int(random.below(4) as i64)),
+                2 if !rows.is_empty() => {
+                    let at = random.below(rows.len());
+                    rows[at] += 50;
+                    give(&mut page, "rows", listed(&rows));
+                }
+                3 => {
+                    let at = random.below(rows.len() + 1);
+                    let next = (0..50).find(|n| rows.iter().all(|r| r % 50 != *n));
+                    rows.splice(at..(at + random.below(3)).min(rows.len()), next);
+                    give(&mut page, "rows", listed(&rows));
+                }
+                4 => {
+                    page.view.pointer(&Pointer { action: DOWN, ..pointer });
+                    page.view.pointer(&Pointer { action: MOVE, x: x + 10.0, y: y + 10.0, ..pointer });
+                }
+                5 => {
+                    page.view.pointer(&Pointer { action: pointer::UP, ..pointer });
+                }
+                _ => {
+                    let list = page.view.drawing().unwrap().entries()[0].id;
+                    let by = random.below(30) as f64 * 40.0;
+                    page.view.scrolled(list, by, by);
+                }
+            }
+            for _ in 0..3 {
+                page.step();
+            }
         }
     }
 }

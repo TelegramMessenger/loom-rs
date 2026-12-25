@@ -50,9 +50,11 @@ fn directions(ways: u8) -> impl Iterator<Item = bool> {
 struct Top {
     list: u32,
     row: u32,
+    index: u64,
     item: u32,
     id: u64,
     has_focus: bool,
+    is_fixed: bool,
     at: usize,
 }
 
@@ -104,10 +106,11 @@ fn find_tops(document: &Document, items: &Items, drawing: &Drawing, tops: &mut V
         let inside = &entries[at..entry.end as usize];
         let has_focus = inside.iter().any(|e| takes_focus(drawing, e));
         if has_focus || inside.iter().any(|e| drawing.has_words(e.item)) {
-            tops.push(Top { list, row, item: entry.item, id: entry.id, has_focus, at });
+            let index = items.row_index(row);
+            tops.push(Top { list, row, index, item: entry.item, id: entry.id, has_focus, is_fixed: false, at });
         }
     }
-    tops.sort_unstable_by_key(|t| (t.row, !t.has_focus, t.at));
+    tops.sort_unstable_by_key(|t| (t.list, t.index, !t.has_focus, t.at));
     tops.dedup_by_key(|t| t.row);
 }
 
@@ -236,7 +239,7 @@ impl View {
         let (drawing, theme, layout) = &mut **d;
         let Some(mut stops) = drawing.take_row_stops() else { return };
         find_rows(document, items, &mut stops);
-        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        let cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         for k in 0..stops.rows.len() {
             let row = stops.rows[k].1;
             let list = items.parent(row);
@@ -253,7 +256,7 @@ impl View {
             let mut own = tops.iter().copied().filter(|&top| !drawing.is_quiet(entries[top as usize].item));
             let first = own.next();
             let moves = layout.stacks_down(list) || layout.stack_across(list).is_some();
-            let stop = first.filter(|_| moves && !tops.iter().any(is_taken) && !items.is_fixed_row(&mut cx, list, row));
+            let stop = first.filter(|_| moves && !tops.iter().any(is_taken) && !items.is_fixed_now(&cx, list, row));
             let says = |top: &u32| inside(*top).iter().any(|e| drawing.has_words(e.item));
             let stop = stop.map(|first| if says(&first) { first } else { own.find(says).unwrap_or(first) });
             for &top in tops {
@@ -268,7 +271,7 @@ impl View {
         Words(NAMES.iter().chain(&HELP).map(|key| host.string(key, &[]).unwrap_or_else(|| Rc::from(*key))).collect())
     }
 
-    pub(super) fn find_ways(&mut self, search: &mut Search) {
+    pub(super) fn find_ways(&mut self, search: &mut Search, from_nothing: bool) {
         let View { logic, document, slots, machine, work, items, drawing, .. } = self;
         let Search { ways: found, tops, near } = search;
         found.clear();
@@ -276,7 +279,13 @@ impl View {
         let (drawing, _, layout) = &**d;
         find_tops(document, items, drawing, tops);
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-        for &Top { list, row, item, id, has_focus, .. } in &*tops {
+        let mut is_fixed = |items: &mut Items, list, row| {
+            if from_nothing { items.is_fixed_row(&mut cx, list, row) } else { items.is_fixed_now(&cx, list, row) }
+        };
+        for top in tops.iter_mut() {
+            top.is_fixed = is_fixed(items, top.list, top.row);
+        }
+        for (at, &Top { list, row, index: from, item, id, has_focus, is_fixed: stays, .. }) in tops.iter().enumerate() {
             let mut ways = if layout.stacks_down(list) {
                 0
             } else if layout.stack_across(list).is_some() {
@@ -284,14 +293,20 @@ impl View {
             } else {
                 continue;
             };
-            if items.is_fixed_row(&mut cx, list, row) {
+            if stays {
                 continue;
             }
-            let from = items.row_index(row);
             for (way, ahead) in [(BACK, false), (AHEAD, true)] {
-                let Some(to) = beside(items, layout, list, row, ahead, near) else { continue };
-                let mut passed = if ahead { from + 1..to + 1 } else { to..from };
-                if !passed.any(|i| items.row_at(list, i).is_some_and(|row| items.is_fixed_row(&mut cx, list, row))) {
+                let next = if ahead { from.checked_add(1) } else { from.checked_sub(1) };
+                let other = tops.get(if ahead { at + 1 } else { at.wrapping_sub(1) });
+                let can_go = match other.filter(|t| t.list == list && Some(t.index) == next) {
+                    Some(other) => !other.is_fixed,
+                    None => beside(items, layout, list, row, ahead, near).is_some_and(|to| {
+                        let mut passed = if ahead { from + 1..to + 1 } else { to..from };
+                        !passed.any(|i| items.row_at(list, i).is_some_and(|row| is_fixed(items, list, row)))
+                    }),
+                };
+                if can_go {
                     ways |= way;
                 }
             }

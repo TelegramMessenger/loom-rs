@@ -315,6 +315,7 @@ pub struct Speech {
     words: Words,
     renamed: bool,
     search: Search,
+    held: u64,
 }
 
 struct Scene<'a> {
@@ -1192,7 +1193,7 @@ impl View {
         }
         let mut search = Search::default();
         if self.logic.moves_rows {
-            self.find_ways(&mut search);
+            self.find_ways(&mut search, true);
         }
         let Some(d) = &self.drawing else { return Vec::new() };
         let mut speech = Speech { ways: search.ways, ..Speech::default() };
@@ -1218,6 +1219,9 @@ impl View {
             return;
         }
         let unspoken = mem::take(&mut self.unspoken);
+        let held = self.items.dragged().map_or(0, |(_, row)| self.items.id(row));
+        let was_held = mem::replace(&mut self.speech.get_or_insert_default().held, held);
+        let moves = unspoken || held != was_held || d.0.restructured();
         let mut search = None;
         if self.logic.moves_rows {
             if self.speech.as_ref().is_none_or(|s| s.words.is_empty()) {
@@ -1225,9 +1229,11 @@ impl View {
                 let speech = self.speech.get_or_insert_default();
                 (speech.words, speech.renamed) = (words, true);
             }
-            let mut found = mem::take(&mut self.speech.get_or_insert_default().search);
-            self.find_ways(&mut found);
-            search = Some(found);
+            if moves {
+                let mut found = mem::take(&mut self.speech.get_or_insert_default().search);
+                self.find_ways(&mut found, false);
+                search = Some(found);
+            }
         }
         let Some(d) = &mut self.drawing else { return };
         let (drawing, _, layout) = &mut **d;
@@ -1235,7 +1241,9 @@ impl View {
         let scene = Scene { document: &self.document, items: &self.items, drawing, layout };
         let speech = self.speech.get_or_insert_default();
         let rebuilt = speech.update(&scene, &heard, search.as_mut().map(|s| &mut s.ways));
-        speech.search = search.unwrap_or_default();
+        if let Some(search) = search {
+            speech.search = search;
+        }
         drawing.give_heard(heard);
         if (rebuilt || unspoken)
             && let Some(mut speech) = self.speech.take()
