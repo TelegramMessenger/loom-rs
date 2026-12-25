@@ -1157,7 +1157,7 @@ impl Pointing {
             } else {
                 press.tap = Some(t);
                 result.flags |= USED;
-                if menu.is_none() && handles(scene, h.item, PropKey::OnLongPress) {
+                if menu.is_none() && !on_handle && handles(scene, h.item, PropKey::OnLongPress) {
                     press.long = Some((t, p.time + self.hold_time()));
                 }
                 if flag(scene, h.item, PropKey::TapOnPress)

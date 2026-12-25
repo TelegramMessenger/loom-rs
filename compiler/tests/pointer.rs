@@ -4198,6 +4198,77 @@ fn a_row_with_a_handle_opens_its_menu_at_the_hold_and_its_handle_opens_none() {
     assert!(lifts(&page), "a hold on the handle doesn't stop the drag");
     page.finger(UP, (at.0, at.1 + 50.0));
     assert_eq!((&*menus(&page), &*ran(&page)), ("[]", "[[1, 2]]"));
+    let mut page = Page::open(&source);
+    page.send(DOWN, RIGHT, at);
+    page.send(UP, RIGHT, at);
+    assert_eq!(&*menus(&page), "[2]", "the right button opens it on the handle too");
+}
+
+#[test]
+fn a_hold_on_a_handle_runs_no_long_press_and_no_menu() {
+    let grip = r#"Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")"#;
+    let (long, menu) = (".onLongPress { held.append(r.id) }", ".onMenu { held.append(r.id) }");
+    let inside = |what: &str| {
+        format!(
+            r#"VStack {{ Rect().frame(width: 40, height: 40){what}.id("grip-\(r.id)") }}.frame(width: 40, height: 40).moveHandle()"#
+        )
+    };
+    let above = |what: &str| {
+        format!(
+            r#"ZStack {{ Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")
+                Rect().frame(width: 40, height: 40){what} }}"#
+        )
+    };
+    let under = |what: &str| {
+        format!(
+            r#"ZStack {{ Rect().frame(width: 40, height: 40){what}
+                Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)") }}"#
+        )
+    };
+    let around = |what: &str| format!(r#"VStack {{ {grip} }}{what}"#);
+    for what in [long, menu] {
+        let cases = [
+            ("on the row", HANDLES.replacen(".onTap {", &format!("{what}.onTap {{"), 1)),
+            ("around the handle", HANDLES.replacen(grip, &around(what), 1)),
+            ("under the handle", HANDLES.replacen(grip, &under(what), 1)),
+            ("above the handle", HANDLES.replacen(grip, &above(what), 1)),
+            ("in the handle", HANDLES.replacen(grip, &inside(what), 1)),
+            ("on the handle", HANDLES.replacen(grip, &format!("{grip}{what}"), 1)),
+        ];
+        for (place, source) in cases {
+            let source = source.replacen("state on = false", "state held = []", 1);
+            assert_eq!(source.matches(what).count(), 1, "{place}");
+            for kind in [MOUSE, TOUCH, PEN] {
+                let name = format!("{what} {place}, kind {kind}");
+                let mut page = Page::open(&source);
+                let at = page.center("grip-2");
+                let to = (at.0, at.1 + 50.0);
+                page.contact(DOWN, kind, FINGER, at);
+                page.wait(0.5);
+                assert_eq!((page.get("held").text().as_str(), page.kept()), ("[]", None), "{name}");
+                page.contact(MOVE, kind, FINGER, to);
+                assert!(lifts(&page), "{name}");
+                page.contact(UP, kind, FINGER, to);
+                assert_eq!((page.get("held").text().as_str(), ran(&page).as_str()), ("[]", "[[1, 2]]"), "{name}");
+                assert_eq!((page.int("taps"), page.kept()), (0, None), "{name}");
+
+                let mut page = Page::open(&source);
+                page.contact(DOWN, kind, FINGER, at);
+                page.contact(MOVE, kind, FINGER, (at.0, at.1 + 5.0));
+                assert!(lifts(&page), "{name}");
+                page.wait(0.5);
+                page.contact(UP, kind, FINGER, (at.0, at.1 + 5.0));
+                assert_eq!(page.get("held").text(), "[]", "{name}: a drag before the hold");
+
+                let mut page = Page::open(&source);
+                let on = page.center("row-2");
+                page.contact(DOWN, kind, FINGER, on);
+                page.wait(0.5);
+                let elsewhere = place == "on the row" && (kind != MOUSE || what == long);
+                assert_eq!(page.get("held").text(), if elsewhere { "[2]" } else { "[]" }, "{name}: beside the handle");
+            }
+        }
+    }
 }
 
 #[test]

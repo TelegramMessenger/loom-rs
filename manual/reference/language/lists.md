@@ -349,7 +349,7 @@ ScrollView {
 }
 ```
 
-A handle lifts the nearest row around it that belongs to a loop with `.onMove`. `.moveHandle(false)` is no handle. A hidden or disabled handle still is one, so a row with nothing but a hidden handle can't be lifted; `.moveDisabled(…)` says it better.
+A handle lifts the nearest row around it that belongs to a loop with `.onMove`. Resting on it first runs no `onLongPress` and opens no menu, and the row can still be lifted ([input](input.md)). A press on it that doesn't move is a tap, as anywhere else on the row. `.moveHandle(false)` is no handle. A hidden or disabled handle still is one, so a row with nothing but a hidden handle can't be lifted; `.moveDisabled(…)` says it better.
 
 From the lift to the drop:
 
