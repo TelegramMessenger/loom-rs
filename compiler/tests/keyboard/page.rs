@@ -137,7 +137,7 @@ impl Page {
 
     pub fn step(&mut self) {
         self.view.update(self.now);
-        self.mirror.follow(&self.view);
+        self.mirror.follow(&mut self.view);
     }
 
     pub fn update(&mut self) {

@@ -533,8 +533,8 @@ fn random_sections(seed: u64, steps: usize) {
         let mut turns = said_by(&rows, shift, every);
         turns.extend(said_by(&more, shift, every));
         let expected = count_all(&turns);
-        let entries = page.view.spoken().unwrap().entries();
         let fresh = page.view.spoken_from_nothing();
+        let entries = page.view.spoken().unwrap().entries();
         for (said, again) in entries.iter().zip(&fresh) {
             let place = (said.place, said.places);
             assert_eq!(place, (again.place, again.places));

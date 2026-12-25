@@ -179,6 +179,7 @@ pub struct View {
     runs: Vec<Run>,
     keys: Vec<u32>,
     speech: Option<Box<Speech>>,
+    unspoken: bool,
     passed: bool,
     takes_tab: bool,
     focus: Focus,
@@ -533,6 +534,7 @@ impl View {
             runs: Vec::new(),
             keys: Vec::new(),
             speech: None,
+            unspoken: true,
             passed: false,
             takes_tab: document.meta.get("takesTab").is_some_and(Value::is_truthy),
             focus: Focus::default(),
@@ -1492,6 +1494,7 @@ impl View {
         }
         self.changed.clear();
         let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
+        self.unspoken |= mask != 0;
         if !again {
             self.items.start_update(self.drawing.as_ref().is_some_and(|d| d.2.has_scrolled()));
             self.row_edits.clear();

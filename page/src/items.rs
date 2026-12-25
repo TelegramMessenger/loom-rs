@@ -2200,12 +2200,12 @@ impl Items {
         views.heading(self.row_index(row))
     }
 
-    pub fn counts_sections(&self, cx: &Cx, at: u32) -> bool {
-        self.lazy(at).is_none_or(|l| l.id & OWNED != 0) || !self.can_have_headings(cx, at)
+    pub fn counts_sections(&self, plans: &Plans, at: u32) -> bool {
+        self.lazy(at).is_none_or(|l| l.id & OWNED != 0) || !self.can_have_headings(plans, at)
     }
 
-    fn can_have_headings(&self, cx: &Cx, at: u32) -> bool {
-        cx.plans.nodes[self.items[at as usize].node as usize].heads
+    pub fn can_have_headings(&self, plans: &Plans, at: u32) -> bool {
+        plans.nodes[self.items[at as usize].node as usize].heads
     }
 
     fn headings_of(&mut self, cx: &Cx, at: u32, list: u64) -> usize {
@@ -2248,7 +2248,7 @@ impl Items {
     }
 
     pub fn heading_before(&mut self, cx: &mut Cx, at: u32, index: u64) -> Option<Heading> {
-        if index == 0 || !self.can_have_headings(cx, at) {
+        if index == 0 || !self.can_have_headings(cx.plans, at) {
             return None;
         }
         let Some(list) = self.lazy(at) else {
@@ -2269,7 +2269,7 @@ impl Items {
 
     pub fn heading_after(&mut self, cx: &mut Cx, at: u32, index: u64) -> Option<Heading> {
         let len = self.row_count(at);
-        if index >= len || !self.can_have_headings(cx, at) {
+        if index >= len || !self.can_have_headings(cx.plans, at) {
             return None;
         }
         let Some(list) = self.lazy(at) else {

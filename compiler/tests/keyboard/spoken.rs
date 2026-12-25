@@ -35,13 +35,13 @@ fn directly_inside(list: &[Spoken], from: usize, to: usize) -> Vec<Key> {
 }
 
 impl Mirror {
-    pub fn follow(&mut self, view: &View) {
+    pub fn follow(&mut self, view: &mut View) {
+        let anew = view.spoken_from_nothing();
         let Some(speech) = view.spoken() else {
             assert!(self.had.is_empty());
             return;
         };
         let list = speech.entries();
-        let anew = view.spoken_from_nothing();
         for (at, (kept, new)) in list.iter().zip(&anew).enumerate() {
             assert_eq!(kept, new, "{at} isn't as one made from nothing");
         }

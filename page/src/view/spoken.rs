@@ -465,7 +465,7 @@ impl Speech {
         }
     }
 
-    fn update(&mut self, scene: &Scene, heard: &[u32], ways: Option<&mut Vec<Ways>>) {
+    fn update(&mut self, scene: &Scene, heard: &[u32], ways: Option<&mut Vec<Ways>>) -> bool {
         self.settle();
         let (drawing, items) = (scene.drawing, scene.items);
         let entries = drawing.entries();
@@ -516,9 +516,12 @@ impl Speech {
         });
         self.watched = watched;
         self.mark_moved(drawing, ways);
-        if drawing.restructured() || self.marked.first() == Some(&true) || entries.is_empty() != self.list.is_empty() {
+        let changes =
+            drawing.restructured() || self.marked.first() == Some(&true) || entries.is_empty() != self.list.is_empty();
+        if changes {
             self.rebuild(scene);
         }
+        changes
     }
 
     fn rebuild(&mut self, scene: &Scene) {
@@ -1124,13 +1127,24 @@ impl Speech {
         self.before.clear();
     }
 
-    pub(super) fn place_rows(&mut self) {
-        for said in self.list.iter_mut().filter(|s| s.part == WHOLE) {
-            let place = if said.role == Role::Heading { (0, 0) } else { self.places.of(said.item) };
+    pub(super) fn list_at(&self, document: &Document, items: &Items, at: usize) -> Option<u32> {
+        let said = &self.list[at];
+        let kind = document.nodes[items.node(said.item) as usize].kind;
+        (said.part == WHOLE && matches!(kind, NodeKind::List | NodeKind::Hlist)).then_some(said.item)
+    }
+
+    pub(super) fn place_rows(&mut self, items: &Items, at: usize) {
+        let Spoken { item: list, end, .. } = self.list[at];
+        let mut k = at + 1;
+        while k < end as usize {
+            let said = &mut self.list[k];
+            let is_heading = said.role == Role::Heading;
+            let place = if is_heading { (0, 0) } else { self.places.of(items, list, said.item) };
             if (said.place, said.places) != place {
                 (said.place, said.places) = place;
                 self.edited = true;
             }
+            k = said.end as usize;
         }
     }
 }
@@ -1172,20 +1186,21 @@ impl View {
         self.speech.as_deref()
     }
 
-    pub fn spoken_from_nothing(&self) -> Vec<Spoken> {
-        let Some(d) = &self.drawing else { return Vec::new() };
-        let (drawing, theme, layout) = &**d;
-        if !theme.screen_reader {
+    pub fn spoken_from_nothing(&mut self) -> Vec<Spoken> {
+        if !self.drawing.as_ref().is_some_and(|d| d.1.screen_reader) {
             return Vec::new();
         }
-        let mut speech = Speech::default();
-        if let Some(known) = &self.speech {
-            speech.ways.clone_from(&known.ways);
-            speech.words = known.words.clone();
-            speech.places = known.places.clone();
+        let mut search = Search::default();
+        if self.logic.moves_rows {
+            self.find_ways(&mut search);
         }
-        speech.update(&Scene { document: &self.document, items: &self.items, drawing, layout }, &[], None);
-        speech.place_rows();
+        let Some(d) = &self.drawing else { return Vec::new() };
+        let mut speech = Speech { ways: search.ways, ..Speech::default() };
+        if let Some(known) = &self.speech {
+            speech.words = known.words.clone();
+        }
+        speech.update(&Scene { document: &self.document, items: &self.items, drawing: &d.0, layout: &d.2 }, &[], None);
+        self.number_rows(&mut speech);
         speech.list
     }
 
@@ -1202,6 +1217,7 @@ impl View {
             }
             return;
         }
+        let unspoken = mem::take(&mut self.unspoken);
         let mut search = None;
         if self.logic.moves_rows {
             if self.speech.as_ref().is_none_or(|s| s.words.is_empty()) {
@@ -1218,10 +1234,12 @@ impl View {
         let heard = drawing.take_heard();
         let scene = Scene { document: &self.document, items: &self.items, drawing, layout };
         let speech = self.speech.get_or_insert_default();
-        speech.update(&scene, &heard, search.as_mut().map(|s| &mut s.ways));
+        let rebuilt = speech.update(&scene, &heard, search.as_mut().map(|s| &mut s.ways));
         speech.search = search.unwrap_or_default();
         drawing.give_heard(heard);
-        if let Some(mut speech) = self.speech.take() {
+        if (rebuilt || unspoken)
+            && let Some(mut speech) = self.speech.take()
+        {
             self.number_rows(&mut speech);
             self.speech = Some(speech);
         }
