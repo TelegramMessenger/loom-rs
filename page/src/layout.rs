@@ -4342,7 +4342,11 @@ impl Layout {
                 let shows = (n.frame.height - shape.inset_top - shape.inset_bottom).max(1.0);
                 (self.scrolls[k].rest + lines * LINE * shows).clamp(0.0, max)
             }
-            Aim::Offset(_) | Aim::Page(_) | Aim::Line(_) | Aim::Near => return None,
+            Aim::Offset(o) => {
+                let start = self.start_in(e, scroll, across);
+                self.aim_span(k, scroll, start + o, 0.0, "top", max)?
+            }
+            Aim::Page(_) | Aim::Line(_) | Aim::Near => return None,
             &Aim::Inside(nth, row, inside) => {
                 let r = self.regions_of(e, scroll).nth(nth)?;
                 let (start, length, exact) = self.row_place(scroll, r, row)?;

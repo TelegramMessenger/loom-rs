@@ -142,7 +142,7 @@ The `scroll` library scrolls a scroll view from an action. The scroll happens af
 | `scroll.to(id, anchor)` | For a `ScrollView`: `"top"` or `"bottom"`, `"leading"` or `"trailing"` for a horizontal one. For a view inside one: `"nearest"`, `"top"`, `"center"` or `"bottom"`. |
 | `scroll.to(id, row, edge)` | When `id` names a `List` or `LazyGrid` and `row` is a number: scrolls to that row. `edge` is `"nearest"` (the default), `"top"`, `"center"` or `"bottom"`. |
 | `scroll.to(id, anchor, animated)` | The same, without animation when `animated` is false. After a row and an edge, `animated` is the fourth argument. |
-| `scroll.toOffset(id, offset)` | Scrolls the `ScrollView` to `offset` points from its top, clamped to its content. |
+| `scroll.toOffset(id, offset)` | Scrolls the `ScrollView` to `offset` points from its top, clamped to its content. When `id` names a view inside one, scrolls to `offset` points from the start of that view. |
 | `scroll.toOffset(id, offset, animated)` | The same, without animation when `animated` is false. |
 
 A scroll animates unless `animated` is false. `scroll.to(id, "bottom")` also pins a `ScrollView(anchor: .bottom)` to the bottom again.

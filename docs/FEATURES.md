@@ -255,7 +255,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `time` | `media`, `dayStart` | Not yet | |
 | `motion` | `reduced` | Supported | |
 | `motion` | `springRemaining`, `springImpulse`, `springSettle`, `springSamples`, `ease` | Not yet | Spring and easing curves, for a page to sample. |
-| `scroll` | `to`, `toOffset` | Supported | |
+| `scroll` | `to`, `toOffset` | Supported | `toOffset` also takes a view inside a `ScrollView`, and counts from its start; Swift ignores it |
 | `scroll` | `by`, `reveal` | Not yet | |
 | `ui` | `pass`, `focus`, `returnFocus` | Supported | Not in Swift Loom. The app can add its own functions to `ui`, but not replace these. |
 | `events` | `send` | Not yet | Messages between pages. |

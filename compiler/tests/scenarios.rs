@@ -2979,6 +2979,52 @@ fn load_more_leaves_out_what_covers_the_ends_of_the_scroll() {
     assert_eq!(first_loads(&format!("{whole}.loadMore(id: \"a\", threshold: 100)")), [("a".to_string(), 1350.0)]);
 }
 
+const OFFSETS: &str = r#"import scroll
+title "Offsets"
+on offset(id, o) { scroll.toOffset(id, o, false) }
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(height: 100)
+        List {
+            for i in range(count(rows)) key i {
+                VStack(spacing: 0) {
+                    Text("\(i)").frame(height: 20).id("row \(i)")
+                    ScrollView(.horizontal) { Rect().frame(width: 900, height: 30) }.frame(height: 30).id("strip \(i)")
+                }
+            }
+        }.id("rows")
+    }
+}.contentInsets(top: 20).id("page")
+state rows = range(200)
+"#;
+
+#[test]
+fn an_offset_counts_from_the_start_of_what_it_names() {
+    let (mut view, _, _) = long_view_with(OFFSETS);
+    view.update(START);
+    let mut to = |id: &str, offset: f64| {
+        view.send("offset", &[Value::string(id), Value::Double(offset)]);
+        view.update(START);
+        std::iter::from_fn(|| view.next_event())
+            .filter_map(|event| match event {
+                Event::Scroll { to, .. } => Some(to),
+                _ => None,
+            })
+            .last()
+    };
+    assert_eq!(to("page", 300.0), Some(300.0));
+    assert_eq!(to("rows", 0.0), Some(100.0));
+    assert_eq!(to("rows", 300.0), Some(400.0));
+    assert_eq!(to("rows", -50.0), Some(50.0));
+    assert_eq!(to("rows", -500.0), Some(0.0));
+    assert_eq!(to("row 2", 10.0), Some(210.0));
+    assert_eq!(to("row 150", 10.0), Some(7610.0));
+    assert_eq!(to("rows", 1e9), Some(9520.0));
+    assert_eq!(to("strip 199", 150.0), Some(150.0));
+    assert_eq!(to("strip 20", 150.0), None);
+    assert_eq!(to("nothing", 10.0), None);
+}
+
 fn work_in_a_list_of(len: i64) -> Vec<String> {
     let (mut view, reads, data) = long_view_with(
         r#"title "Rows"

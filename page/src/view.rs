@@ -24,7 +24,7 @@ use crate::machine::{Machine, Program};
 use crate::motion::{Animations, Changes};
 use crate::pointer::{DOWN, HeldMenu, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
-use crate::{Document, LongList, Overlap, PropKey, PropValue, Record, TimerKind, Value, vm};
+use crate::{Document, LongList, NodeKind, Overlap, PropKey, PropValue, Record, TimerKind, Value, vm};
 use drag::Drag;
 use focus::{Focus, Wanted};
 use lists::Lists;
@@ -1585,12 +1585,17 @@ impl View {
                 };
                 let env = Env { document, items, drawing, host: machine.host() };
                 let mut scroll = layout.scroll_to(&env, &id, &aim, animated);
-                if scroll.is_none()
-                    && let Aim::Edge(edge) = &aim
-                {
+                let in_row = |row: u64, kind: NodeKind| match &aim {
+                    Aim::Edge(edge) => Some(Aim::Row(row, edge.clone())),
+                    Aim::Offset(offset) if !kind.is_scroll() => Some(Aim::Inside(0, row, *offset)),
+                    _ => None,
+                };
+                if scroll.is_none() && matches!(aim, Aim::Edge(_) | Aim::Offset(_)) {
                     let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-                    if let Some((list, row)) = items.find_row(&mut cx, &id) {
-                        scroll = layout.scroll_at(list, &Aim::Row(row, edge.clone()), animated);
+                    if let Some((list, row, kind)) = items.find_row(&mut cx, &id)
+                        && let Some(aim) = in_row(row, kind)
+                    {
+                        scroll = layout.scroll_at(list, &aim, animated);
                     }
                 }
                 if let Some(scroll) = scroll {

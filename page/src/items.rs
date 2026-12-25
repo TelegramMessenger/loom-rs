@@ -246,10 +246,10 @@ fn heads(cx: &mut Cx, key: PropKey, value: &PropValue, locals: &[Value]) -> bool
 }
 
 fn sticky_row(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>) -> bool {
-    row_has(cx, list, locals, PropKey::Sticky, None)
+    row_has(cx, list, locals, PropKey::Sticky, None).is_some()
 }
 
-fn row_has(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, key: PropKey, id: Option<&str>) -> bool {
+fn row_has(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, key: PropKey, id: Option<&str>) -> Option<NodeKind> {
     let document = cx.document;
     let known = locals.len();
     let mut pending: Vec<(&[i32], usize, i32)> = Vec::new();
@@ -288,7 +288,7 @@ fn row_has(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, key: PropKey, id:
                         _ => false,
                     };
                     if found {
-                        break 'found true;
+                        break 'found Some(node.kind);
                     }
                     if id.is_some() {
                         pending.push((&node.children, within, -1));
@@ -296,7 +296,7 @@ fn row_has(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, key: PropKey, id:
                 }
             }
         }
-        let Some((next, outer, bind)) = pending.pop() else { break false };
+        let Some((next, outer, bind)) = pending.pop() else { break None };
         locals.truncate(outer);
         if bind >= 0 {
             cx.bind(bind, locals);
@@ -2011,7 +2011,7 @@ impl Items {
         }
     }
 
-    pub fn find_row(&mut self, cx: &mut Cx, id: &str) -> Option<(u32, u64)> {
+    pub fn find_row(&mut self, cx: &mut Cx, id: &str) -> Option<(u32, u64, NodeKind)> {
         for o in 0..self.owned.len() {
             let (at, rows) = (self.owned[o].at, Rc::clone(&self.owned[o].rows));
             let node = self.items[at as usize].node as usize;
@@ -2024,8 +2024,8 @@ impl Items {
             for (i, row) in rows.iter().enumerate() {
                 self.buffer[n - 2] = row.clone();
                 self.buffer[n - 1] = Value::Int(i as i64);
-                if row_has(cx, body, &mut self.buffer, PropKey::Id, Some(id)) {
-                    return Some((at, self.applied(at).map_or(i as u64, |o| o.shown(i as u64))));
+                if let Some(kind) = row_has(cx, body, &mut self.buffer, PropKey::Id, Some(id)) {
+                    return Some((at, self.applied(at).map_or(i as u64, |o| o.shown(i as u64)), kind));
                 }
             }
         }
