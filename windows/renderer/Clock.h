@@ -93,6 +93,7 @@ namespace loom
         static double RefreshPeriod();
         static double Seconds(int64_t qpc);
         static double NextFrame();
+        static double Utc(double now);
 
         bool Hold(double now);
         bool Run(double now);

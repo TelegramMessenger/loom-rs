@@ -43,14 +43,6 @@ namespace loom
             return double(counter.QuadPart) / double(frequency.QuadPart);
         }
 
-        double Utc()
-        {
-            FILETIME time;
-            GetSystemTimePreciseAsFileTime(&time);
-            uint64_t ticks = (uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime;
-            return double(ticks - 116444736000000000ull) / 1e7;
-        }
-
         struct Busy
         {
             explicit Busy(bool& flag) : flag(flag), before(std::exchange(flag, true))
@@ -944,7 +936,7 @@ namespace loom
         LoomUpdate const* update = nullptr;
         double now = Clock::NextFrame();
         m_speech->Forget();
-        if (auto status = loom_view_update(m_view, now, Utc(), &update); status != LOOM_OK)
+        if (auto status = loom_view_update(m_view, now, Clock::Utc(now), &update); status != LOOM_OK)
         {
             m_failed = status != LOOM_NOT_READY;
             m_next = INFINITY;

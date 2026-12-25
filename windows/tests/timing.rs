@@ -1,7 +1,7 @@
 #![cfg(windows)]
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LoomValue, LoomValueAs};
-use loom_windows::{Session, next_frame, now, refresh_period};
+use loom_windows::{Session, next_frame, now, refresh_period, utc_at};
 
 const POINT: f64 = 0.1;
 
@@ -47,6 +47,19 @@ fn the_clock_maps_each_mark_to_the_target_time_of_its_frame() {
         off.iter().all(|e| e.abs() <= 0.25),
         "marks are off their frame's target time by more than 0.25 ms: {off:.3?}"
     );
+}
+
+#[test]
+fn the_time_of_day_is_that_of_the_moment_asked_for() {
+    let apart = |ahead: f64| {
+        let at = now() + ahead;
+        utc_at(at) - at
+    };
+    let today = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() - now();
+    for ahead in [0.0, 0.004, 0.033, 10.0] {
+        let off = (0..20).map(|_| (apart(ahead) - today).abs()).fold(f64::INFINITY, f64::min);
+        assert!(off < 0.001, "{} ms off, {ahead} s ahead", off * 1000.0);
+    }
 }
 
 #[test]

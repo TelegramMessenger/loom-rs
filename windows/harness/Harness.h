@@ -170,6 +170,7 @@ bool loom_windows_play(LoomWindowsSession* session, double seconds, LoomWindowsP
 void loom_windows_spring_way(uint32_t value, uint32_t steps);
 double loom_windows_now(void);
 double loom_windows_refresh_period(void);
+double loom_windows_utc_at(double now);
 double loom_windows_next_frame(void);
 bool loom_windows_live(LoomWindowsSession* session, double wait);
 size_t loom_windows_probe(LoomWindowsSession* session, uint32_t index, LoomString value, double seconds, LoomWindowsSample* samples,

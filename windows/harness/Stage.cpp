@@ -422,7 +422,7 @@ namespace loom::harness
         m_dirty = false;
         LoomUpdate const* update = nullptr;
         double now = Clock::NextFrame();
-        if (loom_view_update(m_view, now, Utc(), &update) != LOOM_OK)
+        if (loom_view_update(m_view, now, Clock::Utc(now), &update) != LOOM_OK)
         {
             Report("update");
             return false;

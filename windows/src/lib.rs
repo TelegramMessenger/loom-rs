@@ -322,6 +322,7 @@ unsafe extern "C" {
     fn loom_windows_spring_way(way: u32, steps: u32);
     fn loom_windows_now() -> f64;
     fn loom_windows_refresh_period() -> f64;
+    fn loom_windows_utc_at(now: f64) -> f64;
     fn loom_windows_next_frame() -> f64;
     fn loom_windows_removable_device(removable: bool);
     fn loom_windows_rescale(session: *mut LoomWindowsSession, scale: f64) -> bool;
@@ -1118,6 +1119,10 @@ pub struct Scrolling {
 
 pub fn now() -> f64 {
     unsafe { loom_windows_now() }
+}
+
+pub fn utc_at(now: f64) -> f64 {
+    unsafe { loom_windows_utc_at(now) }
 }
 
 pub fn next_frame() -> f64 {

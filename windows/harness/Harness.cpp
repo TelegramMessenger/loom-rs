@@ -1866,6 +1866,11 @@ double loom_windows_now(void)
     return Now();
 }
 
+double loom_windows_utc_at(double now)
+{
+    return loom::Clock::Utc(now);
+}
+
 double loom_windows_next_frame(void)
 {
     return Clock::NextFrame();

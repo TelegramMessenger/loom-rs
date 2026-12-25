@@ -190,6 +190,15 @@ namespace loom
         return Seconds(late <= 0 ? next : next + (late / frame.period + 1) * frame.period);
     }
 
+    double Clock::Utc(double now)
+    {
+        FILETIME time;
+        GetSystemTimePreciseAsFileTime(&time);
+        double ahead = now - Seconds(Qpc());
+        uint64_t ticks = (uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime;
+        return double(ticks - 116444736000000000ull) / 1e7 + ahead;
+    }
+
     ClockFrame Clock::Frame()
     {
         auto const& dcomp = Dcomp();

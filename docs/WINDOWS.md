@@ -251,7 +251,7 @@ With ordinary animations, two items started in two updates would drift apart, an
 
 So each page has one `Clock`, a property set that all of the page's animations read. `t` is an animation that counts up on the compositor, and is never stopped. `k` and `c` map it to the engine's seconds: `t * k + c`. The engine's start time goes into the expression as it is. If an update is late by two frames, the animation shows in its first frame what it should show at that moment.
 
-**Which time the engine gets.** `Clock::NextFrame` reads DirectComposition's frame statistics and returns when the next frame will be on the screen. `Presenter::Update` gives that to the engine, so an animation that starts in this update is at its first value in the first frame that shows it. While nothing moves, the statistics stand still. `NextFrame` then counts on by whole refreshes until it is past the present.
+**Which time the engine gets.** `Clock::NextFrame` reads DirectComposition's frame statistics and returns when the next frame will be on the screen. `Presenter::Update` gives that to the engine, so an animation that starts in this update is at its first value in the first frame that shows it. While nothing moves, the statistics stand still. `NextFrame` then counts on by whole refreshes until it is past the present. The engine also gets the time of day at that moment, from `Clock::Utc`.
 
 **How `k` and `c` are found.** Nothing in the API says which value `t` had in which frame, so `Clock::Anchor` measures it:
 
