@@ -249,7 +249,8 @@ These views are Tab stops:
 - a control that the page can change: with a binding, `onChange` or `onTap`;
 - a text with `onTap` or `onLongPress`, and each link in a text;
 - a `Button`, and any other view with `onTap` or `onLongPress`;
-- one of the app's own views with `takesFocus(true)`.
+- one of the app's own views with `takesFocus(true)`;
+- a row of a loop with `.onMove`, while it can be moved and nothing in it is a stop ([lists](lists.md)).
 
 A view that is disabled, inside a view with `accessibilityRole("none")`, or on a page of a `Pager` that isn't showing is not a stop.
 

@@ -176,7 +176,7 @@ fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
     }
 }
 
-const FIXED: [PropKey; 3] = [PropKey::MoveDisabled, PropKey::Sticky, PropKey::Section];
+pub(crate) const FIXED: [PropKey; 3] = [PropKey::MoveDisabled, PropKey::Sticky, PropKey::Section];
 
 fn is_fixed(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>) -> bool {
     let document = cx.document;

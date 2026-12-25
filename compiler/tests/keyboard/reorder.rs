@@ -1,7 +1,8 @@
+use loom_page::drawing::{CHANGE_CONTENT, TAKES_FOCUS};
 use loom_page::keys::Taken;
 use loom_page::look::Theme;
 use loom_page::pointer::{DOWN, MOVE, Pointer};
-use loom_page::view::{Act, Event, Role, Spoken, To, WHOLE};
+use loom_page::view::{Act, Event, FOCUSABLE, Role, Spoken, To, WHOLE};
 use loom_page::{Value, json};
 
 use crate::page::Page;
@@ -506,7 +507,7 @@ fn a_row_of_a_stack_is_said_as_a_whole() {
     assert!(plain.view.spoken().unwrap().entries().iter().all(|s| s.id != plain.id("r2")));
     let mut moves = stack(".onMove { rows.move(from: from, to: to) }");
     let whole = said(&moves, "r2");
-    assert_eq!((whole.role, &*whole.label, &*whole.value_text, &*whole.help), (Role::Group, "name", "2", ""));
+    assert_eq!((whole.role, &*whole.label, &*whole.value_text, &*whole.help), (Role::Group, "name", "2", VERTICAL));
     act(&mut moves, "r2", "Move down");
     assert_eq!(order(&moves), [1, 3, 2, 4, 5]);
 }
@@ -521,6 +522,448 @@ fn the_part_of_a_row_that_takes_the_focus_has_its_moves() {
     assert_eq!((actions(&page, "h2").len(), actions(&page, "r2").len()), (2, 0));
     let page = list("Rect().frame(height: 4)\nImage(\"star\").accessibilityLabel(\"Star\").id(\"r\\(r)\")");
     assert_eq!((actions(&page, "r2").len(), &*said(&page, "r2").label), (2, "Star"));
+}
+
+const TEXT: &str = "Text(\"row \\(r)\").frame(width: 300, height: 40).id(\"r\\(r)\").moveDisabled(r == locked)";
+const MOVES: &str = ".onMove { log.append(\"\\(from)-\\(to)\"); rows.move(from: from, to: to) }";
+
+fn between(rows: &str) -> Page {
+    page(&format!("VStack {{ Button(\"before\") {{}}.id(\"before\")\n{rows}\nButton(\"after\") {{}}.id(\"after\") }}"))
+}
+
+fn listed(row: &str, tail: &str) -> Page {
+    between(&format!(
+        "ScrollView {{ List(spacing: 0) {{ for r in rows key r {{ {row} }}{tail} }} }}.frame(height: 220)"
+    ))
+}
+
+fn by_tab(page: &mut Page) -> Vec<String> {
+    let mut names = Vec::new();
+    page.view.focus(To::First);
+    page.update();
+    loop {
+        names.push(page.focus());
+        if page.key("tab") == Taken::LeavesForward {
+            break;
+        }
+    }
+    let mut back = Vec::new();
+    page.view.focus(To::Last);
+    page.update();
+    loop {
+        back.push(page.focus());
+        if page.key("shift+tab") == Taken::LeavesBack {
+            break;
+        }
+    }
+    back.reverse();
+    assert_eq!(names, back);
+    names
+}
+
+#[test]
+fn a_list_of_texts_is_one_stop_where_its_rows_move() {
+    assert_eq!(by_tab(&mut listed(TEXT, "")), ["before", "after"]);
+    let mut page = listed(TEXT, MOVES);
+    assert_eq!(by_tab(&mut page), ["before", "r1", "after"]);
+    focus_on(&mut page, "r1");
+    for (key, focus) in [("down", "r2"), ("down", "r3"), ("end", "r5"), ("home", "r1"), ("down", "r2")] {
+        assert_eq!(page.key(key), Taken::Used, "{key}");
+        assert_eq!(page.focus(), focus, "{key}");
+    }
+    assert_eq!(page.key(DOWN_KEY), Taken::Used);
+    assert_eq!((order(&page), page.focus()), (vec![1, 3, 2, 4, 5], "r2".into()));
+    page.key("tab");
+    page.key("shift+tab");
+    assert_eq!((page.focus(), page.get("log")), ("r2".into(), r#"["1-2"]"#.into()));
+}
+
+#[test]
+fn each_text_of_a_stack_is_a_stop_where_it_moves() {
+    let stack = |open: &str, tail: &str| between(&format!("{open} {{ for r in rows key r {{ {TEXT} }}{tail} }}"));
+    for open in ["VStack", "HStack"] {
+        assert_eq!(by_tab(&mut stack(open, "")), ["before", "after"], "{open}");
+        assert_eq!(by_tab(&mut stack(open, MOVES)), ["before", "r1", "r2", "r3", "r4", "r5", "after"], "{open}");
+    }
+    let grid =
+        |tail: &str| format!("ScrollView {{ LazyGrid(columns: 2) {{ for r in rows key r {{ {TEXT} }}{tail} }} }}");
+    assert_eq!(by_tab(&mut between(&grid(MOVES))), ["before", "after"], "no row of a grid can move yet");
+}
+
+#[test]
+fn a_row_that_can_t_move_takes_no_focus_of_its_own() {
+    let mut page = listed(TEXT, MOVES);
+    focus_on(&mut page, "r2");
+    set(&mut page, "locked", "2");
+    assert_eq!(page.focus(), "r3");
+    page.key("up");
+    assert_eq!(page.focus(), "r1");
+    set(&mut page, "locked", "0");
+    page.key("down");
+    assert_eq!(page.focus(), "r2");
+    let mut page = listed("Text(\"row\").section().id(\"r\\(r)\")", MOVES);
+    assert_eq!(by_tab(&mut page), ["before", "after"]);
+}
+
+#[test]
+fn a_row_leaves_the_focus_to_what_takes_it_inside() {
+    let row = "VStack { Text(\"\\(r)\")\nButton(\"b\") {}.disabled(r == locked).id(\"b\\(r)\") }.id(\"r\\(r)\")";
+    let mut page = listed(row, MOVES);
+    assert_eq!(by_tab(&mut page), ["before", "b1", "after"]);
+    focus_on(&mut page, "b1");
+    page.key("down");
+    assert_eq!(page.focus(), "b2");
+    set(&mut page, "locked", "3");
+    page.key("down");
+    assert_eq!(page.focus(), "r3", "its button is disabled");
+    page.key(UP);
+    assert_eq!((order(&page), page.focus()), (vec![1, 3, 2, 4, 5], "r3".into()));
+    assert_eq!((said(&page, "r3").flags & FOCUSABLE, said(&page, "r2").flags & FOCUSABLE), (FOCUSABLE, 0));
+    set(&mut page, "locked", "0");
+    assert_eq!(page.focus(), "b3", "and here it isn't any more");
+    assert_eq!(said(&page, "r3").flags & FOCUSABLE, 0);
+    let link = "Text { Span(\"a\"); Span(\"site\").link(\"https://a.b\") }.id(\"r\\(r)\")".replace("; ", "\n");
+    let mut page = listed(&link, MOVES);
+    assert_eq!(by_tab(&mut page), ["before", "r1:1", "after"]);
+}
+
+#[test]
+fn a_view_that_fades_out_of_a_row_takes_no_focus() {
+    let mut page = Page::open(
+        &format!(
+            "meta structuralAnimation = 0.5\nstate rows = [1, 2]\nstate shown = true\nstate log = []\nVStack {{ for r in rows key r {{ VStack {{ Text(\"\\(r)\")\nif shown {{ Button(\"b\") {{}}.id(\"b\\(r)\").transition(.opacity) }} }}.id(\"r\\(r)\") }}{MOVES} }}"
+        ),
+        SIZE,
+    );
+    focus_on(&mut page, "b2");
+    set(&mut page, "shown", "false");
+    let drawing = page.view.drawing().unwrap();
+    assert!(drawing.entries().iter().any(|e| drawing.leaving(e) && *drawing.look(e).name == *"b2"));
+    assert_eq!(page.focus(), "r2");
+    assert_eq!(&*said(&page, "r2").help, VERTICAL);
+    assert_eq!(by_tab(&mut page), ["r1", "r2"]);
+}
+
+#[test]
+fn a_view_that_fades_back_into_a_row_takes_the_focus_again() {
+    let button = "Button(\"b\") {}.id(\"b\\(r)\").transition(.opacity)";
+    for button in [format!("if shown {{ {button} }}"), format!("{button}.hidden(!shown)")] {
+        let mut page = Page::open(
+            &format!(
+                "meta structuralAnimation = 0.5\nstate rows = [1, 2]\nstate shown = true\nstate log = []\nVStack {{ for r in rows key r {{ VStack {{ Text(\"\\(r)\")\n{button} }}.id(\"r\\(r)\") }}{MOVES} }}"
+            ),
+            SIZE,
+        );
+        for _ in 0..2 {
+            set(&mut page, "shown", "false");
+            page.now += 0.1;
+            assert_eq!(by_tab(&mut page), ["r1", "r2"], "{button}");
+            set(&mut page, "shown", "true");
+            page.now += 0.1;
+            assert_eq!(by_tab(&mut page), ["b1", "b2"], "{button}");
+        }
+    }
+}
+
+#[test]
+fn a_hidden_view_that_fades_leaves_the_focus_to_the_rest_of_its_row() {
+    let hidden = ".transition(.opacity).hidden(r == gone)";
+    let text = |id: &str, tail: &str| format!("Text(\"{id}\").id(\"{id}\\(r)\"){tail}");
+    let button = format!("Button(\"b\") {{}}.id(\"b\\(r)\"){hidden}");
+    let shape = "Rect().frame(width: 20, height: 20).id(\"s\\(r)\")";
+    for (row, stops) in [
+        (format!("{}\n{}", text("t", hidden), text("u", "")), ["t1", "u2", "t3"]),
+        (format!("{}\n{}", text("t", ""), text("u", hidden)), ["t1", "t2", "t3"]),
+        (format!("{button}\n{}", text("t", "")), ["b1", "t2", "b3"]),
+        (format!("{}\n{button}", text("t", "")), ["b1", "t2", "b3"]),
+        (format!("{shape}\n{}", text("t", hidden)), ["t1", "s2", "t3"]),
+    ] {
+        let mut page = Page::open(
+            &format!(
+                "meta structuralAnimation = 0.5\nstate rows = [1, 2, 3]\nstate gone = 0\nstate log = []\nVStack {{ for r in rows key r {{ {row} }}{MOVES} }}"
+            ),
+            SIZE,
+        );
+        set(&mut page, "gone", "2");
+        page.now += 0.1;
+        page.update();
+        let drawing = page.view.drawing().unwrap();
+        assert!(drawing.entries().iter().any(|e| drawing.leaving(e)), "{row}");
+        assert_eq!(by_tab(&mut page), stops, "{row}");
+        page.now += 1.0;
+        page.update();
+        assert_eq!(by_tab(&mut page), stops, "{row}");
+    }
+}
+
+#[test]
+fn a_row_keeps_the_focus_when_its_first_text_fades() {
+    let mut page = Page::open(
+        &format!(
+            "meta structuralAnimation = 0.5\nstate rows = [1, 2, 3]\nstate gone = 0\nstate log = []\nVStack {{ for r in rows key r {{ Text(\"t\").id(\"t\\(r)\").transition(.opacity).hidden(r == gone)\nText(\"u\").id(\"u\\(r)\") }}{MOVES} }}"
+        ),
+        SIZE,
+    );
+    focus_on(&mut page, "t2");
+    set(&mut page, "gone", "2");
+    assert_eq!(page.focus(), "u2");
+    page.key(DOWN_KEY);
+    assert_eq!((order(&page), page.focus()), (vec![1, 3, 2], "u2".into()));
+}
+
+#[test]
+fn a_part_that_draws_nothing_can_keep_its_row_from_the_focus() {
+    let text = TEXT.replace(".moveDisabled(r == locked)", "");
+    for part in ["Spacer().moveDisabled(true)", "Text(\"no\").hidden(true).moveDisabled(true)"] {
+        let mut page =
+            between(&format!("VStack {{ for r in rows key r {{ if r == locked {{ {part} }}\n{text} }}{MOVES} }}"));
+        set(&mut page, "rows", "[1, 2, 3]");
+        for (locked, stops) in [("2", &["r1", "r3"][..]), ("0", &["r1", "r2", "r3"]), ("1", &["r2", "r3"])] {
+            set(&mut page, "locked", locked);
+            let found = by_tab(&mut page);
+            assert_eq!(found[1..found.len() - 1], *stops, "{part} {locked}");
+        }
+    }
+}
+
+#[test]
+fn a_button_shown_again_as_its_fade_ends_takes_the_focus_from_every_row_around_it() {
+    let mut page = Page::open(
+        &format!(
+            "meta structuralAnimation = 0.5\nstate rows = [1, 2]\nstate gone = 0\nstate log = []\nVStack {{ for r in rows key r {{ VStack {{ for k in [1] key k {{ Button(\"b\") {{}}.id(\"b\\(r)\").transition(.opacity).hidden(r == gone) }}.onMove {{}} }}.id(\"r\\(r)\") }}{MOVES} }}"
+        ),
+        SIZE,
+    );
+    assert_eq!(by_tab(&mut page), ["b1", "b2"]);
+    set(&mut page, "gone", "2");
+    assert_eq!(by_tab(&mut page), ["b1", "r2"]);
+    page.now += 1.0;
+    set(&mut page, "gone", "0");
+    assert_eq!(by_tab(&mut page), ["b1", "b2"]);
+}
+
+#[test]
+fn a_row_takes_the_focus_when_the_button_beside_its_text_is_gone() {
+    for fades in ["", ".transition(.opacity)"] {
+        let button = format!("if r != locked {{ Button(\"b\") {{}}.id(\"b\\(r)\"){fades} }}");
+        for row in [format!("{TEXT}\n{button}"), format!("{button}\n{TEXT}")] {
+            let row = row.replace(".moveDisabled(r == locked)", "");
+            let mut page = between(&format!("VStack {{ for r in rows key r {{ {row} }}{MOVES} }}"));
+            set(&mut page, "rows", "[1, 2, 3]");
+            for gone in ["1", "2", "3"] {
+                assert_eq!(by_tab(&mut page), ["before", "b1", "b2", "b3", "after"], "{row}");
+                set(&mut page, "locked", gone);
+                let stops = ["1", "2", "3"].map(|r| format!("{}{r}", if r == gone { "r" } else { "b" }));
+                assert_eq!(by_tab(&mut page)[1..4], stops, "{row}");
+                set(&mut page, "locked", "0");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_first_text_of_a_row_takes_the_focus_after_a_sort() {
+    let mut page = between(&format!(
+        "VStack {{ for r in rows key r {{ for k in (r == locked ? [2, 1] : [1, 2]) key k {{ Text(\"part\").id(\"r\\(r)k\\(k)\") }} }}{MOVES} }}"
+    ));
+    set(&mut page, "rows", "[1, 2, 3]");
+    for turned in [1, 2, 3] {
+        set(&mut page, "locked", &turned.to_string());
+        let first = |r: i32| format!("r{r}k{}", if r == turned { 2 } else { 1 });
+        assert_eq!(by_tab(&mut page), ["before".into(), first(1), first(2), first(3), "after".into()]);
+    }
+}
+
+#[test]
+fn a_row_takes_the_focus_when_the_rows_in_it_are_gone() {
+    let mut page = between(&format!(
+        "VStack {{ for r in rows key r {{ VStack {{ Text(\"\\(r)\")\nfor i in range(r == locked ? 0 : 2) key i {{ Text(\"i\").id(\"r\\(r)i\\(i)\") }}.onMove {{}} }}.id(\"r\\(r)\") }}{MOVES} }}"
+    ));
+    set(&mut page, "rows", "[1, 2]");
+    assert_eq!(by_tab(&mut page), ["before", "r1i0", "r1i1", "r2i0", "r2i1", "after"]);
+    set(&mut page, "locked", "2");
+    assert_eq!(by_tab(&mut page), ["before", "r1i0", "r1i1", "r2", "after"]);
+    set(&mut page, "locked", "1");
+    assert_eq!(by_tab(&mut page), ["before", "r1", "r2i0", "r2i1", "after"]);
+}
+
+#[test]
+fn only_rows_that_come_are_looked_at_for_the_focus() {
+    let row = "Text(\"\\(r)\").frame(height: 40).moveDisabled(l10n(\"\\(r)\") == \"7\")";
+    let mut page = Page::open_quiet(
+        &format!("state rows = []\nScrollView {{ List {{ for r in rows key r {{ {row} }}.onMove {{}} }} }}"),
+        SIZE,
+    );
+    page.give_rows("rows", (0..1000).collect());
+    let id = page.view.drawing().unwrap().entries()[0].id;
+    page.view.scrolled(id, 4000.0, 4000.0);
+    page.update();
+    page.strings_asked();
+    let rows = page.view.work().rows;
+    page.view.scrolled(id, 4400.0, 4400.0);
+    page.update();
+    let came = page.view.work().rows - rows;
+    let asked = page.strings_asked();
+    assert!((1..20).contains(&came), "{came}");
+    assert_eq!(asked, 2 * came);
+}
+
+#[test]
+fn a_text_that_gets_a_link_leaves_the_focus_to_it() {
+    let row = "Text { Span(\"site\").link(r == locked ? \"https://a.b\" : \"\") }.id(\"r\\(r)\")";
+    let mut page = between(&format!("VStack {{ for r in rows key r {{ {row} }}{MOVES} }}"));
+    assert_eq!(by_tab(&mut page), ["before", "r1", "r2", "r3", "r4", "r5", "after"]);
+    set(&mut page, "locked", "2");
+    assert_eq!(by_tab(&mut page), ["before", "r1", "r2:0", "r3", "r4", "r5", "after"]);
+    set(&mut page, "locked", "3");
+    assert_eq!(by_tab(&mut page), ["before", "r1", "r2", "r3:0", "r4", "r5", "after"]);
+}
+
+#[test]
+fn a_quiet_row_takes_the_focus_once_it_is_said() {
+    let row = "Text(\"row\").accessibilityRole(r == locked ? \"none\" : \"\").id(\"r\\(r)\")";
+    let mut page = page(&format!("VStack {{ if !off {{ VStack {{ for r in rows key r {{ {row} }}{MOVES} }} }} }}"));
+    set(&mut page, "off", "true");
+    set(&mut page, "locked", "2");
+    set(&mut page, "off", "false");
+    assert_eq!(by_tab(&mut page), ["r1", "r3", "r4", "r5"]);
+    set(&mut page, "locked", "1");
+    assert_eq!(by_tab(&mut page), ["r2", "r3", "r4", "r5"]);
+}
+
+#[test]
+fn the_view_that_says_something_takes_the_focus_of_its_row() {
+    for (row, focus) in [
+        ("Rect().frame(height: 4).id(\"b\\(r)\")\nText(\"row\").id(\"r\\(r)\")\nText(\"more\")", "r1"),
+        ("Rect().frame(height: 4).id(\"b\\(r)\")\nRect().frame(height: 4).id(\"r\\(r)\")", "b1"),
+        ("Text(\"quiet\").accessibilityRole(\"none\")\nRect().frame(height: 4).id(\"r\\(r)\")", "r1"),
+    ] {
+        assert_eq!(by_tab(&mut listed(row, MOVES)), ["before", focus, "after"], "{row}");
+    }
+    let mut page = listed("Text(\"quiet\").accessibilityRole(\"none\").id(\"r\\(r)\")", MOVES);
+    assert_eq!(by_tab(&mut page), ["before", "after"]);
+}
+
+#[test]
+fn a_row_with_rows_that_move_leaves_the_focus_to_them() {
+    let rows = |inner: &str, tail: &str| {
+        between(&format!(
+            "VStack {{ for r in rows key r {{ VStack {{ Text(\"group\")\nfor k in {inner} key k {{ Text(\"part\").id(\"p\\(r)-\\(k)\").moveDisabled(r == locked) }}{tail} }}.id(\"g\\(r)\") }}{MOVES} }}"
+        ))
+    };
+    let mut page = rows("r == 2 ? [] : [1, 2]", ".onMove { log.append(\"part\") }");
+    set(&mut page, "rows", "[1, 2, 3]");
+    assert_eq!(by_tab(&mut page), ["before", "p1-1", "p1-2", "g2", "p3-1", "p3-2", "after"]);
+    set(&mut page, "locked", "3");
+    assert_eq!(by_tab(&mut page), ["before", "p1-1", "p1-2", "g2", "g3", "after"]);
+    let mut page = rows("[1, 2]", "");
+    set(&mut page, "rows", "[1, 2]");
+    assert_eq!(by_tab(&mut page), ["before", "g1", "g2", "after"]);
+}
+
+#[test]
+fn a_focused_text_that_moves_leaves_other_keys_to_the_page() {
+    let mut page = listed(TEXT, MOVES);
+    focus_on(&mut page, "r2");
+    for key in ["space", "return", "delete"] {
+        set(&mut page, "log", "[]");
+        assert_eq!(page.key(key), Taken::Unused, "{key}");
+        assert_eq!(page.get("log"), format!("[\"key {key}\"]"), "{key}");
+    }
+    assert_eq!(page.key("menu"), Taken::Unused);
+    let mut page = listed(&format!("{TEXT}.onMenu {{ log.append(\"menu \\(r)\") }}"), MOVES);
+    focus_on(&mut page, "r2");
+    assert_eq!((page.key("menu"), page.get("log")), (Taken::Used, r#"["menu 2"]"#.into()));
+}
+
+#[test]
+fn a_disabled_text_keeps_the_focus_and_is_no_stop() {
+    let mut page = between(&format!("VStack {{ for r in rows key r {{ {TEXT} }}{MOVES} }}.disabled(off)"));
+    focus_on(&mut page, "r2");
+    set(&mut page, "off", "true");
+    assert_eq!(page.focus(), "r2");
+    assert_eq!(page.key(DOWN_KEY), Taken::Unused);
+    page.key("tab");
+    assert_eq!((page.focus(), order(&page)), ("after".into(), vec![1, 2, 3, 4, 5]));
+    assert_eq!(by_tab(&mut page), ["before", "after"]);
+}
+
+#[test]
+fn the_app_and_a_reader_hear_that_a_text_takes_the_focus() {
+    let mut page = listed(TEXT, MOVES);
+    let takes = |page: &Page, name: &str| {
+        let (id, drawing) = (page.id(name), page.view.drawing().unwrap());
+        let at = drawing.entries().iter().position(|e| e.id == id).unwrap();
+        let what = drawing.changes().iter().find(|c| c.0 == at as u32).map_or(0, |c| c.1);
+        (drawing.look(&drawing.entries()[at]).flags & TAKES_FOCUS != 0, what & CHANGE_CONTENT != 0)
+    };
+    let hears = |page: &Page, name: &str| (said(page, name).flags & FOCUSABLE != 0, said(page, name).help.to_string());
+    assert_eq!((takes(&page, "r2").0, hears(&page, "r2")), (true, (true, VERTICAL.into())));
+    set(&mut page, "locked", "2");
+    assert_eq!((takes(&page, "r2"), hears(&page, "r2")), ((false, true), (false, String::new())));
+    assert_eq!(takes(&page, "r4"), (true, false));
+    set(&mut page, "locked", "0");
+    assert_eq!((takes(&page, "r2"), hears(&page, "r2")), ((true, true), (true, VERTICAL.into())));
+    set(&mut page, "log", "[1]");
+    assert_eq!(takes(&page, "r2"), (true, false));
+    focus_on(&mut page, "r4");
+    assert_eq!(page.focus(), "r4");
+    let (_, y) = page.view.corners(page.id("r3"), f64::INFINITY).unwrap()[0];
+    page.view.pointer(&Pointer { action: MOVE, x: 20.0, y: y + 10.0, time: page.now, ..Pointer::default() });
+    page.update();
+    assert_eq!(takes(&page, "r3"), (true, false), "the pointer is over it");
+}
+
+#[test]
+fn a_reader_hears_that_another_view_of_the_row_takes_the_focus() {
+    let row = "Rect().id(\"a\\(r)\")\nRect().accessibilityLabel(r == locked ? \"second\" : \"\").id(\"b\\(r)\")";
+    for off in ["false", "true"] {
+        let mut page = page(&format!("VStack {{ for r in rows key r {{ {row} }}{MOVES} }}.disabled(off)"));
+        set(&mut page, "off", off);
+        let is_said = |page: &Page, name: &str| {
+            let id = page.id(name);
+            page.view.spoken().unwrap().entries().iter().any(|s| s.id == id)
+        };
+        assert_eq!((is_said(&page, "a2"), is_said(&page, "b2")), (true, false), "off: {off}");
+        set(&mut page, "locked", "2");
+        assert_eq!((is_said(&page, "a2"), is_said(&page, "b2")), (false, true), "off: {off}");
+    }
+}
+
+#[test]
+fn a_reader_finds_a_lone_row_and_one_without_words() {
+    let empty = "Text(\"\").frame(width: 300, height: 40).id(\"r\\(r)\")";
+    let mute = "VStack { Image(\"star\").accessibilityRole(\"none\") }.id(\"r\\(r)\")";
+    for (row, role) in [(TEXT, Role::Text), (empty, Role::Text), (mute, Role::Group)] {
+        for rows in ["[1]", "[1, 2]"] {
+            let mut page = between(&format!("VStack {{ for r in rows key r {{ {row} }}{MOVES} }}"));
+            set(&mut page, "rows", rows);
+            focus_on(&mut page, "r1");
+            let said = said(&page, "r1");
+            assert_eq!((said.flags & FOCUSABLE, said.role), (FOCUSABLE, role), "{row} {rows}");
+            assert_eq!(said.actions.len(), usize::from(rows != "[1]"), "{row} {rows}");
+        }
+    }
+}
+
+#[test]
+fn a_long_list_of_texts_is_walked_and_moved_by_the_keys() {
+    let mut page = Page::open(&CHATS.replacen(".onTap {}", "", 1), SIZE);
+    page.give_rows("rows", (0..1000).collect());
+    page.view.focus(To::First);
+    page.update();
+    let first = page.focus();
+    page.key("end");
+    page.update();
+    assert_eq!(page.focus(), "r999");
+    page.key("home");
+    page.update();
+    assert_eq!(page.focus(), first);
+    page.key("down");
+    assert!(page.press_with(DOWN_KEY, 0, true, false));
+    answer(&mut page);
+    page.update();
+    assert_eq!((&page.rows()[..4], page.focus().as_str()), (&[0, 2, 1, 3][..], "r1"));
 }
 
 #[test]

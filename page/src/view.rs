@@ -8,6 +8,7 @@ use crate::awaits::{
     Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Place as Here, Waiting, set_local,
 };
 use crate::curve::Curve;
+use crate::document::Node;
 use crate::drawing::{CHANGE_ANIMATIONS, Content, ControlKind, Drawing, IS_DISABLED, Parting};
 use crate::handlers::{Group, Handlers, Ins, NONE, Target};
 use crate::host::{Host, NoHost};
@@ -27,6 +28,7 @@ use crate::{Document, LongList, Overlap, PropKey, PropValue, Record, TimerKind, 
 use drag::Drag;
 use focus::{Focus, Wanted};
 use lists::Lists;
+use reorder::has_one_view;
 use start::Beginning;
 use watch::Watch;
 
@@ -54,11 +56,13 @@ pub struct Logic {
     sources: SourcePlans,
     scroll: [u32; 2],
     moves_rows: bool,
+    has_split_rows: bool,
     has_handles: bool,
 }
 
 impl Logic {
     pub fn prepare(document: &Document) -> Logic {
+        let moves_rows = |n: &Node| n.prop(PropKey::OnMove).is_some();
         let function = |name: &str| document.functions.iter().position(|f| &**f == name).map_or(NONE, |f| f as u32);
         Logic {
             program: Program::prepare(&document.exprs),
@@ -66,7 +70,8 @@ impl Logic {
             plans: Plans::prepare(document),
             sources: SourcePlans::prepare(document),
             scroll: [function("scroll.to"), function("scroll.toOffset")],
-            moves_rows: document.nodes.iter().any(|n| n.prop(PropKey::OnMove).is_some()),
+            moves_rows: document.nodes.iter().any(moves_rows),
+            has_split_rows: document.nodes.iter().any(|n| moves_rows(n) && !has_one_view(document, n)),
             has_handles: document.nodes.iter().any(|n| n.prop(PropKey::MoveHandle).is_some()),
         }
     }
@@ -1438,6 +1443,7 @@ impl View {
                 self.machine.host().forget_text(layout);
             }
         }
+        self.settle_row_stops();
         self.settle_focus();
         self.speak();
         self.recheck();
@@ -1762,7 +1768,7 @@ impl View {
             }
             None => {
                 let mut layout = Layout::new();
-                let mut drawing = Drawing::new();
+                let mut drawing = Drawing::over(self.logic.moves_rows, self.logic.has_split_rows);
                 if let Some((width, height, scale)) = self.size {
                     layout.resize(width, height, scale);
                     drawing.rescale(scale);

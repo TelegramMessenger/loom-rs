@@ -24,6 +24,7 @@ struct Rows {
     given: Rc<RefCell<Option<Vec<i64>>>>,
     finds_links: Rc<Cell<bool>>,
     before_names: Rc<RefCell<Option<&'static str>>>,
+    asked: Rc<Cell<u64>>,
 }
 
 impl Host for Rows {
@@ -38,6 +39,7 @@ impl Host for Rows {
     }
 
     fn string(&mut self, key: &str, _: &[Value]) -> Option<Rc<str>> {
+        self.asked.set(self.asked.get() + 1);
         self.before_names.borrow().map(|before| format!("{before}{key}").into())
     }
 
@@ -232,6 +234,10 @@ impl Page {
 
     pub fn names(&mut self, before: &'static str) {
         *self.given.before_names.borrow_mut() = Some(before);
+    }
+
+    pub fn strings_asked(&self) -> u64 {
+        self.given.asked.take()
     }
 
     pub fn rows(&self) -> Vec<i64> {

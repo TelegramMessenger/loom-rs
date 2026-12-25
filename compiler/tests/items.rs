@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -9,7 +10,7 @@ use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::drawing::{
     CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Kind, Look,
-    Text,
+    TAKES_FOCUS, Text,
 };
 use loom_page::host::{Format, Host};
 use loom_page::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
@@ -730,14 +731,76 @@ fn settle_rows(layout: &mut Layout, env: &mut Env) -> Result<(), String> {
     Ok(())
 }
 
+fn give_row_stops(drawing: &mut Drawing, layout: &Layout, items: &Items, document: &Document) -> usize {
+    let mut rows: BTreeMap<(Reverse<usize>, u32), Vec<u32>> = BTreeMap::new();
+    for (position, e) in drawing.entries().iter().enumerate() {
+        let around = drawing.entries().get(e.parent as usize).map_or(NO_ITEM, |p| p.item);
+        let mut at = e.item;
+        while at != around && at != NO_ITEM {
+            let list = items.parent(at);
+            if items.is_row(at) && document.nodes[items.node(list) as usize].prop(PropKey::OnMove).is_some() {
+                let depth =
+                    std::iter::successors(Some(at), |&i| Some(items.parent(i)).filter(|&p| p != NO_ITEM)).count();
+                rows.entry((Reverse(depth), at)).or_default().push(position as u32);
+                break;
+            }
+            at = list;
+        }
+    }
+    let mut found = 0;
+    for ((_, row), tops) in rows {
+        let list = items.parent(row);
+        let item = |at: u32| drawing.entries()[at as usize].item;
+        let is_true = |i: u32, key| items.value_of(document, i, key).is_some_and(|v| v.is_truthy());
+        let inside = |at: u32| at..drawing.entries()[at as usize].end;
+        let takes = |at: u32| drawing.look(&drawing.entries()[at as usize]).flags & TAKES_FOCUS != 0;
+        let says = |at: u32| {
+            let label = items.value_of(document, item(at), PropKey::AccessibilityLabel).filter(|l| !l.is_null());
+            matches!(drawing.look(&drawing.entries()[at as usize]).content, Content::Text(_))
+                || label.is_some_and(|l| l.as_str() != Some(""))
+        };
+        let is_fixed = |&at: &u32| {
+            [PropKey::MoveDisabled, PropKey::Sticky, PropKey::Section].iter().any(|&key| is_true(item(at), key))
+        };
+        let moves = layout.stacks_down(list) || layout.stack_across(list).is_some();
+        if !moves || tops.iter().any(is_fixed) || tops.iter().any(|&at| inside(at).any(takes)) {
+            continue;
+        }
+        let mut heard = tops.iter().copied().filter(|&at| !drawing.is_quiet(item(at)));
+        let first = heard.clone().next();
+        if let Some(at) = heard.find(|&at| inside(at).any(says)).or(first) {
+            drawing.set_row_stop(at, true, false);
+            found += 1;
+        }
+    }
+    found
+}
+
+fn pages_of_stops() -> Vec<(PathBuf, Document)> {
+    let rows = r#"for r in rows key r {
+    if r == a { Rect().frame(width: 20, height: 4) }
+    if r != b { Text("row").moveDisabled(r == c) }
+    if c == 1 { Text("tap").onTap {} }
+}.onMove {}"#;
+    let nested = format!("VStack {{ for q in rows key q {{ VStack {{ {rows} }}.moveDisabled(q == a) }}.onMove {{}} }}");
+    let views = ["VStack", "HStack", "List"].map(|name| format!("{name} {{ {rows} }}"));
+    let page = |view: &String| {
+        let state = "state rows = [1, 2, 3, 4, 5, 6]\nstate a = 1\nstate b = 2\nstate c = 3";
+        compiled(&format!("{state}\nScrollView {{ {view} }}"))
+    };
+    views.iter().chain([&nested]).map(|view| (view.into(), page(view))).collect()
+}
+
 #[test]
 fn kept_drawings_equal_drawings_made_again() {
     let rounds: usize =
         std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(1, |n: usize| (n / 2000).max(1));
-    let documents = documents();
+    let mut documents = documents();
+    documents.extend((0..3).flat_map(|_| pages_of_stops()));
     let mut random = Random(0x2545_F491_4F6C_DD1D);
     let mut drawn = 0;
     let mut focused = 0;
+    let mut row_stops = 0;
     for round in 0..rounds {
         let turned = round % 2 == 1;
         for (path, document) in &documents {
@@ -788,6 +851,7 @@ fn kept_drawings_equal_drawings_made_again() {
                 made_layout.update(&mut env, true);
                 let settled = settle_rows(&mut made_layout, &mut env);
                 made.finish(&built, Some(&made_layout));
+                row_stops += give_row_stops(&mut made, &made_layout, &built, view.document());
                 let kept = view.drawing().unwrap();
                 let kept_layout = view.layout().unwrap();
                 drawn += kept.entries().len();
@@ -811,6 +875,7 @@ fn kept_drawings_equal_drawings_made_again() {
     }
     assert!(drawn > 10_000, "only {drawn} items drawn");
     assert!(focused > 100, "only {focused} drawings with focus");
+    assert!(row_stops > 100, "only {row_stops} rows that take the focus themselves");
 }
 
 fn unmirrored(ltr: &View, rtl: &View, compared: &mut usize) -> Option<String> {

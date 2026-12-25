@@ -2,9 +2,8 @@ use std::rc::Rc;
 
 use super::View;
 use super::focus::{Spot, WHOLE};
-use super::spoken::Facts;
-use crate::document::{Document, PropKey};
-use crate::drawing::{Content, Drawing, Entry, IS_DISABLED, TAKES_FOCUS};
+use crate::document::{Document, Node, PropKey};
+use crate::drawing::{Changed, Drawing, Entry, IS_DISABLED, RowStops, TAKES_FOCUS, is_visual};
 use crate::items::{Cx, Items, NO_ITEM, Order};
 use crate::keys::Key;
 use crate::layout::Layout;
@@ -82,15 +81,16 @@ fn movable_row(document: &Document, items: &Items, drawing: &Drawing, entry: &En
     let mut row = entry.item;
     while row != around && row != NO_ITEM {
         let list = items.parent(row);
-        if items.is_row(row)
-            && list != NO_ITEM
-            && document.nodes[items.node(list) as usize].prop(PropKey::OnMove).is_some()
-        {
+        if is_movable(document, items, row) {
             return Some((list, row));
         }
         row = list;
     }
     None
+}
+
+fn takes_focus(drawing: &Drawing, entry: &Entry) -> bool {
+    drawing.look(entry).flags & TAKES_FOCUS != 0 && !drawing.leaving(entry)
 }
 
 fn find_tops(document: &Document, items: &Items, drawing: &Drawing, tops: &mut Vec<Top>) {
@@ -102,16 +102,67 @@ fn find_tops(document: &Document, items: &Items, drawing: &Drawing, tops: &mut V
         }
         let Some((list, row)) = movable_row(document, items, drawing, entry) else { continue };
         let inside = &entries[at..entry.end as usize];
-        let has_focus = inside.iter().any(|e| drawing.look(e).flags & TAKES_FOCUS != 0);
-        let says = |e: &Entry| {
-            matches!(drawing.look(e).content, Content::Text(_)) || Facts::of(document, items, e.item).has_label()
-        };
-        if has_focus || inside.iter().any(says) {
+        let has_focus = inside.iter().any(|e| takes_focus(drawing, e));
+        if has_focus || inside.iter().any(|e| drawing.has_words(e.item)) {
             tops.push(Top { list, row, item: entry.item, id: entry.id, has_focus, at });
         }
     }
     tops.sort_unstable_by_key(|t| (t.row, !t.has_focus, t.at));
     tops.dedup_by_key(|t| t.row);
+}
+
+fn is_movable(document: &Document, items: &Items, row: u32) -> bool {
+    let list = items.parent(row);
+    items.is_row(row) && list != NO_ITEM && document.nodes[items.node(list) as usize].prop(PropKey::OnMove).is_some()
+}
+
+pub(super) fn has_one_view(document: &Document, list: &Node) -> bool {
+    match list.children[..] {
+        [only] => is_visual(document.nodes[only as usize].kind),
+        _ => false,
+    }
+}
+
+fn find_rows(document: &Document, items: &Items, stops: &mut RowStops) {
+    let RowStops { changed, rows, .. } = stops;
+    rows.clear();
+    for Changed { item, around } in changed.drain(..) {
+        let mut at = item;
+        while at != around && at != NO_ITEM && items.has(at) {
+            if is_movable(document, items, at) {
+                rows.push((0, at));
+            }
+            at = items.parent(at);
+        }
+    }
+    if rows.len() < 2 {
+        return;
+    }
+    for (depth, row) in rows.iter_mut() {
+        let mut at = items.parent(*row);
+        while at != NO_ITEM {
+            *depth += 1;
+            at = items.parent(at);
+        }
+    }
+    rows.sort_unstable_by(|a, b| b.cmp(a));
+    rows.dedup();
+}
+
+fn find_row_tops(document: &Document, items: &Items, drawing: &Drawing, row: u32, stops: &mut RowStops) {
+    let RowStops { tops, walk, .. } = stops;
+    tops.clear();
+    walk.clear();
+    walk.extend(items.children(row));
+    while let Some(item) = walk.pop() {
+        if drawing.look_of(item).is_some() {
+            let at = drawing.position(item, items.id(item));
+            tops.extend(at.filter(|&at| !drawing.leaving(&drawing.entries()[at as usize])));
+        } else if !is_movable(document, items, item) {
+            walk.extend(items.children(item));
+        }
+    }
+    tops.sort_unstable();
 }
 
 impl View {
@@ -177,6 +228,39 @@ impl View {
         items.set_order(&mut cx, Order { at: list, id: items.id(list), from, to }, row, mark);
         self.run_move(list, action, from, to);
         Ok(())
+    }
+
+    pub(super) fn settle_row_stops(&mut self) {
+        let View { logic, document, slots, machine, work, items, drawing, .. } = self;
+        let Some(d) = drawing else { return };
+        let (drawing, theme, layout) = &mut **d;
+        let Some(mut stops) = drawing.take_row_stops() else { return };
+        find_rows(document, items, &mut stops);
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        for k in 0..stops.rows.len() {
+            let row = stops.rows[k].1;
+            let list = items.parent(row);
+            find_row_tops(document, items, drawing, row, &mut stops);
+            let tops = &stops.tops;
+            let entries = drawing.entries();
+            let inside = |top: u32| &entries[top as usize..entries[top as usize].end as usize];
+            let takes =
+                |e: &Entry| (drawing.takes_focus_itself(e.item) || drawing.is_row_stop(e.item)) && !drawing.leaving(e);
+            let is_taken = |&top: &u32| {
+                let (own, others) = (&entries[top as usize], &inside(top)[1..]);
+                drawing.takes_focus_itself(own.item) || others.iter().any(takes)
+            };
+            let mut own = tops.iter().copied().filter(|&top| !drawing.is_quiet(entries[top as usize].item));
+            let first = own.next();
+            let moves = layout.stacks_down(list) || layout.stack_across(list).is_some();
+            let stop = first.filter(|_| moves && !tops.iter().any(is_taken) && !items.is_fixed_row(&mut cx, list, row));
+            let says = |top: &u32| inside(*top).iter().any(|e| drawing.has_words(e.item));
+            let stop = stop.map(|first| if says(&first) { first } else { own.find(says).unwrap_or(first) });
+            for &top in tops {
+                drawing.set_row_stop(top, stop == Some(top), theme.screen_reader);
+            }
+        }
+        drawing.give_row_stops(stops);
     }
 
     pub(super) fn words_for_moving(&mut self) -> Words {

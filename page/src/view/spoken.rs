@@ -244,10 +244,6 @@ impl Facts {
         facts
     }
 
-    pub(super) fn has_label(&self) -> bool {
-        self.label.is_some()
-    }
-
     pub(super) fn actions(&self) -> impl Iterator<Item = (usize, &Rc<str>)> {
         self.names.iter().enumerate().filter(|(_, name)| !name.is_empty())
     }
@@ -606,7 +602,8 @@ impl Speech {
         let tapped = around.map_or(NO_INDEX, |o| o.tapped);
         let is_under = gatherer != NO_INDEX && !exposed;
         let moves = self.ways_of(entry.item, entry.id) & (BACK | AHEAD) != 0;
-        let has_actions = moves || facts.actions().next().is_some() || look.swipes().next().is_some();
+        let row_stop = drawing.is_row_stop(entry.item);
+        let has_actions = moves || row_stop || facts.actions().next().is_some() || look.swipes().next().is_some();
         let says_state = facts.role().is_some_and(is_state);
         let gives_state = !facts.acts()
             && tapped != NO_INDEX
@@ -740,7 +737,7 @@ impl Speech {
                 around_spoken,
                 if link.is_some() { Role::Link } else { default },
             );
-            self.describe(&mut said, &facts, look, menu);
+            self.describe(&mut said, &facts, look, (menu, row_stop));
             if is_list
                 && entry.parent != NO_ITEM
                 && let around = &entries[entry.parent as usize]
@@ -860,7 +857,7 @@ impl Speech {
         found.map_or(NO_INDEX, |at| from + at as u32)
     }
 
-    fn describe(&self, said: &mut Spoken, facts: &Facts, look: &Look, menu: bool) {
+    fn describe(&self, said: &mut Spoken, facts: &Facts, look: &Look, (menu, row_stop): (bool, bool)) {
         let is_disabled = look.flags & IS_DISABLED != 0;
         let mut flags = 0;
         let switches = matches!(&look.content, Content::Control(c) if (c.kind.flips() || c.kind == ControlKind::ComboBox) && facts.changes);
@@ -874,7 +871,7 @@ impl Speech {
             flags |= DISABLED;
         }
         let is_text = matches!(look.content, Content::Text(_));
-        if look.flags & TAKES_FOCUS != 0 && (!is_text || facts.acts() || said.part != WHOLE) {
+        if look.flags & TAKES_FOCUS != 0 && (!is_text || row_stop || facts.acts() || said.part != WHOLE) {
             flags |= FOCUSABLE;
         }
         if let Some(selected) = facts.selected {
@@ -1235,9 +1232,19 @@ impl View {
     }
 
     pub(super) fn speak(&mut self) {
-        let reads = self.logic.moves_rows && self.drawing.as_ref().is_some_and(|d| d.1.screen_reader);
+        let Some(d) = &self.drawing else { return };
+        if !d.1.screen_reader {
+            match &mut self.speech {
+                Some(speech) if !speech.list.is_empty() => {
+                    speech.settle();
+                    speech.stop();
+                }
+                _ => self.speech = None,
+            }
+            return;
+        }
         let mut search = None;
-        if reads {
+        if self.logic.moves_rows {
             if self.speech.as_ref().is_none_or(|s| s.words.is_empty()) {
                 let words = self.words_for_moving();
                 let speech = self.speech.get_or_insert_default();
@@ -1248,17 +1255,7 @@ impl View {
             search = Some(found);
         }
         let Some(d) = &mut self.drawing else { return };
-        let (drawing, theme, layout) = &mut **d;
-        if !theme.screen_reader {
-            match &mut self.speech {
-                Some(speech) if !speech.list.is_empty() => {
-                    speech.settle();
-                    speech.stop();
-                }
-                _ => self.speech = None,
-            }
-            return;
-        }
+        let (drawing, _, layout) = &mut **d;
         let heard = drawing.take_heard();
         let scene = Scene { document: &self.document, items: &self.items, drawing, layout };
         let speech = self.speech.get_or_insert_default();

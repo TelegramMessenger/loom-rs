@@ -1,13 +1,13 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use loom_page::NodeKind;
-use loom_page::drawing::{Content, ControlKind, Entry, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES};
+use loom_page::drawing::{Content, ControlKind, Entry, IS_DISABLED, Kind, SCROLL_ACROSS, SCROLL_PAGES, TAKES_FOCUS};
 use loom_page::items::NO_ITEM;
 use loom_page::keys::Taken;
 use loom_page::pointer::{
     CANCEL, DOWN, FOCUSES, LEAVE, MOVE, PHASE_BEGAN, PHASE_CHANGED, Pointer, RIGHT, TOUCH, UP, WHEEL,
 };
 use loom_page::view::{Act, Spot, To, WHOLE};
+use loom_page::{NodeKind, PropKey};
 
 use crate::page::Page;
 use crate::spoken::{Random, items, random_change, says_about, setting};
@@ -40,6 +40,13 @@ const KEYS: [&str; 24] = [
     "option+shift+right",
 ];
 
+const BESIDE: [&str; 4] = [
+    "",
+    "if r == s3 { Button(\"beside\") { log.append(\"beside \\(r)\") } }\n",
+    "for k in (r == s3 ? [2, 1] : [1, 2]) key k { Rect().frame(width: 9, height: 9).accessibilityLabel(k == s2 ? \"\" : \"part\") }\n",
+    "Text(\"beside \\(r)\")\n",
+];
+
 fn section(random: &mut Random, out: &mut String) {
     let n = out.len();
     let (open, close) = match random.below(13) {
@@ -64,11 +71,11 @@ fn section(random: &mut Random, out: &mut String) {
             "}.onFocus { log.append(\"focused \\(focused)\") }",
         ),
         8 => (
-            "ScrollView { List { for r in rows key r { HStack {".into(),
+            format!("ScrollView {{ List {{ for r in rows key r {{ {}HStack {{", BESIDE[random.below(4)]),
             "}.moveDisabled(r == s1) }.onMove { rows.move(from: from, to: to) } } }.frame(height: 200)",
         ),
         9 => (
-            "VStack { for r in rows key r { if r != s2 { VStack {".into(),
+            format!("VStack {{ for r in rows key r {{ {}if r != s2 {{ VStack {{", BESIDE[random.below(4)]),
             "} } }.onMove { log.append(\"moves \\(from) \\(to)\"); rows.move(from: from, to: to) } }",
         ),
         10 => (
@@ -133,6 +140,7 @@ fn keep_inside(page: &mut Page) {
 struct Fuzzed {
     page: Page,
     quiet: Option<Page>,
+    row_stops: usize,
 }
 
 impl Fuzzed {
@@ -267,6 +275,7 @@ impl Fuzzed {
             (page.took(), page.keyboard, focus, state)
         });
         check(&self.page);
+        self.row_stops += check_rows(&self.page);
     }
 }
 
@@ -314,6 +323,42 @@ fn check(page: &Page) {
     assert!(off || stops.contains(&at), "{at:?} isn't a stop");
     assert!(page.keyboard == 0 || page.keyboard == at.id, "{} has the keyboard, and {at:?} focus", page.keyboard);
     page.focus();
+}
+
+fn check_rows(page: &Page) -> usize {
+    let (drawing, items, document) = (page.view.drawing().unwrap(), page.view.items(), page.view.document());
+    let mut rows: BTreeMap<u32, Vec<&Entry>> = BTreeMap::new();
+    for e in drawing.entries().iter().filter(|e| !drawing.leaving(e)) {
+        let mut at = e.item;
+        while at != NO_ITEM {
+            let list = items.parent(at);
+            if items.is_row(at) && document.nodes[items.node(list) as usize].prop(PropKey::OnMove).is_some() {
+                rows.entry(at).or_default().push(e);
+            }
+            at = list;
+        }
+    }
+    let mut found = 0;
+    for (row, inside) in rows {
+        let own: Vec<&&Entry> = inside.iter().filter(|e| drawing.is_row_stop(e.item)).collect();
+        let takes = |e: &&&Entry| drawing.look(e).flags & TAKES_FOCUS != 0;
+        let others = inside.iter().filter(takes).count() - own.iter().copied().filter(takes).count();
+        let entries = drawing.entries();
+        let within = |e: &Entry| entries.get(e.parent as usize).is_some_and(|p| inside.iter().any(|i| i.id == p.id));
+        let tops: Vec<&Entry> = inside.iter().copied().filter(|e| !within(e)).collect();
+        let disabled =
+            |e: &&Entry| items.value_of(document, e.item, PropKey::MoveDisabled).is_some_and(|v| v.is_truthy());
+        let is_free = others == 0 && !tops.iter().any(disabled);
+        let heard: Vec<&Entry> = tops.into_iter().filter(|e| is_free && !drawing.is_quiet(e.item)).collect();
+        let says = |e: &&&Entry| {
+            let at = drawing.position(e.item, e.id).unwrap() as usize;
+            entries[at..e.end as usize].iter().any(|e| drawing.has_words(e.item))
+        };
+        let expected = heard.iter().find(says).or(heard.first());
+        assert_eq!(own.iter().map(|e| e.id).collect::<Vec<_>>(), Vec::from_iter(expected.map(|e| e.id)), "row {row}");
+        found += own.len();
+    }
+    found
 }
 
 fn around(page: &mut Page) {
@@ -415,11 +460,12 @@ fn turn(page: &mut Page, screen_reader: bool) {
 
 #[test]
 fn random_pages_hold_under_any_input() {
-    let mut random = Random(setting("LOOM_FUZZED_SEED", 0xD1B5_4A32_D192_ED05));
-    for round in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
+    let mut random = Random(setting("LOOM_FUZZED_SEED", 0xD1B5_4A32_D192_ED03));
+    let (rounds, mut row_stops) = (setting("LOOM_FUZZED_ROUNDS", 150) as usize, 0);
+    for round in 0..rounds {
         let source = wide_page(&mut random);
         let quiet = (random.below(2) == 0).then(|| Page::open_quiet(&source, SIZE).find_links());
-        let mut fuzzed = Fuzzed { page: Page::open(&source, SIZE).find_links(), quiet };
+        let mut fuzzed = Fuzzed { page: Page::open(&source, SIZE).find_links(), quiet, row_stops: 0 };
         if round % 2 == 1 {
             turn(&mut fuzzed.page, true);
             if let Some(quiet) = &mut fuzzed.quiet {
@@ -438,7 +484,9 @@ fn random_pages_hold_under_any_input() {
             println!("AROUND");
             around(&mut fuzzed.page);
         }
+        row_stops += fuzzed.row_stops;
     }
+    assert!(row_stops > rounds || rounds < 100, "{row_stops} rows took the focus themselves");
 }
 
 fn did(page: &mut Page, act: impl FnOnce(&mut Page)) -> BTreeSet<String> {

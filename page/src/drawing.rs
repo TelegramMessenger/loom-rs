@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::curve::Curve;
-use crate::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
+use crate::items::{ADDED, CHILDREN, FIXED, Items, NO_ITEM, PROPS};
 use crate::layout::{Layout, whole};
 use crate::look::{EdgeGradient, Font, FontSpec, ITALIC, MONOSPACED, Theme, font_size, weight};
 use crate::path::{self, Shape};
@@ -467,6 +467,7 @@ struct Slot {
     look: Option<Rc<Look>>,
     hidden: bool,
     holds_focus: bool,
+    in_row: u8,
     pending: u32,
     stamp: u64,
     seen: u64,
@@ -506,6 +507,7 @@ pub struct Drawing {
     structure: bool,
     rearranged: bool,
     expired: bool,
+    row_stops: Option<Box<RowStops>>,
     refreshed: Vec<u32>,
     heard: Vec<u32>,
     stamp: u64,
@@ -558,8 +560,36 @@ fn layout_of(look: &Option<Rc<Look>>) -> Option<u64> {
     }
 }
 
-fn is_visual(kind: NodeKind) -> bool {
+pub(crate) fn is_visual(kind: NodeKind) -> bool {
     !kind.is_transparent() && kind != NodeKind::Spacer
+}
+
+const IS_QUIET: u8 = 1;
+const FIXES_ROW: u8 = 2;
+const HAS_WORDS: u8 = 4;
+const TAKES_OWN: u8 = 8;
+const IS_STOP: u8 = 16;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Changed {
+    pub(crate) item: u32,
+    pub(crate) around: u32,
+}
+
+#[derive(Default)]
+pub(crate) struct RowStops {
+    has_split_rows: bool,
+    pub(crate) changed: Vec<Changed>,
+    pub(crate) rows: Vec<(u32, u32)>,
+    pub(crate) tops: Vec<u32>,
+    pub(crate) walk: Vec<u32>,
+    before: Vec<(u32, bool)>,
+}
+
+impl RowStops {
+    fn note(&mut self, item: u32) {
+        self.changed.push(Changed { item, around: NO_ITEM });
+    }
 }
 
 const OWN: u16 = 1 << 15;
@@ -1444,6 +1474,11 @@ impl Drawing {
         Drawing::default()
     }
 
+    pub fn over(moves_rows: bool, has_split_rows: bool) -> Drawing {
+        let row_stops = moves_rows.then(|| Box::new(RowStops { has_split_rows, ..RowStops::default() }));
+        Drawing { row_stops, ..Drawing::default() }
+    }
+
     pub fn rescale(&mut self, scale: f64) -> bool {
         let changed = self.scale != scale;
         self.scale = scale;
@@ -1509,6 +1544,50 @@ impl Drawing {
 
     pub fn holds_focus(&self, item: u32) -> bool {
         self.slots.get(item as usize).is_some_and(|s| s.holds_focus)
+    }
+
+    pub fn is_row_stop(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.in_row & IS_STOP != 0)
+    }
+
+    pub(crate) fn takes_focus_itself(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.in_row & TAKES_OWN != 0)
+    }
+
+    pub fn is_quiet(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.context.0.quiet)
+    }
+
+    pub fn has_words(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.in_row & HAS_WORDS != 0)
+    }
+
+    pub(crate) fn take_row_stops(&mut self) -> Option<Box<RowStops>> {
+        self.row_stops.take_if(|r| !r.changed.is_empty())
+    }
+
+    pub(crate) fn give_row_stops(&mut self, row_stops: Box<RowStops>) {
+        self.row_stops = Some(row_stops);
+    }
+
+    pub fn set_row_stop(&mut self, position: u32, on: bool, is_heard: bool) {
+        let item = self.order[position as usize].item;
+        let slot = &mut self.slots[item as usize];
+        if (slot.in_row & IS_STOP != 0) == on {
+            return;
+        }
+        slot.in_row ^= IS_STOP;
+        slot.holds_focus = on;
+        let takes = if on && !slot.context.0.disabled { TAKES_FOCUS } else { 0 };
+        if let Some(look) = &mut slot.look
+            && look.flags & TAKES_FOCUS != takes
+        {
+            Rc::make_mut(look).flags ^= TAKES_FOCUS;
+            self.flag(position, CHANGE_CONTENT);
+        }
+        if is_heard {
+            self.heard.push(item);
+        }
     }
 
     pub fn position(&self, item: u32, id: u64) -> Option<u32> {
@@ -1751,6 +1830,11 @@ impl Drawing {
         let mut structure = everything || self.order.is_empty();
         self.rearranged |= items.rearranged();
         self.structure |= !items.removed().is_empty();
+        if let Some(stops) = &mut self.row_stops {
+            for (item, _) in items.changes().filter(|c| c.1 & CHILDREN != 0) {
+                stops.note(item);
+            }
+        }
         if root != NO_ITEM {
             if everything || self.order.is_empty() {
                 self.refresh(document, items, theme, root, true, &mut structure);
@@ -1859,8 +1943,8 @@ impl Drawing {
                 self.slots[parent as usize].context.clone()
             };
             let fresh = !self.slots[i as usize].live || self.slots[i as usize].id != items.id(i);
-            let (context, look, (hidden, holds_focus), animated) = if items.is_row(i) {
-                (inherited, None, (false, false), None)
+            let (context, look, (hidden, holds_focus, in_row), animated) = if items.is_row(i) {
+                (inherited, None, (false, false, 0), None)
             } else {
                 self.described += 1;
                 let props = Props::of(document, items, i);
@@ -1886,7 +1970,7 @@ impl Drawing {
                     && props.get(PropKey::Foreground).is_none()
                     && !props.truthy(PropKey::Disabled)
                     && right_to_left == inherited.0.right_to_left;
-                let in_row = inherited.0.tapped;
+                let in_tapped = inherited.0.tapped;
                 let context = if inherits {
                     inherited
                 } else {
@@ -1895,7 +1979,7 @@ impl Drawing {
                         foreground: props.get(PropKey::Foreground).cloned().or_else(|| inherited.0.foreground.clone()),
                         disabled: inherited.0.disabled || props.truthy(PropKey::Disabled),
                         quiet: quiet || inherited.0.quiet,
-                        tapped: tap || in_row,
+                        tapped: tap || in_tapped,
                         state: if tap { state } else { inherited.0.state },
                         right_to_left,
                     };
@@ -1915,6 +1999,11 @@ impl Drawing {
                 };
                 let hidden = props.truthy(PropKey::Hidden);
                 let mut holds_focus = false;
+                let mut in_row = 0;
+                if self.row_stops.is_some() {
+                    in_row |= if context.0.quiet { IS_QUIET } else { 0 };
+                    in_row |= if FIXED.iter().any(|&key| props.truthy(key)) { FIXES_ROW } else { 0 };
+                }
                 let mut look = Describer {
                     props: &props,
                     theme,
@@ -1927,15 +2016,25 @@ impl Drawing {
                 .look(kind, parent == NO_ITEM);
                 if let Some(look) = &mut look {
                     self.raise_look(items, i, kind, look);
-                    holds_focus = !context.0.quiet && takes_focus(node, &props, look, in_row);
+                    let takes = takes_focus(node, &props, look, in_tapped);
+                    let was_stop = !fresh && self.slots[i as usize].in_row & IS_STOP != 0;
+                    in_row |= if was_stop && !takes { IS_STOP } else { 0 };
+                    holds_focus = !context.0.quiet && (takes || in_row & IS_STOP != 0);
                     if holds_focus && !context.0.disabled {
                         look.flags |= TAKES_FOCUS;
                     }
                     if self.focused == Some((i, items.id(i))) {
                         look.flags |= IS_FOCUSED;
                     }
+                    if self.row_stops.is_some() {
+                        let is_text = matches!(look.content, Content::Text(_));
+                        let label = props.get(PropKey::AccessibilityLabel);
+                        let has_words = is_text || label.is_some_and(|l| l.as_str() != Some(""));
+                        in_row |= if has_words { HAS_WORDS } else { 0 };
+                        in_row |= if takes && look.flags & TAKES_FOCUS != 0 { TAKES_OWN } else { 0 };
+                    }
                 }
-                (context, look, (hidden, holds_focus), animated)
+                (context, look, (hidden, holds_focus, in_row), animated)
             };
             let stamp = self.stamp;
             let slot = &mut self.slots[i as usize];
@@ -2013,6 +2112,12 @@ impl Drawing {
             }
             slot.hidden = hidden;
             slot.holds_focus = holds_focus;
+            if mem::replace(&mut slot.in_row, in_row) != in_row
+                && !fresh
+                && let Some(stops) = &mut self.row_stops
+            {
+                stops.note(i);
+            }
             let frames = |a: &Option<Box<Animated>>| a.as_deref().and_then(|a| a.keyframes.clone());
             if !fresh && frames(&slot.animated) != frames(&animated) {
                 slot.pending |= CHANGE_ANIMATIONS;
@@ -2251,6 +2356,9 @@ impl Drawing {
             gone.push(missing);
         }
         self.gone = gone;
+        if self.row_stops.is_some() {
+            self.note_neighbours(&old);
+        }
         self.before = old;
         if !self.leaving.is_empty() {
             self.splice(stamp);
@@ -2269,14 +2377,49 @@ impl Drawing {
             if slot.shown != e.id {
                 slot.shown = e.id;
                 slot.pending = CHANGE_ADDED;
+                slot.kids = hash;
                 self.touched.push(e.item);
+                if let Some(stops) = &mut self.row_stops {
+                    let is_noted =
+                        |p: &&Entry| self.slots[p.item as usize].pending & (CHANGE_ADDED | CHANGE_CHILDREN) != 0;
+                    let around = self.order.get(e.parent as usize).filter(is_noted).map_or(NO_ITEM, |p| p.item);
+                    stops.changed.push(Changed { item: e.item, around });
+                }
             } else if slot.kids != hash {
                 slot.pending |= CHANGE_CHILDREN;
+                slot.kids = hash;
                 self.touched.push(e.item);
+                if let Some(stops) = &mut self.row_stops {
+                    stops.note(e.item);
+                }
             }
-            slot.kids = hash;
         }
         self.hashes = kids;
+    }
+
+    fn note_neighbours(&mut self, old: &[Entry]) {
+        let Some(stops) = self.row_stops.as_mut().filter(|s| s.has_split_rows) else { return };
+        let RowStops { changed, before, .. } = &mut **stops;
+        before.clear();
+        before.resize(old.len() + 1, (NO_ITEM, false));
+        for (e, &is_gone) in old.iter().zip(&self.gone) {
+            if e.parent != NO_ITEM && self.gone[e.parent as usize] {
+                continue;
+            }
+            let around = old.get(e.parent as usize).map_or(NO_ITEM, |p| p.item);
+            let (last, is_cut) = &mut before[e.parent.wrapping_add(1) as usize];
+            let position = |item: u32| self.slots[item as usize].position;
+            if is_gone {
+                if !mem::replace(is_cut, true) && *last != NO_ITEM {
+                    changed.push(Changed { item: *last, around });
+                }
+                continue;
+            }
+            if mem::take(is_cut) || *last != NO_ITEM && position(*last) > position(e.item) {
+                changed.push(Changed { item: e.item, around });
+            }
+            *last = e.item;
+        }
     }
 
     fn take_back(&mut self, stamp: u64) {
@@ -2301,6 +2444,9 @@ impl Drawing {
                     slot.pending |= CHANGE_CONTENT | CHANGE_STYLE;
                     self.touched.push(item);
                     self.returned.push(item);
+                    if let Some(stops) = &mut self.row_stops {
+                        stops.note(item);
+                    }
                     continue;
                 }
                 if around {
@@ -2404,6 +2550,9 @@ impl Drawing {
         self.leaving.retain(|b| !ids.contains(&b.entries[0].1));
         for &(item, ..) in &entries {
             self.slots[item as usize].leaving = true;
+        }
+        if let Some(stops) = &mut self.row_stops {
+            stops.note(parent.0);
         }
         let slot = &mut self.slots[top.item as usize];
         slot.pending |= CHANGE_CONTENT | CHANGE_STYLE;

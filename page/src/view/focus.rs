@@ -126,6 +126,7 @@ impl View {
             return matches!(&look.content, Content::Text(t) if links(t).any(|l| l == part));
         }
         look.kind != Kind::Text
+            || d.0.is_row_stop(entry.item)
             || self.prop_action(entry.item, PropKey::OnTap).is_some()
             || self.prop_action(entry.item, PropKey::OnLongPress).is_some()
     }
@@ -615,8 +616,10 @@ impl View {
     }
 
     fn can_press(&self, spot: Spot) -> bool {
-        let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return false };
+        let Some(d) = &self.drawing else { return false };
+        let Some(look) = d.0.look_of(spot.item) else { return false };
         match &look.content {
+            _ if d.0.is_row_stop(spot.item) => false,
             Content::Control(c) => {
                 c.kind.flips()
                     || self.prop_action(spot.item, PropKey::OnTap).is_some()
