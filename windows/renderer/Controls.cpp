@@ -57,7 +57,8 @@ namespace loom
         constexpr double MarkUp = 1;
         constexpr double Boxed = 20;
         constexpr double BoxCorner = 4;
-        constexpr float TickLine = 1.1667f;
+        constexpr float TickLine = 1.225f;
+        constexpr double TickDown = 1;
         constexpr double Chosen = 12;
         constexpr float ChosenHovered = 14.0f / 12;
         constexpr float ChosenPressed = 10.0f / 12;
@@ -245,9 +246,9 @@ namespace loom
         winrt::com_ptr<ID2D1GeometrySink> sink;
         winrt::check_hresult(factory->CreatePathGeometry(path.put()));
         winrt::check_hresult(path->Open(sink.put()));
-        sink->BeginFigure({ 5.575f, 10.588f }, D2D1_FIGURE_BEGIN_HOLLOW);
-        sink->AddLine({ 8.542f, 13.555f });
-        sink->AddLine({ 14.473f, 7.568f });
+        sink->BeginFigure({ 5.354f, 9.567f }, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddLine({ 8.469f, 12.683f });
+        sink->AddLine({ 14.697f, 6.397f });
         sink->EndFigure(D2D1_FIGURE_END_OPEN);
         winrt::check_hresult(sink->Close());
         tick = paths(path);
@@ -255,8 +256,8 @@ namespace loom
         sink = nullptr;
         winrt::check_hresult(factory->CreatePathGeometry(path.put()));
         winrt::check_hresult(path->Open(sink.put()));
-        sink->BeginFigure({ 6.0f, 10.0f }, D2D1_FIGURE_BEGIN_HOLLOW);
-        sink->AddLine({ 14.0f, 10.0f });
+        sink->BeginFigure({ 6.402f, 9.962f }, D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddLine({ 13.637f, 9.962f });
         sink->EndFigure(D2D1_FIGURE_END_OPEN);
         winrt::check_hresult(sink->Close());
         dash = paths(path);
@@ -704,11 +705,18 @@ namespace loom
         }
         case LOOM_CONTROL_CHECK_BOX:
         case LOOM_CONTROL_RADIO_BUTTON:
+        {
+            float3 at{ float(Snapped((w - Boxed) / 2)), float(Snapped((h - Boxed) / 2)), 0 };
             for (auto const& shown : m_shown)
             {
-                shown.visual.Offset({ float(Snapped((w - Boxed) / 2)), float(Snapped((h - Boxed) / 2)), 0 });
+                shown.visual.Offset(at);
+            }
+            if (m_kind == LOOM_CONTROL_CHECK_BOX)
+            {
+                m_shown[1].visual.Offset({ at.x, at.y + float(m_kit.Whole(TickDown)), 0 });
             }
             break;
+        }
         case LOOM_CONTROL_SLIDER:
         {
             double travel = std::max(0.0, w - Thumb);

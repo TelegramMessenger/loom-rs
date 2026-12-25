@@ -943,6 +943,39 @@ fn a_switch_turned_in_any_way_looks_like_one_that_opened_so() {
 }
 
 #[test]
+fn a_check_mark_covers_as_much_as_xamls_and_stands_in_its_place() {
+    let xaml = [
+        (1.0, [(17.73, 9.98, 10.94), (9.79, 10.00, 9.97)]),
+        (1.25, [(17.54, 12.57, 13.38), (9.88, 12.53, 12.43)]),
+        (1.5, [(17.48, 15.04, 16.90), (9.12, 15.07, 14.93)]),
+        (1.75, [(17.07, 17.63, 19.39), (10.12, 17.53, 17.43)]),
+        (2.0, [(17.17, 20.15, 21.80), (10.01, 20.03, 19.90)]),
+    ];
+    for (mixed, scale, (covers, across, stands)) in
+        xaml.iter().flat_map(|(scale, [mark, dash])| [(false, *scale, *mark), (true, *scale, *dash)])
+    {
+        let page = format!("CheckBox(value: true, mixed: {mixed}).frame(width: 20, height: 20)");
+        let mut session = Session::open(&page, 20.0, 20.0, scale).unwrap();
+        session.set_controls(Controls::default()).unwrap();
+        session.update(1.0).unwrap();
+        let picture = session.capture().unwrap();
+        let wide = picture.width() as usize;
+        let inside = (3.0 * scale) as usize..(17.0 * scale) as usize;
+        let red = |x: usize, y: usize| f64::from(picture.pixels()[y * wide + x].to_le_bytes()[2]);
+        let back = red(inside.start, inside.start);
+        let white = |y: usize| inside.clone().map(|x| (red(x, y) - back) / (255.0 - back)).sum::<f64>();
+        let covered = inside.clone().map(white).sum::<f64>();
+        let column = |x: usize| inside.clone().map(|y| (red(x, y) - back) / (255.0 - back)).sum::<f64>();
+        let lay = inside.clone().map(|x| column(x) * (x as f64 + 0.5)).sum::<f64>() / covered;
+        let stood = inside.clone().map(|y| white(y) * (y as f64 + 0.5)).sum::<f64>() / covered;
+        let covered = covered / scale / scale;
+        assert!((covered - covers).abs() < 0.2, "{scale}, mixed {mixed}: {covered:.2} of {covers}");
+        assert!((lay - across).abs() < 0.15, "{scale}, mixed {mixed}: {lay:.2} across, not {across}");
+        assert!((stood - stands).abs() < 0.15, "{scale}, mixed {mixed}: at {stood:.2}, not {stands}");
+    }
+}
+
+#[test]
 fn ticks_are_one_pixel_wide_at_every_scale() {
     let mut hand = ticked(TICKED, Controls::default());
     for scale in [1.0, 1.25, 1.5, 2.0] {
