@@ -466,6 +466,9 @@ impl Speech {
         let mut watched = mem::take(&mut self.watched);
         watched.retain_mut(|w| {
             let Some(at) = drawing.position(w.item, w.id) else { return false };
+            if drawing.leaving(&entries[at as usize]) {
+                return false;
+            }
             let state = watched_state(drawing.look(&entries[at as usize]), scene.layout, w.item);
             if mem::replace(&mut w.state, state) != state {
                 self.mark(entries, at);

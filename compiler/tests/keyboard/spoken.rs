@@ -512,6 +512,36 @@ List { for r in rows { Text("Row \(r)").onTap {} } }"#,
 }
 
 #[test]
+fn a_pager_says_its_page_until_it_leaves_and_again_when_it_comes_back() {
+    let pager = r#"Pager(selection: $at) { Text("a"); Text("b"); Text("c") }.frame(width: 300, height: 100)"#;
+    let other = r#"if on { Text("x") }"#;
+    let leaving = [
+        format!("{other} else {{ {pager} }}"),
+        format!("{other} else {{ VStack {{ {pager} }} }}"),
+        format!("{other}\nVStack {{ {pager} }}.hidden(on)"),
+    ];
+    for leaves in leaving {
+        let source = format!(
+            "meta structuralAnimation = 0.3\nstate on = false\nstate at = 0\nVStack {{\n{leaves}\nText(\"end\")\n}}"
+        );
+        let mut page = Page::open(&source, (300.0, 500.0));
+        let steps = [
+            ("at", Value::Int(1), "b"),
+            ("on", Value::Bool(true), "x"),
+            ("at", Value::Int(2), "x"),
+            ("on", Value::Bool(false), "c"),
+            ("at", Value::Int(1), "b"),
+        ];
+        for (name, value, said) in steps {
+            page.now += 0.05;
+            changes(&mut page, &[(name, value)]);
+            let labels: Vec<&str> = page.view.spoken().unwrap().entries().iter().map(|s| &*s.label).collect();
+            assert_eq!(labels, [said, "end"], "{leaves}");
+        }
+    }
+}
+
+#[test]
 fn turning_the_reader_off_takes_everything_away() {
     let mut page = Page::open(r#"Button("One") {}"#, (400.0, 600.0));
     page.view.set_theme(Theme::default());
