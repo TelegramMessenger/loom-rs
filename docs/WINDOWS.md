@@ -394,7 +394,7 @@ All fields are above the whole page, whatever the order of the items.
 
 `Contents::Apply` runs before `Fields::Apply`, and asks the app's `make` for each `Media` and field it hasn't seen. `Contents` keeps what comes back:
 
-- **A XAML element** goes over the page with `Overlay::Place`, inside the item's padding.
+- **A XAML element** goes over the page with `Overlay::Place`, inside the item's padding. `Overlay` animates its `TransformMatrix`, so an element whose visual or `RenderTransform` the app uses has to be in a container: [the manual](../manual/how-to/app-functions-and-views.md#with-the-presenter-for-xaml) says which properties, and what happens otherwise.
 - **A compositor visual** goes into the item's own visual, with `Renderer::Give`. If the renderer makes the item's visuals again, it moves the app's along.
 
 A field the app has replaced is skipped by `Fields`.

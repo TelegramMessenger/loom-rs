@@ -1,4 +1,4 @@
-<!-- verified=68e82b7 sources=include/loom.h compiler/src/libraries.rs page/src/view.rs page/src/awaits.rs windows/presenter/loom_presenter.h windows/presenter/app/Loom/LoomView.cs windows/presenter/app/Contents.cs windows/presenter/app/Pages/contents.loom -->
+<!-- verified=68e82b7 sources=include/loom.h compiler/src/libraries.rs page/src/view.rs page/src/awaits.rs windows/presenter/loom_presenter.h windows/presenter/Overlay.cpp windows/presenter/app/Loom/LoomView.cs windows/presenter/app/Contents.cs windows/presenter/app/Pages/contents.loom -->
 # Give a page the app's own functions and views
 
 A page reaches what only the app has in four ways: functions it calls, live values it follows, modifiers of the app's own, and boxes the app fills with its own drawing or controls. This guide shows each from both sides: what the page writes, and what the app does. The calls are in [`loom.h`](../../include/loom.h), and the format of a library in [library manifests](../reference/library-manifest.md).
@@ -147,6 +147,23 @@ The presenter asks the app for each `Media` through an `ILoomContents`, which th
 [`windows/presenter/app/Contents.cs`](../../windows/presenter/app/Contents.cs) does all five, with a drawn visual, a XAML button, a slider and a text field of the app's own, and [`Pages/contents.loom`](../../windows/presenter/app/Pages/contents.loom) is its page.
 
 `Make` is also asked about each `TextField` and `SearchField`: an app that returns its own text box replaces the presenter's.
+
+**Put the element into a container if you use its transform or its visual.** The presenter animates the `TransformMatrix` and `Opacity` of the element that `Make` returns, so that it moves and fades with its item. XAML refuses that while one of these is in use on the same element, set in code, in XAML or by a style:
+
+- `ElementCompositionPreview.GetElementVisual`, even if only for its `Compositor`, or `SetIsTranslationEnabled`
+- `RenderTransform`, `RenderTransformOrigin`, `Projection` or `Transform3D`
+
+The app then crashes with an `UnauthorizedAccessException`. The page may open and look right first: the crash can wait for the first animation of the item, or of something around it. An element at rest isn't safe either: after an animation, the app's own call of `GetElementVisual` on it can throw, and where it works, the next animation crashes the app. Some of XAML's own controls use these on themselves: `AnimatedVisualPlayer`, `AnimatedIcon`, `RatingControl`, `ScrollPresenter`, and `NavigationView` with its items. A control from a library may too.
+
+Return a `Grid` with the element inside:
+
+```csharp
+return LoomView.ToNative(new Grid { Children = { player } });
+```
+
+The presenter then moves the `Grid`, and the element inside is the app's alone. It fills the `Grid` while its `HorizontalAlignment` and `VerticalAlignment` are `Stretch`, which a `Button`'s aren't unless the app sets them.
+
+An app on WinUI that only needs a `Compositor` can take `CompositionTarget.GetCompositorForCurrentThread()` instead. `SetElementChildVisual` is safe on the element itself. `Opacity`, `Scale` and `Rotation` belong inside the container: the presenter sets `Opacity` to 1 when the item comes to rest, and the other two would change the page's own movement. The presenter also sets the element's place, `Width`, `Height`, `FlowDirection`, `Clip` and `IsHitTestVisible`.
 
 ## From C#
 
