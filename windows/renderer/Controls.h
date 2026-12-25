@@ -67,10 +67,12 @@ namespace loom
         ControlKit(winrt::UIComposition::Compositor const& compositor, ID2D1Factory1* factory, Paths const& paths, Titles titles);
 
         void Set(ControlLook const& look);
+        void Rescale(double scale);
         winrt::UIComposition::CompositionColorBrush Brush(LoomColor color);
         std::shared_ptr<Title const> TitleOf(std::string const& title, bool right_to_left);
         winrt::UIComposition::CompositionPath TickMarks(double first, double gap, size_t count, double below) const;
         double Snapped(double value) const;
+        double Whole(double value) const;
         void ForgetTitles();
 
         ControlLook look;
@@ -78,7 +80,7 @@ namespace loom
         winrt::UIComposition::Compositor compositor;
         winrt::UIComposition::CompositionRoundedRectangleGeometry outline{ nullptr };
         winrt::UIComposition::CompositionRoundedRectangleGeometry body{ nullptr };
-        winrt::UIComposition::CompositionRoundedRectangleGeometry thumb{ nullptr };
+        winrt::UIComposition::CompositionEllipseGeometry thumb{ nullptr };
         winrt::UIComposition::CompositionRoundedRectangleGeometry mark{ nullptr };
         winrt::UIComposition::CompositionEllipseGeometry dot{ nullptr };
         winrt::UIComposition::CompositionRoundedRectangleGeometry box{ nullptr };
@@ -101,6 +103,7 @@ namespace loom
 
     private:
         winrt::UIComposition::CompositionLinearGradientBrush Edge(double top, double bottom, std::array<LoomColor, 2> const& colors, bool below);
+        void EdgeThumb();
 
         winrt::com_ptr<ID2D1Factory1> m_factory;
         Paths m_paths;

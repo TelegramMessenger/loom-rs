@@ -232,7 +232,7 @@ namespace loom
         m_scale = scale;
         if (m_control_kit)
         {
-            m_control_kit->scale = scale;
+            m_control_kit->Rescale(scale);
         }
         m_blurs.clear();
         Repaint();
@@ -456,7 +456,7 @@ namespace loom
             m_control_kit = std::make_unique<ControlKit>(
                 m_compositor, m_factory, [this](auto const& path) { return PathOf(path); },
                 [this](std::string const& title, bool right_to_left) { return TitleOf(title, right_to_left); });
-            m_control_kit->scale = m_scale;
+            m_control_kit->Rescale(m_scale);
         }
         m_control_kit->Set(look);
         for (auto& [id, node] : m_nodes)

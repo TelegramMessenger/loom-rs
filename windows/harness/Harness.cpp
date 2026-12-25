@@ -318,6 +318,7 @@ struct LoomWindowsSession
     std::deque<std::string> color_names;
     std::vector<LoomNamedColor> colors;
     LoomTheme theme{};
+    bool halves_up = false;
     LoomApp app{};
     LoomView* view = nullptr;
     LoomUpdate const* update = nullptr;
@@ -470,13 +471,13 @@ namespace
 
     LoomTheme const& ThemeOf(LoomWindowsSession& session)
     {
-        if (session.colors.empty())
-        {
-            return FixedTheme();
-        }
         session.theme = FixedTheme();
-        session.theme.colors = session.colors.data();
-        session.theme.color_count = session.colors.size();
+        session.theme.halves_up = session.halves_up;
+        if (!session.colors.empty())
+        {
+            session.theme.colors = session.colors.data();
+            session.theme.color_count = session.colors.size();
+        }
         return session.theme;
     }
 
@@ -1004,6 +1005,16 @@ bool loom_windows_use_fonts(LoomString folder, LoomString const* files, size_t c
                 return false;
             }
             return true;
+        },
+        false);
+}
+
+bool loom_windows_halves_up(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            session->halves_up = true;
+            return Check(loom_view_theme(session->view, &ThemeOf(*session))) && loom_windows_update(session, session->now);
         },
         false);
 }

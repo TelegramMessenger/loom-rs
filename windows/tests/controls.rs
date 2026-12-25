@@ -687,6 +687,108 @@ fn ticks_go_when_their_slider_changes_in_the_same_update() {
 }
 
 #[test]
+fn a_thumb_is_a_circle_of_whole_pixels_at_every_scale() {
+    let page = r##"Slider(1, max: 4).frame(width: 218, height: 32).background("#ff0000")"##;
+    let mut session = opened(page, 32.0, 1.0);
+    for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 1.25] {
+        session.rescale(scale).unwrap();
+        let picture = session.capture().unwrap();
+        let wide = picture.width() as usize;
+        let line = scale.round();
+        let across = (22.0 * scale).round();
+        let top = ((32.0 * scale - across) / 2.0).round();
+        let radius = (across - line) / 2.0;
+        for (y, row) in picture.pixels().chunks(wide).enumerate() {
+            let from = y as f64 - top - across / 2.0;
+            if (from + 0.5).abs() < 7.0 * scale {
+                continue;
+            }
+            let white = row.iter().map(|pixel| f64::from(pixel.to_le_bytes()[1])).sum::<f64>() / 255.0;
+            let chords = (0..32).map(|part| from + (f64::from(part) + 0.5) / 32.0);
+            let chord = chords.map(|from| 2.0 * (radius * radius - from * from).max(0.0).sqrt()).sum::<f64>() / 32.0;
+            assert!(white <= chord + 0.1 && white >= 0.6 * chord, "{scale}, row {y}: {white:.2} of {chord:.2}");
+        }
+    }
+}
+
+#[test]
+fn a_thumb_is_whole_on_both_sides() {
+    for (scale, pad) in [(1.0, 10.0), (1.25, 11.0), (1.5, 10.0), (1.75, 13.0), (2.0, 10.0)] {
+        let side = |value: i32| {
+            let page = format!(r##"Slider({value}, max: 4).padding(h: {pad}).background("#ff0000")"##);
+            let mut session = Session::open(&page, 218.0 + 2.0 * pad, 32.0, scale).unwrap();
+            session.set_controls(Controls::default()).unwrap();
+            session.update(1.0).unwrap();
+            session.capture().unwrap()
+        };
+        let (left, right) = (side(0), side(4));
+        let (wide, high) = (left.width() as usize, left.height() as usize);
+        let green = |pixel: u32| i32::from(pixel.to_le_bytes()[1]);
+        let edge = ((pad - 2.0) * scale).ceil() as usize;
+        for x in 0..((pad + 1.0) * scale) as usize {
+            let columns = (0..high).map(|y| (left.pixels()[y * wide + x], right.pixels()[y * wide + wide - 1 - x]));
+            let unlike = columns.map(|(left, right)| (green(left) - green(right)).abs()).max().unwrap();
+            assert!(unlike < 40, "{scale}, column {x}: by {unlike}");
+        }
+        for (picture, x) in [(&left, edge), (&right, wide - 1 - edge)] {
+            assert_ne!(picture.pixels()[high / 2 * wide + x], picture.pixels()[0], "{scale}, column {x}");
+        }
+    }
+}
+
+#[test]
+fn a_thumb_keeps_nothing_of_the_scale_before() {
+    let page = r##"Slider(1, max: 4).frame(width: 218, height: 32).background("#ffffff")"##;
+    let mut session = opened(page, 32.0, 1.0);
+    for scale in [2.0, 1.25, 1.75, 1.0, 1.5] {
+        session.rescale(scale).unwrap();
+        let picture = session.capture().unwrap();
+        let fresh = opened(page, 32.0, scale).capture().unwrap();
+        assert!(picture.pixels() == fresh.pixels(), "{scale}");
+        let wide = picture.width() as usize;
+        let below = ((16.0 + 7.0) * scale) as usize;
+        let column = picture.pixels()[below * wide..].iter().skip((59.0 * scale) as usize).step_by(wide);
+        let shades: Vec<_> = column.map(|pixel| f64::from(255 - pixel.to_le_bytes()[1])).collect();
+        let line = shades.iter().sum::<f64>() / shades.iter().copied().fold(0.0, f64::max);
+        assert!((line - scale.round()).abs() < 0.15, "{scale}: {line:.2}, {shades:?}");
+    }
+}
+
+#[test]
+fn a_thumb_stands_as_high_with_any_padding() {
+    for (scale, up) in [1.25, 1.5, 1.75, 2.5].into_iter().flat_map(|scale| [(scale, false), (scale, true)]) {
+        let stands = [0.0, 1.0, 2.0, 3.0, 5.0, 6.0, 7.0, 10.0, 11.0].map(|pad: f64| {
+            let page = format!(
+                r##"VStack(spacing: 0, alignment: .leading) {{ Slider(1, max: 4).padding({pad}).frame(width: 218); Spacer() }}.frame(width: 218, height: 60).background("#ff0000")"##
+            );
+            let mut session = opened(&page, 60.0, scale);
+            if up {
+                session.round_halves_up().unwrap();
+            }
+            let picture = session.capture().unwrap();
+            let wide = picture.width() as usize;
+            let edge = (pad * scale - if up { 0.0 } else { 0.01 }).round() as usize;
+            let middle = (pad + 9.0 + (218.0 - 2.0 * pad - 18.0) / 4.0) * scale;
+            let across = (middle - 8.0 * scale) as usize..(middle + 8.0 * scale) as usize;
+            let rows = picture.pixels().chunks(wide).skip(edge).enumerate().map(|(y, row)| {
+                let white = row[across.clone()].iter().map(|pixel| f64::from(pixel.to_le_bytes()[1])).sum::<f64>();
+                (white, white * y as f64)
+            });
+            let (white, weighed) = rows.fold((0.0, 0.0), |sum, row| (sum.0 + row.0, sum.1 + row.1));
+            weighed / white
+        });
+        assert!(stands.iter().all(|stand| (stand - stands[0]).abs() < 0.2), "{scale}, up {up}: {stands:.2?}");
+    }
+}
+
+fn opened(page: &str, high: f64, scale: f64) -> Session {
+    let mut session = Session::open(page, 218.0, high, scale).unwrap();
+    session.set_controls(Controls::default()).unwrap();
+    session.update(1.0).unwrap();
+    session
+}
+
+#[test]
 fn ticks_are_one_pixel_wide_at_every_scale() {
     let mut hand = ticked(TICKED, Controls::default());
     for scale in [1.0, 1.25, 1.5, 2.0] {

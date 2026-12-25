@@ -29,6 +29,7 @@ namespace loom
         constexpr double TrackHigh = 4;
         constexpr double Thumb = 18;
         constexpr double ThumbOuter = 22;
+        constexpr double ThumbLine = 1;
         constexpr double ThumbRoom = 24;
         constexpr double TickMarkHigh = 4;
         constexpr double TickMarkAway = 4;
@@ -224,7 +225,6 @@ namespace loom
         };
         outline = rounded(0.5, SwitchWide - 1, SwitchHigh - 1, SwitchHigh / 2 - 0.5);
         body = rounded(0, SwitchWide, SwitchHigh, SwitchHigh / 2);
-        thumb = rounded((ThumbRoom - ThumbOuter + 1) / 2, ThumbOuter - 1, ThumbOuter - 1, 9.5);
         mark = rounded(0, MarkWide, MarkHigh, MarkHigh / 2);
         auto ellipse = [&](double room, double radius) {
             auto geometry = compositor.CreateEllipseGeometry();
@@ -232,6 +232,7 @@ namespace loom
             geometry.Radius({ float(radius), float(radius) });
             return geometry;
         };
+        thumb = ellipse(ThumbRoom, 0);
         dot = ellipse(ThumbRoom, Dot / 2);
         box = rounded(0.5, Boxed - 1, Boxed - 1, BoxCorner);
         circle = ellipse(Boxed, Boxed / 2 - 0.5);
@@ -298,10 +299,24 @@ namespace loom
     {
         look = next;
         m_brushes.clear();
-        thumb_edge = Edge((ThumbRoom - ThumbOuter) / 2, (ThumbRoom + ThumbOuter) / 2, look.edge, look.edge_below);
+        EdgeThumb();
         tile_edge = Edge(0, SegmentHigh, look.edge, look.edge_below);
         double dot_top = (Boxed - Chosen) / 2;
         dot_edge = { Edge(dot_top, Boxed - dot_top, look.dot_edge, true), Edge(dot_top, Boxed - dot_top, look.edge, look.edge_below) };
+    }
+
+    void ControlKit::Rescale(double next)
+    {
+        scale = next;
+        float radius = float((Whole(ThumbOuter) - Whole(ThumbLine)) / 2);
+        thumb.Radius({ radius, radius });
+        EdgeThumb();
+    }
+
+    void ControlKit::EdgeThumb()
+    {
+        double wide = Whole(ThumbOuter);
+        thumb_edge = Edge((ThumbRoom - wide) / 2, (ThumbRoom + wide) / 2, look.edge, look.edge_below);
     }
 
     CompositionColorBrush ControlKit::Brush(LoomColor color)
@@ -353,6 +368,11 @@ namespace loom
     double ControlKit::Snapped(double value) const
     {
         return std::round(value * scale) / scale;
+    }
+
+    double ControlKit::Whole(double value) const
+    {
+        return std::max(1.0, std::round(value * scale)) / scale;
     }
 
     void ControlKit::ForgetTitles()
@@ -587,7 +607,6 @@ namespace loom
             m_moves = compositor.CreateContainerVisual();
             m_root.Children().InsertAtTop(m_moves);
             auto thumb = Add(ThumbRoom, ThumbRoom, { m_kit.thumb, m_kit.dot }, m_moves);
-            thumb.shapes[0].StrokeThickness(1);
             thumb.shapes[1].CenterPoint({ float(ThumbRoom / 2), float(ThumbRoom / 2) });
             thumb.shapes[1].Scale({ DotRests, DotRests });
             break;
@@ -676,7 +695,9 @@ namespace loom
             m_shown[0].visual.Size({ float(w), float(TrackHigh) });
             m_shown[0].visual.Offset({ 0, float(Snapped((h - TrackHigh) / 2)), 0 });
             m_first.Size({ float(w), float(TrackHigh) });
-            m_moves.Offset({ 0, float(Snapped((h - ThumbRoom) / 2)), 0 });
+            double wide = m_kit.Whole(ThumbOuter);
+            m_moves.Offset({ 0, float(Snapped((Snapped(h) - wide) / 2 + Slight) - (ThumbRoom - wide) / 2), 0 });
+            m_shown[1].shapes[0].StrokeThickness(float(m_kit.Whole(ThumbLine)));
             m_glides = {
                 { m_second, L"Size.X", travel, Thumb / 2 },
                 { m_moves, L"Offset.X", travel, (Thumb - ThumbRoom) / 2 },

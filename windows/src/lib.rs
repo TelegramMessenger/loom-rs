@@ -294,6 +294,7 @@ unsafe extern "C" {
         text_scale: *mut f64,
     ) -> bool;
     fn loom_windows_use_fonts(folder: LoomString, files: *const LoomString, count: usize) -> bool;
+    fn loom_windows_halves_up(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_enlarge(session: *mut LoomWindowsSession, text_scale: f64) -> bool;
     fn loom_windows_capture(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_reference(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
@@ -596,6 +597,10 @@ impl Session {
 
     pub fn rescale(&mut self, scale: f64) -> Result<(), String> {
         check(unsafe { loom_windows_rescale(self.raw.as_ptr(), scale) })
+    }
+
+    pub fn round_halves_up(&mut self) -> Result<(), String> {
+        check(unsafe { loom_windows_halves_up(self.raw.as_ptr()) })
     }
 
     pub fn enlarge(&mut self, text_scale: f64) -> Result<(), String> {
