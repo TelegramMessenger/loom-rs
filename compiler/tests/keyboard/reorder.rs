@@ -2,7 +2,7 @@ use loom_page::drawing::{CHANGE_CONTENT, TAKES_FOCUS};
 use loom_page::keys::Taken;
 use loom_page::look::Theme;
 use loom_page::pointer::{self, DOWN, MOVE, Pointer};
-use loom_page::view::{Act, Event, FOCUSABLE, Role, Spoken, To, WHOLE};
+use loom_page::view::{Act, Event, FOCUSABLE, PRESS, Role, Spoken, To, WHOLE};
 use loom_page::{Value, json};
 
 use crate::page::Page;
@@ -951,6 +951,78 @@ fn a_focused_text_that_moves_leaves_other_keys_to_the_page() {
     let mut page = listed(&format!("{TEXT}.onMenu {{ log.append(\"menu \\(r)\") }}"), MOVES);
     focus_on(&mut page, "r2");
     assert_eq!((page.key("menu"), page.get("log")), (Taken::Used, r#"["menu 2"]"#.into()));
+}
+
+fn around_moving_texts(inner: &str, outer: &str) -> Page {
+    between(&format!(
+        "VStack {{ VStack {{ List(spacing: 0) {{ for r in rows key r {{ {TEXT} }}{MOVES} }}.disabled(off) }}{inner} }}{outer}"
+    ))
+}
+
+fn click_on(page: &mut Page, name: &str) {
+    let (id, now) = (page.id(name), page.now);
+    let c = page.view.corners(id, now).unwrap();
+    let (x, y) = ((c[0].0 + c[2].0) / 2.0, (c[0].1 + c[2].1) / 2.0);
+    let press = Pointer { action: DOWN, clicks: 1, x, y, time: now, ..Pointer::default() };
+    let flags = page.view.pointer(&press).flags;
+    page.view.pointer(&Pointer { action: pointer::UP, ..press });
+    page.give_keyboard(flags);
+    page.update();
+}
+
+#[test]
+fn return_on_a_text_that_moves_does_what_a_click_on_it_does() {
+    let (tap, outer) = (".onTap { log.append(\"inner\") }", ".onTap { log.append(\"outer\") }");
+    let hold = ".onLongPress { log.append(\"held\") }";
+    let both = format!("{hold}{tap}");
+    for (inner, outer, runs) in [
+        ("", outer, "outer"),
+        (tap, outer, "inner"),
+        (&both, outer, "inner"),
+        (hold, outer, ""),
+        (&format!("{tap}.disabled(true)"), "", ""),
+        ("", "", ""),
+    ] {
+        let mut page = around_moving_texts(inner, outer);
+        let is_disabled = inner.contains("disabled");
+        click_on(&mut page, "r2");
+        let once = if runs.is_empty() { "[]".to_string() } else { format!("[\"{runs}\"]") };
+        assert_eq!(page.get("log"), once, "a click, {inner} {outer}");
+        assert_eq!(page.focus(), if is_disabled { "" } else { "r2" });
+        if is_disabled {
+            continue;
+        }
+        for key in ["return", "space"] {
+            set(&mut page, "log", "[]");
+            let taken = page.key(key);
+            let expected =
+                if runs.is_empty() { (Taken::Unused, format!("[\"key {key}\"]")) } else { (Taken::Used, once.clone()) };
+            assert_eq!((taken, page.get("log")), expected, "{key}, {inner} {outer}");
+        }
+        set(&mut page, "log", "[]");
+        let said = said(&page, "r2");
+        assert_eq!(said.flags & PRESS != 0, !runs.is_empty(), "{inner} {outer}");
+        page.view.act(said.id, said.part, Act::Press);
+        page.update();
+        assert_eq!(page.get("log"), once, "a screen reader's press, {inner} {outer}");
+        page.key(DOWN_KEY);
+        assert_eq!((page.focus(), order(&page)), ("r2".into(), vec![1, 3, 2, 4, 5]));
+    }
+}
+
+#[test]
+fn return_on_a_disabled_text_that_moves_does_what_a_click_on_it_does() {
+    let mut page = around_moving_texts("", ".onTap { log.append(\"outer\") }");
+    focus_on(&mut page, "r2");
+    set(&mut page, "off", "true");
+    assert_eq!((page.focus(), said(&page, "r2").flags & PRESS), ("r2".into(), 0));
+    for key in ["return", "space"] {
+        set(&mut page, "log", "[]");
+        assert_eq!((page.key(key), page.get("log")), (Taken::Used, r#"["outer"]"#.into()), "{key}");
+    }
+    set(&mut page, "log", "[]");
+    click_on(&mut page, "r2");
+    assert_eq!(page.get("log"), r#"["outer"]"#);
 }
 
 #[test]

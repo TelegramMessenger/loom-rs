@@ -63,6 +63,7 @@ More rules:
 - Inside a tappable row, a button, a field, a link or a slider is said inside the row, and can be pressed or set on its own.
 - Inside a tappable row, a switch, a check box or a radio button is the row's state: the row is said as a switch, a check box or a radio button, with the row's text as its name.
 - A row of a loop with `.onMove` that is not in a list, such as an `HStack` in a `VStack`, is said as one group while it can be moved, with its texts as for a button.
+- A row that takes the keyboard only because it can be moved can be pressed when a click on it runs an `.onTap` around it: the press runs that ([lists](lists.md)).
 - A text with links is a text with each link inside it. A link of several spans is one link.
 - A view that is `.hidden`, or left out by `if` or by a `ViewThatFits`, says nothing.
 

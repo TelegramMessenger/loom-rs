@@ -264,7 +264,7 @@ The view that has the keyboard reacts to keys:
 
 | Key | What it does |
 | --- | --- |
-| Space, Return | Turns a switch, check box or radio button; runs `onTap` at the middle of the view; or else `onLongPress`. Once per press, not on repeats. |
+| Space, Return | Turns a switch, check box or radio button; runs `onTap` at the middle of the view; or else `onLongPress`. On a row that is a stop only because it can be moved, runs the `onTap` around it, as a click does ([lists](lists.md)). Once per press, not on repeats. |
 | Left, Right | Moves a slider by its step, or by a twentieth of its range; moves segments. |
 | Up, Down | Raises or lowers a slider by the same step, whatever the direction of the page. |
 | Home, End | Moves a slider to its `min` or `max`; moves segments to the first or last. |

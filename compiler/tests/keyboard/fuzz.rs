@@ -760,10 +760,20 @@ fn page_that_keys_can_work(random: &mut Random) -> String {
     source.split("\non key").next().unwrap().to_string()
 }
 
+fn is_over_a_control(page: &mut Page, (x, y): (f64, f64)) -> bool {
+    let drawing = page.view.drawing().unwrap();
+    let is_control = |e: &&Entry| matches!(drawing.look(e).content, Content::Control(_));
+    let controls: Vec<u64> = drawing.entries().iter().filter(is_control).map(|e| e.id).collect();
+    controls.into_iter().filter_map(|id| page.view.corners(id, page.now)).any(|c| {
+        let ((left, right), (top, bottom)) = ((c[0].0.min(c[2].0), c[0].0.max(c[2].0)), (c[0].1, c[2].1));
+        (left..=right).contains(&x) && (top..=bottom).contains(&y)
+    })
+}
+
 #[test]
 fn a_key_does_again_what_a_click_did() {
     let mut random = Random(setting("LOOM_REPEATED_SEED", 0xA076_1D64_78BD_642F));
-    let mut repeated = 0;
+    let (mut repeated, mut rows_without_a_tap) = (0, 0);
     for round in 0..setting("LOOM_REPEATED_ROUNDS", 100) {
         let mut source = page_that_keys_can_work(&mut random);
         if round % 2 == 1 {
@@ -775,24 +785,29 @@ fn a_key_does_again_what_a_click_did() {
             let (x, y) = (random.below(400) as f64 + 0.25, random.below(600) as f64 + 0.25);
             let kind = if random.below(3) == 0 { TOUCH } else { 0 };
             println!("CLICK {x} {y} kind {kind}");
-            let mut on_a_field = false;
+            let (mut on_a_field, mut focused) = (false, 0);
             let clicked = did(&mut page, |page| {
                 for action in [DOWN, UP] {
                     let p = Pointer { kind, action, clicks: 1, x, y, time: page.now, ..Pointer::default() };
                     let result = page.view.pointer(&p);
                     on_a_field |= page.takes_keyboard(result.item) != 0;
-                    press_focuses(page, result.flags, kind);
+                    focused |= press_focuses(page, result.flags, kind);
                 }
             });
-            if clicked.is_empty() || on_a_field {
+            let is_row = |s: Spot| s.id == focused && page.view.drawing().unwrap().is_row_stop(s.item);
+            if on_a_field || clicked.is_empty() && !page.view.focused().is_some_and(is_row) {
                 continue;
             }
+            if clicked.is_empty() && is_over_a_control(&mut page, (x, y)) {
+                continue;
+            }
+            rows_without_a_tap += usize::from(clicked.is_empty());
             let pressed = did(&mut page, |page| _ = page.send("return", 0, true, false));
             assert_eq!(pressed, clicked, "Return, with the focus on {:?}", page.view.focused());
             repeated += 1;
         }
     }
-    println!("REPEATED {repeated}");
+    println!("REPEATED {repeated}, on rows without a tap {rows_without_a_tap}");
     assert!(repeated > 0);
 }
 

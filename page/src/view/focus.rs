@@ -3,12 +3,12 @@ use std::rc::Rc;
 
 use super::lists::{Step, TRIES, Waiting};
 use super::{Event, View};
-use crate::document::{PropKey, PropValue};
+use crate::document::{Document, PropKey, PropValue};
 use crate::drawing::{
     Content, Control, ControlKind, Drawing, Entry, IS_DISABLED, Kind, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES,
     TAKES_FOCUS, Text,
 };
-use crate::items::NO_ITEM;
+use crate::items::{Items, NO_ITEM};
 use crate::keys::{Key, Taken};
 use crate::layout::Layout;
 use crate::pointer::{ALT, CANCEL, COMMAND, CONTROL, LEFT, MOVE, Pointer, Run, SHIFT, TOUCH, UP};
@@ -93,16 +93,34 @@ pub(super) fn off_page(drawing: &Drawing, layout: &Layout, e: u32) -> bool {
         && layout.selected_child(pager.item) != Some(entries[e as usize].item)
 }
 
+fn prop_action(document: &Document, items: &Items, item: u32, key: PropKey) -> Option<u32> {
+    match document.nodes[items.node(item) as usize].prop(key) {
+        Some(PropValue::Action(a)) => Some(*a as u32),
+        _ => None,
+    }
+}
+
+fn views_around(items: &Items, item: u32) -> impl Iterator<Item = u32> + '_ {
+    let up = |at: u32| Some(at).filter(|&at| at != NO_ITEM);
+    std::iter::successors(up(item), move |&at| up(items.parent(at))).filter(|&at| !items.is_row(at))
+}
+
+pub(super) fn tap_around(document: &Document, items: &Items, drawing: &Drawing, item: u32) -> Option<(u32, u32)> {
+    let action = |at, key| prop_action(document, items, at, key);
+    let (tap, at) = views_around(items, item)
+        .filter(|&at| drawing.look_of(at).is_some_and(|l| l.flags & IS_DISABLED == 0))
+        .map(|at| (action(at, PropKey::OnTap), at))
+        .find(|&(tap, at)| tap.is_some() || action(at, PropKey::OnLongPress).is_some())?;
+    Some((tap?, at))
+}
+
 impl View {
     pub fn focused(&self) -> Option<Spot> {
         self.focus.at
     }
 
     pub(super) fn prop_action(&self, item: u32, key: PropKey) -> Option<u32> {
-        match self.document.nodes[self.items.node(item) as usize].prop(key) {
-            Some(PropValue::Action(a)) => Some(*a as u32),
-            _ => None,
-        }
+        prop_action(&self.document, &self.items, item, key)
     }
 
     fn handles(&self, item: u32, key: PropKey) -> Option<u32> {
@@ -646,7 +664,7 @@ impl View {
         let Some(d) = &self.drawing else { return false };
         let Some(look) = d.0.look_of(spot.item) else { return false };
         match &look.content {
-            _ if d.0.is_row_stop(spot.item) => false,
+            _ if d.0.is_row_stop(spot.item) => tap_around(&self.document, &self.items, &d.0, spot.item).is_some(),
             Content::Control(c) => {
                 c.kind.flips()
                     || self.prop_action(spot.item, PropKey::OnTap).is_some()
@@ -657,7 +675,14 @@ impl View {
     }
 
     pub(super) fn press(&mut self, spot: Spot) {
-        let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return };
+        let Some(drawing) = self.drawing.as_ref().map(|d| &d.0) else { return };
+        if drawing.is_row_stop(spot.item) {
+            if let Some((action, item)) = tap_around(&self.document, &self.items, drawing, spot.item) {
+                self.run_at_middle(action, item, PropKey::TapPoint, spot);
+            }
+            return;
+        }
+        let Some(look) = drawing.look_of(spot.item) else { return };
         if look.flags & IS_DISABLED != 0 {
             return;
         }
@@ -727,16 +752,7 @@ impl View {
     }
 
     fn around<T>(&self, item: u32, test: impl Fn(&View, u32) -> Option<T>) -> Option<T> {
-        let mut at = item;
-        while at != NO_ITEM {
-            if !self.items.is_row(at)
-                && let Some(found) = test(self, at)
-            {
-                return Some(found);
-            }
-            at = self.items.parent(at);
-        }
-        None
+        views_around(&self.items, item).find_map(|at| test(self, at))
     }
 
     pub(super) fn open_menu(&mut self, spot: Spot, repeats: bool) -> bool {

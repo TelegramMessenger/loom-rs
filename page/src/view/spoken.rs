@@ -2,7 +2,7 @@ use std::mem;
 use std::rc::Rc;
 
 use super::View;
-use super::focus::{WHOLE, links, off_page};
+use super::focus::{WHOLE, links, off_page, tap_around};
 use super::reorder::{AHEAD, BACK, Search, Ways, Words};
 use super::sections::Places;
 use crate::document::{Document, NodeKind, PropKey, PropValue};
@@ -741,6 +741,9 @@ impl Speech {
                 if link.is_some() { Role::Link } else { default },
             );
             self.describe(&mut said, &facts, look, (menu, row_stop));
+            if row_stop && look.flags & IS_DISABLED == 0 && tap_around(document, items, drawing, entry.item).is_some() {
+                said.flags |= PRESS;
+            }
             if is_list
                 && entry.parent != NO_ITEM
                 && let around = &entries[entry.parent as usize]
