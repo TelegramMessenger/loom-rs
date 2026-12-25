@@ -371,6 +371,32 @@ fn around(scene: &Scene, item: u32) -> Option<u32> {
     (outer != NO_ITEM).then_some(outer)
 }
 
+fn is_movable_row(scene: &Scene, item: u32) -> bool {
+    let parent = scene.items.parent(item);
+    scene.items.is_row(item)
+        && parent != NO_ITEM
+        && scene.document.nodes[scene.items.node(parent) as usize].prop(PropKey::OnMove).is_some()
+}
+
+fn movable_row(scene: &Scene, item: u32) -> Option<u32> {
+    let mut at = item;
+    while at != NO_ITEM && !is_movable_row(scene, at) {
+        at = scene.items.parent(at);
+    }
+    (at != NO_ITEM).then_some(at)
+}
+
+fn has_handle(scene: &Scene, row: u32) -> bool {
+    let mut inside = vec![row];
+    while let Some(item) = inside.pop() {
+        if flag(scene, item, PropKey::MoveHandle) {
+            return true;
+        }
+        inside.extend(scene.items.children(item).iter().copied().filter(|&c| !is_movable_row(scene, c)));
+    }
+    false
+}
+
 fn kind(scene: &Scene, item: u32) -> Option<Kind> {
     scene.drawing.look_of(item).map(|l| l.kind)
 }
@@ -508,13 +534,14 @@ pub struct Pointing {
     lifting: Option<Lifting>,
     lifted: bool,
     moves_rows: bool,
+    has_handles: bool,
     kept: Option<Contact>,
     kept_told: Option<Contact>,
 }
 
 impl Pointing {
-    pub fn over(moves_rows: bool) -> Pointing {
-        Pointing { moves_rows, ..Pointing::default() }
+    pub fn over(moves_rows: bool, has_handles: bool) -> Pointing {
+        Pointing { moves_rows, has_handles, ..Pointing::default() }
     }
 
     pub fn set_gestures(
@@ -736,9 +763,7 @@ impl Pointing {
         let mut at = self.hits.first()?.item;
         while at != NO_ITEM {
             let parent = items.parent(at);
-            if items.is_row(at)
-                && parent != NO_ITEM
-                && scene.document.nodes[items.node(parent) as usize].prop(PropKey::OnMove).is_some()
+            if is_movable_row(scene, at)
                 && scene.layout.stacks_down(parent)
                 && !around(scene, parent).is_some_and(|stack| disabled(scene, stack))
             {
@@ -747,6 +772,10 @@ impl Pointing {
             at = parent;
         }
         None
+    }
+
+    fn is_on_handle(&self, scene: &Scene, row: u32) -> bool {
+        self.hits.iter().any(|h| flag(scene, h.item, PropKey::MoveHandle) && movable_row(scene, h.item) == Some(row))
     }
 
     fn first(&self, test: impl Fn(&Hit) -> bool) -> Option<Hit> {
@@ -1034,7 +1063,6 @@ impl Pointing {
         };
         let control = tap.is_some_and(|h| matches!(kind(scene, h.item), Some(Kind::Control | Kind::Field)));
         if self.moves_rows
-            && (p.kind == MOUSE || self.kept.is_none())
             && !p.taken
             && !control
             && link.is_none()
@@ -1042,7 +1070,15 @@ impl Pointing {
             && let Some(row) = self.row_under(scene)
             && drag.is_none_or(|d| !scene.items.is_inside(d.item, row.item))
         {
-            press.lift = Some((row, (p.kind != MOUSE).then(|| p.time + self.hold_time())));
+            press.lift = if self.has_handles && self.is_on_handle(scene, row.item) {
+                Some((row, None))
+            } else if self.has_handles && has_handle(scene, row.item) {
+                None
+            } else if p.kind == MOUSE {
+                Some((row, None))
+            } else {
+                self.kept.is_none().then(|| (row, Some(p.time + self.hold_time())))
+            };
         }
         if let Some(h) = on_press
             && let Some(a) = action(scene, h.item, PropKey::OnPress)

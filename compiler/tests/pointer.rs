@@ -3533,3 +3533,195 @@ fn a_hold_that_is_due_is_found_without_an_update() {
     page.update();
     assert!(is_lifted(&page, "row-1"));
 }
+
+const HANDLES: &str = r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
+state ran = []
+state taps = 0
+state on = false
+VStack(spacing: 0) {
+    for r in rows key r.id {
+        HStack(spacing: 0) {
+            Text(lifted ? "up \(r.id)" : "row \(r.id)").frame(width: 160, height: 40).id("row-\(r.id)")
+            Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")
+        }.moveDisabled(r.id == 5).onTap { taps = taps + 1 }
+    }.onMove {
+        ran.append([from, to])
+        rows.move(from: from, to: to)
+    }
+}"#;
+
+fn lifts(page: &Page) -> bool {
+    page.view.items().order().is_some()
+}
+
+#[test]
+fn only_a_handle_lifts_a_row_that_has_one() {
+    let mut page = Page::open(HANDLES);
+    let at = page.center("row-2");
+    let r = page.send(DOWN, LEFT, at);
+    assert_eq!(r.flags & (USED | KEEPS), USED, "for the tap");
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    assert!(!lifts(&page));
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    for kind in [TOUCH, PEN] {
+        page.contact(DOWN, kind, FINGER, at);
+        page.wait(1.0);
+        assert_eq!((lifts(&page), page.kept()), (false, None));
+        page.contact(UP, kind, FINGER, at);
+    }
+    assert_eq!((page.int("taps"), ran(&page).as_str()), (2, "[]"));
+    let at = page.center("grip-2");
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    assert!(is_lifted(&page, "row-2"));
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!((page.int("taps"), ran(&page).as_str()), (2, "[[1, 2]]"));
+}
+
+#[test]
+fn a_finger_on_a_handle_is_the_pages_from_the_press_and_lifts_by_moving() {
+    for kind in [TOUCH, PEN] {
+        let mut page = Page::open(HANDLES);
+        let at = page.center("grip-2");
+        let r = page.contact(DOWN, kind, FINGER, at);
+        assert_eq!(r.flags & (USED | KEEPS), USED | KEEPS);
+        assert_eq!(page.view.next(), f64::INFINITY, "it waits for no hold");
+        page.contact(MOVE, kind, FINGER, (at.0, at.1 + 2.5));
+        assert!(!lifts(&page), "within the drag distance");
+        let r = page.contact(MOVE, kind, FINGER, (at.0, at.1 + 50.0));
+        assert_eq!((r.flags & KEEPS, is_lifted(&page, "row-2"), page.kept()), (KEEPS, true, None));
+        page.contact(UP, kind, FINGER, (at.0, at.1 + 50.0));
+        assert_eq!((page.int("taps"), ran(&page).as_str(), page.kept()), (0, "[[1, 2]]", None));
+        let at = page.center("grip-1");
+        page.contact(DOWN, kind, FINGER, at);
+        page.wait(1.0);
+        assert!(!lifts(&page), "holding it still doesn't lift");
+        page.contact(UP, kind, FINGER, at);
+        assert_eq!((page.int("taps"), ran(&page).as_str()), (1, "[[1, 2]]"));
+    }
+}
+
+#[test]
+fn a_handle_that_can_lift_nothing_leaves_the_finger_to_the_list() {
+    let still = HANDLES.replacen(".moveDisabled(r.id == 5)", ".moveDisabled(true)", 1);
+    let control = HANDLES.replacen(
+        r#"Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")"#,
+        r#"HStack { Toggle(isOn: $on).id("grip-\(r.id)") }.moveHandle()"#,
+        1,
+    );
+    let across = HANDLES.replacen("VStack(spacing: 0)", "HStack(spacing: 0)", 1);
+    let alone = r#"Rect().frame(width: 40, height: 40).moveHandle().id("grip-2")"#.to_string();
+    for source in [still, format!("{HANDLES}.disabled(true)"), control, across, alone] {
+        let mut page = Page::open(&source);
+        let at = page.center("grip-2");
+        let r = page.finger(DOWN, at);
+        assert_eq!(r.flags & KEEPS, 0, "{source}");
+        page.finger(MOVE, (at.0, at.1 + 50.0));
+        assert_eq!((lifts(&page), page.kept()), (false, None), "{source}");
+    }
+}
+
+#[test]
+fn a_row_with_no_handle_right_now_lifts_from_anywhere() {
+    let grip = "Rect().frame(width: 40, height: 40).moveHandle()";
+    for (written, lifted) in [
+        ("Rect().frame(width: 40, height: 40).moveHandle(r.id != 2)", true),
+        ("if r.id != 2 { Rect().frame(width: 40, height: 40).moveHandle() }", true),
+        ("Rect().frame(width: 40, height: 40).moveHandle().hidden(r.id == 2)", false),
+        ("Rect().frame(width: 40, height: 40).moveHandle().disabled(r.id == 2)", false),
+    ] {
+        let source = HANDLES.replacen(&format!(r#"{grip}.id("grip-\(r.id)")"#), written, 1);
+        assert_ne!(source, HANDLES);
+        let mut page = Page::open(&source);
+        for (row, lifted) in [("row-2", lifted), ("row-3", false)] {
+            let at = page.center(row);
+            page.finger(DOWN, at);
+            page.wait(0.4);
+            assert_eq!((is_lifted(&page, row), page.kept().is_some()), (lifted, lifted), "{row} with {written}");
+            page.finger(UP, at);
+            page.wait(1.0);
+        }
+    }
+}
+
+#[test]
+fn a_handle_lifts_the_nearest_row_that_moves() {
+    let page = |outer: &str, stack: &str, inner: &str| {
+        Page::open(&format!(
+            r#"state groups = [1, 2, 3]
+state parts = [1, 2]
+state ran = []
+VStack(spacing: 0) {{
+    for g in groups key g {{
+        VStack(spacing: 0) {{
+            Rect().frame(width: 100, height: 20){outer}.id("group-\(g)")
+            {stack}(spacing: 0) {{
+                for p in parts key p {{
+                    Rect().frame(width: 100, height: 20).moveHandle().id("part-\(g)-\(p)")
+                }}{inner}
+            }}
+        }}
+    }}.onMove {{ ran.append(["group", from, to]) }}
+}}"#
+        ))
+    };
+    let dragged = |mut page: Page, name: &str, by: f64| {
+        let at = page.center(name);
+        page.finger(DOWN, at);
+        page.finger(MOVE, (at.0, at.1 + by));
+        page.finger(UP, (at.0, at.1 + by));
+        ran(&page)
+    };
+    let moves = r#".onMove { ran.append(["part", from, to]) }"#;
+    assert_eq!(dragged(page("", "VStack", moves), "part-1-1", 25.0), "[[part, 0, 1]]");
+    assert_eq!(dragged(page("", "VStack", ""), "part-1-1", 70.0), "[[group, 0, 1]]");
+    assert_eq!(dragged(page(".moveHandle()", "VStack", moves), "group-1", 70.0), "[[group, 0, 1]]");
+    for (stack, pressed) in [("VStack", "group-1"), ("HStack", "group-1"), ("HStack", "part-1-1")] {
+        let mut page = page("", stack, moves);
+        let at = page.center(pressed);
+        let r = page.finger(DOWN, at);
+        page.wait(0.4);
+        let seen = (r.flags & KEEPS, lifts(&page), page.kept());
+        assert_eq!(seen, (0, true, Some(FINGER)), "{pressed} in {stack}: the group has no handle of its own");
+        page.finger(MOVE, (at.0, at.1 + 70.0));
+        page.finger(UP, (at.0, at.1 + 70.0));
+        assert_eq!(ran(&page), "[[group, 0, 1]]");
+    }
+}
+
+#[test]
+fn a_handle_works_under_what_only_shows_and_as_a_whole_row() {
+    let covered = HANDLES.replacen(
+        "Rect().frame(width: 40, height: 40).moveHandle()",
+        "ZStack { Rect().frame(width: 40, height: 40).moveHandle()\nRect().frame(width: 40, height: 40) }",
+        1,
+    );
+    let whole = HANDLES.replacen("}.moveDisabled(r.id == 5)", "}.moveHandle().moveDisabled(r.id == 5)", 1);
+    for (source, name) in [(covered, "grip-2"), (whole, "row-2")] {
+        let mut page = Page::open(&source);
+        let at = page.center(name);
+        assert_eq!(page.finger(DOWN, at).flags & KEEPS, KEEPS, "{source}");
+        page.finger(MOVE, (at.0, at.1 + 50.0));
+        assert!(is_lifted(&page, "row-2"), "{source}");
+    }
+}
+
+#[test]
+fn a_second_finger_can_lift_by_a_handle_while_the_first_is_kept() {
+    let source = HANDLES.replacen(".moveHandle()", ".moveHandle(r.id == 3)", 1);
+    let mut page = Page::open(&source);
+    let at = page.center("row-1");
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (true, Some(FINGER)));
+    page.escape();
+    page.wait(1.0);
+    let grip = page.center("grip-3");
+    assert_eq!(page.contact(DOWN, TOUCH, 9, grip).flags & KEEPS, KEEPS);
+    page.contact(MOVE, TOUCH, 9, (grip.0, grip.1 - 50.0));
+    assert_eq!((is_lifted(&page, "row-3"), page.kept()), (true, Some(FINGER)));
+    page.contact(UP, TOUCH, 9, (grip.0, grip.1 - 50.0));
+    assert_eq!((ran(&page).as_str(), page.kept()), ("[[2, 1]]", Some(FINGER)));
+    page.finger(UP, at);
+    assert_eq!(page.kept(), None);
+}

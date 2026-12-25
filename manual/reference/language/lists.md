@@ -327,6 +327,29 @@ A row is dragged with the left mouse button, a finger or a pen, pressed anywhere
 - **The mouse lifts the row by moving** the drag distance in any direction. That distance is 3 points, unless the app's theme gives another: on Windows it is the system's, normally 4.
 - **A finger or a pen lifts it by holding still** for 0.35 s, unless the app's theme gives another time, and the row lifts before the finger moves. Until then the list scrolls with the finger as it does without `.onMove`: a finger that moves more than 2 points before the hold lifts nothing. After it, the list doesn't scroll with that finger until it is up, also when the drag has been cancelled. In the presenter for XAML a list that scrolls still takes the finger as soon as it moves, and the row goes back.
 
+**`.moveHandle()` on a view inside a row makes it the place to lift the row by.** A row that has one is lifted only there, by the mouse too, and anywhere else on it a finger scrolls the list and a tap taps, as without `.onMove`. A finger or a pen on a handle never scrolls the list: it lifts the row by moving the drag distance, with no hold. Use one for rows that are mostly controls and fields, such as the tasks of a checklist:
+
+```loom
+type Task { id: int, title: string }
+
+state tasks: [Task] = []
+
+ScrollView {
+    List {
+        for task in tasks key task.id {
+            HStack {
+                Text(task.title).grow(1)
+                Image("handle").frame(width: 24, height: 24).moveHandle()
+            }
+        }.onMove {
+            tasks.move(from: from, to: to)
+        }
+    }
+}
+```
+
+A handle lifts the nearest row around it that belongs to a loop with `.onMove`. `.moveHandle(false)` is no handle. A hidden or disabled handle still is one, so a row with nothing but a hidden handle can't be lifted; `.moveDisabled(…)` says it better.
+
 From the lift to the drop:
 
 - **The lifted row follows the pointer up and down**, inside the list's frame and within the part of the list on screen. It is drawn above the list, sticky rows included, with a shadow that fades in over 0.15 s, and it doesn't grow. A row with no background of its own takes the nearest one around the list, and the corners of the nearest view around it that clips. If that background is a material, the row takes only its color, so that the text stays readable over the other rows. A 0.2 s spring makes up the drag distance, so the row doesn't jump at the lift. The app's own elements and text fields lie above everything the page draws, so a lifted row passes under them.

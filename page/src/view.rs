@@ -21,7 +21,7 @@ use crate::limits::{
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::motion::{Animations, Changes};
-use crate::pointer::{DOWN, Pointer, PointerResult, Pointing, Run, Scene, USED};
+use crate::pointer::{DOWN, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED};
 use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, SourcePlans, Subscription, handle_text};
 use crate::{Document, LongList, Overlap, PropKey, PropValue, Record, TimerKind, Value, vm};
 use drag::Drag;
@@ -53,6 +53,7 @@ pub struct Logic {
     sources: SourcePlans,
     scroll: [u32; 2],
     moves_rows: bool,
+    has_handles: bool,
 }
 
 impl Logic {
@@ -65,6 +66,7 @@ impl Logic {
             sources: SourcePlans::prepare(document),
             scroll: [function("scroll.to"), function("scroll.toOffset")],
             moves_rows: document.nodes.iter().any(|n| n.prop(PropKey::OnMove).is_some()),
+            has_handles: document.nodes.iter().any(|n| n.prop(PropKey::MoveHandle).is_some()),
         }
     }
 }
@@ -505,7 +507,7 @@ impl View {
             gates: Vec::new(),
             pages: Vec::new(),
             published: Vec::new(),
-            pointing: Pointing::over(logic.moves_rows),
+            pointing: Pointing::over(logic.moves_rows, logic.has_handles),
             animations: Animations::default(),
             still: false,
             restated: false,
@@ -921,7 +923,8 @@ impl View {
         self.runs = runs;
         if p.action == DOWN {
             if self.may_lift() {
-                result.flags |= USED;
+                let at_once = p.kind != MOUSE && self.pointing.lift_due().is_none();
+                result.flags |= if at_once { USED | KEEPS } else { USED };
             }
             self.click(p);
         }
