@@ -113,7 +113,7 @@ namespace Loom
             }
             else if (check == "--bubbles")
             {
-                new Check(_window).Start(check => check.Bubbles(_arguments[1]));
+                new Check(_window).Start(check => check.Bubbles(_arguments.Count > 1 ? _arguments[1] : "blur"));
             }
             else if (check == "--settings")
             {

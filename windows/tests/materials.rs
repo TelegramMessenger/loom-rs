@@ -65,6 +65,17 @@ ZStack(alignment: .topLeading) {
 }
 "##;
 
+const NARROW_STRIPES: &str = r##"title "Narrow stripes"
+ZStack(alignment: .topLeading) {
+    HStack(spacing: 0) {
+        for n in range(6) key n {
+            Rect().frame(width: 60, height: 200).fill(n % 2 == 0 ? "#000000" : "#ffffff")
+        }
+    }
+    Rect().frame(width: 360, height: 200).background(.header)
+}
+"##;
+
 static ONE_REMOVABLE_DEVICE_IN_A_PROCESS: Mutex<()> = Mutex::new(());
 
 fn removable_device() -> MutexGuard<'static, ()> {
@@ -280,6 +291,19 @@ fn acrylic_and_blur_take_in_30_points_of_what_is_behind_them() {
 }
 
 #[test]
+fn acrylic_and_blur_leave_of_narrow_stripes_what_30_points_leave() {
+    let mut failures = Vec::new();
+    for material in [acrylic(FALLBACK, 0.0, 0.0), presenter_blur(0, 1.0)] {
+        let drawn = picture_of(NARROW_STRIPES, &header(FALLBACK, "test"), &[material]);
+        let [dark, light] = [225, 315].map(|x: usize| mean(&drawn, x - 1..x + 1, 60..240)[0]);
+        if (dark - 80.3).abs() > 6.0 || (light - 174.7).abs() > 6.0 {
+            failures.push(format!("{:?}: {dark:.1} and {light:.1}, not 80.3 and 174.7", material.shape));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
 fn blur_over_a_plain_color_has_the_numbers_of_its_recipe_and_no_noise() {
     let mut failures = Vec::new();
     for (behind, saturation, tint, expected) in [
@@ -289,6 +313,9 @@ fn blur_over_a_plain_color_has_the_numbers_of_its_recipe_and_no_noise() {
         ("#e53935", 1.7, 0x3400_0000, [255.0, 25.1, 19.7]),
         ("#1e88e5", 1.7, 0x7878_7878, [39.0, 134.4, 218.1]),
         ("#1e88e5", 0.0, 0x3400_0000, [95.6, 95.6, 95.6]),
+        ("#8090a0", 1.7, 0x7820_a060, [77.7, 152.4, 136.6]),
+        ("#e53935", 1.7, 0x7820_a060, [186.6, 92.0, 58.3]),
+        ("#1e88e5", 0.4, 0x7820_a060, [59.6, 142.2, 131.8]),
     ] {
         let drawn = picture_of(&plain(behind), &header(FALLBACK, "test"), &[presenter_blur(tint, saturation)]);
         let row = drawn.width() as usize * 120;
@@ -317,7 +344,9 @@ fn saturated_and_tinted(pixel: u32, saturation: f64, tint: u32) -> [f64; 3] {
 #[test]
 fn a_blur_with_its_recipe_is_the_plain_blur_saturated_and_then_tinted() {
     let blurred = picture_of(STRIPES, &header(FALLBACK, "test"), &[presenter_blur(0, 1.0)]);
-    for (tint, saturation) in [(0x3400_0000, 1.7), (0x7878_7878, 1.7), (0x3400_0000, 0.4)] {
+    for (tint, saturation) in
+        [(0x3400_0000, 1.7), (0x7878_7878, 1.7), (0x3400_0000, 0.4), (0x7820_a060, 1.7), (0x7820_a060, 0.4)]
+    {
         let drawn = picture_of(STRIPES, &header(FALLBACK, "test"), &[presenter_blur(tint, saturation)]);
         let mut furthest: f64 = 0.0;
         for y in 4..176 {

@@ -1063,7 +1063,7 @@ namespace Loom
 
         private void Blurs()
         {
-            foreach (var (name, tint, saturation) in new[] { ("light blur", BubbleTint, BubbleSaturation), ("dark blur", 0x78787878u, BubbleSaturation), ("unsaturated blur", BubbleTint, 1) })
+            foreach (var (name, tint, saturation) in new[] { ("light blur", BubbleTint, BubbleSaturation), ("dark blur", 0x78787878u, BubbleSaturation), ("colored blur", 0x7820a060u, BubbleSaturation), ("unsaturated blur", BubbleTint, 1) })
             {
                 var color = Windows.UI.Color.FromArgb((byte)(tint >> 24), (byte)(tint >> 16), (byte)(tint >> 8), (byte)tint);
                 Twin(name, () => new BlurBrush(color, (float)saturation), _ => BlurColor(LoomMaterial.Blur(tint, saturation)));
