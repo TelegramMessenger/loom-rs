@@ -215,6 +215,51 @@ fn what_a_clock_changes_after_a_gap_runs_as_before() {
 }
 
 #[test]
+fn a_timer_that_a_clock_starts_waits_from_then_after_the_time_of_day_is_set() {
+    let mut view = view(
+        "state clock = 0 from time.now(60000)\nstate late = 0\n\
+         on change(name) { if name == \"clock\" { after(10) { late += 1 } } }",
+    );
+    at(&mut view, 0.0);
+    at(&mut view, 70.0);
+    at(&mut view, 90.0);
+    let late = int(&view, "late");
+    view.time_of_day(START + 95.0, MIDNIGHT + 6050.0);
+    view.update(START + 95.0);
+    assert_eq!((clock(&view), int(&view, "late")), (6000.0, late));
+    view.update(START + 106.0);
+    assert_eq!(int(&view, "late"), late + 1);
+}
+
+#[test]
+fn a_clock_waits_a_whole_minute_also_when_the_time_of_day_is_behind() {
+    for behind in [0.0, 1e-6, 0.016] {
+        let mut view = view(MINUTES);
+        at(&mut view, 0.0);
+        view.time_of_day(START + 60.0, MIDNIGHT + 60.0 - behind);
+        view.update(START + 60.0);
+        let next = view.next() - START - 60.0;
+        assert!((59.9..60.1).contains(&next), "{next} s, {behind} s behind");
+    }
+}
+
+#[test]
+fn a_clock_runs_once_an_update_however_far_the_app_s_time_is() {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut view = view(MINUTES);
+        at(&mut view, 0.0);
+        for far in [1e15, 1e18, 1e300] {
+            view.update(far);
+            send.send(view.next() > far).unwrap();
+        }
+    });
+    for _ in 0..3 {
+        assert!(receive.recv_timeout(std::time::Duration::from_secs(20)).expect("the update returns"));
+    }
+}
+
+#[test]
 fn time_never_goes_back() {
     let mut view = view("state n = 0\non start() { after(1) { n += 1 } }");
     view.send("start", &[]);
