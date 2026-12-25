@@ -58,8 +58,10 @@
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\glide.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\lists.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\pair.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\rest.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\still.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\touch.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\turned.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\unigram.prelude.loom" CopyToOutputDirectory="PreserveNewest" Condition="'$(LoomReload)' != 'true'" />
     <Content Include="..\..\..\tests\fonts\icons.ttf" Link="Views\icons.ttf" CopyToOutputDirectory="PreserveNewest" />

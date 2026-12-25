@@ -1,0 +1,15 @@
+title "Pair"
+import ui
+component Rows(name: string, moves: bool) {
+    ScrollView {
+        List(spacing: 0) {
+            for n in range(100) key n {
+                Text("\(name) \(n)").frame(width: 160, height: 44).background(n % 2 == 0 ? "#c5e1f5" : "#f5f5f5").onTap { emit("tap", name, n) }.moveDisabled(!moves)
+            }.onMove { emit("moved", name, from, to) }
+        }
+    }.frame(width: 160, height: 480)
+}
+HStack(spacing: 20, alignment: .top) {
+    Rows(name: "a", moves: false)
+    Rows(name: "b", moves: true)
+}.padding(8)

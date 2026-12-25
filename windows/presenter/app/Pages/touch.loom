@@ -1,0 +1,36 @@
+title "Touch"
+import ui
+state mode = "move"
+state short = false
+component Row(n: int, handle: bool) {
+    HStack(spacing: 0) {
+        Rect().frame(width: n + 1, height: 44).background("#2e7d32")
+        Spacer()
+        Text("=").frame(width: 44, height: 44).moveHandle(handle)
+    }.frame(height: 44).background(n % 2 == 0 ? "#c5e1f5" : "#f5f5f5").onTap { emit("tap", n) }
+}
+VStack(spacing: 8, alignment: .leading) {
+    HStack(spacing: 8) {
+        for word in ["move", "menu", "handle", "plain"] key word {
+            Text(word).frame(width: 64, height: 34).background("#cfd8dc").onTap { mode = word; emit("mode", word) }
+        }
+        Text("short").frame(width: 64, height: 34).background("#cfd8dc").onTap { short = !short; emit("short") }.onMenu { emit("menu", "short") }
+        Media("button").frame(width: 64, height: 34).id("beside")
+    }
+    ScrollView {
+        if mode == "plain" {
+            List(spacing: 0) {
+                for n in range(200) key n {
+                    if n < 195 { Row(n: n, handle: false) } else { Row(n: n, handle: false).onMenu { emit("menu", n) } }
+                }
+            }
+        } else {
+            List(spacing: 0) {
+                for n in range(200) key n {
+                    Row(n: n, handle: mode == "handle").onMenu { emit("menu", n) }.moveDisabled(mode == "menu")
+                }.onMove { emit("moved", from, to) }
+            }
+        }
+    }.frame(width: 340, height: short ? 300 : 480)
+    Spacer()
+}.padding(8)

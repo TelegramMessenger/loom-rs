@@ -37,7 +37,7 @@ namespace Loom
             LoomPages.UseFonts("Views/icons.ttf");
 
             var check = _arguments.Count > 0 ? _arguments[0] : string.Empty;
-            var named = check is "--controls" or "--fields" or "--contents" or "--lists" or "--rows" or "--turned" or "--bubbles" ? check[2..] : check == "--moving" ? "contents" : check == "--open" && _arguments.Count > 2 ? _arguments[2] : "trial";
+            var named = check is "--controls" or "--fields" or "--contents" or "--lists" or "--rows" or "--turned" or "--touch" or "--bubbles" ? check[2..] : check == "--moving" ? "contents" : check == "--open" && _arguments.Count > 2 ? _arguments[2] : "trial";
             var measures = check == "--measure";
             if (check == "--entering")
             {
@@ -90,6 +90,10 @@ namespace Loom
             else if (check == "--lists")
             {
                 new Check(_window).Start(check => check.Lists(_arguments.Count > 1 ? _arguments[1] : null));
+            }
+            else if (check == "--touch")
+            {
+                new Check(_window).Start(check => check.Touches(_arguments.Count > 1 ? _arguments[1] : null));
             }
             else if (check == "--moving")
             {
