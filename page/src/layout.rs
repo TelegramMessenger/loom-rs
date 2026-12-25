@@ -137,6 +137,13 @@ impl Anchors {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct Stood {
+    at: f64,
+    rest: f64,
+    end: f64,
+}
+
 #[derive(Clone, Debug)]
 struct Scrolling {
     item: u32,
@@ -149,6 +156,8 @@ struct Scrolling {
     extent: Extent,
     at: f64,
     rest: f64,
+    stood: Stood,
+    stood_in: u32,
     sent: bool,
     held: bool,
     glides: bool,
@@ -164,6 +173,13 @@ struct Scrolling {
 }
 
 impl Scrolling {
+    fn stand(&mut self, turn: u32, end: f64) {
+        if self.stood_in != turn {
+            self.stood_in = turn;
+            self.stood = Stood { at: self.at, rest: self.rest, end };
+        }
+    }
+
     fn heads_to(&self) -> f64 {
         if self.glides { self.rest.min(self.at) } else { self.rest }
     }
@@ -957,6 +973,7 @@ pub struct Layout {
     inserted: Vec<(u32, u64, u64)>,
     slid: u32,
     scrolled: bool,
+    turn: u32,
     remark: Vec<u32>,
     flat: Vec<(u32, u32, u64)>,
     before: Vec<(usize, Extent, bool)>,
@@ -1022,6 +1039,7 @@ impl Default for Layout {
             inserted: Vec::new(),
             slid: NO_ITEM,
             scrolled: false,
+            turn: 1,
             remark: Vec::new(),
             flat: Vec::new(),
             before: Vec::new(),
@@ -3410,6 +3428,8 @@ impl Layout {
             extent: Extent::default(),
             at: 0.0,
             rest: 0.0,
+            stood: Stood::default(),
+            stood_in: self.turn.wrapping_sub(1),
             sent: false,
             scrolled: false,
             held: true,
@@ -3564,10 +3584,12 @@ impl Layout {
             return;
         }
         s.rest = to;
+        s.stood.rest = to;
         s.sent = true;
         s.glides = false;
         if motion == Motion::Jump {
             s.at = to;
+            s.stood = Stood { at: to, rest: to, end: s.extent.max };
         }
         let (item, id) = (s.item, s.id);
         self.moves.retain(|m| m.item != item);
@@ -3594,7 +3616,6 @@ impl Layout {
             let count = self.count(e) as i64;
             let still = !across && !shape.pager;
             let mut moved = false;
-            let mut shifted = 0.0;
             let anchors = self.scrolls[k].anchors;
             if still && anchors.len > 0 {
                 let kept = |&&(a, id, ..): &&(u32, u64, f64, u64)| {
@@ -3611,10 +3632,11 @@ impl Layout {
                 let d = found.map_or(0.0, |&(a, _, y, _)| self.within(a, e).1 - y);
                 if d.abs() > 1e-6 {
                     let s = &mut self.scrolls[k];
+                    s.stand(self.turn, s.extent.max);
                     s.shift += d;
                     s.at += d;
                     s.rest += d;
-                    shifted = d;
+                    s.stood = Stood { at: s.stood.at + d, rest: s.stood.rest + d, end: s.stood.end + d };
                     for i in 0..self.count(e) {
                         self.reframe::<true>(self.kid(e, i));
                     }
@@ -3669,14 +3691,18 @@ impl Layout {
                     self.go(k, max, Motion::Jump);
                 }
             } else {
-                let at = s.at;
-                s.at = if at < 0.0 {
-                    at
-                } else if at > old.max + shifted && opened {
-                    max + (at - old.max - shifted)
-                } else {
-                    at.min(max)
-                };
+                if max != old.max || moved || !opened {
+                    s.stand(self.turn, old.max);
+                    let Stood { at, rest, end } = s.stood;
+                    s.at = if at < 0.0 {
+                        at
+                    } else if at > end && opened {
+                        at - (end - max).max(0.0)
+                    } else {
+                        at.min(max)
+                    };
+                    s.rest = rest;
+                }
                 s.rest = s.rest.clamp(0.0, max);
                 if !across && shape.bottom && s.heads_to() >= max - 0.5 {
                     s.held = true;
@@ -4244,6 +4270,7 @@ impl Layout {
     }
 
     pub fn end_scrolls(&mut self) {
+        self.turn = self.turn.wrapping_add(1);
         if mem::take(&mut self.scrolled) {
             for s in &mut self.scrolls {
                 s.scrolled = false;
@@ -4510,6 +4537,7 @@ impl Layout {
         }
         s.at = at;
         s.rest = rest;
+        s.stood = Stood { at, rest, end: s.extent.max };
         s.sent = false;
         s.glides = glides;
         s.scrolled |= (at, rest) != (old_at, old_rest);

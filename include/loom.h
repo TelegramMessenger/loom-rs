@@ -1032,7 +1032,8 @@ enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST, LOOM
 // focus moves when it taps, or drags what it pressed, and not after LOOM_POINTER_CANCEL or a hold that did something.
 LoomStatus loom_view_focus(LoomView* view, double now, LoomFocus focus, LoomId item, uint32_t part, LoomId* focused);
 
-// Where the app has a list now, and where it will come to rest.
+// Where the app has a list now, and where it will come to rest. Report it also when the app moves the list because its
+// end or start moved.
 LoomStatus loom_view_scrolled(LoomView* view, double now, LoomId scroll, double at, double rest);
 // The user changed a control or a field that the app draws, or ran one of a row's swipe actions, by its id. `done` is
 // Return in a field.

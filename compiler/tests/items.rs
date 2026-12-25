@@ -1134,6 +1134,44 @@ fn check_rows(view: &View, data: &Shared, current: u64) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    id: u64,
+    at: f64,
+    rest: f64,
+    start: f64,
+    end: f64,
+    turned: bool,
+}
+
+impl Place {
+    fn of(view: &View, turned: bool) -> Option<Place> {
+        let (item, id) = the_scroll(view)?;
+        let layout = view.layout()?;
+        let (extent, rest, shift) = (layout.extent(item)?, layout.target(item)?, layout.shift(item));
+        let at = layout.offset(item)? - shift;
+        if turned {
+            return Some(Place { id, at, rest: 0.0 - rest, start: 0.0 - extent.max, end: 0.0 - extent.min, turned });
+        }
+        Some(Place { id, at, rest, start: extent.min, end: extent.max, turned })
+    }
+
+    fn follow(&mut self, view: &View, sent: bool) -> Result<(), String> {
+        let Some(now) = Place::of(view, self.turned) else { return Ok(()) };
+        let was = std::mem::replace(self, now);
+        if sent || was.id != now.id {
+            return Ok(());
+        }
+        let shorter = (was.end - now.end).max(0.0);
+        let at = if was.at > was.end { was.at - shorter } else { was.at.min(now.end) };
+        let rest = was.rest.clamp(now.start, now.end);
+        if (now.at - at).abs() > 1e-6 || (now.rest - rest).abs() > 1e-4 {
+            return Err(format!("the app has the page at {was:?}, the engine at {now:?}, and not at {at} and {rest}"));
+        }
+        Ok(())
+    }
+}
+
 #[test]
 fn long_lists_follow_the_app() {
     let rounds: usize =
@@ -1141,6 +1179,7 @@ fn long_lists_follow_the_app() {
     let libraries = Libraries::standard();
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
     let mut touch = Random(0x2545_F491_4F6C_DD1D);
+    let mut pull = Random(0x5851_F42D_4C95_7F2D);
     let mut checked = 0;
     let mut held = 0;
     let mut touched = 0;
@@ -1192,6 +1231,7 @@ fn long_lists_follow_the_app() {
             for step in 0..60 {
                 let mut still = None;
                 let scroll = the_scroll(&view);
+                let mut place = Place::of(&view, false);
                 let len = data.borrow()[&list].len();
                 match random.below(10) {
                     0..=2 if len > 0 || random.below(2) == 0 => {
@@ -1269,8 +1309,14 @@ fn long_lists_follow_the_app() {
                             let e = view.layout().unwrap().extent(s).unwrap();
                             let rest = e.min + (e.max - e.min) * random.below(1001) as f64 / 1000.0;
                             let at = if random.below(3) == 0 { rest - 300.0 } else { rest };
+                            let (at, rest) = match pull.below(6) {
+                                0 => (e.max + 0.00001, e.max + 0.00001),
+                                1 => (e.max + 5.0 + pull.below(90) as f64, e.max),
+                                _ => (at, rest),
+                            };
                             log.push(format!("scrolled {at} {rest}"));
                             view.scrolled(id, at, rest);
+                            place = place.map(|p| Place { at, rest, ..p });
                         }
                     }
                     6 => {
@@ -1326,11 +1372,18 @@ fn long_lists_follow_the_app() {
                 now += 0.25;
                 view.update(now);
                 let mut failure = replica.apply(view.drawing().unwrap(), view.layout().unwrap());
+                let mut sent = Vec::new();
                 while let Some(event) = view.next_event() {
                     if let Event::Scroll { id, to, .. } = event {
-                        log.push(format!("app scrolls to {to}"));
-                        view.scrolled(id, to, to);
+                        sent.push((id, to));
                     }
+                }
+                if let Some(place) = &mut place {
+                    failure = failure.and_then(|_| place.follow(&view, !sent.is_empty()));
+                }
+                for (id, to) in sent {
+                    log.push(format!("app scrolls to {to}"));
+                    view.scrolled(id, to, to);
                 }
                 if failure.is_ok() && view.needs_update() {
                     now += 0.25;
@@ -1382,6 +1435,215 @@ fn long_lists_follow_the_app() {
         }
     }
     assert!(checked > 100 && held > checked / 20 && touched > rounds);
+}
+
+const ANSWERED: &str = r#"
+meta structuralAnimation = 0.167
+state rows = 5
+state more = true
+on answer() { rows = 50; more = false }
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(height: 400).fillWidth()
+        List(spacing: 4) { for i in range(rows) key i { Rect().frame(height: 48).fillWidth() } }
+        if more { Button("Show more") { more = more }.frame(height: 40) }
+        Rect().frame(height: 300).fillWidth()
+    }
+}
+"#;
+
+#[test]
+fn a_page_at_its_end_stays_inside_when_rows_come_above_and_go_below() {
+    let source = r#"
+state rows = []
+ScrollView { List { for r in rows key r { Text("\(r)").frame(height: 50) } } }
+"#;
+    let mut view = View::new(Arc::new(Logic::prepare(&compiled(source))), compiled(source));
+    view.set_theme(theme(false));
+    view.resize(400.0, 700.0, 1.0);
+    let ids = |rows: &[i64]| Value::list(rows.iter().map(|&r| Value::Int(r)).collect());
+    let slot = view.slot("rows").unwrap();
+    view.set(slot, ids(&(1..=40).collect::<Vec<i64>>()));
+    view.update(1.0);
+    let (scroll, id) = the_scroll(&view).unwrap();
+    for (now, at) in [(2.0, 1300.0), (3.0, 1299.0), (4.0, 1300.0)] {
+        view.scrolled(id, at, at);
+        view.update(now);
+    }
+    view.set(slot, ids(&(101..=103).chain(1..=37).collect::<Vec<i64>>()));
+    view.update(5.0);
+    let layout = view.layout().unwrap();
+    let end = layout.extent(scroll).unwrap().max;
+    assert_eq!((layout.position(scroll), layout.target(scroll)), (Some(end), Some(end)));
+}
+
+#[test]
+fn a_page_past_its_end_stays_where_it_is_when_the_end_moves_away() {
+    for (height, lower) in [(700.0, None), (1100.0, None), (700.0, Some(500.0))] {
+        for past in [-0.00001, 0.0, 0.00001, 30.0] {
+            let document = compiled(ANSWERED);
+            let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+            view.set_theme(theme(false));
+            view.resize(400.0, height, 1.0);
+            view.update(1.0);
+            let place = Place::of(&view, false).unwrap();
+            let at = (place.end + past).max(0.0);
+            view.scrolled(place.id, at, at.min(place.end));
+            view.update(1.1);
+            let scroll = the_scroll(&view).unwrap().0;
+            let before = on_screen(&view, scroll);
+            assert_eq!(before.len(), 5);
+            match lower {
+                Some(height) => view.resize(400.0, height, 1.0),
+                None => assert!(view.send("answer", &[])),
+            }
+            for now in [3.0, 3.1, 3.3, 6.0] {
+                view.update(now);
+                let case = format!("{past} past {} in {height}, {lower:?}, at {now}", place.end);
+                let drawing = view.drawing().unwrap();
+                let is_row = |item: u32| {
+                    std::iter::successors(Some(item), |&i| Some(view.items().parent(i)).filter(|&p| p != NO_ITEM))
+                        .any(|i| view.items().is_row(i))
+                };
+                assert!(!drawing.entries().iter().any(|e| drawing.leaving(e) && is_row(e.item)), "{case}");
+                let shown = on_screen(&view, scroll);
+                let same = |b: &(i64, f64, f64)| shown.iter().any(|s| s.0 == b.0 && (s.1 - b.1).abs() < 1e-6);
+                assert!(before.iter().all(same), "{case}: {before:?}, then {shown:?}");
+                assert!((Place::of(&view, false).unwrap().at - at).abs() < 1e-6, "{case}");
+                assert!(view.next_event().is_none(), "{case}");
+            }
+        }
+    }
+}
+
+const PLACED: [(&str, bool); 5] = [
+    (
+        r#"ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(height: 90)
+        List(spacing: gap) { for r in rows key r { Rect().frame(height: 20 + r % 5 * 13) } }
+        if more { Rect().frame(height: 170) }
+    }
+}"#,
+        false,
+    ),
+    (
+        r#"ScrollView {
+    VStack(spacing: gap) { for r in rows key r { Rect().frame(height: 20 + r % 5 * 13) }; if more { Spacer().frame(height: 80) } }
+}"#,
+        false,
+    ),
+    (
+        r#"ScrollView(anchor: .bottom) {
+    List(spacing: gap) { for r in rows key r { Rect().frame(height: 20 + r % 5 * 13) } }
+}"#,
+        false,
+    ),
+    (
+        r#"ScrollView(.horizontal) {
+    List(.horizontal, spacing: gap) { for r in rows key r { Rect().frame(width: 20 + r % 5 * 13, height: 40) } }
+}"#,
+        false,
+    ),
+    (
+        r#"ScrollView(.horizontal) {
+    List(.horizontal, spacing: gap) { for r in rows key r { Rect().frame(width: 20 + r % 5 * 13, height: 40) } }
+}"#,
+        true,
+    ),
+];
+
+#[test]
+fn the_page_stays_where_the_app_has_it() {
+    let env = |name: &str, or: u64| std::env::var(name).ok().and_then(|s| s.parse().ok()).unwrap_or(or);
+    let (seed, rounds) = (env("LOOM_PLACED_SEED", 1), env("LOOM_PLACED_ROUNDS", 40));
+    let mut kept = 0;
+    for round in seed..seed + rounds {
+        for (p, &(source, turned)) in PLACED.iter().enumerate() {
+            let mut random = Random((round * 5 + p as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let document = compiled(&format!("state rows = []\nstate gap = 0\nstate more = false\n{source}"));
+            let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+            view.set_theme(Theme { right_to_left: turned, ..theme(false) });
+            view.resize(400.0, 300.0, 1.0);
+            let mut rows: Vec<i64> = (0..[0, 4, 30, 400][random.below(4)]).collect();
+            let mut next = rows.len() as i64;
+            let set = |view: &mut View, name: &str, value: Value| view.set(view.slot(name).unwrap(), value);
+            let ids = |rows: &[i64]| Value::list(rows.iter().map(|&r| Value::Int(r)).collect());
+            set(&mut view, "rows", ids(&rows));
+            let mut now = 1.0;
+            view.update(now);
+            let mut place = Place::of(&view, turned).unwrap();
+            let mut log = vec![format!("page {p}, seed {round}, {} rows", rows.len())];
+            for step in 0..40 {
+                if random.below(2) == 0 {
+                    let (start, end) = (place.start, place.end);
+                    let at = match random.below(6) {
+                        0 => end + 0.00001,
+                        1 => end + 1.0 + random.below(60) as f64,
+                        2 => end,
+                        3 => start - random.below(40) as f64,
+                        _ => start + (end - start) * random.below(1001) as f64 / 1000.0,
+                    };
+                    let rest = at.clamp(start, end);
+                    let rest = if at - rest < 0.001 { at } else { rest };
+                    log.push(format!("scrolled {at} {rest}"));
+                    let told = |at: f64| if turned { 0.0 - at } else { at };
+                    view.scrolled(place.id, told(at), told(rest));
+                    (place.at, place.rest) = (at, rest);
+                }
+                for _ in 0..random.below(3) {
+                    match random.below(6) {
+                        0 | 1 => {
+                            let first = [0, rows.len(), random.below(rows.len() + 1)][random.below(3)];
+                            let count = 1 + random.below(30) as i64;
+                            rows.splice(first..first, next..next + count);
+                            next += count;
+                            log.push(format!("{count} rows at {first}"));
+                        }
+                        2 if !rows.is_empty() => {
+                            let first = random.below(rows.len());
+                            let count = (1 + random.below(20)).min(rows.len() - first);
+                            rows.drain(first..first + count);
+                            log.push(format!("{count} rows less at {first}"));
+                        }
+                        3 => {
+                            let more = Value::Bool(random.below(2) == 0);
+                            log.push(format!("more {more:?}"));
+                            set(&mut view, "more", more);
+                        }
+                        4 => {
+                            let size = (200.0 + random.below(5) as f64 * 100.0, 100.0 + random.below(6) as f64 * 100.0);
+                            log.push(format!("resized {size:?}"));
+                            view.resize(size.0, size.1, 1.0);
+                        }
+                        _ => {
+                            let gap = random.below(4) as i64 * 3;
+                            log.push(format!("gap {gap}"));
+                            set(&mut view, "gap", Value::Int(gap));
+                        }
+                    }
+                }
+                set(&mut view, "rows", ids(&rows));
+                now += 0.1;
+                view.update(now);
+                let mut sent = Vec::new();
+                while let Some(event) = view.next_event() {
+                    if let Event::Scroll { id, to, .. } = event {
+                        sent.push((id, to));
+                    }
+                }
+                let followed = place.follow(&view, !sent.is_empty());
+                assert!(followed.is_ok(), "step {step}: {}\n{}", followed.unwrap_err(), log.join("\n"));
+                kept += usize::from(sent.is_empty());
+                for (id, to) in sent {
+                    log.push(format!("the page scrolls to {to}"));
+                    view.scrolled(id, to, to);
+                    place = Place::of(&view, turned).unwrap();
+                }
+            }
+        }
+    }
+    assert!(kept as u64 > rounds * 100);
 }
 
 const FADING_LISTS: [&str; 4] = [
