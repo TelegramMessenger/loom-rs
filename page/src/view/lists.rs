@@ -386,7 +386,7 @@ impl View {
         let next = next.and_then(|n| self.position(n));
         let is_app_s = self.is_the_app_s(from);
         let mut no_right = is_app_s || self.adjusts(from, "right");
-        let mut no_down = is_app_s || no_right && self.adjusts(from, "down");
+        let mut no_down = is_app_s || self.adjusts(from, "down");
         let asks = self.lists.passed != Some((from, forward));
         for (list, kid) in self.lists_around(self.position(from)?) {
             if next.is_some_and(|n| kid <= n && self.entry(kid).is_some_and(|k| n < k.end)) {

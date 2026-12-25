@@ -407,7 +407,7 @@ fn keeps_the_arrows(page: &Page, spot: Spot) -> bool {
     }
     match &drawing.look_of(spot.item).unwrap().content {
         Content::Field(_) => !lists.is_empty(),
-        Content::Control(c) if c.kind == ControlKind::Slider => !lists.is_empty(),
+        Content::Control(c) if matches!(c.kind, ControlKind::Slider | ControlKind::ComboBox) => !lists.is_empty(),
         Content::Control(_) => lists.len() > 1 || lists.contains(&false),
         _ => lists.len() > 1,
     }
@@ -490,7 +490,10 @@ fn random_pages_hold_under_any_input() {
     assert!(row_stops > rounds || rounds < 100, "{row_stops} rows took the focus themselves");
 }
 
-const KEEP_THE_ARROWS: [&str; 2] = ["Slider(value: $level)", "TextField(\"Name\", text: $name)"];
+const SLIDER: &str = "Slider(value: $level)";
+const FIELD: &str = "TextField(\"Name\", text: $name)";
+const COMBO_BOX: &str = "ComboBox(titles: titles, selected: at).onChange { at = newValue }";
+const SEGMENTS: &str = "Segments(titles: titles, binding: $at)";
 
 #[test]
 fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
@@ -504,14 +507,18 @@ fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
         let mut stops: BTreeSet<usize> = (0..count / apart).map(|_| random.below(count)).collect();
         stops.insert(start);
         let named: Vec<usize> = stops.iter().copied().collect();
-        let control = KEEP_THE_ARROWS[random.below(KEEP_THE_ARROWS.len())];
+        let form = random.below(5);
+        let control = match form {
+            1 => [SLIDER, FIELD, SEGMENTS][random.below(3)],
+            2 => [SLIDER, FIELD, COMBO_BOX, SEGMENTS][random.below(4)],
+            _ => [SLIDER, FIELD, COMBO_BOX][random.below(3)],
+        };
         let cell = |row: &str| {
             format!(
                 "if {named:?}.contains({row}) {{ {control}.frame(width: 90, height: 40).id(\"\\({row})\") }} else {{ Text(\"row\").frame(width: 90, height: 40) }}"
             )
         };
         let half = count / 2;
-        let form = random.below(5);
         let list = match form {
             0 => format!("ScrollView {{ List {{ for r in range({count}) key r {{ {} }} }} }}", cell("r")),
             1 => format!(
@@ -537,7 +544,7 @@ fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
         let around = random.below(2) == 0;
         let button = |name: &str| if around { format!("Button(\"b\") {{}}.id(\"{name}\")") } else { String::new() };
         let source = format!(
-            "state level = 0.5\nstate name = \"\"\nVStack {{\n{}\n{list}.frame(width: 300, height: 200).id(\"list\")\n{}\n}}",
+            "state level = 0.5\nstate name = \"\"\nstate at = 0\nstate titles = [\"x\", \"y\"]\nVStack {{\n{}\n{list}.frame(width: 300, height: 200).id(\"list\")\n{}\n}}",
             button("before"),
             button("after"),
         );
@@ -601,6 +608,57 @@ fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
     }
     println!("LONG {found} found, {left} left");
     assert!(found > 0 && left > 0);
+}
+
+#[test]
+fn the_keyboard_reaches_every_control_in_random_lists() {
+    let controls = [SLIDER, SEGMENTS, COMBO_BOX, "Button(\"press\") {}", "Toggle(isOn: $on)"];
+    let lists = [
+        ("ScrollView { List { for r in range(4) key r {", "} } }.frame(height: 400)"),
+        (
+            "ScrollView(.horizontal) { List(.horizontal) { for r in range(4) key r {",
+            "} } }.frame(width: 4000, height: 200)",
+        ),
+        ("ScrollView { LazyGrid(columns: 2, spacing: 2) { for r in range(4) key r {", "} } }.frame(height: 400)"),
+    ];
+    let mut random = Random(setting("LOOM_FUZZED_SEED", 0x9FB2_1C65_1E98_DF25));
+    for _ in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
+        let (open, close) = lists[random.below(3)];
+        let stack = ["HStack", "VStack"][random.below(2)];
+        let row: Vec<String> =
+            (0..1 + random.below(3)).map(|i| format!("{}.id(\"row\\(r) {i}\")", controls[random.below(5)])).collect();
+        let (before, after) = (controls[random.below(5)], controls[random.below(5)]);
+        let source = format!(
+            "state level = 0.5\nstate on = false\nstate at = 0\nstate titles = [\"x\", \"y\"]\nVStack {{\n{before}.id(\"before\")\n{open} {stack} {{\n{}\n}} {close}\n{after}.id(\"after\")\n}}",
+            row.join("\n"),
+        );
+        let right_to_left = random.below(2) == 0;
+        println!("REACHED right to left {right_to_left}\n{source}");
+        let mut page = Page::open_quiet(&source, (4000.0, 1000.0));
+        page.view.set_theme(Theme { right_to_left, ..Theme::default() });
+        page.update();
+        page.key("tab");
+        let mut reached = vec![(page.focus(), page.view.focused().unwrap())];
+        let mut at = 0;
+        while let Some(&(_, from)) = reached.get(at) {
+            at += 1;
+            for name in ["tab", "shift+tab", "down", "up", "left", "right"] {
+                assert_ne!(page.view.focus(To::Item(from.id, from.part)), 0);
+                page.update();
+                page.key(name);
+                page.now += 1.0;
+                page.update();
+                if let Some(to) = page.view.focused().filter(|to| reached.iter().all(|r| r.1 != *to)) {
+                    reached.push((page.focus(), to));
+                }
+            }
+        }
+        let names: BTreeSet<String> = reached.into_iter().map(|r| r.0).collect();
+        let mut all: BTreeSet<String> =
+            (0..4).flat_map(|r| (0..row.len()).map(move |i| format!("row{r} {i}"))).collect();
+        all.extend(["before".into(), "after".into()]);
+        assert_eq!(names, all, "the keyboard reaches each control");
+    }
 }
 
 fn did(page: &mut Page, act: impl FnOnce(&mut Page)) -> BTreeSet<String> {

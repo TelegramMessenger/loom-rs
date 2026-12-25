@@ -610,7 +610,8 @@ pub fn items(random: &mut Random, depth: usize, out: &mut String) {
             ),
             4 => (format!("{}(isOn: $on)", ["Toggle", "CheckBox", "RadioButton"][n % 3]), ""),
             5 => (format!("Slider(value: $level, step: s{s} * 0.1)"), ""),
-            6 => ("Segments(titles: titles, binding: $s0)".into(), ""),
+            6 if n.is_multiple_of(2) => ("Segments(titles: titles, binding: $s0)".into(), ""),
+            6 => ("ComboBox(titles: titles, selected: s0).onChange { s0 = newValue }".into(), ""),
             7 => ("Image(\"star\")".into(), ""),
             8 => (format!(r#"TextField("Field \(s{s})", text: $name)"#), ""),
             9 => (format!("if s{s} != 1 {{"), "if"),
@@ -631,7 +632,7 @@ pub fn items(random: &mut Random, depth: usize, out: &mut String) {
                 *out += &format!(" }}{} }}.frame(height: 150){}", says_about(random, n), says_about(random, n + 1))
             }
             "box" if open.starts_with("Scroll") => *out += &format!(".frame(height: 150){}", says_about(random, n)),
-            _ if ["TextField", "Segments", "Slider", "Toggle", "CheckBox", "RadioButton"]
+            _ if ["TextField", "Segments", "ComboBox", "Slider", "Toggle", "CheckBox", "RadioButton"]
                 .iter()
                 .any(|k| open.starts_with(k)) =>
             {

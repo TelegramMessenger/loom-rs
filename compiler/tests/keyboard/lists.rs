@@ -822,8 +822,11 @@ fn plain(control: &str, stops: &str, count: i64, at: i64) -> Page {
     page
 }
 
-const KEEPS_THE_ARROWS: [&str; 2] =
-    ["Slider(value: $level).frame(height: 40)", "TextField(\"Name\", text: $name).frame(height: 40)"];
+const KEEPS_THE_ARROWS: [&str; 3] = [
+    "Slider(value: $level).frame(height: 40)",
+    "TextField(\"Name\", text: $name).frame(height: 40)",
+    "ComboBox(titles: [\"A\"], selected: 0).onChange {}.frame(height: 40)",
+];
 
 #[test]
 fn tab_leaves_a_list_whose_other_rows_take_no_focus() {
@@ -980,6 +983,64 @@ fn tab_finds_the_next_stop_behind_rows_without_one() {
             assert_eq!((page.focus(), shows(&page, &name)), (name, true), "{key}, {control}");
         }
     }
+}
+
+#[test]
+fn tab_goes_on_from_a_combo_box_in_a_list_to_the_next_row() {
+    let controls = [
+        ("ComboBox(titles: [\"A\", \"B\"], selected: at).onChange { at = newValue }", "box"),
+        ("Segments(titles: [\"A\", \"B\"], binding: $at)", "tabs"),
+    ];
+    let lists = [
+        ("ScrollView { List {", ".frame(height: 90)", "box"),
+        ("ScrollView(.horizontal) { List(.horizontal) {", ".frame(width: 90, height: 60)", "tabs"),
+    ];
+    for (right_to_left, (control, name), (list, frame, goes_on)) in
+        [false, true].into_iter().flat_map(|r| controls.into_iter().flat_map(move |c| lists.map(|l| (r, c, l))))
+    {
+        let source = format!(
+            "state at = 0\nVStack {{\n{list} for r in range(12) key r {{ {control}.id(\"row\\(r)\") }} }} }}{frame}\nButton(\"After\") {{}}.id(\"after\")\n}}"
+        );
+        let mut page = Page::open(&source, SIZE);
+        page.view.set_theme(loom_page::look::Theme { right_to_left, ..Default::default() });
+        page.update();
+        let rows = if name == goes_on { 12 } else { 1 };
+        let mut all: Vec<String> = (0..rows).map(|r| format!("row{r}")).collect();
+        let there = walk(&mut page, "tab", 20);
+        assert_eq!(there[..rows], all, "{name} in {list}");
+        assert_eq!(there[rows..], ["after"], "{name} in {list}");
+        assert_eq!(page.get("at"), "0", "Tab chooses nothing");
+        page.view.focus(To::Last);
+        page.update();
+        if name == goes_on {
+            all.reverse();
+            assert_eq!(walk(&mut page, "shift+tab", 20), all, "{name} in {list}");
+        }
+    }
+}
+
+#[test]
+fn tab_walks_through_a_row_with_a_combo_box_and_a_button() {
+    let source = r#"
+state at = 0
+VStack {
+    ScrollView { List { for r in range(3) key r { HStack {
+        Button("Before") {}.id("button\(r)")
+        ComboBox(titles: ["A", "B"], selected: at).onChange { at = newValue }.id("box\(r)")
+    } } } }.frame(height: 90)
+    ScrollView { List { for r in range(3) key r { HStack {
+        ComboBox(titles: ["A", "B"], selected: at).onChange { at = newValue }.id("choice\(r)")
+        Button("After") {}.id("press\(r)")
+    } } } }.frame(height: 90)
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    let there = walk(&mut page, "tab", 20);
+    assert_eq!(there, ["button0", "box0", "button1", "box1", "button2", "box2", "choice0", "press0"]);
+    focus_on(&mut page, "press0");
+    page.key("down");
+    assert_eq!(page.focus(), "choice1", "a button leaves the arrows to the list");
+    assert_eq!(walk(&mut page, "shift+tab", 2), ["press0", "choice0"]);
 }
 
 #[test]
