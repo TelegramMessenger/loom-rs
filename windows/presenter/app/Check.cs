@@ -385,15 +385,16 @@ namespace Loom
             _input.Move(_left + 150, list + 150);
             _input.Wheel(-5);
             Shot("rows");
-            Expect("the wheel over a field, then typing", () => { Click(150, list + 176); _input.Type("q"); }, "row ");
+            Expect("the wheel over a field, then typing", () => { Click(150, FieldBelow(list + 150)); _input.Type("q"); }, "row ");
+            var row = $"row {Row()} ";
             _input.Wheel(-20);
             Shot("away");
-            Expect("typing far from sight", () => _input.Type("w"), "row ");
+            Expect("typing far from sight", () => _input.Type("w"), row);
             Thread.Sleep(600);
             Shot("returned");
             _input.Move(_left + 250, list + 150);
             _input.Wheel(-120);
-            Expect("typing after the list went very far", () => _input.Type("v"), "row ");
+            Expect("typing after the list went very far", () => _input.Type("v"), row);
             Right("it is still edited", Ui(() => Editing()) != null, "nothing is");
 
             Log("theme");
@@ -1275,6 +1276,25 @@ namespace Loom
                 return ((double)at.X, (double)at.Y);
             });
             Click(x, y);
+        }
+
+        private double FieldBelow(double y)
+        {
+            var column = Pixels(290, y, 290, y + 88);
+            var gap = Array.FindIndex(column, color => !White(color));
+            var from = Array.FindIndex(column, gap, White);
+            var to = Array.FindIndex(column, from, color => !White(color));
+            return y + (from + to) / 2 / _input.Scale;
+        }
+
+        private static bool White(Color color) => color.R == 255 && color.G == 255 && color.B == 255;
+
+        private string Row()
+        {
+            lock (_said)
+            {
+                return _said.FindLast(x => x.StartsWith("row "))?.Split(' ')[1];
+            }
         }
 
         private double ListTop()
