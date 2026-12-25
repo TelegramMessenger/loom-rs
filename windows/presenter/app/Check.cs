@@ -721,6 +721,16 @@ namespace Loom
             Expect("it puts them back at once", () => Click(35, 30), "put false");
             Right("both are back", Lefts() == still, $"{Lefts()}, not {still}");
             Shot("rest");
+
+            Log("given again");
+            Expect("a click on an element the app keeps", () => Click(30, 210), "pressed kept");
+            Expect("the page lets it go", () => Click(35, 164), "drop false");
+            Thread.Sleep(500);
+            Right("the app is told", Ui(() => contents.Alive) == 1, $"{Ui(() => contents.Alive)} left");
+            Expect("the app gives it again", () => Click(35, 164), "drop true");
+            Right("it shows", Inked(16, 136, 190, 40).Count > 0, "it does not");
+            Expect("a click where it was cut off", () => Click(110, 210), "pressed kept");
+            Shot("again");
         }
 
         public void Moving()

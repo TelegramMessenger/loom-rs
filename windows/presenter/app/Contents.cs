@@ -13,6 +13,7 @@ namespace Loom
         private readonly HashSet<ulong> _playing = new();
         private double _height = 32;
         private ulong _measured;
+        private Button _kept;
 
         public event Action<string> Pressed;
 
@@ -42,6 +43,7 @@ namespace Loom
             {
                 "button" => Press(item->Name.ToString()),
                 "pair" => Pair(),
+                "kept" => _kept ??= Press("kept"),
                 "measured" => new Slider { Width = double.NaN },
                 "paint" or "other paint" => Paint(view, content->Tint),
                 _ => null

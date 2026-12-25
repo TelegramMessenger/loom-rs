@@ -165,6 +165,8 @@ The presenter then moves the `Grid`, and the element inside is the app's alone. 
 
 An app on WinUI that only needs a `Compositor` can take `CompositionTarget.GetCompositorForCurrentThread()` instead. `SetElementChildVisual` is safe on the element itself. `Opacity`, `Scale` and `Rotation` belong inside the container: the presenter sets `Opacity` to 1 when the item comes to rest, and the other two would change the page's own movement. The presenter also sets the element's place, `Width`, `Height`, `FlowDirection`, `Clip` and `IsHitTestVisible`.
 
+An app may keep the element and give it again. When the page lets it go, the presenter sets `TransformMatrix`, `Opacity`, `Clip` and `IsHitTestVisible` to XAML's defaults if it had changed them; place, size and `FlowDirection` stay as the page last set them.
+
 ## From C#
 
 The C# runtime gives pages all four. A project lists its manifests as `LoomLibrary` items, and `LoomLibraries` holds a C# body for each function, by its full name:

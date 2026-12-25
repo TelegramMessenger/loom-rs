@@ -29,11 +29,20 @@ namespace loom
                 std::max(0.0, std::min(a.y + a.height, b.y + b.height) - y) };
         }
 
-        void PutBack(UIElement const& element)
+        void Rest(UIElement const& element, Follow& follow)
         {
+            if (!follow.transform)
+            {
+                return;
+            }
+            element.StopAnimation(follow.transform);
+            element.StopAnimation(follow.opacity);
             auto not_the_default = make_float4x4_translation(1, 0, 0);
             element.TransformMatrix(not_the_default);
             element.TransformMatrix(float4x4::identity());
+            element.Opacity(1);
+            follow.transform = nullptr;
+            follow.opacity = nullptr;
         }
 
         void Detach(Canvas const& parent, UIElement const& element)
@@ -115,12 +124,7 @@ namespace loom
         follow.mirrored = mirrored;
         if (follow.links.empty())
         {
-            element.StopAnimation(follow.transform);
-            element.StopAnimation(follow.opacity);
-            PutBack(element);
-            element.Opacity(1);
-            follow.transform = nullptr;
-            follow.opacity = nullptr;
+            Rest(element, follow);
             return;
         }
         std::wstring transform = mirrored ? L"mirror*Matrix4x4.CreateTranslation(at)" : L"Matrix4x4.CreateTranslation(at)";
@@ -296,6 +300,15 @@ namespace loom
 
     void Overlay::Remove(Guest& guest)
     {
+        Rest(guest.element, guest.follow);
+        if (guest.clipped)
+        {
+            guest.element.Clip(nullptr);
+        }
+        if (guest.leaves)
+        {
+            guest.element.IsHitTestVisible(true);
+        }
         Detach(guest.parent, guest.element);
         guest.parent = nullptr;
     }

@@ -380,7 +380,7 @@ The page is one container visual, set with `ElementCompositionPreview::SetElemen
 
 - **Its place** is set with `Canvas.Left` and `Canvas.Top`.
 - **Its `FlowDirection`** is that of its item. XAML mirrors such an element after its own transform, and its clip with it, so `Overlay` turns the clip over and mirrors the transform twice.
-- **When the item or something around it turns, moves or fades**, an expression gives the box the same transform and opacity on the compositor. At rest, `PutBack` sets the box's `TransformMatrix` to another value and then to the identity. XAML ignores the identity, its default, on an element that never had another value, and the box would keep the last value of the expression.
+- **When the item or something around it turns, moves or fades**, an expression gives the box the same transform and opacity on the compositor. At rest, and before the app gets its element back, `Rest` sets the box's `TransformMatrix` to another value and then to the identity. XAML ignores the identity, its default, on an element that never had another value, and the box would keep the last value of the expression.
 - **In a list**, the box goes in a lane: a `Canvas` as large as the list, which clips, with another inside whose `Translation` follows the list's tracker. A third around them moves with the list. The clipping one can't, because its visual listens for the wheel, and XAML doesn't let an element be moved by its `TransformMatrix` once `GetElementVisual` has given its visual away. The list's input moves to the lane, so that the wheel and a finger scroll it from over a box.
 - **While a list moves fast**, its lane takes no clicks, as the rows take none.
 

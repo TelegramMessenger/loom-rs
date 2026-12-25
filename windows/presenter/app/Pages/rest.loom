@@ -1,9 +1,15 @@
 title "Rest"
 state on = false
 state text = "Field"
+state shown = true
+state cut = true
 VStack(spacing: 8, alignment: .leading) {
     Text("put").padding(8).background("#cfd8dc").onTap { on = !on; emit("put", on) }.id("put")
     Media("button").frame(width: 120, height: 40).background("#c8e6c9").offset(x: on ? 40 : 0).id("element")
     TextField("Field", text: $text).frame(width: 120, height: 32).background("#c8e6c9").offset(x: on ? 40 : 0).id("field")
+    Text("drop").padding(8).background("#cfd8dc").onTap { shown = !shown; if shown { cut = false } emit("drop", shown) }.id("drop")
+    HStack {
+        if shown { Media("kept").frame(width: 120, height: 40).transition("|shrink+x20").id("kept") }
+    }.frame(width: cut ? 60 : 120, height: 40, alignment: .leading).clip()
     Spacer()
 }.padding(16).frame(width: 372, alignment: .topLeading)
