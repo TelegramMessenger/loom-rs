@@ -25,7 +25,7 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 
 - **No comments in code.** Say it with a name or a test name. The one exception is `loom.h`, whose comments are the interface's documentation.
 - **Commit messages are one line**, at most 72 characters: what changed, and nothing else. No body and no trailers.
-- **Every commit compiles and passes the tests that it can affect**; [Checks](#checks) says which. All of them run once, right before the branch lands on `main`, one run at a time on a machine.
+- **Every commit compiles and passes the tests that it can affect**; [Checks](#checks) says which. After a rebase that only moved commits, checking the last one is enough. All of them run once, right before the branch lands on `main`, one run at a time on a machine.
 - **Talk about a change to what the engine does before making it**, in an issue. Such a change gets a commit of its own. That is `page/`, `compiler/`, `engine/` and the behaviour in `loom.h`, also when only Windows needs it.
 - **`loom.h` is not frozen.** Extend it where a change needs it, and keep `tests/abi` and `docs/INTERFACE.md` in step.
 - **Keep each file's line endings.** The sources are LF; some docs are CRLF.
@@ -56,7 +56,7 @@ Before a commit, format and clippy for the crates it changes, and the tests that
 | `windows/` | The tests of `loom-windows` and `loom-presenter`, and the builds against WinUI |
 | Another crate | Its tests |
 | `manual/` | `cargo test -p loom-compiler --test manual` |
-| Nothing, a rebase only moved the commit | Each commit compiles; the tests run once, on the last one |
+| Nothing, a rebase only moved the commits | The last one compiles, and the tests that the moved commits can affect run once, on it. A commit whose own diff changed in the move, such as by a conflict, counts as changed: `git range-diff` shows which |
 
 Right before a branch lands on `main`, all of them run once, on its final version. If one fails, repair it and run what the repair can affect. Start again from the top only if the repair changes the engine or the renderer.
 
