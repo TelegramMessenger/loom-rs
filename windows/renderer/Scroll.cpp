@@ -524,6 +524,7 @@ namespace loom
             return;
         }
         auto before = m_look;
+        double place = std::clamp(Total(), next.min, next.max);
         if ((before.flags & LOOM_SCROLL_ACROSS) != (next.flags & LOOM_SCROLL_ACROSS) || !next.Moves())
         {
             End(m_wheel);
@@ -535,15 +536,17 @@ namespace loom
                 {
                     Tell();
                 }
-                m_touch.at = m_touch.rest = next.min;
+                m_touch.at = m_touch.rest = place;
+                m_content.Offset(float3{} - Along(place));
                 return;
             }
         }
-        double kept = m_touch.tracker ? Total() : std::clamp(0.0, next.min, next.max);
+        double kept = m_touch.tracker ? Total() : std::clamp(m_touch.at, next.min, next.max);
         m_look = next;
         bool made = !m_touch.tracker;
         if (made)
         {
+            m_content.Offset({});
             Begin(m_touch);
             Listen(m_touch, m_touch_through ? m_touch_through : m_area, false);
         }

@@ -344,6 +344,75 @@ fn a_list_that_fits_has_no_tracker() {
     }
 }
 
+#[test]
+fn a_list_cut_to_a_few_rows_shows_them() {
+    let source = ROWS.replace("on above(count)", "on only(first, last) { rows = range(first, last) }\non above(count)");
+    for scale in [1.0, 1.5] {
+        for (place, all, few) in [(5_000.0, (0, 1000), (100, 103)), (-950.0, (-20, 1000), (-19, -16))] {
+            let mut session = open(&source, scale);
+            let list = session.scroll_index(0).unwrap();
+            let mut now = loom_windows::now();
+            let mut show = |session: &mut Session, (first, last)| {
+                session.send("only", &[integer(first), integer(last)]).unwrap();
+                now += 0.1;
+                session.update(now).unwrap();
+                session.seek(now).unwrap();
+            };
+            session.scroll_to(list, 1_000.0).unwrap();
+            show(&mut session, all);
+            session.scroll_to(list, place).unwrap();
+            for rows in [few, all] {
+                show(&mut session, rows);
+                assert_eq!(session.scroll_at(list).unwrap(), (place, place), "{rows:?} at {scale}");
+                assert_eq!(differs(&mut session, &format!("cut-{place}-{}-{scale}", rows.1)), None);
+            }
+        }
+    }
+}
+
+const SIDES: &str = r##"title "Sides"
+state wide = 360
+on widen(to) { wide = to }
+VStack(spacing: 0) {
+    ScrollView(.horizontal) {
+        HStack(spacing: 0) {
+            for n in range(40) key n {
+                Text("\(n)").frame(width: 60, height: 60).background(n % 3 == 0 ? "#eceff1" : "#ffcdd2")
+            }
+        }
+    }.frame(width: wide, height: 60)
+}.layoutDirection(.leftToRight)
+"##;
+
+#[test]
+fn a_strip_without_width_keeps_its_place() {
+    for (direction, away) in [("leftToRight", 1_000.0), ("rightToLeft", -1_000.0)] {
+        for first in [0, 360] {
+            let source = SIDES.replace("wide = 360", &format!("wide = {first}")).replace("leftToRight", direction);
+            let mut session = open(&source, 1.0);
+            let mut now = loom_windows::now();
+            for place in [0.0, away] {
+                if place != 0.0 {
+                    let strip = session.scroll_index(0).unwrap();
+                    session.scroll_to(strip, place).unwrap();
+                }
+                for wide in [360, 0, 360] {
+                    session.send("widen", &[integer(wide)]).unwrap();
+                    now += 0.1;
+                    session.update(now).unwrap();
+                    session.seek(now).unwrap();
+                    if wide > 0 {
+                        let strip = session.scroll_index(0).unwrap();
+                        let name = format!("strip-{direction}-{first}-{place}");
+                        assert_eq!(session.scroll_at(strip).unwrap(), (place, place), "{name}");
+                        assert_eq!(differs(&mut session, &name), None);
+                    }
+                }
+            }
+        }
+    }
+}
+
 const HEADERS: &str = r##"title "Headers"
 state rows = range(1000)
 state top = 0
