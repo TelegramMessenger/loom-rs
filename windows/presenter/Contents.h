@@ -39,6 +39,7 @@ namespace loom
         winrt::UIXaml::FrameworkElement ElementOf(LoomId id) const;
         bool Focus(LoomId id, bool last);
         bool Owns(winrt::Windows::Foundation::IInspectable const& element) const;
+        LoomId Around(winrt::Windows::Foundation::IInspectable const& element) const;
         bool Keeps(LoomId id, bool back) const;
 
     private:

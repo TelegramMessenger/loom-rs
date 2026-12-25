@@ -54,6 +54,7 @@
     <None Include="Pages\choices.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\contents.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\controls.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\elements.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\entering.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\glide.loom" CopyToOutputDirectory="PreserveNewest" />

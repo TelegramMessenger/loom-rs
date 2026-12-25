@@ -1,0 +1,10 @@
+title "Elements"
+import ui
+VStack(spacing: 8, alignment: .leading) {
+    Media("button").frame(width: 120, height: 40).takesFocus(true).id("named").accessibilityAction(["Louder", "Quieter"]) { emit("action", action) }
+    HStack(spacing: 8) {
+        for name in ["first", "second", "third"] key name {
+            Media("button").frame(width: 100, height: 40).takesFocus(true).id(name)
+        }.onMove { emit("moved", from, to) }
+    }
+}.padding(16).frame(width: 372, alignment: .topLeading)

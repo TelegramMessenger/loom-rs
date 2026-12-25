@@ -53,6 +53,7 @@ namespace loom
         void Have(bool has);
         void Editing(LoomId item);
         bool Menu();
+        bool Menu(winrt::Windows::Foundation::IInspectable const& element);
 
         bool On() const
         {
@@ -104,6 +105,7 @@ namespace loom
         void Rename(uint32_t index);
         void Bury(winrt::com_ptr<EntryPeer> peer);
         uint32_t Target();
+        bool Offers(uint32_t index);
 
         Presenter* m_presenter;
         LoomUpdate const* m_update = nullptr;

@@ -1338,11 +1338,22 @@ namespace loom
 
     bool Speech::Menu()
     {
-        if (!m_on || !m_presenter)
+        return m_on && m_presenter && Offers(Target());
+    }
+
+    bool Speech::Menu(IInspectable const& element)
+    {
+        if (!m_on || !m_update || !m_presenter || !m_presenter->m_contents)
         {
             return false;
         }
-        auto index = Target();
+        Index();
+        auto found = m_first.find(m_presenter->m_contents->Around(element));
+        return found != m_first.end() && Offers(found->second);
+    }
+
+    bool Speech::Offers(uint32_t index)
+    {
         return index != LOOM_NO_INDEX && !(m_update->spoken[index].flags & LOOM_SPOKEN_MENU) && Actions(index);
     }
 

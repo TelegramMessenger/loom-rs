@@ -298,6 +298,18 @@ namespace loom
         return false;
     }
 
+    LoomId Contents::Around(IInspectable const& element) const
+    {
+        for (auto const& [id, content] : m_contents)
+        {
+            if (content->guest.element && Within(content->guest.element, element))
+            {
+                return id;
+            }
+        }
+        return 0;
+    }
+
     bool Contents::Keeps(LoomId id, bool back) const
     {
         auto element = ElementOf(id);

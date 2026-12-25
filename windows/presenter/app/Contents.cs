@@ -23,7 +23,9 @@ namespace Loom
 
         public int Alive => _made.Count;
 
-        public bool Has(ulong item) => _made.TryGetValue(item, out var made) && made is Microsoft.UI.Xaml.UIElement;
+        public bool Has(ulong item) => ElementOf(item) != null;
+
+        public FrameworkElement ElementOf(ulong item) => _made.GetValueOrDefault(item) as FrameworkElement;
 
         public int Playing => _playing.Count;
 

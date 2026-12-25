@@ -178,7 +178,8 @@ namespace loom
 
         host.ContextRequested([this](auto const&, ContextRequestedEventArgs const& args) {
             winrt::Windows::Foundation::Point at{};
-            if (m_pointers && m_pointers->Kept() && args.TryGetPosition(Host(), at))
+            bool points = args.TryGetPosition(Host(), at);
+            if (points ? m_pointers && m_pointers->Kept() : m_speech->Menu(args.OriginalSource()))
             {
                 args.Handled(true);
             }

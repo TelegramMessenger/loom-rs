@@ -135,6 +135,7 @@ namespace Loom
             Pages();
             Focusing();
             Menus();
+            Borrowed();
             Removed();
 
             _uia.RemoveAllEventHandlers();
@@ -164,6 +165,7 @@ namespace Loom
             yield return ("controls", () => _window.Open("Pages/controls.loom"));
             yield return ("fields", () => _window.Open("Pages/fields.loom"));
             yield return ("contents", () => _window.Open("Pages/contents.loom"));
+            yield return ("elements", () => _window.Open("Pages/elements.loom"));
             yield return ("rows", () => _window.Open("Views/Rows.loom"));
             yield return ("exceptions", () => _window.OpenScope(_window.Settings.Scopes[0]));
             yield return ("settings", () => _window.OpenSettings());
@@ -723,24 +725,78 @@ namespace Loom
             Thread.Sleep(300);
             var focused = Describe();
             Right("a reader can focus the item with actions", (focused.Focused, focused.FocusedPart) == chat.Key, $"focused {focused.Focused}");
-            void Close()
-            {
-                Ui(() => { foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot)) popup.IsOpen = false; });
-                Thread.Sleep(300);
-            }
-
             Client.ShowContextMenu(element);
             Thread.Sleep(500);
             var items = MenuItems();
             Right("a reader's menu opens the actions", items.SequenceEqual(chat.Actions), $"[{string.Join(", ", items)}]");
-            Close();
+            CloseMenus();
             element.SetFocus();
             Thread.Sleep(300);
             _input.Key(0x5d);
             Thread.Sleep(500);
             items = MenuItems();
             Right("the menu key opens the actions", items.SequenceEqual(chat.Actions), $"[{string.Join(", ", items)}]");
-            Close();
+            CloseMenus();
+        }
+
+        private void Borrowed()
+        {
+            Ui(() => _window.Open("Pages/elements.loom"));
+            Thread.Sleep(600);
+            FindPage();
+            var guests = Walk("elements", true).Entries.Where(x => x.Role == Role.Content && x.Actions.Length == 2).ToList();
+            Right("two of the app's elements have two actions", guests.Count == 2, $"{guests.Count} have");
+            foreach (var entry in guests)
+            {
+                var what = $"an element with [{string.Join(", ", entry.Actions)}]";
+                var button = Ui(() => _window.Contents.ElementOf(entry.Item));
+                void Opens(string how, Action ask, string[] expected)
+                {
+                    Ui(() => button.Focus(FocusState.Keyboard));
+                    Thread.Sleep(200);
+                    ask();
+                    Thread.Sleep(500);
+                    var items = MenuItems();
+                    Right($"{how} on {what} opens [{string.Join(", ", expected)}]", items.SequenceEqual(expected), $"[{string.Join(", ", items)}]");
+                    CloseMenus();
+                }
+
+                var ways = new (string, Action)[]
+                {
+                    ("a reader's menu", () => Client.ShowContextMenu(_elements[entry.Key])),
+                    ("the menu key", () => _input.Key(0x5d)),
+                    ("Shift+F10", () => _input.Key(0x10, 0x79))
+                };
+                foreach (var (how, ask) in ways)
+                {
+                    Opens(how, ask, entry.Actions);
+                }
+
+                Ui(() => button.ContextFlyout = new MenuFlyout { Items = { new MenuFlyoutItem { Text = "The app's" } } });
+                foreach (var (how, ask) in ways)
+                {
+                    Opens($"with a menu of the app's, {how}", ask, ["The app's"]);
+                }
+
+                Ui(() => button.ContextFlyout = null);
+                if (Fingers.Allowed)
+                {
+                    var (left, top) = _input.Screen(0, 0);
+                    using var finger = new Fingers(_input, Fingers.Touch);
+                    Opens("a held finger", () =>
+                    {
+                        finger.Down(((entry.Left + entry.Right) / 2 - left) / _input.Scale, ((entry.Top + entry.Bottom) / 2 - top) / _input.Scale);
+                        finger.Hold(900);
+                        finger.Up();
+                    }, []);
+                }
+            }
+        }
+
+        private void CloseMenus()
+        {
+            Ui(() => { foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot)) popup.IsOpen = false; });
+            Thread.Sleep(300);
         }
 
         private List<string> MenuItems() => Ui(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot)
