@@ -733,6 +733,17 @@ namespace Loom
             Right("it shows", Inked(16, 136, 190, 40).Count > 0, "it does not");
             Expect("a click where it was cut off", () => Click(110, 210), "pressed kept");
             Shot("again");
+
+            Log("given to another page");
+            Click(35, 164, 50);
+            Right("it is still leaving", Ui(() => Inside(_window.Presenter.Element).OfType<Button>().Any(x => x.Content is "kept" && !x.IsHitTestVisible)), "it is not");
+            Ui(() => _window.Presenter.Close());
+            Right("closing drops it", Ui(() => contents.Alive) == 0, $"{Ui(() => contents.Alive)} left");
+            Ui(() => _window.Open("Pages/rest.loom"));
+            Thread.Sleep(600);
+            Right("it shows on the next page", Inked(16, 76, 190, 40).Count > 0, "it does not");
+            Expect("a click on it there", () => Click(30, 210), "pressed kept");
+            Shot("next");
         }
 
         public void Moving()
