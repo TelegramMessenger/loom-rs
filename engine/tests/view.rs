@@ -152,6 +152,7 @@ fn app(context: &Cell<u32>, functions: &[LoomString]) -> LoomApp {
         subscribe: None,
         unsubscribe: None,
         read_rows: None,
+        row_with_key: None,
         string: None,
         format: None,
         wake: Some(wake),

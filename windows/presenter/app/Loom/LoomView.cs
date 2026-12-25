@@ -178,6 +178,12 @@ namespace Loom
 
         protected virtual LoomValue OnRows(ulong list, ulong first, ulong count) => default;
 
+        protected virtual LoomRowPlace OnRowWithKey(ulong list, in LoomValue key, out ulong row)
+        {
+            row = 0;
+            return LoomRowPlace.Unknown;
+        }
+
         protected void Set(ReadOnlySpan<byte> name, bool value) => Set(name, LoomValue.From(value));
 
         protected void Set(ReadOnlySpan<byte> name, long value) => Set(name, LoomValue.From(value));

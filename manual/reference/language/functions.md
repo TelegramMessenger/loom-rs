@@ -304,7 +304,7 @@ Scrolls from an action. The scroll happens after the action's changes are laid o
 
 With an id that no built view has, `scroll.to` and `scroll.toOffset` look through the rows of every list: 0.1 ms for 1,000 rows and 10 ms for 100,000 on a Mac mini (December 2026).
 
-`scroll.toRow` takes 0.15 ms for a list of 1,000 rows in a state and 1 ms for 100,000. Rows that the app holds are read until one has the key, 256 at a time. That takes about 1 ms for each 1,000 rows, in a test whose app makes them anew (a PC with Windows, December 2026). A key that no row has reads the whole list, 100 ms or more for 100,000 rows, on every update that asks for it. In a long list of the app's, give the row's number to `scroll.to` when the page knows it.
+`scroll.toRow` takes 0.15 ms for a list of 1,000 rows in a state and 1 ms for 100,000. When the app holds the rows, it can say where the one with the key is, and only that row is read. When it doesn't say, the rows are read from the first on until one has the key, and at most 10,000 of them, in all lists together. A row further down isn't found. That takes about 1 ms for each 1,000 rows, in a test whose app makes them anew (a PC with Windows, December 2026), on every update that asks for a key. Each further key in the same update reads up to 10,000 more. How an app says it is in [embedding from C](../../how-to/embed-from-c.md) and [from C#](../../how-to/embed-from-csharp.md#a-long-list).
 
 ### ui
 

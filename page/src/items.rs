@@ -4,6 +4,7 @@ use std::rc::Rc;
 use crate::document::Node;
 use crate::hash::{self, Map};
 use crate::headings::{Heading, Headings, Views};
+use crate::host::RowPlace;
 use crate::layout::Window;
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
@@ -2033,7 +2034,7 @@ impl Items {
         None
     }
 
-    pub fn row_with_key(&mut self, cx: &mut Cx, at: u32, key: &Value) -> Option<u64> {
+    pub fn row_with_key(&mut self, cx: &mut Cx, at: u32, key: &Value, unread: &mut u64) -> Option<u64> {
         let list = self.lazy(at)?;
         if let Some(o) = self.owned.iter().find(|o| o.at == at) {
             let listed = o.keys.iter().position(|k| equal(k, key))? as u64;
@@ -2042,16 +2043,31 @@ impl Items {
         if let Some(&row) = self.children(at).iter().find(|&&row| equal(&self.items[row as usize].key, key)) {
             return Some(self.row_index(row));
         }
-        self.prefix(cx, at);
-        for from in (0..list.len).step_by(READ as usize) {
-            let rows = self.read_listed(cx, list.id, from, READ.min(list.len - from));
-            for (listed, row) in (from..).zip(rows) {
-                if equal(&self.row_key(cx, at, row, listed as usize), key) {
-                    return Some(self.applied(at).map_or(listed, |o| o.shown(listed)));
-                }
-            }
+        let place = cx.machine.host().row_with_key(list.id, key);
+        if place == RowPlace::Nowhere {
+            return None;
         }
-        None
+        self.prefix(cx, at);
+        let mut listed = None;
+        if let RowPlace::At(row) = place
+            && row < list.len
+        {
+            listed = self.listed_with_key(cx, at, list.id, row, 1, key);
+        }
+        let mut from = 0;
+        while listed.is_none() && from < list.len && *unread > 0 {
+            let count = READ.min(list.len - from).min(*unread);
+            listed = self.listed_with_key(cx, at, list.id, from, count, key);
+            from += count;
+            *unread -= count;
+        }
+        listed.map(|listed| self.applied(at).map_or(listed, |o| o.shown(listed)))
+    }
+
+    fn listed_with_key(&mut self, cx: &mut Cx, at: u32, list: u64, from: u64, count: u64, key: &Value) -> Option<u64> {
+        let rows = self.read_listed(cx, list, from, count);
+        let mut listed = (from..).zip(rows).take(count as usize);
+        listed.find_map(|(i, row)| equal(&self.row_key(cx, at, row, i as usize), key).then_some(i))
     }
 
     pub fn loops_in(&self, inside: u32) -> Vec<u32> {

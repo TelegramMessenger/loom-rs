@@ -74,6 +74,7 @@ app.call = call;                   /* the value of one of the app's functions */
 app.subscribe = subscribe;         /* the values of a source, now and later */
 app.unsubscribe = unsubscribe;
 app.read_rows = read_rows;         /* rows of a long list */
+app.row_with_key = row_with_key;   /* where in a long list the row with a key is; can be left out */
 app.string = string;               /* a string by key, in the user's language */
 app.format = format;               /* a number, date, size or duration in the user's language */
 app.wake = wake;                   /* the view needs an update on the next frame */
@@ -224,6 +225,20 @@ if (loom_view_rows_held(view, list, index, &first, &count) && first == index) {
     loom_view_rows_changed(view, now, list, &changed, 1);
 }
 ```
+
+When a page calls `scroll.toRow`, the engine asks where the row with that key is, with `row_with_key`. The key is what the page writes after `key`, such as the row's id. Answer from a table by id, with `LOOM_ROW_FOUND` and the row's place, or with `LOOM_ROW_NOWHERE`. `CHATS` is the id that you gave the list:
+
+```c
+static LoomRowPlace row_with_key(void* context, uint64_t list, const LoomValue* key, uint64_t* row)
+{
+    if (list != CHATS || key->kind != LOOM_VALUE_INT) {
+        return LOOM_ROW_UNKNOWN;
+    }
+    return index_of_chat(context, key->as.integer, row) ? LOOM_ROW_FOUND : LOOM_ROW_NOWHERE;
+}
+```
+
+The engine reads that row and compares its key, so a wrong place never scrolls to a wrong row. `LOOM_ROW_NOWHERE` is believed: nothing is read. After a wrong place or `LOOM_ROW_UNKNOWN`, and when `row_with_key` is left out, it reads the rows from the first on, at most 10,000 for each id and key in an update. A row further down isn't found then. Like `read_rows`, it must be quick and change nothing.
 
 Setting a state the page doesn't have fails. The page hears nothing of the app's own changes: `loom_view_set` brings no `LOOM_EVENT_STATE`.
 

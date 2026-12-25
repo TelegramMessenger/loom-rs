@@ -124,6 +124,7 @@ The engine knows nothing of the user's language, the app's fonts or the app's da
 | `call` | One of the app's functions | Whenever the page needs the value |
 | `subscribe`, `unsubscribe` | A source: a value now and every later one | Once a source starts and ends |
 | `read_rows` | Rows of a long list | As rows are prepared |
+| `row_with_key` | Where in a long list the row with a key is; can be left out | When `scroll.toRow` looks for a row that isn't built |
 | `string` | A string in the user's language | Once for each key and arguments, until `loom_view_locale` |
 | `format` | A number, date, size or duration as text | Once for each format and arguments, until `loom_view_locale` |
 | `wake` | Nothing; the view needs an update | Once until the app updates |

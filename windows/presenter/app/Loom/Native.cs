@@ -276,6 +276,13 @@ namespace Loom
     {
     }
 
+    public enum LoomRowPlace : uint
+    {
+        Unknown,
+        Found,
+        Nowhere
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public unsafe struct LoomApp
     {
@@ -288,6 +295,7 @@ namespace Loom
         public void* Subscribe;
         public void* Unsubscribe;
         public void* ReadRows;
+        public void* RowWithKey;
         public void* String;
         public void* Format;
         public void* Wake;

@@ -46,6 +46,13 @@ pub enum DurationStyle {
     Clock,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowPlace {
+    Unknown,
+    At(u64),
+    Nowhere,
+}
+
 pub trait Host {
     fn subscribe(&mut self, subscription: u64, function: u32, args: &[Value]) -> Option<Value>;
     fn unsubscribe(&mut self, subscription: u64);
@@ -58,6 +65,9 @@ pub trait Host {
         false
     }
     fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value>;
+    fn row_with_key(&mut self, _list: u64, _key: &Value) -> RowPlace {
+        RowPlace::Unknown
+    }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize;
     fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)>;

@@ -1,5 +1,5 @@
 use core::fmt::Write;
-use core::{mem, ptr};
+use core::{mem, ptr, slice};
 use std::cell::{Cell, RefCell, UnsafeCell};
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
@@ -9,7 +9,7 @@ use std::thread::{self, ThreadId};
 
 use loom_page::curve::Curve;
 use loom_page::drawing::{self, Look, Text};
-use loom_page::host::{DateStyle, Format, Host};
+use loom_page::host::{DateStyle, Format, Host, RowPlace};
 use loom_page::keys::{Key, Taken};
 use loom_page::layout::{Motion, Rect, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
@@ -203,6 +203,19 @@ impl Host for AppHost {
         match answer.value {
             Some(Value::List(rows)) => Rc::unwrap_or_clone(rows),
             _ => Vec::new(),
+        }
+    }
+
+    fn row_with_key(&mut self, list: u64, key: &Value) -> RowPlace {
+        let Some(find) = self.app.row_with_key else { return RowPlace::Unknown };
+        let key = self.arguments(slice::from_ref(key));
+        let mut row = u64::MAX;
+        let place = unsafe { find(self.app.context, list, key.as_ptr(), &raw mut row) };
+        self.storage.clear();
+        match place {
+            LOOM_ROW_FOUND => RowPlace::At(row),
+            LOOM_ROW_NOWHERE => RowPlace::Nowhere,
+            _ => RowPlace::Unknown,
         }
     }
 

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 33
+#define LOOM_INTERFACE 34
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -724,6 +724,13 @@ typedef struct LoomAnswer LoomAnswer;
 // Copies the value. Nothing answered is none.
 void loom_answer(LoomAnswer* answer, const LoomValue* value);
 
+typedef uint32_t LoomRowPlace;
+enum {
+    LOOM_ROW_UNKNOWN, // the engine looks for it
+    LOOM_ROW_FOUND,
+    LOOM_ROW_NOWHERE  // no row of the list has the key, and none is read to check it
+};
+
 // None of these may call the view; a call made from inside one fails. None may throw or unwind into the engine: that
 // ends the app.
 typedef struct LoomApp {
@@ -746,6 +753,12 @@ typedef struct LoomApp {
     void (*unsubscribe)(void* context, uint64_t subscription);
     // Answered with items, a row each.
     void (*read_rows)(void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer);
+    // Optional. Where the row is whose `key` in the page equals this one, for `scroll.toRow`, when no row that is built
+    // has it: LOOM_ROW_FOUND with its place in `row`, counted as `read_rows` counts. The engine reads that row and
+    // compares its key. When it differs, or the place is outside the list, or the answer is LOOM_ROW_UNKNOWN, it reads
+    // from the first row on instead, and at most 10,000 rows for each id and key in an update. Without this it always
+    // does. LOOM_ROW_NOWHERE is believed: nothing is read. It should be quick.
+    LoomRowPlace (*row_with_key)(void* context, uint64_t list, const LoomValue* key, uint64_t* row);
     // A string of the app's, in the user's language, with the arguments filled in. Asked once for each key and
     // arguments, until loom_view_locale. With no answer, the key is the string, with the arguments put in its %@.
     // For rows that can be moved and a screen reader, the engine asks for six of its own: "Move up", "Move down",

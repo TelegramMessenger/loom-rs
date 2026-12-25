@@ -348,6 +348,109 @@ int loom_abi_rows(void) {
     return 0;
 }
 
+static const char* const KEYED =
+    "title \"Keyed\"\n"
+    "import scroll\n"
+    "state chats = []\n"
+    "on find(key) { scroll.toRow(\"list\", key, \"top\", false) }\n"
+    "ScrollView {\n"
+    "    List(spacing: 0) {\n"
+    "        for c in chats key c { Text(\"r\").frame(height: 50) }\n"
+    "    }.id(\"list\")\n"
+    "}\n";
+
+typedef struct Finding {
+    Rows rows;
+    LoomRowPlace place;
+    uint64_t row;
+    int asked;
+    uint64_t list;
+    int64_t key;
+} Finding;
+
+static LoomRowPlace row_with_key(void* context, uint64_t list, const LoomValue* key, uint64_t* row) {
+    Finding* finding = (Finding*)context;
+    ++finding->asked;
+    finding->list = list;
+    finding->key = key->kind == LOOM_VALUE_INT ? key->as.integer : -1;
+    if (finding->place == LOOM_ROW_FOUND) {
+        *row = finding->row;
+    }
+    return finding->place;
+}
+
+static double found(LoomView* view, int64_t key) {
+    const LoomUpdate* update = NULL;
+    double to = -1;
+    LoomValue argument;
+    argument.kind = LOOM_VALUE_INT;
+    argument.as.integer = key;
+    if (loom_view_send(view, 1750000000.0, text("find"), &argument, 1) != LOOM_OK ||
+        loom_view_update(view, 1750000000.0, 1750000000.0, &update) != LOOM_OK) {
+        return -2;
+    }
+    for (const LoomEvent* event = loom_view_next_event(view); event != NULL; event = loom_view_next_event(view)) {
+        if (event->kind == LOOM_EVENT_SCROLL) {
+            to = event->to;
+        }
+    }
+    return to;
+}
+
+int loom_abi_row_with_key(void) {
+    LoomPage* page = NULL;
+    LoomView* view = NULL;
+    const LoomUpdate* update = NULL;
+    Finding finding;
+    memset(&finding, 0, sizeof finding);
+    for (int i = 0; i < 1000; ++i) {
+        finding.rows.data[i] = 5000 + i;
+    }
+    LoomApp app;
+    memset(&app, 0, sizeof app);
+    app.context = &finding;
+    app.wake = wake_rows;
+    app.measure_text = measure_text;
+    app.read_rows = read_rows;
+    app.row_with_key = row_with_key;
+    LoomNamedColor colors[1] = {{{"text", 4}, 0xff111111u, NULL, {"", 0}}};
+    LoomTheme theme;
+    memset(&theme, 0, sizeof theme);
+    theme.colors = colors;
+    theme.color_count = 1;
+
+    CHECK(compile_page(KEYED, "", &page) == LOOM_OK);
+    CHECK(loom_view_create(LOOM_INTERFACE, page, &app, &view) == LOOM_OK);
+    loom_page_free(page);
+    CHECK(loom_view_theme(view, &theme) == LOOM_OK);
+    CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
+    LoomValue chats;
+    chats.kind = LOOM_VALUE_LONG_LIST;
+    chats.as.long_list.id = 7;
+    chats.as.long_list.size = 1000;
+    CHECK(loom_view_set(view, 1750000000.0, text("chats"), &chats) == LOOM_OK);
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+
+    CHECK(found(view, 5002) == 100 && finding.asked == 0);
+    finding.place = LOOM_ROW_NOWHERE;
+    finding.rows.reads = 0;
+    CHECK(found(view, 5700) == -1 && finding.asked == 1 && finding.rows.reads == 0);
+    CHECK(finding.list == 7 && finding.key == 5700);
+    finding.place = LOOM_ROW_FOUND;
+    finding.row = 700;
+    CHECK(found(view, 5700) == 35000 && finding.asked == 2);
+    finding.row = 3;
+    CHECK(found(view, 5040) == 2000);
+    finding.row = UINT64_MAX;
+    CHECK(found(view, 5020) == 1000);
+    finding.place = LOOM_ROW_UNKNOWN;
+    CHECK(found(view, 5060) == 3000);
+    finding.place = 99;
+    CHECK(found(view, 5030) == 1500);
+    loom_view_free(view);
+    return 0;
+}
+
 static const char* const POINTER =
     "title \"Pointer\"\n"
     "import ui\n"

@@ -149,7 +149,7 @@ The `scroll` library scrolls a scroll view from an action. The scroll happens af
 
 A scroll animates unless `animated` is false. `scroll.to(id, "bottom")` also pins a `ScrollView(anchor: .bottom)` to the bottom again.
 
-The key for `scroll.toRow` is what the row's `for` gives after `key`. When rows of several `for`s have it, the first `for` in the page wins, and the rows of a `for` go before the rows inside them. In a list whose rows the app holds, a row that is built goes before one that isn't. Lists inside a row that isn't built aren't searched. A row that shows nothing is passed over, except in a `List`, `HList` or `LazyGrid`: there the page goes to where the row would be. In a list whose rows the app holds, a key that no row has reads the whole list ([what it costs](functions.md#scroll)).
+The key for `scroll.toRow` is what the row's `for` gives after `key`. When rows of several `for`s have it, the first `for` in the page wins, and the rows of a `for` go before the rows inside them. In a list whose rows the app holds, a row that is built goes before one that isn't. Lists inside a row that isn't built aren't searched. A row that shows nothing is passed over, except in a `List`, `HList` or `LazyGrid`: there the page goes to where the row would be. In a list whose rows the app holds, a row that isn't built is found where the app says it is. When the app doesn't say, it's found only among the first 10,000 rows ([what it costs](functions.md#scroll)).
 
 ```loom
 import scroll

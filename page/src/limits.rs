@@ -1,5 +1,6 @@
 pub const STRING_BYTES: usize = 1 << 20;
 pub const COLLECTION_ITEMS: usize = 100_000;
+pub const ROWS_READ_FOR_A_KEY: u64 = 10_000;
 pub const LONG_LIST_ROWS: u64 = (isize::MAX as u64 + 1) / 8;
 pub const VALUE_NODES: usize = 1 << 20;
 pub const VALUE_DEPTH: usize = 32;

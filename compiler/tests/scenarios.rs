@@ -10,7 +10,7 @@ use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, Prelude, compile};
 use loom_page::curve::{Curve, Shape};
 use loom_page::drawing::{Content, Entry, Look, Text};
-use loom_page::host::{Format, Host};
+use loom_page::host::{Format, Host, RowPlace};
 use loom_page::items::NO_ITEM;
 use loom_page::keyframes::Track;
 use loom_page::layout::{Motion, TextSize};
@@ -221,9 +221,11 @@ struct Recorder {
     returns: HashMap<String, Value>,
     rows: Reads,
     data: Data,
+    finds: Finds,
 }
 
 type Data = Rc<RefCell<HashMap<u64, Vec<i64>>>>;
+type Finds = Box<dyn FnMut(&Data, u64, &Value) -> RowPlace>;
 
 fn row(list: u64, n: i64) -> Value {
     let pairs = [("id", Value::Int(list as i64 * 1_000_000 + n)), ("n", Value::Int(n))];
@@ -268,6 +270,10 @@ impl Host for Recorder {
         (first..first + count)
             .map(|i| row(list, data.get(&list).map_or(i as i64, |d| d.get(i as usize).copied().unwrap_or(-1))))
             .collect()
+    }
+
+    fn row_with_key(&mut self, list: u64, key: &Value) -> RowPlace {
+        (self.finds)(&self.data, list, key)
     }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
@@ -482,6 +488,7 @@ impl Run {
             returns: script.returns.clone(),
             rows: Rc::default(),
             data: Rc::default(),
+            finds: Box::new(|_, _, _| RowPlace::Unknown),
         };
         let view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(recorder));
         Run { view, now: START, calls }
@@ -1578,6 +1585,13 @@ fn long_view(source: &str) -> (View, Reads) {
 }
 
 fn long_view_with(source: &str) -> (View, Reads, Data) {
+    long_view_that_finds(source, |_, _, _| RowPlace::Unknown)
+}
+
+fn long_view_that_finds(
+    source: &str,
+    finds: impl FnMut(&Data, u64, &Value) -> RowPlace + 'static,
+) -> (View, Reads, Data) {
     let libraries = libraries();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
@@ -1590,6 +1604,7 @@ fn long_view_with(source: &str) -> (View, Reads, Data) {
         returns: HashMap::new(),
         rows: Rc::clone(&rows),
         data: Rc::clone(&data),
+        finds: Box::new(finds),
     };
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
     view.resize(400.0, 600.0, 1.0);
@@ -4271,6 +4286,120 @@ fn a_key_is_looked_for_once_in_an_update() {
     view.send("often", &[key_of(9, 5000)]);
     view.update(START + 1.0);
     assert_eq!(reads.borrow().iter().map(|r| r.2).sum::<u64>(), 1000);
+}
+
+fn even_rows() -> String {
+    keyed(&KEYED.replace("c.n % 3 * 20", "20"))
+}
+
+fn held(len: u64, finds: impl FnMut(&Data, u64, &Value) -> RowPlace + 'static) -> (View, Reads) {
+    let (mut view, reads, _) = long_view_that_finds(&even_rows(), finds);
+    view.set(view.slot("chats").unwrap(), long(9, len));
+    view.update(START);
+    reads.borrow_mut().clear();
+    (view, reads)
+}
+
+#[test]
+fn an_app_that_says_where_a_row_is_has_only_that_row_read() {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&asked);
+    let (mut view, reads) = held(1_000_000, move |_, list, key| {
+        log.borrow_mut().push((list, key.clone()));
+        RowPlace::At(900_000)
+    });
+    assert_eq!(found(&mut view, "list", key_of(9, 3), "top"), Some(150.0));
+    assert!(asked.borrow().is_empty() && reads.borrow().is_empty(), "a row that is built needs no answer");
+    assert_eq!(found(&mut view, "list", key_of(9, 900_000), "top"), Some(45_000_000.0));
+    assert_eq!(*asked.borrow(), [(9, key_of(9, 900_000))]);
+    assert_eq!(reads.borrow()[0], (9, 900_000, 1));
+    assert!(reads.borrow()[1..].iter().all(|r| r.1 > 899_900), "{:?}", reads.borrow());
+}
+
+#[test]
+fn an_app_that_says_no_row_has_the_key_has_none_read() {
+    let (mut view, reads) = held(1000, |_, _, _| RowPlace::Nowhere);
+    assert_eq!(found(&mut view, "list", key_of(9, 500), "top"), None);
+    assert!(reads.borrow().is_empty(), "{:?}", reads.borrow());
+}
+
+#[test]
+fn a_wrong_answer_is_as_good_as_none() {
+    for place in [RowPlace::At(499), RowPlace::At(1000), RowPlace::At(u64::MAX), RowPlace::Unknown] {
+        let (mut view, reads) = held(1000, move |_, _, _| place);
+        assert_eq!(found(&mut view, "list", key_of(9, 500), "top"), Some(25_000.0), "{place:?}");
+        let tried = usize::from(place == RowPlace::At(499));
+        assert_eq!(reads.borrow()[tried..tried + 2], [(9, 0, 256), (9, 256, 256)], "{place:?}");
+        reads.borrow_mut().clear();
+        assert_eq!(found(&mut view, "list", key_of(9, 5000), "top"), None, "{place:?}");
+        assert_eq!(reads.borrow().iter().map(|r| r.2).sum::<u64>(), 1000 + tried as u64, "{place:?}");
+    }
+}
+
+#[test]
+fn at_most_ten_thousand_rows_are_read_for_a_key() {
+    let (mut view, reads) = held(100_000, |_, _, _| RowPlace::Unknown);
+    assert_eq!(found(&mut view, "list", key_of(9, 9_999), "top"), Some(499_950.0));
+    reads.borrow_mut().clear();
+    assert_eq!(found(&mut view, "list", key_of(9, 20_000), "top"), None);
+    assert_eq!(reads.borrow().iter().map(|r| r.2).sum::<u64>(), 10_000);
+
+    let two =
+        keyed(&format!("VStack {{ {KEYED} {} }}", KEYED.replace("chats", "others").replace("\"list\"", "\"second\"")));
+    let (mut view, reads, _) = long_view_with(&two.replace("state chats", "state others = []\nstate chats"));
+    view.set(view.slot("chats").unwrap(), long(8, 6_000));
+    view.set(view.slot("others").unwrap(), long(9, 6_000));
+    view.update(START);
+    reads.borrow_mut().clear();
+    assert_eq!(found(&mut view, "page", key_of(9, 5_000), "top"), None);
+    let of = |list| reads.borrow().iter().filter(|r| r.0 == list).map(|r| r.2).sum::<u64>();
+    assert_eq!((of(8), of(9)), (6_000, 4_000), "for all the lists of a call");
+    assert!(found(&mut view, "second", key_of(9, 5_000), "top").is_some());
+}
+
+#[test]
+fn an_app_may_change_its_list_while_it_says_where_a_row_is() {
+    for (rows, place, to) in [
+        (1020, RowPlace::At(520), Some(26_000.0)),
+        (1020, RowPlace::At(500), Some(26_000.0)),
+        (1020, RowPlace::Unknown, Some(26_000.0)),
+        (0, RowPlace::At(500), None),
+    ] {
+        let (mut view, _, data) = long_view_that_finds(&even_rows(), move |data, _, _| {
+            data.borrow_mut().insert(9, (-20..rows - 20).collect());
+            place
+        });
+        data.borrow_mut().insert(9, (0..1000).collect());
+        view.set(view.slot("chats").unwrap(), long(9, 1000));
+        view.update(START);
+        assert_eq!(found(&mut view, "list", key_of(9, 500), "top"), to, "{rows} rows, {place:?}");
+        view.rows_changed(9, &[(0, 1000, rows as u64)]).unwrap();
+        view.update(START + 2.0);
+        found(&mut view, "list", key_of(9, 0), "top");
+        let at = found(&mut view, "list", key_of(9, 500), "top").map(|at| at - scroll_extent(&view).min);
+        assert_eq!(at, to, "{rows} rows, {place:?}, once the engine knows");
+    }
+}
+
+#[test]
+fn an_app_is_asked_once_for_a_key_in_an_update() {
+    let count = Rc::new(RefCell::new(0));
+    let asked = Rc::clone(&count);
+    let source = format!(
+        "{}on often(key) {{ for i in range(10) {{ scroll.toRow(\"list\", key, \"top\", false) }} }}\n",
+        even_rows()
+    );
+    let (mut view, reads, _) = long_view_that_finds(&source, move |_, _, _| {
+        *asked.borrow_mut() += 1;
+        RowPlace::At(700)
+    });
+    view.set(view.slot("chats").unwrap(), long(9, 1000));
+    view.update(START);
+    reads.borrow_mut().clear();
+    view.send("often", &[key_of(9, 700)]);
+    view.update(START + 1.0);
+    assert_eq!(*count.borrow(), 1);
+    assert_eq!(reads.borrow().iter().filter(|r| **r == (9, 700, 1)).count(), 1);
 }
 
 #[test]

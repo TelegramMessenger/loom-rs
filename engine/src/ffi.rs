@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 33;
+pub const LOOM_INTERFACE: u32 = 34;
 
 pub type LoomId = u64;
 
@@ -790,6 +790,11 @@ pub struct LoomAnswer {
     _private: [u8; 0],
 }
 
+pub type LoomRowPlace = u32;
+pub const LOOM_ROW_UNKNOWN: LoomRowPlace = 0;
+pub const LOOM_ROW_FOUND: LoomRowPlace = 1;
+pub const LOOM_ROW_NOWHERE: LoomRowPlace = 2;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LoomApp {
@@ -802,6 +807,7 @@ pub struct LoomApp {
     pub subscribe: Option<unsafe extern "C" fn(*mut c_void, u64, u32, *const LoomValue, usize, *mut LoomAnswer)>,
     pub unsubscribe: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     pub read_rows: Option<unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut LoomAnswer)>,
+    pub row_with_key: Option<unsafe extern "C" fn(*mut c_void, u64, *const LoomValue, *mut u64) -> LoomRowPlace>,
     pub string: Option<unsafe extern "C" fn(*mut c_void, LoomString, *const LoomValue, usize, *mut LoomAnswer)>,
     pub format: Option<unsafe extern "C" fn(*mut c_void, LoomFormat, *const LoomValue, usize, *mut LoomAnswer)>,
     pub wake: Option<unsafe extern "C" fn(*mut c_void)>,

@@ -441,3 +441,24 @@ if (page.ChatsRowHeld(index))
 ```
 
 None of them allocate. Rows that come and go still go through `CollectionChanged`.
+
+**Where a row is.** `scroll.toRow` in a page looks for a row by its key. For a row that isn't built, the engine reads the rows from the first on, at most 10,000 of them, and doesn't find one further down. An app that knows where its rows are says so instead:
+
+```csharp
+protected override LoomRowPlace OnRowWithKey(ulong list, in LoomValue key, out ulong row)
+{
+    if (list != 1 || key.Kind != LoomValueKind.Int)
+    {
+        row = 0;
+        return LoomRowPlace.Unknown;
+    }
+
+    var index = ViewModel.IndexOfChat(key.ToInt64());
+    row = (ulong)Math.Max(index, 0);
+    return index < 0 ? LoomRowPlace.Nowhere : LoomRowPlace.Found;
+}
+```
+
+`list` is 1 for the page's first long list, 2 for the second. The key is what the page writes after `key`. The engine compares the key of the row at that place, so a wrong place never scrolls to a wrong row: it looks as if there had been no answer. `LoomRowPlace.Nowhere` is believed: nothing is read, and the page doesn't scroll. So check the list and the kind of the key first, because `ToInt64` is 0 for a text or `nil`. `LoomRowPlace.Unknown` says that the app doesn't know, as the method does when a page leaves it out.
+
+The engine calls `OnRowWithKey` and `OnRows` in the middle of an update, as it does a `pure` function. They must be quick and change nothing: no state, no collection that the page shows, and not the page itself.

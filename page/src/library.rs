@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use crate::drawing::{Look, Text};
-use crate::host::{DateStyle, DurationStyle, Format, Host};
+use crate::host::{DateStyle, DurationStyle, Format, Host, RowPlace};
 use crate::layout::{Rect, TextSize};
 use crate::unicode;
 use crate::{Record, Value};
@@ -100,6 +100,10 @@ impl Host for Environment {
 
     fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
         self.app.read_rows(list, first, count)
+    }
+
+    fn row_with_key(&mut self, list: u64, key: &Value) -> RowPlace {
+        self.app.row_with_key(list, key)
     }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {

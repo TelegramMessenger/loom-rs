@@ -28,6 +28,7 @@ mod tests {
         fn loom_abi_view() -> i32;
         fn loom_abi_drawing() -> i32;
         fn loom_abi_rows() -> i32;
+        fn loom_abi_row_with_key() -> i32;
         fn loom_abi_pointer() -> i32;
         fn loom_abi_glide() -> i32;
         fn loom_abi_motion() -> i32;
@@ -88,6 +89,12 @@ mod tests {
     }
 
     #[test]
+    fn c_says_where_a_row_is() {
+        let line = unsafe { loom_abi_row_with_key() };
+        assert_eq!(line, 0, "drawing.c:{line}");
+    }
+
+    #[test]
     fn c_points_and_asks_what_is_where() {
         assert_eq!(unsafe { loom_abi_pointer() }, 0, "the check that failed, by its line in tests/abi/c/drawing.c");
     }
@@ -114,7 +121,7 @@ mod tests {
 
     #[test]
     fn the_header_compiles_as_c_and_cpp() {
-        assert_eq!(unsafe { loom_header_c() }, 33);
-        assert_eq!(unsafe { loom_header_cpp() }, 33);
+        assert_eq!(unsafe { loom_header_c() }, 34);
+        assert_eq!(unsafe { loom_header_cpp() }, 34);
     }
 }

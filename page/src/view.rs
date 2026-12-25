@@ -17,7 +17,8 @@ use crate::keys::{self, Key as Press, Taken};
 use crate::layout::{Aim, Env, Layout, Motion, Move, Paged, Window};
 use crate::library::{self, Environment};
 use crate::limits::{
-    ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, LONG_LIST_ROWS, VALUE_NODES,
+    ACTION_LOCALS, ACTION_STEPS, APP_EXPRESSION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH, LONG_LIST_ROWS,
+    ROWS_READ_FOR_A_KEY, VALUE_NODES,
 };
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
@@ -1568,10 +1569,11 @@ impl View {
                             let inside = layout.find(&env, &id);
                             let mut cx =
                                 Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+                            let mut unread = ROWS_READ_FOR_A_KEY;
                             let found = inside.and_then(|e| {
                                 items.loops_in(e).into_iter().find_map(|at| {
                                     if items.lazy(at).is_some() {
-                                        let row = items.row_with_key(&mut cx, at, &key)?;
+                                        let row = items.row_with_key(&mut cx, at, &key, &mut unread)?;
                                         return layout.shows_row(at, row).then_some(Found::Listed(at, row));
                                     }
                                     items.rows_with_key(at, &key).find_map(|row| {

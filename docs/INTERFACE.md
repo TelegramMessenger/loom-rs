@@ -130,12 +130,13 @@ Pages are compiled while the app is built, into a file that the app loads. Compi
 | What does this function return, when the page `await`s it? | A value or an error, later, unless the engine cancels the call first. An error that the page doesn't catch comes back to the app as `LOOM_EVENT_FAILED`, for its log |
 | What is the value of this, now and later? | The first value, and each new one when it changes |
 | What are rows 200 to 240? | The rows |
+| Where in this list is the row with this key? | Its place, that no row has it, or that the app doesn't know. The app can leave this one out |
 
 ### Data
 
 A value is nothing, true or false, a whole number, a number, a string, a list or a record. The C# generator writes a page's values as typed properties, so that nobody has to build them by hand.
 
-**A long list, such as the chats, is different.** The app gives only its length, the engine reads the rows it needs, and the app says when rows are added or removed. A page can loop over such a list, but not sort or filter it: the app does that. The app can ask which rows the engine holds, and a row whose content changes needs telling only while it is held: the engine reads any other row when it next needs it.
+**A long list, such as the chats, is different.** The app gives only its length, the engine reads the rows it needs, and the app says when rows are added or removed. A page can loop over such a list, but not sort or filter it: the app does that. The app can ask which rows the engine holds, and a row whose content changes needs telling only while it is held: the engine reads any other row when it next needs it. When a page scrolls to a row by its key, the engine asks the app where it is and checks the key of the row there. Without an answer it reads the rows from the first on, at most 10,000 of them.
 
 **The page changes states too**, such as the one behind a switch. The app names the states it wants to hear about with `loom_view_watch`, and gets a `LOOM_EVENT_STATE` with the new value when the page changes one. It hears nothing of its own changes. Several changes in a row are one event, and it comes before any event or call that the page makes after them, so a page that says `emit("search")` knows that the app has the text of its field by then.
 

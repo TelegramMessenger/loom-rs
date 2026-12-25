@@ -22,6 +22,7 @@ namespace Loom
         static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents)
         {
             app->ReadRows = (delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, LoomAnswer*, void>)&ReadRows;
+            app->RowWithKey = (delegate* unmanaged[Cdecl]<void*, ulong, LoomValue*, ulong*, LoomRowPlace>)&RowWithKey;
             app->String = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomValue*, nuint, LoomAnswer*, void>)&String;
             app->Format = (delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Format;
             app->Call = (delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Call;
@@ -177,6 +178,24 @@ namespace Loom
             }
 
             view.AnswerEachRow(list, first, count, answer, fault);
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static LoomRowPlace RowWithKey(void* context, ulong list, LoomValue* key, ulong* row)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                return view.OnRowWithKey(list, in *key, out *row);
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+            return LoomRowPlace.Unknown;
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

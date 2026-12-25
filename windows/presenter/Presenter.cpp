@@ -229,6 +229,13 @@ namespace loom
                 to.read_rows(to.context, list, first, count, answer);
             };
         }
+        if (m_app.row_with_key)
+        {
+            app.row_with_key = [](void* context, uint64_t list, LoomValue const* key, uint64_t* row) {
+                auto const& to = static_cast<Presenter*>(context)->m_app;
+                return to.row_with_key(to.context, list, key, row);
+            };
+        }
         if (m_app.string)
         {
             app.string = [](void* context, LoomString key, LoomValue const* arguments, size_t count, LoomAnswer* answer) {
