@@ -59,6 +59,13 @@ namespace loom
 
     LoomPoint ControlSize(LoomControl const& control, Texts& texts, double max_width);
 
+    struct KnobShape
+    {
+        winrt::Windows::Foundation::Numerics::float2 size;
+        winrt::Windows::Foundation::Numerics::float2 at;
+        winrt::Windows::Foundation::Numerics::float2 corner;
+    };
+
     class ControlKit
     {
     public:
@@ -73,6 +80,7 @@ namespace loom
         winrt::UIComposition::CompositionPath TickMarks(double first, double gap, size_t count, double below) const;
         double Snapped(double value) const;
         double Whole(double value) const;
+        KnobShape Knob(int state, bool on) const;
         void ForgetTitles();
 
         ControlLook look;

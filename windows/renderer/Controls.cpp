@@ -24,6 +24,9 @@ namespace loom
         constexpr double SwitchHigh = 20;
         constexpr double KnobCell = 20;
         constexpr double KnobCorner = 7;
+        constexpr double KnobOut = 1;
+        constexpr float KnobAside = 1;
+        constexpr float KnobPressedAside = 3;
         constexpr double SliderLong = 160;
         constexpr double SliderHigh = 32;
         constexpr double TrackHigh = 4;
@@ -370,6 +373,22 @@ namespace loom
         return std::round(value * scale) / scale;
     }
 
+    KnobShape ControlKit::Knob(int state, bool on) const
+    {
+        auto rounded = [&](float value) { return float(std::floor(value * scale + 0.5) / scale); };
+        float cell = float(KnobCell);
+        float wide = rounded(state == Pressed ? 17.0f : state == Hovered ? 14.0f : float(Dot));
+        float high = rounded(state == Pressed || state == Hovered ? 14.0f : float(Dot));
+        float left = on ? 0 : -KnobAside;
+        float x = (cell - rounded(on ? KnobAside : left) - wide) / 2 + left;
+        if (state == Pressed)
+        {
+            x = on ? cell - rounded(KnobPressedAside) - wide : KnobPressedAside;
+        }
+        float corner = std::min(float(KnobCorner), std::min(wide, high) / 2);
+        return { { wide, high }, { rounded(x) + float(KnobOut), rounded((cell - high) / 2) }, { corner, corner } };
+    }
+
     double ControlKit::Whole(double value) const
     {
         return std::max(1.0, std::round(value * scale)) / scale;
@@ -558,11 +577,12 @@ namespace loom
             off.shapes[0].StrokeThickness(1);
             auto on = Add(SwitchWide, SwitchHigh, { m_kit.body }, m_root);
             m_first = Rounded(Dot, Dot, KnobCorner);
-            m_first.Offset({ 4, 4 });
             m_moves = compositor.CreateContainerVisual();
             m_root.Children().InsertAtTop(m_moves);
-            auto knob_off = Add(KnobCell, KnobCell, { m_first }, m_moves);
-            auto knob_on = Add(KnobCell, KnobCell, { m_first }, m_moves);
+            auto knob_off = Add(KnobCell + 2 * KnobOut, KnobCell, { m_first }, m_moves);
+            auto knob_on = Add(KnobCell + 2 * KnobOut, KnobCell, { m_first }, m_moves);
+            knob_off.visual.Offset({ float(-KnobOut), 0, 0 });
+            knob_on.visual.Offset({ float(-KnobOut), 0, 0 });
             m_glides = {
                 { m_moves, L"Offset.X", KnobCell, 0 },
                 { off.visual, L"Opacity", -1, 1, true },
@@ -958,8 +978,9 @@ namespace loom
         {
             return;
         }
-        bool first = m_gripped < 0;
-        bool was_pressed = !first && m_gripped / 2 == Pressed;
+        int before = m_gripped;
+        bool first = before < 0;
+        bool was_pressed = !first && before / 2 == Pressed;
         m_gripped = grip;
         auto run = [&](CompositionObject const& target, wchar_t const* property, float2 to, double seconds) {
             auto animation = m_kit.compositor.CreateVector2KeyFrameAnimation();
@@ -970,19 +991,31 @@ namespace loom
         bool moves = !first && m_kit.look.animates;
         if (m_kind == LOOM_CONTROL_SWITCH)
         {
-            float2 size = state == Pressed ? float2{ 17, 14 } : state == Hovered ? float2{ 14, 14 } : float2{ 12, 12 };
-            float2 at = state == Pressed ? float2{ on ? 0.0f : 3.0f, 3 } : state == Hovered ? float2{ 3, 3 } : float2{ 4, 4 };
-            if (moves)
+            auto knob = m_kit.Knob(state, on);
+            auto was = first ? knob : m_kit.Knob(before / 2, before % 2);
+            auto sets = [&](wchar_t const* property, float2 from, float2 to) {
+                bool changes = first || from != to;
+                if (changes && moves)
+                {
+                    run(m_first, property, to, state == Disabled ? Normal : Faster);
+                }
+                else if (changes)
+                {
+                    m_first.StopAnimation(property);
+                }
+                return changes && !moves;
+            };
+            if (sets(L"Size", was.size, knob.size))
             {
-                run(m_first, L"Size", size, state == Disabled ? Normal : Faster);
-                run(m_first, L"Offset", at, state == Disabled ? Normal : Faster);
+                m_first.Size(knob.size);
             }
-            else
+            if (sets(L"Offset", was.at, knob.at))
             {
-                m_first.StopAnimation(L"Size");
-                m_first.StopAnimation(L"Offset");
-                m_first.Size(size);
-                m_first.Offset(at);
+                m_first.Offset(knob.at);
+            }
+            if (sets(L"CornerRadius", was.corner, knob.corner))
+            {
+                m_first.CornerRadius(knob.corner);
             }
         }
         else if (m_kind == LOOM_CONTROL_SLIDER)
@@ -1036,6 +1069,11 @@ namespace loom
 
     void ControlPicture::Tick(bool animates)
     {
+        if (m_kind == LOOM_CONTROL_SWITCH)
+        {
+            Grip();
+            return;
+        }
         int on = Mark();
         if (!Follows() || on == m_ticked)
         {
@@ -1100,6 +1138,10 @@ namespace loom
         }
         if (fresh || width != m_width || height != m_height || m_scale != m_kit.scale || (m_retitles && m_kind == LOOM_CONTROL_SEGMENTS))
         {
+            if (m_kind == LOOM_CONTROL_SWITCH && m_scale != m_kit.scale)
+            {
+                m_gripped = -1;
+            }
             m_width = width;
             m_height = height;
             m_scale = m_kit.scale;
@@ -1260,7 +1302,6 @@ namespace loom
     {
         m_dragged = true;
         Place(std::clamp(part, 0.0, 1.0));
-        Grip();
     }
 
     void ControlPicture::Expect(double part)

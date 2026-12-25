@@ -1,7 +1,7 @@
 #![cfg(windows)]
 
 use loom_engine::ffi::{
-    LOOM_BUTTON_LEFT, LOOM_FOCUS_PRESSED, LOOM_KEY_USED, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN,
+    LOOM_BUTTON_LEFT, LOOM_FOCUS_FIRST, LOOM_FOCUS_PRESSED, LOOM_KEY_USED, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN,
     LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE, LOOM_POINTER_TOUCH, LOOM_POINTER_UP,
     LOOM_POINTER_USED, LOOM_VALUE_INT, LoomPoint, LoomPointer, LoomPointerFlags, LoomValue, LoomValueAs,
 };
@@ -786,6 +786,160 @@ fn opened(page: &str, high: f64, scale: f64) -> Session {
     session.set_controls(Controls::default()).unwrap();
     session.update(1.0).unwrap();
     session
+}
+
+#[test]
+fn a_switchs_knob_lies_on_the_pixels_of_xamls() {
+    let xaml = [
+        (
+            1.0,
+            [[4, 12, 4, 12], [4, 12, 4, 12], [3, 14, 3, 14], [3, 14, 3, 14], [3, 17, 3, 14], [0, 17, 3, 14]],
+            [110.4, 149.6, 191.7],
+        ),
+        (
+            1.25,
+            [[4, 15, 5, 15], [5, 15, 5, 15], [3, 18, 4, 18], [3, 18, 4, 18], [4, 21, 4, 18], [0, 21, 4, 18]],
+            [110.8, 161.4, 196.0],
+        ),
+        (
+            1.5,
+            [[5, 18, 6, 18], [5, 18, 6, 18], [3, 21, 5, 21], [3, 21, 5, 21], [5, 26, 5, 21], [-1, 26, 5, 21]],
+            [111.0, 151.5, 198.3],
+        ),
+        (
+            1.75,
+            [[6, 21, 7, 21], [6, 21, 7, 21], [4, 25, 5, 25], [4, 25, 5, 25], [5, 30, 5, 25], [0, 30, 5, 25]],
+            [111.4, 161.2, 202.0],
+        ),
+        (
+            2.0,
+            [[7, 24, 8, 24], [7, 24, 8, 24], [5, 28, 6, 28], [5, 28, 6, 28], [6, 34, 6, 28], [0, 34, 6, 28]],
+            [112.5, 152.8, 194.8],
+        ),
+    ];
+    for (case, on, mirrored) in [(0, false, false), (1, true, false), (0, false, true), (1, true, true)] {
+        let direction = if mirrored { "rightToLeft" } else { "leftToRight" };
+        let page = format!("state on = {on}\nToggle(isOn: $on).layoutDirection(.{direction}).background(\"#f3f3f3\")");
+        for (state, actions) in
+            [vec![], vec![LOOM_POINTER_MOVE], vec![LOOM_POINTER_MOVE, LOOM_POINTER_DOWN]].iter().enumerate()
+        {
+            let mut session = Session::open(&page, 40.0, 20.0, 1.0).unwrap();
+            session.set_controls(Controls { animates: false, ..Controls::default() }).unwrap();
+            let time = now();
+            session.update(time).unwrap();
+            let mut hand = Hand { session, kind: LOOM_POINTER_MOUSE, time };
+            for action in actions {
+                hand.send(*action, 20.0, 10.0);
+            }
+            for (scale, places, covers) in &xaml {
+                hand.session.rescale(*scale).unwrap();
+                let (place, covered) = knob(&mut hand, on, mirrored);
+                let what = format!("{scale}, {state}, on {on}, mirrored {mirrored}");
+                assert_eq!(place, places[state * 2 + case], "{what}");
+                assert!((covered - covers[state]).abs() < 1.0, "{what}: {covered:.1} of {}", covers[state]);
+            }
+        }
+    }
+}
+
+fn knob(hand: &mut Hand, on: bool, mirrored: bool) -> ([i32; 4], f64) {
+    let picture = hand.session.capture().unwrap();
+    let (wide, high) = (picture.width() as usize, picture.height() as usize);
+    let scale = wide as f64 / 40.0;
+    let red = |x: usize, y: usize| f64::from(picture.pixels()[y * wide + x].to_le_bytes()[2]);
+    let (knobs, tracks) = if on == mirrored { (10.0, 34.0) } else { (30.0, 6.0) };
+    let [fill, back] = [knobs, tracks].map(|x| red((x * scale) as usize, high / 2));
+    let covers = |x: usize, y: usize| (red(x, y) - back) / (fill - back);
+    let knob = |x: usize, y: usize| covers(x, y) >= 0.5;
+    let run = |inside: Vec<bool>| {
+        let runs = inside.chunk_by(|one, next| one == next).scan(2, |at, run| {
+            *at += run.len();
+            Some((*at - run.len(), run.len(), run[0]))
+        });
+        let (from, long, _) = runs.filter(|run| run.2).max_by_key(|run| run.1).unwrap();
+        (from, long)
+    };
+    let (left, across) = run((2..wide - 2).map(|x| knob(x, high / 2)).collect());
+    let (top, down) = run((2..high - 2).map(|y| knob(left + across / 2, y)).collect());
+    let left = if mirrored { wide - left - across } else { left };
+    let left = left as i32 - if on { wide as i32 / 2 } else { 0 };
+    let within = |x: usize, y: usize| {
+        let (x, y) = ((x as f64 + 0.5) / scale, (y as f64 + 0.5) / scale);
+        (x - x.clamp(10.0, 30.0)).hypot(y - 10.0) < 8.25
+    };
+    let inside = (0..high).flat_map(|y| (0..wide).map(move |x| (x, y))).filter(|(x, y)| within(*x, *y));
+    let covered = inside.map(|(x, y)| covers(x, y)).sum::<f64>() / scale / scale;
+    ([left, across as i32, top as i32, down as i32], covered)
+}
+
+#[test]
+fn a_switch_turned_in_any_way_looks_like_one_that_opened_so() {
+    let page = |on: bool, more: &str| {
+        format!(
+            "state on = {on}\non flip() {{ on = !on }}\nToggle(isOn: $on){more}.padding(10).frame(width: 60, height: 40).background(\"#f3f3f3\")"
+        )
+    };
+    let open = |on: bool, more: &str, animates: bool| {
+        let mut session = Session::open(&page(on, more), 60.0, 40.0, 1.25).unwrap();
+        session.set_controls(Controls { animates, ..Controls::default() }).unwrap();
+        let time = now();
+        session.update(time).unwrap();
+        Hand { session, kind: LOOM_POINTER_MOUSE, time }
+    };
+    let track = |hand: &mut Hand| {
+        let picture = hand.session.capture().unwrap();
+        let rows = picture.pixels().chunks(75).skip(15).take(20);
+        rows.flat_map(|row| row[15..60].to_vec()).collect::<Vec<_>>()
+    };
+    let ways = ["event", "disabled", "space", "click", "hover", "cancel"];
+    for (animates, on, way) in [false, true]
+        .into_iter()
+        .flat_map(|animates| [false, true].map(|on| (animates, on)))
+        .flat_map(|(animates, on)| ways.map(|way| (animates, on, way)))
+    {
+        let more = if way == "disabled" { ".disabled(true)" } else { "" };
+        let mut hand = open(on, more, animates);
+        let mut fresh = open(on == ["hover", "cancel"].contains(&way), more, false);
+        match way {
+            "event" | "disabled" => {
+                hand.session.send("flip", &[]).unwrap();
+                hand.session.update(hand.time).unwrap();
+            }
+            "space" => {
+                hand.session.keyboard(true, hand.time).unwrap();
+                hand.session.enter(LOOM_FOCUS_FIRST, hand.time).unwrap();
+                for down in [true, false] {
+                    hand.session.key(&KeyPress { key: 0x20, down, time: hand.time, ..KeyPress::default() }).unwrap();
+                    hand.session.update(hand.time).unwrap();
+                }
+            }
+            "click" => {
+                hand.click(30.0, 20.0);
+                fresh.send(LOOM_POINTER_MOVE, 30.0, 20.0);
+            }
+            "hover" => {
+                hand.send(LOOM_POINTER_MOVE, 30.0, 20.0);
+                fresh.send(LOOM_POINTER_MOVE, 30.0, 20.0);
+            }
+            _ => {
+                hand.kind = LOOM_POINTER_TOUCH;
+                let (from, to) = if on { (40.0, 15.0) } else { (20.0, 45.0) };
+                hand.send(LOOM_POINTER_DOWN, from, 20.0);
+                hand.send(LOOM_POINTER_MOVE, to, 20.0);
+                hand.send(LOOM_POINTER_CANCEL, to, 20.0);
+            }
+        }
+        if animates {
+            hand.session.capture().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(600));
+        }
+        let (turned, opened) = (track(&mut hand), track(&mut fresh));
+        let unlike = |one: &u32, other: &u32| {
+            one.to_le_bytes().iter().zip(other.to_le_bytes()).map(|(one, other)| one.abs_diff(other)).max().unwrap()
+        };
+        let most = turned.iter().zip(&opened).map(|(one, other)| unlike(one, other)).max().unwrap();
+        assert!(most <= 8, "{way}, was on {on}, animates {animates}: by {most}");
+    }
 }
 
 #[test]
