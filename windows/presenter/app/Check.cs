@@ -295,6 +295,17 @@ namespace Loom
         {
             Shot("fields");
 
+            Log("a line over a field");
+            Expect("a line over a field gets the press", () => { _input.Move(_left + 60, 92); _input.Button(true); }, "line");
+            Expect("and the field below it what is typed", () => { _input.Button(false); Thread.Sleep(250); _input.Type("q"); }, "name q");
+            Right("XAML edits it", Ui(() => Editing()) != null, Focused()?.ToString());
+            Expect("the line again, while the field is edited", () => { Click(60, 92); _input.Key(35); _input.Type("w"); }, "name qw");
+            Expect("from another field", () => { _input.Key(9); _input.Type("n"); Click(60, 92); _input.Key(35); _input.Type("e"); }, "name qwe");
+            Expect("from the page", () => { Click(30, 30); Click(60, 92); _input.Key(0x11, 'A'); _input.Type("r"); }, "name r");
+            Expect("both are empty again", () => { _input.Key(8); _input.Key(9); _input.Key(0x11, 'A'); _input.Key(8); }, "note");
+            Ui(() => _window.Before.Focus(FocusState.Programmatic));
+            Thread.Sleep(200);
+
             Log("typing");
             Expect("a click on a field", () => Click(60, 76), "name focus true");
             Expect("typing in it", () => _input.Type("hello"), "name hello");

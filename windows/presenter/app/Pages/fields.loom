@@ -17,8 +17,9 @@ VStack(spacing: 8, alignment: .leading) {
         Text("turn").padding(8).background("#cfd8dc").onTap { withAnimation(1) { turned = !turned } emit("turn") }.id("turn")
         Text("hide").padding(8).background("#cfd8dc").onTap { shown = !shown; emit("hide") }.id("hide")
     }
-    TextField("Name", text: $name).padding(h: 10, v: 8).background("#eceff1").cornerRadius(8).frame(width: 320)
+    ZStack(alignment: .bottom) { TextField("Name", text: $name).padding(h: 10, v: 8).background("#eceff1").cornerRadius(8).frame(width: 320)
         .onFocus { emit("name focus", focused) }.onChange { emit("name", newValue) }.onTap { emit("name return", name) }.id("name")
+        Rect().frame(width: 320, height: 7).onPress { if pressed { emit("line") } }.id("line") }
     TextField("Note", text: $note).lineLimit(4).padding(h: 10, v: 8).background("#eceff1").cornerRadius(8).frame(width: 320)
         .onChange { emit("note", newValue) }.onTap { emit("note return", note) }.id("note")
     HStack(spacing: 8) {
