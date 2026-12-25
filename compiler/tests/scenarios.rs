@@ -2594,7 +2594,8 @@ ScrollView {
         }
     }
     let item = text_item(&view, "row 700").expect("row 700 is built");
-    let y = view.layout().unwrap().exact_frame(view.items().parent(item)).y;
+    let layout = view.layout().unwrap();
+    let y = layout.exact_frame(view.items().parent(item)).y + layout.exact_frame(item).y;
     assert_eq!(scrolls.last().copied(), Some(y));
 }
 
@@ -3187,6 +3188,49 @@ fn an_offset_counts_from_the_start_of_what_it_names() {
     assert_eq!(to("strip 199", 150.0), Some(150.0));
     assert_eq!(to("strip 20", 150.0), None);
     assert_eq!(to("nothing", 10.0), None);
+}
+
+#[test]
+fn a_view_in_a_row_that_is_not_built_is_aimed_at_once_it_is() {
+    let source = r#"title "Rows"
+import scroll
+on offset(id, o, animated) { scroll.toOffset(id, o, animated) }
+on edge(id, edge, animated) { scroll.to(id, edge, animated) }
+on twice(id, edge, animated) { scroll.to(id, edge, animated) scroll.toOffset("page", 4900.0, animated) }
+ScrollView {
+    List {
+        for i in range(200) key i {
+            VStack(spacing: 0) {
+                Rect().frame(height: 10)
+                Text("\(i)").frame(height: 40).id("text \(i)")
+            }.id("row \(i)")
+        }
+    }
+}.id("page")
+"#;
+    for animated in [false, true] {
+        let to = |name: &str, id: &str, how: Value| {
+            let (mut view, _, _) = long_view_with(source);
+            view.update(START);
+            view.send(name, &[Value::string(id), how, Value::Bool(animated)]);
+            view.update(START);
+            let ends = std::iter::from_fn(|| view.next_event()).filter_map(|event| match event {
+                Event::Scroll { to, .. } => Some(to),
+                _ => None,
+            });
+            ends.collect::<Vec<_>>()
+        };
+        for row in [2.0, 100.0] {
+            let (id, whole) = (format!("text {row}"), format!("row {row}"));
+            assert_eq!(to("offset", &id, Value::Double(5.0)), [row * 50.0 + 15.0], "animated {animated}");
+            assert_eq!(to("offset", &whole, Value::Double(5.0)), [row * 50.0 + 5.0], "animated {animated}");
+            assert_eq!(to("edge", &id, Value::string("top")), [row * 50.0 + 10.0], "animated {animated}");
+            assert_eq!(to("edge", &whole, Value::string("top")), [row * 50.0], "animated {animated}");
+        }
+        assert_eq!(to("edge", "text 100", Value::string("bottom")), [4450.0], "animated {animated}");
+        assert_eq!(to("twice", "text 100", Value::string("top")), [4900.0], "animated {animated}");
+        assert_eq!(to("edge", "text 100", Value::string("center")), [4730.0], "animated {animated}");
+    }
 }
 
 fn work_in_a_list_of(len: i64) -> Vec<String> {
