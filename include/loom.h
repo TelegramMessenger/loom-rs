@@ -944,7 +944,7 @@ enum {
     LOOM_POINTER_UP,
     LOOM_POINTER_WHEEL,
     LOOM_POINTER_LEAVE, // the view
-    LOOM_POINTER_CANCEL, // the app took it, such as to scroll
+    LOOM_POINTER_CANCEL, // the app took it, such as to scroll; it ends the press of the pointer with its `id`
     LOOM_POINTER_MAGNIFY, // a pinch, by `amount`, with its `phase`
     LOOM_POINTER_ROTATE // a turn, by `amount`, with its `phase`
 };

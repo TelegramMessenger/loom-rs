@@ -3476,6 +3476,33 @@ fn a_mouse_with_the_id_of_a_kept_finger_takes_nothing_from_it() {
 }
 
 #[test]
+fn a_cancel_ends_only_the_press_of_its_own_pointer() {
+    let view = "Rect().frame(width: 200, height: 40).id(\"view\")";
+    let tapped = format!(
+        "state longs = 0\nstate menus = []\nVStack {{ {view}.onLongPress {{ longs = longs + 1 }}.onMenu {{ menus.append(1) }} }}"
+    );
+    for (id, longs) in [(FINGER, 0), (9, 1)] {
+        let mut page = Page::open(&tapped);
+        let at = page.center("view");
+        page.finger(DOWN, at);
+        page.contact(CANCEL, TOUCH, id, at);
+        page.wait(0.4);
+        assert_eq!(page.int("longs"), longs, "pointer {id}");
+        page.finger(UP, at);
+        page.send(DOWN, RIGHT, at);
+        page.contact(CANCEL, TOUCH, if id == FINGER { 0 } else { id }, at);
+        page.send(UP, RIGHT, at);
+        assert_eq!(menus(&page), if id == FINGER { "[]" } else { "[1]" }, "pointer {id}");
+        let mut page = Page::open(REORDER);
+        let at = page.center("row-1");
+        page.finger(DOWN, at);
+        page.contact(CANCEL, TOUCH, id, at);
+        page.wait(0.4);
+        assert_eq!(is_lifted(&page, "row-1"), id != FINGER, "pointer {id}");
+    }
+}
+
+#[test]
 fn a_pressed_row_that_is_no_longer_built_isn_t_lifted() {
     let inner = "for k in inner key k { Text(\"k\").frame(width: 200, height: 20).id(\"r\\(r)k\\(k)\") }.onMove {}";
     let source = format!(

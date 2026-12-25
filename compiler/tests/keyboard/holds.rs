@@ -8,7 +8,7 @@ use crate::page::Page;
 use crate::spoken::{Random, setting};
 
 const FINGER: u32 = 7;
-const OTHERS: [u32; 3] = [MOVE, DOWN, UP];
+const OTHERS: [u32; 4] = [MOVE, DOWN, UP, CANCEL];
 
 fn random_rows(random: &mut Random) -> String {
     let mut some = |of: usize, text: &'static str| if random.below(of) == 0 { text } else { "" };

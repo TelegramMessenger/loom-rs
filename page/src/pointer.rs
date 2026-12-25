@@ -968,8 +968,10 @@ impl Pointing {
             }
             MAGNIFY | ROTATE => self.gesture(scene, p, runs, &mut result),
             CANCEL => {
-                self.menu_press = None;
-                self.cancel(scene, runs);
+                self.menu_press.take_if(|id| *id == p.id);
+                if self.press.as_ref().is_some_and(|press| press.pointer.id == p.id) {
+                    self.cancel(scene, runs);
+                }
                 if p.kind != MOUSE {
                     self.at = None;
                     self.hits.clear();
