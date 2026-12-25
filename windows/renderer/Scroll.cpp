@@ -166,6 +166,10 @@ namespace loom
     {
         double total = Total();
         double at = std::clamp(total, m_look.min, std::max(m_look.min, m_look.max));
+        if (!m_touch.moving && !m_touch.held)
+        {
+            return at;
+        }
         if (m_look.flags & LOOM_SCROLL_BOUNCES_START)
         {
             at -= Past(m_look.min - total, std::max(1.0, m_look.length));

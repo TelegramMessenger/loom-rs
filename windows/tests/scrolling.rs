@@ -182,6 +182,27 @@ fn the_ends_bounce_unless_told_not_to() {
 }
 
 #[test]
+fn a_list_at_its_end_is_told_no_place_past_it() {
+    let source = ROWS.replace("height: 50", "height: 40");
+    for scale in [1.25, 1.5, 1.75] {
+        let end = |height: f64| 40_000.0 - height;
+        let height = (0..)
+            .map(|k| ((HEIGHT * scale).round() + f64::from(k)) / scale)
+            .find(|&height| f64::from(end(height) as f32) > end(height) + 1e-4)
+            .unwrap();
+        let end = end(height);
+        let mut session = Session::open(&source, WIDTH, height, scale).unwrap();
+        let list = session.scroll_index(0).unwrap();
+        for (push, times) in [(Push::Fling(8_000.0), 1), (Push::Wheel(1.0), 12)] {
+            session.scroll_to(list, end - 400.0).unwrap();
+            let at = push_and_rest(&mut session, list, push, times, 0.02).at;
+            println!("{push:?} at {scale}: {at}, {:e} past {end}", at - end);
+            assert!((end - 0.01..=end + 1e-6).contains(&at), "{push:?} at {scale}: told {at}, not {end}");
+        }
+    }
+}
+
+#[test]
 fn a_notch_goes_as_far_as_in_a_scroll_viewer() {
     let mut session = open(ROWS, 1.0);
     let list = session.scroll_index(0).unwrap();
