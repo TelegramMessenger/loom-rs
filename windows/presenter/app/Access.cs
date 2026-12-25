@@ -920,23 +920,29 @@ namespace Loom
             int taken = 0, happened = 0;
             for (int i = 0; i < Math.Min(first.Entries.Count, 60); i++)
             {
-                foreach (var (what, act, index) in Acts(first.Entries[i]).ToList())
+                var wanted = first.Entries[i];
+                Entry Now(Described now) => now.Entries.Find(x => x.Key == wanted.Key)
+                    ?? (ReferenceEquals(now.View, first.View) || now.Entries.Count != first.Entries.Count ? null : now.Entries[i]);
+
+                foreach (var (what, act, index) in Acts(wanted).ToList())
                 {
                     var before = Walk(page, true);
-                    if (!ReferenceEquals(before.View, first.View) && !(before.Entries.Count == first.Entries.Count))
+                    var entry = Now(before);
+                    if (entry == null || !entry.Actions.SequenceEqual(wanted.Actions))
                     {
                         Ui(open);
                         Thread.Sleep(500);
                         FindPage();
                         before = Walk(page, true);
+                        entry = Now(before);
                     }
 
-                    if (i >= before.Entries.Count || !_elements.TryGetValue(before.Entries[i].Key, out var element))
+                    if (entry == null || !_elements.TryGetValue(entry.Key, out var element))
                     {
+                        Log($"  {page}: {what} on {wanted.Role} \"{wanted.Name}\" is left out, the entry isn't there");
                         continue;
                     }
 
-                    var entry = before.Entries[i];
                     lock (_said)
                     {
                         _said.Clear();
