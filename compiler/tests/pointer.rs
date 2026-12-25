@@ -856,10 +856,10 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu
     );
     let at = page.center("a");
     page.finger(DOWN, at);
-    page.finger(MOVE, (at.0, at.1 + 3.0));
+    page.finger(MOVE, (at.0, at.1 + 11.0));
     page.finger(MOVE, at);
     page.wait(0.5);
-    assert_eq!(page.int("menus"), 0, "moved 3 points and back");
+    assert_eq!(page.int("menus"), 0, "moved 11 points and back");
     page.finger(UP, at);
     assert_eq!(page.int("n"), 1, "so it is a tap, as before");
     page.finger(DOWN, at);
@@ -3269,7 +3269,7 @@ fn the_app_sets_how_long_a_finger_holds_a_row() {
 #[test]
 fn a_finger_that_moves_before_the_hold_scrolls_as_it_does_without_on_move() {
     let list = |moves: bool| if moves { GLIDING.into() } else { GLIDING.replacen(".onMove {", ".onTap {", 1) };
-    for by in [(0.0, 3.0), (3.0, 0.0), (0.0, -40.0)] {
+    for by in [(0.0, 11.0), (11.0, 0.0), (0.0, -40.0)] {
         let mut page = Page::open(&list(true));
         let scroll = page.entry("scroll").1;
         let at = page.center("row-3");
@@ -3971,6 +3971,63 @@ fn a_row_that_can_move_opens_its_menu_when_a_still_hold_ends() {
         assert_eq!((&*ran(&page), &*order(&page), page.int("taps")), ("[]", "1 2 3 4 5", 0), "{kind}");
         page.wait(1.0);
         assert_eq!(menus(&page), "[[2, 7, 5]]", "{kind}: once");
+    }
+}
+
+#[test]
+fn a_finger_may_move_ten_points_during_a_hold_and_the_mouse_two() {
+    let held = r#"state held = 0
+VStack { Rect().frame(width: 100, height: 60).id("row-2").onLongPress { held = held + 1 } }"#;
+    let menu = r#"state held = 0
+VStack { Rect().frame(width: 100, height: 60).id("row-2").onMenu { held = held + 1 } }"#;
+    for (kind, slop) in [(TOUCH, 10.0), (PEN, 10.0), (MOUSE, 2.0)] {
+        for (by, holds) in [(slop, true), (slop + 0.1, false)] {
+            for (x, y) in [(by, 0.0), (-by, 0.0), (0.0, by), (0.0, -by), (by, -by)] {
+                for (name, source) in [("a long press", held), ("a menu", menu), ("a row", MENUS)] {
+                    if kind == MOUSE && name != "a long press" {
+                        continue;
+                    }
+                    let mut page = Page::open(source);
+                    let at = page.center("row-2");
+                    page.contact(DOWN, kind, FINGER, at);
+                    page.contact(MOVE, kind, FINGER, (at.0 + x, at.1 + y));
+                    page.contact(MOVE, kind, FINGER, at);
+                    page.wait(0.4);
+                    let ran = if name == "a row" { is_lifted(&page, "row-2") } else { page.int("held") == 1 };
+                    assert_eq!(ran, holds, "{name}, kind {kind}, moved by {x}, {y}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_row_lifts_from_where_the_finger_is_at_the_hold() {
+    let low = MENUS.replacen("height: 40", "height: 6", 1);
+    for (source, by, opened) in [
+        (MENUS, 9.0, "[[2, 100, 20]]"),
+        (MENUS, -9.0, "[[2, 100, 20]]"),
+        (&*low, 9.0, "[[2, 100, 3]]"),
+        (&*low, -9.0, "[[2, 100, 3]]"),
+    ] {
+        let mut page = Page::open(source);
+        let at = page.center("row-2");
+        let to = (at.0 + 6.0, at.1 + by);
+        page.finger(DOWN, at);
+        page.finger(MOVE, to);
+        page.wait(0.4);
+        assert!(is_lifted(&page, "row-2"), "{by}");
+        page.wait(1.0);
+        assert_eq!(page.center("row-2"), at, "{by}: the row stays where it was");
+        page.finger(MOVE, (to.0, to.1 + 2.5));
+        page.finger(UP, (to.0, to.1 + 2.5));
+        assert_eq!((&*menus(&page), &*ran(&page)), (opened, "[]"), "{by}");
+        page.finger(DOWN, at);
+        page.finger(MOVE, to);
+        page.wait(0.4);
+        page.finger(MOVE, (to.0, to.1 + 3.0));
+        page.finger(UP, (to.0, to.1 + 3.0));
+        assert_eq!(menus(&page), opened, "{by}: it moved the drag distance since the hold");
     }
 }
 

@@ -63,12 +63,12 @@ A page that declares a state or a parameter with one of these names keeps its ow
 ### Taps, holds and presses
 
 - A tap runs on release, when the pointer is over the view. A press that leaves the view and comes back still taps.
-- A long press starts after 0.35 seconds. The pointer may move 2 points before it is cancelled. After a long press the release doesn't tap, and moving on lifts no row ([lists](lists.md)).
+- A long press starts after 0.35 seconds. Before that the mouse may move 2 points, and a finger or a pen 10; more cancels it. After a long press the release doesn't tap, and moving on lifts no row ([lists](lists.md)).
 - `onDoubleTap` runs on the second click, and `onTap` runs on both clicks. It runs only when a view under the pointer has `onTap` or `onLongPress` as well, the same view or another.
 - `onPress` runs with `pressed` true on the press and false on the release or when the press is cancelled. It doesn't stop the press from tapping.
 - The right button runs `onMenu` when it is released, at the point where it is released, as Windows' menus open. It never taps. A cancelled press opens no menu.
-- A finger or a pen held still for 0.35 seconds runs the nearest `onMenu`, at the point where it went down. As with a long press, it may move 2 points before that, and a list that scrolls with it cancels the hold. Once the menu runs, the press ends as a cancelled one does, with `onPress` and its look: the release doesn't tap, a drag doesn't start, and lists don't scroll with that finger until it is up. A mouse never holds for a menu.
-- **On a row that can be moved, the hold lifts the row**, and the menu opens when the finger goes up again, if it has moved less than the drag distance since it went down and the row is where it was ([lists](lists.md)). A drag that is cancelled opens no menu.
+- A finger or a pen held still for 0.35 seconds runs the nearest `onMenu`, at the point where it went down. As with a long press, it may move 10 points before that, and a list that scrolls with it cancels the hold. Once the menu runs, the press ends as a cancelled one does, with `onPress` and its look: the release doesn't tap, a drag doesn't start, and lists don't scroll with that finger until it is up. A mouse never holds for a menu.
+- **On a row that can be moved, the hold lifts the row**, and the menu opens when the finger goes up again, if it has moved less than the drag distance since the row lifted and the row is where it was ([lists](lists.md)). A drag that is cancelled opens no menu.
 - **Of an `onLongPress` and an `onMenu` under the finger, the nearer one runs**, and for the same view that is `onLongPress`. A hold on a control or a field of the app's, or on the `moveHandle` of a row, opens no menu.
 - The app can change the hold time and the drag distance in its theme, to match its own controls. 0 keeps 0.35 seconds and 3 points.
 

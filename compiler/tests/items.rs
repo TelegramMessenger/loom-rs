@@ -4064,6 +4064,13 @@ impl Reordering<'_> {
         }
         self.held_long = false;
         self.menus = 0;
+        let drift = if finger { [0.0, 9.5, -9.5][self.hands.below(3)] } else { 0.0 };
+        let y = y + drift;
+        if drift != 0.0 {
+            self.log.push(format!("drift to {y}"));
+            self.pointer(MOVE, 1, x, y)?;
+            (self.pressed, self.strayed) = ((x, y), false);
+        }
         let maybe = self.random.below(6);
         match maybe {
             0 | 1 => self.edit(),

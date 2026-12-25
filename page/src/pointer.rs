@@ -52,6 +52,7 @@ pub const CURSOR_RESIZE_Y: u32 = 4;
 
 pub const LONG_PRESS: f64 = 0.35;
 pub const LONG_PRESS_SLOP: f64 = 2.0;
+pub const TOUCH_SLOP: f64 = 10.0;
 pub const DRAG_START: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -112,6 +113,7 @@ pub struct HeldMenu {
     hit: Hit,
     press: Pointer,
     due: f64,
+    from: (f64, f64),
 }
 
 impl HeldMenu {
@@ -537,7 +539,7 @@ struct Press {
     held: bool,
     opened: bool,
     lift: Option<(Target, Option<f64>)>,
-    now: f64,
+    now: (f64, f64),
 }
 
 #[derive(Default)]
@@ -663,7 +665,7 @@ impl Pointing {
 
     pub fn follow(&mut self, p: &Pointer) {
         let distance = self.drag_distance();
-        self.held_menu.take_if(|m| (p.x - m.press.x).hypot(p.y - m.press.y) >= distance);
+        self.held_menu.take_if(|m| (p.x - m.from.0).hypot(p.y - m.from.1) >= distance);
         match p.action {
             UP | CANCEL if p.kind != MOUSE => {
                 self.at = None;
@@ -1108,7 +1110,7 @@ impl Pointing {
             held: false,
             opened: false,
             lift: None,
-            now: p.y,
+            now: (p.x, p.y),
         };
         let control = tap.is_some_and(|h| matches!(kind(scene, h.item), Some(Kind::Control | Kind::Field)));
         let mut on_handle = false;
@@ -1134,7 +1136,8 @@ impl Pointing {
         let may_hold = p.kind != MOUSE && !p.taken && !control && !on_handle;
         let menu = if may_hold { self.menu_to_hold(scene, tap) } else { None };
         if let Some(hit) = menu.filter(|_| self.kept.is_none()) {
-            press.menu = Some(Box::new(HeldMenu { hit, press: *p, due: p.time + self.hold_time() }));
+            let due = p.time + self.hold_time();
+            press.menu = Some(Box::new(HeldMenu { hit, press: *p, due, from: (p.x, p.y) }));
         }
         if let Some(h) = on_press
             && let Some(a) = action(scene, h.item, PropKey::OnPress)
@@ -1182,9 +1185,10 @@ impl Pointing {
         if press.pointer.id != p.id {
             return;
         }
-        press.now = p.y;
+        press.now = (p.x, p.y);
         let (dx, dy) = (p.x - press.x, p.y - press.y);
-        if !press.held && (dx.abs() > LONG_PRESS_SLOP || dy.abs() > LONG_PRESS_SLOP) {
+        let slop = if p.kind == MOUSE { LONG_PRESS_SLOP } else { TOUCH_SLOP };
+        if !press.held && (dx.abs() > slop || dy.abs() > slop) {
             press.long = None;
             press.menu = None;
             press.lift.take_if(|(_, due)| due.is_some());
@@ -1222,10 +1226,12 @@ impl Pointing {
 
     fn raise(&mut self, scene: &Scene, row: Target, waited: bool, runs: &mut Vec<Run>) {
         let Some(press) = self.press.take() else { return };
+        let now = press.now.1;
+        let y = if waited { now } else { press.y };
         let holds = waited && press.drag.is_none();
-        self.lifting = Some(Lifting { row, pointer: press.pointer, y: press.y, now: press.now, waited, holds });
+        self.lifting = Some(Lifting { row, pointer: press.pointer, y, now, waited, holds });
         self.lifted = true;
-        self.held_menu = press.menu;
+        self.held_menu = press.menu.map(|m| Box::new(HeldMenu { from: press.now, ..*m }));
         self.cursor = CURSOR_ARROW;
         self.tooltip = None;
         self.set_pressed(None);
