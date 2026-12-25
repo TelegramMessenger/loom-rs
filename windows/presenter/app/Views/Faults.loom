@@ -1,0 +1,40 @@
+title "Faults"
+import faults
+import format
+
+type Row { id: int, title: string }
+
+state kept = ""
+state rows: [Row] = []
+state struck = ""
+state asked = 1
+state followed = 1
+state live = 0 from faults.live(followed)
+state amount = 1.5
+state content = "box"
+state picture = "first"
+
+on strike(how) { struck = how; emit("hit", struck) }
+on delay() { emit("later") }
+on run(text) { faults.run(text) }
+on ask(of) { asked = of }
+on follow(of) { followed = of }
+on count(to) { amount = to }
+on place(name) { content = name }
+on draw(name) { picture = name }
+
+VStack(spacing: 4, alignment: .leading) {
+    Text("kept \(kept)")
+    Text("value \(faults.value(asked) ?? "none")")
+    Text("live \(live)")
+    Text("amount \(format.number(amount) ?? "none")")
+    Text(l10n("InAppSounds"))
+    HStack(spacing: 8) {
+        Media(content).frame(width: 40, height: 40)
+        Media("measured")
+        Image(picture).frame(width: 40, height: 40)
+    }
+    ScrollView {
+        List { for row in rows key row.id { Text("row \(row.title)").frame(height: 30) } }
+    }.frame(width: 300, height: 300)
+}.padding(16)

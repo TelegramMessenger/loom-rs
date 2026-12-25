@@ -152,7 +152,7 @@ Text layouts are numbered across every view in the process, so views on one thre
 | An `await` fails with no `catch` | `LOOM_EVENT_FAILED`; the handler stops; the view goes on |
 | The app calls the view from another thread, or from inside a callback | That call fails with `LOOM_BAD_CALL`; the view goes on |
 | A fault in the engine | The call returns `LOOM_PAGE_FAILED` with the message, every later call on that view does too, and `loom_view_free` still works. Other views go on |
-| A callback throws or unwinds | The app ends |
+| A callback throws or unwinds | The app ends. A WinUI app in C# [can handle it](../how-to/embed-from-csharp.md#when-the-apps-code-throws) and go on |
 
 `loom_error` gives the message of the last call that failed on the calling thread.
 

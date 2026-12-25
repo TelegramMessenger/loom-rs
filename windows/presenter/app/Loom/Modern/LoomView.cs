@@ -1,12 +1,24 @@
 #nullable enable
 
+using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 
 namespace Loom
 {
+    public sealed class LoomUnhandledExceptionEventArgs(Exception exception) : EventArgs
+    {
+        public Exception Exception { get; } = exception;
+
+        public bool Handled { get; set; }
+    }
+
     public abstract unsafe partial class LoomView
     {
+        public static event EventHandler<LoomUnhandledExceptionEventArgs>? UnhandledException;
+
         static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents)
         {
             app->ReadRows = (delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, LoomAnswer*, void>)&ReadRows;
@@ -31,62 +43,320 @@ namespace Loom
 
         public static nint ToNative(object? value) => LoomNative.ToNative(value);
 
-        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Event(void* context, LoomEvent* e) => Of(context).Hear(e);
+        private void Report(Exception error, bool isUpdating = true)
+        {
+            var args = new LoomUnhandledExceptionEventArgs(error);
+            var presenter = isUpdating ? _presenter : null;
+            if (presenter is { IsUpdating: false })
+            {
+                presenter.IsUpdating = true;
+                try
+                {
+                    UnhandledException?.Invoke(this, args);
+                }
+                finally
+                {
+                    presenter.IsUpdating = false;
+                }
+            }
+            else
+            {
+                UnhandledException?.Invoke(this, args);
+            }
+
+            if (!args.Handled)
+            {
+                ExceptionDispatchInfo.Throw(error);
+            }
+        }
+
+        private void AnswerEachRow(ulong list, ulong first, ulong count, LoomAnswer* answer, Exception error)
+        {
+            var errors = new List<Exception>();
+            var mark = _arena.Mark();
+            var rows = _arena.Values((int)count);
+            for (ulong i = 0; i < count; i++)
+            {
+                rows[i] = default;
+                try
+                {
+                    var row = OnRows(list, first + i, 1);
+                    if (row.Kind == LoomValueKind.Items && row.Items.Size == 1)
+                    {
+                        rows[i] = row.Items.Data[0];
+                    }
+                }
+                catch (Exception again)
+                {
+                    errors.Add(again);
+                }
+            }
+
+            var value = LoomValue.List(rows, (int)count);
+            LoomNative.loom_answer(answer, &value);
+            _arena.Rewind(mark);
+
+            if (errors.Count == 0)
+            {
+                errors.Add(error);
+            }
+
+            foreach (var each in errors)
+            {
+                Report(each);
+            }
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void UpdateFailed(void* context, LoomStatus status, LoomString error) => Of(context).OnUpdateFailed(status, error.ToString());
+        private static void Event(void* context, LoomEvent* e)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                view.Hear(e);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault, isUpdating: false);
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static byte GlyphOf(void* context, LoomString name, LoomNativeGlyph* glyph) => Of(context).AnswerGlyph(name, glyph) ? (byte)1 : (byte)0;
+        private static void UpdateFailed(void* context, LoomStatus status, LoomString message)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                view.OnUpdateFailed(status, message.ToString());
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault, isUpdating: false);
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void ReadRows(void* context, ulong list, ulong first, ulong count, LoomAnswer* answer) => Of(context).AnswerRows(list, first, count, answer);
+        private static byte GlyphOf(void* context, LoomString name, LoomNativeGlyph* glyph)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                return view.AnswerGlyph(name, glyph) ? (byte)1 : (byte)0;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+            return 0;
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void String(void* context, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).AnswerString(key, arguments, count, answer);
+        private static void ReadRows(void* context, ulong list, ulong first, ulong count, LoomAnswer* answer)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                view.AnswerRows(list, first, count, answer);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.AnswerEachRow(list, first, count, answer, fault);
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Call(void* context, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).AnswerCall(function, arguments, count, answer);
+        private static void String(void* context, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                view.AnswerString(key, arguments, count, answer);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Subscribe(void* context, ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).Subscribe(subscription, function, arguments, count, answer);
+        private static void Call(void* context, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                view.AnswerCall(function, arguments, count, answer);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Unsubscribe(void* context, ulong subscription) => Of(context).Unsubscribe(subscription);
+        private static void Subscribe(void* context, ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                view.Subscribe(subscription, function, arguments, count, answer);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Format(void* context, uint format, LoomValue* arguments, nuint count, LoomAnswer* answer) => Of(context).AnswerFormat(format, arguments, count, answer);
+        private static void Unsubscribe(void* context, ulong subscription)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                view.Unsubscribe(subscription);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+        }
+
+        [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+        private static void Format(void* context, uint format, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                view.AnswerFormat(format, arguments, count, answer);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+        }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static nint Make(void* context, LoomItem* item)
         {
             var view = Of(context);
-            return view.Contents!.Make(view, item);
+            Exception fault;
+            try
+            {
+                return view.Contents!.Make(view, item);
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+            return 0;
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static byte Change(void* context, LoomItem* item)
         {
             var view = Of(context);
-            return view.Contents!.Change(view, item) ? (byte)1 : (byte)0;
+            Exception fault;
+            try
+            {
+                return view.Contents!.Change(view, item) ? (byte)1 : (byte)0;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+            return 0;
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Drop(void* context, ulong item)
         {
             var view = Of(context);
-            view.Contents!.Drop(view, item);
+            Exception fault;
+            try
+            {
+                view.Contents!.Drop(view, item);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Playable(void* context, ulong item, byte playable)
         {
             var view = Of(context);
-            view.Contents!.Playable(view, item, playable != 0);
+            Exception fault;
+            try
+            {
+                view.Contents!.Playable(view, item, playable != 0);
+                return;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static byte Measure(void* context, LoomMeasure* what, LoomPoint* size) => Of(context).Contents!.Measure(what, out *size) ? (byte)1 : (byte)0;
+        private static byte Measure(void* context, LoomMeasure* what, LoomPoint* size)
+        {
+            var view = Of(context);
+            Exception fault;
+            try
+            {
+                return view.Contents!.Measure(what, out *size) ? (byte)1 : (byte)0;
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            view.Report(fault);
+            return 0;
+        }
     }
 }

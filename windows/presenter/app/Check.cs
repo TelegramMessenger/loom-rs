@@ -19,7 +19,7 @@ namespace Loom
 {
     internal sealed partial class Check
     {
-        private static readonly StreamWriter _log = new(Path.Combine(AppContext.BaseDirectory, "check.txt")) { AutoFlush = true };
+        private static readonly StreamWriter _log = new(Path.Combine(AppContext.BaseDirectory, Environment.GetCommandLineArgs().Contains("--fault") ? "check-fault.txt" : "check.txt")) { AutoFlush = true };
         private static readonly Stopwatch _clock = Stopwatch.StartNew();
 
         private readonly MainWindow _window;

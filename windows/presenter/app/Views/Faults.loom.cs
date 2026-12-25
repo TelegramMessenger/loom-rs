@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Linq;
+using Microsoft.UI.Xaml.Controls;
+
+namespace Loom.Views
+{
+    public sealed class FaultRow(FaultsViewModel model, int id)
+    {
+        public int Id { get; } = id;
+
+        public string Title
+        {
+            get
+            {
+                model.Reads.Add(Id);
+                model.Try($"row {Id}");
+                return $"{Id}";
+            }
+        }
+    }
+
+    public sealed class FaultsViewModel : INotifyPropertyChanged
+    {
+        public FaultsViewModel()
+        {
+            Rows = new(Enumerable.Range(1, 6).Select(x => new FaultRow(this, x)));
+        }
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        public HashSet<string> Faults { get; } = new();
+
+        public ObservableCollection<FaultRow> Rows { get; }
+
+        public List<int> Reads { get; } = new();
+
+        public string Kept { get; private set; } = "0";
+
+        public Action Hitting { get; set; }
+
+        public void Try(string what)
+        {
+            if (Faults.Contains(what))
+            {
+                throw new InvalidOperationException(what);
+            }
+        }
+
+        public void Keep(string text)
+        {
+            Kept = text;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Kept)));
+        }
+
+        public void Hit(string how)
+        {
+            Hitting?.Invoke();
+            Try(how);
+        }
+
+        public async void Later()
+        {
+            await System.Threading.Tasks.Task.Yield();
+            Try("later");
+        }
+    }
+
+    public sealed unsafe class FaultsContents(FaultsViewModel model) : ILoomContents
+    {
+        public List<string> Asked { get; } = new();
+
+        public nint Make(LoomView view, LoomItem* item)
+        {
+            var name = item->Content->Name.ToString();
+            Asked.Add($"make {name}");
+            model.Try($"make {name}");
+            return LoomView.ToNative(new Border());
+        }
+
+        public bool Change(LoomView view, LoomItem* item)
+        {
+            var name = item->Content->Name.ToString();
+            Asked.Add($"change {name}");
+            model.Try($"change {name}");
+            return true;
+        }
+
+        public void Drop(LoomView view, ulong item)
+        {
+            Asked.Add("drop");
+            model.Try("drop");
+        }
+
+        public void Playable(LoomView view, ulong item, bool playable) => model.Try("playable");
+
+        public bool Measure(LoomMeasure* what, out LoomPoint size)
+        {
+            size = new LoomPoint { X = 40, Y = 40 };
+            model.Try("measure");
+            return true;
+        }
+    }
+
+    [LoomPage("Faults.loom")]
+    public sealed partial class FaultsLoom : LoomView<FaultsViewModel>
+    {
+        private readonly FaultsContents _contents;
+
+        public FaultsLoom(FaultsViewModel model) : base(model)
+        {
+            _contents = new FaultsContents(model);
+        }
+
+        public FaultsContents Boxes => _contents;
+
+        protected override ILoomContents Contents => _contents;
+
+        protected override void OnUpdateFailed(LoomStatus status, string error) => throw new InvalidOperationException(error);
+    }
+}

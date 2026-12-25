@@ -381,8 +381,15 @@ namespace Loom
                 }
 
                 var start = _arena.Mark();
-                function.Action(new LoomArguments(e->Arguments, e->ArgumentCount, _arena), call);
-                _arena.Rewind(start);
+                try
+                {
+                    function.Action(new LoomArguments(e->Arguments, e->ArgumentCount, _arena), call);
+                }
+                finally
+                {
+                    _arena.Rewind(start);
+                }
+
                 return true;
             }
 
@@ -416,9 +423,15 @@ namespace Loom
             }
 
             var mark = _arena.Mark();
-            var value = body(new LoomArguments(arguments, count, _arena)).Write(_arena);
-            LoomNative.loom_answer(answer, &value);
-            _arena.Rewind(mark);
+            try
+            {
+                var value = body(new LoomArguments(arguments, count, _arena)).Write(_arena);
+                LoomNative.loom_answer(answer, &value);
+            }
+            finally
+            {
+                _arena.Rewind(mark);
+            }
         }
 
         private void Subscribe(ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
@@ -436,9 +449,24 @@ namespace Loom
             var first = _first;
             _subscribing = source;
             _first = answer;
-            var cancel = body(new LoomArguments(arguments, count, _arena), new LoomCall(this, 0, _opened), source.Push);
-            _subscribing = outer;
-            _first = first;
+            Action? cancel = null;
+            var isFollowed = false;
+            try
+            {
+                cancel = body(new LoomArguments(arguments, count, _arena), new LoomCall(this, 0, _opened), source.Push);
+                isFollowed = true;
+            }
+            finally
+            {
+                _subscribing = outer;
+                _first = first;
+
+                if (!isFollowed)
+                {
+                    _subscriptions.Remove(subscription);
+                    source.End();
+                }
+            }
 
             if (source.IsLive)
             {
@@ -570,9 +598,15 @@ namespace Loom
         private void AnswerRows(ulong list, ulong first, ulong count, LoomAnswer* answer)
         {
             var mark = _arena.Mark();
-            var value = OnRows(list, first, count);
-            LoomNative.loom_answer(answer, &value);
-            _arena.Rewind(mark);
+            try
+            {
+                var value = OnRows(list, first, count);
+                LoomNative.loom_answer(answer, &value);
+            }
+            finally
+            {
+                _arena.Rewind(mark);
+            }
         }
 
         private void AnswerString(LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer)

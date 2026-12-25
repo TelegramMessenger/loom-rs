@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using Loom.Views;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Automation.Peers;
+
+namespace Loom
+{
+    internal sealed partial class Check
+    {
+        private readonly List<string> _caught = new();
+        private FaultsViewModel _faults;
+        private FaultsLoom _faulty;
+        private Action<LoomArgument> _live;
+        private int _ended;
+        private Action _also;
+
+        public void Faults()
+        {
+            var thread = Ui(() => Environment.CurrentManagedThreadId);
+            LoomView.UnhandledException += (sender, args) =>
+            {
+                var right = sender == _faulty && Environment.CurrentManagedThreadId == thread && args.Exception.StackTrace.Contains(nameof(FaultsViewModel.Try));
+                _caught.Add(right ? args.Exception.Message : $"{args.Exception} of {sender} on {Environment.CurrentManagedThreadId}");
+                args.Handled = true;
+                Interlocked.Exchange(ref _also, null)?.Invoke();
+            };
+
+            Ui(() => OpenFaults("row 3", "value 1", "live 1", "text", "number", "glyph first", "make box", "measure"));
+            Page("a page opens around what throws", ["value none", "live 0", "amount none", "InAppSounds", "row 1", "row 2", "row 4", "row 5", "row 6"], ["row 3"],
+                "glyph first", "live 1", "make box", "measure", "number", "row 3", "text", "value 1");
+
+            Ui(() => { _faults.Faults.Clear(); _faults.Reads.Clear(); _faulty.RowsRowChanged(2); _faulty.LocaleChanged(); _faulty.Ask(2); _faulty.Follow(2); _faulty.Place("other"); _faulty.Draw("second"); });
+            Page("and shows all of it once nothing throws", ["value 2", "live 2", "amount 1.5", Strings.Get("InAppSounds", null), "row 1", "row 2", "row 3", "row 4", "row 5", "row 6"], []);
+            Right("only the row that changed is read again", Ui(() => _faults.Reads.Distinct().SequenceEqual([3])), Ui(() => string.Join(", ", _faults.Reads)));
+            Right("a content that couldn't be made is made by its next name", Ui(() => _faulty.Boxes.Asked.Contains("make other")), Ui(() => string.Join(", ", _faulty.Boxes.Asked)));
+
+            Ui(() => { _faults.Faults.Add("change box"); _faulty.Place("box"); });
+            Page("a content that throws as it changes is made anew", ["value 2"], [], "change box");
+            Right("after the old one is dropped", Ui(() => _faulty.Boxes.Asked.TakeLast(3).SequenceEqual(["change box", "drop", "make box"])), Ui(() => string.Join(", ", _faulty.Boxes.Asked)));
+
+            Ui(() => _faulty.Strike("now"));
+            Page("an event that doesn't throw", ["value 2"], []);
+            Ui(() => { _faults.Faults.Add("now"); _faulty.Strike("now"); _faulty.Strike("next"); _faulty.Strike("now"); });
+            Page("an event that throws stops nothing after it", ["value 2"], [], "now", "now");
+
+            Ui(() => { _faults.Faults.Add("run"); _faulty.Run("run"); });
+            Page("an action that throws", ["value 2"], [], "run");
+            Ui(() => { _faults.Faults.Add("value 3"); _faulty.Ask(3); });
+            Page("a value that throws is none", ["value none"], ["value 2"], "value 3");
+
+            var ended = _ended;
+            Ui(() => { _faults.Faults.Add("end 2"); _faulty.Follow(4); });
+            Page("a source whose cancel throws is ended", ["live 4"], ["live 2"], "end 2");
+            Right("once", _ended == ended + 1, $"{_ended - ended}");
+            Ui(() => { _faults.Faults.Add("live 5"); _faulty.Follow(5); });
+            Page("a source that throws after its first value keeps it", ["live 5"], [], "live 5");
+            Ui(() => _live(50));
+            Page("and gives no other", ["live 5"], ["live 50"]);
+            Ui(() => _faulty.Follow(6));
+            Page("the next one is followed", ["live 6"], []);
+            Ui(() => _live(60));
+            Page("and gives its values", ["live 60"], []);
+
+            Ui(() => { _faults.Faults.Add("row 7"); _faults.Faults.Add("row 9"); for (int i = 7; i < 10; i++) _faults.Rows.Add(new FaultRow(_faults, i)); });
+            Page("two of three new rows throw", ["row 1", "row 6", "row 8"], ["row 7", "row 9"], "row 7", "row 9");
+            Ui(() => { _faults.Rows.RemoveAt(8); _faults.Rows.RemoveAt(6); });
+            Page("and are taken away", ["row 6", "row 8"], ["row 7", "row 9"]);
+
+            var went = false;
+            Ui(() =>
+            {
+                _faults.Faults.Add("row 10");
+                _faults.Hitting = () => { _faults.Rows.Add(new FaultRow(_faults, 10)); _window.Presenter.Element.UpdateLayout(); went = true; };
+                _faulty.Strike("rows");
+            });
+            Page("a row that throws inside an event leaves the event alone", ["row 8"], ["row 10"], "row 10");
+            Right("which goes on", went, "it doesn't");
+
+            var refused = new List<string>();
+            void Refused(Action act)
+            {
+                try
+                {
+                    act();
+                }
+                catch (InvalidOperationException error)
+                {
+                    refused.Add(error.Message);
+                }
+            }
+
+            Ui(() =>
+            {
+                _also = () => { Refused(_window.Presenter.Close); Refused(() => _window.Presenter.Open(new FaultsLoom(new FaultsViewModel()))); };
+                _faults.Faults.Add("value 7");
+                _faulty.Ask(7);
+            });
+            Page("the handler can't close or open a page inside an update", ["value none", "row 8"], [], "value 7");
+            Right("and is told so", refused.Count == 2 && refused.All(x => x.Contains("TryEnqueue")), string.Join(" | ", refused));
+
+            Ui(() =>
+            {
+                _also = () => DispatcherQueue.GetForCurrentThread().TryEnqueue(_window.Presenter.Close);
+                _faults.Faults.Add("value 8");
+                _faulty.Ask(8);
+            });
+            Thread.Sleep(300);
+            Right("but it can post that", Ui(() => !_faulty.IsOpen && _caught.Remove("value 8") && _caught.Count == 0), string.Join(", ", _caught));
+
+            Ui(() => { OpenFaults("now"); _also = _window.Presenter.Close; _faulty.Strike("now"); });
+            Thread.Sleep(300);
+            Right("and close the page at once after an event", Ui(() => !_faulty.IsOpen && _caught.Remove("now") && _caught.Count == 0), string.Join(", ", _caught));
+
+            Ui(() => { OpenFaults("now"); _faults.Hitting = _window.Presenter.Close; _faulty.Strike("now"); });
+            Thread.Sleep(300);
+            Right("an event may close its page and then throw", Ui(() => !_faulty.IsOpen && _caught.Remove("now") && _caught.Count == 0), string.Join(", ", _caught));
+
+            Ui(() => { OpenFaults(); _faults.Hitting = null; _faults.Faults.Add("drop"); });
+            Page("another page opens after that", ["value 1", "live 1", "row 6"], []);
+            Ui(() => _window.Presenter.Close());
+            Right("a content that throws as its page closes", Ui(() => _caught.Count > 0 && _caught.All(x => x == "drop")), string.Join(", ", _caught));
+
+            var isNative = !RuntimeFeature.IsDynamicCodeSupported;
+            Ends("alone", "nobody handles it", mayStay: !isNative);
+            Ends("refused", "the app doesn't handle it", "told now", !isNative);
+            Ends("broken", "the app's handler throws", "told now", !isNative);
+            Ends("inside", "a row throws inside an event and the app doesn't handle it", "told row 10", !isNative);
+            Ends("async", "an async event throws, which the app doesn't hear of");
+        }
+
+        public void Fault(string how)
+        {
+            Ui(() =>
+            {
+                if (how != "alone")
+                {
+                    LoomView.UnhandledException += (sender, args) =>
+                    {
+                        Log("told " + args.Exception.Message);
+                        args.Handled = how is "broken" or "async";
+                        if (how == "broken")
+                        {
+                            throw new InvalidOperationException("the handler");
+                        }
+                    };
+                }
+
+                OpenFaults("now", "row 10", "later");
+                if (how == "inside")
+                {
+                    _faults.Hitting = () => { _faults.Rows.Add(new FaultRow(_faults, 10)); _window.Presenter.Element.UpdateLayout(); };
+                }
+            });
+            Thread.Sleep(500);
+            Log("page open");
+            Ui(() =>
+            {
+                if (how == "async")
+                {
+                    _faulty.Delay();
+                }
+                else
+                {
+                    _faulty.Strike(how == "inside" ? "rows" : "now");
+                }
+            });
+            Thread.Sleep(3000);
+            Log("still here");
+        }
+
+        private void Ends(string how, string what, string told = null, bool mayStay = false)
+        {
+            using var run = Process.Start(new ProcessStartInfo(Environment.ProcessPath) { ArgumentList = { "--fault", how }, WorkingDirectory = AppContext.BaseDirectory });
+            var ended = run.WaitForExit(60000);
+            if (!ended)
+            {
+                run.Kill();
+            }
+
+            var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "check-fault.txt")).Select(x => x[8..]).ToList();
+            const int StackOverflow = unchecked((int)0xc00000fd);
+            var stays = lines.Contains("still here");
+            var isRight = stays ? mayStay : ended && run.ExitCode is not (0 or -1 or StackOverflow);
+            Right($"the app {(stays ? "is still there after 3 s" : "ends")} when {what}", isRight && lines.Contains("page open") && lines.Where(x => x.StartsWith("told")).SequenceEqual(told == null ? [] : [told]),
+                $"{(ended ? run.ExitCode.ToString("x8") : "it stays")}: {string.Join(" | ", lines)}");
+        }
+
+        private void OpenFaults(params string[] faults)
+        {
+            var libraries = new LoomLibraries();
+            var model = _faults = new FaultsViewModel();
+            model.Faults.UnionWith(faults);
+            LoomView.Localize = (key, count) => { model.Try("text"); return Strings.Get(key, count); };
+            LoomView.Glyph = name => { model.Try($"glyph {name}"); return new LoomGlyph("\uE001", null, 24); };
+            LoomView.Formatter = new FaultyFormatter(model);
+            libraries.Implement("faults.value", arguments => { model.Try($"value {arguments[0].ToInt64()}"); return arguments[0]; });
+            libraries.ImplementAction("faults.run", (arguments, call) => model.Try(arguments[0].ToText()));
+            libraries.ImplementSource("faults.live", (arguments, call, push) =>
+            {
+                var of = arguments[0].ToInt64();
+                _live = push;
+                if (of != 1)
+                {
+                    push(of);
+                }
+
+                model.Try($"live {of}");
+                push(of);
+                return () => { _ended++; model.Try($"end {of}"); };
+            });
+
+            _faulty = new FaultsLoom(model) { Libraries = libraries };
+            _window.Presenter.Open(_faulty);
+        }
+
+        private void Page(string what, string[] shows, string[] lacks, params string[] caught)
+        {
+            Thread.Sleep(300);
+            var kept = $"{_clock.ElapsedMilliseconds}";
+            Ui(() => _faults.Keep(kept));
+            Ui(() => FrameworkElementAutomationPeer.CreatePeerForElement(_window.Presenter.Element).GetChildren());
+            var says = new List<string>();
+            Comes(() => (says = Ui(() => Says(_window.Presenter.Handle))).Contains($"kept {kept}"));
+            Right(what, says.Contains($"kept {kept}") && shows.All(says.Contains) && !lacks.Any(says.Contains), string.Join(" | ", says));
+
+            var heard = Ui(() => { var all = _caught.Where((x, i) => x != "measure" || _caught.IndexOf(x) == i).Order().ToList(); _caught.Clear(); return all; });
+            Right("  the app hears of each fault once", heard.SequenceEqual(caught.Order()), $"{string.Join(", ", heard)}, not {string.Join(", ", caught)}");
+        }
+
+        private sealed class FaultyFormatter(FaultsViewModel model) : LoomFormatter
+        {
+            public override string Number(decimal value, int? digits)
+            {
+                model.Try("number");
+                return base.Number(value, digits);
+            }
+        }
+    }
+}

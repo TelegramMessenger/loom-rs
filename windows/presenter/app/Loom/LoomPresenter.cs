@@ -53,6 +53,8 @@ namespace Loom
 
         public LoomView? View => _view;
 
+        internal bool IsUpdating { get; set; }
+
         public CompositionPropertySet Scroll { get; }
 
         public double ScrollPosition => LoomNative.loom_presenter_scrolled(Handle);
@@ -68,6 +70,11 @@ namespace Loom
 
         public void Close()
         {
+            if (IsUpdating)
+            {
+                throw new InvalidOperationException("LoomView.UnhandledException can't close a page or open another while the page updates. Post it with DispatcherQueue.TryEnqueue.");
+            }
+
             var view = _view;
             _view = null;
             view?.Close();

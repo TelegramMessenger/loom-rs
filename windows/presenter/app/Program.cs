@@ -102,6 +102,14 @@ namespace Loom
             {
                 new Check(_window).Start(check => check.Settings());
             }
+            else if (check == "--faults")
+            {
+                new Check(_window).Start(check => check.Faults());
+            }
+            else if (check == "--fault")
+            {
+                new Check(_window).Start(check => check.Fault(_arguments[1]));
+            }
             else if (check == "--access")
             {
                 new Check(_window).Start(check => check.Access());

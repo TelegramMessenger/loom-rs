@@ -162,7 +162,7 @@ The engine keeps what has focus, and the app draws the ring around it. Tab goes 
 | A page that needs states the app hasn't set | `loom_view_update` returns `LOOM_NOT_READY`, and `loom_error()` names every one of them. The page goes on once the app has set them all. |
 | A page that runs for too long or makes too much | The page goes on without what it asked for, and no limit stops the view. The manual [lists the limits](../manual/reference/language/state.md#limits). |
 | A bug in the engine | That view stops, for good. The app and the other views go on. A panic in the engine is caught: the call returns `LOOM_PAGE_FAILED` with the panic's message, every later call on that view does too, and freeing it still works. |
-| A callback of the app that throws or unwinds into the engine | The app ends. `loom.h` asks that none do. |
+| A callback of the app that throws or unwinds into the engine | The app ends. `loom.h` asks that none do. The C# runtime for WinUI catches the app's exceptions before they get here, and gives the engine no answer. |
 | A mistake in the app, such as a call from the wrong thread | The call returns an error |
 
 ## Saved pages

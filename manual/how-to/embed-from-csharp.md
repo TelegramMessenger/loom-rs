@@ -319,7 +319,59 @@ A view offers the page the functions its `LoomLibraries` has when it opens: a pa
 
 `call.Send(name, values)` runs one of the page's handlers, `on name(…)`, the way a call from C# would: a long call can report how far it got. `call.View` is the view that made the call.
 
-An exception an `async` body throws before it returns fails the call with its message. An `async` lambda doesn't throw to its caller, so catch inside it, as above. In the other kinds an exception ends the app, as in any callback.
+An exception an `async` body throws before it returns fails the call with its message. An `async` lambda doesn't throw to its caller, so catch inside it, as above. In the other kinds an exception goes [to the app](#when-the-apps-code-throws), as in any callback.
+
+## When the app's code throws
+
+An exception in C# code that Loom calls goes to `LoomView.UnhandledException`, a static event for every page. Subscribe once, before the first page opens, from the app's class: a static event keeps what subscribes to it alive, so a page or a window that did would stay in memory.
+
+```csharp
+LoomView.UnhandledException += (sender, args) =>
+{
+    Log.Error(args.Exception);
+    args.Handled = true;
+};
+```
+
+`sender` is the page's `LoomView`. The event comes on the page's UI thread, after the code that threw has ended. If nobody sets `Handled`, or nobody subscribes, the exception goes on as if Loom hadn't caught it, and so does one that the handler itself throws. In an app built as NativeAOT that ends the app. On the ordinary .NET runtime, as in a Debug build, `AppDomain.UnhandledException` hears of it, but don't count on the app ending at once, or on it going on (tried with .NET 9 and 10). With `Handled` set nothing else hears of the exception, so the handler must write the report itself.
+
+Don't close a page or open another in the handler, because the page may be in the middle of an update. `Close` and `Open` throw then, and that is an exception of the handler's own. What the handler writes to the page can be lost for the same reason, without an error. Post it instead:
+
+```csharp
+LoomView.UnhandledException += (sender, args) =>
+{
+    Log.Error(args.Exception);
+    args.Handled = true;
+    queue.TryEnqueue(() => presenter.Open(new ErrorLoom(args.Exception.Message)));
+};
+```
+
+`queue` is the page's `DispatcherQueue`. One update can report several exceptions, so an app that opens an error page does so for the first one only.
+
+With `Handled` set, the page goes on:
+
+| What threw | What the page has |
+| --- | --- |
+| The method of an event, or an `action` | The events after it still come |
+| The property of a row in a long list | That row is empty until it changes or is read again; the others are there |
+| A `pure` function | `nil` |
+| A `source` | The value it pushed before it threw, if any, and no later one, until its arguments change |
+| The cancel of a source | The source has ended |
+| `LoomView.Localize` | The key, until `LocaleChanged()` |
+| `LoomView.Formatter` | `nil`, until `LocaleChanged()`; 0 for `time.tzOffset()` |
+| `LoomView.Glyph` | No picture of that name, until the page opens again |
+| `ILoomContents.Make` | An empty place, until its name changes |
+| `ILoomContents.Change` | A content whose name changed is dropped and made again; another stays as it is |
+| `ILoomContents.Measure` | The size it has with no answer |
+
+When a row throws, Loom reads the rows it had asked for once more, one at a time, to find it. The event comes for each row that throws, and it can come twice for the same row and change.
+
+These exceptions don't come here:
+
+- **In an `async void` method**, before or after its first `await`, an exception goes where any such method's goes in a WinUI app. With CsWinRT 3 that is XAML's `Application.UnhandledException`. With CsWinRT 2 nothing hears of it and the app ends, so catch it inside the method (both tried with Windows App SDK 2.7).
+- **In C# code that Loom didn't call**, an exception goes to whoever called it. Setting a property whose `PropertyChanged` makes the page read a state is one example, and `Open` and `Close` are others.
+
+A UWP app has no such event: there, an exception in a callback ends the app.
 
 ## While you develop
 
@@ -327,7 +379,7 @@ A Debug build copies the `.loom` files to the output as well, and compiles them 
 
 ## Things to know
 
-- **A C# exception in a callback ends the app.** The callbacks only read what the app already has, so they shouldn't throw. That includes the app's `pure`, `action` and `source` functions.
+- **A C# exception in a callback ends an app built as NativeAOT, unless the app handles it.** See [when the app's code throws](#when-the-apps-code-throws). The callbacks only read what the app already has, so they shouldn't throw.
 - **An event may close the page.** Navigating away from a click is normal.
 - **Values are written, not shared.** The page never holds a C# object. Data that changes is given again, and the engine compares it with what it had.
 - **Images by name aren't given from C# yet**: an `Image` the app should fill draws nothing.
