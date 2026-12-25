@@ -4147,6 +4147,11 @@ impl Reordering<'_> {
         Ok(())
     }
 
+    fn item_of(&self, id: i64) -> Option<u64> {
+        let (items, at) = (self.view.items(), self.the_loop()?);
+        items.children(at).iter().find(|&&row| *items.key(row) == Value::Int(id)).map(|&row| items.id(row))
+    }
+
     fn to_glide(&self) -> f64 {
         self.glide.map_or(0.0, |(_, speed, until)| (until - self.at()).abs() / speed.abs())
     }
@@ -4244,6 +4249,7 @@ impl Reordering<'_> {
         self.log.push(format!("press {} at {y}{}", row.id, if finger { " with a finger" } else { "" }));
         let used = self.pointer(DOWN, 1, x, y)? & USED != 0;
         let pressed = self.list_seen;
+        let item = self.item_of(row.id);
         let free = !self.fixed_now(row.id) && !self.fixed_seen(row.id) && !self.off_seen;
         let could = self.shown && self.holds(row.id, pressed) && free;
         let holds = self.page.page.contains(".onLongPress");
@@ -4277,7 +4283,8 @@ impl Reordering<'_> {
         let there = self.holds(row.id, pressed) && !self.fixed_now(row.id) && !self.fixed_seen(row.id);
         let laying = self.laid();
         let now = laying.as_ref().and_then(|l| l.rows.iter().find(|r| r.id == row.id)).cloned();
-        let there = there && now.is_some();
+        let is_under = |r: &Laid| (r.top..r.top + r.height).contains(&y);
+        let there = there && now.as_ref().is_some_and(|r| self.item_of(row.id) == item || is_under(r));
         let (dx, dy) = [(0.0, 5.0), (0.0, -5.0), (6.0, 0.0), (0.0, 80.0), (0.0, -80.0)][self.random.below(5)];
         let dy = if finger { 0.0 } else { dy };
         self.log.push(if finger { "wait for the hold".into() } else { format!("move to {}", y + dy) });
