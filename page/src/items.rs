@@ -286,6 +286,21 @@ impl Came<'_> {
             was.saturating_sub(top_was) < to - top
         }
     }
+
+    fn scrolled_out(&self, index: u64, was: u64, keep: (u64, u64)) -> bool {
+        let Came { edits, top, top_was, .. } = *self;
+        if edits.is_empty() {
+            true
+        } else if index < top {
+            top_was.saturating_sub(was) > top.saturating_sub(keep.0)
+        } else {
+            was.saturating_sub(top_was) >= keep.1.saturating_sub(top)
+        }
+    }
+
+    fn out_of_reach(&self, was: u64) -> bool {
+        was > self.top_was || self.top_was - was >= READ_BACK
+    }
 }
 
 type Piece = (bool, u64, u64);
@@ -2521,6 +2536,12 @@ impl Items {
         }
     }
 
+    fn let_go(&mut self, row: u32, passes: bool) {
+        let passing = mem::replace(&mut self.passing, passes);
+        self.remove(row);
+        self.passing = passing;
+    }
+
     fn build_rows(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64, came: Came) {
         let Some(list) = self.lazy(at) else { return };
         let to = to.min(list.len);
@@ -2715,7 +2736,8 @@ impl Items {
             let index = self.row_index(row);
             let keep = (keep.0..keep.1).contains(&index) || Some(index) == old || pinned(index);
             if !keep {
-                self.remove(row);
+                let was = self.passes(at, edits, index);
+                self.let_go(row, was.is_some_and(|was| came.scrolled_out(index, was, window.keep)));
                 changed = true;
             }
             keep
@@ -2757,7 +2779,8 @@ impl Items {
                 let index = self.row_index(row);
                 let keep = (lo..hi).contains(&index) || Some(index) == old || pinned(index);
                 if !keep {
-                    self.remove(row);
+                    let was = self.passes(at, edits, index);
+                    self.let_go(row, was.is_some_and(|was| came.scrolled_out(index, was, (lo, hi))));
                     changed = true;
                 }
                 keep
@@ -2773,7 +2796,10 @@ impl Items {
             && let Some(p) = self.items[at as usize].children.iter().position(|&r| self.row_index(r) == h)
         {
             let row = self.items[at as usize].children.remove(p);
-            self.remove(row);
+            let is_known = header.is_none_or(|new| self.passes(at, edits, new).is_some());
+            let taken = |was| came.scrolled_out(h, was, keep) && (header.is_some() || came.out_of_reach(was));
+            let was = self.passes(at, edits, h);
+            self.let_go(row, is_known && was.is_some_and(taken));
             changed = true;
         }
         if let Some((h, Some(value))) = found {

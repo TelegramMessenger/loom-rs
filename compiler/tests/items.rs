@@ -1667,6 +1667,14 @@ const FADING_LISTS: [&str; 4] = [
         }"#,
 ];
 
+fn fading_page(offset: &str, above: &str, list: &str) -> String {
+    format!(
+        "\ntitle \"Rows\"\nmeta structuralAnimation = 0.2\nstate chats = []\nstate scrolled = 0.0\nstate other = 0\n\
+         ScrollView{offset} {{\n    VStack(spacing: 0) {{\n        {above}\n        Text(\"above \\(other)\").frame(height: \
+         100)\n        {list}\n        Text(\"below\").frame(height: 60)\n    }}\n}}\n"
+    )
+}
+
 struct Fading {
     view: View,
     data: Shared,
@@ -1678,11 +1686,17 @@ struct Fading {
     gone: HashSet<u64>,
     unseen: HashSet<i64>,
     taken: usize,
+    pushed: bool,
     restated: bool,
     log: Vec<String>,
 }
 
 impl Fading {
+    fn chats(&self) -> Option<u32> {
+        let items = self.view.items();
+        (0..).take_while(|&i| items.has(i)).find(|&i| items.lazy(i).is_some() && self.row_of(i).is_none())
+    }
+
     fn open(source: &str, owned: bool, len: i64) -> Fading {
         let document = compiled(source);
         let data: Shared = Rc::default();
@@ -1702,6 +1716,7 @@ impl Fading {
             gone: HashSet::new(),
             unseen: HashSet::new(),
             taken: 0,
+            pushed: false,
             restated: false,
             log: vec![format!("{len} rows{} in{source}", if owned { " in state" } else { "" })],
         };
@@ -1729,8 +1744,7 @@ impl Fading {
         let mut rows = self.rows();
         let built: Vec<u64> = {
             let items = self.view.items();
-            let list = (0..items.len() as u32).find(|&i| items.lazy(i).is_some() && self.row_of(i).is_none());
-            list.map_or(Vec::new(), |l| items.children(l).iter().map(|&r| items.row_index(r)).collect())
+            self.chats().map_or(Vec::new(), |l| items.children(l).iter().map(|&r| items.row_index(r)).collect())
         };
         let seen: HashSet<i64> = built.iter().filter_map(|&i| rows.get(i as usize)).copied().collect();
         let near = |random: &mut Random, n: usize| match random.below(3) {
@@ -1760,6 +1774,7 @@ impl Fading {
                 self.unseen.insert(self.next + 1);
             }
             self.taken += removed.saturating_sub(added);
+            self.pushed |= added > removed;
             rows.splice(first..first + removed, self.next + 1..=self.next + added as i64);
             self.next += added as i64;
             changes.push((first as u64, removed as u64, added as u64));
@@ -1770,6 +1785,27 @@ impl Fading {
         self.data.borrow_mut().insert(self.list, rows);
         self.log.push(format!("rows {changes:?}"));
         self.restated = true;
+        if self.owned {
+            self.give();
+        } else {
+            self.view.rows_changed(self.list, &changes).unwrap();
+        }
+    }
+
+    fn come_between(&mut self, random: &mut Random) {
+        let in_view = self.in_view();
+        let (mut rows, mut changes) = (Vec::new(), Vec::new());
+        for key in self.rows() {
+            rows.push(key);
+            let added = if in_view.contains(&key) { random.below(40) } else { 0 };
+            if added > 0 {
+                changes.push((rows.len() as u64, 0, added as u64));
+                rows.extend(self.next + 1..=self.next + added as i64);
+                self.next += added as i64;
+            }
+        }
+        self.data.borrow_mut().insert(self.list, rows);
+        self.log.push(format!("rows between {changes:?}"));
         if self.owned {
             self.give();
         } else {
@@ -1803,6 +1839,22 @@ impl Fading {
             at = items.parent(at);
         }
         key
+    }
+
+    fn in_view(&mut self) -> HashSet<i64> {
+        let entries = self.view.drawing().unwrap().entries().to_vec();
+        let mut keys = HashSet::new();
+        for e in entries {
+            if !self.view.drawing().unwrap().leaving(&e)
+                && let Some(key) = self.row_of(e.item)
+                && let Some(corners) = self.view.corners(e.id, f64::INFINITY)
+                && corners[2].1 > 0.0
+                && corners[0].1 < 700.0
+            {
+                keys.insert(key);
+            }
+        }
+        keys
     }
 
     fn follow(&mut self) -> (Vec<Entry>, Vec<i64>) {
@@ -1842,7 +1894,11 @@ impl Fading {
         {
             return Err(format!("row {key} comes up without a scroll, and appears without an animation"));
         }
-        if scrolled && let Some(key) = left.iter().find(|key| after.contains(key)) {
+        let pushed = std::mem::take(&mut self.pushed);
+        if scrolled
+            && !pushed
+            && let Some(key) = left.iter().find(|key| after.contains(key))
+        {
             return Err(format!("row {key} only scrolled out, and leaves with an animation"));
         }
         let mut new = fresh.iter().map(|e| self.keys[&e.id]).filter(|key| !was.contains(key));
@@ -1957,6 +2013,128 @@ fn rows_that_come_up_because_others_went_come_with_an_animation() {
             let (animated, at_once) = rows_that_come(&fading, &known);
             assert!(animated >= 8 && at_once == 0, "{what}, {owned}, {by}: {animated} fade in, {at_once} come at once");
         }
+    }
+}
+
+const HEADED_ROWS: &str = r#"
+title "Rows"
+meta structuralAnimation = 0.2
+state chats = []
+state scrolled = 0.0
+VStack(spacing: 0) {
+    ScrollView(offset: $scrolled) {
+        List {
+            for c in chats key c.id {
+                if c.head { Text("head").frame(height: 50).sticky(true) } else { Text(c.text).frame(height: 50) }
+            }
+        }
+    }.frame(height: 200)
+}
+"#;
+
+#[test]
+fn rows_that_leave_because_others_came_go_with_an_animation() {
+    for (owned, by) in [(false, 0.0), (false, 1.0), (true, 0.0), (true, 1.0)] {
+        let mut fading = Fading::open(HEADED_ROWS, owned, 20);
+        let (scroll, id) = the_scroll(&fading.view).unwrap();
+        fading.now += 1.0;
+        fading.view.scrolled(id, 300.0, 300.0);
+        fading.view.update(fading.now);
+        fading.follow();
+        let rows = on_screen(&fading.view, scroll);
+        let was: Vec<i64> = rows.iter().filter(|r| r.1 >= 0.0 && r.1 < 200.0).map(|r| r.0).collect();
+        assert_eq!(was, [7, 8, 9, 10]);
+        let all = (1..=20).flat_map(|key| std::iter::once(key).chain(key * 1000..key * 1000 + 40)).collect();
+        fading.data.borrow_mut().insert(1, all);
+        if owned {
+            fading.give();
+        } else {
+            let changes: Vec<(u64, u64, u64)> = (0..20).map(|k| (k * 41 + 1, 0, 40)).collect();
+            fading.view.rows_changed(1, &changes).unwrap();
+        }
+        fading.view.scrolled(id, 300.0 + by, 300.0 + by);
+        fading.now += 0.016;
+        fading.view.update(fading.now);
+        let (shown, left) = fading.follow();
+        let stays = |key: &i64| shown.iter().any(|e| fading.row_of(e.item) == Some(*key));
+        let gone: Vec<i64> = was.into_iter().filter(|key| !stays(key)).collect();
+        assert!(gone.len() >= 3, "{owned}, {by}: {gone:?}");
+        assert!(gone.iter().all(|key| left.contains(key)), "{owned}, {by}: {left:?} fade out of {gone:?}");
+    }
+}
+
+#[test]
+fn a_heading_that_a_new_one_replaces_goes_with_an_animation() {
+    for (added, by) in [(true, 0.0), (true, 1.0), (false, 1.0), (false, 400.0)] {
+        let mut fading = Fading::open(HEADED_ROWS, false, 2000);
+        let id = the_scroll(&fading.view).unwrap().1;
+        let at = 479.0 * 50.0;
+        fading.now += 1.0;
+        fading.view.scrolled(id, at, at);
+        fading.view.update(fading.now);
+        fading.follow();
+        let heading = |fading: &Fading| {
+            let index = fading.view.items().header(fading.chats().unwrap()).unwrap();
+            fading.rows()[index as usize]
+        };
+        assert_eq!(heading(&fading), 460);
+        if added {
+            fading.data.borrow_mut().get_mut(&1).unwrap().insert(470, 23_000);
+            fading.view.rows_changed(1, &[(470, 0, 1)]).unwrap();
+        }
+        fading.view.scrolled(id, at + by, at + by);
+        fading.now += 0.016;
+        fading.view.update(fading.now);
+        let (_, left) = fading.follow();
+        let now = if added {
+            23_000
+        } else if by > 100.0 {
+            483
+        } else {
+            460
+        };
+        assert_eq!(heading(&fading), now, "{added}, {by}");
+        assert_eq!(left, if added { vec![460] } else { Vec::new() }, "{added}, {by}");
+    }
+}
+
+#[test]
+fn a_heading_goes_at_once_only_when_the_scroll_alone_takes_it() {
+    for (added, to, stays) in [
+        (1200, None, false),
+        (1200, Some(1021), false),
+        (900, Some(1021), true),
+        (0, Some(1900), true),
+        (0, Some(2100), false),
+        (0, Some(500), false),
+    ] {
+        let mut fading = Fading::open(HEADED_ROWS, false, 0);
+        let id = the_scroll(&fading.view).unwrap().1;
+        let rows = |from: i64, count: i64| (from..from + count).map(|k| k * 23 + 1);
+        fading.data.borrow_mut().insert(1, rows(0, 1000).chain([23]).chain(rows(1000, 2000)).collect());
+        fading.view.rows_changed(1, &[(0, 0, 3001)]).unwrap();
+        for _ in 0..2 {
+            fading.now += 1.0;
+            fading.view.update(fading.now);
+            fading.view.scrolled(id, 1020.0 * 50.0, 1020.0 * 50.0);
+        }
+        fading.now += 1.0;
+        fading.view.update(fading.now);
+        fading.follow();
+        let chats = fading.chats().unwrap();
+        assert_eq!(fading.view.items().header(chats), Some(1000));
+        if let Some(to) = to {
+            fading.view.scrolled(id, to as f64 * 50.0, to as f64 * 50.0);
+        }
+        if added > 0 {
+            fading.data.borrow_mut().get_mut(&1).unwrap().splice(1010..1010, rows(3000, added));
+            fading.view.rows_changed(1, &[(1010, 0, added as u64)]).unwrap();
+        }
+        fading.now += 0.016;
+        fading.view.update(fading.now);
+        let (_, left) = fading.follow();
+        assert_eq!(fading.view.items().header(chats), stays.then_some(1000), "{added}, {to:?}");
+        assert_eq!(left.contains(&23), added > 0 && !stays, "{added}, {to:?}");
     }
 }
 
@@ -2180,11 +2358,7 @@ fn rows_that_only_scroll_never_come_or_go_with_an_animation() {
         let list = FADING_LISTS[random.below(FADING_LISTS.len())];
         let offset = ["(offset: $scrolled)", ""][random.below(4) / 3];
         let above = ["", "if scrolled > 500 { Text(\"top\").frame(height: 30) }"][random.below(2)];
-        let source = format!(
-            "\ntitle \"Rows\"\nmeta structuralAnimation = 0.2\nstate chats = []\nstate scrolled = 0.0\nstate other = 0\n\
-             ScrollView{offset} {{\n    VStack(spacing: 0) {{\n        {above}\n        Text(\"above \\(other)\").frame(height: \
-             100)\n        {list}\n        Text(\"below\").frame(height: 60)\n    }}\n}}\n"
-        );
+        let source = fading_page(offset, above, list);
         let mut fading = Fading::open(&source, random.below(3) == 0, [0, 5, 60, 2000][random.below(4)]);
         for step in 0..40 {
             let before = fading.rows();
@@ -2211,6 +2385,68 @@ fn rows_that_only_scroll_never_come_or_go_with_an_animation() {
     }
     assert!(faults.is_empty(), "{} of {rounds}\n{}", faults.len(), faults[0]);
     assert!(came > rounds && left > rounds / 2, "{came} rows came and {left} left");
+}
+
+#[test]
+fn rows_go_at_once_only_when_the_scroll_alone_takes_them_out_of_view() {
+    let rounds: u64 = std::env::var("LOOM_GONE_ROUNDS").ok().and_then(|s| s.parse().ok()).unwrap_or(40);
+    let from: u64 = std::env::var("LOOM_GONE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
+    let (mut faded, mut scrolled_too, mut at_once) = (0, 0, 0);
+    for seed in (from..from + rounds).chain([60545]) {
+        let seeded = || Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut random = seeded();
+        let source = fading_page("(offset: $scrolled)", "", FADING_LISTS[random.below(FADING_LISTS.len())]);
+        let (owned, len, steps) = (random.below(3) == 0, [5, 60, 2000][random.below(3)], random.below(5));
+        let mut pages = [Fading::open(&source, owned, len), Fading::open(&source, owned, len)];
+        for fading in &mut pages {
+            let mut random = seeded();
+            for _ in 0..steps {
+                fading.scroll(&mut random);
+                if random.below(4) == 0 {
+                    fading.edit(&mut random);
+                }
+                fading.now += 1.0;
+                fading.view.update(fading.now);
+                while fading.view.next_event().is_some() {}
+            }
+            fading.now += 1.0;
+            fading.view.update(fading.now);
+            fading.follow();
+            fading.scroll(&mut random);
+        }
+        let [fading, only_scrolled] = &mut pages;
+        let rows = |f: &Fading, entries: &[Entry]| -> HashSet<i64> {
+            entries.iter().filter_map(|e| f.row_of(e.item)).collect()
+        };
+        let drawn = fading.follow().0;
+        let was = rows(fading, &drawn);
+        for _ in 0..random.below(3) {
+            fading.edit(&mut random);
+        }
+        if random.below(2) == 0 {
+            fading.come_between(&mut random);
+        }
+        fading.now += 0.016;
+        fading.view.update(fading.now);
+        only_scrolled.now += 0.016;
+        only_scrolled.view.update(only_scrolled.now);
+        let (shown, left) = fading.follow();
+        let (now, listed) = (rows(fading, &shown), fading.rows());
+        let drawn = only_scrolled.follow().0;
+        let (alone, in_view) = (rows(only_scrolled, &drawn), only_scrolled.in_view());
+        for key in listed.iter().filter(|key| was.contains(key) && !now.contains(key)) {
+            if left.contains(key) {
+                faded += 1;
+                scrolled_too += usize::from(!alone.contains(key));
+            } else {
+                at_once += 1;
+                let log = fading.log.join("\n");
+                assert!(!in_view.contains(key), "seed {seed}: row {key} goes at once, and only others came\n{log}");
+            }
+        }
+    }
+    assert!(faded as u64 > rounds / 2 && at_once as u64 > rounds, "{faded} fade out and {at_once} go at once");
+    assert!(scrolled_too * 10 <= faded, "the scroll alone takes {scrolled_too} of the {faded} that fade out");
 }
 
 const DRAGGED_PAGES: [&str; 3] = [
