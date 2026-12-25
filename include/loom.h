@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 32
+#define LOOM_INTERFACE 33
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -647,6 +647,13 @@ typedef struct LoomUpdate {
     double next; // when the page needs another update, if nothing happens before; INFINITY for never
     double moving_until; // when the last animation ends; less than now when none runs
     LoomCursor cursor;
+    // The page keeps the pointer with this `id` until it is up, although the answer to its press didn't say so: a
+    // finger or a pen held a row until it lifted. While `keeps_pointer` is true, the app's lists must not scroll with
+    // it, in either direction. It is true from the hold on, before the pointer moves too, and until that pointer is up
+    // or cancelled, also if the row goes back before that. It is false for the next press with the same `id`, from the
+    // update after that press on.
+    bool keeps_pointer;
+    uint32_t kept_pointer;
     // What has focus, 0 for nothing, and which part of it, as in loom_view_focus. The app draws the ring, around
     // loom_view_corners; none is needed around its own controls.
     LoomId focused;
@@ -949,8 +956,8 @@ enum { LOOM_PHASE_NONE, LOOM_PHASE_BEGAN, LOOM_PHASE_CHANGED, LOOM_PHASE_ENDED, 
 
 typedef struct LoomPointer {
     LoomPointerAction action;
-    LoomPointerKind kind;
-    uint32_t id;
+    LoomPointerKind kind; // the same in every event of a pointer, a cancel too
+    uint32_t id; // no two at a time have the same, whatever their kind
     LoomButton button;
     LoomModifiers modifiers;
     uint32_t clicks; // 2 for a double click
@@ -988,6 +995,8 @@ typedef struct LoomPointerResult {
     LoomCursor cursor;
 } LoomPointerResult;
 
+// Input that is waiting goes in before loom_view_update. A finger that went up in time still counts as holding if the
+// update runs first, so a short tap could lift a row.
 LoomStatus loom_view_pointer(LoomView* view, const LoomPointer* pointer, LoomPointerResult* result);
 
 typedef struct LoomKey {

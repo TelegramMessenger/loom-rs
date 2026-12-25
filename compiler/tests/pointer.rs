@@ -12,8 +12,9 @@ use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
 use loom_page::motion::BACKGROUND;
 use loom_page::pointer::{
-    CANCEL, CONTROL, CURSOR_HAND, DOWN, KEEPS, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PHASE_BEGAN, PHASE_CANCELLED,
-    PHASE_CHANGED, PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, TOUCH, UP, USED, WHEEL,
+    CANCEL, CONTROL, CURSOR_HAND, DOWN, KEEPS, KEEPS_ACROSS, KEEPS_DOWN, LEAVE, LEFT, MAGNIFY, MOUSE, MOVE, PEN,
+    PHASE_BEGAN, PHASE_CANCELLED, PHASE_CHANGED, PHASE_ENDED, Pointer, PointerResult, RIGHT, ROTATE, SHIFT, TOUCH, UP,
+    USED, WHEEL,
 };
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, Record, Value};
@@ -74,6 +75,8 @@ fn test_theme() -> Theme {
     theme.colors.insert("red".into(), 0xffff_0000);
     theme
 }
+
+const FINGER: u32 = 4;
 
 struct Page {
     view: View,
@@ -208,6 +211,44 @@ impl Page {
         let p =
             Pointer { action, kind: MOUSE, button, clicks: 1, x: at.0, y: at.1, time: self.now, ..Pointer::default() };
         self.view.pointer(&p)
+    }
+
+    fn contact(&mut self, action: u32, kind: u32, id: u32, at: (f64, f64)) -> PointerResult {
+        self.now += 0.01;
+        let p = Pointer { action, kind, id, clicks: 1, x: at.0, y: at.1, time: self.now, ..Pointer::default() };
+        let r = self.view.pointer(&p);
+        self.update();
+        r
+    }
+
+    fn finger(&mut self, action: u32, at: (f64, f64)) -> PointerResult {
+        self.contact(action, TOUCH, FINGER, at)
+    }
+
+    fn kept(&self) -> Option<u32> {
+        self.view.pointing().kept()
+    }
+
+    fn escape(&mut self) {
+        let key =
+            loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false, sends: false };
+        self.view.key(&key).unwrap();
+        self.update();
+    }
+
+    fn reload(&mut self, source: &str) {
+        let libraries = Libraries::standard();
+        let options = Options {
+            prelude: None,
+            libraries: &libraries,
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        let document: Document = compile(source, &options).unwrap().document;
+        self.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
+        self.update();
     }
 
     fn give(&mut self, name: &str, value: Value, updated: bool) {
@@ -1498,6 +1539,20 @@ fn a_row_lifts_after_the_drag_distance_and_lands_in_the_slot_its_centre_reached(
     assert_eq!(text_of(&page, "row-1"), "row 1");
     page.wait(1.0);
     assert!(page.look("row-1").style.as_deref().and_then(|s| s.shadow.as_deref()).is_none());
+}
+
+#[test]
+fn a_row_that_the_mouse_lifts_with_a_jump_glides_to_it() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    let id = page.entry("row-1").1;
+    let top = |page: &mut Page| page.view.corners(id, page.now).unwrap()[0].1;
+    page.send(DOWN, LEFT, at);
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    let lifted = top(&mut page);
+    page.wait(1.0);
+    let rested = top(&mut page);
+    assert!((rested - lifted - 50.0).abs() < 1.0, "from {lifted} to {rested}");
 }
 
 #[test]
@@ -2872,12 +2927,14 @@ fn a_row_lifts_only_where_the_rows_go_down() {
 fn where_no_row_lifts_a_press_does_what_it_does_without_on_move() {
     for (around, _) in ROW_BY_ROW.into_iter().filter(|&(_, down)| !down) {
         for kind in [MOUSE, TOUCH] {
-            for by in [(0.0, 0.0), (2.0, 1.0), (30.0, 0.0), (0.0, 60.0)] {
+            for (by, waits) in
+                [((0.0, 0.0), 0.01), ((2.0, 1.0), 0.01), ((30.0, 0.0), 0.01), ((0.0, 60.0), 0.01), ((0.0, 60.0), 0.5)]
+            {
                 let [with, without] = [MOVES, ""].map(|moves| {
                     let mut page = laid_out(around, moves);
                     let (x, y) = page.center("row-1");
                     let answers = [(DOWN, 0.0), (MOVE, 0.5), (MOVE, 1.0), (UP, 1.0)].map(|(action, part)| {
-                        page.now += 0.01;
+                        page.wait(waits);
                         let p = Pointer {
                             action,
                             kind,
@@ -2891,11 +2948,11 @@ fn where_no_row_lifts_a_press_does_what_it_does_without_on_move() {
                         };
                         let r = page.view.pointer(&p);
                         page.update();
-                        (r.flags, r.item != 0, r.scroll != 0, page.look("row-1").flags)
+                        (r.flags, r.item != 0, r.scroll != 0, page.look("row-1").flags, page.kept())
                     });
                     (answers, page.int("taps"))
                 });
-                assert_eq!(with, without, "{around} {kind} {by:?}");
+                assert_eq!(with, without, "{around} {kind} {by:?} {waits}");
             }
         }
     }
@@ -2963,4 +3020,516 @@ fn what_is_under_the_pointer_when_a_drag_ends_is_hovered() {
     page.update();
     page.wait(1.0);
     assert_eq!(page.int("over"), 3, "back in its place, with another row under the pointer");
+}
+
+fn is_lifted(page: &Page, row: &str) -> bool {
+    text_of(page, row).starts_with("up")
+}
+
+fn glides_a(row: &str) -> String {
+    GLIDING.replacen("Text(\"row \\(r)\")", row, 1)
+}
+
+#[test]
+fn a_finger_or_a_pen_lifts_a_row_once_it_has_held_it_still() {
+    for kind in [TOUCH, PEN] {
+        let mut page = Page::open(REORDER);
+        let at = page.center("row-1");
+        let r = page.contact(DOWN, kind, FINGER, at);
+        assert_eq!(r.flags & (USED | KEEPS | KEEPS_ACROSS | KEEPS_DOWN), USED, "the app may still scroll with it");
+        let pressed = page.now;
+        page.contact(MOVE, kind, FINGER, (at.0 + 1.0, at.1 + 2.0));
+        assert_eq!(page.view.next(), pressed + 0.35, "the page asks for the hold");
+        page.now = pressed + 0.34;
+        page.update();
+        assert_eq!((is_lifted(&page, "row-1"), page.kept()), (false, None), "{kind}: before the hold time");
+        page.now = pressed + 0.35;
+        page.view.update(page.now);
+        assert_eq!(page.kept(), Some(FINGER), "{kind}: in the update that finds the hold");
+        page.update();
+        assert!(is_lifted(&page, "row-1"), "{kind}: it lifts before the finger moves");
+        assert!(page.look("row-1").style.as_deref().and_then(|s| s.shadow.as_deref()).is_some());
+        assert_eq!(page.view.next(), f64::INFINITY);
+        let r = page.contact(MOVE, kind, FINGER, (at.0, at.1 + 50.0));
+        assert_eq!(r.flags & (USED | KEEPS), USED | KEEPS, "{kind}");
+        assert_eq!(page.view.items().order().map(|o| (o.from, o.to)), Some((0, 1)), "{kind}");
+        page.contact(UP, kind, FINGER, (at.0, at.1 + 50.0));
+        assert_eq!((&*ran(&page), &*order(&page), page.int("taps")), ("[[0, 1]]", "2 1 3 4 5", 0), "{kind}");
+        assert_eq!((is_lifted(&page, "row-1"), page.kept()), (false, None), "{kind}");
+    }
+}
+
+#[test]
+fn the_app_sets_how_long_a_finger_holds_a_row() {
+    let mut page = Page::open(REORDER);
+    page.gestures(0.6, 20.0);
+    let at = page.center("row-1");
+    page.finger(DOWN, at);
+    page.wait(0.5);
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (false, None), "the engine's 0.35 s passed, the app's didn't");
+    page.wait(0.1);
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (true, Some(FINGER)), "the drag distance plays no part");
+}
+
+#[test]
+fn a_finger_that_moves_before_the_hold_scrolls_as_it_does_without_on_move() {
+    let list = |moves: bool| if moves { GLIDING.into() } else { GLIDING.replacen(".onMove {", ".onTap {", 1) };
+    for by in [(0.0, 3.0), (3.0, 0.0), (0.0, -40.0)] {
+        let mut page = Page::open(&list(true));
+        let scroll = page.entry("scroll").1;
+        let at = page.center("row-3");
+        let to = (at.0 + by.0, at.1 + by.1);
+        let r = page.finger(DOWN, at);
+        assert_eq!((r.scroll, r.flags & (KEEPS | KEEPS_ACROSS | KEEPS_DOWN)), (scroll, 0), "{by:?}");
+        page.wait(0.3);
+        assert_eq!(page.finger(MOVE, to).flags & KEEPS, 0, "{by:?}");
+        page.finger(MOVE, at);
+        page.wait(1.0);
+        assert_eq!((page.view.items().order().is_some(), page.kept()), (false, None), "{by:?}, back where it began");
+        page.finger(UP, at);
+        assert_eq!(ran(&page), "[]", "{by:?}");
+    }
+    let mut page = Page::open(&list(true));
+    let at = page.center("row-3");
+    page.finger(DOWN, at);
+    page.finger(CANCEL, at);
+    page.wait(1.0);
+    assert_eq!((page.view.items().order().is_some(), page.kept()), (false, None), "the list took it");
+}
+
+#[test]
+fn a_row_held_and_let_go_without_moving_stays_and_does_not_tap() {
+    let source = REORDER.replacen(".onTap {", ".onPress { down.append(pressed) }.onTap {", 1);
+    let mut page = Page::open(&source.replacen("state taps = 0", "state taps = 0\nstate down = []", 1));
+    let at = page.center("row-2");
+    page.finger(DOWN, at);
+    assert_eq!(page.look("row-2").flags & IS_PRESSED, IS_PRESSED, "pressed while it waits");
+    page.wait(0.4);
+    assert_eq!((is_lifted(&page, "row-2"), page.look("row-2").flags & IS_PRESSED), (true, 0));
+    assert_eq!(page.get("down").text(), "[true, false]", "the press ends as it lifts");
+    let r = page.finger(UP, at);
+    assert_eq!(r.flags & USED, USED);
+    assert_eq!((&*ran(&page), page.int("taps"), page.kept()), ("[]", 0, None));
+    assert_eq!((order(&page).as_str(), page.get("down").text().as_str()), ("1 2 3 4 5", "[true, false]"));
+    page.finger(DOWN, at);
+    page.wait(0.2);
+    page.finger(UP, at);
+    assert_eq!((&*ran(&page), page.int("taps")), ("[]", 1), "a shorter press taps");
+}
+
+#[test]
+fn a_kept_finger_stays_kept_until_it_is_up_whatever_ends_its_drag() {
+    let source =
+        REORDER.replacen("VStack(spacing: 0) {", "state shown = true\nVStack(spacing: 0) {\n    if shown {", 1);
+    let source = source.replacen("    Text(\"after\")", "    }\n    Text(\"after\")", 1);
+    let held = || {
+        let mut page = Page::open(&source);
+        let at = page.center("row-1");
+        page.finger(DOWN, at);
+        page.wait(0.4);
+        page.finger(MOVE, (at.0, at.1 + 50.0));
+        assert_eq!(page.kept(), Some(FINGER));
+        (page, (at.0, at.1 + 50.0))
+    };
+    type Ends = fn(&mut Page, &str);
+    let ends: [(&str, Ends); 6] = [
+        ("Escape", |page, _| page.escape()),
+        ("a second finger", |page, _| {
+            page.contact(DOWN, TOUCH, 9, (300.0, 500.0));
+        }),
+        ("a second finger that comes and goes", |page, _| {
+            for action in [DOWN, MOVE, UP] {
+                page.contact(action, TOUCH, 9, (300.0, 500.0));
+            }
+        }),
+        ("the mouse", |page, _| {
+            page.contact(DOWN, MOUSE, 1, (300.0, 500.0));
+        }),
+        ("the list went", |page, _| page.give("shown", Value::Bool(false), true)),
+        ("a reload", |page, source| page.reload(source)),
+    ];
+    for (name, end) in ends {
+        for last in [UP, CANCEL] {
+            let (mut page, at) = held();
+            end(&mut page, &source);
+            assert_eq!((page.kept(), page.view.items().order().is_some()), (Some(FINGER), false), "{name}");
+            page.wait(1.0);
+            page.finger(MOVE, (at.0, at.1 + 10.0));
+            assert_eq!(page.kept(), Some(FINGER), "{name}, moved on");
+            let p = Pointer {
+                action: last,
+                kind: TOUCH,
+                id: FINGER,
+                x: at.0,
+                y: at.1,
+                time: page.now,
+                ..Pointer::default()
+            };
+            page.view.pointer(&p);
+            assert!(page.view.needs_update(), "{name}: the next update says so");
+            page.update();
+            assert_eq!((page.kept(), ran(&page).as_str(), page.int("taps")), (None, "[]", 0), "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_second_finger_never_takes_the_place_of_the_kept_one() {
+    let mut page = Page::open(REORDER);
+    let (first, second) = (page.center("row-1"), page.center("row-3"));
+    page.finger(DOWN, first);
+    page.wait(0.4);
+    page.contact(DOWN, TOUCH, 9, second);
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (false, Some(FINGER)), "its press ends the drag");
+    page.wait(0.4);
+    assert_eq!((is_lifted(&page, "row-3"), page.kept()), (false, Some(FINGER)), "and lifts nothing");
+    page.contact(UP, TOUCH, 9, second);
+    assert_eq!((page.kept(), page.int("taps")), (Some(FINGER), 1), "it is a tap");
+    page.wait(1.0);
+    page.contact(DOWN, TOUCH, 9, second);
+    page.wait(0.4);
+    assert_eq!((is_lifted(&page, "row-3"), page.kept()), (false, Some(FINGER)), "nor once the rows are at rest");
+    page.contact(UP, TOUCH, 9, second);
+    page.finger(UP, first);
+    assert_eq!(page.kept(), None);
+    page.wait(1.0);
+    page.contact(DOWN, TOUCH, 9, second);
+    page.wait(0.4);
+    assert_eq!((is_lifted(&page, "row-3"), page.kept()), (true, Some(9)));
+    page.contact(UP, TOUCH, 9, second);
+    assert_eq!(page.kept(), None);
+}
+
+#[test]
+fn a_second_finger_before_the_hold_begins_a_hold_of_its_own() {
+    let mut page = Page::open(REORDER);
+    let (first, second) = (page.center("row-1"), page.center("row-3"));
+    page.finger(DOWN, first);
+    page.wait(0.3);
+    page.contact(DOWN, TOUCH, 9, second);
+    page.wait(0.3);
+    assert_eq!((is_lifted(&page, "row-1"), is_lifted(&page, "row-3"), page.kept()), (false, false, None));
+    page.wait(0.1);
+    assert_eq!((is_lifted(&page, "row-1"), is_lifted(&page, "row-3"), page.kept()), (false, true, Some(9)));
+    page.finger(UP, first);
+    assert_eq!((is_lifted(&page, "row-3"), page.kept()), (true, Some(9)), "the first finger's release changes nothing");
+}
+
+#[test]
+fn a_press_with_the_id_of_a_kept_finger_begins_anew() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    let next = page.center("row-3");
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    assert_eq!(page.kept(), Some(FINGER));
+    let r = page.finger(DOWN, next);
+    assert_eq!(r.flags & (USED | KEEPS), USED);
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (false, None), "the app told no end of the last press");
+    page.wait(0.2);
+    page.finger(UP, next);
+    assert_eq!((&*ran(&page), page.int("taps"), page.kept()), ("[]", 1, None));
+    page.finger(DOWN, next);
+    page.wait(0.4);
+    page.escape();
+    page.wait(1.0);
+    page.finger(DOWN, next);
+    assert_eq!(page.kept(), None, "after a drag that ended first, too");
+}
+
+#[test]
+fn a_pen_s_side_button_ends_no_drag() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.contact(DOWN, PEN, FINGER, at);
+    page.wait(0.4);
+    for action in [DOWN, UP] {
+        let p = Pointer { action, kind: PEN, id: FINGER, button: RIGHT, x: at.0, y: at.1, ..Pointer::default() };
+        page.view.pointer(&Pointer { time: page.now, ..p });
+        page.update();
+        assert_eq!((is_lifted(&page, "row-1"), page.kept()), (true, Some(FINGER)), "{action}");
+    }
+    page.contact(MOVE, PEN, FINGER, (at.0, at.1 + 50.0));
+    page.contact(UP, PEN, FINGER, (at.0, at.1 + 50.0));
+    assert_eq!((ran(&page).as_str(), page.kept()), ("[[0, 1]]", None));
+}
+
+#[test]
+fn a_mouse_with_the_id_of_a_kept_finger_takes_nothing_from_it() {
+    let mut page = Page::open(REORDER);
+    let (at, next) = (page.center("row-1"), page.center("row-3"));
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    for action in [MOVE, UP, CANCEL] {
+        page.contact(action, MOUSE, FINGER, next);
+        assert_eq!((is_lifted(&page, "row-1"), &*ran(&page), page.kept()), (true, "[]", Some(FINGER)), "{action}");
+    }
+    page.contact(DOWN, MOUSE, FINGER, next);
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (false, Some(FINGER)), "as any other press");
+    page.contact(UP, MOUSE, FINGER, next);
+    assert_eq!(page.kept(), Some(FINGER));
+    page.finger(UP, at);
+    assert_eq!(page.kept(), None);
+}
+
+#[test]
+fn a_pressed_row_that_is_no_longer_built_isn_t_lifted() {
+    let inner = "for k in inner key k { Text(\"k\").frame(width: 200, height: 20).id(\"r\\(r)k\\(k)\") }.onMove {}";
+    let source = format!(
+        "state other = 0\nstate inner = [1, 2, 3]\nVStack {{ Text(\"\\(other)\")\nScrollView {{ List(spacing: 0) {{ for r in range(100) key r {{ VStack {{ {inner} }} }} }} }}.frame(height: 160).id(\"list\") }}"
+    );
+    for kind in [MOUSE, TOUCH] {
+        let mut page = Page::open(&source);
+        let (at, list) = (page.center("r1k1"), page.entry("list").1);
+        page.contact(DOWN, kind, FINGER, at);
+        page.view.scrolled(list, 3000.0, 3000.0);
+        page.update();
+        page.give("other", Value::Int(1), false);
+        if kind == MOUSE {
+            page.contact(MOVE, kind, FINGER, (at.0, at.1 + 20.0));
+        }
+        page.wait(0.4);
+        assert_eq!((page.view.items().dragged().is_some(), page.kept()), (false, None), "{kind}");
+    }
+}
+
+#[test]
+fn a_mouse_lifts_by_moving_only_and_is_never_kept() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.send(DOWN, LEFT, at);
+    assert_eq!(page.view.next(), f64::INFINITY);
+    page.wait(1.0);
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (false, None));
+    page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (true, None));
+    page.send(UP, LEFT, (at.0, at.1 + 50.0));
+    assert_eq!((ran(&page).as_str(), page.kept()), ("[[0, 1]]", None));
+}
+
+#[test]
+fn a_finger_the_answer_already_kept_is_not_kept_again() {
+    let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate dragged = 0", 1);
+    let source = source + ".onDrag { dragged = dragged + 1 }";
+    let mut page = Page::open(&source);
+    let at = page.center("row-1");
+    let r = page.finger(DOWN, at);
+    assert_eq!(r.flags & KEEPS, KEEPS, "for the drag around the list");
+    page.wait(0.4);
+    assert_eq!((is_lifted(&page, "row-1"), page.kept()), (true, None));
+    page.finger(MOVE, (at.0, at.1 + 50.0));
+    page.finger(UP, (at.0, at.1 + 50.0));
+    assert_eq!((ran(&page).as_str(), page.int("dragged")), ("[[0, 1]]", 0));
+    let mut page = Page::open(&source);
+    page.gestures(0.0, 1.0);
+    let at = page.center("row-1");
+    page.finger(DOWN, at);
+    page.finger(MOVE, (at.0, at.1 + 1.5));
+    page.wait(0.4);
+    assert_eq!((page.view.items().order().is_some(), page.kept()), (false, None), "that drag has begun");
+}
+
+#[test]
+fn a_long_press_of_the_page_comes_before_lifting() {
+    let mut page = Page::open(
+        r#"state rows = [1, 2, 3]
+state ran = []
+state held = 0
+VStack(spacing: 0) {
+    for r in rows key r {
+        Text(lifted ? "up" : "row").frame(width: 100, height: 40).id("row-\(r)").onLongPress { held = held + 1 }
+    }.onMove { ran.append([from, to]) }
+}"#,
+    );
+    let at = page.center("row-1");
+    page.finger(DOWN, at);
+    page.wait(0.4);
+    assert_eq!((page.int("held"), is_lifted(&page, "row-1"), page.kept()), (1, false, None));
+    page.finger(MOVE, (at.0, at.1 + 50.0));
+    page.wait(1.0);
+    page.finger(UP, (at.0, at.1 + 50.0));
+    assert_eq!((ran(&page).as_str(), page.int("held")), ("[]", 1));
+}
+
+#[test]
+fn a_finger_lifts_no_row_where_the_mouse_lifts_none() {
+    let rows = |row: &str, around: &str| {
+        format!(
+            r#"state rows = [1, 2, 3]
+state ran = []
+state on = false
+state name = ""
+VStack(spacing: 0) {{
+    for r in rows key r {{ {row} }}.onMove {{ ran.append([from, to]) }}
+}}{around}"#
+        )
+    };
+    let plain = r#"Rect().frame(width: 200, height: 40).id("at-\(r)")"#;
+    for (row, around, lifts) in [
+        (plain, "", true),
+        (plain, ".disabled(true)", false),
+        (r#"Rect().frame(width: 200, height: 40).id("at-\(r)").moveDisabled(r == 2)"#, "", false),
+        (r#"HStack { Toggle(isOn: $on).id("at-\(r)") }"#, "", false),
+        (r#"HStack { TextField("Name", text: $name).id("at-\(r)") }"#, "", false),
+        (r#"HStack { Rect().frame(width: 40, height: 40).id("at-\(r)").onDrag { on = true } }"#, "", false),
+        (r#"Text { Span("a link that is long").link("https://a.b") }.id("at-\(r)")"#, "", false),
+    ] {
+        let mut page = Page::open(&rows(row, around));
+        let at = page.center("at-2");
+        page.finger(DOWN, at);
+        page.wait(0.4);
+        assert_eq!(page.view.items().order().is_some(), lifts, "{row} {around}");
+        assert_eq!(page.kept(), lifts.then_some(FINGER), "{row} {around}");
+        page.finger(UP, at);
+        assert_eq!(page.kept(), None);
+    }
+    let mut page = Page::open(&rows(plain, ""));
+    let at = page.center("at-2");
+    let p = Pointer { action: DOWN, kind: TOUCH, x: at.0, y: at.1, taken: true, time: page.now, ..Pointer::default() };
+    page.view.pointer(&p);
+    page.wait(0.4);
+    assert_eq!((page.view.items().order().is_some(), page.kept()), (false, None), "an element of the app's took it");
+}
+
+#[test]
+fn a_row_that_can_no_longer_move_when_the_hold_is_due_taps() {
+    let source = REORDER.replacen("VStack(spacing: 0) {", "state locked = 0\nVStack(spacing: 0) {", 1).replacen(
+        ".moveDisabled(r.id == 5)",
+        ".moveDisabled(r.id == locked)",
+        1,
+    );
+    for updated in [true, false] {
+        let mut page = Page::open(&source);
+        let at = page.center("row-2");
+        page.finger(DOWN, at);
+        page.give("locked", Value::Int(2), updated);
+        page.wait(0.4);
+        assert_eq!((is_lifted(&page, "row-2"), page.kept()), (false, None), "updated {updated}");
+        page.finger(UP, at);
+        assert_eq!((page.int("taps"), ran(&page).as_str()), (1, "[]"), "updated {updated}");
+    }
+}
+
+#[test]
+fn a_list_that_changes_around_a_finger_moves_the_row_it_holds() {
+    for updated in [true, false] {
+        for early in [true, false] {
+            let mut page = Page::open(REORDER);
+            let at = page.center("row-2");
+            page.finger(DOWN, at);
+            if early {
+                page.give("rows", numbered(&[9, 1, 2, 3, 4, 5]), updated);
+            }
+            page.wait(0.4);
+            assert!(is_lifted(&page, "row-2"), "early {early}, updated {updated}");
+            page.finger(MOVE, (at.0, at.1 + 50.0));
+            if !early {
+                page.give("rows", numbered(&[9, 1, 2, 3, 4, 5]), updated);
+            }
+            page.finger(UP, (at.0, at.1 + 50.0));
+            let moved = match (early, updated) {
+                (true, false) => ("[]", "9 1 2 3 4 5"),
+                _ => ("[[2, 3]]", "9 1 3 2 4 5"),
+            };
+            assert_eq!((&*ran(&page), &*order(&page)), moved, "a row more, early {early}, updated {updated}");
+        }
+        let mut page = Page::open(REORDER);
+        let at = page.center("row-2");
+        page.finger(DOWN, at);
+        page.wait(0.4);
+        page.give("rows", numbered(&[1, 3, 4, 5]), updated);
+        page.wait(0.1);
+        assert_eq!((page.view.items().order().is_some(), page.kept()), (false, Some(FINGER)), "its row is gone");
+        page.finger(MOVE, (at.0, at.1 + 50.0));
+        page.finger(UP, (at.0, at.1 + 50.0));
+        assert_eq!((&*ran(&page), &*order(&page), page.kept()), ("[]", "1 3 4 5", None), "{updated}");
+    }
+}
+
+#[test]
+fn a_finger_that_ends_a_drag_leaves_nothing_hovered() {
+    let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate over = []", 1).replacen(
+        ".onTap { taps = taps + 1 }",
+        ".hoverColor(\"red\").onHover { over.append([r.id, hovering]) }",
+        1,
+    );
+    for last in [UP, CANCEL] {
+        let mut page = Page::open(&source);
+        let at = page.center("row-1");
+        page.finger(DOWN, at);
+        page.wait(0.4);
+        page.finger(MOVE, (at.0, at.1 + 50.0));
+        page.finger(last, (at.0, at.1 + 50.0));
+        page.wait(1.0);
+        assert_eq!(page.get("over").text(), "[[1, true], [1, false]]", "{last}");
+        for id in 1..=5 {
+            assert_eq!(page.look(&format!("row-{id}")).flags & IS_HOVERED, 0, "{last}, row {id}");
+        }
+    }
+}
+
+#[test]
+fn a_mouse_that_leaves_while_a_finger_waits_does_not_stop_it() {
+    let mut page = Page::open(&glides_a("Text(lifted ? \"up\" : \"row\")"));
+    let list = page.entry("scroll").1;
+    page.scroll(list, 400.0);
+    let at = page.center("row-12");
+    page.finger(DOWN, at);
+    page.finger(MOVE, (at.0, at.1 + 2.0));
+    page.send(LEAVE, LEFT, (-1.0, -1.0));
+    page.wait(0.4);
+    assert_eq!((is_lifted(&page, "row-12"), page.kept()), (true, Some(FINGER)));
+    page.finger(MOVE, (at.0, 599.0));
+    assert_eq!(speeds(&mut page, list), [1453], "it still finds the ends of the list");
+    page.finger(UP, (at.0, 599.0));
+    assert_eq!(speeds(&mut page, list), [0]);
+}
+
+#[test]
+fn a_held_finger_near_the_end_of_a_list_glides_it_at_once() {
+    let mut page = Page::open(GLIDING);
+    let list = page.entry("scroll").1;
+    let at = (100.0, 590.0);
+    page.finger(DOWN, at);
+    page.wait(0.3);
+    assert!(speeds(&mut page, list).is_empty());
+    page.wait(0.1);
+    let started = speeds(&mut page, list);
+    assert!(started.len() == 1 && started[0] > 500, "{started:?}");
+    page.glide(1.0);
+    page.finger(UP, at);
+    assert_eq!(page.kept(), None);
+    let moved = page.get("ran");
+    let moved = moved.as_list().unwrap()[0].as_list().unwrap();
+    assert!(moved[0] == Value::Int(14) && moved[1].as_int().unwrap() > 20, "{moved:?}");
+}
+
+#[test]
+fn a_mouse_that_moves_while_a_finger_waits_does_not_move_its_list() {
+    for (y, mouse, glides) in [(300.0, 20.0, false), (300.0, 590.0, false), (590.0, 300.0, true)] {
+        let mut page = Page::open(GLIDING);
+        let list = page.entry("scroll").1;
+        page.scroll(list, 400.0);
+        page.glides();
+        page.finger(DOWN, (100.0, y));
+        page.send(MOVE, LEFT, (100.0, mouse));
+        page.wait(0.4);
+        assert_eq!(page.kept(), Some(FINGER));
+        assert_eq!(speeds(&mut page, list).iter().any(|&s| s > 500), glides, "finger at {y}, mouse at {mouse}");
+        page.finger(MOVE, (100.0, y + 1.0));
+        assert_eq!(speeds(&mut page, list), [] as [i64; 0], "finger at {y}, mouse at {mouse}");
+    }
+}
+
+#[test]
+fn a_hold_that_is_due_is_found_without_an_update() {
+    let mut page = Page::open(REORDER);
+    let at = page.center("row-1");
+    page.finger(DOWN, at);
+    page.now += 0.4;
+    page.view.advance(page.now);
+    assert_eq!(page.kept(), Some(FINGER));
+    assert!(page.view.needs_update());
+    page.update();
+    assert!(is_lifted(&page, "row-1"));
 }

@@ -322,14 +322,19 @@ ScrollView {
 
 ### Dragging a row
 
-A row is dragged with the left mouse button, pressed anywhere on it but a control, a field, a link or a view with its own `onDrag`. An element of the app's own that takes the press, such as a slider, doesn't lift its row either; one that the app only draws, such as a sticker, does. The row lifts once the pointer has moved the drag distance in any direction. That distance is 3 points, unless the app's theme gives another: on Windows it is the system's, normally 4. The press doesn't tap, and the row loses its pressed look.
+A row is dragged with the left mouse button, a finger or a pen, pressed anywhere on it but a control, a field, a link or a view with its own `onDrag`. An element of the app's own that takes the press, such as a slider, doesn't lift its row either; one that the app only draws, such as a sticker, does. Once the row lifts, the press doesn't tap, and the row loses its pressed look.
+
+- **The mouse lifts the row by moving** the drag distance in any direction. That distance is 3 points, unless the app's theme gives another: on Windows it is the system's, normally 4.
+- **A finger or a pen lifts it by holding still** for 0.35 s, unless the app's theme gives another time, and the row lifts before the finger moves. Until then the list scrolls with the finger as it does without `.onMove`: a finger that moves more than 2 points before the hold lifts nothing. After it, the list doesn't scroll with that finger until it is up, also when the drag has been cancelled. In the presenter for XAML a list that scrolls still takes the finger as soon as it moves, and the row goes back.
+
+From the lift to the drop:
 
 - **The lifted row follows the pointer up and down**, inside the list's frame and within the part of the list on screen. It is drawn above the list, sticky rows included, with a shadow that fades in over 0.15 s, and it doesn't grow. A row with no background of its own takes the nearest one around the list, and the corners of the nearest view around it that clips. If that background is a material, the row takes only its color, so that the text stays readable over the other rows. A 0.2 s spring makes up the drag distance, so the row doesn't jump at the lift. The app's own elements and text fields lie above everything the page draws, so a lifted row passes under them.
 - **The slot moves when the row's centre reaches the middle of the row beside it.** Where the row touches the start or the end of the list itself, it takes the first or the last place at once, so a tall row gets there among low ones too. The edge of the screen doesn't count while the list can still glide. The other rows slide out of the way, and the slot shows what is behind the list. A row that draws nothing is passed together with the row beyond it.
 - **Near either end of a list that scrolls, the list glides.** Each end has a zone a fifth of the part of the list on screen, at most 64 points. The deeper the pointer is in it, the faster the list moves: with the square of the depth, up to 1,500 points a second at the edge and past it. The list stops when the pointer leaves the zone, at the list's own start or end, when the slot reaches a row that can't move or the loop's last place with other views beyond, and at the drop. It goes no further than the end of the list: what comes after the list doesn't scroll into sight. The row stays under the pointer, and its slot follows the rows that pass under it. Another scroll of the list, by the wheel, a key or the page, plays to its end first; then the list glides on if the row is still held near an end.
 - **At the drop the block runs**, if the slot is not where the row started, and the row moves from where it is drawn to its slot in 0.25 s while its shadow fades.
 - **Escape, a cancelled pointer and another pointer's press cancel the drag**, Escape only while the page has the keyboard. The row goes back to where it started, and the block doesn't run. A view has one drag at a time.
-- **Nothing else reacts while a row is lifted**: hover stays as it was, and the cursor is the arrow. After the drop both follow what is under the pointer again.
+- **Nothing else reacts while a row is lifted**: hover stays as it was, and the cursor is the arrow. After the drop both follow what is under the pointer again; after a finger's or a pen's, nothing is hovered.
 - **With less motion** the rows jump to their places and the row lands at once. The shadow still shows.
 
 `lifted` is true in the row being dragged and false in every other row, so a row can look different while it moves:
@@ -352,7 +357,7 @@ ScrollView {
 
 It is known only in the rows of a loop with `.onMove`; a local named `lifted` hides it. A divider in a lifted row is hidden.
 
-A finger, a pen and the keys can't lift a row yet. The mouse lifts one only where the rows go down: in a `VStack`, a `ScrollView` or a vertical `List`, and the rows of a long list the app holds only in a vertical `List`. In a view with `.disabled(true)` it lifts none, and neither does a press that has run an `.onLongPress`. Anywhere else, such as in an `HStack`, a grid, a `Wrap` or a `List(.horizontal)`, a page with `.onMove` compiles without an error, but the mouse doesn't lift its rows yet: a press on one does what it does without `.onMove`. `list.move(from:, to:)` moves rows there as well. The engine's scenarios move one with `move <id> <index>`.
+The keys can't move a row yet. A pointer lifts one only where the rows go down: in a `VStack`, a `ScrollView` or a vertical `List`, and the rows of a long list the app holds only in a vertical `List`. In a view with `.disabled(true)` it lifts none, and neither does a press that has run an `.onLongPress`, or one that began while the block of the move before still awaited. Anywhere else, such as in an `HStack`, a grid, a `Wrap` or a `List(.horizontal)`, a page with `.onMove` compiles without an error, but no pointer lifts its rows yet: a press on one does what it does without `.onMove`. `list.move(from:, to:)` moves rows there as well. The engine's scenarios move one with `move <id> <index>`.
 
 ## Not yet
 

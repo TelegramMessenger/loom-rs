@@ -360,6 +360,7 @@ static const char* const POINTER =
     "    HStack { Text(\"r\") }.id(\"row\").reveal(trailing: [[\"id\": \"archive\", \"title\": \"Archive\"]]) {\n"
     "        emit(\"swiped\", action)\n"
     "    }\n"
+    "    for r in range(2) key r { Rect().frame(width: 100, height: 40).id(\"moves-\\(r)\") }.onMove { emit(\"moved\", from, to) }\n"
     "}\n";
 
 int loom_abi_pointer(void) {
@@ -430,6 +431,30 @@ int loom_abi_pointer(void) {
     CHECK(loom_view_pointer(view, &pointer, &result) == LOOM_OK && result.item == 0);
     CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
     CHECK(update->cursor == LOOM_CURSOR_ARROW && update->tooltip_item == 0 && update->tooltip.size == 0);
+
+    CHECK(!update->keeps_pointer && update->kept_pointer == 0);
+
+    LoomId moves = loom_view_find(view, text("moves-0"));
+    CHECK(moves != 0 && loom_view_corners(view, 1750000000.0, moves, corners));
+    LoomPointer finger;
+    memset(&finger, 0, sizeof finger);
+    finger.action = LOOM_POINTER_DOWN;
+    finger.kind = LOOM_POINTER_TOUCH;
+    finger.id = 0x80000007u;
+    finger.position.x = (corners[0].x + corners[2].x) / 2;
+    finger.position.y = (corners[0].y + corners[2].y) / 2;
+    finger.time = 1750000000.0;
+    CHECK(loom_view_pointer(view, &finger, &result) == LOOM_OK && !(result.flags & LOOM_POINTER_KEEPS));
+    CHECK(loom_view_update(view, 1750000000.0, 1750000000.0, &update) == LOOM_OK);
+    CHECK(!update->keeps_pointer && update->next > 1750000000.0 && update->next < 1750000001.0);
+    CHECK(loom_view_update(view, 1750000001.0, 1750000001.0, &update) == LOOM_OK);
+    CHECK(update->keeps_pointer && update->kept_pointer == 0x80000007u);
+    CHECK(update->focused == 0 && update->tooltip_item == 0 && update->tooltip.size == 0);
+    finger.action = LOOM_POINTER_UP;
+    finger.time = 1750000001.0;
+    CHECK(loom_view_pointer(view, &finger, &result) == LOOM_OK && (result.flags & LOOM_POINTER_USED));
+    CHECK(loom_view_update(view, 1750000002.0, 1750000002.0, &update) == LOOM_OK);
+    CHECK(!update->keeps_pointer && update->kept_pointer == 0);
 
     LoomId row = loom_view_find(view, text("row"));
     const LoomItem* found = NULL;

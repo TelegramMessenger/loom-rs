@@ -46,6 +46,7 @@ impl View {
             view.resize(width, height, scale);
         }
         view.still = true;
+        view.pointing.keep_as(&self.pointing);
         view.requests = self.resting();
         view.focus.wanted = self.keep_focus();
         view.begin_as(self.start.take(), &given);

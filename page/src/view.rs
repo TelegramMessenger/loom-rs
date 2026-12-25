@@ -732,6 +732,7 @@ impl View {
             || self.retheme
             || self.relayout
             || self.pointing.needs_restyle()
+            || self.pointing.owes_kept()
             || self.unsettled()
             || self.moving.is_some_and(|k| !self.awaits.is_running(k))
             || self.items.order_unshown()
@@ -888,6 +889,7 @@ impl View {
     }
 
     pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
+        self.pointing.let_go(p);
         if let Some(result) = self.drag_pointer(p) {
             return result;
         }
@@ -924,7 +926,7 @@ impl View {
             self.click(p);
         }
         if let Some(lifting) = self.pointing.take_lifting() {
-            self.lift(lifting, p.y);
+            self.lift(lifting);
         }
         if let Some(url) = self.pointing.take_link() {
             self.follow_link(url);
@@ -1176,6 +1178,9 @@ impl View {
         if self.pointing.next() > now {
             return;
         }
+        if self.pointing.lift_due().is_some_and(|due| due <= now) {
+            self.may_lift();
+        }
         let mut runs = mem::take(&mut self.runs);
         let View { drawing, document, items, pointing, machine, animations, .. } = self;
         if let Some(d) = drawing {
@@ -1196,6 +1201,9 @@ impl View {
         }
         self.perform_runs(&mut runs);
         self.runs = runs;
+        if let Some(lifting) = self.pointing.take_lifting() {
+            self.lift(lifting);
+        }
     }
 
     fn perform_runs(&mut self, runs: &mut Vec<Run>) {
@@ -1291,6 +1299,7 @@ impl View {
 
     pub fn update(&mut self, now: f64) {
         self.run_update(now);
+        self.pointing.tell_kept();
         self.reported = self.next();
     }
 

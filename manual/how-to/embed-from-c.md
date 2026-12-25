@@ -238,6 +238,10 @@ Setting a state the page doesn't have fails. The page hears nothing of the app's
 | A list the app scrolled | `loom_view_scrolled(view, now, scroll, at, rest)` | |
 | A control or field the app draws changed | `loom_view_changed(view, now, item, &value, done)` | |
 
+A finger scrolls the list that `result.scroll` names, unless `result.flags` keeps it for the page. The page can also keep a finger or a pen later, when it has held a row until it lifted: `update->keeps_pointer` is then true, and `update->kept_pointer` is its id, until it is up or cancelled. Don't scroll a list with it meanwhile.
+
+Pass on the input that is waiting before you update. A finger that went up in time still counts as holding if the update runs first, so a short tap could lift a row. Give every pointer an `id` of its own, whatever its kind: a mouse and a finger can't both be 0.
+
 Keys go by name: `"return"`, `"space"`, `"tab"`, `"left"`, a letter in lower case, and the others `loom.h` lists. Send the page every key with such a name while it or one of its fields has the keyboard, and do what the app would have done with those the page didn't use. Take the app's own shortcuts first.
 
 The engine keeps the focus. `update->focused` is what has it, and the app draws the ring around it, at `loom_view_corners`. After `LOOM_FOCUS_PRESSED`, draw no ring until the page uses a key. An app that leaves the keyboard where it is on a press doesn't make that call, and the press then moves no focus.

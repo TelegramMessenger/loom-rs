@@ -149,6 +149,82 @@ VStack(spacing: 0) {\n\
     if shown { Rect().frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\") }\n\
     Rect().frame(width: 40, height: 40).id(\"below\")\n}\n";
 
+const HELD: &str = "title \"Held\"\nstate rows = range(3)\nVStack(spacing: 0) {\n\
+    for r in rows key r { Rect().frame(width: 100, height: 40).id(\"row-\\(r)\") }.onMove { emit(\"moved\", from, to) }\n}\n";
+
+unsafe fn touch(view: *mut LoomView, action: LoomPointerAction, id: u32, y: f64, time: f64) -> LoomPointerFlags {
+    let pointer = LoomPointer {
+        action,
+        kind: LOOM_POINTER_TOUCH,
+        id,
+        button: LOOM_BUTTON_LEFT,
+        modifiers: 0,
+        clicks: 1,
+        position: LoomPoint { x: 100.0, y },
+        wheel: LoomPoint { x: 0.0, y: 0.0 },
+        phase: 0,
+        momentum: false,
+        precise: false,
+        taken: false,
+        amount: 0.0,
+        time,
+    };
+    let mut result = LoomPointerResult { flags: 0, item: 0, scroll: 0, cursor: 0 };
+    assert_eq!(unsafe { loom_view_pointer(view, &pointer, &mut result) }, LOOM_OK, "{}", error());
+    result.flags
+}
+
+#[test]
+fn a_finger_on_a_row_wakes_the_app_for_the_hold_and_is_kept_until_it_is_up() {
+    const FINGER: u32 = 1_000_007;
+    let woken = Cell::new(0);
+    unsafe {
+        let view = open(HELD, &woken);
+        for _ in 0..3 {
+            update(view, 1.0);
+        }
+        let mut corners = [LoomPoint { x: 0.0, y: 0.0 }; 4];
+        assert!(loom_view_corners(view, 1.0, loom_view_find(view, text("row-0")), corners.as_mut_ptr()));
+        let y = (corners[0].y + corners[2].y) / 2.0;
+        woken.set(0);
+        let flags = touch(view, LOOM_POINTER_DOWN, FINGER, y, 2.0);
+        assert_eq!(flags & (LOOM_POINTER_USED | LOOM_POINTER_KEEPS), LOOM_POINTER_USED);
+        assert_eq!(woken.get(), 1, "the hold is due sooner than anything else");
+        let waits = update(view, 2.0);
+        assert_eq!((waits.next, waits.keeps_pointer, waits.kept_pointer), (2.0 + 0.35, false, 0));
+        let held = update(view, 2.0 + 0.35);
+        assert_eq!((held.next, held.keeps_pointer, held.kept_pointer), (f64::INFINITY, true, FINGER));
+        let still = update(view, 3.0);
+        assert_eq!(
+            (still.change_count, still.keeps_pointer, still.kept_pointer),
+            (0, true, FINGER),
+            "every update says it"
+        );
+        touch(view, LOOM_POINTER_MOVE, FINGER, y + 50.0, 3.1);
+        assert!(update(view, 3.1).keeps_pointer);
+        let key = LoomKey {
+            name: text("escape"),
+            modifiers: 0,
+            field: 0,
+            down: true,
+            repeats: false,
+            sends: false,
+            time: 3.2,
+        };
+        let mut taken = 0;
+        assert_eq!(loom_view_key(view, &key, &mut taken), LOOM_OK);
+        for now in [3.2, 4.0, 5.0] {
+            assert!(update(view, now).keeps_pointer, "after the drag, at {now}");
+        }
+        woken.set(0);
+        touch(view, LOOM_POINTER_UP, FINGER, y + 50.0, 5.1);
+        assert_eq!(woken.get(), 1, "for the update that says it is over");
+        let after = update(view, 5.1);
+        assert_eq!((after.next, after.keeps_pointer, after.kept_pointer), (f64::INFINITY, false, 0));
+        loom_view_free(view);
+    }
+}
+
 #[test]
 fn nothing_is_asked_while_the_app_plays_animations() {
     let woken = Cell::new(0);

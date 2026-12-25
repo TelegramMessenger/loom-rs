@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
-pub const LOOM_INTERFACE: u32 = 32;
+pub const LOOM_INTERFACE: u32 = 33;
 
 pub type LoomId = u64;
 
@@ -726,6 +726,8 @@ pub struct LoomUpdate {
     pub next: f64,
     pub moving_until: f64,
     pub cursor: LoomCursor,
+    pub keeps_pointer: bool,
+    pub kept_pointer: u32,
     pub focused: LoomId,
     pub focused_part: u32,
     pub tooltip_item: LoomId,

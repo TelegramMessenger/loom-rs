@@ -8,6 +8,7 @@
 
 #include <cstdio>
 #include <memory>
+#include <optional>
 
 using namespace winrt::Windows::UI::Composition;
 
@@ -24,7 +25,7 @@ namespace
         SpriteVisual root{ nullptr };
         ContainerVisual page{ nullptr };
         std::unique_ptr<Stage> stage = std::make_unique<Stage>();
-        bool captures = false;
+        std::optional<LoomPointer> captured;
         uint32_t width = 0;
         uint32_t height = 0;
 
@@ -74,9 +75,11 @@ namespace
         POINTER_INFO info{};
         if (message == WM_POINTERCAPTURECHANGED)
         {
-            if (std::exchange(window.captures, false))
+            if (window.captured && window.captured->id == pointer.id)
             {
+                pointer.kind = window.captured->kind;
                 pointer.action = LOOM_POINTER_CANCEL;
+                window.captured.reset();
                 stage.Point(pointer);
             }
             return true;
@@ -112,13 +115,13 @@ namespace
             if (pointer.kind == LOOM_POINTER_MOUSE && pointer.action == LOOM_POINTER_DOWN)
             {
                 SetCapture(stage.handle);
-                window.captures = true;
+                window.captured = pointer;
             }
         }
         stage.Point(pointer);
-        if (window.captures && pointer.action == LOOM_POINTER_UP && !IS_POINTER_INCONTACT_WPARAM(wide))
+        if (window.captured && window.captured->id == pointer.id && pointer.action == LOOM_POINTER_UP && !IS_POINTER_INCONTACT_WPARAM(wide))
         {
-            window.captures = false;
+            window.captured.reset();
             ReleaseCapture();
         }
         return true;

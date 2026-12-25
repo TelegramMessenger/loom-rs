@@ -17,7 +17,7 @@ use loom_page::keys::Key;
 use loom_page::layout::{Env, Extent, Layout, Rect, Sticky, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::FRAME;
-use loom_page::pointer::{CANCEL, DOWN, LEFT, MOUSE, MOVE, Pointer, UP, USED};
+use loom_page::pointer::{CANCEL, DOWN, LEFT, MOUSE, MOVE, Pointer, TOUCH, UP, USED};
 use loom_page::view::{Event, Logic, ROW_PASSES, View};
 use loom_page::{Document, PropKey, PropValue, Record, Value};
 
@@ -3308,6 +3308,7 @@ struct Tally {
     held: usize,
     touching: usize,
     rested: usize,
+    kept: usize,
 }
 
 struct Reordering<'a> {
@@ -3340,6 +3341,9 @@ struct Reordering<'a> {
     landing: Option<Landing>,
     said: Vec<(u64, u64)>,
     held_long: bool,
+    hands: Random,
+    kind: u32,
+    kept: bool,
     log: Vec<String>,
     tally: Tally,
 }
@@ -3409,6 +3413,9 @@ impl Reordering<'_> {
             landing: None,
             said: Vec::new(),
             held_long: false,
+            hands: Random(!seed | 1),
+            kind: MOUSE,
+            kept: false,
             log: vec![format!("{}, {len} rows, every {every} fixed, heads {heads}, {high} high", page.name)],
             tally: Tally::default(),
         };
@@ -3752,6 +3759,7 @@ impl Reordering<'_> {
             self.log.push(format!("the held {} is gone", if self.shown { "row" } else { "list" }));
         }
         self.events()?;
+        self.keeps()?;
         if self.landing.as_ref().is_some_and(|l| l.done) {
             self.landing = None;
             if let Some(order) = self.view.items().order() {
@@ -3958,12 +3966,31 @@ impl Reordering<'_> {
 
     fn pointer(&mut self, action: u32, id: u32, x: f64, y: f64) -> Result<u32, String> {
         self.now += 0.001;
-        let p =
-            Pointer { action, kind: MOUSE, id, button: LEFT, clicks: 1, x, y, time: self.now, ..Pointer::default() };
+        let p = Pointer {
+            action,
+            kind: self.kind,
+            id,
+            button: LEFT,
+            clicks: 1,
+            x,
+            y,
+            time: self.now,
+            ..Pointer::default()
+        };
         let flags = self.view.pointer(&p).flags;
         self.glided = false;
+        self.kept &= id != 1 || action == MOVE;
+        self.keeps()?;
         self.events()?;
         Ok(flags)
+    }
+
+    fn keeps(&self) -> Result<(), String> {
+        let kept = self.view.pointing().kept();
+        if kept != self.kept.then_some(1) {
+            return Err(format!("the page keeps {kept:?}, the finger is kept: {}", self.kept));
+        }
+        Ok(())
     }
 
     fn press(&mut self) -> Result<(), String> {
@@ -3985,7 +4012,12 @@ impl Reordering<'_> {
         if self.random.below(4) == 0 {
             self.edit();
         }
-        self.log.push(format!("press {} at {y}", row.id));
+        let finger = self.hands.below(3) == 0;
+        if self.kept && !finger {
+            self.pointer(UP, 1, x, y)?;
+        }
+        self.kind = if finger { TOUCH } else { MOUSE };
+        self.log.push(format!("press {} at {y}{}", row.id, if finger { " with a finger" } else { "" }));
         let used = self.pointer(DOWN, 1, x, y)? & USED != 0;
         let pressed = self.list_seen;
         let free = !self.fixed_now(row.id) && !self.fixed_seen(row.id) && !self.off_seen;
@@ -4014,9 +4046,18 @@ impl Reordering<'_> {
         let now = laying.as_ref().and_then(|l| l.rows.iter().find(|r| r.id == row.id)).cloned();
         let there = there && now.is_some();
         let (dx, dy) = [(0.0, 5.0), (0.0, -5.0), (6.0, 0.0), (0.0, 80.0), (0.0, -80.0)][self.random.below(5)];
-        self.log.push(format!("move to {}", y + dy));
+        let dy = if finger { 0.0 } else { dy };
+        self.log.push(if finger { "wait for the hold".into() } else { format!("move to {}", y + dy) });
         self.hold = Some(Hold { id: row.id, x, y: y + dy, grab: y - now.map_or(row.top, |r| r.top), live: true });
-        self.pointer(MOVE, 1, x + dx, y + dy)?;
+        if finger {
+            self.now += 0.4;
+            self.view.advance(self.now);
+            self.kept = self.view.items().dragged().is_some();
+            self.keeps()?;
+            self.events()?;
+        } else {
+            self.pointer(MOVE, 1, x + dx, y + dy)?;
+        }
         let lifted = self.view.items().dragged().map(|(_, r)| self.view.items().key(r).clone());
         match lifted {
             Some(id) if id != Value::Int(row.id) => return Err(format!("{id:?} lifted, not {}", row.id)),
@@ -4030,7 +4071,10 @@ impl Reordering<'_> {
             }
             None if could && there => return Err(format!("{} didn't lift", row.id)),
             None => self.hold = None,
-            Some(_) => self.tally.lifted += 1,
+            Some(_) => {
+                self.tally.lifted += 1;
+                self.tally.kept += usize::from(finger);
+            }
         }
         Ok(())
     }
@@ -4386,15 +4430,17 @@ fn rows_dragged_with_the_pointer_follow_the_app() {
             all.touching += r.tally.touching;
             all.rested += r.tally.rested;
             all.held += r.tally.held;
+            all.kept += r.tally.kept;
         }
     }
-    let Tally { lifted, moved, placed, ended, checked, gliding, held, touching, rested } = all;
+    let Tally { lifted, moved, placed, ended, checked, gliding, held, touching, rested, kept } = all;
     println!(
-        "{lifted} lifted, {moved} moved, {placed} placed, {gliding} gliding, {touching} at an end, {rested} at rest, {ended} ended, {held} held, {checked} checked"
+        "{lifted} lifted, {kept} of them by a finger, {moved} moved, {placed} placed, {gliding} gliding, {touching} at an end, {rested} at rest, {ended} ended, {held} held, {checked} checked"
     );
     let rounds = rounds as usize;
     assert!(lifted > rounds * 6 && moved > rounds * 2 && placed > rounds * 6 && ended > rounds / 2);
     assert!(gliding >= rounds / 2 && held >= rounds / 2 && touching >= rounds && rested >= rounds / 2);
+    assert!(kept >= rounds);
 }
 
 const LIFTED: &str = r#"title "Rows"

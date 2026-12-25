@@ -437,6 +437,8 @@ fn empty_update() -> LoomUpdate {
         next: f64::INFINITY,
         moving_until: f64::NEG_INFINITY,
         cursor: LOOM_CURSOR_ARROW,
+        keeps_pointer: false,
+        kept_pointer: 0,
         focused: 0,
         focused_part: LOOM_NO_INDEX,
         tooltip_item: 0,
@@ -595,6 +597,8 @@ impl Handle {
         }
         let pointing = self.view.pointing();
         self.update.cursor = pointing.cursor();
+        self.update.keeps_pointer = pointing.kept().is_some();
+        self.update.kept_pointer = pointing.kept().unwrap_or(0);
         self.tooltip = pointing.tooltip().map_or_else(drawing::empty, |t| t.1.clone());
         self.update.tooltip_item = pointing.tooltip().map_or(0, |t| t.0);
         self.update.tooltip = LoomString { data: self.tooltip.as_ptr().cast(), size: self.tooltip.len() };

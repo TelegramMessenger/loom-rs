@@ -4,7 +4,9 @@ use std::mem;
 use super::{Event, View};
 use crate::items::{Cx, Items, NO_ITEM, Order};
 use crate::layout::{Lane, Layout, Lift, Rect};
-use crate::pointer::{CANCEL, DOWN, KEEPS, LEAVE, LEFT, Lifting, MOVE, Pointer, PointerResult, UP, USED};
+use crate::pointer::{
+    CANCEL, Contact, DOWN, KEEPS, LEAVE, LEFT, Lifting, MOUSE, MOVE, Pointer, PointerResult, UP, USED,
+};
 
 const GLIDE_SHARE: f64 = 0.2;
 const GLIDE_ZONE: f64 = 64.0;
@@ -22,7 +24,7 @@ struct Glide {
 #[derive(Default)]
 pub(super) struct Drag {
     live: bool,
-    pointer: u32,
+    pointer: Contact,
     at: u32,
     row: u32,
     row_id: u64,
@@ -279,7 +281,8 @@ impl View {
 
     pub(super) fn drag_pointer(&mut self, p: &Pointer) -> Option<PointerResult> {
         let d = self.drag.as_deref_mut().filter(|d| d.live)?;
-        if p.id != d.pointer {
+        let is_another = p.kind != MOUSE && p.action == DOWN && p.button == LEFT;
+        if p.contact() != d.pointer || is_another {
             if p.action == DOWN {
                 self.cancel_drag();
             }
@@ -310,8 +313,7 @@ impl View {
 
     pub(super) fn may_lift(&mut self) -> bool {
         let Some(row) = self.pointing.lift_candidate() else { return false };
-        let lifts = self.items.has(row.item)
-            && self.items.id(row.item) == row.id
+        let lifts = self.items.is_built(row.item, row.id)
             && self.moving.is_none()
             && self.items.order().is_none()
             && self.reorderable(row.item).is_ok_and(|(at, _, row)| self.list_place(at, row, None).is_ok());
@@ -321,8 +323,8 @@ impl View {
         lifts
     }
 
-    pub(super) fn lift(&mut self, l: Lifting, now: f64) {
-        let lifted = self.items.has(l.row.item) && self.items.id(l.row.item) == l.row.id;
+    pub(super) fn lift(&mut self, l: Lifting) {
+        let lifted = self.items.is_built(l.row.item, l.row.id);
         let place = if lifted { self.reorderable(l.row.item).ok() } else { None };
         let placed = place.and_then(|(at, _, row)| self.list_place(at, row, None).ok().map(|_| (at, row)));
         let Some((at, row)) = placed.filter(|_| self.moving.is_none() && self.items.order().is_none()) else {
@@ -343,12 +345,15 @@ impl View {
         };
         d.origin = if lane.scroll == 0 {
             f64::NAN
-        } else if let Some(hit) = self.pointing.hit_on(lane.scroll) {
-            now - hit.y
+        } else if let Some(hit) = self.pointing.hit_on(lane.scroll).filter(|_| !l.waited) {
+            l.now - hit.y
         } else {
             let corners = self.corners(lane.scroll, self.clock.now);
             corners.map_or(f64::NAN, |c| c.iter().fold(f64::INFINITY, |y, c| y.min(c.1)))
         };
+        if l.holds {
+            self.pointing.keep(l.pointer);
+        }
         let View { logic, document, slots, machine, work, items, .. } = self;
         items.start_drag(&Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work }, at, row);
         d.live = true;
@@ -357,7 +362,7 @@ impl View {
         d.row = row;
         d.row_id = items.id(row);
         d.press = l.y;
-        d.now = now;
+        d.now = l.now;
         d.start = span.0;
         d.offset = lane.offset;
         d.base = lane.base;
@@ -367,7 +372,7 @@ impl View {
         d.scrolling = 0;
         d.unchecked = 0;
         d.speed = 0.0;
-        d.caught = l.y - now;
+        d.caught = l.y - l.now;
         d.dirty = true;
         self.drag = Some(d);
     }

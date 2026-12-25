@@ -22,6 +22,7 @@ pub const ROTATE: u32 = 7;
 
 pub const MOUSE: u32 = 0;
 pub const TOUCH: u32 = 1;
+pub const PEN: u32 = 2;
 
 pub const LEFT: u32 = 0;
 pub const RIGHT: u32 = 1;
@@ -74,6 +75,18 @@ pub struct Pointer {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Contact {
+    pub kind: u32,
+    pub id: u32,
+}
+
+impl Pointer {
+    pub fn contact(&self) -> Contact {
+        Contact { kind: self.kind, id: self.id }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PointerResult {
     pub flags: u32,
     pub item: u64,
@@ -98,9 +111,11 @@ pub struct Target {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lifting {
     pub row: Target,
-    pub pointer: u32,
-    pub x: f64,
+    pub pointer: Contact,
     pub y: f64,
+    pub now: f64,
+    pub waited: bool,
+    pub holds: bool,
 }
 
 pub struct Run {
@@ -445,7 +460,7 @@ fn phase_name(phase: u32) -> &'static str {
 }
 
 struct Press {
-    pointer: u32,
+    pointer: Contact,
     x: f64,
     y: f64,
     tap: Option<Target>,
@@ -458,7 +473,8 @@ struct Press {
     long: Option<(Target, f64)>,
     held: bool,
     opened: bool,
-    lift: Option<Target>,
+    lift: Option<(Target, Option<f64>)>,
+    now: f64,
 }
 
 #[derive(Default)]
@@ -492,6 +508,8 @@ pub struct Pointing {
     lifting: Option<Lifting>,
     lifted: bool,
     moves_rows: bool,
+    kept: Option<Contact>,
+    kept_told: Option<Contact>,
 }
 
 impl Pointing {
@@ -521,14 +539,17 @@ impl Pointing {
     }
 
     pub fn next(&self) -> f64 {
-        match &self.press {
-            Some(Press { long: Some((_, due)), held: false, .. }) => *due,
-            _ => f64::INFINITY,
-        }
+        let Some(press) = &self.press else { return f64::INFINITY };
+        let long = press.long.map_or(f64::INFINITY, |(_, due)| due);
+        self.lift_due().map_or(long, |due| due.min(long))
+    }
+
+    pub fn lift_due(&self) -> Option<f64> {
+        self.press.as_ref()?.lift?.1
     }
 
     pub fn lift_candidate(&self) -> Option<Target> {
-        self.press.as_ref().and_then(|p| p.lift)
+        self.press.as_ref()?.lift.map(|(row, _)| row)
     }
 
     pub fn refuse_lift(&mut self) {
@@ -541,8 +562,38 @@ impl Pointing {
         self.lifting.take()
     }
 
+    pub fn keep(&mut self, pointer: Contact) {
+        self.kept = Some(pointer);
+    }
+
+    pub fn kept(&self) -> Option<u32> {
+        self.kept.map(|c| c.id)
+    }
+
+    pub fn owes_kept(&self) -> bool {
+        self.kept != self.kept_told
+    }
+
+    pub fn tell_kept(&mut self) {
+        self.kept_told = self.kept;
+    }
+
+    pub fn keep_as(&mut self, old: &Pointing) {
+        self.kept = old.kept;
+        self.kept_told = old.kept_told;
+    }
+
+    pub fn let_go(&mut self, p: &Pointer) {
+        let ends = p.action == CANCEL || p.button == LEFT && matches!(p.action, DOWN | UP);
+        self.kept.take_if(|kept| ends && *kept == p.contact());
+    }
+
     pub fn follow(&mut self, p: &Pointer) {
         match p.action {
+            UP | CANCEL if p.kind != MOUSE => {
+                self.at = None;
+                self.hits.clear();
+            }
             MOVE | UP => self.at = Some((p.x, p.y)),
             LEAVE => self.at = None,
             _ => {}
@@ -863,6 +914,10 @@ impl Pointing {
             return;
         }
         let Some((x, y)) = self.at else {
+            self.hits.clear();
+            if !self.hovered.is_empty() {
+                self.hover(scene, runs);
+            }
             self.look(scene);
             return;
         };
@@ -961,7 +1016,7 @@ impl Pointing {
         }
         let target = |h: Hit| Target { item: h.item, id: h.id };
         let mut press = Press {
-            pointer: p.id,
+            pointer: p.contact(),
             x: p.x,
             y: p.y,
             tap: None,
@@ -975,10 +1030,11 @@ impl Pointing {
             held: false,
             opened: false,
             lift: None,
+            now: p.y,
         };
         let control = tap.is_some_and(|h| matches!(kind(scene, h.item), Some(Kind::Control | Kind::Field)));
         if self.moves_rows
-            && p.kind == MOUSE
+            && (p.kind == MOUSE || self.kept.is_none())
             && !p.taken
             && !control
             && link.is_none()
@@ -986,7 +1042,7 @@ impl Pointing {
             && let Some(row) = self.row_under(scene)
             && drag.is_none_or(|d| !scene.items.is_inside(d.item, row.item))
         {
-            press.lift = Some(row);
+            press.lift = Some((row, (p.kind != MOUSE).then(|| p.time + self.hold_time())));
         }
         if let Some(h) = on_press
             && let Some(a) = action(scene, h.item, PropKey::OnPress)
@@ -1031,33 +1087,19 @@ impl Pointing {
     fn track(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
         let drag_start = self.drag_distance();
         let Some(press) = &mut self.press else { return };
-        if press.pointer != p.id {
+        if press.pointer.id != p.id {
             return;
         }
+        press.now = p.y;
         let (dx, dy) = (p.x - press.x, p.y - press.y);
         if !press.held && (dx.abs() > LONG_PRESS_SLOP || dy.abs() > LONG_PRESS_SLOP) {
             press.long = None;
+            press.lift.take_if(|(_, due)| due.is_some());
         }
-        if let Some(row) = press.lift
+        if let Some((row, None)) = press.lift
             && (dx * dx + dy * dy).sqrt() >= drag_start
         {
-            self.lifting = Some(Lifting { row, pointer: p.id, x: press.x, y: press.y });
-            self.lifted = true;
-            self.cursor = CURSOR_ARROW;
-            self.tooltip = None;
-            let press = self.press.take().unwrap_or_else(|| unreachable!());
-            self.set_pressed(None);
-            if let Some((t, x, y)) = press.press
-                && live(scene, t)
-                && let Some(a) = action(scene, t.item, PropKey::OnPress)
-            {
-                runs.push(Run {
-                    action: a,
-                    item: t.item,
-                    args: vec![Value::Bool(false), number(x), number(y)],
-                    scope: None,
-                });
-            }
+            self.raise(scene, row, false, runs);
             result.flags |= USED | KEEPS;
             return;
         }
@@ -1066,6 +1108,7 @@ impl Pointing {
                 press.dragging = true;
                 press.tap = None;
                 press.long = None;
+                press.lift = None;
             }
             if press.dragging {
                 if let Some(a) = action(scene, t.item, PropKey::OnDrag) {
@@ -1083,8 +1126,29 @@ impl Pointing {
         }
     }
 
+    fn raise(&mut self, scene: &Scene, row: Target, waited: bool, runs: &mut Vec<Run>) {
+        let Some(press) = self.press.take() else { return };
+        let holds = waited && press.drag.is_none();
+        self.lifting = Some(Lifting { row, pointer: press.pointer, y: press.y, now: press.now, waited, holds });
+        self.lifted = true;
+        self.cursor = CURSOR_ARROW;
+        self.tooltip = None;
+        self.set_pressed(None);
+        if let Some((t, x, y)) = press.press
+            && live(scene, t)
+            && let Some(a) = action(scene, t.item, PropKey::OnPress)
+        {
+            runs.push(Run {
+                action: a,
+                item: t.item,
+                args: vec![Value::Bool(false), number(x), number(y)],
+                scope: None,
+            });
+        }
+    }
+
     fn up(&mut self, scene: &Scene, p: &Pointer, runs: &mut Vec<Run>, result: &mut PointerResult) {
-        let Some(press) = self.press.take_if(|press| press.pointer == p.id && p.button == LEFT) else { return };
+        let Some(press) = self.press.take_if(|press| press.pointer.id == p.id && p.button == LEFT) else { return };
         self.set_pressed(None);
         if let Some((t, x, y)) = press.press
             && live(scene, t)
@@ -1159,17 +1223,19 @@ impl Pointing {
 
     pub fn due(&mut self, scene: &Scene, now: f64, runs: &mut Vec<Run>) {
         let Some(press) = &mut self.press else { return };
-        let Some((t, due)) = press.long else { return };
-        if press.held || now < due {
-            return;
+        if let Some((t, _)) = press.long.take_if(|(_, due)| *due <= now) {
+            press.held = true;
+            if live(scene, t)
+                && let Some(a) = action(scene, t.item, PropKey::OnLongPress)
+            {
+                press.lift = None;
+                runs.push(Run { action: a, item: t.item, args: Vec::new(), scope: None });
+            }
         }
-        press.held = true;
-        press.long = None;
-        if live(scene, t)
-            && let Some(a) = action(scene, t.item, PropKey::OnLongPress)
+        if let Some((row, Some(due))) = press.lift
+            && due <= now
         {
-            press.lift = None;
-            runs.push(Run { action: a, item: t.item, args: Vec::new(), scope: None });
+            self.raise(scene, row, true, runs);
         }
     }
 
