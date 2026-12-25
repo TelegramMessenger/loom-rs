@@ -4,6 +4,7 @@
   "functions": [
     { "name": "value", "parameters": ["of"] },
     { "name": "run", "parameters": ["text"], "kind": "action" },
-    { "name": "live", "parameters": ["of"], "kind": "source" }
+    { "name": "live", "parameters": ["of"], "kind": "source" },
+    { "name": "wait", "parameters": [], "kind": "async", "timeout": null }
   ]
 }

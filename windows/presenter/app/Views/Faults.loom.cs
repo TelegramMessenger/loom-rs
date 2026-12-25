@@ -24,6 +24,8 @@ namespace Loom.Views
 
     public sealed class FaultsViewModel : INotifyPropertyChanged
     {
+        private string _kept = "0";
+
         public FaultsViewModel()
         {
             Rows = new(Enumerable.Range(1, 6).Select(x => new FaultRow(this, x)));
@@ -37,7 +39,16 @@ namespace Loom.Views
 
         public List<int> Reads { get; } = new();
 
-        public string Kept { get; private set; } = "0";
+        public bool IsFollowed => PropertyChanged != null;
+
+        public string Kept
+        {
+            get
+            {
+                Try("kept");
+                return _kept;
+            }
+        }
 
         public Action Hitting { get; set; }
 
@@ -51,7 +62,7 @@ namespace Loom.Views
 
         public void Keep(string text)
         {
-            Kept = text;
+            _kept = text;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Kept)));
         }
 
@@ -117,6 +128,8 @@ namespace Loom.Views
         public FaultsContents Boxes => _contents;
 
         protected override ILoomContents Contents => _contents;
+
+        protected override void OnClosing() => ViewModel.Try("closing");
 
         protected override void OnUpdateFailed(LoomStatus status, string error) => throw new InvalidOperationException(error);
     }

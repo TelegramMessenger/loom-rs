@@ -13,9 +13,11 @@ state live = 0 from faults.live(followed)
 state amount = 1.5
 state content = "box"
 state picture = "first"
+state waited = ""
 
 on strike(how) { struck = how; emit("hit", struck) }
 on delay() { emit("later") }
+on hang() { waited = await faults.wait() }
 on run(text) { faults.run(text) }
 on ask(of) { asked = of }
 on follow(of) { followed = of }

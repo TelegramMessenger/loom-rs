@@ -114,16 +114,28 @@ namespace Loom
 
         internal void Close()
         {
-            OnClosing();
-            Release();
-            Closed();
-            _view = 0;
-            LoomNative.loom_presenter_close(_presenter!.Handle);
-            End();
-            _handle.Free();
-            _arena.Dispose();
-            _glyphs.Dispose();
-            _presenter = null;
+            try
+            {
+                OnClosing();
+            }
+            finally
+            {
+                Release();
+                Closed();
+                _view = 0;
+                LoomNative.loom_presenter_close(_presenter!.Handle);
+                try
+                {
+                    End();
+                }
+                finally
+                {
+                    _handle.Free();
+                    _arena.Dispose();
+                    _glyphs.Dispose();
+                    _presenter = null;
+                }
+            }
         }
 
         static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents);
@@ -568,6 +580,10 @@ namespace Loom
 
         private void End()
         {
+            _subscribing = null;
+            _first = null;
+            _functions = [];
+
             if (_subscriptions.Count > 0)
             {
                 var sources = new LoomSubscription[_subscriptions.Count];
@@ -584,15 +600,26 @@ namespace Loom
                 var calls = new LoomCall[_calls.Count];
                 _calls.Values.CopyTo(calls, 0);
                 _calls.Clear();
-                foreach (var call in calls)
+                CancelFrom(calls, 0);
+            }
+        }
+
+        private static void CancelFrom(LoomCall[] calls, int next)
+        {
+            try
+            {
+                while (next < calls.Length)
                 {
-                    call.Cancel();
+                    calls[next++].Cancel();
                 }
             }
-
-            _subscribing = null;
-            _first = null;
-            _functions = [];
+            finally
+            {
+                if (next < calls.Length)
+                {
+                    CancelFrom(calls, next);
+                }
+            }
         }
 
         private void AnswerRows(ulong list, ulong first, ulong count, LoomAnswer* answer)

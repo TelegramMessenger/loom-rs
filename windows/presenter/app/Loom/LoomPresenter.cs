@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 #if LOOM_LEGACY
 using Windows.UI.Composition;
@@ -64,8 +65,25 @@ namespace Loom
         public void Open(LoomView view)
         {
             Close();
-            view.Open(this);
-            _view = view;
+            try
+            {
+                view.Open(this);
+                _view = view;
+            }
+            finally
+            {
+                if (_view != view && view.IsOpen)
+                {
+                    try
+                    {
+                        view.Close();
+                    }
+                    catch (Exception error)
+                    {
+                        Debug.WriteLine(error);
+                    }
+                }
+            }
         }
 
         public void Close()

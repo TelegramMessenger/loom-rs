@@ -369,7 +369,7 @@ When a row throws, Loom reads the rows it had asked for once more, one at a time
 These exceptions don't come here:
 
 - **In an `async void` method**, before or after its first `await`, an exception goes where any such method's goes in a WinUI app. With CsWinRT 3 that is XAML's `Application.UnhandledException`. With CsWinRT 2 nothing hears of it and the app ends, so catch it inside the method (both tried with Windows App SDK 2.7).
-- **In C# code that Loom didn't call**, an exception goes to whoever called it. Setting a property whose `PropertyChanged` makes the page read a state is one example, and `Open` and `Close` are others.
+- **In C# code that Loom didn't call**, an exception goes to whoever called it. Setting a property whose `PropertyChanged` makes the page read a state is one example, and `Open` and `Close` are others. After an exception out of either, the page is closed.
 
 A UWP app has no such event: there, an exception in a callback ends the app.
 

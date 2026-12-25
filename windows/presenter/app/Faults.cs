@@ -18,6 +18,7 @@ namespace Loom
         private FaultsLoom _faulty;
         private Action<LoomArgument> _live;
         private int _ended;
+        private int _cancelled;
         private Action _also;
 
         public void Faults()
@@ -121,6 +122,32 @@ namespace Loom
             Thread.Sleep(300);
             Right("an event may close its page and then throw", Ui(() => !_faulty.IsOpen && _caught.Remove("now") && _caught.Count == 0), string.Join(", ", _caught));
 
+            bool IsWhollyClosed() => !_faulty.IsOpen && _faulty.Presenter == null && _window.Presenter.View == null && !_faults.IsFollowed;
+            string Thrown(Action act)
+            {
+                try
+                {
+                    act();
+                    return "nothing";
+                }
+                catch (InvalidOperationException error)
+                {
+                    return error.Message;
+                }
+            }
+
+            Ui(() => { OpenFaults("closing"); _faults.Hitting = _window.Presenter.Close; _faulty.Strike("next"); });
+            Thread.Sleep(300);
+            Right("a page whose OnClosing throws is closed", Ui(() => IsWhollyClosed() && _caught.Remove("closing") && _caught.Count == 0), string.Join(", ", _caught));
+
+            Ui(() => { OpenFaults("cancel"); _faulty.Hang(); _faulty.Hang(); });
+            Thread.Sleep(300);
+            var thrown = Ui(() => Thrown(_window.Presenter.Close));
+            Right("a page whose cancels throw is closed, and all of them run", Ui(IsWhollyClosed) && thrown == "cancel" && _cancelled == 2, $"{thrown}, {_cancelled}");
+
+            thrown = Ui(() => Thrown(() => OpenFaults("kept", "closing")));
+            Right("a page that throws while it opens is closed", Ui(IsWhollyClosed) && thrown == "kept", thrown);
+
             Ui(() => { OpenFaults(); _faults.Hitting = null; _faults.Faults.Add("drop"); });
             Page("another page opens after that", ["value 1", "live 1", "row 6"], []);
             Ui(() => _window.Presenter.Close());
@@ -201,6 +228,7 @@ namespace Loom
             LoomView.Formatter = new FaultyFormatter(model);
             libraries.Implement("faults.value", arguments => { model.Try($"value {arguments[0].ToInt64()}"); return arguments[0]; });
             libraries.ImplementAction("faults.run", (arguments, call) => model.Try(arguments[0].ToText()));
+            libraries.ImplementAsync("faults.wait", (arguments, call) => call.OnCancel(() => { _cancelled++; model.Try("cancel"); }));
             libraries.ImplementSource("faults.live", (arguments, call, push) =>
             {
                 var of = arguments[0].ToInt64();
