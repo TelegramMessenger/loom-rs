@@ -504,6 +504,7 @@ pub struct Drawing {
     removed: Vec<u64>,
     restructured: bool,
     structure: bool,
+    rearranged: bool,
     expired: bool,
     refreshed: Vec<u32>,
     heard: Vec<u32>,
@@ -1481,6 +1482,10 @@ impl Drawing {
         self.restructured
     }
 
+    pub fn only_scrolled(&self) -> bool {
+        self.structure && !self.rearranged
+    }
+
     pub fn structure(&self) -> bool {
         self.structure
     }
@@ -1592,7 +1597,7 @@ impl Drawing {
         if was == row {
             return;
         }
-        let mut structure = self.structure;
+        let mut structure = false;
         if let Some((item, id)) = was {
             self.raised = None;
             if items.has(item) && items.id(item) == id {
@@ -1621,7 +1626,8 @@ impl Drawing {
             self.raised = Some(Box::new(Raised { row: item, id, plate, corners: corners.unwrap_or_default() }));
             self.refresh(document, items, theme, item, true, &mut structure);
         }
-        self.structure = structure;
+        self.structure |= structure;
+        self.rearranged |= structure;
     }
 
     fn raise_look(&self, items: &Items, i: u32, kind: NodeKind, look: &mut Look) {
@@ -1708,14 +1714,15 @@ impl Drawing {
         self.lit.clear();
         self.lit.extend(lit);
         self.pressed = pressed;
-        let mut structure = self.structure;
+        let mut structure = false;
         for &(item, id) in changed {
             let gone = self.slots.get(item as usize).is_some_and(|s| s.id == id && !s.live);
             if !gone && items.has(item) && items.id(item) == id && !items.is_row(item) {
                 self.refresh(document, items, theme, item, false, &mut structure);
             }
         }
-        self.structure = structure;
+        self.structure |= structure;
+        self.rearranged |= structure;
     }
 
     pub fn update(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
@@ -1733,6 +1740,7 @@ impl Drawing {
         self.ghosts.clear();
         self.restructured = false;
         self.structure = false;
+        self.rearranged = false;
         self.again(document, items, theme, everything);
     }
 
@@ -1740,7 +1748,9 @@ impl Drawing {
         self.refreshed.clear();
         self.stamp += 1;
         let root = items.root();
-        let mut structure = self.structure || everything || self.order.is_empty() || !items.removed().is_empty();
+        let mut structure = everything || self.order.is_empty();
+        self.rearranged |= items.rearranged();
+        self.structure |= !items.removed().is_empty();
         if root != NO_ITEM {
             if everything || self.order.is_empty() {
                 self.refresh(document, items, theme, root, true, &mut structure);
@@ -1758,9 +1768,7 @@ impl Drawing {
                 }
                 depths.sort_unstable();
                 for &(_, item, flags) in &depths {
-                    if flags & (ADDED | CHILDREN) != 0 {
-                        structure = true;
-                    }
+                    self.structure |= flags & (ADDED | CHILDREN) != 0;
                     let slot = self.slots.get(item as usize);
                     if slot.is_none_or(|s| s.stamp != self.stamp || s.id != items.id(item))
                         && !(flags == PROPS && self.restyle_in_place(document, items, theme, item))
@@ -1771,7 +1779,8 @@ impl Drawing {
                 self.depths = depths;
             }
         }
-        self.structure = structure;
+        self.structure |= structure;
+        self.rearranged |= structure;
     }
 
     pub fn finish(&mut self, items: &Items, layout: Option<&Layout>) {
@@ -1932,7 +1941,7 @@ impl Drawing {
             let slot = &mut self.slots[i as usize];
             let context_changed = fresh || (!Rc::ptr_eq(&slot.context.0, &context.0) && *slot.context.0 != *context.0);
             if fresh {
-                *structure = true;
+                *structure |= !items.passed(i);
                 slot.id = items.id(i);
                 slot.live = true;
                 slot.held = false;
@@ -2213,6 +2222,7 @@ impl Drawing {
                     let slot = &self.slots[e.item as usize];
                     let leaves = !quiet
                         && slot.id == e.id
+                        && !items.passed(e.item)
                         && !slot.replaced
                         && !matched
                         && slot.look.is_some()
@@ -2537,6 +2547,7 @@ impl Drawing {
             });
             self.ghosts.push((ghost, ghost_id, item, id));
             self.structure = true;
+            self.rearranged = true;
         }
         self.swaps = swaps;
     }

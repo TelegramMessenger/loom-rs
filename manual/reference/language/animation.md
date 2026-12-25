@@ -168,6 +168,8 @@ A view that is going stays on screen until its transition ends, and the app gets
 
 Rows of a `for` come and go like any view. In an update that isn't animated, the rows after one that comes or goes jump to their new places. With `meta structuralAnimation`, they slide there.
 
+Rows of a `List` that come into view or go out of it because the user scrolls don't come or go: they have no transition, also when the page changes its state while it scrolls. Rows that come up because other rows of the list went have one.
+
 ```loom
 meta structuralAnimation = 0.25
 

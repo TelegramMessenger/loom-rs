@@ -264,6 +264,29 @@ fn row_has(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, key: PropKey, id:
 }
 const MATCHED: u64 = 256;
 const PIECES: usize = 256;
+const WHOLE_LIST: u64 = u64::MAX;
+
+#[derive(Clone, Copy, Default)]
+struct Came<'a> {
+    edits: &'a [RowEdit],
+    from: u64,
+    to: u64,
+    top: u64,
+    top_was: u64,
+}
+
+impl Came<'_> {
+    fn scrolled_in(&self, index: u64, was: u64) -> bool {
+        let Came { edits, from, to, top, top_was } = *self;
+        if edits.is_empty() || !(from..to).contains(&index) {
+            true
+        } else if index < top {
+            top_was.saturating_sub(was) <= top - from
+        } else {
+            was.saturating_sub(top_was) < to - top
+        }
+    }
+}
 
 type Piece = (bool, u64, u64);
 
@@ -284,6 +307,22 @@ fn place_of(segments: &[Piece], old: u64) -> u64 {
         pos += len;
     }
     pos
+}
+
+fn index_before(changes: &[(u64, u64, u64)], after: u64) -> (u64, bool) {
+    changes.iter().rev().filter(|c| c.1 != c.2).fold((after, true), |(at, known), &(first, removed, added)| match at {
+        _ if at < first => (at, known),
+        _ if at < first + added => (at.min(first + removed), false),
+        _ => (at - added + removed, known),
+    })
+}
+
+fn index_after(changes: &[(u64, u64, u64)], before: u64) -> Option<u64> {
+    changes.iter().filter(|c| c.1 != c.2).try_fold(before, |at, &(first, removed, added)| match at {
+        _ if at < first => Some(at),
+        _ if at < first + removed => None,
+        _ => Some(at - removed + added),
+    })
 }
 
 fn moved_to(segments: &[Piece], old: u64) -> Option<u64> {
@@ -605,6 +644,7 @@ struct Item {
     listed: bool,
     lazy: bool,
     sticks: bool,
+    passed: bool,
     flags: u8,
     touched: u64,
     key: Value,
@@ -712,6 +752,12 @@ pub struct Items {
     ids: u64,
     changes: Vec<u32>,
     removed: Vec<u64>,
+    passed: Vec<u32>,
+    passing: bool,
+    entering: bool,
+    rearranged: bool,
+    scrolled: bool,
+    replaced: Vec<(u32, u64)>,
     fill: Vec<u32>,
     walk: Vec<(u32, bool)>,
     doomed: Vec<u32>,
@@ -828,6 +874,12 @@ impl Items {
             ids: 0,
             changes: Vec::new(),
             removed: Vec::new(),
+            passed: Vec::new(),
+            passing: false,
+            entering: false,
+            rearranged: false,
+            scrolled: false,
+            replaced: Vec::new(),
             fill: Vec::new(),
             walk: Vec::new(),
             doomed: Vec::new(),
@@ -887,6 +939,7 @@ impl Items {
                 listed: false,
                 lazy: false,
                 sticks: false,
+                passed: false,
                 flags: 0,
                 touched: 0,
                 key: Value::Null,
@@ -903,6 +956,7 @@ impl Items {
         it.row = false;
         it.owns = false;
         it.lazy = false;
+        it.passed = false;
         it.flags = 0;
         it.touched = 0;
         it.key = Value::Null;
@@ -1138,6 +1192,23 @@ impl Items {
         &self.removed
     }
 
+    pub fn passed(&self, item: u32) -> bool {
+        self.items[item as usize].passed
+    }
+
+    pub fn rearranged(&self) -> bool {
+        self.rearranged
+    }
+
+    pub fn start_update(&mut self, scrolled: bool) {
+        for item in self.passed.drain(..) {
+            self.items[item as usize].passed = false;
+        }
+        self.replaced.clear();
+        self.rearranged = false;
+        self.scrolled = scrolled;
+    }
+
     pub fn build(&mut self, cx: &mut Cx) {
         self.clear_changes();
         self.eager = false;
@@ -1285,6 +1356,7 @@ impl Items {
     }
 
     fn flag(&mut self, item: u32, flags: u8) {
+        self.rearranged |= flags & CHILDREN != 0 && !self.passing;
         let it = &mut self.items[item as usize];
         it.flags |= flags;
         if !it.listed {
@@ -1340,6 +1412,7 @@ impl Items {
                     listed: false,
                     lazy: false,
                     sticks: false,
+                    passed: false,
                     flags: 0,
                     touched: 0,
                     key: Value::Null,
@@ -1349,11 +1422,17 @@ impl Items {
                 (self.items.len() - 1) as u32
             }
         };
+        let passed = self.entering || self.items.get(parent as usize).is_some_and(|p| p.passed);
+        self.rearranged |= !passed;
+        if passed {
+            self.passed.push(at);
+        }
         let it = &mut self.items[at as usize];
         it.id = self.ids;
         it.node = node;
         it.parent = parent;
         it.scope = scope;
+        it.passed = passed;
         it.row = row;
         it.owns = false;
         it.lazy = false;
@@ -1372,7 +1451,12 @@ impl Items {
     fn remove(&mut self, at: u32) {
         let mut doomed = mem::take(&mut self.doomed);
         doomed.push(at);
+        self.rearranged |= !self.passing;
         while let Some(i) = doomed.pop() {
+            if self.passing {
+                self.items[i as usize].passed = true;
+                self.passed.push(i);
+            }
             self.order.take_if(|o| o.order.at == i || o.dragging && o.row == i);
             let it = &mut self.items[i as usize];
             self.removed.push(it.id);
@@ -1452,8 +1536,9 @@ impl Items {
                     if matches!(&self.items[i].key, Value::LongList(l) if l.id & OWNED == 0) {
                         self.listed(at);
                     }
+                    self.renew(at);
                     self.prefix(cx, at);
-                    self.build_rows(cx, at, 0, 1);
+                    self.build_rows(cx, at, 0, 1, Came::default());
                 }
                 NodeKind::ForEach => {
                     let shape = self.shape(cx, at);
@@ -1756,12 +1841,12 @@ impl Items {
         let numbered = !cx.plans.nodes[self.items[at as usize].node as usize].unnumbered;
         let mut placed: Vec<(u64, u32)> = Vec::with_capacity(built.len());
         let n = self.buffer.len();
-        let mut lost = false;
+        let mut lost = Vec::new();
         for row in built {
             let j = to.get(self.row_index(row) as usize).copied().unwrap_or(NONE);
             if j == NONE {
+                lost.push(self.row_index(row));
                 self.remove(row);
-                lost = true;
                 continue;
             }
             let scope = self.items[row as usize].scope as usize;
@@ -1789,6 +1874,7 @@ impl Items {
         if !changes.is_empty() {
             self.keep_header(at, header, &placed);
         }
+        self.replace_rows(at, &changes, &lost, placed.len());
         placed.sort_unstable_by_key(|p| p.0);
         self.items[at as usize].children = placed.into_iter().map(|p| p.1).collect();
         let len = rows.len() as u64;
@@ -1798,7 +1884,7 @@ impl Items {
             self.items[at as usize].key = Value::LongList(Rc::new(LongList { len, version: list.version + 1, ..list }));
             self.edits.push(RowEdit { list: list.id, changes, len, moved: NO_ITEM });
         }
-        if lost || edited {
+        if !lost.is_empty() || edited {
             self.flag(at, CHILDREN);
         }
     }
@@ -1823,7 +1909,7 @@ impl Items {
                 let start = self.fill.len();
                 for &row in &kept.items[b as usize].children {
                     let index = kept.row_index(row);
-                    self.build_rows(cx, a, index, index + 1);
+                    self.build_rows(cx, a, index, index + 1, Came::default());
                 }
                 self.headers.retain(|h| h.0 != a);
                 if let Some(&(_, h, found)) = kept.headers.iter().find(|h| h.0 == b) {
@@ -2402,7 +2488,40 @@ impl Items {
         }
     }
 
-    fn build_rows(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64) {
+    fn before(&self, at: u32, edits: &[RowEdit], index: u64) -> (u64, bool) {
+        let Some(list) = self.lazy(at).filter(|_| !edits.is_empty()) else { return (index, true) };
+        let edits = edits.iter().rev().filter(|e| e.list == list.id && (e.moved == NO_ITEM || e.moved == at));
+        edits.fold((index, true), |(index, known), e| match index_before(&e.changes, index) {
+            (_, false) if e.moved == at => (e.changes[0].0, known),
+            (index, kept) => (index, known && kept),
+        })
+    }
+
+    fn passes(&self, at: u32, edits: &[RowEdit], index: u64) -> Option<u64> {
+        if !self.passing || self.replaced.iter().any(|r| r.0 == at && (r.1 == index || r.1 == WHOLE_LIST)) {
+            return None;
+        }
+        let (was, known) = self.before(at, edits, index);
+        known.then_some(was)
+    }
+
+    fn replace_rows(&mut self, at: u32, changes: &[(u64, u64, u64)], lost: &[u64], kept: usize) {
+        if !self.scrolled {
+            return;
+        }
+        self.replaced.retain_mut(|r| {
+            let index = if r.0 == at && r.1 != WHOLE_LIST { index_after(changes, r.1) } else { Some(r.1) };
+            r.1 = index.unwrap_or_default();
+            index.is_some()
+        });
+        if lost.len() > kept {
+            self.renew(at);
+        } else {
+            self.replaced.extend(lost.iter().filter_map(|&was| index_after(changes, was)).map(|index| (at, index)));
+        }
+    }
+
+    fn build_rows(&mut self, cx: &mut Cx, at: u32, from: u64, to: u64, came: Came) {
         let Some(list) = self.lazy(at) else { return };
         let to = to.min(list.len);
         if from >= to {
@@ -2413,7 +2532,10 @@ impl Items {
         for (k, value) in read.into_iter().enumerate() {
             let index = from as usize + k;
             let key = self.row_key(cx, at, value, index);
+            self.entering =
+                self.passes(at, came.edits, index as u64).is_some_and(|was| came.scrolled_in(index as u64, was));
             let row = self.add_row(cx, at, key);
+            self.entering = false;
             self.items[at as usize].children.push(row);
         }
     }
@@ -2472,8 +2594,9 @@ impl Items {
                 }
             }
         }
-        for row in limbo {
-            let was = self.row_index(row);
+        let lost: Vec<u64> = limbo.iter().map(|&row| self.row_index(row)).collect();
+        self.replace_rows(at, &edit.changes, &lost, placed.len());
+        for (row, was) in limbo.into_iter().zip(lost) {
             if let Some(pin) = self.pinned.iter_mut().find(|p| p.row == row) {
                 pin.index = place_of(&segments, was);
             }
@@ -2576,12 +2699,14 @@ impl Items {
         None
     }
 
-    pub fn window(&mut self, cx: &mut Cx, window: &Window) {
-        let Window { item: at, from, to, keep, pin, top } = *window;
+    pub fn window(&mut self, cx: &mut Cx, window: &Window, edits: &[RowEdit]) {
+        let Window { item: at, from, to, keep, pin, top, sticks, scrolls } = *window;
         let pinned = |index: u64| (pin.0..pin.1).contains(&index);
         if self.lazy(at).is_none() {
             return;
         }
+        self.passing = scrolls || self.items[at as usize].passed;
+        let came = Came { edits, from, to, top, top_was: self.before(at, edits, top).0 };
         let old = self.header(at);
         let mut children = mem::take(&mut self.items[at as usize].children);
         let before = children.len();
@@ -2611,7 +2736,7 @@ impl Items {
                 while end < to && built.binary_search(&end).is_err() {
                     end += 1;
                 }
-                self.build_rows(cx, at, index, end);
+                self.build_rows(cx, at, index, end, came);
                 changed = true;
                 index = end;
             }
@@ -2639,7 +2764,7 @@ impl Items {
             });
             self.items[at as usize].children = rows;
         }
-        let found = self.find_header(cx, at, top);
+        let found = self.find_header(cx, at, if sticks { top } else { u64::MAX });
         let header = found.as_ref().map(|f| f.0);
         if let Some(h) = old
             && old != header
@@ -2654,7 +2779,9 @@ impl Items {
         if let Some((h, Some(value))) = found {
             self.prefix(cx, at);
             let key = self.row_key(cx, at, value, h as usize);
+            self.entering = self.passes(at, edits, h).is_some();
             let row = self.add_row(cx, at, key);
+            self.entering = false;
             self.items[at as usize].children.push(row);
             changed = true;
         }
@@ -2668,6 +2795,7 @@ impl Items {
         }
         self.fill[start..].reverse();
         self.finish(cx);
+        self.passing = false;
     }
 
     fn reconcile(&mut self, cx: &mut Cx, at: u32) {
@@ -2702,6 +2830,12 @@ impl Items {
         self.reconcile_with(cx, at, list, 0);
     }
 
+    fn renew(&mut self, at: u32) {
+        if self.scrolled && !self.items[at as usize].passed {
+            self.replaced.push((at, WHOLE_LIST));
+        }
+    }
+
     fn reconcile_lazy(&mut self, cx: &mut Cx, at: u32, shape: Value, lazy: bool) {
         let old = self.lazy(at);
         let new = match &shape {
@@ -2729,9 +2863,10 @@ impl Items {
                 Value::List(rows) => self.own(cx, at, rows),
                 shape => self.items[at as usize].key = shape,
             }
+            self.renew(at);
             self.prefix(cx, at);
             let start = self.fill.len();
-            self.build_rows(cx, at, 0, 1);
+            self.build_rows(cx, at, 0, 1, Came::default());
             self.fill[start..].reverse();
             self.finish(cx);
             return;
@@ -2764,6 +2899,7 @@ impl Items {
             }
             return;
         }
+        self.renew(at);
         self.drop_header(at);
         let run = self.main_run(at);
         let (near, far) = mem::take(&mut self.items[at as usize].children)

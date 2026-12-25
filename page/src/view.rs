@@ -883,6 +883,7 @@ impl View {
         }
         let leaves = self.drawing.as_ref().map_or(f64::INFINITY, |d| d.0.leaves_until());
         let next = self.clock.next().min(self.pointing.next()).min(leaves).min(self.midnight);
+        let next = next.min(self.animations.next_release());
         if self.animations.fades() { next.min(self.animations.next_faded()) } else { next }
     }
 
@@ -1341,11 +1342,25 @@ impl View {
         let curve = self.curve.take();
         let pressing = mem::take(&mut self.pressing);
         let caught = self.drag.as_deref_mut().map_or(0.0, Drag::take_caught);
-        let View { drawing, items, document, animations, clock, animated, restated, structural, events, drag, .. } =
-            self;
+        let View {
+            drawing,
+            items,
+            document,
+            animations,
+            clock,
+            animated,
+            restated,
+            structural,
+            events,
+            drag,
+            row_edits,
+            ..
+        } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
-            let structural = if *restated { *structural } else { 0.0 };
+            let scrolled = layout.has_scrolled();
+            let scrolls = *restated && *structural > 0.0 && scrolled;
+            let structural = if *restated && !(scrolled && drawing.only_scrolled()) { *structural } else { 0.0 };
             let animation = *animated;
             drawing.expire(clock.now);
             let slide = items.take_reordered();
@@ -1377,11 +1392,14 @@ impl View {
                 still,
                 pressing,
                 appear: *restated && !still,
+                scrolls,
                 slide,
                 lifted: drag.as_deref().map_or(&[], Drag::tops),
                 caught,
                 landing: drag.as_deref().map_or(&[], Drag::landing),
             });
+            layout.end_scrolls();
+            row_edits.clear();
             if let Some(d) = drag.as_deref_mut() {
                 d.landed();
             }
@@ -1443,6 +1461,8 @@ impl View {
         self.changed.clear();
         let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
         if !again {
+            self.items.start_update(self.drawing.as_ref().is_some_and(|d| d.2.has_scrolled()));
+            self.row_edits.clear();
             self.restated = mask != 0 || !edits.is_empty();
         } else if let Some(d) = self.drag.as_deref_mut() {
             d.state_changed(mask);
@@ -1450,13 +1470,13 @@ impl View {
         let View { logic, document, slots, machine, work, items, row_edits, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.update(&mut cx, mask, edits);
-        let mut edits = mem::take(row_edits);
-        items.take_edits(&mut edits);
+        let known = row_edits.len();
+        items.take_edits(row_edits);
         self.relayout = false;
         let View { drawing, document, items, machine, retheme, pointing, still, drag, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
-            layout.edit_rows(&edits);
+            layout.edit_rows(&row_edits[known..]);
             if again {
                 drawing.again(document, items, theme, false);
                 drawing.part_texts(items, layout, *still);
@@ -1476,14 +1496,12 @@ impl View {
                 layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
             }
         }
-        edits.clear();
-        self.row_edits = edits;
         self.settle_rows();
     }
 
     fn settle_rows(&mut self) {
         for _ in 0..ROW_PASSES {
-            let View { logic, document, slots, machine, work, items, drawing, windows, still, .. } = self;
+            let View { logic, document, slots, machine, work, items, drawing, windows, row_edits, still, .. } = self;
             let Some(drawing) = drawing else { return };
             let (drawing, theme, layout) = &mut **drawing;
             if !layout.unsettled() {
@@ -1492,7 +1510,7 @@ impl View {
             layout.take_windows(windows);
             let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
             for w in windows.drain(..) {
-                items.window(&mut cx, &w);
+                items.window(&mut cx, &w, row_edits);
             }
             drawing.again(document, items, theme, false);
             drawing.part_texts(items, layout, *still);

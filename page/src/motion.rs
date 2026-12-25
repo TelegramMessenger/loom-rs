@@ -106,6 +106,7 @@ struct Sent {
 }
 
 const SLIDE: f64 = 0.25;
+const RELEASE: f64 = 0.25;
 const LIFT: f64 = 0.15;
 const CATCH_UP: f64 = 0.2;
 
@@ -122,6 +123,7 @@ pub struct Changes<'a> {
     pub still: bool,
     pub pressing: bool,
     pub appear: bool,
+    pub scrolls: bool,
     pub slide: u32,
     pub lifted: &'a [u32],
     pub caught: f64,
@@ -141,6 +143,8 @@ pub struct Animations {
     animation: f64,
     started: bool,
     stale: bool,
+    held: bool,
+    held_until: f64,
     fades: bool,
     leaving: Vec<(u32, f64)>,
     matched: Vec<(std::rc::Rc<str>, Rect)>,
@@ -356,6 +360,10 @@ impl Animations {
             let values = values(drawing.look(e), from_start(layout, entries, e));
             self.sent[item] = Some(Sent { id: e.id, parent, values, keyframes });
         }
+    }
+
+    pub fn next_release(&self) -> f64 {
+        if self.held { self.held_until } else { f64::INFINITY }
     }
 
     pub fn follows(&self) -> bool {
@@ -689,7 +697,10 @@ impl Animations {
         let slide = (c.slide != NO_ITEM && !c.still && !c.theme.less_motion).then(|| Curve::timed(DEFAULT, SLIDE));
         let level = if slide.is_some() && !everything { None } else { level };
         self.animation = level.or(slide).map_or(0.0, |l| l.duration);
-        let quiet = level.is_none()
+        self.held = c.scrolls;
+        self.held_until = now + RELEASE;
+        let quiet = !c.scrolls
+            && level.is_none()
             && slide.is_none()
             && !c.pressing
             && !c.drawing.moving()
@@ -820,11 +831,11 @@ impl Animations {
                 self.tracks.retain(|t| t.item != item);
                 let (keyframes, framed) = self.frames(c, entry, None, what);
                 self.sent[item as usize] = Some(Sent { id: entry.id, parent, values: new, keyframes });
-                let leaving = c.drawing.leaving(entry);
+                let comes = !c.drawing.leaving(entry) && !c.items.passed(item);
                 let held = self.started
-                    && !leaving
+                    && comes
                     && level.is_some_and(|curve| !self.inside_new(c, entry) && self.hold(c, entry, curve, &new));
-                let arrived = self.started && c.appear && !leaving && self.arrive(c, entry, &new);
+                let arrived = self.started && c.appear && comes && self.arrive(c, entry, &new);
                 if framed | held | arrived {
                     self.changed.push(position);
                 }

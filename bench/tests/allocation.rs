@@ -254,6 +254,50 @@ impl Host for Chats {
     }
 }
 
+fn scroll_allocations(source: &str) -> (usize, View) {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let document = compile(source, &options).unwrap().document;
+    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Chats));
+    let mut theme = Theme::default();
+    theme.colors.insert("text".into(), 0xff00_0000);
+    view.set_theme(theme);
+    view.resize(400.0, 600.0, 1.0);
+    let slot = view.slot("chats").unwrap();
+    view.set(slot, Value::LongList(Rc::new(LongList { id: 1, len: 1000, version: 0 })));
+    view.update(1.0);
+    view.update(3.0);
+    let layout = view.layout().unwrap();
+    let scroll = view.drawing().unwrap().entries().iter().find(|e| layout.extent(e.item).is_some()).unwrap().id;
+    let mut before = 0;
+    for step in 1..=300 {
+        if step == 101 {
+            before = ALLOCATIONS.with(Cell::get);
+        }
+        let at = f64::from(step) * 5.0;
+        view.scrolled(scroll, at, at);
+        view.update(3.0 + f64::from(step) * 0.016);
+        while view.next_event().is_some() {}
+    }
+    (ALLOCATIONS.with(Cell::get) - before, view)
+}
+
+#[test]
+fn a_scroll_whose_offset_the_page_keeps_allocates_no_more_than_another() {
+    let bound = LONG
+        .replace("state chats", "meta structuralAnimation = 0.2\nstate scrolled = 0.0\nstate chats")
+        .replace("ScrollView {", "ScrollView(offset: $scrolled) {");
+    let (plain, view) = scroll_allocations(LONG);
+    assert_eq!(view.next(), f64::INFINITY);
+    let (kept, mut view) = scroll_allocations(&bound);
+    assert!(kept <= plain + 5, "{kept} in 200 steps, {plain} without the offset");
+    let release = view.next();
+    assert!(release > 7.8 && release < 8.8, "what the scroll kept goes at {release}");
+    view.update(release);
+    assert_eq!(view.next(), f64::INFINITY);
+}
+
 fn held_allocations(view: &View) -> (usize, usize) {
     let before = ALLOCATIONS.with(Cell::get);
     let mut runs = 0;

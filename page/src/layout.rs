@@ -152,6 +152,7 @@ struct Scrolling {
     sent: bool,
     held: bool,
     glides: bool,
+    scrolled: bool,
     selected: i64,
     paged: f64,
     revealed: Option<(Rc<str>, f64)>,
@@ -829,6 +830,8 @@ pub struct Window {
     pub keep: (u64, u64),
     pub pin: (u64, u64),
     pub top: u64,
+    pub sticks: bool,
+    pub scrolls: bool,
 }
 
 struct Region {
@@ -953,6 +956,7 @@ pub struct Layout {
     windows: Vec<Window>,
     inserted: Vec<(u32, u64, u64)>,
     slid: u32,
+    scrolled: bool,
     remark: Vec<u32>,
     flat: Vec<(u32, u32, u64)>,
     before: Vec<(usize, Extent, bool)>,
@@ -1017,6 +1021,7 @@ impl Default for Layout {
             windows: Vec::new(),
             inserted: Vec::new(),
             slid: NO_ITEM,
+            scrolled: false,
             remark: Vec::new(),
             flat: Vec::new(),
             before: Vec::new(),
@@ -3406,6 +3411,7 @@ impl Layout {
             at: 0.0,
             rest: 0.0,
             sent: false,
+            scrolled: false,
             held: true,
             glides: false,
             selected: 0,
@@ -3819,8 +3825,10 @@ impl Layout {
             let sticks = scrolled && !across && columns == 1;
             self.windows.retain(|w| w.item != item);
             if !covered || stray || !pin_built || (sticks && env.items.needs_header(item)) {
-                let top = if sticks { row(rest - behind + self.shape(scroll).inset_top) } else { u64::MAX };
-                self.windows.push(Window { item, from: build.0, to: build.1, keep, pin, top });
+                let scrolls = scrolled && self.scrolls[self.nodes[scroll as usize].scroll as usize].scrolled;
+                let inset = if sticks { self.shape(scroll).inset_top } else { 0.0 };
+                let top = if sticks || scrolls { row(rest - behind + inset) * columns } else { 0 };
+                self.windows.push(Window { item, from: build.0, to: build.1, keep, pin, top, sticks, scrolls });
             }
             if scrolled && let (Some(&a), Some(&b)) = (rows.first(), rows.last()) {
                 let k = self.nodes[scroll as usize].scroll as usize;
@@ -4231,6 +4239,18 @@ impl Layout {
         self.scroll_at(e, aim, animated)
     }
 
+    pub fn has_scrolled(&self) -> bool {
+        self.scrolled
+    }
+
+    pub fn end_scrolls(&mut self) {
+        if mem::take(&mut self.scrolled) {
+            for s in &mut self.scrolls {
+                s.scrolled = false;
+            }
+        }
+    }
+
     pub fn scroll_item(&self, id: u64) -> Option<u32> {
         (0..self.scrolls.len()).find(|&k| self.scrolls[k].id == id && self.live_scroll(k)).map(|k| self.scrolls[k].item)
     }
@@ -4492,6 +4512,8 @@ impl Layout {
         s.rest = rest;
         s.sent = false;
         s.glides = glides;
+        s.scrolled |= (at, rest) != (old_at, old_rest);
+        self.scrolled |= s.scrolled;
         let item = s.item;
         let shape = self.shapes[self.nodes[item as usize].shape as usize];
         if shape.bottom && self.nodes[item as usize].kind == NodeKind::Scroll {

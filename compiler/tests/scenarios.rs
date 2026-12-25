@@ -933,8 +933,16 @@ fn right_to_left_frames_mirror_left_to_right_ones() {
 
 #[test]
 fn rows_that_scroll_in_never_animate() {
-    let page = "title \"Long\"\nmeta structuralAnimation = 0.3\nstate rows = 0\nScrollView {\n    List {\n        \
-                for r in rows key r.id { Text(\"row \\(r.n)\").frame(height: 30 + r.n % 7 * 9) }\n    }\n}\n";
+    for offset in ["", "(offset: $at)"] {
+        scroll_in_rows(&format!(
+            "title \"Long\"\nmeta structuralAnimation = 0.3\nstate rows = 0\nstate at = 0.0\nScrollView{offset} {{\n    \
+             List {{\n        for r in rows key r.id {{ Text(\"row \\(r.n)\").frame(height: 30 + r.n % 7 * 9) }}\n    \
+             }}\n}}\n"
+        ));
+    }
+}
+
+fn scroll_in_rows(page: &str) {
     let script = Script {
         page: String::new(),
         prelude: None,
@@ -966,7 +974,7 @@ fn rows_that_scroll_in_never_animate() {
     for y in [600, 1200, 1800] {
         run.now += 10.0;
         run.play(&step(&format!("scroll {y}"), "scroll", &y.to_string(), Value::Null));
-        assert_eq!((run.view.animations().animation(), moving(&run)), (0.0, 0), "scrolled to {y}");
+        assert_eq!((run.view.animations().animation(), moving(&run)), (0.0, 0), "scrolled to {y} in\n{page}");
     }
     run.now += 10.0;
     run.play(&step("long rows 290", "long", "rows", Value::Int(290)));
