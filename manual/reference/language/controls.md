@@ -201,7 +201,7 @@ HStack(spacing: 12) {
 }.padding(16)
 ```
 
-Ticks don't depend on the step: a slider with a step of 0.01 can have a tick at every quarter, with `ticks: 0.25`. The presenter for XAML draws them above and below the track, as WinUI does. Where they would be less than 20 points apart, it leaves some out: every second, or every third, and so on.
+Ticks don't depend on the step: a slider with a step of 0.01 can have a tick at every quarter, with `ticks: 0.25`. The presenter for XAML draws them above and below the track, as WinUI does. Where they would be less than 20 points apart, it leaves some out: every second, or every third, and so on. `ticks` as wide as the range or wider, such as 5 from 0 to 4, draws one tick at each end.
 
 ```loom
 state delay = 0

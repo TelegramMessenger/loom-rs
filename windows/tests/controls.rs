@@ -1,11 +1,11 @@
 #![cfg(windows)]
 
 use loom_engine::ffi::{
-    LOOM_BUTTON_LEFT, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN, LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_MOUSE,
-    LOOM_POINTER_MOVE, LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_VALUE_INT, LoomPoint, LoomPointer,
-    LoomPointerFlags, LoomValue, LoomValueAs,
+    LOOM_BUTTON_LEFT, LOOM_FOCUS_PRESSED, LOOM_KEY_USED, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN,
+    LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE, LOOM_POINTER_TOUCH, LOOM_POINTER_UP,
+    LOOM_POINTER_USED, LOOM_VALUE_INT, LoomPoint, LoomPointer, LoomPointerFlags, LoomValue, LoomValueAs,
 };
-use loom_windows::{Controls, Session, now};
+use loom_windows::{Controls, KeyPress, Session, now};
 
 const WIDTH: f64 = 300.0;
 const HEIGHT: f64 = 200.0;
@@ -391,6 +391,63 @@ fn a_thumb_let_go_is_not_moved_by_the_animation_that_plays() {
 }
 
 #[test]
+fn a_thumb_whose_slider_is_disabled_is_not_moved_by_the_animation_that_plays() {
+    let page = STEPPED_PAGE
+        .replace("state level = 1.0", "state level = 1.0\nstate off = false")
+        .replace(".onChange", ".disabled(off).onChange")
+        .replace("CHANGE", "withAnimation(1) { level = newValue }; off = true");
+    let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
+    let ring = |hand: &mut Hand| {
+        let picture = hand.session.capture().unwrap();
+        let wide = picture.width() as usize;
+        let slider = &picture.pixels()[STEPPED as usize * wide..][..218];
+        let white = |pixel: &u32| *pixel == 0xffff_ffff;
+        let ends = [slider.iter().position(white), slider.iter().rposition(white)].map(Option::unwrap);
+        (ends[0] + ends[1] + 1) as f64 / 2.0
+    };
+    hand.send(LOOM_POINTER_DOWN, step(1.0), STEPPED);
+    hand.send(LOOM_POINTER_MOVE, step(2.9), STEPPED);
+    hand.time += 0.1;
+    hand.send(LOOM_POINTER_MOVE, step(2.8), STEPPED);
+    assert!(is_at(ring(&mut hand), 3.0), "{}", ring(&mut hand));
+    hand.time += 0.1;
+    hand.send(LOOM_POINTER_MOVE, step(2.8), 150.0);
+    for later in [0.0, 0.1, 0.4, 2.0] {
+        hand.session.seek(hand.time + later).unwrap();
+        assert!(is_at(ring(&mut hand), 3.0), "{later} s later: {}", ring(&mut hand));
+    }
+    assert_eq!(hand.session.events(), ["level 3"]);
+}
+
+#[test]
+fn a_key_changes_the_value_of_a_held_thumb_and_the_thumb_goes_there_when_let_go() {
+    const END: u32 = 0x23;
+    const RIGHT: u32 = 0x27;
+    let holding = |key: u32| {
+        let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+        hand.after(LOOM_POINTER_DOWN, step(1.0));
+        hand.session.enter(LOOM_FOCUS_PRESSED, hand.time).unwrap();
+        hand.after(LOOM_POINTER_MOVE, step(1.3));
+        let press = KeyPress { key, down: true, time: hand.time, ..KeyPress::default() };
+        assert_eq!(hand.session.key(&press).unwrap(), LOOM_KEY_USED);
+        hand.session.update(hand.time).unwrap();
+        hand
+    };
+    for (key, value) in [(RIGHT, 2.0), (END, 4.0)] {
+        let mut hand = holding(key);
+        assert_eq!(hand.session.events(), [format!("level {value}")]);
+        assert!(is_at(hand.thumb(STEPPED), 1.3), "it stays under the pointer: {}", hand.thumb(STEPPED));
+        let (told, thumb) = hand.after(LOOM_POINTER_UP, step(1.3));
+        assert!(told.is_empty() && is_at(thumb, value), "{told:?} {thumb}");
+    }
+    let mut hand = holding(END);
+    hand.session.events();
+    assert_eq!(hand.after(LOOM_POINTER_MOVE, step(2.9)).0, ["level 3"]);
+    let (told, thumb) = hand.after(LOOM_POINTER_UP, step(2.9));
+    assert!(told.is_empty() && is_at(thumb, 3.0), "{told:?} {thumb}");
+}
+
+#[test]
 fn a_thumb_let_go_glides_with_the_next_animation() {
     let source = r##"state level = 1.0
 VStack(spacing: 0, alignment: .leading) {
@@ -581,6 +638,21 @@ fn ticks_less_than_20_points_apart_are_thinned_out() {
     }
     set_ticks(&mut hand, 11, 10);
     assert_eq!(ticks(&mut hand, 24).last(), Some(&209), "one that is wider than the range stands at the end");
+}
+
+#[test]
+fn ticks_go_from_a_min_above_its_max_as_from_one_below() {
+    let mut up = ticked("Slider(0, min: 0, max: 5, ticks: 2).frame(width: 218)", Controls::default());
+    let mut down = ticked("Slider(5, min: 5, max: 0, ticks: 2).frame(width: 218)", Controls::default());
+    assert_eq!(ticks(&mut up, 24), [89, 169]);
+    assert_eq!(ticks(&mut down, 24), [89, 169]);
+}
+
+#[test]
+fn ticks_too_small_to_count_are_thinned_out() {
+    let mut fine = ticked(&format!("Slider(0, max: 4, ticks: {}).frame(width: 218)", 1e-310), Controls::default());
+    let stand = ticks(&mut fine, 24);
+    assert!(stand.len() <= 11 && stand.last() == Some(&209), "{stand:?}");
 }
 
 #[test]

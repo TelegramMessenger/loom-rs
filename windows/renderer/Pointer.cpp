@@ -260,6 +260,10 @@ namespace loom
                 }
                 else
                 {
+                    if (control->Kind() == LOOM_CONTROL_SLIDER)
+                    {
+                        m_renderer.Drop(m_grip.item, m_grip.value);
+                    }
                     m_renderer.Expect(m_grip.item, control->Part());
                 }
             }
