@@ -17,6 +17,7 @@ namespace loom
     {
         constexpr double Soon = 1.0 / 30;
         constexpr double Longest = 86400;
+        constexpr double Held = 0.35;
 
         LoomNamedColor const PlainLight[] = { { { "text", 4 }, 0xff1b1b1bu } };
         LoomNamedColor const PlainDark[] = { { { "text", 4 }, 0xffffffffu } };
@@ -593,6 +594,7 @@ namespace loom
             int down = GetSystemMetricsForDpi(SM_CYDRAG, USER_DEFAULT_SCREEN_DPI);
             theme.drag_distance = std::max(across, down);
         }
+        m_hold = theme.hold_time > 0 ? theme.hold_time : Held;
         auto around = VisualTreeHelper::GetParent(host).try_as<FrameworkElement>();
         theme.right_to_left = theme.right_to_left || (around && around.FlowDirection() == FlowDirection::RightToLeft);
         auto bars = theme.dark ? BarLook::Dark() : BarLook{};
@@ -807,6 +809,10 @@ namespace loom
             return;
         }
         double now = Now();
+        if (m_pointers->Ripens(Clock::NextFrame() - m_hold))
+        {
+            return;
+        }
         m_pointers->Tick(now);
         ShowTip(now);
         bool moved = Hear(now);

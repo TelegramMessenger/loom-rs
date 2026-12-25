@@ -194,6 +194,7 @@ namespace loom
         bool m_busy = false;
         bool m_updates = false;
         double m_next = INFINITY;
+        double m_hold = INFINITY;
         double m_width = 0;
         double m_height = 0;
         double m_scale = 0;

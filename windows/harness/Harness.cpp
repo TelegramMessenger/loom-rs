@@ -1355,6 +1355,11 @@ bool loom_windows_kept(LoomWindowsSession* session)
     return Guard([&] { return PointersOf(*session).Kept(); }, false);
 }
 
+bool loom_windows_ripens(LoomWindowsSession* session, double before)
+{
+    return Guard([&] { return PointersOf(*session).Ripens(before); }, false);
+}
+
 LoomString loom_windows_next_event(LoomWindowsSession* session)
 {
     if (session->events.empty())

@@ -206,6 +206,7 @@ LoomId loom_windows_focused(LoomWindowsSession* session, uint32_t* part);
 double loom_windows_tick(LoomWindowsSession* session, double now);
 bool loom_windows_cancel(LoomWindowsSession* session, double now);
 bool loom_windows_kept(LoomWindowsSession* session);
+bool loom_windows_ripens(LoomWindowsSession* session, double before);
 LoomString loom_windows_next_event(LoomWindowsSession* session);
 LoomCursor loom_windows_cursor(LoomWindowsSession* session);
 LoomString loom_windows_tooltip(LoomWindowsSession* session);

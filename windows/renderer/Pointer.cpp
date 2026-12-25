@@ -186,6 +186,13 @@ namespace loom
         });
     }
 
+    bool Pointers::Ripens(double before)
+    {
+        bool ripens = std::any_of(m_down.begin(), m_down.end(), [&](LoomPointer const& down) { return down.time > m_ripe && down.time <= before; });
+        m_ripe = std::max(m_ripe, before);
+        return ripens;
+    }
+
     void Pointers::Keeps(LoomUpdate const& update, double now)
     {
         m_kept = update.keeps_pointer;

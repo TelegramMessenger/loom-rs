@@ -31,6 +31,7 @@ namespace loom
         void Wheel(LoomPointer const& pointer);
         void Tick(double now);
         void Keeps(LoomUpdate const& update, double now);
+        bool Ripens(double before);
 
         bool Kept() const
         {
@@ -132,6 +133,7 @@ namespace loom
         std::vector<LoomPointer> m_down;
         std::vector<Lent> m_lent;
         bool m_kept = false;
+        double m_ripe = 0;
         LoomId m_held = 0;
         uint32_t m_holder = 0;
         double m_repeats = 0;

@@ -607,6 +607,19 @@ fn a_pen_is_given_to_the_list_and_a_mouse_to_none() {
 }
 
 #[test]
+fn a_press_gives_what_waits_one_frame_before_it_becomes_a_hold() {
+    let mut hand = Hand::over(&movable(), LOOM_POINTER_TOUCH);
+    let down = hand.pointer(LOOM_POINTER_DOWN, LOOM_BUTTON_LEFT, 50.0, 125.0);
+    hand.session.point(&down).unwrap();
+    let asked = [-0.01, 0.0, 0.01].map(|after| hand.session.ripens(down.time + after));
+    assert_eq!(asked, [false, true, false]);
+    let second = LoomPointer { id: 2, time: down.time + 0.05, ..down };
+    hand.session.point(&second).unwrap();
+    hand.session.point(&LoomPointer { action: LOOM_POINTER_UP, ..second }).unwrap();
+    assert!(!hand.session.ripens(second.time), "it is up again");
+}
+
+#[test]
 fn a_finger_never_presses_the_bar() {
     let mut hand = Hand::over(ROWS, LOOM_POINTER_TOUCH);
     assert!(hand.click(BAR, 125.0).contains(&"tap 2".to_string()));

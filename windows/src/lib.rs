@@ -368,6 +368,7 @@ unsafe extern "C" {
     fn loom_windows_tick(session: *mut LoomWindowsSession, now: f64) -> f64;
     fn loom_windows_cancel(session: *mut LoomWindowsSession, now: f64) -> bool;
     fn loom_windows_kept(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_ripens(session: *mut LoomWindowsSession, before: f64) -> bool;
     fn loom_windows_next_event(session: *mut LoomWindowsSession) -> LoomString;
     fn loom_windows_cursor(session: *mut LoomWindowsSession) -> u32;
     fn loom_windows_tooltip(session: *mut LoomWindowsSession) -> LoomString;
@@ -755,6 +756,10 @@ impl Session {
 
     pub fn kept(&self) -> bool {
         unsafe { loom_windows_kept(self.raw.as_ptr()) }
+    }
+
+    pub fn ripens(&mut self, before: f64) -> bool {
+        unsafe { loom_windows_ripens(self.raw.as_ptr(), before) }
     }
 
     pub fn events(&mut self) -> Vec<String> {
