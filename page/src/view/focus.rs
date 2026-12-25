@@ -50,7 +50,7 @@ pub(super) struct Focus {
     at: Option<Spot>,
     clicked: Clicked,
     finger: Option<u32>,
-    awaits_finger: bool,
+    pub(super) awaits_finger: bool,
     by_press: bool,
     in_app: bool,
     heard: Option<(u32, u32, Vec<Value>)>,

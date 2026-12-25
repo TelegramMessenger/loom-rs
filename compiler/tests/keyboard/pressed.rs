@@ -631,3 +631,131 @@ fn nothing_is_focused_where_nothing_was_pressed() {
     assert_eq!(page.view.focus(To::Pressed), 0);
     assert_eq!((page.focus().as_str(), page.key("escape")), ("first", Taken::Used));
 }
+
+const MOVED: &str = r#"
+state rows = [1, 2, 3, 4]
+state locked = 0
+state level = 0.5
+state log = []
+VStack(spacing: 0) {
+    Button("Top") {}.frame(width: 200, height: 40).id("top")
+    for r in rows key r {
+        HStack { Text("row \(r)"); if r == 4 { Slider(value: $level, step: 0.1).frame(width: 100, height: 20).id("slider") } }
+            .frame(width: 200, height: 40).onTap { log.append("tap") }.id("row\(r)").moveDisabled(r == locked)
+    }.onMove { rows.move(from: from, to: to) }
+}.onMenu { log.append("menu") }
+"#;
+
+#[test]
+fn a_finger_that_lifts_a_row_or_opens_a_menu_leaves_the_focus_alone() {
+    for (locked, last) in [("0", "up"), ("0", "cancel"), ("0", "escape"), ("0", "still"), ("1", "menu")] {
+        let mut page = Page::open(MOVED, SIZE);
+        set(&mut page, "locked", locked);
+        page.key("tab");
+        let (x, y) = middle(&mut page, "row1");
+        touch(&mut page, DOWN, (x, y));
+        page.now += 1.0;
+        page.update();
+        let away = if matches!(last, "still" | "menu") { 0.0 } else { 90.0 };
+        let mut flags = touch(&mut page, MOVE, (x, y + away));
+        if last == "escape" {
+            assert_eq!(page.key("escape"), Taken::Used, "it cancels the drag");
+            page.now += 1.0;
+            page.update();
+            flags |= touch(&mut page, MOVE, (x, y));
+        }
+        let back = if last == "escape" { 0.0 } else { away };
+        flags |= touch(&mut page, if last == "cancel" { CANCEL } else { UP }, (x, y + back));
+        assert_eq!((page.focus().as_str(), flags & FOCUSES), ("top", 0), "{last}");
+        let (rows, log) = match last {
+            "up" => ("[2 3 1 4]", "[]"),
+            "still" | "menu" => ("[1 2 3 4]", r#"["menu"]"#),
+            _ => ("[1 2 3 4]", "[]"),
+        };
+        assert_eq!((page.get("rows").as_str(), page.get("log").as_str()), (rows, log), "{last}");
+        page.now += 1.0;
+        page.update();
+        let at = middle(&mut page, "row1");
+        touch(&mut page, DOWN, at);
+        touch(&mut page, UP, at);
+        assert_eq!(page.focus(), "row1", "a tap still focuses it");
+    }
+}
+
+#[test]
+fn a_finger_that_lifts_a_row_by_its_handle_leaves_the_focus_alone() {
+    let source = r#"
+state rows = [1, 2, 3, 4]
+VStack(spacing: 0) {
+    Button("Top") {}.frame(width: 200, height: 40).id("top")
+    for r in rows key r {
+        HStack { Rect().frame(width: 40, height: 40).moveHandle().id("handle\(r)"); Text("row \(r)") }
+            .frame(width: 200, height: 40).onTap {}.id("row\(r)")
+    }.onMove { rows.move(from: from, to: to) }
+}
+"#;
+    for last in ["up", "cancel", "escape"] {
+        let mut page = Page::open(source, SIZE);
+        page.key("tab");
+        let (x, y) = middle(&mut page, "handle1");
+        touch(&mut page, DOWN, (x, y));
+        touch(&mut page, MOVE, (x, y + 90.0));
+        let end = if last == "escape" { y } else { y + 90.0 };
+        if last == "escape" {
+            assert_eq!(page.key("escape"), Taken::Used, "it cancels the drag");
+            page.now += 1.0;
+            page.update();
+            touch(&mut page, MOVE, (x, y));
+        }
+        let flags = touch(&mut page, if last == "cancel" { CANCEL } else { UP }, (x, end));
+        assert_eq!((page.focus().as_str(), flags & FOCUSES), ("top", 0), "{last}");
+        assert_eq!(page.get("rows"), if last == "up" { "[2 3 1 4]" } else { "[1 2 3 4]" });
+    }
+}
+
+#[test]
+fn a_row_that_has_the_focus_keeps_it_while_a_finger_moves_it() {
+    for last in [UP, CANCEL] {
+        let mut page = Page::open(MOVED, SIZE);
+        page.view.focus(To::Item(page.id("row1"), WHOLE));
+        let (x, y) = middle(&mut page, "row1");
+        touch(&mut page, DOWN, (x, y));
+        page.now += 1.0;
+        page.update();
+        touch(&mut page, MOVE, (x, y + 90.0));
+        assert_eq!(page.focus(), "row1");
+        touch(&mut page, last, (x, y + 90.0));
+        assert_eq!(page.focus(), "row1");
+    }
+}
+
+#[test]
+fn a_pen_that_lifts_a_row_has_moved_the_focus_on_its_press() {
+    let mut page = Page::open(MOVED, SIZE);
+    page.key("tab");
+    let (x, y) = middle(&mut page, "row1");
+    point_with(&mut page, PEN, DOWN, 0, (x, y));
+    assert_eq!(page.focus(), "row1");
+    page.now += 1.0;
+    page.update();
+    point_with(&mut page, PEN, MOVE, 0, (x, y + 90.0));
+    point_with(&mut page, PEN, UP, 0, (x, y + 90.0));
+    assert_eq!((page.get("rows").as_str(), page.focus().as_str()), ("[2 3 1 4]", "row1"));
+}
+
+#[test]
+fn alt_shift_moves_the_row_of_a_clicked_slider_and_the_plain_keys_its_value() {
+    let mut page = Page::open(MOVED, SIZE);
+    click(&mut page, "slider");
+    assert_eq!(page.focus(), "slider");
+    for (key, level) in [("up", 0.6), ("down", 0.5), ("home", 0.0), ("end", 1.0)] {
+        page.key(key);
+        assert!((number(&page, "level") - level).abs() < 1e-9, "{key}");
+    }
+    page.key("option+shift+up");
+    assert_eq!((page.get("rows").as_str(), number(&page, "level")), ("[1 2 4 3]", 1.0));
+    assert_eq!(page.focus(), "slider");
+    page.key("option+shift+down");
+    page.key("option+shift+down");
+    assert_eq!((page.get("rows").as_str(), number(&page, "level")), ("[1 2 3 4]", 1.0), "it can't go further");
+}

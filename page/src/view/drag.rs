@@ -329,6 +329,7 @@ impl View {
     }
 
     pub(super) fn lift(&mut self, l: Lifting) -> bool {
+        self.focus.awaits_finger = false;
         let lifted = self.items.is_built(l.row.item, l.row.id);
         let place = if lifted { self.reorderable(l.row.item).ok() } else { None };
         let placed = place.and_then(|(at, _, row)| self.list_place(at, row, None).ok().map(|_| (at, row)));
