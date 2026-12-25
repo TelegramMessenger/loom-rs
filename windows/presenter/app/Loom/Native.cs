@@ -326,6 +326,8 @@ namespace Loom
         public double TintOpacity;
         public double LuminosityOpacity;
         public uint Fallback;
+        public LoomMaterialKind Kind;
+        public double Saturation;
     }
 
     [StructLayout(LayoutKind.Sequential)]

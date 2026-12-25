@@ -489,11 +489,12 @@ namespace loom
         for (size_t i = 0; i < count; ++i)
         {
             auto const& one = materials[i];
-            if (!one.name.size || !one.name.data)
+            auto look = LookOf(one);
+            if (!one.name.size || !one.name.data || !look)
             {
                 return LOOM_BAD_CALL;
             }
-            owned.push_back({ std::string(one.name.data, one.name.size), AcrylicLook::Of(one) });
+            owned.push_back({ std::string(one.name.data, one.name.size), *look });
         }
         m_materials = std::move(owned);
         if (m_loaded)
@@ -516,10 +517,10 @@ namespace loom
         {
             return table;
         }
-        auto const& kit = m_devices->Acrylic();
+        auto const& kit = m_devices->Materials();
         for (auto const& one : m_materials)
         {
-            table.insert_or_assign(one.name, std::make_shared<Acrylic const>(kit, one.look));
+            table.insert_or_assign(one.name, MaterialOf(kit, one.look));
         }
         return table;
     }

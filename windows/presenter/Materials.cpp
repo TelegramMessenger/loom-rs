@@ -33,6 +33,7 @@ namespace loom
         constexpr uint32_t NoiseSide = 256;
         constexpr float NoiseOpacity = 0.02f;
         constexpr float BlurAmount = 30;
+        constexpr double MostSaturation = 2;
 
         struct Hsv
         {
@@ -181,12 +182,12 @@ namespace loom
         }
     }
 
-    AcrylicKit::AcrylicKit(Compositor const& compositor, std::shared_ptr<Graphics> graphics) :
+    MaterialKit::MaterialKit(Compositor const& compositor, std::shared_ptr<Graphics> graphics) :
         m_compositor(compositor), m_graphics(std::move(graphics))
     {
     }
 
-    AcrylicKit::~AcrylicKit()
+    MaterialKit::~MaterialKit()
     {
         if (m_replaced)
         {
@@ -194,7 +195,7 @@ namespace loom
         }
     }
 
-    CompositionEffectFactory AcrylicKit::Factory(bool opaque)
+    CompositionEffectFactory MaterialKit::Acrylic(bool opaque)
     {
         auto& factory = opaque ? m_opaque : m_translucent;
         if (factory)
@@ -220,7 +221,18 @@ namespace loom
         return factory;
     }
 
-    CompositionSurfaceBrush AcrylicKit::Noise()
+    CompositionEffectFactory MaterialKit::Blur()
+    {
+        if (!m_blur)
+        {
+            auto blurred = BlurEffect(BlurAmount, true, CompositionEffectSourceParameter(L"Backdrop"), BlurQuality::Speed);
+            auto saturated = SaturationEffect(L"Saturated", 1, blurred);
+            m_blur = m_compositor.CreateEffectFactory(OverEffect(saturated, FloodEffect(L"Tint", {})), { L"Saturated.Saturation", L"Tint.Color" });
+        }
+        return m_blur;
+    }
+
+    CompositionSurfaceBrush MaterialKit::Noise()
     {
         if (!m_noise)
         {
@@ -237,7 +249,7 @@ namespace loom
         return m_noise;
     }
 
-    void AcrylicKit::Draw()
+    void MaterialKit::Draw()
     {
         if (!m_surface)
         {
@@ -268,7 +280,7 @@ namespace loom
         return look;
     }
 
-    Acrylic::Acrylic(std::shared_ptr<AcrylicKit> kit, AcrylicLook const& look) : m_kit(std::move(kit)), m_look(look)
+    Acrylic::Acrylic(std::shared_ptr<MaterialKit> kit, AcrylicLook const& look) : m_kit(std::move(kit)), m_look(look)
     {
     }
 
@@ -281,7 +293,7 @@ namespace loom
     {
         try
         {
-            auto brush = m_kit->Factory(Opaque()).CreateBrush();
+            auto brush = m_kit->Acrylic(Opaque()).CreateBrush();
             brush.SetSourceParameter(L"Noise", m_kit->Noise());
             if (!Opaque())
             {
@@ -307,6 +319,63 @@ namespace loom
             properties.InsertColor(L"Fallback.Color", m_look.fallback);
 #endif
         }
+    }
+
+    Blur::Blur(std::shared_ptr<MaterialKit> kit, BlurLook const& look) : m_kit(std::move(kit)), m_look(look)
+    {
+    }
+
+    std::string Blur::Shape() const
+    {
+        return "blur";
+    }
+
+    CompositionBrush Blur::Make(Compositor const& compositor) const
+    {
+        try
+        {
+            auto brush = m_kit->Blur().CreateBrush();
+            brush.SetSourceParameter(L"Backdrop", compositor.CreateBackdropBrush());
+            Recolor(brush);
+            return brush;
+        }
+        catch (...)
+        {
+            return nullptr;
+        }
+    }
+
+    void Blur::Recolor(CompositionBrush const& brush) const
+    {
+        auto properties = brush.Properties();
+        properties.InsertScalar(L"Saturated.Saturation", m_look.saturation);
+        properties.InsertColor(L"Tint.Color", m_look.tint);
+    }
+
+    std::optional<MaterialLook> LookOf(LoomPresenterMaterial const& material)
+    {
+        switch (material.kind)
+        {
+        case LOOM_PRESENTER_MATERIAL_ACRYLIC:
+            return AcrylicLook::Of(material);
+        case LOOM_PRESENTER_MATERIAL_BLUR:
+            if (std::isfinite(material.saturation))
+            {
+                return BlurLook{ Argb(material.tint), float(std::clamp(material.saturation, 0.0, MostSaturation)) };
+            }
+            return std::nullopt;
+        default:
+            return std::nullopt;
+        }
+    }
+
+    std::shared_ptr<Material const> MaterialOf(std::shared_ptr<MaterialKit> const& kit, MaterialLook const& look)
+    {
+        if (auto const* blur = std::get_if<BlurLook>(&look))
+        {
+            return std::make_shared<Blur const>(kit, *blur);
+        }
+        return std::make_shared<Acrylic const>(kit, std::get<AcrylicLook>(look));
     }
 
     EffectsPolicy::~EffectsPolicy()

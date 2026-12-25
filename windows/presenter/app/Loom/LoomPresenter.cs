@@ -126,7 +126,9 @@ namespace Loom
                         Tint = material.Tint,
                         TintOpacity = material.TintOpacity,
                         LuminosityOpacity = material.LuminosityOpacity ?? -1,
-                        Fallback = colors[i].Color
+                        Fallback = colors[i].Color,
+                        Kind = material.Kind,
+                        Saturation = material.Saturation
                     };
                 }
             }

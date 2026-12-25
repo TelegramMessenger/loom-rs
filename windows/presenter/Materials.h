@@ -8,20 +8,23 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <variant>
 
 namespace loom
 {
-    class AcrylicKit
+    class MaterialKit
     {
     public:
-        AcrylicKit(winrt::UIComposition::Compositor const& compositor, std::shared_ptr<Graphics> graphics);
-        ~AcrylicKit();
+        MaterialKit(winrt::UIComposition::Compositor const& compositor, std::shared_ptr<Graphics> graphics);
+        ~MaterialKit();
 
-        AcrylicKit(AcrylicKit const&) = delete;
-        AcrylicKit& operator=(AcrylicKit const&) = delete;
+        MaterialKit(MaterialKit const&) = delete;
+        MaterialKit& operator=(MaterialKit const&) = delete;
 
-        winrt::UIComposition::CompositionEffectFactory Factory(bool opaque);
+        winrt::UIComposition::CompositionEffectFactory Acrylic(bool opaque);
+        winrt::UIComposition::CompositionEffectFactory Blur();
         winrt::UIComposition::CompositionSurfaceBrush Noise();
 
     private:
@@ -31,6 +34,7 @@ namespace loom
         std::shared_ptr<Graphics> m_graphics;
         winrt::UIComposition::CompositionEffectFactory m_translucent{ nullptr };
         winrt::UIComposition::CompositionEffectFactory m_opaque{ nullptr };
+        winrt::UIComposition::CompositionEffectFactory m_blur{ nullptr };
         winrt::UIComposition::CompositionDrawingSurface m_surface{ nullptr };
         winrt::UIComposition::CompositionSurfaceBrush m_noise{ nullptr };
         winrt::event_token m_replaced{};
@@ -48,7 +52,7 @@ namespace loom
     class Acrylic final : public Material
     {
     public:
-        Acrylic(std::shared_ptr<AcrylicKit> kit, AcrylicLook const& look);
+        Acrylic(std::shared_ptr<MaterialKit> kit, AcrylicLook const& look);
 
         std::string Shape() const override;
         winrt::UIComposition::CompositionBrush Make(winrt::UIComposition::Compositor const& compositor) const override;
@@ -60,9 +64,34 @@ namespace loom
             return m_look.tint.A == 255;
         }
 
-        std::shared_ptr<AcrylicKit> m_kit;
+        std::shared_ptr<MaterialKit> m_kit;
         AcrylicLook m_look;
     };
+
+    struct BlurLook
+    {
+        winrt::Windows::UI::Color tint{};
+        float saturation = 1;
+    };
+
+    class Blur final : public Material
+    {
+    public:
+        Blur(std::shared_ptr<MaterialKit> kit, BlurLook const& look);
+
+        std::string Shape() const override;
+        winrt::UIComposition::CompositionBrush Make(winrt::UIComposition::Compositor const& compositor) const override;
+        void Recolor(winrt::UIComposition::CompositionBrush const& brush) const override;
+
+    private:
+        std::shared_ptr<MaterialKit> m_kit;
+        BlurLook m_look;
+    };
+
+    using MaterialLook = std::variant<AcrylicLook, BlurLook>;
+
+    std::optional<MaterialLook> LookOf(LoomPresenterMaterial const& material);
+    std::shared_ptr<Material const> MaterialOf(std::shared_ptr<MaterialKit> const& kit, MaterialLook const& look);
 
     class EffectsPolicy
     {

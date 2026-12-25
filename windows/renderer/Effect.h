@@ -18,7 +18,14 @@ namespace loom
         Luminosity = 23,
     };
 
-    GraphicsEffect BlurEffect(float amount, bool hard, EffectSource const& source);
+    enum class BlurQuality : uint32_t
+    {
+        Speed = 0,
+        Balanced = 1,
+    };
+
+    GraphicsEffect BlurEffect(float amount, bool hard, EffectSource const& source, BlurQuality quality = BlurQuality::Balanced);
+    GraphicsEffect SaturationEffect(winrt::hstring const& name, float saturation, EffectSource const& source);
     GraphicsEffect FloodEffect(winrt::hstring const& name, winrt::Windows::UI::Color color);
     GraphicsEffect BlendEffect(BlendMode mode, EffectSource const& background, EffectSource const& foreground);
     GraphicsEffect OverEffect(EffectSource const& under, EffectSource const& over);

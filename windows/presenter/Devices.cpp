@@ -57,13 +57,13 @@ namespace loom
         }
     }
 
-    std::shared_ptr<AcrylicKit> const& Devices::Acrylic()
+    std::shared_ptr<MaterialKit> const& Devices::Materials()
     {
-        if (!m_acrylic)
+        if (!m_materials)
         {
-            m_acrylic = std::make_shared<AcrylicKit>(m_compositor, m_graphics);
+            m_materials = std::make_shared<MaterialKit>(m_compositor, m_graphics);
         }
-        return m_acrylic;
+        return m_materials;
     }
 
     void Devices::Begin()

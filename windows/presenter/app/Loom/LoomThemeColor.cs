@@ -29,13 +29,33 @@ namespace Loom
         public (double At, uint Color)[] Stops { get; } = stops;
     }
 
+    public enum LoomMaterialKind : uint
+    {
+        Acrylic,
+        Blur
+    }
+
     public sealed class LoomMaterial(uint tint, double tintOpacity, double? luminosityOpacity = null)
     {
+        public LoomMaterialKind Kind { get; private set; }
+
         public uint Tint { get; } = tint;
 
         public double TintOpacity { get; } = tintOpacity;
 
         public double? LuminosityOpacity { get; } = luminosityOpacity;
+
+        public double Saturation { get; private set; } = 1;
+
+        public static LoomMaterial Blur(uint tint, double saturation = 1)
+        {
+            if (double.IsNaN(saturation) || double.IsInfinity(saturation))
+            {
+                throw new ArgumentOutOfRangeException(nameof(saturation), saturation, "The saturation of a blur is a number from 0 to 2.");
+            }
+
+            return new LoomMaterial(tint, 1) { Kind = LoomMaterialKind.Blur, Saturation = saturation };
+        }
     }
 
     public readonly struct LoomThemeColor(string name, uint color, LoomEdgeGradient? gradient = null, LoomMaterial? material = null)

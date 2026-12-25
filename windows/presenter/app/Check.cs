@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Loom.Twin;
 using Loom.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +15,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
+using Brush = Microsoft.UI.Xaml.Media.Brush;
 
 namespace Loom
 {
@@ -997,6 +999,7 @@ namespace Loom
                 TintLuminosityOpacity = 1,
                 FallbackColor = Windows.UI.Color.FromArgb(255, 0xf9, 0xf9, 0xf9)
             });
+            Blurs();
 
             if (Environment.UserName == "WDAGUtilityAccount")
             {
@@ -1005,6 +1008,7 @@ namespace Loom
                 Shot("transparency off");
                 Transparency(true);
                 Right("and on again the material", Comes(() => Spread(header = Headers()) >= 6), Said(header));
+                BlurOff();
             }
             else
             {
@@ -1053,21 +1057,88 @@ namespace Loom
             Ui(() => _window.Presenter.Close());
         }
 
-        private void Twin(string name, Func<AcrylicBrush> make)
+        private static LoomThemeColor BlurColor(LoomMaterial material) => new("header", BubbleFallback, material: material);
+
+        private void Header(LoomThemeColor color) => Ui(() => _window.Presenter.Theme(false, [.. Look.Colors(false).Where(x => x.Name != "header"), color], Look.Fonts));
+
+        private void Blurs()
+        {
+            foreach (var (name, tint, saturation) in new[] { ("light blur", BubbleTint, BubbleSaturation), ("dark blur", 0x78787878u, BubbleSaturation), ("unsaturated blur", BubbleTint, 1) })
+            {
+                var color = Windows.UI.Color.FromArgb((byte)(tint >> 24), (byte)(tint >> 16), (byte)(tint >> 8), (byte)tint);
+                Twin(name, () => new BlurBrush(color, (float)saturation), _ => BlurColor(LoomMaterial.Blur(tint, saturation)));
+            }
+
+            var refused = Ui(() => new[] { (LoomMaterialKind.Blur, double.NaN), (LoomMaterialKind.Blur, double.PositiveInfinity), ((LoomMaterialKind)7, 1.0) }.Select(x => Given(x.Item1, x.Item2)).ToList());
+            Right("a material that means nothing is refused", refused.All(x => x == LoomStatus.BadCall), string.Join(", ", refused));
+            Right("and so it is in C#", Throws(() => LoomMaterial.Blur(BubbleTint, double.NaN)), "it isn't");
+            Header(Look.Colors(false).Single(x => x.Name == "header"));
+        }
+
+        private unsafe LoomStatus Given(LoomMaterialKind kind, double saturation)
+        {
+            using var arena = new LoomArena();
+            var material = new LoomPresenterMaterial { Name = arena.String("header"), Tint = BubbleTint, Kind = kind, Saturation = saturation };
+            return LoomNative.loom_presenter_materials(_window.Presenter.Handle, &material, 1);
+        }
+
+        private static bool Throws(Action act)
+        {
+            try
+            {
+                act();
+                return false;
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                return true;
+            }
+        }
+
+        private void BlurOff()
+        {
+            const double Uncovered = 240;
+            Header(BlurColor(LoomMaterial.Blur(BubbleTint, BubbleSaturation)));
+            Transparency(false);
+            ScrollTo(60);
+            List<Color> drawn = null;
+            List<Color> expected = null;
+            Right("transparency off draws the color of a blur with its alpha", Comes(() =>
+            {
+                drawn = Strips(0);
+                expected = [.. Strips(Uncovered).Select(x => Over(x, BubbleFallback))];
+                return drawn.Zip(expected).All(x => Distance(x.First, x.Second) <= 2);
+            }), $"{Said(drawn)}, not {Said(expected)}");
+            Shot("blur off");
+            Transparency(true);
+            Header(Look.Colors(false).Single(x => x.Name == "header"));
+            ScrollTo(0);
+        }
+
+        private static Color Over(Color under, uint color)
+        {
+            var alpha = (color >> 24) / 255.0;
+            int Mixed(int from, uint to) => (int)Math.Round(from * (1 - alpha) + (to & 0xff) * alpha);
+            return Color.FromArgb(Mixed(under.R, color >> 16), Mixed(under.G, color >> 8), Mixed(under.B, color));
+        }
+
+        private void Twin(string name, Func<AcrylicBrush> make) => Twin($"acrylic, {name}", make, x => LoomThemeColor.From("header", x));
+
+        private void Twin(string name, Func<Brush> make, Func<Brush, LoomThemeColor> read)
         {
             var twin = Ui(() =>
             {
-                var acrylic = make();
-                var made = new Border { Width = 120, Height = 48, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Background = acrylic };
+                var brush = make();
+                var made = new Border { Width = 120, Height = 48, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Background = brush };
                 _window.Root.Children.Add(made);
-                _window.Presenter.Theme(false, [.. Look.Colors(false).Where(x => x.Name != "header"), LoomThemeColor.From("header", acrylic)], Look.Fonts);
+                _window.Presenter.Theme(false, [.. Look.Colors(false).Where(x => x.Name != "header"), read(brush)], Look.Fonts);
                 return made;
             });
             Comes(() => Ui(() => twin.ActualHeight) > 0);
             var at = Ui(() => twin.TransformToVisual(_window.Root).TransformPoint(default));
             Color xaml = default;
             Color loom = default;
-            Right($"the header is XAML's acrylic, {name}", Comes(() =>
+            Right($"the header is XAML's {name}", Comes(() =>
             {
                 xaml = Mean(at.X - _left + 10, at.Y + 12, at.X - _left + 110, at.Y + 36);
                 loom = Mean(200, 12, 300, 36);
@@ -1080,7 +1151,7 @@ namespace Loom
             OverRows($"the panel, {name},", make, 16, height - 64, width - 32, 24, -1);
         }
 
-        private void OverRows(string name, Func<AcrylicBrush> make, double x, double y, double width, double radius, int repeats)
+        private void OverRows(string name, Func<Brush> make, double x, double y, double width, double radius, int repeats)
         {
             const double Repeat = 120;
             var there = y + repeats * Repeat;
@@ -1583,10 +1654,10 @@ namespace Loom
             _failed += right ? 0 : 1;
         }
 
-        public void Shot(string name)
+        public void Shot(string name, double width = 620, double height = 850)
         {
             var (x, y) = _input.Screen(0, 0);
-            var (right, bottom) = _input.Screen(620, 850);
+            var (right, bottom) = _input.Screen(width, height);
             using var bitmap = new Bitmap(right - x, bottom - y);
             using (var graphics = Graphics.FromImage(bitmap))
             {

@@ -20,6 +20,8 @@ pub enum MaterialShape {
     Fading,
     Blurred,
     Acrylic { opacity: f64, luminosity: f64 },
+    PresenterBlur { saturation: f64 },
+    PresenterUnknown,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +40,7 @@ struct RawMaterial {
     blur: f64,
     opacity: f64,
     luminosity: f64,
+    saturation: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -561,13 +564,15 @@ impl Session {
         let raw: Vec<RawMaterial> = materials
             .iter()
             .map(|m| {
-                let (kind, opacity, luminosity) = match m.shape {
-                    MaterialShape::Flat => (0, 0.0, 0.0),
-                    MaterialShape::Fading => (1, 0.0, 0.0),
-                    MaterialShape::Blurred => (2, 0.0, 0.0),
-                    MaterialShape::Acrylic { opacity, luminosity } => (3, opacity, luminosity),
+                let (kind, opacity, luminosity, saturation) = match m.shape {
+                    MaterialShape::Flat => (0, 0.0, 0.0, 1.0),
+                    MaterialShape::Fading => (1, 0.0, 0.0, 1.0),
+                    MaterialShape::Blurred => (2, 0.0, 0.0, 1.0),
+                    MaterialShape::Acrylic { opacity, luminosity } => (3, opacity, luminosity, 1.0),
+                    MaterialShape::PresenterBlur { saturation } => (4, 0.0, 0.0, saturation),
+                    MaterialShape::PresenterUnknown => (5, 0.0, 0.0, 1.0),
                 };
-                RawMaterial { name: text(m.name), kind, color: m.color, blur: m.blur, opacity, luminosity }
+                RawMaterial { name: text(m.name), kind, color: m.color, blur: m.blur, opacity, luminosity, saturation }
             })
             .collect();
         check(unsafe { loom_windows_materials(self.raw.as_ptr(), raw.as_ptr(), raw.len()) })

@@ -314,7 +314,7 @@ struct LoomWindowsSession
     std::unique_ptr<loom::Texts> texts;
     MaterialTable materials;
     std::vector<GivenMaterial> given;
-    std::shared_ptr<AcrylicKit> acrylic;
+    std::shared_ptr<MaterialKit> kit;
     std::deque<std::string> color_names;
     std::vector<LoomNamedColor> colors;
     LoomTheme theme{};
@@ -344,7 +344,7 @@ struct LoomWindowsSession
         pointers.reset();
         renderer.reset();
         materials.clear();
-        acrylic.reset();
+        kit.reset();
         graphics.reset();
         devices.reset();
         timeline = nullptr;
@@ -450,16 +450,22 @@ namespace
 
     std::shared_ptr<Material const> MaterialOf(LoomWindowsSession& session, LoomWindowsMaterial const& material)
     {
-        if (material.kind != LOOM_WINDOWS_MATERIAL_ACRYLIC)
+        if (material.kind < LOOM_WINDOWS_MATERIAL_ACRYLIC)
         {
             return std::make_shared<TestMaterial>(material.kind, material.color, material.blur);
         }
-        if (!session.acrylic)
+        if (!session.kit)
         {
-            session.acrylic = std::make_shared<AcrylicKit>(session.compositor, session.graphics);
+            session.kit = std::make_shared<MaterialKit>(session.compositor, session.graphics);
         }
-        LoomPresenterMaterial given{ material.name, material.color, material.opacity, material.luminosity, material.color };
-        return std::make_shared<Acrylic>(session.acrylic, AcrylicLook::Of(given));
+        LoomPresenterMaterial given{ material.name, material.color, material.opacity, material.luminosity, material.color,
+            material.kind - LOOM_WINDOWS_MATERIAL_ACRYLIC, material.saturation };
+        auto look = LookOf(given);
+        if (!look)
+        {
+            throw winrt::hresult_invalid_argument(L"the presenter refuses the material");
+        }
+        return loom::MaterialOf(session.kit, *look);
     }
 
     LoomTheme const& ThemeOf(LoomWindowsSession& session)
@@ -1078,7 +1084,7 @@ bool loom_windows_device_outlives_its_page(LoomWindowsSession* session)
             session->pointers.reset();
             session->renderer.reset();
             session->materials.clear();
-            session->acrylic.reset();
+            session->kit.reset();
             session->graphics.reset();
             session->devices.reset();
             Settle(session->compositor);

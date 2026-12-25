@@ -103,11 +103,19 @@ namespace loom
         };
     }
 
-    GraphicsEffect BlurEffect(float amount, bool hard, EffectSource const& source)
+    GraphicsEffect BlurEffect(float amount, bool hard, EffectSource const& source, BlurQuality quality)
     {
         return winrt::make<Effect>(CLSID_D2D1GaussianBlur, std::vector{ source },
-            std::vector{ PropertyValue::CreateSingle(amount), PropertyValue::CreateUInt32(D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED),
+            std::vector{ PropertyValue::CreateSingle(amount), PropertyValue::CreateUInt32(uint32_t(quality)),
                 PropertyValue::CreateUInt32(hard ? D2D1_BORDER_MODE_HARD : D2D1_BORDER_MODE_SOFT) });
+    }
+
+    GraphicsEffect SaturationEffect(winrt::hstring const& name, float saturation, EffectSource const& source)
+    {
+        auto effect = winrt::make<Effect>(CLSID_D2D1Saturation, std::vector{ source }, std::vector{ PropertyValue::CreateSingle(saturation) },
+            std::vector{ Named{ L"Saturation", D2D1_SATURATION_PROP_SATURATION, ABI::Windows::Graphics::Effects::GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT } });
+        effect.Name(name);
+        return effect;
     }
 
     GraphicsEffect FloodEffect(winrt::hstring const& name, winrt::Windows::UI::Color color)

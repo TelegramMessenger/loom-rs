@@ -100,6 +100,8 @@ typedef struct LoomWindowsTextCase {
 #define LOOM_WINDOWS_MATERIAL_FADING 1u
 #define LOOM_WINDOWS_MATERIAL_BLURRED 2u
 #define LOOM_WINDOWS_MATERIAL_ACRYLIC 3u
+#define LOOM_WINDOWS_MATERIAL_PRESENTER_BLUR 4u
+#define LOOM_WINDOWS_MATERIAL_PRESENTER_UNKNOWN 5u
 
 typedef struct LoomWindowsMaterial {
     LoomString name;
@@ -108,6 +110,7 @@ typedef struct LoomWindowsMaterial {
     double blur;
     double opacity;
     double luminosity;
+    double saturation;
 } LoomWindowsMaterial;
 
 typedef struct LoomWindowsRestyle {

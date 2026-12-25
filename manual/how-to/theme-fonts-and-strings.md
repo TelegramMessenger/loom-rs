@@ -63,6 +63,23 @@ A color can name a material, such as an acrylic, which the app draws. A backgrou
 
 A theme with no material draws the same pages with their colors. A new theme that adds or removes one restyles the items of its name.
 
+The presenter for XAML draws two materials itself, and from C# a color takes one of them:
+
+```csharp
+LoomThemeColor[] colors =
+[
+    new("header", 0xfff9f9f9, material: new LoomMaterial(0xfffcfcfc, tintOpacity: 0, luminosityOpacity: 1)),
+    new("bubble", 0x667a8a96, material: LoomMaterial.Blur(0x34000000, saturation: 1.7)),
+];
+```
+
+- **`new LoomMaterial(tint, tintOpacity, luminosityOpacity)`** is XAML's in-app acrylic. `LoomThemeColor.From(name, brush)` makes it of an `AcrylicBrush`.
+- **`LoomMaterial.Blur(tint, saturation)`** is what is behind the item, blurred by 30 points, with the tint over it. The alpha of the tint is how much of it covers. The saturation is 0 for gray, 1, the default, for the colors as they are, and 2 at most.
+
+The color of the name is drawn instead while Windows has transparency off, saves energy or can't draw effects fast. It can be translucent.
+
+A blurred background costs the processor something for each item on screen while it moves, so a long list of them is better off with a color.
+
 ## Fonts
 
 A page picks a font by style, `.font(.caption)`, and may change its size, weight and design. The app gives each style a family, a size, a weight and a line height:

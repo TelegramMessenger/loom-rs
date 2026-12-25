@@ -1,0 +1,15 @@
+title "Bubbles"
+
+state across = 1
+
+ScrollView {
+    List(spacing: 6) {
+        for row in range(300 / across) key row {
+            HStack(spacing: 8) {
+                for i in range(across) key i {
+                    Text("Bubble \(row * across + i)").color("#ffffff").textAlign(.center).frame(width: 200, height: 30).background(.bubble).cornerRadius(15)
+                }
+            }
+        }
+    }
+}

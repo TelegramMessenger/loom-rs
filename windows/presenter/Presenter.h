@@ -40,7 +40,7 @@ namespace loom
     struct OwnedMaterial
     {
         std::string name;
-        AcrylicLook look;
+        MaterialLook look;
     };
 
     class Presenter
