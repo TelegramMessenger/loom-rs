@@ -3,8 +3,8 @@
 use loom_engine::ffi::{
     LOOM_BUTTON_LEFT, LOOM_BUTTON_RIGHT, LOOM_CURSOR_ARROW, LOOM_CURSOR_HAND, LOOM_POINTER_CANCEL, LOOM_POINTER_DOWN,
     LOOM_POINTER_KEEPS, LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_LEAVE, LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE,
-    LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LOOM_VALUE_BOOL, LoomPoint,
-    LoomPointer, LoomPointerResult, LoomValue, LoomValueAs,
+    LOOM_POINTER_PEN, LOOM_POINTER_TOUCH, LOOM_POINTER_UP, LOOM_POINTER_USED, LOOM_POINTER_WHEEL, LOOM_VALUE_BOOL,
+    LoomPoint, LoomPointer, LoomPointerResult, LoomValue, LoomValueAs,
 };
 use loom_windows::{Bars, Push, Sample, Scrolling, Session, Until, now, pump, set_settles};
 
@@ -347,7 +347,7 @@ fn a_press_stops_a_moving_list() {
             late += 1;
             return None;
         }
-        hand.down(100.0, 300.0);
+        assert_eq!(hand.down(100.0, 300.0).1, [0, 0], "a list takes no mouse");
         hand.up(100.0, 300.0);
         let unseen = hand.session.scroll_until(list, Push::Fling(0.0), 0, 0.0, Until::Rest).unwrap().unseen;
         let (at, rest) = hand.session.scroll_at(list).unwrap();
@@ -410,6 +410,16 @@ fn a_row_that_swipes_keeps_the_finger_across() {
     let (result, redirected) = hand.down(50.0, 100.0);
     assert_eq!(result.flags & LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_KEEPS_ACROSS);
     assert_eq!(redirected, [hand.list(0), 0], "it still scrolls down");
+}
+
+#[test]
+fn a_pen_is_given_to_the_list_and_a_mouse_to_none() {
+    let mut hand = Hand::over(ROWS, LOOM_POINTER_PEN);
+    assert_eq!(hand.down(50.0, 125.0).1, [hand.list(0), 0]);
+    let mut hand = Hand::over(ROWS, LOOM_POINTER_PEN);
+    assert_eq!(hand.send(LOOM_POINTER_DOWN, LOOM_BUTTON_RIGHT, 50.0, 125.0).1, [0, 0], "the button of a pen");
+    let mut hand = Hand::mouse(ROWS);
+    assert_eq!(hand.down(50.0, 125.0).1, [0, 0]);
 }
 
 #[test]

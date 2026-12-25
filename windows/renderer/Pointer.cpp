@@ -150,9 +150,9 @@ namespace loom
         return stopped;
     }
 
-    void Pointers::Scroll(LoomPointerResult const& result, Redirect const& redirect)
+    void Pointers::Scroll(LoomPointer const& pointer, LoomPointerResult const& result, Redirect const& redirect)
     {
-        if (!redirect || result.flags & LOOM_POINTER_KEEPS)
+        if (!redirect || pointer.kind == LOOM_POINTER_MOUSE || pointer.button != LOOM_BUTTON_LEFT || result.flags & LOOM_POINTER_KEEPS)
         {
             return;
         }
@@ -506,9 +506,9 @@ namespace loom
             m_swallows = true;
             m_swallowed = pointer.id;
             m_click = {};
-            if (touch && !m_lists.empty())
+            if (!m_lists.empty())
             {
-                Scroll({ 0, 0, m_lists.front() }, redirect);
+                Scroll(pointer, { 0, 0, m_lists.front() }, redirect);
             }
             return { LOOM_POINTER_USED, 0, 0 };
         }
@@ -516,10 +516,7 @@ namespace loom
         ++m_pressed;
         auto result = Send(pointer);
         Grab(pointer, result);
-        if (touch)
-        {
-            Scroll(result, redirect);
-        }
+        Scroll(pointer, result, redirect);
         return result;
     }
 

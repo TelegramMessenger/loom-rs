@@ -103,7 +103,7 @@ namespace loom
         void Leave();
         uint32_t Count(LoomPointer const& pointer);
         bool Stop();
-        void Scroll(LoomPointerResult const& result, Redirect const& redirect);
+        void Scroll(LoomPointer const& pointer, LoomPointerResult const& result, Redirect const& redirect);
 
         LoomView* m_view;
         Renderer& m_renderer;
