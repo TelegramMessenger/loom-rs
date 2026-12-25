@@ -165,6 +165,34 @@ VStack(spacing: 8) {
 }
 
 #[test]
+fn a_page_draws_nothing_on_a_device_that_was_replaced_and_is_gone_again() {
+    let source = r##"title "Lost"
+state n = 0
+VStack(spacing: 8) {
+    Text("First \(n)")
+    if n > 0 {
+        Rect().frame(width: 60, height: 60).gradient(type: "conic", colors: ["#e53935", "#1e88e5", "#e53935"])
+        Image("photo").frame(width: 40, height: 40)
+    }
+}.frame(width: 360, height: 400)
+"##;
+    let _turn = removable_device();
+    let mut session = open(source, 1.5);
+    session.update(NOW).unwrap();
+    assert!(session.lose_device());
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    assert!(session.replace_device());
+    assert!(session.fail_to_recover());
+    loom_windows::pump();
+    session.recover().unwrap();
+    session.check_against_fresh().unwrap();
+    let wrong = differs(&mut session, "lost twice", TOLERANCE);
+    assert!(wrong.is_none(), "{}", wrong.unwrap());
+    set_removable_device(false);
+}
+
+#[test]
 fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
     let mut failures = Vec::new();
     for page in pages(&["pages", "edges", "hairlines", "text"]) {

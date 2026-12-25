@@ -284,6 +284,7 @@ struct LoomWindowsSession
     ContainerVisual page{ nullptr };
     SpriteVisual guest{ nullptr };
     std::shared_ptr<Graphics> graphics;
+    winrt::com_ptr<IUnknown> removed;
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<Pointers> pointers;
     std::unique_ptr<Keyboard> keyboard;
@@ -977,6 +978,7 @@ bool loom_windows_lose_device(LoomWindowsSession* session)
             {
                 FinishDrawingBeforeRemoval(*session->graphics);
             }
+            session->removed = session->graphics->d3d12;
             session->graphics->Remove();
             return session->graphics->Lost();
         },
@@ -987,13 +989,17 @@ bool loom_windows_fail_to_recover(LoomWindowsSession* session)
 {
     return Guard(
         [&] {
-            auto removed = session->graphics->d3d12;
             session->graphics->removable = true;
             bool replaced = session->graphics->Replace();
             session->graphics->removable = false;
             return !replaced;
         },
         false);
+}
+
+bool loom_windows_replace_device(LoomWindowsSession* session)
+{
+    return Guard([&] { return session->graphics->Replace(); }, false);
 }
 
 bool loom_windows_recover(LoomWindowsSession* session)
@@ -1005,6 +1011,7 @@ bool loom_windows_recover(LoomWindowsSession* session)
                 error = "the device was not replaced";
                 return false;
             }
+            session->removed = nullptr;
             Settle(session->compositor);
             return !session->graphics->Lost();
         },

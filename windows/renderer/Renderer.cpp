@@ -3046,6 +3046,10 @@ namespace loom
     bool Fill(Graphics const& graphics, CompositionDrawingSurface const& surface, uint32_t width, uint32_t height, void const* pixels,
         uint32_t stride)
     {
+        if (!graphics.d3d)
+        {
+            return false;
+        }
         auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<IDXGISurface> target;
         POINT offset{};
