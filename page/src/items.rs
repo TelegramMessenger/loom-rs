@@ -2767,6 +2767,13 @@ impl Items {
         }
     }
 
+    #[inline(never)]
+    fn leave(&mut self, at: u32, row: u32, came: &Came, keep: (u64, u64)) {
+        let index = self.row_index(row);
+        let was = self.passes(at, came.edits, index);
+        self.let_go(row, was.is_some_and(|was| came.scrolled_out(index, was, keep)));
+    }
+
     fn let_go(&mut self, row: u32, passes: bool) {
         let passing = mem::replace(&mut self.passing, passes);
         self.remove(row);
@@ -2967,8 +2974,7 @@ impl Items {
             let index = self.row_index(row);
             let keep = (keep.0..keep.1).contains(&index) || Some(index) == old || pinned(index);
             if !keep {
-                let was = self.passes(at, edits, index);
-                self.let_go(row, was.is_some_and(|was| came.scrolled_out(index, was, window.keep)));
+                self.leave(at, row, &came, window.keep);
                 changed = true;
             }
             keep
@@ -3010,8 +3016,7 @@ impl Items {
                 let index = self.row_index(row);
                 let keep = (lo..hi).contains(&index) || Some(index) == old || pinned(index);
                 if !keep {
-                    let was = self.passes(at, edits, index);
-                    self.let_go(row, was.is_some_and(|was| came.scrolled_out(index, was, (lo, hi))));
+                    self.leave(at, row, &came, (lo, hi));
                     changed = true;
                 }
                 keep
