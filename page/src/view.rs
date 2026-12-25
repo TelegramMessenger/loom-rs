@@ -192,6 +192,15 @@ pub struct View {
     start: Option<Box<Beginning>>,
 }
 
+struct Unbuilt {
+    scroll: u32,
+    list: u32,
+    row: u64,
+    id: Rc<str>,
+    aim: Aim,
+    animated: bool,
+}
+
 enum Place {
     Named(Rc<str>),
     Ordered(usize),
@@ -1530,19 +1539,19 @@ impl View {
         let (drawing, _, layout) = &mut **drawing;
         if !requests.is_empty() {
             let mut short = false;
-            let mut unbuilt: Vec<(u32, Rc<str>, Aim, bool)> = Vec::new();
+            let mut unbuilt: Vec<Unbuilt> = Vec::new();
             for (place, aim, animated) in requests.drain(..) {
                 let id = match place {
                     Place::Named(id) => id,
                     Place::Ordered(order) => {
                         let scroll = layout.landmark(order).and_then(|e| layout.scroll_at(e, &aim, animated));
-                        unbuilt.retain(|(to, ..)| Some(*to) != scroll);
+                        unbuilt.retain(|late| Some(late.scroll) != scroll);
                         short |= scroll.is_some_and(|s| layout.short_of_rows(s));
                         continue;
                     }
                     Place::Scroll(id) => {
                         let scroll = layout.scroll_item(id).and_then(|e| layout.scroll_at(e, &aim, animated));
-                        unbuilt.retain(|(to, ..)| Some(*to) != scroll);
+                        unbuilt.retain(|late| Some(late.scroll) != scroll);
                         short |= scroll.is_some_and(|s| layout.short_of_rows(s));
                         continue;
                     }
@@ -1550,7 +1559,7 @@ impl View {
                         if items.has(item) && items.id(item) == id {
                             let mut scroll = layout.scroll_at(item, &aim, animated);
                             while let Some(s) = scroll {
-                                unbuilt.retain(|(to, ..)| *to != s);
+                                unbuilt.retain(|late| late.scroll != s);
                                 short |= layout.short_of_rows(s);
                                 scroll = layout.scroll_around(s);
                             }
@@ -1560,7 +1569,7 @@ impl View {
                 };
                 let env = Env { document, items, drawing, host: machine.host() };
                 let mut scroll = layout.scroll_to(&env, &id, &aim, animated);
-                unbuilt.retain(|(to, ..)| Some(*to) != scroll);
+                unbuilt.retain(|late| Some(late.scroll) != scroll);
                 let in_row = |row: u64, kind: NodeKind| match &aim {
                     Aim::Edge(edge) => Some(Aim::Row(row, edge.clone())),
                     Aim::Offset(offset) if !kind.is_scroll() => Some(Aim::Inside(0, row, *offset)),
@@ -1572,9 +1581,9 @@ impl View {
                         && let Some(to_row) = in_row(row, kind)
                     {
                         scroll = layout.scroll_at(list, &to_row, animated);
-                        unbuilt.retain(|(to, ..)| Some(*to) != scroll);
+                        unbuilt.retain(|late| Some(late.scroll) != scroll);
                         if let Some(scroll) = scroll.filter(|_| !kind.is_scroll()) {
-                            unbuilt.push((scroll, id, aim, animated));
+                            unbuilt.push(Unbuilt { scroll, list, row, id, aim, animated });
                         }
                     }
                 }
@@ -1583,7 +1592,7 @@ impl View {
                 }
             }
             let mut env = Env { document, items, drawing, host: machine.host() };
-            if short {
+            if short || !unbuilt.is_empty() {
                 layout.again(&mut env);
                 self.settle_rows();
                 self.aim_again(unbuilt);
@@ -1605,18 +1614,31 @@ impl View {
         }
     }
 
-    fn aim_again(&mut self, unbuilt: Vec<(u32, Rc<str>, Aim, bool)>) {
-        for (_, id, aim, animated) in unbuilt {
-            let View { drawing, document, items, machine, .. } = self;
-            let Some(drawing) = drawing else { return };
-            let (drawing, _, layout) = &mut **drawing;
-            let mut env = Env { document, items, drawing, host: machine.host() };
-            let scroll = layout.scroll_to(&env, &id, &aim, animated);
-            if scroll.is_some_and(|scroll| layout.short_of_rows(scroll)) {
-                layout.again(&mut env);
-                self.settle_rows();
+    fn aim_again(&mut self, unbuilt: Vec<Unbuilt>) {
+        for Unbuilt { scroll, list, row, id, aim, animated } in unbuilt {
+            let by_id = |env: &Env, layout: &mut Layout| layout.scroll_to(env, &id, &aim, animated);
+            let moved = self.scroll_and_settle(by_id);
+            let Aim::Offset(offset) = aim else { continue };
+            if offset == 0.0 || moved == Some(scroll) {
+                continue;
+            }
+            self.scroll_and_settle(|_, layout| layout.scroll_at(list, &Aim::Inside(0, row, 0.0), animated));
+            if moved.is_none() && self.scroll_and_settle(by_id).is_none() {
+                self.scroll_and_settle(|_, layout| layout.scroll_at(list, &Aim::Inside(0, row, offset), animated));
             }
         }
+    }
+
+    fn scroll_and_settle(&mut self, scroll: impl FnOnce(&Env, &mut Layout) -> Option<u32>) -> Option<u32> {
+        let View { drawing, document, items, machine, .. } = self;
+        let (drawing, _, layout) = &mut **drawing.as_mut()?;
+        let mut env = Env { document, items, drawing, host: machine.host() };
+        let scroll = scroll(&env, layout)?;
+        if layout.short_of_rows(scroll) {
+            layout.again(&mut env);
+            self.settle_rows();
+        }
+        Some(scroll)
     }
 
     fn page_back(&mut self) -> bool {

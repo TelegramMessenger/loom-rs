@@ -3921,6 +3921,7 @@ ScrollView {
         for row in [2.0, 100.0] {
             let (id, whole) = (format!("text {row}"), format!("row {row}"));
             assert_eq!(to("offset", &id, Value::Double(5.0)), [row * 50.0 + 15.0], "animated {animated}");
+            assert_eq!(to("offset", &id, Value::Double(4000.0)), [row * 50.0 + 4010.0], "animated {animated}");
             assert_eq!(to("offset", &whole, Value::Double(5.0)), [row * 50.0 + 5.0], "animated {animated}");
             assert_eq!(to("edge", &id, Value::string("top")), [row * 50.0 + 10.0], "animated {animated}");
             assert_eq!(to("edge", &whole, Value::string("top")), [row * 50.0], "animated {animated}");
@@ -3928,6 +3929,103 @@ ScrollView {
         assert_eq!(to("edge", "text 100", Value::string("bottom")), [4450.0], "animated {animated}");
         assert_eq!(to("twice", "text 100", Value::string("top")), [4900.0], "animated {animated}");
         assert_eq!(to("edge", "text 100", Value::string("center")), [4730.0], "animated {animated}");
+    }
+}
+
+#[test]
+fn an_offset_in_a_row_that_is_not_built_counts_once() {
+    let source = r#"title "Strips"
+import scroll
+on offset(id, o, animated) { scroll.toOffset(id, o, animated) }
+ScrollView {
+    List {
+        for i in range(400) key i {
+            VStack(spacing: 0) {
+                Rect().frame(width: 50, height: 10).id("head \(i)")
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        Rect().frame(width: 700, height: 40)
+                        Rect().frame(width: 900, height: 40).id("second \(i)")
+                    }
+                }.frame(height: 40)
+            }
+        }
+    }
+}
+"#;
+    for animated in [false, true] {
+        let ends = |id: &str, offset: f64| {
+            let (mut view, _, _) = long_view_with(source);
+            view.update(START);
+            let list = scroll_id(&view);
+            view.send("offset", &[Value::string(id), Value::Double(offset), Value::Bool(animated)]);
+            view.update(START);
+            let (mut down, mut across) = (0.0, 0.0);
+            while let Some(event) = view.next_event() {
+                match event {
+                    Event::Scroll { id, to, .. } if id == list => down = to,
+                    Event::Scroll { to, .. } => across = to,
+                    _ => {}
+                }
+            }
+            (down, across)
+        };
+        for (offset, across) in [(0.0, 700.0), (100.0, 800.0), (400.0, 1100.0), (-300.0, 400.0), (5000.0, 1200.0)] {
+            assert_eq!(ends("second 200", offset), (10000.0, across), "{offset}, animated {animated}");
+            assert_eq!(ends("second 2", offset), (0.0, across), "{offset}, animated {animated}");
+        }
+        for offset in [0.0, 400.0, 5000.0, -5000.0] {
+            assert_eq!(ends("head 200", offset), (10000.0 + offset, 0.0), "{offset}, animated {animated}");
+        }
+    }
+}
+
+#[test]
+fn an_offset_from_a_row_that_is_not_built_may_end_among_built_rows() {
+    let source = r#"title "Among"
+import scroll
+on offset(id, o, animated) { scroll.toOffset(id, o, animated) }
+ScrollView {
+    List {
+        for i in range(400) key i {
+            VStack(spacing: 0) {
+                Rect().frame(width: 50, height: 10)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        Rect().frame(width: 700, height: 30)
+                        Rect().frame(width: 900, height: 30).id("second \(i)")
+                    }
+                }.frame(height: 30)
+                Rect().frame(width: 50, height: 10).id("v \(i)")
+            }
+        }
+    }
+}
+"#;
+    for animated in [false, true] {
+        for (from, offset, row, across) in [(4000.0, 1000.0, 3000.0, 1200.0), (0.0, -3000.0, 3000.0, 0.0)] {
+            let ends = |id: &str| {
+                let (mut view, _, _) = long_view_with(source);
+                view.update(START);
+                let list = scroll_id(&view);
+                view.scrolled(list, from, from);
+                view.update(START + 1.0);
+                while view.next_event().is_some() {}
+                view.send("offset", &[Value::string(id), Value::Double(offset), Value::Bool(animated)]);
+                view.update(START + 2.0);
+                let (mut down, mut across) = (from, 0.0);
+                while let Some(event) = view.next_event() {
+                    match event {
+                        Event::Scroll { id, to, .. } if id == list => down = to,
+                        Event::Scroll { to, .. } => across = to,
+                        _ => {}
+                    }
+                }
+                (down, across)
+            };
+            assert_eq!(ends("second 60"), (row, across), "{offset}, animated {animated}");
+            assert_eq!(ends("v 60"), (row + offset + 40.0, 0.0), "{offset}, animated {animated}");
+        }
     }
 }
 
