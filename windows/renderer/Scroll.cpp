@@ -110,9 +110,7 @@ namespace loom
         {
             if (scroller)
             {
-                scroller->Answered(*side, args.RequestId());
-                side->waits &= args.RequestId() != side->request;
-                scroller->m_glide_unheard &= side->waits || side != &scroller->m_touch;
+                scroller->Ignored(*side, args.RequestId());
             }
         }
 
@@ -574,10 +572,7 @@ namespace loom
         }
         if (m_wheel.tracker && before.length != next.length)
         {
-            double by = m_wheel.at * (before.length - next.length) * Notched / Unit;
-            m_touch.tracker.TryUpdatePositionBy(Along(by));
-            m_touch.at += by;
-            m_touch.rest += by;
+            Shift(m_wheel.at * (before.length - next.length) * Notched / Unit);
         }
         double total = Total();
         if (!m_touch.moving && !m_wheel.moving && (before.min != next.min || before.max != next.max) && (total < next.min || total > next.max))
@@ -700,6 +695,13 @@ namespace loom
         side.at = side.rest = to;
     }
 
+    void Scroller::Shift(double by)
+    {
+        m_touch.shift = m_touch.tracker.TryUpdatePositionBy(Along(by));
+        m_touch.at += by;
+        m_touch.rest += by;
+    }
+
     void Scroller::EndGlide()
     {
         m_gliding = false;
@@ -819,6 +821,11 @@ namespace loom
             }
             return;
         }
+        if (m_touch.held)
+        {
+            EndGlide();
+            return;
+        }
         if (gliding && m_glide_unheard && !m_wheel.moving)
         {
             m_next_glide = { speed, until };
@@ -892,6 +899,25 @@ namespace loom
         }
     }
 
+    void Scroller::Ignored(Side& side, int request)
+    {
+        Answered(side, request);
+        bool lost = request == side.shift ? request > side.request : side.waits && request == side.request;
+        if (!lost)
+        {
+            return;
+        }
+        side.waits = false;
+        side.moving = false;
+        side.glides = false;
+        side.at = side.rest = side.heard;
+        if (&side == &m_touch)
+        {
+            EndGlide();
+        }
+        Tell();
+    }
+
     void Scroller::Entered(Side& side, int request, bool moving, double rest)
     {
         Answered(side, request);
@@ -930,14 +956,13 @@ namespace loom
         double by = std::round(rest * m_look.scale) / m_look.scale - rest;
         if (std::abs(by) > 0.002)
         {
-            m_touch.tracker.TryUpdatePositionBy(Along(by));
-            m_touch.at += by;
-            m_touch.rest += by;
+            Shift(by);
         }
     }
 
     void Scroller::Moved(Side& side, int request, double at)
     {
+        side.heard = at;
         Answered(side, request);
         if (side.jump > 0)
         {

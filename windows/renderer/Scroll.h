@@ -105,11 +105,13 @@ namespace loom
             winrt::UIInteractions::IInteractionTrackerOwner owner{ nullptr };
             double at = 0;
             double rest = 0;
+            double heard = 0;
             bool moving = false;
             bool held = false;
             bool glides = false;
             bool waits = false;
             int request = 0;
+            int shift = 0;
             int jump = 0;
             int push = 0;
             double aims = 0;
@@ -126,9 +128,11 @@ namespace loom
         void End(Side& side);
         void Listen(Side& side, winrt::UIComposition::Visual const& visual, bool wheel);
         void Send(Side& side, double to);
+        void Shift(double by);
         void Halt(Side& side);
         void EndGlide();
         void Answered(Side& side, int request);
+        void Ignored(Side& side, int request);
         void Entered(Side& side, int request, bool moving, double rest);
         void Moved(Side& side, int request, double at);
         void Ends();
