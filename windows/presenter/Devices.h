@@ -1,7 +1,5 @@
 #pragma once
 
-#include "XamlFlavor.h"
-
 #include "Renderer.h"
 
 #include <chrono>

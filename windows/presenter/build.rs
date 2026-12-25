@@ -73,22 +73,24 @@ fn main() {
     }
     page(&manifest.join("Choices.loom"), &PathBuf::from(env::var("OUT_DIR").unwrap()).join("Choices.loomp"));
 
-    let mut build = compiler(&root, &windows);
-    build.include(&manifest);
-    if env::var_os("CARGO_FEATURE_WINUI").is_some() {
-        let package = experiences();
-        let projection = PathBuf::from(env::var("OUT_DIR").unwrap()).join("projection");
-        project(
-            &[
-                package.join("metadata/10.0.18362.0"),
-                packages().join(WINUI).join("metadata"),
-                packages().join(RESOURCES),
-                packages().join(WEBVIEW).join("lib/Microsoft.Web.WebView2.Core.winmd"),
-            ],
-            &projection,
-        );
-        build.include(&projection).include(package.join("include")).define("WINUI3", None);
+    if env::var_os("CARGO_FEATURE_WINUI").is_none() {
+        return;
     }
+
+    let package = experiences();
+    let projection = PathBuf::from(env::var("OUT_DIR").unwrap()).join("projection");
+    project(
+        &[
+            package.join("metadata/10.0.18362.0"),
+            packages().join(WINUI).join("metadata"),
+            packages().join(RESOURCES),
+            packages().join(WEBVIEW).join("lib/Microsoft.Web.WebView2.Core.winmd"),
+        ],
+        &projection,
+    );
+
+    let mut build = compiler(&root, &windows);
+    build.include(&manifest).include(&projection).include(package.join("include")).define("WINUI3", None);
     let sources: Vec<_> = RENDERER
         .iter()
         .map(|source| windows.join("renderer").join(source))

@@ -16,7 +16,7 @@ Nothing runs in C# on each frame. C# runs only when the page needs the app: for 
 
 ## 1. Make Loom's folder
 
-From the top of Loom's repository, with the Rust target `aarch64-pc-windows-msvc` installed and the Windows App SDK's `Microsoft.WindowsAppSDK.InteractiveExperiences` 2.7.0 in the NuGet cache:
+From the top of Loom's repository, with the Rust target `aarch64-pc-windows-msvc` installed and these packages in the NuGet cache: `Microsoft.WindowsAppSDK.InteractiveExperiences`, `Microsoft.WindowsAppSDK.WinUI` and `Microsoft.WindowsAppSDK.Foundation`, each 2.7.0, and `Microsoft.Web.WebView2` 1.0.4129.50:
 
 ```powershell
 pwsh windows/package.ps1 -Destination C:\deps\loom

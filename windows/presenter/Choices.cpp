@@ -6,11 +6,7 @@
 #include <cmath>
 #include <string_view>
 
-#ifdef WINUI3
 #include <winrt/Microsoft.UI.Content.h>
-#else
-#include <corewindow.h>
-#endif
 
 extern "C" uint8_t const* loom_presenter_choices(size_t* size);
 
@@ -62,17 +58,10 @@ namespace loom
             auto size = root.Size();
             LoomRect window{ 0, 0, size.Width, size.Height };
             HWND hwnd = nullptr;
-#ifdef WINUI3
             if (auto environment = root.ContentIslandEnvironment())
             {
                 hwnd = reinterpret_cast<HWND>(environment.AppWindowId().Value);
             }
-#else
-            if (auto interop = winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread().try_as<ICoreWindowInterop>())
-            {
-                interop->get_WindowHandle(&hwnd);
-            }
-#endif
             MONITORINFO monitor{ sizeof(monitor) };
             POINT origin{};
             if (!hwnd || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor) || !ClientToScreen(hwnd, &origin))

@@ -1130,11 +1130,7 @@ namespace loom
     LoomPointer Presenter::PointerOf(winrt::UIInput::PointerPoint const& point) const
     {
         LoomPointer pointer{};
-#ifdef WINUI3
         auto kind = point.PointerDeviceType();
-#else
-        auto kind = point.PointerDevice().PointerDeviceType();
-#endif
         pointer.kind = kind == winrt::UIPointerKind::Touch ? LOOM_POINTER_TOUCH
             : kind == winrt::UIPointerKind::Pen            ? LOOM_POINTER_PEN
                                                            : LOOM_POINTER_MOUSE;
@@ -1680,18 +1676,10 @@ namespace loom
             return;
         }
         m_cursor = cursor;
-#ifdef WINUI3
         using Shape = winrt::UIInput::InputSystemCursorShape;
-#else
-        using Shape = winrt::Windows::UI::Core::CoreCursorType;
-#endif
         constexpr Shape shapes[] = { Shape::Arrow, Shape::Hand, Shape::IBeam, Shape::SizeWestEast, Shape::SizeNorthSouth };
         auto shape = shapes[cursor < std::size(shapes) ? cursor : 0];
-#ifdef WINUI3
         Host().as<IUIElementProtected>().ProtectedCursor(winrt::UIInput::InputSystemCursor::Create(shape));
-#else
-        winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread().PointerCursor(winrt::Windows::UI::Core::CoreCursor(shape, 0));
-#endif
     }
 
     void Presenter::Tip(LoomUpdate const& update)

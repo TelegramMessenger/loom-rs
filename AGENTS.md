@@ -72,13 +72,15 @@ cargo test -q -p loom-engine --features compiler
 LOOM_FUZZ_ITERATIONS=40000 cargo test -q --release -p loom-compiler --test mutated --test file --test interpreter --test items
 ```
 
-On Windows, after a change to `windows/`, also build the renderer against WinUI's compositor. It needs the Windows App SDK's `Microsoft.WindowsAppSDK.InteractiveExperiences` 2.7.0 in the NuGet cache, or `LOOM_WINAPPSDK` set to that package's folder:
+On Windows, after a change to `windows/`, also build the renderer and the presenter against WinUI. Both need the Windows App SDK's `Microsoft.WindowsAppSDK.InteractiveExperiences` 2.7.0 in the NuGet cache, or `LOOM_WINAPPSDK` set to that package's folder. The presenter also needs `Microsoft.WindowsAppSDK.WinUI` 2.7.0, `Microsoft.WindowsAppSDK.Foundation` 2.7.0 and `Microsoft.Web.WebView2` 1.0.4129.50 in the cache:
 
 ```
 cargo build -p loom-windows --features winui
 cargo build -p loom-presenter --features winui
 cargo build -p loom-presenter --no-default-features --features winui
 ```
+
+The last two are what checks the presenter's C++. Without `winui`, `loom-presenter` builds none, so the tests and CI don't compile it, except for `Devices.cpp` and `Materials.cpp`, which `loom-windows` takes.
 
 After a change to `windows/generator`, run `dotnet run --project tests/generator -c Release`, which needs `cargo build --release -p loom-compile`, and the test app's `--settings`.
 
