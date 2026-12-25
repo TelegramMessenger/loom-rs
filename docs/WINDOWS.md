@@ -389,7 +389,7 @@ The page is one container visual, set with `ElementCompositionPreview::SetElemen
 
 - **Its place** is set with `Canvas.Left` and `Canvas.Top`.
 - **Its `FlowDirection`** is that of its item. XAML mirrors such an element after its own transform, and its clip with it, so `Overlay` turns the clip over and mirrors the transform twice.
-- **When the item or something around it turns, moves or fades**, an expression gives the box the same transform and opacity on the compositor. At rest, and before the app gets its element back, `Rest` sets the box's `TransformMatrix` to another value and then to the identity. XAML ignores the identity, its default, on an element that never had another value, and the box would keep the last value of the expression.
+- **When the item or something around it turns, moves or fades**, an expression gives the box the same transform and opacity on the compositor. At rest, `Rest` sets the box's `TransformMatrix` to another value and then to the identity. XAML ignores the identity, its default, on an element that never had another value, and the box would keep the last value of the expression.
 - **In a list**, the box goes in a lane: a `Canvas` as large as the list, which clips, with another inside whose `Translation` follows the list's tracker. A third around them moves with the list. The clipping one can't, because its visual listens for the wheel, and XAML doesn't let an element be moved by its `TransformMatrix` once `GetElementVisual` has given its visual away. The list's input moves to the lane, so that the wheel and a finger scroll it from over a box.
 - **While a list moves fast**, its lane takes no clicks, as the rows take none.
 
@@ -403,7 +403,7 @@ All fields are above the whole page, whatever the order of the items.
 
 `Contents::Apply` runs before `Fields::Apply`, and asks the app's `make` for each `Media` and field it hasn't seen. `Contents` keeps what comes back:
 
-- **A XAML element** goes over the page with `Overlay::Place`, inside the item's padding. `Overlay` animates its `TransformMatrix`, so an element whose visual or `RenderTransform` the app uses has to be in a container: [the manual](../manual/how-to/app-functions-and-views.md#with-the-presenter-for-xaml) says which properties, and what happens otherwise.
+- **A XAML element** goes into a `Canvas` of its own, and `Overlay::Place` puts that over the page, inside the item's padding. `Overlay` moves, fades and clips the `Canvas` and keeps clicks from it while the item leaves. The element itself only gets the size and the direction of its item, and `Canvas.Left` and `Canvas.Top` of 0. It needs the `Canvas` because XAML refuses to animate the `TransformMatrix` of an element once its visual or its `RenderTransform` is in use, with an `UnauthorizedAccessException`. An app may use them, and 5 of 54 WinUI controls do so by themselves: `AnimatedVisualPlayer`, `AnimatedIcon`, `RatingControl`, `ScrollPresenter` and `NavigationViewItem` (Windows App SDK 2.7.0, 25 December 2026).
 - **A compositor visual** goes into the item's own visual, with `Renderer::Give`. If the renderer makes the item's visuals again, it moves the app's along.
 
 A field the app has replaced is skipped by `Fields`.

@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
 
 namespace Loom
 {
@@ -13,7 +15,6 @@ namespace Loom
         private readonly HashSet<ulong> _playing = new();
         private double _height = 32;
         private ulong _measured;
-        private Button _kept;
 
         public event Action<string> Pressed;
 
@@ -26,6 +27,8 @@ namespace Loom
         public bool Has(ulong item) => ElementOf(item) != null;
 
         public FrameworkElement ElementOf(ulong item) => _made.GetValueOrDefault(item) as FrameworkElement;
+
+        public Button Kept { get; private set; }
 
         public int Playing => _playing.Count;
 
@@ -45,7 +48,10 @@ namespace Loom
             {
                 "button" => Press(item->Name.ToString()),
                 "pair" => Pair(),
-                "kept" => _kept ??= Press("kept"),
+                "kept" => Kept ??= Press("kept"),
+                "touched" => Touched(),
+                "rating" => new RatingControl(),
+                "figure" => Figure(),
                 "measured" => new Slider { Width = double.NaN },
                 "paint" or "other paint" => Paint(view, content->Tint),
                 _ => null
@@ -130,6 +136,28 @@ namespace Loom
             var button = new Button { Content = name, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Padding = default };
             button.Click += OnClick;
             return button;
+        }
+
+        private Button Touched()
+        {
+            var button = Press("touched");
+            Canvas.SetLeft(button, 30);
+            Canvas.SetTop(button, 30);
+            button.FlowDirection = FlowDirection.RightToLeft;
+            ElementCompositionPreview.SetIsTranslationEnabled(button, true);
+            ElementCompositionPreview.GetElementVisual(button);
+            return button;
+        }
+
+        private static SwapChainPanel Figure()
+        {
+            var figure = new SwapChainPanel { Children = { new Border { Background = new SolidColorBrush(Colors.Black) } } };
+            var visual = ElementCompositionPreview.GetElementVisual(figure);
+            var spring = visual.Compositor.CreateSpringVector3Animation();
+            spring.FinalValue = new(0.5f, 0.5f, 1);
+            visual.CenterPoint = new(60, 16, 0);
+            visual.StartAnimation("Scale", spring);
+            return figure;
         }
 
         private StackPanel Pair()

@@ -243,25 +243,42 @@ namespace loom
         auto spot = Find(update, index, links);
         auto const& item = update.items[index];
         auto const& element = guest.element;
+        auto const& content = guest.content;
         auto frame = spot.frame;
         if (inside)
         {
             frame = { frame.x + inside->x, frame.y + inside->y, inside->width, inside->height };
         }
         bool fresh = !guest.placed;
+        if (fresh && content)
+        {
+            Canvas::SetLeft(content, 0);
+            Canvas::SetTop(content, 0);
+            element.as<Canvas>().Children().Append(content);
+        }
         if (fresh || !Same(frame, guest.frame))
         {
             Canvas::SetLeft(element, frame.x);
             Canvas::SetTop(element, frame.y);
             element.Width(frame.width);
             element.Height(frame.height);
+            if (content)
+            {
+                content.Width(frame.width);
+                content.Height(frame.height);
+            }
             guest.frame = frame;
             guest.placed = true;
         }
         bool right_to_left = item.flags & LOOM_IS_RIGHT_TO_LEFT;
         if (fresh || right_to_left != guest.right_to_left)
         {
-            element.FlowDirection(right_to_left ? FlowDirection::RightToLeft : FlowDirection::LeftToRight);
+            auto direction = right_to_left ? FlowDirection::RightToLeft : FlowDirection::LeftToRight;
+            element.FlowDirection(direction);
+            if (content)
+            {
+                content.FlowDirection(direction);
+            }
             guest.right_to_left = right_to_left;
         }
         bool cut = spot.clipped && !Same(Shared(spot.clip, frame), frame);
@@ -300,17 +317,12 @@ namespace loom
 
     void Overlay::Remove(Guest& guest)
     {
-        Rest(guest.element, guest.follow);
-        if (guest.clipped)
-        {
-            guest.element.Clip(nullptr);
-        }
-        if (guest.leaves)
-        {
-            guest.element.IsHitTestVisible(true);
-        }
         Detach(guest.parent, guest.element);
         guest.parent = nullptr;
+        if (guest.content)
+        {
+            guest.element.as<Canvas>().Children().Clear();
+        }
     }
 
     void Overlay::End()

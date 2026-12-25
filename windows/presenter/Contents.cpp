@@ -63,10 +63,11 @@ namespace loom
             return content;
         }
         content->visual = made.try_as<winrt::UIComposition::Visual>();
-        content->guest.element = made.try_as<FrameworkElement>();
+        content->guest.content = made.try_as<FrameworkElement>();
         content->made = true;
-        if (auto const& element = content->guest.element)
+        if (auto const& element = content->guest.content)
         {
+            content->guest.element = Canvas();
             auto* it = content.get();
             content->got = element.GotFocus(winrt::auto_revoke, [this, it](auto&&, auto&&) {
                 if (it->takes_focus)
@@ -88,7 +89,7 @@ namespace loom
     {
         content.got.revoke();
         content.lost.revoke();
-        if (auto const& element = content.guest.element)
+        if (auto const& element = content.guest.content)
         {
             auto root = m_root.XamlRoot();
             if (content.takes_focus && m_calls.yields && root && Within(element, FocusManager::GetFocusedElement(root)))
@@ -258,7 +259,7 @@ namespace loom
     FrameworkElement Contents::ElementOf(LoomId id) const
     {
         auto found = m_contents.find(id);
-        return found == m_contents.end() ? nullptr : found->second->guest.element;
+        return found == m_contents.end() ? nullptr : found->second->guest.content;
     }
 
     bool Contents::HasElement(LoomId id) const
@@ -290,7 +291,7 @@ namespace loom
     {
         for (auto const& [id, content] : m_contents)
         {
-            if (content->takes_focus && content->guest.element && Within(content->guest.element, element))
+            if (content->takes_focus && content->guest.content && Within(content->guest.content, element))
             {
                 return true;
             }
@@ -302,7 +303,7 @@ namespace loom
     {
         for (auto const& [id, content] : m_contents)
         {
-            if (content->guest.element && Within(content->guest.element, element))
+            if (content->guest.content && Within(content->guest.content, element))
             {
                 return id;
             }

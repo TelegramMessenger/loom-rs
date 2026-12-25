@@ -35,6 +35,7 @@ namespace loom
     struct Guest
     {
         winrt::UIXaml::FrameworkElement element{ nullptr };
+        winrt::UIXaml::FrameworkElement content{ nullptr };
         winrt::UIControls::Canvas parent{ nullptr };
         LoomRect frame{};
         LoomRect clip{};

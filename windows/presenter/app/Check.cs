@@ -12,6 +12,7 @@ using Loom.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Win32;
@@ -678,7 +679,7 @@ namespace Loom
             Expect("Shift Tab goes back into the pair", () => { _input.Key(0x10, 9); _input.Key(0x10, 9); _input.Key(32); }, "pressed two");
 
             Log("its size");
-            double Top() => Ui(() => Boxes().Where(x => x.Text == "abc").Min(x => Canvas.GetTop(x)));
+            double Top() => Ui(() => Boxes().Where(x => x.Text == "abc").Min(x => x.TransformToVisual(_window.Presenter.Element).TransformPoint(default).Y));
             var top = Top();
             Ui(() => contents.Grow(_window.Presenter.View, 28));
             Thread.Sleep(300);
@@ -729,6 +730,7 @@ namespace Loom
             Expect("the page lets it go", () => Click(35, 164), "drop false");
             Thread.Sleep(500);
             Right("the app is told", Ui(() => contents.Alive) == 1, $"{Ui(() => contents.Alive)} left");
+            Right("and nothing holds it", Ui(() => contents.Kept.Parent) == null, "something does");
             Expect("the app gives it again", () => Click(35, 164), "drop true");
             Right("it shows", Inked(16, 136, 190, 40).Count > 0, "it does not");
             Expect("a click where it was cut off", () => Click(110, 210), "pressed kept");
@@ -736,7 +738,7 @@ namespace Loom
 
             Log("given to another page");
             Click(35, 164, 50);
-            Right("it is still leaving", Ui(() => Inside(_window.Presenter.Element).OfType<Button>().Any(x => x.Content is "kept" && !x.IsHitTestVisible)), "it is not");
+            Right("it is still leaving", Ui(() => Inside(_window.Presenter.Element).OfType<Button>().Any(x => x.Content is "kept" && x.Parent is Canvas { IsHitTestVisible: false })), "it is not");
             Ui(() => _window.Presenter.Close());
             Right("closing drops it", Ui(() => contents.Alive) == 0, $"{Ui(() => contents.Alive)} left");
             Ui(() => _window.Open("Pages/rest.loom"));
@@ -744,7 +746,50 @@ namespace Loom
             Right("it shows on the next page", Inked(16, 76, 190, 40).Count > 0, "it does not");
             Expect("a click on it there", () => Click(30, 210), "pressed kept");
             Shot("next");
+
+            Log("touched by the app or by itself");
+            Ui(() => _window.Presenter.Close());
+            Ui(() => _window.Open("Pages/touched.loom"));
+            Thread.Sleep(1000);
+            string Places() => Ui(() => string.Join(", ", Inside(_window.Presenter.Element).OfType<Control>().Where(x => x is RatingControl or Button).Select(x =>
+            {
+                var place = x.TransformToVisual(_window.Presenter.Element).TransformBounds(new(0, 0, x.ActualWidth, x.ActualHeight));
+                return $"{place.X:0} {place.Y:0} {place.Width:0} {place.Height:0}";
+            })));
+            var (rest, moved) = ("28 64 120 32, 28 108 112 32, 28 152 120 32, 232 240 112 32", "68 64 120 32, 68 108 112 32, 68 152 120 32, 272 240 112 32");
+            void Figure(string what, double from, int shade)
+            {
+                var line = Pixels(20, 212, 340, 212);
+                var left = 20 + Array.FindIndex(line, x => x.R < 200) / _input.Scale;
+                var right = 20 + (Array.FindLastIndex(line, x => x.R < 200) + 1) / _input.Scale;
+                var middle = Pixels(from + 30, 212, from + 30, 212)[0].R;
+                Right(what, Math.Abs(left - from) < 1.5 && Math.Abs(right - from - 60) < 1.5 && Math.Abs(middle - shade) < 15, $"from {left:0.#} to {right:0.#} and {middle}, not from {from} to {from + 60} and {shade}");
+            }
+
+            Right("each is in its item", Places() == rest, $"{Places()}, not {rest}");
+            Figure("a figure is at the size the app animates it to", 58, 0);
+            Shot("touched");
+            foreach (var round in new[] { "once", "again" })
+            {
+                Expect($"their rows fade and move {round}", () => Click(35, 30), "move true");
+                Thread.Sleep(700);
+                Right("each goes along", Places() == moved, $"{Places()}, not {moved}");
+                Right("each fades", Faded(72, 112, 64) && Faded(72, 112, 152) && Faded(272, 72, 240), "one does not");
+                Figure("the figure goes along at that size", 98, 127);
+                Shot($"faded {round}");
+                Expect("a click on one", () => Click(80, 80), "pressed touched");
+                Expect("their rows come back", () => Click(35, 30), "move false");
+                Thread.Sleep(700);
+                Right("each is back", Places() == rest, $"{Places()}, not {rest}");
+                Right("each shows", !Faded(32, 112, 64) && !Faded(32, 112, 152) && !Faded(232, 112, 240), "one does not");
+                Figure("and the figure", 58, 0);
+                Ui(() => ElementCompositionPreview.GetElementVisual(Inside(_window.Presenter.Element).OfType<Button>().First(x => x.Content is "button")));
+                Log("the app touches one that the page has moved");
+            }
+            Expect("a click on it at rest", () => Click(35, 80), "pressed touched");
         }
+
+        private bool Faded(double left, double width, double top) => Inked(left, left + width, top, 32).Count == 0;
 
         public void Moving()
         {

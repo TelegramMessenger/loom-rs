@@ -148,24 +148,13 @@ The presenter asks the app for each `Media` through an `ILoomContents`, which th
 
 `Make` is also asked about each `TextField` and `SearchField`: an app that returns its own text box replaces the presenter's.
 
-**Put the element into a container if you use its transform or its visual.** The presenter animates the `TransformMatrix` and `Opacity` of the element that `Make` returns, so that it moves and fades with its item. XAML refuses that while one of these is in use on the same element, set in code, in XAML or by a style:
+**The element stays the app's.** The presenter puts it into a `Canvas` and moves, fades and clips that, so the app may use the element's transform, opacity and visual as anywhere else. It sets only the element's `Width`, `Height` and `FlowDirection`, to those of the item, and its `Canvas.Left` and `Canvas.Top`, to 0. An element that is narrower or wider than its item, or has a margin, is laid out from the item's left edge, and from right to left from its right edge.
 
-- `ElementCompositionPreview.GetElementVisual`, even if only for its `Compositor`, or `SetIsTranslationEnabled`
-- `RenderTransform`, `RenderTransformOrigin`, `Projection` or `Transform3D`
+Leave that `Canvas` alone: once its visual or its transform is in use, the page can't move it, and the app ends with an `UnauthorizedAccessException`.
 
-The app then crashes with an `UnauthorizedAccessException`. The page may open and look right first: the crash can wait for the first animation of the item, or of something around it. An element at rest isn't safe either: after an animation, the app's own call of `GetElementVisual` on it can throw, and where it works, the next animation crashes the app. Some of XAML's own controls use these on themselves: `AnimatedVisualPlayer`, `AnimatedIcon`, `RatingControl`, `ScrollPresenter`, and `NavigationView` with its items. A control from a library may too.
+**An element that the app keeps** can be given again after its `Drop`, not before. An item that comes back while it fades out is a new one, and its `Make` comes before the `Drop` of the old one. Give another element then, or the app ends with "Element is already the child of another element".
 
-Return a `Grid` with the element inside:
-
-```csharp
-return LoomView.ToNative(new Grid { Children = { player } });
-```
-
-The presenter then moves the `Grid`, and the element inside is the app's alone. It fills the `Grid` while its `HorizontalAlignment` and `VerticalAlignment` are `Stretch`, which a `Button`'s aren't unless the app sets them.
-
-An app that only needs a `Compositor` can take `CompositionTarget.GetCompositorForCurrentThread()` instead. `SetElementChildVisual` is safe on the element itself. `Opacity`, `Scale` and `Rotation` belong inside the container: the presenter sets `Opacity` to 1 when the item comes to rest, and the other two would change the page's own movement. The presenter also sets the element's place, `Width`, `Height`, `FlowDirection`, `Clip` and `IsHitTestVisible`.
-
-An app may keep the element and give it again. When the page lets it go, the presenter sets `TransformMatrix`, `Opacity`, `Clip` and `IsHitTestVisible` to XAML's defaults if it had changed them; place, size and `FlowDirection` stay as the page last set them.
+Each element costs about 1.2 kB for its `Canvas`, and 30 to 50 µs when it is made, besides what the element costs itself (25 December 2026, Windows 11 x64 in Windows Sandbox). Both count again for an element in each row of a long list.
 
 ## From C#
 
