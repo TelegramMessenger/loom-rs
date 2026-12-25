@@ -4667,12 +4667,14 @@ fn rows_dragged_with_the_pointer_follow_the_app() {
     let api = fs::read_to_string(root().join("runtime/libraries/api.json")).unwrap();
     libraries.declare(Library::from_json(&api).unwrap());
     let mut all = Tally::default();
+    let mut failed = Vec::new();
     for seed in first..first + rounds {
         for page in &POINTED {
             let mut r = Reordering::open(page, &libraries, seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
             for step in 0..120 {
                 if let Err(failure) = r.step() {
-                    panic!("seed {seed}, {}, step {step}: {failure}\n{}", page.name, r.log.join("\n"));
+                    failed.push(format!("seed {seed}, {}, step {step}: {failure}\n{}", page.name, r.log.join("\n")));
+                    break;
                 }
             }
             all.lifted += r.tally.lifted;
@@ -4688,6 +4690,7 @@ fn rows_dragged_with_the_pointer_follow_the_app() {
             all.menus += r.tally.menus;
         }
     }
+    assert!(failed.is_empty(), "{} pages fail\n{}", failed.len(), failed.join("\n\n"));
     let Tally { lifted, moved, placed, ended, checked, gliding, held, touching, rested, kept, menus } = all;
     println!(
         "{lifted} lifted, {kept} of them by a finger, {menus} menus, {moved} moved, {placed} placed, {gliding} gliding, {touching} at an end, {rested} at rest, {ended} ended, {held} held, {checked} checked"
