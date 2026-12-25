@@ -113,6 +113,9 @@ namespace loom
         void Typing(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down);
         void Arriving(winrt::UIXamlInput::GettingFocusEventArgs const& args);
         void Hold(bool has);
+        bool DrawFirst();
+        bool IsHeld() const;
+        bool IsUnderPopup() const;
         void Focus(LoomId item);
         void Take();
         void Guests();
@@ -179,6 +182,11 @@ namespace loom
         double m_list_start = 0;
         double m_restore = NAN;
 
+        bool m_drawn = false;
+        bool m_takes = false;
+        bool m_focused = false;
+        bool m_touched = false;
+        bool m_rings = true;
         bool m_dirty = false;
         bool m_failed = false;
         std::string m_told;

@@ -398,6 +398,10 @@ namespace loom
             return status;
         }
         *view = m_view;
+        m_drawn = m_takes = m_focused = m_touched = false;
+        m_keys.IsTabStop(true);
+        m_keyboard->Shows(m_rings);
+        m_keyboard->Have(IsHeld(), Now());
         Host().InvalidateMeasure();
         m_speech->Opened();
         return LOOM_OK;
@@ -434,6 +438,7 @@ namespace loom
         }
         Track(nullptr);
         m_restore = NAN;
+        m_rings = m_keyboard->Showing();
         m_keyboard.reset();
         m_pointers.reset();
         m_renderer.reset();
@@ -940,11 +945,17 @@ namespace loom
         {
             m_failed = status != LOOM_NOT_READY;
             m_next = INFINITY;
+            if (m_failed && !m_drawn && !IsHeld() && !IsUnderPopup())
+            {
+                m_keys.IsTabStop(false);
+            }
             Stop();
             Tell(status);
             return false;
         }
         m_told.clear();
+        m_drawn = true;
+        m_focused = update->focused != 0;
         m_renderer->Keep(now);
         m_renderer->Apply(*update);
         m_next = update->next;
@@ -1026,7 +1037,8 @@ namespace loom
             }
         }
         Track(list);
-        if (takes != m_keys.IsTabStop() && (takes || !m_keyboard->Has()))
+        m_takes = takes;
+        if (takes != m_keys.IsTabStop() && (takes || (!IsHeld() && !IsUnderPopup())))
         {
             m_keys.IsTabStop(takes);
         }
@@ -1154,6 +1166,7 @@ namespace loom
         }
         if (pointer.action == LOOM_POINTER_DOWN)
         {
+            m_touched = true;
             m_keyboard->Shows(false);
         }
     }
@@ -1240,6 +1253,10 @@ namespace loom
 
     void Presenter::Pressed(KeyRoutedEventArgs const& args, bool down)
     {
+        if (m_view && IsHeld() && !(m_drawn && m_keyboard->Has()))
+        {
+            Hold(true);
+        }
         if (!m_view || !m_keyboard->Has())
         {
             return;
@@ -1252,6 +1269,10 @@ namespace loom
         if (down)
         {
             m_backwards = press.key == VK_TAB && (press.modifiers & LOOM_SHIFT);
+            if (m_backwards && !m_focused && !m_touched)
+            {
+                return;
+            }
         }
         auto result = m_keyboard->Press(press, GetKeyboardLayout(0));
         if (result == LOOM_KEY_USED)
@@ -1259,6 +1280,7 @@ namespace loom
             args.Handled(true);
             if (down)
             {
+                m_touched |= press.key == VK_TAB;
                 m_keyboard->Shows(true);
             }
         }
@@ -1274,7 +1296,7 @@ namespace loom
 
     void Presenter::Typing(KeyRoutedEventArgs const& args, bool down)
     {
-        if (!m_view || !m_editing)
+        if (!m_view || !m_editing || IsHeld())
         {
             return;
         }
@@ -1348,9 +1370,11 @@ namespace loom
     void Presenter::Arriving(GettingFocusEventArgs const& args)
     {
         m_enters = LOOM_FOCUS_NONE;
-        if (m_keyboard && args.FocusState() != FocusState::Programmatic)
+        if (m_keyboard && (args.OldFocusedElement() || !IsHeld()))
         {
-            m_keyboard->Shows(args.FocusState() == FocusState::Keyboard);
+            auto device = args.InputDevice();
+            bool last = device == FocusInputDeviceKind::Keyboard || device == FocusInputDeviceKind::GameController;
+            m_keyboard->Shows(args.FocusState() == FocusState::Programmatic ? last : args.FocusState() == FocusState::Keyboard);
         }
         auto direction = args.Direction();
         bool back = direction == FocusNavigationDirection::Previous;
@@ -1380,12 +1404,47 @@ namespace loom
             return;
         }
         auto enters = std::exchange(m_enters, LOOM_FOCUS_NONE);
-        if (!has || enters == LOOM_FOCUS_NONE || !m_keyboard->Enter(enters, Now()))
+        if (has && !DrawFirst())
+        {
+            Plan();
+            return;
+        }
+        if (has && IsHeld() && std::exchange(m_editing, 0) && enters == LOOM_FOCUS_NONE)
+        {
+            loom_view_focus(m_view, Now(), LOOM_FOCUS_NONE, 0, LOOM_NO_INDEX, nullptr);
+        }
+        bool entered = has && enters != LOOM_FOCUS_NONE && m_keyboard->Enter(enters, Now());
+        m_touched |= entered;
+        if (!entered)
         {
             m_keyboard->Have(has, Now());
         }
         m_speech->Have(has);
+        if (!has && (m_drawn || m_failed) && !m_takes && !IsHeld() && !IsUnderPopup())
+        {
+            m_keys.IsTabStop(false);
+        }
         Plan();
+    }
+
+    bool Presenter::DrawFirst()
+    {
+        if (m_drawn || m_busy || m_failed || m_width == 0 || m_height == 0)
+        {
+            return true;
+        }
+        return !Update() || (Events() && IsHeld());
+    }
+
+    bool Presenter::IsHeld() const
+    {
+        return m_keys.FocusState() != FocusState::Unfocused;
+    }
+
+    bool Presenter::IsUnderPopup() const
+    {
+        auto root = m_keys.XamlRoot();
+        return root && VisualTreeHelper::GetOpenPopupsForXamlRoot(root).Size() != 0;
     }
 
     void Presenter::Focus(LoomId item)

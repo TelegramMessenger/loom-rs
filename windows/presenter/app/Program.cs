@@ -39,6 +39,11 @@ namespace Loom
             var check = _arguments.Count > 0 ? _arguments[0] : string.Empty;
             var named = check is "--controls" or "--fields" or "--contents" or "--lists" or "--rows" or "--turned" ? check[2..] : check == "--moving" ? "contents" : check == "--open" && _arguments.Count > 2 ? _arguments[2] : "trial";
             var measures = check == "--measure";
+            if (check == "--entering")
+            {
+                Check.StartAsAfterAClick();
+            }
+
             var settings = check is "--settings" or "--reload" or "--text" or "--materials" or "--access" || named == "settings" || measures;
             _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? named == "rows" ? "Views/Rows.loom" : $"Pages/{named}.loom" : check, settings, measures);
             _window.Activate();
@@ -69,6 +74,10 @@ namespace Loom
             else if (check == "--fields")
             {
                 new Check(_window).Start(check => check.Fields());
+            }
+            else if (check == "--entering")
+            {
+                new Check(_window).Start(check => check.Entering());
             }
             else if (check == "--turned")
             {

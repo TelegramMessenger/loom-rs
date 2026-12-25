@@ -81,6 +81,7 @@ namespace loom
         bool Visible(uint32_t index, LoomRect& shown);
         bool Offscreen(uint32_t index);
         std::string_view NameOf(uint32_t index);
+        winrt::hstring FirstLabel();
         winrt::hstring SwitchType();
         bool Focused(Said said);
         winrt::Windows::Foundation::IInspectable FocusedPeer();

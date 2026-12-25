@@ -582,6 +582,12 @@ namespace loom
             return L"LoomPage";
         }
 
+        winrt::hstring GetNameCore()
+        {
+            auto name = FrameworkElementAutomationPeerT<PagePeer>::GetNameCore();
+            return name.empty() ? m_speech->FirstLabel() : name;
+        }
+
         IVector<AutomationPeer> GetChildrenCore()
         {
             m_speech->Start();
@@ -750,12 +756,12 @@ namespace loom
             return;
         }
         auto& presenter = *m_presenter;
-        if (m_on)
+        if (m_on && (presenter.m_busy || presenter.m_drawn))
         {
             m_fresh |= presenter.m_busy && !m_update;
             return;
         }
-        if (presenter.m_busy || !Begin())
+        if (!m_on && (presenter.m_busy || !Begin()))
         {
             m_late = true;
             presenter.Wake();
@@ -1111,6 +1117,19 @@ namespace loom
         }
         auto const& name = m_update->items[at].name;
         return { name.data, name.size };
+    }
+
+    winrt::hstring Speech::FirstLabel()
+    {
+        Start();
+        for (uint32_t i = 0; i < Count(); ++i)
+        {
+            if (m_update->spoken[i].label.size)
+            {
+                return Wide(m_update->spoken[i].label);
+            }
+        }
+        return {};
     }
 
     winrt::hstring Speech::SwitchType()

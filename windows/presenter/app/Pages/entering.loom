@@ -1,0 +1,11 @@
+title "Entering"
+import ui
+state query = ""
+on ask(id) { ui.focus(id) }
+VStack(spacing: 8, alignment: .leading) {
+    Text("Privacy").frame(width: 120, height: 36)
+    Text("first").frame(width: 120, height: 36).background("#cfd8dc").onTap { emit("first") }.id("first")
+    Text("second").frame(width: 120, height: 36).background("#cfd8dc").onTap { emit("second") }.id("second")
+    SearchField("Search", text: $query).frame(width: 320).onChange { emit("query", newValue) }.id("search")
+    Spacer()
+}.padding(16).frame(width: 372, alignment: .topLeading)

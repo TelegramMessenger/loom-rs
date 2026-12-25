@@ -165,6 +165,13 @@ namespace Loom
             Thread.Sleep(50);
         }
 
+        public void Send(int key)
+        {
+            var target = Focused();
+            Post(target, key, true);
+            Post(target, key, false);
+        }
+
         private nint Focused()
         {
             var focused = GetFocus();
@@ -209,7 +216,7 @@ namespace Loom
 
         private Point Within(Point at) => Page.Element.TransformToVisual(null).Inverse.TransformPoint(at);
 
-        private static bool IsInside(DependencyObject element, DependencyObject outer)
+        public static bool IsInside(DependencyObject element, DependencyObject outer)
         {
             for (var at = element; at != null; at = VisualTreeHelper.GetParent(at))
             {

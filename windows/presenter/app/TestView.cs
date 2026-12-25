@@ -30,6 +30,13 @@ namespace Loom
 
         public void Give(string name, long value) => Set(Encoding.UTF8.GetBytes(name), value);
 
+        public void Tell(string name, string value)
+        {
+            var said = Arena.String(value);
+            var text = LoomValue.From(said);
+            Send(Encoding.UTF8.GetBytes(name), &text, 1);
+        }
+
         protected override void Watch()
         {
             if (Watched == null)

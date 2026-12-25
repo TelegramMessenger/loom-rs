@@ -1,0 +1,8 @@
+title "Still"
+state said = "Nothing here takes the focus"
+on say(text) { said = text }
+VStack(spacing: 8, alignment: .leading) {
+    Text("About").frame(width: 120, height: 36)
+    Text(said)
+    Spacer()
+}.padding(16).frame(width: 372, alignment: .topLeading)

@@ -173,6 +173,7 @@ presenter.Open(new SettingsLoom(viewModel));
 - `presenter.Element` is the XAML `Panel` to put in the tree.
 - `Theme` gives the colors and fonts by name; give it again when the user changes the theme. See [theme, fonts and strings](theme-fonts-and-strings.md).
 - `Open` shows a page. A presenter shows one page at a time, and `Open` closes the one before, also from inside a click on it.
+- The presenter can take the keyboard focus once it is loaded: on `presenter.Element.Loaded`, find what to focus with `FocusManager.FindFirstFocusableElement(presenter.Element)`, and call `Focus` on it. The page's first events can come during that call or right after it.
 - `Close` closes the page, and `Dispose` the presenter. Dispose it: its handle keeps it alive until then.
 
 A page in a `StackPanel` or a `ScrollViewer` takes the height of its content. With a fixed size, it takes all of it.

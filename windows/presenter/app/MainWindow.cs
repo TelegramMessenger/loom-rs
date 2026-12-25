@@ -2,6 +2,7 @@ using System;
 using Loom.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
 namespace Loom
@@ -127,10 +128,35 @@ namespace Loom
             Root.Children.Insert(1, page);
         }
 
-        public void Hide()
+        internal void Arrive(TestView view, FrameworkElement from, Action then, int at = 1, FocusState state = FocusState.Programmatic)
         {
-            Root.Children.Remove(Presenter.Element);
-            Presenter.Dispose();
+            Presenter = new LoomPresenter();
+            Theme(false);
+            Grid.SetColumn(Presenter.Element, 1);
+            Presenter.Element.Loaded += OnLoaded;
+            Open(view);
+            Root.Children.Insert(at, Presenter.Element);
+
+            void OnLoaded(object sender, RoutedEventArgs e)
+            {
+                Presenter.Element.Loaded -= OnLoaded;
+                if (from == null)
+                {
+                    return;
+                }
+
+                (FocusManager.FindFirstFocusableElement(Presenter.Element) as Control)?.Focus(state);
+                Root.Children.Remove(from);
+                then?.Invoke();
+            }
+        }
+
+        public void Hide() => Hide(Presenter);
+
+        public void Hide(LoomPresenter presenter)
+        {
+            Root.Children.Remove(presenter.Element);
+            presenter.Dispose();
             Presenter = null;
         }
 

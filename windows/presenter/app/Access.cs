@@ -1209,13 +1209,16 @@ namespace Loom
         public readonly List<(int[] Id, int Property, object Value)> Properties = new();
         public readonly List<int[]> Structures = new();
         public readonly List<int[]> Focuses = new();
+        public List<string> Names;
 
         public void HandleFocusChangedEvent(IUIAutomationElement sender)
         {
             var id = IdOf(sender);
+            var name = Names != null ? sender.GetCurrentPropertyValue(Ids.Name) as string : null;
             lock (this)
             {
                 Focuses.Add(id);
+                Names?.Add(name);
             }
         }
 
@@ -1244,6 +1247,7 @@ namespace Loom
                 Properties.Clear();
                 Structures.Clear();
                 Focuses.Clear();
+                Names?.Clear();
             }
         }
 
