@@ -836,3 +836,19 @@ VStack {
     page.key("right");
     assert!(level(&page) > before, "a left-to-right slider keeps its keys");
 }
+
+#[test]
+fn the_focused_row_of_an_inner_list_stays_after_another_was_left() {
+    let source = r#"
+VStack {
+    ScrollView { List { for s in range(40) key s { VStack { List {
+        for r in range(5) key r { Button("Row") {}.frame(height: 40).id("\(s) \(r)") }
+    } } } } }.frame(height: 200).id("list")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    focus_on(&mut page, "0 1");
+    focus_on(&mut page, "1 1");
+    scroll(&mut page, 5000.0);
+    assert_eq!(page.focus(), "1 1");
+}

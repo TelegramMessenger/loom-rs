@@ -233,7 +233,9 @@ impl View {
     }
 
     fn pin_rows(&mut self) {
-        self.items.pin(self.lists.rows.iter().map(|r| r.kid));
+        let held = self.lists.rows.iter().filter(|r| r.holds);
+        let left = self.lists.rows.iter().filter(|r| !r.holds);
+        self.items.pin(held.chain(left).map(|r| r.kid));
     }
 
     pub(super) fn remember_click(&mut self, clicked: Spot) {
