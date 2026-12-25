@@ -954,6 +954,32 @@ VStack {
 }
 
 #[test]
+fn tab_goes_on_where_the_list_it_searched_was_dropped() {
+    let source = r#"
+state level = 0.5
+VStack {
+    ScrollView { List { for s in range(200) key s { VStack { Text("Head"); List { for r in range(3) key r {
+        if (s * 3 + r) % 9 == 2 { Slider(value: $level).frame(height: 40).id("\(s * 3 + r)") }
+        else { Text("Row").frame(height: 90) }
+    } } } } } }.frame(height: 200).id("list")
+    Button("After") {}.id("after")
+}
+"#;
+    for (start, first) in [(8743.0, 101), (10582.0, 119), (11195.0, 128)] {
+        let mut page = Page::open(source, SIZE);
+        scroll(&mut page, start);
+        let c = page.view.corners(page.id("list"), page.now).unwrap();
+        for action in [DOWN, UP] {
+            let (x, y) = (c[0].0 + 200.0, c[0].1 + 100.0);
+            page.view.pointer(&Pointer { action, clicks: 1, x, y, time: page.now, ..Pointer::default() });
+        }
+        page.update();
+        let stops = (0..8).map(|k| (first + 9 * k).to_string());
+        assert_eq!(walk(&mut page, "tab", 8), stops.collect::<Vec<_>>(), "from {start}");
+    }
+}
+
+#[test]
 fn tab_leaves_a_list_across_in_a_row_where_it_is() {
     let source = r#"
 state level = 0.5

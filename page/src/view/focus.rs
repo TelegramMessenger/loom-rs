@@ -484,10 +484,14 @@ impl View {
             return true;
         }
         let forward = modifiers & SHIFT == 0;
+        let asked = self.lists.searched;
+        if self.lists.tries < TRIES {
+            self.go_on_around_a_dropped_list();
+        }
         let mut step = self.tab_stop(0, forward);
         if let Step::Unbuilt(rows, row) = step
             && self.lists.tries < TRIES
-            && self.lists.searched == Some((rows, mark(row, forward)))
+            && asked == Some((rows, mark(row, forward)))
         {
             self.lists.searched = None;
             step = self.tab_stop(0, forward);
@@ -500,7 +504,8 @@ impl View {
             self.lists.passed = self.tabbed_from().map(|from| (from, forward));
             step = self.tab_stop(0, forward);
         }
-        let from = self.tabbed_from().filter(|_| self.lists.searched.take().is_some());
+        self.lists.searched = None;
+        let from = self.tabbed_from().filter(|_| asked.is_some());
         if let Some(from) = from {
             self.show(from, !repeats);
         }
@@ -517,6 +522,7 @@ impl View {
 
     fn search(&mut self, rows: u32, row: u64, forward: bool, animated: bool) {
         self.lists.searched = Some((rows, mark(row, forward)));
+        self.lists.within = self.within(rows, forward);
         self.ask_for(rows, row, animated);
     }
 
@@ -879,6 +885,6 @@ impl View {
     }
 }
 
-fn mark(row: u64, forward: bool) -> u64 {
+pub(super) fn mark(row: u64, forward: bool) -> u64 {
     if forward { row } else { row + 1 }
 }

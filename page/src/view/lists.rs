@@ -1,6 +1,6 @@
 use std::mem;
 
-use super::focus::{Spot, WHOLE};
+use super::focus::{Spot, WHOLE, mark};
 use super::{Place, View};
 use crate::document::{NodeKind, PropKey};
 use crate::drawing::{Content, Entry};
@@ -25,12 +25,20 @@ pub(super) struct Row {
     holds: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Within {
+    rows: (u32, u64),
+    list: (u32, u64),
+    outer: Option<(u32, u64)>,
+}
+
 #[derive(Default)]
 pub(super) struct Lists {
     rows: Vec<Row>,
     waiting: Vec<Waiting>,
     pub(super) tries: u32,
     pub(super) searched: Option<(u32, u64)>,
+    pub(super) within: Option<Within>,
     pub(super) passed: Option<(Spot, bool)>,
 }
 
@@ -319,6 +327,25 @@ impl View {
             true
         });
         out
+    }
+
+    pub(super) fn within(&self, rows: u32, forward: bool) -> Option<Within> {
+        let around = |item: u32| Some(self.items.parent(item)).filter(|&at| at != NO_ITEM);
+        let place = |item: u32| (item, self.items.id(item));
+        let mut above = std::iter::successors(around(rows), |&at| around(at));
+        let list = above.by_ref().map(place).find(|&at| self.entry_of(at).is_some())?;
+        let outer = above.find_map(|at| {
+            let rows = around(at).filter(|&rows| self.items.is_row(at) && self.items.lazy(rows).is_some())?;
+            Some((rows, mark(self.items.row_index(at), forward)))
+        });
+        Some(Within { rows: place(rows), list, outer })
+    }
+
+    pub(super) fn go_on_around_a_dropped_list(&mut self) {
+        let Some(within) = self.lists.within.filter(|_| self.lists.searched.is_some()) else { return };
+        if !self.items.is_built(within.rows.0, within.rows.1) || self.entry_of(within.list).is_none() {
+            self.lists.searched = within.outer;
+        }
     }
 
     fn fresh(&self, parts: &[Part], place: Option<usize>, forward: bool) -> Option<std::ops::Range<usize>> {
