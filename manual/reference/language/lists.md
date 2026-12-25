@@ -181,7 +181,11 @@ A scroll to a row of a long list aims at an estimate, builds the rows there, and
 | `token` | none | A value that changes when the list does. |
 | `enabled` | `true` | `false` stops it. |
 
-It runs once, and runs again only after `loading` has gone from true to false, or after `token` has changed.
+It runs once, and runs again only after `loading` has gone from true to false, or after `token` has changed. Give it `loading`, or a `token` that changes with every load: `token: count(rows)` alone doesn't notice a refresh that brings as many rows as before.
+
+Each view counts for itself, so two lists without an `id` don't disturb each other; the page still needs an `id` to tell which one asks. It can stand on the last row alone, and runs again for each new last row. When many rows share one `loading`, each of them near the end runs it when `loading` ends, so put `.loadMore` on the list or on its last row.
+
+A view that has gone and comes back runs again if another view with the same `id` ran in the meantime. That counts for a row that scrolls out of a `List` too: give each row an `id` of its own where it must run only once. That keeps about 120 bytes for each row until the page closes.
 
 ```loom
 type Post { id: int, text: string }

@@ -27,6 +27,7 @@ use crate::time::{self, Clock, Due, Kind, MAX_KEY_BYTES, Running, Scheduled, Sou
 use crate::{Document, LongList, NodeKind, Overlap, PropKey, PropValue, Record, TimerKind, Value, vm};
 use drag::Drag;
 use focus::{Focus, Wanted};
+use gates::{Gates, Shown};
 use lists::Lists;
 use reorder::has_one_view;
 use start::Beginning;
@@ -35,6 +36,7 @@ use watch::Watch;
 mod act;
 mod drag;
 mod focus;
+mod gates;
 mod lists;
 mod reload;
 mod reorder;
@@ -162,7 +164,7 @@ pub struct View {
     windows: Vec<Window>,
     row_edits: Vec<RowEdit>,
     edits: Vec<RowEdit>,
-    gates: Vec<(Rc<str>, Gate)>,
+    gates: Option<Box<Gates>>,
     pages: Vec<(u32, u32, f64)>,
     published: Vec<Published>,
     pointing: Pointing,
@@ -195,37 +197,6 @@ enum Place {
     Ordered(usize),
     Scroll(u64),
     Item(u32, u64),
-}
-
-#[derive(Default)]
-struct Gate {
-    flight: Option<Value>,
-    saw_loading: bool,
-}
-
-impl Gate {
-    fn fire(&mut self, more: &Record, remaining: f64) -> bool {
-        if more.get("loading").is_some_and(Value::is_truthy) {
-            self.saw_loading = true;
-            return false;
-        }
-        if mem::take(&mut self.saw_loading) {
-            self.flight = None;
-        }
-        let token = more.get("token").cloned().unwrap_or(Value::Null);
-        if let Some(flight) = &self.flight {
-            if *flight == token {
-                return false;
-            }
-            self.flight = None;
-        }
-        let threshold = more.get("threshold").and_then(Value::as_finite_double).unwrap_or(1500.0);
-        if !more.get("hasMore").is_none_or(Value::is_truthy) || remaining > threshold {
-            return false;
-        }
-        self.flight = Some(token);
-        true
-    }
 }
 
 fn long_len(value: &Value, id: u64) -> Option<u64> {
@@ -512,7 +483,7 @@ impl View {
             windows: Vec::new(),
             row_edits: Vec::new(),
             edits: Vec::new(),
-            gates: Vec::new(),
+            gates: None,
             pages: Vec::new(),
             published: Vec::new(),
             pointing: Pointing::over(logic.moves_rows, logic.has_handles),
@@ -1466,17 +1437,17 @@ impl View {
             if !more.get("enabled").is_none_or(Value::is_truthy) {
                 continue;
             }
-            let id: Rc<str> = more.get("id").and_then(Value::as_str).unwrap_or("list").into();
-            let at = match self.gates.iter().position(|g| g.0 == id) {
-                Some(at) => at,
-                None => {
-                    self.gates.push((id.clone(), Gate::default()));
-                    self.gates.len() - 1
-                }
-            };
-            if self.gates[at].1.fire(&more, remaining) {
-                self.tell(".loadMore", &[Value::String(id)]);
+            let name = more.get("id").and_then(Value::as_str).unwrap_or("list");
+            let view = (item, self.items.id(item));
+            let Some(drawing) = &self.drawing else { break };
+            let shown = Shown { items: &self.items, layout: &drawing.2, document: &self.document };
+            let gates = self.gates.get_or_insert_default();
+            if gates.fire(name, view, shown, &more, remaining) {
+                self.tell(".loadMore", &[Value::string(name)]);
             }
+        }
+        if let (Some(gates), Some(drawing)) = (&mut self.gates, &self.drawing) {
+            gates.forget_others(Shown { items: &self.items, layout: &drawing.2, document: &self.document });
         }
         self.pages = pages;
     }

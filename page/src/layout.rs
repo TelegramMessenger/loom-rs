@@ -4025,6 +4025,10 @@ impl Layout {
         }
     }
 
+    pub fn holds(&self, item: u32, id: u64) -> bool {
+        self.nodes.get(item as usize).is_some_and(|n| n.live && n.id == id)
+    }
+
     pub fn short_of_rows(&self, item: u32) -> bool {
         let Some(s) = self.scrolls.get(self.nodes[item as usize].scroll as usize) else { return false };
         if !self.regions.iter().any(|r| !r.free && self.owner(r.host) == item) {
