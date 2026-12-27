@@ -949,12 +949,13 @@ typedef struct LoomApp {
     //   until the next update of the root. The port that the item comes to has to be ready in that update, with its size.
     // - Otherwise it asks in loom_root_update, about the two ports of a flight that is about to start. A port whose page has
     //   no such name is never asked about.
-    // - The curve is that of the item that comes, or of a `withAnimation` in its port or in the port that is left. Without
-    //   any, or when `port_at` gives false for one of the two, both come and go as any other item.
+    // - The curve is that of the item that comes, or of a `withAnimation` or `meta structuralAnimation` in its port or in
+    //   the port that is left. Without any, or when `port_at` gives false for one of the two, both come and go as any other
+    //   item.
     // - An item whose name leaves and comes in one port flies inside that port. While another port still shows the item that
-    //   the name stands for there, nothing flies from it. What comes or goes with a reload doesn't fly either, and a reload
-    //   ends the flights in its port. When two leave with one name, the one in a port that was hidden or freed flies, or else
-    //   the one in the oldest port, and the other just leaves.
+    //   the name stands for there, nothing flies from it. What comes or goes with a reload doesn't fly either, unless the
+    //   port is new or shown again, and a reload ends the flights in its port. When two leave with one name, the one in a
+    //   port that was hidden or freed flies, or else the one in the oldest port, and the other just leaves.
     // - Places are asked for once, when the flight starts: a port that the app moves during a flight takes the item along.
     //   Sizes are in points, so in a port that the app draws at another scale the flight starts at another size.
     bool (*port_at)(void* context, LoomRoot root, LoomPort port, LoomPoint* at);
