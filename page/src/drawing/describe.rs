@@ -14,6 +14,7 @@ use crate::path;
 use crate::{Document, Node, NodeKind, Prop, PropKey, PropValue, Record, Value};
 
 const OWN: u16 = 1 << 15;
+const BOLD: u32 = 700;
 
 pub(super) struct Props<'a> {
     places: [u16; KEYS],
@@ -108,6 +109,59 @@ pub(super) const FONT_KEYS: [PropKey; 8] = [
     PropKey::FontDesign,
     PropKey::Italic,
 ];
+
+#[derive(Default)]
+struct Span<'a> {
+    text: Option<&'a Value>,
+    size: Option<&'a Value>,
+    weight: Option<&'a Value>,
+    bold: Option<&'a Value>,
+    italic: Option<&'a Value>,
+    design: Option<&'a Value>,
+    mono: Option<&'a Value>,
+    rounded: Option<&'a Value>,
+    foreground: Option<&'a Value>,
+    color: Option<&'a Value>,
+    underline: Option<&'a Value>,
+    strikethrough: Option<&'a Value>,
+    strike: Option<&'a Value>,
+    link: Option<&'a Value>,
+    spoiler: Option<&'a Value>,
+    image: Option<&'a Value>,
+}
+
+impl<'a> Span<'a> {
+    fn of(record: &'a Record) -> Span<'a> {
+        let mut span = Span::default();
+        for (name, value) in record.iter() {
+            let field = match &**name {
+                "text" => &mut span.text,
+                "size" => &mut span.size,
+                "weight" => &mut span.weight,
+                "bold" => &mut span.bold,
+                "italic" => &mut span.italic,
+                "design" => &mut span.design,
+                "mono" => &mut span.mono,
+                "rounded" => &mut span.rounded,
+                "foreground" => &mut span.foreground,
+                "color" => &mut span.color,
+                "underline" => &mut span.underline,
+                "strikethrough" => &mut span.strikethrough,
+                "strike" => &mut span.strike,
+                "link" => &mut span.link,
+                "spoiler" => &mut span.spoiler,
+                "image" => &mut span.image,
+                _ => continue,
+            };
+            *field = Some(value);
+        }
+        span
+    }
+}
+
+fn said(value: Option<&Value>) -> Option<&Value> {
+    value.filter(|value| value.is_truthy())
+}
 
 fn field<'a>(record: &'a Record, keys: &[&str]) -> Option<&'a Value> {
     keys.iter().find_map(|k| record.get(k)).filter(|v| !v.is_null())
@@ -485,40 +539,46 @@ impl Describer<'_> {
     }
 
     fn span(&self, r: &Record, plain: &dyn Fn(Rc<str>) -> Run, link: u32) -> Run {
-        let text = match r.get("text") {
+        let span = Span::of(r);
+        let text = match span.text {
             Some(Value::String(s)) => s.clone(),
             Some(v) => v.text().into(),
             None => empty(),
         };
         let mut run = plain(text);
-        let on = |k: &str| r.get(k).is_some_and(Value::is_truthy);
-        if let Some(w) = r.get("weight").and_then(weight) {
+        if said(span.bold).is_some() {
+            run.font.weight = BOLD;
+        } else if let Some(w) = span.weight.and_then(weight) {
             run.font.weight = w;
         }
-        if let Some(s) = r.get("size").and_then(font_size) {
+        if let Some(s) = span.size.and_then(font_size) {
             run.font.size = s.clamp(1.0, 200.0);
         }
-        match r.get("italic") {
+        match span.italic {
             Some(v) if v.is_truthy() => run.font.flags |= ITALIC,
             Some(_) => run.font.flags &= !ITALIC,
             None => {}
         }
-        if on("mono") {
+        let (mono, rounded) = match said(span.design) {
+            Some(design) => (design.as_str() == Some("monospaced"), design.as_str() == Some("rounded")),
+            None => (said(span.mono).is_some(), said(span.rounded).is_some()),
+        };
+        if mono {
             run.font.flags |= MONOSPACED;
         }
-        if on("rounded") {
+        if rounded {
             run.font.family = "rounded".into();
         }
-        if on("strike") {
+        if said(span.strikethrough).or(said(span.strike)).is_some() {
             run.flags |= RUN_STRIKETHROUGH;
         }
-        if on("underline") {
+        if said(span.underline).is_some() {
             run.flags |= RUN_UNDERLINE;
         }
-        if on("spoiler") && self.state & IS_REVEALED == 0 {
+        if said(span.spoiler).is_some() && self.state & IS_REVEALED == 0 {
             run.flags |= RUN_SPOILER;
         }
-        let target = match r.get("link") {
+        let target = match span.link {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) => Some(s.clone()),
             Some(v) => Some(v.text().into()),
@@ -528,10 +588,10 @@ impl Describer<'_> {
             run.color = link;
             run.link = target;
         }
-        if let Some(c) = field(r, &["color"]).and_then(|c| self.theme.color(c)) {
+        if let Some(c) = said(span.foreground).or(span.color).and_then(|c| self.theme.color(c)) {
             run.color = c;
         }
-        if let Some(Value::String(image)) = r.get("image") {
+        if let Some(Value::String(image)) = span.image {
             run.image = image.clone();
             run.image_size = (run.font.size, run.font.size);
         }

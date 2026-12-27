@@ -3,7 +3,7 @@ use std::sync::Arc;
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::Value;
-use loom_page::drawing::{Content, Look};
+use loom_page::drawing::{Content, Look, Run};
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
 
@@ -38,6 +38,50 @@ fn a_link_without_a_link_color_takes_the_text_s() {
         .flatten()
         .collect();
     assert_eq!(colors, [0xff10_1010]);
+}
+
+fn span(fields: &str) -> Run {
+    let view = opened(&format!("Text(spans: [[\"text\": \"a\", {fields}]]).fontWeight(\"light\")"));
+    let run = looks(&view).into_iter().find_map(|look| match look.content {
+        Content::Text(text) => Some(text.runs[0].clone()),
+        _ => None,
+    });
+    run.unwrap()
+}
+
+#[test]
+fn a_span_is_read_by_its_new_names_too() {
+    let plain = span("\"size\": 20");
+    for (new, old) in [
+        ("\"foreground\": \"#ff0000\"", "\"color\": \"#ff0000\""),
+        ("\"strikethrough\": true", "\"strike\": true"),
+        ("\"bold\": true", "\"weight\": \"bold\""),
+        ("\"design\": \"monospaced\"", "\"mono\": true"),
+        ("\"design\": \"rounded\"", "\"rounded\": true"),
+        ("\"foreground\": \"#ff0000\", \"link\": \"a.b\"", "\"color\": \"#ff0000\", \"link\": \"a.b\""),
+    ] {
+        let (new_s, old_s) = (span(&format!("{new}, \"size\": 20")), span(&format!("{old}, \"size\": 20")));
+        assert_eq!(new_s, old_s, "{new}");
+        assert_ne!(new_s, plain, "{new}");
+    }
+}
+
+#[test]
+fn a_span_s_new_name_wins_unless_it_says_nothing() {
+    for (both, one) in [
+        ("\"foreground\": \"#ff0000\", \"color\": \"#00ff00\"", "\"color\": \"#ff0000\""),
+        ("\"bold\": true, \"weight\": 900", "\"weight\": 700"),
+        ("\"design\": \"rounded\", \"mono\": true", "\"rounded\": true"),
+        ("\"design\": \"serif\", \"mono\": true", "\"mono\": false"),
+        ("\"strikethrough\": true, \"strike\": false", "\"strike\": true"),
+        ("\"foreground\": null, \"color\": \"#00ff00\"", "\"color\": \"#00ff00\""),
+        ("\"bold\": false, \"weight\": 900", "\"weight\": 900"),
+        ("\"bold\": false", "\"italic\": false"),
+        ("\"design\": null, \"mono\": true", "\"mono\": true"),
+        ("\"strikethrough\": false, \"strike\": true", "\"strike\": true"),
+    ] {
+        assert_eq!(span(both), span(one), "{both}");
+    }
 }
 
 #[test]
