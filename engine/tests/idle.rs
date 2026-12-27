@@ -543,3 +543,34 @@ fn a_glide_is_the_apps_to_play_and_its_reports_move_the_slot() {
         loom_view_free(view);
     }
 }
+
+unsafe extern "C" fn wake_root(_: *mut c_void, _: ffi::LoomRoot) {}
+
+#[test]
+fn an_update_of_a_root_with_nothing_to_do_allocates_nothing() {
+    let page = compiled(&rows(100));
+    let app = ffi::LoomApp { wake: Some(wake_root), ..unsafe { core::mem::zeroed() } };
+    let environment =
+        ffi::LoomEnvironment { colors: COLORS.as_ptr(), color_count: 2, ..unsafe { core::mem::zeroed() } };
+    let settings = ffi::LoomRootSettings { scale: 1.0, ..unsafe { core::mem::zeroed() } };
+    let (mut context, mut root, mut update) = (ptr::null_mut(), 0, ptr::null());
+    unsafe {
+        assert_eq!(loom_context_create(LOOM_INTERFACE, &app, &mut context), LOOM_OK);
+        assert_eq!(loom_context_environment(context, &environment), LOOM_OK);
+        assert_eq!(loom_root_create(context, &settings, &mut root), LOOM_OK);
+        for _ in 0..3 {
+            let mut port = 0;
+            assert_eq!(loom_port_create(context, root, page, 0, &mut port), LOOM_OK);
+            assert_eq!(loom_port_resize(context, port, 400.0, 800.0), LOOM_OK);
+        }
+        for now in [1.0, 1.0, 1.0, 2.0, 3.0] {
+            let before = allocations();
+            assert_eq!(loom_root_update(context, root, now, now, &mut update), LOOM_OK);
+            assert!(now < 2.0 || allocations() == before, "at {now}");
+            loom_frame_free((*update).frame);
+        }
+        assert_eq!((*update).port_count, 0);
+        assert_eq!(loom_context_free(context), LOOM_OK);
+        loom_page_free(page);
+    }
+}
