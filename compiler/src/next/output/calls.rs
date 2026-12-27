@@ -274,6 +274,7 @@ impl<'a> Writer<'a> {
             scope.push(one.local);
         }
         self.emit(result, &scope, &mut code)?;
+        let code = self.faults.unmarked(index, code);
         self.exprs[index as usize] = Code::new(code);
         self.open_functions.pop();
         Ok(index)

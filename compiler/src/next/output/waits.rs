@@ -335,6 +335,7 @@ impl<'a> Writer<'a> {
             inside.bind(index, Bound::Local(at));
         }
         let header = self.reserve()?;
+        self.loop_at(header, each.place);
         let next = self.reserve()?;
         let more = self.intern(vec![Instr::Local(at), Instr::Push(Value::Int(1)), Instr::Binary(BinaryOp::Add)]);
         self.actions[next as usize].ops =

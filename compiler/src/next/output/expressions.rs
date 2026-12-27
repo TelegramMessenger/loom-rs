@@ -3,8 +3,9 @@ use std::rc::Rc;
 use loom_page::{BinaryOp, Builtin, EachOp, Expr as Code, Instr, PropValue, Record, UnaryOp, Value, vm};
 
 use super::checked::{self, AppName, Expr, ExprKind, Type};
+use super::faults::is_mark;
 use super::made::field_s_name;
-use super::measure::{calls, held};
+use super::measure::{held, may_fail};
 use super::scope::{Bound, Part, Scope};
 use super::{MOST_LOCALS, Result, Writer, later, too_long};
 use crate::next::place::Place;
@@ -107,8 +108,9 @@ impl<'a> Writer<'a> {
             return known;
         }
         let index = self.exprs.len() as i32;
-        self.exprs.push(Code::new(code.clone()));
-        self.known_exprs.insert(code, index);
+        self.known_exprs.insert(code.clone(), index);
+        let code = self.faults.unmarked(index, code);
+        self.exprs.push(Code::new(code));
         index
     }
 
@@ -119,9 +121,7 @@ impl<'a> Writer<'a> {
         if !self.is_closed(code, i32::MAX, vm::CALL_DEPTH_LIMIT) {
             return None;
         }
-        let mut work = 0;
-        let value = vm::eval(&Code::new(code.to_vec()), &[], &self.exprs, &mut work);
-        (work <= vm::STEP_LIMIT || !value.is_null()).then_some(value)
+        self.worked_out(code)
     }
 
     fn is_closed_body(&mut self, index: i32, lowest: i32, depth: usize) -> bool {
@@ -144,6 +144,7 @@ impl<'a> Writer<'a> {
         let mut body = |index: i32, lowest: i32| self.is_closed_body(index, lowest, depth);
         code.iter().all(|instr| match instr {
             Instr::Slot(_) | Instr::Host(..) | Instr::Lifted(..) => false,
+            mark if is_mark(mark) => true,
             Instr::Local(local) | Instr::LocalField(local, _) | Instr::LocalIndex(local, _) => *local >= lowest,
             Instr::Call(builtin, _) => !builtin.needs_environment(),
             Instr::Apply(index, _) => body(*index, 0),
@@ -189,7 +190,9 @@ impl<'a> Writer<'a> {
             ExprKind::Index { of, at } | ExprKind::Key { of, at } => {
                 self.emit(of, scope, code)?;
                 self.emit(at, scope, code)?;
-                code.push(Instr::Index);
+                let is_key = matches!(e.kind, ExprKind::Key { .. });
+                let place = if is_key { None } else { self.place_of_index(at, scope) };
+                code.push(self.subscript(place));
                 Ok(())
             }
             ExprKind::Widen(of) => self.emit(of, scope, code),
@@ -378,7 +381,12 @@ impl<'a> Writer<'a> {
         for step in &target.steps {
             match step {
                 checked::Step::Field(name) => code.push(Instr::Field(name.as_str().into())),
-                checked::Step::Index(at) | checked::Step::Key(at) => {
+                checked::Step::Index(at) => {
+                    self.emit(at, scope, code)?;
+                    let place = self.place_of_index(at, scope);
+                    code.push(self.subscript(place));
+                }
+                checked::Step::Key(at) => {
                     self.emit(at, scope, code)?;
                     code.push(Instr::Index);
                 }
@@ -575,9 +583,11 @@ impl<'a> Writer<'a> {
             }
         };
         match op {
-            BinaryOp::And if calls(b) => self.choose(start, code, |this, code| this.emit(b, scope, code), push(false)),
-            BinaryOp::Or if calls(b) => self.choose(start, code, push(true), |this, code| this.emit(b, scope, code)),
-            BinaryOp::Coalesce if calls(b) => self.once(scope, code, b, |this, scope, local, code| {
+            BinaryOp::And if may_fail(b) => {
+                self.choose(start, code, |this, code| this.emit(b, scope, code), push(false))
+            }
+            BinaryOp::Or if may_fail(b) => self.choose(start, code, push(true), |this, code| this.emit(b, scope, code)),
+            BinaryOp::Coalesce if may_fail(b) => self.once(scope, code, b, |this, scope, local, code| {
                 code.extend([Instr::Local(local), Instr::Push(Value::Null), Instr::Binary(BinaryOp::Ne)]);
                 let found = |_: &mut Self, code: &mut Vec<Instr>| {
                     code.push(Instr::Local(local));

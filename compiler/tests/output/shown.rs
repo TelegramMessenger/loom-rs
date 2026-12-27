@@ -1,10 +1,11 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_page::drawing::{Content, Look, Text};
+use loom_page::faults::{Fault, FaultKind};
 use loom_page::host::{Format, Host};
 use loom_page::keys::{Key, Taken};
 use loom_page::layout::TextSize;
@@ -26,6 +27,7 @@ const COLORS: [&str; 10] =
 #[derive(Default)]
 struct App {
     calls: Rc<Cell<u32>>,
+    faults: Rc<RefCell<Vec<String>>>,
 }
 
 impl Host for App {
@@ -62,6 +64,12 @@ impl Host for App {
     fn measure(&mut self, look: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
         matches!(look.content, Content::Field(_)).then_some((100.0, 22.0))
     }
+
+    fn fault(&mut self, fault: &Fault) {
+        let Fault { kind, component, file, line, details, .. } = fault;
+        let kind = if *kind == FaultKind::Index { "index" } else { "steps" };
+        self.faults.borrow_mut().push(format!("{kind} {component} {file}:{line} {details}"));
+    }
 }
 
 pub struct Shown {
@@ -70,6 +78,7 @@ pub struct Shown {
     log: String,
     awaited: Vec<u64>,
     calls: Rc<Cell<u32>>,
+    faults: Rc<RefCell<Vec<String>>>,
     pub allocations: usize,
 }
 
@@ -80,7 +89,7 @@ impl Shown {
 
     pub fn laid_out(document: Document, given: &[(&str, Value)], right_to_left: bool) -> Shown {
         let app = App::default();
-        let calls = app.calls.clone();
+        let (calls, faults) = (app.calls.clone(), app.faults.clone());
         let empty: HashMap<_, _> =
             document.state.iter().map(|slot| (slot.name.clone(), slot.initial.clone())).collect();
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(app));
@@ -98,12 +107,13 @@ impl Shown {
             theme.colors.insert(name.into(), 0xff00_0000 + 0x10101 * (n as u32 + 1));
         }
         view.set_theme(theme);
-        Shown::over(view, calls)
+        Shown::over(view, calls, faults)
     }
 
-    pub fn over(mut view: View, calls: Rc<Cell<u32>>) -> Shown {
+    pub fn over(mut view: View, calls: Rc<Cell<u32>>, faults: Rc<RefCell<Vec<String>>>) -> Shown {
         view.resize(400.0, 600.0, 1.0);
-        let mut page = Shown { view, now: 10.0, log: String::new(), awaited: Vec::new(), calls, allocations: 0 };
+        let mut page =
+            Shown { view, now: 10.0, log: String::new(), awaited: Vec::new(), calls, faults, allocations: 0 };
         page.update();
         page
     }
@@ -269,6 +279,10 @@ impl Shown {
         let id = self.control(control);
         self.view.changed(id, value, true).unwrap();
         self.update();
+    }
+
+    pub fn faults(&mut self) -> Vec<String> {
+        self.faults.take()
     }
 
     pub fn calls(&self) -> u32 {

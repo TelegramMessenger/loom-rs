@@ -4,6 +4,7 @@ mod calls;
 mod controls;
 mod events;
 mod expressions;
+mod faults;
 mod follows;
 mod functions;
 mod library;
@@ -44,9 +45,9 @@ const MOST_LOCALS: i32 = limits::ACTION_LOCALS as i32;
 
 type Result<T> = std::result::Result<T, Box<Mistake>>;
 
-pub fn document(page: &Page, _files: &Files, mistakes: &mut Vec<Mistake>) -> Option<Document> {
+pub fn document(page: &Page, files: &Files, mistakes: &mut Vec<Mistake>) -> Option<Document> {
     let ahead = ahead::with_calls_ahead(page);
-    match Writer::new(ahead.as_ref().unwrap_or(page)).document() {
+    match Writer::new(ahead.as_ref().unwrap_or(page), files).document() {
         Ok(document) => Some(document),
         Err(mistake) => {
             mistakes.push(*mistake);
@@ -61,6 +62,7 @@ struct Writer<'a> {
     kinds: functions::Kinds,
     exprs: Vec<Expr>,
     known_exprs: HashMap<Vec<Instr>, i32>,
+    faults: faults::Faults,
     constants: Vec<Option<Value>>,
     lets: HashMap<LocalId, follows::Follower<'a>>,
     known_functions: HashMap<(FunctionId, Vec<LocalId>), i32>,

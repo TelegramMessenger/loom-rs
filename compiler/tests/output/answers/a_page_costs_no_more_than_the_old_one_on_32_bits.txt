@@ -1,14 +1,14 @@
 == the first page, which may hold 160 bytes more to know its needs and have 9 more in the file for its name
 bytes 205
-held 13139
+held 13167
 later 44
 
 == the counter, which may hold 160 bytes more to know its needs and have 9 more in the file for its name
 bytes 431
-held 20167
+held 20195
 later 46
 
 == the tasks, which may hold 160 bytes more to know their needs and have 40 more in the file for a curve
 bytes 1141
-held 99379
+held 99407
 later 98

@@ -116,7 +116,7 @@ impl<'a> Writer<'a> {
             let role = match given.map(|prop| prop.value) {
                 None => word(role),
                 Some(PropValue::Expr(hidden)) => {
-                    let mut code = self.exprs[hidden as usize].code.to_vec();
+                    let mut code = self.code_of(hidden);
                     code.extend([Instr::Push(Value::string(role)), Instr::Binary(BinaryOp::Coalesce)]);
                     self.settled(code)
                 }

@@ -287,26 +287,29 @@ fn a_component_in_a_row_without_a_key_of_its_own_changes_the_place_that_it_was_g
 
 #[test]
 fn a_component_in_a_long_list_keeps_its_row_and_its_place() {
-    let mut page = whole(
+    for list in ["all", "isAll ? all : all.filter(r => r.id > 1)", "all.count() == 0 ? all.filter(r => r.id > 1) : all"]
+    {
+        let mut page = whole(&
         "type Row { id: int, a: int }
         component Part(a: int?, $picked: int) {
             Text(\"Go\").onTap { picked += 1; await pick(); picked += 4; save(picked); if let a = a { save(a) } else { save(0) } }
         }
         component Main {
-            state all = [Row(id: 1, a: 1)] state picked = [0, 0]
+            state all = [Row(id: 1, a: 1)] state picked = [0, 0] state isAll = true
             VStack {
-                for r, i in all key r.id { if i == 1 { Part(a: r.a, $picked[i]) } }
+                for r, i in LIST key r.id { if i == 1 { Part(a: r.a, $picked[i]) } }
                 Text(\"Longer\").onTap { picked.append(7) }
             }
-        }",
+        }".replace("LIST", list),
     );
-    page.set("all", Value::LongList(Rc::new(LongList { id: 1, len: 2, version: 1 })));
-    page.click("Go");
-    page.set("all", Value::LongList(Rc::new(LongList { id: 1, len: 2, version: 2 })));
-    page.click("Longer");
-    page.answer(Ok(Value::Null));
-    assert!(saved(&mut page).ends_with("5 0"));
-    assert_eq!(state(&page, "picked"), Value::list(vec![Value::Int(0), Value::Int(5), Value::Int(7)]));
+        page.set("all", Value::LongList(Rc::new(LongList { id: 1, len: 2, version: 1 })));
+        page.click("Go");
+        page.set("all", Value::LongList(Rc::new(LongList { id: 1, len: 2, version: 2 })));
+        page.click("Longer");
+        page.answer(Ok(Value::Null));
+        assert!(saved(&mut page).ends_with("5 0"));
+        assert_eq!(state(&page, "picked"), Value::list(vec![Value::Int(0), Value::Int(5), Value::Int(7)]));
+    }
 }
 
 #[test]

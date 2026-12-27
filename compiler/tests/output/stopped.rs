@@ -125,7 +125,7 @@ fn port(document: Document, app: &App, given: &[(&str, Value)]) -> Shown {
         let slot = view.slot(name).unwrap();
         view.give(slot, value.clone());
     }
-    Shown::over(view, Rc::default())
+    Shown::over(view, Rc::default(), Rc::default())
 }
 
 fn opened(source: &str) -> (Shown, App) {
@@ -398,7 +398,9 @@ fn a_page_without_places_goes_on_in_a_port_too() {
     let source = "component Main { state all = [1] state n = 0 state m = 0
         Text(\"go\").onTap { m = all[4]; all[4] = 2; n += 1 } Text(\"\\(all[3])\") }";
     let app = App::default();
-    let mut page = port(document(source), &app, &[]);
+    let mut document = document(source);
+    document.extra.as_mut().unwrap().places = Rc::default();
+    let mut page = port(document, &app, &[]);
     page.click("go");
     assert_eq!((texts(&page).len(), state(&page, "n"), app.told().len()), (2, Value::Int(1), 0));
 }

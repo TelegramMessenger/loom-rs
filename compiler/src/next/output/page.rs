@@ -10,6 +10,7 @@ use loom_page::{
 use super::actions::{Before, reads};
 use super::checked::{self, Called, Component, Expr, ExprKind, FunctionBody, Let, LocalId, Page, Shape, Type};
 use super::expressions::shortened;
+use super::faults::Faults;
 use super::functions::{Found, Kinds};
 use super::measure::{Counts, each_part, uses};
 use super::scope::{Bound, Part, Scope};
@@ -17,19 +18,21 @@ use super::{
     DEEPEST_VIEW, MOST_APP_FUNCTIONS, MOST_CHANGES, MOST_HANDLERS, MOST_LOCALS, MOST_PARAMETERS, MOST_SOURCES,
     MOST_STATES, Result, Writer, later, too_long,
 };
+use crate::next::files::Files;
 use crate::next::place::Place;
 
 const DEEPEST: usize = 32;
 pub(super) const LONGEST_CHAIN: usize = 32;
 
 impl<'a> Writer<'a> {
-    pub(super) fn new(page: &'a Page) -> Writer<'a> {
+    pub(super) fn new(page: &'a Page, files: &Files) -> Writer<'a> {
         Writer {
             page,
             counts: Counts::of(page),
             kinds: Kinds::of(page),
             exprs: Vec::new(),
             known_exprs: HashMap::new(),
+            faults: Faults::new(files),
             constants: vec![None; page.constants.len()],
             lets: HashMap::new(),
             known_functions: HashMap::new(),
@@ -114,6 +117,7 @@ impl<'a> Writer<'a> {
         }
         let animation = self.structural.map(|seconds| ("structuralAnimation".into(), Value::Double(seconds)));
         let tab = self.takes_tab.then(|| ("takesTab".into(), Value::Bool(true)));
+        self.extra.places = self.faults.places(&mut self.actions);
         Code::link(&mut self.exprs);
         Ok(Document {
             title: opened.name.as_str().into(),

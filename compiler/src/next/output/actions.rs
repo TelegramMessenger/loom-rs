@@ -7,9 +7,10 @@ use super::checked::{
     self, Awaited, Called, Change, Condition, Expr, ExprKind, For, Function, FunctionBody, FunctionId, If, Let,
     LocalId, LocalKind, Overlap, Statement, Step, Switch, Target, Type, View,
 };
+use super::faults::{is_mark, is_marked_write};
 use super::follows::{Again, Follows, Origin};
 use super::functions::Found;
-use super::measure::{each_part, held, uses};
+use super::measure::{each_part, has_index_at, held, uses};
 use super::page::app_name;
 use super::scope::{Bound, Gone, Kept, Scope};
 use super::waits::Flow;
@@ -39,6 +40,7 @@ pub(super) fn bind_kept(scope: &mut Scope) {
 
 fn levels(ops: &[ActionOp]) -> usize {
     let inside = ops.iter().map(|op| match op {
+        write if is_marked_write(write) => 0,
         ActionOp::Animate { ops, .. } | ActionOp::Timer { ops, .. } => levels(ops),
         ActionOp::IfElse { then, otherwise, .. } => levels(then).max(levels(otherwise)),
         _ => 0,
@@ -75,10 +77,26 @@ struct Spot<'a> {
     gone: Vec<Gone>,
 }
 
+impl Spot<'_> {
+    fn are_told(&mut self) {
+        for step in &mut self.steps {
+            if let Into::Index(_, place) = step {
+                *place = None;
+            }
+        }
+    }
+}
+
+impl Into<'_> {
+    fn place(&self) -> Option<Place> {
+        if let Into::Index(_, place) = self { *place } else { None }
+    }
+}
+
 #[derive(Clone)]
 enum Into<'a> {
     Field(&'a str),
-    Index(At<'a>),
+    Index(At<'a>, Option<Place>),
     Key(At<'a>),
 }
 
@@ -675,6 +693,7 @@ impl<'a> Writer<'a> {
             test.iter().any(|instr| {
                 matches!(instr, Instr::Host(..) | Instr::Apply(..) | Instr::Each(..) | Instr::Call(..))
                     || matches!(instr, Instr::Jump(_) | Instr::JumpIfFalse(_))
+                    || is_mark(instr)
             })
         };
         let mut tests = tests.into_iter();
@@ -754,7 +773,7 @@ impl<'a> Writer<'a> {
         };
         spot.steps.extend(target.steps.iter().map(|step| match step {
             Step::Field(name) => Into::Field(name),
-            Step::Index(at) => Into::Index(At::Given(at, scope.clone())),
+            Step::Index(at) => Into::Index(At::Given(at, scope.clone()), self.place_of_index(at, scope)),
             Step::Key(at) => Into::Key(At::Given(at, scope.clone())),
         }));
         Ok(spot)
@@ -791,7 +810,7 @@ impl<'a> Writer<'a> {
         let mut spot = self.spot(target, scope)?;
         let written = spot.steps.len() - target.steps.len();
         let places = spot.steps[written..].iter_mut().filter_map(|step| match step {
-            Into::Index(at) | Into::Key(at) => Some(at),
+            Into::Index(at, _) | Into::Key(at) => Some(at),
             Into::Field(_) => None,
         });
         for (at, index) in places.zip(indices) {
@@ -799,7 +818,7 @@ impl<'a> Writer<'a> {
                 *at = At::Local(*index);
             }
         }
-        self.write(&spot, value, scope.count)
+        self.write(spot, value, scope.count)
     }
 
     fn emit_at(&mut self, at: &At<'a>, count: i32, code: &mut Vec<Instr>) -> Result<()> {
@@ -817,7 +836,7 @@ impl<'a> Writer<'a> {
     }
 
     pub(super) fn change(&mut self, target: &'a Target, how: &'a Change, scope: &Scope<'a>) -> Result<ActionOp> {
-        let spot = self.spot(target, scope)?;
+        let mut spot = self.spot(target, scope)?;
         if let (Root::State(slot), true) = (spot.root, spot.steps.is_empty()) {
             match how {
                 Change::Set(value) if self.is_flip(value, target) => return Ok(ActionOp::Toggle { slot }),
@@ -863,7 +882,14 @@ impl<'a> Writer<'a> {
                 value.extend([Instr::Apply(to, 2), Instr::Call(Builtin::MoveAt, 3)]);
             }
         }
-        self.write(&spot, value, count)
+        spot.steps.iter_mut().for_each(|step| {
+            if let Into::Index(_, place) = step
+                && place.is_some_and(|at| !matches!(how, Change::Set(new) if !has_index_at(new, at)))
+            {
+                *place = None;
+            }
+        });
+        self.write(spot, value, count)
     }
 
     fn place_after_the_move(&mut self) -> i32 {
@@ -877,6 +903,25 @@ impl<'a> Writer<'a> {
             Instr::Binary(BinaryOp::Sub),
             Instr::Jump(9),
             Instr::Local(1),
+        ])
+    }
+
+    fn list_with_one_changed_at(&mut self, place: Option<Place>) -> i32 {
+        let changed = self.list_with_one_changed();
+        let told = self.subscript(place);
+        if !is_mark(&told) {
+            return changed;
+        }
+        let (list, at, new) = (Instr::Local(0), Instr::Local(1), Instr::Local(2));
+        self.intern(vec![
+            list.clone(),
+            at.clone(),
+            told,
+            Instr::JumpIfFalse(4),
+            list,
+            at,
+            new,
+            Instr::Apply(changed, 3),
         ])
     }
 
@@ -924,7 +969,11 @@ impl<'a> Writer<'a> {
         for step in &spot.steps[..steps] {
             match step {
                 Into::Field(name) => code.push(Instr::Field((*name).into())),
-                Into::Index(at) | Into::Key(at) => {
+                Into::Index(at, place) => {
+                    self.emit_at(at, count, code)?;
+                    code.push(self.subscript(*place));
+                }
+                Into::Key(at) => {
                     self.emit_at(at, count, code)?;
                     code.push(Instr::Index);
                 }
@@ -933,14 +982,15 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    fn write(&mut self, spot: &Spot<'a>, value: Vec<Instr>, count: i32) -> Result<ActionOp> {
+    fn write(&mut self, mut spot: Spot<'a>, value: Vec<Instr>, count: i32) -> Result<ActionOp> {
+        let gone = std::mem::take(&mut spot.gone);
         let write = self.write_there(spot, value, count)?;
         let mut ops = Ops::new();
-        self.unless_gone(&spot.gone, vec![write], &mut ops);
+        self.unless_gone(&gone, vec![write], &mut ops);
         Ok(ops.remove(0))
     }
 
-    fn write_there(&mut self, spot: &Spot<'a>, value: Vec<Instr>, count: i32) -> Result<ActionOp> {
+    fn write_there(&mut self, mut spot: Spot<'a>, value: Vec<Instr>, count: i32) -> Result<ActionOp> {
         let above = &spot.steps[..spot.steps.len().saturating_sub(1)];
         if above.iter().any(|step| matches!(step, Into::Key(_))) {
             return Err(inside_a_dictionary(self.at));
@@ -952,41 +1002,46 @@ impl<'a> Writer<'a> {
                     let index = self.intern(vec![Instr::Push(Value::string(name))]);
                     return Ok(ActionOp::SetIndex { slot, index, expr: self.kept(value) });
                 }
-                [Into::Index(at) | Into::Key(at)] => {
+                [step @ (Into::Index(at, _) | Into::Key(at))] => {
                     let index = self.index_at(at, count)?;
-                    return Ok(ActionOp::SetIndex { slot, index, expr: self.kept(value) });
+                    let write = ActionOp::SetIndex { slot, index, expr: self.kept(value) };
+                    return Ok(self.write_at(write, step.place()));
                 }
-                [Into::Index(at), Into::Field(name)] => {
+                [Into::Index(at, place), Into::Field(name)] => {
                     let index = self.index_at(at, count)?;
                     let field = (*name).into();
-                    return Ok(ActionOp::SetField { slot, index, field, expr: self.kept(value) });
+                    let write = ActionOp::SetField { slot, index, field, expr: self.kept(value) };
+                    return Ok(self.write_at(write, *place));
                 }
                 _ => {}
             }
         }
         let mut value = value;
-        for (steps, step) in spot.steps.iter().enumerate().rev() {
+        for steps in (0..spot.steps.len()).rev() {
+            let step = spot.steps[steps].clone();
             if let (0, Root::State(slot)) = (steps, &spot.root) {
-                let index = match step {
+                let index = match &step {
                     Into::Field(name) => self.intern(vec![Instr::Push(Value::string(name))]),
-                    Into::Index(at) | Into::Key(at) => self.index_at(at, count)?,
+                    Into::Index(at, _) | Into::Key(at) => self.index_at(at, count)?,
                 };
-                return Ok(ActionOp::SetIndex { slot: *slot, index, expr: self.kept(value) });
+                let write = ActionOp::SetIndex { slot: *slot, index, expr: self.kept(value) };
+                return Ok(self.write_at(write, step.place()));
             }
             let mut whole = Vec::new();
-            self.read(spot, steps, count, &mut whole)?;
-            match step {
+            self.read(&spot, steps, count, &mut whole)?;
+            match &step {
                 Into::Field(name) => {
                     append(&mut whole, value);
                     whole.extend([super::expressions::record(&[name]), Instr::Call(Builtin::MergeRecord, 2)]);
                 }
                 Into::Key(_) => return Err(later(self.at, "A key of a dictionary this deep in a state")),
-                Into::Index(at) => {
+                Into::Index(at, place) => {
                     self.emit_at(at, count, &mut whole)?;
                     append(&mut whole, value);
-                    whole.push(Instr::Apply(self.list_with_one_changed(), 3));
+                    whole.push(Instr::Apply(self.list_with_one_changed_at(*place), 3));
                 }
             }
+            spot.are_told();
             value = whole;
         }
         let expr = self.kept(value);

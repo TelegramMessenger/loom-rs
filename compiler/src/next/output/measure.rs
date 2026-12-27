@@ -5,6 +5,7 @@ use super::checked::{
     self, Block, Case, Condition, Expr, ExprKind, FunctionBody, LocalId, Modifier, Page, Value as Given, View,
 };
 use super::scope::{Bound, Scope};
+use crate::next::place::Place;
 
 const DEEPEST: usize = 64;
 
@@ -77,6 +78,18 @@ pub(super) fn uses(e: &Expr, local: LocalId) -> usize {
 pub(super) fn calls(e: &Expr) -> bool {
     let mut found = matches!(e.kind, ExprKind::Call { .. });
     each_part(e, &mut |part| found = found || calls(part));
+    found
+}
+
+pub(super) fn may_fail(e: &Expr) -> bool {
+    let mut found = matches!(e.kind, ExprKind::Call { .. } | ExprKind::Index { .. });
+    each_part(e, &mut |part| found = found || may_fail(part));
+    found
+}
+
+pub(super) fn has_index_at(e: &Expr, place: Place) -> bool {
+    let mut found = matches!(&e.kind, ExprKind::Index { at, .. } if at.place == place);
+    each_part(e, &mut |part| found = found || has_index_at(part, place));
     found
 }
 

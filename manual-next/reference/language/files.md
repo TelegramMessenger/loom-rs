@@ -191,4 +191,4 @@ Text("""C:\new""")
   - A record or a dictionary with 60,000 of them in one list has no room for 60,000 in a second: that one stays as it was. A record or a dictionary that is written with both at once is empty.
   - `map` and `filter` still give a list that is over the limit.
 - **Timers:** one more doesn't start.
-- **Steps:** the action ends there. What it has changed stays, and the lines after that don't run. Each round of a loop takes several steps: a loop with only `count += 1` in it ends after 12,500 rounds. After an `await` they count anew. To work on a long list, use `map` or `filter`: they go through all 100,000 items.
+- **Steps:** the action ends there. What it has changed stays, and the lines after that don't run. The app is told the file and the line of the loop, or of a loop inside it that was running. Each round of a loop takes several steps: a loop with only `count += 1` in it ends after 12,500 rounds. After an `await` they count anew. To work on a long list, use `map` or `filter`: they go through all 100,000 items.
