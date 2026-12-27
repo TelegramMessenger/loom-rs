@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 35
+#define LOOM_INTERFACE 37
 
 // Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -827,8 +827,9 @@ LoomString loom_error(void);
 
 // A page can be used by any number of views, on any thread.
 typedef struct LoomPage LoomPage;
-// From the file the compiler made. The engine copies what it needs, so `data` can be freed after.
-LoomStatus loom_page_load(const void* data, size_t size, LoomPage** page);
+// From the file the compiler made. `name` is the app's own for the page and begins every error about the file; it may be
+// empty. The engine copies what it needs, so `data` and `name` can be freed after.
+LoomStatus loom_page_load(const void* data, size_t size, LoomString name, LoomPage** page);
 void loom_page_free(LoomPage* page);
 // What the page says about itself, in a `meta` line; false when it doesn't.
 bool loom_page_meta(const LoomPage* page, LoomString name, LoomValue* value);

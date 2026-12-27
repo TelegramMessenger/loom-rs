@@ -88,13 +88,24 @@ fn says_where_a_page_is_broken() {
 fn loads_only_whole_pages() {
     let mut page = ptr::null_mut();
     for data in [&b""[..], b"LMPG", b"LMPG\x01\x00", b"not a page at all"] {
-        let status = unsafe { loom_page_load(data.as_ptr().cast(), data.len(), &mut page) };
+        let status = unsafe { loom_page_load(data.as_ptr().cast(), data.len(), text(""), &mut page) };
         assert_eq!(status, LOOM_BAD_PAGE);
         assert!(page.is_null());
         assert!(!error().is_empty());
     }
-    assert_eq!(unsafe { loom_page_load(ptr::null(), 4, &mut page) }, LOOM_BAD_CALL);
-    assert_eq!(unsafe { loom_page_load(ptr::null(), 0, ptr::null_mut()) }, LOOM_BAD_CALL);
+    assert_eq!(unsafe { loom_page_load(ptr::null(), 4, text(""), &mut page) }, LOOM_BAD_CALL);
+    assert_eq!(unsafe { loom_page_load(ptr::null(), 0, text(""), ptr::null_mut()) }, LOOM_BAD_CALL);
+}
+
+#[test]
+fn an_error_about_a_file_begins_with_the_name_of_the_page() {
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_load(b"LMPG".as_ptr().cast(), 4, text(""), &mut page) }, LOOM_BAD_PAGE);
+    let nameless = error();
+    assert_eq!(unsafe { loom_page_load(b"LMPG".as_ptr().cast(), 4, text("chats"), &mut page) }, LOOM_BAD_PAGE);
+    assert_eq!(error(), format!("chats: {nameless}"));
+    let broken = LoomString { data: b"\xff".as_ptr().cast(), size: 1 };
+    assert_eq!(unsafe { loom_page_load(b"LMPG".as_ptr().cast(), 4, broken, &mut page) }, LOOM_BAD_CALL);
 }
 
 #[cfg(feature = "compiler")]

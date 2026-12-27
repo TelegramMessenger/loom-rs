@@ -158,7 +158,7 @@ int loom_abi_fault(const void* file, size_t size) {
     memset(&app_calls, 0, sizeof app_calls);
     app_calls.context = &app;
     app_calls.fault = fault;
-    CHECK(loom_page_load(file, size, &page) == LOOM_OK);
+    CHECK(loom_page_load(file, size, text("page"), &page) == LOOM_OK);
     CHECK(loom_view_create(LOOM_INTERFACE, page, &app_calls, &view) == LOOM_OK);
     CHECK(app.text_faults == 1 && app.faulty == view);
     CHECK(loom_view_send(view, 1.0, text("read"), &three, 1) == LOOM_OK);

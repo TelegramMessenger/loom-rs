@@ -49,7 +49,7 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_page_load(void* data, nuint size, nint* page);
+        public static partial LoomStatus loom_page_load(void* data, nuint size, LoomString name, nint* page);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

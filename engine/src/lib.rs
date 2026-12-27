@@ -113,7 +113,12 @@ pub extern "C" fn loom_error() -> LoomString {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_page_load(data: *const c_void, size: usize, page: *mut *mut LoomPage) -> LoomStatus {
+pub unsafe extern "C" fn loom_page_load(
+    data: *const c_void,
+    size: usize,
+    name: LoomString,
+    page: *mut *mut LoomPage,
+) -> LoomStatus {
     caught(ptr::null_mut(), LOOM_PAGE_FAILED, || {
         if page.is_null() {
             return fail("no place for the page");
@@ -122,10 +127,14 @@ pub unsafe extern "C" fn loom_page_load(data: *const c_void, size: usize, page: 
         if data.is_null() && size > 0 {
             return fail("no data");
         }
+        let Some(name) = unsafe { bytes(name) }.and_then(|name| str::from_utf8(name).ok()) else {
+            return fail("the name of the page must be UTF-8");
+        };
         let data: &[u8] = if size == 0 { &[] } else { unsafe { core::slice::from_raw_parts(data.cast(), size) } };
         match Page::load(data) {
             Ok(loaded) => publish(loaded, page),
-            Err(error) => report(LOOM_BAD_PAGE, &error),
+            Err(error) if name.is_empty() => report(LOOM_BAD_PAGE, &error),
+            Err(error) => report(LOOM_BAD_PAGE, &format!("{name}: {error}")),
         }
     })
 }

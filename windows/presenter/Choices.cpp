@@ -178,7 +178,7 @@ namespace loom
         {
             size_t size = 0;
             auto const* data = loom_presenter_choices(&size);
-            if (loom_page_load(data, size, &m_page) != LOOM_OK)
+            if (loom_page_load(data, size, LoomString{ "Choices", 7 }, &m_page) != LOOM_OK)
             {
                 m_page = nullptr;
                 return;

@@ -33,7 +33,7 @@ Pages are compiled while the app builds, by [`loom-compile`](../reference/loom-c
 
 ```c
 LoomPage* page = NULL;
-if (loom_page_load(bytes, size, &page) != LOOM_OK) {
+if (loom_page_load(bytes, size, (LoomString){"chat", 4}, &page) != LOOM_OK) {
     LoomString why = loom_error();
     /* log why.data, why.size */
 }

@@ -27,11 +27,12 @@ namespace Loom
         public static LoomPage Load(string path)
         {
             var file = Read(path);
+            var name = Encoding.UTF8.GetBytes(Path.GetFileName(path));
 
-            fixed (byte* data = file)
+            fixed (byte* data = file, title = name)
             {
                 nint page;
-                var status = LoomNative.loom_page_load(data, (nuint)file.Length, &page);
+                var status = LoomNative.loom_page_load(data, (nuint)file.Length, new LoomString { Data = title, Size = (nuint)name.Length }, &page);
                 return status == LoomStatus.Ok ? new LoomPage(page) : throw new InvalidDataException(LoomNative.loom_error().ToString());
             }
         }
