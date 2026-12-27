@@ -158,6 +158,15 @@ impl Context {
         }
     }
 
+    fn shows(&self, port: LoomPort) -> bool {
+        self.place_at(port).is_ok_and(|at| self.ports[at].port.as_ref().is_some_and(|p| p.is_shown()))
+    }
+
+    fn lend_shown(&mut self, port: LoomPort) -> Done<Box<Port>> {
+        let problem = (!self.shows(port)).then_some(WAITING);
+        self.lend(port, problem)
+    }
+
     fn take_back(&mut self, port: Box<Port>) {
         let at = self.ports.partition_point(|p| p.number < port.number);
         match self.ports.get_mut(at) {
@@ -396,6 +405,7 @@ impl Shell {
         let (root, is_new) = self.try_with(|c| c.change(port, |port| (port.root, port.show(shown))))?;
         if is_new && !shown {
             self.leave(port);
+            _ = self.with(|c| c.change(port, Port::forget_flights));
         } else if is_new {
             self.with(|c| {
                 if let Ok(at) = c.root_at(root) {
@@ -416,7 +426,8 @@ impl Shell {
         let Some(corner) = self.corner_of(root, port) else { return };
         self.with(|c| {
             if let Ok(at) = c.root_at(root) {
-                let left = goers.into_iter().map(|goer| Left { port, goer, corner: Some(corner) });
+                let is_late = c.roots[at].is_crossing;
+                let left = goers.into_iter().map(|goer| Left { port, goer, corner: Some(corner), is_late });
                 c.roots[at].left.get_or_insert_default().extend(left);
             }
         });
@@ -435,15 +446,14 @@ impl Shell {
             let left = core::mem::take(c.roots[at].left.as_mut()?);
             let of_root = c.ports.iter().filter(|p| p.root == root && p.number <= newest);
             let due = of_root.filter(|p| p.port.as_ref().is_some_and(|port| port.may_cross(now)));
-            Some((left, due.map(|p| p.number).collect::<Vec<_>>()))
+            let due: Vec<_> = due.map(|p| p.number).collect();
+            c.roots[at].is_crossing = due.len() > 1 || due.len() == 1 && !left.is_empty();
+            c.roots[at].is_crossing.then_some((left, due))
         });
         let Some((mut left, due)) = waiting else { return };
-        if due.is_empty() || due.len() == 1 && left.is_empty() {
-            return;
-        }
         let mut came = Vec::new();
         for number in due {
-            let Ok(mut port) = self.with(|c| c.lend(number, None)) else { continue };
+            let Ok(mut port) = self.with(|c| c.lend_shown(number)) else { continue };
             let (crossing, work) = port.crossing(now, utc);
             self.with(|c| {
                 c.take_back(port);
@@ -452,11 +462,19 @@ impl Shell {
             });
             let Ok((comes, goes)) = crossing else { continue };
             came.extend(comes.into_iter().map(|comer| Came { port: number, comer }));
-            left.extend(goes.into_iter().map(|goer| Left { port: number, goer, corner: None }));
+            left.extend(goes.into_iter().map(|goer| Left { port: number, goer, corner: None, is_late: false }));
         }
+        self.with(|c| {
+            let Ok(at) = c.root_at(root) else { return };
+            c.roots[at].is_crossing = false;
+            let late = c.roots[at].left.as_mut().map(core::mem::take).unwrap_or_default();
+            came.retain(|came: &Came| c.shows(came.port));
+            left.retain(|left| c.shows(left.port) == left.corner.is_none());
+            left.splice(0..0, late);
+        });
         flights::pair(
             &came,
-            left,
+            &mut left,
             now,
             |port| self.corner_of(root, port),
             |sent| {
@@ -468,6 +486,13 @@ impl Shell {
                 })
             },
         );
+        left.retain(|left| left.is_late);
+        self.with(|c| {
+            if let Ok(at) = c.root_at(root) {
+                left.iter_mut().for_each(|left| left.is_late = false);
+                c.roots[at].left.get_or_insert_default().append(&mut left);
+            }
+        });
     }
 
     fn close(&self, port: LoomPort) -> Done {

@@ -832,6 +832,10 @@ impl<S: Sheet> Handle<S> {
         self.view.fly(flight);
     }
 
+    pub fn forget_flights(&mut self) {
+        self.view.forget_flights();
+    }
+
     pub fn flying_until(&self) -> f64 {
         self.view.flying_until()
     }

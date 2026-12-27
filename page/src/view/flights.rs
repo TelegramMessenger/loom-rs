@@ -51,7 +51,9 @@ impl View {
             self.animations.catch_up(drawing, layout, true);
         }
         let curve = self.given_curve();
-        drawing.standing().filter_map(|(at, name)| self.goer(at, name.clone(), curve)).collect()
+        let sent_off = self.animations.sent_off();
+        let stays = |&(_, name): &(u32, &Rc<str>)| !sent_off.contains(name);
+        drawing.standing().filter(stays).filter_map(|(at, name)| self.goer(at, name.clone(), curve)).collect()
     }
 
     pub fn crossing(&self, arrives: bool) -> Crossing {
@@ -75,6 +77,10 @@ impl View {
 
     pub fn fly(&mut self, flight: Flight) {
         self.animations.expect(flight);
+    }
+
+    pub fn forget_flights(&mut self) {
+        self.animations.forget_flights();
     }
 
     pub fn flying_until(&self) -> f64 {

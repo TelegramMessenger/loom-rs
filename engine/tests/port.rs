@@ -2560,6 +2560,161 @@ fn a_flight_takes_the_curve_of_the_port_that_the_item_leaves_when_its_own_page_g
     window.close();
 }
 
+fn boxed() -> String {
+    VIEWER.replace("    if on", "    Image(\"box\").id(\"box\").frame(width: 3)\n    if on")
+}
+
+fn widening() -> String {
+    let page = matched(true, &TILE.replace("width: 10,", "width: w,"));
+    page.replace("state on", "state w = 10\non widen() { w += 1 }\nstate on")
+}
+
+fn once(act: impl Fn() + 'static) -> impl Fn(LoomPort) -> f64 {
+    let is_done = Cell::new(false);
+    move |_| {
+        if !is_done.replace(true) {
+            act();
+        }
+        30.0
+    }
+}
+
+fn leaves(context: *mut LoomContext, port: LoomPort, is_freed: bool) {
+    let status = unsafe { if is_freed { loom_port_free(context, port) } else { loom_port_show(context, port, false) } };
+    assert_eq!(status, LOOM_OK, "{}", error());
+}
+
+#[test]
+fn a_flight_to_a_port_that_is_hidden_before_its_turn_never_plays() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (tiles, holds) = (window.port(&matched(true, TILE), 1), window.port(HOLDS, 2));
+    let viewer = window.port(&matched(false, VIEWER), 3);
+    window.put(tiles, 300.0, 200.0);
+    window.put(viewer, 100.0, 50.0);
+    window.update(1.0).free();
+    window.send(tiles, 2.0, "turn");
+    window.send(viewer, 2.0, "turn");
+    asks_again(&window, holds);
+    let context = window.context;
+    window.measuring(once(move || leaves(context, viewer, false)));
+    window.update(2.0).free();
+    assert_eq!(window.located(), [viewer, tiles]);
+    window.show(viewer, true);
+    let seen = window.update(50.0);
+    assert_eq!(seen.flight(viewer, VIEWER_AT), None);
+    assert!(window.located().is_empty());
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn an_item_that_was_given_away_is_not_kept_when_its_port_leaves_before_its_turn() {
+    for is_freed in [true, false] {
+        let app = App::default();
+        let window = Window::open(&app);
+        let (holds, tiles) = (window.port(HOLDS, 1), window.port(&matched(true, TILE), 2));
+        let viewer = window.port(&matched(false, VIEWER), 3);
+        window.put(tiles, 300.0, 200.0);
+        window.put(viewer, 100.0, 50.0);
+        window.update(1.0).free();
+        window.send(tiles, 2.0, "turn");
+        window.send(viewer, 2.0, "turn");
+        asks_again(&window, holds);
+        let context = window.context;
+        window.measuring(once(move || leaves(context, tiles, is_freed)));
+        let seen = window.update(2.0);
+        assert!(seen.flight(viewer, VIEWER_AT).is_some());
+        assert_eq!(window.located(), [viewer, tiles]);
+        let third = window.port(&matched(true, VIEWER), 4);
+        window.put(third, 0.0, 0.0);
+        let next = window.update(2.1);
+        assert_eq!(next.flight(third, VIEWER_AT), None);
+        assert!(window.located().is_empty());
+        seen.free();
+        next.free();
+        window.close();
+    }
+}
+
+#[test]
+fn an_item_flies_once_from_a_port_that_leaves_while_another_is_laid_out() {
+    for is_freed in [true, false] {
+        for goes in [true, false] {
+            let app = App::default();
+            let window = Window::open(&app);
+            let (tiles, viewer) = (window.port(&widening(), 1), window.port(&matched(false, &boxed()), 2));
+            window.put(tiles, 300.0, 200.0);
+            window.put(viewer, 100.0, 50.0);
+            window.update(1.0).free();
+            window.send(tiles, 2.0, if goes { "turn" } else { "widen" });
+            window.send(viewer, 2.0, "turn");
+            asks_again(&window, viewer);
+            let context = window.context;
+            window.measuring(once(move || leaves(context, tiles, is_freed)));
+            let seen = window.update(2.0);
+            let is_asked_once = window.located() == [tiles, viewer];
+            assert!(is_asked_once, "{is_freed} {goes}");
+            assert_eq!(seen.flight(viewer, VIEWER_AT).map(|f| [f[0], f[2], f[3]]), Some([200.0, 40.0, 20.0]));
+            let third = window.port(&matched(true, VIEWER), 4);
+            window.put(third, 0.0, 0.0);
+            let next = window.update(2.1);
+            assert_eq!(next.flight(third, VIEWER_AT), None);
+            seen.free();
+            next.free();
+            window.close();
+        }
+    }
+}
+
+#[test]
+fn a_place_kept_while_ports_are_laid_out_lasts_until_the_next_update() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (tiles, holds) = (window.port(&widening(), 1), window.port(&matched(false, &boxed()), 2));
+    window.put(tiles, 300.0, 200.0);
+    window.put(holds, 0.0, 0.0);
+    window.update(1.0).free();
+    window.send(tiles, 2.0, "widen");
+    asks_again(&window, holds);
+    let context = window.context;
+    window.measuring(once(move || leaves(context, tiles, false)));
+    window.update(2.0).free();
+    let viewer = window.port(&matched(true, VIEWER), 3);
+    window.put(viewer, 100.0, 50.0);
+    let seen = window.update(2.1);
+    assert!(seen.flight(viewer, VIEWER_AT).is_some());
+    seen.free();
+    window.free(viewer);
+    window.update(2.2).free();
+    let late = window.port(&matched(true, VIEWER), 4);
+    window.put(late, 0.0, 0.0);
+    let seen = window.update(2.3);
+    assert_eq!(seen.flight(late, VIEWER_AT), None);
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn nothing_flies_from_a_port_that_is_shown_again_while_another_is_laid_out() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (list, viewer) = (window.port(&matched(true, TILE), 1), window.port(&matched(false, &boxed()), 2));
+    window.put(list, 300.0, 200.0);
+    window.put(viewer, 100.0, 50.0);
+    window.update(1.0).free();
+    window.show(list, false);
+    window.send(viewer, 2.0, "turn");
+    asks_again(&window, viewer);
+    let context = window.context;
+    window.measuring(once(move || assert_eq!(unsafe { loom_port_show(context, list, true) }, LOOM_OK)));
+    let seen = window.update(2.0);
+    assert_eq!(seen.named(list, "photo").len(), 1);
+    assert_eq!(seen.flight(viewer, VIEWER_AT), None);
+    seen.free();
+    window.close();
+}
+
 #[test]
 fn an_item_never_flies_to_another_root() {
     let app = App::default();

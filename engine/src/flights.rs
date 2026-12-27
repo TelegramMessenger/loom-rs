@@ -10,6 +10,7 @@ pub struct Left {
     pub port: LoomPort,
     pub goer: Goer,
     pub corner: Option<LoomPoint>,
+    pub is_late: bool,
 }
 
 pub struct Came {
@@ -42,7 +43,7 @@ impl<F: Fn(LoomPort) -> Option<LoomPoint>> Corners<F> {
 
 pub fn pair(
     came: &[Came],
-    mut left: Vec<Left>,
+    left: &mut Vec<Left>,
     now: f64,
     ask: impl Fn(LoomPort) -> Option<LoomPoint>,
     mut send: impl FnMut(Sent),
@@ -50,7 +51,7 @@ pub fn pair(
     let mut corners = Corners { known: Vec::new(), ask };
     for Came { port, comer } in came {
         let found = (0..left.len()).find_map(|k| {
-            let Left { port: from, goer, corner } = &left[k];
+            let Left { port: from, goer, corner, .. } = &left[k];
             if from == port || goer.name != comer.name {
                 return None;
             }
@@ -59,7 +60,7 @@ pub fn pair(
             Some((k, curve, to, corner.or_else(|| corners.of(*from))?))
         });
         let Some((k, curve, to, corner)) = found else { continue };
-        let Left { port: from, goer, corner: kept } = left.remove(k);
+        let Left { port: from, goer, corner: kept, .. } = left.remove(k);
         let place = goer.trail.at(now);
         let from_corner = Rect { x: place.x + corner.x - to.x, y: place.y + corner.y - to.y, ..place };
         send(Sent {

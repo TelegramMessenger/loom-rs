@@ -100,6 +100,13 @@ impl Animations {
         self.flights.get_or_insert_default().coming.push(flight);
     }
 
+    pub fn forget_flights(&mut self) {
+        if let Some(flights) = &mut self.flights {
+            flights.sent_off.clear();
+            flights.coming.clear();
+        }
+    }
+
     pub(super) fn take_coming(&mut self, now: f64) -> Vec<Flight> {
         self.forget_landed(now);
         let Some(flights) = &mut self.flights else { return Vec::new() };

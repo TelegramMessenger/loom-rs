@@ -462,6 +462,10 @@ impl Port {
         self.handle.fly(flight);
     }
 
+    pub fn forget_flights(&mut self) {
+        self.handle.forget_flights();
+    }
+
     pub fn shows(&self, page: &Page) -> bool {
         self.failure.is_none() && self.handle.shows(page)
     }
