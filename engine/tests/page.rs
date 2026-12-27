@@ -3,7 +3,6 @@ use core::ptr;
 use loom_engine::ffi::views::*;
 use loom_engine::*;
 
-#[cfg(feature = "compiler")]
 fn text(s: &str) -> LoomString {
     LoomString { data: s.as_ptr().cast(), size: s.len() }
 }
