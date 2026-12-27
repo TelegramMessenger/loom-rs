@@ -3704,6 +3704,30 @@ fn a_tall_row_takes_the_last_place_where_it_touches_the_end_and_goes_back_as_any
 }
 
 #[test]
+fn a_row_held_still_asks_for_no_more_updates() {
+    let halves = (-1000..=1000).step_by(7).chain((-1000..=1000).rev().step_by(11));
+    let by: Vec<f64> = halves.map(|half| f64::from(half) / 2.0).collect();
+    for (stack, measures) in [("VStack", false), ("List", false), ("VStack", true), ("List", true)] {
+        for rows in [&ONE_TALL[..], &[40; 5], &[10, 200, 20, 90, 40]] {
+            for row in 0..rows.len() {
+                let mut page = heights(stack, "", rows, -1);
+                let name = format!("row-{row}");
+                let from = page.center(&name);
+                page.send(DOWN, LEFT, from);
+                for by in &by {
+                    page.send_ahead(MOVE, LEFT, (from.0, from.1 + by));
+                    if measures {
+                        page.view.measure(page.now);
+                    }
+                    page.view.update(page.now);
+                    assert!(!page.view.needs_update(), "{stack} of {rows:?}, {name} held at {by}, {measures}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_row_that_misses_the_end_of_its_list_by_rounding_touches_it() {
     let by = [-20.0, -80.0 + 1e-3, -80.0 + 1e-9, 0.0, 80.0 - 1e-3, 80.0 - 1e-9];
     for stack in ["VStack", "List"] {
