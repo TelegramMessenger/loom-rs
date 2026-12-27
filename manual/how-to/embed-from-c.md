@@ -1,7 +1,7 @@
-<!-- verified=68e82b7 sources=include/loom.h engine/src engine/Cargo.toml ci/umbrella tests/abi/c/view.c tests/abi/c/drawing.c -->
+<!-- verified=68e82b7 sources=include/views/loom.h engine/src engine/Cargo.toml ci/umbrella tests/abi/c/view.c tests/abi/c/drawing.c -->
 # Put a page in an app from C
 
-This guide shows an app written in C or C++ how to run a Loom page: load it, give it what it asks for, draw what it gives back, pass on input, and close it. Every function and type is in [`loom.h`](../../include/loom.h), whose comments are the reference. On Windows, with XAML, the presenter does all of this for you: see [embedding from C#](embed-from-csharp.md).
+This guide shows an app written in C or C++ how to run a Loom page: load it, give it what it asks for, draw what it gives back, pass on input, and close it. Every function and type is in [`views/loom.h`](../../include/views/loom.h), whose comments are the reference. On Windows, with XAML, the presenter does all of this for you: see [embedding from C#](embed-from-csharp.md).
 
 Read [how a page runs](../explanation/how-a-page-runs.md) first if the shape of it is new: the engine never acts by itself, and the app calls it on each frame.
 
@@ -18,7 +18,7 @@ The engine is the Rust crate `loom-engine`, in [`engine`](../../engine). Build i
 
   This makes `loom_umbrella.dll` and its import library on Windows, `libloom_umbrella.so` on Linux and `libloom_umbrella.dylib` on macOS, with the static libraries beside them, in `target/release`.
 
-Include `include/loom.h`. It is C11 and C++17.
+Include `include/views/loom.h`. It is C11 and C++17.
 
 On macOS and iOS, make the engine's allocator the global one, unless the app's Rust library already has one. Apple's allocator keeps the memory of a large block that grew in place after the block is freed:
 

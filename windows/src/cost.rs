@@ -6,7 +6,7 @@ mod run {
 
     use std::time::Instant;
 
-    use loom_engine::ffi::{
+    use loom_engine::ffi::views::{
         LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE, LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomFont, LoomPoint, LoomPointer,
         LoomRect, LoomRun, LoomString, LoomText, LoomTextSize, LoomValue, LoomValueAs,
     };

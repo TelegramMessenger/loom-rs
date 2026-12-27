@@ -1,9 +1,9 @@
-//! Reads `include/loom.h` and generates both sides of the check: a C file that reports the header's sizes, offsets
-//! and constants, and Rust code that reports the same of `loom_engine::ffi` and names every type and function the
-//! header declares, with the type Rust must give it. The parser knows only the forms loom.h uses, and stops on
-//! anything else.
+//! Reads `include/loom.h` and `include/views/loom.h` and generates both sides of the check of each: a C file that
+//! reports the header's sizes, offsets and constants, and Rust code that reports the same of `loom_engine::ffi` or
+//! `loom_engine::ffi::views` and names every type and function the header declares, with the type Rust must give it.
+//! The parser knows only the forms loom.h uses, and stops on anything else.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
@@ -369,7 +369,7 @@ fn members(output: &mut Output, place: &Place, items: &[Member]) {
     }
 }
 
-fn generate(header: &Header) -> Output {
+fn generate(header: &Header, prefix: &str) -> Output {
     let mut output = Output { c: String::new(), rust_entries: String::new(), rust_types: String::new() };
     output.c.push_str("#include <stddef.h>\n#include \"loom.h\"\n\n");
     output.c.push_str("typedef struct LoomAbiEntry { const char* name; long long value; } LoomAbiEntry;\n\n");
@@ -411,13 +411,15 @@ fn check_{name}(value: &{name}) {{
         writeln!(output.rust_types, "        let _: {} = loom_engine::{name};", rust_function(ret, params)).unwrap();
     }
 
-    output.c.push_str("};\n\nconst LoomAbiEntry* loom_abi_entries(size_t* count) {\n");
+    output.c.push_str("};\n\nconst LoomAbiEntry* ");
+    writeln!(output.c, "{prefix}_entries(size_t* count) {{").unwrap();
     output.c.push_str("    *count = sizeof(entries) / sizeof(entries[0]);\n    return entries;\n}\n\n");
     output.c.push_str("typedef void (*LoomAbiFunction)(void);\n\nstatic const LoomAbiFunction functions[] = {\n");
     for (name, _, _) in &header.functions {
         writeln!(output.c, "    (LoomAbiFunction)&{name},").unwrap();
     }
-    output.c.push_str("};\n\nsize_t loom_abi_function_count(void) {\n    size_t count = 0;\n");
+    output.c.push_str("};\n\nsize_t ");
+    writeln!(output.c, "{prefix}_function_count(void) {{\n    size_t count = 0;").unwrap();
     output.c.push_str("    for (size_t i = 0; i < sizeof(functions) / sizeof(functions[0]); ++i) {\n");
     output.c.push_str("        count += functions[i] != NULL;\n    }\n    return count;\n}\n");
     output
@@ -429,18 +431,32 @@ fn compiler(header: &Path) -> cc::Build {
     build
 }
 
-fn main() {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
-    let include = root.join("include");
+fn declared(header: &Header) -> BTreeMap<&str, String> {
+    let structs = header.structs.iter().map(|(name, members)| (name.as_str(), format!("{members:?}")));
+    let aliases = header.aliases.iter().map(|(name, ty)| (name.as_str(), format!("{ty:?}")));
+    let opaque = header.opaque.iter().map(|name| (name.as_str(), String::new()));
+    let constants = header.constants.iter().map(|name| (name.as_str(), String::new()));
+    let functions = header.functions.iter().map(|(name, ret, params)| (name.as_str(), format!("{ret:?} {params:?}")));
+    structs.chain(aliases).chain(opaque).chain(constants).chain(functions).collect()
+}
+
+fn names(name: &str, header: &Header, views: &Header, picked: impl Fn(Option<&String>, &String) -> bool) -> String {
+    let header = declared(header);
+    let views = declared(views);
+    let names: Vec<&str> =
+        views.iter().filter(|(name, is)| picked(header.get(*name), is)).map(|(name, _)| *name).collect();
+    format!("pub const {name}: &[&str] = &{names:?};\n")
+}
+
+fn check(include: &Path, prefix: &str) -> (Header, PathBuf) {
     let header_path = include.join("loom.h");
     println!("cargo::rerun-if-changed={}", header_path.display());
-    println!("cargo::rerun-if-changed=c");
 
     let header = parse(&fs::read_to_string(&header_path).unwrap());
-    let output = generate(&header);
+    let output = generate(&header, prefix);
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
 
-    let abi_c = out.join("abi.c");
+    let abi_c = out.join(format!("{prefix}.c"));
     fs::write(&abi_c, &output.c).unwrap();
     let rust = format!(
         "pub fn rust_entries() -> Vec<(&'static str, i128)> {{\n    vec![\n{}    ]\n}}\n\n\
@@ -450,25 +466,43 @@ fn main() {
         output.rust_types,
         header.functions.len()
     );
-    fs::write(out.join("abi.rs"), rust).unwrap();
+    fs::write(out.join(format!("{prefix}.rs")), rust).unwrap();
 
     let c_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("c");
+    let (c_name, cpp_name) = (format!("{prefix}_header_c"), format!("{prefix}_header_cpp"));
+
+    let mut strict_c = compiler(include);
+    strict_c.std("c11").flag_if_supported("-Wpedantic").define("HEADER", c_name.as_str());
+    strict_c.file(c_dir.join("header.c")).compile(&c_name);
+
+    let mut strict_cpp = compiler(include);
+    strict_cpp.cpp(true).std("c++17").flag_if_supported("-Wpedantic").define("HEADER", cpp_name.as_str());
+    strict_cpp.file(c_dir.join("header.cpp")).compile(&cpp_name);
+
+    (header, abi_c)
+}
+
+fn main() {
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let include = manifest.join("../../include");
+    let c_dir = manifest.join("c");
+    println!("cargo::rerun-if-changed=c");
+
+    let (header, abi_c) = check(&include, "loom_abi");
+    compiler(&include).std("c11").file(abi_c).file(c_dir.join("port.c")).compile("loom_abi_c");
+
+    let include = include.join("views");
+    let (views, abi_c) = check(&include, "loom_views");
     let mut c = compiler(&include);
-    c.std("c11")
-        .file(&abi_c)
-        .file(c_dir.join("link.c"))
-        .file(c_dir.join("view.c"))
-        .file(c_dir.join("drawing.c"))
-        .compile("loom_abi_c");
+    c.std("c11").file(abi_c);
+    for file in ["link.c", "view.c", "drawing.c"] {
+        c.file(c_dir.join(file));
+    }
+    c.compile("loom_views_c");
 
-    let mut strict_c = compiler(&include);
-    strict_c.std("c11").flag_if_supported("-Wpedantic").file(c_dir.join("header.c")).compile("loom_header_c");
-
-    let mut strict_cpp = compiler(&include);
-    strict_cpp
-        .cpp(true)
-        .std("c++17")
-        .flag_if_supported("-Wpedantic")
-        .file(c_dir.join("header.cpp"))
-        .compile("loom_header_cpp");
+    let different = names("DIFFERENT", &header, &views, |other, is| other.is_some_and(|other| other != is))
+        + &names("ONLY_IN_VIEWS", &header, &views, |other, _| other.is_none())
+        + &names("NOT_IN_VIEWS", &views, &header, |other, _| other.is_none());
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    fs::write(out.join("different.rs"), different).unwrap();
 }

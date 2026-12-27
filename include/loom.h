@@ -12,11 +12,17 @@
 extern "C" {
 #endif
 
-// Grows with every change to this file. loom_view_create fails when the app and the engine disagree.
+// Grows with every change to this file. loom_context_create fails when the app and the engine disagree.
 #define LOOM_INTERFACE 37
 
-// Never reused while its view lives. 0 is none. Models in a 3D scene share them with items.
+// Never reused while its context lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
+
+typedef struct LoomContext LoomContext;
+
+// Never reused while the context lives. 0 is none. After it was freed, a call about it gets LOOM_GONE, or finds nothing.
+typedef uint64_t LoomRoot;
+typedef uint64_t LoomPort;
 
 #define LOOM_NO_INDEX UINT32_MAX
 
@@ -144,6 +150,7 @@ typedef struct LoomAnimation {
 } LoomAnimation;
 
 // How far along a curve is, from 0 to 1, at `x` of the way from one key to the next. A spring may pass 1 on its way.
+// On any thread.
 double loom_curve_at(const LoomCurve* curve, double x);
 
 // -------------------------------------------------------------------------------------------------------------------
@@ -293,8 +300,12 @@ typedef struct LoomText {
     // centred down its height. Zero when measuring.
     LoomRect bounds;
     // The item's direction: where `START` and `END` are, and how a paragraph reads when it has no letter with a direction
-    // of its own. Part of what makes `layout`.
+    // of its own. Part of what makes `layout`, as the two below are.
     bool right_to_left;
+    // The user's text size where the item is, 1 for the usual one. The app applies it to font sizes and line heights, when
+    // it measures and when it draws. The sizes here are without it.
+    double text_scale;
+    LoomString language; // where the item is, for the shapes of its letters; empty when the app has set none
 } LoomText;
 
 typedef uint32_t LoomFit;
@@ -355,6 +366,8 @@ typedef struct LoomControl {
     size_t title_count;
     LoomColor tint;
     LoomRect bounds; // as of an image
+    double text_scale; // as of a text
+    LoomString language;
 } LoomControl;
 
 typedef struct LoomFieldItem {
@@ -367,12 +380,16 @@ typedef struct LoomFieldItem {
     uint32_t max_length; // 0 for any
     bool secret;
     LoomRect bounds; // as of an image
+    double text_scale; // as of a text
+    LoomString language;
 } LoomFieldItem;
 
 typedef struct LoomContent {
     LoomString name;
     LoomColor tint;
     LoomRect bounds; // as of an image
+    double text_scale; // as of a text
+    LoomString language;
 } LoomContent;
 
 typedef uint32_t LoomScrollFlags;
@@ -414,7 +431,7 @@ typedef struct LoomLift {
 } LoomLift;
 
 // A row's swipe actions. The app draws them behind the row and runs the swipe, and says which action ran with
-// loom_view_changed on the row, its id as a string.
+// loom_port_changed on the row, its id as a string.
 typedef struct LoomSwipeAction {
     LoomString id;
     LoomString title;
@@ -505,8 +522,6 @@ enum {
 
 typedef struct LoomItem {
     LoomId id;
-    uint32_t parent; // its index; LOOM_NO_INDEX for the first item
-    uint32_t end; // the index after the last item inside this one
     LoomItemKind kind;
     LoomItemFlags flags;
     LoomRect frame; // in its parent
@@ -541,7 +556,7 @@ enum {
 };
 
 typedef struct LoomChange {
-    uint32_t index;
+    uint32_t index; // into the `places` of the port
     LoomChangeFlags what;
 } LoomChange;
 
@@ -577,7 +592,7 @@ enum {
     LOOM_SPOKEN_ON = 8,
     LOOM_SPOKEN_SELECTABLE = 16, // a radio button, a title of segments, or what the page says is selected or not
     LOOM_SPOKEN_SELECTED = 32,
-    LOOM_SPOKEN_FOCUSABLE = 64, // loom_view_focus can bring the keyboard to it
+    LOOM_SPOKEN_FOCUSABLE = 64, // loom_port_focus can bring the keyboard to it
     LOOM_SPOKEN_DISABLED = 128,
     LOOM_SPOKEN_HAS_VALUE = 256, // `value`, `min` and `max`
     LOOM_SPOKEN_MIXED = 512 // a check box that is neither on nor off, with LOOM_SPOKEN_TOGGLE and without LOOM_SPOKEN_ON
@@ -614,7 +629,7 @@ enum {
 };
 
 typedef struct LoomSpokenChange {
-    uint32_t index; // LOOM_NO_INDEX, after all the others, for those directly in the view
+    uint32_t index; // LOOM_NO_INDEX, after all the others, for those directly in the port
     LoomSpokenChangeFlags what;
     LoomSpokenFlags flags; // those that differ, with LOOM_SPOKEN_CHANGE_STATE
 } LoomSpokenChange;
@@ -624,19 +639,59 @@ typedef struct LoomSpokenGone {
     uint32_t part;
 } LoomSpokenGone;
 
-// Everything in it can be read until the next update of the view.
-typedef struct LoomUpdate {
+// An item, and where it is among the items of its port.
+typedef struct LoomPlace {
+    uint32_t parent; // its index; LOOM_NO_INDEX for the first item
+    uint32_t end; // the index after the last item inside this one
+    const LoomItem* item; // the same one as in the last frame when nothing in it changed
+} LoomPlace;
+
+typedef uint32_t LoomPortState;
+enum {
+    LOOM_PORT_READY,
+    LOOM_PORT_WAITS, // for its size, or for states that the app hasn't set; no items, or after a reload still the old ones
+    LOOM_PORT_FAILED // for good: a fault in the engine stopped it, and it has no items
+};
+
+typedef struct LoomPortFrame {
+    LoomPort port;
+    LoomPortState state;
+    LoomString why; // it isn't ready, as loom_error says it
+    double width, height; // what it was given, and what its content takes where that was INFINITY
     // The whole page. An item comes before what is inside it, and is drawn under it and under what follows.
-    const LoomItem* items;
-    size_t item_count;
-    // Since the last update, in the order of `items`, each item once.
+    const LoomPlace* places;
+    size_t place_count;
+    // What has focus, 0 for nothing, and which part of it, as in loom_port_focus. The app draws the ring, around
+    // loom_port_corners; none is needed around its own controls.
+    LoomId focused;
+    uint32_t focused_part;
+    double moving_until; // when its last animation ends; less than now when none runs
+} LoomPortFrame;
+
+// All that is needed to draw a window. It never changes, and any thread can read it, also while the engine makes the next
+// one, until the app gives it back.
+typedef struct LoomFrame {
+    LoomRoot root;
+    double now;
+    double scale;
+    uint64_t assets; // of the environment it was made with: which images and fonts its names stand for
+    const LoomPortFrame* ports; // in the order in which they were made; a hidden one is as it was
+    size_t port_count;
+} LoomFrame;
+
+// What changed in one port since the last update of its root.
+typedef struct LoomPortUpdate {
+    LoomPort port;
+    uint32_t index; // of the port in the frame's `ports`
+    // In the order of `places`, each item once.
     const LoomChange* changes;
     size_t change_count;
     // With everything inside them.
     const LoomId* removed;
     size_t removed_count;
 
-    // In reading order. Empty unless a screen reader is on.
+    // In reading order. Empty unless a screen reader is on. It can be read until this port is in an update again, or is
+    // freed.
     const LoomSpoken* spoken;
     size_t spoken_count;
     // Since the last update, in the order of `spoken`, each once. A row or a radio button of which only `place` or
@@ -647,34 +702,61 @@ typedef struct LoomUpdate {
     const LoomSpokenGone* spoken_removed;
     size_t spoken_removed_count;
 
-    double next; // when the page needs another update, if nothing happens before; INFINITY for never
-    double moving_until; // when the last animation ends; less than now when none runs
+    // The rest holds until this port is in an update again, and `tooltip` can be read until then, or until it is freed.
+
     LoomCursor cursor;
     // The page keeps the pointer with this `id` until it is up, although the answer to its press didn't say so: a
-    // finger or a pen held a row until it lifted, or a view until its menu opened. While `keeps_pointer` is true, the
+    // finger or a pen held a row until it lifted, or an item until its menu opened. While `keeps_pointer` is true, the
     // app's lists must not scroll with it, in either direction. It is true from the hold on, before the pointer moves
     // too, and until that pointer is up or cancelled, also if the row goes back or the menu closes before that. It is
     // false for the next press with the same `id`, from the update after that press on.
     bool keeps_pointer;
     uint32_t kept_pointer;
-    // What has focus, 0 for nothing, and which part of it, as in loom_view_focus. The app draws the ring, around
-    // loom_view_corners; none is needed around its own controls.
-    LoomId focused;
-    uint32_t focused_part;
     LoomId tooltip_item;
     LoomString tooltip;
+} LoomPortUpdate;
+
+// Everything in it can be read until the next update of the root, or until the root is freed, but the frame, and what
+// LoomPortUpdate says is kept for longer.
+typedef struct LoomUpdate {
+    const LoomFrame* frame; // held for the app until loom_frame_free, once for each update that gave it
+    const LoomPortUpdate* ports; // only those in which something changed, also their cursor, kept pointer or tooltip
+    size_t port_count;
+    double next; // when the root needs another update, if nothing happens before; INFINITY for never
 } LoomUpdate;
 
+// Gives back one hold. On any thread.
+void loom_frame_free(const LoomFrame* frame);
+
+// A value that an animation of a frame gives.
+typedef struct LoomSample {
+    uint32_t port; // its index in the frame's `ports`
+    uint32_t place; // the item's index in its `places`
+    LoomProperty property;
+    uint8_t components; // bit k set: value[k] counts, as in LoomAnimation
+    double value[4];
+} LoomSample;
+
+// Every value that the frame's animations give at `now`, in the order of the ports and their places. Writes at most
+// `capacity` of them and gives how many there are. An animation that hasn't started gives its first key, and one that has
+// ended gives nothing: the item's own value counts. Those of the models in a 3D scene aren't here. On any thread.
+// Not written yet: it gives 0. An app plays the animations with loom_curve_at.
+size_t loom_frame_sample(const LoomFrame* frame, double now, LoomSample* samples, size_t capacity);
+
 // -------------------------------------------------------------------------------------------------------------------
-// What the engine asks the app, always on the view's own thread and inside a call the app made. The app answers at once,
-// and must not call the view, except loom_answer.
+// What the engine asks the app, always on the context's own thread and inside a call the app made. The app answers at
+// once. LoomApp says what it can call meanwhile.
 // -------------------------------------------------------------------------------------------------------------------
 
 typedef struct LoomTextSize {
     double width, height;
     double baseline; // of the first line, from the top
     double last_baseline; // of the last line, from the top
-    uint32_t lines;
+    uint32_t lines; // 0 for what has no text: the baselines and `line_end` aren't read, and it counts as full
+    // How far the last line reaches from the side where the item's direction starts, the right when it is right to left:
+    // with the ellipsis, and without the spaces at its end. 0 for an empty line, after a line break. INFINITY for a line
+    // that something at its end can't follow: one in the middle or at the other side.
+    double line_end;
 } LoomTextSize;
 
 // What an item would like to be, of those the app draws.
@@ -723,6 +805,9 @@ typedef struct LoomAnswer LoomAnswer;
 
 // Copies the value. Nothing answered is none.
 void loom_answer(LoomAnswer* answer, const LoomValue* value);
+// In its place, when the app's code failed. For `call`, `subscribe` and `read_rows` it is a LOOM_FAULT_APP with `message`
+// as its `details`; elsewhere it is as no answer.
+void loom_answer_failed(LoomAnswer* answer, LoomString message);
 
 typedef uint32_t LoomRowPlace;
 enum {
@@ -731,35 +816,60 @@ enum {
     LOOM_ROW_NOWHERE  // no row of the list has the key, and none is read to check it
 };
 
-// A view belongs to the thread that made it.
-typedef struct LoomView LoomView;
+// For whom the engine asks.
+typedef struct LoomCaller {
+    LoomRoot root;
+    LoomPort port;
+    uint64_t tag; // the port's
+} LoomCaller;
 
-// A mistake in the page that doesn't stop it.
+// A mistake that stopped a part of a page. In a page whose file doesn't say where its mistakes can be, an index outside its
+// list gives nil and a loop with too many steps ends, and the app isn't told.
 typedef uint32_t LoomFaultKind;
 enum {
-    LOOM_FAULT_INDEX, // an index outside its list: a read gives nil, a write does nothing
-    // Too many steps in an action: it stops there. `at` is the loop that last went round, which can have ended since.
-    LOOM_FAULT_STEPS
+    LOOM_FAULT_INDEX,     // an index outside its list
+    LOOM_FAULT_NUMBER,    // a size that isn't a number
+    LOOM_FAULT_RECURSION, // too deep
+    // Too many steps. Of a loop in an action, `at` is the one that last went round, which can have ended since.
+    LOOM_FAULT_STEPS,
+    LOOM_FAULT_APP,       // the app's own code, by loom_answer_failed
+    LOOM_FAULT_ENGINE     // a mistake in the engine
+};
+
+typedef uint32_t LoomFaultStops;
+enum {
+    LOOM_STOPS_ACTION,   // the rest of an action; what is shown stays, and so does what the action changed before
+    LOOM_STOPS_BOUNDARY, // a row, or the page, until something that it reads changes; the rest of the port goes on
+    LOOM_STOPS_PORT,     // for good
+    LOOM_STOPS_ROOT      // for good, with all its ports
 };
 
 typedef struct LoomSource {
     LoomString file;
-    uint32_t line; // from 1
+    uint32_t line; // from 1; 0 when it isn't known
 } LoomSource;
 
 typedef struct LoomFault {
     LoomFaultKind kind;
-    LoomView* view;       // that it happened in, also while the view is being created
+    LoomFaultStops stops;
+    LoomRoot root;
+    LoomPort port; // 0 when it is about the whole root; the number that loom_port_create will give, while that runs
+    uint64_t tag; // the port's
+    LoomString page; // the name that it was loaded or compiled with
     LoomString component; // empty when it isn't in one
     LoomSource at;
+    LoomSource used; // where the component is used
+    LoomSource engine; // where in the engine's own code a LOOM_FAULT_ENGINE began; empty when it isn't known
     LoomString message; // the same text for every fault of this kind
-    // Such as "index 7, 3 items" or "index a text, 3 items". It holds no text of the page's, but a number can be one of
-    // the page's, so it isn't for a report that leaves the device.
+    // Such as "index 7, 3 items", what loom_answer_failed said, or the text of a panic. It can quote the page's data or
+    // what a user wrote, so it isn't for a report that leaves the device.
     LoomString details;
 } LoomFault;
 
-// None of these may call the view; a call made from inside one fails. None may throw or unwind into the engine: that
-// ends the app.
+// One set for all roots and ports of a context. None of these may call the context, about any root or port: such a call
+// fails with LOOM_BAD_CALL and does nothing, or finds nothing. loom_answer, loom_answer_failed, loom_event_free and what
+// works on any thread can always be called, and `measure` has an exception. None may throw or unwind into the engine:
+// that ends the app.
 typedef struct LoomApp {
     void* context;
 
@@ -767,42 +877,59 @@ typedef struct LoomApp {
     void (*measure_text)(void* context, const LoomText* text, LoomTextSize* size);
     // The run at a point of the text, or LOOM_NO_INDEX.
     uint32_t (*text_at)(void* context, const LoomText* text, LoomPoint size, LoomPoint point);
-    // No text has this layout any more. A view forgets all of its own as it is freed, so this must still answer then.
-    // Layouts are unique across every view, so views may share one set of texts.
+    // No port has a text with this layout any more, and no frame that the app holds. One that was only in a frame is
+    // forgotten in a later call than loom_frame_free, also when its port or root is gone by then. A context, a root or a
+    // port forgets its texts as it is freed, so this must still answer then. Layouts are unique across every context, so
+    // contexts may share one set of texts.
     void (*forget_text)(void* context, uint64_t layout);
-    // False when the app has no wish.
-    bool (*measure)(void* context, const LoomMeasure* what, LoomPoint* size);
+    // False when the app has no wish. Inside it, the app can also call loom_port_create and every function about another
+    // port, of any root, for a control that has a port in it. One that waits for an answer itself gets LOOM_BAD_CALL. What
+    // the app changes there is in the next update of the port's root.
+    bool (*measure)(void* context, const LoomCaller* caller, const LoomMeasure* what, LoomTextSize* size);
 
     // `function` is an index into `functions`. Asked whenever the page needs the value, so it should be quick.
-    void (*call)(void* context, uint32_t function, const LoomValue* arguments, size_t count, LoomAnswer* answer);
+    void (*call)(void* context, const LoomCaller* caller, uint32_t function, const LoomValue* arguments, size_t count,
+                 LoomAnswer* answer);
     // The page wants a value and every later one. The app may answer with the first, and delivers the rest.
-    void (*subscribe)(void* context, uint64_t subscription, uint32_t function, const LoomValue* arguments, size_t count, LoomAnswer* answer);
+    void (*subscribe)(void* context, const LoomCaller* caller, uint64_t subscription, uint32_t function,
+                      const LoomValue* arguments, size_t count, LoomAnswer* answer);
     void (*unsubscribe)(void* context, uint64_t subscription);
-    // Answered with items, a row each.
-    void (*read_rows)(void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer);
+    // Answered with items, a row each. A list's id is the app's, and counts within its port.
+    void (*read_rows)(void* context, const LoomCaller* caller, uint64_t list, uint64_t first, uint64_t count,
+                      LoomAnswer* answer);
     // Optional. Where the row is whose `key` in the page equals this one, for `scroll.toRow`, when no row that is built
     // has it: LOOM_ROW_FOUND with its place in `row`, counted as `read_rows` counts. The engine reads that row and
     // compares its key. When it differs, or the place is outside the list, or the answer is LOOM_ROW_UNKNOWN, it reads
     // from the first row on instead, and at most 10,000 rows for each id and key in an update. Without this it always
     // does. LOOM_ROW_NOWHERE is believed: nothing is read. It should be quick.
-    LoomRowPlace (*row_with_key)(void* context, uint64_t list, const LoomValue* key, uint64_t* row);
-    // A string of the app's, in the user's language, with the arguments filled in. Asked once for each key and
-    // arguments, until loom_view_locale. With no answer, the key is the string, with the arguments put in its %@.
-    // For rows that can be moved and a screen reader, the engine asks for four of its own: "Move up", "Move down",
-    // "Move earlier" and "Move later".
-    void (*string)(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer);
-    // In the user's language, region and time zone. Asked once for each format and arguments, until
-    // loom_view_locale, but the offset from UTC now, which is asked each time, and a date with "Today" or
-    // "Yesterday", which is asked again when the user's day changes. With no answer the page gets none, and an
+    LoomRowPlace (*row_with_key)(void* context, const LoomCaller* caller, uint64_t list, const LoomValue* key,
+                                 uint64_t* row);
+    // A string of the app's, in `language`, with the arguments filled in; empty for the user's own. Asked once in a
+    // context for each language, key and arguments, until loom_context_locale. With no answer, the key is the string, with
+    // the arguments put in its %@. For rows that can be moved and a screen reader, the engine asks for four of its own:
+    // "Move up", "Move down", "Move earlier" and "Move later".
+    void (*string)(void* context, LoomString language, LoomString key, const LoomValue* arguments, size_t count,
+                   LoomAnswer* answer);
+    // In `language`, and in the user's region and time zone. Asked once in a context for each language, format and
+    // arguments, until loom_context_locale, but the offset from UTC now, which is asked each time, and a date with "Today"
+    // or "Yesterday", which is asked again when the user's day changes. With no answer the page gets none, and an
     // offset of 0.
-    void (*format)(void* context, LoomFormat format, const LoomValue* arguments, size_t count, LoomAnswer* answer);
+    void (*format)(void* context, LoomString language, LoomFormat format, const LoomValue* arguments, size_t count,
+                   LoomAnswer* answer);
 
-    // The view needs an update on the next frame.
-    void (*wake)(void* context);
+    // Where the port's top left corner is in its window, in points, for an item with `matchedGeometry` that comes to it
+    // from another port of the root, or leaves it for one. When its element has left the window, the last place that the
+    // app knows. False when the app can't say, or can't draw outside of the port: the item then comes and goes as any
+    // other. The item is drawn by the port that it comes to. It can be asked inside loom_port_show and loom_port_free.
+    bool (*port_at)(void* context, LoomRoot root, LoomPort port, LoomPoint* at);
 
-    // Called at once, inside the call that ran the page, for a page whose file says where its mistakes can be. A view
-    // tells each kind of fault once for each line, and starts over when the page is reloaded.
+    // Called at once, inside the call in which it happened. A boundary that stays stopped tells it once, and again when
+    // it starts again and fails again. In the actions of a port, each kind of fault is told once for each line, and again
+    // after a reload.
     void (*fault)(void* context, const LoomFault* fault);
+
+    // The root needs an update on its next frame.
+    void (*wake)(void* context, LoomRoot root);
 
     // What pages can call. A page that uses another doesn't load.
     const LoomString* functions;
@@ -816,19 +943,21 @@ typedef struct LoomApp {
 typedef uint32_t LoomStatus;
 enum {
     LOOM_OK,
-    LOOM_BAD_CALL,    // a mistake in the app, such as the wrong thread
-    LOOM_BAD_PAGE,    // a mistake in the page; loom_error says where
-    LOOM_PAGE_FAILED, // a fault in the engine stopped it, for good; every later call on the view fails
-    LOOM_NOT_READY    // the page needs states that the app hasn't set; loom_error names every one
+    LOOM_BAD_CALL,  // a mistake in the app, such as the wrong thread
+    LOOM_BAD_PAGE,  // a mistake in the page; loom_error says where
+    LOOM_FAILED,    // a fault in the engine stopped the port or the root, for good; it can only be freed
+    LOOM_NOT_READY, // the page needs states that the app hasn't set; loom_error names every one
+    LOOM_GONE       // there is no such root or port any more
 };
 
-// The last error of this thread, until the next call.
+// The last error of this thread, until its next call. It can quote what a page or an app said, so it isn't for a report
+// that leaves the device.
 LoomString loom_error(void);
 
-// A page can be used by any number of views, on any thread.
+// A page can be used by any number of ports, on any thread, and they go on without it when it is freed.
 typedef struct LoomPage LoomPage;
 // From the file the compiler made. `name` is the app's own for the page and begins every error about the file; it may be
-// empty. The engine copies what it needs, so `data` and `name` can be freed after.
+// empty. LoomFault has it too. The engine copies what it needs, so `data` and `name` can be freed after.
 LoomStatus loom_page_load(const void* data, size_t size, LoomString name, LoomPage** page);
 void loom_page_free(LoomPage* page);
 // What the page says about itself, in a `meta` line; false when it doesn't.
@@ -847,59 +976,151 @@ typedef struct LoomNamedFont {
     double line_height;
 } LoomNamedFont;
 
-typedef struct LoomTheme {
+// ---- The context: one for a thread, with all its windows ----
+
+// The context, its roots and its ports belong to the thread that made it: a call from another gets LOOM_BAD_CALL, or finds
+// nothing. An app can have several, which share nothing but pages.
+//
+// All times are in seconds on one clock that only goes forward, such as the app's frame clock: each `now`, the input's
+// `time`, animations and `next`. A port remembers the latest time that it ran to and never goes back. A call about one port
+// first runs that port up to `now`, so what was due in it before happens first, and runs no other.
+//
+// The functions and callbacks in `app` are the same for every window. It is copied.
+// Not written yet: it fails with LOOM_BAD_CALL.
+LoomStatus loom_context_create(uint32_t interface_version, const LoomApp* app, LoomContext** context);
+// Frees its roots, its ports and the events that weren't given back too, and calls `unsubscribe` and `forget_text` for
+// them. LOOM_BAD_CALL, and nothing happens, while the app holds a frame.
+LoomStatus loom_context_free(LoomContext* context);
+// The app would answer `string` and `format` differently now, in the same language: the user chose another region or time
+// zone, or the app has new texts. The engine asks for all of them again. Another language is in the environment; an app that
+// leaves it empty there calls this for one.
+LoomStatus loom_context_locale(LoomContext* context);
+
+// ---- The environment ----
+
+typedef uint32_t LoomEnvironmentParts;
+enum {
+    LOOM_ENVIRONMENT_DARK = 1,
+    LOOM_ENVIRONMENT_HIGH_CONTRAST = 2,
+    LOOM_ENVIRONMENT_RIGHT_TO_LEFT = 4,
+    LOOM_ENVIRONMENT_REDUCED_MOTION = 8,
+    LOOM_ENVIRONMENT_POWER_SAVING = 16,
+    LOOM_ENVIRONMENT_TEXT_SCALE = 32,
+    LOOM_ENVIRONMENT_LANGUAGE = 64
+};
+
+typedef struct LoomEnvironment {
+    // Names that aren't in a list are those of the level above.
     const LoomNamedColor* colors;
     size_t color_count;
     const LoomNamedFont* fonts;
     size_t font_count;
+    const LoomField* values; // the app's own; one that no page uses is ignored
+    size_t value_count;
+
+    LoomEnvironmentParts parts; // which of these count; the others are those of the level above
     bool dark;
+    bool high_contrast;
     bool right_to_left;
-    bool less_motion;
-    bool screen_reader;
+    bool reduced_motion;
+    bool power_saving;
+    double text_scale; // 1 for the usual size
+    LoomString language; // such as "it" or "pt-BR"
+
+    // Read for the context only. The app gives another number when a name of an image or of a font family stands for
+    // something else than before.
+    uint64_t assets;
+} LoomEnvironment;
+
+// All that is set for the context, for one window or for one port, whenever a part of it changes. The nearest value counts,
+// and one that is set nowhere is false, 1 for the text's size and empty for the language. The context's comes before the
+// first update and has a `text` color, which text without a color of its own takes. NULL takes a root's or a port's away.
+//
+// Each root shows all that changed in its next update, at once. What has an `.animation` in the page moves to its new
+// value, and nothing plays its entrance or exit. The page's calls to the app's functions are made again. States, timers,
+// focus and calls that wait stay. With other `assets`, every item with an image or a text is in `changes`, with
+// LOOM_CHANGE_CONTENT.
+//
+// LOOM_BAD_CALL, and nothing changes, when a value is of another kind than an open page uses.
+LoomStatus loom_context_environment(LoomContext* context, const LoomEnvironment* environment);
+LoomStatus loom_root_environment(LoomContext* context, LoomRoot root, const LoomEnvironment* environment);
+LoomStatus loom_port_environment(LoomContext* context, LoomPort port, const LoomEnvironment* environment);
+
+// ---- Roots: one for a window, with its frames ----
+
+// What belongs to the device, the window or the user, and not to a part of a page.
+typedef struct LoomRootSettings {
+    // How many of the app's own pixels a point is: an app whose pixel is two of the screen's passes its own scale, and gets
+    // edges on its own pixels. A length in the page, `v` points, is `round(|v| * scale - 0.01)` pixels, or
+    // `round(|v| * scale)` with `halves_up`, with its sign, and never 0 unless `v` is.
+    double scale;
+    bool halves_up; // a length of half a pixel rounds up, as in XAML, and not down
     double hold_time;     // seconds a press must last to become a hold; 0 for the engine's 0.35
     double drag_distance; // points a press must move to become a drag; 0 for the engine's 3
     bool hover_keeps_press; // what is pressed stays hovered until the release, wherever the pointer goes
     bool hover_includes_parents; // a hovered item's hoverable parents are hovered too, as in Qt
-    bool halves_up; // a length of half a pixel rounds up, as in XAML, and not down
-} LoomTheme;
+    bool screen_reader;
+    bool active; // the window is in front
+} LoomRootSettings;
 
-LoomStatus loom_view_create(uint32_t interface_version, LoomPage* page, const LoomApp* app, LoomView** view);
-// Unsubscribes its sources. The calls it waits for are not cancelled one by one. A view that failed is freed too; if
-// freeing it faults, its memory is kept rather than the app stopped.
-void loom_view_free(LoomView* view);
+LoomStatus loom_root_create(LoomContext* context, const LoomRootSettings* settings, LoomRoot* root);
+// Frees its ports too, and calls `unsubscribe` and `forget_text` for them, but nothing else.
+LoomStatus loom_root_free(LoomContext* context, LoomRoot root);
+// All of them, whenever one changes.
+LoomStatus loom_root_settings(LoomContext* context, LoomRoot root, const LoomRootSettings* settings);
 
-// All of it, whenever a part of it changes. It must have a `text` color, which text without a color of its own takes.
-LoomStatus loom_view_theme(LoomView* view, const LoomTheme* theme);
-// The user chose another language, region or time zone. The engine asks for its strings and formats again.
-LoomStatus loom_view_locale(LoomView* view);
-// `scale` is how many of the app's own pixels a point is: an app whose pixel is two of the screen's passes its own
-// scale, and gets edges on its own pixels. A length in the page, `v` points, is `round(|v| * scale - 0.01)` pixels,
-// or `round(|v| * scale)` with `halves_up`, with its sign, and never 0 unless `v` is.
-LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);
-// Another version of the view's page, for an app that shows a page as it is edited. A state that isn't at its first value
-// keeps the value if the new page has a state of that name with the same kind of value; every other state starts at the
-// new page's first value, so the app sets its own again. The theme and the size stay, and so does where each list is
-// scrolled, by its `id` or its order on the page. The focus goes to the item with the same `id`, or nowhere. The calls
-// the page waits for are cancelled, its subscriptions end and its timers stop. The next update says that every item was
-// removed and the new page's were added, and `item` and the other ids go on counting. A page that doesn't load leaves
-// the view as it was. From a page that needs states or works out first values, a value the app set is kept also if it is
-// the state's first. One that is of another kind than the new page's state isn't, and a page that needs it asks again.
-LoomStatus loom_view_reload(LoomView* view, LoomPage* page);
+typedef struct LoomPageSwap {
+    const LoomPage* from;
+    const LoomPage* to;
+} LoomPageSwap;
 
-// Runs the page up to `now` and lays it out. `now` is in seconds on any clock that only goes forward, such as the
-// app's frame clock; animations and `next` are on it too. `utc` is the time of day then, in seconds since 1970 in UTC,
-// which the page reads as the time. Every call below that takes `now`, and the input's `time`, is on the same clock:
-// the page first runs up to it, so what was due before it happens first.
-// A page can need states from the app. Until each of them was set once, with any value, this gives LOOM_NOT_READY and no
-// update, and nothing of the page runs. The first value the app sets after that calls `wake`, to update again. A page
-// can also work out the first values of its states: once, in the first update that runs it, from what the app set by
-// then, and never for a state the app set. Events sent to either page before that update run in it, after the first
-// values, and input before it does nothing. The same goes for a page whose actions or first values ask for the time.
-LoomStatus loom_view_update(LoomView* view, double now, double utc, const LoomUpdate** update);
+// Another version of pages, for an app that shows them as they are edited: every port of the root that shows a `from` has
+// its `to` from now on, all in the next update. A `from` that no port shows does nothing. When a page doesn't load,
+// loom_error names it and no port changes. The app frees an old page once it has reloaded every root.
+// A state that isn't at its first value keeps the value if the new page has a state of that name with the same kind of
+// value; every other state starts at the new page's first value, so the app sets its own again. The environment and the size
+// stay, and so does where each list is scrolled, by its `id` or its order on the page. The focus goes to the item with the
+// same `id`, or nowhere. The calls the page waits for are cancelled, its subscriptions end and its timers stop. The next
+// update says that every item was removed and the new page's were added, and nothing plays its entrance. A port whose new
+// page waits for states shows the old one until then. From a page that needs states or works out first values, a value the
+// app set is kept also if it is the state's first. One that is of another kind than the new page's state isn't, and a page
+// that needs it asks again.
+LoomStatus loom_root_reload(LoomContext* context, LoomRoot root, const LoomPageSwap* pages, size_t count);
+
+// Runs every port of the root up to `now`, lays out what changed and gives a frame: the same one again when nothing did. The
+// app calls it on the window's next frame after `wake`, or at `next`. `utc` is the time of day at `now`, in seconds since
+// 1970 in UTC, which the page reads as the time.
+// A page can need states from the app. Until each of them was set once, with any value, its port waits and nothing of the
+// page runs, while the others go on. The first value the app sets after that calls `wake`, to update again. A page can also
+// work out the first values of its states: once, in the first update or loom_port_measure that runs it, from what the app
+// set by then, and never for a state the app set. Events sent to either page before that run in it, after the first values,
+// and input before it does nothing. The same goes for a page whose actions or first values ask for the time.
+LoomStatus loom_root_update(LoomContext* context, LoomRoot root, double now, double utc, const LoomUpdate** update);
+
+// ---- Ports: a place in a window that shows a page ----
+
+// `tag` is the app's own number, which comes back with every callback and event about the port. LOOM_BAD_PAGE when the
+// page can't run here: it uses a function that the app doesn't have, or a value of the environment as another kind.
+LoomStatus loom_port_create(LoomContext* context, LoomRoot root, const LoomPage* page, uint64_t tag, LoomPort* port);
+// Unsubscribes its sources and drops the events that the app hasn't read. The calls it waits for are not cancelled one by
+// one. A port that failed is freed too; if freeing it faults, its memory is kept rather than the app stopped.
+LoomStatus loom_port_free(LoomContext* context, LoomPort port);
+
+// In points. INFINITY for a direction in which the port takes the size of its content: LoomPortFrame says what it became.
+// The app gives INFINITY again for as long as that holds, and not the size that came out. The port has no items until its
+// first call. A change of the size stops the animations of the next update.
+LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, double height);
+// How large the port is with its last loom_port_resize, for an app whose layout needs to know before the next update. It
+// lays out this port and no other, with all that the app has set, and runs no timer. What changed is shown, and animates, in
+// the next update. `now` and `utc` are for a page that runs for the first time. LOOM_NOT_READY while the port waits.
+LoomStatus loom_port_measure(LoomContext* context, LoomPort port, double now, double utc, LoomPoint* size);
+// Whether the port can be seen; a new one can. A hidden one keeps its states and its last items. Its timers and animations
+// stop, and its sources go on. When it is shown again, the next update runs what was due meanwhile, a repeating timer once.
+LoomStatus loom_port_show(LoomContext* context, LoomPort port, bool shown);
 
 typedef uint32_t LoomEventKind;
 enum {
-    LOOM_EVENT_CALL,   // the page calls one of the app's functions; unless `call` is 0, it waits for loom_view_answer
+    LOOM_EVENT_CALL,   // the page calls one of the app's functions; unless `call` is 0, it waits for loom_context_answer
     LOOM_EVENT_NAMED,  // the page reports something; "link" with its URL is a link the page leaves to the app
     LOOM_EVENT_SCROLL, // a list should scroll
     LOOM_EVENT_FOCUS,  // the keyboard should go to `item` when it is one of the app's own controls, to the page when it
@@ -910,19 +1131,22 @@ enum {
                        // that failed, or LOOM_NO_INDEX, and the one argument is the error
     LOOM_EVENT_STATE,  // the page changed the state `name`, which the app watches; the one argument is its value
     LOOM_EVENT_CHOOSE, // the user opens the combo box `item`: the app shows its titles, over it, and tells the one
-                       // chosen with loom_view_changed
+                       // chosen with loom_port_changed
     LOOM_EVENT_GLIDE   // the list `item` moves at `to` points a second towards `until`, the place where the end of the
                        // list, or its start when `to` is negative, comes into sight, and stops there; at 0 it stops
-                       // where it is. `until` is a place like `at` of loom_view_scrolled, which says where the list is
+                       // where it is. `until` is a place like `at` of loom_port_scrolled, which says where the list is
                        // on the way, with `until` as its `rest`. A new glide takes the place of the last, and any other
                        // scroll ends it: once the list rests, with `at` at `rest`, the page sends another if a row is
-                       // still held near the end. After a new page is loaded into the view, a stop can be about a list
+                       // still held near the end. After a new page is loaded into the port, a stop can be about a list
                        // that is gone: there is nothing left to stop
 };
 
 typedef struct LoomEvent {
     LoomEventKind kind;
     uint32_t function;
+    LoomRoot root;
+    LoomPort port;
+    uint64_t tag; // the port's
     uint64_t call;
     LoomString name;
     const LoomValue* arguments;
@@ -934,25 +1158,28 @@ typedef struct LoomEvent {
     double until; // where a glide stops
 } LoomEvent;
 
-// The next thing the page wants done, or null. It can be read until the next call of this function. Read them all
-// after every call that can run the page, and before loom_view_free: events don't call `wake`. The app hears of a
-// handler's calls only once it has finished, so a handler doesn't see what they did: `app.remove(1)` followed by
-// `app.count()` gives the count from before.
-const LoomEvent* loom_view_next_event(LoomView* view);
+// The next thing that a page wants done, of any root and port, in the order in which they happened, or null. Each is given
+// once, and can be read until loom_event_free, whatever the app calls before that. Read them all after every call that can
+// run a page, and before loom_port_free: events don't call `wake`. The app hears of a handler's calls only once it has
+// finished, so a handler doesn't see what they did: `app.remove(1)` followed by `app.count()` gives the count from before.
+const LoomEvent* loom_context_next_event(LoomContext* context);
+// Also when its port or root is gone.
+void loom_event_free(LoomContext* context, const LoomEvent* event);
 
 // ---- Data ----
 
-LoomStatus loom_view_set(LoomView* view, double now, LoomString name, const LoomValue* value);
+LoomStatus loom_port_set(LoomContext* context, LoomPort port, double now, LoomString name, const LoomValue* value);
 // The states the app wants to hear about, instead of those it named before. When the page changes one, with an action, a
-// `$binding` or a source, there is a LOOM_EVENT_STATE, but not when loom_view_set does. Several changes in a row are one
+// `$binding` or a source, there is a LOOM_EVENT_STATE, but not when loom_port_set does. Several changes in a row are one
 // event with the last value, which comes before any event or call that the page makes after them. A name that the page
-// has no state for does nothing. A view that is reloaded goes on watching the same names.
-LoomStatus loom_view_watch(LoomView* view, const LoomString* names, size_t count);
-LoomStatus loom_view_send(LoomView* view, double now, LoomString event, const LoomValue* arguments, size_t count);
-// The answer to a call the page waits for. One that comes after its LOOM_EVENT_CANCEL is dropped.
-LoomStatus loom_view_answer(LoomView* view, double now, uint64_t call, const LoomValue* value, bool failed);
+// has no state for does nothing. A port that is reloaded goes on watching the same names.
+LoomStatus loom_port_watch(LoomContext* context, LoomPort port, const LoomString* names, size_t count);
+LoomStatus loom_port_send(LoomContext* context, LoomPort port, double now, LoomString event, const LoomValue* arguments,
+                          size_t count);
+// The answer to a call that a page waits for. One that comes after its LOOM_EVENT_CANCEL, or whose port is gone, is dropped.
+LoomStatus loom_context_answer(LoomContext* context, double now, uint64_t call, const LoomValue* value, bool failed);
 // A value for a subscription that has ended is dropped.
-LoomStatus loom_view_deliver(LoomView* view, double now, uint64_t subscription, const LoomValue* value);
+LoomStatus loom_context_deliver(LoomContext* context, double now, uint64_t subscription, const LoomValue* value);
 
 // `removed` rows at `first` became `added` ones. A row that moved is removed and added, and its key says it is the same.
 typedef struct LoomRowChange {
@@ -960,23 +1187,26 @@ typedef struct LoomRowChange {
 } LoomRowChange;
 
 // In order, each on the list the one before it left.
-LoomStatus loom_view_rows_changed(LoomView* view, double now, uint64_t list, const LoomRowChange* changes, size_t count);
+LoomStatus loom_port_rows_changed(LoomContext* context, LoomPort port, double now, uint64_t list,
+                                  const LoomRowChange* changes, size_t count);
 
 // The rows of `list` that the engine holds, from `from` on: the first, in `first`, and how many follow it with no gap,
 // in `count`. False, with both 0, when it holds none from there; asking again from `first + count` gives the next ones.
 // A row is held when the engine read it and keeps it, or would read it again for a change, as it does the rows between
-// the screen and a sticky header above it. Rows that come and go always need loom_view_rows_changed, but a row whose
+// the screen and a sticky header above it. Rows that come and go always need loom_port_rows_changed, but a row whose
 // content changed needs it only while it is held: the engine reads any other row when it next needs it, and keeps its
 // old height until then. Rows are counted on the list as the changes since the last update left it, and a row they
 // removed and added is no longer held. It doesn't run the page or allocate, and costs a few walks over the rows the engine holds.
-bool loom_view_rows_held(LoomView* view, uint64_t list, uint64_t from, uint64_t* first, uint64_t* count);
+bool loom_port_rows_held(LoomContext* context, LoomPort port, uint64_t list, uint64_t from, uint64_t* first,
+                         uint64_t* count);
 
-// An item may have another size now, such as one the app draws whose content changed. The next update measures it
-// again and lays out what that changes; any number of calls before it measure the item once. An id that is gone by
-// then is ignored. It doesn't run the page.
-LoomStatus loom_view_size_changed(LoomView* view, LoomId item);
+// An item may have another size now, such as one the app draws whose content changed. The next update or
+// loom_port_measure measures it again and lays out what that changes; any number of calls before that measure the item
+// once. An id that is gone by then is ignored. It doesn't run the page.
+LoomStatus loom_port_size_changed(LoomContext* context, LoomPort port, LoomId item);
 
-// ---- Input. It may run the page, but the page only changes with the next update. ----
+// ---- Input. It may run the page, but the page only changes with the next update. Positions are in the
+// port. ----
 
 typedef uint32_t LoomModifiers;
 enum { LOOM_SHIFT = 1, LOOM_CONTROL = 2, LOOM_ALT = 4, LOOM_COMMAND = 8 };
@@ -987,7 +1217,7 @@ enum {
     LOOM_POINTER_DOWN,
     LOOM_POINTER_UP,
     LOOM_POINTER_WHEEL,
-    LOOM_POINTER_LEAVE, // the view
+    LOOM_POINTER_LEAVE, // the port
     LOOM_POINTER_CANCEL, // the app took it, such as to scroll; it ends the press of the pointer with its `id`
     // A pinch, by `amount`, with its `phase`. When a pinch or a turn begins, the fingers that are down stop waiting for
     // a hold.
@@ -1031,9 +1261,9 @@ enum {
     LOOM_POINTER_KEEPS_DOWN = 8, // or up and down
     // This should bring the keyboard to the page: a press of the mouse or a pen, and with a finger the tap when it is up,
     // or the move with which it drags what it pressed. When the app moves a control with the finger, it is the finger's
-    // next move or release after loom_view_changed. A switch that a finger slides has it only when the finger is up over
+    // next move or release after loom_port_changed. A switch that a finger slides has it only when the finger is up over
     // it. A finger's press never has it, since it may go on to scroll, nor does a cancel, so an app looks at it after
-    // every action and not only after a press. By itself it moves no focus: the app calls loom_view_focus with
+    // every action and not only after a press. By itself it moves no focus: the app calls loom_port_focus with
     // LOOM_FOCUS_PRESSED if it does give the page the keyboard, and can leave it where it is.
     LOOM_POINTER_FOCUSES = 16
 };
@@ -1049,9 +1279,9 @@ typedef struct LoomPointerResult {
     LoomCursor cursor;
 } LoomPointerResult;
 
-// Input that is waiting goes in before loom_view_update. A finger that went up in time still counts as holding if the
-// update runs first, so a short tap could open a menu or lift a row.
-LoomStatus loom_view_pointer(LoomView* view, const LoomPointer* pointer, LoomPointerResult* result);
+// Input that is waiting, for any port of the root, goes in before loom_root_update. A finger that went up in time still
+// counts as holding if the update runs first, so a short tap could open a menu or lift a row.
+LoomStatus loom_port_pointer(LoomContext* context, LoomPort port, const LoomPointer* pointer, LoomPointerResult* result);
 
 typedef struct LoomKey {
     // "return", "space", "tab", "escape", "left", "right", "up", "down", "pageUp", "pageDown", "home", "end", "insert",
@@ -1078,7 +1308,7 @@ enum {
 
 // The app takes its own shortcuts first, such as Ctrl-Tab. Tab moves the focus only alone or with Shift. "up" and "down"
 // alone scroll the page a little when nothing on it uses them, and are LOOM_KEY_UNUSED at its end.
-LoomStatus loom_view_key(LoomView* view, const LoomKey* key, LoomKeyResult* result);
+LoomStatus loom_port_key(LoomContext* context, LoomPort port, const LoomKey* key, LoomKeyResult* result);
 
 typedef uint32_t LoomFocus;
 enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST, LOOM_FOCUS_PRESSED };
@@ -1086,38 +1316,41 @@ enum { LOOM_FOCUS_NONE, LOOM_FOCUS_ITEM, LOOM_FOCUS_FIRST, LOOM_FOCUS_LAST, LOOM
 // When the keyboard comes to the page, with LOOM_FOCUS_FIRST or LOOM_FOCUS_LAST for Tab and Shift-Tab; when one of the
 // app's own controls on it gets the keyboard, or a screen reader moves there, with its `item`; and to clear it. `part` is
 // the index of a link's first run in a text, and LOOM_NO_INDEX for the whole item. `focused` is what took focus, 0 when
-// nothing did, and can be NULL: the app goes past a page where nothing does.
+// nothing did, and can be NULL: the app goes past a page where nothing does. Each port keeps a focus of its own, and the
+// app clears that of the port which the keyboard leaves.
 //
 // LOOM_FOCUS_PRESSED is for a pointer with LOOM_POINTER_FOCUSES that did bring the keyboard to the page, right after it.
 // What was pressed takes focus and nothing scrolls; the app shows no ring until the page uses a key. Where nothing takes
 // it, `focused` is 0, one of the page's items keeps the focus it had, and Tab goes on from the press. Until the focus
 // moves on, the page doesn't use Escape to clear it.
-LoomStatus loom_view_focus(LoomView* view, double now, LoomFocus focus, LoomId item, uint32_t part, LoomId* focused);
+LoomStatus loom_port_focus(LoomContext* context, LoomPort port, double now, LoomFocus focus, LoomId item, uint32_t part,
+                           LoomId* focused);
 
 // Where the app has a list now, and where it will come to rest. Report it also when the app moves the list because its
 // end or start moved.
-LoomStatus loom_view_scrolled(LoomView* view, double now, LoomId scroll, double at, double rest);
+LoomStatus loom_port_scrolled(LoomContext* context, LoomPort port, double now, LoomId scroll, double at, double rest);
 // The user changed a control or a field that the app draws, or ran one of a row's swipe actions, by its id. `done` is
 // Return in a field.
-LoomStatus loom_view_changed(LoomView* view, double now, LoomId item, const LoomValue* value, bool done);
+LoomStatus loom_port_changed(LoomContext* context, LoomPort port, double now, LoomId item, const LoomValue* value,
+                             bool done);
 
 typedef uint32_t LoomSpokenAction;
 enum { LOOM_DO_PRESS, LOOM_DO_MENU, LOOM_DO_SHOW, LOOM_DO_OTHER };
 
-// From a screen reader, to an entry of the last update's `spoken`, by its `item` and `part`. A press does what a click or
+// From a screen reader, to an entry of the port's last `spoken`, by its `item` and `part`. A press does what a click or
 // Return does, or opens the link, or chooses the title. Showing it scrolls every list around it, by LOOM_EVENT_SCROLL, as
 // far as it takes to have it in view; the last row that is in `spoken`, shown, brings the ones after it. `index` is the
-// action's in `actions`, when it is another. A slider is set with loom_view_changed, and focus moves with
-// loom_view_focus. What the entry doesn't offer, and an entry that is gone by now, are ignored, and that is LOOM_OK.
-LoomStatus loom_view_do(LoomView* view, double now, LoomId item, uint32_t part, LoomSpokenAction action,
-                        uint32_t index);
+// action's in `actions`, when it is another. A slider is set with loom_port_changed, and focus moves with
+// loom_port_focus. What the entry doesn't offer, and an entry that is gone by now, are ignored, and that is LOOM_OK.
+LoomStatus loom_port_do(LoomContext* context, LoomPort port, double now, LoomId item, uint32_t part,
+                        LoomSpokenAction action, uint32_t index);
 
 // ---- Questions, about what is on screen at `now` ----
 
-LoomId loom_view_find(LoomView* view, LoomString name);
-LoomId loom_view_at(LoomView* view, double now, LoomPoint point);
-// The four corners in the view, clockwise from the top left, wherever animations and scrolling put them.
-bool loom_view_corners(LoomView* view, double now, LoomId item, LoomPoint corners[4]);
+LoomId loom_port_find(LoomContext* context, LoomPort port, LoomString name);
+LoomId loom_port_at(LoomContext* context, LoomPort port, double now, LoomPoint point);
+// The four corners in the port, clockwise from the top left, wherever animations and scrolling put them.
+bool loom_port_corners(LoomContext* context, LoomPort port, double now, LoomId item, LoomPoint corners[4]);
 
 // -------------------------------------------------------------------------------------------------------------------
 // Only in development and tests.
@@ -1131,17 +1364,17 @@ typedef struct LoomModule {
 
 typedef uint32_t LoomCompileFlags;
 enum {
-    // Pixel lengths, `12px`: points rounded to whole pixels at the view's scale, so that a page calculates as the
+    // Pixel lengths, `12px`: points rounded to whole pixels at the root's scale, so that a page calculates as the
     // app's widgets do. Off, `12px` doesn't compile, and pages compile to the same bytes either way.
     LOOM_COMPILE_PIXELS = 1,
 };
 
 // A page to compile, with what it may use. A library describes the app's functions, and an `await` on one that it
-// declares with "timeout": null waits for as long as the view lives, unless the page gives a timeout; on others, a
+// declares with "timeout": null waits for as long as the port lives, unless the page gives a timeout; on others, a
 // minute.
 typedef struct LoomCompile {
     LoomString source;
-    LoomString name;    // names the page in errors, and is `from` for its own imports; may be empty
+    LoomString name;    // names the page in errors and faults, and is `from` for its own imports; may be empty
     LoomString prelude; // empty for none
     const LoomString* libraries;
     size_t library_count;
@@ -1154,14 +1387,6 @@ typedef struct LoomCompile {
 
 // From source. One page compiles at a time in the process, and none from inside `module`.
 LoomStatus loom_page_compile(const LoomCompile* compile, LoomPage** page);
-
-// A view that plays saved updates instead of running a page. loom_saved_next moves to the next one, false after the last.
-// Not written yet: loom_saved_open fails with LOOM_BAD_CALL until the conformance tests' form is decided.
-LoomStatus loom_saved_open(uint32_t interface_version, LoomString json, const LoomApp* app, LoomView** view);
-bool loom_saved_next(LoomView* view);
-
-// What the last update said, in the form loom_saved_open reads.
-LoomString loom_view_save(LoomView* view);
 
 #ifdef __cplusplus
 }

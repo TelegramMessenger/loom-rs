@@ -3,7 +3,7 @@
 
 Loom is a UI engine for apps. A page is a `.loom` file in a small declarative language: states, a tree of views, and actions that change the states. The engine, written in Rust, runs the page, lays it out and tells the app what to draw. The app draws it with its own graphics, text and controls, so a page looks and feels like the rest of the app.
 
-The engine runs wherever Rust does and has a C interface, [`loom.h`](../include/loom.h). Drawing is the app's: Loom comes with a renderer and a XAML element for Windows, and other systems draw from the same items.
+The engine runs wherever Rust does and has a C interface, [`views/loom.h`](../include/views/loom.h). Drawing is the app's: Loom comes with a renderer and a XAML element for Windows, and other systems draw from the same items.
 
 ## Where to start
 
@@ -38,7 +38,7 @@ The engine runs wherever Rust does and has a C interface, [`loom.h`](../include/
 - [Library manifests](reference/library-manifest.md): how an app declares its functions
 - [The contract](reference/contract.md): what a page needs from its app, as JSON
 - [`loom.json`](reference/loom-json.md): what the editor reads
-- [`loom.h`](../include/loom.h): the C interface, whose comments are its reference
+- [`views/loom.h`](../include/views/loom.h): the C interface of a page in a view, whose comments are its reference
 
 **Explanation**, to understand why:
 

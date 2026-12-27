@@ -85,14 +85,14 @@ A separate build checks formatting and Clippy's warnings.
 
 ## The tests
 
-`tests/abi` reads `loom.h` and generates both sides of a comparison, so nothing the header declares can be missed:
+`tests/abi` reads `loom.h` and `views/loom.h` and generates both sides of a comparison, so nothing the headers declare can be missed:
 
-- **Sizes, alignments, offsets and constants**, as the system's C compiler sees them, against Rust's. There are 712 today.
+- **Sizes, alignments, offsets and constants**, as the system's C compiler sees them, against Rust's.
 - **Types.** Every field, every callback and every function must have the type in Rust that the header gives it, or the test doesn't compile.
 - **Names.** C calls every function by name, so a function the engine doesn't export fails to link.
 - **A view, driven from C.** `c/view.c` compiles a page and runs it as an app would: the app's values, strings and formats, a source and its deliveries, `loom_view_set`, `loom_view_send`, an `await` answered and one failed, `loom_view_locale`, and freeing the view.
 - **Items, read from C.** `c/drawing.c` gives a view a theme and reads its items: their kinds, places, text runs and colors, an item added and removed, a color changed without changing the text's layout, an update with nothing in it, and a theme that isn't valid.
-- **The header itself** compiles as C11 and C++17, with all warnings as errors.
+- **The headers themselves** compile as C11 and C++17, with all warnings as errors, and declare the same thing in the same way, but for a list in the test.
 
 ## What these builds don't check
 

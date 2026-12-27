@@ -1,8 +1,10 @@
-//! The engine. Its interface is `include/loom.h`, and [`ffi`] has its types.
+//! The engine. Its interface is `include/loom.h`, and [`ffi`] has its types. The functions of a view are here, with the
+//! types of `include/views/loom.h`.
 
 #![allow(clippy::missing_safety_doc, reason = "loom.h says what each call expects")]
 
 mod allocator;
+mod context;
 mod drawn;
 pub mod ffi;
 mod page;
@@ -16,7 +18,7 @@ use std::cell::RefCell;
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
-use ffi::*;
+use ffi::views::*;
 use loom_page::curve::Shape;
 use loom_page::keys::Key;
 use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
@@ -25,6 +27,7 @@ use page::Page;
 use view::{Guard, Handle, Shell};
 
 pub use allocator::Allocator;
+pub use context::*;
 pub use drawn::Drawn;
 pub use view::measure_text;
 

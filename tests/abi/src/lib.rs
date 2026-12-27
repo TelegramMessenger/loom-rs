@@ -1,5 +1,5 @@
-//! Checks that `loom_engine` matches `include/loom.h`: every constant, type, field and function, and the sizes and
-//! offsets as a C compiler sees them. `build.rs` generates both sides from the header.
+//! Checks that `loom_engine` matches `include/loom.h` and `include/views/loom.h`: every constant, type, field and
+//! function, and the sizes and offsets as a C compiler sees them. `build.rs` generates both sides from the headers.
 
 #[allow(dead_code, non_snake_case, unused_unsafe, clippy::all)]
 mod generated {
@@ -7,7 +7,17 @@ mod generated {
     use core::mem::offset_of;
     use loom_engine::ffi::*;
 
-    include!(concat!(env!("OUT_DIR"), "/abi.rs"));
+    include!(concat!(env!("OUT_DIR"), "/loom_abi.rs"));
+    include!(concat!(env!("OUT_DIR"), "/different.rs"));
+}
+
+#[allow(dead_code, non_snake_case, unused_unsafe, clippy::all)]
+mod views {
+    use core::ffi::{c_char, c_void};
+    use core::mem::offset_of;
+    use loom_engine::ffi::views::*;
+
+    include!(concat!(env!("OUT_DIR"), "/loom_views.rs"));
 }
 
 #[cfg(test)]
@@ -28,6 +38,10 @@ mod tests {
     unsafe extern "C" {
         fn loom_abi_entries(count: *mut usize) -> *const Entry;
         fn loom_abi_function_count() -> usize;
+        fn loom_views_entries(count: *mut usize) -> *const Entry;
+        fn loom_views_function_count() -> usize;
+        fn loom_abi_places() -> i32;
+        fn loom_abi_context() -> i32;
         fn loom_abi_link() -> i32;
         fn loom_abi_view() -> i32;
         fn loom_abi_fault(file: *const u8, size: usize) -> i32;
@@ -39,13 +53,15 @@ mod tests {
         fn loom_abi_motion() -> i32;
         fn loom_abi_spoken() -> i32;
         fn loom_abi_materials() -> i32;
-        fn loom_header_c() -> i32;
-        fn loom_header_cpp() -> i32;
+        fn loom_abi_header_c() -> i32;
+        fn loom_abi_header_cpp() -> i32;
+        fn loom_views_header_c() -> i32;
+        fn loom_views_header_cpp() -> i32;
     }
 
-    fn c_entries() -> BTreeMap<String, i128> {
+    fn c_entries(read: unsafe extern "C" fn(*mut usize) -> *const Entry) -> BTreeMap<String, i128> {
         let mut count = 0;
-        let entries = unsafe { core::slice::from_raw_parts(loom_abi_entries(&mut count), count) };
+        let entries = unsafe { core::slice::from_raw_parts(read(&mut count), count) };
         entries
             .iter()
             .map(|entry| {
@@ -55,10 +71,7 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn layout_matches_the_header() {
-        let c = c_entries();
-        let rust = super::generated::rust_entries();
+    fn compare(c: BTreeMap<String, i128>, rust: Vec<(&str, i128)>) {
         assert_eq!(c.len(), rust.len());
         let wrong: Vec<String> = rust
             .iter()
@@ -69,13 +82,59 @@ mod tests {
     }
 
     #[test]
+    fn layout_matches_the_header() {
+        compare(c_entries(loom_abi_entries), super::generated::rust_entries());
+    }
+
+    #[test]
+    fn layout_matches_the_header_of_views() {
+        compare(c_entries(loom_views_entries), super::views::rust_entries());
+    }
+
+    #[test]
+    fn the_two_headers_differ_only_where_they_have_to() {
+        let changed = "LoomApp LoomContent LoomControl LoomEvent LoomFault LoomFieldItem LoomItem LoomText LoomTextSize LoomUpdate";
+        assert_eq!(super::generated::DIFFERENT.join(" "), changed);
+        let gone: Vec<&str> = super::generated::ONLY_IN_VIEWS
+            .iter()
+            .copied()
+            .filter(|name| !name.starts_with("loom_view_") && !name.starts_with("loom_saved_"))
+            .collect();
+        assert_eq!(gone, ["LOOM_PAGE_FAILED", "LoomTheme", "LoomView"]);
+        let new = ["LOOM_ENVIRONMENT_", "LOOM_FAILED", "LOOM_FAULT_", "LOOM_GONE", "LOOM_PORT_", "LOOM_STOPS_"];
+        let missing: Vec<&&str> = super::generated::NOT_IN_VIEWS
+            .iter()
+            .filter(|name| name.starts_with("LOOM_") && !new.iter().any(|new| name.starts_with(new)))
+            .collect();
+        assert!(missing.is_empty(), "views/loom.h lacks {missing:?}");
+        let views = c_entries(loom_views_entries);
+        let constants: Vec<String> = c_entries(loom_abi_entries)
+            .into_iter()
+            .filter(|(name, value)| name.starts_with("const ") && views.get(name).is_some_and(|other| other != value))
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(constants, ["const LOOM_FAULT_STEPS"]);
+    }
+
+    #[test]
     fn every_function_links_from_c() {
         assert_eq!(unsafe { loom_abi_function_count() }, super::generated::FUNCTION_COUNT);
+        assert_eq!(unsafe { loom_views_function_count() }, super::views::FUNCTION_COUNT);
     }
 
     #[test]
     fn c_can_call_the_engine() {
         assert_eq!(unsafe { loom_abi_link() }, 0);
+    }
+
+    #[test]
+    fn c_makes_a_context() {
+        assert_eq!(unsafe { loom_abi_context() }, 0, "the check that failed, by its line in tests/abi/c/port.c");
+    }
+
+    #[test]
+    fn c_reads_the_places_of_a_port() {
+        assert_eq!(unsafe { loom_abi_places() }, 0, "the check that failed, by its line in tests/abi/c/port.c");
     }
 
     #[test]
@@ -158,7 +217,7 @@ mod tests {
 
     #[test]
     fn the_header_compiles_as_c_and_cpp() {
-        assert_eq!(unsafe { loom_header_c() }, 37);
-        assert_eq!(unsafe { loom_header_cpp() }, 37);
+        assert_eq!(unsafe { [loom_abi_header_c(), loom_abi_header_cpp()] }, [37; 2]);
+        assert_eq!(unsafe { [loom_views_header_c(), loom_views_header_cpp()] }, [37; 2]);
     }
 }

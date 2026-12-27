@@ -8,7 +8,7 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 | --- | --- |
 | `page/` | `loom-page`: values, the machine, items, layout, drawing, motion, the view. Everything the apps ship. |
 | `compiler/` | `loom-compiler`: parser and compiler, translated from Swift Loom. Most of the tests live in `compiler/tests`. |
-| `engine/` | `loom-engine`: the C functions of [`include/loom.h`](include/loom.h), over `loom-page`. |
+| `engine/` | `loom-engine`: the C functions of [`include/loom.h`](include/loom.h) and [`include/views/loom.h`](include/views/loom.h), over `loom-page`. |
 | `command/` | `loom-compile`, which compiles pages while an app builds. |
 | `convert/` | `loom-convert`, which writes pages of the old language in the new one, and says what a person has to do. |
 | `bench/` | The benchmarks, `loom-bench` and `loom-runtime-bench`, and Swift Loom's side of them in `bench/swift`. |

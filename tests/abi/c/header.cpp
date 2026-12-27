@@ -1,5 +1,5 @@
 #include "loom.h"
 
-extern "C" int loom_header_cpp(void) {
+extern "C" int HEADER(void) {
     return LOOM_INTERFACE;
 }

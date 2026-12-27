@@ -5,7 +5,7 @@ What the engine does with a page and what it leaves to the app, from a key press
 
 ## The engine and the app
 
-The **engine** runs a page. It keeps the page's state, runs its handlers, builds its items, lays them out and decides how they move. It draws nothing, owns no window and reads no input device. It is a library with the C interface of [`loom.h`](../../include/loom.h).
+The **engine** runs a page. It keeps the page's state, runs its handlers, builds its items, lays them out and decides how they move. It draws nothing, owns no window and reads no input device. It is a library with the C interface of [`views/loom.h`](../../include/views/loom.h).
 
 The **app** is the program that shows the page. It loads compiled pages, gives the engine input and time, draws what the engine returns, and answers the engine's questions: how large a text is, what a string says in the user's language, what one of the app's functions returns.
 

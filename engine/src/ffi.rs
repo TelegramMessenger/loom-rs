@@ -4,9 +4,20 @@ use core::ffi::{c_char, c_void};
 
 use loom_page::curve::Shape;
 
+pub mod views;
+
 pub const LOOM_INTERFACE: u32 = 37;
 
 pub type LoomId = u64;
+
+#[repr(C)]
+pub struct LoomContext {
+    _private: [u8; 0],
+}
+
+pub type LoomRoot = u64;
+
+pub type LoomPort = u64;
 
 pub const LOOM_NO_INDEX: u32 = u32::MAX;
 
@@ -332,6 +343,8 @@ pub struct LoomText {
     pub line_height: f64,
     pub bounds: LoomRect,
     pub right_to_left: bool,
+    pub text_scale: f64,
+    pub language: LoomString,
 }
 
 pub type LoomFit = u32;
@@ -410,6 +423,8 @@ pub struct LoomControl {
     pub title_count: usize,
     pub tint: LoomColor,
     pub bounds: LoomRect,
+    pub text_scale: f64,
+    pub language: LoomString,
 }
 
 #[repr(C)]
@@ -424,6 +439,8 @@ pub struct LoomFieldItem {
     pub max_length: u32,
     pub secret: bool,
     pub bounds: LoomRect,
+    pub text_scale: f64,
+    pub language: LoomString,
 }
 
 #[repr(C)]
@@ -432,6 +449,8 @@ pub struct LoomContent {
     pub name: LoomString,
     pub tint: LoomColor,
     pub bounds: LoomRect,
+    pub text_scale: f64,
+    pub language: LoomString,
 }
 
 pub type LoomScrollFlags = u32;
@@ -596,8 +615,6 @@ pub union LoomItemAs {
 #[derive(Clone, Copy)]
 pub struct LoomItem {
     pub id: LoomId,
-    pub parent: u32,
-    pub end: u32,
     pub kind: LoomItemKind,
     pub flags: LoomItemFlags,
     pub frame: LoomRect,
@@ -711,9 +728,48 @@ pub struct LoomSpokenGone {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct LoomUpdate {
-    pub items: *const LoomItem,
-    pub item_count: usize,
+pub struct LoomPlace {
+    pub parent: u32,
+    pub end: u32,
+    pub item: *const LoomItem,
+}
+
+pub type LoomPortState = u32;
+pub const LOOM_PORT_READY: LoomPortState = 0;
+pub const LOOM_PORT_WAITS: LoomPortState = 1;
+pub const LOOM_PORT_FAILED: LoomPortState = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomPortFrame {
+    pub port: LoomPort,
+    pub state: LoomPortState,
+    pub why: LoomString,
+    pub width: f64,
+    pub height: f64,
+    pub places: *const LoomPlace,
+    pub place_count: usize,
+    pub focused: LoomId,
+    pub focused_part: u32,
+    pub moving_until: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomFrame {
+    pub root: LoomRoot,
+    pub now: f64,
+    pub scale: f64,
+    pub assets: u64,
+    pub ports: *const LoomPortFrame,
+    pub port_count: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomPortUpdate {
+    pub port: LoomPort,
+    pub index: u32,
     pub changes: *const LoomChange,
     pub change_count: usize,
     pub removed: *const LoomId,
@@ -724,15 +780,30 @@ pub struct LoomUpdate {
     pub spoken_change_count: usize,
     pub spoken_removed: *const LoomSpokenGone,
     pub spoken_removed_count: usize,
-    pub next: f64,
-    pub moving_until: f64,
     pub cursor: LoomCursor,
     pub keeps_pointer: bool,
     pub kept_pointer: u32,
-    pub focused: LoomId,
-    pub focused_part: u32,
     pub tooltip_item: LoomId,
     pub tooltip: LoomString,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomUpdate {
+    pub frame: *const LoomFrame,
+    pub ports: *const LoomPortUpdate,
+    pub port_count: usize,
+    pub next: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomSample {
+    pub port: u32,
+    pub place: u32,
+    pub property: LoomProperty,
+    pub components: u8,
+    pub value: [f64; 4],
 }
 
 #[repr(C)]
@@ -743,6 +814,7 @@ pub struct LoomTextSize {
     pub baseline: f64,
     pub last_baseline: f64,
     pub lines: u32,
+    pub line_end: f64,
 }
 
 #[repr(C)]
@@ -795,9 +867,27 @@ pub const LOOM_ROW_UNKNOWN: LoomRowPlace = 0;
 pub const LOOM_ROW_FOUND: LoomRowPlace = 1;
 pub const LOOM_ROW_NOWHERE: LoomRowPlace = 2;
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomCaller {
+    pub root: LoomRoot,
+    pub port: LoomPort,
+    pub tag: u64,
+}
+
 pub type LoomFaultKind = u32;
 pub const LOOM_FAULT_INDEX: LoomFaultKind = 0;
-pub const LOOM_FAULT_STEPS: LoomFaultKind = 1;
+pub const LOOM_FAULT_NUMBER: LoomFaultKind = 1;
+pub const LOOM_FAULT_RECURSION: LoomFaultKind = 2;
+pub const LOOM_FAULT_STEPS: LoomFaultKind = 3;
+pub const LOOM_FAULT_APP: LoomFaultKind = 4;
+pub const LOOM_FAULT_ENGINE: LoomFaultKind = 5;
+
+pub type LoomFaultStops = u32;
+pub const LOOM_STOPS_ACTION: LoomFaultStops = 0;
+pub const LOOM_STOPS_BOUNDARY: LoomFaultStops = 1;
+pub const LOOM_STOPS_PORT: LoomFaultStops = 2;
+pub const LOOM_STOPS_ROOT: LoomFaultStops = 3;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -810,9 +900,15 @@ pub struct LoomSource {
 #[derive(Clone, Copy)]
 pub struct LoomFault {
     pub kind: LoomFaultKind,
-    pub view: *mut LoomView,
+    pub stops: LoomFaultStops,
+    pub root: LoomRoot,
+    pub port: LoomPort,
+    pub tag: u64,
+    pub page: LoomString,
     pub component: LoomString,
     pub at: LoomSource,
+    pub used: LoomSource,
+    pub engine: LoomSource,
     pub message: LoomString,
     pub details: LoomString,
 }
@@ -824,16 +920,24 @@ pub struct LoomApp {
     pub measure_text: Option<unsafe extern "C" fn(*mut c_void, *const LoomText, *mut LoomTextSize)>,
     pub text_at: Option<unsafe extern "C" fn(*mut c_void, *const LoomText, LoomPoint, LoomPoint) -> u32>,
     pub forget_text: Option<unsafe extern "C" fn(*mut c_void, u64)>,
-    pub measure: Option<unsafe extern "C" fn(*mut c_void, *const LoomMeasure, *mut LoomPoint) -> bool>,
-    pub call: Option<unsafe extern "C" fn(*mut c_void, u32, *const LoomValue, usize, *mut LoomAnswer)>,
-    pub subscribe: Option<unsafe extern "C" fn(*mut c_void, u64, u32, *const LoomValue, usize, *mut LoomAnswer)>,
+    pub measure:
+        Option<unsafe extern "C" fn(*mut c_void, *const LoomCaller, *const LoomMeasure, *mut LoomTextSize) -> bool>,
+    pub call:
+        Option<unsafe extern "C" fn(*mut c_void, *const LoomCaller, u32, *const LoomValue, usize, *mut LoomAnswer)>,
+    pub subscribe: Option<
+        unsafe extern "C" fn(*mut c_void, *const LoomCaller, u64, u32, *const LoomValue, usize, *mut LoomAnswer),
+    >,
     pub unsubscribe: Option<unsafe extern "C" fn(*mut c_void, u64)>,
-    pub read_rows: Option<unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut LoomAnswer)>,
-    pub row_with_key: Option<unsafe extern "C" fn(*mut c_void, u64, *const LoomValue, *mut u64) -> LoomRowPlace>,
-    pub string: Option<unsafe extern "C" fn(*mut c_void, LoomString, *const LoomValue, usize, *mut LoomAnswer)>,
-    pub format: Option<unsafe extern "C" fn(*mut c_void, LoomFormat, *const LoomValue, usize, *mut LoomAnswer)>,
-    pub wake: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub read_rows: Option<unsafe extern "C" fn(*mut c_void, *const LoomCaller, u64, u64, u64, *mut LoomAnswer)>,
+    pub row_with_key:
+        Option<unsafe extern "C" fn(*mut c_void, *const LoomCaller, u64, *const LoomValue, *mut u64) -> LoomRowPlace>,
+    pub string:
+        Option<unsafe extern "C" fn(*mut c_void, LoomString, LoomString, *const LoomValue, usize, *mut LoomAnswer)>,
+    pub format:
+        Option<unsafe extern "C" fn(*mut c_void, LoomString, LoomFormat, *const LoomValue, usize, *mut LoomAnswer)>,
+    pub port_at: Option<unsafe extern "C" fn(*mut c_void, LoomRoot, LoomPort, *mut LoomPoint) -> bool>,
     pub fault: Option<unsafe extern "C" fn(*mut c_void, *const LoomFault)>,
+    pub wake: Option<unsafe extern "C" fn(*mut c_void, LoomRoot)>,
     pub functions: *const LoomString,
     pub function_count: usize,
 }
@@ -865,8 +969,9 @@ pub type LoomStatus = u32;
 pub const LOOM_OK: LoomStatus = 0;
 pub const LOOM_BAD_CALL: LoomStatus = 1;
 pub const LOOM_BAD_PAGE: LoomStatus = 2;
-pub const LOOM_PAGE_FAILED: LoomStatus = 3;
+pub const LOOM_FAILED: LoomStatus = 3;
 pub const LOOM_NOT_READY: LoomStatus = 4;
+pub const LOOM_GONE: LoomStatus = 5;
 
 #[repr(C)]
 pub struct LoomPage {
@@ -890,27 +995,53 @@ pub struct LoomNamedFont {
     pub line_height: f64,
 }
 
+pub type LoomEnvironmentParts = u32;
+pub const LOOM_ENVIRONMENT_DARK: LoomEnvironmentParts = 1;
+pub const LOOM_ENVIRONMENT_HIGH_CONTRAST: LoomEnvironmentParts = 2;
+pub const LOOM_ENVIRONMENT_RIGHT_TO_LEFT: LoomEnvironmentParts = 4;
+pub const LOOM_ENVIRONMENT_REDUCED_MOTION: LoomEnvironmentParts = 8;
+pub const LOOM_ENVIRONMENT_POWER_SAVING: LoomEnvironmentParts = 16;
+pub const LOOM_ENVIRONMENT_TEXT_SCALE: LoomEnvironmentParts = 32;
+pub const LOOM_ENVIRONMENT_LANGUAGE: LoomEnvironmentParts = 64;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct LoomTheme {
+pub struct LoomEnvironment {
     pub colors: *const LoomNamedColor,
     pub color_count: usize,
     pub fonts: *const LoomNamedFont,
     pub font_count: usize,
+    pub values: *const LoomField,
+    pub value_count: usize,
+    pub parts: LoomEnvironmentParts,
     pub dark: bool,
+    pub high_contrast: bool,
     pub right_to_left: bool,
-    pub less_motion: bool,
-    pub screen_reader: bool,
+    pub reduced_motion: bool,
+    pub power_saving: bool,
+    pub text_scale: f64,
+    pub language: LoomString,
+    pub assets: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LoomRootSettings {
+    pub scale: f64,
+    pub halves_up: bool,
     pub hold_time: f64,
     pub drag_distance: f64,
     pub hover_keeps_press: bool,
     pub hover_includes_parents: bool,
-    pub halves_up: bool,
+    pub screen_reader: bool,
+    pub active: bool,
 }
 
 #[repr(C)]
-pub struct LoomView {
-    _private: [u8; 0],
+#[derive(Clone, Copy)]
+pub struct LoomPageSwap {
+    pub from: *const LoomPage,
+    pub to: *const LoomPage,
 }
 
 pub type LoomEventKind = u32;
@@ -929,6 +1060,9 @@ pub const LOOM_EVENT_GLIDE: LoomEventKind = 8;
 pub struct LoomEvent {
     pub kind: LoomEventKind,
     pub function: u32,
+    pub root: LoomRoot,
+    pub port: LoomPort,
+    pub tag: u64,
     pub call: u64,
     pub name: LoomString,
     pub arguments: *const LoomValue,

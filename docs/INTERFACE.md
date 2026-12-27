@@ -4,13 +4,30 @@ How an app and the engine talk to each other. [`loom.h`](../include/loom.h) has 
 
 The engine is a library with a C interface, so that C++ can use it directly, and C# and other languages can too.
 
+**The functions of contexts, roots, ports and frames don't work yet.** `loom_context_create` answers that it can't. Until they do, an app gives each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
+
 ## Basic rules
 
 1. **The engine never does anything by itself.** It has no threads and no timers. It works only when the app calls it, and says when it wants to be called next.
 2. **The engine asks, but never acts.** While it works, it may ask the app a question, such as how wide a text is. Whatever the page wants done, such as opening a chat, waits in a queue until the app takes it. So the app can close a page at any moment, even from a click on that page.
-3. **A view belongs to one thread.** Views on different threads can share a loaded page.
-4. **The app never changes what the engine gives it**, and can read it until the next update.
-5. **A mismatch is an error.** If the app and the engine were built with different versions of the interface, no view can be created.
+3. **A context belongs to one thread**, with everything in it. Contexts on different threads can share a loaded page. Only the functions about pages, `loom_frame_free`, `loom_frame_sample` and `loom_curve_at` work on any thread.
+4. **The app never changes what the engine gives it.** It can keep a frame for as long as it wants, and read the rest until the next update.
+5. **A callback can't call back.** While the engine asks the app something, a call about any root or port fails, except that `measure` can use other ports.
+6. **A mismatch is an error.** If the app and the engine were built with different versions of the interface, no context can be created.
+
+## The parts
+
+| | What it is | How many |
+| --- | --- | --- |
+| Context | What talks to the app: its callbacks, the queue of events, the app's strings and formats | One for a thread |
+| Root | A window: its frame loop, its scale, and the frame that the app draws | One for each window, also for a popup that is a window of its own |
+| Port | A place in the window that shows a page, with a size, a focus and a screen reader's tree of its own | One for each element or widget that shows a page |
+
+A context is a pointer. Roots and ports are numbers that are never used again: a call about one that was freed gives `LOOM_GONE`, and never crashes. An item's id is unique in the whole context.
+
+The app gives each port a `tag`, a number of its own. It comes back with every callback and event about the port, so the app finds its object for the page without a table.
+
+**A port that is hidden**, with `loom_port_show`, keeps its states and its last items. Its timers and animations stop, and its sources go on. It is for an element that has left the window and may come back.
 
 ## One update
 
@@ -20,25 +37,38 @@ sequenceDiagram
     participant A as App
     participant E as Engine
     U->>A: clicks
-    A->>E: loom_view_pointer
-    E->>A: wake: I need an update
+    A->>E: loom_port_pointer
+    E->>A: wake: this root needs an update
     Note over A: the next frame
-    A->>E: loom_view_update(now, utc)
+    A->>E: loom_root_update(now, utc)
     E->>A: How big is this text?
     A-->>E: 120 × 16
-    E-->>A: the page, and what changed
+    E-->>A: a frame, and what changed
     Note over A: draws it
-    A->>E: loom_view_next_event
+    A->>E: loom_context_next_event
     E-->>A: call "chats.open"
+    A->>E: loom_event_free
+    A->>E: loom_frame_free, when it draws another
 ```
 
-1. The app passes on what happened: input, new data, a new size. Each call that can run the page says when it happened, and the engine first runs the page up to then, so what was due before it happens first.
-2. When the engine needs an update, it calls `wake`. The app calls `loom_view_update` on the next frame, with the time that the frame will be shown and the time of day.
-3. The engine runs the page, lays it out and returns a `LoomUpdate`. It also says when it wants the next one, for example when a timer is due.
-4. The app draws the result.
-5. The app takes the events, one at a time, until there are none.
+1. The app passes on what happened: input, new data, a new size. Each call that can run a page says when it happened, and the engine first runs that port up to then, so what was due before it happens first. No other port runs.
+2. When a root needs an update, the engine calls `wake`. The app calls `loom_root_update` on the window's next frame, with the time that the frame will be shown and the time of day.
+3. The engine runs every port of the root, lays out what changed and returns a `LoomUpdate`. It also says when it wants the next one, for example when a timer is due.
+4. The app draws the frame.
+5. The app takes the events, one at a time, until there are none. There is one queue for all windows, and each event says which port it is about.
+
+All times in a context are on one clock that only goes forward. Two windows on displays with different refresh rates each update for their own next frame.
 
 ## What the app gets
+
+### Frames
+
+A frame has all that is needed to draw a window: each port with its size, its focus and its items. It never changes. Any thread can read it while the engine makes the next one, so an app can draw it on a thread of its own. The app gives it back with `loom_frame_free`, once for each update that gave it, on any thread. It can outlive its root, but not the context.
+
+- **What didn't change is shared.** An item is the same `LoomItem` in every frame in which it is the same. Where it is in the list is beside it, in `LoomPlace`, since an item that comes or goes moves all those behind it. A port in which nothing changed shares its whole list.
+- **When nothing changed at all**, the update gives the same frame again, with no changes.
+- **A text that is only in a frame which the app still holds** keeps its `layout`. `forget_text` comes when no port and no such frame has it, in a later call on the context's own thread.
+- **A port that waits or has failed** says so in its `state`, and why in `why`. The others go on.
 
 ### The page
 
@@ -62,17 +92,17 @@ An app's library can declare modifiers next to its functions: `"modifiers": [{"n
 
 ### What changed
 
-Every update also lists the items that were added, moved, restyled or removed. **An app can draw the whole page and ignore this list**, as TDesktop does today, or touch only those items, as Unigram needs for the compositor.
+Beside the frame, every update lists the ports in which something changed, and for each the items that were added, moved, restyled or removed. An app that draws by this list uses every update; one that skips an update draws the next frame whole. **An app can also draw the whole page and ignore the list**, as TDesktop does today, or touch only those items, as Unigram needs for the compositor.
 
 ### Positions
 
-Positions are in points, and every edge is on a whole pixel at the view's scale, which is in the app's own pixels. A length is rounded once, as TDesktop rounds it: `v` points are `round(|v| × scale − 0.01)` pixels with the sign put back, and never 0 unless `v` is 0, so half a pixel rounds down and a 1-point line never disappears. An app that sets `halves_up` in its theme has halves round up instead, as XAML does. Lengths are fixed sizes and their limits, padding, margins, spacing and border widths, for every item, an `Image` or `Media` too. What a text or a control measures is rounded up to a pixel. Percentages and aspect ratios are taken from the parent's whole pixels and rounded half down. Shares and centring round down, and the pixels a share leaves go one each to the last shares; a grid splits its width once, for every row. Everything else adds whole pixels, so an item's size never depends on where it is, equal lengths are equal in pixels wherever they are, and items that touch never leave a gap. Moving and transformed items aren't rounded.
+Positions are in points and in their port, and every edge is on a whole pixel at the root's scale, which is in the app's own pixels. A length is rounded once, as TDesktop rounds it: `v` points are `round(|v| × scale − 0.01)` pixels with the sign put back, and never 0 unless `v` is 0, so half a pixel rounds down and a 1-point line never disappears. An app that sets `halves_up` in the settings of its root has halves round up instead, as XAML does. Lengths are fixed sizes and their limits, padding, margins, spacing and border widths, for every item, an `Image` or `Media` too. What a text or a control measures is rounded up to a pixel. Percentages and aspect ratios are taken from the parent's whole pixels and rounded half down. Shares and centring round down, and the pixels a share leaves go one each to the last shares; a grid splits its width once, for every row. Everything else adds whole pixels, so an item's size never depends on where it is, equal lengths are equal in pixels wherever they are, and items that touch never leave a gap. Moving and transformed items aren't rounded.
 
 An item's frame has its padding in it. A text, an image, a control, a field and the app's own content say in `bounds` where they go inside their frame, so that a page can give a field a background with room around the words. A press on the padding is a press on the item.
 
 ### Right to left
 
-The app sets `right_to_left` in its theme, and the page is laid out as a mirror of itself: frames, padding, offsets, corners and borders, slides, and lists and scrolls across, which start at their right edge with `min` below zero. `layoutDirection` turns a part of the page back. Every item laid out right to left is marked `LOOM_IS_RIGHT_TO_LEFT`, and the app draws its controls, fields, content and a row's swipe actions that way, a row's `leading` actions on the right. A text carries its direction in `LoomText.right_to_left`: `LOOM_ALIGN_START` is then on the right, and a paragraph with no letter that has a direction reads right to left. `LOOM_ALIGN_NATURAL`, from `textAlign(.natural)`, puts each paragraph on the side it starts from. An item with `flipsForRightToLeft`, such as a back arrow, has `LoomStyle.mirrored` from right to left: the app mirrors it and everything in it across the middle of its frame, before its other transforms. Positions the app gives and gets stay as drawn, and a key stays the key that was pressed. A page reads the direction as `env.rtl`, a state the view sets from the theme; the app never sets it, and the contract leaves it out.
+The app sets `right_to_left` in its environment, and the page is laid out as a mirror of itself: frames, padding, offsets, corners and borders, slides, and lists and scrolls across, which start at their right edge with `min` below zero. `layoutDirection` turns a part of the page back. Every item laid out right to left is marked `LOOM_IS_RIGHT_TO_LEFT`, and the app draws its controls, fields, content and a row's swipe actions that way, a row's `leading` actions on the right. A text carries its direction in `LoomText.right_to_left`: `LOOM_ALIGN_START` is then on the right, and a paragraph with no letter that has a direction reads right to left. `LOOM_ALIGN_NATURAL`, from `textAlign(.natural)`, puts each paragraph on the side it starts from. An item with `flipsForRightToLeft`, such as a back arrow, has `LoomStyle.mirrored` from right to left: the app mirrors it and everything in it across the middle of its frame, before its other transforms. Positions the app gives and gets stay as drawn, and a key stays the key that was pressed. A page reads the direction as `env.rtl`, a state that is set from the environment; the app never sets it, and the contract leaves it out.
 
 ### Animations
 
@@ -84,7 +114,7 @@ An item always has its final value. An animation says how to get there, as key f
 - A shadow that an animation fades out stays in the item's style, with its color and an opacity of 0, until the animation ends. The item then changes once more, without it.
 - From right to left, a child stays beside the right edge of its container. While the container's width animates, the child gets an animation of its x with the same curve: of its frame, or of `shift` or `offset` if its frame already plays another one.
 - An item that leaves stays on the page, marked `LOOM_IS_LEAVING`, until its animation ends.
-- A row that was dropped is marked `LOOM_IS_LANDING` for the 0.25 s it takes to its place, or back when the drag is cancelled. The app draws it above the items beside it, sticky ones too, as it drew the lifted row; without that, the row slides under the next one at the drop. With less motion the row is there at once, and nothing is marked.
+- A row that was dropped is marked `LOOM_IS_LANDING` for the 0.25 s it takes to its place, or back when the drag is cancelled. The app draws it above the items beside it, sticky ones too, as it drew the lifted row; without that, the row slides under the next one at the drop. With reduced motion the row is there at once, and nothing is marked.
 
 ### Scrolling
 
@@ -110,27 +140,40 @@ Pages are compiled while the app is built, into a file that the app loads. Compi
 
 **Pixel lengths** are a switch for apps whose pages should calculate as their own widgets do, in whole pixels: `LOOM_COMPILE_PIXELS`, or `loom-compile --pixels`. Off, `12px` doesn't compile, and every page compiles to the same bytes as without the switch.
 
-- `12px` is 12 points rounded to whole pixels at the view's scale, by the rule for lengths. A value stays in points, so layout and this interface don't change; `3px + 3px` is 8 pixels at 150%, where `6px` is 9.
+- `12px` is 12 points rounded to whole pixels at the root's scale, by the rule for lengths. A value stays in points, so layout and this interface don't change; `3px + 3px` is 8 pixels at 150%, where `6px` is 9.
 - A length adds to a length, multiplies by a number, and divided by a number is part of a pixel, which `floor`, `round` or `ceil` turn back into whole pixels; a length divided by a length, and two lengths compared, work on their pixel counts. `min`, `max`, `clamp` and `abs` keep the unit.
 - The compiler knows the unit of every expression. It refuses a length added to or compared with a plain number, part of a pixel where a length goes, a length mixed with a value whose type it doesn't know (declare it, `: px`), `floor` of a value that may be a length, and a state that starts from a length.
-- A `state width: px = 0` holds points, as the app sets them; read as a length, it is rounded at the view's scale, also after the scale changes. A top-level `let` that names a length is read where it is used, and so is a module's.
-- Each length a page writes is a hidden state the view sets from its scale, and the rounding reads the scale from one more. What depends on a length runs again when the scale changes, and a page with lengths is built at its first `loom_view_resize`, so nothing runs twice when it opens.
+- A `state width: px = 0` holds points, as the app sets them; read as a length, it is rounded at the root's scale, also after the scale changes. A top-level `let` that names a length is read where it is used, and so is a module's.
+- Each length a page writes is a hidden state that is set from the scale, and the rounding reads the scale from one more. What depends on a length runs again when the scale changes, and a page with lengths is built at its first `loom_port_resize`, so nothing runs twice when it opens.
 
 ### Answers
 
 | The engine asks | The app answers |
 | --- | --- |
-| How big is this text? | Its size, with the app's fonts. The app can keep what it made to measure it, and draw with it. |
+| How big is this text? | Its size, with the app's fonts, and where its last line ends. The app can keep what it made to measure it, and draw with it. |
 | What is at this point of the text? | The link, so that clicks work |
 | How big is this image, control or content? | Its size |
-| What is the string for this key? | The string, in the user's language. It is asked once, until the language changes. |
+| What is the string for this key? | The string, in the language that the engine says. It is asked once for all ports, until `loom_context_locale`. |
 | What does this function return? | A value, at once |
-| How is this number, percentage, amount, date, size or duration written? | A string, in the user's language. An amount comes in the currency's smallest unit. It is asked once, until the language changes. |
+| How is this number, percentage, amount, date, size or duration written? | A string, in the language that the engine says. An amount comes in the currency's smallest unit. It is asked once for all ports, until `loom_context_locale`. |
 | What is the user's offset from UTC at this time? | A number of seconds |
 | What does this function return, when the page `await`s it? | A value or an error, later, unless the engine cancels the call first. An error that the page doesn't catch comes back to the app as `LOOM_EVENT_FAILED`, for its log |
 | What is the value of this, now and later? | The first value, and each new one when it changes |
 | What are rows 200 to 240? | The rows |
 | Where in this list is the row with this key? | Its place, that no row has it, or that the app doesn't know. The app can leave this one out |
+| Where is this port in its window? | Its top left corner, for an item with `matchedGeometry` that goes from one port to another, or that the app can't say. Then the item comes and goes as any other |
+
+What depends on the page comes with a `LoomCaller`: the root, the port and its tag.
+
+When the app's own code fails while it answers a call, a source or rows, it says so with `loom_answer_failed`.
+
+**`line_end` in a text's size** is how far its last line reaches, from the side where the item's direction starts. Something can stand after it on the same line when both fit in the width. A line that is centred or stands at the other side has `INFINITY`.
+
+### The size of a port
+
+The app gives each port a size with `loom_port_resize`. In a direction where the page's content decides, it gives `INFINITY`, and `LoomPortFrame` says what the port became. When that is another size than before, the app lets its own layout run, and gives `INFINITY` again.
+
+An app whose layout needs the size at once asks `loom_port_measure`. It lays out that port and no other, and runs no timers. What changed is shown, and animates, in the next update.
 
 ### Data
 
@@ -138,25 +181,38 @@ A value is nothing, true or false, a whole number, a number, a string, a list or
 
 **A long list, such as the chats, is different.** The app gives only its length, the engine reads the rows it needs, and the app says when rows are added or removed. A page can loop over such a list, but not sort or filter it: the app does that. The app can ask which rows the engine holds, and a row whose content changes needs telling only while it is held: the engine reads any other row when it next needs it. When a page scrolls to a row by its key, the engine asks the app where it is and checks the key of the row there. Without an answer it reads the rows from the first on, at most 10,000 of them.
 
-**The page changes states too**, such as the one behind a switch. The app names the states it wants to hear about with `loom_view_watch`, and gets a `LOOM_EVENT_STATE` with the new value when the page changes one. It hears nothing of its own changes. Several changes in a row are one event, and it comes before any event or call that the page makes after them, so a page that says `emit("search")` knows that the app has the text of its field by then.
+**The page changes states too**, such as the one behind a switch. The app names the states it wants to hear about with `loom_port_watch`, and gets a `LOOM_EVENT_STATE` with the new value when the page changes one. It hears nothing of its own changes. Several changes in a row are one event, and it comes before any event or call that the page makes after them, so a page that says `emit("search")` knows that the app has the text of its field by then.
 
-### Theme
+### The environment
 
-The app gives its colors and fonts by name, and it must give `text`, which text without a color of its own takes. The engine replaces the names, so the app gets plain colors back. When the user changes the theme, the app gives the new colors, and the items that use them change. A color can also have a gradient, for the borders that use its name: the edge it starts from, how far it goes and its stops. The engine passes it on as it is, and the renderer lays it on the item.
+The environment is what a page looks like and how it reads: colors and fonts by name, light or dark, the direction, the size of the user's text and the language. The app sets it for the context, and can set a part of it again for one root or one port. The nearest value counts.
 
-A color can also name a material, such as an acrylic, which the app knows how to draw. An item whose background is that name, as a plain name or the side of `light|dark` it picks, gets the material in `LoomStyle.material`, and the color stays its `background`. The renderer draws the material in place of the color; a renderer that doesn't know the material draws the color. `.darker`, `.lighter` and `@opacity` give the color only, and so do text, borders, dividers and shadows. A new theme that adds, changes or removes a material restyles the items that use its name, at once.
+The context's environment must have the color `text`, which text without a color of its own takes. The engine replaces the names, so the app gets plain colors back.
 
-The theme also carries how the app's own controls behave, so pages feel the same as the rest of the app: how long a hold takes and how far a press moves before it becomes a drag (0 keeps the engine's own), whether a pressed item stays hovered until the release, and whether the parents of what is hovered are hovered too. Without the last one only the topmost item under the pointer that takes hover is hovered; with it, every item it is inside that takes hover is hovered as well, as a Qt widget stays hovered while the pointer is over its children.
+When the app sets another environment, each root shows all of it in its next update, at once. What has an `.animation` in the page moves to its new value. Nothing plays its entrance, and states, timers, focus and waiting calls stay. The page asks the app's functions again.
+
+- **Another set of images, or of fonts with the same names,** is another number in `assets`. Every item with an image or a text is then in the changes.
+- **The size of the user's text** comes with each text, control, field and content, in `text_scale`. The app applies it, since a system may enlarge small text more than large.
+- **The language** comes with them too, for the shapes of letters, and with each question for a string or a format. For new answers in the same language, such as in another time zone, the app calls `loom_context_locale`.
+A color can also have a gradient, for the borders that use its name: the edge it starts from, how far it goes and its stops. The engine passes it on as it is, and the renderer lays it on the item.
+
+A color can also name a material, such as an acrylic, which the app knows how to draw. An item whose background is that name, as a plain name or the side of `light|dark` it picks, gets the material in `LoomStyle.material`, and the color stays its `background`. The renderer draws the material in place of the color; a renderer that doesn't know the material draws the color. `.darker`, `.lighter` and `@opacity` give the color only, and so do text, borders, dividers and shadows. An environment that adds, changes or removes a material restyles the items that use its name, at once.
+
+The settings of a root say what belongs to the window, the device or the user: the scale, whether a screen reader runs, whether the window is in front, and how the app's own controls behave, so pages feel the same as the rest of the app. That is how long a hold takes and how far a press moves before it becomes a drag (0 keeps the engine's own), whether a pressed item stays hovered until the release, and whether the parents of what is hovered are hovered too. Without the last one only the topmost item under the pointer that takes hover is hovered; with it, every item it is inside that takes hover is hovered as well, as a Qt widget stays hovered while the pointer is over its children.
 
 ### Input
 
-The app passes on the mouse, touch and the keyboard. The engine says whether the page used it, what is under the pointer, and which list should scroll. It also says when Tab has left the page, so that the app can move on to its next control.
+The app passes on the mouse, touch and the keyboard, to the port that they are for, before it updates the root. The engine says whether the page used it, what is under the pointer, and which list should scroll. It also says when Tab has left the page, so that the app can move on to its next control.
 
-A finger or a pen on a row that can be moved scrolls the app's list as anywhere else, and the answer to its press doesn't keep it. If it holds still for the hold time, within 10 points of where it went down, the row lifts, and the page keeps the pointer from then on: every update has `keeps_pointer` and the pointer's id in `kept_pointer`, until that pointer is up or cancelled. While it does, the app's lists must not scroll with it, also when the row has gone back before that, such as after Escape. The update's `next` says when the hold is due, so the app needs no timer of its own. The same holds for a finger or a pen on a view with `onMenu`, whose menu the hold opens; on a row that can be moved, the menu opens when the pointer goes up without having moved. On a `moveHandle` there is no hold: the answer to the press has `LOOM_POINTER_KEEPS`, as for a drag of the page's own, and `keeps_pointer` stays false.
+A finger or a pen on a row that can be moved scrolls the app's list as anywhere else, and the answer to its press doesn't keep it. If it holds still for the hold time, within 10 points of where it went down, the row lifts, and the page keeps the pointer from then on: the port has `keeps_pointer` and the pointer's id in `kept_pointer`, until that pointer is up or cancelled. While it does, the app's lists must not scroll with it, also when the row has gone back before that, such as after Escape. The update's `next` says when the hold is due, so the app needs no timer of its own. The same holds for a finger or a pen on a view with `onMenu`, whose menu the hold opens; on a row that can be moved, the menu opens when the pointer goes up without having moved. On a `moveHandle` there is no hold: the answer to the press has `LOOM_POINTER_KEEPS`, as for a drag of the page's own, and `keeps_pointer` stays false.
 
 A key goes by its name in Loom, listed in `loom.h`. The app sends a page every key with such a name while the page or one of its fields has the keyboard, and does what it would have done with those the page didn't use.
 
 The engine keeps what has focus, and the app draws the ring around it. Tab goes from item to item, a list is one stop, and the arrows move among its rows, those that aren't built yet included. The radio buttons of one stack are one stop too, at the chosen one, and the arrows move among them without choosing. A row that can be moved takes the focus itself when nothing in it does. Alt+Shift with an arrow moves the row around the focus by one place, where the page lets its rows be moved, and the page's own keys don't get it. One of the app's own controls, such as a field, has the keyboard itself: the engine says when the keyboard should go there, back to the page or back to the app, and the app says when the control got it some other way. A press moves the focus only if the app gives the page the keyboard for it and says so, with `LOOM_FOCUS_PRESSED`; an app that keeps the keyboard, as a chat app may do in its message field, doesn't. The engine asks for the keyboard with `LOOM_POINTER_FOCUSES`: on the press of the mouse or a pen, and with a finger on the tap or when it drags what it pressed, so that a finger that scrolls takes it from no field. An app that looks at the flag only on a press gives the page no keyboard for a finger. The page's `on fieldKey` gets a field's keys before the field: Return, the arrows up and down, Tab, Escape, the page keys and shortcuts. The app sets `sends` on the Return that sends what was typed, by the user's settings, and the page gets it as `send`.
+
+Each port has a focus of its own. When the keyboard goes from one port to another, the app says so to both: it clears the focus of the one, and gives it to the other.
+
+The cursor, the tooltip and `keeps_pointer` of a port hold until the port is in an update again.
 
 ## When something goes wrong
 
@@ -164,45 +220,39 @@ The engine keeps what has focus, and the app draws the ring around it. Tab goes 
 | --- | --- |
 | A page that doesn't compile | The app doesn't build |
 | A page that asks for something the app doesn't have | It doesn't load. The app's checks catch this first. |
-| A page that needs states the app hasn't set | `loom_view_update` returns `LOOM_NOT_READY`, and `loom_error()` names every one of them. The page goes on once the app has set them all. |
-| A page that runs for too long or makes too much | The page goes on without what it asked for, and no limit stops the view. The manual [lists the limits](../manual/reference/language/state.md#limits). |
-| An index outside its list, or a loop that runs out of steps | The page goes on, and the app hears of it in `fault`: the file, the line and the component. That needs a compiled file that says where such mistakes can be, which the compiler doesn't write. Each kind is told once for each line and view. |
-| A bug in the engine | That view stops, for good. The app and the other views go on. A panic in the engine is caught: the call returns `LOOM_PAGE_FAILED` with the panic's message, every later call on that view does too, and freeing it still works. |
+| A page that needs states the app hasn't set | Its port waits, and `why` in its `LoomPortFrame` names every one of them. The other ports go on, and it does once the app has set them all. |
+| A page that runs for too long or makes too much | The page goes on without what it asked for, and no limit stops the port. The manual [lists the limits](../manual/reference/language/state.md#limits). |
+| An index outside its list, or a loop that runs out of steps | In an action, the action stops, and what is shown stays. In what a page shows, a row stops, or the page when it isn't in a row, until something that it reads changes. The app hears of it in `fault`: the file, the line and the component. That needs a compiled file that says where such mistakes can be, which the compiler doesn't write. Without it the index gives nil, the page goes on, and the app hears nothing. |
+| The app's own code fails | The same, for a call, a source or rows. |
+| A bug in the engine | That port stops, for good. The app and the other ports go on. A panic in the engine is caught: the app hears of it in `fault`, every later call on that port returns `LOOM_FAILED`, and freeing it still works. A panic in what the ports of a root share stops the root in the same way. |
 | A callback of the app that throws or unwinds into the engine | The app ends. `loom.h` asks that none do. The C# runtime catches the app's exceptions before they get here, and gives the engine no answer. |
 | A mistake in the app, such as a call from the wrong thread | The call returns an error |
 
-## Saved pages
+`fault` is called at once, inside the call in which it happened, and `loom_root_update` still gives a frame with everything else. A row that fails tells it once, and again when it starts again and fails again. An action tells each kind of fault once for each line and port, and again after a reload. Everything in a `LoomFault` but `details` can go into a report that leaves the device: `details` can quote what a user wrote, and so can `loom_error()` and `why`.
 
-A saved page is a JSON file with one or more updates, under the same names as in `loom.h`. What is missing has its usual value.
+## Views
 
-```json
-{
-  "interface": 7,
-  "width": 345, "height": 400, "scale": 1,
-  "updates": [
-    {
-      "now": 0,
-      "items": [
-        { "id": 1, "kind": "group", "frame": [0, 0, 345, 400] },
-        { "id": 2, "parent": 1, "kind": "text", "frame": [15, 10, 64, 18],
-          "text": { "runs": [{ "text": "Stickers", "font": { "size": 13, "weight": 600 }, "color": "#FF808080" }] } }
-      ]
-    }
-  ]
-}
-```
+`views/loom.h` has a `LoomView` for each page, in place of a context, a root and a port. What this page says holds for a view too, but for this:
 
-`loom_saved_open` was to turn one into a view that works like any other, so that an app could draw before the engine existed. Apps draw what the engine makes instead, so it isn't written, and it answers that it can't.
+- **A view is on its own.** It has a `LoomApp`, a queue of events, strings and formats of its own. The ids of its items count in the view. Its calls and callbacks are guarded against its own thread and its own callbacks only, so inside a callback of one view the app can call another.
+- **What an update gives can be read until the next one.** The items are in `LoomUpdate`, each with its `parent` and `end`, and nothing in it can be used on another thread.
+- **An event can be read until the next one is read.**
+- **`LoomTheme`** has the colors and fonts, `dark`, `right_to_left`, `less_motion`, and what the settings of a root have. A new theme changes everything at once, also what has an `.animation`. `loom_view_resize` has the scale. The engine doesn't know the size of the user's text or the language.
+- **The page goes on after an index outside its list**, or a loop that runs out of steps: the index gives nil, and the loop's action stops. The app hears of each kind once for each line and view.
+- **`LOOM_NOT_READY`** comes from `loom_view_update`, and `LOOM_PAGE_FAILED` is `LOOM_FAILED`.
 
 ## Why it is this way
 
 | Decision | Instead of | Why |
 | --- | --- | --- |
-| The app reads a finished page | Reading the engine's live objects, as the prototype does | The engine can change inside without breaking the apps |
+| The app reads a finished frame | Reading the engine's live objects, as the prototype does | The engine can change inside without breaking the apps |
+| One root for a window | An engine for each page | One frame loop, one clock, and one renderer for all pages in a window |
+| Items are shared between frames, and their places aren't | A list of items made new for each update | A changed item costs itself and 16 bytes for each item of its port, and not a copy of them all |
+| Roots and ports are numbers | Pointers | They come and go with windows and elements, and a late call finds nothing instead of freed memory |
 | Events wait in a queue | Calling the app at once | A click that closes the page would destroy it while it is running |
 | The app says what time it is | The engine's own clock | Animations match the frame that is shown, and tests always give the same result |
 | Time only goes forward, and the time of day comes apart | One clock in seconds since 1970 | The system clock can be set back, which would stop timers and hold animations |
-| The engine gives plain colors | Color names | It can mix and animate them, and each view can have its own theme |
+| The engine gives plain colors | Color names | It can mix and animate them, and each port can have its own environment |
 | Animations are in the engine | In each app, as in the prototype's Qt part | Both apps move the same way, and it is tested once |
 | The app scrolls | The engine | The compositor can scroll while the app is busy |
 | The rows on screen stay, the start moves | Correcting the position | A correction made while the compositor scrolls is visible as a jump |
@@ -212,7 +262,7 @@ A saved page is a JSON file with one or more updates, under the same names as in
 
 Each of these gets added when a screen needs it: selecting text, drag and drop, pinch and rotate, swiping a row, gradients and paths that change shape, image masks and shaders.
 
-Glass has no plan. Acrylic and similar backgrounds work, because the app names them in its theme and draws them.
+Glass has no plan. Acrylic and similar backgrounds work, because the app names them in its environment and draws them.
 
 ## How it was checked
 

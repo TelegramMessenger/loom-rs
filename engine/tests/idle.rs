@@ -5,7 +5,7 @@ use core::ptr;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use loom_engine::ffi::*;
+use loom_engine::ffi::views::*;
 use loom_engine::*;
 
 struct Counting;

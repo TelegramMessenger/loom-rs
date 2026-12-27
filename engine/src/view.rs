@@ -21,7 +21,7 @@ use loom_page::view::{Act, Event, Logic, To, View};
 use loom_page::{Document, LongList, Record, Value, file};
 
 use crate::drawn::{self, Drawn};
-use crate::ffi::*;
+use crate::ffi::views::*;
 use crate::page::{Page, Storage};
 use crate::spoken::Said;
 

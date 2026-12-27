@@ -84,7 +84,7 @@ fn registered(package: &Path, manifest: &Path, out: &Path, target: &Path) -> Pat
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let root = manifest.join("..");
-    println!("cargo::rerun-if-changed={}", root.join("include/loom.h").display());
+    println!("cargo::rerun-if-changed={}", root.join("include/views/loom.h").display());
     for folder in ["renderer", "reference", "harness"] {
         println!("cargo::rerun-if-changed={}", manifest.join(folder).display());
     }

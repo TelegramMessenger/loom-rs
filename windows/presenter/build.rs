@@ -64,7 +64,8 @@ fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let windows = manifest.join("..");
     let root = windows.join("..");
-    for path in [root.join("include/loom.h"), windows.join("renderer"), windows.join("toolchain.rs"), manifest.clone()]
+    for path in
+        [root.join("include/views/loom.h"), windows.join("renderer"), windows.join("toolchain.rs"), manifest.clone()]
     {
         println!("cargo::rerun-if-changed={}", path.display());
     }

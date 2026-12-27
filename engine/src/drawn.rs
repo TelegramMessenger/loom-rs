@@ -12,7 +12,7 @@ use loom_page::layout::{Layout, Lift, Rect};
 use loom_page::look::{Edge, Font};
 use loom_page::motion::{Animations, Running, Runs};
 
-use crate::ffi::*;
+use crate::ffi::views::*;
 use crate::page::Storage;
 
 fn string(s: &str) -> LoomString {

@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::NonNull;
 
-use loom_engine::ffi::{
+use loom_engine::ffi::views::{
     LOOM_NO_INDEX, LoomApp, LoomFocus, LoomId, LoomKeyResult, LoomModifiers, LoomNamedColor, LoomPointer,
     LoomPointerResult, LoomRect, LoomString, LoomTextSize, LoomValue,
 };

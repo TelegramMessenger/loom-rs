@@ -3,7 +3,7 @@ use std::sync::Arc;
 use loom_page::view::Logic;
 use loom_page::{Value, file};
 
-use crate::ffi::*;
+use crate::ffi::views::*;
 
 #[derive(Default)]
 pub(crate) struct Storage {

@@ -1,6 +1,6 @@
 use core::ptr;
 
-use loom_engine::ffi::*;
+use loom_engine::ffi::views::*;
 use loom_engine::*;
 
 #[cfg(feature = "compiler")]

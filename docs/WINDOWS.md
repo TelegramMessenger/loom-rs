@@ -6,7 +6,7 @@ Where this page and the code differ, the code is right.
 
 Three names come back all the time:
 
-- **The engine** is the Rust side. It runs the page, lays it out, and answers through the C functions of [`loom.h`](../include/loom.h). It draws nothing.
+- **The engine** is the Rust side. It runs the page, lays it out, and answers through the C functions of [`views/loom.h`](../include/views/loom.h). It draws nothing.
 - **The renderer** is C++. It turns the engine's list of items into visuals.
 - **The presenter** is C++ too. It is the XAML element that owns one page, its engine view and its renderer, and passes input and time between them.
 

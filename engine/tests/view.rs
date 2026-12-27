@@ -5,7 +5,7 @@ use core::ptr;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use loom_engine::ffi::*;
+use loom_engine::ffi::views::*;
 use loom_engine::*;
 
 const LIBRARY: &str = r#"{"name": "app", "functions": [

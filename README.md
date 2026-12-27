@@ -28,7 +28,7 @@ VStack(alignment: .leading, spacing: 8) {
 
 The engine, written in Rust, compiles the page, runs it, lays it out, animates it and answers input. It doesn't draw. It tells the app what is on screen, and the app draws it with its own graphics, text and controls, so a page looks and behaves like the rest of the app on that system.
 
-The engine has no dependencies and a C interface, [`loom.h`](include/loom.h), so any app that can call C can host it.
+The engine has no dependencies and a C interface, [`loom.h`](include/views/loom.h), so any app that can call C can host it.
 
 ## Swift Loom and loom-rs
 

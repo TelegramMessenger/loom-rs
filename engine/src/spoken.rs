@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use loom_page::view::{Speech, Spoken};
 
-use crate::ffi::{LoomSpoken, LoomSpokenChange, LoomSpokenGone, LoomString, LoomUpdate};
+use crate::ffi::views::{LoomSpoken, LoomSpokenChange, LoomSpokenGone, LoomString, LoomUpdate};
 
 struct Owned {
     id: u64,
