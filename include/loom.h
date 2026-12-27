@@ -729,7 +729,7 @@ typedef struct LoomUpdate {
     double next; // when the root needs another update, if nothing happens before; INFINITY for never
 } LoomUpdate;
 
-// Gives back one hold. On any thread.
+// Gives back one hold. On any thread. What no other frame has is freed in the context's next call on its own thread.
 void loom_frame_free(const LoomFrame* frame);
 
 // A value that an animation of a frame gives.
@@ -749,7 +749,7 @@ size_t loom_frame_sample(const LoomFrame* frame, double now, LoomSample* samples
 
 // -------------------------------------------------------------------------------------------------------------------
 // What the engine asks the app, always on the context's own thread and inside a call the app made. The app answers at
-// once. LoomApp says what it can call meanwhile.
+// once, and what it is given can be read until it returns. LoomApp says what it can call meanwhile.
 // -------------------------------------------------------------------------------------------------------------------
 
 typedef struct LoomTextSize {
@@ -973,7 +973,7 @@ typedef struct LoomPage LoomPage;
 // empty. LoomFault has it too. The engine copies what it needs, so `data` and `name` can be freed after.
 LoomStatus loom_page_load(const void* data, size_t size, LoomString name, LoomPage** page);
 void loom_page_free(LoomPage* page);
-// What the page says about itself, in a `meta` line; false when it doesn't.
+// What the page says about itself, in a `meta` line; false when it doesn't. It can be read until loom_page_free.
 bool loom_page_meta(const LoomPage* page, LoomString name, LoomValue* value);
 
 typedef struct LoomNamedColor {

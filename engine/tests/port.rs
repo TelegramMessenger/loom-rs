@@ -825,9 +825,19 @@ fn a_port_waits_for_the_states_its_page_needs() {
     let seen = window.update(1.0);
     assert_eq!(seen.port(port).state, LOOM_PORT_WAITS);
     assert_eq!(string(seen.port(port).why), "the page needs a value for `n`");
+    assert_eq!((seen.port(port).width, seen.port(port).height), (200.0, 100.0));
     assert_eq!(seen.next, f64::INFINITY);
     let same = window.update(2.0);
     assert_eq!(same.frame, seen.frame);
+    window.woken();
+    assert_eq!(unsafe { loom_port_resize(window.context, port, f64::INFINITY, 70.0) }, LOOM_OK);
+    assert_eq!(window.woken(), [window.root]);
+    let resized = window.update(2.0);
+    assert_eq!((resized.port(port).width, resized.port(port).height), (0.0, 70.0));
+    resized.free();
+    assert!(window.woken().is_empty());
+    assert_eq!(unsafe { loom_port_resize(window.context, port, 200.0, 100.0) }, LOOM_OK);
+    window.update(2.0).free();
     window.woken();
     window.set(port, 2.0, "n", 6);
     assert_eq!(window.woken(), [window.root]);
@@ -1005,6 +1015,24 @@ fn the_settings_of_a_root_reach_its_ports() {
         }
     }
     window.close();
+}
+
+#[test]
+fn a_root_that_could_not_update_is_woken_by_the_environment() {
+    let app = App::default();
+    let (mut context, mut root, mut update) = (ptr::null_mut(), 0, ptr::null());
+    unsafe {
+        assert_eq!(loom_context_create(LOOM_INTERFACE, &callbacks(&app, &[]), &mut context), LOOM_OK);
+        assert_eq!(loom_root_create(context, &SETTINGS, &mut root), LOOM_OK);
+        let window = Window { app: &app, context, root };
+        window.port("title \"T\"\nText(\"a\")\n", 1);
+        assert_eq!(window.woken(), [root]);
+        assert_eq!(loom_root_update(context, root, 0.0, 0.0, &mut update), LOOM_BAD_CALL);
+        assert_eq!(loom_context_environment(context, &environment(&[color("text", 1)], 0)), LOOM_OK);
+        assert_eq!(window.woken(), [root]);
+        window.update(1.0).free();
+        window.close();
+    }
 }
 
 #[test]
@@ -1187,8 +1215,8 @@ fn a_text_is_forgotten_when_no_frame_that_the_app_holds_has_it() {
     assert_eq!(texts(), 3, "the old frame still has the first");
     old.free();
     assert_eq!(texts(), 3, "nothing is called when a frame is given back");
-    window.update(3.0).free();
-    assert_eq!(texts(), 2);
+    unsafe { loom_port_find(window.context, port, text("n")) };
+    assert_eq!(texts(), 2, "the next call of any kind does it");
 
     window.send(port, 4.0, "grow");
     new.free();

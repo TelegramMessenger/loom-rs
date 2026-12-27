@@ -68,7 +68,11 @@ unsafe fn enter<T>(context: *mut LoomContext, body: impl FnOnce(&mut Context) ->
         return Err(report(LOOM_FAILED, error));
     }
     let Ok(mut inside) = shell.context.try_borrow_mut() else { return Err(fail(INSIDE)) };
-    attempt(|| body(&mut inside)).unwrap_or_else(|error| {
+    let run = || {
+        inside.frames.sweep();
+        body(&mut inside)
+    };
+    attempt(run).unwrap_or_else(|error| {
         shell.failure.replace(Some(error.as_str().into()));
         Err(report(LOOM_FAILED, &error))
     })
@@ -290,8 +294,11 @@ unsafe fn run<T>(
 
 unsafe fn ask<T>(context: *mut LoomContext, port: LoomPort, body: impl FnOnce(&mut Handle) -> T) -> Done<T> {
     let ask = |c: &mut Context| {
-        let at = c.port_at(port)?;
-        c.ports[at].attempt(body).map_err(|error| report(LOOM_FAILED, &error))
+        let at = c.live_at(port)?;
+        c.ports[at].attempt(body).map_err(|error| {
+            c.settle(at, None);
+            report(LOOM_FAILED, &error)
+        })
     };
     unsafe { enter(context, ask) }
 }
@@ -504,6 +511,7 @@ pub unsafe extern "C" fn loom_root_update(
                 return Err(fail("now or utc isn't a finite number"));
             }
             if c.level.is_none() {
+                c.roots[at].rest();
                 return Err(fail("the context has no environment yet"));
             }
             Ok(c.roots[at].update(&mut c.ports, &mut c.queue, &mut c.frames, now, utc))
@@ -1018,6 +1026,28 @@ mod tests {
             assert_eq!(((*update).frame, (*update).port_count), (ptr::from_ref(frame), 0));
             loom_frame_free(frame);
             assert_eq!(loom_port_free(context, bad), LOOM_OK);
+            assert_eq!(loom_context_free(context), LOOM_OK, "{}", error());
+        }
+    }
+
+    #[test]
+    fn a_panic_in_a_question_about_a_port_wakes_its_root_once() {
+        let mut woken = 0;
+        unsafe {
+            let (context, root, [bad, _]) = opened(&mut woken);
+            let mut update = ptr::null();
+            assert_eq!(loom_root_update(context, root, 1.0, 1.0, &mut update), LOOM_OK);
+            loom_frame_free((*update).frame);
+            woken = 0;
+            for _ in 0..2 {
+                assert!(ask(context, bad, |_| -> LoomId { panic!("on purpose") }).is_err());
+                assert_eq!((woken, error()), (1, "the engine failed: on purpose".into()));
+            }
+            assert_eq!(loom_root_update(context, root, 2.0, 2.0, &mut update), LOOM_OK);
+            assert_eq!((*(*(*update).frame).ports).state, LOOM_PORT_FAILED);
+            loom_frame_free((*update).frame);
+            assert_eq!(loom_port_find(context, bad, text("a")), 0);
+            assert_eq!(woken, 1);
             assert_eq!(loom_context_free(context), LOOM_OK, "{}", error());
         }
     }

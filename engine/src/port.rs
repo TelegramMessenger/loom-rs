@@ -309,7 +309,17 @@ impl Port {
 
     pub fn needs_update(&self) -> bool {
         let can_update = self.failure.is_none() && self.is_shown && self.size.is_some();
-        can_update && (self.handle.needs_update() || !self.is_refused && self.handle.tooltip_changed())
+        let is_due = || {
+            if self.is_refused { self.is_resized() } else { self.handle.tooltip_changed() }
+        };
+        can_update && (self.handle.needs_update() || is_due())
+    }
+
+    fn is_resized(&self) -> bool {
+        self.seen.as_ref().is_some_and(|seen| {
+            let size = taken(self.size, &seen.picture);
+            (size.x, size.y) != (seen.size.x, seen.size.y)
+        })
     }
 
     pub fn focused_in_app(&self) -> Option<LoomId> {
@@ -377,27 +387,31 @@ impl Port {
             return self.bury();
         }
         if !self.is_shown {
-            return if self.seen.is_none() { self.wait(NOT_SHOWN.into()) } else { None };
+            let was_never_shown = self.seen.as_ref().is_none_or(|seen| *seen.why == *NOT_SHOWN);
+            return if was_never_shown { self.wait(NOT_SHOWN) } else { None };
         }
-        let Some(size) = self.size else { return self.wait(NO_SIZE.into()) };
+        if self.size.is_none() {
+            return self.wait(NO_SIZE);
+        }
         if self.is_refused && !self.handle.needs_update() {
-            return None;
+            let why = self.seen.as_ref()?.why.clone();
+            return self.wait(&why);
         }
         let made = self.attempt(|handle| handle.update(now, utc).map(|update| unsafe { *update }));
         let update = match made {
             Err(_) => return self.bury(),
             Ok(Err(missing)) => {
                 self.is_refused = true;
-                return self.wait(missing.into());
+                return self.wait(&missing);
             }
             Ok(Ok(update)) => update,
         };
         self.is_refused = false;
         self.next = update.next;
-        self.see(size, update, now)
+        self.see(update, now)
     }
 
-    fn see(&mut self, size: LoomPoint, update: views::LoomUpdate, now: f64) -> Option<LoomPortUpdate> {
+    fn see(&mut self, update: views::LoomUpdate, now: f64) -> Option<LoomPortUpdate> {
         let is_new = self.seen.is_none();
         let seen = self.seen.get_or_insert_with(Seen::new);
         let picture = self.handle.picture();
@@ -417,14 +431,10 @@ impl Port {
             self.heard.clear();
             self.heard.extend(spoken.iter().map(|s| LoomSpokenGone { item: s.item, part: s.part }));
         }
-        let natural = seen.picture.size();
         let now_seen = Seen {
             state: LOOM_PORT_READY,
             why: loom_page::drawing::empty(),
-            size: LoomPoint {
-                x: if size.x.is_finite() { size.x } else { natural.x },
-                y: if size.y.is_finite() { size.y } else { natural.y },
-            },
+            size: taken(self.size, &seen.picture),
             picture: seen.picture.clone(),
             update,
         };
@@ -437,14 +447,17 @@ impl Port {
         Some(self.told())
     }
 
-    fn wait(&mut self, why: Rc<str>) -> Option<LoomPortUpdate> {
-        let is_new = self.seen.is_none();
+    fn wait(&mut self, why: &str) -> Option<LoomPortUpdate> {
+        let is_same = !self.is_resized();
         let seen = self.seen.get_or_insert_with(Seen::new);
-        if !is_new && seen.state == LOOM_PORT_WAITS && seen.why == why {
+        if is_same && seen.state == LOOM_PORT_WAITS && *seen.why == *why {
             return None;
         }
         seen.state = LOOM_PORT_WAITS;
-        seen.why = why;
+        if *seen.why != *why {
+            seen.why = why.into();
+        }
+        seen.size = taken(self.size, &seen.picture);
         seen.update = views::LoomUpdate {
             changes: ptr::null(),
             change_count: 0,
@@ -532,6 +545,15 @@ impl Port {
             core::mem::forget(self.caller);
         }
         Remains { _lists: lists, _removed: self.removed, _heard: self.heard }
+    }
+}
+
+fn taken(given: Option<LoomPoint>, picture: &Picture) -> LoomPoint {
+    let natural = picture.size();
+    let given = given.unwrap_or(LoomPoint { x: 0.0, y: 0.0 });
+    LoomPoint {
+        x: if given.x.is_finite() { given.x } else { natural.x },
+        y: if given.y.is_finite() { given.y } else { natural.y },
     }
 }
 

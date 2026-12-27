@@ -42,6 +42,10 @@ impl Root {
         }
     }
 
+    pub fn rest(&mut self) {
+        self.is_woken = false;
+    }
+
     pub fn bury(&mut self, port: Port, frames: &mut Frames) {
         self.remains.push(port.free());
         self.is_stale = true;
