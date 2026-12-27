@@ -45,11 +45,20 @@ static void wake(void* context, LoomRoot root) {
 
 static void measure_text(void* context, const LoomText* what, LoomTextSize* size) {
     (void)context;
-    size->width = 10.0 * (double)what->runs[0].text.size;
-    size->height = 20.0;
+    size->width = 10.0 * what->text_scale * (double)what->runs[0].text.size;
+    size->height = 20.0 * what->text_scale;
     size->baseline = size->last_baseline = 15.0;
     size->lines = 1;
     size->line_end = size->width;
+}
+
+static const LoomText* words(const LoomPortFrame* port) {
+    for (size_t i = 0; i < port->place_count; ++i) {
+        if (port->places[i].item->kind == LOOM_ITEM_TEXT) {
+            return port->places[i].item->as.text;
+        }
+    }
+    return NULL;
 }
 
 int loom_abi_context(void) {
@@ -102,6 +111,27 @@ int loom_abi_port(void) {
     CHECK(loom_root_update(context, root, 2.0, 2.0, &update) == LOOM_OK);
     CHECK(update->frame != first);
     loom_frame_free(update->frame);
+
+    LoomField value = {.name = text("radius"), .value = {.kind = LOOM_VALUE_INT, .as.integer = 12}};
+    LoomEnvironment larger = {
+        .parts = LOOM_ENVIRONMENT_TEXT_SCALE | LOOM_ENVIRONMENT_LANGUAGE,
+        .text_scale = 1.5,
+        .language = text("it"),
+        .values = &value,
+        .value_count = 1,
+    };
+    CHECK(loom_port_environment(context, port, &larger) == LOOM_OK);
+    environment.assets = 9;
+    CHECK(loom_context_environment(context, &environment) == LOOM_OK);
+    CHECK(loom_root_update(context, root, 3.0, 3.0, &update) == LOOM_OK);
+    const LoomText* now = words(&update->frame->ports[0]);
+    const LoomText* before = words(&first->ports[0]);
+    CHECK(update->frame->assets == 9 && first->assets == 0);
+    CHECK(now != NULL && now->text_scale == 1.5 && now->language.size == 2 && memcmp(now->language.data, "it", 2) == 0);
+    CHECK(before != NULL && before->text_scale == 1.0 && before->language.size == 0);
+    loom_frame_free(update->frame);
+    larger.text_scale = 0.0;
+    CHECK(loom_port_environment(context, port, &larger) == LOOM_BAD_CALL);
     CHECK(loom_context_free(context) == LOOM_BAD_CALL);
     loom_frame_free(first);
     CHECK(loom_context_free(context) == LOOM_OK);

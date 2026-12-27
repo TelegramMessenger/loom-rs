@@ -55,6 +55,8 @@ struct App {
     given: Cell<*const LoomEvent>,
     faults: RefCell<Vec<String>>,
     measuring: RefCell<Option<Measuring>>,
+    spoken: RefCell<Vec<String>>,
+    worded: RefCell<Vec<(f64, String)>>,
 }
 
 fn text(s: &str) -> LoomString {
@@ -132,12 +134,13 @@ unsafe extern "C" fn unsubscribe(context: *mut c_void, subscription: u64) {
 
 unsafe extern "C" fn measure_text(context: *mut c_void, text: *const LoomText, size: *mut LoomTextSize) {
     let text = unsafe { &*text };
-    assert_eq!((text.text_scale, text.language.size), (1.0, 0));
-    let mut texts = unsafe { app(context) }.texts.borrow_mut();
+    let app = unsafe { app(context) };
+    app.worded.borrow_mut().push((text.text_scale, string(text.language)));
+    let mut texts = app.texts.borrow_mut();
     if !texts.contains(&text.layout) {
         texts.push(text.layout);
     }
-    let length = unsafe { (*text.runs).text.size } as f64;
+    let length = unsafe { (*text.runs).text.size } as f64 * text.text_scale;
     let measured = LoomTextSize {
         width: length * 10.0,
         height: 20.0,
@@ -152,13 +155,54 @@ unsafe extern "C" fn measure_text(context: *mut c_void, text: *const LoomText, s
 unsafe extern "C" fn measure(
     context: *mut c_void,
     caller: *const LoomCaller,
-    _: *const LoomMeasure,
+    what: *const LoomMeasure,
     size: *mut LoomTextSize,
 ) -> bool {
+    let worded = unsafe {
+        let LoomMeasure { kind, as_, .. } = *what;
+        match kind {
+            LOOM_ITEM_CONTROL => Some(((*as_.control).text_scale, string((*as_.control).language))),
+            LOOM_ITEM_FIELD => Some(((*as_.field).text_scale, string((*as_.field).language))),
+            LOOM_ITEM_CONTENT => Some(((*as_.content).text_scale, string((*as_.content).language))),
+            _ => None,
+        }
+    };
+    unsafe { app(context) }.worded.borrow_mut().extend(worded);
     let measuring = unsafe { app(context) }.measuring.borrow().clone();
     let Some(measuring) = measuring else { return false };
     unsafe { *size = LoomTextSize { width: 50.0, height: measuring((*caller).port), ..*size } };
     true
+}
+
+unsafe extern "C" fn answer_string(
+    context: *mut c_void,
+    language: LoomString,
+    key: LoomString,
+    _: *const LoomValue,
+    _: usize,
+    answer: *mut LoomAnswer,
+) {
+    let said = format!("{}:{}", string(language), string(key));
+    let value = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text(&said) } };
+    unsafe { loom_answer(answer, &value) };
+    unsafe { app(context) }.spoken.borrow_mut().push(said);
+}
+
+unsafe extern "C" fn answer_format(
+    context: *mut c_void,
+    language: LoomString,
+    format: LoomFormat,
+    _: *const LoomValue,
+    _: usize,
+    answer: *mut LoomAnswer,
+) {
+    if format == LOOM_FORMAT_UTC_OFFSET {
+        return;
+    }
+    let said = format!("{}:#{format}", string(language));
+    let value = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text(&said) } };
+    unsafe { loom_answer(answer, &value) };
+    unsafe { app(context) }.spoken.borrow_mut().push(said);
 }
 
 unsafe extern "C" fn forget_text(context: *mut c_void, layout: u64) {
@@ -184,8 +228,8 @@ fn callbacks(app: &App, functions: &[LoomString]) -> LoomApp {
         unsubscribe: Some(unsubscribe),
         read_rows: None,
         row_with_key: None,
-        string: None,
-        format: None,
+        string: Some(answer_string),
+        format: Some(answer_format),
         port_at: None,
         fault: Some(fault),
         wake: Some(wake),
@@ -1768,5 +1812,320 @@ fn ports_measure_each_other_to_any_depth_but_none_that_waits() {
     let seen = window.update(1.0);
     assert_eq!(ports.map(|port| seen.port(port).height), [95.0, 85.0, 75.0, 65.0, 55.0, 45.0, 35.0, 25.0, 15.0]);
     seen.free();
+    window.close();
+}
+
+const SPEAKS: &str = "title \"Speaks\"\nimport format\nVStack(spacing: 0) {\n    Text(l10n(\"hello\"))\n    \
+Text(format.number(7))\n    Text(format.date(0, \"relative\"))\n}\n";
+
+fn speaking(language: &str) -> LoomEnvironment {
+    LoomEnvironment { language: text(language), ..environment(&[], LOOM_ENVIRONMENT_LANGUAGE) }
+}
+
+#[test]
+fn strings_and_formats_are_asked_once_for_a_context_and_a_language() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (number, date) = (format!(":#{LOOM_FORMAT_NUMBER}"), format!(":#{LOOM_FORMAT_DATE}"));
+    let said = |language: &str, what: &str| format!("{language}{what}");
+    let first = window.port(SPEAKS, 1);
+    window.update(1.0).free();
+    assert_eq!(app.spoken.take(), [said("", ":hello"), number.clone(), date.clone()]);
+    let second = window.port(SPEAKS, 2);
+    let other = window.port_in(window.new_root(), changed(SPEAKS, |_| ()), 3);
+    window.update(2.0).free();
+    assert_eq!(app.spoken.take(), [date.clone(), date.clone()], "only a date with \"Today\" is each port's own");
+
+    unsafe {
+        assert_eq!(loom_port_environment(window.context, second, &speaking("it")), LOOM_OK);
+        let seen = window.update(3.0);
+        assert_eq!(seen.words(second), [said("it", ":hello"), said("it", &number), said("it", &date)]);
+        assert_eq!(seen.words(first), [said("", ":hello"), number.clone(), date.clone()]);
+        seen.free();
+        assert_eq!(app.spoken.take().len(), 3);
+        assert_eq!(loom_port_environment(window.context, first, &speaking("it")), LOOM_OK);
+        assert_eq!(loom_port_environment(window.context, second, ptr::null()), LOOM_OK);
+        let seen = window.update(4.0);
+        assert_eq!(seen.words(first)[..2], [said("it", ":hello"), said("it", &number)]);
+        assert_eq!(seen.words(second)[..2], [said("", ":hello"), number.clone()]);
+        seen.free();
+        assert_eq!(app.spoken.take(), [said("it", &date)], "both languages are kept");
+
+        assert_eq!(loom_context_locale(window.context), LOOM_OK);
+        window.update(5.0).free();
+        assert_eq!(app.spoken.take().len(), 6, "each language is asked again");
+        assert_eq!(loom_port_free(window.context, first), LOOM_OK);
+        assert_eq!(loom_port_free(window.context, second), LOOM_OK);
+        assert_eq!(loom_port_free(window.context, other), LOOM_OK);
+        window.port(SPEAKS, 4);
+        window.update(6.0).free();
+        assert_eq!(app.spoken.take(), [date], "the context keeps them when its ports are gone");
+    }
+    window.close();
+}
+
+#[test]
+fn another_locale_counts_when_the_context_has_no_port() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(SPEAKS, 1);
+    window.update(1.0).free();
+    let first = app.spoken.take();
+    assert_eq!(first.len(), 3);
+    unsafe {
+        assert_eq!(loom_port_free(window.context, port), LOOM_OK);
+        assert_eq!(loom_context_locale(window.context), LOOM_OK);
+    }
+    window.port(SPEAKS, 2);
+    window.update(2.0).free();
+    assert_eq!(app.spoken.take(), first);
+    window.close();
+}
+
+#[test]
+fn a_reloaded_page_asks_in_the_language_of_its_port() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (from, to) = (compiled(SPEAKS, "a"), compiled(&SPEAKS.replace("hello", "bye"), "b"));
+    let port = window.port_in(window.root, from, 1);
+    unsafe {
+        assert_eq!(loom_root_environment(window.context, window.root, &speaking("ar")), LOOM_OK);
+        window.update(1.0).free();
+        app.spoken.take();
+        assert_eq!(loom_root_reload(window.context, window.root, &LoomPageSwap { from, to }, 1), LOOM_OK);
+        let seen = window.update(2.0);
+        assert_eq!(seen.words(port)[0], "ar:bye");
+        seen.free();
+        assert_eq!(app.spoken.take(), ["ar:bye".to_owned(), format!("ar:#{LOOM_FORMAT_DATE}")]);
+        loom_page_free(from);
+        loom_page_free(to);
+    }
+    window.close();
+}
+
+const WORDED: &str = "title \"Worded\"\nstate on = false\nstate typed = \"\"\nVStack(spacing: 0) {\n    Text(\"abcd\")\n    \
+Toggle(isOn: $on)\n    TextField($typed)\n    Media(\"face\").frame(width: 10, height: 10)\n    \
+Image(\"cat\").frame(width: 10, height: 10)\n    Rect().frame(width: 10, height: 10)\n}\n";
+
+fn wording(item: &LoomItem) -> Option<(f64, String)> {
+    unsafe {
+        let (scale, language) = match item.kind {
+            LOOM_ITEM_TEXT => ((*item.as_.text).text_scale, (*item.as_.text).language),
+            LOOM_ITEM_CONTROL => ((*item.as_.control).text_scale, (*item.as_.control).language),
+            LOOM_ITEM_FIELD => ((*item.as_.field).text_scale, (*item.as_.field).language),
+            LOOM_ITEM_CONTENT => ((*item.as_.content).text_scale, (*item.as_.content).language),
+            _ => return None,
+        };
+        Some((scale, string(language)))
+    }
+}
+
+#[test]
+fn the_text_scale_and_the_language_come_with_every_item_that_has_words() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (plain, large) = (window.port(WORDED, 1), window.port(WORDED, 2));
+    let first = window.update(1.0);
+    app.worded.take();
+    let parts = LOOM_ENVIRONMENT_TEXT_SCALE | LOOM_ENVIRONMENT_LANGUAGE;
+    let of = |port: LoomPort, seen: &Seen| -> Vec<_> { seen.items(port).into_iter().filter_map(wording).collect() };
+    unsafe {
+        let set = LoomEnvironment { text_scale: 1.5, language: text("pt-BR"), ..environment(&[], parts) };
+        assert_eq!(loom_port_environment(window.context, large, &set), LOOM_OK);
+    }
+    let second = window.update(2.0);
+    assert_eq!(second.changed(), [large]);
+    assert_eq!(of(plain, &second), vec![(1.0, String::new()); 4]);
+    assert_eq!(of(large, &second), vec![(1.5, "pt-BR".to_owned()); 4]);
+    assert_eq!(of(large, &first), vec![(1.0, String::new()); 4], "an older frame keeps its own");
+    let measured = app.worded.take();
+    assert!(measured.len() >= 3 && measured.iter().all(|w| *w == (1.5, "pt-BR".to_owned())), "{measured:?}");
+    let widths = |seen: &Seen| {
+        let items = seen.items(large);
+        items.iter().find(|i| i.kind == LOOM_ITEM_TEXT).map(|i| i.frame.width)
+    };
+    assert_eq!((widths(&first), widths(&second)), (Some(40.0), Some(60.0)));
+    first.free();
+    unsafe { assert_eq!(loom_port_environment(window.context, large, ptr::null()), LOOM_OK) };
+    let third = window.update(3.0);
+    assert_eq!(of(large, &third), vec![(1.0, String::new()); 4]);
+    assert_eq!(of(large, &second), vec![(1.5, "pt-BR".to_owned()); 4]);
+    second.free();
+    third.free();
+    window.close();
+}
+
+#[test]
+fn a_measure_already_has_the_new_text_scale() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port("title \"T\"\nText(\"abcd\")\n", 1);
+    window.resize(port, f64::INFINITY, f64::INFINITY);
+    window.update(1.0).free();
+    assert_eq!(window.measure(port, 1.0).0, 40.0);
+    let large = LoomEnvironment { text_scale: 2.0, ..environment(&[], LOOM_ENVIRONMENT_TEXT_SCALE) };
+    assert_eq!(unsafe { loom_port_environment(window.context, port, &large) }, LOOM_OK);
+    assert_eq!(window.measure(port, 2.0).0, 80.0);
+    let seen = window.update(2.0);
+    assert_eq!((seen.port(port).width, seen.items(port).into_iter().find_map(wording).unwrap().0), (80.0, 2.0));
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn an_inner_level_replaces_only_what_it_sets() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port("title \"T\"\nText(\"a\")\n", 1);
+    let outer = LOOM_ENVIRONMENT_TEXT_SCALE | LOOM_ENVIRONMENT_LANGUAGE;
+    let of = |now: f64| {
+        let seen = window.update(now);
+        let found = seen.items(port).into_iter().find_map(wording).unwrap();
+        seen.free();
+        found
+    };
+    unsafe {
+        let root = LoomEnvironment { text_scale: 2.0, language: text("it"), ..environment(&[], outer) };
+        assert_eq!(loom_root_environment(window.context, window.root, &root), LOOM_OK);
+        assert_eq!(of(1.0), (2.0, "it".into()));
+        assert_eq!(loom_port_environment(window.context, port, &speaking("de")), LOOM_OK);
+        assert_eq!(of(2.0), (2.0, "de".into()));
+        assert_eq!(loom_port_environment(window.context, port, &speaking("")), LOOM_OK);
+        assert_eq!(of(3.0), (2.0, String::new()));
+        assert_eq!(loom_root_environment(window.context, window.root, ptr::null()), LOOM_OK);
+        assert_eq!(of(4.0), (1.0, String::new()));
+        for scale in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let wrong = LoomEnvironment { text_scale: scale, ..environment(&[], LOOM_ENVIRONMENT_TEXT_SCALE) };
+            assert_eq!(loom_port_environment(window.context, port, &wrong), LOOM_BAD_CALL);
+            assert_eq!(error(), "the text scale isn't a scale");
+        }
+    }
+    window.close();
+}
+
+#[test]
+fn other_assets_change_every_frame_and_all_images_and_texts() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(WORDED, 1);
+    let empty = window.new_root();
+    let first = window.update(1.0);
+    window.update_of(empty, 1.0).free();
+    window.woken();
+    let colors = [color("text", 0xff00_0000), color("card", 0xffee_eeee)];
+    unsafe {
+        let set = LoomEnvironment { assets: 7, ..environment(&colors, 0) };
+        assert_eq!(loom_context_environment(window.context, &set), LOOM_OK);
+        assert_eq!(window.woken().len(), 2);
+        let seen = window.update(2.0);
+        assert_eq!(((*first.frame).assets, (*seen.frame).assets), (0, 7));
+        let changes = seen.changed.iter().find(|c| c.port == port).unwrap();
+        let changes = core::slice::from_raw_parts(changes.changes, changes.change_count);
+        let items = seen.items(port);
+        for (at, item) in items.iter().enumerate() {
+            let is_changed = changes.iter().any(|c| c.index as usize == at && c.what & LOOM_CHANGE_CONTENT != 0);
+            let uses_assets = !matches!(item.kind, LOOM_ITEM_GROUP | LOOM_ITEM_PATH);
+            assert_eq!(is_changed, uses_assets, "item {at}, a {}", item.kind);
+        }
+        seen.free();
+        let other = window.update_of(empty, 2.0);
+        assert_eq!((*other.frame).assets, 7);
+        other.free();
+        first.free();
+        window.woken();
+        let inner = LoomEnvironment { assets: 9, ..environment(&[], 0) };
+        assert_eq!(loom_port_environment(window.context, port, &inner), LOOM_OK);
+        let seen = window.update(3.0);
+        assert_eq!((*seen.frame).assets, 7, "it is the context's");
+        seen.free();
+    }
+    window.close();
+}
+
+fn reader(name: &str, is_active: bool) -> *mut LoomPage {
+    let source = "title \"T\"\nstate wide = 10\nstate front = false\nVStack(spacing: 0) {\n    \
+        Rect().frame(width: wide, height: 5)\n    Text(\"\\(front)\")\n}\n";
+    changed(source, |document| {
+        for state in &mut document.state {
+            match &*state.name {
+                "wide" => state.name = name.into(),
+                "front" if is_active => state.name = "env.active".into(),
+                _ => {}
+            }
+        }
+    })
+}
+
+#[test]
+fn a_page_reads_the_values_of_its_app_and_whether_its_window_is_in_front() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = reader("env.bubbleWidth", true);
+    let (a, b) = (window.port_in(window.root, page, 1), window.port_in(window.root, page, 2));
+    let read = |port: LoomPort, seen: &Seen| (seen.items(port)[1].frame.width, seen.words(port)[0].clone());
+    let seen = window.update(1.0);
+    assert_eq!(read(a, &seen), (10.0, "true".into()));
+    seen.free();
+    window.woken();
+    unsafe {
+        let field = |value: LoomValue| LoomField { name: text("bubbleWidth"), value };
+        let set = |port: LoomPort, fields: &[LoomField]| {
+            let set = LoomEnvironment { values: fields.as_ptr(), value_count: fields.len(), ..environment(&[], 0) };
+            loom_port_environment(window.context, port, &set)
+        };
+        assert_eq!(set(b, &[field(int(30)), LoomField { name: text("other"), value: int(1) }]), LOOM_OK);
+        let seen = window.update(2.0);
+        assert_eq!((read(a, &seen).0, read(b, &seen).0), (10.0, 30.0));
+        seen.free();
+        window.woken();
+
+        let wide = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("wide") } };
+        assert_eq!(set(b, &[field(wide)]), LOOM_BAD_CALL);
+        let said = "changed: the environment gives a string for `bubbleWidth`, which is a number in the page";
+        assert_eq!(error(), said);
+        let fields = [field(wide)];
+        let outer = LoomEnvironment { values: fields.as_ptr(), value_count: 1, ..environment(&[], 0) };
+        assert_eq!(loom_root_environment(window.context, window.root, &outer), LOOM_BAD_CALL);
+        assert!(window.woken().is_empty());
+        let seen = window.update(3.0);
+        assert_eq!((read(a, &seen).0, read(b, &seen).0), (10.0, 30.0), "nothing changed");
+        seen.free();
+
+        let behind = LoomRootSettings { active: false, ..SETTINGS };
+        assert_eq!(loom_root_settings(window.context, window.root, &behind), LOOM_OK);
+        assert_eq!(window.woken(), [window.root]);
+        let seen = window.update(4.0);
+        assert_eq!(read(b, &seen), (30.0, "false".into()));
+        seen.free();
+        loom_page_free(page);
+    }
+    window.close();
+}
+
+#[test]
+fn a_page_that_reads_a_value_as_another_kind_does_not_open() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (plain, reads) = (reader("wide", false), reader("env.bubbleWidth", false));
+    let port = window.port_in(window.root, plain, 1);
+    window.update(1.0).free();
+    let wide = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("wide") } };
+    let fields = [LoomField { name: text("bubbleWidth"), value: wide }];
+    let said = "changed: the environment gives a string for `bubbleWidth`, which is a number in the page";
+    unsafe {
+        let set = LoomEnvironment { values: fields.as_ptr(), value_count: 1, ..environment(&[], 0) };
+        assert_eq!(loom_root_environment(window.context, window.root, &set), LOOM_OK, "no page reads it");
+        let mut other = 0;
+        assert_eq!(loom_port_create(window.context, window.root, reads, 2, &mut other), LOOM_BAD_PAGE);
+        assert_eq!((error().as_str(), other), (said, 0));
+        let swap = LoomPageSwap { from: plain, to: reads };
+        assert_eq!(loom_root_reload(window.context, window.root, &swap, 1), LOOM_BAD_PAGE);
+        assert_eq!(error(), said);
+        let seen = window.update(2.0);
+        assert_eq!(seen.port(port).state, LOOM_PORT_READY);
+        seen.free();
+        loom_page_free(plain);
+        loom_page_free(reads);
+    }
     window.close();
 }

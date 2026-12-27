@@ -91,7 +91,6 @@ const OSCILLATION: f64 = 0.25;
 
 pub const SCALE_SLOT: &str = "#scale";
 pub const DIRECTION_SLOT: &str = "env.rtl";
-pub use crate::look::ENVIRONMENT_SLOT;
 
 pub const LENGTH_SLOT: &str = "#px:";
 pub const ROW_PASSES: usize = 4;

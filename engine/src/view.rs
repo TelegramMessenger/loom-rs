@@ -15,12 +15,12 @@ use loom_page::host::{DateStyle, Format, Host, RowPlace};
 use loom_page::keys::{Key, Taken};
 use loom_page::layout::{Motion, Rect, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
-use loom_page::look::Theme;
+use loom_page::look::{ENVIRONMENT_SLOT, Theme};
 use loom_page::pointer::Pointer;
 use loom_page::view::{Act, Event, Logic, To, View};
 use loom_page::{Document, LongList, Record, Value, file};
 
-use crate::drawn::{self, Drawn, Shared, Sheet};
+use crate::drawn::{self, Drawn, ForPort, Shared, Sheet};
 use crate::ffi::views::*;
 use crate::frame::Picture;
 use crate::page::{Page, Storage};
@@ -132,14 +132,22 @@ fn needs(names: &[&str]) -> Option<String> {
 
 const STRINGS: usize = 4096;
 
+#[derive(Default)]
+pub struct Texts {
+    strings: HashMap<Box<str>, Option<Rc<str>>>,
+    formats: HashMap<Box<str>, Option<Value>>,
+}
+
+pub type Asked = Option<Rc<RefCell<Texts>>>;
+
 struct AppHost {
     app: LoomApp,
     view: *mut LoomView,
     functions: Box<[u32]>,
     storage: Storage,
-    strings: HashMap<Box<str>, Option<Rc<str>>>,
-    formats: HashMap<Box<str>, Option<Value>>,
+    asked: Asked,
     dated: HashMap<Box<str>, Option<Value>>,
+    language: Box<str>,
     key: String,
     runs: Vec<LoomRun>,
 }
@@ -173,15 +181,15 @@ fn write_key(out: &mut String, v: &Value) {
 }
 
 impl AppHost {
-    fn new(app: LoomApp, view: *mut LoomView, functions: Box<[u32]>) -> AppHost {
+    fn new(app: LoomApp, view: *mut LoomView, functions: Box<[u32]>, asked: Asked) -> AppHost {
         AppHost {
             app,
             view,
             functions,
             storage: Storage::default(),
-            strings: HashMap::new(),
-            formats: HashMap::new(),
+            asked,
             dated: HashMap::new(),
+            language: "".into(),
             key: String::new(),
             runs: Vec::new(),
         }
@@ -195,6 +203,23 @@ impl AppHost {
         self.storage.clear();
         args.iter().map(|a| self.storage.value(a)).collect()
     }
+
+    fn asked(&self) -> Option<&RefCell<Texts>> {
+        self.asked.as_deref()
+    }
+
+    fn keep(&mut self, body: impl FnOnce(&mut Texts, Box<str>, usize)) {
+        let asked = self.asked.get_or_insert_default();
+        let pages = (Rc::strong_count(asked) / 2).max(1);
+        body(&mut asked.borrow_mut(), self.key.as_str().into(), STRINGS * pages);
+    }
+}
+
+fn insert<T>(texts: &mut HashMap<Box<str>, T>, key: Box<str>, value: T, most: usize) {
+    if texts.len() >= most {
+        texts.clear();
+    }
+    texts.insert(key, value);
 }
 
 impl Host for AppHost {
@@ -269,13 +294,14 @@ impl Host for AppHost {
     fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>> {
         let ask = self.app.string?;
         self.key.clear();
+        self.key.push_str(&self.language);
         _ = write!(self.key, "{}:", key.len());
         self.key.push_str(key);
         for a in args {
             write_key(&mut self.key, a);
         }
-        if let Some(found) = self.strings.get(self.key.as_str()) {
-            return found.clone();
+        if let Some(found) = self.asked().and_then(|a| a.borrow().strings.get(self.key.as_str()).cloned()) {
+            return found;
         }
         let values = self.arguments(args);
         let name = self.storage.string(key);
@@ -287,10 +313,7 @@ impl Host for AppHost {
             Some(Value::String(s)) => Some(s),
             _ => None,
         };
-        if self.strings.len() >= STRINGS {
-            self.strings.clear();
-        }
-        self.strings.insert(self.key.as_str().into(), text.clone());
+        self.keep(|texts, key, most| insert(&mut texts.strings, key, text.clone(), most));
         text
     }
 
@@ -309,33 +332,43 @@ impl Host for AppHost {
         let now = format == Format::UtcOffset && args.first().is_none_or(Value::is_null);
         let dated = format == Format::Date && args.get(1) == Some(&Value::Int(DateStyle::RelativeDateTime as i64));
         self.key.clear();
+        self.key.push_str(&self.language);
         _ = write!(self.key, "{kind}#");
         for a in args {
             write_key(&mut self.key, a);
         }
-        let cache = if dated { &self.dated } else { &self.formats };
-        if !now && let Some(found) = cache.get(self.key.as_str()) {
-            return found.clone();
+        let key = self.key.as_str();
+        let found = match (now, dated) {
+            (true, _) => None,
+            (_, true) => self.dated.get(key).cloned(),
+            _ => self.asked().and_then(|a| a.borrow().formats.get(key).cloned()),
+        };
+        if let Some(found) = found {
+            return found;
         }
         let values = self.arguments(args);
         let mut answer = Answer { value: None };
         let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
         unsafe { ask(self.app.context, kind, values.as_ptr(), values.len(), out) };
         self.storage.clear();
-        if !now {
-            let cache = if dated { &mut self.dated } else { &mut self.formats };
-            if cache.len() >= STRINGS {
-                cache.clear();
-            }
-            cache.insert(self.key.as_str().into(), answer.value.clone());
+        let value = answer.value.clone();
+        if dated {
+            insert(&mut self.dated, self.key.as_str().into(), value, STRINGS);
+        } else if !now {
+            self.keep(|texts, key, most| insert(&mut texts.formats, key, value, most));
         }
         answer.value
     }
 
     fn locale(&mut self) {
-        self.strings.clear();
-        self.formats.clear();
+        if let Some(asked) = self.asked() {
+            asked.take();
+        }
         self.dated.clear();
+    }
+
+    fn speak(&mut self, language: &str) {
+        self.language = if language.is_empty() { "".into() } else { format!("{}@{language}", language.len()).into() };
     }
 
     fn new_day(&mut self) {
@@ -358,10 +391,10 @@ impl Host for AppHost {
     fn text_at(&mut self, text: &Text, within: Rect, size: (f64, f64), point: (f64, f64)) -> Option<u32> {
         let ask = self.app.text_at?;
         let mut runs = mem::take(&mut self.runs);
-        let text = drawn::text(text, within.width, Some(within), &mut runs);
+        let text = drawn::text::<ForPort>(text, within.width, Some(within), &mut runs);
         let size = LoomPoint { x: size.0, y: size.1 };
         let point = LoomPoint { x: point.0, y: point.1 };
-        let run = unsafe { ask(self.app.context, &text, size, point) };
+        let run = unsafe { ask(self.app.context, text.as_plain(), size, point) };
         self.runs = runs;
         (run != LOOM_NO_INDEX).then_some(run)
     }
@@ -377,6 +410,7 @@ pub struct Handle<S = Drawn> {
     view: View,
     app: LoomApp,
     offered: Offered,
+    asked: Asked,
     functions: Box<[u32]>,
     event: LoomEvent,
     update: LoomUpdate,
@@ -395,9 +429,9 @@ pub struct Lists {
 
 pub unsafe fn measure_text(app: &LoomApp, runs: &mut Vec<LoomRun>, text: &Text, max_width: f64) -> TextSize {
     let Some(ask) = app.measure_text else { return TextSize::default() };
-    let text = drawn::text(text, max_width, None, runs);
+    let text = drawn::text::<ForPort>(text, max_width, None, runs);
     let mut size = LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 };
-    unsafe { ask(app.context, &text, &mut size) };
+    unsafe { ask(app.context, text.as_plain(), &mut size) };
     TextSize {
         width: size.width,
         height: size.height,
@@ -588,7 +622,7 @@ fn open(page: &Page, offered: &[Box<str>]) -> Result<Opened, Refusal> {
 impl Handle {
     pub unsafe fn create(page: &Page, app: &LoomApp, at: *mut LoomView) -> Result<Handle, Refusal> {
         let offered = unsafe { offered(app.functions, app.function_count) }?;
-        Handle::over(page, app, offered, at, View::drawn, Theme::default())
+        Handle::over(page, app, offered, None, at, View::drawn, Theme::default())
     }
 }
 
@@ -602,24 +636,31 @@ impl Handle<Shared> {
     }
 }
 
+fn fits(document: &Document, theme: &Theme) -> Result<(), Refusal> {
+    theme.misfit(document).map_or(Ok(()), |why| Err((LOOM_BAD_PAGE, why)))
+}
+
 impl<S: Sheet> Handle<S> {
     pub fn over(
         page: &Page,
         app: &LoomApp,
         offered: Offered,
+        asked: Asked,
         at: *mut LoomView,
         make: impl FnOnce(Arc<Logic>, Document, Box<dyn Host>, Theme) -> View,
         theme: Theme,
     ) -> Result<Handle<S>, Refusal> {
         let (document, functions) = open(page, &offered)?;
+        fits(&document, &theme)?;
         let logic = page.logic();
         let app = LoomApp { functions: core::ptr::null(), function_count: 0, ..*app };
-        let host = AppHost::new(app, at, functions.clone());
+        let host = AppHost::new(app, at, functions.clone(), asked.clone());
         let view = make(logic.clone(), document, Box::new(host), theme);
         Ok(Handle {
             view,
             app,
             offered,
+            asked,
             functions,
             event: empty_event(),
             update: empty_update(),
@@ -638,12 +679,20 @@ impl<S: Sheet> Handle<S> {
     }
 
     pub fn open(&self, page: &Page) -> Result<Opened, Refusal> {
-        open(page, &self.offered)
+        let opened = open(page, &self.offered)?;
+        self.view.theme().map_or(Ok(()), |theme| fits(&opened.0, theme))?;
+        Ok(opened)
+    }
+
+    pub fn misfit(&self, theme: impl FnOnce() -> Option<Theme>) -> Option<String> {
+        let document = self.view.document();
+        let is_reader = document.state.iter().any(|s| s.name.starts_with(ENVIRONMENT_SLOT));
+        if is_reader { theme()?.misfit(document) } else { None }
     }
 
     pub fn replace(&mut self, page: &Page, (document, functions): Opened, at: *mut LoomView) {
         let logic = page.logic();
-        let host = AppHost::new(self.app(), at, functions.clone());
+        let host = AppHost::new(self.app(), at, functions.clone(), self.asked.clone());
         self.view.reload(logic.clone(), document, Box::new(host));
         trip!("a reload");
         self.functions =
@@ -816,6 +865,10 @@ impl<S: Sheet> Handle<S> {
 
     pub fn set_theme(&mut self, theme: Theme) {
         self.view.set_theme(theme);
+    }
+
+    pub fn surround(&mut self, theme: Theme) {
+        self.view.surround(theme);
     }
 
     pub fn resize(&mut self, width: f64, height: f64, scale: f64) {

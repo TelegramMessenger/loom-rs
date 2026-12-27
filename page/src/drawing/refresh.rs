@@ -354,7 +354,7 @@ impl Drawing {
             let is_in_page = slot.live && items.has(item) && items.id(item) == slot.id;
             let Some(shared) = slot.look.as_mut().filter(|_| is_in_page) else { continue };
             let is_reworded = shared.wording().is_some_and(|own| *own != wording);
-            if !is_reworded && !(has_new_assets && shared.uses_assets()) {
+            if !(is_reworded || has_new_assets && shared.uses_assets()) {
                 continue;
             }
             let look = Rc::make_mut(shared);

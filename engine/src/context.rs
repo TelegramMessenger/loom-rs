@@ -12,10 +12,10 @@ use crate::frame::{Frame, Frames};
 use crate::input::{self, Read};
 use crate::page::Page;
 use crate::panics::{self, Panic, attempt, trip};
-use crate::port::{Handle, Phase, Port, Work};
+use crate::port::{Common, Handle, Phase, Port, Work};
 use crate::queue::{Given, Queue};
 use crate::root::Root;
-use crate::view::{self, Offered};
+use crate::view;
 use crate::{OTHER_INTERFACE, caught, clear, fail, free, report};
 
 const NO_CONTEXT: &str = "no context";
@@ -36,9 +36,7 @@ struct Shell {
 }
 
 struct Context {
-    app: Rc<LoomApp>,
-    offered: Offered,
-    counter: Counter,
+    common: Common,
     last: u64,
     level: Option<Level>,
     roots: Vec<Root>,
@@ -174,7 +172,7 @@ impl Context {
     fn wake(&mut self, root: LoomRoot, is_stale: bool) {
         if let Ok(at) = self.root_at(root) {
             self.roots[at].is_stale |= is_stale;
-            self.roots[at].wake(&self.app);
+            self.roots[at].wake(&self.common.app);
         }
     }
 
@@ -182,6 +180,12 @@ impl Context {
         let root = self.roots.iter().find(|r| r.number == root)?;
         let levels = [self.level.as_ref(), root.level.as_ref(), port];
         Some(environment::theme(levels, &root.settings))
+    }
+
+    fn check(&self, which: impl Fn(&Port) -> bool) -> Done {
+        let ports = self.ports.iter().filter_map(|p| p.port.as_deref()).filter(|p| p.failure().is_none() && which(p));
+        let mut misfits = ports.filter_map(|p| p.misfit(|| self.theme(p.root, p.level.as_ref())));
+        misfits.next().map_or(Ok(()), |why| Err(fail(&why)))
     }
 
     fn problem(&self, now: f64, utc: f64) -> Option<&'static str> {
@@ -222,7 +226,7 @@ impl Shell {
                 c.roots[at].failure = Some(panic.error.as_str().into());
             }
             c.wake(root, true);
-            c.app.clone()
+            c.common.app.clone()
         });
         panic.tell(&app, LoomCaller { root, port: 0, tag: 0 }, "");
         report(LOOM_FAILED, &panic.error)
@@ -338,8 +342,9 @@ impl Shell {
     fn surround(&self, which: impl Fn(&Port) -> bool) {
         self.each(which, |context, port| {
             let Some(theme) = context.theme(port.root, port.level.as_ref()) else { return Box::new(|_| ()) };
+            port.speak(theme.language());
             Box::new(|handle| {
-                handle.set_theme(theme);
+                handle.surround(theme);
                 handle.call_again();
             })
         });
@@ -356,13 +361,13 @@ impl Shell {
     }
 
     fn open(&self, root: LoomRoot, page: &Page, tag: u64) -> Done<LoomPort> {
-        let (number, app, offered, counter, theme) = self.try_with(|c| {
+        let (number, common, theme) = self.try_with(|c| {
             c.live_root_at(root)?;
             let theme = c.theme(root, None).ok_or_else(gone)?;
-            Ok((c.number(), c.app.clone(), c.offered.clone(), c.counter.clone(), theme))
+            Ok((c.number(), c.common.clone(), theme))
         })?;
         let who = LoomCaller { root, port: number, tag };
-        let opened = Port::open(who, page, &app, &offered, &counter, theme, &self.phase);
+        let opened = Port::open(who, page, common, theme, &self.phase);
         let mut port = opened.map_err(|(status, error)| report(status, &error))?;
         let (_, work) = port.run(None, |_| ());
         self.settle(port, work)?;
@@ -410,14 +415,14 @@ impl Shell {
         })?;
         let feel = |s: &LoomRootSettings| {
             let hover = (s.hover_keeps_press, s.hover_includes_parents);
-            (s.halves_up, s.hold_time.to_bits(), s.drag_distance.to_bits(), hover, s.screen_reader)
+            (s.halves_up, s.hold_time.to_bits(), s.drag_distance.to_bits(), hover, s.screen_reader, s.active)
         };
         if feel(&old) != feel(&settings) {
             self.each(
                 |p| p.root == root,
                 |context, port| {
                     let theme = context.theme(port.root, port.level.as_ref());
-                    Box::new(|handle| _ = theme.map(|theme| handle.set_theme(theme)))
+                    Box::new(|handle| _ = theme.map(|theme| handle.surround(theme)))
                 },
             );
         }
@@ -495,7 +500,8 @@ impl Shell {
             let all = c.ports.iter().filter(|p| p.root == root);
             let has_newer = all.clone().any(|p| p.number > newest);
             let ports = all.filter(|p| p.number <= newest).filter_map(|p| p.port.as_deref());
-            Ok(c.roots[at].finish(ports, has_newer, &mut c.frames, now))
+            let assets = c.level.as_ref().map_or(0, Level::assets);
+            Ok(c.roots[at].finish(ports, has_newer, &mut c.frames, now, assets))
         })
         .inspect(|_| self.sweep())
     }
@@ -505,10 +511,7 @@ unsafe fn environment(from: *const LoomEnvironment) -> Done<Option<Level>> {
     if from.is_null() {
         return Ok(None);
     }
-    match unsafe { Level::read(&from.read_unaligned()) } {
-        Some(level) => Ok(Some(level)),
-        None => Err(fail("a color or a font of the environment isn't valid")),
-    }
+    done(unsafe { Level::read(&from.read_unaligned()) }).map(Some)
 }
 
 unsafe fn settings(from: *const LoomRootSettings) -> Done<LoomRootSettings> {
@@ -560,9 +563,12 @@ pub unsafe extern "C" fn loom_context_create(
             phase: Rc::new(Cell::new(Phase::Idle)),
             given: RefCell::default(),
             shared: RefCell::new(Context {
-                app: Rc::new(LoomApp { functions: ptr::null(), function_count: 0, ..app }),
-                offered,
-                counter: Counter::default(),
+                common: Common {
+                    app: Rc::new(LoomApp { functions: ptr::null(), function_count: 0, ..app }),
+                    offered,
+                    asked: Some(Rc::default()),
+                    counter: Counter::default(),
+                },
                 last: 0,
                 level: None,
                 roots: Vec::new(),
@@ -598,6 +604,9 @@ pub unsafe extern "C" fn loom_context_free(context: *mut LoomContext) -> LoomSta
 pub unsafe extern "C" fn loom_context_locale(context: *mut LoomContext) -> LoomStatus {
     answered(|| unsafe {
         enter(context, About::Others, |s| {
+            if let Some(asked) = s.with(|c| c.common.asked.clone()) {
+                asked.take();
+            }
             s.each(|_| true, |_, _| Box::new(Handle::locale));
             Ok(())
         })
@@ -617,10 +626,26 @@ pub unsafe extern "C" fn loom_context_environment(
             return Err(fail("the context's environment has no `text` color"));
         }
         let set = |s: &Shell| {
-            let is_first = s.with(|c| c.level.replace(level).is_none());
+            let assets = level.assets();
+            let old = s.try_with(|c| {
+                let old = c.level.replace(level);
+                match c.check(|_| true) {
+                    Ok(()) => Ok(old),
+                    Err(status) => {
+                        c.level = old;
+                        Err(status)
+                    }
+                }
+            })?;
             s.surround(|_| true);
-            if is_first {
-                s.with(|c| c.roots.iter_mut().for_each(|r| r.wake(&c.app)));
+            let has_new_assets = old.as_ref().is_some_and(|old| old.assets() != assets);
+            if old.is_none() || has_new_assets {
+                s.with(|c| {
+                    for root in &mut c.roots {
+                        root.is_stale |= has_new_assets;
+                        root.wake(&c.common.app);
+                    }
+                });
             }
             Ok(())
         };
@@ -639,8 +664,8 @@ pub unsafe extern "C" fn loom_root_environment(
         let set = |s: &Shell| {
             s.try_with(|c| {
                 let at = c.live_root_at(root)?;
-                c.roots[at].level = level;
-                Ok(())
+                let old = core::mem::replace(&mut c.roots[at].level, level);
+                c.check(|p| p.root == root).inspect_err(|_| c.roots[at].level = old)
             })?;
             s.surround(|p| p.root == root);
             Ok(())
@@ -658,7 +683,14 @@ pub unsafe extern "C" fn loom_port_environment(
     answered(|| {
         let level = unsafe { self::environment(environment) }?;
         let set = |s: &Shell| {
-            s.with(|c| c.change(port, |p| p.level = level))?;
+            s.try_with(|c| {
+                let old = c.change(port, |p| core::mem::replace(&mut p.level, level))?;
+                let checked = c.check(|p| p.number == port);
+                if checked.is_err() {
+                    c.change(port, |p| p.level = old)?;
+                }
+                checked
+            })?;
             s.surround(|p| p.number == port);
             Ok(())
         };

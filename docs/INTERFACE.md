@@ -4,7 +4,7 @@ How an app and the engine talk to each other. [`loom.h`](../include/loom.h) has 
 
 The engine is a library with a C interface, so that C++ can use it directly, and C# and other languages can too.
 
-**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, most faults of a page, a part of the environment, one set of strings and formats for all ports, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
+**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, most faults of a page, an `.animation` when the environment changes, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
 
 ## Basic rules
 
@@ -153,9 +153,9 @@ Pages are compiled while the app is built, into a file that the app loads. Compi
 | How big is this text? | Its size, with the app's fonts, and where its last line ends. The app can keep what it made to measure it, and draw with it. |
 | What is at this point of the text? | The link, so that clicks work |
 | How big is this image, control or content? | Its size |
-| What is the string for this key? | The string, in the language that the engine says. It is asked once for all ports, until `loom_context_locale`. |
+| What is the string for this key? | The string, in the language that the engine says. It is asked once for all ports and each language, until `loom_context_locale`. |
 | What does this function return? | A value, at once |
-| How is this number, percentage, amount, date, size or duration written? | A string, in the language that the engine says. An amount comes in the currency's smallest unit. It is asked once for all ports, until `loom_context_locale`. |
+| How is this number, percentage, amount, date, size or duration written? | A string, in the language that the engine says. An amount comes in the currency's smallest unit. It is asked once for all ports and each language, until `loom_context_locale`. A date with "Today" or "Yesterday" is asked by each port, and again when the user's day changes. |
 | What is the user's offset from UTC at this time? | A number of seconds |
 | What does this function return, when the page `await`s it? | A value or an error, later, unless the engine cancels the call first. An error that the page doesn't catch comes back to the app as `LOOM_EVENT_FAILED`, for its log |
 | What is the value of this, now and later? | The first value, and each new one when it changes |

@@ -12,17 +12,13 @@ use loom_page::drawing::{
 };
 use loom_page::keyframes::Track;
 use loom_page::layout::{Layout, Lift, Rect};
-use loom_page::look::{Edge, Font};
+use loom_page::look::{self, Edge, Font};
 use loom_page::motion::{Animations, Running, Runs};
 
 use crate::ffi::{self, views::*};
 use crate::frame::{Fixed, Picture};
 use crate::page::Storage;
-use crate::panics::trip;
-
-fn string(s: &str) -> LoomString {
-    LoomString { data: s.as_ptr().cast(), size: s.len() }
-}
+use crate::panics::{trip, words as string};
 
 fn point((x, y): (f64, f64)) -> LoomPoint {
     LoomPoint { x, y }
@@ -35,8 +31,8 @@ fn font(f: &Font) -> LoomFont {
 pub trait Form {
     type Wording: Copy;
     type Shown;
-    const WORDING: Self::Wording;
     const NOT_SHOWN: Self::Shown;
+    fn wording(from: &look::Wording) -> Self::Wording;
 }
 
 pub struct ForView;
@@ -44,8 +40,8 @@ pub struct ForView;
 impl Form for ForView {
     type Wording = ();
     type Shown = ();
-    const WORDING: () = ();
     const NOT_SHOWN: () = ();
+    fn wording(_: &look::Wording) {}
 }
 
 pub struct ForPort;
@@ -66,7 +62,6 @@ pub struct PortShown {
 impl Form for ForPort {
     type Wording = Wording;
     type Shown = PortShown;
-    const WORDING: Wording = Wording { text_scale: 1.0, language: LoomString { data: "".as_ptr().cast(), size: 0 } };
     const NOT_SHOWN: PortShown = PortShown {
         item: ffi::LoomItem {
             id: 0,
@@ -86,17 +81,25 @@ impl Form for ForPort {
         lift: None,
         first_picture: 0,
     };
+
+    fn wording(from: &look::Wording) -> Wording {
+        Wording { text_scale: from.text_scale(), language: string(from.language()) }
+    }
 }
 
 #[repr(C)]
-struct Worded<T, F: Form> {
+pub struct Worded<T, F: Form> {
     plain: T,
     wording: F::Wording,
 }
 
-impl<T, F: Form> From<T> for Worded<T, F> {
-    fn from(plain: T) -> Worded<T, F> {
-        Worded { plain, wording: F::WORDING }
+impl<T, F: Form> Worded<T, F> {
+    fn new(plain: T, wording: &look::Wording) -> Worded<T, F> {
+        Worded { plain, wording: F::wording(wording) }
+    }
+
+    pub fn as_plain(&self) -> *const T {
+        ptr::from_ref(self).cast()
     }
 }
 
@@ -337,7 +340,12 @@ fn edges<F: Form>(stored: &Stored<F>) -> Option<[f64; 4]> {
     Some([b.x, b.y, stored.width - b.x - b.width, stored.height - b.y - b.height])
 }
 
-pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Vec<LoomRun>) -> LoomText {
+pub(crate) fn text<F: Form>(
+    t: &Text,
+    max_width: f64,
+    within: Option<Rect>,
+    runs: &mut Vec<LoomRun>,
+) -> Worded<LoomText, F> {
     runs.clear();
     runs.extend(t.runs.iter().map(|r| LoomRun {
         text: string(&r.text),
@@ -347,7 +355,7 @@ pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Ve
         color: r.color,
         flags: r.flags,
     }));
-    LoomText {
+    let text = LoomText {
         layout: t.layout,
         max_width,
         runs: runs.as_ptr(),
@@ -367,20 +375,21 @@ pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Ve
         line_height: t.line_height,
         bounds: within.map_or(ZERO, rect),
         right_to_left: t.right_to_left,
-    }
+    };
+    Worded::new(text, &t.wording)
 }
 
 pub(crate) fn measure(look: &Look, max_width: f64, max_height: f64, ask: impl FnOnce(&LoomMeasure) -> bool) -> bool {
-    let mut parts = parts::<ForView>(look, 0.0, 0.0);
+    let mut parts = parts::<ForPort>(look, 0.0, 0.0);
     let (kind, as_) = match &mut parts {
         Parts::Image(i) => (LOOM_ITEM_IMAGE, LoomMeasureAs { image: i }),
         Parts::Control(c) => {
             let (c, titles) = &mut **c;
             c.plain.titles = titles.as_ptr();
-            (LOOM_ITEM_CONTROL, LoomMeasureAs { control: &c.plain })
+            (LOOM_ITEM_CONTROL, LoomMeasureAs { control: c.as_plain() })
         }
-        Parts::Field(f) => (LOOM_ITEM_FIELD, LoomMeasureAs { field: &f.plain }),
-        Parts::Content(c) => (LOOM_ITEM_CONTENT, LoomMeasureAs { content: &c.plain }),
+        Parts::Field(f) => (LOOM_ITEM_FIELD, LoomMeasureAs { field: f.as_plain() }),
+        Parts::Content(c) => (LOOM_ITEM_CONTENT, LoomMeasureAs { content: c.as_plain() }),
         _ => return false,
     };
     ask(&LoomMeasure { kind, as_, max_width, max_height })
@@ -392,7 +401,7 @@ fn parts<F: Form>(look: &Look, width: f64, height: f64) -> Parts<F> {
         Content::Text(t) => {
             let mut runs = Vec::new();
             let text = text(t, f64::INFINITY, None, &mut runs);
-            Parts::Text(text.into(), runs)
+            Parts::Text(text, runs)
         }
         Content::Image { name, fit, tint } => Parts::Image(LoomImage {
             name: string(name),
@@ -459,21 +468,24 @@ fn parts<F: Form>(look: &Look, width: f64, height: f64) -> Parts<F> {
                 tint: c.tint,
                 bounds: ZERO,
             };
-            Parts::Control(Box::new((control.into(), titles)))
+            Parts::Control(Box::new((Worded::new(control, &c.wording), titles)))
         }
-        Content::Field(f) => Parts::Field(Box::new(Worded::from(LoomFieldItem {
-            text: string(&f.text),
-            placeholder: string(&f.placeholder),
-            look: string(f.look()),
-            font: font(&f.font),
-            color: f.color,
-            max_lines: f.max_lines,
-            max_length: f.max_length,
-            secret: f.secret,
-            bounds: ZERO,
-        }))),
-        Content::Content { name, tint, .. } => {
-            Parts::Content(LoomContent { name: string(name), tint: *tint, bounds: ZERO }.into())
+        Content::Field(f) => {
+            let field = LoomFieldItem {
+                text: string(&f.text),
+                placeholder: string(&f.placeholder),
+                look: string(f.look()),
+                font: font(&f.font),
+                color: f.color,
+                max_lines: f.max_lines,
+                max_length: f.max_length,
+                secret: f.secret,
+                bounds: ZERO,
+            };
+            Parts::Field(Box::new(Worded::new(field, &f.wording)))
+        }
+        Content::Content { name, tint, wording } => {
+            Parts::Content(Worded::new(LoomContent { name: string(name), tint: *tint, bounds: ZERO }, wording))
         }
         Content::Scroll(s) => Parts::Scroll(LoomScroll {
             flags: s.flags,

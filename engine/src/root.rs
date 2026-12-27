@@ -78,6 +78,7 @@ impl Root {
         has_newer: bool,
         frames: &mut Frames,
         now: f64,
+        assets: u64,
     ) -> *const LoomUpdate {
         let mut numbers = ports.clone().map(|p| p.number).zip(0..).peekable();
         self.ports.retain_mut(|update| {
@@ -92,7 +93,7 @@ impl Root {
                 root: self.number,
                 now,
                 scale: self.settings.scale,
-                assets: 0,
+                assets,
                 ports: ptr::null(),
                 port_count: 0,
             };

@@ -14,9 +14,9 @@ use crate::ffi::{views, *};
 use crate::frame::Picture;
 use crate::free;
 use crate::page::Page;
-use crate::panics::{NOTHING, NOWHERE, Panic, attempt, trip, words};
+use crate::panics::{NOWHERE, Panic, attempt, trip, words};
 use crate::queue::Slip;
-use crate::view::{self, Lists, Offered, Opened, Refusal};
+use crate::view::{self, Asked, Lists, Offered, Opened, Refusal};
 
 pub type Handle = view::Handle<Shared>;
 
@@ -30,11 +30,20 @@ pub enum Phase {
     Measuring,
 }
 
+#[derive(Clone)]
+pub struct Common {
+    pub app: Rc<LoomApp>,
+    pub offered: Offered,
+    pub asked: Asked,
+    pub counter: Counter,
+}
+
 struct Caller {
     app: Rc<LoomApp>,
     caller: LoomCaller,
     phase: Rc<Cell<Phase>>,
     page: RefCell<Rc<str>>,
+    language: RefCell<Rc<str>>,
     forgotten: RefCell<Vec<u64>>,
 }
 
@@ -54,14 +63,14 @@ unsafe extern "C" fn measure_text(at: *mut c_void, text: *const views::LoomText,
     let Some(ask) = app.measure_text else { return };
     let mut measured =
         LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0, line_end: 0.0 };
-    unsafe { ask(app.context, &LoomText::from(&*text), &mut measured) };
+    unsafe { ask(app.context, text.cast(), &mut measured) };
     let LoomTextSize { width, height, baseline, last_baseline, lines, .. } = measured;
     unsafe { *size = views::LoomTextSize { width, height, baseline, last_baseline, lines } };
 }
 
 unsafe extern "C" fn text_at(at: *mut c_void, text: *const views::LoomText, size: LoomPoint, point: LoomPoint) -> u32 {
     let app = unsafe { &caller(at).app };
-    app.text_at.map_or(LOOM_NO_INDEX, |ask| unsafe { ask(app.context, &LoomText::from(&*text), size, point) })
+    app.text_at.map_or(LOOM_NO_INDEX, |ask| unsafe { ask(app.context, text.cast(), size, point) })
 }
 
 unsafe extern "C" fn forget_text(at: *mut c_void, layout: u64) {
@@ -83,9 +92,9 @@ unsafe extern "C" fn measure(at: *mut c_void, what: *const views::LoomMeasure, s
     };
     let has_wish = unsafe {
         match what.kind {
-            LOOM_ITEM_CONTROL => asked(LoomMeasureAs { control: &LoomControl::from(&*what.as_.control) }),
-            LOOM_ITEM_FIELD => asked(LoomMeasureAs { field: &LoomFieldItem::from(&*what.as_.field) }),
-            LOOM_ITEM_CONTENT => asked(LoomMeasureAs { content: &LoomContent::from(&*what.as_.content) }),
+            LOOM_ITEM_CONTROL => asked(LoomMeasureAs { control: what.as_.control.cast() }),
+            LOOM_ITEM_FIELD => asked(LoomMeasureAs { field: what.as_.field.cast() }),
+            LOOM_ITEM_CONTENT => asked(LoomMeasureAs { content: what.as_.content.cast() }),
             _ => asked(LoomMeasureAs { image: what.as_.image }),
         }
     };
@@ -146,9 +155,10 @@ unsafe extern "C" fn string(
     count: usize,
     answer: *mut LoomAnswer,
 ) {
-    let app = unsafe { &caller(at).app };
+    let Caller { app, language, .. } = unsafe { caller(at) };
     if let Some(ask) = app.string {
-        unsafe { ask(app.context, NOTHING, key, arguments, count, answer) };
+        let language = language.borrow().clone();
+        unsafe { ask(app.context, words(&language), key, arguments, count, answer) };
     }
 }
 
@@ -159,9 +169,10 @@ unsafe extern "C" fn format(
     count: usize,
     answer: *mut LoomAnswer,
 ) {
-    let app = unsafe { &caller(at).app };
+    let Caller { app, language, .. } = unsafe { caller(at) };
     if let Some(ask) = app.format {
-        unsafe { ask(app.context, NOTHING, format, arguments, count, answer) };
+        let language = language.borrow().clone();
+        unsafe { ask(app.context, words(&language), format, arguments, count, answer) };
     }
 }
 
@@ -277,24 +288,23 @@ impl Port {
     pub fn open(
         who: LoomCaller,
         page: &Page,
-        app: &Rc<LoomApp>,
-        offered: &Offered,
-        counter: &Counter,
+        Common { app, offered, asked, counter }: Common,
         theme: Theme,
         phase: &Rc<Cell<Phase>>,
     ) -> Result<Box<Port>, Refusal> {
         let page_name = RefCell::new(page.name().into());
         let caller = Box::new(Caller {
-            app: app.clone(),
+            app,
             caller: who,
             phase: phase.clone(),
             page: page_name,
+            language: RefCell::new(theme.language().into()),
             forgotten: RefCell::default(),
         });
-        let make = |logic, document, host, theme| View::counted(counter.clone(), logic, document, host, theme);
+        let make = |logic, document, host, theme| View::counted(counter, logic, document, host, theme);
         let handle = attempt(|| {
             trip!("a new port");
-            Handle::over(page, &answers(&caller), offered.clone(), ptr::null_mut(), make, theme)
+            Handle::over(page, &answers(&caller), offered, asked, ptr::null_mut(), make, theme)
         });
         let handle = match handle {
             Ok(opened) => opened.map_err(|(status, error)| (status, page.about(&error)))?,
@@ -369,6 +379,18 @@ impl Port {
             }
             body(&mut port.handle)
         })
+    }
+
+    pub fn misfit(&self, theme: impl FnOnce() -> Option<Theme>) -> Option<String> {
+        let why = self.handle.misfit(theme)?;
+        let page = self.caller.page.borrow();
+        Some(if page.is_empty() { why } else { format!("{page}: {why}") })
+    }
+
+    pub fn speak(&self, language: &str) {
+        if **self.caller.language.borrow() != *language {
+            self.caller.language.replace(language.into());
+        }
     }
 
     pub fn failure(&self) -> Option<&str> {

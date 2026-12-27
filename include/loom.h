@@ -677,7 +677,7 @@ typedef struct LoomFrame {
     LoomRoot root;
     double now;
     double scale;
-    // Of the environment it was made with: which images and fonts its names stand for. Not written yet: it is 0.
+    // Of the environment it was made with: which images and fonts its names stand for.
     uint64_t assets;
     const LoomPortFrame* ports; // in the order in which they were made; a hidden one is as it was
     size_t port_count;
@@ -920,13 +920,12 @@ typedef struct LoomApp {
     // context for each language, key and arguments, until loom_context_locale. With no answer, the key is the string, with
     // the arguments put in its %@. For rows that can be moved and a screen reader, the engine asks for four of its own:
     // "Move up", "Move down", "Move earlier" and "Move later".
-    // Not written yet: this and `format` are asked once for each port, and `language` is always empty.
     void (*string)(void* context, LoomString language, LoomString key, const LoomValue* arguments, size_t count,
                    LoomAnswer* answer);
     // In `language`, and in the user's region and time zone. Asked once in a context for each language, format and
     // arguments, until loom_context_locale, but the offset from UTC now, which is asked each time, and a date with "Today"
-    // or "Yesterday", which is asked again when the user's day changes. With no answer the page gets none, and an
-    // offset of 0.
+    // or "Yesterday", which each port asks for, and again when the user's day changes. With no answer the page gets none,
+    // and an offset of 0.
     void (*format)(void* context, LoomString language, LoomFormat format, const LoomValue* arguments, size_t count,
                    LoomAnswer* answer);
 
@@ -1058,8 +1057,7 @@ typedef struct LoomEnvironment {
 //
 // LOOM_BAD_CALL, and nothing changes, when a value is of another kind than an open page uses.
 //
-// Not written yet: `values`, `high_contrast`, `power_saving`, `text_scale`, `language` and `assets` are ignored, and what
-// has an `.animation` jumps to its new value.
+// Not written yet: what has an `.animation` jumps to its new value.
 LoomStatus loom_context_environment(LoomContext* context, const LoomEnvironment* environment);
 LoomStatus loom_root_environment(LoomContext* context, LoomRoot root, const LoomEnvironment* environment);
 LoomStatus loom_port_environment(LoomContext* context, LoomPort port, const LoomEnvironment* environment);
@@ -1078,7 +1076,7 @@ typedef struct LoomRootSettings {
     bool hover_keeps_press; // what is pressed stays hovered until the release, wherever the pointer goes
     bool hover_includes_parents; // a hovered item's hoverable parents are hovered too, as in Qt
     bool screen_reader;
-    bool active; // the window is in front. Not written yet: it is ignored
+    bool active; // the window is in front
 } LoomRootSettings;
 
 LoomStatus loom_root_create(LoomContext* context, const LoomRootSettings* settings, LoomRoot* root);
