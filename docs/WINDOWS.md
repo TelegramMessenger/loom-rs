@@ -589,7 +589,7 @@ It needs the Rust target `aarch64-pc-windows-msvc`. The folder it makes has:
 | `Loom.targets`, `runtime` | What the app's project imports, and the C# shared parts |
 | `VERSION` | The commit it was made from, and whether there were other changes |
 
-The C++ runtime is inside the DLLs, so they need nothing but Windows. Without the compiler the x64 DLL is 3.2 MB instead of 5.1 (17 December 2026, Windows 11 x64). The script empties a folder it made before, and refuses any other that has files in it.
+The C++ runtime is inside the DLLs, so they need nothing but Windows. The two without the compiler, which ship, are built with thin LTO and one codegen unit: the engine then takes about 2% fewer instructions. The `debug` ones aren't, since after a change to the engine their build would take about 1.6 times as long with three jobs and 3.5 times with eight. On x64 the DLL that ships is 3.9 MB, and the `debug` one 6.1 (25 December 2026, Windows 11 x64). The script empties a folder it made before, and refuses any other that has files in it.
 
 `-Only` takes folders from the table, `x64-windows\debug` for one, and builds only their presenters; `loom-compile`, the generator, `Loom.targets` and `runtime` are always made again. It starts from the folder's last package, and writes a `STALE` file, with that package's `VERSION`, beside each presenter it did not build. `Loom.targets` fails a build whose `loom_presenter.dll` has a `STALE` file beside it.
 

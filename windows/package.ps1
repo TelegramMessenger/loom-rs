@@ -49,6 +49,7 @@ else {
     New-Item -ItemType Directory $made | Out-Null
 }
 $before = $env:RUSTFLAGS, $env:CARGO_PROFILE_RELEASE_DEBUG
+$usual = $env:CARGO_PROFILE_RELEASE_LTO, $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 $env:RUSTFLAGS = '-C target-feature=+crt-static'
 $env:CARGO_PROFILE_RELEASE_DEBUG = 'line-tables-only'
 Push-Location $root
@@ -56,8 +57,10 @@ try {
     foreach ($folder in $presenters.Keys) {
         if ($Only -and $Only -notcontains $folder) { continue }
         $triple, $output, $features = $presenters[$folder]
+        $env:CARGO_PROFILE_RELEASE_LTO, $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = if ($output -eq 'winui') { 'thin', '1' } else { $usual }
         Copy-Presenter $triple "$target\$output" $features $folder
     }
+    $env:CARGO_PROFILE_RELEASE_LTO, $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $usual
 
     Invoke-Tool cargo @('build', '--release', '-p', 'loom-compile', '--target', $x64, '--target-dir', "$target\tools")
     Copy-Item "$target\tools\$x64\release\loom-compile.exe" $made
@@ -77,6 +80,7 @@ try {
 finally {
     Pop-Location
     $env:RUSTFLAGS, $env:CARGO_PROFILE_RELEASE_DEBUG = $before
+    $env:CARGO_PROFILE_RELEASE_LTO, $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $usual
 }
 
 if (Test-Path $Destination) { Remove-Item $Destination -Recurse -Force }
