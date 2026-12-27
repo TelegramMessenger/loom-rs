@@ -1,0 +1,79 @@
+Spacing 0, at the leading edge | VStack(spacing: length = 0, alignment: HorizontalAlignment = .leading) { views }
+Spacing 0, centered | HStack(spacing: length = 0, alignment: VerticalAlignment = .center) { views }
+On top of each other, centered | ZStack(alignment: Alignment = .center) { views }
+`columns: 3`, or `[.auto, .fill, 120]` | Grid(columns: int | [Column] needed,
+as wide as its content, a share of the rest, fixed | choice Column: .auto .fill .width([n] length needed) plain .width
+`.leading`, `.center`, `.trailing` or `.stretch` in a `VStack` | choice HorizontalAlignment: .leading .center .trailing .stretch
+`.top`, `.center`, `.bottom` | choice VerticalAlignment: .top .center .bottom .firstBaseline .lastBaseline .stretch
+the nine places, `.topLeading` to | choice Alignment: .topLeading .top .topTrailing .leading .center .trailing .bottomLeading .bottom .bottomTrailing
+The size, or its limits, in points or percent | frame(width: extent, height: extent, minWidth: extent, maxWidth: extent, minHeight: extent, maxHeight: extent)
+`.start`, `.center`, `.end`, `.spaceBetween` | choice Justify: .start .center .end .spaceBetween
+Takes no room, and keeps its state | hidden([condition] bool = true)
+A matrix of 6 or 16 numbers | transform([matrix] [number] needed)
+Writes its place and size into a state | geometry([frame] $Frame needed)
+Several styles, laid out as one | Text() { views only Span }
+Several styles, laid out as one | Text(spans: [Span] needed)
+`design: .monospaced`, `digits: .equal` | font([size] number needed, weight: FontWeight | int, italic: bool, design: FontDesign, digits: Digits) on * Span inherited
+These reach what is inside**: `font`, `foreground`, `lineHeight`, `disabled` and `direction` | lineHeight([height] number | percent needed) inherited
+These reach what is inside**: `font`, `foreground`, `lineHeight`, `disabled` and `direction` | disabled([condition] bool = true) inherited
+These reach what is inside**: `font`, `foreground`, `lineHeight`, `disabled` and `direction` | direction([direction] Direction needed) inherited
+A tap goes through | revealsSpoilers([condition] bool = true) on Text
+How one text turns into the next | choice TextTransition: .push([edge] PushEdge = .bottom) .fade
+`color(light: #fff, dark: #000)`, `color(h:, s:, l:)` | color(light: color needed, dark: color needed) -> color
+`color(light: #fff, dark: #000)`, `color(h:, s:, l:)` | color(h: number needed, s: number needed, l: number needed) -> color
+A material of the renderer's, and what to draw without it | .material([name] material | string needed, else: paint needed)
+SVG path data | Path([data] string needed, box: Size, holes: bool = false)
+Behind the view, or behind a run of text | background([paint] paint needed)
+`from` and `to` draw a part of the line | stroke([paint] paint needed, width: number = 1, from: number = 0, to: number = 1, cap: LineCap = .flat, join: LineJoin = .miter, dash: [number]) on Rectangle Circle Path
+`background: .inner` stops the background at it | border([paint] paint needed, [width] length = 1, top: length, bottom: length, leading: length, trailing: length, background: BorderBackground = .full)
+Some corners win over the first number | cornerRadius([all] length | Corners = 0, top: length, bottom: length, topLeading: length, topTrailing: length, bottomLeading: length, bottomTrailing: length)
+How a picture fills its frame | choice Fit: .contain .cover .stretch .center
+Scrolls what is in it. All of it is built. | ScrollView([axis] Axis = .vertical, anchor: ListEnd = .start, offset: $number) { views }
+`columns: 3`, or `columns: .fit(96)` for as many as fit | columns: int | Columns = 1, anchor: ListEnd = .start) { views }
+One page at a time, by its key | Pager([page] $string | int | T needed) { views }
+Again only after rows came there, or `when` turned true again | onLoadMore([end] ListEnd = .end, within: number = 800, when: bool = true) { actions needed } on List
+Stays in sight while its `Group`, or its list, does | sticky([edge] StickyEdge = .top)
+Children that come, go, move or change size animate | contentAnimation([curve] curve needed) on List VStack HStack ZStack Grid Wrap
+Rows of that `for` that are dragged to another place | onMove() { e: Move<T> => actions needed } on for
+`e.key` is the row's key, and `e.before` the key of the row that it now stands before, or `nil` at the end | type Move(key: T needed, before: T?)
+The first `.onKey` that names it, and whose `when:` is true, takes it | onKey([key] string needed, when: bool = true)
+`.nearest`, `.start`, `.center`, `.end` | choice ScrollPlace: .nearest .start .center .end
+To a row, by its key | scroll.to([id] string needed, row: T needed, [place] ScrollPlace = .nearest, animated: bool = true)
+`Button("Save").onTap { … }`, `Button { views }.onTap { … }` | Button([title] string needed)
+`Button("Save").onTap { … }`, `Button { views }.onTap { … }` | Button() { views }
+`Toggle($on) { label }` | Toggle([on] $?bool needed) { views }
+`CheckBox($on, mixed:) { label }` | CheckBox([on] $?bool needed, mixed: bool = false) { views }
+on while `choice` is `.all` | RadioButton([choice] $?T needed, [option] T needed) { views }
+`Slider($value, min:, max:, step:, ticks:)` | Slider([value] $?number needed, min: number = 0, max: number = 1, step: number, ticks: number = 0)
+How far something is | Progress([value] number needed, min: number = 0, max: number = 1)
+One of many choices | ComboBox([choice] $?T needed) { views only Option }
+`TextField($text, placeholder:)` | TextField([text] $?string needed, placeholder: string = "")
+Swipe actions that the app draws | reveal(leading: [RevealAction], trailing: [RevealAction],
+On release over the view, on Enter and Space | type Tap(x: number needed, y: number needed, inPage: Point needed, keys: Keys needed)
+At the start and at the end | type Press(down: bool needed, x: number needed, y: number needed)
+While it moves, and at the end | type Drag(dx: number needed, dy: number needed, x: number needed, y: number needed, ended: bool needed)
+While it moves, and at the end | onDrag(axis: Axis) { e: Drag => actions needed }
+`scale` or `degrees`, `x`, `y`, `ended` | type Rotate(degrees: number needed, x: number needed, y: number needed, ended: bool needed)
+For wheel and touchpad | type Scroll(dx: number needed, dy: number needed, keys: Keys needed, precise: bool needed, ended: bool needed)
+While the keyboard is inside the view, or nowhere | onKey([key] string needed, when: bool = true) { e: Key => actions needed }
+A control changed | onChange() { now: T => actions needed } on Pager Toggle CheckBox RadioButton Slider Segments ComboBox TextField
+Whether Tab stops here | focusable([condition] bool = true)
+`.cursor(.hand, .text, .resizeH or .resizeV)` | choice Cursor: .arrow .hand .text .resizeH .resizeV
+`ui.focus(id)`, `ui.unfocus()` | ui.focus([id] string needed)
+`.bezier(x1, y1, x2, y2, 0.2)`, `.spring`, `.spring(duration:, bounce:)` | .bezier([x1] number needed, [y1] number needed, [x2] number needed, [y2] number needed, [seconds] number = 0.25) .spring(duration: number = 0.5, bounce: number = 0)
+It always says which | animation([curve] curve needed, for: AnimationKind needed)
+This view's changes of one kind: `.color`, `.place`, `.size`, `.opacity`, or `.all` | choice AnimationKind: .all .color
+`.fade`, `.scale(from:)`, `.slide(edge, by:)`, joined with `+` | choice Transition: .none .fade .scale(from: number = 0.6) .slide([edge] Edge needed, by: number)
+`.keyframes(scale: [1, 1.3, 1], duration: 1, repeat: .forever, restart: n)` | duration: number needed, curve: curve = .linear, repeat: int | Repeat = 1, reverses: bool = false, restart: T)
+One element in two places flies between them | matchedGeometry([name] string needed)
+Not read, nor what is inside | accessibility([label] string, role: Role, value: string, hint: string, selected: bool, hidden: bool)
+More things it can do | onAccessibilityAction([names] [string] needed) { i: int => actions needed }
+give `nil` when it isn't one | int([text] string needed) -> int?
+give `nil` when it isn't one | number([text] string needed) -> number?
+`round("3.6")` is an error, where it is 4 today | round([n] number needed) -> int
+`time.now(every:)` `time.tick` `time.frame`, all sources | Source time.frame(
+`time.now()`, the moment once | Source time.now() -> date at once
+The last three may be left out | type Size(width: number needed, height: number needed, baseline: number?, lastBaseline: number?, lineEnd: number?)
+The color, or a gradient | foreground([paint] paint needed) on * Span states hover press inherited
+The view and all that is in it, as one | opacity([n] number needed) states hover press
+A picture of the app's, by name | Image([name] image | string needed, hover: image | string, press: image | string)

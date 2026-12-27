@@ -1,0 +1,14 @@
+// converted
+extern color accent, card
+
+component Badge {
+    Circle().fill(.accent).frame(width: 8, height: 8).alignSelf(.topTrailing)
+}
+
+component Corner {
+    ZStack(alignment: .bottom) {
+        Rectangle().fill(.card).frame(width: 80, height: 60)
+        Badge()
+        Text("Middle").alignSelf(.leading)
+    }
+}

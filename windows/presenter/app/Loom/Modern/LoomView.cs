@@ -257,7 +257,7 @@ namespace Loom
             Exception fault;
             try
             {
-                return view.OnRowWithKey(list, in *key, out *row);
+                return view.OnRowWithKey(view.RowCount(list) < 0 ? list : (uint)list, in *key, out *row);
             }
             catch (Exception error) when (UnhandledException != null)
             {

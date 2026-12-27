@@ -1,0 +1,16 @@
+title "Counter"
+import app
+state title = ""
+state count = 0
+state step = 1
+
+VStack(spacing: 12, alignment: .center) {
+    let text = "\(count) of 10"
+    Text(title).font(.heading).accessibility(role: "heading")
+    Text(text).foreground(count > 10 ? .warning : .secondary)
+    Button("Add") {
+        count += step
+        app.save(count)
+    }
+    if count >= 10 { Button("Done") { emit("done") } }
+}.padding(24)

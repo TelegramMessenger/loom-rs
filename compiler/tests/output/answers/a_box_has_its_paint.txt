@@ -1,0 +1,71 @@
+== the document of Rectangle().background(.card)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("card")
+
+== the document of Rectangle().background(#ff000080)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("#ff000080")
+
+== the document of Rectangle().background(.accent.opacity(0.2))
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("accent@0.2")
+
+== the document of Rectangle().background(color(light: #ffffff, dark: #000000))
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("#ffffffff|#000000ff")
+
+== the document of Rectangle().background(.card, hover: .cardHover, press: .accent)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("card")
+    HoverColor String("cardHover")
+    PressColor String("accent")
+
+== the document of Rectangle().fill(.card)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("card")
+
+== the document of Rectangle().border(.outline)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("outline")
+    BorderWidth Int(1)
+
+== the document of Rectangle().border(.outline, 2, hover: .accent, press: .text)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("outline")
+    BorderWidth Int(2)
+    HoverBorder String("accent")
+    PressBorder String("text")
+
+== the document of Rectangle().border(.outline, background: .inner)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderBackground String("inner")
+    BorderColor String("outline")
+    BorderWidth Int(1)
+
+== the document of Rectangle().stroke(.accent, width: 3, cap: .round, join: .bevel, dash: [4, 2])
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("accent")
+    BorderWidth Int(3)
+    Dash List([Int(4), Int(2)])
+    LineCap String("round")
+    LineJoin String("bevel")
+
+== the document of Rectangle().cornerRadius(8)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    CornerRadius Int(8)
+
+== the document of Rectangle().clip()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Clip Bool(true)

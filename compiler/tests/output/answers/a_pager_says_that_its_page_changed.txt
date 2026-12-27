@@ -1,0 +1,14 @@
+== the document of Pager($n) { Text("a") Text("b") }.onChange { now => save(now) }
+at most 3 nodes, 2 exprs, 2 code, 1 actions, 5 states
+Hscroll 0
+    OnChange
+      action 0
+    Pager Bool(true)
+    Value Slot(2)
+  Text 0
+      Text String("a")
+  Text 0
+      Text String("b")
+action 0
+  set 2 Local(0)
+  call save(Local(0))

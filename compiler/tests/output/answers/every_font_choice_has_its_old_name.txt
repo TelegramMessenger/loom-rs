@@ -1,0 +1,131 @@
+== the document of Text(words).font(weight: .ultraLight)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("ultraLight")
+    Text Slot(1)
+
+== the document of Text(words).font(weight: .thin)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("thin")
+    Text Slot(1)
+
+== the document of Text(words).font(weight: .light)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("light")
+    Text Slot(1)
+
+== the document of Text(words).font(weight: .regular)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("regular")
+    Text Slot(1)
+
+== the document of Text(words).font(weight: .medium)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("medium")
+    Text Slot(1)
+
+== the document of Text(words).font(weight: .semibold)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("semibold")
+    Text Slot(1)
+
+== the document of Text(words).font(weight: .bold)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("bold")
+    Text Slot(1)
+
+== the document of Text(words).font(weight: .heavy)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("heavy")
+    Text Slot(1)
+
+== the document of Text(words).font(weight: .black)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("black")
+    Text Slot(1)
+
+== the document of Text(words).font(design: .standard)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontDesign String("standard")
+    Text Slot(1)
+
+== the document of Text(words).font(design: .monospaced)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontDesign String("monospaced")
+    Text Slot(1)
+
+== the document of Text(words).font(design: .rounded)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontDesign String("rounded")
+    Text Slot(1)
+
+== the document of Text(words).font(design: .serif)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontDesign String("serif")
+    Text Slot(1)
+
+== the document of Text(words).font(digits: .equal)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Monospaced String("digits")
+    Text Slot(1)
+
+== the document of Text(words).font(digits: .natural)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Monospaced Bool(false)
+    Text Slot(1)
+
+== the document of Text(words).truncation(.start)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    Truncation String("start")
+
+== the document of Text(words).truncation(.middle)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    Truncation String("middle")
+
+== the document of Text(words).truncation(.end)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    Truncation String("end")
+
+== the document of Text(words).textAlign(.leading)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    TextAlign String("leading")
+
+== the document of Text(words).textAlign(.center)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    TextAlign String("center")
+
+== the document of Text(words).textAlign(.trailing)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    TextAlign String("trailing")
+
+== the document of Text(words).textAlign(.natural)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    TextAlign String("natural")

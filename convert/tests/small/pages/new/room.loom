@@ -1,0 +1,198 @@
+// converted
+component Row(title: string) {
+    HStack(spacing: 8) { Text(title) }
+}
+
+component Tile(title: string) {
+    HStack(spacing: 8) { Text(title) }.justify(.center)
+}
+
+component Card {
+    VStack(spacing: 8, alignment: .center) { content }.justify(.center).frame(height: 90)
+}
+
+component Two(title: string) {
+    Text(title)
+    Text("beside")
+}
+
+component Column {
+    VStack(spacing: 8, alignment: .stretch) { content }
+}
+
+component Named {
+    VStack(spacing: 8, alignment: .stretch) { slot head { Text("head") } }
+}
+
+component Gap {
+    Spacer()
+}
+
+component Filled {
+    VStack(spacing: 8, alignment: .center) { content }.frame(height: 90)
+}
+
+component Room(rows: [string] = ["a", "b"], isOn: bool = false) {
+    VStack(spacing: 8, alignment: .center) {
+        VStack(spacing: 8, alignment: .center) { Text("own height") }
+            .justify(.center)
+            .frame(height: 40)
+        VStack(spacing: 8, alignment: .center) { Text("own width") }.frame(width: 40)
+        HStack(spacing: 8) { Text("own width") }.justify(.center).frame(width: 200)
+        HStack(spacing: 8) { Text("own height") }.frame(height: 40)
+        HStack(spacing: 8) { Text("least") }.justify(.center).frame(minWidth: 200)
+        HStack(spacing: 8) { Text("most") }.frame(maxWidth: 200)
+        HStack(spacing: 8) { Text("fills") }.justify(.center).fillWidth()
+        HStack(spacing: 8) {
+            Text("pushed")
+            Spacer()
+        }.fillWidth()
+        HStack(spacing: 8) {
+            Text("a gap")
+            Spacer().frame(width: 8)
+        }.justify(.center).fillWidth()
+        HStack(spacing: 8) { Text("grows").grow() }.fillWidth()
+        HStack(spacing: 8) {
+            if isOn { Spacer() }
+            Text("may be pushed")
+        }.justify(.center).fillWidth()
+        HStack(spacing: 8) {
+            if isOn {
+                Spacer()
+            } else {
+                Text("a").fillWidth()
+            }
+            Text("is pushed")
+        }.fillWidth()
+        HStack(spacing: 8) {
+            VStack(spacing: 8, alignment: .center) { Text("grows down") }.grow()
+            Text("b")
+        }.fillWidth()
+        HStack(spacing: 8, alignment: .stretch) {
+            VStack(spacing: 8, alignment: .center) { Text("as high as b") }.justify(.center)
+            Text("b").frame(height: 60)
+        }
+        VStack(spacing: 8, alignment: .stretch) {
+            HStack(spacing: 8) { Text("as wide as b") }.justify(.center)
+            Text("b").frame(width: 260)
+        }
+        HStack(spacing: 8) {
+            VStack(spacing: 8, alignment: .center) { Text("itself") }
+                .justify(.center)
+                .alignSelf(.stretch)
+            Text("b").frame(height: 60)
+        }
+        HStack(spacing: 8) { Text("apart") }.justify(.spaceBetween).fillWidth()
+        ZStack {
+            HStack(spacing: 8) { Text("over") }
+            Text("a wider one over it")
+        }
+        Card { Text("in the middle") }
+        Filled {
+            Spacer()
+            Text("at the end")
+        }
+        Row(title: "alone")
+        HStack(spacing: 8) { Tile(title: "as wide as it is") }
+        Tile(title: "wider").fillWidth()
+        ScrollView {
+            VStack(spacing: 8, alignment: .center) {
+                List {
+                    for row in rows {
+                        HStack(spacing: 8) { Text(row) }.justify(.center)
+                    }
+                }
+                List(spacing: 8, columns: 2) {
+                    for row in rows {
+                        VStack(spacing: 8, alignment: .center) {
+                            Text(row)
+                            if row == "b" { Text("higher") }
+                        }
+                    }
+                }
+            }
+        }.frame(height: 160)
+        Grid(columns: 2, spacing: 8, rowSpacing: 8) {
+            VStack(spacing: 8, alignment: .center) { Text("a") }.justify(.center)
+            VStack(spacing: 8, alignment: .center) {
+                Text("b")
+                Text("higher")
+            }.justify(.center)
+        }
+        VStack(spacing: 8, alignment: .stretch) {
+            Group { HStack(spacing: 8) { Text("in a group") }.justify(.center) }
+            Text("b").frame(width: 260)
+        }
+        List {
+            Group { HStack(spacing: 8) { Text("a head in a group") }.justify(.center) }
+            for row in rows {
+                Text(row)
+            }
+        }
+        Column {
+            HStack(spacing: 8) { Text("given") }.justify(.center)
+            Text("b").frame(width: 260)
+        }
+        Named {
+            head: {
+                HStack(spacing: 8) { Text("filled") }.justify(.center)
+                Text("b").frame(width: 260)
+            }
+        }
+        VStack(spacing: 8, alignment: .stretch) {
+            if isOn {
+                Text("a")
+            } else {
+                HStack(spacing: 8) { Text("chosen") }.justify(.center)
+                Text("b").frame(width: 260)
+            }
+        }
+        VStack(spacing: 8, alignment: .stretch) { Two(title: "two") }.frame(width: 200)
+        VStack(spacing: 8, alignment: .center) {
+            HStack(spacing: 8) { Text("half").frame(width: 50%) }.justify(.center)
+        }.justify(.center)
+        HStack(spacing: 8) {
+            VStack(spacing: 8, alignment: .center) { Text("half as high").frame(height: 50%) }
+                .justify(.center)
+        }.frame(height: 80)
+        HStack(spacing: 8) {
+            Group {
+                if isOn {
+                    Text("a")
+                } else {
+                    Text("a part").frame(width: 30%)
+                }
+            }
+        }.justify(.center)
+        VStack(spacing: 8, alignment: isOn ? .center : .stretch) {
+            HStack(spacing: 8) { Text("worked out") }.justify(.center)
+            Text("b").frame(width: 260)
+        }
+        HStack(spacing: 8) {
+            VStack(spacing: 8, alignment: .center) { Text("itself, worked out") }
+                .justify(.center)
+                .alignSelf(isOn ? .top : .stretch)
+            Text("b").frame(height: 60)
+        }
+        HStack(spacing: 8) { Text("doesn't grow").grow(0) }.justify(.center).fillWidth()
+        HStack(spacing: 8) { Text("may grow").grow(isOn ? 1 : 0) }.justify(.center).fillWidth()
+        HStack(spacing: 8) {
+            Text("a gap of its own")
+            Gap().frame(width: 8)
+        }.justify(.center).fillWidth()
+        HStack(spacing: 8) {
+            Text("a gap that grows")
+            Gap()
+        }.fillWidth()
+        VStack(spacing: 8, alignment: .center) {
+            ViewThatFits {
+                VStack(spacing: 8, alignment: .center) { Text("fits") }.justify(.center).grow()
+                Text("b")
+            }
+        }.justify(.center).frame(height: 90)
+        VStack(spacing: 8, alignment: .center) { Text("said") }.justify(.center).frame(height: 90)
+        VStack(spacing: 8, alignment: .center) { Text("said to start") }
+            .frame(height: 90)
+            .justify(.start)
+    }.justify(.center).padding(8)
+}

@@ -1,0 +1,19 @@
+// converted
+type CardData { title: string, tint: string }
+
+component First(
+    look: Look? = nil,
+    cards: [CardData] = [],
+    people: [Person] = [],
+    tint: color = .accent
+) {
+    VStack(spacing: 8, alignment: .center) {
+        if let look { Sample(look: look) }
+        for card in cards key card.title {
+            Card(title: card.title + card.tint).background(card.tint)
+        }
+        for person in people key person.id {
+            Name(person: person)
+        }
+    }.justify(.center).background(tint)
+}

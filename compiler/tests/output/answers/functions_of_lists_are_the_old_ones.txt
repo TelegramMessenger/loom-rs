@@ -1,0 +1,91 @@
+== all.count() + (all.first() ?? 0) + (all.last() ?? 0)
+at most 1 nodes, 1 exprs, 13 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "14" color #ff030303
+
+== all.at(1) ?? 0
+at most 1 nodes, 1 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "5" color #ff030303
+
+== all.at(9) ?? 0
+at most 1 nodes, 1 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "0" color #ff030303
+
+== all.contains(5)
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "true" color #ff030303
+
+== all.indexOf(8)
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "2" color #ff030303
+
+== all.slice(1).count() + all.slice(0, to: 2).count()
+at most 1 nodes, 1 exprs, 11 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "4" color #ff030303
+
+== range(4).sum() + range(2, 5).sum()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "15" color #ff030303
+
+== all.reverse().sort().first() ?? 0
+at most 1 nodes, 1 exprs, 7 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "3" color #ff030303
+
+== [3, 3, 4].unique().count()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "2" color #ff030303
+
+== zip(all, all).count() + all.chunk(2).count()
+at most 1 nodes, 1 exprs, 10 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "5" color #ff030303
+
+== all.map((x) => x * 2).sum()
+at most 1 nodes, 2 exprs, 7 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "32" color #ff030303
+
+== all.filter((x) => x > 3).count()
+at most 1 nodes, 2 exprs, 7 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "2" color #ff030303
+
+== all.any((x) => x > 7)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "true" color #ff030303
+
+== all.all((x) => x > 7)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "false" color #ff030303
+
+== all.find((x) => x > 3) ?? 0
+at most 1 nodes, 2 exprs, 8 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "5" color #ff030303
+
+== all.findIndex((x) => x > 3)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "1" color #ff030303
+
+== all.count((x) => x > 3)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "2" color #ff030303
+
+== all.sum((x) => x * n)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "16" color #ff030303
+
+== all.sortBy((x) => 0 - x).first() ?? 0
+at most 1 nodes, 2 exprs, 9 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "8" color #ff030303
+
+== all.minBy((x) => 0 - x) ?? 0
+at most 1 nodes, 2 exprs, 8 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "8" color #ff030303
+
+== all.maxBy((x) => 0 - x) ?? 0
+at most 1 nodes, 2 exprs, 8 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "3" color #ff030303
+
+== all.reduce(1, (sum, x) => sum * x)
+at most 1 nodes, 2 exprs, 7 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "120" color #ff030303
+
+== all.groupBy((x) => x > 3 ? "a" : "b").keys().join()
+at most 1 nodes, 2 exprs, 12 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "a, b" color #ff030303

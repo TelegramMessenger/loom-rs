@@ -1,0 +1,14 @@
+import scroll
+state tabs = ["a", "b"]
+state gifts = [1, 2, 3]
+state hasMore = true
+
+on loadMore(id) { emit("loadGifts") }
+on show { scroll.to("gifts", 2, "nearest", false) }
+
+ScrollView {
+    VStack(spacing: 0) {
+        ScrollView(.horizontal) { HList { for tab in tabs key tab { Text(tab) } } }
+        LazyGrid(columns: 3, spacing: 4) { for gift in gifts key gift { Text("\(gift)") } }.id("gifts")
+    }.loadMore(id: "gifts", hasMore: hasMore)
+}

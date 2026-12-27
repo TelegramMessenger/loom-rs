@@ -10,6 +10,7 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 | `compiler/` | `loom-compiler`: parser and compiler, translated from Swift Loom. Most of the tests live in `compiler/tests`. |
 | `engine/` | `loom-engine`: the C functions of [`include/loom.h`](include/loom.h), over `loom-page`. |
 | `command/` | `loom-compile`, which compiles pages while an app builds. |
+| `convert/` | `loom-convert`, which writes pages of the old language in the new one, and says what a person has to do. |
 | `bench/` | The benchmarks, `loom-bench` and `loom-runtime-bench`, and Swift Loom's side of them in `bench/swift`. |
 | `windows/` | `loom-windows`: the compositor renderer, a Direct2D reference renderer, and `loom-window`, the test app that opens a page in a window. C++, built by its `build.rs`. Empty on other systems. |
 | `windows/generator/` | The C# source generator that writes a page's half of its class from its contract and view model, and `Loom.targets`, the build step that runs `loom-compile`. Its tests are in `tests/generator`. |

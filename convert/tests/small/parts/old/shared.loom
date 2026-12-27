@@ -1,0 +1,37 @@
+import scroll
+
+let gap = 8
+let names = ["a", "b"]
+let slow = "easeOut"
+
+enum Direction { up, down(int) }
+
+func round(x: number) = floor(x + 0.5)
+func note(text: string) = sound ? text : ""
+
+component Inner(title: string) { Text(title).onTap { emit("gone", title, 1) } }
+component Card(title: string) { VStack { Inner(title: title) } }
+component Group(title: string) { VStack { Text(title) Inner(title: title) } }
+component Screen(title: string) { VStack { Text(title) ScrollView { content }.id("main") } }
+component Numbers(from: int) { VStack { slot cell(from) } }
+component Bell(title: string) { Text(title + note("!")).opacity(sound ? 1 : 0.5).onTap { sound = !sound } }
+component Person(name: string) { Text(name) }
+component Chooser(options, selected) {
+    for option in options key option.id {
+        Text(option.title).onTap { selected = option.id; emit("chosen", option.id) }
+    }
+}
+component Rows(rows) { List { for row in rows key row { Text(row) } } }
+component Strip() { ScrollView(.horizontal) { HStack { content } } }
+component Badges(names) {
+    HStack { for name in names key name { Text(name) } }
+    for name in isEmpty(names) ? ["none"] : [] key name { Text(name) }
+}
+component Items(rows) { for row in rows key row { Text(row) } }
+component Framed(rows) { Items(rows: rows) }
+component Pass() { content }
+component Swatch(tint) {
+    Rect().frame(width: 10, height: 10).fill(tint).onTap { emit("pick", tint) }
+}
+component Panel() { ScrollView { Text("Panel") }.id("list") }
+component Jump() { Text("Jump").onTap { scroll.to("list", "nearest") } }

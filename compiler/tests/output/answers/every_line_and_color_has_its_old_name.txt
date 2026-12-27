@@ -1,0 +1,79 @@
+== the document of Rectangle().fill(.clear)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("clear")
+
+== the document of Rectangle().fill(.white)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("#ffffff")
+
+== the document of Rectangle().fill(.black)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("#000000")
+
+== the document of Rectangle().stroke(.accent, cap: .flat)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("accent")
+    BorderWidth Int(1)
+    LineCap String("flat")
+
+== the document of Rectangle().stroke(.accent, cap: .round)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("accent")
+    BorderWidth Int(1)
+    LineCap String("round")
+
+== the document of Rectangle().stroke(.accent, cap: .square)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("accent")
+    BorderWidth Int(1)
+    LineCap String("square")
+
+== the document of Rectangle().stroke(.accent, join: .miter)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("accent")
+    BorderWidth Int(1)
+    LineJoin String("miter")
+
+== the document of Rectangle().stroke(.accent, join: .round)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("accent")
+    BorderWidth Int(1)
+    LineJoin String("round")
+
+== the document of Rectangle().stroke(.accent, join: .bevel)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("accent")
+    BorderWidth Int(1)
+    LineJoin String("bevel")
+
+== the document of Rectangle().border(.outline, background: .full)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderBackground String("outer")
+    BorderColor String("outline")
+    BorderWidth Int(1)
+
+== the document of Rectangle().border(.outline, background: .inner)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    BorderBackground String("inner")
+    BorderColor String("outline")
+    BorderWidth Int(1)
+
+== the drawing of Rectangle().fill(color(h: 120, s: 0.5, l: 0.25))
+0 0, 400 x 600 Group: background #ff010101
+
+== the drawing of Path("M0 0L10 10").stroke(.accent, from: part, to: 1)
+0 0, 400 x 600 Path: steps [0, 1] points [(0.0, 0.0), (10.0, 10.0)], line width 1.0, line from 0.25, line #ff010101
+
+== the drawing of Rectangle().cornerRadius(bottom: 16)
+0 0, 400 x 600 Group: corners [0.0, 0.0, 16.0, 16.0]

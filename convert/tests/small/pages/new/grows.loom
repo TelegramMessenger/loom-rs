@@ -1,0 +1,141 @@
+// converted
+component Card {
+    VStack(spacing: 8, alignment: .center) {
+        slot header
+        content
+    }
+}
+
+component Strip {
+    ScrollView(.horizontal) { HStack(spacing: 8) { content } }
+}
+
+component Twice {
+    VStack(spacing: 8, alignment: .center) {
+        content
+        content
+    }
+}
+
+component Again(n: int) {
+    VStack(spacing: 8, alignment: .center) {
+        if n > 0 {
+            Again(n: n - 1)
+            Again(n: n - 1)
+            Again(n: n - 1)
+        }
+    }
+}
+
+component Grows(found: [string] = ["a", "b"], others: [string] = ["c"], isGrid: bool = false) {
+    event load()
+    func loadMore(id: string) { emit load() }
+
+    ScrollView {
+        VStack(alignment: .center) {
+            VStack(spacing: 8, alignment: .center) {
+                Card {
+                    header: {
+                        List {
+                            for one in others {
+                                Text(one)
+                            }
+                        }.onLoadMore(within: 1500) { loadMore("slot") }
+                    }
+                    Text("Body")
+                }
+                List {
+                    for one in found {
+                        Text(one)
+                    }
+                }
+            }
+            VStack(spacing: 8, alignment: .center) {
+                if isGrid {
+                    List(spacing: 8, columns: 2) {
+                        for one in found {
+                            Text(one)
+                        }
+                    }.onLoadMore(within: 1500) { loadMore("branch") }
+                } else {
+                    for one in found {
+                        Text(one)
+                    }
+                }
+            }
+            VStack(spacing: 8, alignment: .center) {
+                List {
+                    for one in others {
+                        Text(one)
+                    }
+                }.onLoadMore(within: 1500) { loadMore("rows") }
+                for one in found {
+                    Text(one)
+                }
+            }
+            VStack(spacing: 8, alignment: .center) {
+                ScrollView {
+                    List {
+                        for one in others {
+                            Text(one)
+                        }
+                    }
+                }.frame(height: 100)
+                for one in found {
+                    Text(one)
+                }
+            }.onLoadMore(within: 1500) { loadMore("inner") }
+            VStack(spacing: 8, alignment: .center) {
+                List {
+                    for one in others {
+                        Text(one)
+                    }
+                }.onLoadMore(within: 1500) { loadMore("own") }
+                List {
+                    for one in found {
+                        Text(one)
+                    }
+                }.onLoadMore(within: 1500) { loadMore("other") }
+            }
+            VStack(spacing: 8, alignment: .center) {
+                Strip {
+                    for one in others {
+                        Text(one)
+                    }
+                }
+                for one in ["x", "y"] {
+                    Text(one)
+                }
+                List {
+                    for one in found {
+                        Text(one)
+                    }
+                }.onLoadMore(within: 1500) { loadMore("strip") }
+            }
+            VStack(spacing: 8, alignment: .center) {
+                Twice {
+                    List {
+                        for one in found {
+                            Text(one)
+                        }
+                    }.onLoadMore(within: 1500) { loadMore("twice") }
+                }
+            }
+            VStack(spacing: 8, alignment: .center) {
+                Again(n: 2)
+                List {
+                    for one in found {
+                        Text(one)
+                    }
+                }
+            }.onLoadMore(within: 1500) { loadMore("again") }
+            ScrollView(.horizontal) {
+                List(.horizontal) {
+                    for one in found {
+                        Text(one)
+                    }
+                }.onLoadMore(within: 1500) { loadMore("sideways") }
+            }
+        }
+    }
+}

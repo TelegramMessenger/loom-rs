@@ -1,18 +1,14 @@
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next::{Options, compile};
 use loom_page::Value;
 use loom_page::view::{Logic, View};
 
 const START: f64 = 1_750_000_000.0;
 
 fn view(body: &str) -> View {
-    let source = format!("title \"Time\"\nimport time\n{body}\nText(\"x\")\n");
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    let source = format!("component Page {{\n{body}\nText(\"x\")\n}}\n");
+    let document = compile(&source, &Options::default()).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.update(START);
     view
@@ -29,8 +25,14 @@ fn int(view: &View, name: &str) -> i64 {
 #[test]
 fn at_most_256_timers_wait_at_once() {
     let mut view = view(
-        "state fired = 0\nstate refused = 0\n\
-         on one() {\n    let t = after(10) { fired += 1 }\n    if t == nil { refused += 1 }\n}",
+        r"state fired = 0
+state refused = 0
+state t: Timer? = nil
+
+public func one() {
+    t = after(10) { fired += 1 }
+    if t == nil { refused += 1 }
+}",
     );
     for _ in 0..300 {
         view.send("one", &[]);
@@ -45,12 +47,19 @@ fn at_most_256_timers_wait_at_once() {
 #[test]
 fn refuses_delays_outside_an_hour() {
     let mut view = view(
-        "state handle = 1\nstate fired = 0\n\
-         on wait(s) { handle = after(s) { fired += 1 } }",
+        r"state handle: Timer? = nil
+state isRefused = false
+state fired = 0
+
+public func wait(s: number) {
+    isRefused = false
+    handle = after(s) { fired += 1 }
+    isRefused = handle == nil
+}",
     );
     for seconds in [Value::Double(-1.0), Value::Double(3600.5), Value::Double(f64::NAN), Value::string("soon")] {
         view.send("wait", std::slice::from_ref(&seconds));
-        assert!(state(&view, "handle").is_null(), "{seconds:?}");
+        assert_eq!(state(&view, "isRefused"), &Value::Bool(true), "{seconds:?}");
     }
     view.send("wait", &[Value::Int(3600)]);
     assert!(state(&view, "handle").as_str().is_some_and(|h| h.starts_with("loom-timer:")));
@@ -60,31 +69,42 @@ fn refuses_delays_outside_an_hour() {
 }
 
 #[test]
-fn a_key_names_one_timer_of_each_kind() {
-    let mut view = view(
-        "state saved = 0\nstate pinged = 0\nstate handle = 1\n\
-         on save(k) { handle = debounce(k, 1) { saved += 1 } }\n\
-         on ping(k) { throttle(k, 1) { pinged += 1 } }",
-    );
-    let long = Value::string(&"k".repeat(129));
-    view.send("save", std::slice::from_ref(&long));
-    assert!(state(&view, "handle").is_null(), "a key over 128 bytes");
-    view.send("save", &[Value::string("a")]);
-    view.send("save", &[Value::string("a")]);
-    view.send("save", &[Value::string("b")]);
-    view.send("ping", &[Value::string("a")]);
-    view.send("ping", &[Value::string("a")]);
+fn a_row_has_its_own_timers() {
+    let long = "k".repeat(129);
+    let page = r#"state saved = 0
+state pinged = 0
+state handle: Timer? = nil
+state isRefused = false
+
+for k in ["a", "b", "LONG"] key k {
+    Button("Save")
+        .onTap {
+            handle = debounce(1) { saved += 1 }
+            isRefused = handle == nil
+        }
+        .id("save-\(k)")
+    Button("Ping").onTap { throttle(1) { pinged += 1 } }.id("ping-\(k)")
+}"#;
+    let mut view = view(&page.replace("LONG", &long));
+    assert!(view.tap(&format!("save-{long}")));
+    assert_eq!(state(&view, "isRefused"), &Value::Bool(true), "a key over 128 bytes");
+    for id in ["save-a", "save-a", "save-b", "ping-a", "ping-a"] {
+        assert!(view.tap(id));
+    }
     assert_eq!(int(&view, "pinged"), 1);
     view.update(START + 1.0);
     assert_eq!(int(&view, "saved"), 2);
-    view.send("ping", &[Value::string("a")]);
+    assert!(view.tap("ping-a"));
     assert_eq!(int(&view, "pinged"), 2);
 }
 
 #[test]
 fn a_late_update_runs_a_repeating_timer_once() {
-    let mut view =
-        view("state ticks = 0\nstate seen = 0 from time.tick(100)\non start() { every(0.1) { ticks += 1 } }");
+    let mut view = view(
+        r"state ticks = 0
+state seen = 0 from time.tick(every: 0.1)
+public func start() { every(0.1) { ticks += 1 } }",
+    );
     view.send("start", &[]);
     view.update(START + 5.0);
     assert_eq!(int(&view, "ticks"), 1);
@@ -94,7 +114,9 @@ fn a_late_update_runs_a_repeating_timer_once() {
     assert_eq!(int(&view, "ticks"), 2);
 }
 
-const MINUTES: &str = "state clock = 0 from time.now(60000)\nstate runs = 0\non change(name) { runs += 1 }";
+const MINUTES: &str = r"state clock = time.now() from time.now(every: 60)
+state runs = 0
+on change(of: clock) { runs += 1 }";
 const MIDNIGHT: f64 = 1_765_497_600.0;
 
 fn at(view: &mut View, seconds: f64) {
@@ -177,8 +199,8 @@ fn a_clock_runs_once_an_update_and_gives_whole_intervals() {
         (seed >> 33) as f64 / (1_u64 << 31) as f64
     };
     for ms in [100, 1000, 7000, 60000, 3_600_000] {
-        let mut view = view(&MINUTES.replace("60000", &ms.to_string()));
         let interval = f64::from(ms) / 1000.0;
+        let mut view = view(&MINUTES.replace("60", &interval.to_string()));
         at(&mut view, 0.0);
         let mut now = 0.0;
         for _ in 0..2000 {
@@ -201,9 +223,19 @@ fn a_clock_runs_once_an_update_and_gives_whole_intervals() {
 #[test]
 fn what_a_clock_changes_after_a_gap_runs_as_before() {
     let mut view = view(
-        "state clock = 0 from time.now(60000)\nstate ticks = 0 from time.tick(1000)\nstate log = []\n\
-         on change(name) { if name == \"clock\" { log.append(\"clock\"); after(5) { log.append(\"after\") } } }\n\
-         on start() { log = []; every(90) { log.append(\"every\") } }",
+        r#"state clock = time.now() from time.now(every: 60)
+state ticks = 0 from time.tick(every: 1)
+state log: [string] = []
+
+on change(of: clock) {
+    log.append("clock")
+    after(5) { log.append("after") }
+}
+
+public func start() {
+    log = []
+    every(90) { log.append("every") }
+}"#,
     );
     at(&mut view, 0.0);
     at(&mut view, 10.0);
@@ -217,8 +249,9 @@ fn what_a_clock_changes_after_a_gap_runs_as_before() {
 #[test]
 fn a_timer_that_a_clock_starts_waits_from_then_after_the_time_of_day_is_set() {
     let mut view = view(
-        "state clock = 0 from time.now(60000)\nstate late = 0\n\
-         on change(name) { if name == \"clock\" { after(10) { late += 1 } } }",
+        r"state clock = time.now() from time.now(every: 60)
+state late = 0
+on change(of: clock) { after(10) { late += 1 } }",
     );
     at(&mut view, 0.0);
     at(&mut view, 70.0);
@@ -261,7 +294,10 @@ fn a_clock_runs_once_an_update_however_far_the_app_s_time_is() {
 
 #[test]
 fn time_never_goes_back() {
-    let mut view = view("state n = 0\non start() { after(1) { n += 1 } }");
+    let mut view = view(
+        r"state n = 0
+public func start() { after(1) { n += 1 } }",
+    );
     view.send("start", &[]);
     view.update(START + 0.5);
     view.update(START - 100.0);
@@ -274,10 +310,16 @@ fn time_never_goes_back() {
 #[test]
 fn a_timer_keeps_the_locals_it_was_set_with() {
     let mut view = view(
-        "state log = []\nstate handle = 1\n\
-         on start(word) {\n    let twice = word + word\n    \
-         let t = after(1) { log.append(twice) }\n    handle = every(2) { log.append(word) }\n}\n\
-         on stop() { handle.cancel() }",
+        r"state log: [string] = []
+state handle: Timer? = nil
+
+public func start(word: string) {
+    let twice = word + word
+    let t = after(1) { log.append(twice) }
+    handle = every(2) { log.append(word) }
+}
+
+public func stop() { if let handle { handle.cancel() } }",
     );
     view.send("start", &[Value::string("a")]);
     view.update(START + 4.0);
@@ -291,7 +333,7 @@ fn a_timer_keeps_the_locals_it_was_set_with() {
 fn after_a_jump(to: f64) -> i64 {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut view = view("state ms = 0 from time.frame()");
+        let mut view = view("state ms: number = 0 from time.frame()");
         view.update(START + 0.1);
         view.update(to);
         send.send(int(&view, "ms")).unwrap();

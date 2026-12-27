@@ -1,13 +1,13 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::drawing::{
     Content, ControlKind, IS_DISABLED, IS_HOVERED, IS_LANDING, IS_PRESSED, IS_REVEALED, Look, RUN_LINK, RUN_SPOILER,
     RUN_STARTS_LINK, Text,
 };
 use loom_page::host::{Format, Host};
+use loom_page::items::NO_ITEM;
 use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
 use loom_page::motion::BACKGROUND;
@@ -78,6 +78,19 @@ fn test_theme() -> Theme {
 
 const FINGER: u32 = 4;
 
+fn document(source: &str) -> Document {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
+
+fn in_page(members: &str) -> String {
+    format!("type Row {{ id: int }}\n\ncomponent Page {{\n{members}\n}}")
+}
+
+fn with_root(page: &str, modifier: &str) -> String {
+    format!("{}{modifier}\n}}", page.strip_suffix("\n}").unwrap())
+}
+
 struct Page {
     view: View,
     now: f64,
@@ -88,16 +101,7 @@ struct Page {
 
 impl Page {
     fn open(source: &str) -> Page {
-        let libraries = Libraries::standard();
-        let options = Options {
-            prelude: None,
-            libraries: &libraries,
-            resolver: None,
-            source_id: None,
-            lints: false,
-            pixels: false,
-        };
-        let document: Document = compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document;
+        let document = document(source);
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
         view.set_theme(test_theme());
         view.resize(400.0, 600.0, 1.0);
@@ -237,16 +241,7 @@ impl Page {
     }
 
     fn reload(&mut self, source: &str) {
-        let libraries = Libraries::standard();
-        let options = Options {
-            prelude: None,
-            libraries: &libraries,
-            resolver: None,
-            source_id: None,
-            lints: false,
-            pixels: false,
-        };
-        let document: Document = compile(source, &options).unwrap().document;
+        let document = document(source);
         self.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
         self.update();
     }
@@ -287,8 +282,13 @@ impl Page {
 #[test]
 fn a_tap_runs_on_release_over_the_view() {
     let mut page = Page::open(
-        r#"state n = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 } }"#,
+        r#"component Page {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     let r = page.send(DOWN, LEFT, at);
@@ -313,11 +313,13 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 } }"#,
 #[test]
 fn what_is_drawn_above_without_a_handler_does_not_block() {
     let mut page = Page::open(
-        r#"state n = 0
-state m = 0
-ZStack {
-    Rect().frame(width: 100, height: 50).id("under").onTap { n = n + 1 }
-    Rect().frame(width: 100, height: 50).id("over")
+        r#"component Page(m: int = 0) {
+    state n = 0
+
+    ZStack {
+        Rectangle().frame(width: 100, height: 50).id("under").onTap { n = n + 1 }
+        Rectangle().frame(width: 100, height: 50).id("over")
+    }
 }"#,
     );
     let at = page.center("over");
@@ -329,11 +331,14 @@ ZStack {
 #[test]
 fn the_deepest_tap_wins() {
     let mut page = Page::open(
-        r#"state outer = 0
-state inner = 0
-VStack {
-    Rect().frame(width: 50, height: 30).id("inner").onTap { inner = inner + 1 }
-}.padding(20).id("outer").onTap { outer = outer + 1 }"#,
+        r#"component Page {
+    state outer = 0
+    state inner = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 50, height: 30).id("inner").onTap { inner = inner + 1 }
+    }.justify(.center).padding(20).id("outer").onTap { outer = outer + 1 }
+}"#,
     );
     let inner = page.center("inner");
     page.click(inner);
@@ -346,11 +351,13 @@ VStack {
 #[test]
 fn disabled_turns_off_what_is_inside_too() {
     let mut page = Page::open(
-        r#"state n = 0
-state off = true
-VStack {
-    Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }
-}.disabled(off).id("box")"#,
+        r#"component Page(off: bool = true) {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }
+    }.justify(.center).disabled(off).id("box")
+}"#,
     );
     assert_ne!(page.look("a").flags & IS_DISABLED, 0);
     let at = page.center("a");
@@ -367,8 +374,13 @@ VStack {
 #[test]
 fn a_disabled_view_with_on_tap_does_not_tap() {
     let mut page = Page::open(
-        r#"state n = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.disabled(true) }"#,
+        r#"component Page {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.disabled()
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     page.click(at);
@@ -378,9 +390,18 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.disabl
 #[test]
 fn a_long_press_fires_once_and_then_does_not_tap() {
     let mut page = Page::open(
-        r#"state taps = 0
-state held = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.onLongPress { held = held + 1 } }"#,
+        r#"component Page {
+    state taps = 0
+    state held = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .onTap { taps = taps + 1 }
+            .onLongPress { held = held + 1 }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     page.send(DOWN, LEFT, at);
@@ -401,9 +422,18 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.
 #[test]
 fn the_app_sets_how_long_a_hold_takes() {
     let mut page = Page::open(
-        r#"state taps = 0
-state held = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.onLongPress { held = held + 1 } }"#,
+        r#"component Page {
+    state taps = 0
+    state held = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .onTap { taps = taps + 1 }
+            .onLongPress { held = held + 1 }
+    }.justify(.center)
+}"#,
     );
     page.gestures(0.5, 0.0);
     let at = page.center("a");
@@ -423,9 +453,18 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.
 #[test]
 fn the_app_sets_how_far_a_press_moves_to_drag() {
     let mut page = Page::open(
-        r#"state taps = 0
-state moved = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.onDrag { moved = dx } }"#,
+        r#"component Page {
+    state taps = 0
+    state moved = 0.0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .onTap { taps = taps + 1 }
+            .onDrag { e => moved = e.dx }
+    }.justify(.center)
+}"#,
     );
     page.gestures(0.0, 10.0);
     let at = page.center("a");
@@ -444,10 +483,18 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.
 #[test]
 fn a_double_click_runs_both() {
     let mut page = Page::open(
-        r#"state taps = 0
-state doubles = 0
-state x = -1
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.onDoubleTap { doubles = doubles + 1 } }"#,
+        r#"component Page(x: int = -1) {
+    state taps = 0
+    state doubles = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .onTap { taps = taps + 1 }
+            .onDoubleTap { doubles = doubles + 1 }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     page.click(at);
@@ -464,12 +511,19 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.
 #[test]
 fn a_tap_reads_where_it_landed() {
     let mut page = Page::open(
-        r#"state px = -1
-state py = -1
-state rx = -1
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { px = x
-py = y
-rx = rootX } }"#,
+        r#"component Page {
+    state px: number = -1
+    state py: number = -1
+    state rx: number = -1
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onTap { e =>
+            px = e.x
+            py = e.y
+            rx = e.inPage.x
+        }
+    }.justify(.center)
+}"#,
     );
     let (_, id) = page.entry("a");
     let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
@@ -480,12 +534,17 @@ rx = rootX } }"#,
 #[test]
 fn a_tap_and_a_menu_read_the_keys_held() {
     let mut page = Page::open(
-        r#"state tapped = ""
-state opened = ""
-state plain = 0
-VStack {
-    Rect().frame(width: 100, height: 50).id("a").onTap { tapped = join(modifiers, "+") }.onMenu { opened = join(modifiers, "+") }
-    Rect().frame(width: 100, height: 50).id("b").onTap { plain = plain + 1 }
+        r#"component Page {
+    state tapped = ""
+    state opened = ""
+    state plain = 0
+
+    VStack {
+        Rectangle().frame(width: 100, height: 50).id("a")
+            .onTap { e => tapped = "\(e.keys.shift) \(e.keys.mod) \(e.keys.alt)" }
+            .onMenu { e => opened = "\(e.keys.shift) \(e.keys.mod) \(e.keys.alt)" }
+        Rectangle().frame(width: 100, height: 50).id("b").onTap { plain = plain + 1 }
+    }
 }"#,
     );
     let at = page.center("a");
@@ -507,8 +566,8 @@ VStack {
         page.view.pointer(&p);
         page.update();
     }
-    assert_eq!(page.get("tapped"), Value::String("shift+ctrl".into()), "the keys held at the release");
-    assert_eq!(page.get("opened"), Value::String("ctrl".into()));
+    assert_eq!(page.get("tapped"), Value::String("true true false".into()), "the keys held at the release");
+    assert_eq!(page.get("opened"), Value::String("false true false".into()));
     let b = page.center("b");
     page.click(b);
     assert_eq!(page.int("plain"), 1, "a tap that reads no keys still runs");
@@ -517,11 +576,18 @@ VStack {
 #[test]
 fn a_drag_follows_and_never_taps() {
     let mut page = Page::open(
-        r#"state taps = 0
-state moved = 0
-state done = false
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.onDrag { moved = dx
-done = ended } }"#,
+        r#"component Page {
+    state taps = 0
+    state moved = 0.0
+    state done = false
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onTap { taps = taps + 1 }.onDrag { e =>
+            moved = e.dx
+            done = e.ended
+        }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     page.send(DOWN, LEFT, at);
@@ -540,10 +606,17 @@ done = ended } }"#,
 #[test]
 fn on_press_hears_down_and_up() {
     let mut page = Page::open(
-        r#"state down = false
-state count = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onPress { down = pressed
-count = count + 1 } }"#,
+        r#"component Page {
+    state down = false
+    state count = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onPress { e =>
+            down = e.down
+            count = count + 1
+        }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     page.send(DOWN, LEFT, at);
@@ -555,14 +628,16 @@ count = count + 1 } }"#,
 #[test]
 fn every_hovered_view_hears_it_and_a_removed_one_hears_it_left() {
     let mut page = Page::open(
-        r#"state outer = false
-state inner = false
-state shown = true
-VStack {
-    if shown {
-        Rect().frame(width: 50, height: 30).id("inner").onHover { inner = hovering }
-    }
-}.frame(width: 200, height: 200).id("outer").onHover { outer = hovering }"#,
+        r#"component Page(shown: bool = true) {
+    state outer = false
+    state inner = false
+
+    VStack(spacing: 8, alignment: .center) {
+        if shown {
+            Rectangle().frame(width: 50, height: 30).id("inner").onHover { e => inner = e.inside }
+        }
+    }.justify(.center).frame(width: 200, height: 200).id("outer").onHover { e => outer = e.inside }
+}"#,
     );
     let at = page.center("inner");
     page.send(MOVE, LEFT, at);
@@ -578,10 +653,20 @@ VStack {
 #[test]
 fn hover_and_press_change_the_look() {
     let mut page = Page::open(
-        r#"state n = 0
-VStack {
-    Rect().frame(width: 100, height: 50).id("a").hoverColor(.red).pressScale(0.9).onTap { n = n + 1 }
-    Rect().frame(width: 100, height: 50).id("b").onTap { n = n + 1 }
+        r#"extern color red
+
+component Page {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .background(.clear, hover: .red)
+            .scale(1, press: 0.9)
+            .onTap { n = n + 1 }
+        Rectangle().frame(width: 100, height: 50).id("b").onTap { n = n + 1 }
+    }.justify(.center)
 }"#,
     );
     let a = page.center("a");
@@ -606,12 +691,23 @@ VStack {
 #[test]
 fn a_border_has_a_hover_and_a_press_version() {
     let mut page = Page::open(
-        r##"state n = 0
-VStack {
-    Rect().frame(width: 100, height: 50).id("a").background("#101010").hoverColor("#202020").border("#0000ff", width: 1).hoverBorder(.edge).pressBorder(.red).colorAnimation(duration: 0.5).onTap { n = n + 1 }
-    Rect().frame(width: 100, height: 50).id("b").border("#0000ff", width: 1).hoverBorder(.edge, opacity: 0.5)
-    Rect().frame(width: 100, height: 50).id("c").background(.edge).onTap { n = n + 1 }
-}"##,
+        r#"extern color edge, red
+
+component Page {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .background(#101010, hover: #202020)
+            .border(#00f, hover: .edge, press: .red)
+            .animation(.ease(0.5), for: .color)
+            .onTap { n = n + 1 }
+        Rectangle().frame(width: 100, height: 50).id("b").border(#00f, hover: .edge.opacity(0.5))
+        Rectangle().frame(width: 100, height: 50).id("c").fill(.edge).onTap { n = n + 1 }
+    }.justify(.center)
+}"#,
     );
     let mut theme = test_theme();
     let stops = vec![(0.33, 0xff11_1111), (1.0, 0xff22_2222)];
@@ -649,10 +745,19 @@ VStack {
 #[test]
 fn a_hover_and_a_press_color_bring_their_own_material() {
     let mut page = Page::open(
-        r##"state n = 0
-VStack {
-    Rect().frame(width: 100, height: 50).id("a").background(.header).hoverColor(.red).pressColor(.menu).onTap { n = n + 1 }
-}"##,
+        r#"extern color header, menu, red
+
+component Page {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .background(.header, hover: .red, press: .menu)
+            .onTap { n = n + 1 }
+    }.justify(.center)
+}"#,
     );
     let mut theme = test_theme();
     theme.colors.insert("header".into(), 0xff20_2020);
@@ -678,10 +783,17 @@ VStack {
 #[test]
 fn a_hover_color_fades_from_clear_in_its_own_color() {
     let mut page = Page::open(
-        r##"VStack {
-    Rect().frame(width: 100, height: 50).id("a").hoverColor("#336699").colorAnimation(duration: 0.5).onTap {}
-    Rect().frame(width: 100, height: 50).id("b")
-}"##,
+        r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .background(.clear, hover: #369)
+            .animation(.ease(0.5), for: .color)
+            .onTap { }
+        Rectangle().frame(width: 100, height: 50).id("b")
+    }.justify(.center)
+}"#,
     );
     let keys = |page: &Page| -> Vec<([f64; 4], [f64; 4])> {
         page.view.animations().runs(page.entry("a").0).iter().map(|r| r.keys()).collect()
@@ -699,10 +811,23 @@ fn a_hover_color_fades_from_clear_in_its_own_color() {
 
 #[test]
 fn the_app_can_keep_the_hover_on_what_is_pressed() {
-    let source = r#"state n = 0
-VStack {
-    Rect().frame(width: 100, height: 50).id("a").hoverColor(.red).onTap { n = n + 1 }
-    Rect().frame(width: 100, height: 50).id("b").hoverColor(.red).onTap { n = n + 1 }
+    let source = r#"extern color red
+
+component Page {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .background(.clear, hover: .red)
+            .onTap { n = n + 1 }
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("b")
+            .background(.clear, hover: .red)
+            .onTap { n = n + 1 }
+    }.justify(.center)
 }"#;
     let hovered = |page: &Page, name: &str| page.look(name).flags & IS_HOVERED != 0;
     for keeps in [false, true] {
@@ -722,18 +847,23 @@ VStack {
 
 #[test]
 fn the_app_can_keep_the_parents_of_what_is_hovered_hovered() {
-    let source = r#"state n = 0
-state on = true
-VStack {
-    HStack(spacing: 0) {
-        Rect().frame(width: 140, height: 40).id("text")
-        ZStack {
-            ZStack {
-                Toggle($on).id("switch")
-            }.frame(width: 50, height: 30).id("plain")
-        }.frame(width: 60, height: 40).id("part").hoverColor(.red).onTap { n = n + 1 }
-    }.id("row").hoverColor(.red).onTap { n = n + 1 }
-    Rect().frame(width: 200, height: 40).id("below")
+    let source = r#"extern color red
+
+component Page {
+    state n = 0
+    state on = true
+
+    VStack(spacing: 8, alignment: .center) {
+        HStack {
+            Rectangle().frame(width: 140, height: 40).id("text")
+            ZStack { ZStack { Toggle($on).id("switch") }.frame(width: 50, height: 30).id("plain") }
+                .frame(width: 60, height: 40)
+                .id("part")
+                .background(.clear, hover: .red)
+                .onTap { n = n + 1 }
+        }.id("row").background(.clear, hover: .red).onTap { n = n + 1 }
+        Rectangle().frame(width: 200, height: 40).id("below")
+    }.justify(.center)
 }"#;
     let hovered = |page: &Page| {
         ["row", "text", "part", "plain", "switch"]
@@ -766,9 +896,18 @@ VStack {
 #[test]
 fn a_menu_opens_when_the_right_button_is_released() {
     let mut page = Page::open(
-        r#"state n = 0
-state mx = -1
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu { mx = x } }"#,
+        r#"component Page {
+    state n = 0
+    state mx: number = -1
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .onTap { n = n + 1 }
+            .onMenu { e => mx = e.x }
+    }.justify(.center)
+}"#,
     );
     let (_, id) = page.entry("a");
     let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
@@ -788,16 +927,33 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu
 #[test]
 fn a_touch_or_pen_held_still_opens_the_menu_where_it_is_held() {
     let mut page = Page::open(
-        r#"state n = 0
-state mx = -1
-state my = -1
-state down = false
-state presses = 0
-state menus = 0
-VStack { Rect().frame(width: 100, height: 50).pressColor("red").id("a").onTap { n = n + 1 }.onPress { down = pressed
-presses = presses + 1 }.onMenu { mx = x
-my = y
-menus = menus + 1 } }"#,
+        r#"extern color red
+
+component Page {
+    state n = 0
+    state mx: number = -1
+    state my: number = -1
+    state down = false
+    state presses = 0
+    state menus = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .background(.clear, press: .red)
+            .id("a")
+            .onTap { n = n + 1 }
+            .onPress { e =>
+                down = e.down
+                presses = presses + 1
+            }
+            .onMenu { e =>
+                mx = e.x
+                my = e.y
+                menus = menus + 1
+            }
+    }.justify(.center)
+}"#,
     );
     let (_, id) = page.entry("a");
     let c = page.view.corners(id, f64::INFINITY).unwrap()[0];
@@ -831,8 +987,13 @@ menus = menus + 1 } }"#,
 #[test]
 fn the_app_sets_how_long_a_touch_holds_for_a_menu() {
     let mut page = Page::open(
-        r#"state n = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onMenu { n = n + 1 } }"#,
+        r#"component Page {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onMenu { n = n + 1 }
+    }.justify(.center)
+}"#,
     );
     page.gestures(0.5, 0.0);
     let at = page.center("a");
@@ -850,9 +1011,18 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onMenu { n = n + 1 } }"#,
 #[test]
 fn a_touch_that_moves_past_the_slop_or_is_cancelled_does_not_hold() {
     let mut page = Page::open(
-        r#"state n = 0
-state menus = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu { menus = menus + 1 } }"#,
+        r#"component Page {
+    state n = 0
+    state menus = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .onTap { n = n + 1 }
+            .onMenu { menus = menus + 1 }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     page.finger(DOWN, at);
@@ -871,9 +1041,18 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu
 #[test]
 fn a_mouse_held_still_is_a_press_and_not_a_menu() {
     let mut page = Page::open(
-        r#"state n = 0
-state menus = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu { menus = menus + 1 } }"#,
+        r#"component Page {
+    state n = 0
+    state menus = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .onTap { n = n + 1 }
+            .onMenu { menus = menus + 1 }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     page.send(DOWN, LEFT, at);
@@ -886,14 +1065,27 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }.onMenu
 #[test]
 fn a_touch_hold_without_on_menu_does_what_it_did() {
     let mut page = Page::open(
-        r#"state n = 0
-state held = 0
-state menus = 0
-VStack {
-    Rect().frame(width: 100, height: 50).id("tap").onTap { n = n + 1 }
-    Rect().frame(width: 100, height: 50).id("long").onTap { n = n + 1 }.onLongPress { held = held + 1 }
-    Rect().frame(width: 100, height: 50).id("both").onLongPress { held = held + 1 }.onMenu { menus = menus + 1 }
-    VStack { Rect().frame(width: 100, height: 50).id("inner").onMenu { menus = menus + 1 } }.onLongPress { held = held + 1 }
+        r#"component Page {
+    state n = 0
+    state held = 0
+    state menus = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("tap").onTap { n = n + 1 }
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("long")
+            .onTap { n = n + 1 }
+            .onLongPress { held = held + 1 }
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("both")
+            .onLongPress { held = held + 1 }
+            .onMenu { menus = menus + 1 }
+        VStack(spacing: 8, alignment: .center) {
+            Rectangle().frame(width: 100, height: 50).id("inner").onMenu { menus = menus + 1 }
+        }.onLongPress { held = held + 1 }
+    }.justify(.center)
 }"#,
     );
     let at = page.center("tap");
@@ -921,13 +1113,16 @@ VStack {
 #[test]
 fn a_touch_on_a_control_or_field_in_a_row_with_a_menu_stays_the_control_s() {
     let mut page = Page::open(
-        r#"state on = false
-state name = ""
-state menus = 0
-VStack {
-    Toggle(isOn: $on).id("toggle")
-    TextField("Name", text: $name).id("field")
-}.onMenu { menus = menus + 1 }"#,
+        r#"component Page {
+    state on = false
+    state name = ""
+    state menus = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Toggle($on).id("toggle")
+        TextField($name, placeholder: "Name").id("field")
+    }.justify(.center).onMenu { menus = menus + 1 }
+}"#,
     );
     for name in ["toggle", "field"] {
         let at = page.center(name);
@@ -945,15 +1140,22 @@ VStack {
 #[test]
 fn the_wheel_scrolls_along_its_axis() {
     let mut page = Page::open(
-        r#"state rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-ScrollView {
-    VStack {
-        ScrollView(.horizontal) {
-            HStack { for r in rows { Rect().frame(width: 100, height: 60) } }
-        }.id("strip")
-        for r in rows { Rect().frame(height: 60) }
-    }
-}.id("page")"#,
+        r#"component Page(rows: [int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
+    ScrollView {
+        VStack(spacing: 8, alignment: .center) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    for r in rows {
+                        Rectangle().frame(width: 100, height: 60)
+                    }
+                }
+            }.id("strip")
+            for r in rows {
+                Rectangle().frame(height: 60)
+            }
+        }
+    }.id("page")
+}"#,
     );
     let strip = page.entry("strip").1;
     let outer = page.entry("page").1;
@@ -966,10 +1168,13 @@ ScrollView {
 #[test]
 fn on_scroll_keeps_its_gesture() {
     let mut page = Page::open(
-        r#"state total = 0
-VStack {
-    Rect().frame(width: 100, height: 50).id("a").onScroll { total = total + dy }
-    Rect().frame(width: 100, height: 50).id("b")
+        r#"component Page {
+    state total: number = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onScroll { e => total = total + e.dy }
+        Rectangle().frame(width: 100, height: 50).id("b")
+    }.justify(.center)
 }"#,
     );
     let a = page.center("a");
@@ -985,16 +1190,19 @@ VStack {
 #[test]
 fn hits_follow_offsets_scales_and_scrolling() {
     let mut page = Page::open(
-        r#"state n = 0
-state m = 0
-ScrollView {
-    VStack(spacing: 0) {
-        Rect().frame(height: 500)
-        Rect().frame(width: 100, height: 50).offset(x: 40).id("moved").onTap { n = n + 1 }
-        Rect().frame(width: 100, height: 100).scale(0.5).id("small").onTap { m = m + 1 }
-        Rect().frame(height: 500)
-    }
-}.id("page")"#,
+        r#"component Page {
+    state n = 0
+    state m = 0
+
+    ScrollView {
+        VStack(alignment: .center) {
+            Rectangle().frame(height: 500)
+            Rectangle().frame(width: 100, height: 50).offset(x: 40).id("moved").onTap { n = n + 1 }
+            Rectangle().frame(width: 100, height: 100).scale(0.5).id("small").onTap { m = m + 1 }
+            Rectangle().frame(height: 500)
+        }
+    }.id("page")
+}"#,
     );
     let moved = page.center("moved");
     let small = page.center("small");
@@ -1019,9 +1227,11 @@ ScrollView {
 #[test]
 fn cursor_and_tooltip_come_from_the_deepest() {
     let mut page = Page::open(
-        r#"VStack {
-    Rect().frame(width: 100, height: 50).id("a").cursor("pointingHand").tooltip("Hello")
-}.cursor("iBeam")"#,
+        r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").cursor(.hand).tooltip("Hello")
+    }.justify(.center).cursor(.text)
+}"#,
     );
     let at = page.center("a");
     page.send(MOVE, LEFT, at);
@@ -1032,27 +1242,23 @@ fn cursor_and_tooltip_come_from_the_deepest() {
 }
 
 #[test]
-fn tap_on_press_runs_on_the_way_down() {
-    let mut page = Page::open(
-        r#"state n = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").tapOnPress().onTap { n = n + 1 } }"#,
-    );
-    let at = page.center("a");
-    page.send(DOWN, LEFT, at);
-    assert_eq!(page.int("n"), 1);
-    page.send(UP, LEFT, at);
-    assert_eq!(page.int("n"), 1);
-}
-
-#[test]
 fn a_row_with_swipe_actions_takes_a_sideways_swipe_and_runs_the_one_chosen() {
     let mut page = Page::open(
-        r#"state ran = ""
-state rows = [1, 2, 3]
-List {
-    for r in rows key r {
-        HStack { Text("row \(r)") }.frame(height: 50).id("row\(r)")
-            .reveal(leading: [["id": "pin", "title": "Pin", "color": .red]], trailing: [["id": "archive", "title": "Archive", "fill": true]], edge: 30) { ran = "\(r) \(action)" }
+        r#"extern color red
+
+component Page {
+    state ran = ""
+
+    List {
+        for r in [1, 2, 3] {
+            HStack { Text("row \(r)") }.justify(.center).frame(height: 50).id("row\(r)")
+                .reveal(
+                    leading: [RevealAction(id: "pin", title: "Pin", color: .red)],
+                    trailing: [RevealAction(id: "archive", title: "Archive", fill: true)],
+                    edge: 30
+                )
+                .onReveal { action => ran = "\(r) \(action)" }
+        }
     }
 }"#,
     );
@@ -1078,13 +1284,22 @@ List {
 #[test]
 fn only_what_runs_its_swipe_actions_has_them() {
     let mut page = Page::open(
-        r#"state on = false
-state name = ""
-state ran = ""
-VStack {
-    Toggle(isOn: $on).id("toggle").reveal(trailing: [["id": "pin", "title": "Pin"]]) { ran = action }
-    TextField("Name", text: $name).id("field").reveal(trailing: [["id": "pin", "title": "Pin"]]) { ran = action }
-    Text("Plain").id("plain").reveal(trailing: [["id": "pin", "title": "Pin"]])
+        r#"component Page {
+    state on = false
+    state name = ""
+    state ran = ""
+
+    VStack(spacing: 8, alignment: .center) {
+        Toggle($on)
+            .id("toggle")
+            .onReveal { action => ran = action }
+            .reveal(trailing: [RevealAction(id: "pin", title: "Pin")])
+        TextField($name, placeholder: "Name")
+            .id("field")
+            .onReveal { action => ran = action }
+            .reveal(trailing: [RevealAction(id: "pin", title: "Pin")])
+        Text("Plain").id("plain").reveal(trailing: [RevealAction(id: "pin", title: "Pin")])
+    }.justify(.center)
 }"#,
     );
     assert!(page.look("toggle").swipe.is_some());
@@ -1101,16 +1316,19 @@ VStack {
 #[test]
 fn the_app_changes_controls_and_fields() {
     let mut page = Page::open(
-        r#"state on = false
-state level = 0.5
-state name = ""
-state changes = 0
-state sent = 0
-VStack {
-    Toggle(isOn: $on).id("toggle").onChange { changes = changes + 1 }
-    Slider(value: $level).id("slider")
-    TextField("Name", text: $name).id("name").onTap { sent = sent + 1 }
-    Text("plain").id("plain")
+        r#"component Page {
+    state on = false
+    state level = 0.5
+    state name = ""
+    state changes = 0
+    state sent = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Toggle($on).id("toggle").onChange { changes = changes + 1 }
+        Slider($level).id("slider")
+        TextField($name, placeholder: "Name").id("name").onSubmit { sent = sent + 1 }
+        Text("plain").id("plain")
+    }.justify(.center)
 }"#,
     );
     let toggle = page.entry("toggle").1;
@@ -1133,8 +1351,11 @@ VStack {
 #[test]
 fn a_field_s_limit_never_cuts_inside_a_character() {
     let mut page = Page::open(
-        r#"state name = ""
-TextField("Name", text: $name).id("name").limit(3)"#,
+        r#"component Page {
+    state name = ""
+
+    TextField($name, placeholder: "Name").id("name").limit(3)
+}"#,
     );
     let name = page.entry("name").1;
     for (typed, kept) in [
@@ -1153,10 +1374,16 @@ TextField("Name", text: $name).id("name").limit(3)"#,
 #[test]
 fn a_link_of_several_runs_is_one_link() {
     let mut page = Page::open(
-        r#"state opened = []
-VStack(alignment: .leading) {
-    Text { Span("Read the ").link("https://a.b"); Span("rules").link("https://a.b"); Span("more").link("https://c.d") }.id("text")
-        .onLink { opened.append(url) }
+        r#"component Page {
+    state opened: [string] = []
+
+    VStack(spacing: 8) {
+        Text {
+            Span("Read the ").link("https://a.b")
+            Span("rules").link("https://a.b")
+            Span("more").link("https://c.d")
+        }.id("text").onLink { url => opened.append(url) }
+    }.justify(.center)
 }"#,
     );
     let id = page.entry("text").1;
@@ -1174,10 +1401,24 @@ VStack(alignment: .leading) {
 #[test]
 fn a_tap_on_a_spoiler_reveals_the_text_and_goes_no_further() {
     let mut page = Page::open(
-        r#"state tapped = 0
-VStack(alignment: .leading) {
-    HStack { Text { Span("mail "); Span("hidden").spoiler(); Span(" here").spoiler() }.id("text") }.onTap { tapped += 1 }
-    HStack { Text { Span("mail "); Span("hidden").spoiler() }.revealsSpoilers(false).id("kept") }.onTap { tapped += 1 }
+        r#"component Page {
+    state tapped = 0
+
+    VStack(spacing: 8) {
+        HStack(spacing: 8) {
+            Text {
+                Span("mail ")
+                Span("hidden").spoiler()
+                Span(" here").spoiler()
+            }.id("text")
+        }.onTap { tapped += 1 }
+        HStack(spacing: 8) {
+            Text {
+                Span("mail ")
+                Span("hidden").spoiler()
+            }.revealsSpoilers(false).id("kept")
+        }.onTap { tapped += 1 }
+    }.justify(.center)
 }"#,
     );
     let hidden = |page: &Page, name: &str| {
@@ -1207,10 +1448,15 @@ VStack(alignment: .leading) {
 #[test]
 fn a_revealed_spoiler_leaves_no_hover_look_once_the_pointer_goes() {
     let mut page = Page::open(
-        r##"VStack(alignment: .leading) {
-    Text { Span("mail "); Span("hidden").spoiler() }.id("text").background("#101010").hoverColor("#202020").border("#0000ff", width: 1).hoverBorder("#00ff00")
-    Rect().frame(width: 100, height: 50).id("away")
-}"##,
+        r#"component Page {
+    VStack(spacing: 8) {
+        Text {
+            Span("mail ")
+            Span("hidden").spoiler()
+        }.id("text").background(#101010, hover: #202020).border(#00f, hover: #0f0)
+        Rectangle().frame(width: 100, height: 50).id("away")
+    }.justify(.center)
+}"#,
     );
     let look = |page: &Page| {
         let style = page.look("text").style.unwrap();
@@ -1229,12 +1475,20 @@ fn a_revealed_spoiler_leaves_no_hover_look_once_the_pointer_goes() {
 #[test]
 fn a_link_in_text_runs_on_link_or_the_app_hears_it() {
     let mut page = Page::open(
-        r#"state opened = ""
-state tapped = 0
-VStack(alignment: .leading) {
-    Text { Span("go to "); Span("site").link("https://a.b") }.id("handled")
-        .onLink { opened = url }.onTap { tapped = tapped + 1 }
-    Text { Span("see "); Span("this").link("https://c.d") }.id("page")
+        r#"component Page {
+    state opened = ""
+    state tapped = 0
+
+    VStack(spacing: 8) {
+        Text {
+            Span("go to ")
+            Span("site").link("https://a.b")
+        }.id("handled").onLink { url => opened = url }.onTap { tapped = tapped + 1 }
+        Text {
+            Span("see ")
+            Span("this").link("https://c.d")
+        }.id("page")
+    }.justify(.center)
 }"#,
     );
     let corner = |page: &mut Page, name: &str| {
@@ -1273,15 +1527,27 @@ VStack(alignment: .leading) {
 #[test]
 fn a_span_whose_link_is_empty_is_no_link() {
     let mut page = Page::open(
-        r#"type Part { text: string, weight: int, link: string }
-state parts: [Part] = [["text": "go to ", "weight": 400, "link": ""], ["text": "site", "weight": 400, "link": "https://a.b"]]
-state none: [Part] = [["text": "nothing here", "weight": 400, "link": ""]]
-state opened = []
-state tapped = 0
-VStack(alignment: .leading) {
-    Text(spans: parts).id("parts").onLink { opened.append(url) }.onTap { tapped = tapped + 1 }
-    Text(spans: none).id("none").onLink { opened.append(url) }
-    Text { Span("plain").link(""); Span(" link").link("https://c.d") }.id("spans").onLink { opened.append(url) }
+        r#"component Page(
+    parts: [Span] = [
+        Span(text: "go to ", weight: 400, link: ""),
+        Span(text: "site", weight: 400, link: "https://a.b")
+    ],
+    none: [Span] = [Span(text: "nothing here", weight: 400, link: "")]
+) {
+    state opened: [string] = []
+    state tapped = 0
+
+    VStack(spacing: 8) {
+        Text(spans: parts)
+            .id("parts")
+            .onLink { url => opened.append(url) }
+            .onTap { tapped = tapped + 1 }
+        Text(spans: none).id("none").onLink { url => opened.append(url) }
+        Text {
+            Span("plain").link("")
+            Span(" link").link("https://c.d")
+        }.id("spans").onLink { url => opened.append(url) }
+    }.justify(.center)
 }"#,
     );
     let mut theme = test_theme();
@@ -1320,15 +1586,20 @@ VStack(alignment: .leading) {
 #[test]
 fn a_pinch_and_a_turn_go_to_the_view_under_them_until_they_end() {
     let mut page = Page::open(
-        r#"state zoom = 1.0
-state angle = 0.0
-state ends = 0
-state cancels = 0
-VStack {
-    Rect().frame(width: 200, height: 100).id("photo")
-        .onMagnify { zoom = zoom * (1 + magnification); if ended { ends = ends + 1 }; if cancelled { cancels = cancels + 1 } }
-        .onRotate { angle = angle + degrees }
-    Rect().frame(width: 200, height: 100).id("other")
+        r#"component Page {
+    state zoom = 1.0
+    state angle = 0.0
+    state ends = 0
+
+    VStack {
+        Rectangle().frame(width: 200, height: 100).id("photo")
+            .onPinch { e =>
+                zoom = zoom * e.scale
+                if e.ended { ends = ends + 1 }
+            }
+            .onRotate { e => angle = angle + e.degrees }
+        Rectangle().frame(width: 200, height: 100).id("other")
+    }
 }"#,
     );
     let photo = page.center("photo");
@@ -1346,44 +1617,24 @@ VStack {
     assert_eq!(gesture(&mut page, MAGNIFY, other, 0.5, PHASE_BEGAN).flags & USED, 0);
     gesture(&mut page, MAGNIFY, other, 0.0, PHASE_ENDED);
     gesture(&mut page, MAGNIFY, photo, 0.0, PHASE_CANCELLED);
-    assert_eq!((page.get("zoom"), page.int("ends"), page.int("cancels")), (Value::Double(3.0), 1, 0));
+    assert_eq!((page.get("zoom"), page.int("ends")), (Value::Double(3.0), 1));
     gesture(&mut page, ROTATE, photo, 15.0, PHASE_BEGAN);
     gesture(&mut page, ROTATE, photo, -5.0, PHASE_CHANGED);
-    assert_eq!(page.get("angle"), Value::Double(10.0));
-}
-
-#[test]
-fn a_handler_that_yields_to_controls_steps_aside_for_one_above_it() {
-    let mut page = Page::open(
-        r#"state dragged = 0
-state taps = 0
-ZStack {
-    Rect().frame(width: 300, height: 300).onDrag { dragged = dragged + 1 }.yieldsToControls()
-    Rect().frame(width: 60, height: 40).id("button").onTap { taps = taps + 1 }
-}
-"#,
-    );
-    let button = page.center("button");
-    page.send(DOWN, LEFT, button);
-    page.send(MOVE, LEFT, (button.0 + 40.0, button.1));
-    page.send(UP, LEFT, (button.0 + 40.0, button.1));
-    assert_eq!(page.int("dragged"), 0);
-    let open = (button.0 + 100.0, button.1 + 100.0);
-    page.send(DOWN, LEFT, open);
-    page.send(MOVE, LEFT, (open.0 + 40.0, open.1));
-    page.send(UP, LEFT, (open.0 + 40.0, open.1));
-    assert!(page.int("dragged") > 0);
+    assert_eq!(page.get("angle").as_double(), Some(10.0));
 }
 
 #[test]
 fn an_item_made_after_rows_since_freed_takes_a_tap() {
     let mut page = Page::open(
-        r#"state rows = map(range(30), i => i)
-state shown = false
-state n = 0
-VStack {
-    for r in rows key r { Rect().frame(width: 10, height: 1) }
-    if shown { Rect().frame(width: 100, height: 50).id("b").onTap { n = n + 1 } }
+        r#"component Page(rows: [int] = range(30).map(i => i), shown: bool = false) {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        for r in rows {
+            Rectangle().frame(width: 10, height: 1)
+        }
+        if shown { Rectangle().frame(width: 100, height: 50).id("b").onTap { n = n + 1 } }
+    }.justify(.center)
 }"#,
     );
     let (shown, rows) = (page.view.slot("shown").unwrap(), page.view.slot("rows").unwrap());
@@ -1399,8 +1650,19 @@ VStack {
 #[test]
 fn a_touch_that_ends_leaves_nothing_hovered() {
     let mut page = Page::open(
-        r#"state on = false
-VStack { Rect().frame(width: 100, height: 50).background("red").hoverColor("text").id("a").onHover { on = hovering } }"#,
+        r#"extern color red, text
+
+component Page {
+    state on = false
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .background(.red, hover: .text)
+            .id("a")
+            .onHover { e => on = e.inside }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     for end in [UP, CANCEL] {
@@ -1418,8 +1680,19 @@ VStack { Rect().frame(width: 100, height: 50).background("red").hoverColor("text
 #[test]
 fn asking_what_is_under_a_point_hovers_nothing() {
     let mut page = Page::open(
-        r#"state on = false
-VStack { Rect().frame(width: 100, height: 50).background("red").hoverColor("text").id("a").onHover { on = hovering } }"#,
+        r#"extern color red, text
+
+component Page {
+    state on = false
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .background(.red, hover: .text)
+            .id("a")
+            .onHover { e => on = e.inside }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     let (_, id) = page.entry("a");
@@ -1432,8 +1705,13 @@ VStack { Rect().frame(width: 100, height: 50).background("red").hoverColor("text
 #[test]
 fn only_the_up_of_the_pointer_and_button_that_pressed_ends_a_press() {
     let mut page = Page::open(
-        r#"state n = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 } }"#,
+        r#"component Page {
+    state n = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).id("a").onTap { n = n + 1 }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     page.send(DOWN, LEFT, at);
@@ -1457,15 +1735,22 @@ VStack { Rect().frame(width: 100, height: 50).id("a").onTap { n = n + 1 } }"#,
 #[test]
 fn a_pinch_that_left_its_view_reads_where_it_is_on_it() {
     let mut page = Page::open(
-        r#"state px = 0.0
-state py = 0.0
-state shown = false
-VStack(spacing: 0) {
-    if shown { Rect().frame(width: 200, height: 100).id("photo").onMagnify { px = x; py = y } }
-    Rect().frame(width: 200, height: 100).id("other")
-    Text("a")
-    Text("b")
-    Text("c")
+        r#"component Page(shown: bool = false) {
+    state px = 0.0
+    state py = 0.0
+
+    VStack(alignment: .center) {
+        if shown {
+            Rectangle().frame(width: 200, height: 100).id("photo").onPinch { e =>
+                px = e.x
+                py = e.y
+            }
+        }
+        Rectangle().frame(width: 200, height: 100).id("other")
+        Text("a")
+        Text("b")
+        Text("c")
+    }.justify(.center)
 }"#,
     );
     let shown = page.view.slot("shown").unwrap();
@@ -1484,13 +1769,22 @@ VStack(spacing: 0) {
 #[test]
 fn what_a_handler_changes_at_the_end_of_an_update_asks_for_the_next_one() {
     let mut page = Page::open(
-        r#"state shown = true
-state hovered = 0
-on hide() { shown = false }
-VStack(spacing: 0) {
-    if shown { Rect().frame(width: 100, height: 50).id("a") }
-    Rect().frame(width: 100, height: 50).background("red").id("b").onHover { hovered = hovered + 1 }
-    Text("\(hovered)").id("t")
+        r#"extern color red
+
+component Page {
+    state shown = true
+    state hovered = 0
+    public func hide() { shown = false }
+
+    VStack(alignment: .center) {
+        if shown { Rectangle().frame(width: 100, height: 50).id("a") }
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .fill(.red)
+            .id("b")
+            .onHover { hovered = hovered + 1 }
+        Text("\(hovered)").id("t")
+    }.justify(.center)
 }"#,
     );
     let at = page.center("a");
@@ -1508,43 +1802,27 @@ VStack(spacing: 0) {
 }
 
 #[test]
-fn an_infinite_minimum_fills_what_is_offered_and_stays_finite() {
-    let mut page = Page::open(
-        r#"VStack(alignment: "leading", spacing: 0) {
-    Rect().frame(width: 20, height: 10, minWidth: "infinity").id("wide")
-    HStack(spacing: 0) {
-        Rect().frame(width: 30, height: 10, minHeight: "infinity").id("tall")
-    }.frame(height: 40)
-    ScrollView(axis: "horizontal") {
-        Rect().frame(width: 50, height: 10, minWidth: "infinity").id("loose")
-    }
-}"#,
-    );
-    let size = |page: &mut Page, name: &str| {
-        let (_, id) = page.entry(name);
-        let c = page.view.corners(id, f64::INFINITY).unwrap();
-        (c[2].0 - c[0].0, c[2].1 - c[0].1)
-    };
-    assert_eq!(size(&mut page, "wide"), (400.0, 10.0));
-    assert_eq!(size(&mut page, "tall"), (30.0, 40.0));
-    assert_eq!(size(&mut page, "loose"), (50.0, 10.0));
-}
-
-#[test]
 fn a_header_that_stays_is_above_the_rows() {
     let mut page = Page::open(
-        r#"state tapped = ""
-ScrollView {
-    List(spacing: 0) {
-        for n in range(60) {
-            if n % 20 == 0 {
-                Text("head").frame(width: 400, height: 30).id("h\(n)").sticky().onTap { tapped = "h\(n)" }
-            } else {
-                Text("row").frame(width: 400, height: 50).id("r\(n)").onTap { tapped = "r\(n)" }
+        r#"component Page {
+    state tapped = ""
+
+    ScrollView {
+        List {
+            for n in range(60) {
+                if n % 20 == 0 {
+                    Text("head")
+                        .frame(width: 400, height: 30)
+                        .id("h\(n)")
+                        .sticky()
+                        .onTap { tapped = "h\(n)" }
+                } else {
+                    Text("row").frame(width: 400, height: 50).id("r\(n)").onTap { tapped = "r\(n)" }
+                }
             }
         }
-    }
-}.id("page")"#,
+    }.id("page")
+}"#,
     );
     let scroll = page.entry("page").1;
     for (to, y, over) in [(0.0, 10.0, "h0"), (200.0, 10.0, "h0"), (200.0, 40.0, "r5"), (1000.0, 10.0, "h20")] {
@@ -1558,13 +1836,17 @@ ScrollView {
 #[test]
 fn a_control_that_only_shows_leaves_the_press_to_its_row() {
     let mut page = Page::open(
-        r#"state on = false
-state own = true
-state heard = 0
-VStack {
-    HStack { Toggle(value: on).id("shown") }.id("row").onTap { on = !on }
-    HStack { Toggle(isOn: $own).id("bound") }.onTap { heard = heard + 1 }
-    HStack { Toggle(value: own).onChange { heard = heard + 10 }.id("listens") }.onTap { heard = heard + 1 }
+        r#"component Page {
+    state on = false
+    state own = true
+    state heard = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        HStack(spacing: 8) { Toggle(on).id("shown") }.id("row").onTap { on = !on }
+        HStack(spacing: 8) { Toggle($own).id("bound") }.onTap { heard = heard + 1 }
+        HStack(spacing: 8) { Toggle(own).onChange { heard = heard + 10 }.id("listens") }
+            .onTap { heard = heard + 1 }
+    }.justify(.center)
 }"#,
     );
     let at = page.center("shown");
@@ -1588,9 +1870,15 @@ VStack {
 #[test]
 fn a_mixed_check_box_takes_the_value_it_is_turned_to() {
     let mut page = Page::open(
-        r#"state all = false
-state some = true
-CheckBox(value: all, mixed: some).id("box").onChange { all = newValue; some = false }"#,
+        r#"component Page {
+    state all = false
+    state some = true
+
+    CheckBox(all, mixed: some).id("box").onChange { now =>
+        all = now
+        some = false
+    }
+}"#,
     );
     let shown = |page: &Page| match page.look("box").content {
         Content::Control(c) => (c.value, c.mixed),
@@ -1607,14 +1895,17 @@ CheckBox(value: all, mixed: some).id("box").onChange { all = newValue; some = fa
 #[test]
 fn only_the_page_turns_a_radio_button_off() {
     let mut page = Page::open(
-        r#"state box = false
-state one = false
-state changes = 0
-VStack {
-    CheckBox(isOn: $box).id("box").onChange { changes = changes + 1 }
-    RadioButton(isOn: $one).id("one").onChange { changes = changes + 10 }
-    HStack { RadioButton(value: one).id("shown") }.id("row").onTap { one = !one }
-    Button("off") { one = false }.id("off")
+        r#"component Page {
+    state box = false
+    state one = false
+    state changes = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        CheckBox($box).id("box").onChange { changes = changes + 1 }
+        RadioButton($one, true).id("one").onChange { changes = changes + 10 }
+        HStack(spacing: 8) { RadioButton(one, true).id("shown") }.id("row").onTap { one = !one }
+        Button("off").onTap { one = false }.id("off")
+    }.justify(.center)
 }"#,
     );
     let kind = |page: &Page, name: &str| match page.look(name).content {
@@ -1645,19 +1936,27 @@ VStack {
     assert_eq!(page.get("one"), Value::Bool(true));
 }
 
-const REORDER: &str = r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
-state ran = []
-state taps = 0
-VStack(spacing: 0) {
-    for r in rows key r.id {
-        Text(lifted ? "up \(r.id)" : "row \(r.id)").frame(width: 200, height: 40).moveDisabled(r.id == 5)
-            .id("row-\(r.id)").onTap { taps = taps + 1 }
-    }.onMove {
-        ran.append([from, to])
-        rows.move(from: from, to: to)
+const REORDER: &str = r##"type Row { id: int }
+
+component Page {
+    state rows = [Row(id: 1), Row(id: 2), Row(id: 3), Row(id: 4), Row(id: 5)]
+    state ran: [[int]] = []
+    state taps = 0
+    func place(id: int?) -> int = id == nil ? rows.count() : rows.findIndex(row => row.id == id)
+
+    VStack(spacing: 0) {
+        for r in rows key r.id {
+            Text("row \(r.id)").frame(width: 200, height: 40).movable(r.id != 5)
+                .id("row-\(r.id)").onTap { taps = taps + 1 }
+        }.onMove { e =>
+            let from = place(e.key)
+            let before = place(e.before)
+            ran.append([from, before > from ? before - 1 : before])
+            rows.move(from: from, before: before)
+        }
+        Text("after").frame(width: 200, height: 40).id("after")
     }
-    Text("after").frame(width: 200, height: 40).id("after")
-}"#;
+}"##;
 
 fn order(page: &Page) -> String {
     let rows = page.get("rows");
@@ -1670,30 +1969,23 @@ fn ran(page: &Page) -> String {
     page.get("ran").text()
 }
 
-fn text_of(page: &Page, name: &str) -> String {
-    match &page.look(name).content {
-        Content::Text(t) => t.runs.iter().map(|r| &*r.text).collect(),
-        _ => String::new(),
-    }
-}
-
 #[test]
 fn a_row_lifts_after_the_drag_distance_and_lands_in_the_slot_its_centre_reached() {
     let mut page = Page::open(REORDER);
     let at = page.center("row-1");
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 + 2.0));
-    assert_eq!(text_of(&page, "row-1"), "row 1", "not past the drag distance");
+    assert!(!is_lifted(&page, "row-1"), "not past the drag distance");
     page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
-    assert_eq!(text_of(&page, "row-1"), "up 1");
-    assert_eq!(text_of(&page, "row-2"), "row 2");
+    assert!(is_lifted(&page, "row-1"));
+    assert!(!is_lifted(&page, "row-2"));
     assert!(page.look("row-1").style.as_deref().and_then(|s| s.shadow.as_deref()).is_some());
     page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
     page.send(UP, LEFT, (at.0, at.1 + 50.0));
     assert_eq!(ran(&page), "[[0, 1]]");
     assert_eq!(order(&page), "2 1 3 4 5");
     assert_eq!(page.int("taps"), 0, "the press doesn't tap");
-    assert_eq!(text_of(&page, "row-1"), "row 1");
+    assert!(!is_lifted(&page, "row-1"));
     page.wait(1.0);
     assert!(page.look("row-1").style.as_deref().and_then(|s| s.shadow.as_deref()).is_none());
 }
@@ -1738,19 +2030,28 @@ fn a_row_doesnt_pass_a_row_that_cant_move() {
 #[test]
 fn a_row_chosen_by_an_if_lifts_and_moves() {
     let mut page = Page::open(
-        r#"state rows = [1, 2, 3, 4]
-state ran = []
-VStack(spacing: 0) {
-    for r in rows key r {
-        if r % 2 == 0 {
-            Text("even \(r)").frame(width: 200, height: 40).id("row-\(r)")
-        } else {
-            Text("odd \(r)").frame(width: 200, height: 40).id("row-\(r)")
+        r#"component Page {
+    state rows = [1, 2, 3, 4]
+    state ran: [[int]] = []
+
+    VStack(alignment: .center) {
+        for r in rows {
+            if r % 2 == 0 {
+                Text("even \(r)").frame(width: 200, height: 40).id("row-\(r)")
+            } else {
+                Text("odd \(r)").frame(width: 200, height: 40).id("row-\(r)")
+            }
+        }.onMove { e =>
+            let from = rows.findIndex(item => item == e.key)
+            let next = rows.findIndex(item => item == e.before)
+            let to = next < 0 ? rows.count() - 1 : next > from ? next - 1 : next
+            ran.append([from, to])
+            rows.move(
+                from: rows.findIndex(item => item == e.key),
+                before: e.before == nil ? rows.count() : rows.findIndex(item => item == e.before)
+            )
         }
-    }.onMove {
-        ran.append([from, to])
-        rows.move(from: from, to: to)
-    }
+    }.justify(.center)
 }"#,
     );
     let at = page.center("row-2");
@@ -1768,7 +2069,7 @@ fn a_row_that_cant_move_doesnt_lift() {
     let at = page.center("row-5");
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 - 100.0));
-    assert_eq!(text_of(&page, "row-5"), "row 5");
+    assert!(!is_lifted(&page, "row-5"));
     page.send(UP, LEFT, (at.0, at.1 - 100.0));
     assert_eq!(ran(&page), "[]");
 }
@@ -1808,7 +2109,7 @@ fn rows_that_go_away_while_one_is_held_come_back_unlifted() {
     let at = page.center("row-1");
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
-    assert_eq!(text_of(&page, "row-1"), "up 1");
+    assert!(is_lifted(&page, "row-1"));
     let slot = page.view.slot("shown").unwrap();
     page.view.set(slot, Value::Bool(false));
     page.view.update(page.now);
@@ -1817,7 +2118,7 @@ fn rows_that_go_away_while_one_is_held_come_back_unlifted() {
     page.wait(1.0);
     page.view.set(slot, Value::Bool(true));
     page.update();
-    assert_eq!(text_of(&page, "row-1"), "row 1");
+    assert!(!is_lifted(&page, "row-1"));
     page.wait(1.0);
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 + 50.0));
@@ -1834,9 +2135,12 @@ fn numbered(ids: &[i64]) -> Value {
 const THROUGH: [(&str, &str); 5] = [
     ("", "rows"),
     ("let shown = rows", "shown"),
-    ("let shown = filter(rows, r => r.id > 0)", "shown"),
-    ("for g in [[id: 1, rows: rows]] key g.id", "g.rows"),
-    ("for g in rows.count > 5 ? [[id: 2, rows: []], [id: 1, rows: rows]] : [[id: 1, rows: rows]] key g.id", "g.rows"),
+    ("let shown = rows.filter(r => r.id > 0)", "shown"),
+    ("for g in [Group(id: 1, rows: rows)] key g.id", "g.rows"),
+    (
+        "for g in rows.count() > 5 ? [Group(id: 2, rows: []), Group(id: 1, rows: rows)] : [Group(id: 1, rows: rows)] key g.id",
+        "g.rows",
+    ),
 ];
 
 #[test]
@@ -1844,17 +2148,26 @@ fn rows_added_since_the_last_update_count_wherever_the_list_comes_from() {
     for (before, list) in THROUGH {
         let (open, close) = if before.starts_with("for") { ("{", "}") } else { ("", "") };
         let source = format!(
-            r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
-state ran = []
-VStack(spacing: 0) {{
-    {before} {open}
-        for r in {list} key r.id {{
-            Text("row \(r.id)").frame(width: 200, height: 40).id("row-\(r.id)")
-        }}.onMove {{
-            ran.append([from, to, {list}[from].id])
-            rows.move(from: from, to: to)
-        }}
-    {close}
+            r#"type Row {{ id: int }}
+type Group {{ id: int, rows: [Row] }}
+
+component Page {{
+    state rows = [Row(id: 1), Row(id: 2), Row(id: 3), Row(id: 4), Row(id: 5)]
+    state ran: [[int]] = []
+    func place(id: int?) -> int = id == nil ? rows.count() : rows.findIndex(row => row.id == id)
+
+    VStack(spacing: 0) {{
+        {before} {open}
+            for r in {list} key r.id {{
+                Text("row \(r.id)").frame(width: 200, height: 40).id("row-\(r.id)")
+            }}.onMove {{ e =>
+                let from = place(e.key)
+                let before = place(e.before)
+                ran.append([from, before > from ? before - 1 : before, e.key])
+                rows.move(from: from, before: before)
+            }}
+        {close}
+    }}
 }}"#
         );
         for updated in [true, false] {
@@ -1897,8 +2210,12 @@ VStack(spacing: 0) {{
 fn a_row_that_the_page_fixes_pushes_the_slot_back() {
     for (before, locked) in [("", "locked"), ("let closed = locked", "closed")] {
         let source = REORDER
-            .replacen("VStack(spacing: 0) {", &format!("state locked = 0\nVStack(spacing: 0) {{\n    {before}"), 1)
-            .replacen(".moveDisabled(r.id == 5)", &format!(".moveDisabled(r.id == {locked})"), 1);
+            .replacen(
+                "VStack(spacing: 0) {",
+                &format!("state locked = 0\n    VStack(spacing: 0) {{\n        {before}"),
+                1,
+            )
+            .replacen(".movable(r.id != 5)", &format!(".movable(r.id != {locked})"), 1);
         for updated in [true, false] {
             for (row, by, fixed, slot, ran_with) in [
                 ("row-1", 130.0, 2, 0, "[]"),
@@ -1936,7 +2253,8 @@ fn a_row_that_the_page_fixes_pushes_the_slot_back() {
 
 #[test]
 fn a_disabled_list_lifts_no_row() {
-    let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate off = true", 1) + ".disabled(off)";
+    let source =
+        with_root(&REORDER.replacen("state taps = 0", "state taps = 0\nstate off = true", 1), ".disabled(off)");
     let mut page = Page::open(&source);
     let at = page.center("row-1");
     let drag = |page: &mut Page| {
@@ -1951,12 +2269,12 @@ fn a_disabled_list_lifts_no_row() {
     assert_eq!(ran(&page), "[[0, 1]]");
     let mut page = Page::open(&REORDER.replacen(".onTap", ".disabled(true).onTap", 1));
     drag(&mut page);
-    assert_eq!((&*ran(&page), page.int("taps")), ("[[0, 1]]", 0), "moveDisabled keeps a row in place, not disabled");
+    assert_eq!((&*ran(&page), page.int("taps")), ("[[0, 1]]", 0), "movable(false) keeps a row in place, not disabled");
 }
 
 #[test]
 fn rows_that_draw_nothing_are_passed_with_the_row_beyond_them() {
-    for (open, close) in [("VStack(spacing: 0) {", "}"), ("ScrollView { List(spacing: 0) {", "} }")] {
+    for (open, close) in [("VStack(spacing: 0) {", "}"), ("List(spacing: 0) {", "}")] {
         for (empty, row, by, ran_with) in [
             ("r.id == 2", "row-1", &[30.0][..], "[]"),
             ("r.id == 2", "row-1", &[50.0], "[[0, 2]]"),
@@ -1968,15 +2286,20 @@ fn rows_that_draw_nothing_are_passed_with_the_row_beyond_them() {
             ("r.id == 5", "row-1", &[400.0], "[[0, 3]]"),
             ("r.id == 1", "row-5", &[-400.0], "[[4, 1]]"),
         ] {
-            let mut page = Page::open(&format!(
-                r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
-state ran = []
-{open}
-    for r in rows key r.id {{
-        if !({empty}) {{ Text("row \(r.id)").frame(width: 200, height: 40).id("row-\(r.id)") }}
-    }}.onMove {{ ran.append([from, to]) }}
-{close}"#
-            ));
+            let mut page = Page::open(&in_page(&format!(
+                r#"    state rows = [Row(id: 1), Row(id: 2), Row(id: 3), Row(id: 4), Row(id: 5)]
+    state ran: [[int]] = []
+
+    {open}
+        for r in rows key r.id {{
+            if !({empty}) {{ Text("row \(r.id)").frame(width: 200, height: 40).id("row-\(r.id)") }}
+        }}.onMove {{ e =>
+            let from = rows.findIndex(row => row.id == e.key)
+            let before = e.before == nil ? rows.count() : rows.findIndex(row => row.id == e.before)
+            ran.append([from, before > from ? before - 1 : before])
+        }}
+    {close}"#
+            )));
             let at = page.center(row);
             page.send(DOWN, LEFT, at);
             for by in by {
@@ -1990,8 +2313,11 @@ state ran = []
 
 #[test]
 fn rows_directly_in_a_scroll_view_glide_and_reach_every_place() {
-    let source =
-        GLIDING.replacen("    VStack(spacing: 0) {\n", "", 1).replacen("        }\n    }\n}.id", "        }\n}.id", 1);
+    let source = GLIDING.replacen("        VStack(spacing: 0) {\n", "", 1).replacen(
+        "            }\n        }\n    }.id",
+        "            }\n    }.id",
+        1,
+    );
     let (mut page, list, from) = lifted_over(&source, 0.0, "row-2");
     page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
     assert_eq!(speeds(&mut page, list), [375], "unscrolled");
@@ -2015,8 +2341,8 @@ fn a_press_on_a_row_that_cant_move_is_not_used() {
 
 #[test]
 fn a_row_fixed_behind_a_let_neither_lifts_nor_is_passed() {
-    let source = REORDER.replacen("Text(lifted", "let last = r.id == 5\n        Text(lifted", 1);
-    let mut page = Page::open(&source.replacen(".moveDisabled(r.id == 5)", ".moveDisabled(last)", 1));
+    let source = REORDER.replacen("Text(\"row", "let last = r.id == 5\n            Text(\"row", 1);
+    let mut page = Page::open(&source.replacen(".movable(r.id != 5)", ".movable(!last)", 1));
     let at = page.center("row-5");
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 - 100.0));
@@ -2031,9 +2357,9 @@ fn a_row_fixed_behind_a_let_neither_lifts_nor_is_passed() {
 
 #[test]
 fn a_held_row_stays_under_the_pointer_when_its_list_moves() {
-    let around =
-        "state above = 0\nVStack(spacing: 0) {\n    Rect().frame(width: 200, height: above)\n    VStack(spacing: 0) {";
-    let mut page = Page::open(&(REORDER.replacen("VStack(spacing: 0) {", around, 1) + "\n}"));
+    let around = "state above = 0\nVStack(spacing: 0) {\n    Rectangle().frame(width: 200, height: above)\n    VStack(spacing: 0) {";
+    let mut page =
+        Page::open(&with_root(&REORDER.replacen("VStack(spacing: 0) {", around, 1), "\n    }.justify(.center)"));
     let at = page.center("row-4");
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
@@ -2061,7 +2387,7 @@ fn a_drop_where_it_started_runs_nothing() {
     page.send(UP, LEFT, (at.0, at.1 + 2.0));
     assert_eq!(ran(&page), "[]");
     assert_eq!(page.int("taps"), 0);
-    assert_eq!(text_of(&page, "row-2"), "row 2");
+    assert!(!is_lifted(&page, "row-2"));
 }
 
 #[test]
@@ -2086,7 +2412,7 @@ fn escape_cancels_a_drag_and_the_row_goes_back() {
     let key = loom_page::keys::Key { name: "escape", modifiers: 0, field: 0, down: true, repeats: false, sends: false };
     assert_eq!(page.view.key(&key), Ok(loom_page::keys::Taken::Used));
     page.update();
-    assert_eq!(text_of(&page, "row-1"), "row 1");
+    assert!(!is_lifted(&page, "row-1"));
     page.send(MOVE, LEFT, (at.0, at.1 + 120.0));
     page.send(UP, LEFT, (at.0, at.1 + 120.0));
     assert_eq!(ran(&page), "[]");
@@ -2103,21 +2429,22 @@ fn a_cancelled_pointer_cancels_a_drag() {
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 + 90.0));
     page.send(CANCEL, LEFT, (at.0, at.1 + 90.0));
-    assert_eq!(text_of(&page, "row-1"), "row 1");
+    assert!(!is_lifted(&page, "row-1"));
     assert_eq!(ran(&page), "[]");
 }
 
 #[test]
 fn another_pointers_press_cancels_a_drag() {
     let mut page = Page::open(REORDER);
-    let at = page.center("row-1");
+    let (at, another) = (page.center("row-1"), page.center("row-4"));
     page.send(DOWN, LEFT, at);
     page.send(MOVE, LEFT, (at.0, at.1 + 90.0));
     page.now += 0.01;
-    let other = Pointer { action: DOWN, kind: TOUCH, id: 7, x: at.0, y: 300.0, time: page.now, ..Pointer::default() };
+    let other =
+        Pointer { action: DOWN, kind: TOUCH, id: 7, x: another.0, y: another.1, time: page.now, ..Pointer::default() };
     page.view.pointer(&other);
     page.update();
-    assert_eq!(text_of(&page, "row-1"), "row 1");
+    assert!(!is_lifted(&page, "row-1"));
     page.send(UP, LEFT, (at.0, at.1 + 90.0));
     assert_eq!(ran(&page), "[]");
 }
@@ -2125,13 +2452,23 @@ fn another_pointers_press_cancels_a_drag() {
 #[test]
 fn a_press_that_has_run_its_long_press_lifts_no_row() {
     let mut page = Page::open(
-        r#"state rows = [1, 2, 3]
-state ran = []
-state held = 0
-VStack(spacing: 0) {
-    for r in rows key r {
-        Text("row \(r)").frame(width: 100, height: 40).id("row-\(r)").onLongPress { held = held + 1 }
-    }.onMove { ran.append([from, to]) }
+        r#"component Page(rows: [int] = [1, 2, 3]) {
+    state ran: [[int]] = []
+    state held = 0
+
+    VStack(alignment: .center) {
+        for r in rows {
+            Text("row \(r)")
+                .frame(width: 100, height: 40)
+                .id("row-\(r)")
+                .onLongPress { held = held + 1 }
+        }.onMove { e =>
+            let from = rows.findIndex(item => item == e.key)
+            let next = rows.findIndex(item => item == e.before)
+            let to = next < 0 ? rows.count() - 1 : next > from ? next - 1 : next
+            ran.append([from, to])
+        }
+    }.justify(.center)
 }"#,
     );
     let at = page.center("row-1");
@@ -2150,16 +2487,26 @@ VStack(spacing: 0) {
 #[test]
 fn a_drag_inside_a_row_wins_over_lifting_it() {
     let mut page = Page::open(
-        r#"state rows = [1, 2, 3]
-state ran = []
-state dragged = 0
-VStack(spacing: 0) {
-    for r in rows key r {
-        HStack {
-            Rect().frame(width: 40, height: 40).id("knob-\(r)").onDrag { dragged = dragged + 1 }
-            Text("row \(r)").frame(width: 100, height: 40).id("row-\(r)")
+        r#"component Page(rows: [int] = [1, 2, 3]) {
+    state ran: [[int]] = []
+    state dragged = 0
+
+    VStack(alignment: .center) {
+        for r in rows {
+            HStack(spacing: 8) {
+                Rectangle()
+                    .frame(width: 40, height: 40)
+                    .id("knob-\(r)")
+                    .onDrag { dragged = dragged + 1 }
+                Text("row \(r)").frame(width: 100, height: 40).id("row-\(r)")
+            }
+        }.onMove { e =>
+            let from = rows.findIndex(item => item == e.key)
+            let next = rows.findIndex(item => item == e.before)
+            let to = next < 0 ? rows.count() - 1 : next > from ? next - 1 : next
+            ran.append([from, to])
         }
-    }.onMove { ran.append([from, to]) }
+    }.justify(.center)
 }"#,
     );
     let at = page.center("knob-1");
@@ -2178,16 +2525,29 @@ VStack(spacing: 0) {
 #[test]
 fn a_row_dragged_in_a_long_scrolled_list_lands_where_its_centre_reached() {
     let mut page = Page::open(
-        r#"state rows = range(1000)
-state ran = []
-ScrollView {
-    VStack(spacing: 0) {
-        for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }.onMove {
-            ran.append([from, to])
-            rows.move(from: from, to: to)
+        r#"component Page {
+    state rows = range(1000)
+    state ran: [[int]] = []
+
+    ScrollView {
+        VStack(alignment: .center) {
+            for r in rows {
+                Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)")
+            }.onMove { e =>
+                let from = rows.findIndex(item => item == e.key)
+                let next = rows.findIndex(item => item == e.before)
+                let to = next < 0 ? rows.count() - 1 : next > from ? next - 1 : next
+                ran.append([from, to])
+                rows.move(
+                    from: rows.findIndex(item => item == e.key),
+                    before: e.before == nil
+                        ? rows.count()
+                        : rows.findIndex(item => item == e.before)
+                )
+            }
         }
-    }
-}.id("scroll")"#,
+    }.id("scroll")
+}"#,
     );
     let scroll = page.entry("scroll").1;
     page.view.scrolled(scroll, 400.0, 400.0);
@@ -2258,15 +2618,19 @@ fn with_less_motion_a_lifted_row_lands_at_once_and_its_shadow_still_shows() {
     assert!(playing(&page, "row-1").contains(&SHADOW), "{:?}", playing(&page, "row-1"));
 }
 
-const TINTED: &str = r##"state rows = range(4)
-VStack(spacing: 0) {
+const TINTED: &str = r##"component Page {
+    state rows = range(4)
+    func place(key: int?) -> int = key == nil ? rows.count() : rows.findIndex(row => row == key)
+
     VStack(spacing: 0) {
-        for r in rows key r {
-            HStack { Text("row \(r)") }.frame(width: 200, height: 40).id("row-\(r)")
-                .background(["", "#ffffff80", "#336699", "#ffffff80"][r])
-                .border("#00000080", width: r == 3 ? 2 : 0, background: .inner)
-        }.onMove { rows.move(from: from, to: to) }
-    }.background("#ffffff80").cornerRadius(6).clip()
+        VStack(spacing: 0) {
+            for r in rows {
+                HStack { Text("row \(r)") }.frame(width: 200, height: 40).id("row-\(r)")
+                    .background([.clear, #ffffff80, #336699, #ffffff80][r])
+                    .border(#00000080, r == 3 ? 2 : 0, background: .inner)
+            }.onMove { e => rows.move(from: place(e.key), before: place(e.before)) }
+        }.background(#ffffff80).cornerRadius(6).clip()
+    }
 }"##;
 
 fn style(page: &Page, name: &str) -> loom_page::drawing::Style {
@@ -2321,21 +2685,22 @@ fn a_lifted_row_is_solid_in_the_colors_behind_it_until_it_has_landed() {
 #[test]
 fn a_lifted_row_lies_on_the_average_of_a_gradient_around_its_list() {
     for (row, around, behind, held) in [
-        ("#ffffff0d", ".gradient(colors: [\"#102040\", \"#305080\"])", Some(0xfff3_f3f3), 0xff2b_4268),
-        ("#ffffff0d", ".gradient(colors: [\"#102040\", \"#305080\"])", None, 0xff2b_4268),
-        ("", ".background(\"#204060\").gradient(colors: [\"#ff000080\", \"#00000000\"])", None, 0xff58_3048),
-        ("", ".background(\"#204060\").gradient(colors: [\"#ff000000\", \"#00000000\"])", None, 0xff20_4060),
-        ("", ".gradient(colors: [\"#ff000080\", \"#00000000\"])", None, 0x40ff_0000),
-        ("", ".gradient(colors: [\"#00000008\", \"#00000000\"])", Some(0xb3ff_ffff), 0xb3ff_ffff),
+        (".background(#ffffff0d)", ".background(.linear([#102040, #305080]))", Some(0xfff3_f3f3), 0xff2b_4268),
+        (".background(#ffffff0d)", ".background(.linear([#102040, #305080]))", None, 0xff2b_4268),
+        ("", ".background(.linear([#ff000080, #00000000])) }.background(#204060)", None, 0xff58_3048),
+        ("", ".background(.linear([#ff000000, #00000000])) }.background(#204060)", None, 0xff20_4060),
+        ("", ".background(.linear([#ff000080, #00000000]))", None, 0x40ff_0000),
+        ("", ".background(.linear([#00000008, #00000000]))", Some(0xb3ff_ffff), 0xb3ff_ffff),
     ] {
-        let mut page = Page::open(&format!(
-            r##"state rows = range(4)
-VStack(spacing: 0) {{
-    for r in rows key r {{
-        HStack {{ Text("row \(r)") }}.frame(width: 200, height: 40).id("row-\(r)").background("{row}")
-    }}.onMove {{ rows.move(from: from, to: to) }}
+        let open = if around.contains(" }") { "VStack {" } else { "" };
+        let mut page = Page::open(&in_page(&format!(
+            r##"state moved: [int] = []
+{open} VStack(spacing: 0) {{
+    for r in range(4) {{
+        HStack {{ Text("row \(r)") }}.frame(width: 200, height: 40).id("row-\(r)"){row}
+    }}.onMove {{ e => moved.append(e.key) }}
 }}{around}"##
-        ));
+        )));
         let mut theme = test_theme();
         theme.colors.extend(behind.map(|color| ("background".into(), color)));
         page.view.set_theme(theme);
@@ -2427,8 +2792,8 @@ fn landing(page: &Page) -> Vec<String> {
 #[test]
 fn a_dropped_row_is_marked_until_it_has_landed() {
     let several = REORDER.replace(
-        "    }.onMove {",
-        "        Divider().id(\"line-\\(r.id)\")\n        HStack { Text(\"more\").id(\"inner-\\(r.id)\") }.frame(height: 20).id(\"more-\\(r.id)\")\n    }.onMove {",
+        "        }.onMove { e =>\n            let from",
+        "        Divider().id(\"line-\\(r.id)\")\n        HStack { Text(\"more\").id(\"inner-\\(r.id)\") }.frame(height: 20).id(\"more-\\(r.id)\")\n        }.onMove { e =>\n            let from",
     );
     for (source, marked) in [(REORDER, vec!["row-1"]), (&several, vec!["row-1", "line-1", "more-1"])] {
         for ends in ["dropped", "escape", "cancelled"] {
@@ -2501,37 +2866,41 @@ const COLORS: [&str; 5] = ["", "#ffffff80", "#336699", "#20c04040", "#10101008"]
 impl Rows {
     fn random(random: &mut Random) -> Rows {
         let mut some = |of: usize, text: &'static str| if random.below(of) == 0 { text } else { "" };
-        let border = some(3, ".border(\"#00000080\", width: 2, background: .inner)");
+        let border = some(3, ".border(#00000080, 2, background: .inner)");
         let rounded = some(3, ".cornerRadius(5).clip()");
         let line = some(3, "Divider()");
-        let more = some(3, "Text(\"more\").frame(height: 20).id(\"more-\\(r)\").background(row)");
+        let more = some(3, "Text(\"more\").frame(height: 20).id(\"more-\\(r)\").background(row ?? .clear)");
         let clips = some(2, ".cornerRadius(8).clip()");
         let head = some(3, "Text(\"head\").frame(width: 200, height: 20).id(\"head\").sticky()");
-        let glass = some(5, ".background(.glass)");
-        let shade = some(4, ".gradient(colors: [\"#ff800080\", \"#10204000\"])");
-        let sky = some(4, ".gradient(colors: [\"#102040\", \"#305080\"])");
+        let behind = [some(5, ".glass"), "row ?? .clear"].into_iter().find(|b| !b.is_empty()).unwrap();
+        let shade = some(4, ".background(.linear([#ff800080, #10204000]))");
+        let sky = some(4, ".background(.linear([#102040, #305080]))");
         let lists = [("VStack(spacing: 0) {", "}"), ("ScrollView { VStack(spacing: 0) {", "} }.frame(height: 160)")];
         let (list, end) = [lists[0], lists[1], ("List {", "}.frame(height: 160)")][random.below(3)];
-        let source = format!(
-            r##"
+        let source = String::from("extern color glass\n\n")
+            + &in_page(&format!(
+                r##"
 state rows = [1, 2, 3, 4, 5]
-state outer = ""
-state inner = ""
-state row = ""
+state outer: color? = nil
+state inner: color? = nil
+state row: color? = nil
 state words = "row"
-VStack(spacing: 0) {{
-    VStack(spacing: 0) {{
+VStack {{ VStack {{
+    VStack {{ VStack {{
         {list}
         {head}
-        for r in rows key r {{
-            HStack {{ Text("\(words) \(r)") }}.frame(width: 200, height: 40).id("row-\(r)").background(row){border}{rounded}{glass}
+        for r in rows {{
+            HStack {{ Text("\(words) \(r)") }}.frame(width: 200, height: 40).id("row-\(r)").background({behind}){border}{rounded}
             {line}
             {more}
-        }}.onMove {{ rows.move(from: from, to: to) }}
+        }}.onMove {{ e =>
+            let before = e.before == nil ? rows.count() : rows.findIndex(r => r == e.before)
+            rows.move(from: rows.findIndex(r => r == e.key), before: before)
+        }}
         {end}
-    }}.background(inner){clips}{shade}
-}}.background(outer){sky}"##
-        );
+    }}{shade} }}.background(inner ?? .clear){clips}
+}}{sky} }}.background(outer ?? .clear)"##
+            ));
         let mut rows = Rows { source, colors: [""; 3], behind: None };
         for _ in 0..4 {
             rows.change(random);
@@ -2624,65 +2993,24 @@ fn a_held_and_a_landing_row_look_as_on_a_page_that_opened_with_the_same_colors()
 }
 
 #[test]
-fn lifted_is_true_only_in_the_row_being_dragged() {
-    let mut page = Page::open(
-        r#"state a = [1, 2]
-state b = [1, 2]
-VStack(spacing: 0) {
-    for r in a key r { Text(lifted ? "up" : "a \(r)").frame(width: 200, height: 40).id("a-\(r)") }.onMove { }
-    for r in b key r { Text(lifted ? "up" : "b \(r)").frame(width: 200, height: 40).id("b-\(r)") }.onMove { }
-}"#,
-    );
-    let at = page.center("a-1");
-    page.send(DOWN, LEFT, at);
-    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
-    let texts: Vec<String> = ["a-1", "a-2", "b-1", "b-2"].iter().map(|n| text_of(&page, n)).collect();
-    assert_eq!(texts, ["up", "a 2", "b 1", "b 2"]);
-    page.send(MOVE, LEFT, (at.0, at.1 + 200.0));
-    assert_eq!(text_of(&page, "b-1"), "b 1", "a row moves only within its own list");
-    page.send(UP, LEFT, (at.0, at.1 + 200.0));
-    assert_eq!(text_of(&page, "a-1"), "a 1");
-}
-
-#[test]
-fn lifted_reaches_what_is_behind_a_let_and_in_a_loop_in_the_row() {
-    let mut page = Page::open(
-        r#"state rows = [1, 2, 3]
-VStack(spacing: 0) {
-    for r in rows key r {
-        let name = "row \(r)"
-        HStack(spacing: 0) {
-            Text(lifted ? "up" : name).frame(width: 100, height: 40).id("text-\(r)")
-            for part in ["a", "b"] key part {
-                let kept = part
-                Text(lifted ? "up" : kept).frame(width: 50, height: 40).id("\(part)-\(r)")
-            }
-        }
-    }.onMove { rows.move(from: from, to: to) }
-}"#,
-    );
-    let texts = |page: &Page, r: i64| ["text", "a", "b"].map(|part| text_of(page, &format!("{part}-{r}")));
-    let at = page.center("text-1");
-    page.send(DOWN, LEFT, at);
-    page.send(MOVE, LEFT, (at.0, at.1 + 10.0));
-    assert_eq!(texts(&page, 1), ["up"; 3]);
-    assert_eq!(texts(&page, 2), ["row 2", "a", "b"]);
-    page.send(UP, LEFT, (at.0, at.1 + 10.0));
-    assert_eq!(texts(&page, 1), ["row 1", "a", "b"]);
-}
-
-#[test]
 fn a_lifted_row_takes_a_slot_for_each_row_the_list_scrolls_under_it() {
     let mut page = Page::open(
-        r#"state rows = range(1000)
-state ran = []
-ScrollView {
-    VStack(spacing: 0) {
-        for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }.onMove {
-            ran.append([from, to])
+        r#"component Page(rows: [int] = range(1000)) {
+    state ran: [[int]] = []
+
+    ScrollView {
+        VStack(alignment: .center) {
+            for r in rows {
+                Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)")
+            }.onMove { e =>
+                let from = rows.findIndex(item => item == e.key)
+                let next = rows.findIndex(item => item == e.before)
+                let to = next < 0 ? rows.count() - 1 : next > from ? next - 1 : next
+                ran.append([from, to])
+            }
         }
-    }
-}.id("scroll")"#,
+    }.id("scroll")
+}"#,
     );
     let scroll = page.entry("scroll").1;
     page.view.scrolled(scroll, 400.0, 400.0);
@@ -2698,17 +3026,26 @@ ScrollView {
     assert_eq!(ran(&page), "[[10, 25]]");
 }
 
-const GLIDING: &str = r#"state rows = range(1000)
-state ran = []
-ScrollView {
-    VStack(spacing: 0) {
-        for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }.onMove {
-            ran.append([from, to])
-            emit("moved")
-            rows.move(from: from, to: to)
+const GLIDING: &str = r##"component Page {
+    event moved()
+    state rows = range(1000)
+    state ran: [[int]] = []
+    func place(key: int?) -> int = key == nil ? rows.count() : rows.findIndex(row => row == key)
+
+    ScrollView {
+        VStack(spacing: 0) {
+            for r in rows {
+                Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)")
+            }.onMove { e =>
+                let from = place(e.key)
+                let before = place(e.before)
+                ran.append([from, before > from ? before - 1 : before])
+                emit moved()
+                rows.move(from: from, before: before)
+            }
         }
-    }
-}.id("scroll")"#;
+    }.id("scroll")
+}"##;
 
 fn speeds(page: &mut Page, list: u64) -> Vec<i64> {
     let glides = page.glides().into_iter();
@@ -2815,7 +3152,7 @@ fn the_glide_stops_before_the_drop() {
 
 #[test]
 fn a_list_that_gets_shorter_during_a_drag_keeps_the_drag_only_with_its_row() {
-    for around in ["List(spacing: 0)", "VStack(spacing: 0)"] {
+    for around in ["List(spacing: 0) {", "ScrollView { VStack(spacing: 0) {"] {
         let cases: [(&[i64], bool, &str, &[i64]); 5] = [
             (&[1, 2], false, "[]", &[1, 2]),
             (&[1, 2, 3, 5], false, "[]", &[1, 2, 3, 5]),
@@ -2825,9 +3162,19 @@ fn a_list_that_gets_shorter_during_a_drag_keeps_the_drag_only_with_its_row() {
         ];
         for (given, stays, moves, ends) in cases {
             for moved in [false, true] {
-                let mut page = Page::open(&format!(
-                    "state rows = [1, 2, 3, 4, 5]\nstate ran = []\nstate taps = 0\nScrollView {{ {around} {{ for r in rows key r {{ Text(lifted ? \"up \\(r)\" : \"row \\(r)\").frame(width: 200, height: 40).onTap {{ taps = taps + 1 }}.id(\"row-\\(r)\") }}.onMove {{ ran.append([from, to]); rows.move(from: from, to: to) }} }} }}"
-                ));
+                let mut page = Page::open(&in_page(&format!(
+                    r#"    state rows = [1, 2, 3, 4, 5]
+    state ran: [[int]] = []
+    state taps = 0
+    func place(key: int?) -> int = key == nil ? rows.count() : rows.findIndex(row => row == key)
+
+    {around}
+        for r in rows {{
+            Text("row \(r)").frame(width: 200, height: 40).onTap {{ taps = taps + 1 }}.id("row-\(r)")
+        }}{MOVES}
+    {}"#,
+                    "} ".repeat(around.matches('{').count())
+                )));
                 let at = page.center("row-4");
                 page.send(DOWN, LEFT, at);
                 page.send(MOVE, LEFT, (at.0, at.1 - 10.0));
@@ -2864,7 +3211,7 @@ fn a_held_row_that_goes_away_stops_the_glide() {
 
 #[test]
 fn a_glide_in_a_list_that_keeps_to_its_end_does_not_jump_there() {
-    let kept = GLIDING.replace("ScrollView {", "ScrollView(anchor: .bottom) {");
+    let kept = GLIDING.replace("ScrollView {", "ScrollView(anchor: .end) {");
     for (start, row, hand, rows) in [(400.0, "row-12", 599.0, 1010), (39_400.0, "row-990", 1.0, 994)] {
         let (mut page, list, from) = lifted_over(&kept, start, row);
         page.send(MOVE, LEFT, (from.0, hand));
@@ -2881,7 +3228,7 @@ fn a_glide_in_a_list_that_keeps_to_its_end_does_not_jump_there() {
 
 #[test]
 fn a_row_held_at_the_end_of_a_list_lets_it_rest() {
-    let kept = GLIDING.replace("ScrollView {", "ScrollView(anchor: .bottom) {");
+    let kept = GLIDING.replace("ScrollView {", "ScrollView(anchor: .end) {");
     let end = 40_000.0 - 600.0;
     let (mut page, list, _) = lifted_over(&kept, end, "row-990");
     page.scroll(list, f64::from_bits(end.to_bits() + 1));
@@ -2890,9 +3237,9 @@ fn a_row_held_at_the_end_of_a_list_lets_it_rest() {
 }
 
 fn kept_at_its_end(content: &str) -> (Page, u64) {
-    let mut page = Page::open(&format!(
-        "state more = 0.0\nScrollView(anchor: .bottom) {{ VStack(spacing: 0) {{ {content} }} }}.id(\"scroll\")"
-    ));
+    let mut page = Page::open(&in_page(&format!(
+        "state more = 0.0\nScrollView(anchor: .end) {{ VStack(spacing: 0) {{ {content} }} }}.id(\"scroll\")"
+    )));
     page.view.resize(400.0, 600.0, 1.25);
     page.update();
     let list = page.entry("scroll").1;
@@ -2908,7 +3255,7 @@ fn sent_to(page: &mut Page, act: impl FnOnce(&mut Page)) -> Option<f64> {
 
 #[test]
 fn a_list_rests_at_its_end_rounded_to_a_32_bit_float_and_no_further_away() {
-    let (mut page, list) = kept_at_its_end("for r in range(333) { Rect().frame(width: 200, height: 50.4) }");
+    let (mut page, list) = kept_at_its_end("for r in range(333) { Rectangle().frame(width: 200, height: 50.4) }");
     let end = 333.0 * 50.4 - 600.0;
     page.scroll(list, end);
     let rounded = end as f32;
@@ -2922,8 +3269,7 @@ fn a_list_rests_at_its_end_rounded_to_a_32_bit_float_and_no_further_away() {
 
 #[test]
 fn a_list_that_grows_by_less_than_a_32_bit_float_can_tell_goes_to_its_end_with_the_next_change() {
-    let content =
-        "for r in range(4) { Rect().frame(width: 200, height: 10000000) } Rect().frame(width: 200, height: more)";
+    let content = "for r in range(4) { Rectangle().frame(width: 200, height: 10000000) } Rectangle().frame(width: 200, height: more)";
     let (mut page, list) = kept_at_its_end(content);
     let end = 40_000_000.0 - 600.0;
     page.scroll(list, end);
@@ -3009,12 +3355,7 @@ fn a_reload_while_gliding_stops_it() {
     let (mut page, list, from) = lifted_over(GLIDING, 400.0, "row-12");
     page.send(MOVE, LEFT, (from.0, 599.0));
     page.glides();
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document: Document = compile(GLIDING, &options).unwrap().document;
-    page.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
-    page.update();
+    page.reload(GLIDING);
     assert_eq!(speeds(&mut page, list), [0]);
 }
 
@@ -3040,7 +3381,7 @@ fn a_list_that_goes_away_stops_its_glide() {
 #[test]
 fn the_zones_are_at_the_ends_of_the_list_where_it_is_on_the_page() {
     let below = GLIDING
-        .replacen("ScrollView {", "VStack(spacing: 0) {\nRect().frame(height: 100)\nScrollView {", 1)
+        .replacen("ScrollView {", "VStack(spacing: 0) {\nRectangle().frame(height: 100)\nScrollView {", 1)
         .replacen("}.id(\"scroll\")", "}.id(\"scroll\").frame(height: 500)\n}", 1);
     let (mut page, list, from) = lifted_over(&below, 400.0, "row-12");
     let corners = page.view.corners(list, f64::INFINITY).unwrap();
@@ -3058,7 +3399,7 @@ fn the_zones_are_at_the_ends_of_the_list_where_it_is_on_the_page() {
 #[test]
 fn a_row_lifted_with_the_pointer_off_its_list_still_finds_the_zones() {
     let below = GLIDING
-        .replacen("ScrollView {", "VStack(spacing: 0) {\nRect().frame(height: 100)\nScrollView {", 1)
+        .replacen("ScrollView {", "VStack(spacing: 0) {\nRectangle().frame(height: 100)\nScrollView {", 1)
         .replacen("}.id(\"scroll\")", "}.id(\"scroll\").frame(height: 500)\n}", 1);
     let mut page = Page::open(&below);
     let list = page.entry("scroll").1;
@@ -3076,7 +3417,7 @@ fn a_row_lifted_with_the_pointer_off_its_list_still_finds_the_zones() {
 
 #[test]
 fn the_glide_stops_where_the_slot_can_go_no_further() {
-    let fenced = GLIDING.replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").moveDisabled(r == 20)");
+    let fenced = GLIDING.replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").movable(r != 20)");
     let (mut page, list, from) = lifted_over(&fenced, 0.0, "row-2");
     page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
     assert_eq!(speeds(&mut page, list), [375]);
@@ -3097,8 +3438,8 @@ fn the_glide_stops_where_the_slot_can_go_no_further() {
 #[test]
 fn a_glide_stops_when_the_row_ahead_of_the_slot_becomes_fixed() {
     let fenced = GLIDING
-        .replace("state ran = []", "state ran = []\nstate fence = 1000")
-        .replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").moveDisabled(r > fence && r != 2)");
+        .replace("state ran: [[int]] = []", "state ran: [[int]] = []\nstate fence = 1000")
+        .replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").movable(r <= fence || r == 2)");
     let (mut page, list, from) = lifted_over(&fenced, 0.0, "row-2");
     page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
     assert_eq!(speeds(&mut page, list), [375]);
@@ -3114,9 +3455,13 @@ fn a_glide_stops_when_the_row_ahead_of_the_slot_becomes_fixed() {
 
 #[test]
 fn a_glide_stops_at_its_loops_last_place_with_other_rows_beyond() {
-    let others = "        for o in range(1000) key o { Text(\"other\").frame(width: 200, height: 40) }\n";
+    let others = "            for o in range(1000) { Text(\"other\").frame(width: 200, height: 40) }\n";
     let few = GLIDING.replacen("range(1000)", "range(30)", 1);
-    let below = few.replacen("        }\n    }\n}.id", &format!("        }}\n{others}    }}\n}}.id"), 1);
+    let below = few.replacen(
+        "            }\n        }\n    }.id",
+        &format!("            }}\n{others}        }}\n    }}.id"),
+        1,
+    );
     let (mut page, list, from) = lifted_over(&below, 0.0, "row-1");
     page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
     assert_eq!(speeds(&mut page, list), [375]);
@@ -3127,7 +3472,7 @@ fn a_glide_stops_at_its_loops_last_place_with_other_rows_beyond() {
     page.send(UP, LEFT, (from.0, 600.0 - 32.0));
     assert_eq!(ran(&page), "[[1, 29]]");
 
-    let above = few.replacen("        for r in", &format!("{others}        for r in"), 1);
+    let above = few.replacen("            for r in", &format!("{others}            for r in"), 1);
     let (mut page, list, from) = lifted_over(&above, 40_600.0, "row-20");
     page.send(MOVE, LEFT, (from.0, 32.0));
     assert_eq!(speeds(&mut page, list), [-375]);
@@ -3142,8 +3487,8 @@ fn a_glide_stops_at_its_loops_last_place_with_other_rows_beyond() {
 #[test]
 fn a_glide_goes_on_once_the_row_ahead_of_the_slot_is_free() {
     let fenced = GLIDING
-        .replace("state ran = []", "state ran = []\nstate fence = 40")
-        .replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").moveDisabled(r == fence)");
+        .replace("state ran: [[int]] = []", "state ran: [[int]] = []\nstate fence = 40")
+        .replace(".id(\"row-\\(r)\")", ".id(\"row-\\(r)\").movable(r != fence)");
     let (mut page, list, from) = lifted_over(&fenced, 0.0, "row-2");
     page.send(MOVE, LEFT, (from.0, 600.0 - 32.0));
     assert_eq!(speeds(&mut page, list), [375]);
@@ -3156,18 +3501,21 @@ fn a_glide_goes_on_once_the_row_ahead_of_the_slot_is_free() {
     assert_eq!(speeds(&mut page, list), [375], "row 40 lets it pass now");
 }
 
-const FENCED: &str = r#"state rows = range(30)
-ScrollView {
-    VStack(spacing: 0) {
-        Rect().frame(width: 200, height: 100)
+const FENCED: &str = r##"component Page {
+    state rows = range(30)
+    func place(key: int?) -> int = key == nil ? rows.count() : rows.findIndex(row => row == key)
+
+    ScrollView {
         VStack(spacing: 0) {
-            for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }.onMove {
-                rows.move(from: from, to: to)
+            Rectangle().frame(width: 200, height: 100)
+            VStack(spacing: 0) {
+                for r in rows { Text("row \(r)").frame(width: 200, height: 40).id("row-\(r)") }
+                    .onMove { e => rows.move(from: place(e.key), before: place(e.before)) }
             }
+            Rectangle().frame(width: 200, height: 300)
         }
-        Rect().frame(width: 200, height: 300)
-    }
-}.id("scroll")"#;
+    }.id("scroll")
+}"##;
 
 fn untils(page: &mut Page) -> Vec<(i64, i64)> {
     let events = std::mem::take(&mut page.events);
@@ -3205,8 +3553,8 @@ fn told(page: &mut Page, list: u64, at: f64, rest: f64) -> Vec<i64> {
 #[test]
 fn a_page_that_scrolls_a_gliding_list_gets_another_glide_once_it_rests() {
     let source = GLIDING.replacen(
-        "state ran = []",
-        "import scroll\nstate ran = []\non jump() { scroll.toOffset(\"scroll\", 8000.0) }",
+        "state ran: [[int]] = []",
+        "state ran: [[int]] = []\npublic func jump() { scroll.to(\"scroll\", offset: 8000.0) }",
         1,
     );
     let (mut page, list, from) = lifted_over(&source, 400.0, "row-12");
@@ -3280,17 +3628,23 @@ fn a_row_reaches_the_first_and_the_last_place() {
     assert_eq!(ran(&page), "[[0, 4], [4, 0]]");
 }
 
-const HEIGHTS: &str = r#"state heights = []
-state still = -1
-state ran = []
-ScrollView {
-    STACK(spacing: 0) {
-        HEAD
-        for r in range(heights.count) key r {
-            Text("row").frame(width: 200, height: heights[r]).moveDisabled(r == still).id("row-\(r)")
-        }.onMove { ran.append([from, to]) }
-    }
-}.id("scroll")"#;
+const HEIGHTS: &str = r##"component Page {
+    state heights: [int] = []
+    state still = -1
+    state ran: [[int]] = []
+
+    ScrollView {
+        STACK(spacing: 0) {
+            HEAD
+            for r in range(heights.count()) {
+                Text("row").frame(width: 200, height: heights[r]).movable(r != still).id("row-\(r)")
+            }.onMove { e =>
+                let before = e.before ?? heights.count()
+                ran.append([e.key, before > e.key ? before - 1 : before])
+            }
+        }
+    }.id("scroll")
+}"##;
 
 fn heights(stack: &str, head: &str, heights: &[i64], still: i64) -> Page {
     let source = HEIGHTS.replace("STACK", stack).replace("HEAD", head);
@@ -3399,8 +3753,14 @@ fn surrounded(stack: &str, row: &str, heights: &[i64]) -> Page {
     let source = HEIGHTS
         .replace(r#"Text("row")"#, row)
         .replace("HEAD", "")
-        .replace("    STACK(", "    VStack(spacing: 0) {\n        Rect().frame(width: 200, height: 130)\n    STACK(")
-        .replace("\n}.id", "\n        Rect().frame(width: 200, height: 170)\n    }\n}.id")
+        .replace(
+            "    STACK(",
+            "    VStack(spacing: 0) {\n            Rectangle().frame(width: 200, height: 130)\n        STACK(",
+        )
+        .replace(
+            "\n    }.id(\"scroll\")",
+            "\n        Rectangle().frame(width: 200, height: 170)\n        }\n    }.id(\"scroll\")",
+        )
         .replace("STACK", stack);
     let mut page = Page::open(&source);
     page.give("heights", Value::list(heights.iter().copied().map(Value::Int).collect()), true);
@@ -3409,8 +3769,7 @@ fn surrounded(stack: &str, row: &str, heights: &[i64]) -> Page {
 
 #[test]
 fn a_slot_that_jumps_past_many_rows_leaves_the_list_where_it_is() {
-    let rows =
-        [r#"Text("row")"#, r#"VStack(spacing: 0) { for k in range(2) key k { Text("part").frame(height: 20) } }"#];
+    let rows = ["Text(\"row\")", r#"VStack { for k in range(2) { Text("part").frame(height: 20) } }"#];
     for (stack, row) in ["VStack", "List"].into_iter().flat_map(|stack| rows.map(|row| (stack, row))) {
         let mut page = surrounded(stack, row, &[40; 60]);
         let (item, list) = page.entry("scroll");
@@ -3433,7 +3792,7 @@ fn a_tall_row_held_at_either_end_comes_to_rest_in_the_end_place() {
     for (stack, high) in [("VStack", 600.0), ("VStack", 200.0), ("List", 600.0), ("List", 200.0)] {
         for (y, to) in [(-50.0, 0), (3.0, 0), (high - 3.0, 29), (high + 50.0, 29)] {
             let at = format!("{stack}, {high} high, held at {y}");
-            let mut page = surrounded(stack, r#"Text("row")"#, &rows);
+            let mut page = surrounded(stack, "Text(\"row\")", &rows);
             page.view.resize(400.0, high, 1.0);
             page.update();
             let list = page.entry("scroll").1;
@@ -3457,26 +3816,34 @@ fn a_tall_row_held_at_either_end_comes_to_rest_in_the_end_place() {
 const ROW_BY_ROW: [(&str, bool); 9] = [
     ("VStack(spacing: 0) { ROWS }", true),
     ("ScrollView { ROWS }", true),
-    ("ScrollView { List(spacing: 0) { ROWS } }", true),
+    ("List(spacing: 0) { ROWS }", true),
     ("ScrollView(.horizontal) { HStack(spacing: 0) { VStack(spacing: 0) { ROWS } } }", true),
     ("HStack(spacing: 0) { ROWS }", false),
     ("ScrollView { VStack(spacing: 0) { HStack(spacing: 0) { ROWS } } }", false),
-    ("ScrollView(.horizontal) { List(.horizontal, spacing: 0) { ROWS } }", false),
-    ("ScrollView { LazyGrid(columns: 3, spacing: 0) { ROWS } }", false),
+    ("List(.horizontal, spacing: 0) { ROWS }", false),
+    ("List(columns: 3, spacing: 0) { ROWS }", false),
     ("Wrap(spacing: 0) { ROWS }", false),
 ];
 
 fn laid_out(around: &str, moves: &str) -> Page {
     let rows = format!(
-        r#"for r in rows key r {{
+        r#"for r in rows {{
             Text("row \(r)").frame(width: 60, height: 40).id("row-\(r)").onTap {{ taps += 1 }}
         }}{moves}"#
     );
-    let source = format!("state rows = range(12)\nstate ran = []\nstate taps = 0\n{}", around.replace("ROWS", &rows));
-    Page::open(&source)
+    let place = "func place(key: int?) -> int = key == nil ? rows.count() : rows.findIndex(row => row == key)";
+    Page::open(&in_page(&format!(
+        "state rows = range(12)\nstate ran: [[int]] = []\nstate taps = 0\n{place}\n{}",
+        around.replace("ROWS", &rows)
+    )))
 }
 
-const MOVES: &str = ".onMove { ran.append([from, to]); rows.move(from: from, to: to) }";
+const MOVES: &str = r##".onMove { e =>
+            let from = place(e.key)
+            let before = place(e.before)
+            ran.append([from, before > from ? before - 1 : before])
+            rows.move(from: from, before: before)
+        }"##;
 
 #[test]
 fn a_row_lifts_only_where_the_rows_go_down() {
@@ -3540,16 +3907,29 @@ fn a_row_moves_without_a_drag_in_any_container() {
 #[test]
 fn a_press_on_a_line_of_chips_lifts_the_row_they_are_in() {
     let mut page = Page::open(
-        r#"state rows = range(4)
-state chips = range(4)
-state ran = []
-state chosen = []
-VStack(spacing: 0) {
-    for r in rows key r {
-        HStack(spacing: 0) {
-            for c in chips key c { Rect().frame(width: 40, height: 40).id("chip-\(r)-\(c)") }.onMove { chosen.append([from, to]) }
+        r#"component Page(rows: [int] = range(4), chips: [int] = range(4)) {
+    state ran: [[int]] = []
+    state chosen: [[int]] = []
+
+    VStack(alignment: .center) {
+        for r in rows {
+            HStack {
+                for c in chips {
+                    Rectangle().frame(width: 40, height: 40).id("chip-\(r)-\(c)")
+                }.onMove { e =>
+                    let from = chips.findIndex(item => item == e.key)
+                    let next = chips.findIndex(item => item == e.before)
+                    let to = next < 0 ? chips.count() - 1 : next > from ? next - 1 : next
+                    chosen.append([from, to])
+                }
+            }
+        }.onMove { e =>
+            let from = rows.findIndex(item => item == e.key)
+            let next = rows.findIndex(item => item == e.before)
+            let to = next < 0 ? rows.count() - 1 : next > from ? next - 1 : next
+            ran.append([from, to])
         }
-    }.onMove { ran.append([from, to]) }
+    }.justify(.center)
 }"#,
     );
     let at = page.center("chip-1-2");
@@ -3564,7 +3944,7 @@ VStack(spacing: 0) {
 fn what_is_under_the_pointer_when_a_drag_ends_is_hovered() {
     let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate over = 0", 1).replacen(
         ".onTap { taps = taps + 1 }",
-        ".onHover { over = hovering ? r.id : (over == r.id ? 0 : over) }",
+        ".onHover { e => over = e.inside ? r.id : (over == r.id ? 0 : over) }",
         1,
     );
     let mut page = Page::open(&source);
@@ -3591,7 +3971,10 @@ fn what_is_under_the_pointer_when_a_drag_ends_is_hovered() {
 }
 
 fn is_lifted(page: &Page, row: &str) -> bool {
-    text_of(page, row).starts_with("up")
+    let (items, shown) = (page.view.items(), page.entry(row).0);
+    let Some((_, held)) = items.dragged() else { return false };
+    let around = |&item: &u32| Some(items.parent(item)).filter(|&at| at != NO_ITEM);
+    std::iter::successors(Some(shown), around).any(|item| item == held)
 }
 
 fn glides_a(row: &str) -> String {
@@ -3667,8 +4050,8 @@ fn a_finger_that_moves_before_the_hold_scrolls_as_it_does_without_on_move() {
 
 #[test]
 fn a_row_held_and_let_go_without_moving_stays_and_does_not_tap() {
-    let source = REORDER.replacen(".onTap {", ".onPress { down.append(pressed) }.onTap {", 1);
-    let mut page = Page::open(&source.replacen("state taps = 0", "state taps = 0\nstate down = []", 1));
+    let source = REORDER.replacen(".onTap {", ".onPress { e => down.append(e.down) }.onTap {", 1);
+    let mut page = Page::open(&source.replacen("state taps = 0", "state taps = 0\nstate down: [bool] = []", 1));
     let at = page.center("row-2");
     page.finger(DOWN, at);
     assert_eq!(page.look("row-2").flags & IS_PRESSED, IS_PRESSED, "pressed while it waits");
@@ -3786,13 +4169,25 @@ fn a_second_finger_before_the_hold_begins_a_hold_of_its_own() {
 #[test]
 fn the_start_of_a_pinch_or_a_turn_ends_the_wait_of_a_finger() {
     let mut page = Page::open(
-        r#"state rows = [1, 2]
-state holds = 0
-state taps = 0
-VStack(spacing: 0) {
-    for r in rows key r { Rect().frame(width: 200, height: 40).id("row-\(r)").onTap { taps = taps + 1 } }.onMove {}
-    Rect().frame(width: 200, height: 40).id("menu").onTap { taps = taps + 1 }.onMenu { holds = holds + 1 }
-    Rect().frame(width: 200, height: 40).id("long").onTap { taps = taps + 1 }.onLongPress { holds = holds + 1 }
+        r#"component Page(rows: [int] = [1, 2]) {
+    state holds = 0
+    state taps = 0
+
+    VStack(alignment: .center) {
+        for r in rows {
+            Rectangle().frame(width: 200, height: 40).id("row-\(r)").onTap { taps = taps + 1 }
+        }.onMove { }
+        Rectangle()
+            .frame(width: 200, height: 40)
+            .id("menu")
+            .onTap { taps = taps + 1 }
+            .onMenu { holds = holds + 1 }
+        Rectangle()
+            .frame(width: 200, height: 40)
+            .id("long")
+            .onTap { taps = taps + 1 }
+            .onLongPress { holds = holds + 1 }
+    }.justify(.center)
 }"#,
     );
     let gesture = |page: &mut Page, action, phase| {
@@ -3906,10 +4301,10 @@ fn a_mouse_with_the_id_of_a_kept_finger_takes_nothing_from_it() {
 
 #[test]
 fn a_cancel_ends_only_the_press_of_its_own_pointer() {
-    let view = "Rect().frame(width: 200, height: 40).id(\"view\")";
-    let tapped = format!(
-        "state longs = 0\nstate menus = []\nVStack {{ {view}.onLongPress {{ longs = longs + 1 }}.onMenu {{ menus.append(1) }} }}"
-    );
+    let view = r#"Rectangle().frame(width: 200, height: 40).id("view")"#;
+    let tapped = in_page(&format!(
+        "state longs = 0\nstate menus: [int] = []\nVStack {{ {view}.onLongPress {{ longs = longs + 1 }}.onMenu {{ menus.append(1) }} }}"
+    ));
     for (id, longs) in [(FINGER, 0), (9, 1)] {
         let mut page = Page::open(&tapped);
         let at = page.center("view");
@@ -3933,10 +4328,10 @@ fn a_cancel_ends_only_the_press_of_its_own_pointer() {
 
 #[test]
 fn a_pressed_row_that_is_no_longer_built_isn_t_lifted() {
-    let inner = "for k in inner key k { Text(\"k\").frame(width: 200, height: 20).id(\"r\\(r)k\\(k)\") }.onMove {}";
-    let source = format!(
-        "state other = 0\nstate inner = [1, 2, 3]\nVStack {{ Text(\"\\(other)\")\nScrollView {{ List(spacing: 0) {{ for r in range(100) key r {{ VStack {{ {inner} }} }} }} }}.frame(height: 160).id(\"list\") }}"
-    );
+    let inner = "for k in inner { Text(\"k\").frame(width: 200, height: 20).id(\"r\\(r)k\\(k)\") }.onMove { e => other = e.key }";
+    let source = in_page(&format!(
+        "state other = 0\nstate inner = [1, 2, 3]\nVStack {{ Text(\"\\(other)\")\nList(spacing: 0) {{ for r in range(100) {{ VStack {{ {inner} }} }} }}.frame(height: 160).id(\"list\") }}"
+    ));
     for kind in [MOUSE, TOUCH] {
         let mut page = Page::open(&source);
         let (at, list) = (page.center("r1k1"), page.entry("list").1);
@@ -3969,7 +4364,7 @@ fn a_mouse_lifts_by_moving_only_and_is_never_kept() {
 #[test]
 fn a_finger_the_answer_already_kept_is_not_kept_again() {
     let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate dragged = 0", 1);
-    let source = source + ".onDrag { dragged = dragged + 1 }";
+    let source = with_root(&source, ".onDrag { dragged = dragged + 1 }");
     let mut page = Page::open(&source);
     let at = page.center("row-1");
     let r = page.finger(DOWN, at);
@@ -3991,13 +4386,15 @@ fn a_finger_the_answer_already_kept_is_not_kept_again() {
 #[test]
 fn a_long_press_of_the_page_comes_before_lifting() {
     let mut page = Page::open(
-        r#"state rows = [1, 2, 3]
-state ran = []
-state held = 0
-VStack(spacing: 0) {
-    for r in rows key r {
-        Text(lifted ? "up" : "row").frame(width: 100, height: 40).id("row-\(r)").onLongPress { held = held + 1 }
-    }.onMove { ran.append([from, to]) }
+        r#"component Page {
+    state moved: [int] = []
+    state held = 0
+
+    VStack(spacing: 0) {
+        for r in [1, 2, 3] {
+            Text("row").frame(width: 100, height: 40).id("row-\(r)").onLongPress { held = held + 1 }
+        }.onMove { e => moved.append(e.key) }
+    }
 }"#,
     );
     let at = page.center("row-1");
@@ -4007,30 +4404,30 @@ VStack(spacing: 0) {
     page.finger(MOVE, (at.0, at.1 + 50.0));
     page.wait(1.0);
     page.finger(UP, (at.0, at.1 + 50.0));
-    assert_eq!((ran(&page).as_str(), page.int("held")), ("[]", 1));
+    assert_eq!((page.get("moved").text().as_str(), page.int("held")), ("[]", 1));
 }
 
 #[test]
 fn a_finger_lifts_no_row_where_the_mouse_lifts_none() {
     let rows = |row: &str, around: &str| {
-        format!(
-            r#"state rows = [1, 2, 3]
-state ran = []
-state on = false
-state name = ""
-VStack(spacing: 0) {{
-    for r in rows key r {{ {row} }}.onMove {{ ran.append([from, to]) }}
-}}{around}"#
-        )
+        in_page(&format!(
+            r#"    state moved: [int] = []
+    state on = false
+    state name = ""
+
+    VStack(spacing: 0) {{
+        for r in [1, 2, 3] {{ {row} }}.onMove {{ e => moved.append(e.key) }}
+    }}{around}"#
+        ))
     };
-    let plain = r#"Rect().frame(width: 200, height: 40).id("at-\(r)")"#;
+    let plain = r#"Rectangle().frame(width: 200, height: 40).id("at-\(r)")"#;
     for (row, around, lifts) in [
         (plain, "", true),
         (plain, ".disabled(true)", false),
-        (r#"Rect().frame(width: 200, height: 40).id("at-\(r)").moveDisabled(r == 2)"#, "", false),
-        (r#"HStack { Toggle(isOn: $on).id("at-\(r)") }"#, "", false),
-        (r#"HStack { TextField("Name", text: $name).id("at-\(r)") }"#, "", false),
-        (r#"HStack { Rect().frame(width: 40, height: 40).id("at-\(r)").onDrag { on = true } }"#, "", false),
+        (r#"Rectangle().frame(width: 200, height: 40).id("at-\(r)").movable(r != 2)"#, "", false),
+        (r#"HStack { Toggle($on).id("at-\(r)") }"#, "", false),
+        (r#"HStack { TextField($name, placeholder: "Name").id("at-\(r)") }"#, "", false),
+        (r#"HStack { Rectangle().frame(width: 40, height: 40).id("at-\(r)").onDrag { on = true } }"#, "", false),
         (r#"Text { Span("a link that is long").link("https://a.b") }.id("at-\(r)")"#, "", false),
     ] {
         let mut page = Page::open(&rows(row, around));
@@ -4053,8 +4450,8 @@ VStack(spacing: 0) {{
 #[test]
 fn a_row_that_can_no_longer_move_when_the_hold_is_due_taps() {
     let source = REORDER.replacen("VStack(spacing: 0) {", "state locked = 0\nVStack(spacing: 0) {", 1).replacen(
-        ".moveDisabled(r.id == 5)",
-        ".moveDisabled(r.id == locked)",
+        ".movable(r.id != 5)",
+        ".movable(r.id != locked)",
         1,
     );
     for updated in [true, false] {
@@ -4107,9 +4504,9 @@ fn a_list_that_changes_around_a_finger_moves_the_row_it_holds() {
 
 #[test]
 fn a_finger_that_ends_a_drag_leaves_nothing_hovered() {
-    let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate over = []", 1).replacen(
+    let source = REORDER.replacen("state taps = 0", "state taps = 0\nstate over: [string] = []", 1).replacen(
         ".onTap { taps = taps + 1 }",
-        ".hoverColor(\"red\").onHover { over.append([r.id, hovering]) }",
+        ".background(.clear, hover: #ff0000).onHover { e => over.append(\"\\(r.id) \\(e.inside)\") }",
         1,
     );
     for last in [UP, CANCEL] {
@@ -4120,7 +4517,7 @@ fn a_finger_that_ends_a_drag_leaves_nothing_hovered() {
         page.finger(MOVE, (at.0, at.1 + 50.0));
         page.finger(last, (at.0, at.1 + 50.0));
         page.wait(1.0);
-        assert_eq!(page.get("over").text(), "[[1, true], [1, false]]", "{last}");
+        assert_eq!(page.get("over").text(), "[1 true, 1 false]", "{last}");
         for id in 1..=5 {
             assert_eq!(page.look(&format!("row-{id}")).flags & IS_HOVERED, 0, "{last}, row {id}");
         }
@@ -4129,7 +4526,7 @@ fn a_finger_that_ends_a_drag_leaves_nothing_hovered() {
 
 #[test]
 fn a_mouse_that_leaves_while_a_finger_waits_does_not_stop_it() {
-    let mut page = Page::open(&glides_a("Text(lifted ? \"up\" : \"row\")"));
+    let mut page = Page::open(GLIDING);
     let list = page.entry("scroll").1;
     page.scroll(list, 400.0);
     let at = page.center("row-12");
@@ -4193,21 +4590,29 @@ fn a_hold_that_is_due_is_found_without_an_update() {
     assert!(is_lifted(&page, "row-1"));
 }
 
-const HANDLES: &str = r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
-state ran = []
-state taps = 0
-state on = false
-VStack(spacing: 0) {
-    for r in rows key r.id {
-        HStack(spacing: 0) {
-            Text(lifted ? "up \(r.id)" : "row \(r.id)").frame(width: 160, height: 40).id("row-\(r.id)")
-            Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")
-        }.moveDisabled(r.id == 5).onTap { taps = taps + 1 }
-    }.onMove {
-        ran.append([from, to])
-        rows.move(from: from, to: to)
+const HANDLES: &str = r##"type Row { id: int }
+
+component Page {
+    state rows = [Row(id: 1), Row(id: 2), Row(id: 3), Row(id: 4), Row(id: 5)]
+    state ran: [[int]] = []
+    state taps = 0
+    state on = false
+    func place(id: int?) -> int = id == nil ? rows.count() : rows.findIndex(row => row.id == id)
+
+    VStack(spacing: 0) {
+        for r in rows key r.id {
+            HStack(spacing: 0) {
+                Text("row \(r.id)").frame(width: 160, height: 40).id("row-\(r.id)")
+                Rectangle().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")
+            }.movable(r.id != 5).onTap { taps = taps + 1 }
+        }.onMove { e =>
+            let from = place(e.key)
+            let before = place(e.before)
+            ran.append([from, before > from ? before - 1 : before])
+            rows.move(from: from, before: before)
+        }
     }
-}"#;
+}"##;
 
 fn lifts(page: &Page) -> bool {
     page.view.items().order().is_some()
@@ -4262,15 +4667,15 @@ fn a_finger_on_a_handle_is_the_pages_from_the_press_and_lifts_by_moving() {
 
 #[test]
 fn a_handle_that_can_lift_nothing_leaves_the_finger_to_the_list() {
-    let still = HANDLES.replacen(".moveDisabled(r.id == 5)", ".moveDisabled(true)", 1);
+    let still = HANDLES.replacen(".movable(r.id != 5)", ".movable(false)", 1);
     let control = HANDLES.replacen(
-        r#"Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")"#,
-        r#"HStack { Toggle(isOn: $on).id("grip-\(r.id)") }.moveHandle()"#,
+        r#"Rectangle().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")"#,
+        r#"HStack { Toggle($on).id("grip-\(r.id)") }.moveHandle()"#,
         1,
     );
     let across = HANDLES.replacen("VStack(spacing: 0)", "HStack(spacing: 0)", 1);
-    let alone = r#"Rect().frame(width: 40, height: 40).moveHandle().id("grip-2")"#.to_string();
-    for source in [still, format!("{HANDLES}.disabled(true)"), control, across, alone] {
+    let alone = in_page(r#"Rectangle().frame(width: 40, height: 40).moveHandle().id("grip-2")"#);
+    for source in [still, with_root(HANDLES, ".disabled(true)"), control, across, alone] {
         let mut page = Page::open(&source);
         let at = page.center("grip-2");
         let r = page.finger(DOWN, at);
@@ -4282,12 +4687,12 @@ fn a_handle_that_can_lift_nothing_leaves_the_finger_to_the_list() {
 
 #[test]
 fn a_row_with_no_handle_right_now_lifts_from_anywhere() {
-    let grip = "Rect().frame(width: 40, height: 40).moveHandle()";
+    let grip = "Rectangle().frame(width: 40, height: 40).moveHandle()";
     for (written, lifted) in [
-        ("Rect().frame(width: 40, height: 40).moveHandle(r.id != 2)", true),
-        ("if r.id != 2 { Rect().frame(width: 40, height: 40).moveHandle() }", true),
-        ("Rect().frame(width: 40, height: 40).moveHandle().hidden(r.id == 2)", false),
-        ("Rect().frame(width: 40, height: 40).moveHandle().disabled(r.id == 2)", false),
+        ("Rectangle().frame(width: 40, height: 40).moveHandle(r.id != 2)", true),
+        ("if r.id != 2 { Rectangle().frame(width: 40, height: 40).moveHandle() }", true),
+        ("Rectangle().frame(width: 40, height: 40).moveHandle().hidden(r.id == 2)", false),
+        ("Rectangle().frame(width: 40, height: 40).moveHandle().disabled(r.id == 2)", false),
     ] {
         let source = HANDLES.replacen(&format!(r#"{grip}.id("grip-\(r.id)")"#), written, 1);
         assert_ne!(source, HANDLES);
@@ -4306,23 +4711,21 @@ fn a_row_with_no_handle_right_now_lifts_from_anywhere() {
 #[test]
 fn a_handle_lifts_the_nearest_row_that_moves() {
     let page = |outer: &str, stack: &str, inner: &str| {
-        Page::open(&format!(
-            r#"state groups = [1, 2, 3]
-state parts = [1, 2]
-state ran = []
+        Page::open(&in_page(&format!(
+            r#"state ran: [string] = []
 VStack(spacing: 0) {{
-    for g in groups key g {{
+    for g in [1, 2, 3] {{
         VStack(spacing: 0) {{
-            Rect().frame(width: 100, height: 20){outer}.id("group-\(g)")
+            Rectangle().frame(width: 100, height: 20){outer}.id("group-\(g)")
             {stack}(spacing: 0) {{
-                for p in parts key p {{
-                    Rect().frame(width: 100, height: 20).moveHandle().id("part-\(g)-\(p)")
+                for p in [1, 2] {{
+                    Rectangle().frame(width: 100, height: 20).moveHandle().id("part-\(g)-\(p)")
                 }}{inner}
             }}
         }}
-    }}.onMove {{ ran.append(["group", from, to]) }}
+    }}.onMove {{ e => ran.append("group \(e.key) before \(e.before ?? 0)") }}
 }}"#
-        ))
+        )))
     };
     let dragged = |mut page: Page, name: &str, by: f64| {
         let at = page.center(name);
@@ -4331,10 +4734,10 @@ VStack(spacing: 0) {{
         page.finger(UP, (at.0, at.1 + by));
         ran(&page)
     };
-    let moves = r#".onMove { ran.append(["part", from, to]) }"#;
-    assert_eq!(dragged(page("", "VStack", moves), "part-1-1", 25.0), "[[part, 0, 1]]");
-    assert_eq!(dragged(page("", "VStack", ""), "part-1-1", 70.0), "[[group, 0, 1]]");
-    assert_eq!(dragged(page(".moveHandle()", "VStack", moves), "group-1", 70.0), "[[group, 0, 1]]");
+    let moves = r#".onMove { e => ran.append("part \(e.key) before \(e.before ?? 0)") }"#;
+    assert_eq!(dragged(page("", "VStack", moves), "part-1-1", 25.0), "[part 1 before 0]");
+    assert_eq!(dragged(page("", "VStack", ""), "part-1-1", 70.0), "[group 1 before 3]");
+    assert_eq!(dragged(page(".moveHandle()", "VStack", moves), "group-1", 70.0), "[group 1 before 3]");
     for (stack, pressed) in [("VStack", "group-1"), ("HStack", "group-1"), ("HStack", "part-1-1")] {
         let mut page = page("", stack, moves);
         let at = page.center(pressed);
@@ -4344,18 +4747,18 @@ VStack(spacing: 0) {{
         assert_eq!(seen, (0, true, Some(FINGER)), "{pressed} in {stack}: the group has no handle of its own");
         page.finger(MOVE, (at.0, at.1 + 70.0));
         page.finger(UP, (at.0, at.1 + 70.0));
-        assert_eq!(ran(&page), "[[group, 0, 1]]");
+        assert_eq!(ran(&page), "[group 1 before 3]");
     }
 }
 
 #[test]
 fn a_handle_works_under_what_only_shows_and_as_a_whole_row() {
     let covered = HANDLES.replacen(
-        "Rect().frame(width: 40, height: 40).moveHandle()",
-        "ZStack { Rect().frame(width: 40, height: 40).moveHandle()\nRect().frame(width: 40, height: 40) }",
+        "Rectangle().frame(width: 40, height: 40).moveHandle()",
+        "ZStack { Rectangle().frame(width: 40, height: 40).moveHandle()\nRectangle().frame(width: 40, height: 40) }",
         1,
     );
-    let whole = HANDLES.replacen("}.moveDisabled(r.id == 5)", "}.moveHandle().moveDisabled(r.id == 5)", 1);
+    let whole = HANDLES.replacen("}.movable(r.id != 5)", "}.moveHandle().movable(r.id != 5)", 1);
     for (source, name) in [(covered, "grip-2"), (whole, "row-2")] {
         let mut page = Page::open(&source);
         let at = page.center(name);
@@ -4385,23 +4788,31 @@ fn a_second_finger_can_lift_by_a_handle_while_the_first_is_kept() {
     assert_eq!(page.kept(), None);
 }
 
-const MENUS: &str = r#"state rows = [[id: 1], [id: 2], [id: 3], [id: 4], [id: 5]]
-state ran = []
-state taps = 0
-state menus = []
-state shown = true
-VStack(spacing: 0) {
-    if shown {
-        for r in rows key r.id {
-            Text(lifted ? "up \(r.id)" : "row \(r.id)").frame(width: 200, height: 40).moveDisabled(r.id == 5)
-                .id("row-\(r.id)").onTap { taps = taps + 1 }.onMenu { menus.append([r.id, x, y]) }
-        }.onMove {
-            ran.append([from, to])
-            rows.move(from: from, to: to)
+const MENUS: &str = r##"type Row { id: int }
+
+component Page {
+    state rows = [Row(id: 1), Row(id: 2), Row(id: 3), Row(id: 4), Row(id: 5)]
+    state ran: [[int]] = []
+    state taps = 0
+    state menus: [[number]] = []
+    state shown = true
+    func place(id: int?) -> int = id == nil ? rows.count() : rows.findIndex(row => row.id == id)
+
+    VStack(spacing: 0) {
+        if shown {
+            for r in rows key r.id {
+                Text("row \(r.id)").frame(width: 200, height: 40).movable(r.id != 5)
+                    .id("row-\(r.id)").onTap { taps = taps + 1 }.onMenu { e => menus.append([r.id, e.x, e.y]) }
+            }.onMove { e =>
+                let from = place(e.key)
+                let before = place(e.before)
+                ran.append([from, before > from ? before - 1 : before])
+                rows.move(from: from, before: before)
+            }
         }
+        Text("after").frame(width: 200, height: 40).id("after")
     }
-    Text("after").frame(width: 200, height: 40).id("after")
-}"#;
+}"##;
 
 fn menus(page: &Page) -> String {
     page.get("menus").text()
@@ -4440,10 +4851,20 @@ fn a_row_that_can_move_opens_its_menu_when_a_still_hold_ends() {
 
 #[test]
 fn a_finger_may_move_ten_points_during_a_hold_and_the_mouse_two() {
-    let held = r#"state held = 0
-VStack { Rect().frame(width: 100, height: 60).id("row-2").onLongPress { held = held + 1 } }"#;
-    let menu = r#"state held = 0
-VStack { Rect().frame(width: 100, height: 60).id("row-2").onMenu { held = held + 1 } }"#;
+    let held = r#"component Page {
+    state held = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 60).id("row-2").onLongPress { held = held + 1 }
+    }.justify(.center)
+}"#;
+    let menu = r#"component Page {
+    state held = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 100, height: 60).id("row-2").onMenu { held = held + 1 }
+    }.justify(.center)
+}"#;
     for (kind, slop) in [(TOUCH, 10.0), (PEN, 10.0), (MOUSE, 2.0)] {
         for (by, holds) in [(slop, true), (slop + 0.1, false)] {
             for (x, y) in [(by, 0.0), (-by, 0.0), (0.0, by), (0.0, -by), (by, -by)] {
@@ -4526,16 +4947,16 @@ fn a_hold_that_moves_the_drag_distance_opens_no_menu() {
 
 #[test]
 fn a_menu_that_went_or_was_disabled_while_its_row_was_held_does_not_open() {
-    let row = "Text(lifted ? \"up \\(r.id)\" : \"row \\(r.id)\").frame(width: 200, height: 40).moveDisabled(r.id == 5)";
-    let menu = ".onTap { taps = taps + 1 }.onMenu { menus.append([r.id, x, y]) }";
-    let name = "\n                .id(\"row-\\(r.id)\")";
+    let row = "Text(\"row \\(r.id)\").frame(width: 200, height: 40).movable(r.id != 5)";
+    let menu = ".onTap { taps = taps + 1 }.onMenu { e => menus.append([r.id, e.x, e.y]) }";
+    let name = "\n                    .id(\"row-\\(r.id)\")";
     assert!(MENUS.contains(&format!("{row}{name}{menu}")));
     let inside = |inner: &str| {
         MENUS.replacen(&format!("{row}{name}{menu}"), inner, 1).replacen("state taps", "state on = true\nstate taps", 1)
     };
-    let plain = "Rect().frame(width: 200, height: 40).id(\"row-\\(r.id)\")";
+    let plain = "Rectangle().frame(width: 200, height: 40).id(\"row-\\(r.id)\")";
     let disabled = inside(&format!("VStack {{ {plain}{menu}.disabled(!on) }}"));
-    let gone = inside(&format!("ZStack {{ Rect().frame(width: 200, height: 40)\nif on {{ {plain}{menu} }} }}"));
+    let gone = inside(&format!("ZStack {{ Rectangle().frame(width: 200, height: 40)\nif on {{ {plain}{menu} }} }}"));
     for (name, source) in [("disabled", disabled), ("gone", gone)] {
         for on in [true, false] {
             let (mut page, at) = holding(&source, "row-2");
@@ -4549,24 +4970,24 @@ fn a_menu_that_went_or_was_disabled_while_its_row_was_held_does_not_open() {
 
 #[test]
 fn a_row_that_went_before_the_hold_was_due_leaves_it_to_the_menu_around_the_list() {
-    let source = MENUS.replacen(".onMenu { menus.append([r.id, x, y]) }", "", 1);
-    let source = format!("{source}.onMenu {{ menus.append(\"list\") }}");
+    let source = MENUS.replacen(".onMenu { e => menus.append([r.id, e.x, e.y]) }", "", 1);
+    let source = with_root(&source, ".onMenu { menus.append([0]) }");
     for updated in [true, false] {
         let mut page = Page::open(&source);
         let at = page.center("row-2");
         page.finger(DOWN, at);
         page.give("shown", Value::Bool(false), updated);
         page.wait(0.4);
-        assert_eq!((&*menus(&page), page.kept()), ("[list]", Some(FINGER)), "updated {updated}");
+        assert_eq!((&*menus(&page), page.kept()), ("[[0]]", Some(FINGER)), "updated {updated}");
         page.finger(UP, at);
-        assert_eq!((&*menus(&page), page.kept(), page.int("taps")), ("[list]", None, 0), "updated {updated}");
+        assert_eq!((&*menus(&page), page.kept(), page.int("taps")), ("[[0]]", None, 0), "updated {updated}");
     }
 }
 
 #[test]
 fn a_row_that_can_no_longer_move_when_the_hold_is_due_opens_its_menu_then() {
     let source = MENUS.replacen("state taps", "state locked = 0\nstate taps", 1);
-    let mut page = Page::open(&source.replacen("moveDisabled(r.id == 5)", "moveDisabled(r.id == locked)", 1));
+    let mut page = Page::open(&source.replacen("movable(r.id != 5)", "movable(r.id != locked)", 1));
     let at = page.center("row-2");
     page.finger(DOWN, at);
     page.give("locked", Value::Int(2), true);
@@ -4602,8 +5023,8 @@ fn what_ends_a_hold_opens_no_menu() {
 
 #[test]
 fn a_menu_around_the_list_does_not_open_for_a_held_row_that_went() {
-    let source = MENUS.replacen(".onMenu { menus.append([r.id, x, y]) }", "", 1);
-    let source = format!("{source}.onMenu {{ menus.append(\"list\") }}");
+    let source = MENUS.replacen(".onMenu { e => menus.append([r.id, e.x, e.y]) }", "", 1);
+    let source = with_root(&source, ".onMenu { menus.append([0]) }");
     for updates in [1, 2] {
         let (mut page, at) = holding(&source, "row-2");
         page.give("shown", Value::Bool(false), false);
@@ -4631,11 +5052,11 @@ fn a_menu_that_waited_in_a_cancelled_drag_does_not_open_after_the_next_one() {
 
 #[test]
 fn a_menu_waits_for_the_release_only_where_a_row_lifts() {
-    let locked = MENUS.replacen(".moveDisabled(r.id == 5)", ".moveDisabled(r.id == 2)", 1);
+    let locked = MENUS.replacen(".movable(r.id != 5)", ".movable(r.id != 2)", 1);
     let across = MENUS.replacen("VStack(spacing: 0)", "HStack(spacing: 0)", 1);
     let moves = MENUS.find(".onMove {").unwrap();
-    let after = MENUS[moves..].find("\n        }").unwrap() + moves + "\n        }".len();
-    let still = format!("{}{}", &MENUS[..moves], &MENUS[after..]).replacen("lifted ? \"up \\(r.id)\" : ", "", 1);
+    let after = MENUS[moves..].find("\n            }").unwrap() + moves + "\n            }".len();
+    let still = format!("{}{}", &MENUS[..moves], &MENUS[after..]);
     for (name, source) in [("a row that can't move", locked), ("rows across", across), ("no onMove", still)] {
         let (mut page, at) = holding(&source, "row-2");
         assert_eq!(menus(&page).matches('[').count(), 2, "{name}: at the hold");
@@ -4650,7 +5071,7 @@ fn a_menu_waits_for_the_release_only_where_a_row_lifts() {
 
 #[test]
 fn a_row_with_a_handle_opens_its_menu_at_the_hold_and_its_handle_opens_none() {
-    let source = HANDLES.replacen("state on = false", "state menus = []", 1);
+    let source = HANDLES.replacen("state on = false", "state menus: [int] = []", 1);
     let source = source.replacen(".onTap {", ".onMenu { menus.append(r.id) }.onTap {", 1);
     let (mut page, at) = holding(&source, "row-2");
     assert_eq!((&*menus(&page), lifts(&page), page.kept()), ("[2]", false, Some(FINGER)));
@@ -4670,23 +5091,23 @@ fn a_row_with_a_handle_opens_its_menu_at_the_hold_and_its_handle_opens_none() {
 
 #[test]
 fn a_hold_on_a_handle_runs_no_long_press_and_no_menu() {
-    let grip = r#"Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")"#;
+    let grip = r#"Rectangle().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")"#;
     let (long, menu) = (".onLongPress { held.append(r.id) }", ".onMenu { held.append(r.id) }");
     let inside = |what: &str| {
         format!(
-            r#"VStack {{ Rect().frame(width: 40, height: 40){what}.id("grip-\(r.id)") }}.frame(width: 40, height: 40).moveHandle()"#
+            r#"VStack {{ Rectangle().frame(width: 40, height: 40){what}.id("grip-\(r.id)") }}.frame(width: 40, height: 40).moveHandle()"#
         )
     };
     let above = |what: &str| {
         format!(
-            r#"ZStack {{ Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")
-                Rect().frame(width: 40, height: 40){what} }}"#
+            r#"ZStack {{ Rectangle().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)")
+                Rectangle().frame(width: 40, height: 40){what} }}"#
         )
     };
     let under = |what: &str| {
         format!(
-            r#"ZStack {{ Rect().frame(width: 40, height: 40){what}
-                Rect().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)") }}"#
+            r#"ZStack {{ Rectangle().frame(width: 40, height: 40){what}
+                Rectangle().frame(width: 40, height: 40).moveHandle().id("grip-\(r.id)") }}"#
         )
     };
     let around = |what: &str| format!(r#"VStack {{ {grip} }}{what}"#);
@@ -4700,7 +5121,7 @@ fn a_hold_on_a_handle_runs_no_long_press_and_no_menu() {
             ("on the handle", HANDLES.replacen(grip, &format!("{grip}{what}"), 1)),
         ];
         for (place, source) in cases {
-            let source = source.replacen("state on = false", "state held = []", 1);
+            let source = source.replacen("state on = false", "state held: [int] = []", 1);
             assert_eq!(source.matches(what).count(), 1, "{place}");
             for kind in [MOUSE, TOUCH, PEN] {
                 let name = format!("{what} {place}, kind {kind}");
@@ -4738,9 +5159,10 @@ fn a_hold_on_a_handle_runs_no_long_press_and_no_menu() {
 #[test]
 fn a_long_press_and_a_menu_on_a_row_that_can_move_go_by_which_is_nearer() {
     let row = |inner: &str, outer: &str| {
-        let text = "Text(lifted ? \"up \\(r.id)\" : \"row \\(r.id)\").frame(width: 200, height: 40).moveDisabled(r.id == 5)\n                .id(\"row-\\(r.id)\").onTap { taps = taps + 1 }.onMenu { menus.append([r.id, x, y]) }";
+        let text = "Text(\"row \\(r.id)\").frame(width: 200, height: 40).movable(r.id != 5)\n                    .id(\"row-\\(r.id)\").onTap { taps = taps + 1 }.onMenu { e => menus.append([r.id, e.x, e.y]) }";
         assert_eq!(MENUS.matches(text).count(), 1);
-        MENUS.replacen(
+        let menus = MENUS.replacen("[[number]]", "[int]", 1);
+        menus.replacen(
             text,
             &format!(
                 "VStack {{ Text(\"row \\(r.id)\").frame(width: 200, height: 40).id(\"row-\\(r.id)\"){inner} }}{outer}"
@@ -4761,13 +5183,13 @@ fn a_long_press_and_a_menu_on_a_row_that_can_move_go_by_which_is_nearer() {
 
 #[test]
 fn a_finger_is_kept_only_when_its_menu_opens() {
-    let view = "Rect().frame(width: 200, height: 40).onTap { taps = taps + 1 }.onMenu { menus.append(1) }";
+    let view = "Rectangle().frame(width: 200, height: 40).onTap { taps = taps + 1 }.onMenu { menus.append(1) }";
     let disabled = format!("{view}.disabled(!on).id(\"view\")");
     let gone = format!("if on {{ {view}.id(\"view\") }}");
     for (name, inner, taps) in [("disabled", disabled, 1), ("gone", gone, 0)] {
-        let source = format!(
-            "state on = true\nstate taps = 0\nstate menus = []\nScrollView {{ VStack {{ {inner}\nText(\"after\") }} }}"
-        );
+        let source = in_page(&format!(
+            "state on = true\nstate taps = 0\nstate menus: [int] = []\nScrollView {{ VStack {{ {inner}\nText(\"after\") }} }}"
+        ));
         for on in [true, false] {
             let mut page = Page::open(&source);
             let at = page.center("view");
@@ -4786,9 +5208,9 @@ fn a_finger_is_kept_only_when_its_menu_opens() {
 #[test]
 fn a_second_finger_runs_no_long_press_around_a_nearer_menu() {
     let view = |inside: &str, around: &str| {
-        format!(
-            "state longs = 0\nstate menus = []\nVStack {{ Rect().frame(width: 200, height: 40).id(\"first\").onMenu {{ menus.append(1) }}\nVStack {{ Rect().frame(width: 200, height: 40).id(\"second\"){inside} }}{around} }}"
-        )
+        in_page(&format!(
+            "state longs = 0\nstate menus: [int] = []\nVStack {{ Rectangle().frame(width: 200, height: 40).id(\"first\").onMenu {{ menus.append(1) }}\nVStack {{ Rectangle().frame(width: 200, height: 40).id(\"second\"){inside} }}{around} }}"
+        ))
     };
     let (menu, long) = (".onMenu { menus.append(2) }", ".onLongPress { longs = longs + 1 }");
     let cases = [(menu, long, "[2]", 0, 0), (long, menu, "[]", 1, 1)];
@@ -4806,7 +5228,7 @@ fn a_second_finger_runs_no_long_press_around_a_nearer_menu() {
 
 #[test]
 fn a_finger_on_an_element_of_the_app_or_beside_a_kept_one_opens_no_menu() {
-    let still = MENUS.replacen(".moveDisabled(r.id == 5)", ".moveDisabled(true)", 1);
+    let still = MENUS.replacen(".movable(r.id != 5)", ".movable(false)", 1);
     let mut page = Page::open(&still);
     let at = page.center("row-2");
     let p = Pointer { action: DOWN, kind: TOUCH, x: at.0, y: at.1, taken: true, time: page.now, ..Pointer::default() };
@@ -4825,7 +5247,8 @@ fn a_finger_on_an_element_of_the_app_or_beside_a_kept_one_opens_no_menu() {
 #[test]
 fn a_still_finger_near_the_end_of_a_list_glides_it_only_where_it_waits_for_no_menu() {
     let source = glides_a("Text(\"row \\(r)\").onMenu { menus.append(r) }");
-    let mut page = Page::open(&source.replacen("state ran = []", "state ran = []\nstate menus = []", 1));
+    let mut page =
+        Page::open(&source.replacen("state ran: [[int]] = []", "state ran: [[int]] = []\nstate menus: [int] = []", 1));
     let list = page.entry("scroll").1;
     let at = (100.0, 590.0);
     page.finger(DOWN, at);
@@ -4845,12 +5268,17 @@ fn a_still_finger_near_the_end_of_a_list_glides_it_only_where_it_waits_for_no_me
 #[test]
 fn a_finger_held_on_a_link_or_a_spoiler_opens_the_menu_around_it() {
     let mut page = Page::open(
-        r#"state menus = 0
-state links = 0
-VStack {
-    Text { Span("a link that is long").link("https://a.b") }.id("link").onLink { links = links + 1 }
-    Text { Span("hidden and long").spoiler(true) }.id("spoiler")
-}.onMenu { menus = menus + 1 }"#,
+        r#"component Page {
+    state menus = 0
+    state links = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Text { Span("a link that is long").link("https://a.b") }
+            .id("link")
+            .onLink { links = links + 1 }
+        Text { Span("hidden and long").spoiler() }.id("spoiler")
+    }.justify(.center).onMenu { menus = menus + 1 }
+}"#,
     );
     let hidden = |page: &Page| match page.look("spoiler").content {
         Content::Text(t) => t.runs.iter().all(|r| r.flags & RUN_SPOILER != 0),
@@ -4874,9 +5302,18 @@ VStack {
 #[test]
 fn a_view_that_drags_opens_its_menu_and_then_drags_no_more() {
     let mut page = Page::open(
-        r#"state menus = 0
-state drags = 0
-VStack { Rect().frame(width: 100, height: 50).id("a").onDrag { drags = drags + 1 }.onMenu { menus = menus + 1 } }"#,
+        r#"component Page {
+    state menus = 0
+    state drags = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .id("a")
+            .onDrag { drags = drags + 1 }
+            .onMenu { menus = menus + 1 }
+    }.justify(.center)
+}"#,
     );
     let at = page.center("a");
     let r = page.finger(DOWN, at);

@@ -1,0 +1,15 @@
+state sound = true
+state way = Direction.up
+state n: number = gap
+state person = [name: "a", age: 3]
+
+component Mine(title: string) { Bell(title: title) }
+
+VStack(spacing: gap) {
+    for name in names { Text(name).opacity(sound ? 1 : 0).animation(slow) }
+    Numbers(from: 3) { slot cell(n) { Text(n) } }
+    Mine(title: "one")
+    Text(note("two")).onTap { way = Direction.down(2); n = round(n) }
+    Person(name: person.name)
+    Text("\(person.age)").onTap { person = [name: "b", age: 4] }
+}

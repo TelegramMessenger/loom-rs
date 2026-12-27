@@ -1,0 +1,71 @@
+== format.date(now)
+at 10
+0 0, 400 x 600 Text: "Date[Double(10.0), Int(1)]" color #ff030303
+at 70
+0 0, 400 x 600 Text: "Date[Double(60.0), Int(1)]" color #ff030303
+
+== format.date(now, .long)
+at 10
+0 0, 400 x 600 Text: "Date[Double(10.0), Int(2)]" color #ff030303
+at 70
+0 0, 400 x 600 Text: "Date[Double(60.0), Int(2)]" color #ff030303
+
+== format.date(now, .short)
+at 10
+0 0, 400 x 600 Text: "Date[Double(10.0), Int(0)]" color #ff030303
+at 70
+0 0, 400 x 600 Text: "Date[Double(60.0), Int(0)]" color #ff030303
+
+== format.date(now, .medium)
+at 10
+0 0, 400 x 600 Text: "Date[Double(10.0), Int(1)]" color #ff030303
+at 70
+0 0, 400 x 600 Text: "Date[Double(60.0), Int(1)]" color #ff030303
+
+== format.date(now, .time)
+at 10
+0 0, 400 x 600 Text: "Date[Double(10.0), Int(3)]" color #ff030303
+at 70
+0 0, 400 x 600 Text: "Date[Double(60.0), Int(3)]" color #ff030303
+
+== format.date(now, .dateTime)
+at 10
+0 0, 400 x 600 Text: "Date[Double(10.0), Int(4)]" color #ff030303
+at 70
+0 0, 400 x 600 Text: "Date[Double(60.0), Int(4)]" color #ff030303
+
+== format.date(now, .relative)
+at 10
+0 0, 400 x 600 Text: "Date[Double(10.0), Int(5)]" color #ff030303
+at 70
+0 0, 400 x 600 Text: "Date[Double(60.0), Int(5)]" color #ff030303
+
+== time.parts(now).offset
+at 10
+0 0, 400 x 600 Text: "0" color #ff030303
+at 70
+0 0, 400 x 600 Text: "0" color #ff030303
+
+== format.relativeDate(now, now)
+at 10
+0 0, 400 x 600 Text: "RelativeDate[Double(10.0), Double(10.0)]" color #ff030303
+at 70
+0 0, 400 x 600 Text: "RelativeDate[Double(60.0), Double(60.0)]" color #ff030303
+
+== time.seconds(now)
+at 10
+0 0, 400 x 600 Text: "10" color #ff030303
+at 70
+0 0, 400 x 600 Text: "60" color #ff030303
+
+== time.parts(now, utc: true).hour
+at 10
+0 0, 400 x 600 Text: "0" color #ff030303
+at 70
+0 0, 400 x 600 Text: "0" color #ff030303
+
+== time.parts(now).minute
+at 10
+0 0, 400 x 600 Text: "0" color #ff030303
+at 70
+0 0, 400 x 600 Text: "1" color #ff030303

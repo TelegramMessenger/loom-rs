@@ -30,5 +30,8 @@ on tell() {
 }
 
 ScrollView {
-    List { for line, i in lines key i { Text(line).frame(height: 30) } }
+    VStack(spacing: 0) {
+        List { for line, i in lines key i { Text(line).frame(height: 30).id(line) } }
+        VStack(spacing: 0) { for line, i in lines key i { Text(line).id("all \(line)") } }
+    }
 }

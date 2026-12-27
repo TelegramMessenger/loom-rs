@@ -1,0 +1,9 @@
+// converted
+component Scrolled {
+    state here = Frame(width: 0, height: 0, y: 0)
+
+    VStack(spacing: 8, alignment: .center) {
+        Text(here.y > 10 ? "Down" : "Top")
+        ScrollView { Text("a").frame(height: 2000) }.geometry($here)
+    }.justify(.center)
+}

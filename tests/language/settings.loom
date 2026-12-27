@@ -1,0 +1,99 @@
+import "./parts.loom"
+
+extern library settings {
+    source volume() -> number
+    action setVolume(volume: number)
+    action choose(theme: Theme, size: int, sounds: [string: bool])
+}
+
+enum Theme { light, dark, system }
+
+let sizes = [12, 14, 16, 20]
+let names = ["message": "New message", "call": "Call", "alarm": "Alarm"]
+
+func label(theme: Theme) -> string = switch theme {
+    case .light: "Light"
+    case .dark: "Dark"
+    case .system: "As the system"
+}
+
+component Settings(theme: Theme = .system, size: int = 14, name: string = "") {
+    event rename(name: string)
+    state chosen = once(theme)
+    state textSize = once(size)
+    state sounds = ["message": true, "call": true, "alarm": false]
+    state volume = 0.5 from settings.volume()
+    state draft = once(name)
+    let isQuiet = volume == 0 || !sounds.values().any(on => on)
+    let sample = """
+    Texts look like "this" from now on.
+    A backslash \ is only a backslash here.
+    """
+    on change(of: volume) { old, now => if old != now { settings.setVolume(now) } }
+
+    func save() {
+        settings.choose(theme: chosen, size: textSize, sounds: sounds)
+        let trimmed = draft.trim()
+        if trimmed.isEmpty() || trimmed == name { return }
+        emit rename(trimmed)
+    }
+
+    func reset() {
+        chosen = .system
+        textSize = 14
+        for key in sounds.keys() {
+            sounds[key] = key != "alarm"
+        }
+        save()
+    }
+
+    ScrollView {
+        VStack(spacing: 24, alignment: .stretch) {
+            Section("Name") {
+                TextField($draft, placeholder: "How others see you").limit(40).onSubmit { save() }
+            }
+            Section("Look") {
+                Line("Theme") {
+                    trailing: {
+                        Segments($chosen) {
+                            for theme in Theme.allCases key label(theme) {
+                                Option(theme) { Text(label(theme)) }
+                            }
+                        }.onChange { save() }
+                    }
+                }
+                Divider()
+                Line("Text", note: "\(textSize) points") {
+                    trailing: {
+                        ComboBox($textSize) {
+                            for size in sizes {
+                                Option(size) { Text("\(size)") }
+                            }
+                        }.onChange { save() }
+                    }
+                }
+                Text(sample).font(size: textSize).lineHeight(140%).padding(16)
+            }
+            Section("Sounds") {
+                for key in names.keys() {
+                    CheckBox($sounds[key]) { Text(names[key] ?? key) }
+                        .padding(h: 16, v: 8)
+                        .onChange { save() }
+                }
+                Line("Volume", note: isQuiet ? "Quiet" : format.percent(volume)) {
+                    trailing: {
+                        Slider($volume, max: 1, step: 0.05)
+                            .frame(width: 160)
+                            .accessibility("Volume", value: format.percent(volume))
+                    }
+                }
+            }
+            Button { Text("Back to the first settings") }
+                .onTap { reset() }
+                .foreground(.accent, press: .accent.opacity(0.6))
+                .border(.outline, 1px)
+                .cornerRadius(8)
+                .cursor(.hand)
+        }.padding(24).frame(maxWidth: 640)
+    }
+}

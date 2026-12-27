@@ -1,0 +1,23 @@
+import tasks
+
+state title = ""
+
+on save() {
+    let task = await tasks.add(3)
+    title = task.title
+}
+
+on saveTwice() {
+    if title == "" { emit("save") }
+    title = "Saving"
+}
+
+on saveBoth() {
+    let both = await all(tasks.add(1), tasks.add(2))
+    title = both[0].title
+}
+
+VStack(spacing: 0) {
+    Text(title)
+    Button("Add") { emit("save") }
+}

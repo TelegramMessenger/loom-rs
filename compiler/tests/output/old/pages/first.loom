@@ -1,0 +1,10 @@
+title "Counter"
+import app
+state title = ""
+state step = 1
+state count = 0
+
+Button("\(title): \(count)") {
+    count += step
+    app.save(count)
+}.padding(h: 24, v: 24)

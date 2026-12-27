@@ -1,0 +1,20 @@
+// converted
+component Halves(found: [string] = ["a", "b"], others: [string] = ["c"]) {
+    event load()
+    func loadMore(id: string) { emit load() }
+
+    ScrollView {
+        VStack(alignment: .center) {
+            List {
+                for one in found {
+                    Text(one)
+                }
+            }
+            List {
+                for one in others {
+                    Text(one)
+                }
+            }
+        }
+    }.onLoadMore(within: 1500) { loadMore("others") }
+}

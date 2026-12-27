@@ -1,0 +1,31 @@
+== format.number(part)
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Number[Double(0.25), Null]" color #ff030303
+
+== format.number(part, digits: 1)
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Number[Double(0.25), Int(1)]" color #ff030303
+
+== format.percent(part)
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Percent[Double(0.25), Null]" color #ff030303
+
+== format.currency(n, "EUR")
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Currency[Int(1), String(\"EUR\")]" color #ff030303
+
+== format.duration(part)
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Duration[Double(0.25), Int(0)]" color #ff030303
+
+== format.duration(part, .units)
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Duration[Double(0.25), Int(0)]" color #ff030303
+
+== format.duration(part, .clock)
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Duration[Double(0.25), Int(1)]" color #ff030303
+
+== format.fileSize(n)
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "FileSize[Int(1)]" color #ff030303

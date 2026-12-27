@@ -1,0 +1,34 @@
+== the document of VStack { Text(words) }.direction(.rightToLeft)
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Vstack 0
+    Align String("leading")
+    Justify String("start")
+    LayoutDirection String("rightToLeft")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of Text(words).direction(on ? .leftToRight : .rightToLeft)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+Text 0
+    LayoutDirection Slot(0) JumpIfFalse(4) Push(String("leftToRight")) Jump(5) Push(String("rightToLeft"))
+    Text Slot(1)
+
+== the document of Image(.cat).mirrored()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Image 0
+    FlipsForRightToLeft Bool(true)
+    Image String("cat")
+
+== the document of Rectangle().fill(.material(.glass, else: .card))
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Backdrop Record(material: String("glass"))
+    Background String("card")
+
+== the document of Text(words).background(.material("glass", else: #ffffff80))
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Backdrop Record(material: String("glass"))
+    Background String("#ffffff80")
+    Text Slot(1)

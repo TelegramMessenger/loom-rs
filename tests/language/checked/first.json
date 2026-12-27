@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "component": "Counter",
+  "parameters": [
+    {"name":"title","type":"string"},
+    {"default":1,"name":"step","needed":false,"type":"int"}
+  ],
+  "events": [],
+  "handlers": [],
+  "types": [],
+  "functions": [
+    {"column":0,"file":"","kind":"action","line":0,"name":"save","parameters":[{"name":"count","type":"int"}],"path":"page.loom.save"}
+  ],
+  "texts": [],
+  "files": []
+}

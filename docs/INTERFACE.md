@@ -134,7 +134,7 @@ Pages are compiled while the app is built, into a file that the app loads. Compi
 
 ### Data
 
-A value is nothing, true or false, a whole number, a number, a string, a list or a record. The C# generator writes a page's values as typed properties, so that nobody has to build them by hand.
+A value is nothing, true or false, a whole number, a number, a string, a list or a record. The C# generator writes a page's values as typed properties, so that nobody has to build them by hand. [How](CSHARP.md).
 
 **A long list, such as the chats, is different.** The app gives only its length, the engine reads the rows it needs, and the app says when rows are added or removed. A page can loop over such a list, but not sort or filter it: the app does that. The app can ask which rows the engine holds, and a row whose content changes needs telling only while it is held: the engine reads any other row when it next needs it. When a page scrolls to a row by its key, the engine asks the app where it is and checks the key of the row there. Without an answer it reads the rows from the first on, at most 10,000 of them.
 

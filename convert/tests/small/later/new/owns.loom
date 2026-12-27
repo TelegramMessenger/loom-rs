@@ -1,0 +1,19 @@
+// converted
+extern color red
+
+component Own {
+    event menuPicked(id: int)
+
+    Text("Own").onTap { emit menuPicked(3) }
+}
+
+component Owns {
+    state last = 0
+    func menuPicked(id: int) { last = id }
+
+    VStack(spacing: 8, alignment: .center) {
+        Row(item: Item(id: 7, name: "Seven", tint: .red)).onMenuPicked { id => menuPicked(id) }
+        Own().onMenuPicked { id => menuPicked(id) }
+        Text("\(last)")
+    }.justify(.center)
+}

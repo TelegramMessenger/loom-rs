@@ -1,0 +1,229 @@
+== the document of Rectangle().onTap { on = true }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnTap
+      action 0
+action 0
+  set 0 Push(Bool(true))
+
+== the document of Rectangle().onTap { e => part = e.x }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnTap
+      action 0
+    TapPoint Bool(true)
+action 0
+  set 3 Local(0)
+
+== the document of Rectangle().onMenu { on = true }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnMenu
+      action 0
+action 0
+  set 0 Push(Bool(true))
+
+== the document of Rectangle().onMenu { e => part = e.y }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    MenuPoint Bool(true)
+    OnMenu
+      action 0
+action 0
+  set 3 Local(1)
+
+== the document of Rectangle().onMenu { e => part = e.inPage.x + e.inPage.y }
+at most 1 nodes, 1 exprs, 3 code, 1 actions, 5 states
+Rect 0
+    MenuPoint Bool(true)
+    OnMenu
+      action 0
+action 0
+  set 3 Local(2) Local(3) Binary(Add)
+
+== the document of Rectangle().onTap { e => let at = e.inPage; part = at.y }
+at most 1 nodes, 2 exprs, 5 code, 1 actions, 5 states
+Rect 0
+    OnTap
+      action 0
+    TapPoint Bool(true)
+action 0
+  bind Local(2) Local(3) MakeRecord(["x", "y"])
+  set 3 Local(5) Field("y")
+
+== the document of Rectangle().onDoubleTap { e => part = e.x + e.y }
+at most 1 nodes, 1 exprs, 3 code, 1 actions, 5 states
+Rect 0
+    OnDoubleTap
+      action 0
+action 0
+  set 3 Local(0) Local(1) Binary(Add)
+
+== the document of Rectangle().onLongPress { on = true }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnLongPress
+      action 0
+action 0
+  set 0 Push(Bool(true))
+
+== the document of Rectangle().onPress { e => on = e.down }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnPress
+      action 0
+action 0
+  set 0 Local(0)
+
+== the document of Rectangle().onHover { e => on = e.inside }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnHover
+      action 0
+action 0
+  set 0 Local(0)
+
+== the document of Rectangle().onDrag { e => part = e.dx + e.y }
+at most 1 nodes, 1 exprs, 3 code, 1 actions, 5 states
+Rect 0
+    OnDrag
+      action 0
+action 0
+  set 3 Local(0) Local(4) Binary(Add)
+
+== the document of Rectangle().onDrag { e => on = e.ended }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnDrag
+      action 0
+action 0
+  set 0 Local(2)
+
+== the document of Rectangle().onRotate { e => part = e.degrees }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnRotate
+      action 0
+action 0
+  set 3 Local(0)
+
+== the document of Rectangle().onScroll { e => part = e.dy }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnScroll
+      action 0
+action 0
+  set 3 Local(1)
+
+== the document of Rectangle().onMenu { e => if e.keys.shift { n += 1 } }
+at most 1 nodes, 2 exprs, 6 code, 1 actions, 5 states
+Rect 0
+    MenuPoint Bool(true)
+    OnMenu
+      action 0
+action 0
+  if Local(4) Push(String("shift")) Call(Contains, 2)
+    set 2 Slot(2) Push(Int(1)) Binary(Add)
+  else
+
+== the document of Rectangle().onScroll { e => on = e.ended || e.keys.alt }
+at most 1 nodes, 1 exprs, 11 code, 1 actions, 5 states
+Rect 0
+    OnScroll
+      action 0
+action 0
+  set 0 Local(2) Push(String("ended")) Binary(Eq) Local(2) Push(String("cancelled")) Binary(Eq) Binary(Or) Local(8) Push(String("option")) Call(Contains, 2) Binary(Or)
+
+== the document of Rectangle().onRotate { e => part = e.x + e.y; on = e.ended }
+at most 1 nodes, 2 exprs, 4 code, 1 actions, 5 states
+Rect 0
+    OnRotate
+      action 0
+action 0
+  set 3 Local(2) Local(3) Binary(Add)
+  set 0 Local(1)
+
+== the document of Rectangle().onPinch { e => part = e.x + e.y; on = e.ended }
+at most 1 nodes, 2 exprs, 4 code, 1 actions, 5 states
+Rect 0
+    OnMagnify
+      action 0
+action 0
+  set 3 Local(2) Local(3) Binary(Add)
+  set 0 Local(1)
+
+== the document of Rectangle().onScroll { e => on = e.precise }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnScroll
+      action 0
+action 0
+  set 0 Local(7)
+
+== the document of Rectangle().onFocus { e => on = e.focused }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnFocus
+      action 0
+action 0
+  set 0 Local(0)
+
+== the document of Rectangle().onAccessibilityPress { on = true }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Rect 0
+    OnAccessibilityPress
+      action 0
+action 0
+  set 0 Push(Bool(true))
+
+== the document of Rectangle().onAccessibilityAction(["Away", words]) { i => n = i }
+at most 1 nodes, 2 exprs, 4 code, 1 actions, 5 states
+Rect 0
+    AccessibilityAction Push(String("Away")) Slot(1) MakeList(2)
+    OnAccessibilityAction
+      action 0
+action 0
+  set 2 Local(0)
+
+== the document of Rectangle().disabled()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Disabled Bool(true)
+
+== the document of Rectangle().disabled(on)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    Disabled Slot(0)
+
+== the document of Rectangle().focusable(false)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    TakesFocus Bool(false)
+
+== the document of Rectangle().cursor(.hand)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Cursor String("pointingHand")
+
+== the document of Rectangle().accessibility(words, role: .button, value: words, hint: words, selected: on)
+at most 1 nodes, 2 exprs, 2 code, 0 actions, 5 states
+Rect 0
+    AccessibilityHelp Slot(1)
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("button")
+    AccessibilitySelected Slot(0)
+    AccessibilityValue Slot(1)
+
+== the document of Rectangle().accessibility(hidden: true)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    AccessibilityRole String("none")
+
+== the document of Text { Span("x").link("a") }.onLink { url => words = url }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Text 0
+    OnLink
+      action 0
+    Spans List([Record(link: String("a"), text: String("x"))])
+action 0
+  set 1 Local(0)

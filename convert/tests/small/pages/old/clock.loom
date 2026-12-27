@@ -1,0 +1,26 @@
+import tasks
+
+state now = 0 from time.now(60000)
+state open = 0
+
+component Entry(id, text) {
+    HStack(spacing: 4) {
+        Text(text).bold(open == id)
+        Text(format.date(now, "time"))
+    }
+    .onTap { open = id }
+}
+
+component Pair(first, second) {
+    VStack(spacing: 0) {
+        Entry(id: 1, text: first)
+        Entry(id: 2, text: second)
+    }
+}
+
+on wait() {
+    let answer = await race(tasks.load(1), time.sleep(2000))
+    if answer { open = 0 }
+}
+
+Pair(first: "One", second: "Two").onMenu { emit("menu", rootX) }

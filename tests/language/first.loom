@@ -1,0 +1,12 @@
+extern action save(count: int)
+
+component Counter(title: string, step: int = 1) {
+    state count = 0
+
+    Button("\(title): \(count)")
+        .onTap {
+            count += step
+            save(count)
+        }
+        .padding(24)
+}

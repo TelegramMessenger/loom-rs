@@ -1,0 +1,48 @@
+// converted
+component Alone(isOn: bool) {
+    Text("alone").alignSelf(isOn ? .topTrailing : nil)
+}
+
+component Sides(side: string = "top") {
+    state isOn = false
+
+    VStack(spacing: 8, alignment: .center) {
+        ZStack(alignment: .topLeading) {
+            Text("a").alignSelf(isOn ? .bottomTrailing : .topLeading)
+            Text("b")
+        }
+        ZStack { Text("c").alignSelf(isOn ? .bottomTrailing : .center) }
+        ZStack(alignment: isOn ? .top : .bottom) { Text("d").alignSelf(isOn ? .leading : nil) }
+        VStack(spacing: 8) {
+            Text("e").alignSelf(isOn ? .trailing : .leading)
+            Text("f").alignSelf(.center)
+            Text("g").alignSelf(.center)
+            Text("h").alignSelf(isOn ? .center : .trailing)
+        }
+        VStack(spacing: 8, alignment: .center) {
+            Text("i")
+            Text("j").alignSelf(.center)
+        }
+        HStack(spacing: 8, alignment: .bottom) {
+            Text("k").alignSelf(isOn ? .top : .bottom)
+            Text("l").alignSelf(.center)
+            Text("m").alignSelf(.center)
+        }
+        HStack(spacing: 8, alignment: .firstBaseline) { Text("n").alignSelf(isOn ? .top : nil) }
+        HStack(spacing: 8) { Text("o") }
+        Button { Text("p").alignSelf(.top) }.onTap { isOn = !isOn }.frame(height: 60)
+        Button {
+            HStack(spacing: 6) {
+                Text("q").alignSelf(.top)
+                Text("r")
+            }.fillHeight()
+        }.onTap { isOn = !isOn }.frame(height: 60)
+        Button {
+            HStack(spacing: 6) {
+                Text("s")
+                Text("t")
+            }
+        }.onTap { isOn = !isOn }
+        Alone(isOn: isOn)
+    }.justify(.center)
+}

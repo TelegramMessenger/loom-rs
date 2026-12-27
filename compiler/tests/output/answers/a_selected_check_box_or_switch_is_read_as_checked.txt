@@ -1,0 +1,80 @@
+== Text("Dogs").accessibility("Cats", role: .checkBox, selected: n == 1)
+opened
+    0 0, 400 x 600 Text: "Dogs" color #ff030303
+    reads [(CheckBox, "Cats", "", 12)]
+n is 3
+    reads [(CheckBox, "Cats", "", 4)]
+
+== HStack { Text("Dogs") }.accessibility("Cats", role: .checkBox, selected: n == 1)
+opened
+    0 0, 400 x 600 Group
+      0 290, 32 x 20 Text: "Dogs" color #ff030303
+    reads [(CheckBox, "Cats", "", 12)]
+n is 3
+    reads [(CheckBox, "Cats", "", 4)]
+
+== Button { Text("Dogs") }.accessibility("Cats", role: .checkBox, selected: n == 1)
+opened
+    0 0, 400 x 600 Group: takes focus
+      184 290, 32 x 20 Text: "Dogs" color #ff030303
+    reads [(CheckBox, "Cats", "", 77)]
+n is 3
+    reads [(CheckBox, "Cats", "", 69)]
+
+== Image(.cat).accessibility("Cats", role: .checkBox, selected: n == 1)
+opened
+    0 0, 400 x 600 Image: "cat" Inside tint #00000000
+    reads [(CheckBox, "Cats", "", 12)]
+n is 3
+    reads [(CheckBox, "Cats", "", 4)]
+
+== Rectangle().onTap { n = 2 }.accessibility("Cats", role: .checkBox, selected: n == 1)
+opened
+    0 0, 400 x 600 Group: takes focus
+    reads [(CheckBox, "Cats", "", 77)]
+n is 3
+    reads [(CheckBox, "Cats", "", 69)]
+
+== Text("Dogs").accessibility("Cats", role: .switch, selected: n == 1)
+opened
+    0 0, 400 x 600 Text: "Dogs" color #ff030303
+    reads [(Switch, "Cats", "", 12)]
+n is 3
+    reads [(Switch, "Cats", "", 4)]
+
+== HStack { Text("Dogs") }.accessibility("Cats", role: .switch, selected: n == 1)
+opened
+    0 0, 400 x 600 Group
+      0 290, 32 x 20 Text: "Dogs" color #ff030303
+    reads [(Switch, "Cats", "", 12)]
+n is 3
+    reads [(Switch, "Cats", "", 4)]
+
+== Button { Text("Dogs") }.accessibility("Cats", role: .switch, selected: n == 1)
+opened
+    0 0, 400 x 600 Group: takes focus
+      184 290, 32 x 20 Text: "Dogs" color #ff030303
+    reads [(Switch, "Cats", "", 77)]
+n is 3
+    reads [(Switch, "Cats", "", 69)]
+
+== Image(.cat).accessibility("Cats", role: .switch, selected: n == 1)
+opened
+    0 0, 400 x 600 Image: "cat" Inside tint #00000000
+    reads [(Switch, "Cats", "", 12)]
+n is 3
+    reads [(Switch, "Cats", "", 4)]
+
+== Rectangle().onTap { n = 2 }.accessibility("Cats", role: .switch, selected: n == 1)
+opened
+    0 0, 400 x 600 Group: takes focus
+    reads [(Switch, "Cats", "", 77)]
+n is 3
+    reads [(Switch, "Cats", "", 69)]
+
+== the document of Text(words).accessibility(role: .radioButton, selected: on)
+at most 1 nodes, 2 exprs, 2 code, 0 actions, 5 states
+Text 0
+    AccessibilityRole String("radioButton")
+    AccessibilitySelected Slot(0)
+    Text Slot(1)

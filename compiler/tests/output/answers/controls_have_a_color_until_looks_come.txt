@@ -1,0 +1,32 @@
+== the document of Toggle($on).tint(.accent)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Toggle 0
+    Binding $0
+    Tint String("accent")
+
+== the document of Toggle($on).tint(#ff0000)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Toggle 0
+    Binding $0
+    Tint String("#ff0000")
+
+== the document of Segments($n) { Option(0) { Text("a") } Option(1) { Text("b") } }.compact()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Segments 0
+    Binding $2
+    Compact Bool(true)
+    Steps List([String("a"), String("b")])
+
+== the document of Segments($n) { Option(0) { Text("a") } Option(1) { Text("b") } }.compact(on)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Segments 0
+    Binding $2
+    Compact Slot(0)
+    Steps List([String("a"), String("b")])
+
+== the document of Segments($n) { Option(0) { Text("a") } Option(1) { Text("b") } }.tint(.accent)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Segments 0
+    Binding $2
+    Steps List([String("a"), String("b")])
+    Tint String("accent")

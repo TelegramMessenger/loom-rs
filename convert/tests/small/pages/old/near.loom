@@ -1,0 +1,11 @@
+import scroll
+
+state isWide = false
+
+on wide { scroll.to("same", "nearest") }
+on name { scroll.to("name", "nearest") }
+
+VStack {
+    if isWide { ScrollView { Text("Wide") }.id("same") } else { VStack { Text("Narrow") }.id("same") }
+    ScrollView { VStack { Text("Ann").id("name") } }
+}

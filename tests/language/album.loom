@@ -1,0 +1,92 @@
+import "./parts.loom"
+
+extern material glass
+extern image star
+extern modifier ripple(color: color)
+
+extern library album {
+    source photos(id: int) -> [Photo]
+    source seen() -> int
+    func size() -> number
+    action like(id: int, isLiked: bool)
+    action move(id: int, before: int?)
+}
+
+type Photo { id: int, name: string, width: int, height: int, isLiked: bool = false }
+
+func many(list: [Photo], fits: Photo => bool) -> int = list.filter(fits).count()
+func endless() -> number = 1 / 0 // Dividing by zero gives infinity.
+
+component Tile(photo: Photo, isChosen: bool) {
+    event choose(id: int)
+
+    Image(photo.name)
+        .fit(.cover)
+        .aspect(1)
+        .cornerRadius(isChosen ? 12 : 0)
+        .scale(isChosen ? 0.92 : 1, press: 0.96)
+        .matchedGeometry("photo \(photo.id)")
+        .ripple(color: .accent)
+        .onTap { emit choose(photo.id) }
+}
+
+component Album(id: int) {
+    event picked(ids: [int])
+    state photos: [Photo] = [] from album.photos(id)
+    state seen = 0 from album.seen()
+    state chosen: [int] = []
+    state viewing: int? = nil
+    let liked = many(photos, fits: photo => photo.isLiked)
+
+    latest on change(of: seen) {
+        await sleep(0.5)
+        emit picked(chosen)
+    }
+
+    exclusive on change(of: photos) {
+        await sleep(1)
+        emit picked([])
+    }
+
+    func like(id: int) {
+        let i = photos.findIndex(photo => photo.id == id)
+        photos[i].isLiked = !photos[i].isLiked
+        album.like(id, isLiked: photos[i].isLiked)
+    }
+
+    VStack(alignment: .stretch) {
+        HStack {
+            Image(.star).frame(width: 16, height: 16)
+            Text("\(photos.count()) photos").font(.heading).grow()
+            Text(album.size() < endless() ? "\(album.size()) MB" : "")
+        }.padding(16)
+        List(columns: .fit(160), spacing: 2) {
+            for photo in photos key photo.id {
+                Tile(photo, isChosen: chosen.contains(photo.id)).onChoose { id => viewing = id }
+            }.onMove { e =>
+                let next = photos.findIndex(photo => photo.id == e.before)
+                photos.move(
+                    from: photos.findIndex(photo => photo.id == e.key),
+                    before: e.before == nil ? photos.count() : next
+                )
+                album.move(e.key, before: e.before)
+            }
+        }.id("photos").grow()
+        if !photos.isEmpty() && let photo = photos.find(photo => photo.id == viewing) {
+            Text("\(photo.width) × \(photo.height)")
+                .padding(8)
+                .background(.material(.glass, else: #00000080))
+                .onTap { like(photo.id) }
+        }
+        if liked > 0 { Text("\(liked) liked") }
+    }
+}
+
+test "a chosen photo is smaller" {
+    let photo = Photo(id: 7, name: "a", width: 4, height: 3)
+    let tile = show(Tile(photo, isChosen: false)).frame(width: 160)
+    tile.find("Photo").tap()
+    expect(tile.sent.count() == 1)
+    advance(0.3)
+    expect(tile.picture, matches: "tile")
+}

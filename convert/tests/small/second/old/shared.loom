@@ -1,0 +1,36 @@
+// converted
+extern color page, secondary
+extern font title
+extern string Messages, Settings, Sound
+extern func plural(value: string, value2: int) -> string
+
+// What every page has.
+component Page(title: string) {
+    VStack(spacing: 12, alignment: .center) {
+        Text(title).font(.title)
+        content
+    }.padding(24).background(.page)
+}
+
+component Setting(title: string, value: string = "", $isOn: bool) {
+    HStack(spacing: 8) {
+        Text(title).fillWidth()
+        if value != "" { Text(value).foreground(.secondary) }
+        Toggle($isOn)
+    }
+}
+
+type Badge { text: string, tint: color? }
+
+enum Level { low, high(int) }
+
+component BadgeView(badge: Badge, level: Level = .low) {
+    Text(badge.text).foreground(badge.tint ?? .page)
+}
+
+component Both(title: string) {
+    Text(title)
+    Text(title).foreground(.secondary)
+}
+
+component ImageView(name: string) { Text(name) }

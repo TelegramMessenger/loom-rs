@@ -1,0 +1,24 @@
+state found = ["a", "b"]
+state others = ["c"]
+state isGrid = false
+
+component Card() { VStack { slot header content } }
+component Strip() { ScrollView(.horizontal) { HStack { content } } }
+component Twice() { VStack { content content } }
+component Again(n) { VStack { if n > 0 { Again(n: n - 1) Again(n: n - 1) Again(n: n - 1) } } }
+
+on loadMore(id) { emit("load") }
+
+ScrollView {
+    VStack(spacing: 0) {
+        VStack { Card { slot header { List { for one in others key one { Text(one) } } } Text("Body") } List { for one in found key one { Text(one) } } }.loadMore(id: "slot")
+        VStack { if isGrid { LazyGrid(columns: 2) { for one in found key one { Text(one) } } } else { for one in found key one { Text(one) } } }.loadMore(id: "branch")
+        VStack { List { for one in others key one { Text(one) } } for one in found key one { Text(one) } }.loadMore(id: "rows")
+        VStack { ScrollView { List { for one in others key one { Text(one) } } }.frame(height: 100) for one in found key one { Text(one) } }.loadMore(id: "inner")
+        VStack { List { for one in others key one { Text(one) } }.loadMore(id: "own") List { for one in found key one { Text(one) } } }.loadMore(id: "other")
+        VStack { Strip { for one in others key one { Text(one) } } for one in ["x", "y"] { Text(one) } List { for one in found key one { Text(one) } } }.loadMore(id: "strip")
+        VStack { Twice { List { for one in found key one { Text(one) } } } }.loadMore(id: "twice")
+        VStack { Again(n: 2) List { for one in found key one { Text(one) } } }.loadMore(id: "again")
+        ScrollView(.horizontal) { List(.horizontal) { for one in found key one { Text(one) } }.loadMore(id: "sideways") }
+    }
+}

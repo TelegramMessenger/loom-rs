@@ -20,14 +20,17 @@ fn field<'a>(value: &'a Value, path: &str) -> &'a Value {
 }
 
 impl Editor {
+    fn address(page: &Path) -> String {
+        let page = page.canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
+        format!("file:///{}", page.trim_start_matches('/').replace(':', "%3A"))
+    }
+
     fn open(page: &Path) -> Editor {
         let mut server = Command::new(env!("CARGO_BIN_EXE_loom-server"));
         let mut server = server.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let input = server.stdin.take().unwrap();
         let output = BufReader::new(server.stdout.take().unwrap());
-        let page = page.canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
-        let page = format!("file:///{}", page.trim_start_matches('/').replace(':', "%3A"));
-        Editor { server, input, output, page, asked: 0 }
+        Editor { server, input, output, page: Editor::address(page), asked: 0 }
     }
 
     fn send(&mut self, body: &str) {
@@ -121,6 +124,73 @@ fn an_editor_is_served() {
     editor.tell(&text, false);
     assert_eq!(editor.mistakes(), Value::list(vec![]));
     assert_eq!(editor.ask("textDocument/nothing", 0, 0), Value::Null);
+    editor.ask("shutdown", 0, 0);
+    editor.send(r#"{"jsonrpc":"2.0","method":"exit"}"#);
+    assert!(editor.server.wait().unwrap().success());
+}
+
+#[test]
+fn two_open_pages_do_not_contradict_each_other_about_a_name() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("one-advice");
+    std::fs::create_dir_all(&folder).unwrap();
+    let [parts, a, b] = ["parts.loom", "a.loom", "b.loom"].map(|name| folder.join(name));
+    let page = |own: &str| {
+        format!("// converted\nimport \"./parts.loom\"\ncomponent Page {{\n{own}    Text(\"\\(Size)\")\n}}\n")
+    };
+    let texts = [page("    let size = 1\n"), page("")];
+    std::fs::write(&parts, "// converted\nlet Size = 1\n").unwrap();
+    std::fs::write(&a, &texts[0]).unwrap();
+    std::fs::write(&b, &texts[1]).unwrap();
+    let mut editor = Editor::open(&b);
+    editor.ask("initialize", 0, 0);
+    editor.tell(&texts[1], true);
+    editor.page = Editor::address(&a);
+    editor.tell(&texts[0], true);
+    editor.page = Editor::address(&parts);
+    loop {
+        let told = editor.mistakes();
+        let told = told.as_list().unwrap();
+        let messages: Vec<&str> = told.iter().map(|one| field(one, "message").as_str().unwrap()).collect();
+        if messages.iter().any(|one| one.ends_with("since `size` is taken")) {
+            assert_eq!(messages.len(), 1, "{messages:?}");
+            break;
+        }
+    }
+    editor.ask("shutdown", 0, 0);
+    editor.send(r#"{"jsonrpc":"2.0","method":"exit"}"#);
+    assert!(editor.server.wait().unwrap().success());
+}
+
+#[test]
+fn a_converted_page_is_served() {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/language/first.loom");
+    let mut editor = Editor::open(&page);
+    let text = "// converted
+type Step { id: int, title: string }
+component Page {
+    state steps: [Step] = []
+    Text(\"\\(steps.count())\").opacity(1).opacity(0.5)
+}";
+    editor.ask("initialize", 0, 0);
+    editor.tell(text, true);
+    let mistakes = editor.mistakes();
+    let message = field(&mistakes, "0.message").as_str().unwrap();
+    assert!(message.ends_with("\nLeave one out"), "{message}");
+    assert_eq!(field(&mistakes, "0.relatedInformation.0.location.uri").as_str(), Some(editor.page.as_str()));
+    assert_eq!(field(&mistakes, "0.relatedInformation.0.location.range.start.line").as_int(), Some(4));
+
+    let hover = editor.ask("textDocument/hover", 4, 14);
+    assert_eq!(field(&hover, "contents.value").as_str(), Some("```loom\nstate steps: [Step]\n```"));
+    let definition = editor.ask("textDocument/definition", 4, 14);
+    assert_eq!(field(&definition, "range.start.line").as_int(), Some(3));
+    assert_eq!(field(&definition, "range.start.character").as_int(), Some(10));
+
+    editor
+        .tell(&text.replace("Text(\"\\(steps.count())\").opacity(1).opacity(0.5)", "Text(\"a\").foreground(w"), false);
+    let offered = editor.ask("textDocument/completion", 4, 26);
+    let white = offered.as_list().unwrap().iter().find(|item| field(item, "label").as_str() == Some(".white")).unwrap();
+    assert_eq!(field(white, "filterText").as_str(), Some("white"));
+    assert_eq!(field(white, "textEdit.range.start.character").as_int(), Some(25));
     editor.ask("shutdown", 0, 0);
     editor.send(r#"{"jsonrpc":"2.0","method":"exit"}"#);
     assert!(editor.server.wait().unwrap().success());

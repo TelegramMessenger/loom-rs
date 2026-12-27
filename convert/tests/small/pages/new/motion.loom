@@ -1,0 +1,35 @@
+// converted
+extern color accent
+
+component Motion {
+    state isOpen = false
+    state turns = 0
+
+    func toggle() {
+        withAnimation(.ease(0.4)) { isOpen = !isOpen }
+        turns += 1
+    }
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .fill(.accent)
+            .frame(width: isOpen ? 200 : 100, height: 20)
+            .animation(.spring(duration: 0.5, bounce: 0.3), for: .all)
+        if isOpen {
+            Text("Open").transition(.fade, .linear(0.2))
+            Text("Below")
+                .transition(
+                    .slide(.bottom) + .fade,
+                    out: .scale(from: 0.5) + .fade,
+                    .easeInOut(0.2)
+                )
+        }
+        Text("\(turns)")
+            .textTransition(.push(.top))
+            .rotation(turns * 90)
+            .animation(.linear(0.5), for: .all)
+        Circle()
+            .frame(width: 8, height: 8)
+            .keyframes(opacity: [1, 0.2], scale: [1, 1.2], duration: 0.6, repeat: 3)
+    }.justify(.center).onTap { toggle() }.contentAnimation(.easeOut(0.2))
+}

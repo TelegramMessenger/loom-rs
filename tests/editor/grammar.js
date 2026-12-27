@@ -53,7 +53,7 @@ function tokens(opened, source) {
         state = result.ruleStack;
         return result.tokens.map(x => ({ text: text.slice(x.startIndex, x.endIndex), scopes: x.scopes.slice(1).map(s => s.replace(/\.loom$/, "")) }));
     });
-    return { lines, isClosed: state.depth === 1 };
+    return { lines, isClosed: state.depth === (source.startsWith(converted.trim()) ? 2 : 1) };
 }
 
 function pages(folder, found = []) {
@@ -68,25 +68,18 @@ function pages(folder, found = []) {
     return found;
 }
 
-async function main() {
-    const opened = await open();
-    if (process.argv[2]) {
-        for (const line of tokens(opened, fs.readFileSync(process.argv[2], "utf8")).lines) {
-            console.log(line.filter(x => x.text.trim()).map(x => `${x.text}<${x.scopes.join(" ")}>`).join(" "));
-        }
-        return;
-    }
+const converted = "// converted\n";
 
+function check(opened, name, prefix) {
     let wrong = 0;
-    const cases = fs.readFileSync(path.join(__dirname, "grammar.txt"), "utf8").split(/\r?\n/);
     let source = "";
-    for (const line of cases) {
+    for (const line of fs.readFileSync(path.join(__dirname, name), "utf8").split(/\r?\n/)) {
         const expected = /^\s+(\S+) = (.+)$/.exec(line);
         if (!expected) {
             source = line.replace(/⏎/g, "\n");
             continue;
         }
-        const all = tokens(opened, source).lines.flat();
+        const all = tokens(opened, prefix + source).lines.slice(prefix ? 1 : 0).flat();
         const at = all.filter(x => x.text.trim() === expected[1]);
         const got = at.length ? at[at.length - 1].scopes.at(-1) || "none" : "not a token of its own";
         if (got !== expected[2]) {
@@ -94,13 +87,33 @@ async function main() {
             console.log(`${source}\n    ${expected[1]} is ${got}, not ${expected[2]}`);
         }
     }
+    return wrong;
+}
 
+function page(at) {
+    const source = fs.readFileSync(at, "utf8");
+    const isNew = path.dirname(at) === path.join(root, "tests", "language");
+    return isNew ? converted + source : source;
+}
+
+async function main() {
+    const opened = await open();
+    if (process.argv[2]) {
+        for (const line of tokens(opened, page(path.resolve(process.argv[2]))).lines) {
+            console.log(line.filter(x => x.text.trim()).map(x => `${x.text}<${x.scopes.join(" ")}>`).join(" "));
+        }
+        return;
+    }
+
+    let wrong = check(opened, "grammar.txt", "") + check(opened, "converted.txt", converted);
     let count = 0;
-    for (const page of pages(root)) {
+    for (const at of pages(root)) {
         count++;
-        if (!tokens(opened, fs.readFileSync(page, "utf8")).isClosed) {
+        const { lines, isClosed } = tokens(opened, page(at));
+        const illegal = lines.flat().find(x => x.scopes.some(scope => scope.startsWith("invalid")));
+        if (!isClosed || illegal) {
             wrong++;
-            console.log(`${path.relative(root, page)}: something stays open at its end`);
+            console.log(`${path.relative(root, at)}: ${illegal ? `${illegal.text} is marked as wrong` : "something stays open at its end"}`);
         }
     }
     console.log(wrong ? `${wrong} wrong` : `all right, with ${count} pages`);

@@ -1,0 +1,114 @@
+== the document of Rectangle().cursor(.arrow)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Cursor String("arrow")
+
+== the document of Rectangle().cursor(.hand)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Cursor String("pointingHand")
+
+== the document of Rectangle().cursor(.text)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Cursor String("iBeam")
+
+== the document of Rectangle().cursor(.resizeH)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Cursor String("resizeLeftRight")
+
+== the document of Rectangle().cursor(.resizeV)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Cursor String("resizeUpDown")
+
+== the document of Rectangle().accessibility(words, role: .button)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("button")
+
+== the document of Rectangle().accessibility(words, role: .menuItem)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("menuItem")
+
+== the document of Rectangle().accessibility(words, role: .checkBox)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("checkBox")
+
+== the document of Rectangle().accessibility(words, role: .switch)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("switch")
+
+== the document of Rectangle().accessibility(words, role: .radioButton)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("radioButton")
+
+== the document of Rectangle().accessibility(words, role: .image)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("image")
+
+== the document of Rectangle().accessibility(words, role: .slider)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("slider")
+
+== the document of Rectangle().accessibility(words, role: .comboBox)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("comboBox")
+
+== the document of Rectangle().accessibility(words, role: .group)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("group")
+
+== the document of Rectangle().accessibility(words, role: .link)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("link")
+
+== the document of Rectangle().accessibility(words, role: .heading)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("heading")
+
+== the document of Rectangle().accessibility(words, role: .menuButton)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("button")
+
+== the document of Rectangle().accessibility(words, role: .progress)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("progressIndicator")
+
+== the document of Rectangle().accessibility(words, role: .text)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("staticText")
+
+== the document of Rectangle().accessibility(words, role: .tabs)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    AccessibilityLabel Slot(1)
+    AccessibilityRole String("tabGroup")

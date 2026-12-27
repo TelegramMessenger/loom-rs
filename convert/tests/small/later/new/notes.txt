@@ -1,0 +1,14 @@
+Ask hears.loom:1 [a text that is a color now] Item held texts or numbers for these, so have the app give what they are now: `tint`, a color
+Check hears.loom:1 [a state that may come from the app] `last` is the page's own now: if the app sets it, make it $last
+Check hears.loom:1 [a type that another file uses] Item is declared in shared.loom, which uses it too: its C# class is that file's now
+Ask other.loom:1 [something the new compiler refuses] line 9 of the new page: `Row` takes `Item`, not `ItemData`
+Check other.loom:1 [a state that may come from the app] `last` is the page's own now: if the app sets it, make it $last
+Check other.loom:1 [a type with a new name] what this file sees has a Item already, so the Item of other.loom is ItemData
+Ask other.loom:4 [an event with a new name] the app hears "menu" as `menuPicked` now: have it listen for that
+Ask owns.loom:1 [a text that is a color now] Item held texts or numbers for these, so have the app give what they are now: `tint`, a color
+Check owns.loom:1 [a state that may come from the app] `last` is the page's own now: if the app sets it, make it $last
+Check owns.loom:1 [a type that another file uses] Item is declared in shared.loom, which uses it too: its C# class is that file's now
+Ask owns.loom:6 [an event with a new name] if `menuPicked` was "menu" before its file was converted, the app heard it, and this page's own `menuPicked` runs now: rename one
+Ask same.loom:1 [a text that is a color now] Item held texts or numbers for these, so have the app give what they are now: `tint`, a color
+Check same.loom:1 [a type that another file uses] Item is declared in shared.loom, which uses it too: its C# class is that file's now
+Ask same.loom:4 [an event with a new name] the app hears "menu" as `menuPicked` now: have it listen for that

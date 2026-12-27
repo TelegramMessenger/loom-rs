@@ -1,0 +1,35 @@
+== abs(0 - n)
+at most 1 nodes, 1 exprs, 5 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "1" color #ff030303
+
+== round(part) + floor(part) + ceil(part)
+at most 1 nodes, 1 exprs, 9 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "1" color #ff030303
+
+== min(n, 5) + max(n, 5, 7)
+at most 1 nodes, 1 exprs, 9 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "8" color #ff030303
+
+== (all.min() ?? 0) + (all.max() ?? 0)
+at most 1 nodes, 1 exprs, 10 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "11" color #ff030303
+
+== clamp(n, 2, 4)
+at most 1 nodes, 1 exprs, 5 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "2" color #ff030303
+
+== part.fixed(3)
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "0.250" color #ff030303
+
+== sin(part) + cos(part) + tan(part)
+at most 1 nodes, 1 exprs, 9 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "1.471658302186" color #ff030303
+
+== atan2(part, 1) + sqrt(part) + pow(part, 3)
+at most 1 nodes, 1 exprs, 11 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "0.760603663127" color #ff030303
+
+== random(7) + random(7, 10)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "3.389829748391" color #ff030303

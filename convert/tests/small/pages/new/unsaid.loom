@@ -1,0 +1,83 @@
+// converted
+type Row { id: int, name: string }
+
+component Unsaid(
+    rows: [Row] = [Row(id: 1, name: "Anna")],
+    hasMore: bool = true,
+    loading: bool = false,
+    open: bool = true
+) {
+    event loadRows()
+    state token = "a"
+    func loadMore(id: string) { emit loadRows() }
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            VStack(spacing: 8, alignment: .center) {
+                for row in rows key row.id {
+                    Text(row.name)
+                }
+            }
+        }.onLoadMore(within: 1500, when: hasMore) { loadMore("more") }
+        ScrollView {
+            VStack(spacing: 8, alignment: .center) {
+                for row in rows key row.id {
+                    Text(row.name)
+                }
+            }
+        }.onLoadMore(within: 1500, when: hasMore) { loadMore("token") }
+        ScrollView {
+            VStack(spacing: 8, alignment: .center) {
+                for row in rows key row.id {
+                    Text(row.name)
+                }
+            }
+        }.onLoadMore(within: 1500, when: hasMore && !loading) { loadMore("loading") }
+        ScrollView {
+            List {
+                for row in rows key row.id {
+                    Text(row.name)
+                }
+            }.onLoadMore(within: 1500, when: hasMore) { loadMore("list") }
+        }
+        Surface("a").focusable()
+        Surface("b")
+        Surface("c").focusable(open)
+        Button("On").onTap { emit loadRows() }
+        ScrollView {
+            List {
+                for row in rows key row.id {
+                    Text(row.name)
+                }
+            }.onLoadMore(within: 1500, when: hasMore) { loadMore("token") }
+            Text("End")
+        }
+        ScrollView {
+            List {
+                for row in rows key row.id {
+                    Text(row.name)
+                }
+            }.onLoadMore(within: 1500, when: hasMore) { loadMore("count") }
+            Text("End")
+        }
+        ScrollView {
+            List {
+                for row in rows key row.id {
+                    Text(row.name)
+                }
+            }.onLoadMore(within: 1500, when: hasMore) { loadMore("text") }
+            Text("End")
+        }
+        let still = false
+        ScrollView {
+            VStack(spacing: 8, alignment: .center) {
+                for row in rows key row.id {
+                    Text(row.name)
+                }
+            }
+        }.onLoadMore(within: 1500, when: !still) { loadMore("still") }
+        TextField($token, placeholder: "Name")
+        Group { Text("a") }
+        Button("Off").onTap { emit loadRows() }
+    }.justify(.center)
+}

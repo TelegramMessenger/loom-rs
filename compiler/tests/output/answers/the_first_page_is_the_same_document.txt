@@ -1,0 +1,24 @@
+== the first page, which also says that it needs its title
+at most 2 nodes, 3 exprs, 8 code, 1 actions, 3 states
+state title = String("")
+state step = Int(1)
+state count = Int(0)
+needs title
+Button 0
+    Background String("accent")
+    CornerRadius Int(8)
+    Cursor String("pointingHand")
+    FontSize Int(13)
+    FontWeight String("medium")
+    Foreground String("accentText")
+    OnTap
+      action 0
+    PaddingH Int(24)
+    PaddingV Int(24)
+    PressScale Double(0.97)
+  Text 0
+      LineLimit Int(1)
+      Text Slot(0) Push(String(": ")) Slot(2) Concat(3)
+action 0
+  set 2 Slot(2) Slot(1) Binary(Add)
+  call save(Slot(2))

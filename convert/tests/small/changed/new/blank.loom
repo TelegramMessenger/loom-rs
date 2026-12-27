@@ -1,0 +1,12 @@
+// converted
+type Tag { id: int, fill: color? }
+
+component Blank(tag: Tag? = nil, f: color? = nil, g: Tag = Tag(id: 1, fill: nil)) {
+    VStack(spacing: 8, alignment: .center) {
+        Text(tag?.fill == nil ? "no" : "yes")
+        Rectangle().fill(tag?.fill ?? .clear)
+        if f == nil { Text("blank") }
+        Rectangle().fill(f ?? .clear)
+        if let fill = g.fill { Rectangle().fill(fill) }
+    }.justify(.center)
+}

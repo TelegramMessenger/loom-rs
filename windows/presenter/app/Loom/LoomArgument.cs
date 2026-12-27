@@ -1,8 +1,10 @@
 #nullable enable
 
+using System;
+
 namespace Loom
 {
-    public readonly struct LoomArgument
+    public readonly struct LoomArgument : IEquatable<LoomArgument>
     {
         private readonly LoomValue _value;
         private readonly string? _text;
@@ -25,6 +27,8 @@ namespace Loom
 
         public static implicit operator LoomArgument(double value) => new(LoomValue.From(value));
 
+        public static implicit operator LoomArgument(DateTimeOffset value) => new(LoomValue.From(value));
+
         public static implicit operator LoomArgument(string? value) => value == null ? default : new(default, value);
 
         public static implicit operator LoomArgument(LoomValue value) => new(value);
@@ -43,6 +47,62 @@ namespace Loom
             }
 
             return new(default, items: values, names: names);
+        }
+
+        public static LoomArgument Case(string of, string name, LoomArgument holds) => Record(("$enum", of), ("$case", name), ("$payload", holds));
+
+        public static LoomArgument Copy(LoomValue value)
+        {
+            switch (value.Kind)
+            {
+                case LoomValueKind.String:
+                    return value.String.ToString();
+                case LoomValueKind.Items:
+                    var items = value.Room<LoomArgument>();
+                    for (int i = 0; i < items.Length; i++)
+                    {
+                        items[i] = Copy(value[i]);
+                    }
+
+                    return List(items);
+                case LoomValueKind.Record:
+                    var names = value.Room<string>();
+                    var held = value.Room<LoomArgument>();
+                    for (int i = 0; i < held.Length; i++)
+                    {
+                        held[i] = Copy(value.At(i, out names[i]));
+                    }
+
+                    return new(default, items: held, names: names);
+                default:
+                    return new(value);
+            }
+        }
+
+        public bool Equals(LoomArgument other) => _text == other._text && _items.AsSpan().SequenceEqual(other._items) && _names.AsSpan().SequenceEqual(other._names)
+            && (_items == null) == (other._items == null) && (_names == null) == (other._names == null) && _value.Kind == other._value.Kind && _value.Kind switch
+            {
+                LoomValueKind.None => true,
+                LoomValueKind.Bool => _value.Boolean == other._value.Boolean,
+                LoomValueKind.Int => _value.Integer == other._value.Integer,
+                LoomValueKind.Number => _value.Number.Equals(other._value.Number),
+                _ => false
+            };
+
+        public override bool Equals(object? other) => other is LoomArgument argument && Equals(argument);
+
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            hash.Add(_text);
+            hash.Add(_value.Kind);
+            hash.Add(_value.ToDouble());
+            foreach (var item in _items.AsSpan())
+            {
+                hash.Add(item);
+            }
+
+            return hash.ToHashCode();
         }
 
         internal unsafe LoomValue Write(LoomArena arena)

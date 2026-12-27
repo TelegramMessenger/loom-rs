@@ -1,0 +1,42 @@
+== the document of Rectangle().scale(0.5)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Scale Double(0.5)
+
+== the document of Rectangle().scale(x: 0.5, y: part)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    ScaleX Double(0.5)
+    ScaleY Slot(3)
+
+== the document of Rectangle().scale(1, press: 0.9)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    PressScale Double(0.9)
+    Scale Int(1)
+
+== the document of Rectangle().rotation(45)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Rotation Int(45)
+
+== the document of Rectangle().anchor(.topLeading)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("topLeading")
+
+== the document of Rectangle().transform([1, 0, 0, 1, 5, 6])
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Transform List([Int(1), Int(0), Int(0), Int(1), Int(5), Int(6)])
+
+== the document of Rectangle().opacity(part)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Rect 0
+    Opacity Slot(3)
+
+== the document of Rectangle().opacity(1, press: 0.4)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Opacity Int(1)
+    PressOpacity Double(0.4)

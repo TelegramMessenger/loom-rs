@@ -1,0 +1,78 @@
+type Task { id: int, title: string, step: Step = .open, note: string? }
+
+enum Step { open, running(number), done }
+
+extern color text, secondary, warning, outline, card, cardHover
+extern image check
+
+extern library tasks {
+    source all(list: int) -> [Task]
+    async func add(list: int, title: string) -> Task
+    action remove(id: int)
+}
+
+let quick: curve = .easeOut(0.2)
+
+func left(list: [Task]) -> int = list.count(task => task.step != .done)
+
+component Composer($draft: string) {
+    event add()
+
+    HStack(spacing: 8) {
+        TextField($draft, placeholder: "New task").onSubmit { emit add() }.grow()
+        Button("Add").onTap { emit add() }.disabled(draft.isEmpty())
+    }.padding(h: 16, v: 8)
+}
+
+component Row(task: Task) {
+    event remove(id: int)
+
+    HStack(spacing: 12) {
+        switch task.step {
+            case .open: Circle().stroke(.outline, width: 2).frame(width: 16, height: 16)
+            case .running(part): Progress(part).frame(width: 16)
+            case .done: Image(.check).frame(width: 16, height: 16)
+        }
+        VStack(spacing: 2) {
+            Text(task.title).lineLimit(1).foreground(.text)
+            if let note = task.note { Text(note).foreground(.secondary) }
+        }.grow()
+        content
+        slot trailing { Button("Remove").onTap { emit remove(task.id) } }
+    }.padding(h: 16, v: 8).background(.card, hover: .cardHover)
+}
+
+component Tasks(list: int) {
+    event open(id: int)
+    state found: [Task] = [] from tasks.all(list: list)
+    state draft = ""
+    state failure: string? = nil
+    state hidesDone = false
+    let shown = hidesDone ? found.filter(task => task.step != .done) : found
+
+    VStack(alignment: .stretch) {
+        Composer($draft).onAdd(exclusive: true) {
+            try {
+                let task = await tasks.add(list, draft.trim())
+                withAnimation(quick) { found.append(task) }
+                draft = ""
+            } catch error {
+                failure = error
+                after(3) { failure = nil }
+            }
+        }
+        if let message = failure { Text(message).foreground(.warning).transition(.fade) }
+        List(spacing: 1) {
+            for task, i in shown key task.id {
+                Row(task) { Text("\(i + 1)").foreground(.secondary) }
+                    .onTap { emit open(task.id) }
+                    .onRemove { id => tasks.remove(id) }
+            }
+        }.grow()
+        HStack {
+            Text(l10n("TasksLeft", count: left(found)))
+            Spacer()
+            Toggle($hidesDone) { Text("Hide what is done") }
+        }.padding(16)
+    }
+}

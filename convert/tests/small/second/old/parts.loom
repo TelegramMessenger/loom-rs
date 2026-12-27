@@ -1,0 +1,20 @@
+// converted
+component Row(title: string, $isOn: bool) {
+    event removed(title: string)
+
+    HStack {
+        Text(title)
+        Toggle($isOn)
+        slot more
+    }.onTap { emit removed(title) }
+}
+
+func shout(text: string) -> string = text.upper()
+
+component Tag(title: string) {
+    HStack { Text(title) }
+}
+
+component Tags {
+    VStack(alignment: .center) { Tag(title: "a") }
+}

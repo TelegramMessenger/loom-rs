@@ -6,6 +6,20 @@
   ],
   "patterns": [
     {
+      "begin": "\\A\\x{FEFF}?(// converted)$",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.line.double-slash.loom"
+        }
+      },
+      "end": "(?!)",
+      "patterns": [
+        {
+          "include": "#new"
+        }
+      ]
+    },
+    {
       "include": "#code"
     }
   ],
@@ -653,6 +667,897 @@
         {
           "match": ",",
           "name": "punctuation.separator.loom"
+        }
+      ]
+    },
+    "new": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#new-strings"
+        },
+        {
+          "include": "#new-numbers"
+        },
+        {
+          "include": "#new-colors"
+        },
+        {
+          "include": "#new-declarations"
+        },
+        {
+          "include": "#new-labels"
+        },
+        {
+          "include": "#new-control"
+        },
+        {
+          "include": "#new-constants"
+        },
+        {
+          "include": "#new-names"
+        },
+        {
+          "include": "#new-bindings"
+        },
+        {
+          "include": "#new-arguments"
+        },
+        {
+          "include": "#new-cases"
+        },
+        {
+          "include": "#new-members"
+        },
+        {
+          "include": "#modifiers"
+        },
+        {
+          "include": "#calls"
+        },
+        {
+          "include": "#operators"
+        },
+        {
+          "include": "#punctuation"
+        }
+      ]
+    },
+    "new-strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.loom",
+          "begin": "\"\"\"",
+          "end": "\"\"\""
+        },
+        {
+          "name": "string.quoted.double.loom",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "name": "meta.embedded.expression.loom",
+              "begin": "\\\\\\(",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.begin.loom"
+                }
+              },
+              "end": "\\)",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.embedded.end.loom"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#new-parentheses"
+                },
+                {
+                  "include": "#new"
+                }
+              ]
+            },
+            {
+              "match": "\\\\(?:[nt\"\\\\]|u\\{[0-9a-fA-F]+\\})",
+              "name": "constant.character.escape.loom"
+            },
+            {
+              "match": "\\\\.?",
+              "name": "invalid.illegal.escape.loom"
+            }
+          ]
+        }
+      ]
+    },
+    "new-parentheses": {
+      "begin": "\\(",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.parens.begin.loom"
+        }
+      },
+      "end": "\\)",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.parens.end.loom"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#new-parentheses"
+        },
+        {
+          "include": "#new"
+        }
+      ]
+    },
+    "new-lists": {
+      "begin": "\\[",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.brackets.begin.loom"
+        }
+      },
+      "end": "\\]",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.brackets.end.loom"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#new-lists"
+        },
+        {
+          "include": "#new"
+        }
+      ]
+    },
+    "new-braces": {
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.block.begin.loom"
+        }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.block.end.loom"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#new-braces"
+        },
+        {
+          "include": "#new"
+        }
+      ]
+    },
+    "new-numbers": {
+      "match": "(?<![\\p{L}\\p{N}\\p{M}_])\\d[\\d_]*(?:\\.\\d[\\d_]*)?(px(?![\\p{L}\\p{N}\\p{M}_])|%(?![\\p{L}\\p{N}_(\"#\\[=]))?",
+      "name": "constant.numeric.loom",
+      "captures": {
+        "1": {
+          "name": "keyword.other.unit.loom"
+        }
+      }
+    },
+    "new-colors": {
+      "patterns": [
+        {
+          "match": "#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![\\p{L}\\p{N}])",
+          "name": "constant.other.color.loom"
+        },
+        {
+          "match": "#[\\p{L}\\p{N}]*",
+          "name": "invalid.illegal.color.loom"
+        }
+      ]
+    },
+    "new-declarations": {
+      "patterns": [
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(extern|public|kept|exclusive|latest)(?![\\p{L}\\p{N}\\p{M}_])(?=\\s+[\\p{L}_])",
+          "name": "storage.modifier.loom"
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(async)(?![\\p{L}\\p{N}\\p{M}_])(?=\\s+func(?![\\p{L}\\p{N}\\p{M}_]))",
+          "name": "storage.modifier.loom"
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(import)(?![\\p{L}\\p{N}\\p{M}_])(?:\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s+(from))?(?=\\s*\")",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.loom"
+            },
+            "2": {
+              "name": "entity.name.namespace.loom"
+            },
+            "3": {
+              "name": "keyword.control.import.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(library)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)(?=\\s*\\{)",
+          "captures": {
+            "1": {
+              "name": "storage.type.library.loom"
+            },
+            "2": {
+              "name": "entity.name.namespace.loom"
+            }
+          }
+        },
+        {
+          "begin": "(?<![\\p{L}\\p{N}\\p{M}_.$])(color|font|image|material|string)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.loom"
+            },
+            "2": {
+              "name": "variable.other.enummember.loom"
+            }
+          },
+          "end": "(?=[^\\s,/])|$",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "begin": ",",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.separator.loom"
+                }
+              },
+              "end": "([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)|(?=[^\\s/])",
+              "endCaptures": {
+                "1": {
+                  "name": "variable.other.enummember.loom"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(on)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "storage.type.handler.loom"
+            },
+            "2": {
+              "name": "entity.name.function.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(slot)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.slot.loom"
+            },
+            "2": {
+              "name": "entity.name.function.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(test)(?![\\p{L}\\p{N}\\p{M}_])(?=\\s+\")",
+          "name": "storage.type.test.loom"
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(size|place)(?![\\p{L}\\p{N}\\p{M}_])(?=\\s*\\(\\s*[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*\\s*\\)\\s*\\{)",
+          "name": "storage.type.function.loom"
+        },
+        {
+          "begin": "(?<![\\p{L}\\p{N}\\p{M}_.$])(component|layout)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.component.loom"
+            },
+            "2": {
+              "name": "entity.name.type.component.loom"
+            }
+          },
+          "end": "(?<=\\))|(?=\\{)|$",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-generics"
+            },
+            {
+              "include": "#new-parameters"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\p{L}\\p{N}\\p{M}_.$])(look)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)(?:(\\.)([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*))?",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.look.loom"
+            },
+            "2": {
+              "name": "entity.name.type.component.loom"
+            },
+            "3": {
+              "name": "punctuation.accessor.loom"
+            },
+            "4": {
+              "name": "entity.name.function.loom"
+            }
+          },
+          "end": "(?<=\\))|(?=\\{)|$",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-generics"
+            },
+            {
+              "include": "#new-parameters"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\p{L}\\p{N}\\p{M}_.$])(func|event|source|action|effect|modifier)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.function.loom"
+            },
+            "2": {
+              "name": "entity.name.function.loom"
+            }
+          },
+          "end": "(?<=\\))|(?=\\{)|$",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-generics"
+            },
+            {
+              "include": "#new-parameters"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\p{L}\\p{N}\\p{M}_.$])(drawing)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.component.loom"
+            },
+            "2": {
+              "name": "entity.name.type.component.loom"
+            }
+          },
+          "end": "(?<=\\))|(?=\\{)|$",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-generics"
+            },
+            {
+              "include": "#new-parameters"
+            }
+          ]
+        },
+        {
+          "begin": "->",
+          "beginCaptures": {
+            "0": {
+              "name": "keyword.operator.arrow.loom"
+            }
+          },
+          "end": "(?=[{};]|=(?!>))|$",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-types"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\p{L}\\p{N}\\p{M}_.$])(state|let|var|driven|environment)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.loom"
+            },
+            "2": {
+              "name": "variable.other.loom"
+            },
+            "3": {
+              "name": "punctuation.separator.type.loom"
+            }
+          },
+          "end": "(?==(?!>))|$",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-types"
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(state|let|var|driven|environment)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.loom"
+            },
+            "2": {
+              "name": "variable.other.loom"
+            }
+          }
+        },
+        {
+          "begin": "(?<![\\p{L}\\p{N}\\p{M}_.$])(type|enum)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.loom"
+            },
+            "2": {
+              "name": "entity.name.type.loom"
+            },
+            "3": {
+              "name": "punctuation.section.block.begin.loom"
+            }
+          },
+          "end": "\\}",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.block.end.loom"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "begin": "([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(:)",
+              "beginCaptures": {
+                "1": {
+                  "name": "variable.other.property.loom"
+                },
+                "2": {
+                  "name": "punctuation.separator.type.loom"
+                }
+              },
+              "end": "(?=[,}])",
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "include": "#new-default"
+                },
+                {
+                  "include": "#new-types"
+                }
+              ]
+            },
+            {
+              "begin": "([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(\\()",
+              "beginCaptures": {
+                "1": {
+                  "name": "variable.other.enummember.loom"
+                },
+                "2": {
+                  "name": "punctuation.section.parens.begin.loom"
+                }
+              },
+              "end": "\\)",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.parens.end.loom"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#new-types"
+                }
+              ]
+            },
+            {
+              "match": "[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*",
+              "name": "variable.other.enummember.loom"
+            }
+          ]
+        }
+      ]
+    },
+    "new-default": {
+      "begin": "=(?!>)",
+      "beginCaptures": {
+        "0": {
+          "name": "keyword.operator.loom"
+        }
+      },
+      "end": "(?=[,)}])",
+      "patterns": [
+        {
+          "include": "#new-parentheses"
+        },
+        {
+          "include": "#new-lists"
+        },
+        {
+          "include": "#new-braces"
+        },
+        {
+          "include": "#new"
+        }
+      ]
+    },
+    "new-parameters": {
+      "begin": "\\(",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.parens.begin.loom"
+        }
+      },
+      "end": "\\)",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.parens.end.loom"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#new-default"
+        },
+        {
+          "begin": ":",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.separator.type.loom"
+            }
+          },
+          "end": "(?=[,)]|=(?!>))",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-types"
+            }
+          ]
+        },
+        {
+          "match": "\\$",
+          "name": "keyword.operator.binding.loom"
+        },
+        {
+          "match": "[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*",
+          "name": "variable.parameter.loom"
+        }
+      ]
+    },
+    "new-generics": {
+      "begin": "<",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.generics.begin.loom"
+        }
+      },
+      "end": ">",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.generics.end.loom"
+        }
+      },
+      "patterns": [
+        {
+          "match": "[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*",
+          "name": "entity.name.type.parameter.loom"
+        }
+      ]
+    },
+    "new-types": {
+      "patterns": [
+        {
+          "begin": "\\(",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.parens.begin.loom"
+            }
+          },
+          "end": "\\)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.parens.end.loom"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-types"
+            }
+          ]
+        },
+        {
+          "begin": "\\[",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.begin.loom"
+            }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.end.loom"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#new-types"
+            }
+          ]
+        },
+        {
+          "match": "=>",
+          "name": "keyword.operator.arrow.loom"
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_])(?:string|bool|int|number|px|length|date|color|paint|curve|font|image|material)(?![\\p{L}\\p{N}\\p{M}_])",
+          "name": "support.type.primitive.loom"
+        },
+        {
+          "match": "[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*",
+          "name": "entity.name.type.loom"
+        },
+        {
+          "match": "\\?",
+          "name": "keyword.operator.optional.loom"
+        }
+      ]
+    },
+    "new-control": {
+      "patterns": [
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(for)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)(?:\\s*,\\s*([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*))?\\s+(in)(?![\\p{L}\\p{N}\\p{M}_])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.loom"
+            },
+            "2": {
+              "name": "variable.other.loom"
+            },
+            "3": {
+              "name": "variable.other.loom"
+            },
+            "4": {
+              "name": "keyword.control.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(catch)(?![\\p{L}\\p{N}\\p{M}_])(?:\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*))?(?=\\s*\\{)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.loom"
+            },
+            "2": {
+              "name": "variable.other.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(emit)(?![\\p{L}\\p{N}\\p{M}_])(?:\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*))?",
+          "captures": {
+            "1": {
+              "name": "keyword.control.loom"
+            },
+            "2": {
+              "name": "entity.name.function.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(if|else|for|in|switch|case|return|try|catch|await)(?![\\p{L}\\p{N}\\p{M}_])",
+          "name": "keyword.control.loom"
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(key)(?=\\s+[\\p{L}\\p{N}_\"#(\\[.])",
+          "name": "keyword.control.loom"
+        },
+        {
+          "match": "^\\s*(key)(?=\\s+-\\S)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<=[\\p{L}\\p{N}\\p{M}_)\\]]\\s)(?<!return\\s|\\Wif\\s|\\Win\\s|\\Wcase\\s)(key)(?=\\s+-\\S)",
+          "name": "keyword.control.loom"
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(from)(?![\\p{L}\\p{N}\\p{M}_])(?=\\s+[\\p{L}_])",
+          "name": "keyword.control.loom"
+        },
+        {
+          "match": "(?<==|=\\s)(once)(?=\\s*\\()",
+          "name": "keyword.control.loom"
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(withAnimation|after|every|debounce|throttle)(?![\\p{L}\\p{N}\\p{M}_])(?=\\s*\\()",
+          "name": "keyword.control.loom"
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])content(?=\\s*(?:\\}|$|//|/\\*))",
+          "name": "variable.language.content.loom"
+        }
+      ]
+    },
+    "new-constants": {
+      "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(true|false|nil)(?![\\p{L}\\p{N}\\p{M}_])",
+      "name": "constant.language.loom"
+    },
+    "new-names": {
+      "patterns": [
+        {
+          "match": "\\(\\s*([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*(?:\\s*,\\s*[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)*)\\s*\\)(?=\\s*=>)",
+          "captures": {
+            "1": {
+              "patterns": [
+                {
+                  "match": "[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*",
+                  "name": "variable.parameter.loom"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "match": "(?:^\\s*|(?<=\\{|\\{\\s))([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*(?:\\s*,\\s*[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)+)(?=\\s*=>)",
+          "captures": {
+            "1": {
+              "patterns": [
+                {
+                  "match": "[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*",
+                  "name": "variable.parameter.loom"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*(?=\\s*=>)",
+          "name": "variable.parameter.loom"
+        }
+      ]
+    },
+    "new-bindings": {
+      "match": "(\\$)([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.operator.binding.loom"
+        },
+        "2": {
+          "name": "variable.other.loom"
+        }
+      }
+    },
+    "new-labels": {
+      "patterns": [
+        {
+          "match": "(?:^\\s*|(?<![\\p{L}\\p{N}\\p{M}_.$]))([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(:)(?=\\s*\\{(?!\\s*\\.\\.\\.))",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.loom"
+            },
+            "2": {
+              "name": "punctuation.separator.label.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<=[(,\\[{]|[(,\\[{]\\s)([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.label.loom"
+            },
+            "2": {
+              "name": "punctuation.separator.label.loom"
+            }
+          }
+        }
+      ]
+    },
+    "new-arguments": {
+      "match": "^\\s*(?!else(?![\\p{L}\\p{N}\\p{M}_]))([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(:)",
+      "captures": {
+        "1": {
+          "name": "variable.parameter.label.loom"
+        },
+        "2": {
+          "name": "punctuation.separator.label.loom"
+        }
+      }
+    },
+    "new-cases": {
+      "match": "(?<=[(\\[{,:=?|&!<>]|[^\\s)}\\]\"]\\s)(\\.)([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.loom"
+        },
+        "2": {
+          "name": "variable.other.enummember.loom"
+        }
+      }
+    },
+    "new-members": {
+      "patterns": [
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)(\\.)(\\p{Lu}[\\p{L}\\p{N}\\p{M}_]*)",
+          "captures": {
+            "1": {
+              "name": "entity.name.namespace.loom"
+            },
+            "2": {
+              "name": "punctuation.accessor.loom"
+            },
+            "3": {
+              "name": "entity.name.type.loom"
+            }
+          }
+        },
+        {
+          "match": "(\\.)(\\p{Lu}[\\p{L}\\p{N}\\p{M}_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.loom"
+            },
+            "2": {
+              "name": "entity.name.type.loom"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(?!\\p{Lu})[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*((?:\\??\\.[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)+)(?=\\s*\\{)",
+          "captures": {
+            "1": {
+              "patterns": [
+                {
+                  "match": "[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*",
+                  "name": "variable.other.property.loom"
+                },
+                {
+                  "match": "\\??\\.",
+                  "name": "punctuation.accessor.loom"
+                }
+              ]
+            }
+          }
         }
       ]
     }

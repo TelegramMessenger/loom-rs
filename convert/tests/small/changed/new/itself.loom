@@ -1,0 +1,9 @@
+// converted
+component Itself(n: int = 0) {
+    func open(x: int) { open(x) }
+
+    VStack(spacing: 8, alignment: .center) {
+        Button("open").onTap { open(1) }
+        Text("{n}")
+    }.justify(.center)
+}

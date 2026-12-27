@@ -1,0 +1,22 @@
+// converted
+component Events(
+    rows: [OptionData] = [OptionData(id: 1, title: "a"), OptionData(id: 2, title: "b")]
+) {
+    state last = ""
+    state count = 0
+    state picked = 1
+
+    func gone(x: string, n: int) {
+        last = x
+        count = n
+    }
+
+    func chosen(id: int) { count = id }
+
+    VStack(spacing: 8, alignment: .center) {
+        Card(title: "b").onGone { x, n => gone(x, n) }
+        GroupView(title: "c").onGone { x, n => gone(x, n) }
+        Chooser(options: rows, selected: $picked).onChosen { id => chosen(id) }
+        Text("\(last) \(count)")
+    }.justify(.center)
+}

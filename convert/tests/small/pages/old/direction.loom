@@ -1,0 +1,10 @@
+state late = 2
+
+VStack {
+    Slider(value: $late, minValue: 0, maxValue: 6, step: 1, ticks: 2)
+    Slider(value: $late, maxValue: 4).ticks(late > 1 ? 1 : 0)
+    Slider(value: $late).ticks(0)
+    Progress(late).ticks(1)
+    Text(env.rtl ? "←" : "→").textAlign(.natural)
+    if env.rtl { Text("From the right") }
+}

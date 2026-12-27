@@ -1,0 +1,15 @@
+state wide = true
+state name = "Anna"
+
+VStack(spacing: 0, align: .leading) {
+    Image("photo").frame(width: 20, height: 20).contentMode(.fill).opacity(wide ? 1 : 0.5)
+    Text(name).font(.headline).lineLimit(1).margin(top: 4).fillWidth()
+    Text(spans: [[text: "Bold", bold: true], [text: " and red", color: "#f00"]])
+    Media(name).frame(width: 40, height: 40).clip().cornerRadius(20)
+    ZStack(alignment: .bottomTrailing) {
+        Circle().border(.accent, width: 2)
+        Text("\(wide)")
+    }.background(wide ? "#112233" : "clear").border("#80ffffff", width: 1)
+}
+.padding(h: 10)
+.disabled(!wide)

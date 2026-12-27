@@ -1,0 +1,89 @@
+== the document of Grid(columns: 3) { Text(words) Text("b") }
+at most 3 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Grid 0
+    Columns Int(3)
+    RowSpacing Int(0)
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+  Text 0
+      Text String("b")
+
+== the document of Grid(columns: n, spacing: 4, rowSpacing: 2) { Text(words) }
+at most 2 nodes, 2 exprs, 2 code, 0 actions, 5 states
+Grid 0
+    Columns Slot(2)
+    RowSpacing Int(2)
+    Spacing Int(4)
+  Text 0
+      Text Slot(1)
+
+== the document of Grid(columns: [.fill, .fill]) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Grid 0
+    Columns Int(2)
+    RowSpacing Int(0)
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of Wrap(spacing: 4, rowSpacing: 4) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Wrap 0
+    Spacing Int(4)
+  Text 0
+      Text Slot(1)
+
+== the document of ViewThatFits { Text(words) Text("a") }
+at most 3 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Fits 0
+  Text 0
+      Text Slot(1)
+  Text 0
+      Text String("a")
+
+== the document of HStack { Text(words) Spacer() Divider() }
+at most 4 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+  Spacer 0
+  Divider 0
+
+== the document of VStack { Group { Text(words) } }
+at most 3 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Vstack 0
+    Align String("leading")
+    Justify String("start")
+    Spacing Int(0)
+  Group 0
+    Text 0
+        Text Slot(1)
+
+== the document of Surface("video")
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Media 0
+    Image String("video")
+
+== the document of Port("map")
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Media 0
+    Image String("map")
+
+== the document of Spinner()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Spinner 0
+
+== the document of Progress(part)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Progress 0
+    Value Slot(3)
+
+== the document of Progress(3, min: 1, max: 9)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Progress 0
+    MaxValue Int(9)
+    MinValue Int(1)
+    Value Int(3)

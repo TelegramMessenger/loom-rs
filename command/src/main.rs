@@ -1,19 +1,21 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use loom_compiler::dump::dump;
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{CompileError, ModuleSource, Options, Prelude, compile, contract};
+use loom_compiler::{CompileError, ModuleSource, Options, Prelude, compile, contract, next};
 use loom_page::file;
 
-const USAGE: &str = "usage: loom-compile [--library manifest.json]... [--prelude prelude.loom] [--root folder] [--pixels] [--dump] [--contract] [--out folder | -o page.loomp] page.loom...";
+const USAGE: &str = "usage: loom-compile [--library manifest.json]... [--prelude prelude.loom] [--root folder] [--component Name] [--pixels] [--dump] [--contract] [--out folder | -o page.loomp] page.loom...";
 const MODULE_BYTES: u64 = 1 << 20;
 
 struct Arguments {
     libraries: Vec<PathBuf>,
     prelude: Option<PathBuf>,
     root: Option<PathBuf>,
+    component: Option<String>,
     output: Option<PathBuf>,
     folder: Option<PathBuf>,
     contract: bool,
@@ -27,6 +29,7 @@ fn arguments() -> Result<Arguments, String> {
         libraries: Vec::new(),
         prelude: None,
         root: None,
+        component: None,
         output: None,
         folder: None,
         contract: false,
@@ -36,11 +39,12 @@ fn arguments() -> Result<Arguments, String> {
     };
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
-        let mut value = |name: &str| args.next().map(PathBuf::from).ok_or(format!("{name} needs a path"));
+        let mut value = |name: &str| args.next().map(PathBuf::from).ok_or(format!("{name} needs a value"));
         match arg.to_str() {
             Some("--library") => parsed.libraries.push(value("--library")?),
             Some("--prelude") => parsed.prelude = Some(value("--prelude")?),
             Some("--root") => parsed.root = Some(value("--root")?),
+            Some("--component") => parsed.component = Some(value("--component")?.to_string_lossy().into_owned()),
             Some("-o") => parsed.output = Some(value("-o")?),
             Some("--out") => parsed.folder = Some(value("--out")?),
             Some("--contract") => parsed.contract = true,
@@ -57,6 +61,9 @@ fn arguments() -> Result<Arguments, String> {
     if parsed.output.is_some() && parsed.pages.len() > 1 {
         return Err("-o takes one page".into());
     }
+    if parsed.component.is_some() && parsed.pages.len() > 1 {
+        return Err("--component takes one page".into());
+    }
     if parsed.output.is_some() && parsed.folder.is_some() {
         return Err("-o and --out don't go together".into());
     }
@@ -72,21 +79,73 @@ fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn report(kind: &str, error: &CompileError, path: &Path, prelude: Option<&Path>, source: &str) {
-    let other = match (&error.file, prelude) {
-        (Some(module), _) => Some(PathBuf::from(module)),
-        (None, Some(prelude)) if error.in_prelude => Some(prelude.to_path_buf()),
-        _ => None,
-    };
-    let file = plain(other.as_deref().unwrap_or(path));
-    eprintln!("{file}:{}:{}: {kind}: {}", error.line, error.column, error.message);
-    let text = match &other {
-        Some(other) => fs::read_to_string(other).unwrap_or_default(),
-        None => source.to_owned(),
-    };
-    if let Some(excerpt) = error.excerpt(&text, 96) {
-        eprintln!("{excerpt}");
+struct Shown<'a> {
+    path: &'a Path,
+    prelude: Option<&'a Path>,
+    source: &'a str,
+}
+
+impl Shown<'_> {
+    fn other(&self, error: &CompileError) -> Option<PathBuf> {
+        match (&error.file, self.prelude) {
+            (Some(module), _) => Some(PathBuf::from(module)),
+            (None, Some(prelude)) if error.in_prelude => Some(prelude.to_path_buf()),
+            _ => None,
+        }
     }
+
+    fn place(&self, error: &CompileError) -> String {
+        let other = self.other(error);
+        format!("{}:{}:{}", plain(other.as_deref().unwrap_or(self.path)), error.line, error.column)
+    }
+
+    fn told(&self, error: &CompileError) -> String {
+        told("error", &self.place(error), &error.message, self.excerpt(error).as_deref())
+    }
+
+    fn excerpt(&self, error: &CompileError) -> Option<String> {
+        match self.other(error) {
+            Some(other) => error.excerpt(&fs::read_to_string(other).unwrap_or_default(), 96),
+            None => error.excerpt(self.source, 96),
+        }
+    }
+}
+
+struct Warning {
+    place: String,
+    message: String,
+    excerpt: Option<String>,
+}
+
+#[derive(Default)]
+struct Warnings {
+    all: Vec<Warning>,
+    at: HashMap<String, Vec<usize>>,
+}
+
+impl Warnings {
+    fn add(&mut self, error: &CompileError, shown: &Shown) {
+        let place = shown.place(error);
+        let here = self.at.entry(place.clone()).or_default();
+        for known in here.iter() {
+            let known = &mut self.all[*known].message;
+            if let Some(kept) = next::check::told_once(known, &error.message).map(str::to_owned) {
+                *known = kept;
+                return;
+            }
+        }
+        here.push(self.all.len());
+        self.all.push(Warning { place, message: error.message.clone(), excerpt: shown.excerpt(error) });
+    }
+
+    fn told(&self) -> String {
+        self.all.iter().map(|one| told("warning", &one.place, &one.message, one.excerpt.as_deref())).collect()
+    }
+}
+
+fn told(kind: &str, place: &str, message: &str, excerpt: Option<&str>) -> String {
+    let excerpt = excerpt.map(|text| format!("{text}\n")).unwrap_or_default();
+    format!("{place}: {kind}: {message}\n{excerpt}")
 }
 
 fn resolve(root: &Path, path: &str, importer: Option<&str>) -> Result<ModuleSource, String> {
@@ -111,6 +170,7 @@ fn compile_page(
     arguments: &Arguments,
     libraries: &Libraries,
     prelude: Option<&Prelude>,
+    warnings: &mut Warnings,
 ) -> Result<(), String> {
     let source = read(path)?;
     let page = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -118,8 +178,15 @@ fn compile_page(
         Some(root) => fs::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?,
         None => page.parent().map(Path::to_path_buf).unwrap_or_default(),
     };
-    let id = page.to_string_lossy().into_owned();
-    let resolver = |p: &str, importer: Option<&str>| resolve(&root, p, importer);
+    let is_converted = next::is_converted(&source);
+    if arguments.component.is_some() && !is_converted {
+        return Err(format!("{}: --component needs a converted page", path.display()));
+    }
+    let id = if is_converted { plain(&page) } else { page.to_string_lossy().into_owned() };
+    let resolver = |p: &str, importer: Option<&str>| {
+        let found = resolve(&root, p, importer)?;
+        Ok(if is_converted { ModuleSource { id: plain(Path::new(&found.id)), ..found } } else { found })
+    };
     let options = Options {
         prelude,
         libraries,
@@ -128,16 +195,27 @@ fn compile_page(
         lints: true,
         pixels: arguments.pixels,
     };
-    let compiled = match compile(&source, &options) {
+    let plain_root = plain(&root);
+    let new_options = || {
+        let new = next::Options::of(&options, arguments.component.as_deref())?;
+        Ok(next::Options { root: Some(&plain_root), ..new })
+    };
+    let compiled = if is_converted {
+        new_options().map_err(|error| vec![error]).and_then(|options| next::compile_or_tell_all(&source, &options))
+    } else {
+        compile(&source, &options).map_err(|error| vec![error])
+    };
+    let shown = Shown { path, prelude: arguments.prelude.as_deref(), source: &source };
+    let compiled = match compiled {
         Ok(compiled) => compiled,
-        Err(error) => {
-            report("error", &error, path, arguments.prelude.as_deref(), &source);
+        Err(errors) => {
+            for error in &errors {
+                eprint!("{}", shown.told(error));
+            }
             return Err(String::new());
         }
     };
-    for warning in &compiled.warnings {
-        report("warning", warning, path, arguments.prelude.as_deref(), &source);
-    }
+    compiled.warnings.iter().for_each(|warning| warnings.add(warning, &shown));
     let output = match (&arguments.output, &arguments.folder) {
         (Some(output), _) => output.clone(),
         (None, Some(folder)) => folder.join(page.strip_prefix(&root).unwrap_or(&page)).with_extension("loomp"),
@@ -148,8 +226,13 @@ fn compile_page(
         folder.and_then(|_| fs::write(path, bytes)).map_err(|e| format!("{}: {e}", path.display()))
     };
     if arguments.contract {
-        let contract = contract(&source, &options).map_err(|e| format!("{}: {e}", path.display()))?;
-        write(&output.with_extension("contract"), contract.json(&plain(&page)).as_bytes())?;
+        let contract = if is_converted {
+            new_options().and_then(|options| next::contract(&source, &options)).map(|contract| contract.json())
+        } else {
+            contract(&source, &options).map(|contract| contract.json(&plain(&page)))
+        };
+        let contract = contract.map_err(|e| format!("{}: {e}", path.display()))?;
+        write(&output.with_extension("contract"), contract.as_bytes())?;
     }
     write(&output, &file::write(&compiled.document))?;
     if arguments.dump {
@@ -167,10 +250,12 @@ fn run() -> Result<bool, String> {
     let prelude = match &arguments.prelude {
         Some(path) => {
             let source = read(path)?;
-            match Prelude::parse(&source) {
+            let id = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            match Prelude::named(&plain(&id), &source) {
                 Ok(prelude) => Some(prelude),
                 Err(error) => {
-                    report("error", &error, path, None, &source);
+                    let shown = Shown { path, prelude: None, source: &source };
+                    eprint!("{}", shown.told(&error));
                     return Ok(false);
                 }
             }
@@ -178,14 +263,16 @@ fn run() -> Result<bool, String> {
         None => None,
     };
     let mut ok = true;
+    let mut warnings = Warnings::default();
     for page in &arguments.pages {
-        if let Err(error) = compile_page(page, &arguments, &libraries, prelude.as_ref()) {
+        if let Err(error) = compile_page(page, &arguments, &libraries, prelude.as_ref(), &mut warnings) {
             if !error.is_empty() {
                 eprintln!("{error}");
             }
             ok = false;
         }
     }
+    eprint!("{}", warnings.told());
     Ok(ok)
 }
 

@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "component": "Tasks",
+  "parameters": [
+    {"name":"list","type":"int"}
+  ],
+  "events": [
+    {"column":0,"file":"","line":0,"name":"open","parameters":[{"name":"id","type":"int"}]}
+  ],
+  "handlers": [],
+  "types": [
+    {"column":0,"fields":[{"name":"id","type":"int"},{"name":"title","type":"string"},{"default":{"case":"open"},"name":"step","needed":false,"type":{"declared":"Step","file":""}},{"default":null,"name":"note","needed":false,"type":{"optional":"string"}}],"file":"","line":0,"name":"Task"},
+    {"cases":[{"name":"open"},{"name":"running","type":"number"},{"name":"done"}],"column":0,"file":"","line":0,"name":"Step"}
+  ],
+  "functions": [
+    {"column":0,"file":"","kind":"source","library":"tasks","line":0,"name":"all","parameters":[{"name":"list","type":"int"}],"path":"tasks.all","result":{"list":{"declared":"Task","file":""}}},
+    {"column":0,"file":"","kind":"async","library":"tasks","line":0,"name":"add","parameters":[{"name":"list","type":"int"},{"name":"title","type":"string"}],"path":"tasks.add","result":{"declared":"Task","file":""}},
+    {"column":0,"file":"","kind":"action","library":"tasks","line":0,"name":"remove","parameters":[{"name":"id","type":"int"}],"path":"tasks.remove"}
+  ],
+  "texts": [
+    {"column":0,"file":"","key":"TasksLeft","line":0,"plural":true,"values":0}
+  ],
+  "files": []
+}

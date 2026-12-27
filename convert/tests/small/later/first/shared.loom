@@ -1,0 +1,5 @@
+type Item { id: int, name: string, tint: string }
+
+component Row(item: Item) {
+    HStack { Rect().fill(item.tint) Text(item.name).onTap { emit("menu", item.id) } }
+}

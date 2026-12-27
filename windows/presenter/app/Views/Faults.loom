@@ -14,10 +14,13 @@ state amount = 1.5
 state content = "box"
 state picture = "first"
 state waited = ""
+state caught = "nothing"
 
 on strike(how) { struck = how; emit("hit", struck) }
 on delay() { emit("later") }
 on hang() { waited = await faults.wait() }
+on fetch(text) { waited = await faults.fetch(text) }
+on trying(text) { try { waited = await faults.fetch(text) } catch error { caught = error } }
 on run(text) { faults.run(text) }
 on ask(of) { asked = of }
 on follow(of) { followed = of }
@@ -29,6 +32,7 @@ VStack(spacing: 4, alignment: .leading) {
     Text("kept \(kept)")
     Text("value \(faults.value(asked) ?? "none")")
     Text("live \(live)")
+    Text("caught \(caught)")
     Text("amount \(format.number(amount) ?? "none")")
     Text(l10n("InAppSounds"))
     HStack(spacing: 8) {

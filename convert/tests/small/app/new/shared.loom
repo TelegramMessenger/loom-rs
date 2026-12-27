@@ -1,0 +1,21 @@
+// converted
+extern color page, secondary
+extern font title
+extern string Messages, Settings, Sound
+extern func plural(value: string, value2: int) -> string
+
+// What every page has.
+component Page(title: string) {
+    VStack(spacing: 12, alignment: .center) {
+        Text(title).font(.title)
+        content
+    }.justify(.center).padding(24).background(.page)
+}
+
+component Setting(title: string, value: string = "", $isOn: bool) {
+    HStack(spacing: 8) {
+        Text(title).fillWidth()
+        if value != "" { Text(value).foreground(.secondary) }
+        Toggle($isOn)
+    }
+}

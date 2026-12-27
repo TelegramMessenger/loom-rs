@@ -1,0 +1,40 @@
+// converted
+// one
+// two
+component Comments(
+    /* five */
+    b: int = 2
+) {
+    // three
+    state a = 1 // four
+    // six
+    func ownSum() -> int = a + b // seven
+
+    // eight
+    public func add(n: int) {
+        // nine
+        a += n // ten
+        // eleven
+    }
+
+    // twelve
+    VStack(alignment: .center) { // thirteen
+        // fourteen
+        Text("\(ownSum())") // fifteen
+            .bold() // sixteen
+            // seventeen
+            .padding(4)
+        // eighteen
+        if a > 1 {
+            // nineteen
+            Text("many")
+        } else { // twenty
+            Text("one")
+        }
+        // twenty-one
+    }
+    .justify(.center)
+    // twenty-two
+    .padding(2) // twenty-three
+    // twenty-four
+}

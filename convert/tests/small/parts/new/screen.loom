@@ -1,0 +1,11 @@
+// converted
+component ScreenPage {
+    Screen(title: "All") {
+        List {
+            for name in names {
+                Text(name)
+            }
+        }
+        Text("Up").onTap { scroll.to("main", .start) }
+    }
+}

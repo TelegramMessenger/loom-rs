@@ -1,0 +1,11 @@
+state rows = [[id: 1, name: "Anna"]]
+state hasMore = true
+state loading = false
+
+on loadMore(id) { emit("loadRows") }
+
+ScrollView {
+    VStack(spacing: 0) {
+        for row in rows key row.id { Text(row.name) }
+    }
+}.loadMore(id: "rows", hasMore: hasMore, loading: loading)

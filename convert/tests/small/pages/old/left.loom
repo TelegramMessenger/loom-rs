@@ -1,0 +1,20 @@
+// What a person has to do.
+title "Left"
+meta width = 300
+
+import p2d
+
+state w = p2d.world(gravity: 900)
+state shade = "#ff8800"
+state kind = "none"
+
+on settle() { kind = "settled" }
+
+VStack(spacing: 0) {
+    Text(kind).background(shade)
+    Text("Under").position(x: 3, y: 4)
+    Text("Chosen").selectable().section(true)
+    Text("Mixed").underline(kind == "settled")
+    Unheard(kind)
+}
+.onTap { missing(kind) }

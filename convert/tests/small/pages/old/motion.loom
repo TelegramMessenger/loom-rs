@@ -1,0 +1,20 @@
+meta structuralAnimation = 0.2
+
+state isOpen = false
+state turns = 0
+
+on toggle() {
+    withAnimation(0.4) { isOpen = !isOpen }
+    turns += 1
+}
+
+VStack(spacing: 8) {
+    Rect().fill(.accent).frame(width: isOpen ? 200 : 100, height: 20).animation(.bouncy)
+    if isOpen {
+        Text("Open").transition(.fade)
+        Text("Below").transition("slideBottomFade|shrink@0.5")
+    }
+    Text("\(turns)").contentTransition("pushUp").rotation(turns * 90).animation(duration: 0.5, curve: "linear")
+    Circle().frame(width: 8, height: 8).keyframes(opacity: [1, 0.2], scale: [1, 1.2], duration: 0.6, repeat: 3)
+}
+.onTap { emit("toggle") }

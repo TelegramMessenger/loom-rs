@@ -34,6 +34,10 @@ function onNotice(method, params) {
         const severity = given.severity === 2 ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error;
         const shown = new vscode.Diagnostic(range(given.range), given.message, severity);
         shown.source = given.source;
+        shown.relatedInformation = given.relatedInformation?.map(({ location, message }) => {
+            const there = new vscode.Location(vscode.Uri.parse(location.uri), range(location.range));
+            return new vscode.DiagnosticRelatedInformation(there, message);
+        });
         return shown;
     });
     mistakes.set(vscode.Uri.parse(params.uri), shown);
@@ -102,6 +106,7 @@ async function complete(document, position) {
         item.detail = given.detail;
         item.documentation = given.documentation;
         item.sortText = given.sortText;
+        item.filterText = given.filterText;
         item.insertText = given.textEdit.newText;
         item.range = range(given.textEdit.range);
         return item;

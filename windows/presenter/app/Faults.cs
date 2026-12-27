@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 using Loom.Views;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -52,6 +53,10 @@ namespace Loom
 
             Ui(() => { _faults.Faults.Add("run"); _faulty.Run("run"); });
             Page("an action that throws", ["value 2"], [], "run");
+            Ui(() => { _faults.Faults.UnionWith(["fetch 1", "fetch 2", "fetch 3"]); _faulty.Trying("fetch 1"); });
+            Page("an async function that throws fails into the page's catch", ["caught fetch 1"], []);
+            Ui(() => { _faulty.Fetch("fetch 2"); _faulty.Fetch("fetch 3"); _faulty.Fetch("fetch 4"); });
+            Page("and is told to the app without one", ["caught fetch 1"], [], "fetch 2", "fetch 3");
             Ui(() => { _faults.Faults.Add("value 3"); _faulty.Ask(3); });
             Page("a value that throws is none", ["value none"], ["value 2"], "value 3");
 
@@ -287,6 +292,11 @@ namespace Loom
             libraries.Implement("faults.value", arguments => { model.Try($"value {arguments[0].ToInt64()}"); return arguments[0]; });
             libraries.ImplementAction("faults.run", (arguments, call) => model.Try(arguments[0].ToText()));
             libraries.ImplementAsync("faults.wait", (arguments, call) => call.OnCancel(() => { _cancelled++; model.Try("cancel"); }));
+            libraries.ImplementAsync("faults.fetch", (arguments, call) =>
+            {
+                var text = arguments[0].ToText();
+                call.Answer(async token => { await Task.Yield(); model.Try(text); return text; }, x => x);
+            });
             libraries.ImplementSource("faults.live", (arguments, call, push) =>
             {
                 var of = arguments[0].ToInt64();

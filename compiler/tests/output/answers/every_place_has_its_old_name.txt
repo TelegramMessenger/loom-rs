@@ -1,0 +1,266 @@
+== the document of Rectangle().align(.topLeading)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("topLeading")
+
+== the document of Rectangle().align(.top)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("top")
+
+== the document of Rectangle().align(.topTrailing)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("topTrailing")
+
+== the document of Rectangle().align(.leading)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("leading")
+
+== the document of Rectangle().align(.center)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("center")
+
+== the document of Rectangle().align(.trailing)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("trailing")
+
+== the document of Rectangle().align(.bottomLeading)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("bottomLeading")
+
+== the document of Rectangle().align(.bottom)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("bottom")
+
+== the document of Rectangle().align(.bottomTrailing)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Align String("bottomTrailing")
+
+== the document of Rectangle().anchor(.topLeading)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("topLeading")
+
+== the document of Rectangle().anchor(.top)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("top")
+
+== the document of Rectangle().anchor(.topTrailing)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("topTrailing")
+
+== the document of Rectangle().anchor(.leading)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("leading")
+
+== the document of Rectangle().anchor(.center)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("center")
+
+== the document of Rectangle().anchor(.trailing)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("trailing")
+
+== the document of Rectangle().anchor(.bottomLeading)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("bottomLeading")
+
+== the document of Rectangle().anchor(.bottom)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("bottom")
+
+== the document of Rectangle().anchor(.bottomTrailing)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Anchor String("bottomTrailing")
+
+== the document of ZStack(alignment: .topLeading) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("topLeading")
+  Text 0
+      Text Slot(1)
+
+== the document of ZStack(alignment: .top) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("top")
+  Text 0
+      Text Slot(1)
+
+== the document of ZStack(alignment: .topTrailing) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("topTrailing")
+  Text 0
+      Text Slot(1)
+
+== the document of ZStack(alignment: .leading) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("leading")
+  Text 0
+      Text Slot(1)
+
+== the document of ZStack(alignment: .center) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("center")
+  Text 0
+      Text Slot(1)
+
+== the document of ZStack(alignment: .trailing) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("trailing")
+  Text 0
+      Text Slot(1)
+
+== the document of ZStack(alignment: .bottomLeading) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("bottomLeading")
+  Text 0
+      Text Slot(1)
+
+== the document of ZStack(alignment: .bottom) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("bottom")
+  Text 0
+      Text Slot(1)
+
+== the document of ZStack(alignment: .bottomTrailing) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Zstack 0
+    Align String("bottomTrailing")
+  Text 0
+      Text Slot(1)
+
+== the document of VStack(alignment: .leading) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Vstack 0
+    Align String("leading")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of VStack(alignment: .center) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Vstack 0
+    Align String("center")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of VStack(alignment: .trailing) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Vstack 0
+    Align String("trailing")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of VStack(alignment: .stretch) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Vstack 0
+    Align String("stretch")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack(alignment: .top) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Align String("top")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack(alignment: .center) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Align String("center")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack(alignment: .bottom) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Align String("bottom")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack(alignment: .firstBaseline) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Align String("firstBaseline")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack(alignment: .lastBaseline) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Align String("lastBaseline")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack(alignment: .stretch) { Text(words) }
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Align String("stretch")
+    Justify String("start")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack { Text(words) }.justify(.center)
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Justify String("center")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack { Text(words) }.justify(.end)
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Justify String("end")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack { Text(words) }.justify(.spaceBetween)
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Justify String("spaceBetween")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)

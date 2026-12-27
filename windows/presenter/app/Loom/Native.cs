@@ -82,6 +82,8 @@ namespace Loom
 
         public static LoomValue From(double value) => new() { Kind = LoomValueKind.Number, Number = value };
 
+        public static LoomValue From(DateTimeOffset value) => From(value.ToUnixTimeMilliseconds() / 1000.0);
+
         public static LoomValue From(LoomString value) => new() { Kind = LoomValueKind.String, String = value };
 
         public static LoomValue List(LoomValue* items, int count) => new() { Kind = LoomValueKind.Items, Items = new LoomValues { Data = items, Size = (nuint)count } };
@@ -107,6 +109,48 @@ namespace Loom
         };
 
         public readonly string? ToText() => Kind == LoomValueKind.String ? String.ToString() : null;
+
+        public readonly DateTimeOffset ToMoment()
+        {
+            var milliseconds = Math.Round(ToDouble() * 1000);
+            return !(milliseconds > DateTimeOffset.MinValue.ToUnixTimeMilliseconds()) ? DateTimeOffset.MinValue
+                : milliseconds >= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() ? DateTimeOffset.MaxValue
+                : DateTimeOffset.FromUnixTimeMilliseconds((long)milliseconds);
+        }
+
+        public readonly int Count => Kind switch
+        {
+            LoomValueKind.Items => (int)Items.Size,
+            LoomValueKind.Record => (int)Record.Size,
+            _ => 0
+        };
+
+        public readonly LoomValue this[int index] => Kind == LoomValueKind.Items && (uint)index < Items.Size ? Items.Data[index] : default;
+
+        public readonly LoomValue this[ReadOnlySpan<byte> name]
+        {
+            get
+            {
+                for (int i = 0; Kind == LoomValueKind.Record && i < Count; i++)
+                {
+                    if (Record.Data[i].Name.Is(name))
+                    {
+                        return Record.Data[i].Value;
+                    }
+                }
+
+                return default;
+            }
+        }
+
+        public readonly LoomValue At(int index, out string name)
+        {
+            var field = Record.Data[index];
+            name = field.Name.ToString();
+            return field.Value;
+        }
+
+        public readonly T[] Room<T>() => new T[Count];
 
         public readonly bool IsText(ReadOnlySpan<byte> text) => Kind == LoomValueKind.String && String.Is(text);
 

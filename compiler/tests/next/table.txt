@@ -1,0 +1,343 @@
+17 View VStack(spacing: length = 0, alignment: HorizontalAlignment = .leading) { views }
+17 View HStack(spacing: length = 0, alignment: VerticalAlignment = .center) { views }
+17 View ZStack(alignment: Alignment = .center) { views }
+17 View Grid(columns: int | [Column] needed, spacing: length = 0, rowSpacing: length = 0) { views }
+17 View Wrap(spacing: length = 0, rowSpacing: length = 0, alignment: HorizontalAlignment = .leading) { views }
+17 View Group() { views }
+17 View ViewThatFits() { views }
+17 View Spacer(min: length = 0)
+17 View Divider()
+19 View Text([text] string needed)
+19 View Text() { views only Span }
+19 View Text(spans: [Span] needed)
+19 View Span([text] string needed)
+19 View Span(image: image | string needed)
+20 View Rectangle()
+20 View Circle()
+20 View Path([data] string needed, box: Size, holes: bool = false)
+21 View Image([name] image | string needed, hover: image | string, press: image | string)
+21 View Surface([name] string needed)
+21 View Port([name] string needed)
+22 View ScrollView([axis] Axis = .vertical, anchor: ListEnd = .start, offset: $number) { views }
+22 View List([axis] Axis = .vertical, spacing: length = 0, columns: int | Columns = 1, anchor: ListEnd = .start) { views }
+22 View Pager([page] $string | int | T needed) { views }
+23 Control Button([title] string needed)
+23 Control Button() { views }
+23 Control Toggle([on] $?bool needed) { views }
+23 Control CheckBox([on] $?bool needed, mixed: bool = false) { views }
+23 Control RadioButton([choice] $?T needed, [option] T needed) { views }
+23 Control Slider([value] $?number needed, min: number = 0, max: number = 1, step: number, ticks: number = 0)
+23 Control Progress([value] number needed, min: number = 0, max: number = 1)
+23 Control Spinner()
+23 Control Segments([choice] $?T needed) { views only Option }
+23 Control ComboBox([choice] $?T needed) { views only Option }
+23 Control Option([value] T needed) { views }
+23 Control TextField([text] $?string needed, placeholder: string = "")
+18 Modifier frame(width: extent, height: extent, minWidth: extent, maxWidth: extent, minHeight: extent, maxHeight: extent)
+18 Modifier fillWidth()
+18 Modifier fillHeight()
+18 Modifier grow([share] number = 1)
+18 Modifier priority([n] number needed)
+18 Modifier aspect([ratio] number needed)
+18 Modifier padding([all] length = 0, h: length, v: length, top: length, bottom: length, leading: length, trailing: length)
+18 Modifier margin([all] length = 0, h: length, v: length, top: length, bottom: length, leading: length, trailing: length)
+18 Modifier align([place] Alignment needed)
+18 Modifier alignSelf([place] HorizontalAlignment | VerticalAlignment | Alignment needed)
+18 Modifier justify([place] Justify needed) on VStack HStack
+18 Modifier hidden([condition] bool = true)
+18 Modifier offset(x: length = 0, y: length = 0)
+18 Modifier scale([s] number needed) states hover press
+18 Modifier scale(x: number = 1, y: number = 1) states hover press
+18 Modifier rotation([degrees] number needed)
+18 Modifier anchor([place] Alignment needed)
+18 Modifier transform([matrix] [number] needed)
+18 Modifier direction([direction] Direction needed) inherited
+18 Modifier mirrored() on Image
+18 Modifier geometry([frame] $Frame needed)
+18 Modifier id([name] string needed)
+19 Modifier font([name] font, size: number, weight: FontWeight | int, italic: bool, design: FontDesign, digits: Digits) on * Span inherited
+19 Modifier font([size] number needed, weight: FontWeight | int, italic: bool, design: FontDesign, digits: Digits) on * Span inherited
+19 Modifier bold() on Text Span
+19 Modifier italic() on Text Span
+19 Modifier foreground([paint] paint needed) on * Span states hover press inherited
+19 Modifier underline() on Text Span
+19 Modifier strikethrough() on Text Span
+19 Modifier link([target] string needed) on Span
+19 Modifier spoiler() on Span
+19 Modifier lineLimit([n] int needed) on Text TextField
+19 Modifier truncation([where] Truncation needed) on Text
+19 Modifier textAlign([align] TextAlign needed) on Text
+19 Modifier lineHeight([height] number | percent needed) inherited
+19 Modifier revealsSpoilers([condition] bool = true) on Text
+19 Modifier textTransition([kind] TextTransition needed) on Text
+20 Modifier background([paint] paint needed) states hover press
+20 Modifier fill([paint] paint needed) on Rectangle Circle Path
+20 Modifier stroke([paint] paint needed, width: number = 1, from: number = 0, to: number = 1, cap: LineCap = .flat, join: LineJoin = .miter, dash: [number]) on Rectangle Circle Path
+20 Modifier border([paint] paint needed, [width] length = 1, top: length, bottom: length, leading: length, trailing: length, background: BorderBackground = .full) states hover press
+20 Modifier cornerRadius([all] length | Corners = 0, top: length, bottom: length, topLeading: length, topTrailing: length, bottomLeading: length, bottomTrailing: length)
+20 Modifier clip()
+20 Modifier opacity([n] number needed) states hover press
+20 Modifier shadow([color] color needed, radius: number needed, x: number = 0, y: number = 0)
+21 Modifier fit([how] Fit needed) on Image
+22 Modifier onLoadMore([end] ListEnd = .end, within: number = 800, when: bool = true) { actions needed } on List ScrollView
+22 Modifier sticky([edge] StickyEdge = .top)
+22 Modifier contentAnimation([curve] curve needed) on List VStack HStack ZStack Grid Wrap ScrollView Pager
+22 Modifier onMove() { e: Move<T> => actions needed } on for
+22 Modifier movable([condition] bool = true)
+22 Modifier moveHandle([condition] bool = true)
+22 Modifier reveal(leading: [RevealAction], trailing: [RevealAction], edge: number = 0, trailingInset: number = 0, style: string, surface: color, surfaceRadius: number = 14, surfaceInset: number = 3)
+23 Modifier tint([color] color needed) on Toggle CheckBox RadioButton Slider Progress Spinner Segments ComboBox
+23 Modifier compact([condition] bool = true) on Segments
+22 Modifier onReveal() { action: string => actions needed }
+22 Modifier contentInsets(top: number = 0, bottom: number = 0) on List ScrollView
+22 Modifier scrollBar([shown] ScrollBarShown = .automatic, top: number = 0, bottom: number = 0) on List ScrollView
+22 Modifier elastic([condition] bool = true) on List ScrollView
+23 Modifier secure() on TextField
+23 Modifier limit([n] int needed) on TextField
+23 Modifier onSubmit() { actions needed } on TextField
+25 Modifier tooltip([text] string needed)
+27 Modifier onTap() { e: Tap => actions needed }
+27 Modifier onDoubleTap() { e: Tap => actions needed }
+27 Modifier onLongPress() { e: Tap => actions needed }
+27 Modifier onPress() { e: Press => actions needed }
+27 Modifier onHover() { e: Hover => actions needed }
+27 Modifier onDrag(axis: Axis) { e: Drag => actions needed }
+27 Modifier onPinch() { e: Pinch => actions needed }
+27 Modifier onRotate() { e: Rotate => actions needed }
+27 Modifier onMenu() { e: Tap => actions needed }
+27 Modifier onScroll() { e: Scroll => actions needed }
+27 Modifier onKey([key] string needed, when: bool = true) { e: Key => actions needed }
+27 Modifier onFocus() { e: Focus => actions needed }
+27 Modifier onLink() { url: string => actions needed }
+27 Modifier onChange() { now: T => actions needed } on Pager Toggle CheckBox RadioButton Slider Segments ComboBox TextField
+27 Modifier disabled([condition] bool = true) inherited
+27 Modifier focusable([condition] bool = true)
+27 Modifier cursor([shape] Cursor needed)
+28 Modifier animation([curve] curve needed, for: AnimationKind needed)
+28 Modifier transition([in] Transition needed, out: Transition, [curve] curve)
+28 Modifier keyframes(scale: [number], opacity: [number], rotation: [number], x: [number], y: [number], background: [color], foreground: [color], times: [number], duration: number needed, curve: curve = .linear, repeat: int | Repeat = 1, reverses: bool = false, restart: T)
+28 Modifier matchedGeometry([name] string needed)
+29 Modifier accessibility([label] string, role: Role, value: string, hint: string, selected: bool, hidden: bool)
+29 Modifier onAccessibilityAction([names] [string] needed) { i: int => actions needed }
+29 Modifier onAccessibilityPress() { actions needed }
+30 Function count([text] string needed) -> int
+30 Function count([list] [T] needed) -> int
+30 Function count([dictionary] [string: T] needed) -> int
+30 Function count([list] [T] needed, [where] (T, int) => bool needed) -> int
+30 Function isEmpty([text] string needed) -> bool
+30 Function isEmpty([list] [T] needed) -> bool
+30 Function isEmpty([dictionary] [string: T] needed) -> bool
+30 Function contains([text] string needed, [part] string needed) -> bool
+30 Function contains([list] [T] needed, [item] T needed) -> bool
+30 Function contains([dictionary] [string: T] needed, [key] string needed) -> bool
+30 Function startsWith([text] string needed, [part] string needed) -> bool
+30 Function endsWith([text] string needed, [part] string needed) -> bool
+30 Function indexOf([text] string needed, [part] string needed, [from] int = 0) -> int
+30 Function indexOf([list] [T] needed, [item] T needed, [from] int = 0) -> int
+30 Function substring([text] string needed, [from] int needed, [to] int) -> string
+30 Function split([text] string needed, [separator] string needed) -> [string]
+30 Function replace([text] string needed, [old] string needed, [new] string needed) -> string
+30 Function join([list] [string] needed, [separator] string = ", ") -> string
+30 Function trim([text] string needed) -> string
+30 Function upper([text] string needed) -> string
+30 Function lower([text] string needed) -> string
+30 Function padStart([text] string needed, [width] int needed, [pad] string = " ") -> string
+30 Function padEnd([text] string needed, [width] int needed, [pad] string = " ") -> string
+30 Function reverse([text] string needed) -> string
+30 Function reverse([list] [T] needed) -> [T]
+30 Function utf16([text] string needed) -> int
+30 Function abs([n] numeric needed) -> numeric
+30 Function round([n] number needed) -> int
+30 Function round([n] px | pxPart needed) -> px
+30 Function floor([n] number needed) -> int
+30 Function floor([n] px | pxPart needed) -> px
+30 Function ceil([n] number needed) -> int
+30 Function ceil([n] px | pxPart needed) -> px
+30 Function min([list] [numeric] needed) -> numeric?
+30 Function min([values] numeric needed many) -> numeric
+30 Function max([list] [numeric] needed) -> numeric?
+30 Function max([values] numeric needed many) -> numeric
+30 Function clamp([n] numeric needed, [low] numeric needed, [high] numeric needed) -> numeric
+30 Function fixed([n] number needed, [digits] int needed) -> string
+30 Function sin([x] number needed) -> number
+30 Function cos([x] number needed) -> number
+30 Function tan([x] number needed) -> number
+30 Function atan2([y] number needed, [x] number needed) -> number
+30 Function sqrt([x] number needed) -> number
+30 Function pow([x] number needed, [y] number needed) -> number
+30 Function random([seed] int needed) -> number
+30 Function random([seed] int needed, [below] int needed) -> int
+30 Function mix([a] number needed, [b] number needed, [t] number needed) -> number
+30 Function mix([a] color needed, [b] color needed, [t] number needed) -> color
+30 Function log([x] number needed) -> number
+30 Function isFinite([x] number needed) -> bool
+30 Function int([text] string needed) -> int?
+30 Function number([text] string needed) -> number?
+30 Function first([list] [T] needed) -> T?
+30 Function last([list] [T] needed) -> T?
+30 Function at([list] [T] needed, [index] int needed) -> T?
+30 Function slice([list] [T] needed, [from] int needed, [to] int) -> [T]
+30 Function range([n] int needed) -> [int]
+30 Function range([low] int needed, [high] int needed) -> [int]
+30 Function sum([list] [int] needed) -> int
+30 Function sum([list] [number] needed) -> number
+30 Function sum([list] [T] needed, [of] (T, int) => int needed) -> int
+30 Function sum([list] [T] needed, [of] (T, int) => number needed) -> number
+30 Function sort([list] [ordered] needed) -> [ordered]
+30 Function unique([list] [T] needed) -> [T]
+30 Function zip([a] [T] needed, [b] [T] needed) -> [[T]]
+30 Function chunk([list] [T] needed, [size] int needed) -> [[T]]
+30 Function map([list] [T] needed, [to] (T, int) => R needed) -> [R]
+30 Function filter([list] [T] needed, [where] (T, int) => bool needed) -> [T]
+30 Function any([list] [T] needed, [where] (T, int) => bool needed) -> bool
+30 Function all([list] [T] needed, [where] (T, int) => bool needed) -> bool
+30 Function find([list] [T] needed, [where] (T, int) => bool needed) -> T?
+30 Function findIndex([list] [T] needed, [where] (T, int) => bool needed) -> int
+30 Function sortBy([list] [T] needed, [by] (T, int) => ordered needed) -> [T]
+30 Function minBy([list] [T] needed, [by] (T, int) => ordered needed) -> T?
+30 Function maxBy([list] [T] needed, [by] (T, int) => ordered needed) -> T?
+30 Function reduce([list] [T] needed, [first] R needed, [with] (R, T, int) => R needed) -> R
+30 Function groupBy([list] [T] needed, [by] (T, int) => string needed) -> [string: [T]]
+30 Function keys([dictionary] [string: T] needed) -> [string]
+30 Function values([dictionary] [string: T] needed) -> [T]
+30 Source time.now(every: number = 1, running: bool = true) -> date
+30 Source time.now() -> date at once
+30 Source time.tick(every: number needed, limit: int, restart: T, running: bool = true) -> int
+30 Source time.frame(rate: number = 60, restart: T, running: bool = true) -> number
+30 Function time.parts([date] date needed, utc: bool = false) -> DateParts
+30 Function time.seconds([date] date needed) -> number
+30 Async sleep([seconds] number needed)
+30 Function format.number([n] number needed, [digits] int) -> string
+30 Function format.percent([fraction] number needed, [digits] int) -> string
+30 Function format.currency([amount] int needed, [code] string needed) -> string
+30 Function format.date([date] date needed, [style] DateStyle = .medium) -> string
+30 Function format.relativeDate([date] date needed, [to] date needed) -> string
+30 Function format.duration([seconds] number needed, [style] DurationStyle = .units) -> string
+30 Function format.fileSize([bytes] int needed) -> string
+30 Function format.compact([n] number needed) -> string
+30 Function text.digits([text] string needed) -> string
+30 Function text.number([text] string needed) -> int?
+19 Function l10n([key] string needed, count: int, [values] string | number many) -> string
+20 Function color(light: color needed, dark: color needed) -> color
+20 Function color(h: number needed, s: number needed, l: number needed) -> color
+20 Function opacity([color] color needed, [n] number needed) -> color
+28 Function delay([curve] curve needed, [seconds] number needed) -> curve
+22 Action scroll.to([id] string needed, [place] ScrollPlace = .nearest, animated: bool = true)
+22 Action scroll.to([id] string needed, row: T needed, [place] ScrollPlace = .nearest, animated: bool = true)
+22 Action scroll.to([id] string needed, offset: number needed, animated: bool = true)
+27 Action ui.focus([id] string needed)
+27 Action ui.unfocus()
+31 Action cancel([timer] Timer needed)
+sets fillWidth () frame.width
+sets fillHeight () frame.height
+sets padding () padding.top padding.bottom padding.leading padding.trailing, (all) padding.top padding.bottom padding.leading padding.trailing, (h) padding.leading padding.trailing, (v) padding.top padding.bottom
+sets margin () margin.top margin.bottom margin.leading margin.trailing, (all) margin.top margin.bottom margin.leading margin.trailing, (h) margin.leading margin.trailing, (v) margin.top margin.bottom
+sets scale (s) scale.x scale.y
+sets font (name) font.name, (size) font.size
+sets bold () font.weight
+sets italic () font.italic
+sets border (width) border.top border.bottom border.leading border.trailing
+sets cornerRadius () cornerRadius.topLeading cornerRadius.topTrailing cornerRadius.bottomLeading cornerRadius.bottomTrailing, (all) cornerRadius.topLeading cornerRadius.topTrailing cornerRadius.bottomLeading cornerRadius.bottomTrailing, (top) cornerRadius.topLeading cornerRadius.topTrailing, (bottom) cornerRadius.bottomLeading cornerRadius.bottomTrailing
+sets onLoadMore (within) onLoadMore., (when) onLoadMore. repeats with end
+sets reveal (leading) reveal., (trailing) reveal., (edge) reveal., (trailingInset) reveal., (style) reveal., (surface) reveal., (surfaceRadius) reveal., (surfaceInset) reveal.
+sets onDrag (axis) onDrag.
+sets onKey (when) onKey. repeats
+sets animation (for) animation. repeats with for
+sets transition (out) transition.
+sets keyframes (scale) keyframes., (opacity) keyframes., (rotation) keyframes., (x) keyframes., (y) keyframes., (background) keyframes., (foreground) keyframes., (times) keyframes., (duration) keyframes., (curve) keyframes., (repeat) keyframes., (reverses) keyframes., (restart) keyframes.
+31 type Size(width: number needed, height: number needed, baseline: number?, lastBaseline: number?, lineEnd: number?)
+31 type Point(x: number needed, y: number needed)
+31 type Frame(x: number = 0, y: number = 0, width: number = 0, height: number = 0)
+31 type Corners(topLeading: number = 0, topTrailing: number = 0, bottomLeading: number = 0, bottomTrailing: number = 0)
+31 type Span(text: string needed, font: font?, size: number?, weight: FontWeight? | int?, bold: bool = false, italic: bool = false, design: FontDesign?, digits: Digits?, foreground: paint?, underline: bool = false, strikethrough: bool = false, link: string?, spoiler: bool = false, image: string?)
+31 type Tap(x: number needed, y: number needed, inPage: Point needed, keys: Keys needed)
+31 type Keys(shift: bool = false, mod: bool = false, alt: bool = false)
+31 type Press(down: bool needed, x: number needed, y: number needed)
+31 type Hover(inside: bool needed)
+31 type Drag(dx: number needed, dy: number needed, x: number needed, y: number needed, ended: bool needed)
+31 type Pinch(scale: number needed, x: number needed, y: number needed, ended: bool needed)
+31 type Rotate(degrees: number needed, x: number needed, y: number needed, ended: bool needed)
+31 type Scroll(dx: number needed, dy: number needed, keys: Keys needed, precise: bool needed, ended: bool needed)
+31 type Key(repeated: bool needed)
+31 type Move(key: T needed, before: T?)
+31 type RevealAction(id: string needed, title: string = "", icon: string = "", color: color?, iconColor: color?, textColor: color?, destructive: bool = false, fill: bool = false)
+31 type Focus(focused: bool needed)
+31 type DateParts(year: int needed, month: int needed, day: int needed, hour: int needed, minute: int needed, second: int needed, weekday: int needed, offset: int needed)
+31 handle Timer
+10 handle font
+10 handle image
+10 handle material
+17 choice HorizontalAlignment: .leading .center .trailing .stretch
+17 choice VerticalAlignment: .top .center .bottom .firstBaseline .lastBaseline .stretch
+17 choice Alignment: .topLeading .top .topTrailing .leading .center .trailing .bottomLeading .bottom .bottomTrailing
+17 choice Column: .auto .fill .width([n] length needed) plain .width
+18 choice Justify: .start .center .end .spaceBetween
+18 choice Direction: .leftToRight .rightToLeft
+19 choice FontWeight: .ultraLight .thin .light .regular .medium .semibold .bold .heavy .black
+19 choice FontDesign: .standard .monospaced .rounded .serif
+19 choice Digits: .natural .equal
+19 choice Truncation: .start .middle .end
+19 choice TextAlign: .leading .center .trailing .natural
+19 choice TextTransition: .push([edge] PushEdge = .bottom) .fade
+19 choice PushEdge: .top .bottom
+20 choice color: .clear .white .black
+20 choice paint: .linear([colors] [color] needed, angle: number, stops: [number], from: Alignment | Point, to: Alignment | Point) .radial([colors] [color] needed, center: Alignment | Point = .center, stops: [number]) .conic([colors] [color] needed, start: number = 0, stops: [number]) .material([name] material | string needed, else: paint needed)
+20 choice LineCap: .flat .round .square
+20 choice LineJoin: .miter .round .bevel
+20 choice BorderBackground: .full .inner
+21 choice Fit: .contain .cover .stretch .center
+21 choice Repeat: .forever
+22 choice Axis: .vertical .horizontal
+22 choice ListEnd: .start .end
+22 choice Columns: .fit([width] number needed)
+22 choice StickyEdge: .top
+22 choice ScrollBarShown: .automatic .hidden
+22 choice ScrollPlace: .nearest .start .center .end
+17 choice Edge: .top .bottom .leading .trailing
+27 choice Cursor: .arrow .hand .text .resizeH .resizeV
+28 choice curve: .linear([seconds] number = 0.25) .ease([seconds] number = 0.25) .easeIn([seconds] number = 0.25) .easeOut([seconds] number = 0.25) .easeInOut([seconds] number = 0.25) .bezier([x1] number needed, [y1] number needed, [x2] number needed, [y2] number needed, [seconds] number = 0.25) .spring(duration: number = 0.5, bounce: number = 0)
+28 choice AnimationKind: .all .color
+28 choice Transition: .none .fade .scale(from: number = 0.6) .slide([edge] Edge needed, by: number)
+29 choice Role: .button .menuButton .menuItem .checkBox .switch .radioButton .text .heading .link .image .slider .comboBox .progress .group .tabs
+30 choice DateStyle: .short .medium .long .time .dateTime .relative
+30 choice DurationStyle: .units .clock
+titled button Button.font size: 13
+titled button Button.font weight: .medium
+titled button Button.foreground paint: .accentText
+titled button Button.padding h: 12
+titled button Button.padding v: 6
+titled button Button.background paint: .accent
+titled button Button.cornerRadius all: 8
+titled button Button.scale press: 0.97
+titled button Button.cursor shape: .hand
+titled button Button.opacity disabled: 0.5
+titled button Text.lineLimit n: 1
+10 env.rightToLeft: bool
+10 env.reducedMotion: bool
+word state
+word once
+word public
+word on change of a source
+word exclusive
+word latest
+word switch
+word test
+word extern func
+word extern async func
+word extern source
+word extern action
+word extern modifier
+word extern color
+word extern font
+word extern image
+word extern material
+word extern string
+word after
+word every
+word debounce
+word throttle
+word await
+word all
+word race
+word try
+word withAnimation

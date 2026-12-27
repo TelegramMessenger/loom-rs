@@ -1,0 +1,127 @@
+== .frame(width: 13px, height: 1px) at 1
+0 0, 400 x 600 Group
+  0 0, 13 x 1 Group
+
+== .frame(width: 13px, height: 1px) at 1.25
+0 0, 400 x 600 Group
+  0 0, 12.8 x 0.8 Group
+
+== .frame(width: 13px, height: 1px) at 1.5
+0 0, 400 x 600 Group
+  0 0, 12.666666666667 x 0.666666666667 Group
+
+== .frame(width: 13px, height: 1px) at 2
+0 0, 400 x 600 Group
+  0 0, 13 x 1 Group
+
+== .frame(width: 13px + 1px, height: 20px - 3px) at 1
+0 0, 400 x 600 Group
+  0 0, 14 x 17 Group
+
+== .frame(width: 13px + 1px, height: 20px - 3px) at 1.25
+0 0, 400 x 600 Group
+  0 0, 13.6 x 16.8 Group
+
+== .frame(width: 13px + 1px, height: 20px - 3px) at 1.5
+0 0, 400 x 600 Group
+  0 0, 13.333333333333 x 17.333333333333 Group
+
+== .frame(width: 13px + 1px, height: 20px - 3px) at 2
+0 0, 400 x 600 Group
+  0 0, 14 x 17 Group
+
+== .frame(width: round(20px / 3), height: ceil(20px / 3)) at 1
+0 0, 400 x 600 Group
+  0 0, 7 x 7 Group
+
+== .frame(width: round(20px / 3), height: ceil(20px / 3)) at 1.25
+0 0, 400 x 600 Group
+  0 0, 6.4 x 7.2 Group
+
+== .frame(width: round(20px / 3), height: ceil(20px / 3)) at 1.5
+0 0, 400 x 600 Group
+  0 0, 6.666666666667 x 6.666666666667 Group
+
+== .frame(width: round(20px / 3), height: ceil(20px / 3)) at 2
+0 0, 400 x 600 Group
+  0 0, 6.5 x 7 Group
+
+== .frame(width: floor(7px * part), height: max(1px, 0)) at 1
+0 0, 400 x 600 Group
+  0 0, 1 x 1 Group
+
+== .frame(width: floor(7px * part), height: max(1px, 0)) at 1.25
+0 0, 400 x 600 Group
+  0 0, 1.6 x 0.8 Group
+
+== .frame(width: floor(7px * part), height: max(1px, 0)) at 1.5
+0 0, 400 x 600 Group
+  0 0, 1.333333333333 x 0.666666666667 Group
+
+== .frame(width: floor(7px * part), height: max(1px, 0)) at 2
+0 0, 400 x 600 Group
+  0 0, 1.5 x 1 Group
+
+== .padding(h: 3px).offset(y: -1px) at 1
+0 0, 400 x 600 Group
+  0 0, 400 x 394 Group: offset (0.0, -1.0)
+
+== .padding(h: 3px).offset(y: -1px) at 1.25
+0 0, 400 x 600 Group
+  0 0, 400 x 393.6 Group: offset (0.0, -0.8)
+
+== .padding(h: 3px).offset(y: -1px) at 1.5
+0 0, 400 x 600 Group
+  0 0, 400 x 394.666666666667 Group: offset (0.0, -0.666666666667)
+
+== .padding(h: 3px).offset(y: -1px) at 2
+0 0, 400 x 600 Group
+  0 0, 400 x 394 Group: offset (0.0, -1.0)
+
+== .border(.accent, 1px) at 1
+0 0, 400 x 600 Group
+  0 0, 400 x 400 Group: border widths [1.0, 1.0, 1.0, 1.0] color #ff010101
+
+== .border(.accent, 1px) at 1.25
+0 0, 400 x 600 Group
+  0 0, 400 x 400 Group: border widths [0.8, 0.8, 0.8, 0.8] color #ff010101
+
+== .border(.accent, 1px) at 1.5
+0 0, 400 x 600 Group
+  0 0, 400 x 400 Group: border widths [0.666666666667, 0.666666666667, 0.666666666667, 0.666666666667] color #ff010101
+
+== .border(.accent, 1px) at 2
+0 0, 400 x 600 Group
+  0 0, 400 x 400 Group: border widths [1.0, 1.0, 1.0, 1.0] color #ff010101
+
+== .frame(width: 7px > 6px ? 10 : 20, height: 7px == 7px ? 10 : 20) at 1
+0 0, 400 x 600 Group
+  0 0, 10 x 10 Group
+
+== .frame(width: 7px > 6px ? 10 : 20, height: 7px == 7px ? 10 : 20) at 1.25
+0 0, 400 x 600 Group
+  0 0, 9.6 x 9.6 Group
+
+== .frame(width: 7px > 6px ? 10 : 20, height: 7px == 7px ? 10 : 20) at 1.5
+0 0, 400 x 600 Group
+  0 0, 10 x 10 Group
+
+== .frame(width: 7px > 6px ? 10 : 20, height: 7px == 7px ? 10 : 20) at 2
+0 0, 400 x 600 Group
+  0 0, 10 x 10 Group
+
+== .frame(width: 10 * (21px / 7px)) at 1
+0 0, 400 x 600 Group
+  0 0, 30 x 30 Group
+
+== .frame(width: 10 * (21px / 7px)) at 1.25
+0 0, 400 x 600 Group
+  0 0, 28.8 x 28.8 Group
+
+== .frame(width: 10 * (21px / 7px)) at 1.5
+0 0, 400 x 600 Group
+  0 0, 30.666666666667 x 30.666666666667 Group
+
+== .frame(width: 10 * (21px / 7px)) at 2
+0 0, 400 x 600 Group
+  0 0, 30 x 30 Group

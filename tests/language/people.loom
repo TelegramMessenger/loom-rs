@@ -1,0 +1,110 @@
+import parts from "./parts.loom"
+
+extern string PeopleFound, NobodyFound
+
+extern library people {
+    source all() -> [parts.Person]
+    async func find(text: string, from: int) -> [parts.Person]
+}
+
+enum Shown { everyone, found([parts.Person]), nothing(string) }
+
+component Row(person: parts.Person, isChosen: bool) {
+    HStack(spacing: 12) {
+        parts.Avatar(person, size: 32)
+        Text(person.name).lineLimit(1).truncation(.middle).grow()
+        if isChosen { Text("✓").foreground(.accent).transition(.scale(from: 0.4), out: .fade) }
+    }
+    .padding(h: 16, v: 6)
+    .background(isChosen ? .card : .clear, hover: .cardHover)
+    .animation(parts.quick, for: .color)
+    .accessibility(person.name, role: .button, selected: isChosen)
+}
+
+component People {
+    event open(ids: [int])
+    state everyone: [parts.Person] = [] from people.all()
+    state shown: Shown = .everyone
+    state text = ""
+    state chosen: [int] = []
+    state hovered: int? = nil
+    let letters = everyone.groupBy(person => person.name.substring(0, 1).upper())
+
+    public func showEveryone() {
+        text = ""
+        shown = .everyone
+        scroll.to("people", .start, animated: false)
+    }
+
+    func search(from: int) {
+        let wanted = text.trim()
+        if wanted.isEmpty() {
+            shown = .everyone
+            return
+        }
+        try {
+            let next = await(timeout: 10) people.find(wanted, from: from)
+            var all = next
+            switch shown {
+                case .found(before): if from > 0 { all = before + next }
+                case .everyone, .nothing:
+            }
+            shown = all.isEmpty() ? .nothing(wanted) : .found(all)
+        } catch {
+            shown = .nothing(wanted)
+        }
+    }
+
+    func choose(id: int, more: bool) {
+        if !more {
+            chosen = [id]
+        } else if chosen.contains(id) {
+            chosen.remove(at: chosen.indexOf(id))
+        } else {
+            chosen.append(id)
+        }
+    }
+
+    VStack(alignment: .stretch) {
+        TextField($text, placeholder: "Search").id("search").onChange { now =>
+            chosen = []
+            debounce(now.count() < 3 ? 0.6 : 0.3) { search(from: 0) }
+        }
+        switch shown {
+            case .everyone:
+                List {
+                    for letter in letters.keys() key letter {
+                        Group {
+                            Text(letter).bold().padding(h: 16, v: 4).background(.card).sticky()
+                            for person in letters[letter] ?? [] key person.id {
+                                Row(person, isChosen: chosen.contains(person.id))
+                                    .onTap { e => choose(person.id, more: e.keys.mod) }
+                                    .onHover { e => hovered = e.inside ? person.id : nil }
+                                    .onDoubleTap { emit open([person.id]) }
+                            }
+                        }
+                    }
+                }.id("people").grow()
+            case .found(all):
+                // The first of them is what Return opens.
+                List {
+                    Text(l10n("PeopleFound", count: all.count())).padding(16)
+                    for person, i in all key person.id {
+                        Row(person, isChosen: i == 0 || chosen.contains(person.id))
+                            .onTap { choose(person.id, more: false) }
+                    }
+                }
+                .grow()
+                .onLoadMore(within: 400, when: all.count() % 50 == 0) { search(from: all.count()) }
+            case .nothing(wanted):
+                Text(l10n("NobodyFound", wanted)).foreground(.secondary).align(.center).grow()
+        }
+    }
+    .onKey("Mod+F") { ui.focus("search") }
+    .onKey("Escape", when: !text.isEmpty()) {
+        text = ""
+        shown = .everyone
+        scroll.to("people", .start, animated: false)
+    }
+    .onKey("Enter") { if !chosen.isEmpty() { emit open(chosen) } }
+}

@@ -1,0 +1,22 @@
+page Counter
+extern action save(count: int)
+event done()
+component Counter(title#0: string, $count#1: int, step#2: int = 1)
+    declares done
+    sends done
+    let text#3: string = join(count#1, " of 10")
+    VStack(spacing: 12.0, alignment: HorizontalAlignment.center)
+        .padding(all: 24.0)
+        Text(text: title#0)
+            .font(name: app font "heading")
+            .accessibility(role: Role.heading)
+        Text(text: text#3)
+            .foreground(paint: ((count#1 > 10) ? app color "warning" : app color "secondary"))
+        Button(title: "Add")
+            .onTap
+                count#1 = (count#1 + step#2)
+                extern save(count#1)
+        if (count#1 >= 10)
+            Button(title: "Done")
+                .onTap
+                    emit done()

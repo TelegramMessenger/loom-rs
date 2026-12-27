@@ -1,0 +1,47 @@
+/* What several pages share. Nothing here knows which page uses it. */
+extern color accent, text, secondary, outline, card, cardHover, warning
+extern font heading, caption
+extern image close
+
+type Person { id: int, name: string, photo: string? }
+
+let quick: curve = .easeOut(0.2)
+
+func initials(name: string) -> string {
+    let words = name.split(" ").filter(word => !word.isEmpty())
+    return words.slice(0, 2).map(word => word.substring(0, 1)).join("").upper()
+}
+
+func firstOr<T>(items: [T], other: T) -> T = items.first() ?? other
+
+component Avatar(person: Person, size: number = 40) {
+    let half = size / 2
+
+    ZStack {
+        Rectangle().fill(.accent.opacity(0.2))
+        if let photo = person.photo {
+            Image(photo).fit(.cover).accessibility(hidden: true)
+        } else {
+            Text(initials(person.name)).font(size: half, weight: .semibold)
+        }
+    }.frame(width: size, height: size).cornerRadius(half).clip()
+}
+
+component Section(title: string) {
+    VStack(spacing: 8, alignment: .stretch) {
+        Text(title).font(.heading).accessibility(role: .heading)
+        VStack(alignment: .stretch) { content }.background(.card).cornerRadius(12).clip()
+    }
+}
+
+// One line of a section: what it is on the left, and what changes it on the right.
+component Line(title: string, note: string = "") {
+    HStack(spacing: 12) {
+        slot leading { }
+        VStack(spacing: 2) {
+            Text(title)
+            if !note.isEmpty() { Text(note).font(.caption).foreground(.secondary) }
+        }.grow()
+        slot trailing
+    }.padding(h: 16, v: 10)
+}

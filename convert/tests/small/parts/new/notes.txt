@@ -1,0 +1,23 @@
+Ask beside.loom:3 [where scroll.to stops] a ScrollView has this id and another view too: the first went to its start, write .nearest for the other
+Check events.loom:1 [a state that may come from the app] these are the page's own now, and any that the app sets has to be a $parameter: last, count, picked
+Ask loading.loom:1 [something the new compiler refuses] line 75 of the new page: On a `ScrollView`, `.onLoadMore` has to know when there is more to load. Write `when: hasMore && !loading`, or the like
+Ask loading.loom:8 [a view that loads more] one List inside asks for more rows now, and it isn't all that can grow: see what does
+Info loading.loom:9 [a view that loads more] the list inside asks for more rows now, near its own end
+Info loading.loom:10 [a view that loads more] the list inside asks for more rows now, near its own end
+Ask loading.loom:11 [a view that loads more] one List inside asks for more rows now, and it isn't all that can grow: see what does
+Info loading.loom:11 [a modifier that did nothing] .padding did nothing on a Group, or a component that shows an `if`, a `for` or a Group, and is left out
+Ask loading.loom:12 [a view that loads more] one List inside asks for more rows now, and it isn't all that can grow: see what does
+Info loading.loom:12 [a modifier that did nothing] .fillWidth did nothing on a Group, or a component that shows an `if`, a `for` or a Group, and is left out
+Info loading.loom:13 [a view that loads more] the list inside asks for more rows now, near its own end
+Info loading.loom:14 [a modifier that did nothing] .padding did nothing on a Group, or a component that shows an `if`, a `for` or a Group, and is left out
+Info loading.loom:14 [a view that loads more] the scroll view around it asks for more now, near the end of all that scrolls
+Ask passes.loom:1 [a text that is a color now] the app heard a text or numbers in "pick", and hears a color now
+Check picks.loom:1 [a state that may come from the app] `now` is the page's own now: if the app sets it, make it $now
+Ask picks.loom:2 [a text that is a color now] `now` is a color now: have the app give one
+Ask shared.loom:1 [something the new compiler refuses] line 108 of the new page: No view has the id `list` (Give it to the view: `.id("list")`)
+Check shared.loom:7 [a type with a new name] the language has a Direction already, so the Direction of shared.loom is DirectionData
+Check shared.loom:14 [a component with a new name] the language has a Group of its own, so this one is GroupView
+Info shared.loom:17 [a component that reads the page's states] Bell gets the page's state `sound` as $sound
+Ask shared.loom:37 [where scroll.to stops] a ScrollView has this id and another view too: the first went to its start, write .nearest for the other
+Check values.loom:1 [a state that may come from the app] these are the page's own now, and any that the app sets has to be a $parameter: sound, way, n, person
+Info values.loom:6 [a component that hands a state on] Mine gets the page's state `sound` as $sound, only to hand it on

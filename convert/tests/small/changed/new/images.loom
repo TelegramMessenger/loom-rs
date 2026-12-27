@@ -1,0 +1,24 @@
+// converted
+type Row { id: int, icon: string, extra: string? }
+
+component Images(
+    row: Row? = nil,
+    other: Row = Row(id: 1, icon: "", extra: nil),
+    icon: string = "",
+    plain: string = ""
+) {
+    VStack(spacing: 8, alignment: .center) {
+        Text(row?.icon == "" ? "no" : "yes")
+        Image(row?.icon ?? "")
+        Text(other.icon == "" ? "no" : "yes")
+        Image(other.icon)
+        if other.extra != "" { Image(other.extra ?? "") }
+        Text(icon == "" ? "no" : "yes")
+        Image(icon)
+        if plain == "" {
+            Text("no picture")
+        } else {
+            Image(plain)
+        }
+    }.justify(.center)
+}

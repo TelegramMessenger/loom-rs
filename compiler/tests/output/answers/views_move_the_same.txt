@@ -1,0 +1,39 @@
+== the movement of Rectangle().frame(width: 10).matchedGeometry("box")
+MatchedGeometry Constant(String("box"))
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().animation(.easeOut(0.2), for: .all)
+Animation curve: String("easeOut"), duration: Double(0.2)
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().animation(.spring(duration: 0.3, bounce: 0.1), for: .color)
+ColorAnimation bounce: Double(0.1), response: Double(0.3)
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().keyframes(opacity: [1, 0], x: [0, 5], duration: 2, curve: .easeIn, repeat: .forever, reverses: true)
+Keyframes autoreverse: Bool(true), curve: String("easeIn"), duration: Int(2), opacity: List([Int(1), Int(0)]), repeat: Bool(true), x: List([Int(0), Int(5)])
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().keyframes(scale: [1, 2], duration: 1, curve: .easeOut.delay(0.5))
+Keyframes curve: String("easeOut"), delay: Double(0.5), duration: Int(1), scale: List([Int(1), Int(2)])
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().keyframes(scale: [1, 2], duration: 1, curve: .ease(0.2).delay(0.5))
+Keyframes curve: String("default"), delay: Double(0.5), duration: Int(1), scale: List([Int(1), Int(2)])
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().animation(.easeOut(0.2).delay(0.1), for: .all)
+Animation curve: String("easeOut"), delay: Double(0.1), duration: Double(0.2)
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().keyframes(scale: [1, 2], duration: 2, repeat: 3)
+Keyframes duration: Int(2), repeat: Int(3), scale: List([Int(1), Int(2)])
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().keyframes(scale: [1, n], duration: 2, reverses: on, restart: n)
+Keyframes [Push(Int(1)), Slot(2), MakeList(2), Push(Int(2)), Slot(0), Slot(2), MakeRecord(["scale", "duration", "autoreverse", "restart"])]
+0 0, 400 x 600 Group
+
+== the movement of Rectangle().keyframes(x: [-n - 9, n - 9], duration: 1, repeat: .forever, restart: "\(n)")
+Keyframes [Slot(2), Unary(Neg), Push(Int(9)), Binary(Sub), Slot(2), Push(Int(9)), Binary(Sub), MakeList(2), Push(Int(1)), Push(Bool(true)), Slot(2), Concat(1), MakeRecord(["x", "duration", "repeat", "restart"])]
+0 0, 400 x 600 Group

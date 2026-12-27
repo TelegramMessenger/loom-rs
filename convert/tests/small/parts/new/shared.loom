@@ -1,0 +1,109 @@
+// converted
+type OptionData { id: int, title: string }
+
+let gap = 8
+let names = ["a", "b"]
+let slow: curve = .easeOut(0.25)
+
+enum DirectionData { up, down(int) }
+
+func ownRound(x: number) -> int = floor(x + 0.5)
+func note(text: string, sound: bool) -> string = sound ? text : ""
+
+component Inner(title: string) {
+    event gone(title: string, value2: int)
+
+    Text(title).onTap { emit gone(title, 1) }
+}
+
+component Card(title: string) {
+    VStack(spacing: 8, alignment: .center) { Inner(title: title) }
+}
+
+component GroupView(title: string) {
+    VStack(spacing: 8, alignment: .center) {
+        Text(title)
+        Inner(title: title)
+    }
+}
+
+component Screen(title: string) {
+    VStack(spacing: 8, alignment: .center) {
+        Text(title)
+        ScrollView { content }.id("main")
+    }.justify(.center)
+}
+
+component Numbers(from: int) {
+    VStack(spacing: 8, alignment: .center) { slot cell(from) }
+}
+
+component Bell(title: string, $sound: bool) {
+    Text(title + note("!", sound: sound)).opacity(sound ? 1 : 0.5).onTap { sound = !sound }
+}
+
+component Person(name: string) {
+    Text(name)
+}
+
+component Chooser(options: [OptionData], $selected: int) {
+    event chosen(id: int)
+
+    for option in options key option.id {
+        Text(option.title).onTap {
+            selected = option.id
+            emit chosen(option.id)
+        }
+    }
+}
+
+component Rows(rows: [string]) {
+    List {
+        for row in rows {
+            Text(row)
+        }
+    }
+}
+
+component Strip {
+    ScrollView(.horizontal) { HStack(spacing: 8) { content } }
+}
+
+component Badges(names: [string]) {
+    HStack(spacing: 8) {
+        for name in names {
+            Text(name)
+        }
+    }
+    for name in names.isEmpty() ? ["none"] : [] {
+        Text(name)
+    }
+}
+
+component Items(rows: [string]) {
+    for row in rows {
+        Text(row)
+    }
+}
+
+component Framed(rows: [string]) {
+    Items(rows: rows)
+}
+
+component Pass {
+    content
+}
+
+component Swatch(tint: color) {
+    event pick(tint: color)
+
+    Rectangle().frame(width: 10, height: 10).fill(tint).onTap { emit pick(tint) }
+}
+
+component Panel {
+    ScrollView { Text("Panel") }.id("list")
+}
+
+component Jump {
+    Text("Jump").onTap { scroll.to("list", .start) }
+}

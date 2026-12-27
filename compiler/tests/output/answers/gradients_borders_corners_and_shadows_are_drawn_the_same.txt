@@ -1,0 +1,32 @@
+== the drawing of Rectangle().fill(.linear([#ff0000, .accent], angle: 45))
+0 0, 400 x 600 Group: Linear gradient from (0.146446609407, 0.146446609407) to (0.853553390593, 0.853553390593) #ffff0000 at 0 to #ff010101 at 1
+
+== the drawing of Rectangle().fill(.linear([#ff0000, #00ff00]))
+0 0, 400 x 600 Group: Linear gradient from (0.5, 0.0) to (0.5, 1.0) #ffff0000 at 0 to #ff00ff00 at 1
+
+== the drawing of Rectangle().background(.linear([#ff0000, #00ff00], stops: [0.2, 0.7], from: .topLeading, to: .bottomTrailing))
+0 0, 400 x 600 Group: Linear gradient from (0.0, 0.0) to (1.0, 1.0) #ffff0000 at 0.2 to #ff00ff00 at 0.7
+
+== the drawing of Rectangle().fill(.radial([#ff0000, #00ff00], center: .top))
+0 0, 400 x 600 Group: Radial gradient from (0.5, 0.0) to (1.0, 0.5) #ffff0000 at 0 to #ff00ff00 at 1
+
+== the drawing of Rectangle().fill(.conic([#ff0000, #00ff00], start: 30))
+0 0, 400 x 600 Group: Conic gradient from (0.5, 0.5) to (0.933012701892, 0.75) #ffff0000 at 0 to #ff00ff00 at 1
+
+== the drawing of Rectangle().border(.outline, 1, top: 3, leading: 0)
+0 0, 400 x 600 Group: border widths [0.0, 3.0, 1.0, 1.0] color #ff060606
+
+== the drawing of Rectangle().cornerRadius(8, topLeading: 2)
+0 0, 400 x 600 Group: corners [2.0, 8.0, 8.0, 8.0]
+
+== the drawing of Rectangle().cornerRadius(top: 16)
+0 0, 400 x 600 Group: corners [16.0, 16.0, 0.0, 0.0]
+
+== the drawing of Rectangle().cornerRadius(Corners(topLeading: 4, bottomTrailing: 9))
+0 0, 400 x 600 Group: corners [4.0, 0.0, 9.0, 0.0]
+
+== the drawing of Rectangle().cornerRadius(topTrailing: 4, bottomLeading: 9)
+0 0, 400 x 600 Group: corners [0.0, 4.0, 0.0, 9.0]
+
+== the drawing of Rectangle().background(.card).shadow(#00000080, radius: 9, x: 1, y: 2)
+0 0, 400 x 600 Group: background #ff070707, shadow #80000000 opacity 1 radius 9 x 1 y 2

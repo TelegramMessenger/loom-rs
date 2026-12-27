@@ -1,0 +1,31 @@
+// converted
+extern library tasks {
+    async func load(value: int) -> unknown
+}
+
+component Entry(id: int, text: string, now: date, $open: int) {
+    HStack(spacing: 4) {
+        Text(text).bold()
+        Text(format.date(now, .time))
+    }.onTap { open = id }
+}
+
+component Pair(first: string, second: string, now: date, $open: int) {
+    VStack(alignment: .center) {
+        Entry(id: 1, text: first, now: now, open: $open)
+        Entry(id: 2, text: second, now: now, open: $open)
+    }.justify(.center)
+}
+
+component Clock {
+    event menu(rootX: number)
+    state now = time.now() from time.now(every: 60)
+    state open = 0
+
+    public async func wait() {
+        let answer = await race(tasks.load(1), sleep(2))
+        if answer { open = 0 }
+    }
+
+    Pair(first: "One", second: "Two", now: now, open: $open).onMenu { e => emit menu(e.inPage.x) }
+}

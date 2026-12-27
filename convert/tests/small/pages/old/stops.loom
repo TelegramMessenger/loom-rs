@@ -1,0 +1,20 @@
+import scroll
+
+state found = ["a", "b"]
+state where = "bottom"
+state at = 3
+
+on unclear(row) { scroll.to("rows", row) }
+on still(row) { scroll.to("rows", row + 1, false) }
+on both(row, edge) { scroll.to("rows", row, edge) }
+on known(row) { scroll.to("rows", row, "top", false) }
+on said(row) { scroll.to("rows", row: row) }
+on text { scroll.to("rows", where, "top") }
+on number { scroll.to("rows", at, where) }
+on nothing { scroll.to("all", nil, "top") }
+on keyed(key) { scroll.toRow("rows", key, "nearest") }
+on placed { scroll.toRow("rows", "b", "bottom", false) }
+on quick { scroll.toRow("rows", "b", false) }
+on chosen(up) { scroll.to("all", up ? "top" : "bottom") }
+
+ScrollView { VStack { List { for one in found key one { Text(one) } }.id("rows") } }.id("all")

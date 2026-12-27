@@ -1,0 +1,23 @@
+// converted
+component Gifts(tabs: [string] = ["a", "b"], gifts: [int] = [1, 2, 3], hasMore: bool = true) {
+    event loadGifts()
+    func loadMore(id: string) { emit loadGifts() }
+    public func show() { scroll.to("gifts", row: 2, .nearest, animated: false) }
+
+    ScrollView {
+        VStack(alignment: .center) {
+            ScrollView(.horizontal) {
+                List(.horizontal) {
+                    for tab in tabs {
+                        Text(tab)
+                    }
+                }
+            }
+            List(spacing: 4, columns: 3) {
+                for gift in gifts {
+                    Text("\(gift)")
+                }
+            }.id("gifts").onLoadMore(within: 1500, when: hasMore) { loadMore("gifts") }
+        }
+    }
+}

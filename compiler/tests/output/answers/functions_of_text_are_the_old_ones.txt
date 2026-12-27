@@ -1,0 +1,91 @@
+== words.count()
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "4" color #ff030303
+
+== words.isEmpty()
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "false" color #ff030303
+
+== words.contains("at")
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "true" color #ff030303
+
+== words.startsWith("Ca")
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "true" color #ff030303
+
+== words.endsWith("x")
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "false" color #ff030303
+
+== words.indexOf("t")
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "2" color #ff030303
+
+== words.indexOf("t", from: 3)
+at most 1 nodes, 1 exprs, 5 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "-1" color #ff030303
+
+== words.substring(1)
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "ats" color #ff030303
+
+== words.substring(1, to: 3)
+at most 1 nodes, 1 exprs, 5 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "at" color #ff030303
+
+== words.split("t").join("-")
+at most 1 nodes, 1 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Ca-s" color #ff030303
+
+== words.replace("t", "p")
+at most 1 nodes, 1 exprs, 5 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Caps" color #ff030303
+
+== " x ".trim()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "x" color #ff030303
+
+== words.upper() + words.lower()
+at most 1 nodes, 1 exprs, 6 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "CATScats" color #ff030303
+
+== words.padStart(6) + words.padEnd(8, ".")
+at most 1 nodes, 1 exprs, 9 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "  CatsCats...." color #ff030303
+
+== words.reverse()
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "staC" color #ff030303
+
+== words.utf16()
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "4" color #ff030303
+
+== text.digits(words)
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "" color #ff030303
+
+== text.number("1,2") ?? 0
+at most 1 nodes, 1 exprs, 5 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "12" color #ff030303
+
+== int("12") ?? 0
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "12" color #ff030303
+
+== number("1.5") ?? 0
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "1.5" color #ff030303
+
+== l10n("Hello")
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Hello[]" color #ff030303
+
+== l10n("Hello", words, n)
+at most 1 nodes, 1 exprs, 5 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Hello[String(\"Cats\"), Int(1)]" color #ff030303
+
+== l10n("Members", count: n)
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+0 0, 400 x 600 Text: "Members_other[Int(1)]" color #ff030303

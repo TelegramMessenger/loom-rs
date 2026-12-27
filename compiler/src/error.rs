@@ -35,27 +35,17 @@ pub fn excerpt(source: &str, line: u32, column: u32, width: usize) -> Option<Str
     if line == 0 || column == 0 || width < 16 {
         return None;
     }
-    let mut current = 1;
-    let mut text: Vec<&str> = Vec::new();
-    for (start, end) in clusters(source) {
-        let cluster = &source[start as usize..end as usize];
-        if matches!(cluster, "\n" | "\r\n" | "\r") {
-            if current == line {
-                break;
-            }
-            current += 1;
-            continue;
-        }
-        if current == line {
-            text.push(if cluster == "\t" { " " } else { cluster });
-        }
-        if current > line {
-            break;
-        }
+    let mut rest = source;
+    for _ in 1..line {
+        let after = rest.find(['\r', '\n'])?;
+        rest = rest[after..].strip_prefix("\r\n").unwrap_or(&rest[after + 1..]);
     }
-    if current != line {
-        return None;
-    }
+    let written = rest.split(['\r', '\n']).next().unwrap_or_default();
+    let shown = |(start, end)| match &written[start as usize..end as usize] {
+        "\t" => " ",
+        cluster => cluster,
+    };
+    let text: Vec<&str> = clusters(written).into_iter().map(shown).collect();
     let caret = (column as usize - 1).min(text.len());
     let (mut start, mut end) = (0, text.len());
     if text.len() > width {
@@ -81,6 +71,17 @@ mod tests {
         let source = "Text(\"a\")\n\tButton(1 +)\n";
         assert_eq!(excerpt(source, 2, 12, 96).unwrap(), "2 |  Button(1 +)\n  |            ^");
         assert_eq!(excerpt(source, 9, 1, 96), None);
+    }
+
+    #[test]
+    fn a_line_is_found_after_every_line_end() {
+        for end in ["\n", "\r\n", "\r"] {
+            let source = ["a", "", "e\u{301}b", "last"].join(end);
+            assert_eq!(excerpt(&source, 2, 1, 96).unwrap(), "2 | \n  | ^", "{end:?}");
+            assert_eq!(excerpt(&source, 3, 2, 96).unwrap(), "3 | e\u{301}b\n  |  ^", "{end:?}");
+            assert_eq!(excerpt(&source, 4, 1, 96).unwrap(), "4 | last\n  | ^", "{end:?}");
+            assert_eq!(excerpt(&source, 5, 1, 96), None, "{end:?}");
+        }
     }
 
     #[test]

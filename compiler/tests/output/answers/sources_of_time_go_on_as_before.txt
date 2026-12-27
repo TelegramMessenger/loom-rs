@@ -1,0 +1,83 @@
+== time.now() from time.now(every: 0.5)
+at 10
+0 0, 400 x 600 Text: "10" color #ff030303
+at 10.3
+0 0, 400 x 600 Text: "10" color #ff030303
+at 10.600000000000001
+0 0, 400 x 600 Text: "10.5" color #ff030303
+at 10.900000000000002
+0 0, 400 x 600 Text: "10.5" color #ff030303
+at 11.200000000000003
+0 0, 400 x 600 Text: "11" color #ff030303
+at 11.500000000000004
+0 0, 400 x 600 Text: "11.5" color #ff030303
+
+== time.now() from time.now(running: false)
+at 10
+0 0, 400 x 600 Text: "10" color #ff030303
+at 10.3
+0 0, 400 x 600 Text: "10" color #ff030303
+at 10.600000000000001
+0 0, 400 x 600 Text: "10" color #ff030303
+at 10.900000000000002
+0 0, 400 x 600 Text: "10" color #ff030303
+at 11.200000000000003
+0 0, 400 x 600 Text: "10" color #ff030303
+at 11.500000000000004
+0 0, 400 x 600 Text: "10" color #ff030303
+
+== 0 from time.tick(every: 0.25)
+at 10
+0 0, 400 x 600 Text: "0" color #ff030303
+at 10.3
+0 0, 400 x 600 Text: "1" color #ff030303
+at 10.600000000000001
+0 0, 400 x 600 Text: "2" color #ff030303
+at 10.900000000000002
+0 0, 400 x 600 Text: "3" color #ff030303
+at 11.200000000000003
+0 0, 400 x 600 Text: "4" color #ff030303
+at 11.500000000000004
+0 0, 400 x 600 Text: "5" color #ff030303
+
+== 0 from time.tick(every: 0.25, limit: 3)
+at 10
+0 0, 400 x 600 Text: "0" color #ff030303
+at 10.3
+0 0, 400 x 600 Text: "1" color #ff030303
+at 10.600000000000001
+0 0, 400 x 600 Text: "2" color #ff030303
+at 10.900000000000002
+0 0, 400 x 600 Text: "3" color #ff030303
+at 11.200000000000003
+0 0, 400 x 600 Text: "3" color #ff030303
+at 11.500000000000004
+0 0, 400 x 600 Text: "3" color #ff030303
+
+== 0 from time.tick(every: 0.25, running: false)
+at 10
+0 0, 400 x 600 Text: "0" color #ff030303
+at 10.3
+0 0, 400 x 600 Text: "0" color #ff030303
+at 10.600000000000001
+0 0, 400 x 600 Text: "0" color #ff030303
+at 10.900000000000002
+0 0, 400 x 600 Text: "0" color #ff030303
+at 11.200000000000003
+0 0, 400 x 600 Text: "0" color #ff030303
+at 11.500000000000004
+0 0, 400 x 600 Text: "0" color #ff030303
+
+== 0 from time.tick(every: 0.25, limit: 9, restart: 2)
+at 10
+0 0, 400 x 600 Text: "0" color #ff030303
+at 10.3
+0 0, 400 x 600 Text: "1" color #ff030303
+at 10.600000000000001
+0 0, 400 x 600 Text: "2" color #ff030303
+at 10.900000000000002
+0 0, 400 x 600 Text: "3" color #ff030303
+at 11.200000000000003
+0 0, 400 x 600 Text: "4" color #ff030303
+at 11.500000000000004
+0 0, 400 x 600 Text: "5" color #ff030303

@@ -1,0 +1,3 @@
+== the drawing of ScrollView { Text(words).reveal(leading: [RevealAction(id: "x", icon: "pin", iconColor: .accent, textColor: .text, fill: true)], trailingInset: 5, style: "pills", surface: .card, surfaceRadius: 9, surfaceInset: 2).onReveal { what => say(what) } }
+0 0, 400 x 600 Scroll: bounces at the start, bounces at the end, clips true
+  0 0, 32 x 20 Text: "Cats" color #ff030303, swipe, trailing inset 5.0, pills true, surface radius 9.0, surface inset 2.0, surface #ff070707, swiped forward id "x" icon "pin" fill true icon color #ff010101 text color #ff030303

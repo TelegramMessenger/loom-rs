@@ -1,0 +1,63 @@
+title "Tasks"
+import tasks
+state list = 0
+state found = [] from tasks.all(list)
+state draft = ""
+state failure = nil
+state hidesDone = false
+
+func left(tasks) = count(tasks, task => task.step != "done")
+
+component Composer(draft) {
+    HStack(spacing: 8) {
+        TextField("New task", text: draft).onTap { emit("add") }.grow()
+        Button("Add") { emit("add") }.disabled(isEmpty(draft))
+    }.padding(h: 16, v: 8)
+}
+
+component Row(task) {
+    HStack(spacing: 12) {
+        if task.step == "open" {
+            Circle().border(.outline, width: 2).frame(width: 16, height: 16)
+        } else if task.step["$case"] == "running" {
+            Progress(task.step["$payload"]).frame(width: 16)
+        } else {
+            Image("check").frame(width: 16, height: 16)
+        }
+        VStack(spacing: 2, alignment: .leading) {
+            Text(task.title).lineLimit(1).foreground(.text)
+            if task.note != nil { Text(task.note).foreground(.secondary) }
+        }.grow()
+        content
+        Button("Remove") { tasks.remove(task.id) }
+    }.padding(h: 16, v: 8).background(.card).hoverColor(.cardHover)
+}
+
+exclusive on add() {
+    try {
+        let task = await tasks.add(list, trim(draft))
+        withAnimation(0.2) { found.append(task) }
+        draft = ""
+    } catch error {
+        failure = error
+        after(3) { failure = nil }
+    }
+}
+
+VStack(spacing: 0, alignment: .stretch) {
+    let shown = hidesDone ? filter(found, task => task.step != "done") : found
+    Composer(draft: $draft)
+    if failure != nil { Text(failure).foreground(.warning).transition(.fade) }
+    ScrollView {
+        List(spacing: 1) {
+            for task, i in shown key task.id {
+                Row(task: task) { Text("\(i + 1)").foreground(.secondary) }.onTap { emit("open", task.id) }
+            }
+        }
+    }.grow()
+    HStack(spacing: 0) {
+        Text(l10nPlural("TasksLeft", left(found)))
+        Spacer()
+        HStack(spacing: 8) { Toggle(value: hidesDone); Text("Hide what is done") }.onTap { hidesDone = !hidesDone }
+    }.padding(16)
+}

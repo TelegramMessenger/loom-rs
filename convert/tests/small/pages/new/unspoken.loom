@@ -1,0 +1,20 @@
+// converted
+component Unspoken {
+    state place = Frame(width: 0, height: 0, x: 0, y: 100)
+    state isPlain = false
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle().frame(width: 8, height: 8).accessibility(hidden: true)
+        Rectangle().frame(width: 8, height: 8).accessibility("Lamp", role: .image, hidden: isPlain)
+        Rectangle()
+            .frame(width: 8, height: max(place.y - place.x - 92, 8))
+            .accessibility(hidden: !isPlain)
+        HStack(spacing: 8) { Text("Plain") }.accessibility(role: .checkBox, selected: isPlain)
+        HStack(spacing: 8) {
+            RadioButton(!isPlain, true)
+            Text("Rich")
+        }.accessibility("Rich", role: .radioButton, selected: !isPlain, hint: "one")
+        HStack(spacing: 8) { Text("Named") }
+            .accessibility(role: .switch, value: isPlain ? "yes" : "")
+    }.justify(.center).geometry($place).onTap { isPlain = !isPlain }
+}

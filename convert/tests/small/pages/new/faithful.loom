@@ -1,0 +1,64 @@
+// converted
+type Row { name: string, note: string = "" }
+
+component Badge(count: int) {
+    if count > 0 { Text("\(count)") }
+}
+
+component Faithful(
+    i: int = 1,
+    age: int? = nil,
+    title: string? = nil,
+    url: string = "",
+    rows: [Row] = [Row(name: "Ann", note: "x"), Row(name: "Bob")]
+) {
+    event down()
+    event open(url: string)
+    event save(id: int)
+    event up()
+    let reduced = env.reducedMotion
+    func link(url: string) { emit open(url) }
+    func save(id: int) { debounce(0.3) { emit save(id) } }
+
+    VStack(spacing: 8, alignment: .center) {
+        if let age && age < 18 { Text("\(age)") }
+        Text(
+            "\((age ?? 0) + 1) \(age != nil && (age ?? 0) < 3 ? "low" : "high") \(!(title
+                ?? "").isEmpty()
+                ? title ?? ""
+                : "None")"
+        )
+        for row, place in rows key place {
+            Text(row.name + row.note + "\(i)")
+        }
+        ScrollView { Badge(count: 0).padding(4) }.id("list")
+        Button {
+            HStack(spacing: 4) {
+                Text("a")
+                Spacer()
+                Text("b")
+            }.justify(.spaceBetween).fillWidth()
+        }.fillWidth().onTap { scroll.to("list", .start) }
+        Text("Go")
+            .onTap { scroll.to("list", .end, animated: false) }
+            .onMenu { scroll.to("list", row: 3, animated: false) }
+        Text(["b", "A"].sortBy(item => item.lower()).join())
+            .textAlign(.leading)
+            .onTap { debounce(0.3) { save(1) } }
+        Text("Late").onTap { throttle(1) { save(2) } }
+        Rectangle().cornerRadius(8, topLeading: 2).fill(.conic([#f00, #0f0]))
+        Rectangle()
+            .animation(.spring(duration: 0.243, bounce: 0.3), for: .all)
+            .transition(.fade, .spring(duration: 0.243, bounce: 0.3))
+            .anchor(.center)
+            .scale(2)
+    }
+    .justify(.center)
+    .onKey("Down") {
+        emit down() // after down
+    }
+    .onKey("Up") {
+        emit up() // after up
+    }
+    .onLink { url => link(url) }
+}

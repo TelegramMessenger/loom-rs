@@ -1,0 +1,12 @@
+// converted
+extern color red
+
+component Hears {
+    state last = 0
+    func menu(id: int) { last = id }
+
+    VStack(spacing: 8, alignment: .center) {
+        Row(item: Item(id: 7, name: "Seven", tint: .red)).onMenuPicked { id => menu(id) }
+        Text("\(last)")
+    }.justify(.center)
+}

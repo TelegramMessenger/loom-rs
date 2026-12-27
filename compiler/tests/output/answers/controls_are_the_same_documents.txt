@@ -1,0 +1,114 @@
+== the document of Button("Go").onTap { on = true }
+at most 2 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Button 0
+    Background String("accent")
+    CornerRadius Int(8)
+    Cursor String("pointingHand")
+    FontSize Int(13)
+    FontWeight String("medium")
+    Foreground String("accentText")
+    OnTap
+      action 0
+    PaddingH Int(12)
+    PaddingV Int(6)
+    PressScale Double(0.97)
+  Text 0
+      LineLimit Int(1)
+      Text String("Go")
+action 0
+  set 0 Push(Bool(true))
+
+== the document of Button { Text(words) }.onTap { on = true }
+at most 2 nodes, 2 exprs, 2 code, 1 actions, 5 states
+Button 0
+    OnTap
+      action 0
+  Text 0
+      Text Slot(1)
+action 0
+  set 0 Push(Bool(true))
+
+== the document of Toggle($on)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Toggle 0
+    Binding $0
+
+== the document of CheckBox($on, mixed: true)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+CheckBox 0
+    Binding $0
+    Markers Bool(true)
+
+== the document of Slider($part, min: 0, max: 10, step: 0.5)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Slider 0
+    Binding $3
+    MaxValue Int(10)
+    MinValue Int(0)
+    Step Double(0.5)
+
+== the document of Slider($part, max: 6, step: 1, ticks: 2)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Slider 0
+    Binding $3
+    MaxValue Int(6)
+    Step Int(1)
+    Ticks Int(2)
+
+== the document of Slider($part, ticks: on ? 0.25 : 0)
+at most 1 nodes, 1 exprs, 5 code, 0 actions, 5 states
+Slider 0
+    Binding $3
+    Ticks Slot(0) JumpIfFalse(4) Push(Double(0.25)) Jump(5) Push(Int(0))
+
+== the document of Slider($part).onChange { save(part) }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+Slider 0
+    Binding $3
+    OnChange
+      action 0
+action 0
+  call save(Slot(3))
+
+== the document of TextField($words, placeholder: "Name").limit(4).secure()
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+TextField 0
+    Binding $1
+    Limit Int(4)
+    Placeholder String("Name")
+    Secure Bool(true)
+
+== the document of TextField($words, placeholder: "").onSubmit { on = true }
+at most 1 nodes, 1 exprs, 1 code, 1 actions, 5 states
+TextField 0
+    Binding $1
+    OnTap
+      action 0
+    Placeholder String("")
+action 0
+  set 0 Push(Bool(true))
+
+== the document of Button("Go").disabled(on).opacity(0.7)
+at most 2 nodes, 2 exprs, 6 code, 0 actions, 5 states
+Button 0
+    Background String("accent")
+    CornerRadius Int(8)
+    Cursor String("pointingHand")
+    Disabled Slot(0)
+    FontSize Int(13)
+    FontWeight String("medium")
+    Foreground String("accentText")
+    Opacity Double(0.7)
+    PaddingH Int(12)
+    PaddingV Int(6)
+    PressScale Double(0.97)
+  Text 0
+      LineLimit Int(1)
+      Text String("Go")
+
+== the document of TextField($words, placeholder: "").disabled(on)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+TextField 0
+    Binding $1
+    Disabled Slot(0)
+    Placeholder String("")

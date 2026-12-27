@@ -1,0 +1,2 @@
+state face = nil
+VStack { Text("face").font(face) if face == "" { Text("no face") } }

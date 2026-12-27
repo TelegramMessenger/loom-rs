@@ -1,0 +1,11 @@
+== the first page
+opened
+    0 0, 400 x 600 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+      172 290, 56 x 20 Text: "Cats: 0" color #ff020202 weight 500, max lines 1
+click Cats: 0
+    did save[Int(2)]
+    line 1 is 0 0, 400 x 600 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+    line 2 is 172 290, 56 x 20 Text: "Cats: 2" color #ff020202 weight 500, max lines 1
+click Cats: 2
+    did save[Int(4)]
+    line 2 is 172 290, 56 x 20 Text: "Cats: 4" color #ff020202 weight 500, max lines 1

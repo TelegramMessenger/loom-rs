@@ -1,0 +1,167 @@
+== the document of Text(words).font(size: 20, weight: .semibold)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontSize Int(20)
+    FontWeight String("semibold")
+    Text Slot(1)
+
+== the document of Text(words).font(.heading, size: 20)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Font String("heading")
+    FontSize Int(20)
+    Text Slot(1)
+
+== the document of Text(words).font(20)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontSize Int(20)
+    Text Slot(1)
+
+== the document of Text(words).font(size: 20, weight: 600, italic: true)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontSize Int(20)
+    FontWeight Int(600)
+    Italic Bool(true)
+    Text Slot(1)
+
+== the document of Text(words).font(design: .monospaced)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontDesign String("monospaced")
+    Text Slot(1)
+
+== the document of Text(words).font(design: .rounded)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontDesign String("rounded")
+    Text Slot(1)
+
+== the document of Text(words).font(design: .serif)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontDesign String("serif")
+    Text Slot(1)
+
+== the document of Text(words).font(digits: .equal)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Monospaced String("digits")
+    Text Slot(1)
+
+== the document of Text(words).bold()
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    FontWeight String("bold")
+    Text Slot(1)
+
+== the document of Text(words).italic()
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Italic Bool(true)
+    Text Slot(1)
+
+== the document of Text(words).underline()
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    Underline Bool(true)
+
+== the document of Text(words).strikethrough()
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Strikethrough Bool(true)
+    Text Slot(1)
+
+== the document of Text(words).foreground(.accent)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Foreground String("accent")
+    Text Slot(1)
+
+== the document of Text(words).foreground(on ? .accent : #ff0000)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+Text 0
+    Foreground Slot(0) JumpIfFalse(4) Push(String("accent")) Jump(5) Push(String("#ff0000"))
+    Text Slot(1)
+
+== the document of Text(words).foreground(.accent, hover: .warning, press: .text)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Foreground String("accent")
+    HoverTint String("warning")
+    PressTint String("text")
+    Text Slot(1)
+
+== the document of Text(words).lineLimit(2)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    LineLimit Int(2)
+    Text Slot(1)
+
+== the document of Text(words).truncation(.middle)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    Truncation String("middle")
+
+== the document of Text(words).textAlign(.trailing)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    TextAlign String("trailing")
+
+== the document of Text(words).lineHeight(140%)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    LineHeight Double(1.4)
+    Text Slot(1)
+
+== the document of Text(words).lineHeight(18)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    LineHeightPoints Int(18)
+    Text Slot(1)
+
+== the document of Text(words).textTransition(.push)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    ContentTransition String("push")
+    Text Slot(1)
+
+== the document of Text(words).textTransition(.push(.bottom))
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    ContentTransition String("push")
+    Text Slot(1)
+
+== the document of Text(words).textTransition(.push(.top))
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    ContentTransition String("pushUp")
+    Text Slot(1)
+
+== the document of Text(words).textTransition(.push(on ? .top : .bottom))
+at most 1 nodes, 2 exprs, 12 code, 0 actions, 5 states
+Text 0
+    ContentTransition Slot(0) JumpIfFalse(4) Push(String("top")) Jump(5) Push(String("bottom")) Push(String("top")) Binary(Eq) JumpIfFalse(10) Push(String("pushUp")) Jump(11) Push(String("push"))
+    Text Slot(1)
+
+== the document of Text(words).textTransition(.fade)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    ContentTransition String("fade")
+    Text Slot(1)
+
+== the document of Text(words).revealsSpoilers(false)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    RevealsSpoilers Bool(false)
+    Text Slot(1)
+
+== the document of Text(words).tooltip(words)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    Tooltip Slot(1)

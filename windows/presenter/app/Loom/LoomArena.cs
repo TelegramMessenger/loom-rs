@@ -115,6 +115,15 @@ namespace Loom
             return new LoomString { Data = data, Size = (nuint)text.Length };
         }
 
+        public LoomValue Case(ReadOnlySpan<byte> of, ReadOnlySpan<byte> name, LoomValue holds)
+        {
+            var fields = Fields(3);
+            fields[0] = new LoomField(LoomString.Constant("$enum"u8), LoomValue.From(LoomString.Constant(of)));
+            fields[1] = new LoomField(LoomString.Constant("$case"u8), LoomValue.From(LoomString.Constant(name)));
+            fields[2] = new LoomField(LoomString.Constant("$payload"u8), holds);
+            return LoomValue.Fields(fields, 3);
+        }
+
         public void Dispose()
         {
             Reset();

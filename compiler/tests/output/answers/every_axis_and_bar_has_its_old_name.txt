@@ -1,0 +1,38 @@
+== the document of List(.vertical) { for one in all key one { Text(words) } }
+at most 4 nodes, 3 exprs, 3 code, 0 actions, 5 states
+Scroll 0
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Slot(1)
+
+== the document of ScrollView(.vertical) { for one in all key one { Text(words) } }
+at most 3 nodes, 3 exprs, 3 code, 0 actions, 5 states
+Scroll 0
+  ForEach 0
+      Items Slot(4)
+      Key Local(0)
+    Text 0
+        Text Slot(1)
+
+== the document of ScrollView(anchor: .start) { for one in all key one { Text(words) } }
+at most 3 nodes, 3 exprs, 3 code, 0 actions, 5 states
+Scroll 0
+    Anchor String("top")
+  ForEach 0
+      Items Slot(4)
+      Key Local(0)
+    Text 0
+        Text Slot(1)
+
+== the document of ScrollView { for one in all key one { Text(words) } }.scrollBar(.automatic)
+at most 3 nodes, 3 exprs, 3 code, 0 actions, 5 states
+Scroll 0
+    ScrollIndicators Bool(true)
+  ForEach 0
+      Items Slot(4)
+      Key Local(0)
+    Text 0
+        Text Slot(1)

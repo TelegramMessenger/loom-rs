@@ -1,0 +1,14 @@
+// converted
+// What a person has to do.
+component Left(w: unknown = p2d.world(gravity: 900), shade: color = #f80) {
+    state kind = "none"
+    func settle() { kind = "settled" }
+
+    VStack(alignment: .center) {
+        Text(kind).background(shade)
+        Text("Under").position(x: 3, y: 4)
+        Text("Chosen").selectable().section(true)
+        Text("Mixed").underline(kind == "settled")
+        Unheard(kind)
+    }.justify(.center).onTap { missing(kind) }
+}

@@ -1,0 +1,20 @@
+type Person { id: int, name: string, age: number? }
+
+state people: [Person] = []
+state names = [:]
+state chosen = nil
+
+func oldest() = maxBy(people, p => p.age ?? 0)
+func find(id) = names[id] ?? "nobody"
+
+on add(person) {
+    people.append(person)
+    names[person.name] = "known"
+    chosen = person.id
+}
+
+VStack(spacing: 0) {
+    Text(find("Anna"))
+    if chosen != nil { Text("chosen \(chosen)") }
+    if count(people) > 0 { Text(people[0].name) }
+}

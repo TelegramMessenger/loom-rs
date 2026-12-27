@@ -1,0 +1,103 @@
+page Tasks
+type Task
+    id: int
+    title: string
+    step: Step = Step.open
+    note: string? = nil
+enum Step
+    open
+    running(number)
+    done
+constant quick = curve.easeOut(seconds: 0.2): curve
+extern source tasks.all(list: int) -> [Task]
+extern async func tasks.add(list: int, title: string) -> Task
+extern action tasks.remove(id: int)
+event open(id: int)
+event add()
+event remove(id: int)
+func left(list#0: [Task]) -> int
+    return count(list#0, ((task#1: Task) => (task#1.step != Step.done)))
+component Tasks(list#2: int)
+    declares open
+    sends open
+    state found#3: [Task] = [] from extern tasks.all(list#2)
+    state draft#4: string = ""
+    state failure#5: string? = nil
+    state hidesDone#6: bool = false
+    let shown#7: [Task] = (hidesDone#6 ? filter(found#3, ((task#8: Task) => (task#8.step != Step.done))) : found#3)
+    VStack(alignment: HorizontalAlignment.stretch)
+        component Composer(draft: $draft#4)
+            hears add exclusive
+                try
+                    let task#9: Task = await tasks.add(list: list#2, title: trim(draft#4))
+                    animate constant quick
+                        found#3 append task#9
+                    draft#4 = ""
+                catch error#10: string
+                    failure#5 = error#10
+                    after 3.0
+                        failure#5 = nil
+        if let message#11: string = failure#5
+            Text(text: message#11)
+                .foreground(paint: app color "warning")
+                .transition(in: Transition.fade)
+        List(spacing: 1.0)
+            .grow
+            for task#12: Task, i#13: int in shown#7 key task#12.id
+                component Row(task: task#12)
+                    .onTap
+                        emit open(id: task#12.id)
+                    hears remove (id#14: int)
+                        extern tasks.remove(id#14)
+                    Text(text: join((i#13 + 1)))
+                        .foreground(paint: app color "secondary")
+        HStack
+            .padding(all: 16.0)
+            Text(text: l10n("TasksLeft", func left(found#3)))
+            Spacer
+            Toggle(on: $hidesDone#6)
+                Text(text: "Hide what is done")
+component Composer($draft#15: string)
+    declares add
+    sends add
+    HStack(spacing: 8.0)
+        .padding(h: 16.0, v: 8.0)
+        TextField(text: $draft#15, placeholder: "New task")
+            .onSubmit
+                emit add()
+            .grow
+        Button(title: "Add")
+            .onTap
+                emit add()
+            .disabled(condition: isEmpty(draft#15))
+component Row(task#16: Task)
+    declares remove
+    sends remove
+    slot trailing()
+    HStack(spacing: 12.0)
+        .padding(h: 16.0, v: 8.0)
+        .background(paint: app color "card", hover: app color "cardHover")
+        switch task#16.step
+            case .open
+                Circle
+                    .stroke(paint: app color "outline", width: 2.0)
+                    .frame(width: 16.0, height: 16.0)
+            case .running(part#17: number)
+                Progress(value: part#17)
+                    .frame(width: 16.0)
+            case .done
+                Image(name: app image "check")
+                    .frame(width: 16.0, height: 16.0)
+        VStack(spacing: 2.0)
+            .grow
+            Text(text: task#16.title)
+                .lineLimit(n: 1)
+                .foreground(paint: app color "text")
+            if let note#18: string = task#16.note
+                Text(text: note#18)
+                    .foreground(paint: app color "secondary")
+        content
+        slot trailing() otherwise
+            Button(title: "Remove")
+                .onTap
+                    emit remove(id: task#16.id)

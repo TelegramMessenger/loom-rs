@@ -1,0 +1,13 @@
+// converted
+component Settings(chat: unknown? = nil) {
+    event menu(rootX: number, rootY: number)
+    state sound = true
+    state count = 0
+    public func loaded(chat: unknown) { count += 1 }
+
+    Page(title: l10n("Settings")) {
+        Setting(title: l10n("Sound"), isOn: $sound)
+        Setting(title: l10n("Messages"), value: plural("Messages", count), isOn: $sound)
+        ProfilePicture(chat: chat).frame(width: 36, height: 36)
+    }.onMenu { e => emit menu(e.inPage.x, e.inPage.y) }
+}

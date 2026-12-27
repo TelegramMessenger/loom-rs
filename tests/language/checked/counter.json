@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "component": "Counter",
+  "parameters": [
+    {"name":"title","type":"string"},
+    {"binding":true,"name":"count","type":"int"},
+    {"default":1,"name":"step","needed":false,"type":"int"}
+  ],
+  "events": [
+    {"column":0,"file":"","line":0,"name":"done","parameters":[]}
+  ],
+  "handlers": [],
+  "types": [],
+  "functions": [
+    {"column":0,"file":"","kind":"action","line":0,"name":"save","parameters":[{"name":"count","type":"int"}],"path":"page.loom.save"}
+  ],
+  "texts": [],
+  "files": []
+}

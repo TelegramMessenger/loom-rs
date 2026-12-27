@@ -1,0 +1,17 @@
+== the drawing of Text(words).lineHeight(on ? 140% : 120%)
+0 0, 400 x 600 Text: "Cats" color #ff030303, line height 15.6
+
+== the drawing of Text(words).lineHeight(n == 1 ? 150% : 120%)
+0 0, 400 x 600 Text: "Cats" color #ff030303, line height 19.5
+
+== the drawing of Text(words).lineHeight(100% * 1.5)
+0 0, 400 x 600 Text: "Cats" color #ff030303, line height 19.5
+
+== the drawing of Text(words).lineHeight([100%, 175%][n])
+0 0, 400 x 600 Text: "Cats" color #ff030303, line height 22.75
+
+== the document of Text(words).lineHeight(on ? 140% : 120%)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+Text 0
+    LineHeight Slot(0) JumpIfFalse(4) Push(Double(1.4)) Jump(5) Push(Double(1.2))
+    Text Slot(1)

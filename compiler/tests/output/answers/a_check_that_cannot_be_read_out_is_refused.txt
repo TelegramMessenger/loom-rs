@@ -1,0 +1,7 @@
+== the document of Text(words).accessibility(role: on ? .link : .button, value: words, selected: on)
+at most 1 nodes, 3 exprs, 7 code, 0 actions, 5 states
+Text 0
+    AccessibilityRole Slot(0) JumpIfFalse(4) Push(String("link")) Jump(5) Push(String("button"))
+    AccessibilitySelected Slot(0)
+    AccessibilityValue Slot(1)
+    Text Slot(1)

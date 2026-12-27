@@ -372,3 +372,23 @@ fn tick_interval(ms: Option<&Value>) -> f64 {
     let ms = ms.and_then(Value::as_double).filter(|m| m.is_finite()).unwrap_or(1000.0);
     ms.max(TICK_MS) / 1000.0
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timers_of_two_kinds_with_one_key_stay_apart() {
+        let mut clock = Clock::new();
+        let mut schedule = |kind| clock.schedule(kind, Some("a".into()), 1.0);
+        assert!(matches!(schedule(TimerKind::Debounce), Scheduled::Handle(1)));
+        assert!(matches!(schedule(TimerKind::Throttle), Scheduled::Handle(2)));
+        assert!(matches!(schedule(TimerKind::Debounce), Scheduled::Handle(3)));
+        assert!(matches!(schedule(TimerKind::Throttle), Scheduled::Suppressed));
+        let mut schedule = |kind| clock.schedule(kind, Some("b".into()), 1.0);
+        assert!(matches!(schedule(TimerKind::Throttle), Scheduled::Handle(4)));
+        assert!(matches!(schedule(TimerKind::Debounce), Scheduled::Handle(5)));
+        assert!(matches!(schedule(TimerKind::Throttle), Scheduled::Suppressed));
+        assert_eq!(clock.timers.iter().map(|timer| timer.handle).collect::<Vec<_>>(), [2, 3, 4, 5]);
+    }
+}

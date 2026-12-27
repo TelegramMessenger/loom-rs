@@ -1,0 +1,29 @@
+// converted
+component Row {
+    HStack(spacing: 8) {
+        Text("c").alignSelf(.top)
+        content
+    }
+}
+
+component CornersPage {
+    state isUp = false
+
+    VStack(spacing: 8, alignment: .center) {
+        Text("a").alignSelf(.trailing)
+        if isUp { Text("b").alignSelf(.leading) }
+        HStack(spacing: 8) {
+            Text("d").alignSelf(isUp ? .top : .bottom)
+            ZStack { Text("e").alignSelf(.topTrailing) }
+            Text("f").alignSelf(.bottom)
+        }
+        Row { Text("g").alignSelf(.topLeading) }
+        Button {
+            HStack(spacing: 6) {
+                Text("i").alignSelf(.top)
+                Text("j")
+            }
+        }.onTap { isUp = !isUp }
+        ScrollView { Text("h").alignSelf(.leading) }
+    }.justify(.center)
+}

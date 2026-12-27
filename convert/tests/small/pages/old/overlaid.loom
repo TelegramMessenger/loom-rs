@@ -1,0 +1,15 @@
+enum Look { near(int), far }
+
+state isUp = false
+state look: Look = Look.near(1)
+
+ZStack {
+    Text("a").alignSelf(.topLeading)
+    Text("b").alignSelf(.topTrailing)
+    Text("c").alignSelf(.bottomLeading)
+    Text("d").alignSelf(.bottomTrailing)
+    Text("e").alignSelf(.top)
+    Text("f").alignSelf(.trailing)
+    if isUp { Text("g").alignSelf(isUp ? .topLeading : .bottomTrailing) }
+    Text("h").alignSelf(match(look, Look.near, v => .topLeading, .bottomTrailing))
+}

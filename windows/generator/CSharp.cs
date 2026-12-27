@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -8,9 +10,9 @@ namespace Loom.Generator
     {
         public static readonly SymbolDisplayFormat Full = SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-        public static string Exact(ITypeSymbol type) => (type.IsValueType ? type : type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)).ToDisplayString(Full);
+        public static readonly SymbolDisplayFormat Bare = Full.WithGenericsOptions(SymbolDisplayGenericsOptions.None);
 
-        public static string Absent(ITypeSymbol type) => type.IsValueType ? Exact(type) : Exact(type) + "?";
+        public static string Exact(ITypeSymbol type) => (type.IsValueType ? type : type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)).ToDisplayString(Full);
 
         public static string Pascal(string name)
         {
@@ -19,6 +21,12 @@ namespace Loom.Generator
 
             foreach (var c in name)
             {
+                if (text.Length > 0 && !starts && IsMark(c))
+                {
+                    text.Append(c);
+                    continue;
+                }
+
                 if (!char.IsLetterOrDigit(c))
                 {
                     starts = true;
@@ -34,7 +42,24 @@ namespace Loom.Generator
                 starts = false;
             }
 
-            return text.ToString();
+            return text.Length == 0 ? "_" : text.ToString();
+        }
+
+        private static bool IsMark(char c) => char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark;
+
+        public static bool IsPublic(ITypeSymbol type)
+        {
+            if (type is IArrayTypeSymbol array)
+            {
+                return IsPublic(array.ElementType);
+            }
+
+            if (type is not INamedTypeSymbol named || type.TypeKind == TypeKind.Error)
+            {
+                return true;
+            }
+
+            return named.DeclaredAccessibility == Accessibility.Public && (named.ContainingType == null || IsPublic(named.ContainingType)) && named.TypeArguments.All(IsPublic);
         }
 
         public static string Camel(string name) => char.ToLowerInvariant(name[0]) + name.Substring(1);

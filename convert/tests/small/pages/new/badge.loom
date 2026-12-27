@@ -1,0 +1,18 @@
+// converted
+component Badge {
+    Rectangle().frame(width: 20, height: 10).fill(#f00).alignSelf(.topLeading)
+}
+
+component Two {
+    Text("ab")
+    Text("wider text")
+}
+
+component Press {
+    Button {
+        HStack(spacing: 6) {
+            Badge()
+            Text("abc")
+        }
+    }.onTap { }
+}

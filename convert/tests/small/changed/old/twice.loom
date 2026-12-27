@@ -1,0 +1,21 @@
+component Wide(name: string) { Text(name).fillWidth() }
+component High(name: string) { Text(name).fillHeight() }
+component Most(name: string) { Text(name).frame(maxWidth: 30) }
+component Sided(name: string) { Text(name).scale(x: 2) }
+component Filled(name: string) { Text(name).background("#ff0000") }
+component Lined(name: string) { Text(name).border("#0000ff", width: 1) }
+component Cut(name: string) { Text(name).cornerRadius(topLeading: 7) }
+component Gone(name: string) { Text(name).hidden() }
+component Inner(name: string) { Wide(name: name) }
+
+VStack {
+    Wide(name: "a").frame(width: 40)
+    Inner(name: "b").frame(width: 40)
+    High(name: "c").frame(height: 40)
+    Most(name: "d").onTap { }
+    Sided(name: "e").scale(1.5)
+    Filled(name: "f").onTap { }.hoverColor("#ffff00")
+    Lined(name: "g").border(width: 3)
+    Cut(name: "h").cornerRadius(5)
+    Gone(name: "i").fillHeight()
+}

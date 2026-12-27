@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Loom
 {
@@ -16,10 +17,12 @@ namespace Loom
     public readonly unsafe struct LoomArguments
     {
         private readonly LoomValue* _values;
+        private readonly LoomView? _view;
 
-        internal LoomArguments(LoomValue* values, nuint count, LoomArena arena)
+        internal LoomArguments(LoomValue* values, nuint count, LoomArena arena, LoomView? view = null)
         {
             _values = values;
+            _view = view;
             Count = (int)count;
             Arena = arena;
         }
@@ -29,6 +32,8 @@ namespace Loom
         public LoomArena Arena { get; }
 
         public LoomValue this[int index] => (uint)index < (uint)Count ? _values[index] : default;
+
+        public T Whole<T>(int index, Func<LoomValue, T> read) => _view == null ? read(this[index]) : _view.Whole(this[index], read);
     }
 
     public sealed class LoomLibraries
@@ -39,7 +44,7 @@ namespace Loom
         private readonly Dictionary<string, LoomImplementation> _functions = new(StringComparer.Ordinal);
         private LoomImplementation[]? _all;
 
-        public void Implement(string name, LoomPureBody body) => Change(name, x => x.Pure = body);
+        public void Implement(string name, LoomPureBody body, LoomArgument empty = default) => Change(name, x => (x.Pure, x.Empty) = (body, empty));
 
         public void ImplementAction(string name, LoomCallBody body) => Change(name, x => x.Action = body);
 
@@ -97,6 +102,8 @@ namespace Loom
 
         public LoomPureBody? Pure { get; set; }
 
+        public LoomArgument Empty { get; set; }
+
         public LoomCallBody? Action { get; set; }
 
         public LoomCallBody? Async { get; set; }
@@ -110,15 +117,17 @@ namespace Loom
     {
         private readonly object _lock = new();
         private readonly int _opened;
+        private readonly uint _function;
         private List<Action>? _cancels;
         private bool _completed;
         private bool _cancelled;
 
-        internal LoomCall(LoomView view, ulong id, int opened)
+        internal LoomCall(LoomView view, ulong id, int opened, uint function)
         {
             View = view;
             Id = id;
             _opened = opened;
+            _function = function;
             _completed = id == 0;
         }
 
@@ -140,6 +149,31 @@ namespace Loom
         public void Reply(LoomArgument value = default) => Complete(value, false);
 
         public void Fail(LoomArgument error) => Complete(error, true);
+
+        public async void Answer<T>(Func<CancellationToken, Task<T>> run, Func<T, LoomArgument> write)
+        {
+            try
+            {
+                Reply(write(await run(Token())));
+            }
+            catch (Exception error)
+            {
+                Complete(error.Message, true, new LoomFailure(_function, error.Message, error));
+            }
+        }
+
+        public async void Answer(Func<CancellationToken, Task> run)
+        {
+            try
+            {
+                await run(Token());
+                Reply();
+            }
+            catch (Exception error)
+            {
+                Complete(error.Message, true, new LoomFailure(_function, error.Message, error));
+            }
+        }
 
         public void OnCancel(Action handler)
         {
@@ -186,7 +220,14 @@ namespace Loom
             }
         }
 
-        private void Complete(LoomArgument value, bool failed)
+        private CancellationToken Token()
+        {
+            var source = new CancellationTokenSource();
+            OnCancel(source.Cancel);
+            return source.Token;
+        }
+
+        private void Complete(LoomArgument value, bool failed, LoomFailure? failure = null)
         {
             lock (_lock)
             {
@@ -199,9 +240,11 @@ namespace Loom
                 _cancels = null;
             }
 
-            View.Post(this, _opened, value, failed);
+            View.Post(this, _opened, value, failed, failure);
         }
     }
+
+    internal sealed record LoomFailure(uint Function, string Text, Exception Error);
 
     internal sealed class LoomSubscription
     {

@@ -362,14 +362,23 @@ fn refuse(kind: Kind, name: &str, loc: Option<Location>) -> Result<()> {
 pub struct Prelude {
     components: BTreeMap<String, crate::syntax::Component>,
     constants: Vec<(String, Ast, Location)>,
+    pub(crate) converted: Option<ModuleSource>,
 }
 
 impl Prelude {
     pub fn parse(source: &str) -> Result<Prelude> {
+        Prelude::named("", source)
+    }
+
+    pub fn named(id: &str, source: &str) -> Result<Prelude> {
+        if crate::next::is_converted(source) {
+            let converted = Some(ModuleSource { id: id.to_owned(), text: source.to_owned() });
+            return Ok(Prelude { components: BTreeMap::new(), constants: Vec::new(), converted });
+        }
         let tokens = Lexer::new(source, PRELUDE_BASE, 1).tokens()?;
         let file = Parser::new(tokens, false).file(true)?;
         let constants = file.state.iter().filter(|s| file.constant_names.contains(&s.0)).cloned().collect();
-        Ok(Prelude { components: file.components, constants })
+        Ok(Prelude { components: file.components, constants, converted: None })
     }
 }
 

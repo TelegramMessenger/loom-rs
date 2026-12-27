@@ -1,0 +1,145 @@
+import "./parts.loom"
+
+type Step { text: string, seconds: int = 0 }
+type Recipe {
+    id: int,
+    title: string,
+    people: int,
+    steps: [Step],
+    amounts: [string: number],
+    picture: string?
+}
+
+extern library kitchen {
+    async func recipe(id: int) -> Recipe
+    async func cached(id: int) -> Recipe
+    async func rating(id: int) -> number
+    action ring(title: string)
+}
+
+let empty = Recipe(id: 0, title: "", people: 1, steps: [], amounts: [:])
+
+func amount(n: number, of: Recipe, people: int) -> string {
+    let exact = n * people / of.people
+    let whole = round(exact)
+    return abs(exact - whole) < 0.05 ? "\(whole)" : exact.fixed(1)
+}
+
+component Clock(part: number, $left: int) {
+    ZStack {
+        Circle().stroke(.outline, width: 4)
+        Circle()
+            .stroke(left < 10 ? .warning : .accent, width: 4, to: part, cap: .round)
+            .rotation(-90)
+        Text(format.duration(left, .clock)).font(size: 20, digits: .equal).textTransition(.push)
+    }.frame(width: 96, height: 96).onTap { left += 60 }
+}
+
+component Missing {
+    event load()
+
+    VStack(spacing: 8) {
+        Text("The recipe isn't here yet")
+        Button("Get it").onTap { emit load() }
+    }
+}
+
+component Cook(id: int) {
+    event close()
+    state recipe = empty
+    state rating: number? = nil
+    state people = 2
+    state step = 0
+    state left = 0
+    state isRunning = false
+    state clock: Timer? = nil
+    let now = recipe.steps.at(step)
+
+    async func load() {
+        try {
+            recipe = await race(kitchen.cached(id), kitchen.recipe(id))
+            people = recipe.people
+            let ratings = await all(kitchen.rating(id), kitchen.rating(recipe.id))
+            rating = ratings.max()
+        } catch reason {
+            await sleep(2)
+            recipe = { ...empty, title: reason }
+        }
+    }
+
+    func start() {
+        isRunning = true
+        clock = every(1) {
+            left -= 1
+            if left <= 0 {
+                stop()
+                kitchen.ring(recipe.title)
+            }
+        }
+    }
+
+    func stop() {
+        isRunning = false
+        if let clock { clock.cancel() }
+    }
+
+    func go(by: int) {
+        stop()
+        withAnimation(.spring(duration: 0.4, bounce: 0.2)) {
+            step = clamp(step + by, 0, recipe.steps.count() - 1)
+        }
+        left = recipe.steps.at(step)?.seconds ?? 0
+    }
+
+    VStack(spacing: 16, alignment: .stretch) {
+        HStack {
+            Text(recipe.title).font(.heading, size: 24).lineLimit(2).grow()
+            if let rating { Text("★ \(rating.fixed(1))").foreground(.accent) }
+            Button("Close").onTap { emit close() }
+        }
+        if recipe.id == 0 { Missing().onLoad(exclusive: true) { load() } }
+        if let picture = recipe.picture {
+            Image(picture).fit(.cover).frame(height: 200).cornerRadius(top: 16)
+        }
+        HStack(spacing: 8) {
+            Button("−").onTap { if people > 1 { people -= 1 } }
+            Text("For \(people)")
+            Button("+").onTap { throttle(0.1) { people += 1 } }
+            Button("Twice as many").onTap { people *= 2 }
+        }
+        Grid(columns: [.fill, .auto], spacing: 16, rowSpacing: 4) {
+            for name in recipe.amounts.keys() {
+                Text(name)
+                Text(amount(recipe.amounts[name] ?? 0, of: recipe, people: people))
+                    .textAlign(.trailing)
+            }
+        }
+        Divider()
+        if let now {
+            let part = now.seconds == 0 ? 0.0 : left / now.seconds
+            HStack(spacing: 24) {
+                if now.seconds > 0 { Clock(part: part, $left) }
+                Text(now.text)
+                    .id("step \(step)")
+                    .transition(.slide(edge: .trailing, by: 40), .easeOut(0.3))
+                    .grow()
+            }
+            HStack(spacing: 8) {
+                Button("Back").onTap { go(by: -1) }.disabled(step == 0)
+                if now.seconds > 0 {
+                    Button(isRunning ? "Stop" : "Start").onTap {
+                        if isRunning {
+                            stop()
+                        } else {
+                            start()
+                        }
+                    }
+                }
+                Spacer()
+                Button("Next").onTap { go(by: 1) }.disabled(step + 1 >= recipe.steps.count())
+            }
+        } else {
+            Spinner()
+        }
+    }.padding(24).onKey("Right") { go(by: 1) }.onKey("Left") { go(by: -1) }
+}

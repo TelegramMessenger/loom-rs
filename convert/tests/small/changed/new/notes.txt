@@ -1,0 +1,54 @@
+Ask blank.loom:1 [a text that is a color now] Tag held texts or numbers for these, so have the app give what they are now: `fill`, a color, or nil
+Ask blank.loom:3 [a text that is a color now] `f` is a color, or nil now: have the app give one
+Ask blank.loom:5 [a blank that may be nil] `""` and nil were not the same, and are one value now: say what the page does where there was none at all
+Ask colors.loom:1 [a text that is a color now] `tint` is a color now: have the app give one
+Check colors.loom:1 [a state that may come from the app] `tint` is the page's own now: if the app sets it, make it $tint
+Ask colors.loom:2 [a text that is a color now] `dots` is a list of colors now: have the app give one
+Ask colors.loom:3 [a text that is a color now] `third` is a color now: have the app give one
+Ask colors.loom:4 [a text that is a color now] `all` is a list of colors now: have the app give one
+Ask colors.loom:5 [a text that is a color now] the app calls `paint` with a color for `x` now, and gave a text or numbers
+Ask colors.loom:6 [a text that is a color now] the app heard a text or numbers in "all", and hears a list of colors now
+Ask colors.loom:6 [a text that is a color now] the app heard a text or numbers in "third", and hears a color now
+Check colors.loom:6 [a `for` without a key] rows are known by their place here: give a key that stays with the item
+Ask fonts.loom:2 [a blank that may be nil] `""` and nil were not the same, and are one value now: say what the page does where there was none at all
+Ask frame.loom:1 [the x or y of a geometry] `y` was how far a ScrollView is scrolled, and nil on another view; it is the place in the window now: read ScrollView($offset), or leave it out
+Check frame.loom:1 [a state that may come from the app] these are the page's own now, and any that the app sets has to be a $parameter: here, there
+Ask frame.loom:2 [the x or y of a geometry] `x` was how far a ScrollView is scrolled, and nil on another view; it is the place in the window now: read ScrollView($offset), or leave it out
+Ask frame.loom:3 [the x or y of a geometry] `y` was how far a ScrollView is scrolled, and nil on another view; it is the place in the window now: read ScrollView($offset), or leave it out
+Ask held.loom:1 [a text that is a color now] `rows` is a list, and each of it is a record in which `tint` is a color now: have the app give one
+Ask held.loom:2 [a text that is a color now] `by` is a dictionary of colors now: have the app give one
+Ask held.loom:4 [a text that is a color now] the app heard a text or numbers in "row", and hears a record in which `tint` is a color now
+Ask images.loom:12 [a blank that may be nil] `""` and nil were not the same, and are one value now: say what the page does where there was none at all
+Ask itself.loom:3 [an event that sends itself] `open` sends "open", which runs it again, and a func can't call itself: write the steps out, and give the event for the app another name
+Check roles.loom:1 [a state that may come from the app] these are the page's own now, and any that the app sets has to be a $parameter: on, level
+Ask roles.loom:7 [a role with a value] a check box, a switch or a radio button takes selected:, and another view value:, so write the view twice, in an `if` and its `else`, or say it in the label
+Check roles.loom:8 [a role with a value] value: said whether it's checked, and selected: only that it's one of several: the new page keeps the first
+Ask roles.loom:9 [a role with a value] a check box, a switch or a radio button takes selected:, and another view value:, so write the view twice, in an `if` and its `else`, or say it in the label
+Check roles.loom:10 [a role with a value] a check box or a switch that was selected still said it's off: now it says on
+Info roles.loom:11 [a role with a value] a Toggle says by itself whether it's on, so value: is left out
+Info roles.loom:12 [a role with a value] a CheckBox says by itself whether it's on, so value: is left out
+Info roles.loom:13 [a role with a value] a RadioButton says by itself whether it's on, so value: is left out
+Check roles.loom:15 [a role with a value] a Toggle says by itself whether it's on, so selected: is left out
+Ask roles.loom:16 [a role with a value] a Toggle says by itself whether it's on, so selected: is left out: say this other state in the label, if it matters
+Ask roles.loom:17 [a role with a value] a CheckBox says by itself whether it's on, so selected: is left out: say this other state in the label, if it matters
+Ask roles.loom:18 [a role with a value] a RadioButton says by itself whether it's on, so selected: is left out: say this other state in the label, if it matters
+Ask roles.loom:19 [a role with a value] selected: with this role can't stand on a Slider: put it on a view around it
+Ask scrolled.loom:1 [the x or y of a geometry] `y` was how far a ScrollView is scrolled, and nil on another view; it is the place in the window now: read ScrollView($offset), or leave it out
+Check scrolled.loom:1 [a state that may come from the app] `here` is the page's own now: if the app sets it, make it $here
+Ask scrolled.loom:2 [the x or y of a geometry] `y` was how far a ScrollView is scrolled, and nil on another view; it is the place in the window now: read ScrollView($offset), or leave it out
+Check taken.loom:1 [a state that may come from the app] `last` is the page's own now: if the app sets it, make it $last
+Ask taken.loom:5 [an event with a new name] the app hears "menu" as `menuPicked2` now: have it listen for that
+Ask twice.loom:12 [a modifier that its component sets too] Wide fills the width inside, and could stay that wide before: now it is as wide as this says
+Ask twice.loom:13 [a modifier that its component sets too] Inner fills the width inside, and could stay that wide before: now it is as wide as this says
+Ask twice.loom:14 [a modifier that its component sets too] High fills the height inside, and could stay that high before: now it is as high as this says
+Ask twice.loom:16 [a modifier that its component sets too] Sided is scaled to one side inside, and both counted before: now only this one does
+Ask twice.loom:17 [a modifier that its component sets too] Filled has a background inside, which stayed under this one before: now it is gone, so write it here too
+Ask twice.loom:18 [a modifier that its component sets too] Lined has the color of its border inside, which stayed before: now it is gone, so write it here too
+Ask twice.loom:19 [a modifier that its component sets too] Cut has a corner of its own inside, which stayed before: now it is gone, so write it here too
+Ask twice.loom:20 [a modifier that its component sets too] Gone is hidden inside, and took no room for this before: now it does
+Ask unset.loom:4 [a value that nil left out] nil meant the view's own size, and a value has to stand here now: write the view twice, in an `if` and its `else`, or say which value it is
+Ask unset.loom:5 [a value that nil left out] nil meant the color of the view around it, and a value has to stand here now: write the view twice, in an `if` and its `else`, or say which value it is
+Ask unset.loom:6 [a value that nil left out] nil meant the view's own size, and a value has to stand here now: write the view twice, in an `if` and its `else`, or say which value it is
+Ask unset.loom:7 [a value that nil left out] nil meant the view's own size, and a value has to stand here now: write the view twice, in an `if` and its `else`, or say which value it is
+Ask unset.loom:8 [a value that nil left out] nil meant the size of its font, and a value has to stand here now: write the view twice, in an `if` and its `else`, or say which value it is
+Ask unset.loom:9 [a value that nil left out] nil meant the color of the text around it, and a value has to stand here now: write the view twice, in an `if` and its `else`, or say which value it is

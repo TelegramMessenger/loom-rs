@@ -1,0 +1,156 @@
+== the document of Text(words).frame(width: 100, height: 40)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Height Int(40)
+    Text Slot(1)
+    Width Int(100)
+
+== the document of Text(words).frame(minWidth: 10, maxWidth: 50%)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    MaxWidth String("50%")
+    MinWidth Int(10)
+    Text Slot(1)
+
+== the document of Text(words).frame(minHeight: 10, maxHeight: 90)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    MaxHeight Int(90)
+    MinHeight Int(10)
+    Text Slot(1)
+
+== the document of Text(words).fillWidth()
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    MaxWidth String("infinity")
+    Text Slot(1)
+
+== the document of Text(words).fillHeight()
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    MaxHeight String("infinity")
+    Text Slot(1)
+
+== the document of Text(words).grow()
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Grow Int(1)
+    Text Slot(1)
+
+== the document of Text(words).grow(2)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Grow Int(2)
+    Text Slot(1)
+
+== the document of Text(words).priority(2)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Priority Int(2)
+    Text Slot(1)
+
+== the document of Text(words).aspect(1.5)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Aspect Double(1.5)
+    Text Slot(1)
+
+== the document of Text(words).padding(top: 1, bottom: 2, leading: 3, trailing: 4)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    PaddingBottom Int(2)
+    PaddingLeading Int(3)
+    PaddingTop Int(1)
+    PaddingTrailing Int(4)
+    Text Slot(1)
+
+== the document of Text(words).margin(h: 5, v: 6)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    MarginH Int(5)
+    MarginV Int(6)
+    Text Slot(1)
+
+== the document of Text(words).margin(top: 1, bottom: 2, leading: 3, trailing: 4)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    MarginBottom Int(2)
+    MarginLeading Int(3)
+    MarginTop Int(1)
+    MarginTrailing Int(4)
+    Text Slot(1)
+
+== the document of Text(words).padding(on ? 4 : 8)
+at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
+Text 0
+    PaddingH Slot(0) JumpIfFalse(4) Push(Int(4)) Jump(5) Push(Int(8))
+    PaddingV Slot(0) JumpIfFalse(4) Push(Int(4)) Jump(5) Push(Int(8))
+    Text Slot(1)
+
+== the document of Text(words).margin(n)
+at most 1 nodes, 2 exprs, 2 code, 0 actions, 5 states
+Text 0
+    Margin Slot(2)
+    Text Slot(1)
+
+== the document of Text(words).align(.bottomTrailing)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Text Slot(1)
+    TextAlign String("trailing")
+
+== the document of Text(words).frame(height: 40).align(.top)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Height Int(40)
+    Text Slot(1)
+    TextAlign String("center")
+
+== the document of Text(words).alignSelf(.center)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    AlignSelf String("center")
+    Text Slot(1)
+
+== the document of Text(words).hidden()
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Hidden Bool(true)
+    Text Slot(1)
+
+== the document of Text(words).hidden(on)
+at most 1 nodes, 2 exprs, 2 code, 0 actions, 5 states
+Text 0
+    Hidden Slot(0)
+    Text Slot(1)
+
+== the document of Text(words).offset(x: 3, y: n)
+at most 1 nodes, 2 exprs, 2 code, 0 actions, 5 states
+Text 0
+    OffsetX Int(3)
+    OffsetY Slot(2)
+    Text Slot(1)
+
+== the document of Text(words).id("words")
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Text 0
+    Id String("words")
+    Text Slot(1)
+
+== the document of VStack(spacing: 4, alignment: .center) { Text(words) }.justify(.end)
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Vstack 0
+    Align String("center")
+    Justify String("end")
+    Spacing Int(4)
+  Text 0
+      Text Slot(1)
+
+== the document of HStack(alignment: .firstBaseline) { Text(words) }.justify(.spaceBetween)
+at most 2 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Hstack 0
+    Align String("firstBaseline")
+    Justify String("spaceBetween")
+    Spacing Int(0)
+  Text 0
+      Text Slot(1)

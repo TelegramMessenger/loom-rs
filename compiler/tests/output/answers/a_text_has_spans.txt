@@ -1,0 +1,17 @@
+== the drawing of Text { Span("Rain ").bold() Span(words).foreground(.warning) Span(" Share").underline().link("share") }
+0 0, 400 x 600 Text: "Rain " color #ff030303 weight 700 + "Cats" color #ff050505 + " Share" link "share" color #ff010101 underline in a link starts a link, takes focus
+
+== the drawing of Text { Span(words) Span(image: "cat") }
+0 0, 400 x 600 Text: "Cats" color #ff030303 + "" image "cat" image size (13.0, 13.0) color #ff030303
+
+== the drawing of Text(spans: [Span(text: "", image: "cat")])
+0 0, 400 x 600 Text: "" image "cat" image size (13.0, 13.0) color #ff030303
+
+== the drawing of Text { Span(words).font(size: 20, weight: .thin, italic: true) Span("x").strikethrough().spoiler() Span("y").font(design: .monospaced) }
+0 0, 400 x 600 Text: "Cats" color #ff030303 size 20.0 weight 200 italic + "x" color #ff030303 strikethrough spoiler + "y" color #ff030303 monospaced
+
+== the drawing of Text { for one in all { Span("\(one)") } if on { Span("no") } else { Span("yes").italic() } }
+0 0, 400 x 600 Text: "3" color #ff030303 + "5" color #ff030303 + "8" color #ff030303 + "yes" color #ff030303 italic
+
+== the drawing of Text(spans: [Span(text: words, size: 72, weight: .thin), Span(text: "°", size: 40, foreground: #ffffffaa, bold: true)])
+0 0, 400 x 600 Text: "Cats" color #ff030303 size 72.0 weight 200 + "°" color #aaffffff size 40.0 weight 700

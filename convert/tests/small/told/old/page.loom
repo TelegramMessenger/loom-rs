@@ -1,0 +1,11 @@
+state people = []
+state draft = ""
+state isOpen = false
+state rows = 3
+
+VStack(spacing: 0) {
+    TextField("Name", text: $draft)
+    for person in people key person.id { Text(person.name).lineLimit(person.lines) }
+    if isOpen { Text("Open").lineLimit(rows) }
+}
+.onTap { isOpen = !isOpen }

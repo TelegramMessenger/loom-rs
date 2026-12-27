@@ -1,0 +1,13 @@
+Ask first.loom:1 [a text that is a color now] Look held texts or numbers for these, so have the app give what they are now: `edge`, a color; `stripe`, a color, or nil; `fill`, a list of colors; `parts`, a list of colors; `start`, a Point
+Check first.loom:1 [a type that another file uses] Look is declared in shared.loom, which uses it too: its C# class is that file's now
+Check first.loom:2 [a type with a new name] what this file sees has a Card already, so the Card of first.loom is CardData
+Check first.loom:3 [a type that another file uses] Person is declared in shared.loom, which uses it too: its C# class is that file's now
+Ask first.loom:8 [a text that is a color now] `tint` is a color now: have the app give one
+Ask first.loom:12 [a color made from a text] a text gave this color: give it the type `color`, and have the app give a color
+Ask second.loom:1 [a text that is a color now] Look held texts or numbers for these, so have the app give what they are now: `edge`, a color; `stripe`, a color, or nil; `fill`, a list of colors; `parts`, a list of colors; `start`, a Point
+Ask second.loom:1 [something the new compiler refuses] line 14 of the new page: Before the `:` is a color, and after it a string (Both sides have one type)
+Check second.loom:1 [a type that another file uses] Look is declared in shared.loom, which uses it too: its C# class is that file's now
+Check second.loom:2 [a type with a new name] what this file sees has a Person already, so the Person of second.loom is PersonData
+Ask second.loom:12 [a color made from a text] a text gave this color: give it the type `color`, and have the app give a color
+Ask shared.loom:1 [a text that is a color now] Look held texts or numbers for these, so have the app give what they are now: `edge`, a color; `stripe`, a color, or nil; `fill`, a list of colors; `parts`, a list of colors; `start`, a Point
+Check shared.loom:5 [a `for` without a key] rows are known by their place here: give a key that stays with the item

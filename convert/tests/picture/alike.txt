@@ -1,0 +1,503 @@
+=== a number that may be nil is less than nothing
+state age: int? = nil
+VStack {
+    if age < 18 { Text("young") }
+    Text("\(age < 1)|\(age >= 0)|\(age <= 0)|\(age > 0)")
+}
+=== a text that may be nil comes before nothing
+state name: string? = nil
+Text(name < "b" ? "first" : "last")
+=== a key that is missing is no number
+state counts: [string: int] = ["read": 1]
+Text("\(counts["unread"] < 5)")
+=== two fallbacks
+state person = ["nick": nil, "name": nil]
+Text(person.nick ?? person.name ?? "Nobody")
+=== an empty text falls back
+state title: string? = ""
+state size: int? = 0
+Text((title || "Untitled") + " \(size || 12)")
+=== dividing by zero falls back
+state count = 0
+Text("\((10 / count) ?? 5)")
+=== the place of a row beside a name of the page
+state i = 7
+state people = [["name": "Ann"], ["name": "Bob"]]
+VStack { for person in people { Text("\(person.name) \(i)") } }
+=== rows inside rows
+state groups = [["people": [["name": "Ann"], ["name": "Bob"]]], ["people": [["name": "Cid"]]]]
+VStack { for group, i in groups { for person in group.people { Text("\(i) \(person.name)") } } }
+=== sorting whatever the case
+state names = ["bob", "Ann", "Cid"]
+Text(join(sort(names, "lower")))
+=== sorting by a field
+state people = [["name": "Bob", "age": 3], ["name": "Ann", "age": 5]]
+VStack { for person in sort(people, "name") key person.name { Text(person.name) } }
+=== a wide button with a spacer
+Button { Text("Mute") Spacer() Text("8 h") }.fillWidth().onTap { emit("mute") }
+=== a high button with a line
+VStack { Button { Text("One") Rect().fillHeight().frame(width: 1) Text("Two") }.frame(height: 40).onTap { emit("one") } }
+=== words that did nothing
+VStack {
+    Text("one\nthree").textAlign(.right)
+    HStack(alignment: .start) { Text("a") Rect().frame(width: 9, height: 60) }
+    HStack(alignment: .end) { Text("a") Rect().frame(width: 9, height: 60) }
+}
+=== an event beside a state of its name
+state e = 5
+VStack { Text("\(e)") }.onTap { emit("open", x, e) }
+=== a state that is one of a few
+enum Kind { photo, video }
+state kind = Kind.photo
+Text(kind == Kind.photo ? "photo" : "video").onTap { kind = .video }
+=== a switch that may be nil
+state isOn: bool? = nil
+Text(isOn ? "on" : "off").onTap { isOn.toggle() }
+=== views of any size in a button
+state value = 0.5
+state words = ""
+VStack {
+    Button { Text("a") Divider() Text("b") }
+    Button { Text("a") Spacer() Text("b") }.frame(height: 50)
+    Button { Text("a") Slider(value: $value) }.frame(width: 100)
+    Button { Text("a") TextField($words) }.frame(maxWidth: 100)
+    Button { Text("a") Rect() }.frame(width: 100, height: 20)
+}
+=== a button that moves what is in it
+VStack {
+    Button { Text("a") }.fillWidth().justify(.leading)
+    Button { Text("a") Text("b") }.frame(width: 90, height: 60).align(.top)
+}
+=== a color only for the pointer
+state words = ""
+VStack {
+    Button("Go").hoverColor(.red)
+    Button("Tint").hoverTint(.red)
+    TextField($words).hoverColor(.red)
+    Divider().pressColor(.red)
+}
+=== a gradient over a color
+VStack {
+    Rect().size(20).color(.accent).gradient(colors: ["#ff8800", "#00ff00"])
+    Circle().size(20).background(.accent).gradient(colors: ["#ff8800", "#00ff00"])
+    Text("a").background(.accent).gradient(colors: ["#ff8800", "#00ff00"])
+}
+=== shadows and lines that drew nothing
+VStack {
+    Text("a").shadow(0)
+    Path("M0 0L10 0L10 10Z").border(.accent, leading: 1)
+    Text("b").gradient(type: .linear).background(.surface)
+}
+=== a font that isn't monospaced
+VStack {
+    Text("a").font(size: 14, design: .mono).monospaced(false)
+    Text("b").monospaced(false).font(design: .mono)
+}
+=== a picture that fills its frame
+Image("star").contentMode(.cover).frame(width: 40, height: 20)
+=== every change of a text
+state n = 1
+VStack {
+    Text("\(n)").contentTransition("pushNumeric")
+    Text("\(n)").contentTransition("stream")
+    Text("\(n)").contentTransition("pushUp")
+}.onTap { n += 1 }
+=== rows that the app gives
+type Row { id: int, name: string, note: string?, isRead: bool }
+state rows: [Row] = []
+state chosen = 0
+ScrollView {
+    List {
+        for row in rows key row.id {
+            HStack {
+                Text(row.name).bold()
+                if row.note != nil { Text(row.note).color(.secondary) }
+                if !row.isRead { Circle().frame(width: 8, height: 8).fill(.accent) }
+            }.onTap { chosen = row.id; emit("open", row.id) }
+        }
+    }
+}
+=== keyframes that wait
+Rect().size(20).keyframes(opacity: [1, 0.2], curve: "easeIn", duration: 0.6, repeat: 3, delay: 0.2)
+
+=== pictures that turn around
+HStack {
+    Image("arrow").frame(width: 16, height: 10).flipsForRightToLeft()
+    Image("logo").frame(width: 16, height: 10).flipsForRightToLeft(false)
+    Text("next")
+}.layoutDirection(.rightToLeft)
+
+=== scrolls that turn around a point
+VStack {
+    ScrollView { Text("a").frame(width: 40, height: 90) }.frame(width: 40, height: 40).scale(0.5).anchor(.top)
+    ScrollView { Text("b").frame(width: 40, height: 90) }.frame(width: 40, height: 40).rotation(20).anchor(.bottom)
+    ScrollView { Text("c").frame(width: 40, height: 90) }.frame(width: 40, height: 40).anchor(.bottom)
+}
+
+=== a size of a Spacer
+VStack {
+    VStack { Text("a") Spacer(spacing: 30) Text("b") }
+    HStack { Text("a") Spacer().spacing(30) Text("b") }.frame(width: 40)
+}
+
+=== a group in a button
+VStack { Button { Group { Spacer() Text("a") } Text("b") } }
+
+=== a button as wide as what is in it
+VStack {
+    Button { for i in [1, 2] { Text("a") } }
+    Button { Text("a") Text("b").fill() }
+    Button { Text("a") Text("b").maxWidth(.infinity) }
+}
+=== a slider with ticks
+state late = 2
+VStack { Slider(value: $late, maxValue: 6, step: 1, ticks: 2) Slider(value: $late).ticks(0.25) }
+=== an arrow that goes by the direction
+VStack { Text(env.rtl ? "←" : "→").textAlign(.natural) if !env.rtl { Text("From the left") } }
+
+=== colors that were nil or blank
+type Row { name: string, tint: string, size: number? }
+state on = false
+state tint = nil
+state other: string = ""
+state rows: [Row] = [[name: "a", tint: "", size: nil], [name: "b", tint: "#ff0000", size: 20]]
+func shade(x) = x ? "#00ff00" : nil
+component Name(text: string, tint: string, size: number? = 15) {
+    Text(text).color(tint).font(size: size)
+}
+component Marked(text: string, color: string = "") {
+    HStack { Text(text).color(color) }
+}
+VStack {
+    Text("one").color(tint)
+    Text("two").color(on ? "#ff0000" : nil)
+    Text("three").color(on ? "#ff0000" : "")
+    Text("four").color(on && "#ff0000")
+    Text("five").color(tint ?? other)
+    Text("six").color(shade(on))
+    Name(text: "seven", tint: "")
+    Name(text: "eight", tint: "#0000ff", size: on ? 5 : nil)
+    Marked(text: "nine")
+    Marked(text: "ten", color: "#ff0000")
+    for row in rows { Text(row.name).color(row.tint).font(size: row.size) }
+    Text("line").border(tint, width: 1)
+    Text("inside").background(tint).padding(on ? 5 : nil)
+    Button("go").color(tint).onTap { on = !on  tint = on ? "#ff00ff" : nil  other = on ? "#00ffff" : "" }
+    Text("eleven").opacity(on ? 0.5 : nil).font(size: on ? 20 : nil)
+    Text("twelve").font(on ? "title" : nil).frame(minWidth: on ? 100 : nil, maxWidth: on ? 200 : nil)
+    Text("thirteen").onTap { on = !on }.hoverColor(on ? "#ff0000" : nil).background("#eeeeee")
+}
+
+=== sizes and places that were nil
+state on = false
+state gap = nil
+state words = nil
+state cut = nil
+state paint = nil
+state spread = nil
+state high = nil
+state place = nil
+component Card(inset: number?) {
+    VStack { Text("card") Text("a longer line") }.padding(inset).background("#eeeeee")
+}
+VStack(spacing: gap) {
+    Text("a").padding(top: gap, leading: 3).margin(gap).offset(x: gap, y: 2)
+    Text("b").scale(gap).rotation(gap).lineLimit(on ? 2 : nil)
+    Text("c c c c").textAlign(words).truncation(cut).frame(width: 90)
+    Rect().frame(width: 30, height: 20).cornerRadius(gap).border("#ff0000", width: gap).fill("#0000ff")
+    Rect().frame(width: 30, height: 20).cornerRadius(topLeading: gap, bottomTrailing: 4).fill(paint)
+    Rect().frame(width: 30, height: 20).fill("#00ff00").shadow(radius: gap, color: paint, y: gap, opacity: gap)
+    Rect().frame(width: 30, height: 20).gradient(colors: ["#ff0000", paint], angle: gap)
+    HStack(spacing: gap) { Text("d") Text("e") }.justify(spread).align(high).frame(width: 120, height: 40)
+    Grid(columns: gap, spacing: gap) { Text("f") Text("g") Text("h") }
+    Wrap(spacing: gap) { Text("i") Text("j") }
+    ZStack { Text("k") }.align(place).frame(width: 80, height: 30)
+    Button(spacing: gap) { Text("l") Text("m") }.onTap {
+        on = !on
+        gap = on ? 4 : nil
+        words = on ? "trailing" : nil
+        cut = on ? "head" : nil
+        paint = on ? "#00ffff" : nil
+        spread = on ? "end" : nil
+        high = on ? "top" : nil
+        place = on ? "bottomTrailing" : nil
+    }
+    Card(inset: gap)
+    Card(inset: nil)
+    Text("n").font(size: gap, weight: on ? "bold" : nil, design: on ? "monospaced" : nil)
+    Text("o").onTap { }.pressOpacity(gap).opacity(gap)
+    ScrollView { Text("p") }.elastic(on ? false : nil).scrollIndicators(on ? false : nil).frame(height: 30)
+    Progress(gap)
+    Image("star").frame(width: 9, height: 9).color(on ? "#ff0000" : nil)
+}
+=== percentages deep inside
+VStack {
+    HStack { VStack { Text("a long text that is wide").frame(width: 50%) } }
+    HStack { ZStack { Text("a long text that is wide").frame(width: 50%) } }
+    HStack { VStack { VStack { Text("a long text that is wide").frame(width: 30%) } } }
+    HStack { VStack { Text("a long text that is wide").frame(width: 50%) }.frame(width: 120) }
+}
+=== rows that a percentage wraps
+HStack { ScrollView { VStack { Text("a long text").frame(width: 50%) } } Text("b") }
+=== modifiers on a component without a view of its own
+component Maybe(on: bool) { if on { Text("shown") } }
+component Either(on: bool) { if on { Text("one") } else { Text("other words") } }
+component Each(rows: [number]) { for row in rows { Text("row") } }
+component Held(on: bool) { Group { Text("held") Text("too") } }
+component Deep(on: bool) { let a = 1 Maybe(on: on) }
+state on = true
+VStack {
+    Maybe(on: on).frame(height: 100).padding(30).background("#ff0000")
+    Either(on: on).fillWidth().opacity(0.5).color("#00aa00")
+    Each(rows: [1, 2]).padding(9).font(size: 20).cornerRadius(4)
+    Held(on: on).margin(8).border("#0000ff", width: 2).bold()
+    Deep(on: on).frame(width: 90).scale(2).disabled()
+    Button("flip").onTap { on = !on }
+}
+=== modifiers on a component that shows what it is given
+component Around { content }
+component Two { Text("a") content }
+state on = false
+VStack {
+    Around { Text("in it") }.padding(9).background("#ff0000")
+    Around { Text("wide").padding(3) }.frame(width: 90)
+    Around { if on { Text("on") } }.padding(20)
+    Around { Text("a") Text("b") }.padding(12)
+    Two { Text("b") }.opacity(0.5)
+    Button("flip").onTap { on = !on }
+}
+=== check boxes and switches
+state on = false
+VStack {
+    HStack { Text("D") }.accessibility(role: "checkBox", value: on)
+    HStack { Text("E") }.onTap { on = !on }.accessibility("Pin", role: "switch", value: on)
+    HStack { Text("F") }.accessibility("Pin", role: on ? "checkBox" : "switch", value: on)
+    CheckBox(value: on).accessibility("Pin", role: "checkBox")
+    Toggle(value: on).accessibility("Pin", role: "checkBox", value: "some")
+    Button("flip").onTap { on = !on }
+}
+=== corners on a stack, where only one direction counts
+state on = false
+VStack {
+    VStack { Text("a") Text("wide").padding(9) }.frame(width: 90, height: 80).align("bottomTrailing")
+    HStack(alignment: "topLeading") { Text("a") Text("wide").padding(9) }.frame(width: 120, height: 50)
+    VStack { Text("a") Text("wide") }.frame(width: 90, height: 60, alignment: "bottom")
+    HStack { Text("a") Text("wide").padding(9) }.align(on ? "bottomLeading" : "topTrailing").frame(width: 120, height: 50)
+    ZStack { Text("a") Text("wide").padding(9) }.align(on ? "bottomLeading" : "topTrailing").frame(width: 120, height: 50)
+    Button("flip").onTap { on = !on }
+}
+=== stacks that start
+component Own { HStack { Text("a") Text("b") } }
+VStack {
+    HStack { Text("a") Text("b") }.justify("start")
+    HStack { Text("a") Spacer() Text("b") }.frame(width: 90).justify("start")
+    HStack { Text("a") Text("b") }.frame(width: 90).justify("start")
+    VStack { Text("a") }.frame(height: 50).justify("start")
+    Own().frame(width: 90).justify("start")
+    Own().frame(width: 90)
+}
+=== colors that are nil in a part
+state on = false
+VStack {
+    Text("a").color(light: on ? "#ff0000" : nil, dark: "#00ff00")
+    Text("b").color("#ff0000", opacity: on ? 0.5 : nil)
+    Rect().frame(width: 20, height: 20).fill(on ? "#ff0000" : nil, opacity: 0.5)
+}
+=== modifiers on an `if` that no call decides
+component One(big: bool) { if big { Text("big") } else { Text("small") } }
+component Rows(rows: [bool]) { for row in rows { One(big: row).padding(9) } }
+state on = true
+VStack {
+    One(big: on && false).background("#ff0000")
+    One(big: true || on).padding(9)
+    One(big: env.rtl).padding(9)
+    Rows(rows: [true, false])
+    Button("flip").onTap { on = !on }
+}
+=== a side or a corner of one child, or none
+enum Look { near(int), far }
+state look: Look = Look.near(1)
+state on = false
+component Badge() { Text("b").alignSelf("topTrailing") }
+component Around() { HStack(alignment: "bottom") { Text("wide").padding(9) content } }
+VStack {
+    ZStack(alignment: "topLeading") {
+        Rect().frame(width: 90, height: 60)
+        Text("a").alignSelf(on ? "bottomTrailing" : nil)
+        Text("n").alignSelf(nil)
+        Text("m").alignSelf(match(look, Look.near, v => "topTrailing", "bottomLeading"))
+        Badge()
+    }
+    VStack(alignment: "trailing") { Text("wide").padding(9) Text("a").alignSelf(on ? "leading" : nil) }
+    HStack(alignment: "bottom") { Text("wide").padding(9) Text("a").alignSelf(on ? "top" : nil) Badge() }
+    Around { Text("a").alignSelf("topLeading") }
+    Button("flip").onTap { on = !on look = Look.far }
+}
+=== a side that a stack doesn't have
+state on = false
+VStack {
+    VStack(alignment: "leading") {
+        Text("wide").padding(9)
+        Text("a").alignSelf("top")
+        Text("b").alignSelf("bottom")
+        Text("c").alignSelf("firstBaseline")
+        Text("d").alignSelf(on ? "top" : "trailing")
+    }
+    VStack { Text("wide").padding(9) Text("a").alignSelf("bottom") }
+    HStack(alignment: "bottom") { Text("wide").padding(9) Text("a").alignSelf("leading") Text("b").alignSelf(on ? "trailing" : "top") }
+    HStack { Text("wide").padding(9) Text("a").alignSelf("trailing") }
+    Button("flip").onTap { on = !on }
+}
+=== a side of one child in a button with a height
+state on = false
+VStack {
+    Button { Text("a").alignSelf("top") Text("b") }.onTap { on = !on }.frame(height: 60)
+    Button { Text("a").alignSelf("bottomLeading") }.onTap { on = !on }.frame(height: 60)
+    Button { Text("a").alignSelf(on ? "top" : nil) Text("b") }.onTap { on = !on }.align("bottom").frame(height: 60)
+    Button { Text("a").alignSelf("leading") Text("b") }.onTap { on = !on }.align("trailing").frame(height: 60)
+    Button { if on { Text("a").alignSelf("bottom") } Text("b") }.onTap { on = !on }.frame(height: 60)
+}
+=== a side on the use of a component
+component Two() { Text("ab") Text("wider text") }
+component One() { Text("ab").alignSelf("trailing") }
+component Low() { Text("ab").alignSelf("bottom") }
+state on = false
+VStack {
+    HStack { Rect().frame(width: 120, height: 60) Two().alignSelf("leading") One().alignSelf("trailing") }
+    HStack(alignment: "bottom") { Rect().frame(width: 120, height: 60) Two().alignSelf(nil) Low().alignSelf("baseline") }
+    HStack { Rect().frame(width: 120, height: 60) Two().takesFocus(true) Two().takesFocus(on) Low().alignSelf(nil) }
+    VStack { Rect().frame(width: 120, height: 20) Two().alignSelf("top") One().alignSelf(nil) One().alignSelf("bottom") }
+    Button("flip").onTap { on = !on }
+}
+=== a side in a button that isn't as high as it may be
+component Badge() { Rect().frame(width: 20, height: 10).fill("#ff0000").alignSelf("topLeading") }
+component Pair() { Badge() Text("x") }
+component Holds() { Button { content Text("abc") }.onTap { }.frame(height: 70) }
+state on = false
+VStack {
+    HStack { Button { Rect().frame(width: 20, height: 10).alignSelf("center") Text("abc") }.onTap { on = !on }.frame(minHeight: 60) Rect().frame(width: 120, height: 90) }
+    HStack { Button { Rect().frame(width: 20, height: 10).alignSelf("top") Text("abc") }.onTap { on = !on }.frame(maxHeight: 60) Rect().frame(width: 120, height: 90) }
+    Button { Badge() Text("abc") }.onTap { on = !on }.frame(height: 70)
+    Button { Pair() }.onTap { on = !on }.frame(height: 70)
+    Button { Pair().padding(3) Text("abc") }.onTap { on = !on }.frame(height: 70)
+    Holds { Rect().frame(width: 20, height: 10).alignSelf("bottom") }
+}
+=== a baseline of one child
+state on = false
+VStack {
+    HStack(alignment: "firstBaseline") { Text("wide").padding(9) Text("a").alignSelf("firstBaseline") Text("b").alignSelf("lastBaseline") }
+    HStack(alignment: "bottom") { Text("wide").padding(9) Text("a").alignSelf("baseline") Text("b").alignSelf(on ? "firstBaseline" : "top") }
+    ZStack(alignment: "top") { Rect().frame(width: 90, height: 60) Text("a").alignSelf("firstBaseline") }
+    Button { Text("wide").padding(9) Text("a").alignSelf("baseline") }.onTap { on = !on }.frame(height: 60).align("top")
+}
+=== an align on the use of a component
+component Down() { Text("a") Text("wide text") }
+component Across() { HStack { Text("a") Text("wide").padding(9) } }
+component Press() { Button { Text("a") }.align("top") }
+component Over() { ZStack { Text("a") Text("wide").padding(9) } }
+state on = false
+VStack {
+    Down().align("top").frame(width: 120, height: 60)
+    Down().align("bottomTrailing").frame(width: 120, height: 60)
+    Down().align(on ? "bottomLeading" : "bottom").frame(width: 120, height: 60)
+    Across().align("leading").frame(width: 120, height: 60)
+    Across().align("bottomTrailing").frame(width: 120, height: 60)
+    Press().align("leading").frame(width: 120, height: 60)
+    Press().align("bottomLeading").frame(width: 120, height: 60)
+    Over().align("bottomTrailing").frame(width: 120, height: 60)
+    Button("flip").onTap { on = !on }
+}
+=== an align of a button that is a corner or a choice
+state on = false
+VStack {
+    Button { Text("a") }.onTap { on = !on }.align("bottomTrailing").frame(width: 90, height: 60)
+    Button { Text("a") Text("wide").padding(9) }.onTap { on = !on }.align("topLeading").frame(height: 60)
+    Button { Text("a") Text("wide").padding(9) }.onTap { on = !on }.align(on ? "top" : "bottom").frame(height: 60)
+    Button { Text("a") Text("wide").padding(9) }.onTap { on = !on }.align(on ? "leading" : "bottom").frame(height: 60)
+}
+=== a component whose only view is a component
+component Two() { Text("ab") Text("wider text") }
+component Outer() { Two() }
+component Nothing() { }
+component Bare() { Nothing() }
+component Holds() { content }
+component Deep() { Holds { content } }
+state on = false
+VStack {
+    HStack { Rect().frame(width: 120, height: 60) Outer().takesFocus(true) Outer().justify("center") Outer().clip(false) }
+    HStack { Rect().frame(width: 120, height: 60) Outer().animation(nil) Outer().sticky(false) Outer().padding(5) }
+    HStack { Rect().frame(width: 120, height: 60) Bare().takesFocus(true) Nothing().padding(5) Bare().background("#ff0000").frame(width: 9, height: 9) }
+    HStack { Rect().frame(width: 120, height: 60) Deep { Text("a") }.padding(5) Deep { Text("a") Text("bcd") }.clip(false) Deep().padding(3) }
+    Button("flip").onTap { on = !on }
+}
+=== a view given to a button with a least height that has no side
+component Give() { Button { content Text("abc") }.onTap { }.frame(minHeight: 60) }
+component Pass() { Give { content } }
+component Icon() { Button { slot icon { Text("i") } Text("abc") }.onTap { }.frame(minHeight: 60) }
+VStack { Pass { Text("x") } Give { Text("y").padding(8) } Icon { slot icon { Text("x") } } Icon() }
+=== a side in a button with a least height in a column
+state on = false
+component Press(side: string) { VStack { Button { Rect().fill("#ff0000").frame(width: 20, height: 10) Text("abc") }.onTap { on = !on }.frame(minHeight: 60).align("top").background("#dddddd") Text(side) } }
+VStack {
+    Press(side: "a")
+    Button { Rect().fill("#ff0000").frame(width: 20, height: 10) Text("abc").alignSelf("bottom") }.onTap { on = !on }.frame(minHeight: 60).background("#dddddd")
+    HStack { Press(side: "b") Rect().fill("#00ff00").frame(width: 30, height: 120) }
+    HStack(alignment: "stretch") { Press(side: "c") Rect().fill("#0000ff").frame(width: 30, height: 120) }
+}
+=== a page whose root is a button with a side
+state on = false
+Button { Rect().fill("#ff0000").frame(width: 20, height: 10).alignSelf("top") Text("abc") }.onTap { on = !on }
+=== a page whose root is a button that aligns its views
+state on = false
+Button { Rect().fill("#ff0000").frame(width: 20, height: 10) Text("abc") }.onTap { on = !on }.align("bottom").background("#dddddd")
+=== an `if` that shows nothing beside a view
+state on = false
+component Nothing() { }
+component Beside(on: bool) { if on { Nothing() } Rect().fill("#ff0000").frame(width: 20, height: 10) }
+VStack { Beside(on: on).padding(5).background("#00ff00") Beside(on: on).clip(false) Button("flip").onTap { on = !on } }
+=== a slot that is given one view
+component Cell() { slot icon { Rect().fill("#ff0000").frame(width: 20, height: 10) } }
+component Wide() { slot icon { } }
+VStack {
+    Cell { slot icon { Text("y") } }.padding(8).background("#00ff00")
+    Wide { slot icon { Rect().fill("#ff0000").frame(maxWidth: "infinity", height: 20) } }.padding(8)
+    Cell { slot icon { Text("y") Text("z") } }.padding(8).background("#00ff00")
+}
+=== an align across a component's button
+component Press() { Button { Rect().fill("#ff0000").frame(width: 20, height: 10) Text("abc").padding(9) }.onTap { } }
+VStack { Press().align("center") Press().align("leading") Press().align("trailing").background("#dddddd") }
+=== a scroll to a row by its key
+import scroll
+type Line { id: int, name: string }
+state lines: [Line] = [[id: 4, name: "a"], [id: 7, name: "b"], [id: 5, name: "c"], [id: 9, name: "d"], [id: 1, name: "e"]]
+VStack {
+    Button("one").onTap { scroll.toRow("list", 5, "top", false) }
+    Button("two").onTap { scroll.toRow("list", lines[3].id, "bottom", false) }
+    Button("three").onTap { scroll.toRow("list", 7, "center", false) }
+    Button("four").onTap { scroll.toRow("list", 1, false) }
+    Button("five").onTap { scroll.toRow("list", 4) }
+    ScrollView { VStack { List { for line in lines { Text(line.name).frame(height: 100) } }.id("list") } }.frame(height: 150)
+}
+=== a scroll to a row that is known by its place
+import scroll
+state rows = [4, 7, 5, 9, 1, 2, 8]
+VStack {
+    Button("one").onTap { scroll.toRow("list", 5, "top", false) }
+    Button("two").onTap { scroll.toRow("list", 2, "center", false) }
+    ScrollView { VStack { List { for row in rows { Text("{row}").frame(height: 100) } }.id("list") } }.frame(height: 150)
+}
+=== a scroll to a row whose key is its index
+import scroll
+state names = ["x", "y", "z", "w", "v"]
+VStack {
+    Button("one").onTap { scroll.toRow("list", 3, "top", false) }
+    ScrollView { VStack { List { for name, i in names key i { Text(name).frame(height: 100) } }.id("list") } }.frame(height: 150)
+}
+=== a slot and the content given a component with several views
+component Two() { Text("x") Text("y") }
+component Cell() { slot icon { Text("i") } }
+component Card() { content }
+VStack {
+    Cell { slot icon { Two() } }.padding(8).background("#00ff00")
+    Card { Two() }.padding(8).background("#0000ff")
+}

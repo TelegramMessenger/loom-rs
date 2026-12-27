@@ -1,0 +1,15 @@
+// converted
+type PeopleItem { id: unknown, name: string, lines: int }
+
+component Page(people: [PeopleItem] = [], $draft: string) {
+    state isOpen = false
+    let rows = 3
+
+    VStack(alignment: .center) {
+        TextField($draft, placeholder: "Name")
+        for person in people key person.id {
+            Text(person.name).lineLimit(person.lines)
+        }
+        if isOpen { Text("Open").lineLimit(rows) }
+    }.justify(.center).onTap { isOpen = !isOpen }
+}

@@ -80,5 +80,8 @@ namespace Loom.Views
     }
 
     [LoomPage("Kinds.loom")]
-    public sealed partial class KindsLoom : LoomView<KindsViewModel>;
+    public sealed partial class KindsLoom : LoomView<KindsViewModel>
+    {
+        public bool Shows(string line) => Bounds(System.Text.Encoding.UTF8.GetBytes(line), out _);
+    }
 }

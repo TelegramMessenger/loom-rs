@@ -1,0 +1,54 @@
+== the document of Rectangle().animation(.linear(0.2), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Record(curve: String("linear"), duration: Double(0.2))
+
+== the document of Rectangle().animation(.ease(0.2), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Double(0.2)
+
+== the document of Rectangle().animation(.easeIn(0.2), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Record(curve: String("easeIn"), duration: Double(0.2))
+
+== the document of Rectangle().animation(.easeOut(0.2), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Record(curve: String("easeOut"), duration: Double(0.2))
+
+== the document of Rectangle().animation(.easeInOut(0.2), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Record(curve: String("easeInOut"), duration: Double(0.2))
+
+== the document of Rectangle().animation(.bezier(0.1, 0.2, 0.3, 1, 0.2), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Record(curve: List([Double(0.1), Double(0.2), Double(0.3), Int(1)]), duration: Double(0.2))
+
+== the document of Rectangle().animation(.spring(duration: 0.4, bounce: 0.2), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Record(bounce: Double(0.2), response: Double(0.4))
+
+== the document of Rectangle().animation(.ease(0.2).delay(0.1), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Record(delay: Double(0.1), value: Double(0.2))
+
+== the document of Rectangle().animation(.easeIn(0.2).delay(0.1), for: .all)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Animation Record(curve: String("easeIn"), delay: Double(0.1), duration: Double(0.2))
+
+== the document of Rectangle().keyframes(rotation: [0, 90], y: [0, 5], times: [0, 1], duration: 2)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Keyframes Record(duration: Int(2), rotation: List([Int(0), Int(90)]), times: List([Int(0), Int(1)]), y: List([Int(0), Int(5)]))
+
+== the document of Rectangle().keyframes(background: [.accent, .card], foreground: [.text, .accent], duration: 2)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Keyframes Record(background: List([String("accent"), String("card")]), duration: Int(2), foreground: List([String("text"), String("accent")]))

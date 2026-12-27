@@ -1,0 +1,581 @@
+== Text("a") from left to right
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 20
+on inf x 600
+    0 0, 8 x 600
+on inf x inf
+    0 0, 8 x 20
+
+== Text("a") from right to left
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 20
+on inf x 600
+    0 0, 8 x 600
+on inf x inf
+    0 0, 8 x 20
+
+== Text("a").frame(width: 50, height: 30) from left to right
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 30
+on inf x 600
+    0 0, 50 x 600
+on inf x inf
+    0 0, 50 x 30
+
+== Text("a").frame(width: 50, height: 30) from right to left
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 30
+on inf x 600
+    0 0, 50 x 600
+on inf x inf
+    0 0, 50 x 30
+
+== Text("a").margin(7) from left to right
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 34
+on inf x 600
+    0 0, 22 x 600
+on inf x inf
+    0 0, 22 x 34
+
+== Text("a").margin(7) from right to left
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 34
+on inf x 600
+    0 0, 22 x 600
+on inf x inf
+    0 0, 22 x 34
+
+== Text("a").frame(maxWidth: 60).padding(5) from left to right
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 30
+on inf x 600
+    0 0, 18 x 600
+on inf x inf
+    0 0, 18 x 30
+
+== Text("a").frame(maxWidth: 60).padding(5) from right to left
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 30
+on inf x 600
+    0 0, 18 x 600
+on inf x inf
+    0 0, 18 x 30
+
+== Rectangle() from left to right
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 400
+on inf x 600
+    0 0, 600 x 600
+on inf x inf
+    0 0, 0 x 0
+
+== Rectangle() from right to left
+on 400 x 600
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 400
+on inf x 600
+    0 0, 600 x 600
+on inf x inf
+    0 0, 0 x 0
+
+== Text("a") Text("bcd") from left to right
+on 400 x 600
+    0 0, 8 x 20
+    0 20, 24 x 20
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 8 x 20
+    0 20, 24 x 20
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 8 x 20
+    0 20, 24 x 20
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 8 x 20
+    0 20, 24 x 20
+    0 0, 400 x 40
+on inf x 600
+    0 0, 8 x 20
+    0 20, 24 x 20
+    0 0, 24 x 600
+on inf x inf
+    0 0, 8 x 20
+    0 20, 24 x 20
+    0 0, 24 x 40
+
+== Text("a") Text("bcd") from right to left
+on 400 x 600
+    0 0, 400 x 600
+    376 20, 24 x 20
+    392 0, 8 x 20
+on 90 x 45
+    0 0, 90 x 45
+    66 20, 24 x 20
+    82 0, 8 x 20
+on 1500 x 2500
+    0 0, 1500 x 2500
+    1476 20, 24 x 20
+    1492 0, 8 x 20
+on 400 x inf
+    0 0, 400 x 40
+    376 20, 24 x 20
+    392 0, 8 x 20
+on inf x 600
+    0 20, 24 x 20
+    0 0, 24 x 600
+    16 0, 8 x 20
+on inf x inf
+    0 20, 24 x 20
+    0 0, 24 x 40
+    16 0, 8 x 20
+
+== VStack { Text("a") Text("bcd") }.justify(.end) from left to right
+on 400 x 600
+    0 560, 8 x 20
+    0 580, 24 x 20
+    0 0, 400 x 600
+on 90 x 45
+    0 5, 8 x 20
+    0 25, 24 x 20
+    0 0, 90 x 45
+on 1500 x 2500
+    0 2460, 8 x 20
+    0 2480, 24 x 20
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 8 x 20
+    0 20, 24 x 20
+    0 0, 400 x 40
+on inf x 600
+    0 560, 8 x 20
+    0 580, 24 x 20
+    0 0, 24 x 600
+on inf x inf
+    0 0, 8 x 20
+    0 20, 24 x 20
+    0 0, 24 x 40
+
+== VStack { Text("a") Text("bcd") }.justify(.end) from right to left
+on 400 x 600
+    0 0, 400 x 600
+    376 580, 24 x 20
+    392 560, 8 x 20
+on 90 x 45
+    0 0, 90 x 45
+    66 25, 24 x 20
+    82 5, 8 x 20
+on 1500 x 2500
+    0 0, 1500 x 2500
+    1476 2480, 24 x 20
+    1492 2460, 8 x 20
+on 400 x inf
+    0 0, 400 x 40
+    376 20, 24 x 20
+    392 0, 8 x 20
+on inf x 600
+    0 580, 24 x 20
+    0 0, 24 x 600
+    16 560, 8 x 20
+on inf x inf
+    0 20, 24 x 20
+    0 0, 24 x 40
+    16 0, 8 x 20
+
+== HStack { Text("a") Text("bcd").grow() } from left to right
+on 400 x 600
+    0 290, 8 x 20
+    0 0, 400 x 600
+    8 290, 392 x 20
+on 90 x 45
+    0 12, 8 x 20
+    0 0, 90 x 45
+    8 12, 82 x 20
+on 1500 x 2500
+    0 1240, 8 x 20
+    0 0, 1500 x 2500
+    8 1240, 1492 x 20
+on 400 x inf
+    0 0, 8 x 20
+    0 0, 400 x 20
+    8 0, 392 x 20
+on inf x 600
+    0 290, 8 x 20
+    0 0, 32 x 600
+    8 290, 24 x 20
+on inf x inf
+    0 0, 8 x 20
+    0 0, 32 x 20
+    8 0, 24 x 20
+
+== HStack { Text("a") Text("bcd").grow() } from right to left
+on 400 x 600
+    0 290, 392 x 20
+    0 0, 400 x 600
+    392 290, 8 x 20
+on 90 x 45
+    0 12, 82 x 20
+    0 0, 90 x 45
+    82 12, 8 x 20
+on 1500 x 2500
+    0 1240, 1492 x 20
+    0 0, 1500 x 2500
+    1492 1240, 8 x 20
+on 400 x inf
+    0 0, 392 x 20
+    0 0, 400 x 20
+    392 0, 8 x 20
+on inf x 600
+    0 290, 24 x 20
+    0 0, 32 x 600
+    24 290, 8 x 20
+on inf x inf
+    0 0, 24 x 20
+    0 0, 32 x 20
+    24 0, 8 x 20
+
+== ZStack { Text("a") Text("bcd") } from left to right
+on 400 x 600
+    0 0, 400 x 600
+    188 290, 24 x 20
+    196 290, 8 x 20
+on 90 x 45
+    0 0, 90 x 45
+    33 12, 24 x 20
+    41 12, 8 x 20
+on 1500 x 2500
+    0 0, 1500 x 2500
+    738 1240, 24 x 20
+    746 1240, 8 x 20
+on 400 x inf
+    0 0, 400 x 20
+    188 0, 24 x 20
+    196 0, 8 x 20
+on inf x 600
+    0 290, 24 x 20
+    0 0, 24 x 600
+    8 290, 8 x 20
+on inf x inf
+    0 0, 24 x 20
+    8 0, 8 x 20
+
+== ZStack { Text("a") Text("bcd") } from right to left
+on 400 x 600
+    0 0, 400 x 600
+    188 290, 24 x 20
+    196 290, 8 x 20
+on 90 x 45
+    0 0, 90 x 45
+    33 12, 24 x 20
+    41 12, 8 x 20
+on 1500 x 2500
+    0 0, 1500 x 2500
+    738 1240, 24 x 20
+    746 1240, 8 x 20
+on 400 x inf
+    0 0, 400 x 20
+    188 0, 24 x 20
+    196 0, 8 x 20
+on inf x 600
+    0 290, 24 x 20
+    0 0, 24 x 600
+    8 290, 8 x 20
+on inf x inf
+    0 0, 24 x 20
+    8 0, 8 x 20
+
+== ScrollView { Text("a") } from left to right
+on 400 x 600
+    0 0, 8 x 20
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 8 x 20
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 8 x 20
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 8 x 20
+    0 0, 400 x 20
+on inf x 600
+    0 0, 8 x 20
+    0 0, 8 x 600
+on inf x inf
+    0 0, 8 x 20
+
+== ScrollView { Text("a") } from right to left
+on 400 x 600
+    0 0, 400 x 600
+    392 0, 8 x 20
+on 90 x 45
+    0 0, 90 x 45
+    82 0, 8 x 20
+on 1500 x 2500
+    0 0, 1500 x 2500
+    1492 0, 8 x 20
+on 400 x inf
+    0 0, 400 x 20
+    392 0, 8 x 20
+on inf x 600
+    0 0, 8 x 20
+    0 0, 8 x 600
+on inf x inf
+    0 0, 8 x 20
+
+== List { for n in range(100) key n { Text("r\(n)") } } from left to right
+on 400 x 600
+    0 0, 400 x 20 and 75 more, one every 20
+    0 0, 400 x 600
+    0 0, 400 x 2000
+on 90 x 45
+    0 0, 90 x 20 and 6 more, one every 20
+    0 0, 90 x 45
+    0 0, 90 x 2000
+on 1500 x 2500
+    0 0, 1500 x 20 and 99 more, one every 20
+    0 0, 1500 x 2000
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 20 and 99 more, one every 20
+    0 0, 400 x 2000
+on inf x 600
+    0 0, 24 x 20 and 90 more, one every 20
+    0 0, 24 x 600
+    0 0, 24 x 2000
+on inf x inf
+    0 0, 24 x 20 and 99 more, one every 20
+    0 0, 24 x 2000
+
+== List { for n in range(100) key n { Text("r\(n)") } } from right to left
+on 400 x 600
+    0 0, 400 x 20 and 75 more, one every 20
+    0 0, 400 x 600
+    0 0, 400 x 2000
+on 90 x 45
+    0 0, 90 x 20 and 6 more, one every 20
+    0 0, 90 x 45
+    0 0, 90 x 2000
+on 1500 x 2500
+    0 0, 1500 x 20 and 99 more, one every 20
+    0 0, 1500 x 2000
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 400 x 20 and 99 more, one every 20
+    0 0, 400 x 2000
+on inf x 600
+    0 0, 24 x 20 and 90 more, one every 20
+    0 0, 24 x 600
+    0 0, 24 x 2000
+on inf x inf
+    0 0, 24 x 20 and 99 more, one every 20
+    0 0, 24 x 2000
+
+== Text("a") List { for n in range(100) key n { Text("r\(n)") } }.grow() from left to right
+on 400 x 600
+    0 0, 8 x 20
+    0 20, 400 x 20 and 72 more, one every 20
+    0 20, 400 x 580
+    0 0, 400 x 600
+    0 20, 400 x 2000
+on 90 x 45
+    0 0, 8 x 20
+    0 20, 90 x 20 and 3 more, one every 20
+    0 20, 90 x 25
+    0 0, 90 x 45
+    0 20, 90 x 2000
+on 1500 x 2500
+    0 0, 8 x 20
+    0 20, 1500 x 20 and 99 more, one every 20
+    0 20, 1500 x 2000
+    0 20, 1500 x 2480
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 8 x 20
+    0 20, 400 x 20 and 99 more, one every 20
+    0 20, 400 x 2000
+    0 0, 400 x 2020
+on inf x 600
+    0 0, 8 x 20
+    0 20, 24 x 20 and 87 more, one every 20
+    0 20, 24 x 580
+    0 0, 24 x 600
+    0 20, 24 x 2000
+on inf x inf
+    0 0, 8 x 20
+    0 20, 24 x 20 and 99 more, one every 20
+    0 20, 24 x 2000
+    0 0, 24 x 2020
+
+== Text("a") List { for n in range(100) key n { Text("r\(n)") } }.grow() from right to left
+on 400 x 600
+    0 20, 400 x 20 and 72 more, one every 20
+    0 20, 400 x 580
+    0 0, 400 x 600
+    0 20, 400 x 2000
+    392 0, 8 x 20
+on 90 x 45
+    0 20, 90 x 20 and 3 more, one every 20
+    0 20, 90 x 25
+    0 0, 90 x 45
+    0 20, 90 x 2000
+    82 0, 8 x 20
+on 1500 x 2500
+    0 20, 1500 x 20 and 99 more, one every 20
+    0 20, 1500 x 2000
+    0 20, 1500 x 2480
+    0 0, 1500 x 2500
+    1492 0, 8 x 20
+on 400 x inf
+    0 20, 400 x 20 and 99 more, one every 20
+    0 20, 400 x 2000
+    0 0, 400 x 2020
+    392 0, 8 x 20
+on inf x 600
+    0 20, 24 x 20 and 87 more, one every 20
+    0 20, 24 x 580
+    0 0, 24 x 600
+    0 20, 24 x 2000
+    16 0, 8 x 20
+on inf x inf
+    0 20, 24 x 20 and 99 more, one every 20
+    0 20, 24 x 2000
+    0 0, 24 x 2020
+    16 0, 8 x 20
+
+== for n in range(3) key n { Text("r\(n)") } from left to right
+on 400 x 600
+    0 0, 16 x 20 and 2 more, one every 20
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 16 x 20 and 2 more, one every 20
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 16 x 20 and 2 more, one every 20
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 16 x 20 and 2 more, one every 20
+    0 0, 400 x 60
+on inf x 600
+    0 0, 16 x 20 and 2 more, one every 20
+    0 0, 16 x 600
+on inf x inf
+    0 0, 16 x 20 and 2 more, one every 20
+    0 0, 16 x 60
+
+== for n in range(3) key n { Text("r\(n)") } from right to left
+on 400 x 600
+    0 0, 400 x 600
+    384 0, 16 x 20 and 2 more, one every 20
+on 90 x 45
+    0 0, 90 x 45
+    74 0, 16 x 20 and 2 more, one every 20
+on 1500 x 2500
+    0 0, 1500 x 2500
+    1484 0, 16 x 20 and 2 more, one every 20
+on 400 x inf
+    0 0, 400 x 60
+    384 0, 16 x 20 and 2 more, one every 20
+on inf x 600
+    0 0, 16 x 20 and 2 more, one every 20
+    0 0, 16 x 600
+on inf x inf
+    0 0, 16 x 20 and 2 more, one every 20
+    0 0, 16 x 60
+
+== for n in range(1) key n { Text("r\(n)") } from left to right
+on 400 x 600
+    0 0, 16 x 20
+    0 0, 400 x 600
+on 90 x 45
+    0 0, 16 x 20
+    0 0, 90 x 45
+on 1500 x 2500
+    0 0, 16 x 20
+    0 0, 1500 x 2500
+on 400 x inf
+    0 0, 16 x 20
+    0 0, 400 x 20
+on inf x 600
+    0 0, 16 x 20
+    0 0, 16 x 600
+on inf x inf
+    0 0, 16 x 20
+
+== for n in range(1) key n { Text("r\(n)") } from right to left
+on 400 x 600
+    0 0, 400 x 600
+    384 0, 16 x 20
+on 90 x 45
+    0 0, 90 x 45
+    74 0, 16 x 20
+on 1500 x 2500
+    0 0, 1500 x 2500
+    1484 0, 16 x 20
+on 400 x inf
+    0 0, 400 x 20
+    384 0, 16 x 20
+on inf x 600
+    0 0, 16 x 20
+    0 0, 16 x 600
+on inf x inf
+    0 0, 16 x 20

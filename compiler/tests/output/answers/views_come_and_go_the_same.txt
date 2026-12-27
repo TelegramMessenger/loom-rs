@@ -1,0 +1,19 @@
+== the movement of VStack { if !on { Text(words).transition(.fade) } }
+Transition Constant(String("fade"))
+0 0, 400 x 600 Group
+  0 0, 32 x 20 Text: "Cats" color #ff030303
+
+== the movement of VStack { if !on { Text(words).transition(.scale(from: 0.4), out: .fade) } }
+Transition Constant(String("grow@0.4|fade"))
+0 0, 400 x 600 Group
+  0 0, 32 x 20 Text: "Cats" color #ff030303
+
+== the movement of VStack { if !on { Text(words).transition(.slide(.trailing, by: 40), .easeOut(0.3)) } }
+Transition Constant(String("slideRight@40/0.3/easeOut|slideRight@40/0.3/easeOut"))
+0 0, 400 x 600 Group
+  0 0, 32 x 20 Text: "Cats" color #ff030303
+
+== the movement of VStack { if !on { Text(words).transition(.slide(.top) + .fade) } }
+Transition Constant(String("slideTopFade|slideTopFade"))
+0 0, 400 x 600 Group
+  0 0, 32 x 20 Text: "Cats" color #ff030303

@@ -1,0 +1,69 @@
+== scroll.to("list", .end)
+opened
+    0 0, 400 x 600 Scroll: bounces at the start, bounces at the end, name "list", clips true
+      0 0, 40 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+      0 32, 8 x 400 Text: "3" color #ff030303, name "3"
+      0 432, 8 x 400 Text: "5" color #ff030303, name "5"
+      0 832, 8 x 400 Text: "8" color #ff030303, name "8"
+click Go
+    did scroll 632
+    line 2 is 0 0, 40 x 32 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+
+== scroll.to("8")
+opened
+    0 0, 400 x 600 Scroll: bounces at the start, bounces at the end, name "list", clips true
+      0 0, 40 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+      0 32, 8 x 400 Text: "3" color #ff030303, name "3"
+      0 432, 8 x 400 Text: "5" color #ff030303, name "5"
+      0 832, 8 x 400 Text: "8" color #ff030303, name "8"
+click Go
+    did scroll 632
+    line 2 is 0 0, 40 x 32 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+
+== scroll.to("8", .nearest)
+opened
+    0 0, 400 x 600 Scroll: bounces at the start, bounces at the end, name "list", clips true
+      0 0, 40 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+      0 32, 8 x 400 Text: "3" color #ff030303, name "3"
+      0 432, 8 x 400 Text: "5" color #ff030303, name "5"
+      0 832, 8 x 400 Text: "8" color #ff030303, name "8"
+click Go
+    did scroll 632
+    line 2 is 0 0, 40 x 32 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+
+== scroll.to("5", .center, animated: false)
+opened
+    0 0, 400 x 600 Scroll: bounces at the start, bounces at the end, name "list", clips true
+      0 0, 40 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+      0 32, 8 x 400 Text: "3" color #ff030303, name "3"
+      0 432, 8 x 400 Text: "5" color #ff030303, name "5"
+      0 832, 8 x 400 Text: "8" color #ff030303, name "8"
+click Go
+    did scroll 332
+
+== scroll.to("5", .start, animated: false)
+opened
+    0 0, 400 x 600 Scroll: bounces at the start, bounces at the end, name "list", clips true
+      0 0, 40 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+      0 32, 8 x 400 Text: "3" color #ff030303, name "3"
+      0 432, 8 x 400 Text: "5" color #ff030303, name "5"
+      0 832, 8 x 400 Text: "8" color #ff030303, name "8"
+click Go
+    did scroll 432
+
+== scroll.to("list", offset: 90)
+opened
+    0 0, 400 x 600 Scroll: bounces at the start, bounces at the end, name "list", clips true
+      0 0, 40 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+      0 32, 8 x 400 Text: "3" color #ff030303, name "3"
+      0 432, 8 x 400 Text: "5" color #ff030303, name "5"
+      0 832, 8 x 400 Text: "8" color #ff030303, name "8"
+click Go
+    did scroll 90
+    line 2 is 0 0, 40 x 32 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101

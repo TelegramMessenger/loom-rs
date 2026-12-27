@@ -1,0 +1,6 @@
+Check page.loom:1 [a state that may come from the app] these are the page's own now, and any that the app sets has to be a $parameter: sound, gone
+Info page.loom:10 [a component that reads the page's states] Inner gets the page's state `sound` as $sound
+Info page.loom:20 [modifiers on a component of several views] Both shows several views, so its modifiers stand on a VStack around it
+Ask page.loom:21 [a name of two views] this may be the view Image or the converted ImageView: write the one you mean
+Check parts.loom:15 [a stack in a converted file] a page that is converted now gives this HStack more room than its children take, and the old one centered them: write .justify(.center) if they moved
+Check shared.loom:9 [a stack in a converted file] a page that is converted now gives this VStack more room than its children take, and the old one centered them: write .justify(.center) if they moved

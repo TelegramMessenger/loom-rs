@@ -1,0 +1,26 @@
+state rows = [[id: 1, name: "Anna"]]
+state hasMore = true
+state token = "a"
+state loading = false
+state open = true
+
+on loadMore(id) { emit("loadRows") }
+
+VStack {
+    ScrollView { VStack { for row in rows key row.id { Text(row.name) } } }.loadMore(id: "more", hasMore: hasMore)
+    ScrollView { VStack { for row in rows key row.id { Text(row.name) } } }.loadMore(id: "token", hasMore: hasMore, token: token)
+    ScrollView { VStack { for row in rows key row.id { Text(row.name) } } }.loadMore(id: "loading", hasMore: hasMore, loading: loading)
+    ScrollView { List { for row in rows key row.id { Text(row.name) } }.loadMore(id: "list", hasMore: hasMore) }
+    Media("a").takesFocus(true)
+    Media("b").takesFocus(false)
+    Media("c").takesFocus(open)
+    Button("On") { emit("loadRows") }.takesFocus(false)
+    ScrollView { List { for row in rows key row.id { Text(row.name) } }.loadMore(id: "token", hasMore: hasMore, token: token) Text("End") }
+    ScrollView { List { for row in rows key row.id { Text(row.name) } }.loadMore(id: "count", hasMore: hasMore, token: rows.count) Text("End") }
+    ScrollView { List { for row in rows key row.id { Text(row.name) } }.loadMore(id: "text", hasMore: hasMore, token: "\(count(rows))") Text("End") }
+    let still = false
+    ScrollView { VStack { for row in rows key row.id { Text(row.name) } } }.loadMore(id: "still", token: token, loading: still)
+    TextField(placeholder: "Name", binding: $token).takesFocus(false)
+    Group { Text("a") }.takesFocus(open)
+    Button("Off") { emit("loadRows") }.takesFocus(open)
+}

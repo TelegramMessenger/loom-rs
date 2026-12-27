@@ -1,0 +1,11 @@
+state place = [width: 0, height: 0, rootX: 0, rootY: 100]
+state isPlain = false
+
+VStack {
+    Rect().frame(width: 8, height: 8).accessibilityRole("none")
+    Rect().frame(width: 8, height: 8).accessibility("Lamp", role: isPlain ? "none" : "image")
+    Rect().frame(width: 8, height: max(place.rootY - place.rootX - 92, 8)).accessibilityRole(isPlain ? "" : "none")
+    HStack { Text("Plain") }.accessibility(role: "checkBox", value: isPlain)
+    HStack { RadioButton(value: !isPlain) Text("Rich") }.accessibility("Rich", role: "radioButton", value: !isPlain).accessibilityHelp("one")
+    HStack { Text("Named") }.accessibility(role: "switch", value: isPlain ? "yes" : "")
+}.geometry($place).onTap { isPlain = !isPlain }

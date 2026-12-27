@@ -1,0 +1,223 @@
+use loom_page::view::DIRECTION_SLOT;
+use loom_page::{BinaryOp, Builtin, EachOp, Instr, Source, StateSlot, Value};
+
+use super::actions::append;
+use super::checked::{Expr, ExprKind, Type};
+use super::page::app_name;
+use super::scope::Scope;
+use super::{Result, Writer, later};
+
+const SCALE: &str = "#scale";
+const TIME: &str = "#time";
+const REDUCED: &str = "#reducedMotion";
+
+fn is_in_pixels(ty: &Type) -> bool {
+    matches!(ty.unwrapped(), Type::Px | Type::PxPart)
+}
+
+impl<'a> Writer<'a> {
+    pub(super) fn passed(&mut self, given: &'a [Option<Expr>], scope: &Scope<'a>, code: &mut Vec<Instr>) -> Result<u8> {
+        let written = given.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
+        for value in &given[..written] {
+            match value {
+                Some(value) => self.emit(value, scope, code)?,
+                None => code.push(Instr::Push(Value::Null)),
+            }
+        }
+        Ok(written as u8)
+    }
+
+    pub(super) fn library(
+        &mut self,
+        e: &'a Expr,
+        (name, form): (&'static str, usize),
+        given: &'a [Option<Expr>],
+        scope: &Scope<'a>,
+        code: &mut Vec<Instr>,
+    ) -> Result<bool> {
+        let shared = match (name, form) {
+            ("format.compact" | "log", _) | ("mix", 1) => return Err(later(e.place, name)),
+            ("time.now", _) => {
+                let slot = self.hidden(TIME, Value::Double(0.0));
+                self.extra.time = Some(slot);
+                code.push(Instr::Slot(slot));
+                return Ok(true);
+            }
+            ("time.seconds", _) => {
+                self.passed(given, scope, code)?;
+                return Ok(true);
+            }
+            ("time.parts", _) => {
+                let count = self.passed(given, scope, code)?;
+                code.push(Instr::Host(self.app_function("time.dateParts"), count));
+                return Ok(true);
+            }
+            ("color", _) | ("opacity", _) => {
+                let count = self.passed(given, scope, code)?;
+                code.push(Instr::Call(if form == 1 { Builtin::Hsl } else { Builtin::Color }, count));
+                return Ok(true);
+            }
+            ("delay", _) => {
+                self.delayed(given, scope, code)?;
+                return Ok(true);
+            }
+            ("mix", _) => vec![
+                Instr::Local(0),
+                Instr::Local(1),
+                Instr::Local(0),
+                Instr::Binary(BinaryOp::Sub),
+                Instr::Local(2),
+                Instr::Binary(BinaryOp::Mul),
+                Instr::Binary(BinaryOp::Add),
+            ],
+            ("isFinite", _) => vec![
+                Instr::Local(0),
+                Instr::Local(0),
+                Instr::Binary(BinaryOp::Sub),
+                Instr::Push(Value::Int(0)),
+                Instr::Binary(BinaryOp::Eq),
+            ],
+            ("values", _) => {
+                let one = self.intern(vec![Instr::Local(0), Instr::Local(1), Instr::Index]);
+                vec![Instr::Local(0), Instr::Call(Builtin::Keys, 1), Instr::Each(EachOp::Map, one, 1)]
+            }
+            (name, _) if name.starts_with("format.") || name.starts_with("text.") => {
+                let count = self.passed(given, scope, code)?;
+                code.push(Instr::Host(self.app_function(name), count));
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        };
+        let count = self.passed(given, scope, code)?;
+        let shared = self.intern(shared);
+        code.push(Instr::Apply(shared, count));
+        Ok(true)
+    }
+
+    fn delayed(&mut self, given: &'a [Option<Expr>], scope: &Scope<'a>, code: &mut Vec<Instr>) -> Result<()> {
+        let [Some(curve), Some(seconds)] = given else { return Ok(()) };
+        let (written, _) = self.resolved(curve, scope);
+        let is_seconds = matches!(&written.kind, ExprKind::Make { choice: Some("ease"), .. });
+        if !is_seconds && !matches!(written.kind, ExprKind::Make { .. }) {
+            return Err(later(curve.place, "A delay of a curve that is worked out"));
+        }
+        self.emit(curve, scope, code)?;
+        if is_seconds {
+            code.push(super::expressions::record(&["value"]));
+        }
+        self.emit(seconds, scope, code)?;
+        code.extend([super::expressions::record(&["delay"]), Instr::Call(Builtin::MergeRecord, 2)]);
+        Ok(())
+    }
+
+    fn hidden(&mut self, name: &str, initial: Value) -> i32 {
+        let known = self.hidden.iter().position(|slot| &*slot.name == name);
+        let at = known.unwrap_or_else(|| {
+            self.hidden.push(StateSlot { name: name.into(), initial });
+            self.hidden.len() - 1
+        });
+        self.shown_states + at as i32
+    }
+
+    pub(super) fn pixels(&mut self, points: f64) -> Instr {
+        self.scale();
+        Instr::Slot(self.hidden(&format!("#px:{points}"), super::expressions::number(points)))
+    }
+
+    fn scale(&mut self) -> Instr {
+        Instr::Slot(self.hidden(SCALE, Value::Double(1.0)))
+    }
+
+    pub(super) fn environment(&mut self, e: &Expr, name: &str) -> Result<Instr> {
+        if name == "rightToLeft" {
+            return Ok(Instr::Slot(self.hidden(DIRECTION_SLOT, Value::Bool(false))));
+        }
+        if name != "reducedMotion" {
+            return Err(later(e.place, &format!("env.{name}")));
+        }
+        self.reads_environment = true;
+        let slot = self.hidden(REDUCED, Value::Bool(false));
+        if !self.sources.iter().any(|source| source.slot == slot) {
+            let function = self.app_function("motion.reduced");
+            self.add_source(Source { slot, function, args: Vec::new() }, e.place)?;
+        }
+        Ok(Instr::Slot(slot))
+    }
+
+    pub(super) fn whole_pixels(
+        &mut self,
+        name: &str,
+        given: &'a [Option<Expr>],
+        scope: &Scope<'a>,
+        code: &mut Vec<Instr>,
+    ) -> Result<bool> {
+        let builtin = match name {
+            "round" => Builtin::PxRound,
+            "floor" => Builtin::PxFloor,
+            "ceil" => Builtin::PxCeil,
+            _ => return Ok(false),
+        };
+        let [Some(length)] = given else { return Ok(false) };
+        if !is_in_pixels(&length.ty) {
+            return Ok(false);
+        }
+        self.emit(length, scope, code)?;
+        code.extend([self.scale(), Instr::Call(builtin, 2)]);
+        Ok(true)
+    }
+
+    pub(super) fn counts_pixels(
+        &mut self,
+        op: BinaryOp,
+        a: &'a Expr,
+        b: &'a Expr,
+        scope: &Scope<'a>,
+        code: &mut Vec<Instr>,
+    ) -> Result<bool> {
+        use BinaryOp::*;
+        if !matches!(op, Div | Eq | Ne | Lt | Le | Gt | Ge) || !is_in_pixels(&a.ty) || !is_in_pixels(&b.ty) {
+            return Ok(false);
+        }
+        for side in [a, b] {
+            self.emit(side, scope, code)?;
+            code.extend([self.scale(), Instr::Call(Builtin::PxCount, 2)]);
+        }
+        code.push(Instr::Binary(op));
+        Ok(true)
+    }
+
+    pub(super) fn source(&mut self, slot: i32, source: &'a Expr, scope: &Scope<'a>) -> Result<Source> {
+        use super::checked::Called;
+        let ExprKind::Call { what, given } = &source.kind else {
+            return Err(later(source.place, "This source"));
+        };
+        let name = match what {
+            Called::Extern(id) => {
+                let function = self.app_function(&app_name(self.page.external(*id)));
+                return Ok(Source { slot, function, args: self.app_s_values(*id, given, scope)? });
+            }
+            Called::BuiltIn { name, .. } if name.starts_with("time.") => *name,
+            _ => return Err(later(source.place, "This source")),
+        };
+        let written = given.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
+        let mut args = Vec::new();
+        for (at, value) in given[..written].iter().enumerate() {
+            let mut code = Vec::new();
+            match value {
+                Some(value) => self.emit(value, scope, &mut code)?,
+                None => code.push(Instr::Push(match (name, at) {
+                    ("time.now", 0) => Value::Int(1),
+                    ("time.frame", 0) => Value::Int(60),
+                    _ => Value::Null,
+                })),
+            }
+            if at == 0 && name != "time.frame" {
+                let seconds = std::mem::take(&mut code);
+                append(&mut code, seconds);
+                code.extend([Instr::Push(Value::Int(1000)), Instr::Binary(BinaryOp::Mul)]);
+            }
+            args.push(self.kept(code));
+        }
+        Ok(Source { slot, function: self.app_function(name), args })
+    }
+}

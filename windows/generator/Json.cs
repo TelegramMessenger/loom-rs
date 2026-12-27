@@ -120,6 +120,7 @@ namespace Loom.Generator
                 "true" => true,
                 "false" => false,
                 "null" => null,
+                _ when long.TryParse(word, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var whole) => whole,
                 _ => double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : throw Wrong()
             };
         }

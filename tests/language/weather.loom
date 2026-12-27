@@ -1,0 +1,102 @@
+import "./parts.loom"
+
+type Hour { at: date, degrees: number, rain: number = 0, sky: Sky = .clear }
+
+enum Sky { clear, clouds(number), rain, snow }
+
+extern source hours(place: string) -> [Hour]
+extern action share(place: string, picture: string)
+
+let day = color(light: #7ec8f5, dark: #1b3a57)
+let night = color(h: 230, s: 0.45, l: 0.16)
+
+func paintOf(sky: Sky, hour: int) -> paint {
+    let base = hour < 6 || hour >= 21 ? night : day
+    return .linear([base, mix(base, #ffffff80, 0.4)], angle: 180)
+}
+
+func words(sky: Sky) -> string = switch sky {
+    case .clear: "Clear"
+    case .clouds(part): part > 0.7 ? "Overcast" : "Some clouds"
+    case .rain, .snow: "Take a coat"
+}
+
+func line(hours: [Hour], width: number, height: number) -> string {
+    let all = hours.map(hour => hour.degrees)
+    let low = all.min() ?? 0
+    let span = max((all.max() ?? 0) - low, 1)
+    let points = all.map((degrees, i) => {
+        ...Point(x: 0, y: 0),
+        x: width * i / max(all.count() - 1, 1),
+        y: height - height * (degrees - low) / span
+    })
+    return points.reduce(
+        "",
+        (path, point, i) => path + (i == 0 ? "M" : " L") + "\(point.x.fixed(1)) \(point.y.fixed(1))"
+    )
+}
+
+component Drops {
+    HStack(spacing: 6) {
+        for i in range(12) {
+            Rectangle()
+                .fill(#fff)
+                .frame(width: 2px, height: 12)
+                .keyframes(
+                    y: [0, 60],
+                    opacity: [1, 0],
+                    duration: 0.8 + random(i) / 2,
+                    curve: .easeIn,
+                    repeat: .forever
+                )
+        }
+    }
+}
+
+component Weather(place: string) {
+    event refresh()
+    state all: [Hour] = [] from hours(place)
+    state now = time.now() from time.now(every: 60)
+    state frame = Frame()
+    state at: int? = nil
+    let hour = all.at(at ?? 0)
+    let clock = time.parts(now)
+
+    ZStack {
+        Rectangle().fill(paintOf(hour?.sky ?? .clear, hour: clock.hour))
+        if let hour {
+            if hour.sky == .rain && !env.reducedMotion { Drops().align(.top) }
+            VStack(spacing: 16, alignment: .leading) {
+                Text(place).font(.heading).foreground(.white)
+                Text(spans: [
+                    Span(text: hour.degrees.fixed(0), size: 72, weight: .thin),
+                    Span(text: "°", size: 40, foreground: #ffffffaa)
+                ])
+                Text("\(words(hour.sky)), \(format.relativeDate(hour.at, now))")
+                Path(line(all, frame.width, 80))
+                    .stroke(
+                        .white,
+                        width: 2,
+                        to: at == nil ? 1 : (at ?? 0) / all.count(),
+                        join: .round
+                    )
+                    .animation(.easeInOut(0.6), for: .all)
+                    .frame(width: 100%, height: 80)
+                    .geometry($frame)
+                    .onDrag(axis: .horizontal) { e =>
+                        at = e.ended
+                            ? nil
+                            : clamp(floor(e.x / frame.width * all.count()), 0, all.count() - 1)
+                    }
+                Text {
+                    Span("Rain ").bold()
+                    Span(format.percent(hour.rain)).foreground(hour.rain > 0.5 ? .warning : .white)
+                    Span(" ")
+                    Span("Share").underline().link("share")
+                }.onLink { url => share(place, picture: url) }
+            }.padding(h: 32, v: 48).foreground(#fff)
+        } else {
+            Button("Look again").onTap { emit refresh() }.align(.center)
+        }
+    }
+}

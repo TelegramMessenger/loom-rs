@@ -1,0 +1,56 @@
+== the document of Path("M0 0L10 10").fill(.accent)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("accent")
+    PathData String("M0 0L10 10")
+
+== the document of Path("M0 0L10 10", holes: true).fill(.accent)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("accent")
+    FillRule String("evenOdd")
+    PathData String("M0 0L10 10")
+
+== the document of Path("M0 0L10 10", box: Size(width: 20, height: 30)).fill(.accent)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Rect 0
+    Background String("accent")
+    PathData String("M0 0L10 10M0 0M20 30")
+
+== the document of Path("M0 0L10 10").stroke(.accent, width: 2, to: part)
+at most 1 nodes, 1 exprs, 3 code, 0 actions, 5 states
+Rect 0
+    BorderColor String("accent")
+    BorderWidth Int(2)
+    PathData String("M0 0L10 10")
+    Stroke Push(Int(0)) Slot(3) MakeRecord(["start", "end"])
+
+== the document of Circle().fill(.accent)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Circle 0
+    Background String("accent")
+
+== the document of Image(.cat).fit(.cover)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Image 0
+    ContentMode String("fill")
+    Image String("cat")
+
+== the document of Image(.cat).fit(.contain)
+at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Image 0
+    ContentMode String("fit")
+    Image String("cat")
+
+== the document of Image(words).fit(.stretch)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Image 0
+    ContentMode String("stretch")
+    Image Slot(1)
+
+== the document of Image(.cat, hover: .dog, press: words)
+at most 1 nodes, 1 exprs, 1 code, 0 actions, 5 states
+Image 0
+    HoverImage String("dog")
+    Image String("cat")
+    PressImage Slot(1)

@@ -1,0 +1,6 @@
+type Item { id: int, name: string, tint: string }
+state last = 0
+
+on menuPicked(id) { last = id }
+component Own() { Text("Own").onTap { emit("menuPicked", 3) } }
+VStack { Row(item: [id: 7, name: "Seven", tint: "red"]) Own() Text("\(last)") }

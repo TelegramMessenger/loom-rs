@@ -1,0 +1,17 @@
+// converted
+component Asks(rows: [int] = [1, 2, 3]) {
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            VStack(spacing: 8, alignment: .center) {
+                for r in rows {
+                    Text("{r}")
+                }
+            }.hidden(false)
+        }.frame(height: 50).onLoadMore(within: 1500) { }
+        List {
+            for r in rows {
+                Text("{r}")
+            }
+        }.onLoadMore(within: 1500) { }
+    }.justify(.center)
+}

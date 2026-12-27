@@ -1,0 +1,107 @@
+== after(0.3) { n += 1 }
+opened
+    0 0, 400 x 600 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+      192 290, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+click Go and wait 0
+    line 1 is 0 0, 400 x 600 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+click Go and wait 0.1
+click Go and wait 0.4
+click Go and wait 2
+wait 5
+    on = Bool(false)
+    words = String("Cats")
+    n = Int(5)
+    part = Double(0.25)
+    all = List([Int(3), Int(5), Int(8)])
+
+== after(0.3) { save(n) }; n += 1
+opened
+    0 0, 400 x 600 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+      192 290, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+click Go and wait 0
+    line 1 is 0 0, 400 x 600 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+click Go and wait 0.1
+click Go and wait 0.4
+    did save[Int(4)]
+    did save[Int(4)]
+    did save[Int(4)]
+click Go and wait 2
+    did save[Int(5)]
+wait 5
+    on = Bool(false)
+    words = String("Cats")
+    n = Int(5)
+    part = Double(0.25)
+    all = List([Int(3), Int(5), Int(8)])
+
+== debounce(0.3) { n += 1 }
+opened
+    0 0, 400 x 600 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+      192 290, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+click Go and wait 0
+    line 1 is 0 0, 400 x 600 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+click Go and wait 0.1
+click Go and wait 0.4
+click Go and wait 2
+wait 5
+    on = Bool(false)
+    words = String("Cats")
+    n = Int(3)
+    part = Double(0.25)
+    all = List([Int(3), Int(5), Int(8)])
+
+== throttle(0.3) { n += 1 }
+opened
+    0 0, 400 x 600 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+      192 290, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+click Go and wait 0
+    line 1 is 0 0, 400 x 600 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+click Go and wait 0.1
+click Go and wait 0.4
+click Go and wait 2
+wait 5
+    on = Bool(false)
+    words = String("Cats")
+    n = Int(3)
+    part = Double(0.25)
+    all = List([Int(3), Int(5), Int(8)])
+
+== await sleep(0.2); n += 1
+opened
+    0 0, 400 x 600 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+      192 290, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+click Go and wait 0
+    line 1 is 0 0, 400 x 600 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+click Go and wait 0.1
+click Go and wait 0.4
+click Go and wait 2
+wait 5
+    on = Bool(false)
+    words = String("Cats")
+    n = Int(5)
+    part = Double(0.25)
+    all = List([Int(3), Int(5), Int(8)])
+
+== n += 1; await sleep(0.2); save(n); await sleep(0.2); save(n)
+opened
+    0 0, 400 x 600 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+      192 290, 16 x 20 Text: "Go" color #ff020202 weight 500, max lines 1
+click Go and wait 0
+    line 1 is 0 0, 400 x 600 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+click Go and wait 0.1
+click Go and wait 0.4
+    did save[Int(4)]
+    did save[Int(4)]
+    did save[Int(4)]
+    did save[Int(4)]
+    did save[Int(4)]
+    did save[Int(4)]
+click Go and wait 2
+    did save[Int(5)]
+    did save[Int(5)]
+wait 5
+    on = Bool(false)
+    words = String("Cats")
+    n = Int(5)
+    part = Double(0.25)
+    all = List([Int(3), Int(5), Int(8)])

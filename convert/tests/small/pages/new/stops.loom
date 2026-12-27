@@ -1,0 +1,25 @@
+// converted
+component Stops(found: [string] = ["a", "b"], where: string = "bottom", at: int = 3) {
+    public func unclear(row: unknown) { scroll.to("rows") }
+    public func still(row: unknown) { scroll.to("rows", row: row + 1, animated: false) }
+    public func both(row: unknown, edge: unknown) { scroll.to("rows") }
+    public func known(row: unknown) { scroll.to("rows", row: row, .start, animated: false) }
+    public func said(row: unknown) { scroll.to("rows", row: row) }
+    public func text() { scroll.to("rows") }
+    public func handleNumber() { scroll.to("rows", row: at) }
+    public func nothing() { scroll.to("all", .start) }
+    public func keyed(key: unknown) { scroll.to("rows", row: key, .nearest) }
+    public func placed() { scroll.to("rows", row: "b", .end, animated: false) }
+    public func quick() { scroll.to("rows", row: "b", animated: false) }
+    public func chosen(up: bool) { scroll.to("all") }
+
+    ScrollView {
+        VStack(spacing: 8, alignment: .center) {
+            List {
+                for one in found {
+                    Text(one)
+                }
+            }.id("rows")
+        }
+    }.id("all")
+}

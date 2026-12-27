@@ -1,0 +1,199 @@
+== the document of List(columns: 2, spacing: 3) { for one in all key one { Text("\(one)") } }
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+  List 0
+      Columns Int(2)
+      Spacing Int(3)
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of List(columns: .fit(width: 90)) { for one in all key one { Text("\(one)") } }
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+  List 0
+      MinCellWidth Int(90)
+      Spacing Int(0)
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of List(columns: 2) { for one in all key one { Text("\(one)") } }
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+  List 0
+      Columns Int(2)
+      Spacing Int(0)
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of ScrollView { List(anchor: .start) { for one in all key one { Text("\(one)") } } }
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of List(anchor: .end) { for one in all key one { Text("\(one)") } }
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+    Anchor String("bottom")
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of List(.horizontal) { for one in all key one { Text("\(one)") } }
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Hscroll 0
+  Hlist 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of ScrollView { Text(words) List { for one in all key one { Text("\(one)") } } }
+at most 5 nodes, 4 exprs, 5 code, 0 actions, 5 states
+Scroll 0
+  Text 0
+      Text Slot(1)
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of ScrollView(.horizontal) { List { for one in all key one { Text("\(one)") } } }
+at most 5 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Hscroll 0
+  Scroll 0
+    List 0
+      ForEach 0
+          Items Slot(4)
+          Key Local(0)
+        Text 0
+            Text Local(0) Concat(1)
+
+== the document of ScrollView(.horizontal) { for one in all key one { Text("\(one)") } }
+at most 3 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Hscroll 0
+  ForEach 0
+      Items Slot(4)
+      Key Local(0)
+    Text 0
+        Text Local(0) Concat(1)
+
+== the document of ScrollView(anchor: .end) { for one in all key one { Text("\(one)") } }
+at most 3 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+    Anchor String("bottom")
+  ForEach 0
+      Items Slot(4)
+      Key Local(0)
+    Text 0
+        Text Local(0) Concat(1)
+
+== the document of List { for one in all key one { Text("\(one)") } }.contentInsets(top: 4, bottom: 8)
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+    ContentInsets Record(bottom: Int(8), top: Int(4))
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of List { for one in all key one { Text("\(one)") } }.scrollBar(.hidden)
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+    ScrollIndicators Bool(false)
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of List { for one in all key one { Text("\(one)") } }.scrollBar(top: 4, bottom: 8)
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+    ScrollerInsets Record(bottom: Int(8), top: Int(4))
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of List { for one in all key one { Text("\(one)") } }.elastic(false).grow()
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+    Elastic Bool(false)
+    Grow Int(1)
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Text Local(0) Concat(1)
+
+== the document of List { for one in all key one { Text("\(one)").sticky() } }
+at most 4 nodes, 3 exprs, 4 code, 0 actions, 5 states
+Scroll 0
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          Sticky Bool(true)
+          Text Local(0) Concat(1)
+
+== the document of List { for one in all key one { Text("\(one)").movable(on) } }
+at most 4 nodes, 4 exprs, 6 code, 0 actions, 5 states
+Scroll 0
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Text 0
+          MoveDisabled Slot(0) Unary(Not)
+          Text Local(0) Concat(1)
+
+== the document of List { for one in all key one { HStack { Text("\(one)").moveHandle() Text(words).moveHandle(on) } } }
+at most 6 nodes, 5 exprs, 6 code, 0 actions, 5 states
+Scroll 0
+  List 0
+    ForEach 0
+        Items Slot(4)
+        Key Local(0)
+      Hstack 0
+          Justify String("start")
+          Spacing Int(0)
+        Text 0
+            MoveHandle Bool(true)
+            Text Local(0) Concat(1)
+        Text 0
+            MoveHandle Slot(0)
+            Text Slot(1)
+
+== the drawing of List { for one in all key one { Text(words).reveal(trailing: [RevealAction(id: "x", title: "Away", color: .warning, destructive: true)], edge: 4).onReveal { what => say(what) } } }
+0 0, 400 x 600 Scroll: bounces at the start, bounces at the end, clips true
+  0 0, 400 x 60 Group
+    0 0, 400 x 20 Text: "Cats" color #ff030303, swipe, edge 4.0, surface radius 14.0, surface inset 3.0, swiped back id "x" title "Away" destructive true color #ff050505
+    0 20, 400 x 20 Text: "Cats" color #ff030303, swipe, edge 4.0, surface radius 14.0, surface inset 3.0, swiped back id "x" title "Away" destructive true color #ff050505
+    0 40, 400 x 20 Text: "Cats" color #ff030303, swipe, edge 4.0, surface radius 14.0, surface inset 3.0, swiped back id "x" title "Away" destructive true color #ff050505

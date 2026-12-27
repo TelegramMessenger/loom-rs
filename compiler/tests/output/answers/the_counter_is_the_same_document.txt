@@ -1,0 +1,30 @@
+== the counter
+at most 10 nodes, 7 exprs, 19 code, 2 actions, 3 states
+opened
+    0 0, 400 x 600 Group
+      184 24, 32 x 20 Text: "Cats" color #ff030303
+      172 56, 56 x 20 Text: "8 of 10" color #ff040404
+      176 88, 48 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 24 x 20 Text: "Add" color #ff020202 weight 500, max lines 1
+click Add
+    did save[Int(9)]
+    line 3 is 172 56, 56 x 20 Text: "9 of 10" color #ff040404
+    line 4 is 176 88, 48 x 32 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+click Add
+    did save[Int(10)]
+    0 0, 400 x 600 Group
+      184 24, 32 x 20 Text: "Cats" color #ff030303
+      168 56, 64 x 20 Text: "10 of 10" color #ff040404
+      176 88, 48 x 32 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 24 x 20 Text: "Add" color #ff020202 weight 500, max lines 1
+      172 132, 56 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+        12 6, 32 x 20 Text: "Done" color #ff020202 weight 500, max lines 1
+click Done
+    did emit done[]
+    line 4 is 176 88, 48 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+    line 6 is 172 132, 56 x 32 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+click Add
+    did save[Int(11)]
+    line 3 is 168 56, 64 x 20 Text: "11 of 10" color #ff050505
+    line 4 is 176 88, 48 x 32 Group: hovered, takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101
+    line 6 is 172 132, 56 x 32 Group: takes focus, corners [8.0, 8.0, 8.0, 8.0], background #ff010101

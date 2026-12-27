@@ -354,7 +354,7 @@ With `Handled` set, the page goes on:
 | --- | --- |
 | The method of an event, or an `action` | The events after it still come |
 | The property of a row in a long list | That row is empty until it changes or is read again; the others are there |
-| A `pure` function | `nil` |
+| A `pure` function | `nil`, or what `Implement` got as `empty:` |
 | A `source` | The value it pushed before it threw, if any, and no later one, until its arguments change |
 | The cancel of a source | The source has ended |
 | `LoomView.Localize` | The key, until `LocaleChanged()` |

@@ -1,0 +1,55 @@
+// converted
+type Person { id: int, name: string, isOnline: bool }
+
+component PersonRow(person: Person) {
+    event open(id: int)
+
+    HStack(spacing: 8) {
+        Circle().fill(person.isOnline ? .accent : .outline).frame(width: 8, height: 8)
+        Text(person.name).lineLimit(1).grow()
+    }
+    .padding(h: 16, v: 10)
+    .background(.clear, hover: .cardOver, press: .cardPressed)
+    .onTap { emit open(person.id) }
+}
+
+component SearchPage(people: [Person]) {
+    event open(id: int)
+
+    state query = ""
+    state onlyOnline = false
+
+    let words = query.trim().lower()
+    let found = people.filter(person =>
+        person.name.lower().contains(words) && (person.isOnline || !onlyOnline))
+
+    VStack(alignment: .stretch) {
+        HStack(spacing: 8) {
+            TextField($query, placeholder: "Search").id("query").grow()
+            if !query.isEmpty() {
+                Button {
+                    Image(.close).frame(width: 12, height: 12)
+                }
+                .accessibility("Clear")
+                .onTap {
+                    query = ""
+                    ui.focus("query")
+                }
+            }
+            Text("Online").foreground(.secondary)
+            Toggle($onlyOnline).accessibility("Online only")
+        }
+        .padding(12)
+        Divider()
+        if found.isEmpty() {
+            Text("Nobody found").foreground(.secondary).padding(24).alignSelf(.center)
+        }
+        List {
+            for person in found key person.id {
+                PersonRow(person).onOpen { id => emit open(id) }
+            }
+        }
+        .grow()
+    }
+    .onKey("Mod+F") { ui.focus("query") }
+}

@@ -1,0 +1,13 @@
+// converted
+component DirectionPage {
+    state late: number = 2
+
+    VStack(spacing: 8, alignment: .center) {
+        Slider($late, max: 6, step: 1, ticks: 2)
+        Slider($late, max: 4, ticks: late > 1 ? 1 : 0)
+        Slider($late)
+        Progress(late)
+        Text(env.rightToLeft ? "←" : "→").textAlign(.natural)
+        if env.rightToLeft { Text("From the right") }
+    }.justify(.center)
+}

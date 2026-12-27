@@ -2,6 +2,7 @@ mod answers;
 mod check;
 mod message;
 mod names;
+mod next;
 mod project;
 mod words;
 
@@ -12,9 +13,11 @@ use std::process::ExitCode;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
+use loom_compiler::next::check::told_once;
+use loom_compiler::next::is_converted;
 use loom_page::{Record, Value};
 
-use answers::Around;
+use answers::{Around, Item};
 use check::Mistake;
 use message::{list, number, record, text};
 use project::{Files, key, path_of, uri_of};
@@ -57,6 +60,12 @@ impl Lines {
         (start + character).min(end)
     }
 
+    fn word_start(&self, offset: usize) -> usize {
+        let in_word =
+            |unit: &&u16| char::from_u32(u32::from(**unit)).is_none_or(|c| c.is_alphanumeric() || c == '_' || c == '@');
+        offset - self.units[..offset].iter().rev().take_while(in_word).count()
+    }
+
     fn position(&self, offset: usize) -> Value {
         let line = self.starts.partition_point(|s| *s <= offset) - 1;
         place(line, offset - self.starts[line])
@@ -69,6 +78,10 @@ impl Lines {
 
 fn place(line: usize, character: usize) -> Value {
     record([("line", number(line)), ("character", number(character))])
+}
+
+fn between(start: (usize, usize), end: (usize, usize)) -> Value {
+    record([("start", place(start.0, start.1)), ("end", place(end.0, end.1))])
 }
 
 fn field<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
@@ -136,28 +149,46 @@ impl Server {
 
     fn show(&mut self) {
         let mut all: BTreeMap<PathBuf, Vec<&Mistake>> = BTreeMap::new();
+        let place = |one: &Mistake| (one.start, one.end, one.warning);
         for path in self.shown.iter().chain(self.files.open.keys()) {
             all.entry(path.clone()).or_default();
         }
         for (path, mistakes) in self.mistakes.values().flatten() {
             let own = all.entry(path.clone()).or_default();
             for mistake in mistakes {
-                if !own.contains(&mistake) {
-                    own.push(mistake);
+                let same = own
+                    .iter_mut()
+                    .filter(|one| place(one) == place(mistake) && one.notes == mistake.notes)
+                    .find_map(|known| {
+                        let kept = told_once(&known.message, &mistake.message)?;
+                        Some((kept == mistake.message, known))
+                    });
+                match same {
+                    Some((true, known)) => *known = mistake,
+                    Some((false, _)) => {}
+                    None => own.push(mistake),
                 }
             }
         }
         for (path, mistakes) in &all {
             let uri = self.address(mistakes.first().map_or(path, |m| &m.path));
             let shown = |m: &&Mistake| {
-                let range = record([("start", place(m.line, m.start)), ("end", place(m.line, m.end))]);
                 let severity = number(if m.warning { 2 } else { 1 });
-                record([
-                    ("range", range),
+                let mut parts = vec![
+                    ("range", between(m.start, m.end)),
                     ("severity", severity),
                     ("source", text("loom")),
                     ("message", text(&m.message)),
-                ])
+                ];
+                if !m.notes.is_empty() {
+                    let notes = m.notes.iter().map(|note| {
+                        let uri = text(&self.address(&note.path));
+                        let location = record([("uri", uri), ("range", between(note.start, note.end))]);
+                        record([("location", location), ("message", text(&note.message))])
+                    });
+                    parts.push(("relatedInformation", list(notes.collect())));
+                }
+                record(parts)
             };
             let diagnostics = list(mistakes.iter().map(shown).collect());
             let parameters = record([("uri", text(&uri)), ("diagnostics", diagnostics)]);
@@ -200,46 +231,32 @@ impl Server {
         let lines = Lines::new(&source);
         let offset = lines.offset(at("line")?, at("character")?);
         let project = self.files.project(&path);
+        let at = offset as u64;
+        if is_converted(&source) {
+            let around = next::Around::new(&self.files, &path, &source, &project);
+            return match method {
+                "textDocument/completion" => {
+                    let (start, items) = around.complete(at);
+                    Some(completed(&lines, start, at, items))
+                }
+                "textDocument/hover" => around.hover(at).map(|found| hovered(&lines, found)),
+                _ => self.defined(around.definition(at)?),
+            };
+        }
         let around = Around::new(&self.files, &path, &source, &project);
         match method {
             "textDocument/completion" => {
-                let mut start = offset;
-                let in_word = |unit: u16| {
-                    char::from_u32(u32::from(unit)).is_none_or(|c| c.is_alphanumeric() || c == '_' || c == '@')
-                };
-                while start > 0 && in_word(lines.units[start - 1]) {
-                    start -= 1;
-                }
-                let range = lines.range(start as u64, offset as u64);
-                let shown = |(order, item): (usize, answers::Item)| {
-                    let edit = record([("range", range.clone()), ("newText", text(&item.label))]);
-                    let mut parts = vec![
-                        ("label", text(&item.label)),
-                        ("kind", number(item.icon as usize)),
-                        ("sortText", text(&format!("{order:05}"))),
-                        ("textEdit", edit),
-                    ];
-                    if !item.detail.is_empty() {
-                        parts.push(("detail", text(&item.detail)));
-                    }
-                    if !item.notes.is_empty() {
-                        parts.push(("documentation", text(&item.notes)));
-                    }
-                    record(parts)
-                };
-                Some(list(around.complete(offset as u64).into_iter().enumerate().map(shown).collect()))
+                let start = lines.word_start(offset) as u64;
+                Some(completed(&lines, start, at, around.complete(at)))
             }
-            "textDocument/hover" => {
-                let (words, start, end) = around.hover(offset as u64)?;
-                let contents = record([("kind", text("markdown")), ("value", text(&words))]);
-                Some(record([("contents", contents), ("range", lines.range(start, end))]))
-            }
-            _ => {
-                let (there, start, end) = around.definition(offset as u64)?;
-                let lines = Lines::new(&self.files.read(&there)?);
-                Some(record([("uri", text(&self.address(&there))), ("range", lines.range(start, end))]))
-            }
+            "textDocument/hover" => around.hover(at).map(|found| hovered(&lines, found)),
+            _ => self.defined(around.definition(at)?),
         }
+    }
+
+    fn defined(&self, (there, start, end): (PathBuf, u64, u64)) -> Option<Value> {
+        let lines = Lines::new(&self.files.read(&there)?);
+        Some(record([("uri", text(&self.address(&there))), ("range", lines.range(start, end))]))
     }
 
     fn handle(&mut self, message: &Value) -> Option<bool> {
@@ -288,6 +305,35 @@ impl Server {
             }
         }
     }
+}
+
+fn completed(lines: &Lines, start: u64, end: u64, items: Vec<Item>) -> Value {
+    let range = lines.range(start, end);
+    let shown = |(order, item): (usize, Item)| {
+        let edit = record([("range", range.clone()), ("newText", text(&item.label))]);
+        let mut parts = vec![
+            ("label", text(&item.label)),
+            ("kind", number(item.icon as usize)),
+            ("sortText", text(&format!("{order:05}"))),
+            ("textEdit", edit),
+        ];
+        if let Some(name) = item.label.strip_prefix('.') {
+            parts.push(("filterText", text(name)));
+        }
+        if !item.detail.is_empty() {
+            parts.push(("detail", text(&item.detail)));
+        }
+        if !item.notes.is_empty() {
+            parts.push(("documentation", text(&item.notes)));
+        }
+        record(parts)
+    };
+    list(items.into_iter().enumerate().map(shown).collect())
+}
+
+fn hovered(lines: &Lines, (words, start, end): (String, u64, u64)) -> Value {
+    let contents = record([("kind", text("markdown")), ("value", text(&words))]);
+    record([("contents", contents), ("range", lines.range(start, end))])
 }
 
 fn send(parts: &[(&'static str, Value)]) {

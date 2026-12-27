@@ -1,0 +1,57 @@
+// converted
+extern color accent, red, separator, surface
+
+type Row { id: string, name: string }
+
+component Quiet(
+    value: number = 0.5,
+    rows: [Row] = [Row(id: "a", name: "A"), Row(id: "b", name: "B")]
+) {
+    state words = ""
+
+    VStack(spacing: 8, alignment: .center) {
+        Text("aside").frame(width: 200)
+        Text("spaced")
+        Text("flat")
+        Text("round").font(design: .monospaced)
+        Text("dark").background("accent.darker")
+        Text("seen through").background(.linear([#ff880080, #00000000]))
+        Text("no colors").background(.surface)
+        Circle().font(size: 20).fill(.linear([#ff880080, #00ff0080]))
+        Path("M0 0L10 0L10 10Z").fill(.linear([#f80, #0f0]))
+        Path("M0 0L10 0L10 10Z")
+        Button("Go")
+        Button("Shade").background(.linear([#ff880080, #0f0]))
+        Button("Over").background(.accent, hover: .red)
+        Button {
+            HStack(spacing: 6) {
+                Circle()
+                Text("shape")
+            }
+        }
+        Button {
+            HStack(spacing: 6) {
+                Text("left")
+                Spacer()
+                Text("right")
+            }.fillWidth()
+        }
+        Button {
+            HStack(spacing: 6) {
+                if rows.count() > 1 { Spacer() }
+                Text("at times")
+            }.justify(.center).fillWidth()
+        }
+        TextField($words).background(.surface, press: .red)
+        Divider().background(.separator, hover: .red)
+        Grid(columns: 2, spacing: 8, rowSpacing: 8) {
+            Spacer()
+            Text("beside")
+        }
+        List {
+            for row in rows key row.id {
+                Text(row.name)
+            }
+        }
+    }.justify(.center)
+}

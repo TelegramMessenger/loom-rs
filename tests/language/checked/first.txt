@@ -1,0 +1,9 @@
+page Counter
+extern action save(count: int)
+component Counter(title#0: string, step#1: int = 1)
+    state count#2: int = 0
+    Button(title: join(title#0, ": ", count#2))
+        .onTap
+            count#2 = (count#2 + step#1)
+            extern save(count#2)
+        .padding(all: 24.0)

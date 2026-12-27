@@ -1,0 +1,18 @@
+extern color warning, secondary
+extern font heading
+extern action save(count: int)
+
+component Counter(title: string, $count: int, step: int = 1) {
+    event done()
+    let text = "\(count) of 10"
+
+    VStack(spacing: 12, alignment: .center) {
+        Text(title).font(.heading).accessibility(role: .heading)
+        Text(text).foreground(count > 10 ? .warning : .secondary)
+        Button("Add").onTap {
+            count += step
+            save(count)
+        }
+        if count >= 10 { Button("Done").onTap { emit done() } }
+    }.padding(24)
+}

@@ -1,0 +1,13 @@
+// converted
+import parts from "./parts.loom"
+
+component Cards {
+    state wide = true
+
+    VStack(alignment: .center) {
+        parts.Card(title: "First") {
+            Text("One")
+            action: { Button("Go").onTap { wide = !wide } }
+        }.frame(width: wide ? 200 : 100)
+    }.justify(.center)
+}

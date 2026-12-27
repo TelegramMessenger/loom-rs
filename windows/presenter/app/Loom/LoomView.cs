@@ -6,6 +6,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 
@@ -28,16 +29,20 @@ namespace Loom
 
     public abstract unsafe partial class LoomView
     {
+        private const int MostFailures = 256;
+
         private readonly LoomArena _arena = new();
         private readonly LoomArena _glyphs = new();
         private readonly Dictionary<ulong, LoomCall> _calls = new();
         private readonly Dictionary<ulong, LoomSubscription> _subscriptions = new();
+        private readonly List<LoomFailure> _failures = new();
 
         private LoomPresenter? _presenter;
         private GCHandle _handle;
         private nint _view;
         private int _opened;
         private int _thread;
+        private ulong _asked;
         private DispatcherQueue? _dispatcher;
         private LoomImplementation[] _functions = [];
         private LoomSubscription? _subscribing;
@@ -184,6 +189,26 @@ namespace Loom
             return LoomRowPlace.Unknown;
         }
 
+        protected virtual long RowCount(ulong list) => -1;
+
+        protected internal T Whole<T>(LoomValue value, Func<LoomValue, T> read)
+        {
+            if (!HasLongList(value))
+            {
+                return read(value);
+            }
+
+            var mark = _arena.Mark();
+            try
+            {
+                return read(Filled(value));
+            }
+            finally
+            {
+                _arena.Rewind(mark);
+            }
+        }
+
         protected void Set(ReadOnlySpan<byte> name, bool value) => Set(name, LoomValue.From(value));
 
         protected void Set(ReadOnlySpan<byte> name, long value) => Set(name, LoomValue.From(value));
@@ -240,14 +265,27 @@ namespace Loom
             return true;
         }
 
-        protected void Set(ReadOnlySpan<byte> name, ulong list, ref ulong size, int count, bool isReplaced)
+        protected void Set(ReadOnlySpan<byte> name, ref LoomRows rows, int count, bool isReplaced)
         {
-            size = (ulong)count;
-            Set(name, LoomValue.Long(list, size));
+            rows.Asked(_asked);
+            var isChanged = isReplaced || !rows.IsDrawn;
+            var size = rows.Size;
+            rows.Size = (ulong)count;
 
-            if (isReplaced && count > 0)
+            if (size == 0)
             {
-                Edit(list, new LoomRowChange { First = 0, Removed = size, Added = size });
+                rows.Renew();
+            }
+            else if (isReplaced)
+            {
+                Edit(ref rows, new LoomRowChange { First = 0, Removed = size, Added = rows.Size });
+            }
+
+            Set(name, LoomValue.Long(rows.List, rows.Size));
+            rows.Given();
+            if (isChanged)
+            {
+                SetApart(ref rows);
             }
         }
 
@@ -268,16 +306,33 @@ namespace Loom
 
         protected void Watch(LoomString* names, int count) => LoomNative.loom_view_watch(_view, names, (nuint)count);
 
-        private void Edit(ulong list, LoomRowChange change)
+        private void Edit(ref LoomRows rows, LoomRowChange change) => Edit(ref rows, &change, 1);
+
+        private void Edit(ref LoomRows rows, LoomRowChange* changes, int count)
         {
             if (_view != 0)
             {
-                LoomNative.loom_view_rows_changed(_view, Now, list, &change, 1);
+                rows.Asked(_asked);
+                if (LoomNative.loom_view_rows_changed(_view, Now, rows.List, changes, (nuint)count) == LoomStatus.Ok)
+                {
+                    rows.Edited();
+                    SetApart(ref rows);
+                }
+
                 LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
         }
 
-        protected void RowChanged(ulong list, int index) => Edit(list, new LoomRowChange { First = (ulong)index, Removed = 1, Added = 1 });
+        private void SetApart(ref LoomRows rows)
+        {
+            var none = default(LoomRowChange);
+            if (_view != 0 && rows.IsDrawn && LoomNative.loom_view_rows_changed(_view, Now, rows.List, &none, 1) == LoomStatus.Ok)
+            {
+                rows.Edited();
+            }
+        }
+
+        protected void RowChanged(ref LoomRows rows, int index) => Edit(ref rows, new LoomRowChange { First = (ulong)index, Removed = 1, Added = 1 });
 
         protected bool RowHeld(ulong list, int index) => RowsHeld(list, index, out var first, out _) && first == index;
 
@@ -290,7 +345,7 @@ namespace Loom
             return held;
         }
 
-        protected void RowsChanged(ulong list, NotifyCollectionChangedEventArgs args, ref ulong size, int count)
+        protected void RowsChanged(ref LoomRows rows, NotifyCollectionChangedEventArgs args, int count)
         {
             var changes = stackalloc LoomRowChange[2];
             var length = 1;
@@ -312,17 +367,12 @@ namespace Loom
                     length = 2;
                     break;
                 default:
-                    changes[0] = new LoomRowChange { First = 0, Removed = size, Added = (ulong)count };
+                    changes[0] = new LoomRowChange { First = 0, Removed = rows.Size, Added = (ulong)count };
                     break;
             }
 
-            size = (ulong)count;
-
-            if (_view != 0)
-            {
-                LoomNative.loom_view_rows_changed(_view, Now, list, changes, (nuint)length);
-                LoomNative.loom_presenter_refresh(_presenter!.Handle);
-            }
+            rows.Size = (ulong)count;
+            Edit(ref rows, changes, length);
         }
 
         public void SizeChanged(ulong item)
@@ -372,10 +422,29 @@ namespace Loom
                 return;
             }
 
+            var failure = e->Kind == LoomEventKind.Failed && e->ArgumentCount > 0 ? Unheard(e->Function, e->Arguments[0].ToText()) : null;
             if (!Handle(in *e))
             {
                 OnEvent(in *e);
             }
+
+            if (failure != null)
+            {
+                ExceptionDispatchInfo.Throw(failure.Error);
+            }
+        }
+
+        private LoomFailure? Unheard(uint function, string? text)
+        {
+            var at = _failures.FindIndex(x => x.Function == function && x.Text == text);
+            if (at < 0)
+            {
+                return null;
+            }
+
+            var failure = _failures[at];
+            _failures.RemoveRange(0, at + 1);
+            return failure;
         }
 
         private bool Run(LoomEvent* e)
@@ -386,7 +455,7 @@ namespace Loom
                 return false;
             }
 
-            var call = new LoomCall(this, e->Call, _opened);
+            var call = new LoomCall(this, e->Call, _opened, e->Function);
             if (e->Call == 0)
             {
                 if (function.Action == null)
@@ -397,7 +466,7 @@ namespace Loom
                 var start = _arena.Mark();
                 try
                 {
-                    function.Action(new LoomArguments(e->Arguments, e->ArgumentCount, _arena), call);
+                    function.Action(new LoomArguments(e->Arguments, e->ArgumentCount, _arena, this), call);
                 }
                 finally
                 {
@@ -417,7 +486,7 @@ namespace Loom
             var mark = _arena.Mark();
             try
             {
-                function.Async(new LoomArguments(e->Arguments, e->ArgumentCount, _arena), call);
+                function.Async(new LoomArguments(e->Arguments, e->ArgumentCount, _arena, this), call);
             }
             catch (Exception error)
             {
@@ -430,20 +499,22 @@ namespace Loom
 
         private void AnswerCall(uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
-            var body = function < (uint)_functions.Length ? _functions[function].Pure : null;
-            if (body == null)
+            var called = function < (uint)_functions.Length ? _functions[function] : null;
+            if (called?.Pure == null)
             {
                 return;
             }
 
             var mark = _arena.Mark();
+            var found = called.Empty;
             try
             {
-                var value = body(new LoomArguments(arguments, count, _arena)).Write(_arena);
-                LoomNative.loom_answer(answer, &value);
+                found = called.Pure(new LoomArguments(arguments, count, _arena, this));
             }
             finally
             {
+                var value = found.Write(_arena);
+                LoomNative.loom_answer(answer, &value);
                 _arena.Rewind(mark);
             }
         }
@@ -467,7 +538,7 @@ namespace Loom
             var isFollowed = false;
             try
             {
-                cancel = body(new LoomArguments(arguments, count, _arena), new LoomCall(this, 0, _opened), source.Push);
+                cancel = body(new LoomArguments(arguments, count, _arena, this), new LoomCall(this, 0, _opened, function), source.Push);
                 isFollowed = true;
             }
             finally
@@ -513,7 +584,7 @@ namespace Loom
             }
         }
 
-        internal void Post(LoomCall call, int opened, LoomArgument value, bool failed) => _dispatcher?.TryEnqueue(() => Answer(call, opened, value, failed));
+        internal void Post(LoomCall call, int opened, LoomArgument value, bool failed, LoomFailure? failure) => _dispatcher?.TryEnqueue(() => Answer(call, opened, value, failed, failure));
 
         internal void Post(LoomCall call, int opened, string name, LoomArgument[]? values) => _dispatcher?.TryEnqueue(() => Send(call, opened, name, values));
 
@@ -545,7 +616,7 @@ namespace Loom
             _arena.Rewind(mark);
         }
 
-        private void Answer(LoomCall call, int opened, LoomArgument value, bool failed)
+        private void Answer(LoomCall call, int opened, LoomArgument value, bool failed, LoomFailure? failure)
         {
             if (_view == 0 || opened != _opened || !_calls.TryGetValue(call.Id, out var pending) || pending != call)
             {
@@ -553,6 +624,12 @@ namespace Loom
             }
 
             _calls.Remove(call.Id);
+            if (failure != null)
+            {
+                _failures.RemoveRange(0, Math.Max(_failures.Count - MostFailures + 1, 0));
+                _failures.Add(failure);
+            }
+
             var mark = _arena.Mark();
             var written = value.Write(_arena);
             LoomNative.loom_view_answer(_view, Now, call.Id, &written, failed ? (byte)1 : (byte)0);
@@ -585,6 +662,7 @@ namespace Loom
             _subscribing = null;
             _first = null;
             _functions = [];
+            _failures.Clear();
 
             if (_subscriptions.Count > 0)
             {
@@ -629,12 +707,59 @@ namespace Loom
             var mark = _arena.Mark();
             try
             {
+                _asked++;
+                if (RowCount(list) is >= 0 and var rows)
+                {
+                    count = Math.Min(count, (ulong)rows - Math.Min(first, (ulong)rows));
+                }
+
                 var value = OnRows(list, first, count);
                 LoomNative.loom_answer(answer, &value);
             }
             finally
             {
                 _arena.Rewind(mark);
+            }
+        }
+
+        private static bool HasLongList(LoomValue value)
+        {
+            for (int i = 0; i < value.Count; i++)
+            {
+                if (HasLongList(value.Kind == LoomValueKind.Record ? value.Record.Data[i].Value : value.Items.Data[i]))
+                {
+                    return true;
+                }
+            }
+
+            return value.Kind == LoomValueKind.LongList;
+        }
+
+        private LoomValue Filled(LoomValue value)
+        {
+            switch (value.Kind)
+            {
+                case LoomValueKind.LongList:
+                    var rows = RowCount(value.LongList.Id);
+                    return OnRows(value.LongList.Id, 0, rows < 0 ? value.LongList.Size : (ulong)rows);
+                case LoomValueKind.Items:
+                    var items = _arena.Values(value.Count);
+                    for (int i = 0; i < value.Count; i++)
+                    {
+                        items[i] = Filled(value.Items.Data[i]);
+                    }
+
+                    return LoomValue.List(items, value.Count);
+                case LoomValueKind.Record:
+                    var fields = _arena.Fields(value.Count);
+                    for (int i = 0; i < value.Count; i++)
+                    {
+                        fields[i] = new LoomField(value.Record.Data[i].Name, Filled(value.Record.Data[i].Value));
+                    }
+
+                    return LoomValue.Fields(fields, value.Count);
+                default:
+                    return value;
             }
         }
 

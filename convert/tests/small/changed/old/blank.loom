@@ -1,0 +1,5 @@
+type Tag { id: int, fill: string }
+state tag: Tag? = nil
+state f: string? = nil
+state g: Tag = [id: 1, fill: ""]
+VStack { Text(tag.fill == "" ? "no" : "yes") Rect().fill(tag.fill) if f == "" { Text("blank") } Rect().fill(f) if g.fill != "" { Rect().fill(g.fill) } }

@@ -1,0 +1,9 @@
+== the document of Pager($n) { Text("a") Text("b") }
+at most 3 nodes, 0 exprs, 0 code, 0 actions, 5 states
+Hscroll 0
+    Binding $2
+    Pager Bool(true)
+  Text 0
+      Text String("a")
+  Text 0
+      Text String("b")

@@ -1,0 +1,10 @@
+state on = false
+state side = nil
+VStack {
+    Rect().frame(width: side, height: 20).fill("#ff0000")
+    VStack { Text("inside").color(on ? "#0000ff" : nil) }.color("#00ff00")
+    Text("one").frame(width: on ? 100 : nil).background("#eeeeee")
+    Text("two").frame(height: on && 40)
+    Text("three").font("title").font(size: on ? 30 : nil)
+    Text { Span("four").color(on ? "#0000ff" : nil) }.color("#00ff00")
+}

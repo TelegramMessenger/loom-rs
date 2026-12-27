@@ -1,0 +1,5 @@
+state rows = [1, 2, 3]
+VStack {
+    ScrollView { VStack { for r in rows key r { Text("{r}") } }.hidden(false).loadMore(loading: false, id: "a") }.frame(height: 50)
+    List { for r in rows key r { Text("{r}") } }.loadMore(loading: false, id: "b")
+}

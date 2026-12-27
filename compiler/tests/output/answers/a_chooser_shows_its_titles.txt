@@ -1,0 +1,11 @@
+== the document of Segments($n) { Option(0) { Text("a") } Option(1) { Text("b") } Option(2) { Text(words) } }
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+Segments 0
+    Binding $2
+    Steps Push(String("a")) Push(String("b")) Slot(1) MakeList(3)
+
+== the document of ComboBox($n) { Option(0) { Text("a") } Option(1) { Text("b") } Option(2) { Text(words) } }
+at most 1 nodes, 1 exprs, 4 code, 0 actions, 5 states
+ComboBox 0
+    Binding $2
+    Steps Push(String("a")) Push(String("b")) Slot(1) MakeList(3)
