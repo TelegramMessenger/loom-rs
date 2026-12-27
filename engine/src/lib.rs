@@ -7,6 +7,7 @@ mod allocator;
 mod context;
 mod drawn;
 pub mod ffi;
+mod input;
 mod page;
 mod spoken;
 mod view;
@@ -20,9 +21,7 @@ use std::rc::Rc;
 
 use ffi::views::*;
 use loom_page::curve::Shape;
-use loom_page::keys::Key;
 use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
-use loom_page::view::{Act, To};
 use page::Page;
 use view::{Guard, Handle, Shell};
 
@@ -51,14 +50,21 @@ fn fail(error: &str) -> LoomStatus {
     report(LOOM_BAD_CALL, error)
 }
 
+fn attempt<T>(body: impl FnOnce() -> T) -> Result<T, String> {
+    panic::catch_unwind(AssertUnwindSafe(body)).map_err(|payload| {
+        let text = payload.downcast_ref::<&str>().copied();
+        let said = text.or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+        let error = format!("the engine failed: {}", said.unwrap_or("a panic"));
+        mem::forget(payload);
+        error
+    })
+}
+
 fn caught<T>(view: *mut LoomView, otherwise: T, body: impl FnOnce() -> T) -> T {
-    let payload = match panic::catch_unwind(AssertUnwindSafe(body)) {
+    let error = match attempt(body) {
         Ok(result) => return result,
-        Err(payload) => payload,
+        Err(error) => error,
     };
-    let said = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-    let error = format!("the engine failed: {}", said.unwrap_or("a panic"));
-    mem::forget(payload);
     if !view.is_null() {
         let shell = unsafe { &*view.cast::<Shell>() };
         if shell.is_home() {
@@ -69,10 +75,12 @@ fn caught<T>(view: *mut LoomView, otherwise: T, body: impl FnOnce() -> T) -> T {
     otherwise
 }
 
-unsafe fn free<T>(object: *mut T) {
-    if panic::catch_unwind(AssertUnwindSafe(|| unsafe { ptr::drop_in_place(object) })).is_ok() {
+unsafe fn free<T>(object: *mut T) -> bool {
+    let is_freed = attempt(|| unsafe { ptr::drop_in_place(object) }).is_ok();
+    if is_freed {
         drop(unsafe { Box::from_raw(object.cast::<ManuallyDrop<T>>()) });
     }
+    is_freed
 }
 
 unsafe fn bytes<'a>(text: LoomString) -> Option<&'a [u8]> {
@@ -239,8 +247,11 @@ unsafe fn edge_gradient(from: &LoomEdgeGradient) -> Option<EdgeGradient> {
     Some(EdgeGradient { from: edge, length: from.length, share: from.share, stops: stops.collect::<Option<_>>()? })
 }
 
+fn positive(value: f64) -> f64 {
+    if value.is_finite() && value > 0.0 { value } else { 0.0 }
+}
+
 unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
-    let positive = |value: f64| if value.is_finite() && value > 0.0 { value } else { 0.0 };
     let mut out = Theme {
         dark: theme.dark,
         right_to_left: theme.right_to_left,
@@ -253,12 +264,18 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
         halves_up: theme.halves_up,
         ..Theme::default()
     };
-    if theme.color_count > 0 {
-        if theme.colors.is_null() {
+    unsafe { colors(theme.colors, theme.color_count, &mut out) }?;
+    unsafe { fonts(theme.fonts, theme.font_count, &mut out) }?;
+    Some(out)
+}
+
+unsafe fn colors(colors: *const LoomNamedColor, count: usize, out: &mut Theme) -> Option<()> {
+    if count > 0 {
+        if colors.is_null() {
             return None;
         }
-        for i in 0..theme.color_count {
-            let c = unsafe { theme.colors.add(i).read_unaligned() };
+        for i in 0..count {
+            let c = unsafe { colors.add(i).read_unaligned() };
             let name = core::str::from_utf8(unsafe { bytes(c.name) }?).ok()?;
             out.colors.insert(name.into(), c.color);
             if !c.gradient.is_null() {
@@ -273,12 +290,16 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
             }
         }
     }
-    if theme.font_count > 0 {
-        if theme.fonts.is_null() {
+    Some(())
+}
+
+unsafe fn fonts(fonts: *const LoomNamedFont, count: usize, out: &mut Theme) -> Option<()> {
+    if count > 0 {
+        if fonts.is_null() {
             return None;
         }
-        for i in 0..theme.font_count {
-            let f = unsafe { theme.fonts.add(i).read_unaligned() };
+        for i in 0..count {
+            let f = unsafe { fonts.add(i).read_unaligned() };
             let name = core::str::from_utf8(unsafe { bytes(f.name) }?).ok()?;
             let family = core::str::from_utf8(unsafe { bytes(f.font.family) }?).ok()?;
             let size = if f.font.size.is_finite() && f.font.size > 0.0 { f.font.size } else { return None };
@@ -287,7 +308,7 @@ unsafe fn theme(theme: &LoomTheme) -> Option<Theme> {
             out.fonts.insert(name.into(), NamedFont { font, line_height });
         }
     }
-    Some(out)
+    Some(())
 }
 
 #[unsafe(no_mangle)]
@@ -426,16 +447,10 @@ pub unsafe extern "C" fn loom_view_watch(view: *mut LoomView, names: *const Loom
             Ok(handle) => handle,
             Err(status) => return status,
         };
-        if names.is_null() && count != 0 {
-            return fail("no names");
+        match unsafe { input::names(names, count) } {
+            Ok(names) => handle.watch(names),
+            Err(problem) => return fail(problem),
         }
-        let given = if count == 0 { &[] } else { unsafe { core::slice::from_raw_parts(names, count) } };
-        let read = |name: &LoomString| {
-            let bytes = unsafe { bytes(*name) }?;
-            core::str::from_utf8(bytes).ok().map(std::rc::Rc::from)
-        };
-        let Some(names) = given.iter().map(read).collect() else { return fail("a name isn't UTF-8") };
-        handle.watch(names);
         report(LOOM_OK, "")
     })
 }
@@ -583,19 +598,14 @@ pub unsafe extern "C" fn loom_view_rows_changed(
     count: usize,
 ) -> LoomStatus {
     caught(view, LOOM_PAGE_FAILED, || {
-        if count > 0 && changes.is_null() {
-            return fail("the changes are missing");
-        }
+        let edits = match unsafe { input::edits(changes, count) } {
+            Ok(edits) => edits,
+            Err(problem) => return fail(problem),
+        };
         let mut handle = match unsafe { handle(view) } {
             Ok(handle) => handle,
             Err(status) => return status,
         };
-        let edits: Vec<(u64, u64, u64)> = (0..count)
-            .map(|i| {
-                let c = unsafe { changes.add(i).read_unaligned() };
-                (c.first, c.removed, c.added)
-            })
-            .collect();
         if !now.is_finite() {
             return fail("now isn't a finite number");
         }
@@ -667,17 +677,10 @@ pub unsafe extern "C" fn loom_view_pointer(
     result: *mut LoomPointerResult,
 ) -> LoomStatus {
     caught(view, LOOM_PAGE_FAILED, || {
-        if pointer.is_null() || result.is_null() {
-            return fail("no pointer, or no place for the result");
-        }
-        let p = unsafe { pointer.read_unaligned() };
-        let numbers = [p.position.x, p.position.y, p.wheel.x, p.wheel.y, p.amount, p.time];
-        if numbers.iter().any(|n| !n.is_finite()) {
-            return fail("a pointer's position, wheel, amount or time is not a number");
-        }
-        if p.action > LOOM_POINTER_ROTATE || p.phase > LOOM_PHASE_CANCELLED {
-            return fail("no such pointer action or phase");
-        }
+        let p = match unsafe { input::pointer(pointer, result) } {
+            Ok(p) => p,
+            Err(problem) => return fail(problem),
+        };
         let mut handle = match unsafe { handle(view) } {
             Ok(handle) => handle,
             Err(status) => return status,
@@ -703,24 +706,16 @@ pub unsafe extern "C" fn loom_view_key(
     result: *mut LoomKeyResult,
 ) -> LoomStatus {
     caught(view, LOOM_PAGE_FAILED, || {
-        if key.is_null() || result.is_null() {
-            return fail("no key, or no place for the result");
-        }
-        let k = unsafe { key.read_unaligned() };
-        if !k.time.is_finite() {
-            return fail("a key's time is not a number");
-        }
-        let Some(name) = unsafe { bytes(k.name) }.and_then(|b| str::from_utf8(b).ok()) else {
-            return fail("a key's name isn't UTF-8");
+        let (key, time) = match unsafe { input::key(key, result) } {
+            Ok(read) => read,
+            Err(problem) => return fail(problem),
         };
         let mut handle = match unsafe { handle(view) } {
             Ok(handle) => handle,
             Err(status) => return status,
         };
         let quiet = !handle.needs_update();
-        handle.advance(k.time);
-        let key =
-            Key { name, modifiers: k.modifiers, field: k.field, down: k.down, repeats: k.repeats, sends: k.sends };
+        handle.advance(time);
         let used = match handle.key(&key) {
             Ok(used) => used,
             Err(problem) => return fail(problem),
@@ -746,13 +741,9 @@ pub unsafe extern "C" fn loom_view_focus(
     focused: *mut LoomId,
 ) -> LoomStatus {
     caught(view, LOOM_PAGE_FAILED, || {
-        let to = match focus {
-            LOOM_FOCUS_NONE => To::Nothing,
-            LOOM_FOCUS_ITEM => To::Item(item, part),
-            LOOM_FOCUS_FIRST => To::First,
-            LOOM_FOCUS_LAST => To::Last,
-            LOOM_FOCUS_PRESSED => To::Pressed,
-            _ => return fail("no such focus"),
+        let to = match input::focus(focus, item, part) {
+            Ok(to) => to,
+            Err(problem) => return fail(problem),
         };
         if !now.is_finite() {
             return fail("now isn't a finite number");
@@ -855,12 +846,9 @@ pub unsafe extern "C" fn loom_view_do(
     index: u32,
 ) -> LoomStatus {
     caught(view, LOOM_PAGE_FAILED, || {
-        let act = match action {
-            LOOM_DO_PRESS => Act::Press,
-            LOOM_DO_MENU => Act::Menu,
-            LOOM_DO_SHOW => Act::Show,
-            LOOM_DO_OTHER => Act::Other(index),
-            _ => return fail("no such action"),
+        let act = match input::act(action, index) {
+            Ok(act) => act,
+            Err(problem) => return fail(problem),
         };
         if !now.is_finite() {
             return fail("now isn't a finite number");
