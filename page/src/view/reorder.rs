@@ -11,11 +11,8 @@ use crate::layout::Layout;
 pub(super) const BACK: u8 = 1;
 pub(super) const AHEAD: u8 = 2;
 pub(super) const ACROSS: u8 = 4;
-pub(super) const BY_KEYS: u8 = 8;
 
 const NAMES: [&str; 4] = ["Move up", "Move down", "Move earlier", "Move later"];
-const HELP: [&str; 2] =
-    ["Press Alt+Shift+Up or Alt+Shift+Down to move it", "Press Alt+Shift+Left or Alt+Shift+Right to move it"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Ways {
@@ -35,11 +32,6 @@ impl Words {
     pub(super) fn actions(&self, ways: u8) -> impl Iterator<Item = &Rc<str>> {
         let first = if ways & ACROSS != 0 { 2 } else { 0 };
         directions(ways).filter_map(move |ahead| self.0.get(first + usize::from(ahead)))
-    }
-
-    pub(super) fn help(&self, ways: u8) -> Option<&Rc<str>> {
-        let at = NAMES.len() + usize::from(ways & ACROSS != 0);
-        self.0.get(at).filter(|_| ways & BY_KEYS != 0)
     }
 }
 
@@ -268,7 +260,7 @@ impl View {
 
     pub(super) fn words_for_moving(&mut self) -> Words {
         let host = self.machine.host();
-        Words(NAMES.iter().chain(&HELP).map(|key| host.string(key, &[]).unwrap_or_else(|| Rc::from(*key))).collect())
+        Words(NAMES.iter().map(|key| host.string(key, &[]).unwrap_or_else(|| Rc::from(*key))).collect())
     }
 
     pub(super) fn find_ways(&mut self, search: &mut Search, from_nothing: bool) {
@@ -285,7 +277,7 @@ impl View {
         for top in tops.iter_mut() {
             top.is_fixed = is_fixed(items, top.list, top.row);
         }
-        for (at, &Top { list, row, index: from, item, id, has_focus, is_fixed: stays, .. }) in tops.iter().enumerate() {
+        for (at, &Top { list, row, index: from, item, id, is_fixed: stays, .. }) in tops.iter().enumerate() {
             let mut ways = if layout.stacks_down(list) {
                 0
             } else if layout.stack_across(list).is_some() {
@@ -311,7 +303,7 @@ impl View {
                 }
             }
             if ways & (BACK | AHEAD) != 0 {
-                found.push(Ways { item, id, ways: if has_focus { ways | BY_KEYS } else { ways } });
+                found.push(Ways { item, id, ways });
             }
         }
         found.sort_unstable_by_key(|w| w.item);

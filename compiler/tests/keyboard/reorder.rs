@@ -13,8 +13,6 @@ const UP: &str = "option+shift+up";
 const DOWN_KEY: &str = "option+shift+down";
 const LEFT: &str = "option+shift+left";
 const RIGHT: &str = "option+shift+right";
-const VERTICAL: &str = "Press Alt+Shift+Up or Alt+Shift+Down to move it";
-const HORIZONTAL: &str = "Press Alt+Shift+Left or Alt+Shift+Right to move it";
 
 fn source(rows: &str) -> String {
     format!(
@@ -173,7 +171,7 @@ fn a_disabled_list_keeps_its_rows() {
     set(&mut page, "off", "true");
     page.key(DOWN_KEY);
     assert_eq!((order(&page), page.get("log")), (vec![1, 2, 3, 4, 5], r#"["key down"]"#.into()));
-    assert_eq!((actions(&page, "r2").len(), &*said(&page, "r2").help), (0, ""));
+    assert_eq!(actions(&page, "r2").len(), 0);
     page.view.act(page.id("r2"), WHOLE, Act::Other(0));
     page.update();
     assert_eq!(order(&page), [1, 2, 3, 4, 5]);
@@ -204,7 +202,7 @@ fn rows_across_move_with_left_and_right() {
         assert_eq!((order(&page), page.focus()), (vec![2, 1, 3, 4, 5], "r2".into()), "{open}");
         assert_eq!(page.get("log"), r#"["key down"]"#, "{open}");
         assert_eq!(actions(&page, "r1"), ["Move earlier", "Move later"], "{open}");
-        assert_eq!(&*said(&page, "r1").help, HORIZONTAL, "{open}");
+        assert_eq!(&*said(&page, "r1").help, "", "{open}");
         act(&mut page, "r1", "Move later");
         assert_eq!(order(&page), [2, 3, 1, 4, 5], "{open}");
     }
@@ -359,7 +357,7 @@ fn a_key_moves_nothing_while_a_row_is_dragged() {
 fn rows_say_where_they_can_go_after_one_was_held() {
     for rule in ["moveDisabled(lifted)", "sticky(lifted)", "section(lifted)", "disabled(lifted)"] {
         let mut page = list(&format!("Text(\"row \\(r)\").frame(width: 300, height: 40).id(\"r\\(r)\").{rule}"));
-        let says = |page: &Page| ["r1", "r2", "r3"].map(|row| (actions(page, row), said(page, row).help));
+        let says = |page: &Page| ["r1", "r2", "r3"].map(|row| actions(page, row));
         let before = says(&page);
         for drops in [true, false] {
             let press = Pointer { action: DOWN, clicks: 1, x: 20.0, y: 60.0, time: page.now, ..Pointer::default() };
@@ -522,11 +520,11 @@ fn a_reader_is_told_where_a_row_can_go() {
     assert_eq!(actions(&page, "r1"), ["Move down"]);
     assert_eq!(actions(&page, "r3"), ["Move up", "Move down"]);
     assert_eq!(actions(&page, "r5"), ["Move up"]);
-    assert_eq!((said(&page, "r1").role, &*said(&page, "r1").help), (Role::Row, VERTICAL));
+    assert_eq!((said(&page, "r1").role, &*said(&page, "r1").help), (Role::Row, ""));
     set(&mut page, "locked", "3");
     assert_eq!(actions(&page, "r2"), ["Move up"]);
     assert_eq!(actions(&page, "r4"), ["Move down"]);
-    assert_eq!((actions(&page, "r3").len(), &*said(&page, "r3").help), (0, ""));
+    assert_eq!(actions(&page, "r3").len(), 0);
     act(&mut page, "r2", "Move up");
     assert_eq!(order(&page), [2, 1, 3, 4, 5]);
     assert_eq!((actions(&page, "r2"), actions(&page, "r1")), (vec!["Move down".into()], vec!["Move up".into()]));
@@ -557,12 +555,12 @@ fn the_last_row_has_no_place_to_go_whatever_a_list_beside_it_shows() {
 }
 
 #[test]
-fn a_row_with_one_place_to_go_keeps_its_help() {
+fn a_lone_row_has_no_place_to_go() {
     let mut page = list(ROW);
     set(&mut page, "rows", "[1, 2]");
-    assert_eq!((&*said(&page, "r1").help, &*said(&page, "r2").help), (VERTICAL, VERTICAL));
+    assert_eq!((actions(&page, "r1"), actions(&page, "r2")), (vec!["Move down".into()], vec!["Move up".into()]));
     set(&mut page, "rows", "[1]");
-    assert_eq!((&*said(&page, "r1").help, actions(&page, "r1").len()), ("", 0));
+    assert_eq!(actions(&page, "r1").len(), 0);
 }
 
 #[test]
@@ -587,7 +585,7 @@ fn a_row_of_a_stack_is_said_as_a_whole() {
     assert!(plain.view.spoken().unwrap().entries().iter().all(|s| s.id != plain.id("r2")));
     let mut moves = stack(".onMove { rows.move(from: from, to: to) }");
     let whole = said(&moves, "r2");
-    assert_eq!((whole.role, &*whole.label, &*whole.value_text, &*whole.help), (Role::Group, "name", "2", VERTICAL));
+    assert_eq!((whole.role, &*whole.label, &*whole.value_text, &*whole.help), (Role::Group, "name", "2", ""));
     act(&mut moves, "r2", "Move down");
     assert_eq!(order(&moves), [1, 3, 2, 4, 5]);
 }
@@ -724,7 +722,7 @@ fn a_view_that_fades_out_of_a_row_takes_no_focus() {
     let drawing = page.view.drawing().unwrap();
     assert!(drawing.entries().iter().any(|e| drawing.leaving(e) && *drawing.look(e).name == *"b2"));
     assert_eq!(page.focus(), "r2");
-    assert_eq!(&*said(&page, "r2").help, VERTICAL);
+    assert_eq!(actions(&page, "r2"), ["Move up"]);
     assert_eq!(by_tab(&mut page), ["r1", "r2"]);
 }
 
@@ -1113,13 +1111,13 @@ fn the_app_and_a_reader_hear_that_a_text_takes_the_focus() {
         let what = drawing.changes().iter().find(|c| c.0 == at as u32).map_or(0, |c| c.1);
         (drawing.look(&drawing.entries()[at]).flags & TAKES_FOCUS != 0, what & CHANGE_CONTENT != 0)
     };
-    let hears = |page: &Page, name: &str| (said(page, name).flags & FOCUSABLE != 0, said(page, name).help.to_string());
-    assert_eq!((takes(&page, "r2").0, hears(&page, "r2")), (true, (true, VERTICAL.into())));
+    let hears = |page: &Page, name: &str| (said(page, name).flags & FOCUSABLE != 0, actions(page, name).len());
+    assert_eq!((takes(&page, "r2").0, hears(&page, "r2")), (true, (true, 2)));
     set(&mut page, "locked", "2");
-    assert_eq!((takes(&page, "r2"), hears(&page, "r2")), ((false, true), (false, String::new())));
+    assert_eq!((takes(&page, "r2"), hears(&page, "r2")), ((false, true), (false, 0)));
     assert_eq!(takes(&page, "r4"), (true, false));
     set(&mut page, "locked", "0");
-    assert_eq!((takes(&page, "r2"), hears(&page, "r2")), ((true, true), (true, VERTICAL.into())));
+    assert_eq!((takes(&page, "r2"), hears(&page, "r2")), ((true, true), (true, 2)));
     set(&mut page, "log", "[1]");
     assert_eq!(takes(&page, "r2"), (true, false));
     focus_on(&mut page, "r4");
@@ -1189,7 +1187,6 @@ fn the_app_gives_the_names_in_its_language() {
     page.view.locale();
     page.update();
     assert_eq!(actions(&page, "r2"), ["it Move up", "it Move down"]);
-    assert_eq!(*said(&page, "r2").help, format!("it {VERTICAL}"));
     act(&mut page, "r2", "it Move up");
     assert_eq!(order(&page), [2, 1, 3, 4, 5]);
 }

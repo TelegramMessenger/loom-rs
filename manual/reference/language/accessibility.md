@@ -194,7 +194,7 @@ The names can be given apart from the block: `.accessibilityAction(["Archive", "
 
 A row's swipe actions, from `.reveal`, are offered after the named ones ([lists](lists.md)). A disabled view offers none.
 
-A row of a loop with `.onMove` offers "Move up" and "Move down" after those, or "Move earlier" and "Move later" where the rows go across, each only when the row can go there. The row's help names the keys that do the same, unless the row is disabled or has an `.accessibilityHelp` of its own. The app gives these texts in the user's language ([strings](../../how-to/theme-fonts-and-strings.md)).
+A row of a loop with `.onMove` offers "Move up" and "Move down" after those, or "Move earlier" and "Move later" where the rows go across, each only when the row can go there. The app gives these texts in the user's language ([strings](../../how-to/theme-fonts-and-strings.md)).
 
 ### `onAccessibilityPress`
 

@@ -983,13 +983,6 @@ impl Speech {
         if is_spoken {
             let at = start as usize;
             self.finish(at, &open);
-            let ways = self.ways_of(entry.item, entry.id);
-            let said = &mut self.list[at];
-            if said.help.is_empty()
-                && let Some(help) = self.words.help(ways)
-            {
-                said.help = help.clone();
-            }
             self.parts.truncate(open.parts as usize);
             let mut k = at + 1;
             while k < end as usize {

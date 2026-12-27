@@ -143,14 +143,12 @@ From C#, `LoomView.Localize`, a function from a key and a count, for a plural, t
 LoomView.Localize = (key, count) => count is long n ? Strings.GetPlural(key, n) : Strings.Get(key);
 ```
 
-The engine asks for six strings of its own the same way, when a screen reader runs and the page has rows that can be moved ([lists](../reference/language/lists.md)). Their keys are the English texts, so an app that doesn't answer has them in English:
+The engine asks for four strings of its own the same way, when a screen reader runs and the page has rows that can be moved ([lists](../reference/language/lists.md)). Their keys are the English texts, so an app that doesn't answer has them in English:
 
 | Key | Where it is said |
 | --- | --- |
 | `Move up`, `Move down` | The actions of a row that moves up and down. |
 | `Move earlier`, `Move later` | The actions of a row that moves across. |
-| `Press Alt+Shift+Up or Alt+Shift+Down to move it` | The help of a row that moves up and down. |
-| `Press Alt+Shift+Left or Alt+Shift+Right to move it` | The help of a row that moves across. |
 
 The [contract](../reference/contract.md) lists every key a page uses with a constant, so that an app's build can check that it has them all. The C# build does: `LOOM0010` is a key that isn't in `LoomStrings`.
 

@@ -100,7 +100,7 @@ A scene has a camera, lights and models. The engine moves the models and animate
 
 ### Screen readers
 
-When one is running, the engine describes the page: the role, name, value and actions of each item, in reading order. The app passes this to the system, and tells the engine what the screen reader wants to do: press an item, open its menu, run one of its own actions, or bring it on screen. A row that can be moved has actions of the engine's, such as "Move up", and a help that names the keys: the engine asks the app's `string` for these six texts, with the English text as the key. Each update says which items were added, changed or removed.
+When one is running, the engine describes the page: the role, name, value and actions of each item, in reading order. The app passes this to the system, and tells the engine what the screen reader wants to do: press an item, open its menu, run one of its own actions, or bring it on screen. A row that can be moved has actions of the engine's, such as "Move up": the engine asks the app's `string` for these four texts, with the English text as the key. Each update says which items were added, changed or removed.
 
 ## What the app gives
 
