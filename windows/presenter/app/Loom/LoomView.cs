@@ -40,6 +40,7 @@ namespace Loom
         private LoomPresenter? _presenter;
         private GCHandle _handle;
         private LoomEngineView _view;
+        private nint _shown;
         private int _opened;
         private int _thread;
         private ulong _asked;
@@ -92,8 +93,10 @@ namespace Loom
             var host = new LoomPresenterApp { Context = context };
             Connect(&app, &host, Contents != null);
 
-            nint view;
-            var status = LoomNative.loom_presenter_open(presenter.Handle, Page.Handle, &app, &host, &view);
+            nint engine;
+            ulong root, port;
+            _shown = Page.Handle;
+            var status = LoomNative.loom_presenter_open(presenter.Handle, _shown, &app, &host, &engine, &root, &port);
             _arena.Rewind(mark);
             if (status != LoomStatus.Ok)
             {
@@ -103,7 +106,7 @@ namespace Loom
                 throw new InvalidOperationException(error);
             }
 
-            _view = new LoomEngineView(view);
+            _view = new LoomEngineView(engine, root, port);
             Opened();
             Watch();
             Listen();

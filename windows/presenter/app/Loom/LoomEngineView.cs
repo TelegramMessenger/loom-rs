@@ -6,45 +6,63 @@ namespace Loom
 {
     internal readonly unsafe partial struct LoomEngineView
     {
-        private readonly nint _view;
+        private readonly nint _context;
+        private readonly ulong _root;
+        private readonly ulong _port;
 
-        public LoomEngineView(nint view) => _view = view;
+        public LoomEngineView(nint context, ulong root, ulong port)
+        {
+            _context = context;
+            _root = root;
+            _port = port;
+        }
 
-        public bool IsOpen => _view != 0;
+        public bool IsOpen => _port != 0;
 
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
-        public LoomStatus Reload(LoomPage page) => LoomNative.loom_view_reload(_view, page.Handle);
+        private bool HasFailed => LoomNative.loom_port_rows_changed(_context, _port, Now, ulong.MaxValue, null, 0) == LoomStatus.Failed;
 
-        public void LocaleChanged() => LoomNative.loom_view_locale(_view);
+        public LoomStatus Reload(nint from, nint to)
+        {
+            if (HasFailed)
+            {
+                return LoomStatus.Failed;
+            }
 
-        public void Set(LoomString name, LoomValue value) => LoomNative.loom_view_set(_view, Now, name, &value);
+            var swap = new LoomPageSwap { From = from, To = to };
+            return LoomNative.loom_root_reload(_context, _root, &swap, 1);
+        }
 
-        public void Watch(LoomString* names, int count) => LoomNative.loom_view_watch(_view, names, (nuint)count);
+        public void LocaleChanged() => LoomNative.loom_context_locale(_context);
 
-        public void Send(LoomString name, LoomValue* values, int count) => LoomNative.loom_view_send(_view, Now, name, values, (nuint)count);
+        public void Set(LoomString name, LoomValue value) => LoomNative.loom_port_set(_context, _port, Now, name, &value);
 
-        public void Answer(ulong call, LoomValue value, bool failed) => LoomNative.loom_view_answer(_view, Now, call, &value, failed ? (byte)1 : (byte)0);
+        public void Watch(LoomString* names, int count) => LoomNative.loom_port_watch(_context, _port, names, (nuint)count);
 
-        public LoomStatus Deliver(ulong subscription, LoomValue value) => LoomNative.loom_view_deliver(_view, Now, subscription, &value);
+        public void Send(LoomString name, LoomValue* values, int count) => LoomNative.loom_port_send(_context, _port, Now, name, values, (nuint)count);
 
-        public bool RowsChanged(ulong list, LoomRowChange* changes, int count) => LoomNative.loom_view_rows_changed(_view, Now, list, changes, (nuint)count) == LoomStatus.Ok;
+        public void Answer(ulong call, LoomValue value, bool failed) => LoomNative.loom_context_answer(_context, Now, call, &value, failed ? (byte)1 : (byte)0);
+
+        public LoomStatus Deliver(ulong subscription, LoomValue value) => LoomNative.loom_context_deliver(_context, Now, subscription, &value);
+
+        public bool RowsChanged(ulong list, LoomRowChange* changes, int count) => LoomNative.loom_port_rows_changed(_context, _port, Now, list, changes, (nuint)count) == LoomStatus.Ok;
 
         public bool RowsHeld(ulong list, int from, out int first, out int count)
         {
             ulong at = 0, many = 0;
-            var held = LoomNative.loom_view_rows_held(_view, list, (ulong)from, &at, &many) != 0;
+            var held = LoomNative.loom_port_rows_held(_context, _port, list, (ulong)from, &at, &many) != 0;
             first = (int)at;
             count = (int)many;
             return held;
         }
 
-        public void SizeChanged(ulong item) => LoomNative.loom_view_size_changed(_view, item);
+        public void SizeChanged(ulong item) => LoomNative.loom_port_size_changed(_context, _port, item);
 
-        public void Changed(ulong item, LoomValue value, bool done) => LoomNative.loom_view_changed(_view, Now, item, &value, done ? (byte)1 : (byte)0);
+        public void Changed(ulong item, LoomValue value, bool done) => LoomNative.loom_port_changed(_context, _port, Now, item, &value, done ? (byte)1 : (byte)0);
 
-        public ulong Find(LoomString name) => LoomNative.loom_view_find(_view, name);
+        public ulong Find(LoomString name) => LoomNative.loom_port_find(_context, _port, name);
 
-        public bool Corners(ulong item, LoomPoint* corners) => LoomNative.loom_view_corners(_view, Now, item, corners) != 0;
+        public bool Corners(ulong item, LoomPoint* corners) => LoomNative.loom_port_corners(_context, _port, Now, item, corners) != 0;
     }
 }

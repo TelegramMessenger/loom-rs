@@ -109,7 +109,7 @@ namespace loom
         }
     }
 
-    void Contents::Apply(LoomUpdate const& update, std::vector<uint32_t> const& items)
+    void Contents::Apply(PortUpdate const& update, std::vector<uint32_t> const& items)
     {
         ++m_stamp;
         m_lists.clear();
@@ -169,12 +169,12 @@ namespace loom
             }
             content->place = bounds;
             content->list = m_owner.playable && content->made ? Around(update, index, content->place) : LOOM_NO_INDEX;
-            while (change < update.change_count && update.changes[change].index < index)
+            while (change < update.changed.change_count && update.changed.changes[change].index < index)
             {
                 ++change;
             }
-            bool changed = change < update.change_count && update.changes[change].index == index &&
-                (update.changes[change].what & (LOOM_CHANGE_CONTENT | LOOM_CHANGE_FRAME));
+            bool changed = change < update.changed.change_count && update.changed.changes[change].index == index &&
+                (update.changed.changes[change].what & (LOOM_CHANGE_CONTENT | LOOM_CHANGE_FRAME));
             if (!fresh && !renamed && changed && content->made && m_owner.change)
             {
                 m_owner.change(m_owner.context, &item);
@@ -182,7 +182,7 @@ namespace loom
         }
     }
 
-    uint32_t Contents::Around(LoomUpdate const& update, uint32_t index, LoomRect& place)
+    uint32_t Contents::Around(PortUpdate const& update, uint32_t index, LoomRect& place)
     {
         Items const items(update);
         auto at = index;

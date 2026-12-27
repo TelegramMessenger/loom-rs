@@ -198,7 +198,7 @@ namespace
         return DefWindowProcW(handle, message, wide, long_);
     }
 
-    int Run(LoomString path, bool saved, bool logs, bool controls, double exit_after)
+    int Run(LoomString path, bool logs, bool controls, double exit_after)
     {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         winrt::init_apartment(winrt::apartment_type::single_threaded);
@@ -207,7 +207,7 @@ namespace
         auto& stage = *island->stage;
         stage.logs = logs;
         stage.controls = controls;
-        if (!stage.Open(path, saved) || !stage.Create(GetModuleHandleW(nullptr), Procedure, 0, path))
+        if (!stage.Open(path) || !stage.Create(GetModuleHandleW(nullptr), Procedure, 0, path))
         {
             return 1;
         }
@@ -237,11 +237,11 @@ namespace
     }
 }
 
-extern "C" int loom_windows_run_island(LoomString path, bool saved, bool logs, bool controls, double exit_after)
+extern "C" int loom_windows_run_island(LoomString path, bool logs, bool controls, double exit_after)
 {
     try
     {
-        return Run(path, saved, logs, controls, exit_after);
+        return Run(path, logs, controls, exit_after);
     }
     catch (winrt::hresult_error const& e)
     {

@@ -41,12 +41,12 @@ namespace Loom
 
         static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents)
         {
-            app->ReadRows = (delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, LoomAnswer*, void>)&ReadRows;
-            app->RowWithKey = (delegate* unmanaged[Cdecl]<void*, ulong, LoomValue*, ulong*, LoomRowPlace>)&RowWithKey;
-            app->String = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomValue*, nuint, LoomAnswer*, void>)&String;
-            app->Format = (delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Format;
-            app->Call = (delegate* unmanaged[Cdecl]<void*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Call;
-            app->Subscribe = (delegate* unmanaged[Cdecl]<void*, ulong, uint, LoomValue*, nuint, LoomAnswer*, void>)&Subscribe;
+            app->ReadRows = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, ulong, ulong, ulong, LoomAnswer*, void>)&ReadRows;
+            app->RowWithKey = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, ulong, LoomValue*, ulong*, LoomRowPlace>)&RowWithKey;
+            app->String = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomString, LoomValue*, nuint, LoomAnswer*, void>)&String;
+            app->Format = (delegate* unmanaged[Cdecl]<void*, LoomString, uint, LoomValue*, nuint, LoomAnswer*, void>)&Format;
+            app->Call = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, uint, LoomValue*, nuint, LoomAnswer*, void>)&Call;
+            app->Subscribe = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, ulong, uint, LoomValue*, nuint, LoomAnswer*, void>)&Subscribe;
             app->Unsubscribe = (delegate* unmanaged[Cdecl]<void*, ulong, void>)&Unsubscribe;
             app->Fault = (delegate* unmanaged[Cdecl]<void*, LoomFault*, void>)&Fault;
             host->Event = (delegate* unmanaged[Cdecl]<void*, LoomEvent*, void>)&Event;
@@ -55,7 +55,7 @@ namespace Loom
 
             if (hasContents)
             {
-                app->Measure = (delegate* unmanaged[Cdecl]<void*, LoomMeasure*, LoomPoint*, byte>)&Measure;
+                app->Measure = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, LoomMeasure*, LoomTextSize*, byte>)&Measure;
                 host->Make = (delegate* unmanaged[Cdecl]<void*, LoomItem*, nint>)&Make;
                 host->Change = (delegate* unmanaged[Cdecl]<void*, LoomItem*, byte>)&Change;
                 host->Drop = (delegate* unmanaged[Cdecl]<void*, ulong, void>)&Drop;
@@ -233,7 +233,7 @@ namespace Loom
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void ReadRows(void* context, ulong list, ulong first, ulong count, LoomAnswer* answer)
+        private static void ReadRows(void* context, LoomCaller* caller, ulong list, ulong first, ulong count, LoomAnswer* answer)
         {
             var view = Of(context);
             Exception fault;
@@ -251,7 +251,7 @@ namespace Loom
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static LoomRowPlace RowWithKey(void* context, ulong list, LoomValue* key, ulong* row)
+        private static LoomRowPlace RowWithKey(void* context, LoomCaller* caller, ulong list, LoomValue* key, ulong* row)
         {
             var view = Of(context);
             Exception fault;
@@ -269,7 +269,7 @@ namespace Loom
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void String(void* context, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        private static void String(void* context, LoomString language, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
             var view = Of(context);
             Exception fault;
@@ -287,7 +287,7 @@ namespace Loom
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Call(void* context, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        private static void Call(void* context, LoomCaller* caller, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
             var view = Of(context);
             Exception fault;
@@ -305,7 +305,7 @@ namespace Loom
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Subscribe(void* context, ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        private static void Subscribe(void* context, LoomCaller* caller, ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
             var view = Of(context);
             Exception fault;
@@ -341,7 +341,7 @@ namespace Loom
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Format(void* context, uint format, LoomValue* arguments, nuint count, LoomAnswer* answer)
+        private static void Format(void* context, LoomString language, uint format, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
             var view = Of(context);
             Exception fault;
@@ -431,13 +431,15 @@ namespace Loom
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static byte Measure(void* context, LoomMeasure* what, LoomPoint* size)
+        private static byte Measure(void* context, LoomCaller* caller, LoomMeasure* what, LoomTextSize* size)
         {
             var view = Of(context);
             Exception fault;
             try
             {
-                return view.Contents!.Measure(what, out *size) ? (byte)1 : (byte)0;
+                var wishes = view.Contents!.Measure(what, out var wished);
+                *size = new LoomTextSize { Width = wished.X, Height = wished.Y };
+                return wishes ? (byte)1 : (byte)0;
             }
             catch (Exception error) when (UnhandledException != null)
             {

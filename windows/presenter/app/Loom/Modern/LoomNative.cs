@@ -53,15 +53,15 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_rows_changed(nint view, double now, ulong list, LoomRowChange* changes, nuint count);
+        public static partial LoomStatus loom_port_rows_changed(nint context, ulong port, double now, ulong list, LoomRowChange* changes, nuint count);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial byte loom_view_rows_held(nint view, ulong list, ulong from, ulong* first, ulong* count);
+        public static partial byte loom_port_rows_held(nint context, ulong port, ulong list, ulong from, ulong* first, ulong* count);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_size_changed(nint view, ulong item);
+        public static partial LoomStatus loom_port_size_changed(nint context, ulong port, ulong item);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -69,43 +69,43 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_set(nint view, double now, LoomString name, LoomValue* value);
+        public static partial LoomStatus loom_port_set(nint context, ulong port, double now, LoomString name, LoomValue* value);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial ulong loom_view_find(nint view, LoomString name);
+        public static partial ulong loom_port_find(nint context, ulong port, LoomString name);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial byte loom_view_corners(nint view, double now, ulong item, LoomPoint* corners);
+        public static partial byte loom_port_corners(nint context, ulong port, double now, ulong item, LoomPoint* corners);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_watch(nint view, LoomString* names, nuint count);
+        public static partial LoomStatus loom_port_watch(nint context, ulong port, LoomString* names, nuint count);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_send(nint view, double now, LoomString name, LoomValue* arguments, nuint count);
+        public static partial LoomStatus loom_port_send(nint context, ulong port, double now, LoomString name, LoomValue* arguments, nuint count);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_locale(nint view);
+        public static partial LoomStatus loom_context_locale(nint context);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_answer(nint view, double now, ulong call, LoomValue* value, byte failed);
+        public static partial LoomStatus loom_context_answer(nint context, double now, ulong call, LoomValue* value, byte failed);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_deliver(nint view, double now, ulong subscription, LoomValue* value);
+        public static partial LoomStatus loom_context_deliver(nint context, double now, ulong subscription, LoomValue* value);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_reload(nint view, nint page);
+        public static partial LoomStatus loom_root_reload(nint context, ulong root, LoomPageSwap* pages, nuint count);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_view_changed(nint view, double now, ulong item, LoomValue* value, byte done);
+        public static partial LoomStatus loom_port_changed(nint context, ulong port, double now, ulong item, LoomValue* value, byte done);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -121,11 +121,11 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_presenter_open(nint presenter, nint page, LoomApp* app, LoomPresenterApp* host, nint* view);
+        public static partial LoomStatus loom_presenter_open(nint presenter, nint page, LoomApp* app, LoomPresenterApp* host, nint* context, ulong* root, ulong* port);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_presenter_theme(nint presenter, LoomTheme* theme);
+        public static partial LoomStatus loom_presenter_environment(nint presenter, LoomEnvironment* environment, LoomRootSettings* settings);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

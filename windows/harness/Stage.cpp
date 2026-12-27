@@ -21,9 +21,8 @@ namespace loom::harness
         constexpr double ControlHeight = 24;
         constexpr double ControlGap = 4;
 
-        void Report(char const* what)
+        void Report(char const* what, LoomString text = loom_error())
         {
-            LoomString text = loom_error();
             std::fprintf(stderr, "%s: %.*s\n", what, int(text.size), text.data);
         }
 
@@ -61,10 +60,7 @@ namespace loom::harness
     Stage::~Stage()
     {
         Close();
-        if (m_view)
-        {
-            m_view.Free();
-        }
+        m_engine.Free();
     }
 
     void Stage::Close()
@@ -76,7 +72,7 @@ namespace loom::harness
         m_graphics.reset();
     }
 
-    bool Stage::Open(LoomString path, bool saved)
+    bool Stage::Open(LoomString path)
     {
         std::string contents;
         if (!ReadFile(path, contents))
@@ -86,15 +82,14 @@ namespace loom::harness
         }
         FindImages(path);
 
-        m_saved = saved;
         m_texts = std::make_unique<loom::Texts>(loom::Fonts::System());
         m_app = AppFor(*m_texts);
         m_app.context = this;
-        m_app.wake = [](void* context) { PostMessageW(static_cast<Stage*>(context)->handle, WakeMessage, 0, 0); };
+        m_app.wake = [](void* context, LoomRoot) { PostMessageW(static_cast<Stage*>(context)->handle, WakeMessage, 0, 0); };
         m_app.measure_text = [](void* context, LoomText const* text, LoomTextSize* size) {
             MeasureWith(*static_cast<Stage*>(context)->m_texts, text, size);
         };
-        m_app.measure = [](void* context, LoomMeasure const* what, LoomPoint* size) {
+        m_app.measure = [](void* context, LoomCaller const*, LoomMeasure const* what, LoomTextSize* size) {
             return MeasureWith(*static_cast<Stage*>(context)->m_texts, what, size);
         };
         m_app.text_at = [](void* context, LoomText const* text, LoomPoint size, LoomPoint point) {
@@ -102,29 +97,17 @@ namespace loom::harness
         };
         m_app.forget_text = [](void* context, uint64_t layout) { ForgetWith(*static_cast<Stage*>(context)->m_texts, layout); };
 
-        LoomStatus status;
-        if (saved)
-        {
-            status = m_view.CreateSaved(Text(contents), m_app);
-        }
-        else
-        {
-            LoomPage* page = nullptr;
-            LoomCompile compile{};
-            compile.source = Text(contents);
-            status = loom_page_compile(&compile, &page);
-            if (status == LOOM_OK)
-            {
-                status = m_view.Create(page, m_app);
-                loom_page_free(page);
-            }
-        }
-        if (status != LOOM_OK || m_view.Theme(FixedTheme()) != LOOM_OK)
+        LoomPage* page = nullptr;
+        LoomCompile compile{};
+        compile.source = Text(contents);
+        bool opens = loom_page_compile(&compile, &page) == LOOM_OK &&
+            m_engine.Create(page, m_app, FixedEnvironment(), SettingsAt(scale)) == LOOM_OK;
+        if (!opens)
         {
             Report("open");
-            return false;
         }
-        return true;
+        loom_page_free(page);
+        return opens;
     }
 
     bool Stage::Create(HINSTANCE instance, WNDPROC procedure, DWORD style, LoomString path)
@@ -163,8 +146,8 @@ namespace loom::harness
         controls_look.animates = bars.animates;
         m_renderer->Controls(controls_look);
         m_window->Run(Now());
-        m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
-        m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
+        m_pointers = std::make_unique<Pointers>(m_engine.Port(), *m_renderer);
+        m_keyboard = std::make_unique<Keyboard>(m_engine.Port(), *m_renderer);
         for (auto& control : m_controls)
         {
             if (controls)
@@ -193,7 +176,7 @@ namespace loom::harness
                 m_controls[i].Size({ wide, float(ControlHeight) });
             }
         }
-        if (m_view.Resize(width, height, scale) != LOOM_OK)
+        if (m_engine.Resize(width, height, scale) != LOOM_OK)
         {
             Report("resize");
         }
@@ -206,11 +189,6 @@ namespace loom::harness
         if (message == WakeMessage)
         {
             m_dirty = true;
-            return true;
-        }
-        if (message == WM_KEYDOWN && m_saved && wide == VK_RIGHT)
-        {
-            m_dirty |= m_view.NextSaved();
             return true;
         }
         if (message == WM_SETFOCUS || message == WM_KILLFOCUS)
@@ -311,7 +289,7 @@ namespace loom::harness
     void Stage::Events()
     {
         Obey(
-            m_view, *m_renderer, [this](std::string const& event) { Log(event); },
+            m_engine, *m_renderer, [this](std::string const& event) { Log(event); },
             [this](LoomId item) {
                 Log("focus " + std::to_string(item));
                 Hold(item != 0 || !controls ? Spot::Page : Spot::Before);
@@ -384,7 +362,7 @@ namespace loom::harness
         }
         m_tip_due = INFINITY;
         LoomPoint corners[4];
-        if (!m_view.Corners(now, m_tip_item, corners))
+        if (!m_engine.Port().Corners(now, m_tip_item, corners))
         {
             return;
         }
@@ -422,11 +400,11 @@ namespace loom::harness
     bool Stage::Update()
     {
         m_dirty = false;
-        LoomUpdate const* update = nullptr;
+        PortUpdate const* update = nullptr;
         double now = Clock::NextFrame();
-        if (m_view.Update(now, Clock::Utc(now), update) != LOOM_OK)
+        if (m_engine.Update(now, Clock::Utc(now), update) != LOOM_OK)
         {
-            Report("update");
+            Report("update", m_engine.WhyNoUpdate());
             return false;
         }
         m_window->Keep(now);
@@ -434,19 +412,19 @@ namespace loom::harness
         m_pointers->Keeps(*update, now);
         Events();
         m_next = update->next;
-        if (update->cursor != cursor)
+        if (update->changed.cursor != cursor)
         {
-            cursor = update->cursor;
+            cursor = update->changed.cursor;
             if (cursor_changed)
             {
                 cursor_changed(cursor);
             }
         }
-        auto text = Wide(update->tooltip);
-        if (update->tooltip_item != m_tip_item || text != m_tip_text)
+        auto text = Wide(update->changed.tooltip);
+        if (update->changed.tooltip_item != m_tip_item || text != m_tip_text)
         {
             HideTip();
-            m_tip_item = update->tooltip_item;
+            m_tip_item = update->changed.tooltip_item;
             m_tip_text = std::move(text);
             m_tip_due = m_tip_item && !m_tip_text.empty() ? Now() + GetDoubleClickTime() / 1000.0 : INFINITY;
         }
@@ -486,7 +464,7 @@ namespace loom::harness
             now = Now();
             m_pointers->Tick(now);
             Tip(now);
-            Hear(m_view, *m_renderer, now, [this](LoomId list, double at, double rest) {
+            Hear(m_engine.Port(), *m_renderer, now, [this](LoomId list, double at, double rest) {
                 if (logs)
                 {
                     Log("list " + std::to_string(list) + " at " + std::to_string(at) + " rest " + std::to_string(rest));

@@ -342,7 +342,7 @@ namespace loom
         m_overlay.Remove(field.guest);
     }
 
-    void Fields::Apply(LoomUpdate const& update, std::vector<uint32_t> const& items, Contents const* replaced)
+    void Fields::Apply(PortUpdate const& update, std::vector<uint32_t> const& items, Contents const* replaced)
     {
         m_stale = false;
         ++m_stamp;

@@ -22,7 +22,7 @@ namespace loom::harness
         Stage(Stage const&) = delete;
         Stage& operator=(Stage const&) = delete;
 
-        bool Open(LoomString path, bool saved);
+        bool Open(LoomString path);
         bool Create(HINSTANCE instance, WNDPROC procedure, DWORD style, LoomString path);
         void Draw(winrt::UIComposition::Compositor const& compositor, winrt::UIComposition::ContainerVisual const& page);
         void Resize(double width, double height, double scale);
@@ -69,8 +69,7 @@ namespace loom::harness
         bool m_active = false;
         std::unique_ptr<loom::Texts> m_texts;
         LoomApp m_app{};
-        EngineView m_view;
-        bool m_saved = false;
+        Engine m_engine;
         bool m_dirty = true;
         double m_next = INFINITY;
         double m_retry = INFINITY;

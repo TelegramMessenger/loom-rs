@@ -2,7 +2,7 @@
 
 #include "XamlFlavor.h"
 
-#include "EngineView.h"
+#include "Engine.h"
 #include "loom_presenter.h"
 
 #include <functional>
@@ -46,18 +46,18 @@ namespace loom
         Choices(Choices const&) = delete;
         Choices& operator=(Choices const&) = delete;
 
-        void Open(winrt::UIXaml::FrameworkElement const& host, LoomTheme const& theme, LoomId item,
+        void Open(winrt::UIXaml::FrameworkElement const& host, LoomEnvironment const& environment, LoomRootSettings const& settings, LoomId item,
             std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool ring);
         void Close();
 
         bool IsOpen() const
         {
-            return bool(m_view);
+            return bool(m_port);
         }
 
         LoomPresenter* Shown() const
         {
-            return m_view ? m_presenter : nullptr;
+            return m_port ? m_presenter : nullptr;
         }
 
     private:
@@ -73,7 +73,7 @@ namespace loom
         Chosen m_chosen;
         LoomPage* m_page = nullptr;
         LoomPresenter* m_presenter = nullptr;
-        EngineView m_view;
+        EnginePort m_port;
         winrt::UIXaml::FrameworkElement m_element{ nullptr };
         winrt::UIControls::Border m_frame{ nullptr };
         winrt::UIComposition::CompositionPropertySet m_band{ nullptr };

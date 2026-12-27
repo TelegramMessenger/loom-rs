@@ -26,7 +26,7 @@ namespace loom
         Contents(Contents const&) = delete;
         Contents& operator=(Contents const&) = delete;
 
-        void Apply(LoomUpdate const& update, std::vector<uint32_t> const& items);
+        void Apply(PortUpdate const& update, std::vector<uint32_t> const& items);
         void Watch(double width, double height, bool shown);
 
         bool Any() const
@@ -71,7 +71,7 @@ namespace loom
 
         std::unique_ptr<Content> Make(LoomItem const& item, std::string name);
         void Drop(Content& content);
-        uint32_t Around(LoomUpdate const& update, uint32_t index, LoomRect& place);
+        uint32_t Around(PortUpdate const& update, uint32_t index, LoomRect& place);
 
         winrt::UIControls::Canvas m_root;
         Overlay& m_overlay;

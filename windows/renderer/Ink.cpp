@@ -156,14 +156,14 @@ namespace loom
         m_text_way = way;
     }
 
-    void Renderer::Titles(LoomTheme const& theme)
+    void Renderer::Titles(LoomEnvironment const& environment)
     {
         LoomFont font{ {}, 14, 400, 0 };
-        for (size_t i = 0; i < theme.font_count; ++i)
+        for (size_t i = 0; i < environment.font_count; ++i)
         {
-            if (std::string_view(theme.fonts[i].name.data, theme.fonts[i].name.size) == "body")
+            if (std::string_view(environment.fonts[i].name.data, environment.fonts[i].name.size) == "body")
             {
-                font = theme.fonts[i].font;
+                font = environment.fonts[i].font;
             }
         }
         if (m_texts && m_texts->TitlesIn(font))

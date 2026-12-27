@@ -2,6 +2,7 @@
 
 #include "XamlFlavor.h"
 
+#include "Engine.h"
 #include "loom.h"
 
 #include <cstdint>
@@ -49,7 +50,7 @@ namespace loom
         void Close();
         void Detach();
         void Forget();
-        void Heard(LoomUpdate const& update);
+        void Heard(PortUpdate const& update);
         void Have(bool has);
         void Editing(LoomId item);
         bool Menu();
@@ -108,7 +109,7 @@ namespace loom
         bool Offers(uint32_t index);
 
         Presenter* m_presenter;
-        LoomUpdate const* m_update = nullptr;
+        PortUpdate const* m_update = nullptr;
         bool m_open = false;
         bool m_on = false;
         uint64_t m_generation = 1;

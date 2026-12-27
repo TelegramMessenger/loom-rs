@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::NonNull;
 
-use loom_engine::ffi::views::{
+use loom_engine::ffi::{
     LOOM_NO_INDEX, LoomApp, LoomFocus, LoomId, LoomKeyResult, LoomModifiers, LoomNamedColor, LoomPointer,
     LoomPointerResult, LoomRect, LoomString, LoomTextSize, LoomValue,
 };
@@ -212,7 +212,10 @@ pub fn text_cases(source: &str) -> Result<Vec<TextCase>, String> {
 pub fn measure_texts(cases: &[TextCase]) -> Result<Vec<LoomTextSize>, String> {
     let raw: Vec<RawTextCase> = cases.iter().map(TextCase::raw).collect();
     let mut sizes =
-        vec![LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 }; cases.len()];
+        vec![
+            LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0, line_end: 0.0 };
+            cases.len()
+        ];
     check(unsafe { loom_windows_measure_texts(raw.as_ptr(), raw.len(), sizes.as_mut_ptr()) })?;
     Ok(sizes)
 }
@@ -226,7 +229,10 @@ pub fn use_fonts(folder: &Path, files: &[&str]) -> Result<(), String> {
 pub fn xaml_texts(cases: &[TextCase]) -> Result<(Vec<LoomTextSize>, f64, f64), String> {
     let raw: Vec<RawTextCase> = cases.iter().map(TextCase::raw).collect();
     let mut sizes =
-        vec![LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 }; cases.len()];
+        vec![
+            LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0, line_end: 0.0 };
+            cases.len()
+        ];
     let mut scale = 1.0;
     let mut text_scale = 1.0;
     check(unsafe {
@@ -245,10 +251,8 @@ struct RawPicture {
 unsafe extern "C" {
     fn loom_windows_error() -> LoomString;
     fn loom_windows_open(source: LoomString, width: f64, height: f64, scale: f64) -> *mut LoomWindowsSession;
-    fn loom_windows_open_saved(json: LoomString, width: f64, height: f64, scale: f64) -> *mut LoomWindowsSession;
     fn loom_windows_close(session: *mut LoomWindowsSession);
     fn loom_windows_update(session: *mut LoomWindowsSession, now: f64) -> bool;
-    fn loom_windows_next_saved(session: *mut LoomWindowsSession, now: f64) -> bool;
     fn loom_windows_set(session: *mut LoomWindowsSession, name: LoomString, value: *const LoomValue) -> bool;
     fn loom_windows_send(
         session: *mut LoomWindowsSession,
@@ -440,7 +444,7 @@ unsafe extern "C" {
     fn loom_windows_dwm_private_bytes() -> usize;
     fn loom_windows_picture_free(picture: *mut RawPicture);
     fn loom_windows_save_png(picture: *const RawPicture, path: LoomString) -> bool;
-    fn loom_windows_run(path: LoomString, saved: bool, controls: bool, exit_after: f64, capture: LoomString) -> i32;
+    fn loom_windows_run(path: LoomString, controls: bool, exit_after: f64, capture: LoomString) -> i32;
 }
 
 fn text(s: &str) -> LoomString {
@@ -499,17 +503,8 @@ impl Session {
         NonNull::new(raw).map(|raw| Session { raw }).ok_or_else(error)
     }
 
-    pub fn open_saved(json: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
-        let raw = unsafe { loom_windows_open_saved(text(json), width, height, scale) };
-        NonNull::new(raw).map(|raw| Session { raw }).ok_or_else(error)
-    }
-
     pub fn update(&mut self, now: f64) -> Result<(), String> {
         check(unsafe { loom_windows_update(self.raw.as_ptr(), now) })
-    }
-
-    pub fn next_saved(&mut self, now: f64) -> bool {
-        unsafe { loom_windows_next_saved(self.raw.as_ptr(), now) }
     }
 
     pub fn set(&mut self, name: &str, value: &LoomValue) -> Result<(), String> {
@@ -1271,6 +1266,6 @@ pub fn compare_near(a: &Picture, b: &Picture, tolerance: u8) -> Option<Differenc
     (pixels > 0).then_some(Difference { largest, pixels })
 }
 
-pub fn run(path: &str, saved: bool, controls: bool, exit_after: f64, capture: &str) -> i32 {
-    unsafe { loom_windows_run(text(path), saved, controls, exit_after, text(capture)) }
+pub fn run(path: &str, controls: bool, exit_after: f64, capture: &str) -> i32 {
+    unsafe { loom_windows_run(text(path), controls, exit_after, text(capture)) }
 }

@@ -177,7 +177,7 @@ namespace
         return DefWindowProcW(handle, message, wide, long_);
     }
 
-    int Run(LoomString path, bool saved, bool controls, double exit_after, LoomString capture)
+    int Run(LoomString path, bool controls, double exit_after, LoomString capture)
     {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         EnableMouseInPointer(TRUE);
@@ -186,7 +186,7 @@ namespace
         auto& stage = *window->stage;
         stage.controls = controls;
         window->controller = Start();
-        if (!stage.Open(path, saved) || !stage.Create(GetModuleHandleW(nullptr), Procedure, WS_EX_NOREDIRECTIONBITMAP, path))
+        if (!stage.Open(path) || !stage.Create(GetModuleHandleW(nullptr), Procedure, WS_EX_NOREDIRECTIONBITMAP, path))
         {
             return 1;
         }
@@ -223,11 +223,11 @@ namespace
     }
 }
 
-extern "C" int loom_windows_run(LoomString path, bool saved, bool controls, double exit_after, LoomString capture)
+extern "C" int loom_windows_run(LoomString path, bool controls, double exit_after, LoomString capture)
 {
     try
     {
-        return Run(path, saved, controls, exit_after, capture);
+        return Run(path, controls, exit_after, capture);
     }
     catch (winrt::hresult_error const& e)
     {

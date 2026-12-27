@@ -72,7 +72,7 @@ namespace loom
         ++m_stamp;
     }
 
-    Overlay::Spot Overlay::Find(LoomUpdate const& update, uint32_t index, std::vector<Follow::Link>& links)
+    Overlay::Spot Overlay::Find(PortUpdate const& update, uint32_t index, std::vector<Follow::Link>& links)
     {
         Spot spot;
         m_chain.clear();
@@ -173,7 +173,7 @@ namespace loom
         follow.opacity = fades;
     }
 
-    Canvas Overlay::Over(LoomUpdate const& update, uint32_t list)
+    Canvas Overlay::Over(PortUpdate const& update, uint32_t list)
     {
         if (list == LOOM_NO_INDEX)
         {
@@ -239,7 +239,7 @@ namespace loom
         return lane.content;
     }
 
-    void Overlay::Place(Guest& guest, LoomUpdate const& update, uint32_t index, LoomRect const* inside)
+    void Overlay::Place(Guest& guest, PortUpdate const& update, uint32_t index, LoomRect const* inside)
     {
         std::vector<Follow::Link> links;
         auto spot = Find(update, index, links);

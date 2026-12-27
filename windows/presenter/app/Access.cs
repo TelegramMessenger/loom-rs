@@ -225,7 +225,7 @@ namespace Loom
                 var label = spoken[i].Label.ToString();
                 if (label != described.Entries[i].Label)
                 {
-                    Log($"  SPOKEN CHANGED under loom_view_corners: \"{described.Entries[i].Label}\" is now \"{label}\"");
+                    Log($"  SPOKEN CHANGED under loom_port_corners: \"{described.Entries[i].Label}\" is now \"{label}\"");
                 }
             }
 

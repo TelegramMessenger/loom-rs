@@ -579,6 +579,11 @@ namespace loom
         return true;
     }
 
+    double Texts::TextScale() const
+    {
+        return m_text_scale;
+    }
+
     size_t Texts::Kept() const
     {
         size_t count = 0;

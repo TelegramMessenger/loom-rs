@@ -22,17 +22,17 @@ namespace loom
         LoomNamedColor const PlainLight[] = { { { "text", 4 }, 0xff1b1b1bu } };
         LoomNamedColor const PlainDark[] = { { { "text", 4 }, 0xffffffffu } };
 
-        LoomColor AccentOf(LoomTheme const& theme, winrt::Windows::UI::ViewManagement::UISettings const& settings)
+        LoomColor AccentOf(LoomEnvironment const& environment, winrt::Windows::UI::ViewManagement::UISettings const& settings)
         {
-            for (size_t i = 0; i < theme.color_count; ++i)
+            for (size_t i = 0; i < environment.color_count; ++i)
             {
-                if (std::string_view(theme.colors[i].name.data, theme.colors[i].name.size) == "accent")
+                if (std::string_view(environment.colors[i].name.data, environment.colors[i].name.size) == "accent")
                 {
-                    return theme.colors[i].color;
+                    return environment.colors[i].color;
                 }
             }
             using winrt::Windows::UI::ViewManagement::UIColorType;
-            auto color = settings.GetColorValue(theme.dark ? UIColorType::AccentLight2 : UIColorType::AccentDark1);
+            auto color = settings.GetColorValue(environment.dark ? UIColorType::AccentLight2 : UIColorType::AccentDark1);
             return LoomColor(color.A) << 24 | LoomColor(color.R) << 16 | LoomColor(color.G) << 8 | color.B;
         }
 
@@ -75,13 +75,13 @@ namespace loom
         }
     }
 
-    LoomString OwnedTheme::Own(LoomString text)
+    LoomString OwnedSurroundings::Own(LoomString text)
     {
         auto const& kept = strings.emplace_back(text.data, text.size);
         return { kept.data(), kept.size() };
     }
 
-    void OwnedTheme::Set(LoomTheme const& from)
+    void OwnedSurroundings::Set(LoomEnvironment const& from, LoomRootSettings const& settings)
     {
         strings.clear();
         gradients.clear();
@@ -104,9 +104,12 @@ namespace loom
             font.name = Own(font.name);
             font.font.family = Own(font.font.family);
         }
-        theme = from;
-        theme.colors = colors.data();
-        theme.fonts = fonts.data();
+        now = { from, settings };
+        now.environment.colors = colors.data();
+        now.environment.fonts = fonts.data();
+        now.environment.values = nullptr;
+        now.environment.value_count = 0;
+        now.environment.language = Own(from.language);
     }
 
     Presenter::Presenter(Panel const& host) : m_host(winrt::get_abi(host)), m_speech(std::make_shared<Speech>(*this))
@@ -200,19 +203,21 @@ namespace loom
     {
         LoomApp app = m_app;
         app.context = this;
+        app.port_at = nullptr;
         if (m_app.call)
         {
-            app.call = [](void* context, uint32_t function, LoomValue const* arguments, size_t count, LoomAnswer* answer) {
+            app.call = [](void* context, LoomCaller const* caller, uint32_t function, LoomValue const* arguments, size_t count,
+                           LoomAnswer* answer) {
                 auto const& to = static_cast<Presenter*>(context)->m_app;
-                to.call(to.context, function, arguments, count, answer);
+                to.call(to.context, caller, function, arguments, count, answer);
             };
         }
         if (m_app.subscribe)
         {
-            app.subscribe = [](void* context, uint64_t subscription, uint32_t function, LoomValue const* arguments, size_t count,
-                                LoomAnswer* answer) {
+            app.subscribe = [](void* context, LoomCaller const* caller, uint64_t subscription, uint32_t function, LoomValue const* arguments,
+                                size_t count, LoomAnswer* answer) {
                 auto const& to = static_cast<Presenter*>(context)->m_app;
-                to.subscribe(to.context, subscription, function, arguments, count, answer);
+                to.subscribe(to.context, caller, subscription, function, arguments, count, answer);
             };
         }
         if (m_app.unsubscribe)
@@ -224,30 +229,32 @@ namespace loom
         }
         if (m_app.read_rows)
         {
-            app.read_rows = [](void* context, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer) {
+            app.read_rows = [](void* context, LoomCaller const* caller, uint64_t list, uint64_t first, uint64_t count, LoomAnswer* answer) {
                 auto const& to = static_cast<Presenter*>(context)->m_app;
-                to.read_rows(to.context, list, first, count, answer);
+                to.read_rows(to.context, caller, list, first, count, answer);
             };
         }
         if (m_app.row_with_key)
         {
-            app.row_with_key = [](void* context, uint64_t list, LoomValue const* key, uint64_t* row) {
+            app.row_with_key = [](void* context, LoomCaller const* caller, uint64_t list, LoomValue const* key, uint64_t* row) {
                 auto const& to = static_cast<Presenter*>(context)->m_app;
-                return to.row_with_key(to.context, list, key, row);
+                return to.row_with_key(to.context, caller, list, key, row);
             };
         }
         if (m_app.string)
         {
-            app.string = [](void* context, LoomString key, LoomValue const* arguments, size_t count, LoomAnswer* answer) {
+            app.string = [](void* context, LoomString language, LoomString key, LoomValue const* arguments, size_t count,
+                             LoomAnswer* answer) {
                 auto const& to = static_cast<Presenter*>(context)->m_app;
-                to.string(to.context, key, arguments, count, answer);
+                to.string(to.context, language, key, arguments, count, answer);
             };
         }
         if (m_app.format)
         {
-            app.format = [](void* context, LoomFormat format, LoomValue const* arguments, size_t count, LoomAnswer* answer) {
+            app.format = [](void* context, LoomString language, LoomFormat format, LoomValue const* arguments, size_t count,
+                             LoomAnswer* answer) {
                 auto const& to = static_cast<Presenter*>(context)->m_app;
-                to.format(to.context, format, arguments, count, answer);
+                to.format(to.context, language, format, arguments, count, answer);
             };
         }
         if (m_app.fault)
@@ -278,7 +285,7 @@ namespace loom
             }
         };
         app.forget_text = [](void* context, uint64_t layout) { static_cast<Presenter*>(context)->m_texts->Forget(layout); };
-        app.measure = [](void* context, LoomMeasure const* what, LoomPoint* size) {
+        app.measure = [](void* context, LoomCaller const* caller, LoomMeasure const* what, LoomTextSize* size) {
             auto& here = *static_cast<Presenter*>(context);
             if (what->kind == LOOM_ITEM_IMAGE && what->as.image)
             {
@@ -300,7 +307,7 @@ namespace loom
                 *size = { double(pixels.width), double(pixels.height) };
                 return true;
             }
-            if (here.m_app.measure && here.m_app.measure(here.m_app.context, what, size))
+            if (here.m_app.measure && here.m_app.measure(here.m_app.context, caller, what, size))
             {
                 return true;
             }
@@ -309,13 +316,17 @@ namespace loom
                 if (what->kind == LOOM_ITEM_FIELD && what->as.field)
                 {
                     here.Guests();
-                    return here.m_fields->Measure(*what->as.field, what->max_width, *size);
+                    LoomPoint wished{};
+                    bool wishes = here.m_fields->Measure(*what->as.field, what->max_width, wished);
+                    *size = { wished.x, wished.y };
+                    return wishes;
                 }
                 if (what->kind != LOOM_ITEM_CONTROL || !what->as.control)
                 {
                     return false;
                 }
-                *size = ControlSize(*what->as.control, *here.m_texts, what->max_width);
+                auto wished = ControlSize(*what->as.control, *here.m_texts, what->max_width);
+                *size = { wished.x, wished.y };
                 return true;
             }
             catch (...)
@@ -323,7 +334,7 @@ namespace loom
                 return false;
             }
         };
-        app.wake = [](void* context) { static_cast<Presenter*>(context)->Wake(); };
+        app.wake = [](void* context, LoomRoot) { static_cast<Presenter*>(context)->Wake(); };
         return app;
     }
 
@@ -378,16 +389,18 @@ namespace loom
         return found->second;
     }
 
-    LoomStatus Presenter::Open(LoomPage* page, LoomApp const& app, LoomPresenterApp const& owner, LoomView** view)
+    LoomStatus Presenter::Open(LoomPage const* page, LoomApp const& app, LoomPresenterApp const& owner)
     {
         Close();
         m_app = app;
         m_owner = owner;
         m_glyphs.clear();
         m_texts = std::make_unique<Texts>(Fonts::System());
-        auto wrapped = Wrapped();
-        auto status = m_view.Create(page, wrapped);
-        if (status != LOOM_OK)
+        BOOL speaks = FALSE;
+        bool reader = SystemParametersInfoW(SPI_GETSCREENREADER, 0, &speaks, 0) && speaks;
+        auto around = SurroundingsNow(reader);
+        m_scale = around.settings.scale = ScaleNow();
+        if (auto status = m_engine.Create(page, Wrapped(), around.environment, around.settings); status != LOOM_OK)
         {
             m_texts.reset();
             return status;
@@ -395,15 +408,13 @@ namespace loom
         ++m_opened;
         m_failed = false;
         m_told.clear();
-        BOOL reader = FALSE;
-        m_speech->Open(SystemParametersInfoW(SPI_GETSCREENREADER, 0, &reader, 0) && reader);
+        m_speech->Open(reader);
 
         auto compositor = ElementCompositionPreview::GetElementVisual(m_page).Compositor();
         m_devices = Devices::For(compositor);
         m_root = compositor.CreateContainerVisual();
         m_root.RelativeSizeAdjustment({ 1, 1 });
         ElementCompositionPreview::SetElementChildVisual(m_page, m_root);
-        m_scale = ScaleNow();
         m_width = m_height = 0;
         m_materials_due = false;
         m_window = std::make_unique<WindowRenderer>(compositor, m_scale, m_devices->Shared(), ImagesOf());
@@ -412,16 +423,11 @@ namespace loom
         m_renderer->Listen([this] { Plan(); });
         m_renderer->Recovers([this] { Watch(); });
         m_window->Run(Now());
-        m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
+        m_pointers = std::make_unique<Pointers>(m_engine.Port(), *m_renderer);
         m_pointers->Choosing([this](LoomId item) { m_opens = item; });
-        m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
-        status = ApplyTheme();
-        if (status != LOOM_OK)
-        {
-            Close();
-            return status;
-        }
-        *view = m_view.Raw();
+        m_keyboard = std::make_unique<Keyboard>(m_engine.Port(), *m_renderer);
+        Dress(around);
+        Wake();
         m_drawn = m_takes = m_focused = m_touched = m_arrived = m_stays = false;
         m_keys.IsTabStop(true);
         m_keyboard->Shows(m_rings);
@@ -433,7 +439,7 @@ namespace loom
 
     void Presenter::Close()
     {
-        if (!m_view)
+        if (!m_engine)
         {
             return;
         }
@@ -468,7 +474,7 @@ namespace loom
         m_renderer.reset();
         m_window.reset();
         m_update = nullptr;
-        m_view.Free();
+        m_engine.Free();
         m_texts.reset();
         m_devices.reset();
         ElementCompositionPreview::SetElementChildVisual(m_page, nullptr);
@@ -493,11 +499,11 @@ namespace loom
         return m_speech->Spoken(spoken, focused, focused_part);
     }
 
-    LoomStatus Presenter::Theme(LoomTheme const& theme)
+    LoomStatus Presenter::Environment(LoomEnvironment const& environment, LoomRootSettings const& settings)
     {
-        m_theme.Set(theme);
+        m_surroundings.Set(environment, settings);
         m_themed = true;
-        return m_view ? ApplyTheme() : LoomStatus(LOOM_OK);
+        return m_engine ? Surround() : LoomStatus(LOOM_OK);
     }
 
     LoomStatus Presenter::Materials(LoomPresenterMaterial const* materials, size_t count)
@@ -553,7 +559,7 @@ namespace loom
 
     void Presenter::DrawMaterials()
     {
-        if (m_view)
+        if (m_engine)
         {
             m_materials_due = true;
             Wake();
@@ -583,17 +589,39 @@ namespace loom
         }
     }
 
-    LoomStatus Presenter::ApplyTheme()
+    Surroundings Presenter::SurroundingsNow(bool reader) const
     {
         auto host = Host();
-        LoomTheme theme = m_theme.theme;
+        auto now = m_surroundings.now;
+        auto& [environment, settings] = now;
+        if (!now.Has(LOOM_ENVIRONMENT_DARK))
+        {
+            environment.dark = host.ActualTheme() == ElementTheme::Dark;
+        }
         if (!m_themed)
         {
-            theme.dark = host.ActualTheme() == ElementTheme::Dark;
-            theme.colors = theme.dark ? PlainDark : PlainLight;
-            theme.color_count = 1;
+            environment.colors = environment.dark ? PlainDark : PlainLight;
+            environment.color_count = 1;
         }
-        theme.screen_reader = theme.screen_reader || m_speech->On();
+        auto around = VisualTreeHelper::GetParent(host).try_as<FrameworkElement>();
+        bool turned = around && around.FlowDirection() == FlowDirection::RightToLeft;
+        environment.right_to_left = turned || (now.Has(LOOM_ENVIRONMENT_RIGHT_TO_LEFT) && environment.right_to_left);
+        environment.reduced_motion = !m_settings.AnimationsEnabled() || (now.Has(LOOM_ENVIRONMENT_REDUCED_MOTION) && environment.reduced_motion);
+        environment.text_scale = m_settings.TextScaleFactor();
+        environment.parts |= LOOM_ENVIRONMENT_DARK | LOOM_ENVIRONMENT_RIGHT_TO_LEFT | LOOM_ENVIRONMENT_REDUCED_MOTION | LOOM_ENVIRONMENT_TEXT_SCALE;
+        settings.screen_reader = settings.screen_reader || reader;
+        if (settings.drag_distance <= 0)
+        {
+            int across = GetSystemMetricsForDpi(SM_CXDRAG, USER_DEFAULT_SCREEN_DPI);
+            int down = GetSystemMetricsForDpi(SM_CYDRAG, USER_DEFAULT_SCREEN_DPI);
+            settings.drag_distance = std::max(across, down);
+        }
+        return now;
+    }
+
+    void Presenter::Dress(Surroundings const& around)
+    {
+        auto const& environment = around.environment;
         auto const& settings = m_settings;
         if (m_texts->Enlarge(settings.TextScaleFactor()))
         {
@@ -603,44 +631,44 @@ namespace loom
                 m_fields->Enlarge();
             }
         }
+        m_hold = around.settings.hold_time > 0 ? around.settings.hold_time : Held;
         bool animates = settings.AnimationsEnabled();
-        theme.less_motion = theme.less_motion || !animates;
-        if (theme.drag_distance <= 0)
-        {
-            int across = GetSystemMetricsForDpi(SM_CXDRAG, USER_DEFAULT_SCREEN_DPI);
-            int down = GetSystemMetricsForDpi(SM_CYDRAG, USER_DEFAULT_SCREEN_DPI);
-            theme.drag_distance = std::max(across, down);
-        }
-        m_hold = theme.hold_time > 0 ? theme.hold_time : Held;
-        auto around = VisualTreeHelper::GetParent(host).try_as<FrameworkElement>();
-        theme.right_to_left = theme.right_to_left || (around && around.FlowDirection() == FlowDirection::RightToLeft);
-        auto bars = theme.dark ? BarLook::Dark() : BarLook{};
+        m_dark = environment.dark;
+        m_accent = AccentOf(environment, settings);
+        auto bars = m_dark ? BarLook::Dark() : BarLook{};
         auto hiding = settings.try_as<winrt::Windows::UI::ViewManagement::IUISettings5>();
         bars.always = hiding && !hiding.AutoHideScrollBars();
         bars.animates = animates;
         m_renderer->Bars(bars);
-        m_keyboard->Look(theme.dark ? RingLook::Dark() : RingLook{});
-        auto accent = AccentOf(theme, settings);
-        m_dark = theme.dark;
-        m_accent = accent;
+        m_keyboard->Look(m_dark ? RingLook::Dark() : RingLook{});
         if (m_fields)
         {
             m_fields->Theme(m_dark, m_accent);
         }
-        auto controls = theme.dark ? ControlLook::Dark(accent) : ControlLook::Light(accent);
+        auto controls = m_dark ? ControlLook::Dark(m_accent) : ControlLook::Light(m_accent);
         controls.animates = animates;
         m_renderer->Controls(controls);
-        LoomColor text = (theme.dark ? PlainDark : PlainLight)[0].color;
-        for (size_t i = 0; i < theme.color_count; ++i)
+        LoomColor text = (m_dark ? PlainDark : PlainLight)[0].color;
+        for (size_t i = 0; i < environment.color_count; ++i)
         {
-            if (std::string_view(theme.colors[i].name.data, theme.colors[i].name.size) == "text")
+            if (std::string_view(environment.colors[i].name.data, environment.colors[i].name.size) == "text")
             {
-                text = theme.colors[i].color;
+                text = environment.colors[i].color;
             }
         }
         m_renderer->GlyphColor(text);
-        m_renderer->Titles(theme);
-        auto status = m_view.Theme(theme);
+        m_renderer->Titles(environment);
+    }
+
+    LoomStatus Presenter::Surround()
+    {
+        auto around = SurroundingsNow(m_speech->On());
+        Dress(around);
+        auto status = m_engine.Settings(around.settings);
+        if (status == LOOM_OK)
+        {
+            status = m_engine.Environment(around.environment);
+        }
         Wake();
         return status;
     }
@@ -659,16 +687,16 @@ namespace loom
             [this, host = winrt::make_weak(Host()), queue = winrt::UIDispatching::DispatcherQueue::GetForCurrentThread()](auto const&, auto const&) {
                 queue.TryEnqueue(winrt::UIDispatching::DispatcherQueuePriority::Low, [this, host] {
                     auto kept = host.get();
-                    if (kept && m_view)
+                    if (kept && m_engine)
                     {
-                        ApplyTheme();
+                        Surround();
                     }
                 });
             });
         WatchEffects();
-        if (m_view)
+        if (m_engine)
         {
-            ApplyTheme();
+            Surround();
             EffectsChanged();
             Host().InvalidateMeasure();
         }
@@ -687,7 +715,7 @@ namespace loom
         HideTip();
         Stop();
         Rooted();
-        if (m_view && m_pointers->Cancel(Now()))
+        if (m_engine && m_pointers->Cancel(Now()))
         {
             Events();
         }
@@ -713,7 +741,7 @@ namespace loom
         if (m_rooted)
         {
             m_root_changes = m_rooted.Changed([this](auto const&, auto const&) {
-                if (m_view && ScaleNow() != m_scale)
+                if (m_engine && ScaleNow() != m_scale)
                 {
                     Host().InvalidateMeasure();
                 }
@@ -734,7 +762,7 @@ namespace loom
         m_width = width;
         m_height = height;
         m_scale = scale;
-        m_view.Resize(width, height, scale);
+        m_engine.Resize(width, height, scale);
         HideTip();
         Wake();
     }
@@ -747,7 +775,7 @@ namespace loom
         }
         m_fits_across = std::isinf(available.Width);
         m_fits_down = std::isinf(available.Height);
-        if (m_view && (m_fits_across || m_fits_down))
+        if (m_engine && (m_fits_across || m_fits_down))
         {
             Resize(available.Width, available.Height, ScaleNow());
             if (m_dirty && !m_failed && !m_updates)
@@ -767,7 +795,7 @@ namespace loom
             m_over.Arrange(all);
         }
         m_keys.Arrange(all);
-        if (m_view)
+        if (m_engine)
         {
             Resize(m_fits_across ? INFINITY : size.Width, m_fits_down ? INFINITY : size.Height, ScaleNow());
             Plan();
@@ -783,7 +811,7 @@ namespace loom
 
     void Presenter::Refresh()
     {
-        if (m_view)
+        if (m_engine)
         {
             Wake();
         }
@@ -791,7 +819,7 @@ namespace loom
 
     void Presenter::Plan()
     {
-        if (!m_view || !m_loaded || m_failed || m_renders)
+        if (!m_engine || !m_loaded || m_failed || m_renders)
         {
             return;
         }
@@ -821,7 +849,7 @@ namespace loom
         {
             return;
         }
-        if (!m_view || m_width == 0 || m_height == 0)
+        if (!m_engine || m_width == 0 || m_height == 0)
         {
             Stop();
             return;
@@ -891,7 +919,7 @@ namespace loom
         bool moved = false;
         while (m_renderer->NextScrolled(list, at, rest))
         {
-            Ran(m_view.Scrolled(now, list, at, rest));
+            Ran(m_engine.Port().Scrolled(now, list, at, rest));
             moved = true;
         }
         return moved;
@@ -914,7 +942,7 @@ namespace loom
 
     void Presenter::ScrollTo(double position)
     {
-        if (m_view)
+        if (m_engine)
         {
             m_restore = std::max(0.0, position);
             Wake();
@@ -981,11 +1009,11 @@ namespace loom
         {
             m_renderer->Materials(MaterialsNow());
         }
-        LoomUpdate const* update = nullptr;
+        PortUpdate const* update = nullptr;
         double now = Clock::NextFrame();
         m_speech->Forget();
         m_update = nullptr;
-        if (auto status = m_view.Update(now, Clock::Utc(now), update); status != LOOM_OK)
+        if (auto status = m_engine.Update(now, Clock::Utc(now), update); status != LOOM_OK)
         {
             m_failed = status != LOOM_NOT_READY;
             m_next = INFINITY;
@@ -1001,7 +1029,7 @@ namespace loom
         m_drawn = true;
         m_stays = std::exchange(m_arrived, false);
         m_update = update;
-        m_focused = update->focused != 0;
+        m_focused = update->frame.focused != 0;
         m_window->Keep(now);
         m_renderer->Apply(*update);
         bool kept = m_pointers->Kept();
@@ -1009,7 +1037,7 @@ namespace loom
         bool keeps = !kept && m_pointers->Kept();
         m_next = update->next;
         Reach(*update);
-        bool changed = update->change_count || update->removed_count;
+        bool changed = update->changed.change_count || update->changed.removed_count;
         bool holds = !m_guests.empty() || (m_fields && m_fields->Any()) || (m_contents && m_contents->Any());
         if (changed ? holds : m_fields && m_fields->Stale())
         {
@@ -1023,7 +1051,7 @@ namespace loom
             m_overlay->End();
         }
         Watch();
-        Cursor(update->cursor);
+        Cursor(update->changed.cursor);
         Tip(*update);
         m_speech->Heard(*update);
         if (Items const items(*update); items.Count())
@@ -1045,7 +1073,7 @@ namespace loom
 
     void Presenter::Tell(LoomStatus status)
     {
-        auto error = loom_error();
+        auto error = m_engine.WhyNoUpdate();
         std::string text(error.data, error.size);
         if (!m_owner.update_failed || text == m_told)
         {
@@ -1064,12 +1092,12 @@ namespace loom
 
     void Presenter::Ran(LoomStatus status)
     {
-        m_dirty |= status == LOOM_PAGE_FAILED && !m_failed;
+        m_dirty |= status == LOOM_FAILED && !m_failed;
     }
 
-    void Presenter::Reach(LoomUpdate const& update)
+    void Presenter::Reach(PortUpdate const& update)
     {
-        if (!update.change_count && !update.removed_count)
+        if (!update.changed.change_count && !update.changed.removed_count)
         {
             return;
         }
@@ -1107,7 +1135,7 @@ namespace loom
         }
         Busy busy(m_busy);
         auto opened = m_opened;
-        while (auto const* event = m_view.NextEvent())
+        while (auto const* event = m_engine.NextEvent())
         {
             if (event->kind == LOOM_EVENT_SCROLL)
             {
@@ -1115,7 +1143,7 @@ namespace loom
                 if (scroller && Stays(event->item))
                 {
                     m_dirty = true;
-                    Ran(m_view.Scrolled(Now(), event->item, scroller->At(), scroller->Rest()));
+                    Ran(m_engine.Port().Scrolled(Now(), event->item, scroller->At(), scroller->Rest()));
                 }
                 else if (scroller)
                 {
@@ -1173,7 +1201,7 @@ namespace loom
 
     void Presenter::Pointed(PointerRoutedEventArgs const& args)
     {
-        if (!m_view)
+        if (!m_engine)
         {
             return;
         }
@@ -1238,7 +1266,7 @@ namespace loom
             m_keys.IsTabStop(true);
             auto editing = std::exchange(m_editing, 0);
             m_keys.Focus(FocusState::Pointer);
-            if (!m_view)
+            if (!m_engine)
             {
                 return result.flags;
             }
@@ -1264,7 +1292,7 @@ namespace loom
 
     void Presenter::Away(PointerRoutedEventArgs const& args, LoomPointerAction action)
     {
-        if (!m_view)
+        if (!m_engine)
         {
             return;
         }
@@ -1313,11 +1341,11 @@ namespace loom
 
     void Presenter::Pressed(KeyRoutedEventArgs const& args, bool down)
     {
-        if (m_view && IsHeld() && !(m_drawn && m_keyboard->Has()))
+        if (m_engine && IsHeld() && !(m_drawn && m_keyboard->Has()))
         {
             Hold(true);
         }
-        if (!m_view || !m_keyboard->Has())
+        if (!m_engine || !m_keyboard->Has())
         {
             return;
         }
@@ -1357,7 +1385,7 @@ namespace loom
 
     void Presenter::Typing(KeyRoutedEventArgs const& args, bool down)
     {
-        if (!m_view || !m_editing || IsHeld())
+        if (!m_engine || !m_editing || IsHeld())
         {
             return;
         }
@@ -1397,7 +1425,7 @@ namespace loom
 
     LoomPointerFlags Presenter::Pretend(LoomPointerKind kind, LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled)
     {
-        if (!m_view)
+        if (!m_engine)
         {
             return 0;
         }
@@ -1469,7 +1497,7 @@ namespace loom
 
     void Presenter::Hold(bool has)
     {
-        if (!m_view)
+        if (!m_engine)
         {
             return;
         }
@@ -1481,7 +1509,7 @@ namespace loom
         }
         if (has && IsHeld() && std::exchange(m_editing, 0) && enters == LOOM_FOCUS_NONE)
         {
-            m_view.Focus(Now(), LOOM_FOCUS_NONE);
+            m_engine.Port().Focus(Now(), LOOM_FOCUS_NONE);
         }
         bool entered = has && enters != LOOM_FOCUS_NONE && m_keyboard->Enter(enters, Now());
         m_touched |= entered;
@@ -1529,7 +1557,7 @@ namespace loom
         std::vector<LoomId> lists;
         if (m_stays && m_update)
         {
-            m_renderer->ListsOver(m_update->focused, lists);
+            m_renderer->ListsOver(m_update->frame.focused, lists);
         }
         return std::find(lists.begin(), lists.end(), list) != lists.end();
     }
@@ -1543,7 +1571,7 @@ namespace loom
             auto const& item = items[i];
             LoomPoint corners[4]{};
             if (!(item.flags & LOOM_TAKES_FOCUS) || (item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED)) ||
-                !m_view.Corners(Now(), item.id, corners))
+                !m_engine.Port().Corners(Now(), item.id, corners))
             {
                 continue;
             }
@@ -1553,7 +1581,7 @@ namespace loom
             {
                 continue;
             }
-            auto over = m_view.At(Now(), { (left + right) / 2, std::min(top + 1, bottom) });
+            auto over = m_engine.Port().At(Now(), { (left + right) / 2, std::min(top + 1, bottom) });
             for (auto inside = i; inside < items.End(i); ++inside)
             {
                 if (items[inside].id == over)
@@ -1609,7 +1637,7 @@ namespace loom
     {
         auto const* control = m_renderer ? m_renderer->ControlOf(item) : nullptr;
         LoomPoint corners[4]{};
-        if (!control || control->Kind() != LOOM_CONTROL_COMBO_BOX || !m_view.Corners(Now(), item, corners))
+        if (!control || control->Kind() != LOOM_CONTROL_COMBO_BOX || !m_engine.Port().Corners(Now(), item, corners))
         {
             return;
         }
@@ -1621,7 +1649,8 @@ namespace loom
             right = std::max(right, corner.x);
             bottom = std::max(bottom, corner.y);
         }
-        std::vector<LoomNamedColor> colors(m_theme.theme.colors, m_theme.theme.colors + m_theme.theme.color_count);
+        auto [environment, settings] = m_surroundings.now;
+        std::vector<LoomNamedColor> colors(environment.colors, environment.colors + environment.color_count);
         auto named = [&](std::string_view name) {
             return std::any_of(colors.begin(), colors.end(), [&](auto const& color) { return std::string_view(color.name.data, color.name.size) == name; });
         };
@@ -1630,22 +1659,22 @@ namespace loom
             colors.push_back((m_dark ? PlainDark : PlainLight)[0]);
         }
         colors.push_back({ { "accent", 6 }, m_accent, nullptr });
-        LoomTheme theme = m_theme.theme;
-        theme.dark = m_dark;
-        theme.colors = colors.data();
-        theme.color_count = colors.size();
-        theme.right_to_left = control->RightToLeft();
+        environment.parts |= LOOM_ENVIRONMENT_DARK | LOOM_ENVIRONMENT_RIGHT_TO_LEFT;
+        environment.dark = m_dark;
+        environment.colors = colors.data();
+        environment.color_count = colors.size();
+        environment.right_to_left = control->RightToLeft();
         if (!m_choices)
         {
             m_choices = std::make_unique<Choices>([this](LoomId chosen, int64_t index, bool focus) { Chosen(chosen, index, focus); });
         }
-        m_choices->Open(Host(), theme, item, control->Titles(), std::lround(control->Value()), { left, top, right - left, bottom - top },
+        m_choices->Open(Host(), environment, settings, item, control->Titles(), std::lround(control->Value()), { left, top, right - left, bottom - top },
             m_keyboard->Showing());
     }
 
     void Presenter::Chosen(LoomId item, int64_t index, bool focus)
     {
-        if (!m_view)
+        if (!m_engine)
         {
             return;
         }
@@ -1658,7 +1687,7 @@ namespace loom
             LoomValue value{};
             value.kind = LOOM_VALUE_INT;
             value.as.integer = index;
-            m_view.Changed(Now(), item, value, true);
+            m_engine.Port().Changed(Now(), item, value, true);
             Wake();
         }
     }
@@ -1685,7 +1714,7 @@ namespace loom
         m_over = Canvas();
         m_over.BringIntoViewRequested([this](auto const&, BringIntoViewRequestedEventArgs const& args) {
             args.Handled(true);
-            if (!m_view || !m_editing)
+            if (!m_engine || !m_editing)
             {
                 return;
             }
@@ -1697,7 +1726,7 @@ namespace loom
             });
             if (!swiped)
             {
-                m_view.Focus(Now(), LOOM_FOCUS_ITEM, m_editing);
+                m_engine.Port().Focus(Now(), LOOM_FOCUS_ITEM, m_editing);
                 Plan();
             }
         });
@@ -1708,7 +1737,7 @@ namespace loom
             LoomValue value{};
             value.kind = LOOM_VALUE_STRING;
             value.as.string = { text.data(), text.size() };
-            m_view.Changed(Now(), item, value, done);
+            m_engine.Port().Changed(Now(), item, value, done);
             Wake();
         };
         calls.focused = [this](LoomId item, bool has) { Edits(item, has); };
@@ -1775,7 +1804,7 @@ namespace loom
         if (has)
         {
             m_editing = item;
-            m_view.Focus(Now(), LOOM_FOCUS_ITEM, item);
+            m_engine.Port().Focus(Now(), LOOM_FOCUS_ITEM, item);
             m_speech->Editing(item);
         }
         else if (m_editing == item)
@@ -1787,7 +1816,7 @@ namespace loom
                 return;
             }
             m_editing = 0;
-            m_view.Focus(Now(), LOOM_FOCUS_NONE);
+            m_engine.Port().Focus(Now(), LOOM_FOCUS_NONE);
         }
         Plan();
     }
@@ -1805,15 +1834,15 @@ namespace loom
         Host().as<IUIElementProtected>().ProtectedCursor(winrt::UIInput::InputSystemCursor::Create(shape));
     }
 
-    void Presenter::Tip(LoomUpdate const& update)
+    void Presenter::Tip(PortUpdate const& update)
     {
-        std::string_view text(update.tooltip.data, update.tooltip.size);
-        if (update.tooltip_item == m_tip_item && text == m_tip_text)
+        std::string_view text(update.changed.tooltip.data, update.changed.tooltip.size);
+        if (update.changed.tooltip_item == m_tip_item && text == m_tip_text)
         {
             return;
         }
         HideTip();
-        m_tip_item = update.tooltip_item;
+        m_tip_item = update.changed.tooltip_item;
         m_tip_text = text;
         m_tip_due = m_tip_item && !m_tip_text.empty() ? Now() + GetDoubleClickTime() / 1000.0 : INFINITY;
     }
@@ -1835,7 +1864,7 @@ namespace loom
         }
         m_tip_due = INFINITY;
         LoomPoint corners[4];
-        if (!m_view.Corners(now, m_tip_item, corners))
+        if (!m_engine.Port().Corners(now, m_tip_item, corners))
         {
             return;
         }

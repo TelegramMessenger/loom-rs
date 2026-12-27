@@ -321,11 +321,10 @@ struct LoomWindowsSession
     std::vector<LoomNamedColor> colors;
     std::string body;
     LoomNamedFont font{};
-    LoomTheme theme{};
-    bool halves_up = false;
+    LoomEnvironment environment{};
     LoomApp app{};
-    loom::EngineView view;
-    LoomUpdate const* update = nullptr;
+    loom::Engine engine;
+    loom::PortUpdate const* update = nullptr;
     double now = 0;
     bool moving = false;
     double at = 0;
@@ -337,10 +336,11 @@ struct LoomWindowsSession
     double scale = 1;
     double thought = 0;
     double applied = 0;
-    std::vector<LoomItem> items;
+    std::vector<LoomPlace> places;
+    std::deque<LoomItem> items;
     std::deque<LoomStyle> styles;
     LoomChange change{};
-    LoomUpdate patched{};
+    loom::PortUpdate patched;
     CompositionPropertySet timeline{ nullptr };
 
     ~LoomWindowsSession()
@@ -358,10 +358,7 @@ struct LoomWindowsSession
         page = nullptr;
         root = nullptr;
         compositor = nullptr;
-        if (view)
-        {
-            view.Free();
-        }
+        engine.Free();
         try
         {
             Stop(controller);
@@ -474,41 +471,41 @@ namespace
         return loom::MaterialOf(session.kit, *look);
     }
 
-    LoomTheme const& ThemeOf(LoomWindowsSession& session)
+    LoomEnvironment const& EnvironmentOf(LoomWindowsSession& session)
     {
-        session.theme = FixedTheme();
-        session.theme.halves_up = session.halves_up;
+        session.environment = FixedEnvironment();
         if (!session.colors.empty())
         {
-            session.theme.colors = session.colors.data();
-            session.theme.color_count = session.colors.size();
+            session.environment.colors = session.colors.data();
+            session.environment.color_count = session.colors.size();
         }
         if (session.font.name.size)
         {
-            session.theme.fonts = &session.font;
-            session.theme.font_count = 1;
+            session.environment.fonts = &session.font;
+            session.environment.font_count = 1;
         }
-        return session.theme;
+        session.environment.text_scale = session.texts->TextScale();
+        session.environment.parts |= LOOM_ENVIRONMENT_TEXT_SCALE;
+        return session.environment;
     }
 
-    bool Begin(LoomWindowsSession& session, double width, double height)
+    bool Surround(LoomWindowsSession& session)
     {
-        return Check(session.view.Theme(ThemeOf(session))) &&
-            Check(session.view.Resize(width, height, session.scale)) && loom_windows_update(&session, Now());
+        return Check(session.engine.Environment(EnvironmentOf(session))) && loom_windows_update(&session, session.now);
     }
 
-    void ApplyWhole(Renderer& renderer, LoomUpdate const& update)
+    void ApplyWhole(Renderer& renderer, PortUpdate const& update)
     {
-        std::vector<LoomChange> changes(update.item_count);
+        std::vector<LoomChange> changes(update.frame.place_count);
         for (size_t i = 0; i < changes.size(); ++i)
         {
             changes[i] = { uint32_t(i), LOOM_CHANGE_ADDED | LOOM_CHANGE_CHILDREN };
         }
-        LoomUpdate full = update;
-        full.changes = changes.data();
-        full.change_count = changes.size();
-        full.removed = nullptr;
-        full.removed_count = 0;
+        PortUpdate full = update;
+        full.changed.changes = changes.data();
+        full.changed.change_count = changes.size();
+        full.changed.removed = nullptr;
+        full.changed.removed_count = 0;
         renderer.Apply(full);
     }
 
@@ -529,7 +526,7 @@ namespace
     void Listen(LoomWindowsSession& session)
     {
         Obey(
-            session.view, *session.renderer, [&](std::string const& event) { session.events.push_back(event); },
+            session.engine, *session.renderer, [&](std::string const& event) { session.events.push_back(event); },
             [&](LoomId item) { session.events.push_back("focus " + std::to_string(item)); });
     }
 
@@ -537,7 +534,7 @@ namespace
     {
         if (!session.pointers)
         {
-            session.pointers = std::make_unique<Pointers>(session.view, *session.renderer, PointerRules{});
+            session.pointers = std::make_unique<Pointers>(session.engine.Port(), *session.renderer, PointerRules{});
         }
         return *session.pointers;
     }
@@ -546,7 +543,7 @@ namespace
     {
         if (!session.keyboard)
         {
-            session.keyboard = std::make_unique<Keyboard>(session.view, *session.renderer);
+            session.keyboard = std::make_unique<Keyboard>(session.engine.Port(), *session.renderer);
         }
         return *session.keyboard;
     }
@@ -755,23 +752,9 @@ LoomWindowsSession* loom_windows_open(LoomString source, double width, double he
             {
                 return nullptr;
             }
-            LoomStatus status = session->view.Create(page, session->app);
+            bool opened = Check(session->engine.Create(page, session->app, EnvironmentOf(*session), SettingsAt(scale)));
             loom_page_free(page);
-            if (!Check(status) || !Begin(*session, width, height))
-            {
-                return nullptr;
-            }
-            return session.release();
-        },
-        nullptr);
-}
-
-LoomWindowsSession* loom_windows_open_saved(LoomString json, double width, double height, double scale)
-{
-    return Guard(
-        [&]() -> LoomWindowsSession* {
-            auto session = Prepare(width, height, scale);
-            if (!Check(session->view.CreateSaved(json, session->app)) || !Begin(*session, width, height))
+            if (!opened || !Check(session->engine.Resize(width, height, scale)) || !loom_windows_update(session.get(), Now()))
             {
                 return nullptr;
             }
@@ -790,8 +773,10 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
     return Guard(
         [&] {
             double asked = Now();
-            if (!Check(session->view.Update(now, Utc(), session->update)))
+            if (session->engine.Update(now, Utc(), session->update) != LOOM_OK)
             {
+                auto why = session->engine.WhyNoUpdate();
+                Fail(std::string(why.data, why.size));
                 return false;
             }
             session->thought = Now() - asked;
@@ -816,7 +801,7 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
             QueryPerformanceCounter(&end);
             QueryPerformanceFrequency(&frequency);
             session->applied = double(end.QuadPart - start.QuadPart) / double(frequency.QuadPart);
-            bool moving = session->update->moving_until >= now;
+            bool moving = session->update->frame.moving_until >= now;
             if (settles && !session->live && (moving || session->moving))
             {
                 Settle(session->compositor);
@@ -827,19 +812,14 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
         false);
 }
 
-bool loom_windows_next_saved(LoomWindowsSession* session, double now)
-{
-    return session->view.NextSaved() && loom_windows_update(session, now);
-}
-
 bool loom_windows_set(LoomWindowsSession* session, LoomString name, LoomValue const* value)
 {
-    return Check(session->view.Set(session->now, name, *value));
+    return Check(session->engine.Port().Set(session->now, name, *value));
 }
 
 bool loom_windows_send(LoomWindowsSession* session, LoomString event, LoomValue const* arguments, size_t count)
 {
-    return Check(session->view.Send(session->now, event, arguments, count));
+    return Check(session->engine.Port().Send(session->now, event, arguments, count));
 }
 
 bool loom_windows_resize(LoomWindowsSession* session, double width, double height)
@@ -851,7 +831,7 @@ bool loom_windows_resize(LoomWindowsSession* session, double width, double heigh
             session->width = uint32_t(std::lround(width * session->scale));
             session->height = uint32_t(std::lround(height * session->scale));
             session->root.Size({ float(session->width), float(session->height) });
-            return Check(session->view.Resize(width, height, session->scale));
+            return Check(session->engine.Resize(width, height, session->scale));
         },
         false);
 }
@@ -934,7 +914,7 @@ bool loom_windows_theme(LoomWindowsSession* session, const LoomNamedColor* color
 {
     return Guard(
         [&] {
-            auto const& fixed = FixedTheme();
+            auto const& fixed = FixedEnvironment();
             session->color_names.clear();
             session->colors.assign(fixed.colors, fixed.colors + fixed.color_count);
             auto own = [&](LoomString text) {
@@ -953,7 +933,7 @@ bool loom_windows_theme(LoomWindowsSession* session, const LoomNamedColor* color
             {
                 session->colors.clear();
             }
-            return Check(session->view.Theme(ThemeOf(*session))) && loom_windows_update(session, session->now);
+            return Surround(*session);
         },
         false);
 }
@@ -999,7 +979,7 @@ bool loom_windows_rescale(LoomWindowsSession* session, double scale)
             session->root.Size({ float(session->width), float(session->height) });
             session->page.Scale({ float(scale), float(scale), 1.0f });
             session->window->Rescale(scale);
-            return Check(session->view.Resize(session->points_wide, session->points_high, scale)) &&
+            return Check(session->engine.Resize(session->points_wide, session->points_high, scale)) &&
                 loom_windows_update(session, session->now);
         },
         false);
@@ -1025,8 +1005,9 @@ bool loom_windows_halves_up(LoomWindowsSession* session)
 {
     return Guard(
         [&] {
-            session->halves_up = true;
-            return Check(session->view.Theme(ThemeOf(*session))) && loom_windows_update(session, session->now);
+            auto settings = SettingsAt(session->scale);
+            settings.halves_up = true;
+            return Check(session->engine.Settings(settings)) && loom_windows_update(session, session->now);
         },
         false);
 }
@@ -1039,7 +1020,7 @@ bool loom_windows_enlarge(LoomWindowsSession* session, double text_scale)
             {
                 session->renderer->Repaint();
             }
-            return Check(session->view.Theme(ThemeOf(*session))) && loom_windows_update(session, session->now);
+            return Surround(*session);
         },
         false);
 }
@@ -1050,9 +1031,8 @@ bool loom_windows_body(LoomWindowsSession* session, LoomString family, double si
         [&] {
             session->body.assign(family.data ? family.data : "", family.size);
             session->font = { Text("body"), { { session->body.data(), session->body.size() }, size, 400, 0 }, 0 };
-            auto const& theme = ThemeOf(*session);
-            session->renderer->Titles(theme);
-            return Check(session->view.Theme(theme)) && loom_windows_update(session, session->now);
+            session->renderer->Titles(EnvironmentOf(*session));
+            return Surround(*session);
         },
         false);
 }
@@ -1361,8 +1341,8 @@ bool loom_windows_keyboard(LoomWindowsSession* session, bool has, double now)
 
 LoomId loom_windows_focused(LoomWindowsSession* session, uint32_t* part)
 {
-    *part = session->update ? session->update->focused_part : LOOM_NO_INDEX;
-    return session->update ? session->update->focused : 0;
+    *part = session->update ? session->update->frame.focused_part : LOOM_NO_INDEX;
+    return session->update ? session->update->frame.focused : 0;
 }
 
 double loom_windows_tick(LoomWindowsSession* session, double now)
@@ -1410,12 +1390,12 @@ LoomString loom_windows_next_event(LoomWindowsSession* session)
 
 LoomCursor loom_windows_cursor(LoomWindowsSession* session)
 {
-    return session->update ? session->update->cursor : LOOM_CURSOR_ARROW;
+    return session->update ? session->update->changed.cursor : LOOM_CURSOR_ARROW;
 }
 
 LoomString loom_windows_tooltip(LoomWindowsSession* session)
 {
-    return session->update ? session->update->tooltip : LoomString{};
+    return session->update ? session->update->changed.tooltip : LoomString{};
 }
 
 bool loom_windows_give(LoomWindowsSession* session, uint32_t index, LoomRect const* at)
@@ -1464,7 +1444,7 @@ bool loom_windows_scrolled(LoomWindowsSession* session, uint32_t index, double t
             }
             auto id = item->id;
             double start = Now();
-            bool taken = Check(session->view.Scrolled(session->now, id, to, to));
+            bool taken = Check(session->engine.Port().Scrolled(session->now, id, to, to));
             double told = Now() - start;
             if (!taken || !loom_windows_update(session, session->now))
             {
@@ -1524,7 +1504,7 @@ bool loom_windows_scroll_hear(LoomWindowsSession* session, bool* heard)
     return Guard(
         [&] {
             double now = Now();
-            *heard = Hear(session->view, *session->renderer, now);
+            *heard = Hear(session->engine.Port(), *session->renderer, now);
             return !*heard || loom_windows_update(session, now);
         },
         false);
@@ -1763,7 +1743,7 @@ bool loom_windows_scroll_watch(LoomWindowsSession* session, uint32_t index, doub
                     }
                 }
                 auto started = Now();
-                bool heard = Hear(session->view, *session->renderer, started) || std::exchange(updates, false);
+                bool heard = Hear(session->engine.Port(), *session->renderer, started) || std::exchange(updates, false);
                 if (heard)
                 {
                     if (!loom_windows_update(session, started))
@@ -1930,16 +1910,18 @@ bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, LoomWindo
     return Guard(
         [&] {
             auto const& update = *session->update;
-            if (index >= update.item_count)
+            if (index >= update.frame.place_count)
             {
                 Fail("no item at that index");
                 return false;
             }
-            std::vector<LoomItem> items(update.items, update.items + update.item_count);
+            std::vector<LoomPlace> places(update.frame.places, update.frame.places + update.frame.place_count);
+            auto& item = session->items.emplace_back(*places[index].item);
+            places[index].item = &item;
             LoomStyle style{};
-            if (items[index].style)
+            if (item.style)
             {
-                style = *items[index].style;
+                style = *item.style;
             }
             else
             {
@@ -1955,15 +1937,15 @@ bool loom_windows_restyle(LoomWindowsSession* session, uint32_t index, LoomWindo
             style.hides_back = restyle->hides_back;
             style.mirrored = restyle->mirrored;
             session->styles.push_back(style);
-            items[index].style = &session->styles.back();
-            session->items.swap(items);
+            item.style = &session->styles.back();
+            session->places.swap(places);
             session->change = { index, LOOM_CHANGE_STYLE };
             session->patched = update;
-            session->patched.items = session->items.data();
-            session->patched.changes = &session->change;
-            session->patched.change_count = 1;
-            session->patched.removed = nullptr;
-            session->patched.removed_count = 0;
+            session->patched.frame.places = session->places.data();
+            session->patched.changed.changes = &session->change;
+            session->patched.changed.change_count = 1;
+            session->patched.changed.removed = nullptr;
+            session->patched.changed.removed_count = 0;
             session->update = &session->patched;
             session->renderer->Apply(session->patched);
             return true;

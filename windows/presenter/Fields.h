@@ -33,7 +33,7 @@ namespace loom
 
         void Theme(bool dark, LoomColor accent);
         void Enlarge();
-        void Apply(LoomUpdate const& update, std::vector<uint32_t> const& items, Contents const* replaced);
+        void Apply(PortUpdate const& update, std::vector<uint32_t> const& items, Contents const* replaced);
         bool Measure(LoomFieldItem const& field, double max_width, LoomPoint& size);
 
         bool Has(LoomId id) const

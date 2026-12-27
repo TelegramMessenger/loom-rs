@@ -144,12 +144,12 @@ Case[] cases =
         {
             public static ulong Asked(Loom.LoomView view, ulong list)
             {
-                var asked = (delegate* unmanaged[Cdecl]<void*, ulong, Loom.LoomValue*, ulong*, Loom.LoomRowPlace>)typeof(Loom.LoomView)
+                var asked = (delegate* unmanaged[Cdecl]<void*, Loom.LoomCaller*, ulong, Loom.LoomValue*, ulong*, Loom.LoomRowPlace>)typeof(Loom.LoomView)
                     .GetMethod("RowWithKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.MethodHandle.GetFunctionPointer();
                 var handle = System.Runtime.InteropServices.GCHandle.Alloc(view);
                 var key = Loom.LoomValue.From(1L);
                 ulong row;
-                asked((void*)System.Runtime.InteropServices.GCHandle.ToIntPtr(handle), list, &key, &row);
+                asked((void*)System.Runtime.InteropServices.GCHandle.ToIntPtr(handle), null, list, &key, &row);
                 handle.Free();
                 return row;
             }

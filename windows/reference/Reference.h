@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Content.h"
+#include "Engine.h"
 #include "Text.h"
 #include "loom.h"
 
@@ -29,6 +30,6 @@ namespace loom
     using ReferenceMaterials = std::unordered_map<std::string, ReferenceMaterial>;
 
     Picture DrawReference(
-        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images = {},
-        Texts* texts = nullptr, LoomUpdate const* rest = nullptr, Scrolled const& scrolled = {}, ReferenceMaterials const& materials = {});
+        PortUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images = {},
+        Texts* texts = nullptr, PortUpdate const* rest = nullptr, Scrolled const& scrolled = {}, ReferenceMaterials const& materials = {});
 }

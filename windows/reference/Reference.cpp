@@ -1,6 +1,7 @@
 #include "Reference.h"
 
 #include "Box.h"
+#include "Items.h"
 #include "Style.h"
 
 #include <d2d1_1.h>
@@ -22,7 +23,7 @@ namespace loom
 
         struct Drawer
         {
-            LoomUpdate const& update;
+            Items const& items;
             uint32_t width;
             uint32_t height;
             double scale;
@@ -537,7 +538,6 @@ namespace loom
                     stopped = true;
                     return;
                 }
-                auto const& item = update.items[i];
                 auto const& look = looks[i];
                 if (look.opacity <= 0 || (look.hides_back && !FacesFront(matrices[i], look.box.width, look.box.height)))
                 {
@@ -583,7 +583,7 @@ namespace loom
                 {
                     DrawShadow(context, look, m, true);
                 }
-                bool clips = look.box.clips && IsAffine(m) && item.end > i + 1;
+                bool clips = look.box.clips && IsAffine(m) && items.End(i) > i + 1;
                 if (clips)
                 {
                     context->SetTransform(Flat(m));
@@ -592,9 +592,9 @@ namespace loom
                 }
                 for (int layer : { 0, 1, 2 })
                 {
-                    for (uint32_t j = i + 1; j < item.end; j = update.items[j].end)
+                    for (uint32_t j = i + 1; j < items.End(i); j = items.End(j))
                     {
-                        auto const& child = update.items[j];
+                        auto const& child = items[j];
                         if ((child.lift || (child.flags & LOOM_IS_LANDING) ? 2 : child.sticky ? 1 : 0) == layer)
                         {
                             Draw(context, j, false);
@@ -609,9 +609,9 @@ namespace loom
         };
     }
 
-    LoomPoint Stuck(LoomUpdate const& update, uint32_t index, Scrolled const& scrolled)
+    LoomPoint Stuck(Items const& items, uint32_t index, Scrolled const& scrolled)
     {
-        auto const& item = update.items[index];
+        auto const& item = items[index];
         LoomPoint at{ item.frame.x, item.frame.y };
         if (item.lift)
         {
@@ -620,9 +620,9 @@ namespace loom
             {
                 return lifted;
             }
-            for (uint32_t i = item.parent; i != LOOM_NO_INDEX; i = update.items[i].parent)
+            for (uint32_t i = items.Parent(index); i != LOOM_NO_INDEX; i = items.Parent(i))
             {
-                auto const& parent = update.items[i];
+                auto const& parent = items[i];
                 if (parent.id == item.lift->scroll)
                 {
                     auto found = scrolled.find(parent.id);
@@ -640,9 +640,9 @@ namespace loom
             return at;
         }
         LoomPoint before{};
-        for (uint32_t i = item.parent; i != LOOM_NO_INDEX; i = update.items[i].parent)
+        for (uint32_t i = items.Parent(index); i != LOOM_NO_INDEX; i = items.Parent(i))
         {
-            auto const& parent = update.items[i];
+            auto const& parent = items[i];
             if (parent.id == item.sticky->scroll)
             {
                 auto found = scrolled.find(parent.id);
@@ -659,45 +659,48 @@ namespace loom
     }
 
     Picture DrawReference(
-        LoomUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images, Texts* texts,
-        LoomUpdate const* rest, Scrolled const& scrolled, ReferenceMaterials const& materials)
+        PortUpdate const& update, uint32_t width, uint32_t height, double scale, LoomColor background, Images const& images, Texts* texts,
+        PortUpdate const* rest, Scrolled const& scrolled, ReferenceMaterials const& materials)
     {
-        Drawer drawer{ update, width, height, scale, images, texts };
+        Items const items(update);
+        Items const still(rest);
+        Drawer drawer{ items, width, height, scale, images, texts };
         drawer.materials = materials.empty() ? nullptr : &materials;
         drawer.background = background;
         drawer.imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
         winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawer.factory.put()));
-        drawer.looks.resize(update.item_count);
-        drawer.matrices.resize(update.item_count);
-        drawer.resting.assign(update.item_count, LoomPoint{ 1, 1 });
-        for (uint32_t i = 0; i < update.item_count; ++i)
+        drawer.looks.resize(items.Count());
+        drawer.matrices.resize(items.Count());
+        drawer.resting.assign(items.Count(), LoomPoint{ 1, 1 });
+        for (uint32_t i = 0; i < items.Count(); ++i)
         {
-            auto const& item = update.items[i];
+            auto const& item = items[i];
             auto& look = drawer.looks[i];
             look = LookOf(item);
-            auto frame = Stuck(update, i, scrolled);
+            auto frame = Stuck(items, i, scrolled);
+            auto parent = items.Parent(i);
             double x = frame.x + look.offset.x;
             double y = frame.y + look.offset.y;
-            if (item.parent != LOOM_NO_INDEX && update.items[item.parent].kind == LOOM_ITEM_SCROLL)
+            if (parent != LOOM_NO_INDEX && items[parent].kind == LOOM_ITEM_SCROLL)
             {
-                auto const& scroll = update.items[item.parent];
+                auto const& scroll = items[parent];
                 if (auto found = scrolled.find(scroll.id); found != scrolled.end())
                 {
                     (scroll.as.scroll->flags & LOOM_SCROLL_ACROSS ? x : y) -= found->second;
                 }
             }
             auto m = Multiply(look.Transform(), Translation(x, y));
-            drawer.matrices[i] = item.parent == LOOM_NO_INDEX ? m : Multiply(m, drawer.matrices[item.parent]);
+            drawer.matrices[i] = parent == LOOM_NO_INDEX ? m : Multiply(m, drawer.matrices[parent]);
             if (look.holds == Holds::Text)
             {
-                bool same = rest && i < rest->item_count && rest->items[i].id == item.id;
-                drawer.resting[i] = ScaleOf(same ? LookOf(rest->items[i]).Transform() : look.Transform());
+                bool same = i < still.Count() && still[i].id == item.id;
+                drawer.resting[i] = ScaleOf(same ? LookOf(still[i]).Transform() : look.Transform());
             }
         }
 
         Target page = drawer.Open();
         page.context->Clear(ColorOf(background));
-        if (update.item_count > 0)
+        if (items.Count() > 0)
         {
             drawer.Draw(page.context.get(), 0, false);
         }

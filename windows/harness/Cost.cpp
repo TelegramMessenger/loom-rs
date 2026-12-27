@@ -308,25 +308,20 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
         LoomPage* compiled = nullptr;
         LoomCompile compile{};
         compile.source = source;
-        EngineView view;
-        LoomUpdate const* update = nullptr;
+        PortUpdate const* update = nullptr;
         if (!Check(loom_page_compile(&compile, &compiled)))
         {
             return;
         }
         loom::Texts texts(loom::Fonts::System());
         LoomApp app = AppFor(texts);
+        Engine engine;
         renderer->UseTexts(&texts, TextWay(TextWayValue()));
         renderer->Bars(BarLook{});
-        LoomStatus status = view.Create(compiled, app);
+        bool opened = Check(engine.Create(compiled, app, FixedEnvironment(), SettingsAt(host.scale)));
         loom_page_free(compiled);
-        if (!Check(status) || !Check(view.Theme(FixedTheme())) || !Check(view.Resize(width, height, host.scale)) ||
-            !Check(view.Update(Now(), Utc(), update)))
+        if (!opened || !Check(engine.Resize(width, height, host.scale)) || !Check(engine.Update(Now(), Utc(), update)))
         {
-            if (view)
-            {
-                view.Free();
-            }
             return;
         }
         auto built = Now();
@@ -353,12 +348,12 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
             auto next = update->next;
             pumped = [&] {
                 auto now = Now();
-                if (Hear(view, *renderer, now) || now >= next)
+                if (Hear(engine.Port(), *renderer, now) || now >= next)
                 {
-                    if (view.Update(now, Utc(), update) == LOOM_OK)
+                    if (engine.Update(now, Utc(), update) == LOOM_OK)
                     {
                         renderer->Apply(*update);
-                        Obey(view, *renderer);
+                        Obey(engine, *renderer);
                         next = update->next;
                         ++scrolled->updates;
                         scrolled->slowest = std::max(scrolled->slowest, Now() - now);
@@ -376,7 +371,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
                 pointer.position = { width / 2, y };
                 pointer.time = Now();
                 LoomPointerResult result{};
-                winrt::check_bool(view.Pointer(pointer, result) == LOOM_OK);
+                winrt::check_bool(engine.Port().Pointer(pointer, result) == LOOM_OK);
                 next = pointer.time;
                 Wait(0.05);
             };
@@ -409,7 +404,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
         renderer.reset();
         window.reset();
         graphics.reset();
-        view.Free();
+        engine.Free();
         target = nullptr;
         Stop(controller);
         done = true;

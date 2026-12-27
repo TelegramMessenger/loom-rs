@@ -479,7 +479,7 @@ namespace loom
         m_ring->Set(m_boxes, m_window.m_scale, sized);
     }
 
-    void Renderer::Apply(LoomUpdate const& update)
+    void Renderer::Apply(PortUpdate const& update)
     {
         Items const items(update);
         m_changed.clear();
@@ -487,9 +487,9 @@ namespace loom
         m_dirty.clear();
         m_moved.clear();
         bool follows = false;
-        for (size_t k = 0; k < update.change_count; ++k)
+        for (size_t k = 0; k < update.changed.change_count; ++k)
         {
-            auto const& change = update.changes[k];
+            auto const& change = update.changed.changes[k];
             auto const& item = items.About(change);
             auto parent = items.Parent(change.index);
             Node* node;
@@ -632,9 +632,9 @@ namespace loom
             m_what.push_back(change.what | restacked);
         }
 
-        for (size_t k = 0; k < update.removed_count; ++k)
+        for (size_t k = 0; k < update.changed.removed_count; ++k)
         {
-            Erase(update.removed[k]);
+            Erase(update.changed.removed[k]);
         }
         if (follows)
         {
@@ -772,8 +772,8 @@ namespace loom
         m_expected.clear();
         Stick();
         Lift();
-        m_focused = update.focused;
-        m_focused_part = update.focused_part;
+        m_focused = update.frame.focused;
+        m_focused_part = update.frame.focused_part;
         Encircle();
     }
 

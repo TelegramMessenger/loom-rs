@@ -746,12 +746,12 @@ namespace loom
 
     bool Speech::Live(uint64_t generation) const
     {
-        return m_presenter && m_presenter->m_view && m_update && generation == m_generation;
+        return m_presenter && m_presenter->m_engine && m_update && generation == m_generation;
     }
 
     void Speech::Start()
     {
-        if (!m_open || !m_presenter || !m_presenter->m_view || m_presenter->m_failed)
+        if (!m_open || !m_presenter || !m_presenter->m_engine || m_presenter->m_failed)
         {
             return;
         }
@@ -789,7 +789,7 @@ namespace loom
     bool Speech::Begin()
     {
         m_on = true;
-        m_on = m_presenter->ApplyTheme() == LOOM_OK;
+        m_on = m_presenter->Surround() == LOOM_OK;
         return m_on;
     }
 
@@ -801,9 +801,9 @@ namespace loom
         }
         m_index.clear();
         m_first.clear();
-        for (uint32_t i = 0; i < m_update->spoken_count; ++i)
+        for (uint32_t i = 0; i < m_update->changed.spoken_count; ++i)
         {
-            auto const& spoken = m_update->spoken[i];
+            auto const& spoken = m_update->changed.spoken[i];
             m_index.emplace(Said{ spoken.item, spoken.part }, i);
             m_first.try_emplace(spoken.item, i);
         }
@@ -838,7 +838,7 @@ namespace loom
         {
             return LOOM_NO_INDEX;
         }
-        if (hint < m_update->spoken_count && m_update->spoken[hint].item == said.item && m_update->spoken[hint].part == said.part)
+        if (hint < m_update->changed.spoken_count && m_update->changed.spoken[hint].item == said.item && m_update->changed.spoken[hint].part == said.part)
         {
             return hint;
         }
@@ -849,30 +849,30 @@ namespace loom
 
     LoomSpoken const* Speech::Entry(uint32_t index) const
     {
-        return m_update && index < m_update->spoken_count ? &m_update->spoken[index] : nullptr;
+        return m_update && index < m_update->changed.spoken_count ? &m_update->changed.spoken[index] : nullptr;
     }
 
     uint32_t Speech::Count() const
     {
-        return m_update ? uint32_t(m_update->spoken_count) : 0;
+        return m_update ? uint32_t(m_update->changed.spoken_count) : 0;
     }
 
     size_t Speech::Spoken(LoomSpoken const*& spoken, LoomId& focused, uint32_t& focused_part) const
     {
-        spoken = m_update ? m_update->spoken : nullptr;
-        focused = m_update ? m_update->focused : 0;
-        focused_part = m_update ? m_update->focused_part : LOOM_NO_INDEX;
-        return m_update && m_on ? m_update->spoken_count : 0;
+        spoken = m_update ? m_update->changed.spoken : nullptr;
+        focused = m_update ? m_update->frame.focused : 0;
+        focused_part = m_update ? m_update->frame.focused_part : LOOM_NO_INDEX;
+        return m_update && m_on ? m_update->changed.spoken_count : 0;
     }
 
     uint32_t Speech::Top(uint32_t index) const
     {
-        return index == LOOM_NO_INDEX ? Count() : m_update->spoken[index].end;
+        return index == LOOM_NO_INDEX ? Count() : m_update->changed.spoken[index].end;
     }
 
     IInspectable Speech::Guest(uint32_t index)
     {
-        auto const& spoken = m_update->spoken[index];
+        auto const& spoken = m_update->changed.spoken[index];
         auto& presenter = *m_presenter;
         FrameworkElement element{ nullptr };
         if (presenter.m_contents)
@@ -906,7 +906,7 @@ namespace loom
 
     IInspectable Speech::Child(uint32_t index)
     {
-        auto const& spoken = m_update->spoken[index];
+        auto const& spoken = m_update->changed.spoken[index];
         if (spoken.role == LOOM_ROLE_FIELD || spoken.role == LOOM_ROLE_CONTENT)
         {
             if (auto guest = Guest(index))
@@ -933,7 +933,7 @@ namespace loom
         Said up;
         if (spoken.parent != LOOM_NO_INDEX)
         {
-            up = { m_update->spoken[spoken.parent].item, m_update->spoken[spoken.parent].part };
+            up = { m_update->changed.spoken[spoken.parent].item, m_update->changed.spoken[spoken.parent].part };
         }
         if (peer->m_parent != up)
         {
@@ -948,7 +948,7 @@ namespace loom
 
     IInspectable Speech::Parent(uint32_t index)
     {
-        auto parent = m_update->spoken[index].parent;
+        auto parent = m_update->changed.spoken[index].parent;
         if (parent == LOOM_NO_INDEX)
         {
             return PageNow();
@@ -961,7 +961,7 @@ namespace loom
         std::vector<AutomationPeer> children;
         if (m_on && m_update)
         {
-            for (uint32_t i = index == LOOM_NO_INDEX ? 0 : index + 1; i < Top(index); i = m_update->spoken[i].end)
+            for (uint32_t i = index == LOOM_NO_INDEX ? 0 : index + 1; i < Top(index); i = m_update->changed.spoken[i].end)
             {
                 if (auto child = Child(i))
                 {
@@ -974,7 +974,7 @@ namespace loom
 
     IInspectable Speech::Navigate(uint32_t index, AutomationNavigationDirection direction)
     {
-        auto const* spoken = m_update->spoken;
+        auto const* spoken = m_update->changed.spoken;
         auto parent = spoken[index].parent;
         auto first = parent == LOOM_NO_INDEX ? 0 : parent + 1;
         auto last = Top(parent);
@@ -1020,7 +1020,7 @@ namespace loom
 
     bool Speech::Corners(LoomId id, LoomPoint (&corners)[4]) const
     {
-        return m_presenter && m_presenter->m_view && m_presenter->m_view.Corners(Now(), id, corners);
+        return m_presenter && m_presenter->m_engine && m_presenter->m_engine.Port().Corners(Now(), id, corners);
     }
 
     Rect Speech::Client(LoomPoint corners[4]) const
@@ -1048,7 +1048,7 @@ namespace loom
     Rect Speech::Bounds(uint32_t index)
     {
         LoomPoint corners[4];
-        if (!Corners(m_update->spoken[index].item, corners))
+        if (!Corners(m_update->changed.spoken[index].item, corners))
         {
             return {};
         }
@@ -1058,7 +1058,7 @@ namespace loom
     bool Speech::Visible(uint32_t index, LoomRect& shown)
     {
         LoomPoint corners[4];
-        auto item = m_update->spoken[index].item;
+        auto item = m_update->changed.spoken[index].item;
         loom::Items const items(*m_update);
         if (!items.Count() || !Corners(item, corners))
         {
@@ -1112,7 +1112,7 @@ namespace loom
 
     std::string_view Speech::NameOf(uint32_t index)
     {
-        auto at = ItemOf(m_update->spoken[index].item);
+        auto at = ItemOf(m_update->changed.spoken[index].item);
         if (at == LOOM_NO_INDEX)
         {
             return {};
@@ -1126,9 +1126,9 @@ namespace loom
         Start();
         for (uint32_t i = 0; i < Count(); ++i)
         {
-            if (m_update->spoken[i].label.size)
+            if (m_update->changed.spoken[i].label.size)
             {
-                return Wide(m_update->spoken[i].label);
+                return Wide(m_update->changed.spoken[i].label);
             }
         }
         return {};
@@ -1152,15 +1152,15 @@ namespace loom
     uint32_t Speech::Target()
     {
         auto& presenter = *m_presenter;
-        if (!m_update || !m_update->focused || !presenter.m_keyboard || !presenter.m_keyboard->Has() || presenter.m_editing)
+        if (!m_update || !m_update->frame.focused || !presenter.m_keyboard || !presenter.m_keyboard->Has() || presenter.m_editing)
         {
             return LOOM_NO_INDEX;
         }
-        auto index = Find({ m_update->focused, m_update->focused_part }, LOOM_NO_INDEX);
+        auto index = Find({ m_update->frame.focused, m_update->frame.focused_part }, LOOM_NO_INDEX);
         if (index == LOOM_NO_INDEX)
         {
             Index();
-            auto found = m_first.find(m_update->focused);
+            auto found = m_first.find(m_update->frame.focused);
             index = found == m_first.end() ? LOOM_NO_INDEX : found->second;
         }
         return index;
@@ -1169,12 +1169,12 @@ namespace loom
     bool Speech::Focused(Said said)
     {
         auto index = Target();
-        return index != LOOM_NO_INDEX && m_update->spoken[index].item == said.item && m_update->spoken[index].part == said.part;
+        return index != LOOM_NO_INDEX && m_update->changed.spoken[index].item == said.item && m_update->changed.spoken[index].part == said.part;
     }
 
     IInspectable Speech::FocusedPeer()
     {
-        if (!m_presenter || !m_presenter->m_view)
+        if (!m_presenter || !m_presenter->m_engine)
         {
             return nullptr;
         }
@@ -1191,7 +1191,7 @@ namespace loom
 
     IInspectable Speech::At(Point point)
     {
-        if (!m_presenter || !m_presenter->m_view || !m_update)
+        if (!m_presenter || !m_presenter->m_engine || !m_update)
         {
             return nullptr;
         }
@@ -1204,7 +1204,7 @@ namespace loom
             auto from = presenter.Host().TransformToVisual(nullptr).Inverse();
             auto there = from.TransformPoint({ float(point.X / scale), float(point.Y / scale) });
             at = { there.X, there.Y };
-            id = presenter.m_view.At(Now(), at);
+            id = presenter.m_engine.Port().At(Now(), at);
         }
         catch (...)
         {
@@ -1229,7 +1229,7 @@ namespace loom
         {
             deeper = false;
             auto found = LOOM_NO_INDEX;
-            for (uint32_t i = index == LOOM_NO_INDEX ? 0 : index + 1; i < Top(index); i = m_update->spoken[i].end)
+            for (uint32_t i = index == LOOM_NO_INDEX ? 0 : index + 1; i < Top(index); i = m_update->changed.spoken[i].end)
             {
                 if (inside(i))
                 {
@@ -1242,7 +1242,7 @@ namespace loom
                 deeper = true;
             }
         }
-        for (; index != LOOM_NO_INDEX; index = m_update->spoken[index].parent)
+        for (; index != LOOM_NO_INDEX; index = m_update->changed.spoken[index].parent)
         {
             if (auto peer = Child(index))
             {
@@ -1254,9 +1254,9 @@ namespace loom
 
     void Speech::Do(uint32_t index, LoomSpokenAction action, uint32_t which)
     {
-        auto const& spoken = m_update->spoken[index];
+        auto const& spoken = m_update->changed.spoken[index];
         auto& presenter = *m_presenter;
-        presenter.Ran(presenter.m_view.Do(Now(), spoken.item, spoken.part, action, which));
+        presenter.Ran(presenter.m_engine.Port().Do(Now(), spoken.item, spoken.part, action, which));
         if (presenter.Events())
         {
             presenter.Plan();
@@ -1265,16 +1265,16 @@ namespace loom
 
     void Speech::Focus(uint32_t index)
     {
-        auto const& spoken = m_update->spoken[index];
+        auto const& spoken = m_update->changed.spoken[index];
         if (!(spoken.flags & LOOM_SPOKEN_FOCUSABLE))
         {
             return;
         }
         auto& presenter = *m_presenter;
         auto item = spoken.item;
-        presenter.m_view.Focus(Now(), LOOM_FOCUS_ITEM, item, spoken.part);
+        presenter.m_engine.Port().Focus(Now(), LOOM_FOCUS_ITEM, item, spoken.part);
         presenter.Focus(item);
-        if (presenter.m_view && presenter.Events())
+        if (presenter.m_engine && presenter.Events())
         {
             presenter.Plan();
         }
@@ -1282,12 +1282,12 @@ namespace loom
 
     void Speech::Set(uint32_t index, double value)
     {
-        auto const& spoken = m_update->spoken[index];
+        auto const& spoken = m_update->changed.spoken[index];
         LoomValue number{};
         number.kind = LOOM_VALUE_NUMBER;
         number.as.number = std::clamp(value, spoken.min, std::max(spoken.min, spoken.max));
         auto& presenter = *m_presenter;
-        presenter.m_view.Changed(Now(), spoken.item, number, false);
+        presenter.m_engine.Port().Changed(Now(), spoken.item, number, false);
         if (presenter.Events())
         {
             presenter.Wake();
@@ -1296,7 +1296,7 @@ namespace loom
 
     bool Speech::Actions(uint32_t index)
     {
-        auto const& spoken = m_update->spoken[index];
+        auto const& spoken = m_update->changed.spoken[index];
         if (!spoken.action_count)
         {
             return false;
@@ -1357,12 +1357,12 @@ namespace loom
 
     bool Speech::Offers(uint32_t index)
     {
-        return index != LOOM_NO_INDEX && !(m_update->spoken[index].flags & LOOM_SPOKEN_MENU) && Actions(index);
+        return index != LOOM_NO_INDEX && !(m_update->changed.spoken[index].flags & LOOM_SPOKEN_MENU) && Actions(index);
     }
 
     void Speech::Rename(uint32_t index)
     {
-        auto const& spoken = m_update->spoken[index];
+        auto const& spoken = m_update->changed.spoken[index];
         auto& presenter = *m_presenter;
         if (!presenter.m_fields || (presenter.m_contents && presenter.m_contents->ElementOf(spoken.item)))
         {
@@ -1400,10 +1400,10 @@ namespace loom
         }
     }
 
-    void Speech::Heard(LoomUpdate const& update)
+    void Speech::Heard(PortUpdate const& update)
     {
         m_update = &update;
-        if (update.change_count || update.removed_count)
+        if (update.changed.change_count || update.changed.removed_count)
         {
             m_itemized = false;
         }
@@ -1411,20 +1411,20 @@ namespace loom
         {
             return;
         }
-        bool moved = update.spoken_removed_count > 0;
-        for (size_t i = 0; i < update.spoken_removed_count; ++i)
+        bool moved = update.changed.spoken_removed_count > 0;
+        for (size_t i = 0; i < update.changed.spoken_removed_count; ++i)
         {
-            auto found = m_peers.find({ update.spoken_removed[i].item, update.spoken_removed[i].part });
+            auto found = m_peers.find({ update.changed.spoken_removed[i].item, update.changed.spoken_removed[i].part });
             if (found != m_peers.end())
             {
                 Bury(std::move(found->second));
                 m_peers.erase(found);
             }
-            m_held.erase(update.spoken_removed[i].item);
+            m_held.erase(update.changed.spoken_removed[i].item);
         }
-        for (size_t i = 0; i < update.spoken_change_count; ++i)
+        for (size_t i = 0; i < update.changed.spoken_change_count; ++i)
         {
-            moved |= (update.spoken_changes[i].what & (LOOM_SPOKEN_CHANGE_ADDED | LOOM_SPOKEN_CHANGE_CHILDREN)) != 0;
+            moved |= (update.changed.spoken_changes[i].what & (LOOM_SPOKEN_CHANGE_ADDED | LOOM_SPOKEN_CHANGE_CHILDREN)) != 0;
         }
         if (moved)
         {
@@ -1437,9 +1437,9 @@ namespace loom
                 page.RaiseStructureChangedEvent(AutomationStructureChangeType::ChildrenInvalidated, nullptr);
             }
         }
-        for (size_t i = 0; i < update.spoken_change_count; ++i)
+        for (size_t i = 0; i < update.changed.spoken_change_count; ++i)
         {
-            auto const& change = update.spoken_changes[i];
+            auto const& change = update.changed.spoken_changes[i];
             if (change.index == LOOM_NO_INDEX)
             {
                 auto page = PageNow();
@@ -1449,7 +1449,7 @@ namespace loom
                 }
                 continue;
             }
-            auto const& spoken = update.spoken[change.index];
+            auto const& spoken = update.changed.spoken[change.index];
             if (spoken.role == LOOM_ROLE_FIELD && (change.what & (LOOM_SPOKEN_CHANGE_ADDED | LOOM_SPOKEN_CHANGE_NAME)))
             {
                 Rename(change.index);
@@ -1462,9 +1462,9 @@ namespace loom
         }
         auto& presenter = *m_presenter;
         Said told;
-        if (update.focused && presenter.m_keyboard && presenter.m_keyboard->Has() && !presenter.m_editing)
+        if (update.frame.focused && presenter.m_keyboard && presenter.m_keyboard->Has() && !presenter.m_editing)
         {
-            told = { update.focused, update.focused_part };
+            told = { update.frame.focused, update.frame.focused_part };
         }
         if (told != m_told)
         {

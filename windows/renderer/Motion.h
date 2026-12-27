@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Engine.h"
 #include "loom.h"
 
 #include <array>
@@ -37,16 +38,17 @@ namespace loom
     class Sampled
     {
     public:
-        Sampled(LoomUpdate const& update, double now);
+        Sampled(PortUpdate const& update, double now);
 
         Sampled(Sampled const&) = delete;
         Sampled& operator=(Sampled const&) = delete;
 
-        LoomUpdate const& Update() const;
+        PortUpdate const& Update() const;
 
     private:
-        LoomUpdate m_update{};
-        std::vector<LoomItem> m_items;
+        PortUpdate m_update;
+        std::vector<LoomPlace> m_places;
+        std::deque<LoomItem> m_items;
         std::deque<LoomStyle> m_styles;
         std::deque<LoomBorder> m_borders;
         std::deque<LoomShadow> m_shadows;

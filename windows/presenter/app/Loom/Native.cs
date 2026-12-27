@@ -12,8 +12,9 @@ namespace Loom
         Ok,
         BadCall,
         BadPage,
-        PageFailed,
-        NotReady
+        Failed,
+        NotReady,
+        Gone
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -200,6 +201,9 @@ namespace Loom
     {
         public LoomEventKind Kind;
         public uint Function;
+        public ulong Root;
+        public ulong Port;
+        public ulong Tag;
         public ulong Call;
         public LoomString Name;
         public LoomValue* Arguments;
@@ -259,6 +263,8 @@ namespace Loom
         public LoomString Name;
         public uint Tint;
         public LoomRect Bounds;
+        public double TextScale;
+        public LoomString Language;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -273,14 +279,14 @@ namespace Loom
         public uint MaxLength;
         public byte Secret;
         public LoomRect Bounds;
+        public double TextScale;
+        public LoomString Language;
     }
 
     [StructLayout(LayoutKind.Sequential)]
     public unsafe struct LoomItem
     {
         public ulong Id;
-        public uint Parent;
-        public uint End;
         public LoomItemKind Kind;
         public LoomItemFlags Flags;
         public LoomRect Frame;
@@ -309,6 +315,25 @@ namespace Loom
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct LoomTextSize
+    {
+        public double Width;
+        public double Height;
+        public double Baseline;
+        public double LastBaseline;
+        public uint Lines;
+        public double LineEnd;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomCaller
+    {
+        public ulong Root;
+        public ulong Port;
+        public ulong Tag;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct LoomRowChange
     {
         public ulong First;
@@ -330,7 +355,11 @@ namespace Loom
     public enum LoomFaultKind : uint
     {
         Index,
-        Steps
+        Number,
+        Recursion,
+        Steps,
+        App,
+        Engine
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -344,9 +373,15 @@ namespace Loom
     public struct LoomFault
     {
         public LoomFaultKind Kind;
-        public nint View;
+        public uint Stops;
+        public ulong Root;
+        public ulong Port;
+        public ulong Tag;
+        public LoomString Page;
         public LoomString Component;
         public LoomSource At;
+        public LoomSource Used;
+        public LoomSource Engine;
         public LoomString Message;
         public LoomString Details;
     }
@@ -366,8 +401,9 @@ namespace Loom
         public void* RowWithKey;
         public void* String;
         public void* Format;
-        public void* Wake;
+        public void* PortAt;
         public void* Fault;
+        public void* Wake;
         public LoomString* Functions;
         public nuint FunctionCount;
     }
@@ -458,22 +494,56 @@ namespace Loom
         public double LineHeight;
     }
 
+    [Flags]
+    public enum LoomEnvironmentParts : uint
+    {
+        Dark = 1,
+        HighContrast = 2,
+        RightToLeft = 4,
+        ReducedMotion = 8,
+        PowerSaving = 16,
+        TextScale = 32,
+        Language = 64
+    }
+
     [StructLayout(LayoutKind.Sequential)]
-    public unsafe struct LoomTheme
+    public unsafe struct LoomEnvironment
     {
         public LoomNamedColor* Colors;
         public nuint ColorCount;
         public LoomNamedFont* Fonts;
         public nuint FontCount;
+        public LoomField* Values;
+        public nuint ValueCount;
+        public LoomEnvironmentParts Parts;
         public byte Dark;
+        public byte HighContrast;
         public byte RightToLeft;
-        public byte LessMotion;
-        public byte ScreenReader;
+        public byte ReducedMotion;
+        public byte PowerSaving;
+        public double TextScale;
+        public LoomString Language;
+        public ulong Assets;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomRootSettings
+    {
+        public double Scale;
+        public byte HalvesUp;
         public double HoldTime;
         public double DragDistance;
         public byte HoverKeepsPress;
         public byte HoverIncludesParents;
-        public byte HalvesUp;
+        public byte ScreenReader;
+        public byte Active;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LoomPageSwap
+    {
+        public nint From;
+        public nint To;
     }
 
     [StructLayout(LayoutKind.Sequential)]

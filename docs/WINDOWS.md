@@ -6,9 +6,9 @@ Where this page and the code differ, the code is right.
 
 Three names come back all the time:
 
-- **The engine** is the Rust side. It runs the page, lays it out, and answers through the C functions of [`views/loom.h`](../include/views/loom.h). It draws nothing.
+- **The engine** is the Rust side. It runs the page, lays it out, and answers through the C functions of [`loom.h`](../include/loom.h). It draws nothing.
 - **The renderer** is C++. It turns the engine's list of items into visuals.
-- **The presenter** is C++ too. It is the XAML element that owns one page, its engine view and its renderer, and passes input and time between them.
+- **The presenter** is C++ too. It is the XAML element that owns one page, its renderer, and a context of the engine with one root and one port for it, and passes input and time between them.
 
 ## 1. The whole picture
 
@@ -22,12 +22,12 @@ sequenceDiagram
     participant R as Renderer (UI thread)
     participant D as Compositor
     X->>P: press, key, resize, refresh
-    P->>E: loom_view_pointer, loom_view_key, ...
+    P->>E: loom_port_pointer, loom_port_key, ...
     E-->>P: wake, if the page has to change
     P->>P: hook CompositionTarget.Rendering
     Note over P: next Rendering
-    P->>E: loom_view_update(time of the next frame)
-    E-->>P: items, changes, removed, next
+    P->>E: loom_root_update(time of the next frame)
+    E-->>P: a frame with the items, changes, removed, next
     P->>R: Renderer::Apply
     R->>D: visuals, brushes, animations
     P->>X: unhook Rendering
@@ -41,12 +41,12 @@ So a busy UI thread stops new rows, new states and the answer to a press. It doe
 **One frame.** `Presenter::Wake` marks the page dirty, and `Presenter::Plan` hooks `Rendering`. `Presenter::Frame` then does, in this order:
 
 1. Repeats a held scroll arrow, and shows a tooltip that is due.
-2. Tells the engine where each list is now, with `loom_view_scrolled`.
+2. Tells the engine where each list is now, with `loom_port_scrolled`.
 3. Passes the engine's events on, to the app or to a list.
 4. Calls `Presenter::Update` if the page is dirty, or if the time the engine asked for has come.
 5. Decides whether to stay hooked.
 
-`Presenter::Update` calls `loom_view_update` with the time at which the next frame will be on the screen, then `WindowRenderer::Keep` for the clock, then `Renderer::Apply`. If the app gave new materials, or Windows turned transparency on or off, `Renderer::Materials` comes before all of them.
+`Presenter::Update` calls `loom_root_update` with the time at which the next frame will be on the screen, then `WindowRenderer::Keep` for the clock, then `Renderer::Apply`. If the app gave new materials, or Windows turned transparency on or off, `Renderer::Materials` comes before all of them.
 
 **Events.** The app gets one event at a time. While its callback for an input runs a message loop, as a modal dialog does, the page goes on: its frames run and it takes input. The events of that time wait in the engine, and the app gets them in order once the callback returns. A list that the page scrolls and a combo box that it opens wait with them.
 
@@ -70,8 +70,8 @@ The renderer, in `windows/renderer`. It knows nothing about XAML:
 | [`Play.cpp`](../windows/renderer/Play.cpp) | The part of `Renderer` that turns the engine's animations into the compositor's. |
 | [`Clock`](../windows/renderer/Clock.cpp) | The window's clock on the compositor, and `ClockProbe`, which measures it. |
 | [`Motion`](../windows/renderer/Motion.cpp) | Copies of the engine's animation tracks, and their values at a given time. |
-| [`EngineView.h`](../windows/renderer/EngineView.h) | A view of the engine. Every C++ call on one goes through it, those of the presenter too. In C# it is [`LoomEngineView.cs`](../windows/presenter/app/Loom/LoomEngineView.cs). |
-| [`Items.h`](../windows/renderer/Items.h) | The items of an update: the parent and the end of each, and the one that a change is about. |
+| [`Engine.h`](../windows/renderer/Engine.h) | `Engine` owns a page's context, root, port and last frame, and `EnginePort` is a copyable handle to the port. Every C++ call on them goes through these two, those of the presenter too. In C# it is [`LoomEngineView.cs`](../windows/presenter/app/Loom/LoomEngineView.cs). |
+| [`Items.h`](../windows/renderer/Items.h) | The items of a frame: the parent and the end of each, and the one that a change is about. |
 | [`Style`](../windows/renderer/Style.cpp) | An item as the renderer keeps it (`Look`), and `NeedsVisual`. |
 | [`Box`](../windows/renderer/Box.cpp) | The outlines of boxes and borders. |
 | [`Content`](../windows/renderer/Content.cpp) | Images and paths. |
@@ -188,7 +188,7 @@ A new line takes 9.3 µs to measure and a paragraph of 300 characters 44 µs. As
 - The files must be in the app's own folder, because a text field is a XAML control, and gets the same font as `ms-appx:///<file>#<name>` (`Texts::XamlFamilyOf`).
 - Pages that are open keep the files they started with.
 
-**The text size.** Windows has a setting that makes text larger, up to 225%. `TextPoints` has XAML's formula: small text grows more than large text, so at 150% a text of 14 points is drawn at 19.4, and one of 24 at 28.7. `Texts` uses it to measure and to draw, so the engine and the page still say 14. An image in the line and the line height grow as much as the text around them. XAML leaves the line height as it is, and large lines then overlap.
+**The text size.** Windows has a setting that makes text larger, up to 225%. `TextPoints` has XAML's formula: small text grows more than large text, so at 150% a text of 14 points is drawn at 19.4, and one of 24 at 28.7. `Texts` uses it to measure and to draw, so the engine and the page still say 14. The engine gets the setting as `text_scale` in the environment, and measures every text again when it changes. An image in the line and the line height grow as much as the text around them. XAML leaves the line height as it is, and large lines then overlap.
 
 **Drawing.** `Renderer::PaintText` and `Renderer::Ink` draw the text into a surface of its own, as large as the ink and not as the frame. It is in device pixels, at the view's scale times the text's own scale, so a text with a scale of 2 is sharp. A text whose parent is scaled is stretched instead.
 
@@ -315,7 +315,7 @@ When the **page** animates a control's value, for example a progress bar in `wit
 **Rows.** The engine keeps rows ready around what is seen. This is how it knows where to:
 
 1. A tracker reports a new position, or where a fling will rest. `Scroller::Tell` hooks `Rendering`.
-2. In the next frame the engine gets both in `loom_view_scrolled`, and builds rows for where the list is and where it is going.
+2. In the next frame the engine gets both in `loom_port_scrolled`, and builds rows for where the list is and where it is going.
 
 The report is 2 to 3 frames old when it comes. Flings of up to 15,000 points a second never passed the ready rows on a free UI thread. If the UI thread stops for 50 ms again and again, a fling of 8,000 points a second shows an empty part (figures, 16 December 2026, 240 Hz).
 
@@ -336,7 +336,7 @@ The report is 2 to 3 frames old when it comes. Flings of up to 15,000 points a s
 1. **The bar that is held**, until it is let go.
 2. **The bar under the mouse.** The page is told that the pointer left.
 3. **A moving list.** A press on a list that still has 4 points or more to go stops it, and the page never hears of the press (`Pointers::Stop`).
-4. **The page**, with `loom_view_pointer`. The engine finds the item, and knows about scrolling, transforms and running animations.
+4. **The page**, with `loom_port_pointer`. The engine finds the item, and knows about scrolling, transforms and running animations.
 
 The engine's answer has flags. `USED` marks the XAML event handled. `FOCUSES` means that the page should take the keyboard: it comes on the press of the mouse or a pen, and for a finger on the tap, or when it drags a control. A finger that scrolls or holds never has it, so a field that is being edited keeps the keyboard and the touch keyboard stays. `Presenter::Point` then gives `m_keys` XAML's focus, and if they have it then, tells the engine with `LOOM_FOCUS_PRESSED`, which moves the page's focus to what was pressed. A combo box opens its titles only after that (`m_opens`), so that they have the keyboard last. If an app's `GettingFocus` cancels that or sends the focus elsewhere, the page's focus doesn't move. `KEEPS`, `KEEPS_ACROSS` and `KEEPS_DOWN` mean that the page wants the finger itself, for both directions or one.
 
@@ -366,7 +366,7 @@ A switch, a check box, a radio button, a slider, a progress bar, a spinner, segm
 
 **Input.** The press goes to the page first. Then `Pointers::Grab` gives the control the pointer, and `Pointers::Hold` follows it. The control keeps a finger that moves across, and the list around it can still take one that moves down. A slider reports each new value. One with a step reports each new step, while its thumb follows the pointer between them (`ControlPicture::Drag`) and goes to its step on release (`Renderer::Drop`), at once, as WinUI's does. After a cancel, a slider goes back to the value it had before the press; WinUI's stays at the last step. A switch and segments report on release.
 
-**Who owns the value.** The page does. The control shows the new value at once (`Renderer::Expect`) and tells the engine (`loom_view_changed`). After the next update, `ControlPicture::Settle` compares it with the page's value. If the page refused it, the control slides back. A thumb dragged between steps does so when it is let go. An animation of the value that plays then no longer moves it (`Renderer::Drop`): only a later one does.
+**Who owns the value.** The page does. The control shows the new value at once (`Renderer::Expect`) and tells the engine (`loom_port_changed`). After the next update, `ControlPicture::Settle` compares it with the page's value. If the page refused it, the control slides back. A thumb dragged between steps does so when it is let go. An animation of the value that plays then no longer moves it (`Renderer::Drop`): only a later one does.
 
 **Keys** go to the engine, which changes the value itself: Space for a switch, the arrows, Home and End for a slider and segments. The renderer sees only the new value.
 
@@ -472,7 +472,7 @@ An `Image` asks the app about its name twice: `glyph` first, then `image`. A gly
 
 ### Theme and tooltip
 
-`loom_presenter_theme` gives the page its colors. `Presenter::ApplyTheme` adds what Windows says: the text size, animations off, bars that never hide, the accent, and right to left from the parent, for a page whose theme doesn't say it. It runs when the page opens, on `Loaded`, on a new theme, and when the text size changes. It doesn't listen to the rest, so the app must give a new theme when the user changes it.
+`loom_presenter_environment` gives the page its colors and fonts, and the settings of its root. `Presenter::SurroundingsNow` adds to them what Windows says: animations off, the text size, the drag distance, a screen reader, and right to left from the parent, for a page whose environment doesn't say it. `Presenter::Dress` gives the renderer the rest: the text size, bars that never hide and the accent. Both run when the page opens, on `Loaded`, on a new environment, and when the text size changes. The app's own `text_scale` isn't read, and neither are its `values`. The presenter doesn't listen to the rest, so the app must give a new environment when the user changes it. The `scale` in the settings isn't read: it is the `XamlRoot`'s.
 
 `loom_presenter_materials` gives each name a material. Its `kind` is `LOOM_PRESENTER_MATERIAL_ACRYLIC`, which is 0, or `LOOM_PRESENTER_MATERIAL_BLUR`, and [`Materials.cpp`](../windows/presenter/Materials.cpp) draws both. The call returns `LOOM_BAD_CALL`, and changes nothing, when a material has no name or an unknown kind, or when a blur has a saturation that is infinite or not a number.
 
@@ -486,7 +486,7 @@ The tooltip is a XAML `ToolTip`, opened by us above the item (`Presenter::ShowTi
 
 ### A combo box's titles
 
-[`Choices`](../windows/presenter/Choices.cpp) shows them in a page of its own, [`Choices.loom`](../windows/presenter/Choices.loom), which `build.rs` compiles into the DLL. It opens in a second presenter inside a XAML `Popup` with light dismiss: the popup is only the surface, and Loom draws the list, its hover and press, the accent pill on the title chosen, the keys and what a screen reader says. `Place` puts the list where WinUI's does: as wide as the box or its widest title, the title chosen over the box, at most 15 titles and 7 on a side, at most 504 points high, inside the window. Under a box from right to left, the list is laid out from right to left, and it is placed by its right edge, so the chosen title lies over the box's there too. A title taken goes back to the page with `loom_view_changed`; Escape, F4 and Alt with Up or Down close it.
+[`Choices`](../windows/presenter/Choices.cpp) shows them in a page of its own, [`Choices.loom`](../windows/presenter/Choices.loom), which `build.rs` compiles into the DLL. It opens in a second presenter inside a XAML `Popup` with light dismiss: the popup is only the surface, and Loom draws the list, its hover and press, the accent pill on the title chosen, the keys and what a screen reader says. `Place` puts the list where WinUI's does: as wide as the box or its widest title, the title chosen over the box, at most 15 titles and 7 on a side, at most 504 points high, inside the window. Under a box from right to left, the list is laid out from right to left, and it is placed by its right edge, so the chosen title lies over the box's there too. A title taken goes back to the page with `loom_port_changed`; Escape, F4 and Alt with Up or Down close it.
 
 It opens and closes as WinUI's does. A clip grows from a band around the box to the whole list over 250 ms, eased (0, 0, 0, 1). Taking a title or Escape shrinks it back over 167 ms and fades it out over the last 83 ms; a click outside closes it at once. With animations off in Windows, it appears and goes at once. The list sits in a `Border` with 8-point corners and the fill, standing in for WinUI's `PopupBorder`: it carries the clip and casts the `ThemeShadow`. The shadow's depth is on the `Popup`, as in WinUI's `AutoSuggestBox`, never on the `Border`: when an element has both a visual asked for with `GetElementVisual` and a `Translation` with depth, XAML looks for the pointer at twice the element's offset, finds nothing in the list, and takes a click on a title for a click outside (Windows App SDK 2.7.0). WinUI 3 draws every `ThemeShadow` as a drop shadow, whose size follows the depth, 32 here; the `Border` is named `DropShadowFadeInTarget`, the name WinUI's own flyouts use, so XAML fades the shadow in from 250 ms to 750 ms, after the reveal. XAML skips that fade in an app that was started with animations off, so the `Popup` gets its depth only when the list is open. It gets its own `ThemeShadow` at the same time: a new depth alone doesn't redraw the shadow. The chosen title has focus, with a ring when the box was opened from the keyboard and none after a click, as WinUI's programmatic focus follows the last input. The list sits 5 points before the box, so the chosen title's text lies over the box's; both are rounded to the screen's pixels, so that holds at any scale.
 
@@ -507,17 +507,17 @@ Every graphics device takes about 15 MB, so `Devices::For` gives all the pages o
 
 A page is described to UI Automation from `spoken`, by [`Speech.cpp`](../windows/presenter/Speech.cpp).
 
-- **When.** Nothing is described until a client asks the panel's peer for its children, its focus or a point, or while a screen reader runs when the page opens (`SPI_GETSCREENREADER`). `screen_reader` in the theme is then on until the page closes, and the presenter runs an update at once, so that the first answer isn't empty. A question that comes in during an update, or while a callback of the app waits, gets an empty answer: the client hears that the page's children changed as soon as they are described. Without a client, a page has no peers and costs what it did before.
+- **When.** Nothing is described until a client asks the panel's peer for its children, its focus or a point, or while a screen reader runs when the page opens (`SPI_GETSCREENREADER`). `screen_reader` in the settings is then on until the page closes, and the presenter runs an update at once, so that the first answer isn't empty. A question that comes in during an update, or while a callback of the app waits, gets an empty answer: the client hears that the page's children changed as soon as they are described. Without a client, a page has no peers and costs what it did before.
 - **Peers.** The panel's peer is `LoomPage`, and its children are the top entries. Each entry gets an `EntryPeer` the first time a client asks for it, by its item and part. Each answers `NavigateCore` itself, and calls `SetParent` on what it gives: XAML builds its parent links only from `GetChildrenCore`, and drops the events of a peer without them.
 - **Fields and content.** A field is its box's own peer, named with the entry's label. The app's XAML element is its own peer, or a group peer of the presenter's if the element has none, so that what is inside it is found.
-- **Where.** A rectangle is `loom_view_corners` through the panel's transform, in physical pixels of the window, with each edge rounded. It is off screen when the page and the lists around it cut all of it away. A point goes to `loom_view_at`, then down to the deepest entry whose visible part holds it.
-- **Focus.** XAML's focus stays on `m_keys`, whose peer points at the engine's focused entry. A reader that sets focus sends `loom_view_focus`. A new focused entry raises the focus event, also when a click moved it there, as for a XAML control. While no item has the page's focus, UI Automation's is the page. Its name is the `AutomationProperties.Name` of the presenter's element, or else the first label in `spoken`.
+- **Where.** A rectangle is `loom_port_corners` through the panel's transform, in physical pixels of the window, with each edge rounded. It is off screen when the page and the lists around it cut all of it away. A point goes to `loom_port_at`, then down to the deepest entry whose visible part holds it.
+- **Focus.** XAML's focus stays on `m_keys`, whose peer points at the engine's focused entry. A reader that sets focus sends `loom_port_focus`. A new focused entry raises the focus event, also when a click moved it there, as for a XAML control. While no item has the page's focus, UI Automation's is the page. Its name is the `AutomationProperties.Name` of the presenter's element, or else the first label in `spoken`.
 - **Changes.** `spoken_changes` become property events, and a change of children a structure event on the parent. A peer whose entry is gone fails with `UIA_E_ELEMENTNOTAVAILABLE`. The last 64 are kept for that, as XAML gives empty answers for a freed peer.
-- **Actions.** The menu key, Shift+F10 and a reader's menu command open a `MenuFlyout` with the entry's actions, when it has no `onMenu`. The one chosen goes to `loom_view_do`. That needs a screen reader or another client of UI Automation to be on: with the keyboard alone the actions don't open. On an element of the app's own, all three come to the presenter as XAML's `ContextRequested` without a position, after the element and whatever lies between it and the page. So a `ContextFlyout` there comes first, and so does a handler that marks the event as handled: the entry's actions aren't offered then. What is around the page gets the event after the page, so a `ContextFlyout` there no longer opens when the entry has actions. A text box always shows its own menu. A right click or a held finger on the element has a position and doesn't open the actions.
+- **Actions.** The menu key, Shift+F10 and a reader's menu command open a `MenuFlyout` with the entry's actions, when it has no `onMenu`. The one chosen goes to `loom_port_do`. That needs a screen reader or another client of UI Automation to be on: with the keyboard alone the actions don't open. On an element of the app's own, all three come to the presenter as XAML's `ContextRequested` without a position, after the element and whatever lies between it and the page. So a `ContextFlyout` there comes first, and so does a handler that marks the event as handled: the entry's actions aren't offered then. What is around the page gets the event after the page, so a `ContextFlyout` there no longer opens when the entry has actions. A text box always shows its own menu. A right click or a held finger on the element has a position and doesn't open the actions.
 
 ### Opening and closing
 
-`Presenter::Open` makes, in order: the texts, the engine's view, the visual, the renderer, the clock, the pointers, the keyboard, and the theme. `Presenter::Close` frees them in reverse. The texts go after the view, because the view forgets each of its texts while it is freed. An app may close a page from inside one of its events. `m_opened` is how `Presenter::Events` notices.
+`Presenter::Open` makes, in order: the texts, the engine's context with its environment, root and port, the visual, the renderer, the clock, the pointers and the keyboard, and then gives the environment to the renderer. `Presenter::Close` frees them in reverse. The texts go after the context, because it forgets each of its texts while it is freed. An app may close a page from inside one of its events. `m_opened` is how `Presenter::Events` notices.
 
 The app can drop its last reference to the panel on any thread, and C# does so on the finalizer's. `Element::final_release` then sends the panel to its own thread to be destroyed, because XAML may still call it.
 
@@ -529,8 +529,8 @@ The app can drop its last reference to the panel on any thread, and C# does so o
 | --- | --- |
 | `loom_presenter_fonts` | The app's font files. Once, before the first page. |
 | `loom_presenter_create` | Makes the element. |
-| `loom_presenter_open` | Shows a page, and returns the engine's view. |
-| `loom_presenter_theme` | New colors and fonts, light or dark. |
+| `loom_presenter_open` | Shows a page, and returns the engine's context, root and port. |
+| `loom_presenter_environment` | New colors and fonts, light or dark, and the root's settings. |
 | `loom_presenter_materials` | The acrylic or the blur of each color that names a material. |
 | `loom_presenter_refresh` | Asks for an update. |
 | `loom_presenter_scroll` | The property set that follows the page's list. |
@@ -541,7 +541,7 @@ The app can drop its last reference to the panel on any thread, and C# does so o
 | `loom_presenter_pretend_pointer` | A press, a move, a release, a leave or the wheel, of the mouse, a finger or a pen, handed to the presenter's own handlers as if XAML had sent it. For tests. |
 | `loom_presenter_choosing` | The presenter of the open drop-down list, or null. For tests. |
 
-For the rest, the app calls the engine's own functions on the view: `loom_view_set` for a value, `loom_view_send` for an event. It must call `loom_presenter_refresh` after them. The presenter answers the engine's questions about text itself (`Presenter::Wrapped`). Images, events and calls go to the app.
+For the rest, the app calls the engine's own functions on the port: `loom_port_set` for a value, `loom_port_send` for an event. It must call `loom_presenter_refresh` after them. The presenter answers the engine's questions about text itself (`Presenter::Wrapped`). Images, events and calls go to the app.
 
 The wrappers in `app/Loom` are the example to copy: [`LoomPresenter.cs`](../windows/presenter/app/Loom/LoomPresenter.cs) and [`LoomPage.cs`](../windows/presenter/app/Loom/LoomPage.cs). Dispose the presenter: its handle keeps it alive until then.
 
@@ -566,7 +566,7 @@ The wrappers in `app/Loom` are the example to copy: [`LoomPresenter.cs`](../wind
 | A press does nothing | `Pointers::Route`: was it swallowed by a moving list or the bar? |
 | A press works, a scroll by finger doesn't | `Pointers::Scroll`, and the `KEEPS` flags of the answer. |
 | Tab stops in the wrong place | `Presenter::Arriving`, `Presenter::Reach`. |
-| The page doesn't change after `loom_view_set` | A missing `loom_presenter_refresh`. Then `m_failed` in `Presenter::Update`. |
+| The page doesn't change after `loom_port_set` | A missing `loom_presenter_refresh`. Then `m_failed` in `Presenter::Update`. |
 | The app uses the CPU at rest | `Presenter::Frame`: what is `until`, and who calls `Plan`? |
 | Everything is blank after a driver reset | `Devices::Replace`, `Renderer::Repaint`. |
 | A reader says nothing, or not what the page shows | `spoken` first: `loom_presenter_spoken`. Then `Speech::Children` and `EntryPeer`'s `Core` functions. |

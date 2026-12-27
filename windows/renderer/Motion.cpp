@@ -166,17 +166,18 @@ namespace loom
             double(color & 255) / 255.0 };
     }
 
-    Sampled::Sampled(LoomUpdate const& update, double now)
+    Sampled::Sampled(PortUpdate const& update, double now) :
+        m_update(update), m_places(update.frame.places, update.frame.places + update.frame.place_count)
     {
-        m_update = update;
-        m_items.assign(update.items, update.items + update.item_count);
-        for (auto& item : m_items)
+        for (auto& place : m_places)
         {
-            auto tracks = TracksOf(item);
+            auto tracks = TracksOf(*place.item);
             if (!tracks)
             {
                 continue;
             }
+            auto& item = m_items.emplace_back(*place.item);
+            place.item = &item;
             LoomStyle* style = nullptr;
             auto restyle = [&]() -> LoomStyle& {
                 if (!style)
@@ -367,10 +368,10 @@ namespace loom
                 }
             }
         }
-        m_update.items = m_items.data();
+        m_update.frame.places = m_places.data();
     }
 
-    LoomUpdate const& Sampled::Update() const
+    PortUpdate const& Sampled::Update() const
     {
         return m_update;
     }

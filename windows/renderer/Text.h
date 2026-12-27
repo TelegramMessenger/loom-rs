@@ -107,6 +107,7 @@ namespace loom
         TextInk InkOf(LoomText const& text, LoomPoint size);
         void Draw(ID2D1DeviceContext* context, LoomText const& text, LoomPoint size, D2D1_POINT_2F at, bool coverage, Images const& images);
         bool Enlarge(double text_scale);
+        double TextScale() const;
         size_t Kept() const;
 
         std::wstring XamlFamilyOf(LoomFont const& font) const;

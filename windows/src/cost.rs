@@ -6,7 +6,7 @@ mod run {
 
     use std::time::Instant;
 
-    use loom_engine::ffi::views::{
+    use loom_engine::ffi::{
         LOOM_POINTER_MOUSE, LOOM_POINTER_MOVE, LOOM_VALUE_INT, LOOM_VALUE_NUMBER, LoomFont, LoomPoint, LoomPointer,
         LoomRect, LoomRun, LoomString, LoomText, LoomTextSize, LoomValue, LoomValueAs,
     };
@@ -522,8 +522,11 @@ mod run {
                 line_height: 0.0,
                 bounds: LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
                 right_to_left: false,
+                text_scale: 1.0,
+                language: LoomString { data: "".as_ptr().cast(), size: 0 },
             };
-            let mut size = LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0 };
+            let mut size =
+                LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0, line_end: 0.0 };
             let mut fresh = Vec::new();
             let mut again = Vec::new();
             for round in 0..7 {

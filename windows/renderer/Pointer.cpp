@@ -28,14 +28,14 @@ namespace loom
         return rules;
     }
 
-    Pointers::Pointers(EngineView view, Renderer& renderer, PointerRules const& rules) : m_view(view), m_renderer(renderer), m_rules(rules)
+    Pointers::Pointers(EnginePort port, Renderer& renderer, PointerRules const& rules) : m_port(port), m_renderer(renderer), m_rules(rules)
     {
     }
 
     LoomPointerResult Pointers::Send(LoomPointer const& pointer)
     {
         LoomPointerResult result{};
-        m_status = m_view.Pointer(pointer, result);
+        m_status = m_port.Pointer(pointer, result);
         m_cursor = result.cursor;
         return result;
     }
@@ -43,7 +43,7 @@ namespace loom
     bool Pointers::Within(LoomPointer const& pointer, LoomId item, double width, double height, LoomPoint& at) const
     {
         LoomPoint corners[4];
-        if (!m_view.Corners(pointer.time, item, corners))
+        if (!m_port.Corners(pointer.time, item, corners))
         {
             return false;
         }
@@ -89,7 +89,7 @@ namespace loom
     void Pointers::Find(LoomPointer const& pointer)
     {
         m_lists.clear();
-        m_renderer.ListsOver(m_view.At(pointer.time, pointer.position), m_lists);
+        m_renderer.ListsOver(m_port.At(pointer.time, pointer.position), m_lists);
         std::swap(m_over, m_before);
         m_over.clear();
         for (auto list : m_lists)
@@ -196,12 +196,12 @@ namespace loom
         return ripens;
     }
 
-    void Pointers::Keeps(LoomUpdate const& update, double now)
+    void Pointers::Keeps(PortUpdate const& update, double now)
     {
-        m_kept = update.keeps_pointer;
+        m_kept = update.changed.keeps_pointer;
         for (auto& lent : m_lent)
         {
-            bool keeps = update.keeps_pointer && update.kept_pointer == lent.pointer;
+            bool keeps = update.changed.keeps_pointer && update.changed.kept_pointer == lent.pointer;
             auto* scroller = std::exchange(lent.kept, keeps) != keeps ? m_renderer.ScrollerOf(lent.list) : nullptr;
             if (scroller && keeps)
             {
@@ -217,7 +217,7 @@ namespace loom
 
     void Pointers::Tell(LoomValue const& value, double time)
     {
-        m_view.Changed(time, m_grip.item, value, false);
+        m_port.Changed(time, m_grip.item, value, false);
     }
 
     void Pointers::Turn(ControlPicture& control, double part, double time)
@@ -548,7 +548,7 @@ namespace loom
         if (touch)
         {
             m_lists.clear();
-            m_renderer.ListsOver(m_view.At(pointer.time, pointer.position), m_lists);
+            m_renderer.ListsOver(m_port.At(pointer.time, pointer.position), m_lists);
         }
         if (!m_pressed && Stop())
         {

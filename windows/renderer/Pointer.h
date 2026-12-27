@@ -1,6 +1,6 @@
 #pragma once
 
-#include "EngineView.h"
+#include "Engine.h"
 #include "Renderer.h"
 #include "loom.h"
 
@@ -25,13 +25,13 @@ namespace loom
     class Pointers
     {
     public:
-        Pointers(EngineView view, Renderer& renderer, PointerRules const& rules = PointerRules::System());
+        Pointers(EnginePort port, Renderer& renderer, PointerRules const& rules = PointerRules::System());
 
         LoomPointerResult Take(LoomPointer pointer, Redirect const& redirect = {});
         bool Cancel(double time);
         void Wheel(LoomPointer const& pointer);
         void Tick(double now);
-        void Keeps(LoomUpdate const& update, double now);
+        void Keeps(PortUpdate const& update, double now);
         bool Ripens(double before);
 
         bool Kept() const
@@ -122,7 +122,7 @@ namespace loom
         void Scroll(LoomPointer const& pointer, LoomPointerResult const& result, Redirect const& redirect);
         void Return(uint32_t pointer);
 
-        EngineView m_view;
+        EnginePort m_port;
         Renderer& m_renderer;
         LoomCursor m_cursor = LOOM_CURSOR_ARROW;
         LoomStatus m_status = LOOM_OK;

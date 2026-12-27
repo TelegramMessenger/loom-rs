@@ -64,7 +64,7 @@ namespace
         }
         catch (...)
         {
-            return LOOM_PAGE_FAILED;
+            return LOOM_FAILED;
         }
     }
 }
@@ -92,15 +92,22 @@ extern "C"
         });
     }
 
-    LoomStatus loom_presenter_open(
-        LoomPresenter* presenter, LoomPage* page, LoomApp const* app, LoomPresenterApp const* host, LoomView** view)
+    LoomStatus loom_presenter_open(LoomPresenter* presenter, LoomPage const* page, LoomApp const* app, LoomPresenterApp const* host,
+        LoomContext** context, LoomRoot* root, LoomPort* port)
     {
-        return Guarded([&] { return Of(presenter).Open(page, *app, host ? *host : LoomPresenterApp{}, view); });
+        return Guarded([&] {
+            auto const& engine = Of(presenter).Shown();
+            auto status = Of(presenter).Open(page, *app, host ? *host : LoomPresenterApp{});
+            *context = engine ? engine.Context() : nullptr;
+            *root = engine ? engine.Root() : 0;
+            *port = engine.PortId();
+            return status;
+        });
     }
 
-    LoomStatus loom_presenter_theme(LoomPresenter* presenter, LoomTheme const* theme)
+    LoomStatus loom_presenter_environment(LoomPresenter* presenter, LoomEnvironment const* environment, LoomRootSettings const* settings)
     {
-        return Guarded([&] { return Of(presenter).Theme(*theme); });
+        return Guarded([&] { return Of(presenter).Environment(*environment, *settings); });
     }
 
     LoomStatus loom_presenter_materials(LoomPresenter* presenter, LoomPresenterMaterial const* materials, size_t count)

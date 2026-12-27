@@ -65,10 +65,10 @@ namespace loom
         Renderer(Renderer const&) = delete;
         Renderer& operator=(Renderer const&) = delete;
 
-        void Apply(LoomUpdate const& update);
+        void Apply(PortUpdate const& update);
         void Repaint();
         void UseTexts(Texts* texts, TextWay way);
-        void Titles(LoomTheme const& theme);
+        void Titles(LoomEnvironment const& environment);
         void Bars(std::optional<BarLook> const& look);
         void Controls(ControlLook const& look);
         void Materials(MaterialTable materials);

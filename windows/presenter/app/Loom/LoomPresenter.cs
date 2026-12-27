@@ -138,19 +138,20 @@ namespace Loom
                 };
             }
 
-            var theme = new LoomTheme
+            var environment = new LoomEnvironment
             {
                 Colors = named,
                 ColorCount = (nuint)colors.Length,
                 Fonts = styles,
                 FontCount = (nuint)fonts.Length,
+                Parts = LoomEnvironmentParts.Dark | LoomEnvironmentParts.RightToLeft,
                 Dark = dark ? (byte)1 : (byte)0,
-                RightToLeft = rightToLeft ? (byte)1 : (byte)0,
-                HalvesUp = 1
+                RightToLeft = rightToLeft ? (byte)1 : (byte)0
             };
+            var settings = new LoomRootSettings { HalvesUp = 1 };
 
             LoomNative.loom_presenter_materials(Handle, materials, (nuint)materialCount);
-            LoomNative.loom_presenter_theme(Handle, &theme);
+            LoomNative.loom_presenter_environment(Handle, &environment, &settings);
         }
 
         private static LoomNativeGradient* Copy(LoomArena arena, LoomEdgeGradient gradient)

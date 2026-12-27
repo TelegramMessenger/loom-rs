@@ -124,11 +124,9 @@ typedef struct LoomWindowsRestyle {
 LoomString loom_windows_error(void);
 
 LoomWindowsSession* loom_windows_open(LoomString source, double width, double height, double scale);
-LoomWindowsSession* loom_windows_open_saved(LoomString json, double width, double height, double scale);
 void loom_windows_close(LoomWindowsSession* session);
 
 bool loom_windows_update(LoomWindowsSession* session, double now);
-bool loom_windows_next_saved(LoomWindowsSession* session, double now);
 bool loom_windows_set(LoomWindowsSession* session, LoomString name, const LoomValue* value);
 bool loom_windows_send(LoomWindowsSession* session, LoomString event, const LoomValue* arguments, size_t count);
 bool loom_windows_resize(LoomWindowsSession* session, double width, double height);
@@ -237,7 +235,7 @@ bool loom_windows_reopen(LoomWindowsSession* session);
 void loom_windows_picture_free(LoomWindowsPicture* picture);
 bool loom_windows_save_png(const LoomWindowsPicture* picture, LoomString path);
 
-int loom_windows_run(LoomString path, bool saved, bool controls, double exit_after, LoomString capture);
+int loom_windows_run(LoomString path, bool controls, double exit_after, LoomString capture);
 
 #ifdef __cplusplus
 }

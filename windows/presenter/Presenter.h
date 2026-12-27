@@ -4,7 +4,7 @@
 
 #include "Choices.h"
 #include "Devices.h"
-#include "EngineView.h"
+#include "Engine.h"
 #include "Fields.h"
 #include "Items.h"
 #include "Keyboard.h"
@@ -24,16 +24,27 @@
 
 namespace loom
 {
-    struct OwnedTheme
+    struct Surroundings
+    {
+        LoomEnvironment environment{};
+        LoomRootSettings settings{};
+
+        bool Has(LoomEnvironmentParts part) const
+        {
+            return environment.parts & part;
+        }
+    };
+
+    struct OwnedSurroundings
     {
         std::deque<std::string> strings;
         std::vector<LoomNamedColor> colors;
         std::deque<LoomEdgeGradient> gradients;
         std::deque<std::vector<LoomStop>> stops;
         std::vector<LoomNamedFont> fonts;
-        LoomTheme theme{};
+        Surroundings now;
 
-        void Set(LoomTheme const& from);
+        void Set(LoomEnvironment const& environment, LoomRootSettings const& settings);
 
     private:
         LoomString Own(LoomString text);
@@ -57,11 +68,17 @@ namespace loom
         Presenter& operator=(Presenter const&) = delete;
 
         void Begin();
-        LoomStatus Open(LoomPage* page, LoomApp const& app, LoomPresenterApp const& owner, LoomView** view);
-        LoomStatus Theme(LoomTheme const& theme);
+        LoomStatus Open(LoomPage const* page, LoomApp const& app, LoomPresenterApp const& owner);
+        LoomStatus Environment(LoomEnvironment const& environment, LoomRootSettings const& settings);
         LoomStatus Materials(LoomPresenterMaterial const* materials, size_t count);
         void Refresh();
         void Close();
+
+        Engine const& Shown() const
+        {
+            return m_engine;
+        }
+
         winrt::UIPeers::AutomationPeer Peer();
         size_t Spoken(LoomSpoken const*& spoken, LoomId& focused, uint32_t& focused_part) const;
         LoomPointerFlags Pretend(LoomPointerKind kind, LoomPointerAction action, LoomButton button, LoomModifiers modifiers, LoomPoint at, LoomPoint wheel, bool handled);
@@ -80,7 +97,9 @@ namespace loom
         LoomApp Wrapped();
         Images ImagesOf();
         std::shared_ptr<Bitmap const> GlyphOf(std::string const& name);
-        LoomStatus ApplyTheme();
+        Surroundings SurroundingsNow(bool reader) const;
+        void Dress(Surroundings const& around);
+        LoomStatus Surround();
         MaterialTable MaterialsNow();
         void DrawMaterials();
         void WatchEffects();
@@ -103,7 +122,7 @@ namespace loom
         bool Hear(double now);
         bool Restore();
         void Track(LoomItem const* list);
-        void Reach(LoomUpdate const& update);
+        void Reach(PortUpdate const& update);
 
         LoomPointer PointerOf(winrt::UIInput::PointerPoint const& point) const;
         void Pointed(winrt::UIXamlInput::PointerRoutedEventArgs const& args);
@@ -132,7 +151,7 @@ namespace loom
         void Edits(LoomId item, bool has);
         void Cursor(LoomCursor cursor);
 
-        void Tip(LoomUpdate const& update);
+        void Tip(PortUpdate const& update);
         void ShowTip(double now);
         void HideTip();
 
@@ -157,19 +176,19 @@ namespace loom
         LoomApp m_app{};
         LoomPresenterApp m_owner{};
         std::unordered_map<std::string, std::shared_ptr<Bitmap const>> m_glyphs;
-        OwnedTheme m_theme;
+        OwnedSurroundings m_surroundings;
         bool m_themed = false;
         std::vector<OwnedMaterial> m_materials;
         EffectsPolicy m_policy;
         bool m_effects = false;
         bool m_materials_due = false;
-        EngineView m_view;
-        LoomUpdate const* m_update = nullptr;
+        PortUpdate const* m_update = nullptr;
         uint64_t m_opened = 0;
 
         std::shared_ptr<Speech> m_speech;
         std::shared_ptr<Devices> m_devices;
         std::unique_ptr<Texts> m_texts;
+        Engine m_engine;
         std::unique_ptr<WindowRenderer> m_window;
         std::unique_ptr<Renderer> m_renderer;
         std::unique_ptr<Pointers> m_pointers;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Engine.h"
 #include "loom.h"
 
 #include <cstddef>
@@ -10,11 +11,11 @@ namespace loom
     class Items
     {
     public:
-        explicit Items(LoomUpdate const& update) : m_items(update.items), m_count(update.item_count)
+        explicit Items(PortUpdate const& update) : m_places(update.frame.places), m_count(update.frame.place_count)
         {
         }
 
-        explicit Items(LoomUpdate const* update) : m_items(update ? update->items : nullptr), m_count(update ? update->item_count : 0)
+        explicit Items(PortUpdate const* update) : m_places(update ? update->frame.places : nullptr), m_count(update ? update->frame.place_count : 0)
         {
         }
 
@@ -25,26 +26,26 @@ namespace loom
 
         LoomItem const& operator[](size_t index) const
         {
-            return m_items[index];
+            return *m_places[index].item;
         }
 
         uint32_t Parent(uint32_t index) const
         {
-            return m_items[index].parent;
+            return m_places[index].parent;
         }
 
         uint32_t End(uint32_t index) const
         {
-            return m_items[index].end;
+            return m_places[index].end;
         }
 
         LoomItem const& About(LoomChange const& change) const
         {
-            return m_items[change.index];
+            return *m_places[change.index].item;
         }
 
     private:
-        LoomItem const* m_items;
+        LoomPlace const* m_places;
         size_t m_count;
     };
 }

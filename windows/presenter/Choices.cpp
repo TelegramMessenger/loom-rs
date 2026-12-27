@@ -169,8 +169,8 @@ namespace loom
         }
     }
 
-    void Choices::Open(FrameworkElement const& host, LoomTheme const& theme, LoomId item, std::vector<std::string> const& titles,
-        int64_t chosen, LoomRect box, bool ring)
+    void Choices::Open(FrameworkElement const& host, LoomEnvironment const& environment, LoomRootSettings const& settings, LoomId item,
+        std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool ring)
     {
         Close();
         Release();
@@ -192,18 +192,20 @@ namespace loom
         }
         winrt::Windows::Foundation::IInspectable element{ made, winrt::take_ownership_from_abi };
         m_element = element.as<FrameworkElement>();
-        loom_presenter_theme(m_presenter, &theme);
+        loom_presenter_environment(m_presenter, &environment, &settings);
         LoomApp app{};
         LoomPresenterApp owner{};
         owner.context = this;
         owner.event = Heard;
-        LoomView* view = nullptr;
-        if (loom_presenter_open(m_presenter, m_page, &app, &owner, &view) != LOOM_OK)
+        LoomContext* context = nullptr;
+        LoomRoot root = 0;
+        LoomPort port = 0;
+        if (loom_presenter_open(m_presenter, m_page, &app, &owner, &context, &root, &port) != LOOM_OK)
         {
             Release();
             return;
         }
-        m_view = EngineView(view);
+        m_port = { context, port };
 
         std::vector<LoomValue> rows(titles.size());
         for (size_t i = 0; i < titles.size(); ++i)
@@ -216,8 +218,8 @@ namespace loom
         list.as.items = { rows.data(), rows.size() };
         auto index = Int(chosen);
         double now = Now();
-        m_view.Set(now, Name("titles"), list);
-        m_view.Set(now, Name("chosen"), index);
+        m_port.Set(now, Name("titles"), list);
+        m_port.Set(now, Name("chosen"), index);
         loom_presenter_refresh(m_presenter);
 
         auto origin = host.TransformToVisual(nullptr).TransformPoint({ float(box.x), float(box.y) });
@@ -225,7 +227,7 @@ namespace loom
         m_item = item;
         m_count = uint32_t(titles.size());
         m_index = chosen;
-        m_right_to_left = theme.right_to_left;
+        m_right_to_left = environment.right_to_left;
         m_ring = ring;
         m_placed = false;
 
@@ -234,7 +236,7 @@ namespace loom
         m_popup.ShouldConstrainToRootBounds(false);
         m_frame = winrt::UIControls::Border();
         m_frame.CornerRadius({ Corner, Corner, Corner, Corner });
-        m_frame.Background(winrt::UIMedia::SolidColorBrush(theme.dark ? winrt::UIColors::Color{ 0xff, 0x2c, 0x2c, 0x2c } : winrt::UIColors::Color{ 0xff, 0xf9, 0xf9, 0xf9 }));
+        m_frame.Background(winrt::UIMedia::SolidColorBrush(environment.dark ? winrt::UIColors::Color{ 0xff, 0x2c, 0x2c, 0x2c } : winrt::UIColors::Color{ 0xff, 0xf9, 0xf9, 0xf9 }));
         m_frame.Child(m_element);
         m_frame.Name(L"DropShadowFadeInTarget");
         m_frame.Shadow(winrt::UIMedia::ThemeShadow());
@@ -250,7 +252,7 @@ namespace loom
 
     void Choices::Sized()
     {
-        if (m_placed || !m_view)
+        if (m_placed || !m_port)
         {
             return;
         }
@@ -289,7 +291,7 @@ namespace loom
         m_frame.Opacity(1);
         reinterpret_cast<Presenter*>(m_presenter)->Ring(m_ring);
         auto at = Int(m_index >= 0 && m_index < int64_t(m_count) ? m_index : int64_t(placed.first));
-        m_view.Send(Now(), Name("open"), &at, 1);
+        m_port.Send(Now(), Name("open"), &at, 1);
         loom_presenter_refresh(m_presenter);
     }
 
@@ -315,13 +317,13 @@ namespace loom
 
     void Choices::Finish(int64_t index, bool focus)
     {
-        if (!m_view)
+        if (!m_port)
         {
             return;
         }
         m_closed.revoke();
         m_sized.revoke();
-        m_view = {};
+        m_port = {};
         if (focus && m_band && Animated())
         {
             Fold();
@@ -422,11 +424,11 @@ namespace loom
     void Choices::Close()
     {
         Ended();
-        if (m_view)
+        if (m_port)
         {
             m_closed.revoke();
             m_sized.revoke();
-            m_view = {};
+            m_port = {};
             loom_presenter_close(m_presenter);
             m_popup.IsOpen(false);
         }

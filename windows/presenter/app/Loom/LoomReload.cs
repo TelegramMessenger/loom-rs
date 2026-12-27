@@ -168,13 +168,15 @@ namespace Loom
             var presenter = _presenter!;
             if (mistake == null)
             {
-                var status = _view.Reload(page);
+                var next = page.Handle;
+                var status = _view.Reload(_shown, next);
                 if (status == LoomStatus.Ok)
                 {
+                    _shown = next;
                     Update();
                     LoomNative.loom_presenter_refresh(presenter.Handle);
                 }
-                else if (status == LoomStatus.PageFailed)
+                else if (status == LoomStatus.Failed)
                 {
                     presenter.Open(this);
                 }

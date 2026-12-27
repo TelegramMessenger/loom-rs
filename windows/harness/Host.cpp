@@ -96,12 +96,12 @@ namespace loom::harness
             return bitmap;
         }
 
-        bool Measure(void* context, LoomMeasure const* what, LoomPoint* size)
+        bool Measure(void* context, LoomCaller const*, LoomMeasure const* what, LoomTextSize* size)
         {
             return MeasureWith(*static_cast<loom::Texts*>(context), what, size);
         }
 
-        bool MeasureImage(LoomMeasure const* what, LoomPoint* size)
+        bool MeasureImage(LoomMeasure const* what, LoomTextSize* size)
         {
             if (what->kind != LOOM_ITEM_IMAGE || !what->as.image)
             {
@@ -149,16 +149,15 @@ namespace loom::harness
             }
         }
 
-        LoomTheme MakeTheme()
+        LoomEnvironment MakeEnvironment()
         {
-            LoomTheme theme;
-            std::memset(&theme, 0, sizeof theme);
-            theme.colors = colors;
-            theme.color_count = std::size(colors);
+            LoomEnvironment environment{};
+            environment.colors = colors;
+            environment.color_count = std::size(colors);
             static LoomNamedFont const icon{ Text("icon"), { Text("Loom Icons"), 24, 400, 0 }, 0 };
-            theme.fonts = &icon;
-            theme.font_count = 1;
-            return theme;
+            environment.fonts = &icon;
+            environment.font_count = 1;
+            return environment;
         }
     }
 
@@ -226,7 +225,7 @@ namespace loom::harness
         }
     }
 
-    bool MeasureWith(loom::Texts& texts, LoomMeasure const* what, LoomPoint* size)
+    bool MeasureWith(loom::Texts& texts, LoomMeasure const* what, LoomTextSize* size)
     {
         if (what->kind != LOOM_ITEM_CONTROL || !what->as.control)
         {
@@ -234,7 +233,8 @@ namespace loom::harness
         }
         try
         {
-            *size = ControlSize(*what->as.control, texts, what->max_width);
+            auto wished = ControlSize(*what->as.control, texts, what->max_width);
+            *size = { wished.x, wished.y };
             return true;
         }
         catch (...)
@@ -255,7 +255,7 @@ namespace loom::harness
         }
     }
 
-    bool Hear(EngineView view, Renderer& renderer, double now, std::function<void(LoomId, double, double)> const& moved)
+    bool Hear(EnginePort port, Renderer& renderer, double now, std::function<void(LoomId, double, double)> const& moved)
     {
         bool heard = false;
         LoomId id = 0;
@@ -263,7 +263,7 @@ namespace loom::harness
         double rest = 0;
         while (renderer.NextScrolled(id, at, rest))
         {
-            heard |= view.Scrolled(now, id, at, rest) == LOOM_OK;
+            heard |= port.Scrolled(now, id, at, rest) == LOOM_OK;
             if (moved)
             {
                 moved(id, at, rest);
@@ -272,9 +272,9 @@ namespace loom::harness
         return heard;
     }
 
-    void Obey(EngineView view, Renderer& renderer, std::function<void(std::string const&)> const& heard, std::function<void(LoomId)> const& focused)
+    void Obey(Engine& engine, Renderer& renderer, std::function<void(std::string const&)> const& heard, std::function<void(LoomId)> const& focused)
     {
-        while (auto const* event = view.NextEvent())
+        while (auto const* event = engine.NextEvent())
         {
             if (event->kind == LOOM_EVENT_SCROLL)
             {
@@ -311,10 +311,17 @@ namespace loom::harness
         texts.Forget(layout);
     }
 
-    LoomTheme const& FixedTheme()
+    LoomEnvironment const& FixedEnvironment()
     {
-        static LoomTheme const theme = MakeTheme();
-        return theme;
+        static LoomEnvironment const environment = MakeEnvironment();
+        return environment;
+    }
+
+    LoomRootSettings SettingsAt(double scale)
+    {
+        LoomRootSettings settings{};
+        settings.scale = scale;
+        return settings;
     }
 
     double Now()

@@ -65,7 +65,7 @@ pub fn compiler(root: &Path, windows: &Path) -> cc::Build {
         .define("WIN32_LEAN_AND_MEAN", None)
         .define("UNICODE", None)
         .define("_UNICODE", None)
-        .include(root.join("include/views"))
+        .include(root.join("include"))
         .include(windows.join("renderer"))
         .warnings(true)
         .warnings_into_errors(true);

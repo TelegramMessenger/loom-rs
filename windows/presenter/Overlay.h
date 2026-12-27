@@ -56,7 +56,7 @@ namespace loom
         Overlay& operator=(Overlay const&) = delete;
 
         void Begin();
-        void Place(Guest& guest, LoomUpdate const& update, uint32_t index, LoomRect const* inside = nullptr);
+        void Place(Guest& guest, PortUpdate const& update, uint32_t index, LoomRect const* inside = nullptr);
         void Remove(Guest& guest);
         void End();
         void Settle();
@@ -90,8 +90,8 @@ namespace loom
             bool rushes = false;
         };
 
-        Spot Find(LoomUpdate const& update, uint32_t index, std::vector<Follow::Link>& links);
-        winrt::UIControls::Canvas Over(LoomUpdate const& update, uint32_t list);
+        Spot Find(PortUpdate const& update, uint32_t index, std::vector<Follow::Link>& links);
+        winrt::UIControls::Canvas Over(PortUpdate const& update, uint32_t list);
         void Trail(winrt::UIXaml::UIElement const& element, Follow& follow, std::vector<Follow::Link> links, double x, double y,
             double mirrored = 0);
 

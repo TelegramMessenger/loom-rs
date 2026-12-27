@@ -96,11 +96,16 @@ fn header(color: u32, material: &str) -> [ThemeColor<'_>; 2] {
     [ThemeColor { name: "header", color, material }, ThemeColor { name: "other", color: GREEN, material: "" }]
 }
 
+fn wear_until(session: &mut Session, theme: &[ThemeColor], settled: f64) {
+    session.set_theme(theme).unwrap();
+    session.update(settled).unwrap();
+}
+
 fn open(source: &str, theme: &[ThemeColor], materials: &[Material]) -> Session {
     loom_windows::image_folder(&root().join("tests/drawing/images"));
     let mut session = Session::open(source, WIDTH, HEIGHT, 1.5).unwrap();
     session.set_materials(materials).unwrap();
-    session.set_theme(theme).unwrap();
+    wear_until(&mut session, theme, NOW - 2.0);
     session
 }
 
@@ -228,12 +233,12 @@ fn a_material_taken_away_or_given_draws_what_a_fresh_view_draws() {
 fn a_new_theme_moves_items_into_and_out_of_a_material() {
     let mut session = open(PAGE, &header(FALLBACK, ""), &[flat(RED)]);
     assert_eq!(session.material_count(), 0);
-    session.set_theme(&header(FALLBACK, "test")).unwrap();
+    wear_until(&mut session, &header(FALLBACK, "test"), NOW);
     assert_eq!(session.material_count(), 1);
     session.check_against_fresh().unwrap();
     same("into", &session.capture().unwrap(), &picture_of(PAGE, &header(FALLBACK, "test"), &[flat(RED)]));
 
-    session.set_theme(&header(GREEN, "")).unwrap();
+    wear_until(&mut session, &header(GREEN, ""), NOW + 2.0);
     assert_eq!(session.material_count(), 0);
     session.check_against_fresh().unwrap();
     same("out of", &session.capture().unwrap(), &picture_of(PAGE, &header(GREEN, ""), &[]));
