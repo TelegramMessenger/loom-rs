@@ -1,3 +1,4 @@
+use core::mem;
 use core::ops::Deref;
 use core::ptr::NonNull;
 use std::cell::{Cell, RefCell};
@@ -42,19 +43,30 @@ struct Left {
     app: Option<Rc<LoomApp>>,
 }
 
+fn split<T>(all: &mut Vec<T>, is_in: impl Fn(&T) -> bool) -> Vec<T> {
+    if all.iter().all(&is_in) { mem::take(all) } else { all.extract_if(.., |one| is_in(one)).collect() }
+}
+
+fn join<T>(all: &mut Vec<T>, more: &mut Vec<T>) {
+    if all.is_empty() {
+        mem::swap(all, more);
+    } else {
+        all.append(more);
+    }
+}
+
 impl Left {
     fn split_for(&mut self, older: &Living) -> Left {
-        let is_in = |item: &mut Fixed<PortItem>| item.first_picture() <= older.picture;
         Left {
-            items: self.items.extract_if(.., is_in).collect(),
-            texts: self.texts.extract_if(.., |t| *t <= older.last_text).collect(),
+            items: split(&mut self.items, |item| item.first_picture() <= older.picture),
+            texts: split(&mut self.texts, |text| *text <= older.last_text),
             app: self.app.clone(),
         }
     }
 
     fn append(&mut self, mut other: Left) {
-        self.items.append(&mut other.items);
-        self.texts.append(&mut other.texts);
+        join(&mut self.items, &mut other.items);
+        join(&mut self.texts, &mut other.texts);
         self.app = self.app.take().or_else(|| other.app.take());
     }
 }
@@ -168,26 +180,19 @@ pub struct Frame {
     holds: AtomicUsize,
     is_latest: Cell<bool>,
     _ports: Vec<LoomPortFrame>,
-    _pictures: Vec<Rc<Picture>>,
-    _reasons: Vec<Rc<str>>,
+    _shown: Vec<(Rc<Picture>, Rc<str>)>,
 }
 
 impl Frame {
     pub fn new(seen: LoomFrame, parts: impl Iterator<Item = (LoomPortFrame, Rc<Picture>, Rc<str>)>) -> *mut Frame {
-        let (mut ports, mut pictures, mut reasons) = (Vec::new(), Vec::new(), Vec::new());
-        for (port, picture, reason) in parts {
-            ports.push(port);
-            pictures.push(picture);
-            reasons.push(reason);
-        }
+        let (ports, shown): (Vec<_>, Vec<_>) = parts.map(|(port, picture, why)| (port, (picture, why))).unzip();
         let seen = LoomFrame { ports: ports.as_ptr(), port_count: ports.len(), ..seen };
         Box::into_raw(Box::new(Frame {
             seen,
             holds: AtomicUsize::new(0),
             is_latest: Cell::new(true),
             _ports: ports,
-            _pictures: pictures,
-            _reasons: reasons,
+            _shown: shown,
         }))
     }
 
