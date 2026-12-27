@@ -418,12 +418,25 @@ namespace Loom
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct LoomPresenterAssets
+    {
+        public void* Context;
+        public void* Image;
+        public void* Glyph;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct LoomPresenterOwner
+    {
+        public void* Context;
+        public void* Ended;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public unsafe struct LoomPresenterApp
     {
         public void* Context;
         public void* Event;
-        public void* Image;
-        public void* Glyph;
         public void* Make;
         public void* Change;
         public void* Drop;

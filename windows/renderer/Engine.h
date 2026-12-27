@@ -14,6 +14,18 @@ namespace loom
         LoomPortFrame frame{};
         LoomPortUpdate changed{};
         double next = std::numeric_limits<double>::infinity();
+
+        void Settle()
+        {
+            changed.changes = nullptr;
+            changed.change_count = 0;
+            changed.removed = nullptr;
+            changed.removed_count = 0;
+            changed.spoken_changes = nullptr;
+            changed.spoken_change_count = 0;
+            changed.spoken_removed = nullptr;
+            changed.spoken_removed_count = 0;
+        }
     };
 
     class EnginePort
@@ -28,6 +40,26 @@ namespace loom
         explicit operator bool() const
         {
             return m_port != 0;
+        }
+
+        LoomPort Id() const
+        {
+            return m_port;
+        }
+
+        LoomStatus Resize(double width, double height) const
+        {
+            return loom_port_resize(m_context, m_port, width, height);
+        }
+
+        LoomStatus Show(bool shown) const
+        {
+            return loom_port_show(m_context, m_port, shown);
+        }
+
+        LoomStatus Environment(LoomEnvironment const& environment) const
+        {
+            return loom_port_environment(m_context, m_port, &environment);
         }
 
         LoomStatus Set(double now, LoomString name, LoomValue const& value) const
@@ -197,7 +229,7 @@ namespace loom
             }
             else
             {
-                Settle(m_update.changed);
+                m_update.Settle();
             }
             if (m_update.frame.state != LOOM_PORT_READY)
             {
@@ -223,18 +255,6 @@ namespace loom
         }
 
     private:
-        static void Settle(LoomPortUpdate& update)
-        {
-            update.changes = nullptr;
-            update.change_count = 0;
-            update.removed = nullptr;
-            update.removed_count = 0;
-            update.spoken_changes = nullptr;
-            update.spoken_change_count = 0;
-            update.spoken_removed = nullptr;
-            update.spoken_removed_count = 0;
-        }
-
         void LetGo()
         {
             loom_frame_free(std::exchange(m_frame, nullptr));

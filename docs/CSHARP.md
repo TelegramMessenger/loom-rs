@@ -50,7 +50,7 @@ A list from an `ObservableCollection` stays in the app, and the page asks for th
 
 An `extern library people` becomes the interface `IPeople`, in the app's root namespace. It has the functions of every file that declares a library of that name. Two files may declare the same function only with the same types. An `extern` outside of a library goes into an interface named after its file, and belongs to that file: two files may each have a `title`.
 
-`LoomLibraries.Shared.Implement(new People())` hands them over, before the first page opens. One object can implement several of the interfaces; then name the one that is meant, as in `LoomLibraries.Shared.Implement((IPeople)app)`.
+`LoomLibraries.Shared.Implement(new People())` hands them over, before the first page opens; after that it throws. One object can implement several of the interfaces; then name the one that is meant, as in `LoomLibraries.Shared.Implement((IPeople)app)`.
 
 ## When the app's code throws
 

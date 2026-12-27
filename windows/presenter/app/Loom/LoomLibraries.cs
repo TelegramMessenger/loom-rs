@@ -42,6 +42,7 @@ namespace Loom
 
         private readonly object _lock = new();
         private readonly Dictionary<string, LoomImplementation> _functions = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _late = new(StringComparer.Ordinal);
         private LoomImplementation[]? _all;
 
         public void Implement(string name, LoomPureBody body, LoomArgument empty = default) => Change(name, x => (x.Pure, x.Empty) = (body, empty));
@@ -52,21 +53,34 @@ namespace Loom
 
         public void ImplementSource(string name, LoomSourceBody body) => Change(name, x => x.Source = body);
 
-        internal LoomImplementation[] All
+        internal LoomImplementation[] Seal()
         {
-            get
+            lock (_lock)
             {
-                lock (_lock)
+                if (_all == null)
                 {
-                    if (_all == null)
-                    {
-                        _all = new LoomImplementation[_functions.Count];
-                        _functions.Values.CopyTo(_all, 0);
-                    }
+                    _all = new LoomImplementation[_functions.Count];
+                    _functions.Values.CopyTo(_all, 0);
+                }
 
-                    return _all;
+                return _all;
+            }
+        }
+
+        internal string Explain(string error)
+        {
+            lock (_lock)
+            {
+                foreach (var name in _late)
+                {
+                    if (error.Contains(name, StringComparison.Ordinal))
+                    {
+                        return $"{error} ({name} was implemented only after the first page had opened)";
+                    }
                 }
             }
+
+            return error;
         }
 
         private void Change(string name, Action<LoomImplementation> change)
@@ -78,6 +92,12 @@ namespace Loom
 
             lock (_lock)
             {
+                if (_all != null)
+                {
+                    _late.Add(name);
+                    throw new InvalidOperationException($"{name} comes too late: a page has already opened with these functions. Implement all of them before the first page opens.");
+                }
+
                 if (!_functions.TryGetValue(name, out var found))
                 {
                     _functions[name] = found = new LoomImplementation(name);
@@ -86,7 +106,6 @@ namespace Loom
                 var copy = found.Copy();
                 change(copy);
                 _functions[name] = copy;
-                _all = null;
             }
         }
     }

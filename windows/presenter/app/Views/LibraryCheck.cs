@@ -6,20 +6,23 @@ namespace Loom.Views
 {
     internal static class LibraryCheck
     {
-        public static async Task RunAsync(LoomPresenter presenter, Action<string, bool, string> right)
+        public static async Task RunAsync(MainWindow window, Action<string, bool, string> right)
         {
             var model = new LibraryViewModel();
             var libraries = new LoomLibraries();
             string noted = null;
+            LoomPresenter presenter = null;
+            Action<string> note = text => noted = text;
+            Action<LoomCall> wait = null;
             LoomCall finding = null;
             var waitCancelled = false;
             var ended = 0;
             Action<LoomArgument> pushed = null;
 
             libraries.Implement("people.greet", arguments => "Hello, " + arguments[0].ToText());
-            libraries.ImplementAction("people.note", (arguments, call) => noted = arguments[0].ToText());
+            libraries.ImplementAction("people.note", (arguments, call) => note(arguments[0].ToText()));
             libraries.ImplementAsync("people.find", (arguments, call) => finding = call);
-            libraries.ImplementAsync("people.wait", (arguments, call) => call.OnCancel(() => waitCancelled = true));
+            libraries.ImplementAsync("people.wait", (arguments, call) => wait(call));
             libraries.ImplementSource("people.ticks", (arguments, call, push) =>
             {
                 var start = arguments[0].ToInt64();
@@ -28,8 +31,22 @@ namespace Loom.Views
                 return () => ended++;
             });
 
-            var view = new LibraryLoom(model) { Libraries = libraries };
+            wait = call => call.OnCancel(() => waitCancelled = true);
+            window.Use(libraries);
+            presenter = window.Presenter;
+            var view = new LibraryLoom(model);
             presenter.Open(view);
+            string refused = null;
+            try
+            {
+                libraries.Implement("people.greet", arguments => "late");
+            }
+            catch (InvalidOperationException error)
+            {
+                refused = error.Message;
+            }
+
+            right("a function after the first page is refused", refused?.Contains("people.greet") == true, refused);
 
             async Task Says(string what, Action act, string expected)
             {
@@ -77,15 +94,15 @@ namespace Loom.Views
             await Task.Delay(200);
             right("an answer after closing is dropped", !view.IsOpen, "the view is open");
 
-            libraries.ImplementAction("people.note", (arguments, call) => presenter.Close());
-            view = new LibraryLoom(model) { Libraries = libraries };
+            note = text => presenter.Close();
+            view = new LibraryLoom(model);
             presenter.Open(view);
             view.Note("close");
             await Task.Delay(200);
             right("an action closes its own page", !view.IsOpen, "the view is open");
 
-            libraries.ImplementAsync("people.wait", (arguments, call) => call.OnCancel(presenter.Close));
-            view = new LibraryLoom(model) { Libraries = libraries };
+            wait = call => call.OnCancel(presenter.Close);
+            view = new LibraryLoom(model);
             presenter.Open(view);
             view.Hang();
             await Task.Delay(200);
@@ -93,8 +110,8 @@ namespace Loom.Views
             await Task.Delay(200);
             right("a cancelled await closes its own page", !view.IsOpen, "the view is open");
 
-            libraries.ImplementAction("people.note", (arguments, call) => presenter.Open(view));
-            view = new LibraryLoom(model) { Libraries = libraries };
+            note = text => presenter.Open(view);
+            view = new LibraryLoom(model);
             presenter.Open(view);
             view.Note("open");
             await Says("an action opens its own page again", () => { }, "Hello, Ann 10   1,234.5 1.5 MB 1:05");

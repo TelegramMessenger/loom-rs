@@ -27,7 +27,8 @@ namespace Loom
             var thread = Ui(() => Environment.CurrentManagedThreadId);
             LoomView.UnhandledException += (sender, args) =>
             {
-                var right = sender == _faulty && Environment.CurrentManagedThreadId == thread && args.Exception.StackTrace.Contains(nameof(FaultsViewModel.Try));
+                var isShared = args.Exception.Message is "text" or "number" || args.Exception.Message.StartsWith("glyph");
+                var right = sender == (isShared ? null : _faulty) && Environment.CurrentManagedThreadId == thread && args.Exception.StackTrace.Contains(nameof(FaultsViewModel.Try));
                 _caught.Add(right ? args.Exception.Message : $"{args.Exception} of {sender} on {Environment.CurrentManagedThreadId}");
                 args.Handled = true;
                 Interlocked.Exchange(ref _also, null)?.Invoke();
@@ -35,7 +36,7 @@ namespace Loom
 
             Ui(() => OpenFaults("row 3", "value 1", "live 1", "text", "number", "glyph first", "make box", "measure"));
             Page("a page opens around what throws", ["value none", "live 0", "amount none", "InAppSounds", "row 1", "row 2", "row 4", "row 5", "row 6"], ["row 3"],
-                "glyph first", "live 1", "make box", "measure", "number", "row 3", "text", "value 1");
+                "glyph first", "live 1", "make box", "measure", "number", "row 3", "text", "value 1", "value 1");
 
             Ui(() => { _faults.Faults.Clear(); _faults.Reads.Clear(); _faulty.RowsRowChanged(2); _faulty.LocaleChanged(); _faulty.Ask(2); _faulty.Follow(2); _faulty.Place("other"); _faulty.Draw("second"); });
             Page("and shows all of it once nothing throws", ["value 2", "live 2", "amount 1.5", Strings.Get("InAppSounds", null), "row 1", "row 2", "row 3", "row 4", "row 5", "row 6"], []);
@@ -103,21 +104,21 @@ namespace Loom
 
             Ui(() =>
             {
-                _also = () => { Refused(_window.Presenter.Close); Refused(() => _window.Presenter.Open(new FaultsLoom(new FaultsViewModel()))); };
+                _also = () => Refused(() => _window.Presenter.Open(new FaultsLoom(new FaultsViewModel())));
                 _faults.Faults.Add("value 7");
                 _faulty.Ask(7);
             });
-            Page("the handler can't close or open a page inside an update", ["value none", "row 8"], [], "value 7");
-            Right("and is told so", refused.Count == 2 && refused.All(x => x.Contains("TryEnqueue")), string.Join(" | ", refused));
+            Page("the handler can't open a page inside an update", ["value none", "row 8"], [], "value 7");
+            Right("and is told so", refused.Count == 1 && refused.All(x => x.Contains("TryEnqueue")), string.Join(" | ", refused));
 
             Ui(() =>
             {
-                _also = () => DispatcherQueue.GetForCurrentThread().TryEnqueue(_window.Presenter.Close);
+                _also = _window.Presenter.Close;
                 _faults.Faults.Add("value 8");
                 _faulty.Ask(8);
             });
             Thread.Sleep(300);
-            Right("but it can post that", Ui(() => !_faulty.IsOpen && _caught.Remove("value 8") && _caught.Count == 0), string.Join(", ", _caught));
+            Right("but it can close the page", Ui(() => !_faulty.IsOpen && _caught.Remove("value 8") && _caught.Count == 0), string.Join(", ", _caught));
 
             Ui(() => { OpenFaults("now"); _also = _window.Presenter.Close; _faulty.Strike("now"); });
             Thread.Sleep(300);
@@ -208,19 +209,22 @@ namespace Loom
             {
                 try
                 {
-                    _window.Presenter.Close();
+                    _window.Presenter.Open(page);
                 }
                 catch (InvalidOperationException error)
                 {
                     refused = error.Message;
                 }
             });
-            Hears("a listener that closes the presenter hears the mistake", Outside(12, 7));
+            Hears("a listener that opens a page hears the mistake", Outside(12, 7));
             Right("is refused, and the page stays open", Ui(() => page.IsOpen) && refused?.Contains("TryEnqueue") == true, refused);
 
-            Look("fourth", () => DispatcherQueue.GetForCurrentThread().TryEnqueue(_window.Presenter.Close));
-            Hears("a listener can post the close", Outside(13, 7));
-            Right("which closes the page", Ui(() => !page.IsOpen), "it's open");
+            var isOpen = true;
+            Look("fourth", () => { _window.Presenter.Close(); isOpen = page.IsOpen; });
+            Hears("a listener that closes the presenter hears the mistake", Outside(13, 7));
+            Right("and the page is closed at once", !isOpen && Ui(() => page.Presenter == null), "it's open");
+            Ui(() => _window.Presenter.Open(page));
+            Hears("and opens again afterwards", Outside(10, 3));
             Ui(_caught.Clear);
         }
 
@@ -311,7 +315,8 @@ namespace Loom
                 return () => { _ended++; model.Try($"end {of}"); };
             });
 
-            _faulty = new FaultsLoom(model) { Libraries = libraries };
+            _faulty = new FaultsLoom(model);
+            _window.Use(libraries);
             _window.Presenter.Open(_faulty);
         }
 

@@ -55,9 +55,11 @@ namespace Loom.Generator.Tests
 
                 public sealed class LoomPresenter
                 {
+                    internal LoomWindow Window => null!;
+
                     internal nint Handle => 0;
 
-                    internal bool IsUpdating { get; set; }
+                    internal bool IsClosing { get; set; }
                 }
             }
             """;

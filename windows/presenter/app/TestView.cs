@@ -30,6 +30,8 @@ namespace Loom
 
         public void Give(string name, long value) => Set(Encoding.UTF8.GetBytes(name), value);
 
+        public void Give(string name, bool value) => Set(Encoding.UTF8.GetBytes(name), value);
+
         public void Tell(string name, string value)
         {
             var said = Arena.String(value);

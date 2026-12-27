@@ -79,6 +79,22 @@ namespace Loom
             }
         }
 
+        internal LoomArgument Kept()
+        {
+            if (_items == null)
+            {
+                return _text == null ? Copy(_value) : this;
+            }
+
+            var items = new LoomArgument[_items.Length];
+            for (int i = 0; i < items.Length; i++)
+            {
+                items[i] = _items[i].Kept();
+            }
+
+            return new(default, items: items, names: _names);
+        }
+
         public bool Equals(LoomArgument other) => _text == other._text && _items.AsSpan().SequenceEqual(other._items) && _names.AsSpan().SequenceEqual(other._names)
             && (_items == null) == (other._items == null) && (_names == null) == (other._names == null) && _value.Kind == other._value.Kind && _value.Kind switch
             {

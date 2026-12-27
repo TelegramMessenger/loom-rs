@@ -148,8 +148,9 @@ Case[] cases =
                     .GetMethod("RowWithKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.MethodHandle.GetFunctionPointer();
                 var handle = System.Runtime.InteropServices.GCHandle.Alloc(view);
                 var key = Loom.LoomValue.From(1L);
+                var caller = new Loom.LoomCaller { Tag = (ulong)System.Runtime.InteropServices.GCHandle.ToIntPtr(handle) };
                 ulong row;
-                asked((void*)System.Runtime.InteropServices.GCHandle.ToIntPtr(handle), null, list, &key, &row);
+                asked(null, &caller, list, &key, &row);
                 handle.Free();
                 return row;
             }
@@ -562,7 +563,7 @@ Case[] cases =
                     for (int i = 0; i < all.Length; i++) { values[i] = all[i].Write(arena); }
                     return new Loom.LoomArguments(values, (nuint)all.Length, arena);
                 }
-                Loom.LoomImplementation Of(string name) { foreach (var one in libraries.All) { if (System.Text.Encoding.UTF8.GetString(one.Name) == name) { return one; } } throw new Exception(name); }
+                Loom.LoomImplementation Of(string name) { foreach (var one in libraries.Seal()) { if (System.Text.Encoding.UTF8.GetString(one.Name) == name) { return one; } } throw new Exception(name); }
                 var greeting = Of("people.greet").Pure!(Given("Bo", "topLevel")).Write(arena).ToText();
                 var poll = Of("people.poll").Pure!(Given(5, Loom.LoomArgument.List("a", "b"))).Write(arena)["question"u8].ToText();
                 var none = Of("people.poll").Pure!(Given(default(Loom.LoomArgument), Loom.LoomArgument.List())).Write(arena).Kind;
@@ -677,7 +678,7 @@ Case[] cases =
                 var libraries = new Loom.LoomLibraries();
                 App.AppLibrary.Implement(libraries, new Colors());
                 var said = "";
-                foreach (var one in libraries.All)
+                foreach (var one in libraries.Seal())
                 {
                     var given = one.Pure!(new Loom.LoomArguments(null, 0, Arena, this)).Write(Arena);
                     said += $" {(given.Count == 0 ? given : given[0].Count == 0 ? given[0] : given[0]["tint"u8]).Kind == none}";
@@ -800,7 +801,7 @@ Case[] cases =
                 var libraries = new Loom.LoomLibraries();
                 App.PeopleLibrary.Implement(libraries, new People());
                 var names = new List<string>();
-                foreach (var one in libraries.All) { names.Add(System.Text.Encoding.UTF8.GetString(one.Name)); }
+                foreach (var one in libraries.Seal()) { names.Add(System.Text.Encoding.UTF8.GetString(one.Name)); }
                 return string.Join(" ", names);
             }
         }
@@ -900,7 +901,7 @@ Case[] cases =
                 {
                     var values = arena.Values(all.Length);
                     for (int i = 0; i < all.Length; i++) { values[i] = all[i].Write(arena); }
-                    foreach (var one in libraries.All) { if (System.Text.Encoding.UTF8.GetString(one.Name) == name) { return one.Pure!(new Loom.LoomArguments(values, (nuint)all.Length, arena)).Write(arena); } }
+                    foreach (var one in libraries.Seal()) { if (System.Text.Encoding.UTF8.GetString(one.Name) == name) { return one.Pure!(new Loom.LoomArguments(values, (nuint)all.Length, arena)).Write(arena); } }
                     throw new Exception(name);
                 }
                 var all = Call("app.all", Loom.LoomArgument.List(1, default(Loom.LoomArgument)))[0];
@@ -976,7 +977,7 @@ Case[] cases =
                 var (libraries, arena) = (new Loom.LoomLibraries(), new Loom.LoomArena());
                 App.AppLibrary.Implement(libraries, null!);
                 var all = new List<string>();
-                foreach (var one in libraries.All)
+                foreach (var one in libraries.Seal())
                 {
                     try { one.Pure!(default); all.Add("works"); }
                     catch (NullReferenceException) { all.Add($"{System.Text.Encoding.UTF8.GetString(one.Name)[4..]} {Told(one.Empty.Write(arena))}"); }
@@ -1025,7 +1026,7 @@ Case[] cases =
                 Handle(new Loom.LoomEvent { Kind = Loom.LoomEventKind.State, Name = Loom.LoomString.Constant("kept"u8), Arguments = values, ArgumentCount = 1 });
                 var libraries = new Loom.LoomLibraries();
                 App.AppLibrary.Implement(libraries, new Counts());
-                var count = libraries.All[0].Pure!(new Loom.LoomArguments(values, 1, Arena, this)).Write(Arena).ToInt64();
+                var count = libraries.Seal()[0].Pure!(new Loom.LoomArguments(values, 1, Arena, this)).Write(Arena).ToInt64();
                 return $"{ViewModel.Got} {ViewModel.Kept.Count} {count}";
             }
         }
@@ -1077,7 +1078,7 @@ Case[] cases =
                 App.AppLibrary.Implement(libraries, new Turns());
                 var swapped = other.Values(4);
                 (swapped[0], swapped[1], swapped[2], swapped[3]) = (values[0], values[2], values[1], values[3]);
-                var turned = libraries.All[0].Pure!(new Loom.LoomArguments(swapped, 4, other, this));
+                var turned = libraries.Seal()[0].Pure!(new Loom.LoomArguments(swapped, 4, other, this));
                 Handle(new Loom.LoomEvent { Kind = Loom.LoomEventKind.State, Name = Loom.LoomString.Constant("poll"u8), Arguments = values, ArgumentCount = 1 });
                 new Span<byte>(values, 4 * sizeof(Loom.LoomValue)).Fill(0xee);
                 other.Dispose();
@@ -1138,7 +1139,7 @@ Case[] cases =
                 App.Two.NamesLibrary.Implement(libraries, all);
                 App.PeopleLibrary.Implement(libraries, all);
                 var names = new List<string>();
-                foreach (var one in libraries.All) { names.Add(System.Text.Encoding.UTF8.GetString(one.Name)); }
+                foreach (var one in libraries.Seal()) { names.Add(System.Text.Encoding.UTF8.GetString(one.Name)); }
                 return string.Join(" ", names);
             }
         }

@@ -19,6 +19,10 @@ namespace Loom
 
         public bool IsOpen => _port != 0;
 
+        public ulong Root => _root;
+
+        public ulong Port => _port;
+
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
         private bool HasFailed => LoomNative.loom_port_rows_changed(_context, _port, Now, ulong.MaxValue, null, 0) == LoomStatus.Failed;
@@ -33,8 +37,6 @@ namespace Loom
             var swap = new LoomPageSwap { From = from, To = to };
             return LoomNative.loom_root_reload(_context, _root, &swap, 1);
         }
-
-        public void LocaleChanged() => LoomNative.loom_context_locale(_context);
 
         public void Set(LoomString name, LoomValue value) => LoomNative.loom_port_set(_context, _port, Now, name, &value);
 

@@ -165,4 +165,4 @@ LoomLibraries.Shared.Implement("chats.title", arguments => store.Title(arguments
 LoomLibraries.Shared.ImplementSource("chats.unread", (arguments, call, push) => store.FollowUnread(arguments[0].ToInt64(), push));
 ```
 
-`ImplementAction` and `ImplementAsync` take the others. An `async` body answers with `call.Reply` or `call.Fail`, from any thread, and the answer reaches the page on the UI thread. A page that closes cancels what it waits for and ends its sources. The whole of it, with threads, is in [embedding from C#](embed-from-csharp.md#the-apps-own-functions).
+Implement them before the first page opens: later it throws. `ImplementAction` and `ImplementAsync` take the others. An `async` body answers with `call.Reply` or `call.Fail`, from any thread, and the answer reaches the page on the UI thread. A page that closes cancels what it waits for and ends its sources. The whole of it, with threads, is in [embedding from C#](embed-from-csharp.md#the-apps-own-functions).

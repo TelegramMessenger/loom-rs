@@ -163,12 +163,15 @@ A property with `[AllowNull]`, which turns null into a value of its own, gets no
 ## 5. Show it
 
 ```csharp
-var presenter = new LoomPresenter();
+var window = new LoomWindow();
+var presenter = new LoomPresenter(window);
 root.Children.Add(presenter.Element);
 presenter.Theme(dark: false, colors, fonts);
 presenter.Open(new SettingsLoom(viewModel));
 ```
 
+- Make one `LoomWindow` for each window of the app, and give it to every presenter in that window. The pages of a window are updated together, once a frame, and share what one page alone would have for itself. `Dispose` it when the window closes: its presenters go on, but no more can be made for it.
+- `new LoomPresenter()` makes a `LoomWindow` of its own, for an app that shows a single page.
 - `presenter.Element` is the XAML `Panel` to put in the tree.
 - `Theme` gives the colors and fonts by name; give it again when the user changes the theme. See [theme, fonts and strings](theme-fonts-and-strings.md).
 - `Open` shows a page. A presenter shows one page at a time, and `Open` closes the one before, also from inside a click on it.
@@ -265,7 +268,7 @@ A page calls the app's functions through a library it imports. The manifest, giv
 }
 ```
 
-and `LoomLibraries` holds what C# does for each, by its full name. `LoomLibraries.Shared` is what every view has unless its `Libraries` says otherwise. Implement the functions once, before the first page opens:
+and `LoomLibraries` holds what C# does for each, by its full name. `LoomLibraries.Shared` is what every page has, unless its window was made with others, as `new LoomWindow(libraries)`. Implement all functions before the first page opens:
 
 ```csharp
 var chats = LoomLibraries.Shared;
@@ -303,7 +306,7 @@ chats.ImplementAsync("chats.search", async (arguments, call) =>
 | `source` | `ImplementSource(name, (arguments, call, push) => cancel)` | When the page opens, and again when the arguments change | Values through `push`, and a cancel that runs when the page stops following it |
 | `async` | `ImplementAsync(name, (arguments, call) => …)` | When the page reaches `await` | `call.Reply(value)` or `call.Fail(error)`, now or later |
 
-A view offers the page the functions its `LoomLibraries` has when it opens: a page that calls one it doesn't have doesn't load, and says which. Functions implemented later reach the views that open after.
+The functions are fixed when the first page opens. `Implement` and the others throw after that. A page that calls a function that isn't there doesn't open: `Open` throws, and the message says which function, and whether it was implemented too late.
 
 `LoomArguments` reads the arguments as `LoomValue`s, and an argument past the end is none. They live only while the body runs: take what you need out of them, such as `ToText()`, before an `await`, and before the body closes the page or opens another in its place. `ToText()` is a `string?`: null when the argument isn't a string. A value back is a `LoomArgument`: a `bool`, `long`, `double` or `string` converts to one, and `LoomArgument.List(…)` and `LoomArgument.Record((name, value), …)` build the others.
 
@@ -333,9 +336,9 @@ LoomView.UnhandledException += (sender, args) =>
 };
 ```
 
-`sender` is the page's `LoomView`. The event comes on the page's UI thread, after the code that threw has ended. If nobody sets `Handled`, or nobody subscribes, the exception goes on as if Loom hadn't caught it, and so does one that the handler itself throws. In an app built as NativeAOT that ends the app. On the ordinary .NET runtime, as in a Debug build, `AppDomain.UnhandledException` hears of it, but don't count on the app ending at once, or on it going on (tried with .NET 9 and 10). With `Handled` set nothing else hears of the exception, so the handler must write the report itself.
+`sender` is the page's `LoomView`, or null for `Localize`, `Formatter` and `Glyph`, which the pages of all windows share. The event comes on the page's UI thread, after the code that threw has ended. If nobody sets `Handled`, or nobody subscribes, the exception goes on as if Loom hadn't caught it, and so does one that the handler itself throws. In an app built as NativeAOT that ends the app. On the ordinary .NET runtime, as in a Debug build, `AppDomain.UnhandledException` hears of it, but don't count on the app ending at once, or on it going on (tried with .NET 9 and 10). With `Handled` set nothing else hears of the exception, so the handler must write the report itself.
 
-Don't close a page or open another in the handler, because the page may be in the middle of an update. `Close` and `Open` throw then, and that is an exception of the handler's own. What the handler writes to the page can be lost for the same reason, without an error. Post it instead:
+The handler may close a page. The page is closed for the app at once, and the engine lets go of it when the update is over. The handler may also write to a page: that arrives after the update, in order. It can't open a page, because the engine may be in the middle of an update. `Open` throws then, and that is an exception of the handler's own. Post it instead:
 
 ```csharp
 LoomView.UnhandledException += (sender, args) =>
@@ -383,7 +386,7 @@ LoomView.PageFault += (sender, args) => Log.Warning($"{args.File}:{args.Line} in
 - `args.Message` is the same text for every fault of its kind. `args.Details` is such as `index 7, 3 items`, or `index a text, 3 items` for an index that isn't a number. The number can be one of the page's, so leave it out of a report that leaves the device. `args.ToString()` leaves it out too.
 - For a loop, `args.Line` is that of the loop that last went round, which can have ended since.
 - A page tells each kind once for each line, until it is reloaded or opened again.
-- The event comes in the middle of what the page is doing. As in [the other handler](#when-the-apps-code-throws), don't close a page or open another in it: post that.
+- The event comes in the middle of what the page is doing. As in [the other handler](#when-the-apps-code-throws), you may close a page in it, but not open one: post that.
 - An exception in the handler goes to `LoomView.UnhandledException` if anybody subscribes to that, and to the debugger's output otherwise. It never ends the app.
 - With no subscriber, the mistake is written to the debugger's output in a Debug build.
 
@@ -397,6 +400,7 @@ A Debug build copies the `.loom` files to the output as well, and compiles them 
 
 - **A C# exception in a callback ends an app built as NativeAOT, unless the app handles it.** See [when the app's code throws](#when-the-apps-code-throws). The callbacks only read what the app already has, so they shouldn't throw.
 - **An event may close the page.** Navigating away from a click is normal.
+- **Every callback may write to a page and close it.** That goes for `Localize`, a row's property and a `pure` function too. While the engine waits for the answer, writes are kept and arrive after it, in order. `Open` throws in these callbacks, except in `ILoomContents.Measure`, for another presenter.
 - **Values are written, not shared.** The page never holds a C# object. Data that changes is given again, and the engine compares it with what it had.
 - **Images by name aren't given from C# yet**: an `Image` the app should fill draws nothing.
 

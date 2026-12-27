@@ -6,6 +6,7 @@
 #include "loom_presenter.h"
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,9 @@ namespace loom
         double height = 0;
         uint32_t first = 0;
     };
+
+    class Presenter;
+    class WindowPart;
 
     Placement Place(uint32_t count, int64_t chosen, double row, double edge, double most, double box_top, double box_height, double window);
 
@@ -40,13 +44,13 @@ namespace loom
     public:
         using Chosen = std::function<void(LoomId item, int64_t index, bool focus)>;
 
-        explicit Choices(Chosen chosen);
+        Choices(std::shared_ptr<WindowPart> const& window, Chosen chosen);
         ~Choices();
 
         Choices(Choices const&) = delete;
         Choices& operator=(Choices const&) = delete;
 
-        void Open(winrt::UIXaml::FrameworkElement const& host, LoomEnvironment const& environment, LoomRootSettings const& settings, LoomId item,
+        void Open(winrt::UIXaml::FrameworkElement const& host, LoomEnvironment const& environment, LoomId item,
             std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool ring);
         void Close();
 
@@ -57,7 +61,7 @@ namespace loom
 
         LoomPresenter* Shown() const
         {
-            return m_port ? m_presenter : nullptr;
+            return m_port ? reinterpret_cast<LoomPresenter*>(m_presenter) : nullptr;
         }
 
     private:
@@ -70,9 +74,10 @@ namespace loom
         void Finish(int64_t index, bool focus);
         void Release();
 
+        std::weak_ptr<WindowPart> m_window;
         Chosen m_chosen;
         LoomPage* m_page = nullptr;
-        LoomPresenter* m_presenter = nullptr;
+        Presenter* m_presenter = nullptr;
         EnginePort m_port;
         winrt::UIXaml::FrameworkElement m_element{ nullptr };
         winrt::UIControls::Border m_frame{ nullptr };

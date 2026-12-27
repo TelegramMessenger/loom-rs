@@ -75,6 +75,8 @@ namespace Loom
 
         public Button After { get; } = new() { Content = "After", VerticalAlignment = VerticalAlignment.Bottom };
 
+        public LoomWindow Loom { get; } = new();
+
         public LoomPresenter Presenter { get; private set; }
 
         public Contents Contents { get; } = new();
@@ -91,12 +93,23 @@ namespace Loom
             AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(width * scale), (int)(height * scale)));
         }
 
-        public void Show(NotificationsScope scope = null)
+        public void Use(LoomLibraries libraries)
         {
-            Presenter = new LoomPresenter();
+            Hide();
+            Show(new LoomPresenter(new LoomWindow(libraries)));
+        }
+
+        private void Show(LoomPresenter presenter)
+        {
+            Presenter = presenter;
             Grid.SetColumn(Presenter.Element, 1);
             Root.Children.Insert(1, Presenter.Element);
             Theme(false);
+        }
+
+        public void Show(NotificationsScope scope = null)
+        {
+            Show(new LoomPresenter(Loom));
 
             if (scope != null)
             {
@@ -130,7 +143,7 @@ namespace Loom
 
         internal void Arrive(TestView view, FrameworkElement from, Action then, int at = 1, FocusState state = FocusState.Programmatic)
         {
-            Presenter = new LoomPresenter();
+            Presenter = new LoomPresenter(Loom);
             Theme(false);
             Grid.SetColumn(Presenter.Element, 1);
             Presenter.Element.Loaded += OnLoaded;

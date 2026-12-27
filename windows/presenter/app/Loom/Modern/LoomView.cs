@@ -39,7 +39,7 @@ namespace Loom
 
         public static event EventHandler<LoomPageFaultEventArgs>? PageFault;
 
-        static partial void Connect(LoomApp* app, LoomPresenterApp* host, bool hasContents)
+        internal static partial void Answer(LoomApp* app, LoomPresenterAssets* assets)
         {
             app->ReadRows = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, ulong, ulong, ulong, LoomAnswer*, void>)&ReadRows;
             app->RowWithKey = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, ulong, LoomValue*, ulong*, LoomRowPlace>)&RowWithKey;
@@ -49,13 +49,17 @@ namespace Loom
             app->Subscribe = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, ulong, uint, LoomValue*, nuint, LoomAnswer*, void>)&Subscribe;
             app->Unsubscribe = (delegate* unmanaged[Cdecl]<void*, ulong, void>)&Unsubscribe;
             app->Fault = (delegate* unmanaged[Cdecl]<void*, LoomFault*, void>)&Fault;
+            app->Measure = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, LoomMeasure*, LoomTextSize*, byte>)&Measure;
+            assets->Glyph = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomNativeGlyph*, byte>)&GlyphOf;
+        }
+
+        private static partial void Connect(LoomPresenterApp* host, bool hasContents)
+        {
             host->Event = (delegate* unmanaged[Cdecl]<void*, LoomEvent*, void>)&Event;
-            host->Glyph = (delegate* unmanaged[Cdecl]<void*, LoomString, LoomNativeGlyph*, byte>)&GlyphOf;
             host->UpdateFailed = (delegate* unmanaged[Cdecl]<void*, LoomStatus, LoomString, void>)&UpdateFailed;
 
             if (hasContents)
             {
-                app->Measure = (delegate* unmanaged[Cdecl]<void*, LoomCaller*, LoomMeasure*, LoomTextSize*, byte>)&Measure;
                 host->Make = (delegate* unmanaged[Cdecl]<void*, LoomItem*, nint>)&Make;
                 host->Change = (delegate* unmanaged[Cdecl]<void*, LoomItem*, byte>)&Change;
                 host->Drop = (delegate* unmanaged[Cdecl]<void*, ulong, void>)&Drop;
@@ -65,44 +69,17 @@ namespace Loom
 
         public static nint ToNative(object? value) => LoomNative.ToNative(value);
 
-        private void Report(Exception error, bool isUpdating = true)
+        private static void Report(LoomView? view, Exception error)
         {
             var args = new LoomUnhandledExceptionEventArgs(error);
-            if (isUpdating)
-            {
-                KeepOpen(() => UnhandledException?.Invoke(this, args));
-            }
-            else
-            {
-                UnhandledException?.Invoke(this, args);
-            }
-
+            UnhandledException?.Invoke(view, args);
             if (!args.Handled)
             {
                 ExceptionDispatchInfo.Throw(error);
             }
         }
 
-        private void KeepOpen(Action raise)
-        {
-            if (_presenter is not { IsUpdating: false } presenter)
-            {
-                raise();
-                return;
-            }
-
-            presenter.IsUpdating = true;
-            try
-            {
-                raise();
-            }
-            finally
-            {
-                presenter.IsUpdating = false;
-            }
-        }
-
-        private void Tell(LoomPageFaultEventArgs fault)
+        private static void Tell(LoomView? view, LoomPageFaultEventArgs fault)
         {
             if (PageFault == null)
             {
@@ -112,15 +89,15 @@ namespace Loom
 
             try
             {
-                KeepOpen(() => PageFault?.Invoke(this, fault));
+                PageFault.Invoke(view, fault);
             }
             catch (Exception error)
             {
-                TellUnhandled(error);
+                TellUnhandled(view, error);
             }
         }
 
-        private void TellUnhandled(Exception error)
+        private static void TellUnhandled(LoomView? view, Exception error)
         {
             if (UnhandledException == null)
             {
@@ -130,7 +107,7 @@ namespace Loom
 
             try
             {
-                KeepOpen(() => UnhandledException?.Invoke(this, new LoomUnhandledExceptionEventArgs(error)));
+                UnhandledException.Invoke(view, new LoomUnhandledExceptionEventArgs(error));
             }
             catch (Exception again)
             {
@@ -171,17 +148,22 @@ namespace Loom
 
             foreach (var each in errors)
             {
-                Report(each);
+                Report(this, each);
             }
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-        private static void Fault(void* context, LoomFault* fault) => Of(context).Tell(new LoomPageFaultEventArgs(*fault));
+        private static void Fault(void* context, LoomFault* fault) => Tell(fault->Tag != 0 ? Of((void*)fault->Tag) : null, new LoomPageFaultEventArgs(*fault));
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Event(void* context, LoomEvent* e)
         {
             var view = Of(context);
+            if (view.IsClosing)
+            {
+                return;
+            }
+
             Exception fault;
             try
             {
@@ -193,13 +175,18 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault, isUpdating: false);
+            Report(view, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void UpdateFailed(void* context, LoomStatus status, LoomString message)
         {
             var view = Of(context);
+            if (view.IsClosing)
+            {
+                return;
+            }
+
             Exception fault;
             try
             {
@@ -211,31 +198,31 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault, isUpdating: false);
+            Report(view, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static byte GlyphOf(void* context, LoomString name, LoomNativeGlyph* glyph)
         {
-            var view = Of(context);
+            var asked = LoomContext.Of(context);
             Exception fault;
             try
             {
-                return view.AnswerGlyph(name, glyph) ? (byte)1 : (byte)0;
+                return AnswerGlyph(asked.Glyphs, name, glyph) ? (byte)1 : (byte)0;
             }
             catch (Exception error) when (UnhandledException != null)
             {
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(null, fault);
             return 0;
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void ReadRows(void* context, LoomCaller* caller, ulong list, ulong first, ulong count, LoomAnswer* answer)
         {
-            var view = Of(context);
+            var view = Of(caller);
             Exception fault;
             try
             {
@@ -253,7 +240,7 @@ namespace Loom
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static LoomRowPlace RowWithKey(void* context, LoomCaller* caller, ulong list, LoomValue* key, ulong* row)
         {
-            var view = Of(context);
+            var view = Of(caller);
             Exception fault;
             try
             {
@@ -264,18 +251,18 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(view, fault);
             return LoomRowPlace.Unknown;
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void String(void* context, LoomString language, LoomString key, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
-            var view = Of(context);
+            var asked = LoomContext.Of(context);
             Exception fault;
             try
             {
-                view.AnswerString(key, arguments, count, answer);
+                AnswerString(asked.Texts, key, arguments, count, answer);
                 return;
             }
             catch (Exception error) when (UnhandledException != null)
@@ -283,13 +270,13 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(null, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Call(void* context, LoomCaller* caller, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
-            var view = Of(context);
+            var view = Of(caller);
             Exception fault;
             try
             {
@@ -301,13 +288,13 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(view, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Subscribe(void* context, LoomCaller* caller, ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
-            var view = Of(context);
+            var view = Of(caller);
             Exception fault;
             try
             {
@@ -319,17 +306,17 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(view, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Unsubscribe(void* context, ulong subscription)
         {
-            var view = Of(context);
+            var view = LoomContext.Of(context).Unfollow(subscription);
             Exception fault;
             try
             {
-                view.Unsubscribe(subscription);
+                view?.Unsubscribe(subscription);
                 return;
             }
             catch (Exception error) when (UnhandledException != null)
@@ -337,17 +324,17 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(view, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static void Format(void* context, LoomString language, uint format, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
-            var view = Of(context);
+            var asked = LoomContext.Of(context);
             Exception fault;
             try
             {
-                view.AnswerFormat(format, arguments, count, answer);
+                AnswerFormat(asked.Texts, format, arguments, count, answer);
                 return;
             }
             catch (Exception error) when (UnhandledException != null)
@@ -355,7 +342,7 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(null, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -372,7 +359,7 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(view, fault);
             return 0;
         }
 
@@ -390,7 +377,7 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(view, fault);
             return 0;
         }
 
@@ -409,7 +396,7 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(view, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -427,14 +414,15 @@ namespace Loom
                 fault = error;
             }
 
-            view.Report(fault);
+            Report(view, fault);
         }
 
         [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
         private static byte Measure(void* context, LoomCaller* caller, LoomMeasure* what, LoomTextSize* size)
         {
-            var view = Of(context);
+            var view = Of(caller);
             Exception fault;
+            view._context.Measure(view);
             try
             {
                 var wishes = view.Contents!.Measure(what, out var wished);
@@ -445,8 +433,12 @@ namespace Loom
             {
                 fault = error;
             }
+            finally
+            {
+                view._context.Measured();
+            }
 
-            view.Report(fault);
+            Report(view, fault);
             return 0;
         }
     }

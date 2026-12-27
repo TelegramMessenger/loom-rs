@@ -6,7 +6,12 @@
 extern "C" {
 #endif
 
+typedef struct LoomPresenterContext LoomPresenterContext;
+typedef struct LoomPresenterWindow LoomPresenterWindow;
 typedef struct LoomPresenter LoomPresenter;
+
+typedef uint32_t LoomPresenterState;
+enum { LOOM_PRESENTER_REFUSES = 1, LOOM_PRESENTER_DRAWS = 2 };
 
 typedef struct LoomPixels {
     const void* pixels;
@@ -32,11 +37,20 @@ typedef struct LoomPresenterMaterial {
     double saturation;
 } LoomPresenterMaterial;
 
+typedef struct LoomPresenterAssets {
+    void* context;
+    bool (*image)(void* context, LoomString name, LoomPixels* pixels);
+    bool (*glyph)(void* context, LoomString name, LoomGlyph* glyph);
+} LoomPresenterAssets;
+
+typedef struct LoomPresenterOwner {
+    void* context;
+    void (*ended)(void* context);
+} LoomPresenterOwner;
+
 typedef struct LoomPresenterApp {
     void* context;
     void (*event)(void* context, const LoomEvent* event);
-    bool (*image)(void* context, LoomString name, LoomPixels* pixels);
-    bool (*glyph)(void* context, LoomString name, LoomGlyph* glyph);
     void* (*make)(void* context, const LoomItem* item);
     bool (*change)(void* context, const LoomItem* item);
     void (*drop)(void* context, LoomId item);
@@ -45,9 +59,15 @@ typedef struct LoomPresenterApp {
 } LoomPresenterApp;
 
 LoomStatus loom_presenter_fonts(LoomString folder, const LoomString* files, size_t count);
-LoomStatus loom_presenter_create(LoomPresenter** presenter, void** element);
-LoomStatus loom_presenter_open(LoomPresenter* presenter, const LoomPage* page, const LoomApp* app, const LoomPresenterApp* host, LoomContext** context, LoomRoot* root, LoomPort* port);
-LoomStatus loom_presenter_environment(LoomPresenter* presenter, const LoomEnvironment* environment, const LoomRootSettings* settings);
+LoomStatus loom_presenter_window_create(LoomPresenterContext* with, const LoomPresenterOwner* owner, const LoomRootSettings* settings, LoomPresenterContext** context, LoomPresenterWindow** window);
+void loom_presenter_window_free(LoomPresenterWindow* window);
+LoomStatus loom_presenter_begin(LoomPresenterContext* context, const LoomApp* app, const LoomPresenterAssets* assets, LoomContext** engine);
+bool loom_presenter_ready(LoomPresenterContext* context, LoomPort port);
+LoomPresenterState loom_presenter_state(LoomPresenterContext* context, LoomPort port);
+void loom_presenter_later(LoomPresenterContext* context, LoomPort port, void (*run)(void* state), void* state);
+LoomStatus loom_presenter_create(LoomPresenterWindow* window, LoomPresenter** presenter, void** element);
+LoomStatus loom_presenter_open(LoomPresenter* presenter, const LoomPage* page, uint64_t tag, const LoomPresenterApp* host, LoomRoot* root, LoomPort* port);
+LoomStatus loom_presenter_environment(LoomPresenter* presenter, const LoomEnvironment* environment);
 LoomStatus loom_presenter_materials(LoomPresenter* presenter, const LoomPresenterMaterial* materials, size_t count);
 void loom_presenter_refresh(LoomPresenter* presenter);
 LoomStatus loom_presenter_scroll(LoomPresenter* presenter, void** properties);

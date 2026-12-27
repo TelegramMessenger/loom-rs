@@ -1,0 +1,19 @@
+title "Shared"
+import ui
+state name = "none"
+state told = ""
+state on = false
+VStack(spacing: 8, alignment: .leading) {
+    Text("name \(name)")
+    Text("told \(told)")
+    if on { Text(l10n("shared.words")) }
+    Text("tap").padding(8).background("#cfd8dc").onTap { emit("tap") }.id("tap")
+    TextField("Words", text: $told).frame(width: 160).id("words")
+    ScrollView {
+        List(spacing: 0) {
+            for n in range(100) key n {
+                Text("Row \(n)").frame(width: 160, height: 44).background(n % 2 == 0 ? "#c5e1f5" : "#f5f5f5")
+            }
+        }
+    }.frame(width: 160, height: 300)
+}.padding(8)

@@ -165,6 +165,12 @@ namespace Loom
                 return;
             }
 
+            if (!_context.IsReady(0))
+            {
+                _context.Later(0, () => Take(page, mistake));
+                return;
+            }
+
             var presenter = _presenter!;
             if (mistake == null)
             {
@@ -174,7 +180,7 @@ namespace Loom
                 {
                     _shown = next;
                     Update();
-                    LoomNative.loom_presenter_refresh(presenter.Handle);
+                    Refresh();
                 }
                 else if (status == LoomStatus.Failed)
                 {

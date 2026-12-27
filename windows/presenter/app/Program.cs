@@ -73,6 +73,10 @@ namespace Loom
             {
                 new Check(_window).Start(check => check.Trial());
             }
+            else if (check == "--shared")
+            {
+                new Check(_window).Start(check => check.Shared());
+            }
             else if (check == "--controls")
             {
                 new Check(_window).Start(check => check.Controls());

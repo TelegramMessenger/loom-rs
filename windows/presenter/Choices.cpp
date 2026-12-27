@@ -1,4 +1,5 @@
 #include "Choices.h"
+#include "Element.h"
 #include "Presenter.h"
 
 #include <algorithm>
@@ -155,7 +156,7 @@ namespace loom
         return placed;
     }
 
-    Choices::Choices(Chosen chosen) : m_chosen(std::move(chosen))
+    Choices::Choices(std::shared_ptr<WindowPart> const& window, Chosen chosen) : m_window(window), m_chosen(std::move(chosen))
     {
     }
 
@@ -169,7 +170,7 @@ namespace loom
         }
     }
 
-    void Choices::Open(FrameworkElement const& host, LoomEnvironment const& environment, LoomRootSettings const& settings, LoomId item,
+    void Choices::Open(FrameworkElement const& host, LoomEnvironment const& environment, LoomId item,
         std::vector<std::string> const& titles, int64_t chosen, LoomRect box, bool ring)
     {
         Close();
@@ -184,28 +185,24 @@ namespace loom
                 return;
             }
         }
-        void* made = nullptr;
-        if (loom_presenter_create(&m_presenter, &made) != LOOM_OK)
+        auto window = m_window.lock();
+        if (!window)
         {
-            m_presenter = nullptr;
             return;
         }
-        winrt::Windows::Foundation::IInspectable element{ made, winrt::take_ownership_from_abi };
-        m_element = element.as<FrameworkElement>();
-        loom_presenter_environment(m_presenter, &environment, &settings);
-        LoomApp app{};
+        auto made = MakeElement(window);
+        m_presenter = made.presenter;
+        m_element = made.element.as<FrameworkElement>();
+        m_presenter->Environment(environment);
         LoomPresenterApp owner{};
         owner.context = this;
         owner.event = Heard;
-        LoomContext* context = nullptr;
-        LoomRoot root = 0;
-        LoomPort port = 0;
-        if (loom_presenter_open(m_presenter, m_page, &app, &owner, &context, &root, &port) != LOOM_OK)
+        if (m_presenter->Open(m_page, 0, owner) != LOOM_OK)
         {
             Release();
             return;
         }
-        m_port = { context, port };
+        m_port = m_presenter->Shown();
 
         std::vector<LoomValue> rows(titles.size());
         for (size_t i = 0; i < titles.size(); ++i)
@@ -220,7 +217,7 @@ namespace loom
         double now = Now();
         m_port.Set(now, Name("titles"), list);
         m_port.Set(now, Name("chosen"), index);
-        loom_presenter_refresh(m_presenter);
+        m_presenter->Refresh();
 
         auto origin = host.TransformToVisual(nullptr).TransformPoint({ float(box.x), float(box.y) });
         m_box = { origin.X, origin.Y, box.width, box.height };
@@ -285,14 +282,14 @@ namespace loom
         m_popup.VerticalOffset(top);
         if (placed.first)
         {
-            loom_presenter_scroll_to(m_presenter, double(placed.first) * row);
+            m_presenter->ScrollTo(double(placed.first) * row);
         }
         Reveal(top, shown);
         m_frame.Opacity(1);
-        reinterpret_cast<Presenter*>(m_presenter)->Ring(m_ring);
+        m_presenter->Ring(m_ring);
         auto at = Int(m_index >= 0 && m_index < int64_t(m_count) ? m_index : int64_t(placed.first));
         m_port.Send(Now(), Name("open"), &at, 1);
-        loom_presenter_refresh(m_presenter);
+        m_presenter->Refresh();
     }
 
     void Choices::Heard(void* context, LoomEvent const* event)
@@ -330,7 +327,7 @@ namespace loom
         }
         else
         {
-            loom_presenter_close(m_presenter);
+            m_presenter->Close();
             m_popup.IsOpen(false);
         }
         m_chosen(m_item, index, focus);
@@ -417,7 +414,7 @@ namespace loom
         }
         m_folding = false;
         m_folded.Stop();
-        loom_presenter_close(m_presenter);
+        m_presenter->Close();
         m_popup.IsOpen(false);
     }
 
@@ -429,7 +426,7 @@ namespace loom
             m_closed.revoke();
             m_sized.revoke();
             m_port = {};
-            loom_presenter_close(m_presenter);
+            m_presenter->Close();
             m_popup.IsOpen(false);
         }
     }

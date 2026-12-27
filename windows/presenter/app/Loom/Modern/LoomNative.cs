@@ -13,10 +13,10 @@ namespace Loom
 
         public static void Free(void* block) => NativeMemory.Free(block);
 
-        public static LoomStatus Create(out nint presenter, out object? element)
+        public static LoomStatus Create(nint window, out nint presenter, out object? element)
         {
             nint made, shown;
-            var status = loom_presenter_create(&made, &shown);
+            var status = loom_presenter_create(window, &made, &shown);
             presenter = made;
             element = null;
             if (status != LoomStatus.Ok)
@@ -117,15 +117,39 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_presenter_create(nint* presenter, nint* element);
+        public static partial LoomStatus loom_presenter_window_create(nint with, LoomPresenterOwner* owner, LoomRootSettings* settings, nint* context, nint* window);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_presenter_open(nint presenter, nint page, LoomApp* app, LoomPresenterApp* host, nint* context, ulong* root, ulong* port);
+        public static partial void loom_presenter_window_free(nint window);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-        public static partial LoomStatus loom_presenter_environment(nint presenter, LoomEnvironment* environment, LoomRootSettings* settings);
+        public static partial LoomStatus loom_presenter_begin(nint context, LoomApp* app, LoomPresenterAssets* assets, nint* engine);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial byte loom_presenter_ready(nint context, ulong port);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomPresenterState loom_presenter_state(nint context, ulong port);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial void loom_presenter_later(nint context, ulong port, void* run, void* state);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_create(nint window, nint* presenter, nint* element);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_open(nint presenter, nint page, ulong tag, LoomPresenterApp* host, ulong* root, ulong* port);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_environment(nint presenter, LoomEnvironment* environment);
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

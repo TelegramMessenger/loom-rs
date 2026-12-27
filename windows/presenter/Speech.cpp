@@ -756,12 +756,12 @@ namespace loom
             return;
         }
         auto& presenter = *m_presenter;
-        if (m_on && (presenter.m_busy || presenter.m_drawn))
+        if (m_on && (presenter.Works() || presenter.m_drawn))
         {
-            m_fresh |= presenter.m_busy && !m_update;
+            m_fresh |= !m_update;
             return;
         }
-        if (!m_on && (presenter.m_busy || !Begin()))
+        if (!m_on && (presenter.Works() || !Begin()))
         {
             m_late = true;
             presenter.Wake();
@@ -788,9 +788,18 @@ namespace loom
 
     bool Speech::Begin()
     {
-        m_on = true;
-        m_on = m_presenter->Surround() == LOOM_OK;
+        m_on = m_presenter->Window().Speak(*m_presenter);
         return m_on;
+    }
+
+    void Speech::Join()
+    {
+        m_on = m_fresh = true;
+    }
+
+    void Speech::Keep(PortUpdate const& update)
+    {
+        m_update = &update;
     }
 
     void Speech::Index()
@@ -1020,7 +1029,7 @@ namespace loom
 
     bool Speech::Corners(LoomId id, LoomPoint (&corners)[4]) const
     {
-        return m_presenter && m_presenter->m_engine && m_presenter->m_engine.Port().Corners(Now(), id, corners);
+        return m_presenter && m_presenter->m_engine && m_presenter->m_engine.Corners(Now(), id, corners);
     }
 
     Rect Speech::Client(LoomPoint corners[4]) const
@@ -1204,7 +1213,7 @@ namespace loom
             auto from = presenter.Host().TransformToVisual(nullptr).Inverse();
             auto there = from.TransformPoint({ float(point.X / scale), float(point.Y / scale) });
             at = { there.X, there.Y };
-            id = presenter.m_engine.Port().At(Now(), at);
+            id = presenter.m_engine.At(Now(), at);
         }
         catch (...)
         {
@@ -1256,7 +1265,7 @@ namespace loom
     {
         auto const& spoken = m_update->changed.spoken[index];
         auto& presenter = *m_presenter;
-        presenter.Ran(presenter.m_engine.Port().Do(Now(), spoken.item, spoken.part, action, which));
+        presenter.Ran(presenter.m_engine.Do(Now(), spoken.item, spoken.part, action, which));
         if (presenter.Events())
         {
             presenter.Plan();
@@ -1272,7 +1281,7 @@ namespace loom
         }
         auto& presenter = *m_presenter;
         auto item = spoken.item;
-        presenter.m_engine.Port().Focus(Now(), LOOM_FOCUS_ITEM, item, spoken.part);
+        presenter.m_engine.Focus(Now(), LOOM_FOCUS_ITEM, item, spoken.part);
         presenter.Focus(item);
         if (presenter.m_engine && presenter.Events())
         {
@@ -1287,7 +1296,7 @@ namespace loom
         number.kind = LOOM_VALUE_NUMBER;
         number.as.number = std::clamp(value, spoken.min, std::max(spoken.min, spoken.max));
         auto& presenter = *m_presenter;
-        presenter.m_engine.Port().Changed(Now(), spoken.item, number, false);
+        presenter.m_engine.Changed(Now(), spoken.item, number, false);
         if (presenter.Events())
         {
             presenter.Wake();

@@ -64,7 +64,7 @@ namespace Loom.Twin
             _side = new Grid();
             for (int i = 0; i < count; i++)
             {
-                var presenter = new LoomPresenter();
+                var presenter = new LoomPresenter(window.Loom);
                 _open.Add(presenter);
                 _side.ColumnDefinitions.Add(new ColumnDefinition());
                 Grid.SetColumn(presenter.Element, i);

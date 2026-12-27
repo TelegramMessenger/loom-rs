@@ -51,15 +51,12 @@ namespace loom
         void Detach();
         void Forget();
         void Heard(PortUpdate const& update);
+        void Keep(PortUpdate const& update);
+        void Join();
         void Have(bool has);
         void Editing(LoomId item);
         bool Menu();
         bool Menu(winrt::Windows::Foundation::IInspectable const& element);
-
-        bool On() const
-        {
-            return m_on;
-        }
 
         void Start();
         void Resume();

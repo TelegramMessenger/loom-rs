@@ -14,10 +14,12 @@
 #include "Renderer.h"
 #include "Speech.h"
 #include "Text.h"
+#include "WindowPart.h"
 #include "loom_presenter.h"
 
 #include <cmath>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -27,7 +29,6 @@ namespace loom
     struct Surroundings
     {
         LoomEnvironment environment{};
-        LoomRootSettings settings{};
 
         bool Has(LoomEnvironmentParts part) const
         {
@@ -44,7 +45,7 @@ namespace loom
         std::vector<LoomNamedFont> fonts;
         Surroundings now;
 
-        void Set(LoomEnvironment const& environment, LoomRootSettings const& settings);
+        void Set(LoomEnvironment const& environment);
 
     private:
         LoomString Own(LoomString text);
@@ -58,25 +59,32 @@ namespace loom
 
     class Presenter
     {
+        friend class ContextPart;
         friend class Speech;
+        friend class WindowPart;
 
     public:
-        explicit Presenter(winrt::UIControls::Panel const& host);
+        Presenter(winrt::UIControls::Panel const& host, std::shared_ptr<WindowPart> window);
         ~Presenter();
 
         Presenter(Presenter const&) = delete;
         Presenter& operator=(Presenter const&) = delete;
 
         void Begin();
-        LoomStatus Open(LoomPage const* page, LoomApp const& app, LoomPresenterApp const& owner);
-        LoomStatus Environment(LoomEnvironment const& environment, LoomRootSettings const& settings);
+        LoomStatus Open(LoomPage const* page, uint64_t tag, LoomPresenterApp const& owner);
+        LoomStatus Environment(LoomEnvironment const& environment);
         LoomStatus Materials(LoomPresenterMaterial const* materials, size_t count);
         void Refresh();
         void Close();
 
-        Engine const& Shown() const
+        EnginePort Shown() const
         {
             return m_engine;
+        }
+
+        WindowPart& Window() const
+        {
+            return *m_window.part;
         }
 
         winrt::UIPeers::AutomationPeer Peer();
@@ -94,31 +102,71 @@ namespace loom
 
     private:
         winrt::UIControls::Panel Host() const;
-        LoomApp Wrapped();
-        Images ImagesOf();
-        std::shared_ptr<Bitmap const> GlyphOf(std::string const& name);
-        Surroundings SurroundingsNow(bool reader) const;
+        ContextPart& Context() const
+        {
+            return m_window.part->Context();
+        }
+
+        void Do(std::function<void(Presenter&)> call);
+
+        bool Plays() const
+        {
+            return m_loaded && !m_failed;
+        }
+
+        bool Runs() const
+        {
+            return Plays() && m_width != 0 && m_height != 0;
+        }
+
+        bool Hears() const
+        {
+            return m_busy;
+        }
+
+        bool Makes() const
+        {
+            return m_owner.make != nullptr;
+        }
+
+        bool Works() const
+        {
+            return m_busy || Context().IsBusy();
+        }
+
+        bool MeasureField(LoomFieldItem const& field, double max_width, LoomTextSize& size);
+        Surroundings SurroundingsNow() const;
         void Dress(Surroundings const& around);
         LoomStatus Surround();
+        void Enlarged();
         MaterialTable MaterialsNow();
         void DrawMaterials();
         void WatchEffects();
         void EffectsChanged();
         double ScaleNow() const;
-        void Resize(double width, double height, double scale);
+        void Resize(double width, double height);
+        void Show();
         void Entered();
         void Left();
         void Release();
         void Rooted();
 
+        void Dirty();
         void Wake();
         void Plan();
-        void Stop();
-        void Frame();
         bool Update();
-        void Tell(LoomStatus status);
+        bool Before(double now);
+        bool After();
+        double Due() const;
+        void Starts();
+        void Takes(LoomPortFrame const* frame, double next);
+        void Takes(LoomPortUpdate const& changed);
+        void Applies();
+        void Fails(LoomStatus status, LoomString why);
+        void Tell(LoomStatus status, LoomString why);
         void Ran(LoomStatus status);
         bool Events();
+        void Take(LoomEvent const& event);
         bool Hear(double now);
         bool Restore();
         void Track(LoomItem const* list);
@@ -135,6 +183,7 @@ namespace loom
         void Typing(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down);
         void Arriving(winrt::UIXamlInput::GettingFocusEventArgs const& args);
         void Hold(bool has);
+        void Held(bool has);
         bool Arrive();
         bool Stays(LoomId list) const;
         LoomId FirstInView() const;
@@ -142,19 +191,32 @@ namespace loom
         bool IsHeld() const;
         bool IsUnderPopup() const;
         void Focus(LoomId item);
-        void Take();
+        void TakeKeys();
         void Guests();
         void Watch();
         void Sparkle(bool shown);
         void Choose(LoomId item);
         void Chosen(LoomId item, int64_t index, bool focus);
         void Edits(LoomId item, bool has);
+        void Edited(LoomId item, bool has);
+        void Type(LoomId item, std::string const& text, bool done);
         void Cursor(LoomCursor cursor);
 
         void Tip(PortUpdate const& update);
         void ShowTip(double now);
         void HideTip();
 
+        struct WindowHold
+        {
+            std::shared_ptr<WindowPart> part;
+
+            ~WindowHold()
+            {
+                WindowPart::LetGo(std::move(part));
+            }
+        };
+
+        WindowHold m_window;
         void* m_host;
         winrt::UIControls::Border m_page{ nullptr };
         winrt::UIControls::Canvas m_over{ nullptr };
@@ -163,33 +225,27 @@ namespace loom
         winrt::UIXaml::UIElement::LostFocus_revoker m_lost;
         winrt::UIXaml::UIElement::BringIntoViewRequested_revoker m_shown;
         winrt::UIComposition::ContainerVisual m_root{ nullptr };
-        winrt::UIXaml::DispatcherTimer m_timer{ nullptr };
         winrt::UIXaml::DispatcherTimer m_dust{ nullptr };
-        winrt::Windows::UI::ViewManagement::UISettings m_settings;
-        winrt::Windows::UI::ViewManagement::UISettings::TextScaleFactorChanged_revoker m_text_changes;
         winrt::UIXaml::XamlRoot m_rooted{ nullptr };
         winrt::event_token m_root_changes{};
-        winrt::event_token m_frames{};
-        bool m_renders = false;
         bool m_loaded = false;
+        bool m_shows = true;
 
-        LoomApp m_app{};
         LoomPresenterApp m_owner{};
-        std::unordered_map<std::string, std::shared_ptr<Bitmap const>> m_glyphs;
         OwnedSurroundings m_surroundings;
+        LoomEnvironment m_given{};
         bool m_themed = false;
+        bool m_rethemed = false;
         std::vector<OwnedMaterial> m_materials;
         EffectsPolicy m_policy;
         bool m_effects = false;
         bool m_materials_due = false;
+        PortUpdate m_port;
         PortUpdate const* m_update = nullptr;
         uint64_t m_opened = 0;
 
         std::shared_ptr<Speech> m_speech;
-        std::shared_ptr<Devices> m_devices;
-        std::unique_ptr<Texts> m_texts;
-        Engine m_engine;
-        std::unique_ptr<WindowRenderer> m_window;
+        EnginePort m_engine;
         std::unique_ptr<Renderer> m_renderer;
         std::unique_ptr<Pointers> m_pointers;
         std::unique_ptr<Keyboard> m_keyboard;
@@ -214,16 +270,12 @@ namespace loom
         bool m_focused = false;
         bool m_touched = false;
         bool m_rings = true;
-        bool m_dirty = false;
+        bool m_due = false;
         bool m_failed = false;
         std::string m_told;
         bool m_busy = false;
-        bool m_updates = false;
-        double m_next = INFINITY;
-        double m_hold = INFINITY;
         double m_width = 0;
         double m_height = 0;
-        double m_scale = 0;
         bool m_fits_across = false;
         bool m_fits_down = false;
         LoomPoint m_natural{};

@@ -1,0 +1,107 @@
+#pragma once
+
+#include "ContextPart.h"
+#include "Devices.h"
+#include "WindowRenderer.h"
+
+#include <cmath>
+#include <memory>
+#include <vector>
+
+namespace loom
+{
+    class WindowPart : public std::enable_shared_from_this<WindowPart>
+    {
+    public:
+        WindowPart(std::shared_ptr<ContextPart> context, LoomRootSettings const& settings);
+        ~WindowPart();
+
+        WindowPart(WindowPart const&) = delete;
+        WindowPart& operator=(WindowPart const&) = delete;
+
+        static void LetGo(std::shared_ptr<WindowPart> window);
+
+        LoomStatus Root();
+        LoomStatus Begin(winrt::UIComposition::Compositor const& compositor, double scale);
+        void End();
+        void Add(Presenter& page);
+        void Remove(Presenter& page);
+
+        LoomRoot Id() const
+        {
+            return m_root;
+        }
+
+        ContextPart& Context() const
+        {
+            return *m_context;
+        }
+
+        WindowRenderer& Renderer() const
+        {
+            return *m_renderer;
+        }
+
+        Devices& Device() const
+        {
+            return *m_devices;
+        }
+
+        double Scale() const
+        {
+            return m_scale;
+        }
+
+        double Hold() const;
+
+        bool Speaks() const
+        {
+            return m_settings.screen_reader;
+        }
+
+        bool Speak(Presenter const& asks);
+        bool Rescale(double scale);
+        void Enlarged();
+
+        void Dirty()
+        {
+            m_dirty = true;
+        }
+
+        bool IsDirty() const
+        {
+            return m_dirty;
+        }
+
+        void Wake();
+        void Plan();
+        void Rest();
+        bool Update();
+
+    private:
+        template <typename Body> void Walk(Body const& body);
+        void Settle();
+        void Stop();
+        void Frame();
+        void Fail(LoomStatus status);
+
+        std::shared_ptr<ContextPart> m_context;
+        LoomRoot m_root = 0;
+        LoomRootSettings m_settings;
+        bool m_speaks;
+        double m_scale = 1;
+        bool m_due = false;
+        LoomFrame const* m_frame = nullptr;
+        std::shared_ptr<Devices> m_devices;
+        std::unique_ptr<WindowRenderer> m_renderer;
+        std::vector<Presenter*> m_pages;
+        int m_walks = 0;
+
+        winrt::UIXaml::DispatcherTimer m_timer{ nullptr };
+        winrt::event_token m_frames{};
+        bool m_renders = false;
+        bool m_updates = false;
+        bool m_dirty = false;
+        double m_next = INFINITY;
+    };
+}

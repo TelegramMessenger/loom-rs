@@ -25,23 +25,29 @@ namespace Loom
     {
         private LoomView? _view;
 
-        public LoomPresenter()
+        public LoomPresenter() : this(LoomContext.Shared.Around ?? new LoomWindow())
         {
-            if (LoomNative.Create(out var presenter, out var element) != LoomStatus.Ok)
+        }
+
+        public LoomPresenter(LoomWindow window)
+        {
+            Window = window;
+            if (LoomNative.Create(window.Handle, out var presenter, out var element) != LoomStatus.Ok)
             {
                 throw new InvalidOperationException("The presenter could not be made.");
             }
-
-            Handle = presenter;
-            Element = (Panel)element!;
 
             if (LoomNative.Scroll(presenter, out var scroll) != LoomStatus.Ok)
             {
                 throw new InvalidOperationException("The presenter has no scroll position.");
             }
 
+            Handle = presenter;
+            Element = (Panel)element!;
             Scroll = (CompositionPropertySet)scroll!;
         }
+
+        internal LoomWindow Window { get; }
 
         internal nint Handle { get; }
 
@@ -49,7 +55,7 @@ namespace Loom
 
         public LoomView? View => _view;
 
-        internal bool IsUpdating { get; set; }
+        internal bool IsClosing { get; set; }
 
         public CompositionPropertySet Scroll { get; }
 
@@ -59,6 +65,11 @@ namespace Loom
 
         public void Open(LoomView view)
         {
+            if (Window.Context.IsAsking || IsClosing || view.IsClosing || _view is { MayClose: false })
+            {
+                throw new InvalidOperationException("A page can't open here, inside a call that the engine or a page waits for, such as Localize, a row, LoomView.UnhandledException or LoomView.PageFault. Post it with DispatcherQueue.TryEnqueue.");
+            }
+
             Close();
             try
             {
@@ -83,11 +94,6 @@ namespace Loom
 
         public void Close()
         {
-            if (IsUpdating)
-            {
-                throw new InvalidOperationException("LoomView.UnhandledException and LoomView.PageFault can't close a page or open another while the page updates. Post it with DispatcherQueue.TryEnqueue.");
-            }
-
             var view = _view;
             _view = null;
             view?.Close();
@@ -148,10 +154,9 @@ namespace Loom
                 Dark = dark ? (byte)1 : (byte)0,
                 RightToLeft = rightToLeft ? (byte)1 : (byte)0
             };
-            var settings = new LoomRootSettings { HalvesUp = 1 };
 
             LoomNative.loom_presenter_materials(Handle, materials, (nuint)materialCount);
-            LoomNative.loom_presenter_environment(Handle, &environment, &settings);
+            LoomNative.loom_presenter_environment(Handle, &environment);
         }
 
         private static LoomNativeGradient* Copy(LoomArena arena, LoomEdgeGradient gradient)
