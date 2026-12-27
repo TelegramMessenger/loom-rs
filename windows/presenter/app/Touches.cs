@@ -66,6 +66,7 @@ namespace Loom
                         Hovering(fingers);
                     }
 
+                    Keyboards(name, fingers, type == Fingers.Touch);
                     Flyouts(name, fingers);
                     Vanishing(name, fingers);
                     Scrolled(name, fingers, type == Fingers.Touch);
