@@ -36,6 +36,7 @@ impl View {
         self.renew |= old.assets() != theme.assets();
         if !old.looks_like(&theme) {
             self.plays = self.plays.max(Plays::OwnCurves);
+            self.recolors = true;
             return self.wear(theme);
         }
         self.take_in(&theme);

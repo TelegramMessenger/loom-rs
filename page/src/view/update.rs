@@ -192,6 +192,7 @@ impl View {
         self.load_more(None);
         self.place_drag();
         let plays = mem::take(&mut self.plays);
+        let recolors = mem::take(&mut self.recolors);
         let plays_all = plays == Plays::Everything;
         self.animated = mem::take(&mut self.animation);
         let curve = self.curve.take();
@@ -245,6 +246,7 @@ impl View {
                 curve: curve.as_deref(),
                 structural,
                 plays,
+                recolors,
                 pressing,
                 appear: *restated && plays_all,
                 scrolls,

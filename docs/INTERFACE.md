@@ -190,7 +190,7 @@ The environment is what a page looks like and how it reads: colors and fonts by 
 
 The context's environment must have the color `text`, which text without a color of its own takes. The engine replaces the names, so the app gets plain colors back.
 
-When the app sets another environment, each root shows all of it in its next update, at once. What has an `.animation` in the page moves to its new value, and the rest has it at once. Nothing plays its entrance or its exit, and what was already moving goes on. Key frames that play take the new colors. States, timers, focus and waiting calls stay. The page asks the app's functions again.
+When the app sets another environment, each root shows all of it in its next update, at once. What has an `.animation` in the page moves to its new value, and the rest has it at once. A `withAnimation` in that update doesn't play. Nothing plays its entrance or its exit, and what was already moving goes on. Key frames that play take the new colors. Nothing starts to move when the port also gets another size, scale, `halves_up` or page in that update, after `loom_context_locale`, or when the user's day changes. States, timers, focus and waiting calls stay. The page asks the app's functions again.
 
 - **Another set of images, or of fonts with the same names,** is another number in `assets`. Every item with an image or a text is then in the changes.
 - **The size of the user's text** comes with each text, control, field and content, in `text_scale`. The app applies it, since a system may enlarge small text more than large.

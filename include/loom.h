@@ -1056,8 +1056,8 @@ typedef struct LoomEnvironment {
 //
 // Each root shows all that changed in its next update, at once. What has an `.animation` in the page moves to its new
 // value, and the rest has it at once, also what a `withAnimation` changes in that update. Nothing plays its entrance or
-// exit in it, and what was already moving, coming or going goes on. When the port has another size or page in the same
-// update, nothing moves.
+// exit in it, and what was already moving, coming or going goes on. Nothing starts to move when the port also has
+// another size, scale, `halves_up` or page in that update, after loom_context_locale, or when the user's day changes.
 //
 // The page's calls to the app's functions are made again. States, timers, focus and calls that wait stay. With other
 // `assets`, every item with an image or a text is in `changes`, with LOOM_CHANGE_CONTENT.

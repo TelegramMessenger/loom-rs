@@ -2240,6 +2240,11 @@ fn animated(seen: &Seen, port: LoomPort) -> Vec<(String, LoomProperty)> {
 
 #[test]
 fn only_what_has_an_animation_moves_when_the_environment_changes() {
+    animates_in_an_environment(false);
+    animates_in_an_environment(true);
+}
+
+fn animates_in_an_environment(holds: bool) {
     let app = App::default();
     let window = Window::open(&app);
     let page = compiled(ANIMATED, "animated");
@@ -2249,6 +2254,8 @@ fn only_what_has_an_animation_moves_when_the_environment_changes() {
         let colors = [color("card", card)];
         assert_eq!(unsafe { loom_root_environment(window.context, window.root, &environment(&colors, 0)) }, LOOM_OK);
     };
+    let mut held = Vec::new();
+    let mut end = |seen: Seen| if holds { held.push(seen) } else { seen.free() };
     let own = || vec![("own".to_owned(), LOOM_PROPERTY_BACKGROUND)];
 
     set(0xff00_0000);
@@ -2257,14 +2264,14 @@ fn only_what_has_an_animation_moves_when_the_environment_changes() {
     assert_eq!(animated(&seen, port), own());
     assert!(seen.items(port).iter().any(|i| string(i.name) == "new"));
     assert_eq!(seen.port(port).moving_until, 3.0);
-    seen.free();
-    window.update(4.0).free();
+    end(seen);
+    end(window.update(4.0));
 
     set(0xff11_1111);
     window.resize(port, 180.0, 100.0);
     let seen = window.update(5.0);
     assert_eq!(animated(&seen, port), []);
-    seen.free();
+    end(seen);
 
     set(0xff22_2222);
     unsafe {
@@ -2274,13 +2281,14 @@ fn only_what_has_an_animation_moves_when_the_environment_changes() {
     set(0xff33_3333);
     let seen = window.update(6.0);
     assert_eq!(animated(&seen, port), []);
-    seen.free();
+    end(seen);
 
     set(0xff44_4444);
     window.measure(port, 7.0);
     let seen = window.update(7.0);
     assert_eq!(animated(&seen, port), own());
-    seen.free();
+    end(seen);
+    held.into_iter().for_each(Seen::free);
     unsafe { loom_page_free(page) };
     window.close();
 }

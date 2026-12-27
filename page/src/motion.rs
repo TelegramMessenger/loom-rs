@@ -130,6 +130,7 @@ pub struct Changes<'a> {
     pub curve: Option<&'a Curve>,
     pub structural: f64,
     pub plays: Plays,
+    pub recolors: bool,
     pub pressing: bool,
     pub appear: bool,
     pub scrolls: bool,
@@ -1069,7 +1070,7 @@ impl Animations {
             self.play(text, text_id, &into, &new, now, true);
             self.changed.extend([at, to]);
         }
-        if c.plays == Plays::OwnCurves {
+        if c.recolors {
             self.recolor_tracks(c);
         }
         self.started = true;
@@ -1163,16 +1164,17 @@ impl Animations {
             (c.items.id(item), if c.layout.right_to_left(item) { -drawn } else { drawn })
         };
         let mut turned: Vec<(u64, f64)> = c.layout.flipped().iter().map(turned).collect();
-        turned.sort_unstable_by_key(|t| t.0);
+        turned.sort_by_key(|t| t.0);
+        let turned: Vec<(u64, f64)> =
+            turned.chunk_by(|a, b| a.0 == b.0).filter(|turns| turns.len() % 2 == 1).map(|turns| turns[0]).collect();
         for (child, sent) in self.sent.iter_mut().enumerate() {
             let Some(sent) = sent else { continue };
-            let first = turned.partition_point(|t| t.0 < sent.parent);
-            for &(_, by) in turned[first..].iter().take_while(|t| t.0 == sent.parent) {
-                sent.values[0] += by;
-                if let Ok(i) = self.runs.binary_search_by_key(&(child as u32, FRAME), |r| (r.item, r.property)) {
-                    self.runs[i].from[0] += by;
-                    self.runs[i].to[0] += by;
-                }
+            let Ok(k) = turned.binary_search_by_key(&sent.parent, |t| t.0) else { continue };
+            let by = turned[k].1;
+            sent.values[0] += by;
+            if let Ok(i) = self.runs.binary_search_by_key(&(child as u32, FRAME), |r| (r.item, r.property)) {
+                self.runs[i].from[0] += by;
+                self.runs[i].to[0] += by;
             }
         }
     }
