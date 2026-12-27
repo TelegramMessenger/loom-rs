@@ -610,6 +610,25 @@ unsafe fn emitted(view: *mut LoomView) -> bool {
 }
 
 #[test]
+fn the_smallest_corners_come_back_when_an_item_grows_from_nothing() {
+    let page = compiled("title \"Corners\"\nRect().cornerRadius(0.5).background(.text).id(\"a\")\n");
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK, "{}", error());
+        for (now, height, corner) in [(1.0, 0.0, 0.0), (2.0, 400.0, 0.5), (3.0, 0.0, 0.0)] {
+            assert_eq!(loom_view_resize(view, 300.0, height, 1.0), LOOM_OK);
+            let seen = update(view, now);
+            assert_eq!((*item(seen, loom_view_find(view, text("a"))).1.style).corners, [corner; 4], "{height}");
+        }
+        loom_view_free(view);
+    }
+}
+
+#[test]
 fn a_border_gets_the_gradient_of_its_color() {
     let page =
         compiled("title \"Edge\"\nVStack { Rect().frame(width: 20, height: 20).border(.text, width: 2).id(\"a\") }\n");

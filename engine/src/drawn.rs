@@ -625,7 +625,7 @@ fn store<F: Form>(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stor
 
 fn sized(look: &Look) -> bool {
     matches!(look.content, Content::Path(_))
-        || look.style.as_ref().is_some_and(|s| s.corners_in(1.0, 1.0) != s.corners_in(2.0, 2.0))
+        || look.style.as_ref().is_some_and(|s| s.corners_in(0.0, 0.0) != s.corners_in(2.0, 2.0))
 }
 
 fn kind(look: &Look) -> LoomItemKind {
