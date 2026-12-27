@@ -1079,3 +1079,59 @@ fn a_copied_item_keeps_all_that_it_had() {
     seen.free();
     window.close();
 }
+
+#[test]
+fn a_new_environment_makes_the_calls_to_the_app_again() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (a, b) = (window.port(ASKS, 1), window.port(ASKS, 2));
+    window.update(1.0).free();
+    let asked = |port: LoomPort| format!("{} {port} {}", window.root, if port == a { 1 } else { 2 });
+    assert_eq!(app.asked.take(), [asked(a), asked(b)]);
+    let red = [color("text", 0xffff_0000)];
+    unsafe {
+        assert_eq!(loom_port_environment(window.context, b, &environment(&red, 0)), LOOM_OK);
+        window.update(2.0).free();
+        assert_eq!(app.asked.take(), [asked(b)]);
+        assert_eq!(loom_root_environment(window.context, window.root, &environment(&red, 0)), LOOM_OK);
+        window.update(3.0).free();
+        assert_eq!(app.asked.take(), [asked(a), asked(b)]);
+        assert_eq!(loom_context_environment(window.context, &environment(&red, 0)), LOOM_OK);
+        window.update(4.0).free();
+        assert_eq!(app.asked.take(), [asked(a), asked(b)]);
+        let settings = LoomRootSettings { hold_time: 0.7, ..SETTINGS };
+        assert_eq!(loom_root_settings(window.context, window.root, &settings), LOOM_OK);
+        window.update(5.0).free();
+        assert!(app.asked.take().is_empty());
+    }
+    window.close();
+}
+
+#[test]
+fn a_tooltip_that_comes_or_goes_wakes_the_app() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let source = "title \"T\"\nVStack(spacing: 0) {\n    Rect().frame(width: 200, height: 40).tooltip(\"Hello\")\n\
+        Rect().frame(width: 200, height: 60)\n}\n";
+    let port = window.port(source, 1);
+    window.update(1.0).free();
+    window.woken();
+    let point = |y: f64, time: f64| unsafe {
+        let mut pointer: LoomPointer = core::mem::zeroed();
+        pointer.action = LOOM_POINTER_MOVE;
+        pointer.position = LoomPoint { x: 100.0, y };
+        pointer.time = time;
+        let mut result: LoomPointerResult = core::mem::zeroed();
+        assert_eq!(loom_port_pointer(window.context, port, &pointer, &mut result), LOOM_OK, "{}", error());
+    };
+    for (y, time, tooltip) in [(20.0, 2.0, "Hello"), (80.0, 3.0, "")] {
+        point(y, time);
+        assert_eq!(window.woken(), [window.root], "for {tooltip:?}");
+        let seen = window.update(time);
+        assert_eq!((seen.changed(), string(seen.changed[0].tooltip)), (vec![port], tooltip.to_string()));
+        seen.free();
+        point(y, time + 0.5);
+        assert!(window.woken().is_empty());
+    }
+    window.close();
+}

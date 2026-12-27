@@ -3,6 +3,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::thread::{self, ThreadId};
 
+use loom_page::look::Theme;
 use loom_page::numbers::Counter;
 
 use crate::environment::{self, Level};
@@ -156,13 +157,19 @@ impl Context {
         }
     }
 
-    fn retheme(&mut self, which: impl Fn(&Port) -> bool) {
+    fn theme(&self, port: &Port) -> Option<Theme> {
+        let root = self.roots.iter().find(|r| r.number == port.root)?;
+        let levels = [self.level.as_ref(), root.level.as_ref(), port.level.as_ref()];
+        Some(environment::theme(levels, &root.settings))
+    }
+
+    fn surround(&mut self, which: impl Fn(&Port) -> bool) {
         self.each(which, |context, port| {
-            let Ok(root) = context.root_at(port.root) else { return Box::new(|_| ()) };
-            let root = &context.roots[root];
-            let levels = [context.level.as_ref(), root.level.as_ref(), port.level.as_ref()];
-            let theme = environment::theme(levels, &root.settings);
-            Box::new(|handle| handle.set_theme(theme))
+            let Some(theme) = context.theme(port) else { return Box::new(|_| ()) };
+            Box::new(|handle| {
+                handle.set_theme(theme);
+                handle.call_again();
+            })
         });
     }
 
@@ -210,7 +217,13 @@ impl Context {
             (s.halves_up, s.hold_time.to_bits(), s.drag_distance.to_bits(), hover, s.screen_reader)
         };
         if feel(&old) != feel(&settings) {
-            self.retheme(|p| p.root == root);
+            self.each(
+                |p| p.root == root,
+                |context, port| {
+                    let theme = context.theme(port);
+                    Box::new(|handle| _ = theme.map(|theme| handle.set_theme(theme)))
+                },
+            );
         }
         if old.scale != settings.scale {
             self.each(
@@ -365,7 +378,7 @@ pub unsafe extern "C" fn loom_context_environment(
         }
         let set = |c: &mut Context| {
             c.level = Some(level);
-            c.retheme(|_| true);
+            c.surround(|_| true);
             Ok(())
         };
         unsafe { enter(context, set) }
@@ -383,7 +396,7 @@ pub unsafe extern "C" fn loom_root_environment(
         let set = |c: &mut Context| {
             let at = c.root_at(root)?;
             c.roots[at].level = level;
-            c.retheme(|p| p.root == root);
+            c.surround(|p| p.root == root);
             Ok(())
         };
         unsafe { enter(context, set) }
@@ -401,7 +414,7 @@ pub unsafe extern "C" fn loom_port_environment(
         let set = |c: &mut Context| {
             let at = c.live_at(port)?;
             c.ports[at].level = level;
-            c.retheme(|p| p.number == port);
+            c.surround(|p| p.number == port);
             Ok(())
         };
         unsafe { enter(context, set) }

@@ -816,6 +816,15 @@ impl Handle {
         self.view.locale();
     }
 
+    pub fn call_again(&mut self) {
+        self.view.call_again();
+    }
+
+    pub fn tooltip_changed(&self) -> bool {
+        let now = self.view.pointing().tooltip().map_or((0, ""), |(item, text)| (*item, &**text));
+        now != (self.update.tooltip_item, &*self.tooltip)
+    }
+
     pub fn size_changed(&mut self, item: LoomId) {
         self.view.size_changed(item);
     }

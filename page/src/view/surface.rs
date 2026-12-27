@@ -15,6 +15,10 @@ impl View {
         if let Some(speech) = &mut self.speech {
             speech.forget_words();
         }
+        self.call_again();
+    }
+
+    pub fn call_again(&mut self) {
         self.relabel = true;
         self.still = true;
     }

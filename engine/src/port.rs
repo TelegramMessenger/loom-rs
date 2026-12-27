@@ -306,7 +306,8 @@ impl Port {
     }
 
     pub fn needs_update(&self) -> bool {
-        self.failure.is_none() && self.is_shown && self.size.is_some() && self.handle.needs_update()
+        let can_update = self.failure.is_none() && self.is_shown && self.size.is_some();
+        can_update && (self.handle.needs_update() || !self.is_refused && self.handle.tooltip_changed())
     }
 
     pub fn focused_in_app(&self) -> Option<LoomId> {
