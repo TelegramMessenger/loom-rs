@@ -1378,6 +1378,7 @@ pub struct Machine {
     allowance: i64,
     host: Box<dyn Host>,
     has_stopped: bool,
+    has_refused: bool,
 }
 
 fn ensure(regs: &mut Vec<Value>, size: usize, high: &mut usize) {
@@ -1853,6 +1854,7 @@ impl Machine {
             allowance: STEP_LIMIT,
             host: Box::new(NoHost),
             has_stopped: false,
+            has_refused: false,
         }
     }
 
@@ -1867,6 +1869,14 @@ impl Machine {
     #[inline]
     pub(crate) fn has_stopped(&self) -> bool {
         self.has_stopped
+    }
+
+    pub(crate) fn has_refused(&self) -> bool {
+        self.has_refused
+    }
+
+    pub(crate) fn note_refused(&mut self) {
+        self.has_refused = true;
     }
 
     pub(crate) fn fail(&mut self, place: u32, failure: Failure) -> bool {

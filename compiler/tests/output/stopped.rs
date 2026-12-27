@@ -474,3 +474,139 @@ fn a_page_that_is_reloaded_still_stops_and_tells_again() {
     page.click("go");
     assert_eq!((texts(&page), app.told().len()), (vec!["go".to_owned(), "2".to_owned()], 2));
 }
+
+const NESTED: &str = "component Main {
+    state names = [1, 2, 3] state outer = [0, 1] state inner = [0, 1] state ids = [5, 6, 7, 8] state at = 0
+    OUTSIDE {
+        Text(\"top \\(names[at])\").frame(height: 10)
+        for o in outer key o {
+            Text(\"o\\(o) \\(ids[o])\").frame(height: 10)
+            for i in inner key ids[i] {
+                let name = names[i]
+                if name > 1 { Text(\"i\\(o).\\(i) \\(name) \\(names[o])\").frame(height: 10) }
+            }
+        }
+        for i, n in inner { Text(\"n\\(n) \\(names[n]) \\(ids[i])\").frame(height: 10) }
+    }
+}";
+
+#[test]
+fn a_page_that_changed_shows_what_a_new_one_shows() {
+    let rounds = std::env::var("LOOM_STOPPED_ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(40);
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut below = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) % n
+    };
+    for round in 0..rounds {
+        let source = NESTED.replace("OUTSIDE", ["VStack", "List"][round % 2]);
+        let document = placed(&source);
+        let app = App::default();
+        let mut page = port(document.clone(), &app, &[]);
+        for step in 0..30 {
+            for _ in 0..1 + below(2) {
+                let (name, value) = match below(5) {
+                    0 => ("names", list((0..below(6)).map(|_| below(4) as i64))),
+                    1 => ("ids", list((5..5 + below(6)).map(|i| i as i64))),
+                    2 => ("at", Value::Int(below(4) as i64)),
+                    n => {
+                        let mut rows: Vec<i64> = (0..6).filter(|_| below(2) == 0).collect();
+                        if below(2) == 0 {
+                            rows.reverse();
+                        }
+                        (if n == 3 { "outer" } else { "inner" }, list(rows))
+                    }
+                };
+                let slot = page.view.slot(name).unwrap();
+                page.view.set(slot, value);
+            }
+            page.update();
+            let states = ["names", "outer", "inner", "ids", "at"].map(|name| (name, state(&page, name)));
+            let told = app.told();
+            let new = port(document.clone(), &app, &states);
+            assert_eq!(texts(&page), texts(&new), "round {round} step {step} {states:?}");
+            let all = app.told();
+            assert!(told.iter().all(|t| all.contains(t)), "round {round} step {step} {states:?} {told:?} {all:?}");
+            assert!(told.len() <= all.len(), "round {round} step {step} {states:?} {told:?} {all:?}");
+            page.update();
+            assert_eq!(app.told(), [""; 0], "round {round} step {step}");
+        }
+    }
+}
+
+#[test]
+fn a_page_that_opens_tells_only_what_is_still_wrong_when_it_shows() {
+    let app = App::default();
+    let given = placed("component Main(all: [int] = []) { Text(\"\\(all[0])\") }");
+    let page = port(given, &app, &[("all", list([4]))]);
+    assert_eq!((texts(&page), app.told()), (vec!["4".to_owned()], vec![]));
+    let answered = "extern source place(of: int) -> [int]
+        component Main { state at: [int] = [] from place(3) Text(\"\\(at[0])\") }";
+    let (page, app) = opened(answered);
+    assert_eq!((texts(&page), app.told()), (vec!["3".to_owned()], vec![]));
+}
+
+#[test]
+fn a_row_that_can_t_be_read_isn_t_worked_out() {
+    for outside in ["VStack", "List"] {
+        let source = format!(
+            "extern func look(at: int) -> int
+            component Main(all: [int] = []) {{ state names = [1]
+                {outside} {{ for r in all key r {{ let own = look(r) if own > 1 {{ Text(\"\\(own) \\(names[r])\").sticky() }} else {{ Text(\"\\(own) \\(names[r])\") }} }} }} }}"
+        );
+        let app = App::default();
+        app.fails.set(true);
+        let mut page = port(placed(&source), &app, &[("all", long(4, 1))]);
+        for id in 2..6 {
+            let reads = app.read.take().len();
+            assert_eq!(app.asked.replace(0), reads as u32, "{outside}: only the rows are asked for");
+            let told = app.told();
+            assert!(told.len() <= reads, "{outside}: once for each read, {told:?}");
+            assert!(id % 2 == 1 || !told.is_empty(), "{outside}");
+            assert!(id % 2 == 0 || outside == "List" || told.is_empty(), "{outside}: it still fails, {told:?}");
+            assert!(told.iter().all(|t| t == "App stops Boundary 0 no database"), "{outside} {told:?}");
+            app.fails.set(id % 2 == 0);
+            page.set("all", Value::LongList(Rc::new(LongList { id, len: 4, version: 1 })));
+            if id % 2 == 1 {
+                assert_eq!(texts(&page), ["0 1"], "{outside}");
+                app.fails.set(true);
+                app.told();
+                app.read.take();
+                app.asked.set(0);
+                page.set("all", Value::LongList(Rc::new(LongList { id: id + 10, len: 4, version: 1 })));
+            }
+            assert!(texts(&page).is_empty());
+        }
+    }
+}
+
+#[test]
+fn the_cause_is_told_and_not_what_follows_from_it() {
+    let source = "component Main(all: [int] = [1]) { state names = [1, 2] state first = once(all[1])
+        Text(\"\\(names[first - 1])\") }";
+    let (_, app) = opened(source);
+    let told = app.told();
+    assert!(told.len() == 1 && told[0].ends_with("index 1, 1 item"), "{told:?}");
+    let source = "extern source place(of: int) -> [int]
+        component Main { state all = [1] state at: [int] = [] from place(all[1]) Text(\"\\(at[0])\") }";
+    let (_, app) = opened(source);
+    let told = app.told();
+    assert!(told.len() == 1 && told[0].ends_with("index 1, 1 item"), "{told:?}");
+}
+
+#[test]
+fn a_row_inside_one_that_is_left_out_tells_once_it_would_show() {
+    let source = "component Main { state ids = [5] state names = [1] state outer = [1] state inner = [2]
+        VStack { for o in outer key o { Text(\"\\(ids[o])\") for i in inner key i { Text(\"\\(names[i])\") } } } }";
+    let (mut page, app) = opened(source);
+    let first = app.told();
+    assert!(first.len() == 1 && first[0].ends_with("index 1, 1 item"), "{first:?}");
+    page.set("ids", list([5, 6]));
+    let second = app.told();
+    assert!(second.len() == 1 && second[0].ends_with("index 2, 1 item"), "{second:?}");
+    assert_eq!(texts(&page), ["6"]);
+    page.set("names", list([1, 2, 3]));
+    assert_eq!((texts(&page), app.told()), (vec!["6".to_owned(), "3".to_owned()], vec![]));
+}

@@ -731,15 +731,25 @@ const REFUSALS: usize = 16;
 
 #[derive(Default)]
 struct Stopped {
-    failing: BTreeMap<(u32, u32), Failing>,
-    shut: BTreeMap<u32, u64>,
+    failing: BTreeMap<(u32, u32), Option<Box<Mistake>>>,
+    shut: BTreeMap<u32, Shut>,
     refusals: Vec<(u64, Box<Mistake>)>,
     refused: u64,
 }
 
-struct Failing {
-    mistake: Option<Box<Mistake>>,
+struct Shut {
+    id: u64,
+    told: Option<Box<Mistake>>,
+}
+
+struct Reason {
+    rank: (u8, u32, u32),
+    from: (u32, u32),
     is_told: bool,
+}
+
+fn refused_key() -> Value {
+    Value::LongList(Rc::new(LongList { id: REFUSED, len: 0, version: 0 }))
 }
 
 fn refusal(value: &Value) -> Option<u64> {
@@ -761,6 +771,7 @@ struct Item {
     sticks: bool,
     passed: bool,
     shut: bool,
+    refused: bool,
     flags: u8,
     touched: u64,
     key: Value,
@@ -798,13 +809,23 @@ impl Cx<'_> {
         }
     }
 
+    fn is_refused(&self, locals: &[Value]) -> bool {
+        self.machine.has_refused() && locals.iter().any(|local| refusal(local).is_some())
+    }
+
     fn guess(&mut self, p: Prop, locals: &[Value]) -> Value {
+        if self.is_refused(locals) {
+            return Value::Null;
+        }
         let value = self.prop(p, locals);
         self.forget_mistake();
         value
     }
 
     fn guess_expr(&mut self, expr: u32, locals: &[Value]) -> Value {
+        if self.is_refused(locals) {
+            return Value::Null;
+        }
         let value = self.eval(expr, locals);
         self.forget_mistake();
         value
@@ -1044,22 +1065,16 @@ impl Items {
     #[cold]
     #[inline(never)]
     pub(crate) fn note(&mut self, item: u32, what: u32, mistake: Option<Box<Mistake>>) {
-        self.set_failing(item, what, mistake.map(|mistake| (Some(mistake), false)));
+        self.set_failing(item, what, mistake.map(Some));
     }
 
-    fn set_failing(&mut self, item: u32, what: u32, failed: Option<(Option<Box<Mistake>>, bool)>) {
+    fn set_failing(&mut self, item: u32, what: u32, failed: Option<Option<Box<Mistake>>>) {
         let Some(stopped) = &mut self.stopped else { return };
-        let Some((mistake, is_told)) = failed else {
+        if let Some(mistake) = failed {
+            self.is_failing = true;
+            stopped.failing.insert((item, what), mistake);
+        } else {
             stopped.failing.remove(&(item, what));
-            return;
-        };
-        self.is_failing = true;
-        let is_repeat = stopped.failing.get(&(item, what)).is_some_and(|old| match (&old.mistake, &mistake) {
-            (Some(old), Some(new)) => new.is_repeat_of(old),
-            (old, new) => old.is_none() && new.is_none(),
-        });
-        if !is_repeat {
-            stopped.failing.insert((item, what), Failing { mistake, is_told });
         }
     }
 
@@ -1081,11 +1096,9 @@ impl Items {
         let failed = match refused {
             Some(number) => {
                 let first = stopped.refusals.iter().position(|r| r.0 == number);
-                let mistake = first.map(|at| stopped.refusals.swap_remove(at).1);
-                let is_told = mistake.is_none();
-                Some((mistake, is_told))
+                Some(first.map(|at| stopped.refusals.swap_remove(at).1))
             }
-            None => mistake.map(|mistake| (Some(mistake), false)),
+            None => mistake.map(Some),
         };
         self.set_failing(row, ROW, failed);
     }
@@ -1121,31 +1134,57 @@ impl Items {
 
     #[cold]
     #[inline(never)]
+    fn is_left_out(&self, mut boundary: u32, reasons: &BTreeMap<u32, Reason>) -> bool {
+        while boundary != self.root {
+            boundary = self.boundary_of(self.items[boundary as usize].parent);
+            if reasons.contains_key(&boundary) {
+                return true;
+            }
+        }
+        false
+    }
+
     fn settle_mistakes(&mut self, cx: &mut Cx) {
         let Some(mut stopped) = self.stopped.take() else { return };
-        let mut boundaries: BTreeMap<u32, bool> = BTreeMap::new();
-        for (&(item, _), failing) in &stopped.failing {
-            *boundaries.entry(self.boundary_of(item)).or_default() |= failing.is_told;
-        }
-        for (&(item, _), failing) in &mut stopped.failing {
-            let Some(is_told) = boundaries.get_mut(&self.boundary_of(item)).filter(|is_told| !**is_told) else {
-                continue;
+        let mut reasons: BTreeMap<u32, Reason> = BTreeMap::new();
+        for (&(item, what), mistake) in &stopped.failing {
+            let boundary = self.boundary_of(item);
+            let rank = match (item, what) {
+                (NO_ITEM, _) => (0, 0, what),
+                (_, ROW) => (0, 0, 0),
+                _ => (1, self.node(item), what),
             };
-            if let Some(mistake) = &failing.mistake {
-                cx.machine.host().tell(mistake, Stops::Boundary);
+            let told = stopped.shut.get(&boundary).filter(|s| s.id == self.id(boundary)).and_then(|s| s.told.as_ref());
+            let is_told = mistake.as_ref().is_none_or(|new| told.is_some_and(|told| new.is_repeat_of(told)));
+            let from = (item, what);
+            let reason = reasons.entry(boundary).or_insert(Reason { rank, from, is_told });
+            reason.is_told |= is_told;
+            if rank < reason.rank {
+                (reason.rank, reason.from) = (rank, from);
             }
-            (*is_told, failing.is_told) = (true, true);
         }
-        let shut = mem::take(&mut stopped.shut);
-        stopped.shut = boundaries.keys().map(|&item| (item, self.id(item))).collect();
-        for (item, id) in shut {
-            if self.id(item) == id && !stopped.shut.contains_key(&item) {
-                self.items[item as usize].shut = false;
+        let mut old = mem::take(&mut stopped.shut);
+        for (&item, reason) in &reasons {
+            let id = self.id(item);
+            let was = old.remove(&item).filter(|shut| shut.id == id);
+            if was.is_none() {
+                self.items[item as usize].shut = true;
                 self.flag(item, CHILDREN);
             }
+            let told = if reason.is_told || self.is_left_out(item, &reasons) {
+                was.and_then(|shut| shut.told)
+            } else {
+                let mistake = stopped.failing.get(&reason.from).cloned().flatten();
+                if let Some(mistake) = &mistake {
+                    cx.machine.host().tell(mistake, Stops::Boundary);
+                }
+                mistake
+            };
+            stopped.shut.insert(item, Shut { id, told });
         }
-        for &item in stopped.shut.keys() {
-            if !mem::replace(&mut self.items[item as usize].shut, true) {
+        for (item, shut) in old {
+            if self.id(item) == shut.id {
+                self.items[item as usize].shut = false;
                 self.flag(item, CHILDREN);
             }
         }
@@ -1195,6 +1234,7 @@ impl Items {
                 sticks: false,
                 passed: false,
                 shut: false,
+                refused: false,
                 flags: 0,
                 touched: 0,
                 key: Value::Null,
@@ -1482,9 +1522,6 @@ impl Items {
         self.root = self.create(cx.document.root as u32, 0, NO_ITEM, false);
         self.fill.push(self.root);
         self.finish(cx);
-        if self.is_failing {
-            self.settle_mistakes(cx);
-        }
     }
 
     pub fn update(&mut self, cx: &mut Cx, changed: u64, edits: Vec<RowEdit>) {
@@ -1685,6 +1722,7 @@ impl Items {
                     sticks: false,
                     passed: false,
                     shut: false,
+                    refused: false,
                     flags: 0,
                     touched: 0,
                     key: Value::Null,
@@ -1709,6 +1747,7 @@ impl Items {
         it.owns = false;
         it.lazy = false;
         it.shut = false;
+        it.refused = false;
         it.flags = ADDED;
         it.touched = 0;
         it.key = Value::Null;
@@ -1939,7 +1978,7 @@ impl Items {
     fn guess_key(&mut self, cx: &mut Cx, at: u32, item: Value, index: usize) -> Value {
         let key = self.row_key(cx, at, item, index);
         cx.forget_mistake();
-        key
+        if refusal(&key).is_some() { Value::Null } else { key }
     }
 
     fn row_key(&mut self, cx: &mut Cx, at: u32, item: Value, index: usize) -> Value {
@@ -1948,7 +1987,7 @@ impl Items {
         self.buffer[n - 1] = Value::Int(index as i64);
         self.buffer[n - 2] = item;
         if self.stopped.is_some() && refusal(&self.buffer[n - 2]).is_some() {
-            return Value::Null;
+            return refused_key();
         }
         match cx.plans.nodes[node].key {
             KEY_ITEM => self.buffer[n - 2].clone(),
@@ -1971,6 +2010,10 @@ impl Items {
     }
 
     fn takes_key(&mut self, row: u32, key: &Value) -> bool {
+        let is_refused = refusal(key).is_some();
+        if is_refused || self.items[row as usize].refused {
+            return is_refused && self.items[row as usize].refused;
+        }
         let own = &mut self.items[row as usize].key;
         if own == key {
             return true;
@@ -1992,11 +2035,14 @@ impl Items {
         self.scopes[scope as usize] = values;
         let row = self.create(node, scope, at, true);
         self.items[row as usize].owns = true;
-        self.items[row as usize].key = key;
-        for &c in &cx.document.nodes[node as usize].children {
-            let child = self.create(c as u32, scope, row, false);
-            self.items[row as usize].children.push(child);
-            self.fill.push(child);
+        self.items[row as usize].refused = refusal(&key).is_some();
+        if !self.items[row as usize].refused {
+            self.items[row as usize].key = key;
+            for &c in &cx.document.nodes[node as usize].children {
+                let child = self.create(c as u32, scope, row, false);
+                self.items[row as usize].children.push(child);
+                self.fill.push(child);
+            }
         }
         if let Some(failure) = failure {
             self.note_row(row, failure);
@@ -2063,6 +2109,7 @@ impl Items {
         if cx.machine.host().refused().is_none() {
             return rows;
         }
+        cx.machine.note_refused();
         stopped.refused += 1;
         if stopped.refusals.len() == REFUSALS {
             stopped.refusals.remove(0);
@@ -2221,6 +2268,17 @@ impl Items {
             }
             walk.push((row, moved));
             placed.push((u64::from(j), row));
+        }
+        if self.stopped.is_some() {
+            for &(j, row) in &placed {
+                let from = new_at(j as usize);
+                if keys[from] == Value::Null {
+                    self.row_key(cx, at, rows[from].clone(), from);
+                    if let Some(failure) = self.row_failure(cx) {
+                        self.note_row(row, failure);
+                    }
+                }
+            }
         }
         if !changes.is_empty() {
             self.keep_header(at, header, &placed);
@@ -3569,7 +3627,8 @@ impl Items {
                 } else {
                     in_order = false;
                     for &row in current[index.min(current.len())..].iter().rev() {
-                        let k = self.items[row as usize].key.clone();
+                        let own = &self.items[row as usize];
+                        let k = if own.refused { refused_key() } else { own.key.clone() };
                         if let Some(later) = first.insert(ByNumber(k.clone()), row) {
                             duplicates.entry(ByNumber(k)).or_default().push(later);
                         }

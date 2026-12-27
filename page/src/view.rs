@@ -365,6 +365,7 @@ impl View {
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.build(&mut cx);
+        self.relayout |= self.items.is_failing();
     }
 
     fn build_waiting_items(&mut self) {

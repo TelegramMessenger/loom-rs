@@ -960,8 +960,9 @@ typedef struct LoomApp {
     bool (*port_at)(void* context, LoomRoot root, LoomPort port, LoomPoint* at);
 
     // Called at once, inside the call in which it happened. A boundary that stays stopped tells it once, and again when
-    // it starts again and fails again, or when it is stopped by a mistake at another place. In the actions of a port, each
-    // kind of fault is told once for each line, and again after a reload.
+    // it starts again and fails again, or when it is stopped by a mistake at another place. A mistake in a row that is
+    // inside a stopped one is told once that one starts again. In the actions of a port, each kind of fault is told once
+    // for each line, and again after a reload.
     void (*fault)(void* context, const LoomFault* fault);
 
     // The root needs an update on its next frame.
