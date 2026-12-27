@@ -296,6 +296,7 @@ unsafe extern "C" {
     fn loom_windows_use_fonts(folder: LoomString, files: *const LoomString, count: usize) -> bool;
     fn loom_windows_halves_up(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_enlarge(session: *mut LoomWindowsSession, text_scale: f64) -> bool;
+    fn loom_windows_body(session: *mut LoomWindowsSession, family: LoomString, size: f64) -> bool;
     fn loom_windows_capture(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_reference(session: *mut LoomWindowsSession, picture: *mut RawPicture) -> bool;
     fn loom_windows_visual_count(session: *mut LoomWindowsSession) -> usize;
@@ -605,6 +606,10 @@ impl Session {
 
     pub fn enlarge(&mut self, text_scale: f64) -> Result<(), String> {
         check(unsafe { loom_windows_enlarge(self.raw.as_ptr(), text_scale) })
+    }
+
+    pub fn set_body_font(&mut self, family: &str, size: f64) -> Result<(), String> {
+        check(unsafe { loom_windows_body(self.raw.as_ptr(), text(family), size) })
     }
 
     pub fn lose_device(&mut self) -> bool {

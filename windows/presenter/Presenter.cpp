@@ -638,6 +638,7 @@ namespace loom
             }
         }
         m_renderer->GlyphColor(text);
+        m_renderer->Titles(theme);
         auto status = loom_view_theme(m_view, &theme);
         Wake();
         return status;

@@ -96,6 +96,7 @@ namespace loom
         explicit Texts(Fonts fonts);
 
         void Measure(LoomText const& text, LoomTextSize& size);
+        bool TitlesIn(LoomFont const& font);
         LoomText const& Title(std::string_view title, bool right_to_left, LoomTextSize& size);
         LoomText const& Glyph(std::string_view glyph, std::string_view family, double size, LoomColor color);
         uint32_t At(LoomText const& text, LoomPoint size, LoomPoint point);
@@ -182,6 +183,8 @@ namespace loom
         std::wstring m_locale;
         double m_text_scale = 1;
         std::unordered_map<uint64_t, std::vector<Made>> m_kept;
+        std::string m_title_family;
+        LoomFont m_title_font{ {}, 14, 400, 0 };
         std::array<std::unordered_map<std::string, Named>, 2> m_titles;
         std::unordered_map<std::string, Named> m_glyphs;
     };

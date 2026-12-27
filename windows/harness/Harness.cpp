@@ -317,6 +317,8 @@ struct LoomWindowsSession
     std::shared_ptr<MaterialKit> kit;
     std::deque<std::string> color_names;
     std::vector<LoomNamedColor> colors;
+    std::string body;
+    LoomNamedFont font{};
     LoomTheme theme{};
     bool halves_up = false;
     LoomApp app{};
@@ -477,6 +479,11 @@ namespace
         {
             session.theme.colors = session.colors.data();
             session.theme.color_count = session.colors.size();
+        }
+        if (session.font.name.size)
+        {
+            session.theme.fonts = &session.font;
+            session.theme.font_count = 1;
         }
         return session.theme;
     }
@@ -1028,6 +1035,19 @@ bool loom_windows_enlarge(LoomWindowsSession* session, double text_scale)
                 session->renderer->Repaint();
             }
             return Check(loom_view_theme(session->view, &ThemeOf(*session))) && loom_windows_update(session, session->now);
+        },
+        false);
+}
+
+bool loom_windows_body(LoomWindowsSession* session, LoomString family, double size)
+{
+    return Guard(
+        [&] {
+            session->body.assign(family.data ? family.data : "", family.size);
+            session->font = { Text("body"), { { session->body.data(), session->body.size() }, size, 400, 0 }, 0 };
+            auto const& theme = ThemeOf(*session);
+            session->renderer->Titles(theme);
+            return Check(loom_view_theme(session->view, &theme)) && loom_windows_update(session, session->now);
         },
         false);
 }

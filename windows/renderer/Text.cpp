@@ -594,6 +594,29 @@ namespace loom
         size = Make(text).size;
     }
 
+    bool Texts::TitlesIn(LoomFont const& font)
+    {
+        std::string_view family(font.family.data, font.family.size);
+        if (family == m_title_family && font.size == m_title_font.size && font.weight == m_title_font.weight && font.flags == m_title_font.flags)
+        {
+            return false;
+        }
+        m_title_family = family;
+        m_title_font = font;
+        m_title_font.family = { m_title_family.data(), m_title_family.size() };
+        bool any = false;
+        for (auto& titles : m_titles)
+        {
+            for (auto const& [title, named] : titles)
+            {
+                Forget(named.text.layout);
+                any = true;
+            }
+            titles.clear();
+        }
+        return any;
+    }
+
     LoomText const& Texts::Title(std::string_view title, bool right_to_left, LoomTextSize& size)
     {
         auto [found, fresh] = m_titles[right_to_left].try_emplace(std::string(title));
@@ -601,7 +624,7 @@ namespace loom
         if (fresh)
         {
             named.run.text = { found->first.data(), found->first.size() };
-            named.run.font = { {}, 14, 400, 0 };
+            named.run.font = m_title_font;
             named.run.color = 0xff000000;
             named.text.layout = ~uint64_t(0) - m_titles[0].size() - m_titles[1].size();
             named.text.right_to_left = right_to_left;

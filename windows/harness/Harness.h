@@ -162,6 +162,7 @@ uint32_t loom_windows_text_at(LoomWindowsSession* session, LoomString name, doub
 bool loom_windows_use_fonts(LoomString folder, const LoomString* files, size_t count);
 bool loom_windows_halves_up(LoomWindowsSession* session);
 bool loom_windows_enlarge(LoomWindowsSession* session, double text_scale);
+bool loom_windows_body(LoomWindowsSession* session, LoomString family, double size);
 void* loom_windows_texts_open(LoomApp* app);
 size_t loom_windows_texts_kept(void* texts);
 void loom_windows_texts_close(void* texts);

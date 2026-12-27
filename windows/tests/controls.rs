@@ -1213,6 +1213,39 @@ fn a_control_goes_inside_its_padding() {
 }
 
 #[test]
+fn a_title_is_in_the_theme_s_font_as_a_text_is() {
+    let source = r##"VStack(spacing: 0, alignment: .leading) {
+    HStack(spacing: 0) { ComboBox(titles: ["iiiiiiiiiiiiiiiiiiii"], selected: 0) Rect().fill("#ff0000").frame(width: 8, height: 32) }
+    Text("iiiiiiiiiiiiiiiiiiii").foreground("#000000").padding(leading: 12).frame(width: 300, height: 40, alignment: .leading)
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading).background("#ffffff")
+"##;
+    let mut session = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default()).session;
+    let look = |session: &mut Session| {
+        session.update(now()).unwrap();
+        let picture = session.capture().unwrap();
+        let at = |x: u32, y: u32| picture.pixels()[(y * picture.width() + x) as usize] & 0xffffff;
+        let is_red = |x: &u32| at(*x, 16) == 0xff0000;
+        let end = (0..300).find(is_red).unwrap();
+        let ink = |from: u32, to: u32| {
+            let inked = |x: &u32| (from + 8..to - 8).any(|y| (at(*x, y) & 0xff) < 160);
+            let first = (4..end - 40).find(inked).unwrap();
+            (4..end - 40).rev().find(inked).unwrap() - first
+        };
+        (end, ink(0, 32), ink(32, 72))
+    };
+    let plain = look(&mut session);
+    session.set_body_font("Courier New", 14.0).unwrap();
+    let (end, title, text) = look(&mut session);
+    assert!(title.abs_diff(text) <= 1, "the title is {title} wide, the text {text}");
+    assert!(title > plain.1 + 40, "{title} against {} in the app's own font", plain.1);
+    assert_eq!(end - plain.0, title - plain.1, "the box grows with it");
+    session.set_body_font("", 14.0).unwrap();
+    let back = look(&mut session);
+    assert_eq!((back.0, back.1), (plain.0, plain.1));
+}
+
+#[test]
 fn a_combo_box_shows_the_title_chosen() {
     let source = r##"state chosen = 0
 VStack(spacing: 0, alignment: .leading) {

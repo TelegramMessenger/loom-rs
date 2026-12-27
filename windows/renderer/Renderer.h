@@ -128,6 +128,7 @@ namespace loom
         void Repaint();
         void Paths(PathWay way);
         void UseTexts(Texts* texts, TextWay way);
+        void Titles(LoomTheme const& theme);
         void Springs(SpringWay way, int steps);
         void Bars(std::optional<BarLook> const& look);
         void Controls(ControlLook const& look);
