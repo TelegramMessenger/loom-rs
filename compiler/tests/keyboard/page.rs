@@ -8,7 +8,7 @@ use std::sync::Arc;
 use loom_compiler::dump::value;
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, compile};
-use loom_page::drawing::{Content, IS_FOCUSED, Look, Text};
+use loom_page::drawing::{Content, ControlKind, IS_DISABLED, IS_FOCUSED, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::keys::{Key, Taken};
 use loom_page::layout::{Rect, TextSize};
@@ -260,6 +260,22 @@ impl Page {
             .find(|e| e.id == id)
             .is_some_and(|e| matches!(drawing.look(e).content, Content::Field(_) | Content::Content { .. }));
         if app_s { id } else { 0 }
+    }
+
+    pub fn work_control(&mut self, id: u64) -> bool {
+        let drawing = self.view.drawing().unwrap();
+        let Some(look) = drawing.entries().iter().find(|e| e.id == id).map(|e| drawing.look(e)) else { return false };
+        let Content::Control(c) = &look.content else { return false };
+        if look.flags & IS_DISABLED != 0 {
+            return false;
+        }
+        if c.kind.flips() {
+            let on = c.value == 0.0 || c.kind == ControlKind::RadioButton;
+            self.view.changed(id, Value::Bool(on), false).unwrap();
+        } else if c.kind == ControlKind::ComboBox {
+            self.log.push(format!("{:?}", Event::Choose { id }));
+        }
+        true
     }
 
     pub fn find_links(self) -> Page {

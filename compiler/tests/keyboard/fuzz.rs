@@ -759,37 +759,70 @@ fn page_that_keys_can_work(random: &mut Random) -> String {
     source.split("\non key").next().unwrap().to_string()
 }
 
-fn is_over_a_control(page: &mut Page, (x, y): (f64, f64)) -> bool {
-    let drawing = page.view.drawing().unwrap();
-    let is_control = |e: &&Entry| matches!(drawing.look(e).content, Content::Control(_));
-    let controls: Vec<u64> = drawing.entries().iter().filter(is_control).map(|e| e.id).collect();
-    controls.into_iter().filter_map(|id| page.view.corners(id, page.now)).any(|c| {
-        let ((left, right), (top, bottom)) = ((c[0].0.min(c[2].0), c[0].0.max(c[2].0)), (c[0].1, c[2].1));
-        (left..=right).contains(&x) && (top..=bottom).contains(&y)
-    })
+fn controls_that_move(random: &mut Random) -> String {
+    let flips = ["Toggle", "CheckBox", "RadioButton"][random.below(3)];
+    let control = match random.below(8) {
+        0 => format!("{flips}(value: on)"),
+        1 => format!("{flips}(value: on).onTap {{ log.append(\"own\") }}"),
+        2 => format!("{flips}(value: on).onChange {{ on = newValue }}"),
+        3 => format!("{flips}(isOn: $on)"),
+        4 => "ComboBox(titles: titles, selected: 0)".into(),
+        5 => "Segments(titles: titles, selected: 0)".into(),
+        6 => "Progress(value: 0.5)".into(),
+        _ => "Spinner()".into(),
+    };
+    let around = ["", ".onTap { log.append(\"tap\") }", ".onLongPress { log.append(\"hold\") }"];
+    let (inner, outer) = (around[random.below(3)], around[random.below(3)]);
+    format!(
+        "VStack {{ VStack {{ for r in rows key r {{ {control} }}.onMove {{ rows.move(from: from, to: to) }} }}{inner} }}{outer}\n"
+    )
+}
+
+fn middle_of_a_row_stop(page: &mut Page, random: &mut Random) -> Option<(f64, f64)> {
+    let drawing = page.view.drawing()?;
+    let rows: Vec<u64> = drawing.entries().iter().filter(|e| drawing.is_row_stop(e.item)).map(|e| e.id).collect();
+    let id = *rows.get(random.below(rows.len().max(1)))?;
+    let c = page.view.corners(id, page.now)?;
+    Some(((c[0].0 + c[2].0) / 2.0, (c[0].1 + c[2].1) / 2.0))
 }
 
 #[test]
 fn a_key_does_again_what_a_click_did() {
     let mut random = Random(setting("LOOM_REPEATED_SEED", 0xA076_1D64_78BD_642F));
-    let (mut repeated, mut rows_without_a_tap) = (0, 0);
+    let (mut repeated, mut rows_without_a_tap, mut controls) = (0, 0, 0);
     for round in 0..setting("LOOM_REPEATED_ROUNDS", 100) {
         let mut source = page_that_keys_can_work(&mut random);
         if round % 2 == 1 {
             source = source.replace("HStack {", "ZStack {");
         }
+        if round % 4 < 2 {
+            let around = "to: to) } }.onLongPress { log.append(\"hold\") } }.onTap { log.append(\"tap\") }.frame(";
+            source = source.replace("to: to) } } }.frame(", around);
+        }
+        if round % 3 == 0 {
+            source = source.replacen("VStack {\n", &format!("VStack {{\n{}", controls_that_move(&mut random)), 1);
+        }
         println!("REPEATED\n{source}");
         let mut page = Page::open_quiet(&source, SIZE).find_links();
         for _ in 0..8 {
-            let (x, y) = (random.below(400) as f64 + 0.25, random.below(600) as f64 + 0.25);
+            let mut at = (random.below(400) as f64 + 0.25, random.below(600) as f64 + 0.25);
+            if random.below(2) == 0 {
+                at = middle_of_a_row_stop(&mut page, &mut random).unwrap_or(at);
+            }
+            let (x, y) = at;
             let kind = if random.below(3) == 0 { TOUCH } else { 0 };
             println!("CLICK {x} {y} kind {kind}");
-            let (mut on_a_field, mut focused) = (false, 0);
+            let (mut on_a_field, mut focused, mut pressed, mut works) = (false, 0, 0, false);
             let clicked = did(&mut page, |page| {
                 for action in [DOWN, UP] {
                     let p = Pointer { kind, action, clicks: 1, x, y, time: page.now, ..Pointer::default() };
                     let result = page.view.pointer(&p);
                     on_a_field |= page.takes_keyboard(result.item) != 0;
+                    if action == DOWN {
+                        pressed = result.item;
+                    } else {
+                        works = page.work_control(pressed);
+                    }
                     focused |= press_focuses(page, result.flags);
                 }
             });
@@ -797,17 +830,20 @@ fn a_key_does_again_what_a_click_did() {
             if on_a_field || clicked.is_empty() && !page.view.focused().is_some_and(is_row) {
                 continue;
             }
-            if clicked.is_empty() && is_over_a_control(&mut page, (x, y)) {
+            if works && page.view.focused().is_none_or(|s| s.id != pressed) {
                 continue;
             }
             rows_without_a_tap += usize::from(clicked.is_empty());
+            let look = |s: Spot| page.view.drawing().unwrap().look_of(s.item);
+            let is_control = |s| is_row(s) && look(s).is_some_and(|l| matches!(l.content, Content::Control(_)));
+            controls += usize::from(page.view.focused().is_some_and(is_control));
             let pressed = did(&mut page, |page| _ = page.send("return", 0, true, false));
             assert_eq!(pressed, clicked, "Return, with the focus on {:?}", page.view.focused());
             repeated += 1;
         }
     }
-    println!("REPEATED {repeated}, on rows without a tap {rows_without_a_tap}");
-    assert!(repeated > 0);
+    println!("REPEATED {repeated}, on rows without a tap {rows_without_a_tap}, on controls that move {controls}");
+    assert!(repeated > 0 && rows_without_a_tap > 0 && controls > 0);
 }
 
 #[test]

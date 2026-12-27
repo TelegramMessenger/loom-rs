@@ -370,12 +370,15 @@ pub fn inverse(style: Option<&Style>, x: f64, y: f64, w: f64, h: f64) -> Option<
     Some((if style.mirrored { w - ax - vx } else { ax + vx }, ay + vy))
 }
 
-fn action(scene: &Scene, item: u32, key: PropKey) -> Option<u32> {
-    let node = &scene.document.nodes[scene.items.node(item) as usize];
-    match node.prop(key) {
+pub(crate) fn action_of(document: &Document, items: &Items, item: u32, key: PropKey) -> Option<u32> {
+    match document.nodes[items.node(item) as usize].prop(key) {
         Some(PropValue::Action(a)) => Some(*a as u32),
         _ => None,
     }
+}
+
+fn action(scene: &Scene, item: u32, key: PropKey) -> Option<u32> {
+    action_of(scene.document, scene.items, item, key)
 }
 
 fn flag(scene: &Scene, item: u32, key: PropKey) -> bool {
@@ -433,16 +436,16 @@ fn is_shown(scene: &Scene, t: Target) -> bool {
     at.and_then(|at| scene.drawing.entries().get(at as usize)).is_some_and(|e| !scene.drawing.leaving(e))
 }
 
-fn only_shows(scene: &Scene, item: u32) -> bool {
-    let node = &scene.document.nodes[scene.items.node(item) as usize];
+pub(crate) fn only_shows(document: &Document, items: &Items, item: u32) -> bool {
+    let node = &document.nodes[items.node(item) as usize];
     let acts = [PropKey::OnTap, PropKey::OnLongPress, PropKey::OnChange].iter();
     (node.kind.flips() || matches!(node.kind, NodeKind::Progress | NodeKind::Spinner))
         && !matches!(node.prop(PropKey::Binding), Some(PropValue::Binding(_)))
-        && !acts.copied().any(|key| action(scene, item, key).is_some())
+        && !acts.copied().any(|key| action_of(document, items, item, key).is_some())
 }
 
 fn interactive(scene: &Scene, item: u32) -> bool {
-    (matches!(kind(scene, item), Some(Kind::Control | Kind::Field)) && !only_shows(scene, item))
+    (matches!(kind(scene, item), Some(Kind::Control | Kind::Field)) && !only_shows(scene.document, scene.items, item))
         || (!disabled(scene, item)
             && (action(scene, item, PropKey::OnTap).is_some() || action(scene, item, PropKey::OnLongPress).is_some()))
 }
@@ -1097,8 +1100,8 @@ impl Pointing {
         if self.press.is_some() {
             self.cancel(scene, runs);
         }
-        if self.hits.first().is_some_and(|h| only_shows(scene, h.item)) {
-            result.item = self.first(|h| !only_shows(scene, h.item)).map_or(0, |h| h.id);
+        if self.hits.first().is_some_and(|h| only_shows(scene.document, scene.items, h.item)) {
+            result.item = self.first(|h| !only_shows(scene.document, scene.items, h.item)).map_or(0, |h| h.id);
         }
         let spoiler = self.spoiler_at(scene);
         let link = if spoiler.is_some() { None } else { self.link_at(scene) };

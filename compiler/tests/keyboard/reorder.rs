@@ -16,11 +16,14 @@ const RIGHT: &str = "option+shift+right";
 const VERTICAL: &str = "Press Alt+Shift+Up or Alt+Shift+Down to move it";
 const HORIZONTAL: &str = "Press Alt+Shift+Left or Alt+Shift+Right to move it";
 
-fn page(rows: &str) -> Page {
-    let source = format!(
+fn source(rows: &str) -> String {
+    format!(
         "import ui\nstate rows = [1, 2, 3, 4, 5]\nstate locked = 0\nstate off = false\nstate log = []\n{rows}\non key(name, modifiers) {{ log.append(\"key \" + name); ui.pass() }}\n"
-    );
-    Page::open(&source, SIZE)
+    )
+}
+
+fn page(rows: &str) -> Page {
+    Page::open(&source(rows), SIZE)
 }
 
 fn list(row: &str) -> Page {
@@ -604,8 +607,12 @@ fn the_part_of_a_row_that_takes_the_focus_has_its_moves() {
 const TEXT: &str = "Text(\"row \\(r)\").frame(width: 300, height: 40).id(\"r\\(r)\").moveDisabled(r == locked)";
 const MOVES: &str = ".onMove { log.append(\"\\(from)-\\(to)\"); rows.move(from: from, to: to) }";
 
+fn beside_buttons(rows: &str) -> String {
+    format!("VStack {{ Button(\"before\") {{}}.id(\"before\")\n{rows}\nButton(\"after\") {{}}.id(\"after\") }}")
+}
+
 fn between(rows: &str) -> Page {
-    page(&format!("VStack {{ Button(\"before\") {{}}.id(\"before\")\n{rows}\nButton(\"after\") {{}}.id(\"after\") }}"))
+    page(&beside_buttons(rows))
 }
 
 fn listed(row: &str, tail: &str) -> Page {
@@ -964,9 +971,10 @@ fn click_on(page: &mut Page, name: &str) {
     let c = page.view.corners(id, now).unwrap();
     let (x, y) = ((c[0].0 + c[2].0) / 2.0, (c[0].1 + c[2].1) / 2.0);
     let press = Pointer { action: DOWN, clicks: 1, x, y, time: now, ..Pointer::default() };
-    let flags = page.view.pointer(&press).flags;
+    let result = page.view.pointer(&press);
     page.view.pointer(&Pointer { action: pointer::UP, ..press });
-    page.give_keyboard(flags);
+    page.work_control(result.item);
+    page.give_keyboard(result.flags);
     page.update();
 }
 
@@ -1023,6 +1031,65 @@ fn return_on_a_disabled_text_that_moves_does_what_a_click_on_it_does() {
     set(&mut page, "log", "[]");
     click_on(&mut page, "r2");
     assert_eq!(page.get("log"), r#"["outer"]"#);
+}
+
+fn moving_controls(control: &str) -> String {
+    beside_buttons(&format!(
+        "VStack {{ VStack {{ for r in rows key r {{ {control}.id(\"r\\(r)\") }}{MOVES} }} }}.onTap {{ log.append(\"outer\") }}"
+    ))
+}
+
+#[test]
+fn return_on_a_control_that_moves_does_what_a_click_on_it_does() {
+    let (own, outer) = ("[\"own\"]", "[\"outer\"]");
+    let own_tap = |control: &str| format!("{control}(value: off).onTap {{ log.append(\"own\") }}");
+    for (row, taken, once) in [
+        ("ComboBox(titles: [\"a\", \"b\"], selected: 0)", Taken::Used, "[]"),
+        ("Segments(titles: [\"a\", \"b\"], selected: 0)", Taken::Unused, "[]"),
+        ("Progress(value: 0.5)", Taken::Used, outer),
+        ("Spinner()", Taken::Used, outer),
+        (&own_tap("Toggle"), Taken::Used, own),
+        (&own_tap("CheckBox"), Taken::Used, own),
+        (&own_tap("RadioButton"), Taken::Used, own),
+    ] {
+        let mut page = page(&moving_controls(row));
+        click_on(&mut page, "r2");
+        assert_eq!((page.get("log"), page.focus()), (once.into(), "r2".into()), "a click on {row}");
+        let said = said(&page, "r2");
+        assert_eq!(said.flags & PRESS != 0, once != "[]", "{row}");
+        set(&mut page, "log", "[]");
+        page.view.act(said.id, said.part, Act::Press);
+        page.update();
+        assert_eq!(page.get("log"), once, "a screen reader's press on {row}");
+        for key in ["return", "space"] {
+            set(&mut page, "log", "[]");
+            let log = if taken == Taken::Used { once.into() } else { format!("[\"key {key}\"]") };
+            assert_eq!((page.key(key), page.get("log")), (taken, log), "{key} on {row}");
+        }
+    }
+}
+
+#[test]
+fn return_on_a_switch_that_moves_flips_it_as_a_click_does() {
+    for control in ["Toggle", "CheckBox", "RadioButton"] {
+        for (row, log) in [
+            (format!("{control}(isOn: $off)"), "[]"),
+            (format!("{control}(value: off).onChange {{ off = newValue; log.append(\"change\") }}"), "[\"change\"]"),
+            (format!("{control}(value: off)"), "[\"outer\"]"),
+        ] {
+            let mut page = Page::open_quiet(&source(&moving_controls(&row)), SIZE);
+            let flips = log != "[\"outer\"]";
+            click_on(&mut page, "r2");
+            let clicked = (page.get("log"), page.get("off"), page.focus());
+            assert_eq!(clicked, (log.into(), flips.to_string(), "r2".into()), "a click on {row}");
+            for key in ["return", "space"] {
+                set(&mut page, "log", "[]");
+                set(&mut page, "off", "false");
+                let pressed = (page.key(key), page.get("log"), page.get("off"));
+                assert_eq!(pressed, (Taken::Used, log.into(), flips.to_string()), "{key} on {row}");
+            }
+        }
+    }
 }
 
 #[test]
