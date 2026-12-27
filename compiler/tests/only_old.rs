@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::{Options, compile};
-use loom_page::Value;
-use loom_page::drawing::{Content, Look, Text};
+use loom_page::drawing::{Content, Kind, Look, Text};
 use loom_page::host::{Format, Host};
-use loom_page::layout::TextSize;
+use loom_page::layout::{Extent, Motion, TextSize};
 use loom_page::look::Theme;
-use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
+use loom_page::pointer::{CONTROL, DOWN, LEFT, MOUSE, MOVE, Pointer, RIGHT, SHIFT, UP};
 use loom_page::view::{Event, Logic, View};
+use loom_page::{LongList, Record, Value};
 
 struct Measurer;
 
@@ -36,8 +36,9 @@ impl Host for Measurer {
 
     fn locale(&mut self) {}
 
-    fn read_rows(&mut self, _: u64, _: u64, _: u64) -> Vec<Value> {
-        Vec::new()
+    fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
+        let row = |n: u64| [("id", n + 1_000_000), ("n", n)].map(|(k, v)| (Rc::from(k), Value::Int(v as i64)));
+        (first..first + count).map(|n| Value::Record(Record::from_pairs(row(n)))).collect()
     }
 
     fn measure_text(&mut self, text: &Text, _: f64) -> TextSize {
@@ -85,9 +86,13 @@ impl Page {
     }
 
     fn send(&mut self, action: u32, button: u32, at: (f64, f64)) {
+        self.send_with(action, button, at, 0);
+    }
+
+    fn send_with(&mut self, action: u32, button: u32, at: (f64, f64), modifiers: u32) {
         self.now += 0.01;
-        let p =
-            Pointer { action, kind: MOUSE, button, clicks: 1, x: at.0, y: at.1, time: self.now, ..Pointer::default() };
+        let (x, y, time) = (at.0, at.1, self.now);
+        let p = Pointer { action, kind: MOUSE, button, modifiers, clicks: 1, x, y, time, ..Pointer::default() };
         self.view.pointer(&p);
         self.update();
     }
@@ -107,11 +112,15 @@ impl Page {
     }
 }
 
-fn text_of(page: &Page, name: &str) -> String {
-    match &page.view.drawing().unwrap().look_of(page.entry(name).0).unwrap().content {
+fn text_in(look: &Look) -> String {
+    match &look.content {
         Content::Text(t) => t.runs.iter().map(|r| &*r.text).collect(),
         _ => String::new(),
     }
+}
+
+fn text_of(page: &Page, name: &str) -> String {
+    text_in(page.view.drawing().unwrap().look_of(page.entry(name).0).unwrap())
 }
 
 #[test]
@@ -262,4 +271,117 @@ fn cancelling_all_awaits_frees_their_actions() {
     assert!(!view.answer(first, Ok(Value::Int(1))));
     assert!(view.answer(stopping, Ok(Value::Int(0))));
     assert_eq!(&view.slots()[view.slot("log").unwrap()], &Value::list(vec![Value::Int(0)]));
+}
+
+fn row_top(page: &Page, text: &str) -> f64 {
+    let drawing = page.view.drawing().unwrap();
+    let row = drawing.entries().iter().find(|e| text_in(drawing.look(e)) == text);
+    let row = row.unwrap_or_else(|| panic!("no {text}"));
+    page.view.layout().unwrap().exact_frame(row.item).y
+}
+
+fn scroll_extent(page: &Page) -> Extent {
+    let drawing = page.view.drawing().unwrap();
+    let scroll = drawing.entries().iter().find(|e| drawing.look(e).kind == Kind::Scroll).unwrap();
+    page.view.layout().unwrap().extent(scroll.item).unwrap()
+}
+
+fn scrolls(page: &mut Page, handler: &str, args: &[Value]) -> Vec<(f64, Motion)> {
+    while page.view.next_event().is_some() {}
+    page.now += 1.0;
+    page.view.send(handler, args);
+    page.view.update(page.now);
+    let events = std::iter::from_fn(|| page.view.next_event());
+    events.filter_map(|e| if let Event::Scroll { to, motion, .. } = e { Some((to, motion)) } else { None }).collect()
+}
+
+#[test]
+fn scrolling_to_a_row_lands_on_it() {
+    let mut page = Page::open(
+        r#"import scroll
+state chats = []
+on jump(n, edge) { scroll.to("chats", n, edge) }
+on leap(n) { scroll.to("chats", n, false) }
+on land(n) { scroll.to("chats", n, "top", false) }
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id { Text("row \(c.n)").frame(height: 30 + c.n % 3 * 20) }
+    }.id("chats")
+}"#,
+    );
+    let chats = page.view.slot("chats").unwrap();
+    page.view.set(chats, Value::LongList(Rc::new(LongList { id: 1, len: 1000, version: 0 })));
+    page.update();
+    let to = scrolls(&mut page, "jump", &[Value::Int(500), Value::string("top")]);
+    assert_eq!(to, [(row_top(&page, "row 500"), Motion::Ease)]);
+    let to = scrolls(&mut page, "leap", &[Value::Int(20)]);
+    assert_eq!(to, [(row_top(&page, "row 20"), Motion::Jump)]);
+    let to = scrolls(&mut page, "land", &[Value::Int(300)]);
+    assert_eq!(to.iter().map(|t| t.1).collect::<Vec<_>>(), [Motion::Jump], "an edge and then animated");
+    row_top(&page, "row 300");
+    let to = scrolls(&mut page, "jump", &[Value::Int(999), Value::string("bottom")]);
+    assert_eq!(to.last().unwrap().0, scroll_extent(&page).max);
+    row_top(&page, "row 999");
+}
+
+#[test]
+fn scrolling_to_a_row_past_taller_ones_lands_on_it() {
+    let source = r#"import scroll
+on jump(n, edge) { scroll.to("rows", n, edge) }
+ScrollView {
+    List(spacing: 0) {
+        for n in range(1000) key n { Text("row \(n)").frame(height: 40 + n % 7 * 13 + (n > 500 ? 60 : 0)) }
+    }.id("rows")
+}"#;
+    for (row, edge) in [(700, "top"), (20, "top"), (970, "top"), (998, "top"), (990, "bottom"), (510, "center")] {
+        let mut page = Page::open(source);
+        let to = scrolls(&mut page, "jump", &[Value::Int(row), Value::string(edge)]).last().unwrap().0;
+        let height = (40 + row % 7 * 13 + if row > 500 { 60 } else { 0 }) as f64;
+        let (top, extent) = (row_top(&page, &format!("row {row}")), scroll_extent(&page));
+        let want = match edge {
+            "top" => top.min(extent.max),
+            "center" => top - (600.0 - height) / 2.0,
+            _ => top + height - 600.0,
+        };
+        assert!((to - want).abs() < 0.01, "to {to}, and row {row} is at {top}");
+        assert!(
+            extent.ready_from <= to - 600.0 && extent.ready_to >= (to + 1200.0).min(extent.max + 600.0),
+            "{extent:?} for {to}"
+        );
+    }
+}
+
+#[test]
+fn a_tap_and_a_menu_read_the_keys_held() {
+    let mut page = Page::open(
+        r#"state tapped = ""
+state opened = ""
+state plain = 0
+VStack {
+    Rect().frame(width: 100, height: 50).id("a").onTap { tapped = join(modifiers, "+") }.onMenu { opened = join(modifiers, "+") }
+    Rect().frame(width: 100, height: 50).id("b").onTap { plain = plain + 1 }
+}"#,
+    );
+    let at = page.center("a");
+    for (action, button, modifiers) in
+        [(DOWN, LEFT, 0), (UP, LEFT, CONTROL | SHIFT), (DOWN, RIGHT, 0), (UP, RIGHT, CONTROL)]
+    {
+        page.send_with(action, button, at, modifiers);
+    }
+    let get = |name: &str| page.view.slots()[page.view.slot(name).unwrap()].clone();
+    assert_eq!(get("tapped"), Value::String("shift+ctrl".into()), "the keys held at the release");
+    assert_eq!(get("opened"), Value::String("ctrl".into()));
+    let b = page.center("b");
+    page.send(DOWN, LEFT, b);
+    page.send(UP, LEFT, b);
+    assert_eq!(page.int("plain"), 1, "a tap that reads no keys still runs");
+}
+
+#[test]
+fn a_control_that_is_given_a_value_asks_for_a_binding() {
+    let libraries = Libraries::standard();
+    let options =
+        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let page = "state on = false\ncomponent Sw(on: bool) { Toggle(isOn: $on) }\nSw(on: true)";
+    assert!(compile(page, &options).err().unwrap().message.starts_with("expected a $binding"));
 }

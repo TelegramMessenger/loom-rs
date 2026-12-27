@@ -411,7 +411,7 @@ VStack {
 - `row:` takes the key, not the place in the list: `5000` is line 500 here. It finds a row that isn't on the screen yet, too. The rows need no `.id`. The id in front is that of the list, or of any view around the `for`.
 - A `for` without a `key` has its items as the keys: `for name in names` is scrolled with `row: "Ann"`.
 - If several `for`s in it have the key, the first one counts. If none has it, nothing happens, and you get no error.
-- A key that no row has makes it look through the whole list. That goes for a long list of the app's too.
+- A key that no row has makes it look through the whole list. In a long list of the app's, it reads 10,000 rows at most, unless the app says where the row is. So a row further down isn't found.
 
 **A `for` inside a row of a `List`** is searched only when that row is near the screen, since the others aren't built. So the notes of a day further down aren't found. Make one flat list, in which some rows are headings. Or scroll to the outer row first, wait until it is there, and then go to the inner one:
 
