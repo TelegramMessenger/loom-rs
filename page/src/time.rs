@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use crate::handlers::Target;
+use crate::vm::equal;
 use crate::{Document, TimerKind, Value};
 
 pub(crate) const MAX_TIMERS: usize = 256;
@@ -300,7 +301,7 @@ impl Clock {
 
     pub fn subscribe(&self, kind: Kind, args: &[Value], previous: Option<&[Value]>, current: &Value) -> Start {
         let resumes = |at: usize| {
-            previous.is_some_and(|p| p.get(at).unwrap_or(&Value::Null) == args.get(at).unwrap_or(&Value::Null))
+            previous.is_some_and(|p| equal(p.get(at).unwrap_or(&Value::Null), args.get(at).unwrap_or(&Value::Null)))
         };
         let truthy = |at: usize| args.get(at).is_none_or(Value::is_truthy);
         let idle = |emitted| Start { running: Running::Idle, emitted, every: None };

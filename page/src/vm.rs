@@ -1,3 +1,5 @@
+use std::borrow::Borrow;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use crate::builtins;
@@ -943,18 +945,56 @@ fn integer_double_order(integer: i64, number: f64) -> i32 {
 }
 
 pub fn equal(a: &Value, b: &Value) -> bool {
-    if a == b {
-        return true;
-    }
+    a == b || equal_in_other_kinds(a, b)
+}
+
+pub(crate) fn equal_in_other_kinds(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Int(integer), Value::Double(number)) | (Value::Double(number), Value::Int(integer)) => {
             int_exactly(*number) == Some(*integer)
         }
-        (Value::List(x), Value::List(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| equal(p, q)),
-        (Value::Record(x), Value::Record(y)) => {
-            x.same_keys(y) && x.values().iter().zip(y.values()).all(|(p, q)| equal(p, q))
-        }
+        (Value::List(x), Value::List(y)) => all_equal(x, y),
+        (Value::Record(x), Value::Record(y)) => x.same_keys(y) && all_equal(x.values(), y.values()),
         _ => false,
+    }
+}
+
+pub fn all_equal(a: &[Value], b: &[Value]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| equal(x, y))
+}
+
+pub(crate) fn with_one_kind_of_number(value: &Value) -> Value {
+    let each = |values: &[Value]| values.iter().map(with_one_kind_of_number).collect();
+    match value {
+        Value::Double(number) => int_exactly(*number).map_or(Value::Double(*number), Value::Int),
+        Value::List(items) => Value::list(each(items)),
+        Value::Record(record) => Value::Record(Record::new(record.shape().clone(), each(record.values()))),
+        value => value.clone(),
+    }
+}
+
+pub struct ByNumber<T>(pub T);
+
+impl<T: Borrow<Value>> PartialEq for ByNumber<T> {
+    fn eq(&self, other: &Self) -> bool {
+        equal(self.0.borrow(), other.0.borrow())
+    }
+}
+
+impl<T: Borrow<Value>> Eq for ByNumber<T> {}
+
+impl<T: Borrow<Value>> Hash for ByNumber<T> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let mut each = |values: &[Value]| values.iter().for_each(|v| ByNumber(v).hash(state));
+        match self.0.borrow() {
+            Value::List(items) => each(items),
+            Value::Record(record) => each(record.values()),
+            Value::Double(number) => match int_exactly(*number) {
+                Some(integer) => Value::Int(integer).hash(state),
+                None => Value::Double(*number).hash(state),
+            },
+            value => value.hash(state),
+        }
     }
 }
 

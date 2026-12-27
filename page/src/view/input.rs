@@ -9,7 +9,7 @@ use crate::items::NO_ITEM;
 use crate::keys::{self, Key as Press, Taken};
 use crate::layout::{Aim, Paged};
 use crate::pointer::{DOWN, FOCUSES, HeldMenu, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED};
-use crate::{PropKey, PropValue, Value};
+use crate::{PropKey, PropValue, Value, vm};
 
 impl View {
     pub fn pointer(&mut self, p: &Pointer) -> PointerResult {
@@ -150,7 +150,10 @@ impl View {
                 Value::list(Vec::new()),
             ]
         });
-        let changed = binding.is_none_or(|slot| self.set(slot, value.clone()));
+        let changed = binding.is_none_or(|slot| {
+            let old = self.slots[slot].clone();
+            self.set(slot, value.clone()) && !vm::equal_in_other_kinds(&old, &value)
+        });
         if changed && let Some(a) = on_change {
             self.perform(a, item, &scope, &[value]);
         }

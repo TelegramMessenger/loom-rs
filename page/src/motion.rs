@@ -7,6 +7,7 @@ use crate::keyframes::{self, ALL, Track};
 use crate::layout::{Layout, Rect};
 use crate::look::Theme;
 use crate::transition::{self, FADE, GROW, Moves, Owner, SHIFT};
+use crate::vm::equal;
 use crate::{Document, Value};
 
 pub const FRAME: u32 = 0;
@@ -526,7 +527,10 @@ impl Animations {
             return (None, false);
         }
         let record = c.drawing.animated(item).and_then(|a| a.keyframes.clone());
-        let restart = record != had;
+        let restart = match (&record, &had) {
+            (Some(new), Some(old)) => !equal(new, old),
+            (new, old) => new.is_some() != old.is_some(),
+        };
         let live = !self.tracks(item).is_empty();
         if !restart && (!live || what & CHANGE_FRAME == 0) {
             return (record, false);

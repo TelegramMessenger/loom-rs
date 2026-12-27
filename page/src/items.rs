@@ -9,7 +9,7 @@ use crate::layout::Window;
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
 use crate::numbers::Numbers;
-use crate::vm::equal;
+use crate::vm::{ByNumber, equal, equal_in_other_kinds};
 use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
 
 pub const NO_ITEM: u32 = u32::MAX;
@@ -1762,7 +1762,7 @@ impl Items {
         };
         let key = self.items[row as usize].key.clone();
         self.prefix(cx, at);
-        (0..rows.len()).find(|&j| self.row_key(cx, at, rows[j].clone(), j) == key).map(|j| j as u64)
+        (0..rows.len()).find(|&j| equal(&self.row_key(cx, at, rows[j].clone(), j), &key)).map(|j| j as u64)
     }
 
     fn row_key(&mut self, cx: &mut Cx, at: u32, item: Value, index: usize) -> Value {
@@ -1788,6 +1788,18 @@ impl Items {
                 cx.eval(x, &self.buffer)
             }
         }
+    }
+
+    fn takes_key(&mut self, row: u32, key: &Value) -> bool {
+        let own = &mut self.items[row as usize].key;
+        if own == key {
+            return true;
+        }
+        let is_equal = equal_in_other_kinds(own, key);
+        if is_equal {
+            own.clone_from(key);
+        }
+        is_equal
     }
 
     fn add_row(&mut self, cx: &Cx, at: u32, key: Value) -> u32 {
@@ -1933,16 +1945,16 @@ impl Items {
         let new_at = |j: usize| now.map_or(j, |o| o.listed(j as u64) as usize);
         let mut to = vec![NONE; old.keys.len()];
         {
-            let mut head: Map<&Value, u32> = hash::map(keys.len());
+            let mut head: Map<ByNumber<&Value>, u32> = hash::map(keys.len());
             let mut next = vec![NONE; keys.len()];
             for j in (0..keys.len()).rev() {
-                if let Some(h) = head.insert(&keys[new_at(j)], j as u32) {
+                if let Some(h) = head.insert(ByNumber(&keys[new_at(j)]), j as u32) {
                     next[j] = h;
                 }
             }
             for (i, slot) in to.iter_mut().enumerate() {
-                let key = &old.keys[old_at(i)];
-                if let Some(h) = head.get_mut(key)
+                let key = ByNumber(&old.keys[old_at(i)]);
+                if let Some(h) = head.get_mut(&key)
                     && *h != NONE
                 {
                     *slot = *h;
@@ -1950,7 +1962,8 @@ impl Items {
                 }
             }
         }
-        let stays = |i: usize| to[i] != NONE && same(&old.rows[old_at(i)], &rows[new_at(to[i] as usize)]);
+        let is_kept = |old: &Value, new: &Value| same(old, new) || equal_in_other_kinds(old, new);
+        let stays = |i: usize| to[i] != NONE && is_kept(&old.rows[old_at(i)], &rows[new_at(to[i] as usize)]);
         let changes = splices(&kept(&to, stays), &to, old.keys.len() as u64, keys.len() as u64);
         let header = if changes.is_empty() { None } else { self.header_row(at) };
         let built = mem::take(&mut self.items[at as usize].children);
@@ -1965,6 +1978,7 @@ impl Items {
                 self.remove(row);
                 continue;
             }
+            self.takes_key(row, &keys[new_at(j as usize)]);
             let scope = self.items[row as usize].scope as usize;
             let Items { scopes, buffer, walk, .. } = &mut *self;
             let own = &mut scopes[scope];
@@ -2447,7 +2461,9 @@ impl Items {
             }
             let read = self.read_listed(cx, edit.list, a, b - a);
             let mut keys = read.into_iter().enumerate();
-            if let Some((k, _)) = keys.find(|(k, value)| self.row_key(cx, at, value.clone(), a as usize + k) == key) {
+            if let Some((k, _)) =
+                keys.find(|(k, value)| equal(&self.row_key(cx, at, value.clone(), a as usize + k), &key))
+            {
                 return Some(a + k as u64);
             }
         }
@@ -2740,7 +2756,7 @@ impl Items {
         }
         self.prefix(cx, order.at);
         let key = self.row_key(cx, order.at, there, order.to as usize);
-        self.items[row as usize].key == key
+        equal(&self.items[row as usize].key, &key)
     }
 
     fn follow_edit(&mut self, cx: &mut Cx, old: Order, len: u64, edit: usize) {
@@ -2813,12 +2829,12 @@ impl Items {
         if ending {
             return None;
         }
-        let mut first: Map<&Value, u64> = hash::map(keys.len());
+        let mut first: Map<ByNumber<&Value>, u64> = hash::map(keys.len());
         for (j, k) in keys.iter().enumerate().rev() {
-            first.insert(k, j as u64);
+            first.insert(ByNumber(k), j as u64);
         }
-        let from = *first.get(old_keys.get(old.from as usize)?)?;
-        let find = |shown: u64| old_keys.get(old.listed(shown) as usize).and_then(|k| first.get(k)).copied();
+        let from = *first.get(&ByNumber(old_keys.get(old.from as usize)?))?;
+        let find = |shown: u64| old_keys.get(old.listed(shown) as usize).and_then(|k| first.get(&ByNumber(k))).copied();
         let above = (0..old.to).rev().find_map(find);
         let below = (old.to + 1..old_keys.len() as u64).find_map(find);
         let slot = slot_after(old, keys.len() as u64, from, above, below);
@@ -2944,7 +2960,7 @@ impl Items {
                 for (k, value) in read.into_iter().enumerate() {
                     let index = a + k as u64;
                     let key = self.row_key(cx, at, value, index as usize);
-                    let Some(p) = limbo.iter().position(|&r| self.items[r as usize].key == key) else { continue };
+                    let Some(p) = limbo.iter().position(|&r| self.takes_key(r, &key)) else { continue };
                     let row = limbo.swap_remove(p);
                     let scope = self.items[row as usize].scope as usize;
                     self.scopes[scope].clone_from(&self.buffer);
@@ -3287,7 +3303,8 @@ impl Items {
         if self.is_pinned(row) && index < list.len && !(built.0..built.1).contains(&index) {
             let value = self.read(cx, list.id, index, 1).pop().unwrap_or_default();
             self.prefix(cx, at);
-            if self.row_key(cx, at, value, index as usize) == self.items[row as usize].key {
+            let key = self.row_key(cx, at, value, index as usize);
+            if self.takes_key(row, &key) {
                 let scope = self.items[row as usize].scope as usize;
                 self.scopes[scope].clone_from(&self.buffer);
                 let place = self.items[at as usize].children.partition_point(|&r| self.row_index(r) < index);
@@ -3305,23 +3322,23 @@ impl Items {
         next.clear();
         let mut structural = list.len() != current.len();
         let mut in_order = true;
-        let mut first: Map<Value, u32> = hash::map(0);
-        let mut duplicates: Map<Value, Vec<u32>> = hash::map(0);
+        let mut first: Map<ByNumber<Value>, u32> = hash::map(0);
+        let mut duplicates: Map<ByNumber<Value>, Vec<u32>> = hash::map(0);
         self.prefix(cx, at);
         let start = self.fill.len();
         self.matched.clear();
         for (index, item) in list.into_iter().enumerate() {
-            let key = self.row_key(cx, at, item, base + index);
+            let key = ByNumber(self.row_key(cx, at, item, base + index));
             let mut found = None;
             if in_order {
-                if index < current.len() && self.items[current[index] as usize].key == key {
+                if index < current.len() && self.takes_key(current[index], &key.0) {
                     found = Some(current[index]);
                 } else {
                     in_order = false;
                     for &row in current[index.min(current.len())..].iter().rev() {
                         let k = self.items[row as usize].key.clone();
-                        if let Some(later) = first.insert(k.clone(), row) {
-                            duplicates.entry(k).or_default().push(later);
+                        if let Some(later) = first.insert(ByNumber(k.clone()), row) {
+                            duplicates.entry(ByNumber(k)).or_default().push(later);
                         }
                     }
                 }
@@ -3329,7 +3346,10 @@ impl Items {
             if !in_order {
                 found = first.remove(&key);
                 if let Some(later) = duplicates.get_mut(&key).and_then(Vec::pop) {
-                    first.insert(key.clone(), later);
+                    first.insert(ByNumber(key.0.clone()), later);
+                }
+                if let Some(row) = found {
+                    self.takes_key(row, &key.0);
                 }
             }
             match found {
@@ -3349,7 +3369,7 @@ impl Items {
                 }
                 None => {
                     structural = true;
-                    let row = self.add_row(cx, at, key);
+                    let row = self.add_row(cx, at, key.0);
                     next.push(row);
                 }
             }

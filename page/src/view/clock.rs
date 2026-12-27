@@ -5,7 +5,7 @@ use crate::handlers::Target;
 use crate::items::NO_ITEM;
 use crate::library;
 use crate::time::{self, Due, Kind, Running, Subscription, handle_text};
-use crate::{TimerKind, Value};
+use crate::{TimerKind, Value, vm};
 
 impl View {
     pub fn hears(&self, subscription: u64) -> bool {
@@ -120,10 +120,13 @@ impl View {
         let changes = self.document.extra.as_ref().map_or(&[][..], |e| &e.changes);
         let count = changes.len();
         let is_taken = changes.iter().any(|c| c.source as usize == source && c.takes_values);
-        let values = is_taken.then(|| [self.slots[slot].clone(), value.clone()]);
+        let hears = self.logic.sources.change || changes.iter().any(|c| c.source as usize == source);
+        let old = hears.then(|| self.slots[slot].clone());
         if !self.set(slot, value) {
             return;
         }
+        let Some(old) = old.filter(|old| !vm::equal_in_other_kinds(old, &self.slots[slot])) else { return };
+        let values = is_taken.then(|| [old, self.slots[slot].clone()]);
         for i in 0..count {
             let Some(change) = self.document.extra.as_ref().map(|e| e.changes[i]) else { break };
             if change.source as usize == source {
@@ -201,7 +204,7 @@ impl View {
                     continue;
                 }
                 let args = self.arguments(source);
-                if args == self.subscriptions[source].args {
+                if vm::all_equal(&args, &self.subscriptions[source].args) {
                     continue;
                 }
                 self.unsubscribe(source);

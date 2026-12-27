@@ -4,6 +4,7 @@ use crate::Value;
 use crate::handlers::{Group, NONE};
 use crate::items::NO_ITEM;
 use crate::numbers::Numbers;
+use crate::vm::all_equal;
 
 pub(crate) const MAX_CALLS: usize = 256;
 pub(crate) const DEFAULT_TIMEOUT: f64 = 60.0;
@@ -28,7 +29,7 @@ impl Place {
 
     fn is(&self, other: &Place, is_built: impl Fn(u32, u64) -> bool) -> bool {
         let is_same = (self.item, self.id) == (other.item, other.id);
-        let is_there = self.node != NO_ITEM && self.node == other.node && self.rows == other.rows;
+        let is_there = self.node != NO_ITEM && self.node == other.node && all_equal(&self.rows, &other.rows);
         self.action == other.action && (is_same || is_there && !is_built(self.item, self.id))
     }
 }

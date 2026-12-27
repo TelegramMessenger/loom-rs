@@ -16,6 +16,7 @@ use loom_page::{PropKey, Value};
 struct Asked {
     calls: Vec<String>,
     strings: Vec<String>,
+    counts: Vec<bool>,
     formats: Vec<String>,
     language: u32,
 }
@@ -39,6 +40,7 @@ impl Host for App {
     fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>> {
         let mut asked = self.0.borrow_mut();
         let shown: Vec<String> = args.iter().map(Value::text).collect();
+        asked.counts.push(matches!(args, [Value::Int(_)]));
         asked.strings.push(format!("{key} {}", shown.join(" ")));
         (key != "missing %@").then(|| format!("{} {key} {}", asked.language, shown.join(" ")).into())
     }
@@ -261,4 +263,17 @@ fn date_parts_use_the_app_s_offset() {
             "{day: 1, hour: 0, minute: 0, month: 1, second: 0, tzOffset: 0, weekday: 2, year: 1}",
         ]
     );
+}
+
+#[test]
+fn a_string_is_asked_again_when_its_number_becomes_a_whole_one() {
+    let (mut view, asked) = view("state n = 0\nText(l10n(\"members %@\", n))");
+    let slot = view.slot("n").unwrap();
+    for value in [Value::Double(3.0), Value::Int(3)] {
+        asked.borrow_mut().strings.clear();
+        view.set(slot, value.clone());
+        view.update(1.0);
+        assert_eq!(asked.borrow().strings, ["members %@ 3"], "{value:?}");
+        assert_eq!(asked.borrow().counts.last(), Some(&(value == Value::Int(3))), "{value:?}");
+    }
 }

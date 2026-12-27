@@ -8,6 +8,7 @@ use crate::handlers::NONE;
 use crate::items::{Cx, ENVIRONMENT, NO_ITEM, slot_bit};
 use crate::layout::Env;
 use crate::motion::Changes;
+use crate::vm::equal_in_other_kinds;
 use crate::{PropKey, PropValue, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -381,8 +382,16 @@ impl View {
             }
             let (scroll_slot, geometry_slot) = layout.slots(item);
             let mut wrote = false;
+            let mut changed = false;
+            let mut write = |slot: u32, value: Value| {
+                let old = state.slots[slot as usize].clone();
+                if state.set(slot as usize, value) {
+                    wrote = true;
+                    changed |= !equal_in_other_kinds(&old, &state.slots[slot as usize]);
+                }
+            };
             if scroll_slot != NONE {
-                wrote |= state.set(scroll_slot as usize, layout.offset_value(item));
+                write(scroll_slot, layout.offset_value(item));
             }
             if geometry_slot != NONE {
                 let value = layout.geometry(item);
@@ -407,13 +416,16 @@ impl View {
                     p.previous = mem::replace(&mut p.value, value.clone());
                     p.at = now;
                     p.is_measured = is_measured;
-                    wrote |= state.set(geometry_slot as usize, value);
+                    write(geometry_slot, value);
                 }
             }
             if !wrote {
                 continue;
             }
             wrote_any = true;
+            if !changed {
+                continue;
+            }
             let node = &document.nodes[items.node(item) as usize];
             if let Some(PropValue::Action(action)) = node.prop(PropKey::OnChange) {
                 let value = if node.kind.is_scroll() { layout.offset_value(item) } else { layout.geometry(item) };

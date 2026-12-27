@@ -6,6 +6,7 @@ use crate::expr::Expr;
 use crate::hash::{Map, Seeded};
 use crate::items::{Items, NO_ITEM};
 use crate::layout::Layout;
+use crate::vm::{equal, with_one_kind_of_number};
 use crate::{Document, Node, NodeKind, PropKey, PropValue, Record, Value};
 
 const FEW: usize = 32;
@@ -156,7 +157,7 @@ impl Gates {
         while at != NO_ITEM {
             items.node(at).hash(&mut path);
             if items.is_row(at) {
-                items.key(at).hash(&mut path);
+                with_one_kind_of_number(items.key(at)).hash(&mut path);
             }
             at = items.parent(at);
         }
@@ -294,7 +295,7 @@ impl Gate {
         }
         let token = more.get("token").cloned().unwrap_or(Value::Null);
         if let Some(flight) = &self.flight {
-            if *flight == token {
+            if equal(flight, &token) {
                 return false;
             }
             self.flight = None;

@@ -61,6 +61,22 @@ fn a_handler_gets_the_old_value_and_the_new_one() {
 }
 
 #[test]
+fn the_same_number_as_another_kind_is_no_change() {
+    let mut view = open(changing(&format!("{TWO}{VALUES}on change(name) {{ log = \"\\(log)<\\(name)>\" }}")));
+    for (value, wanted) in [
+        (Value::Double(0.0), ""),
+        (Value::Int(3), "[0 to 3, 3]<feed>"),
+        (Value::Double(3.0), ""),
+        (Value::Int(4), "[3 to 4, 4]<feed>"),
+    ] {
+        assert!(view.deliver(1, value.clone()));
+        assert_eq!(log(&mut view), wanted, "{value:?}");
+        let held = &view.slots()[view.slot("feed").unwrap()];
+        assert_eq!(format!("{held:?}"), format!("{value:?}"), "the page has the value as it came");
+    }
+}
+
+#[test]
 fn each_value_between_two_updates_gets_the_one_before_it() {
     let mut view = open(changing(&format!("{TWO}{VALUES}")));
     for n in [1, 2, 2, 7] {
