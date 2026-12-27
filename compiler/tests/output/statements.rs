@@ -414,9 +414,33 @@ fn numbers_given_again_keep_their_rows() {
 }
 
 #[test]
-fn the_app_finds_the_plural_of_a_written_count() {
-    for text in ["l10n(\"Members\", 3)", "l10n(\"Members\", count: 3)"] {
-        let told = told(&document(&format!("component Main {{ Text({text}) }}")));
-        assert!(told.contains("Push(Int(3))"), "{told}");
+fn the_app_finds_the_plural_of_every_whole_count() {
+    for (count, given) in [
+        ("3", "Int(3)"),
+        ("-3", "Int(-3)"),
+        ("n", "Int(3)"),
+        ("n + 1", "Int(4)"),
+        ("n * 0.5", "Double(1.5)"),
+        ("on ? 3 : 4", "Int(4)"),
+        ("all[0]", "Int(8)"),
+        ("all.count()", "Int(2)"),
+        ("n * -0.0", "Int(0)"),
+        ("words", "String(\\\"3\\\")"),
+        ("on ? words : words", "String(\\\"3\\\")"),
+    ] {
+        let page = whole(&format!(
+            "component Main {{
+                state n: number = 3
+                state on = false
+                state all: [number] = [8, 0.5]
+                state words = \"3\"
+                VStack {{ Text(l10n(\"Members\", {count})) Text(members(n)) }}
+            }}
+            func members(n: number) = l10n(\"Members\", n, n / 2)"
+        ));
+        let told = page.told();
+        for text in [format!("Members[{given}]"), "Members[Int(3), Double(1.5)]".to_owned()] {
+            assert!(told.contains(&text), "{count}: {text}\n{told}");
+        }
     }
 }

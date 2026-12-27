@@ -1,4 +1,4 @@
-use loom_page::{Builtin, EachOp, Expr as Code, Instr, Value};
+use loom_page::{BinaryOp, Builtin, EachOp, Expr as Code, Instr, Value};
 
 use super::checked::{Called, Expr, ExprKind, Function, FunctionBody, FunctionId, LocalId, LocalKind, Type};
 use super::expressions::shortened;
@@ -418,6 +418,15 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    fn whole_if_it_is(&mut self) -> Instr {
+        let rounded = [Instr::Local(0), Instr::Call(Builtin::Round, 1)];
+        let mut body = rounded.to_vec();
+        body.extend([Instr::Local(0), Instr::Binary(BinaryOp::Eq), Instr::JumpIfFalse(8)]);
+        body.extend(rounded);
+        body.extend([Instr::Jump(9), Instr::Local(0)]);
+        Instr::Apply(self.intern(body), 1)
+    }
+
     fn app_text(
         &mut self,
         e: &'a Expr,
@@ -437,13 +446,22 @@ impl<'a> Writer<'a> {
         for value in values.iter().flatten() {
             let start = code.len();
             self.emit(value, scope, code)?;
-            if let [Instr::Push(value)] = &mut code[start..] {
-                *value = shortened(value.clone());
+            match &mut code[start..] {
+                [Instr::Push(value)] => *value = shortened(value.clone()),
+                _ if is_whole_or_text(value) => {}
+                _ => code.push(self.whole_if_it_is()),
             }
         }
         let written = given.iter().flatten().count();
         code.push(Instr::Call(builtin, u8::try_from(written).map_err(|_| too_long(e.place))?));
         Ok(())
+    }
+}
+
+fn is_whole_or_text(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Widen(of) => is_whole_or_text(of),
+        _ => matches!(e.ty, Type::Int | Type::String),
     }
 }
 
