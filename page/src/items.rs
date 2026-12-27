@@ -3,7 +3,7 @@ use std::mem;
 use std::rc::Rc;
 
 use crate::document::Node;
-use crate::faults::{Mistake, Stops};
+use crate::faults::{Failure, Mistake, Stops};
 use crate::hash::{self, Map};
 use crate::headings::{Heading, Headings, Views};
 use crate::host::RowPlace;
@@ -1092,11 +1092,18 @@ impl Items {
 
     #[cold]
     #[inline(never)]
-    fn note_value(&mut self, cx: &mut Cx, at: u32, k: u32) {
+    fn note_value(&mut self, cx: &mut Cx, (at, k): (u32, u32), is_no_number: bool) {
         let node = &cx.document.nodes[self.items[at as usize].node as usize];
         let mut worked_out =
             node.props.iter().filter(|p| matches!(p.value, PropValue::Expr(_) | PropValue::Binding(_)));
         let prop = worked_out.nth(k as usize);
+        if is_no_number
+            && let Some(prop) = prop.filter(|prop| self.stops() && prop.key.is_size())
+            && let PropValue::Expr(expr) = prop.value
+            && let Some(place) = cx.machine.host().expression_place(expr as usize)
+        {
+            cx.machine.fail(place, Failure::NotANumber { size: prop.key.name() });
+        }
         let mistake = if cx.machine.has_stopped() { cx.machine.take_mistake() } else { None };
         let is_key = node.kind == NodeKind::ForEach && prop.is_some_and(|prop| prop.key == PropKey::Key);
         self.note(at, k, mistake.filter(|_| !is_key));
@@ -3761,8 +3768,9 @@ impl Items {
     fn value(&mut self, cx: &mut Cx, p: Prop, (at, k): (u32, u32), scope: u32, len: usize) -> Value {
         let locals = &self.scopes[scope as usize];
         let value = cx.prop(p, &locals[..len.min(locals.len())]);
-        if cx.machine.has_stopped() || self.is_failing {
-            self.note_value(cx, at, k);
+        let is_no_number = matches!(value, Value::Double(number) if number.is_nan());
+        if cx.machine.has_stopped() || self.is_failing || is_no_number {
+            self.note_value(cx, (at, k), is_no_number);
         }
         value
     }

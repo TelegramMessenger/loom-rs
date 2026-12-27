@@ -1920,15 +1920,31 @@ impl Machine {
                 let start = STEP_LIMIT - self.allowance;
                 let (value, steps) = self.run(program, *id, slots, locals, start);
                 *work += steps - start;
+                if steps > STEP_LIMIT && value.is_null() {
+                    self.ran_too_long(index);
+                }
                 value
             }
             _ => {
+                let before = *work;
                 let Machine { stack, allowance, host, .. } = self;
                 let value =
                     vm::eval_stopping(&exprs[index], slots, locals, exprs, work, stack, *allowance, &mut **host);
                 self.has_stopped |= value.is_none();
-                value.unwrap_or_default()
+                let value = value.unwrap_or_default();
+                if *work - before > self.allowance && value.is_null() {
+                    self.ran_too_long(index);
+                }
+                value
             }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn ran_too_long(&mut self, expr: usize) {
+        if let Some(place) = self.host.expression_place(expr) {
+            self.fail(place, Failure::TooLong { limit: self.allowance });
         }
     }
 
@@ -2055,7 +2071,12 @@ impl Machine {
                         let dst = fp + first as usize;
                         let source = mem::take(&mut regs[dst]);
                         let initial = if call.reduce { mem::take(&mut regs[dst + 1]) } else { Value::Null };
-                        if depth % TAIL_DEPTH_UNIT >= CALL_DEPTH_LIMIT || call.callee == NONE {
+                        let allowed = depth % TAIL_DEPTH_UNIT < CALL_DEPTH_LIMIT;
+                        if !allowed && vm::too_deep(code.expr as usize, at as usize, false, &mut **host) {
+                            *has_stopped = true;
+                            break 'run Value::Null;
+                        }
+                        if !allowed || call.callee == NONE {
                             put(&mut regs[dst], Value::Null);
                             check!(at);
                             pc += 1;

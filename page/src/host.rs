@@ -92,6 +92,10 @@ pub trait Host {
         None
     }
 
+    fn expression_place(&mut self, _expr: usize) -> Option<u32> {
+        None
+    }
+
     fn failed(&mut self, _place: u32, _failure: Failure) -> bool {
         false
     }

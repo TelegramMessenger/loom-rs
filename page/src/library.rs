@@ -5,7 +5,7 @@ use crate::faults::{Failure, Faults, Mistake, Stops};
 use crate::host::{DateStyle, DurationStyle, Format, Host, RowPlace};
 use crate::layout::{Rect, TextSize};
 use crate::unicode;
-use crate::{Document, Record, Value};
+use crate::{Document, FaultCode, Record, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Standard {
@@ -147,7 +147,11 @@ impl Host for Environment {
     }
 
     fn fault_place(&mut self, expr: usize, at: usize) -> Option<u32> {
-        self.faults.as_mut()?.place(expr, at)
+        self.faults.as_mut()?.place(FaultCode::Index { expr: expr as i32, at: at as u32 })
+    }
+
+    fn expression_place(&mut self, expr: usize) -> Option<u32> {
+        self.faults.as_mut()?.place(FaultCode::Expression { expr: expr as i32 })
     }
 
     fn failed(&mut self, place: u32, failure: Failure) -> bool {

@@ -838,13 +838,15 @@ typedef struct LoomCaller {
 } LoomCaller;
 
 // A mistake that stopped a part of a page. In a page whose file doesn't say where its mistakes can be, an index outside its
-// list gives nil, so does a function that calls too deep, a loop with too many steps ends, and the app isn't told.
+// list gives nil, so does a function that calls too deep or an expression with too many steps, a loop with too many steps
+// ends, a size that isn't a number counts as none, and the app isn't told.
 typedef uint32_t LoomFaultKind;
 enum {
     LOOM_FAULT_INDEX,     // an index outside its list
-    LOOM_FAULT_NUMBER,    // a size that isn't a number
+    LOOM_FAULT_NUMBER,    // a size that isn't a number; `details` names it, such as `width`
     LOOM_FAULT_RECURSION, // too deep
-    // Too many steps. Of a loop in an action, `at` is the one that last went round, which can have ended since.
+    // Too many steps, of an expression or of the loops in an action. Of those, `at` is the one that last went round, which
+    // can have ended since.
     LOOM_FAULT_STEPS,
     LOOM_FAULT_APP,       // the app's own code, by loom_answer_failed
     LOOM_FAULT_ENGINE     // a mistake in the engine
@@ -863,7 +865,7 @@ typedef struct LoomSource {
     uint32_t line; // from 1; 0 when it isn't known
 } LoomSource;
 
-// Not written yet: LOOM_FAULT_NUMBER, LOOM_FAULT_STEPS outside an action, and `used`.
+// Not written yet: `used`.
 typedef struct LoomFault {
     LoomFaultKind kind;
     LoomFaultStops stops;

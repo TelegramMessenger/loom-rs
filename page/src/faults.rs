@@ -10,6 +10,8 @@ pub enum FaultKind {
     Steps,
     Recursion,
     App,
+    Number,
+    Expression,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +27,8 @@ impl FaultKind {
             FaultKind::Steps => "a loop ran for too many steps, and its action was stopped",
             FaultKind::Recursion => "functions call each other too deep",
             FaultKind::App => "the app's own code failed",
+            FaultKind::Number => "a size isn't a number",
+            FaultKind::Expression => "an expression ran for too many steps",
         }
     }
 }
@@ -44,6 +48,8 @@ pub enum Failure<'a> {
     Outside { index: &'a Value, items: usize },
     OutOfSteps { limit: i64 },
     TooDeep { limit: usize },
+    TooLong { limit: i64 },
+    NotANumber { size: &'static str },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,6 +84,8 @@ impl Failure<'_> {
             Failure::Outside { .. } => FaultKind::Index,
             Failure::OutOfSteps { .. } => FaultKind::Steps,
             Failure::TooDeep { .. } => FaultKind::Recursion,
+            Failure::TooLong { .. } => FaultKind::Expression,
+            Failure::NotANumber { .. } => FaultKind::Number,
         }
     }
 
@@ -94,17 +102,19 @@ impl Failure<'_> {
                 };
                 format!("index {index}, {items} item{}", if items == 1 { "" } else { "s" })
             }
-            Failure::OutOfSteps { limit } => format!("{limit} steps"),
+            Failure::OutOfSteps { limit } | Failure::TooLong { limit } => format!("{limit} steps"),
             Failure::TooDeep { limit } => format!("{limit} calls"),
+            Failure::NotANumber { size } => size.into(),
         }
     }
 }
 
 impl FaultCode {
-    fn kind(self) -> FaultKind {
+    fn told_in_views(self) -> Option<FaultKind> {
         match self {
-            FaultCode::Index { .. } | FaultCode::Write { .. } => FaultKind::Index,
-            FaultCode::Loop { .. } => FaultKind::Steps,
+            FaultCode::Index { .. } | FaultCode::Write { .. } => Some(FaultKind::Index),
+            FaultCode::Loop { .. } => Some(FaultKind::Steps),
+            FaultCode::Expression { .. } => None,
         }
     }
 }
@@ -132,8 +142,9 @@ impl Found {
         let mut by_code: Box<[u32]> = (0..places.len() as u32).collect();
         by_code.sort_by_key(|&i| places[i as usize].code);
         let mut lines = HashMap::with_capacity(places.len());
-        let first =
-            |(i, p): (usize, &FaultPlace)| *lines.entry((p.code.kind(), p.file.clone(), p.line)).or_insert(i as u32);
+        let first = |(i, p): (usize, &FaultPlace)| {
+            *lines.entry((p.code.told_in_views(), p.file.clone(), p.line)).or_insert(i as u32)
+        };
         let first_of_line = places.iter().enumerate().map(first).collect();
         Box::new(Found { by_code, first_of_line, told: vec![0; places.len()].into() })
     }
@@ -167,7 +178,7 @@ impl Faults {
     }
 
     pub(crate) fn blame(&mut self, expr: usize, at: usize) {
-        let place = self.place(expr, at);
+        let place = self.place(FaultCode::Index { expr: expr as i32, at: at as u32 });
         if let Some(mistake) = self.stopping.as_mut().and_then(|s| s.mistake.as_mut()) {
             mistake.code = Some((expr as u32, at as u32));
             mistake.place = place;
@@ -201,20 +212,19 @@ impl Faults {
         is_first
     }
 
-    pub(crate) fn place(&mut self, expr: usize, at: usize) -> Option<u32> {
+    pub(crate) fn place(&mut self, code: FaultCode) -> Option<u32> {
         let Faults { places, found, .. } = self;
         if places.is_empty() {
             return None;
         }
         let by_code = &found.get_or_insert_with(|| Found::of(places)).by_code;
-        let code = FaultCode::Index { expr: expr as i32, at: at as u32 };
         by_code.binary_search_by_key(&code, |&i| places[i as usize].code).ok().map(|at| by_code[at])
     }
 
     pub(crate) fn tell(&mut self, place: u32, failure: Failure, app: &mut dyn Host) {
         let Faults { places, found, .. } = self;
         let kind = failure.kind();
-        let Some(at) = places.get(place as usize).filter(|p| p.code.kind() == kind) else { return };
+        let Some(at) = places.get(place as usize).filter(|p| p.code.told_in_views() == Some(kind)) else { return };
         let found = found.get_or_insert_with(|| Found::of(places));
         if found.is_first(place, kind) {
             let details = failure.details();

@@ -429,6 +429,7 @@ fn a_place_has_an_index_a_write_or_an_action() {
         (FaultCode::Write { action: 0, op: 4 }, "a place with no write"),
         (FaultCode::Write { action: actions, op: 0 }, "is out of range"),
         (FaultCode::Loop { action: actions }, "is out of range"),
+        (FaultCode::Expression { expr: exprs }, "is out of range"),
     ] {
         document.extra.as_mut().unwrap().places = [place(code, 1)].into();
         let refused = file::read(&file::write(&document)).unwrap_err().to_string();
@@ -439,8 +440,12 @@ fn a_place_has_an_index_a_write_or_an_action() {
 #[test]
 fn a_mistake_has_one_place_and_a_line() {
     let (mut document, expr) = with_an_index();
-    for code in [FaultCode::Index { expr, at: 2 }, FaultCode::Write { action: 0, op: 1 }, FaultCode::Loop { action: 1 }]
-    {
+    for code in [
+        FaultCode::Index { expr, at: 2 },
+        FaultCode::Write { action: 0, op: 1 },
+        FaultCode::Loop { action: 1 },
+        FaultCode::Expression { expr },
+    ] {
         for (places, why) in [
             (vec![place(code, 0)], "a place with no line"),
             (vec![place(code, 1), place(code, 2)], "two places for one mistake"),

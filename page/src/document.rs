@@ -221,6 +221,37 @@ const PROP_ALIASES: &[(&str, PropKey)] = &[
 ];
 
 impl PropKey {
+    pub(crate) fn is_size(self) -> bool {
+        use PropKey::*;
+        matches!(
+            self,
+            Width
+                | Height
+                | MinWidth
+                | MaxWidth
+                | MinHeight
+                | MaxHeight
+                | Spacing
+                | RowSpacing
+                | MinCellWidth
+                | CellHeight
+                | Padding
+                | PaddingH
+                | PaddingV
+                | PaddingTop
+                | PaddingBottom
+                | PaddingLeading
+                | PaddingTrailing
+                | Margin
+                | MarginH
+                | MarginV
+                | MarginTop
+                | MarginBottom
+                | MarginLeading
+                | MarginTrailing
+        )
+    }
+
     pub fn named(name: &str) -> Option<PropKey> {
         if let Some(&(_, key)) = PROP_ALIASES.iter().find(|(alias, _)| *alias == name) {
             return Some(key);
@@ -488,6 +519,7 @@ pub enum FaultCode {
     Index { expr: i32, at: u32 },
     Write { action: i32, op: u32 },
     Loop { action: i32 },
+    Expression { expr: i32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

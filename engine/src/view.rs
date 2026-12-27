@@ -128,6 +128,7 @@ pub struct Answer {
 
 pub const RECURSION: views::LoomFaultKind = 16;
 pub const APP: views::LoomFaultKind = 17;
+pub const NUMBER: views::LoomFaultKind = 18;
 pub const STOPS_BOUNDARY: views::LoomFaultKind = 1 << 8;
 
 fn needs(names: &[&str]) -> Option<String> {
@@ -238,9 +239,10 @@ impl Host for AppHost {
         let told = LoomFault {
             kind: match fault.kind {
                 FaultKind::Index => LOOM_FAULT_INDEX,
-                FaultKind::Steps => LOOM_FAULT_STEPS,
+                FaultKind::Steps | FaultKind::Expression => LOOM_FAULT_STEPS,
                 FaultKind::Recursion => RECURSION,
                 FaultKind::App => APP,
+                FaultKind::Number => NUMBER,
             } | if fault.stops == Stops::Boundary { STOPS_BOUNDARY } else { 0 },
             view: self.view,
             component: text(fault.component),

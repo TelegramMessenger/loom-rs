@@ -187,6 +187,7 @@ unsafe extern "C" fn fault(at: *mut c_void, fault: *const views::LoomFault) {
             views::LOOM_FAULT_STEPS => LOOM_FAULT_STEPS,
             view::RECURSION => LOOM_FAULT_RECURSION,
             view::APP => LOOM_FAULT_APP,
+            view::NUMBER => LOOM_FAULT_NUMBER,
             _ => LOOM_FAULT_INDEX,
         },
         stops: if fault.kind & view::STOPS_BOUNDARY != 0 { LOOM_STOPS_BOUNDARY } else { LOOM_STOPS_ACTION },

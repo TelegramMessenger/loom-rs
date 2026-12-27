@@ -207,6 +207,7 @@ pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
                 FaultCode::Index { expr, at } => format!("index {expr} {at}"),
                 FaultCode::Write { action, op } => format!("write {action} {op}"),
                 FaultCode::Loop { action } => format!("loop {action}"),
+                FaultCode::Expression { expr } => format!("expression {expr}"),
             };
             format!("place {code} {} {} {}", escape(&p.component), escape(&p.file), p.line)
         }));

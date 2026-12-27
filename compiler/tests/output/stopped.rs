@@ -101,7 +101,8 @@ fn placed(source: &str) -> Document {
     let mut codes = Vec::new();
     for (expr, e) in document.exprs.iter().enumerate() {
         for (at, i) in e.code.iter().enumerate() {
-            if matches!(i, Instr::Index | Instr::LocalIndex(..) | Instr::Host(..) | Instr::Apply(..)) {
+            if matches!(i, Instr::Index | Instr::LocalIndex(..) | Instr::Host(..) | Instr::Apply(..) | Instr::Each(..))
+            {
                 codes.push(FaultCode::Index { expr: expr as i32, at: at as u32 });
             }
         }
@@ -109,6 +110,7 @@ fn placed(source: &str) -> Document {
     for (i, action) in document.actions.iter().enumerate() {
         writes(&action.ops, i as i32, &mut 0, &mut codes);
     }
+    codes.extend((0..document.exprs.len() as i32).map(|expr| FaultCode::Expression { expr }));
     let place = |(i, code)| FaultPlace { code, component: "Main".into(), file: "a.loom".into(), line: i as u32 + 1 };
     let places = codes.into_iter().enumerate().map(place).collect();
     let extra = document.extra.take().map_or_else(Extra::default, |extra| *extra);
@@ -612,6 +614,85 @@ fn a_row_inside_one_that_is_left_out_tells_once_it_would_show() {
 }
 
 #[test]
+fn a_function_that_calls_itself_too_deep_through_a_closure_stops_the_page() {
+    let source = "func deep(n: int) -> int = n == 0 ? 0 : 1 + range(1).map(x => deep(n - 1)).sum()
+        component Main { state n = 3 Text(\"\\(deep(n))\") }";
+    let (mut page, app) = opened(source);
+    assert_eq!((texts(&page), app.told()), (vec!["3".to_owned()], vec![]));
+    page.set("n", Value::Int(1000));
+    let told = app.told();
+    assert!(texts(&page).is_empty());
+    assert!(told.len() == 1 && told[0].starts_with("Recursion stops Boundary"), "{told:?}");
+    page.set("n", Value::Int(2));
+    assert_eq!((texts(&page), app.told()), (vec!["2".to_owned()], vec![]));
+}
+
+const LONG: &str = "range(n).any(i => range(n).any(j => i + j < 0))";
+
+#[test]
+fn an_expression_that_runs_too_long_leaves_out_its_row_until_it_is_shorter() {
+    let source = format!(
+        "component Main {{ state rows = [2, 3] VStack {{ for n in rows key n {{ Text(\"\\(n) \\({LONG})\") }} }} }}"
+    );
+    let (mut page, app) = opened(&source);
+    assert_eq!((texts(&page), app.told()), (vec!["2 false".to_owned(), "3 false".to_owned()], vec![]));
+    page.set("rows", list([2, 5000, 3]));
+    let told = app.told();
+    assert_eq!(texts(&page), ["2 false", "3 false"]);
+    assert!(told.len() == 1 && told[0].starts_with("Expression stops Boundary"), "{told:?}");
+    assert!(told[0].ends_with("4000000 steps"), "{told:?}");
+    page.set("rows", list([2, 4, 3]));
+    assert_eq!((texts(&page).len(), app.told()), (3, vec![]));
+}
+
+#[test]
+fn an_expression_that_runs_too_long_ends_its_action() {
+    let source = format!(
+        "component Main {{ state n = 5000 state m = 0 state is = false
+            Text(\"go\").onTap {{ m += 1; is = {LONG}; m += 10 }} Text(\"\\(m)\") }}"
+    );
+    let (mut page, app) = opened(&source);
+    page.click("go");
+    let told = app.told();
+    assert_eq!(texts(&page), ["go", "1"]);
+    assert!(told.len() == 1 && told[0].starts_with("Expression stops Action"), "{told:?}");
+}
+
+#[test]
+fn a_size_that_isn_t_a_number_leaves_out_its_row_until_it_is_one() {
+    for (size, name) in [
+        (".frame(width: w)", "width"),
+        (".frame(minHeight: w)", "minHeight"),
+        (".padding(w)", "padding"),
+        (".padding(leading: w)", "paddingLeading"),
+    ] {
+        let source = format!(
+            "component Main {{ state wide = [1.0, 2.0] state n = 0
+                for w, i in wide key i {{ Text(\"r\\(i)\"){size} }} Text(\"n\\(n)\") }}"
+        );
+        let (mut page, app) = opened(&source);
+        let wide = |second: f64| Value::list(vec![Value::Double(1.0), Value::Double(second)]);
+        page.set("wide", wide(f64::NAN));
+        assert_eq!(texts(&page), ["r0", "n0"], "{size}");
+        let told = app.told();
+        assert!(told.len() == 1 && told[0].starts_with("Number stops Boundary"), "{size} {told:?}");
+        assert!(told[0].ends_with(name), "{size} {told:?}");
+        page.set("n", Value::Int(1));
+        assert_eq!((texts(&page), app.told()), (vec!["r0".to_owned(), "n1".to_owned()], vec![]), "{size}");
+        page.set("wide", wide(3.0));
+        assert_eq!((texts(&page).len(), app.told()), (3, vec![]), "{size}");
+    }
+}
+
+#[test]
+fn a_number_that_is_no_size_or_no_end_stops_nothing() {
+    let source = "component Main { state w = 1.0 Text(\"a\").opacity(w) Text(\"b\").frame(width: w * 2.0).opacity(w) Text(\"\\(w)\") }";
+    let (mut page, app) = opened(source);
+    page.set("w", Value::Double(f64::INFINITY));
+    assert_eq!((texts(&page).len(), app.told()), (3, vec![]));
+}
+
+#[test]
 fn a_moved_row_stands_before_the_next_one_that_has_a_key() {
     for outside in ["VStack", "List"] {
         let source = format!(
@@ -682,6 +763,20 @@ fn a_new_environment_asks_again_for_what_a_page_begins_with() {
             page.update();
             assert_eq!((texts(&page), app.asked.get()), (vec!["4 5 6".to_owned()], 0), "{source}: it stays");
         }
+    }
+}
+
+#[test]
+fn a_size_is_found_beside_what_never_changes() {
+    for (size, stops) in [
+        (".frame(width: w + 1.0)", true),
+        (".frame(height: 20).padding(w)", true),
+        (".frame(width: n + 1.0).opacity(w * 1.0)", false),
+    ] {
+        let source = format!("component Main {{ state w = 1.0 state n = 1.0 Text(\"a\"){size} }}");
+        let (mut page, app) = opened(&source);
+        page.set("w", Value::Double(f64::NAN));
+        assert_eq!((texts(&page).is_empty(), app.told().len()), (stops, usize::from(stops)), "{size}");
     }
 }
 

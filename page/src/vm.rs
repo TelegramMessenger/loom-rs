@@ -540,7 +540,14 @@ fn advance<'a>(
             Instr::Each(op, f, frame_base) => {
                 let initial = if *op == EachOp::Reduce { pop(stack, bottom) } else { Value::Null };
                 let source = pop(stack, bottom);
-                if depth % TAIL_DEPTH_UNIT >= CALL_DEPTH_LIMIT || *f < 0 || *f as usize >= program.len() {
+                let allowed = depth % TAIL_DEPTH_UNIT < CALL_DEPTH_LIMIT;
+                if !allowed
+                    && let Some(expr) = position(act.expr, program)
+                    && too_deep(expr, pc as usize, false, host)
+                {
+                    return Exit::Stop;
+                }
+                if !allowed || *f < 0 || *f as usize >= program.len() {
                     stack.push(Value::Null);
                 } else {
                     act.pc = pc as usize + 1;

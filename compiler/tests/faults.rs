@@ -235,7 +235,8 @@ fn an_index_in_a_function_and_in_a_closure_is_found() {
 #[test]
 fn both_ways_to_run_an_expression_tell_the_same() {
     let source = "title \"A\"\nstate rows = [1, 2]\nstate i = 5\nfunc at(list, i) { return i > 100 ? 0 : list[i] }\n\
-         VStack {\n    Text(\"\\(rows[i])\")\n    Text(\"\\(at(rows, i) + 1)\")\n\
+         func deep(n) { return n == 0 ? 0 : sum(map([1], x => deep(n - 1))) }\n\
+         VStack {\n    Text(\"\\(deep(100))\")\n    Text(\"\\(rows[i])\")\n    Text(\"\\(at(rows, i) + 1)\")\n\
          Text(\"\\(map([0, 1, 2, 3], i => rows[i]))\")\n    Text(\"\\(rows[0])\")\n    Text(\"\\([7][i] ?? rows[9])\")\n}\n";
     let document = compiled(source);
     let slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
@@ -254,7 +255,7 @@ fn both_ways_to_run_an_expression_tell_the_same() {
         count += told.len();
         assert_eq!(take(&machine_told), told);
     }
-    assert!(count >= 6, "{count}");
+    assert!(count >= 7, "{count}");
 }
 
 #[test]

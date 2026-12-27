@@ -492,6 +492,7 @@ impl Writer {
                     FaultCode::Index { expr, at } => (0, expr, Some(at)),
                     FaultCode::Write { action, op } => (1, action, Some(op)),
                     FaultCode::Loop { action } => (2, action, None),
+                    FaultCode::Expression { expr } => (3, expr, None),
                 };
                 self.body.push(kind);
                 self.index(index);
@@ -1040,7 +1041,9 @@ impl<'a> Reader<'a> {
                     let (expr, at) = (self.index(exprs.len())?, self.uint(u32::MAX as usize)?);
                     let can_fail = matches!(
                         exprs[expr as usize].code.get(at),
-                        Some(Instr::Index | Instr::LocalIndex(..) | Instr::Host(..) | Instr::Apply(..))
+                        Some(
+                            Instr::Index | Instr::LocalIndex(..) | Instr::Host(..) | Instr::Apply(..) | Instr::Each(..)
+                        )
                     );
                     if !can_fail {
                         return self.fail("a place with no index or call");
@@ -1055,6 +1058,7 @@ impl<'a> Reader<'a> {
                     FaultCode::Write { action, op: op as u32 }
                 }
                 2 => FaultCode::Loop { action: self.index(actions.len())? },
+                3 => FaultCode::Expression { expr: self.index(exprs.len())? },
                 _ => return self.fail("bad place"),
             };
             let (component, file) = (self.string()?, self.string()?);
