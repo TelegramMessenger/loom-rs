@@ -123,7 +123,7 @@ An item with `matchedGeometry` that leaves one port and comes in another of the 
 
 - **A port that is hidden or freed counts as left, and one that is new or shown again as entered.** So opening a page from a list and going back both fly. The engine asks inside `loom_port_show` and `loom_port_free`, while the port's number still means something, and keeps the place until the next update of the root. The other page has to be ready in that update: made, with its size and all states that it needs.
 - **The port that the item comes to draws it**, from the first frame on. During the flight it is outside of that port, so the app must not clip it there, and must draw the port above the one that the item left. `flying_until` in `LoomPortFrame` says until when. What clips inside the page still does.
-- **An app that can't do this says no**, and the item comes and goes as any other. So does one whose curve nobody gives: the item that comes, or a `withAnimation` or `meta structuralAnimation` in one of the two ports.
+- **An app that can't do this says no**, and the item comes and goes as any other. So does one whose curve nobody gives: the item that comes, or a `withAnimation` or `meta structuralAnimation` in one of the two ports. The meta doesn't count in a port that is hidden or freed.
 - **The places are asked for once.** If the app scrolls or moves a port during a flight, the item moves with the port that it comes to.
 
 ### Scrolling

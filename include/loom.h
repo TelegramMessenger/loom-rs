@@ -950,8 +950,8 @@ typedef struct LoomApp {
     // - Otherwise it asks in loom_root_update, about the two ports of a flight that is about to start. A port whose page has
     //   no such name is never asked about.
     // - The curve is that of the item that comes, or of a `withAnimation` or `meta structuralAnimation` in its port or in
-    //   the port that is left. Without any, or when `port_at` gives false for one of the two, both come and go as any other
-    //   item.
+    //   the port that is left. In a port that is hidden or freed, `meta structuralAnimation` doesn't count. Without any, or
+    //   when `port_at` gives false for one of the two, both come and go as any other item.
     // - An item whose name leaves and comes in one port flies inside that port. While another port still shows the item that
     //   the name stands for there, nothing flies from it. What comes or goes with a reload doesn't fly either, unless the
     //   port is new or shown again, and a reload ends the flights in its port. When two leave with one name, the one in a
