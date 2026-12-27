@@ -14,6 +14,7 @@ use crate::faults::Failure;
 use crate::handlers::{Group, Ins, NONE, Target};
 use crate::items::NO_ITEM;
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH};
+use crate::numbers::Numbers;
 use crate::time::{Clock, Due, MAX_KEY_BYTES, Scheduled, handle_text};
 use crate::{Overlap, PropKey, PropValue, TimerKind, Value, vm};
 
@@ -61,14 +62,14 @@ impl View {
     fn start_alone(&mut self, action: u32, item: u32) -> Option<Key> {
         let here = self.here(action, item);
         let is_running = self.awaits.running_at(&here, |item, id| self.items.is_built(item, id)).is_some();
-        (!is_running).then(|| self.awaits.start(here))
+        (!is_running).then(|| self.awaits.start(self.items.numbers(), here))
     }
 
     #[inline(never)]
     fn start_latest(&mut self, action: u32, item: u32) -> Key {
         let here = self.here(action, item);
         let View { awaits, clock, events, cancelled, items, .. } = self;
-        start_latest(awaits, clock, events, cancelled, here, |item, id| items.is_built(item, id))
+        start_latest(items.numbers(), awaits, clock, events, cancelled, here, |item, id| items.is_built(item, id))
     }
 
     pub(super) fn here(&self, action: u32, item: u32) -> Here {
@@ -185,6 +186,7 @@ impl View {
             frames,
             marks,
             work,
+            items,
             clock,
             fresh,
             awaits,
@@ -197,6 +199,7 @@ impl View {
             ..
         } = self;
         let handlers = &logic.handlers;
+        let numbers = items.numbers();
         let (program, exprs) = (&logic.program, &document.exprs[..]);
         let mut state = State { slots, dirty, changed, fresh, watch };
         let (mut pc, mut base, mut mark, mut depth) = (start, 0usize, 0usize, 0usize);
@@ -358,11 +361,11 @@ impl View {
                                 if awaits.running_at(&here, |_, _| true).is_some() {
                                     continue;
                                 }
-                                Some(awaits.start(here))
+                                Some(awaits.start(numbers, here))
                             }
                             Overlap::Latest => {
                                 let here = Here::of_handler(entry.action);
-                                Some(start_latest(awaits, clock, events, cancelled, here, |_, _| true))
+                                Some(start_latest(numbers, awaits, clock, events, cancelled, here, |_, _| true))
                             }
                         };
                         frames.push(Frame {
@@ -525,23 +528,26 @@ impl View {
                         continue;
                     }
                     let count = branches.len();
-                    let id = awaits.wait(Waiting {
-                        id: 0,
-                        locals: locals[base..].to_vec(),
-                        result: plan.result,
-                        resume: plan.resume,
-                        catch: plan.catch,
-                        on_error: plan.on_error,
-                        key: key.take(),
-                        group: plan.group,
-                        results: if plan.group == Group::All { vec![Value::Null; count] } else { Vec::new() },
-                        remaining: count,
-                        function: branches.first().map_or(NONE, |b| b.function),
-                    });
+                    let id = awaits.wait(
+                        numbers,
+                        Waiting {
+                            id: 0,
+                            locals: locals[base..].to_vec(),
+                            result: plan.result,
+                            resume: plan.resume,
+                            catch: plan.catch,
+                            on_error: plan.on_error,
+                            key: key.take(),
+                            group: plan.group,
+                            results: if plan.group == Group::All { vec![Value::Null; count] } else { Vec::new() },
+                            remaining: count,
+                            function: branches.first().map_or(NONE, |b| b.function),
+                        },
+                    );
                     state.report(document, events);
                     for (branch, (b, args)) in branches.iter().zip(arguments).enumerate() {
                         let sleep = b.function == handlers.sleep;
-                        let call = awaits.call(id, branch, b.function, sleep);
+                        let call = awaits.call(numbers, id, branch, b.function, sleep);
                         if sleep {
                             let ms = args.first().and_then(Value::as_double).filter(|d| d.is_finite()).unwrap_or(0.0);
                             clock.add_once(ms.clamp(0.0, MAX_SLEEP_MS) / 1000.0, Due::Sleep(call));
@@ -580,6 +586,7 @@ impl View {
 
 #[inline(never)]
 fn start_latest(
+    numbers: &Numbers,
     awaits: &mut Awaits,
     clock: &mut Clock,
     events: &mut VecDeque<Event>,
@@ -593,7 +600,7 @@ fn start_latest(
         cancel_calls(awaits, clock, events, id, out);
         awaits.take_waiting(id);
     }
-    awaits.start(here)
+    awaits.start(numbers, here)
 }
 
 pub(super) fn cancel_calls(

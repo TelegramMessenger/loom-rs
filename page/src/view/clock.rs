@@ -159,8 +159,7 @@ impl View {
             let reduced = self.drawing.as_ref().is_some_and(|d| d.1.less_motion);
             self.deliver_to(source, Value::Bool(reduced));
         } else if kind == Kind::App {
-            self.subscribed += 1;
-            let id = self.subscribed;
+            let id = self.items.numbers().next_subscription();
             self.subscriptions[source].id = id;
             let function = self.document.sources[source].function as u32;
             let args = self.subscriptions[source].args.clone();

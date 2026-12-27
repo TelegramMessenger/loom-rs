@@ -26,6 +26,7 @@ pub mod look;
 pub mod machine;
 pub mod motion;
 mod number;
+pub mod numbers;
 mod ops;
 pub mod path;
 pub mod pointer;

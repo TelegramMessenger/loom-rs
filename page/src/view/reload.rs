@@ -26,15 +26,12 @@ impl View {
     pub fn reload(&mut self, logic: Arc<Logic>, document: Document, host: Box<dyn Host>) {
         self.report_states();
         let (slots, given): (Vec<Value>, Vec<bool>) = self.slots_for(&document).into_iter().unzip();
-        let mut items = Items::new();
-        items.number_after(&self.items);
+        let mut items = Items::numbered(self.items.take_numbers());
         if self.drawing.is_some() {
             items.defer();
         }
         let mut view = View::open(logic, document, host, items, slots);
         view.clock.number_after(&self.clock);
-        view.awaits.number_after(&self.awaits);
-        view.subscribed = self.subscribed;
         view.watch_as(self.watch.take());
         view.events = self.last_events(view.document.functions.len() as u32);
         if let Some(id) = self.drag.as_deref().and_then(Drag::gliding) {

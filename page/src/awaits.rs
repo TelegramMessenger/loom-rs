@@ -3,6 +3,7 @@ use std::num::NonZeroU64;
 use crate::Value;
 use crate::handlers::{Group, NONE};
 use crate::items::NO_ITEM;
+use crate::numbers::Numbers;
 
 pub(crate) const MAX_CALLS: usize = 256;
 pub(crate) const DEFAULT_TIMEOUT: f64 = 60.0;
@@ -65,15 +66,9 @@ pub(crate) struct Awaits {
     pub waiting: Vec<Waiting>,
     pub calls: Vec<Call>,
     running: Vec<Running>,
-    calls_made: u64,
-    waits_made: u64,
 }
 
 impl Awaits {
-    pub fn number_after(&mut self, other: &Awaits) {
-        self.calls_made = other.calls_made;
-    }
-
     pub fn is_running(&self, key: Key) -> bool {
         self.running.iter().any(|r| r.key == key)
     }
@@ -82,9 +77,8 @@ impl Awaits {
         self.running.iter().find(|r| r.place.is(place, &is_built)).map(|r| r.key)
     }
 
-    pub fn start(&mut self, place: Place) -> Key {
-        self.waits_made += 1;
-        let key = Key(NonZeroU64::MIN.saturating_add(self.waits_made));
+    pub fn start(&mut self, numbers: &Numbers, place: Place) -> Key {
+        let key = Key(NonZeroU64::MIN.saturating_add(numbers.next_item()));
         self.running.push(Running { key, place: Box::new(place) });
         key
     }
@@ -97,17 +91,17 @@ impl Awaits {
         }
     }
 
-    pub fn wait(&mut self, mut waiting: Waiting) -> u64 {
-        self.waits_made += 1;
-        waiting.id = self.waits_made;
+    pub fn wait(&mut self, numbers: &Numbers, mut waiting: Waiting) -> u64 {
+        let id = numbers.next_item();
+        waiting.id = id;
         self.waiting.push(waiting);
-        self.waits_made
+        id
     }
 
-    pub fn call(&mut self, waiting: u64, branch: usize, function: u32, sleep: bool) -> u64 {
-        self.calls_made += 1;
-        self.calls.push(Call { id: self.calls_made, waiting, branch, function, sleep });
-        self.calls_made
+    pub fn call(&mut self, numbers: &Numbers, waiting: u64, branch: usize, function: u32, sleep: bool) -> u64 {
+        let id = numbers.next_call();
+        self.calls.push(Call { id, waiting, branch, function, sleep });
+        id
     }
 
     pub fn take_call(&mut self, id: u64) -> Option<Call> {

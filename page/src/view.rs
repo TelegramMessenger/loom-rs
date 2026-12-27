@@ -16,6 +16,7 @@ use crate::limits::APP_EXPRESSION_STEPS;
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
 use crate::motion::Animations;
+use crate::numbers::{Counter, Numbers};
 use crate::pointer::{Pointing, Run};
 use crate::time::{self, Clock, SourcePlans, Subscription};
 use crate::{Document, PropKey, Value};
@@ -156,7 +157,6 @@ pub struct View {
     reported: f64,
     midnight: f64,
     sized: Vec<u64>,
-    subscribed: u64,
     awaits: Awaits,
     cancelled: Vec<Call>,
     relabel: bool,
@@ -251,7 +251,15 @@ impl View {
     }
 
     pub fn drawn(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
-        let mut items = Items::new();
+        View::open_drawn(Numbers::default(), logic, document, host, theme)
+    }
+
+    pub fn counted(counter: Counter, logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
+        View::open_drawn(Numbers::Shared(counter), logic, document, host, theme)
+    }
+
+    fn open_drawn(numbers: Numbers, logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
+        let mut items = Items::numbered(numbers);
         items.defer();
         let slots = first_values(&document);
         let mut view = View::open(logic, document, host, items, slots);
@@ -285,7 +293,6 @@ impl View {
             reported: f64::INFINITY,
             midnight: f64::INFINITY,
             sized: Vec::new(),
-            subscribed: 0,
             awaits: Awaits::default(),
             cancelled: Vec::new(),
             relabel: false,

@@ -125,7 +125,7 @@ impl View {
             let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
             locals.extend([items.key(row).clone(), items.key_listed(&mut cx, at, next)]);
         }
-        let key = self.awaits.start(self.here(action, at));
+        let key = self.awaits.start(self.items.numbers(), self.here(action, at));
         self.moving = Some(key);
         self.run_at(start, Some(key));
     }

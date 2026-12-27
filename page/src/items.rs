@@ -8,6 +8,7 @@ use crate::host::RowPlace;
 use crate::layout::Window;
 use crate::limits::COLLECTION_ITEMS;
 use crate::machine::{Machine, Program};
+use crate::numbers::Numbers;
 use crate::vm::equal;
 use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
 
@@ -834,7 +835,7 @@ pub struct Items {
     scopes: Vec<Vec<Value>>,
     free_scopes: Vec<u32>,
     root: u32,
-    ids: u64,
+    numbers: Numbers,
     changes: Vec<u32>,
     removed: Vec<u64>,
     passed: Vec<u32>,
@@ -951,13 +952,17 @@ fn items_of(cx: &mut Cx, value: Value) -> Vec<Value> {
 
 impl Items {
     pub fn new() -> Items {
+        Items::numbered(Numbers::default())
+    }
+
+    pub(crate) fn numbered(numbers: Numbers) -> Items {
         Items {
             items: Vec::new(),
             free: Vec::new(),
             scopes: vec![Vec::new()],
             free_scopes: Vec::new(),
             root: NO_ITEM,
-            ids: 0,
+            numbers,
             changes: Vec::new(),
             removed: Vec::new(),
             passed: Vec::new(),
@@ -990,8 +995,12 @@ impl Items {
         }
     }
 
-    pub fn number_after(&mut self, other: &Items) {
-        self.ids = other.ids;
+    pub(crate) fn numbers(&self) -> &Numbers {
+        &self.numbers
+    }
+
+    pub(crate) fn take_numbers(&mut self) -> Numbers {
+        mem::take(&mut self.numbers)
     }
 
     pub fn defer(&mut self) {
@@ -1013,7 +1022,7 @@ impl Items {
     }
 
     pub fn reserve(&mut self, like: u32) -> (u32, u64) {
-        self.ids += 1;
+        let id = self.numbers.next_item();
         let at = self.free.pop().unwrap_or(self.items.len() as u32);
         if at as usize == self.items.len() {
             self.items.push(Item {
@@ -1036,7 +1045,7 @@ impl Items {
         }
         let (node, parent) = (self.items[like as usize].node, self.items[like as usize].parent);
         let it = &mut self.items[at as usize];
-        it.id = self.ids;
+        it.id = id;
         it.node = node;
         it.parent = parent;
         it.scope = 0;
@@ -1050,7 +1059,7 @@ impl Items {
         it.values.clear();
         it.children.clear();
         self.held.push(at);
-        (at, self.ids)
+        (at, id)
     }
 
     pub fn release(&mut self, item: u32) {
@@ -1486,7 +1495,7 @@ impl Items {
     }
 
     fn create(&mut self, node: u32, scope: u32, parent: u32, row: bool) -> u32 {
-        self.ids += 1;
+        let id = self.numbers.next_item();
         let at = match self.free.pop() {
             Some(at) => at,
             None => {
@@ -1516,7 +1525,7 @@ impl Items {
             self.passed.push(at);
         }
         let it = &mut self.items[at as usize];
-        it.id = self.ids;
+        it.id = id;
         it.node = node;
         it.parent = parent;
         it.scope = scope;
