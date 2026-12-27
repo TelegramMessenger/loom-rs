@@ -1410,6 +1410,15 @@ fn field_slow(cx: &Context, base: &Value, site: u32, cache: &mut (u32, u32), ste
 }
 
 #[inline(never)]
+fn ask_app(function: u32, args: &[Value], code: &Code, pc: usize, host: &mut dyn Host) -> Option<Value> {
+    let answer = host.ask(function, args);
+    if answer.is_none() {
+        host.blame(code.expr as usize, code.origin[pc] as usize);
+    }
+    answer.map(vm::admitted)
+}
+
+#[inline(never)]
 fn index_slow(b: &Value, i: &Value, steps: &mut i64, code: &Code, pc: usize, host: &mut dyn Host) -> Option<Value> {
     if let Value::String(s) = b {
         *steps += (s.len() >> 5) as i64;
@@ -1652,13 +1661,17 @@ fn exec(
                 let v = {
                     let b = cx.get(base, regs);
                     let i = cx.get(index, regs);
-                    let item = match (b, i) {
-                        (Value::List(items), Value::Int(k)) => usize::try_from(*k).ok().and_then(|k| items.get(k)),
-                        _ => None,
-                    };
-                    match item {
-                        Some(item) => item.clone(),
-                        None => match index_slow(b, i, &mut steps, code, pc, host) {
+                    match (b, i) {
+                        (Value::List(items), Value::Int(k)) => {
+                            match usize::try_from(*k).ok().and_then(|k| items.get(k)) {
+                                Some(item) => item.clone(),
+                                None => match index_slow(b, i, &mut steps, code, pc, host) {
+                                    Some(v) => v,
+                                    None => leave!(Exit::Stop),
+                                },
+                            }
+                        }
+                        _ => match index_slow(b, i, &mut steps, code, pc, host) {
                             Some(v) => v,
                             None => leave!(Exit::Stop),
                         },
@@ -1778,11 +1791,10 @@ fn exec(
             }
             Op::Host { function, first, count } => {
                 let first = first as usize;
-                let Some(v) = host.ask(function, &regs[first..first + count as usize]) else {
-                    host.blame(code.expr as usize, code.origin[pc] as usize);
+                let Some(v) = ask_app(function, &regs[first..first + count as usize], code, pc, host) else {
                     leave!(Exit::Stop);
                 };
-                put(&mut regs[first], vm::admitted(v));
+                put(&mut regs[first], v);
             }
             Op::Lifted { node, first, count } => {
                 let first = first as usize;
