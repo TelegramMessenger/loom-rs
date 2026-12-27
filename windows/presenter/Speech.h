@@ -98,7 +98,7 @@ namespace loom
         void Index();
         void Items();
         uint32_t ItemOf(LoomId id);
-        bool Corners(LoomId id, LoomPoint corners[4]) const;
+        bool Corners(LoomId id, LoomPoint (&corners)[4]) const;
         winrt::Windows::Foundation::Rect Client(LoomPoint corners[4]) const;
         winrt::Windows::Foundation::IInspectable Guest(uint32_t index);
         winrt::UIPeers::AutomationPeer PageNow() const;

@@ -107,7 +107,7 @@ namespace loom
     };
 
     Look LookOf(LoomItem const& item);
-    bool NeedsVisual(LoomItem const& item, Look const& look);
+    bool NeedsVisual(LoomItem const& item, bool first, Look const& look);
 
     Matrix Identity();
     Matrix Translation(double x, double y);

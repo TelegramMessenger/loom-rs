@@ -69,7 +69,7 @@ namespace loom::harness
         bool m_active = false;
         std::unique_ptr<loom::Texts> m_texts;
         LoomApp m_app{};
-        LoomView* m_view = nullptr;
+        EngineView m_view;
         bool m_saved = false;
         bool m_dirty = true;
         double m_next = INFINITY;

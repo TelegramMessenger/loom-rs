@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineView.h"
 #include "Renderer.h"
 #include "loom.h"
 
@@ -30,7 +31,7 @@ namespace loom
     class Keyboard
     {
     public:
-        Keyboard(LoomView* view, Renderer& renderer, RingLook const& look = {});
+        Keyboard(EngineView view, Renderer& renderer, RingLook const& look = {});
 
         void Look(RingLook const& look);
         bool Enter(LoomFocus from, double now, LoomId item = 0);
@@ -57,7 +58,7 @@ namespace loom
         LoomKeyResult Send(std::string const& name, KeyPress const& press);
         void Ring();
 
-        LoomView* m_view;
+        EngineView m_view;
         Renderer& m_renderer;
         RingLook m_look;
         bool m_has = false;

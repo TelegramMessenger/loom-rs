@@ -4,7 +4,9 @@
 
 #include "Choices.h"
 #include "Devices.h"
+#include "EngineView.h"
 #include "Fields.h"
+#include "Items.h"
 #include "Keyboard.h"
 #include "Materials.h"
 #include "Overlay.h"
@@ -161,7 +163,7 @@ namespace loom
         EffectsPolicy m_policy;
         bool m_effects = false;
         bool m_materials_due = false;
-        LoomView* m_view = nullptr;
+        EngineView m_view;
         LoomUpdate const* m_update = nullptr;
         uint64_t m_opened = 0;
 

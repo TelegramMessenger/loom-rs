@@ -1,5 +1,6 @@
 #include "Overlay.h"
 
+#include "Items.h"
 #include "Scroll.h"
 
 #include <algorithm>
@@ -75,9 +76,10 @@ namespace loom
     {
         Spot spot;
         m_chain.clear();
-        for (uint32_t at = index; at != LOOM_NO_INDEX; at = update.items[at].parent)
+        Items const items(update);
+        for (uint32_t at = index; at != LOOM_NO_INDEX; at = items.Parent(at))
         {
-            if (at != index && update.items[at].kind == LOOM_ITEM_SCROLL)
+            if (at != index && items[at].kind == LOOM_ITEM_SCROLL)
             {
                 spot.list = at;
                 break;
@@ -88,7 +90,7 @@ namespace loom
         double y = 0;
         for (auto at = m_chain.rbegin(); at != m_chain.rend(); ++at)
         {
-            auto const& item = update.items[*at];
+            auto const& item = items[*at];
             x += item.frame.x;
             y += item.frame.y;
             LoomRect frame{ x, y, item.frame.width, item.frame.height };
@@ -177,7 +179,7 @@ namespace loom
         {
             return m_root;
         }
-        auto id = update.items[list].id;
+        auto id = Items(update)[list].id;
         auto& kept = m_lanes[id];
         bool made = !kept;
         if (made)
@@ -241,7 +243,7 @@ namespace loom
     {
         std::vector<Follow::Link> links;
         auto spot = Find(update, index, links);
-        auto const& item = update.items[index];
+        auto const& item = Items(update)[index];
         auto const& element = guest.element;
         auto const& content = guest.content;
         auto frame = spot.frame;

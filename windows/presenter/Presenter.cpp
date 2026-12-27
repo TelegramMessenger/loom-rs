@@ -386,10 +386,9 @@ namespace loom
         m_glyphs.clear();
         m_texts = std::make_unique<Texts>(Fonts::System());
         auto wrapped = Wrapped();
-        auto status = loom_view_create(LOOM_INTERFACE, page, &wrapped, &m_view);
+        auto status = m_view.Create(page, wrapped);
         if (status != LOOM_OK)
         {
-            m_view = nullptr;
             m_texts.reset();
             return status;
         }
@@ -422,7 +421,7 @@ namespace loom
             Close();
             return status;
         }
-        *view = m_view;
+        *view = m_view.Raw();
         m_drawn = m_takes = m_focused = m_touched = m_arrived = m_stays = false;
         m_keys.IsTabStop(true);
         m_keyboard->Shows(m_rings);
@@ -469,7 +468,7 @@ namespace loom
         m_renderer.reset();
         m_window.reset();
         m_update = nullptr;
-        loom_view_free(std::exchange(m_view, nullptr));
+        m_view.Free();
         m_texts.reset();
         m_devices.reset();
         ElementCompositionPreview::SetElementChildVisual(m_page, nullptr);
@@ -641,7 +640,7 @@ namespace loom
         }
         m_renderer->GlyphColor(text);
         m_renderer->Titles(theme);
-        auto status = loom_view_theme(m_view, &theme);
+        auto status = m_view.Theme(theme);
         Wake();
         return status;
     }
@@ -735,7 +734,7 @@ namespace loom
         m_width = width;
         m_height = height;
         m_scale = scale;
-        loom_view_resize(m_view, width, height, scale);
+        m_view.Resize(width, height, scale);
         HideTip();
         Wake();
     }
@@ -892,7 +891,7 @@ namespace loom
         bool moved = false;
         while (m_renderer->NextScrolled(list, at, rest))
         {
-            Ran(loom_view_scrolled(m_view, now, list, at, rest));
+            Ran(m_view.Scrolled(now, list, at, rest));
             moved = true;
         }
         return moved;
@@ -986,7 +985,7 @@ namespace loom
         double now = Clock::NextFrame();
         m_speech->Forget();
         m_update = nullptr;
-        if (auto status = loom_view_update(m_view, now, Clock::Utc(now), &update); status != LOOM_OK)
+        if (auto status = m_view.Update(now, Clock::Utc(now), update); status != LOOM_OK)
         {
             m_failed = status != LOOM_NOT_READY;
             m_next = INFINITY;
@@ -1027,9 +1026,9 @@ namespace loom
         Cursor(update->cursor);
         Tip(*update);
         m_speech->Heard(*update);
-        if (update->item_count)
+        if (Items const items(*update); items.Count())
         {
-            auto const& frame = update->items[0].frame;
+            auto const& frame = items[0].frame;
             bool grew = (m_fits_across && frame.width != m_natural.x) || (m_fits_down && frame.height != m_natural.y);
             m_natural = { frame.width, frame.height };
             if (grew)
@@ -1077,9 +1076,10 @@ namespace loom
         bool takes = false;
         LoomItem const* list = nullptr;
         m_guests.clear();
-        for (uint32_t i = 0; i < update.item_count; ++i)
+        Items const items(update);
+        for (uint32_t i = 0; i < items.Count(); ++i)
         {
-            auto const& item = update.items[i];
+            auto const& item = items[i];
             takes |= (item.flags & LOOM_TAKES_FOCUS) && !(item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED));
             if (item.kind == LOOM_ITEM_FIELD || (item.kind == LOOM_ITEM_CONTENT && m_owner.make))
             {
@@ -1107,7 +1107,7 @@ namespace loom
         }
         Busy busy(m_busy);
         auto opened = m_opened;
-        while (auto const* event = loom_view_next_event(m_view))
+        while (auto const* event = m_view.NextEvent())
         {
             if (event->kind == LOOM_EVENT_SCROLL)
             {
@@ -1115,7 +1115,7 @@ namespace loom
                 if (scroller && Stays(event->item))
                 {
                     m_dirty = true;
-                    Ran(loom_view_scrolled(m_view, Now(), event->item, scroller->At(), scroller->Rest()));
+                    Ran(m_view.Scrolled(Now(), event->item, scroller->At(), scroller->Rest()));
                 }
                 else if (scroller)
                 {
@@ -1481,7 +1481,7 @@ namespace loom
         }
         if (has && IsHeld() && std::exchange(m_editing, 0) && enters == LOOM_FOCUS_NONE)
         {
-            loom_view_focus(m_view, Now(), LOOM_FOCUS_NONE, 0, LOOM_NO_INDEX, nullptr);
+            m_view.Focus(Now(), LOOM_FOCUS_NONE);
         }
         bool entered = has && enters != LOOM_FOCUS_NONE && m_keyboard->Enter(enters, Now());
         m_touched |= entered;
@@ -1537,12 +1537,13 @@ namespace loom
     LoomId Presenter::FirstInView() const
     {
         LoomId covered = 0;
-        for (size_t i = 0; m_update && i < m_update->item_count; ++i)
+        Items const items(m_update);
+        for (uint32_t i = 0; i < items.Count(); ++i)
         {
-            auto const& item = m_update->items[i];
+            auto const& item = items[i];
             LoomPoint corners[4]{};
             if (!(item.flags & LOOM_TAKES_FOCUS) || (item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED)) ||
-                !loom_view_corners(m_view, Now(), item.id, corners))
+                !m_view.Corners(Now(), item.id, corners))
             {
                 continue;
             }
@@ -1552,10 +1553,13 @@ namespace loom
             {
                 continue;
             }
-            auto over = loom_view_at(m_view, Now(), { (left + right) / 2, std::min(top + 1, bottom) });
-            if (std::any_of(m_update->items + i, m_update->items + item.end, [&](auto const& inside) { return inside.id == over; }))
+            auto over = m_view.At(Now(), { (left + right) / 2, std::min(top + 1, bottom) });
+            for (auto inside = i; inside < items.End(i); ++inside)
             {
-                return item.id;
+                if (items[inside].id == over)
+                {
+                    return item.id;
+                }
             }
             covered = covered ? covered : item.id;
         }
@@ -1605,7 +1609,7 @@ namespace loom
     {
         auto const* control = m_renderer ? m_renderer->ControlOf(item) : nullptr;
         LoomPoint corners[4]{};
-        if (!control || control->Kind() != LOOM_CONTROL_COMBO_BOX || !loom_view_corners(m_view, Now(), item, corners))
+        if (!control || control->Kind() != LOOM_CONTROL_COMBO_BOX || !m_view.Corners(Now(), item, corners))
         {
             return;
         }
@@ -1654,7 +1658,7 @@ namespace loom
             LoomValue value{};
             value.kind = LOOM_VALUE_INT;
             value.as.integer = index;
-            loom_view_changed(m_view, Now(), item, &value, true);
+            m_view.Changed(Now(), item, value, true);
             Wake();
         }
     }
@@ -1693,7 +1697,7 @@ namespace loom
             });
             if (!swiped)
             {
-                loom_view_focus(m_view, Now(), LOOM_FOCUS_ITEM, m_editing, LOOM_NO_INDEX, nullptr);
+                m_view.Focus(Now(), LOOM_FOCUS_ITEM, m_editing);
                 Plan();
             }
         });
@@ -1704,7 +1708,7 @@ namespace loom
             LoomValue value{};
             value.kind = LOOM_VALUE_STRING;
             value.as.string = { text.data(), text.size() };
-            loom_view_changed(m_view, Now(), item, &value, done);
+            m_view.Changed(Now(), item, value, done);
             Wake();
         };
         calls.focused = [this](LoomId item, bool has) { Edits(item, has); };
@@ -1771,7 +1775,7 @@ namespace loom
         if (has)
         {
             m_editing = item;
-            loom_view_focus(m_view, Now(), LOOM_FOCUS_ITEM, item, LOOM_NO_INDEX, nullptr);
+            m_view.Focus(Now(), LOOM_FOCUS_ITEM, item);
             m_speech->Editing(item);
         }
         else if (m_editing == item)
@@ -1783,7 +1787,7 @@ namespace loom
                 return;
             }
             m_editing = 0;
-            loom_view_focus(m_view, Now(), LOOM_FOCUS_NONE, 0, LOOM_NO_INDEX, nullptr);
+            m_view.Focus(Now(), LOOM_FOCUS_NONE);
         }
         Plan();
     }
@@ -1831,7 +1835,7 @@ namespace loom
         }
         m_tip_due = INFINITY;
         LoomPoint corners[4];
-        if (!loom_view_corners(m_view, now, m_tip_item, corners))
+        if (!m_view.Corners(now, m_tip_item, corners))
         {
             return;
         }

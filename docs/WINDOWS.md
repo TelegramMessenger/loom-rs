@@ -70,6 +70,8 @@ The renderer, in `windows/renderer`. It knows nothing about XAML:
 | [`Play.cpp`](../windows/renderer/Play.cpp) | The part of `Renderer` that turns the engine's animations into the compositor's. |
 | [`Clock`](../windows/renderer/Clock.cpp) | The window's clock on the compositor, and `ClockProbe`, which measures it. |
 | [`Motion`](../windows/renderer/Motion.cpp) | Copies of the engine's animation tracks, and their values at a given time. |
+| [`EngineView.h`](../windows/renderer/EngineView.h) | A view of the engine. Every C++ call on one goes through it, those of the presenter too. In C# it is [`LoomEngineView.cs`](../windows/presenter/app/Loom/LoomEngineView.cs). |
+| [`Items.h`](../windows/renderer/Items.h) | The items of an update: the parent and the end of each, and the one that a change is about. |
 | [`Style`](../windows/renderer/Style.cpp) | An item as the renderer keeps it (`Look`), and `NeedsVisual`. |
 | [`Box`](../windows/renderer/Box.cpp) | The outlines of boxes and borders. |
 | [`Content`](../windows/renderer/Content.cpp) | Images and paths. |

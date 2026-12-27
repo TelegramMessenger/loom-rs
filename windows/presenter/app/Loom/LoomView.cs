@@ -39,7 +39,7 @@ namespace Loom
 
         private LoomPresenter? _presenter;
         private GCHandle _handle;
-        private nint _view;
+        private LoomEngineView _view;
         private int _opened;
         private int _thread;
         private ulong _asked;
@@ -58,7 +58,7 @@ namespace Loom
 
         public static LoomFormatter? Formatter { get; set; } = new LoomFormatter();
 
-        public bool IsOpen => _view != 0;
+        public bool IsOpen => _view.IsOpen;
 
         public LoomLibraries? Libraries { get; set; } = LoomLibraries.Shared;
 
@@ -69,8 +69,6 @@ namespace Loom
         protected virtual ILoomContents? Contents => null;
 
         internal LoomPresenter? Presenter => _presenter;
-
-        private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
         internal void Open(LoomPresenter presenter)
         {
@@ -105,7 +103,7 @@ namespace Loom
                 throw new InvalidOperationException(error);
             }
 
-            _view = view;
+            _view = new LoomEngineView(view);
             Opened();
             Watch();
             Listen();
@@ -123,7 +121,7 @@ namespace Loom
             {
                 Release();
                 Closed();
-                _view = 0;
+                _view = default;
                 LoomNative.loom_presenter_close(_presenter!.Handle);
                 try
                 {
@@ -219,11 +217,11 @@ namespace Loom
 
         protected void Set(ReadOnlySpan<byte> name, LoomValue value)
         {
-            if (_view != 0)
+            if (_view.IsOpen)
             {
                 fixed (byte* data = name)
                 {
-                    LoomNative.loom_view_set(_view, Now, new LoomString { Data = data, Size = (nuint)name.Length }, &value);
+                    _view.Set(new LoomString { Data = data, Size = (nuint)name.Length }, value);
                 }
 
                 LoomNative.loom_presenter_refresh(_presenter!.Handle);
@@ -235,7 +233,7 @@ namespace Loom
         protected bool Bounds(ReadOnlySpan<byte> id, out LoomRect bounds)
         {
             bounds = default;
-            if (_view == 0)
+            if (!_view.IsOpen)
             {
                 return false;
             }
@@ -243,11 +241,11 @@ namespace Loom
             ulong item;
             fixed (byte* data = id)
             {
-                item = LoomNative.loom_view_find(_view, new LoomString { Data = data, Size = (nuint)id.Length });
+                item = _view.Find(new LoomString { Data = data, Size = (nuint)id.Length });
             }
 
             var corners = stackalloc LoomPoint[4];
-            if (item == 0 || LoomNative.loom_view_corners(_view, Now, item, corners) == 0)
+            if (item == 0 || !_view.Corners(item, corners))
             {
                 return false;
             }
@@ -291,11 +289,11 @@ namespace Loom
 
         protected void Send(ReadOnlySpan<byte> name, LoomValue* values, int count)
         {
-            if (_view != 0)
+            if (_view.IsOpen)
             {
                 fixed (byte* data = name)
                 {
-                    LoomNative.loom_view_send(_view, Now, new LoomString { Data = data, Size = (nuint)name.Length }, values, (nuint)count);
+                    _view.Send(new LoomString { Data = data, Size = (nuint)name.Length }, values, count);
                 }
 
                 LoomNative.loom_presenter_refresh(_presenter!.Handle);
@@ -304,16 +302,16 @@ namespace Loom
             _arena.Reset();
         }
 
-        protected void Watch(LoomString* names, int count) => LoomNative.loom_view_watch(_view, names, (nuint)count);
+        protected void Watch(LoomString* names, int count) => _view.Watch(names, count);
 
         private void Edit(ref LoomRows rows, LoomRowChange change) => Edit(ref rows, &change, 1);
 
         private void Edit(ref LoomRows rows, LoomRowChange* changes, int count)
         {
-            if (_view != 0)
+            if (_view.IsOpen)
             {
                 rows.Asked(_asked);
-                if (LoomNative.loom_view_rows_changed(_view, Now, rows.List, changes, (nuint)count) == LoomStatus.Ok)
+                if (_view.RowsChanged(rows.List, changes, count))
                 {
                     rows.Edited();
                     SetApart(ref rows);
@@ -326,7 +324,7 @@ namespace Loom
         private void SetApart(ref LoomRows rows)
         {
             var none = default(LoomRowChange);
-            if (_view != 0 && rows.IsDrawn && LoomNative.loom_view_rows_changed(_view, Now, rows.List, &none, 1) == LoomStatus.Ok)
+            if (_view.IsOpen && rows.IsDrawn && _view.RowsChanged(rows.List, &none, 1))
             {
                 rows.Edited();
             }
@@ -338,11 +336,8 @@ namespace Loom
 
         protected bool RowsHeld(ulong list, int from, out int first, out int count)
         {
-            ulong at = 0, many = 0;
-            var held = _view != 0 && from >= 0 && LoomNative.loom_view_rows_held(_view, list, (ulong)from, &at, &many) != 0;
-            first = (int)at;
-            count = (int)many;
-            return held;
+            first = count = 0;
+            return _view.IsOpen && from >= 0 && _view.RowsHeld(list, from, out first, out count);
         }
 
         protected void RowsChanged(ref LoomRows rows, NotifyCollectionChangedEventArgs args, int count)
@@ -377,19 +372,18 @@ namespace Loom
 
         public void SizeChanged(ulong item)
         {
-            if (_view != 0)
+            if (_view.IsOpen)
             {
-                LoomNative.loom_view_size_changed(_view, item);
+                _view.SizeChanged(item);
                 LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
         }
 
         public void Changed(ulong item, string text, bool done)
         {
-            if (_view != 0)
+            if (_view.IsOpen)
             {
-                var value = LoomValue.From(_arena.String(text));
-                LoomNative.loom_view_changed(_view, Now, item, &value, done ? (byte)1 : (byte)0);
+                _view.Changed(item, LoomValue.From(_arena.String(text)), done);
                 LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
 
@@ -398,9 +392,9 @@ namespace Loom
 
         public void LocaleChanged()
         {
-            if (_view != 0)
+            if (_view.IsOpen)
             {
-                LoomNative.loom_view_locale(_view);
+                _view.LocaleChanged();
                 LoomNative.loom_presenter_refresh(_presenter!.Handle);
             }
         }
@@ -601,9 +595,9 @@ namespace Loom
             {
                 LoomNative.loom_answer(_first, &written);
             }
-            else if (_view != 0)
+            else if (_view.IsOpen)
             {
-                if (LoomNative.loom_view_deliver(_view, Now, source.Id, &written) == LoomStatus.BadCall)
+                if (_view.Deliver(source.Id, written) == LoomStatus.BadCall)
                 {
                     _dispatcher?.TryEnqueue(() => Deliver(source, opened, value));
                 }
@@ -618,7 +612,7 @@ namespace Loom
 
         private void Answer(LoomCall call, int opened, LoomArgument value, bool failed, LoomFailure? failure)
         {
-            if (_view == 0 || opened != _opened || !_calls.TryGetValue(call.Id, out var pending) || pending != call)
+            if (!_view.IsOpen || opened != _opened || !_calls.TryGetValue(call.Id, out var pending) || pending != call)
             {
                 return;
             }
@@ -632,14 +626,14 @@ namespace Loom
 
             var mark = _arena.Mark();
             var written = value.Write(_arena);
-            LoomNative.loom_view_answer(_view, Now, call.Id, &written, failed ? (byte)1 : (byte)0);
+            _view.Answer(call.Id, written, failed);
             LoomNative.loom_presenter_refresh(_presenter!.Handle);
             _arena.Rewind(mark);
         }
 
         private void Send(LoomCall call, int opened, string name, LoomArgument[]? values)
         {
-            if (_view == 0 || opened != _opened || call.IsCancelled)
+            if (!_view.IsOpen || opened != _opened || call.IsCancelled)
             {
                 return;
             }
@@ -652,7 +646,7 @@ namespace Loom
                 written[i] = values[i].Write(_arena);
             }
 
-            LoomNative.loom_view_send(_view, Now, _arena.String(name), written, (nuint)values.Length);
+            _view.Send(_arena.String(name), written, values.Length);
             LoomNative.loom_presenter_refresh(_presenter!.Handle);
             _arena.Rewind(mark);
         }

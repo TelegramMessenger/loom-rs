@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EngineView.h"
 #include "Renderer.h"
 #include "loom.h"
 
@@ -24,7 +25,7 @@ namespace loom
     class Pointers
     {
     public:
-        Pointers(LoomView* view, Renderer& renderer, PointerRules const& rules = PointerRules::System());
+        Pointers(EngineView view, Renderer& renderer, PointerRules const& rules = PointerRules::System());
 
         LoomPointerResult Take(LoomPointer pointer, Redirect const& redirect = {});
         bool Cancel(double time);
@@ -121,7 +122,7 @@ namespace loom
         void Scroll(LoomPointer const& pointer, LoomPointerResult const& result, Redirect const& redirect);
         void Return(uint32_t pointer);
 
-        LoomView* m_view;
+        EngineView m_view;
         Renderer& m_renderer;
         LoomCursor m_cursor = LOOM_CURSOR_ARROW;
         LoomStatus m_status = LOOM_OK;

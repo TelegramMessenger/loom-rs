@@ -180,7 +180,7 @@ namespace loom
         return Narrow(typed);
     }
 
-    Keyboard::Keyboard(LoomView* view, Renderer& renderer, RingLook const& look) : m_view(view), m_renderer(renderer), m_look(look)
+    Keyboard::Keyboard(EngineView view, Renderer& renderer, RingLook const& look) : m_view(view), m_renderer(renderer), m_look(look)
     {
     }
 
@@ -214,7 +214,7 @@ namespace loom
     bool Keyboard::Enter(LoomFocus from, double now, LoomId item)
     {
         LoomId focused = 0;
-        if (loom_view_focus(m_view, now, from, item, LOOM_NO_INDEX, &focused) != LOOM_OK || focused == 0)
+        if (m_view.Focus(now, from, item, LOOM_NO_INDEX, &focused) != LOOM_OK || focused == 0)
         {
             return false;
         }
@@ -275,7 +275,7 @@ namespace loom
         key.sends = press.sends;
         key.time = press.time;
         LoomKeyResult result = LOOM_KEY_UNUSED;
-        m_status = loom_view_key(m_view, &key, &result);
+        m_status = m_view.Key(key, result);
         return m_status == LOOM_OK ? result : LOOM_KEY_UNUSED;
     }
 }

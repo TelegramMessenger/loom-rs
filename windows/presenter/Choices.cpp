@@ -197,12 +197,13 @@ namespace loom
         LoomPresenterApp owner{};
         owner.context = this;
         owner.event = Heard;
-        if (loom_presenter_open(m_presenter, m_page, &app, &owner, &m_view) != LOOM_OK)
+        LoomView* view = nullptr;
+        if (loom_presenter_open(m_presenter, m_page, &app, &owner, &view) != LOOM_OK)
         {
-            m_view = nullptr;
             Release();
             return;
         }
+        m_view = EngineView(view);
 
         std::vector<LoomValue> rows(titles.size());
         for (size_t i = 0; i < titles.size(); ++i)
@@ -215,8 +216,8 @@ namespace loom
         list.as.items = { rows.data(), rows.size() };
         auto index = Int(chosen);
         double now = Now();
-        loom_view_set(m_view, now, Name("titles"), &list);
-        loom_view_set(m_view, now, Name("chosen"), &index);
+        m_view.Set(now, Name("titles"), list);
+        m_view.Set(now, Name("chosen"), index);
         loom_presenter_refresh(m_presenter);
 
         auto origin = host.TransformToVisual(nullptr).TransformPoint({ float(box.x), float(box.y) });
@@ -288,7 +289,7 @@ namespace loom
         m_frame.Opacity(1);
         reinterpret_cast<Presenter*>(m_presenter)->Ring(m_ring);
         auto at = Int(m_index >= 0 && m_index < int64_t(m_count) ? m_index : int64_t(placed.first));
-        loom_view_send(m_view, Now(), Name("open"), &at, 1);
+        m_view.Send(Now(), Name("open"), &at, 1);
         loom_presenter_refresh(m_presenter);
     }
 
@@ -320,7 +321,7 @@ namespace loom
         }
         m_closed.revoke();
         m_sized.revoke();
-        m_view = nullptr;
+        m_view = {};
         if (focus && m_band && Animated())
         {
             Fold();
@@ -425,7 +426,7 @@ namespace loom
         {
             m_closed.revoke();
             m_sized.revoke();
-            m_view = nullptr;
+            m_view = {};
             loom_presenter_close(m_presenter);
             m_popup.IsOpen(false);
         }

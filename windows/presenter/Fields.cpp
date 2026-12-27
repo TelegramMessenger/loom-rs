@@ -1,5 +1,7 @@
 #include "Fields.h"
 
+#include "Items.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -344,9 +346,10 @@ namespace loom
     {
         m_stale = false;
         ++m_stamp;
+        Items const all(update);
         for (auto index : items)
         {
-            auto const& item = update.items[index];
+            auto const& item = all[index];
             if (item.kind != LOOM_ITEM_FIELD || (replaced && replaced->Has(item.id)))
             {
                 continue;

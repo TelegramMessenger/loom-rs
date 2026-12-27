@@ -28,14 +28,14 @@ namespace loom
         return rules;
     }
 
-    Pointers::Pointers(LoomView* view, Renderer& renderer, PointerRules const& rules) : m_view(view), m_renderer(renderer), m_rules(rules)
+    Pointers::Pointers(EngineView view, Renderer& renderer, PointerRules const& rules) : m_view(view), m_renderer(renderer), m_rules(rules)
     {
     }
 
     LoomPointerResult Pointers::Send(LoomPointer const& pointer)
     {
         LoomPointerResult result{};
-        m_status = loom_view_pointer(m_view, &pointer, &result);
+        m_status = m_view.Pointer(pointer, result);
         m_cursor = result.cursor;
         return result;
     }
@@ -43,7 +43,7 @@ namespace loom
     bool Pointers::Within(LoomPointer const& pointer, LoomId item, double width, double height, LoomPoint& at) const
     {
         LoomPoint corners[4];
-        if (!loom_view_corners(m_view, pointer.time, item, corners))
+        if (!m_view.Corners(pointer.time, item, corners))
         {
             return false;
         }
@@ -89,7 +89,7 @@ namespace loom
     void Pointers::Find(LoomPointer const& pointer)
     {
         m_lists.clear();
-        m_renderer.ListsOver(loom_view_at(m_view, pointer.time, pointer.position), m_lists);
+        m_renderer.ListsOver(m_view.At(pointer.time, pointer.position), m_lists);
         std::swap(m_over, m_before);
         m_over.clear();
         for (auto list : m_lists)
@@ -217,7 +217,7 @@ namespace loom
 
     void Pointers::Tell(LoomValue const& value, double time)
     {
-        loom_view_changed(m_view, time, m_grip.item, &value, false);
+        m_view.Changed(time, m_grip.item, value, false);
     }
 
     void Pointers::Turn(ControlPicture& control, double part, double time)
@@ -548,7 +548,7 @@ namespace loom
         if (touch)
         {
             m_lists.clear();
-            m_renderer.ListsOver(loom_view_at(m_view, pointer.time, pointer.position), m_lists);
+            m_renderer.ListsOver(m_view.At(pointer.time, pointer.position), m_lists);
         }
         if (!m_pressed && Stop())
         {

@@ -1,5 +1,6 @@
 #include "Shared.h"
 
+#include "Items.h"
 #include "Renderer.h"
 #include "Text.h"
 
@@ -307,7 +308,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
         LoomPage* compiled = nullptr;
         LoomCompile compile{};
         compile.source = source;
-        LoomView* view = nullptr;
+        EngineView view;
         LoomUpdate const* update = nullptr;
         if (!Check(loom_page_compile(&compile, &compiled)))
         {
@@ -317,14 +318,14 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
         LoomApp app = AppFor(texts);
         renderer->UseTexts(&texts, TextWay(TextWayValue()));
         renderer->Bars(BarLook{});
-        LoomStatus status = loom_view_create(LOOM_INTERFACE, compiled, &app, &view);
+        LoomStatus status = view.Create(compiled, app);
         loom_page_free(compiled);
-        if (!Check(status) || !Check(loom_view_theme(view, &FixedTheme())) || !Check(loom_view_resize(view, width, height, host.scale)) ||
-            !Check(loom_view_update(view, Now(), Utc(), &update)))
+        if (!Check(status) || !Check(view.Theme(FixedTheme())) || !Check(view.Resize(width, height, host.scale)) ||
+            !Check(view.Update(Now(), Utc(), update)))
         {
             if (view)
             {
-                loom_view_free(view);
+                view.Free();
             }
             return;
         }
@@ -341,11 +342,12 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
         if (pushes > 0)
         {
             LoomId list = 0;
-            for (size_t i = 0; i < update->item_count; ++i)
+            Items const items(*update);
+            for (size_t i = 0; i < items.Count(); ++i)
             {
-                if (update->items[i].kind == LOOM_ITEM_SCROLL)
+                if (items[i].kind == LOOM_ITEM_SCROLL)
                 {
-                    list = update->items[i].id;
+                    list = items[i].id;
                 }
             }
             auto next = update->next;
@@ -353,7 +355,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
                 auto now = Now();
                 if (Hear(view, *renderer, now) || now >= next)
                 {
-                    if (loom_view_update(view, now, Utc(), &update) == LOOM_OK)
+                    if (view.Update(now, Utc(), update) == LOOM_OK)
                     {
                         renderer->Apply(*update);
                         Obey(view, *renderer);
@@ -374,7 +376,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
                 pointer.position = { width / 2, y };
                 pointer.time = Now();
                 LoomPointerResult result{};
-                winrt::check_bool(loom_view_pointer(view, &pointer, &result) == LOOM_OK);
+                winrt::check_bool(view.Pointer(pointer, result) == LOOM_OK);
                 next = pointer.time;
                 Wait(0.05);
             };
@@ -407,7 +409,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
         renderer.reset();
         window.reset();
         graphics.reset();
-        loom_view_free(view);
+        view.Free();
         target = nullptr;
         Stop(controller);
         done = true;

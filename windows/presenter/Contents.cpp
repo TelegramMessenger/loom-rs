@@ -1,5 +1,6 @@
 #include "Contents.h"
 
+#include "Items.h"
 #include "Scroll.h"
 
 #include <algorithm>
@@ -112,9 +113,10 @@ namespace loom
     {
         ++m_stamp;
         m_lists.clear();
+        Items const all(update);
         for (auto index : items)
         {
-            if (auto it = m_contents.find(update.items[index].id); it != m_contents.end())
+            if (auto it = m_contents.find(all[index].id); it != m_contents.end())
             {
                 it->second->stamp = m_stamp;
             }
@@ -132,7 +134,7 @@ namespace loom
         size_t change = 0;
         for (auto index : items)
         {
-            auto const& item = update.items[index];
+            auto const& item = all[index];
             auto const& named = item.kind == LOOM_ITEM_FIELD ? item.as.field->look : item.as.content->name;
             std::string_view name(named.data, named.size);
             auto& content = m_contents[item.id];
@@ -182,10 +184,11 @@ namespace loom
 
     uint32_t Contents::Around(LoomUpdate const& update, uint32_t index, LoomRect& place)
     {
+        Items const items(update);
         auto at = index;
         while (at != LOOM_NO_INDEX)
         {
-            auto const& item = update.items[at];
+            auto const& item = items[at];
             if (at != index && item.kind == LOOM_ITEM_SCROLL)
             {
                 break;
@@ -196,7 +199,7 @@ namespace loom
             {
                 place.height += std::max(0.0, item.sticky->limit - item.frame.y);
             }
-            at = item.parent;
+            at = items.Parent(at);
         }
         if (at == LOOM_NO_INDEX)
         {
@@ -207,7 +210,7 @@ namespace loom
         {
             return uint32_t(known - m_lists.begin());
         }
-        auto const& item = update.items[at];
+        auto const& item = items[at];
         List list{ .index = at, .id = item.id, .across = (item.as.scroll->flags & LOOM_SCROLL_ACROSS) != 0 };
         list.place = { 0, 0, item.frame.width, item.frame.height };
         list.around = Around(update, at, list.place);

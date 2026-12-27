@@ -63,7 +63,7 @@ namespace loom::harness
         Close();
         if (m_view)
         {
-            loom_view_free(m_view);
+            m_view.Free();
         }
     }
 
@@ -105,7 +105,7 @@ namespace loom::harness
         LoomStatus status;
         if (saved)
         {
-            status = loom_saved_open(LOOM_INTERFACE, Text(contents), &m_app, &m_view);
+            status = m_view.CreateSaved(Text(contents), m_app);
         }
         else
         {
@@ -115,11 +115,11 @@ namespace loom::harness
             status = loom_page_compile(&compile, &page);
             if (status == LOOM_OK)
             {
-                status = loom_view_create(LOOM_INTERFACE, page, &m_app, &m_view);
+                status = m_view.Create(page, m_app);
                 loom_page_free(page);
             }
         }
-        if (status != LOOM_OK || loom_view_theme(m_view, &FixedTheme()) != LOOM_OK)
+        if (status != LOOM_OK || m_view.Theme(FixedTheme()) != LOOM_OK)
         {
             Report("open");
             return false;
@@ -193,7 +193,7 @@ namespace loom::harness
                 m_controls[i].Size({ wide, float(ControlHeight) });
             }
         }
-        if (loom_view_resize(m_view, width, height, scale) != LOOM_OK)
+        if (m_view.Resize(width, height, scale) != LOOM_OK)
         {
             Report("resize");
         }
@@ -210,7 +210,7 @@ namespace loom::harness
         }
         if (message == WM_KEYDOWN && m_saved && wide == VK_RIGHT)
         {
-            m_dirty |= loom_saved_next(m_view);
+            m_dirty |= m_view.NextSaved();
             return true;
         }
         if (message == WM_SETFOCUS || message == WM_KILLFOCUS)
@@ -384,7 +384,7 @@ namespace loom::harness
         }
         m_tip_due = INFINITY;
         LoomPoint corners[4];
-        if (!loom_view_corners(m_view, now, m_tip_item, corners))
+        if (!m_view.Corners(now, m_tip_item, corners))
         {
             return;
         }
@@ -424,7 +424,7 @@ namespace loom::harness
         m_dirty = false;
         LoomUpdate const* update = nullptr;
         double now = Clock::NextFrame();
-        if (loom_view_update(m_view, now, Clock::Utc(now), &update) != LOOM_OK)
+        if (m_view.Update(now, Clock::Utc(now), update) != LOOM_OK)
         {
             Report("update");
             return false;

@@ -2,6 +2,7 @@
 
 #include "XamlFlavor.h"
 
+#include "EngineView.h"
 #include "loom_presenter.h"
 
 #include <functional>
@@ -51,7 +52,7 @@ namespace loom
 
         bool IsOpen() const
         {
-            return m_view != nullptr;
+            return bool(m_view);
         }
 
         LoomPresenter* Shown() const
@@ -72,7 +73,7 @@ namespace loom
         Chosen m_chosen;
         LoomPage* m_page = nullptr;
         LoomPresenter* m_presenter = nullptr;
-        LoomView* m_view = nullptr;
+        EngineView m_view;
         winrt::UIXaml::FrameworkElement m_element{ nullptr };
         winrt::UIControls::Border m_frame{ nullptr };
         winrt::UIComposition::CompositionPropertySet m_band{ nullptr };

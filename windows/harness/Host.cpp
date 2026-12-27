@@ -255,7 +255,7 @@ namespace loom::harness
         }
     }
 
-    bool Hear(LoomView* view, Renderer& renderer, double now, std::function<void(LoomId, double, double)> const& moved)
+    bool Hear(EngineView view, Renderer& renderer, double now, std::function<void(LoomId, double, double)> const& moved)
     {
         bool heard = false;
         LoomId id = 0;
@@ -263,7 +263,7 @@ namespace loom::harness
         double rest = 0;
         while (renderer.NextScrolled(id, at, rest))
         {
-            heard |= loom_view_scrolled(view, now, id, at, rest) == LOOM_OK;
+            heard |= view.Scrolled(now, id, at, rest) == LOOM_OK;
             if (moved)
             {
                 moved(id, at, rest);
@@ -272,9 +272,9 @@ namespace loom::harness
         return heard;
     }
 
-    void Obey(LoomView* view, Renderer& renderer, std::function<void(std::string const&)> const& heard, std::function<void(LoomId)> const& focused)
+    void Obey(EngineView view, Renderer& renderer, std::function<void(std::string const&)> const& heard, std::function<void(LoomId)> const& focused)
     {
-        while (auto const* event = loom_view_next_event(view))
+        while (auto const* event = view.NextEvent())
         {
             if (event->kind == LOOM_EVENT_SCROLL)
             {

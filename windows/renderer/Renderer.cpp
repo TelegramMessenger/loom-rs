@@ -1,5 +1,7 @@
 #include "RendererParts.h"
 
+#include "Items.h"
+
 #include <algorithm>
 
 namespace loom
@@ -479,7 +481,7 @@ namespace loom
 
     void Renderer::Apply(LoomUpdate const& update)
     {
-        auto const* items = update.items;
+        Items const items(update);
         m_changed.clear();
         m_what.clear();
         m_dirty.clear();
@@ -488,13 +490,14 @@ namespace loom
         for (size_t k = 0; k < update.change_count; ++k)
         {
             auto const& change = update.changes[k];
-            auto const& item = items[change.index];
+            auto const& item = items.About(change);
+            auto parent = items.Parent(change.index);
             Node* node;
             if (change.what & LOOM_CHANGE_ADDED)
             {
                 node = &m_nodes[item.id];
                 node->id = item.id;
-                node->parent = item.parent == LOOM_NO_INDEX ? 0 : items[item.parent].id;
+                node->parent = parent == LOOM_NO_INDEX ? 0 : items[parent].id;
             }
             else
             {
@@ -507,7 +510,7 @@ namespace loom
             }
             node->frame = item.frame;
             node->look = LookOf(item);
-            node->wants = NeedsVisual(item, node->look);
+            node->wants = NeedsVisual(item, parent == LOOM_NO_INDEX, node->look);
             if (item.sticky)
             {
                 if (!node->sticky)
@@ -612,7 +615,7 @@ namespace loom
             if (change.what & (LOOM_CHANGE_ADDED | LOOM_CHANGE_CHILDREN))
             {
                 node->children.clear();
-                for (uint32_t j = change.index + 1; j < item.end; j = items[j].end)
+                for (uint32_t j = change.index + 1; j < items.End(change.index); j = items.End(j))
                 {
                     node->children.push_back(items[j].id);
                 }

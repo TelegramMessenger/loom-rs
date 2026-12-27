@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,12 +37,6 @@ namespace Loom
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct ViewPoint
-        {
-            public double X, Y;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
         private struct ClientPoint
         {
             public int X, Y;
@@ -51,13 +44,6 @@ namespace Loom
 
         [DllImport("loom_presenter")]
         private static extern unsafe nuint loom_presenter_spoken(nint presenter, NativeSpoken** spoken, ulong* focused, uint* part);
-
-        [DllImport("loom_presenter")]
-        [return: MarshalAs(UnmanagedType.U1)]
-        private static extern unsafe bool loom_view_corners(nint view, double now, ulong item, double* corners);
-
-        [DllImport("loom_presenter")]
-        private static extern ulong loom_view_at(nint view, double now, ViewPoint point);
 
         [DllImport("user32.dll")]
         private static extern bool ClientToScreen(nint window, ref ClientPoint point);
@@ -187,14 +173,12 @@ namespace Loom
             var count = (int)loom_presenter_spoken(presenter.Handle, &spoken, &focused, &part);
             described.Focused = focused;
             described.FocusedPart = part;
-            var handle = (nint)typeof(LoomView).GetField("_view", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(view);
             var element = presenter.Element;
             var to = element.TransformToVisual(null);
             var scale = element.XamlRoot.RasterizationScale;
             var origin = new ClientPoint();
             ClientToScreen(_windowHandle, ref origin);
-            var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-            var corners = stackalloc double[8];
+            var corners = stackalloc LoomPoint[4];
             for (int i = 0; i < count; i++)
             {
                 var s = spoken[i];
@@ -217,14 +201,14 @@ namespace Loom
                     Places = s.Places,
                     Actions = Enumerable.Range(0, (int)s.ActionCount).Select(k => s.Actions[k].ToString()).ToArray(),
                 };
-                if (loom_view_corners(handle, now, s.Item, corners))
+                if (view.Engine.Corners(s.Item, corners))
                 {
                     entry.Placed = true;
                     entry.Left = entry.Top = double.MaxValue;
                     entry.Right = entry.Bottom = double.MinValue;
                     for (int k = 0; k < 4; k++)
                     {
-                        var at = to.TransformPoint(new Windows.Foundation.Point(corners[2 * k], corners[2 * k + 1]));
+                        var at = to.TransformPoint(new Windows.Foundation.Point(corners[k].X, corners[k].Y));
                         double x = origin.X + at.X * scale, y = origin.Y + at.Y * scale;
                         entry.Left = Math.Min(entry.Left, x);
                         entry.Top = Math.Min(entry.Top, y);
@@ -552,13 +536,12 @@ namespace Loom
         private ulong EngineAt(double x, double y) => Ui(() =>
         {
             var presenter = _window.Presenter;
-            var handle = (nint)typeof(LoomView).GetField("_view", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(presenter.View);
             var element = presenter.Element;
             var scale = element.XamlRoot.RasterizationScale;
             var origin = new ClientPoint();
             ClientToScreen(_windowHandle, ref origin);
             var at = element.TransformToVisual(null).Inverse.TransformPoint(new Windows.Foundation.Point((x - origin.X) / scale, (y - origin.Y) / scale));
-            return loom_view_at(handle, Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, new ViewPoint { X = at.X, Y = at.Y });
+            return presenter.View.Engine.At(new LoomPoint { X = at.X, Y = at.Y });
         });
 
         private bool Ours() => GetForegroundWindow() == _windowHandle;

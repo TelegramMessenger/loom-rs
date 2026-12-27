@@ -160,7 +160,7 @@ namespace Loom
 
         private void Take(LoomPage page, string? mistake)
         {
-            if (_view == 0 || Page != page)
+            if (!_view.IsOpen || Page != page)
             {
                 return;
             }
@@ -168,7 +168,7 @@ namespace Loom
             var presenter = _presenter!;
             if (mistake == null)
             {
-                var status = LoomNative.loom_view_reload(_view, page.Handle);
+                var status = _view.Reload(page);
                 if (status == LoomStatus.Ok)
                 {
                     Update();

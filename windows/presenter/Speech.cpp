@@ -817,9 +817,10 @@ namespace loom
             return;
         }
         m_items.clear();
-        for (uint32_t i = 0; i < m_update->item_count; ++i)
+        loom::Items const items(*m_update);
+        for (uint32_t i = 0; i < items.Count(); ++i)
         {
-            m_items.emplace(m_update->items[i].id, i);
+            m_items.emplace(items[i].id, i);
         }
         m_itemized = true;
     }
@@ -1017,9 +1018,9 @@ namespace loom
         }
     }
 
-    bool Speech::Corners(LoomId id, LoomPoint corners[4]) const
+    bool Speech::Corners(LoomId id, LoomPoint (&corners)[4]) const
     {
-        return m_presenter && m_presenter->m_view && loom_view_corners(m_presenter->m_view, Now(), id, corners);
+        return m_presenter && m_presenter->m_view && m_presenter->m_view.Corners(Now(), id, corners);
     }
 
     Rect Speech::Client(LoomPoint corners[4]) const
@@ -1058,20 +1059,21 @@ namespace loom
     {
         LoomPoint corners[4];
         auto item = m_update->spoken[index].item;
-        if (!m_update->item_count || !Corners(item, corners))
+        loom::Items const items(*m_update);
+        if (!items.Count() || !Corners(item, corners))
         {
             return false;
         }
         Span box(corners);
         LoomPoint around[4];
-        if (Corners(m_update->items[0].id, around))
+        if (Corners(items[0].id, around))
         {
             box.Cut(Span(around));
         }
         auto at = ItemOf(item);
-        for (auto i = at == LOOM_NO_INDEX ? at : m_update->items[at].parent; i != LOOM_NO_INDEX && !box.Empty(); i = m_update->items[i].parent)
+        for (auto i = at == LOOM_NO_INDEX ? at : items.Parent(at); i != LOOM_NO_INDEX && !box.Empty(); i = items.Parent(i))
         {
-            if (m_update->items[i].kind == LOOM_ITEM_SCROLL && Corners(m_update->items[i].id, around))
+            if (items[i].kind == LOOM_ITEM_SCROLL && Corners(items[i].id, around))
             {
                 box.Cut(Span(around));
             }
@@ -1115,7 +1117,7 @@ namespace loom
         {
             return {};
         }
-        auto const& name = m_update->items[at].name;
+        auto const& name = loom::Items(*m_update)[at].name;
         return { name.data, name.size };
     }
 
@@ -1202,7 +1204,7 @@ namespace loom
             auto from = presenter.Host().TransformToVisual(nullptr).Inverse();
             auto there = from.TransformPoint({ float(point.X / scale), float(point.Y / scale) });
             at = { there.X, there.Y };
-            id = loom_view_at(presenter.m_view, Now(), at);
+            id = presenter.m_view.At(Now(), at);
         }
         catch (...)
         {
@@ -1210,9 +1212,10 @@ namespace loom
         }
         Index();
         auto index = LOOM_NO_INDEX;
-        for (auto item = ItemOf(id); item != LOOM_NO_INDEX && index == LOOM_NO_INDEX; item = m_update->items[item].parent)
+        loom::Items const items(*m_update);
+        for (auto item = ItemOf(id); item != LOOM_NO_INDEX && index == LOOM_NO_INDEX; item = items.Parent(item))
         {
-            auto found = m_first.find(m_update->items[item].id);
+            auto found = m_first.find(items[item].id);
             if (found != m_first.end())
             {
                 index = found->second;
@@ -1253,7 +1256,7 @@ namespace loom
     {
         auto const& spoken = m_update->spoken[index];
         auto& presenter = *m_presenter;
-        presenter.Ran(loom_view_do(presenter.m_view, Now(), spoken.item, spoken.part, action, which));
+        presenter.Ran(presenter.m_view.Do(Now(), spoken.item, spoken.part, action, which));
         if (presenter.Events())
         {
             presenter.Plan();
@@ -1269,7 +1272,7 @@ namespace loom
         }
         auto& presenter = *m_presenter;
         auto item = spoken.item;
-        loom_view_focus(presenter.m_view, Now(), LOOM_FOCUS_ITEM, item, spoken.part, nullptr);
+        presenter.m_view.Focus(Now(), LOOM_FOCUS_ITEM, item, spoken.part);
         presenter.Focus(item);
         if (presenter.m_view && presenter.Events())
         {
@@ -1284,7 +1287,7 @@ namespace loom
         number.kind = LOOM_VALUE_NUMBER;
         number.as.number = std::clamp(value, spoken.min, std::max(spoken.min, spoken.max));
         auto& presenter = *m_presenter;
-        loom_view_changed(presenter.m_view, Now(), spoken.item, &number, false);
+        presenter.m_view.Changed(Now(), spoken.item, number, false);
         if (presenter.Events())
         {
             presenter.Wake();
