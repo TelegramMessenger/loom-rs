@@ -387,8 +387,7 @@ impl Port {
             return self.bury();
         }
         if !self.is_shown {
-            let was_never_shown = self.seen.as_ref().is_none_or(|seen| *seen.why == *NOT_SHOWN);
-            return if was_never_shown { self.wait(NOT_SHOWN) } else { None };
+            return if self.seen.is_none() { self.wait(NOT_SHOWN) } else { None };
         }
         if self.size.is_none() {
             return self.wait(NO_SIZE);
@@ -421,6 +420,8 @@ impl Port {
         if is_redrawn {
             seen.picture.leave_texts(&self.caller.app, self.caller.forgotten.take());
             seen.picture = picture.clone();
+        } else {
+            picture.leave_undrawn_texts(&self.caller.app, self.caller.forgotten.take());
         }
         if is_respoken {
             let spoken: &[LoomSpoken] = if update.spoken_count == 0 {

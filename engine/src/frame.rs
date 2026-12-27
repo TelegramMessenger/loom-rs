@@ -1,6 +1,6 @@
 use core::ops::Deref;
 use core::ptr::NonNull;
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -12,6 +12,12 @@ pub struct Fixed<T>(NonNull<T>);
 impl<T> From<Box<T>> for Fixed<T> {
     fn from(made: Box<T>) -> Fixed<T> {
         Fixed(NonNull::from(Box::leak(made)))
+    }
+}
+
+impl<T> Fixed<T> {
+    pub unsafe fn unshared(&mut self) -> &mut T {
+        unsafe { self.0.as_mut() }
     }
 }
 
@@ -36,6 +42,23 @@ struct Left {
     app: Option<Rc<LoomApp>>,
 }
 
+impl Left {
+    fn split_for(&mut self, older: &Living) -> Left {
+        let is_in = |item: &mut Fixed<PortItem>| item.first_picture() <= older.picture;
+        Left {
+            items: self.items.extract_if(.., is_in).collect(),
+            texts: self.texts.extract_if(.., |t| *t <= older.last_text).collect(),
+            app: self.app.clone(),
+        }
+    }
+
+    fn append(&mut self, mut other: Left) {
+        self.items.append(&mut other.items);
+        self.texts.append(&mut other.texts);
+        self.app = self.app.take().or_else(|| other.app.take());
+    }
+}
+
 impl Drop for Left {
     fn drop(&mut self) {
         self.items.clear();
@@ -49,17 +72,34 @@ impl Drop for Left {
     }
 }
 
-#[derive(Default)]
-struct UntilOlderGo {
-    left: RefCell<Left>,
-    next: OnceCell<Rc<UntilOlderGo>>,
+struct Living {
+    picture: u64,
+    last_text: u64,
+    left_after: Left,
 }
 
-impl Drop for UntilOlderGo {
-    fn drop(&mut self) {
-        let mut next = self.next.take();
-        while let Some(mut last) = next.and_then(Rc::into_inner) {
-            next = last.next.take();
+#[derive(Default)]
+struct Pictures(RefCell<Vec<Living>>);
+
+impl Pictures {
+    fn leave(&self, picture: u64, mut left: Left) {
+        let mut living = self.0.borrow_mut();
+        let older = living.partition_point(|l| l.picture <= picture);
+        if let Some(older) = older.checked_sub(1).map(|at| &mut living[at]) {
+            let kept = left.split_for(older);
+            older.left_after.append(kept);
+        }
+        drop(living);
+        drop(left);
+    }
+
+    fn end(&self, picture: u64) {
+        let mut living = self.0.borrow_mut();
+        let Ok(at) = living.binary_search_by_key(&picture, |l| l.picture) else { return };
+        let ended = living.remove(at);
+        drop(living);
+        if let Some(before) = picture.checked_sub(1) {
+            self.leave(before, ended.left_after);
         }
     }
 }
@@ -67,7 +107,14 @@ impl Drop for UntilOlderGo {
 #[derive(Default)]
 pub struct Picture {
     places: Vec<LoomPlace>,
-    after: Rc<UntilOlderGo>,
+    number: u64,
+    all: Rc<Pictures>,
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        self.all.end(self.number);
+    }
 }
 
 impl Picture {
@@ -75,23 +122,31 @@ impl Picture {
         &self.places
     }
 
-    pub fn followed_by(&self, places: Vec<LoomPlace>, left: Vec<Fixed<PortItem>>) -> Rc<Picture> {
-        let next = Picture { places, after: Rc::default() };
+    pub fn next_number(&self) -> u64 {
+        self.number + 1
+    }
+
+    pub fn followed_by(&self, places: Vec<LoomPlace>, last_text: u64, left: Vec<Fixed<PortItem>>) -> Rc<Picture> {
+        let number = self.next_number();
+        self.all.0.borrow_mut().push(Living { picture: number, last_text, left_after: Left::default() });
         self.leave_items(left);
-        _ = self.after.next.set(next.after.clone());
-        Rc::new(next)
+        Rc::new(Picture { places, number, all: self.all.clone() })
     }
 
-    pub fn leave_items(&self, mut items: Vec<Fixed<PortItem>>) {
-        let mut left = self.after.left.borrow_mut();
-        if left.items.is_empty() { left.items = items } else { left.items.append(&mut items) }
+    pub fn leave_items(&self, items: Vec<Fixed<PortItem>>) {
+        self.all.leave(self.number, Left { items, texts: Vec::new(), app: None });
     }
 
-    pub fn leave_texts(&self, app: &Rc<LoomApp>, mut texts: Vec<u64>) {
+    pub fn leave_texts(&self, app: &Rc<LoomApp>, texts: Vec<u64>) {
         if !texts.is_empty() {
-            let mut left = self.after.left.borrow_mut();
-            left.texts.append(&mut texts);
-            left.app.get_or_insert_with(|| app.clone());
+            self.all.leave(self.number, Left { items: Vec::new(), texts, app: Some(app.clone()) });
+        }
+    }
+
+    pub fn leave_undrawn_texts(&self, app: &Rc<LoomApp>, texts: Vec<u64>) {
+        if !texts.is_empty() {
+            let before = self.number.saturating_sub(1);
+            self.all.leave(before, Left { items: Vec::new(), texts, app: Some(app.clone()) });
         }
     }
 

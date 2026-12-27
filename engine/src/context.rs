@@ -295,8 +295,9 @@ unsafe fn run<T>(
 unsafe fn ask<T>(context: *mut LoomContext, port: LoomPort, body: impl FnOnce(&mut Handle) -> T) -> Done<T> {
     let ask = |c: &mut Context| {
         let at = c.live_at(port)?;
+        let had_keyboard = c.ports[at].focused_in_app();
         c.ports[at].attempt(body).map_err(|error| {
-            c.settle(at, None);
+            c.settle(at, had_keyboard);
             report(LOOM_FAILED, &error)
         })
     };
@@ -386,8 +387,11 @@ pub unsafe extern "C" fn loom_context_environment(
             return Err(fail("the context's environment has no `text` color"));
         }
         let set = |c: &mut Context| {
-            c.level = Some(level);
+            let is_first = c.level.replace(level).is_none();
             c.surround(|_| true);
+            if is_first {
+                c.roots.iter_mut().for_each(|r| r.wake(&c.app));
+            }
             Ok(())
         };
         unsafe { enter(context, set) }
@@ -507,11 +511,11 @@ pub unsafe extern "C" fn loom_root_update(
         unsafe { *update = ptr::null() };
         let run = |c: &mut Context| {
             let at = c.root_at(root)?;
+            c.roots[at].rest();
             if !now.is_finite() || !utc.is_finite() {
                 return Err(fail("now or utc isn't a finite number"));
             }
             if c.level.is_none() {
-                c.roots[at].rest();
                 return Err(fail("the context has no environment yet"));
             }
             Ok(c.roots[at].update(&mut c.ports, &mut c.queue, &mut c.frames, now, utc))

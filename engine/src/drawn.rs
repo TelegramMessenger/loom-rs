@@ -59,6 +59,7 @@ pub struct Wording {
 pub struct PortShown {
     item: ffi::LoomItem,
     lift: Option<LoomLift>,
+    first_picture: u64,
 }
 
 impl Form for ForPort {
@@ -82,6 +83,7 @@ impl Form for ForPort {
             as_: ffi::LoomItemAs { text: ptr::null() },
         },
         lift: None,
+        first_picture: 0,
     };
 }
 
@@ -884,8 +886,10 @@ fn same_lift(a: Option<LoomLift>, b: Option<LoomLift>) -> bool {
     a.map(plain) == b.map(plain)
 }
 
-fn show(mut made: Box<PortItem>, entry: &Entry, now: &Moment) -> Fixed<PortItem> {
-    let s = &mut *made;
+fn show(made: Box<PortItem>, entry: &Entry, now: &Moment, first_picture: u64) -> Fixed<PortItem> {
+    let mut made = Fixed::from(made);
+    let s = unsafe { made.unshared() };
+    s.shown.first_picture = first_picture;
     s.shown.lift = now.lift(entry.item);
     let as_ = match &s.parts {
         Parts::None => ffi::LoomItemAs { text: ptr::null() },
@@ -912,10 +916,14 @@ fn show(mut made: Box<PortItem>, entry: &Entry, now: &Moment) -> Fixed<PortItem>
         modifiers: s.modifiers.as_ref().map_or(ptr::null(), |m| &m.1),
         as_,
     };
-    made.into()
+    made
 }
 
 impl PortItem {
+    pub fn first_picture(&self) -> u64 {
+        self.shown.first_picture
+    }
+
     fn is_still(&self, entry: &Entry, now: &Moment) -> bool {
         self.animations.is_empty()
             && now.animations.runs(entry.item).is_empty()
@@ -923,7 +931,7 @@ impl PortItem {
     }
 
     fn is_as_drawn(&self, entry: &Entry, now: &Moment) -> bool {
-        let PortShown { item, lift } = &self.shown;
+        let PortShown { item, lift, .. } = &self.shown;
         item.flags == flags(&self.look, now.drawing.leaving(entry))
             && same_rect(&item.frame, &rect(now.frame(entry.item)))
             && same_lift(*lift, now.lift(entry.item))
@@ -935,6 +943,7 @@ pub struct Shared {
     stored: Vec<Option<Fixed<PortItem>>>,
     left: Vec<Fixed<PortItem>>,
     picture: Rc<Picture>,
+    last_text: u64,
     changes: Vec<LoomChange>,
     removed: Vec<u64>,
     seen: u64,
@@ -971,7 +980,7 @@ impl Sheet for Shared {
         if is_new {
             self.place(entries, &mut places, &now);
         }
-        self.picture = self.picture.followed_by(places, mem::take(&mut self.left));
+        self.picture = self.picture.followed_by(places, self.last_text, mem::take(&mut self.left));
     }
 
     fn fill(&self, update: &mut LoomUpdate) {
@@ -1012,11 +1021,15 @@ impl Shared {
             }
         }
         what = now.settle(&mut made, entry, before, fading, what);
-        self.put(slot, show(made, entry, now));
+        self.put(slot, made, entry, now);
         what
     }
 
-    fn put(&mut self, slot: usize, item: Fixed<PortItem>) {
+    fn put(&mut self, slot: usize, made: Box<PortItem>, entry: &Entry, now: &Moment) {
+        if let Parts::Text(t, _) = &made.parts {
+            self.last_text = self.last_text.max(t.plain.layout);
+        }
+        let item = show(made, entry, now, self.picture.next_number());
         self.left.extend(self.stored[slot].replace(item));
     }
 
@@ -1028,8 +1041,8 @@ impl Shared {
                 self.stored.resize_with(at + 1, || None);
             }
             match self.stored[at].as_deref() {
-                Some(s) if s.id != entry.id => self.put(at, show(now.make(entry), entry, now)),
-                None => self.put(at, show(now.make(entry), entry, now)),
+                Some(s) if s.id != entry.id => self.put(at, now.make(entry), entry, now),
+                None => self.put(at, now.make(entry), entry, now),
                 Some(s) if !s.is_as_drawn(entry, now) => _ = self.renew(entry, CHANGE_FRAME, now),
                 Some(_) => {}
             }

@@ -21,6 +21,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { ptr::write_bytes(ptr, 0xdd, layout.size()) };
         unsafe { System.dealloc(ptr, layout) }
     }
 }
@@ -1235,22 +1236,52 @@ fn a_text_is_forgotten_when_no_frame_that_the_app_holds_has_it() {
 }
 
 #[test]
-fn a_frame_that_is_older_than_thousands_of_others_can_be_given_back() {
-    let small = std::thread::Builder::new().stack_size(512 * 1024);
-    small.spawn(give_back_the_oldest_of_thousands).unwrap().join().unwrap();
+fn a_text_that_was_never_drawn_is_forgotten_with_the_next_update() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = "title \"T\"\nstate n = 1\non grow() { n += 1 }\n\
+        ViewThatFits { Text(\"far too long for the room that there is \\(n)\"); Text(\"b\") }\n";
+    let port = window.port(page, 1);
+    let held = window.update(1.0);
+    let texts = app.texts.borrow().len();
+    for k in 0..9 {
+        window.send(port, 2.0 + f64::from(k), "grow");
+        window.update(2.0 + f64::from(k)).free();
+        assert_eq!(app.texts.borrow().len(), texts);
+    }
+    held.free();
+    window.close();
 }
 
-fn give_back_the_oldest_of_thousands() {
+#[test]
+fn an_item_is_read_after_its_port_is_freed() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(COUNTS, 1);
+    window.update(1.0).free();
+    window.send(port, 2.0, "grow");
+    let held = window.update(2.0);
+    assert_eq!(unsafe { loom_port_free(window.context, port) }, LOOM_OK);
+    window.update(3.0).free();
+    assert_eq!(held.words(port), ["n 2"]);
+    let card = held.items(port).into_iter().find(|i| string(i.name) == "card").unwrap();
+    assert_eq!(unsafe { (*card.style).background }, 0xffee_eeee);
+    held.free();
+    window.close();
+}
+
+#[test]
+fn a_frame_that_is_held_for_long_keeps_nothing_that_came_after_it() {
     let app = App::default();
     let window = Window::open(&app);
     let port = window.port(COUNTS, 1);
     let oldest = window.update(1.0);
-    for k in 0..4_000 {
+    for k in 0..200 {
         let now = 2.0 + f64::from(k);
         window.send(port, now, "grow");
         window.update(now).free();
     }
-    assert_eq!(app.texts.borrow().len(), 4_001);
+    assert_eq!(app.texts.borrow().len(), 2);
     assert_eq!(oldest.words(port), ["n 1"]);
     oldest.free();
     window.update(30_000.0).free();
