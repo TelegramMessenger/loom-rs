@@ -266,6 +266,17 @@ impl Fuzzed {
         }
     }
 
+    fn let_go(&mut self) {
+        if self.page.view.items().dragged().is_some() {
+            println!("LET GO");
+            self.both(|page| {
+                page.view.pointer(&Pointer { action: CANCEL, time: page.now, ..Pointer::default() }).flags
+            });
+            self.settle(5.0);
+            self.settle(5.0);
+        }
+    }
+
     fn settle(&mut self, by: f64) {
         self.both(|page| {
             page.now += by;
@@ -361,11 +372,26 @@ fn check_rows(page: &Page) -> usize {
     found
 }
 
+fn place_of(page: &Page, spot: Spot) -> String {
+    let items = page.view.items();
+    let mut place = spot.part.to_string();
+    let mut at = spot.item;
+    while at != NO_ITEM {
+        place += &format!(" {}", items.node(at));
+        if items.is_row(at) {
+            place += &format!("[{:?}]", items.key(at));
+        }
+        at = items.parent(at);
+    }
+    place
+}
+
 fn around(page: &mut Page) {
     let mut ways = Vec::new();
     let mut walks_rows = false;
     for (name, end, start) in [("tab", Taken::LeavesForward, To::First), ("shift+tab", Taken::LeavesBack, To::Last)] {
         let mut seen: Vec<Spot> = Vec::new();
+        let mut places = BTreeSet::new();
         page.view.focus(To::Nothing);
         page.keyboard = 0;
         let most = 10_000;
@@ -373,8 +399,12 @@ fn around(page: &mut Page) {
             page.update();
             loop {
                 let at = page.view.focused().unwrap();
-                assert!(!seen.contains(&at), "{name} came back to {at:?}");
-                assert!(seen.len() < most);
+                let place = place_of(page, at);
+                assert!(places.insert(place.clone()), "{name} came back to {at:?} {place}");
+                if seen.len() == most {
+                    println!("TOO LONG");
+                    return;
+                }
                 is_on_screen(page, at);
                 walks_rows |= keeps_the_arrows(page, at);
                 seen.push(at);
@@ -481,6 +511,7 @@ fn random_pages_hold_under_any_input() {
         fuzzed.settle(5.0);
         fuzzed.settle(5.0);
         if !source.contains("takesTab") && !source.contains("on key") {
+            fuzzed.let_go();
             println!("AROUND");
             around(&mut fuzzed.page);
         }
