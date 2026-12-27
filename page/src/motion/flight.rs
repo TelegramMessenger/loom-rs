@@ -48,9 +48,9 @@ impl Trail {
     }
 }
 
-fn scrolled(drawing: &Drawing, layout: &Layout, entry: &Entry) -> (f64, f64) {
+fn scrolled(drawing: &Drawing, entry: &Entry, position: impl Fn(u32) -> Option<f64>) -> (f64, f64) {
     let Content::Scroll(s) = &drawing.look(entry).content else { return (0.0, 0.0) };
-    let at = layout.position(entry.item).unwrap_or(0.0);
+    let at = position(entry.item).unwrap_or(0.0);
     if s.flags & SCROLL_ACROSS != 0 { (at, 0.0) } else { (0.0, at) }
 }
 
@@ -74,7 +74,7 @@ impl Animations {
                 frame,
                 runs: runs_of(&self.runs, item).iter().filter(|r| is_frame(r.property)).copied().collect(),
                 tracks: self.tracks(item).iter().filter(|t| is_frame(t.property)).cloned().collect(),
-                scrolled: scrolled(drawing, layout, entry),
+                scrolled: scrolled(drawing, entry, |item| layout.position_before(item)),
                 from_right: layout.right_to_left(item),
             });
             at = entry.parent;
@@ -148,7 +148,7 @@ impl Animations {
         }
         let around = Animations::final_place(entries, parent, c);
         let entry = &entries[parent as usize];
-        let (x, y) = scrolled(c.drawing, c.layout, entry);
+        let (x, y) = scrolled(c.drawing, entry, |item| c.layout.position(item));
         (start_of(c.layout, entry, around) - x, around.y - y)
     }
 

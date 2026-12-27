@@ -268,3 +268,41 @@ fn a_matched_view_that_comes_in_a_scrolled_list_starts_where_the_old_one_was() {
     let [run] = runs(&view, "big")[..] else { panic!() };
     assert_eq!((run.from, run.to), ([0.0, 60.0, 40.0, 40.0], [0.0, 150.0, 80.0, 80.0]));
 }
+
+fn starts_where_it_was_drawn(axis: &str, stack: &str, spacer: &str, list_leaves: bool, is_measured: bool) {
+    let photo = "Rect().frame(width: 40, height: 40).matchedGeometry(\"m\").id(\"small\")";
+    let (around, inside) =
+        if list_leaves { ("if !on", photo.into()) } else { ("if true", format!("if !on {{ {photo} }}")) };
+    let mut view = open(&format!(
+        "on go() {{ withAnimation(1) {{ on = true }} }}\n\
+         VStack(alignment: .leading, spacing: 0) {{\n\
+         {around} {{ ScrollView{axis} {{ {stack} {{\n\
+         {spacer}\n{inside}\n{spacer} }} }}.frame(width: 300, height: 200).id(\"list\") }}\n\
+         if on {{ Rect().frame(width: 80, height: 80).matchedGeometry(\"m\").id(\"big\") }} }}"
+    ));
+    let drawing = view.drawing().unwrap();
+    let list = drawing.entries().iter().find(|e| &*drawing.look(e).name == "list").unwrap().id;
+    assert!(view.scrolled(list, 390.0, 390.0));
+    view.update(START + 0.5);
+    if is_measured {
+        assert!(view.send("go", &[]));
+        view.measure(START + 0.6);
+    }
+    send(&mut view, if is_measured { &[] } else { &["go"] });
+    let [run] = runs(&view, "big")[..] else { panic!("one flight") };
+    let from = if axis.is_empty() { [0.0, 110.0, 40.0, 40.0] } else { [10.0, 100.0, 40.0, 40.0] };
+    assert_eq!(run.from, from, "{axis} {list_leaves} {is_measured}");
+}
+
+#[test]
+fn a_matched_view_that_leaves_a_scrolled_list_starts_where_it_was_drawn() {
+    let down = ("", "VStack(alignment: .leading, spacing: 0)", "Rect().frame(width: 10, height: 400)");
+    let across = ("(.horizontal)", "HStack(alignment: .top, spacing: 0)", "Rect().frame(width: 400, height: 10)");
+    for (axis, stack, spacer) in [down, across] {
+        for list_leaves in [true, false] {
+            for is_measured in [false, true] {
+                starts_where_it_was_drawn(axis, stack, spacer, list_leaves, is_measured);
+            }
+        }
+    }
+}

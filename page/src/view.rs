@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::mem;
 use std::rc::Rc;
@@ -197,6 +198,7 @@ pub struct View {
     unspoken: bool,
     passed: bool,
     takes_tab: bool,
+    has_matched: OnceCell<bool>,
     focus: Focus,
     lists: Lists,
     watch: Option<Box<Watch>>,
@@ -341,6 +343,7 @@ impl View {
             speech: None,
             unspoken: true,
             passed: false,
+            has_matched: OnceCell::new(),
             takes_tab: document.meta.get("takesTab").is_some_and(Value::is_truthy),
             focus: Focus::default(),
             lists: Lists::default(),

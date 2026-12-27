@@ -1,3 +1,5 @@
+use std::mem;
+
 use super::{Extent, FRAMED, INF, Lane, Layout, Lift, Move, NONE, Node, OnScreen, Rect, Sticky};
 use crate::NodeKind;
 use crate::items::Items;
@@ -50,6 +52,31 @@ impl Layout {
     pub fn position_on_screen(&self, item: u32) -> Option<f64> {
         let was = self.on_screen().and_then(|on_screen| on_screen.places.iter().find(|p| p.0 == item));
         was.map_or_else(|| self.position(item), |p| Some(p.1))
+    }
+
+    pub fn has_scrolls(&self) -> bool {
+        !self.scrolls.is_empty()
+    }
+
+    pub fn note_places_before(&mut self) {
+        let mut places = mem::take(&mut self.extra.get_or_insert_default().places_before);
+        places.clear();
+        match self.on_screen() {
+            Some(on_screen) => places.extend_from_slice(&on_screen.places),
+            None => places.extend(self.scrolls.iter().filter_map(|s| Some((s.item, self.position(s.item)?)))),
+        }
+        self.extra.get_or_insert_default().places_before = places;
+    }
+
+    pub fn forget_places_before(&mut self) {
+        if let Some(extra) = &mut self.extra {
+            extra.places_before.clear();
+        }
+    }
+
+    pub fn position_before(&self, item: u32) -> Option<f64> {
+        let before = self.extra.as_ref().and_then(|e| e.places_before.iter().find(|p| p.0 == item));
+        before.map_or_else(|| self.position_on_screen(item), |p| Some(p.1))
     }
 
     pub fn scrolled_on_screen(&mut self, id: u64, at: f64) {

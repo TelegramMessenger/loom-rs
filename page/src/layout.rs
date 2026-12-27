@@ -62,6 +62,7 @@ struct Extra {
     lifts: Vec<(u32, Lift)>,
     relifted: Vec<u32>,
     on_screen: Option<OnScreen>,
+    places_before: Vec<(u32, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

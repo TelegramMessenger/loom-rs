@@ -145,6 +145,16 @@ impl View {
         layout.watch_widths(self.animations.follows() || self.structural > 0.0);
     }
 
+    fn note_places_before(&mut self) {
+        let may_leave = self.owes_update() && self.drawing.as_ref().is_some_and(|d| d.2.has_scrolls());
+        if may_leave
+            && self.has_matched()
+            && let Some(drawing) = &mut self.drawing
+        {
+            drawing.2.note_places_before();
+        }
+    }
+
     fn lay_out(&mut self, sends: bool) {
         self.remeasure();
         self.published.iter_mut().filter(|p| p.is_measured).for_each(Published::settle);
@@ -175,6 +185,7 @@ impl View {
         let owed_layout = !self.is_laid || self.owes_layout();
         self.follow_drag(false);
         self.remember_before();
+        self.note_places_before();
         if owed_layout || self.owes_layout() {
             self.lay_out(true);
         }
@@ -257,6 +268,7 @@ impl View {
                 landing: drag.as_deref().map_or(&[], Drag::landing),
             });
             layout.end_scrolls();
+            layout.forget_places_before();
             row_edits.clear();
             if let Some(d) = drag.as_deref_mut() {
                 d.landed();

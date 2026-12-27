@@ -3,6 +3,7 @@ use std::rc::Rc;
 use super::View;
 use crate::PropKey;
 use crate::curve::{Curve, EASE_OUT};
+use crate::document::Node;
 use crate::motion::{Flight, Plays, Trail};
 
 pub struct Comer {
@@ -39,7 +40,8 @@ impl View {
     }
 
     pub fn has_matched(&self) -> bool {
-        self.document.nodes.iter().any(|n| n.prop(PropKey::MatchedGeometry).is_some())
+        let is_named = |n: &Node| n.prop(PropKey::MatchedGeometry).is_some();
+        *self.has_matched.get_or_init(|| self.document.nodes.iter().any(is_named))
     }
 
     pub fn standing(&mut self) -> Vec<Goer> {
