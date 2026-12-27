@@ -11,10 +11,10 @@ use crate::ffi::*;
 use crate::frame::{Frame, Frames};
 use crate::input::{self, Read};
 use crate::page::Page;
-use crate::port::Port;
+use crate::port::{Handle, Port};
 use crate::queue::{Given, Queue};
 use crate::root::Root;
-use crate::view::{self, Handle, Offered};
+use crate::view::{self, Offered};
 use crate::{NOT_YET, OTHER_INTERFACE, attempt, caught, clear, fail, free, report};
 
 const NO_CONTEXT: &str = "no context";
@@ -194,7 +194,7 @@ impl Context {
         let port = self.ports.remove(at);
         self.queue.drop_port(port.number);
         if let Ok(root) = self.root_at(port.root) {
-            self.roots[root].bury(port);
+            self.roots[root].bury(port, &mut self.frames);
         }
     }
 
@@ -348,6 +348,8 @@ pub unsafe extern "C" fn loom_context_free(context: *mut LoomContext) -> LoomSta
         while let Some(port) = inside.ports.pop() {
             port.free();
         }
+        inside.roots.clear();
+        inside.frames = Frames::default();
         drop(inside);
         unsafe { free(context.cast::<Shell>()) };
         Ok(())

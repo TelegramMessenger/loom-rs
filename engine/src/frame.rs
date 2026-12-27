@@ -1,190 +1,109 @@
-use core::mem::MaybeUninit;
-use core::{ptr, slice};
-use std::cell::Cell;
+use core::ops::Deref;
+use core::ptr::NonNull;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use loom_page::drawing::Look;
+use crate::drawn::PortItem;
+use crate::ffi::*;
 
-use crate::ffi::{self, *};
+pub struct Fixed<T>(NonNull<T>);
 
-const WORD: usize = size_of::<u64>();
-const CHUNK: usize = 512;
+impl<T> From<Box<T>> for Fixed<T> {
+    fn from(made: Box<T>) -> Fixed<T> {
+        Fixed(NonNull::from(Box::leak(made)))
+    }
+}
+
+impl<T> Deref for Fixed<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        unsafe { self.0.as_ref() }
+    }
+}
+
+impl<T> Drop for Fixed<T> {
+    fn drop(&mut self) {
+        drop(unsafe { Box::from_raw(self.0.as_ptr()) });
+    }
+}
 
 #[derive(Default)]
-struct Arena {
-    chunks: Vec<Box<[MaybeUninit<u64>]>>,
-    used: usize,
+struct Left {
+    items: Vec<Fixed<PortItem>>,
+    texts: Vec<u64>,
+    app: Option<Rc<LoomApp>>,
 }
 
-impl Arena {
-    fn copy<T: Copy>(&mut self, from: &[T]) -> *const T {
-        const { assert!(align_of::<T>() <= WORD) };
-        if from.is_empty() {
-            return ptr::null();
-        }
-        let words = size_of_val(from).div_ceil(WORD);
-        let room = self.chunks.last().map_or(0, |c| c.len() - self.used);
-        if room < words {
-            let next = self.chunks.last().map_or(CHUNK, |c| c.len() * 2);
-            self.chunks.push(Box::new_uninit_slice(next.max(words)));
-            self.used = 0;
-        }
-        let Some(chunk) = self.chunks.last_mut() else { return ptr::null() };
-        let at = chunk[self.used..].as_mut_ptr().cast::<T>();
-        self.used += words;
-        unsafe { ptr::copy_nonoverlapping(from.as_ptr(), at, from.len()) };
-        at
-    }
-
-    fn copy_one<T: Copy>(&mut self, from: T) -> *const T {
-        self.copy(slice::from_ref(&from))
-    }
-
-    unsafe fn copy_at<T: Copy>(&mut self, from: *const T, change: impl FnOnce(&mut Arena, &mut T)) -> *const T {
-        if from.is_null() {
-            return from;
-        }
-        let mut copied = unsafe { *from };
-        change(self, &mut copied);
-        self.copy_one(copied)
-    }
-
-    unsafe fn copy_list<T: Copy>(&mut self, from: *const T, count: usize) -> *const T {
-        self.copy(unsafe { list(from, count) })
-    }
-
-    unsafe fn string(&mut self, from: LoomString) -> LoomString {
-        LoomString { data: unsafe { self.copy_list(from.data, from.size) }, size: from.size }
-    }
-
-    unsafe fn value(&mut self, from: &LoomValue) -> LoomValue {
-        let as_ = match from.kind {
-            LOOM_VALUE_STRING => LoomValueAs { string: unsafe { self.string(from.as_.string) } },
-            LOOM_VALUE_ITEMS => {
-                let items = unsafe { from.as_.items };
-                let copied: Vec<_> =
-                    unsafe { list(items.data, items.size) }.iter().map(|v| unsafe { self.value(v) }).collect();
-                LoomValueAs { items: LoomValueItems { data: self.copy(&copied), size: items.size } }
-            }
-            LOOM_VALUE_RECORD => {
-                let record = unsafe { from.as_.record };
-                let field =
-                    |f: &LoomField| unsafe { LoomField { name: self.string(f.name), value: self.value(&f.value) } };
-                let copied: Vec<_> = unsafe { list(record.data, record.size) }.iter().map(field).collect();
-                LoomValueAs { record: LoomValueRecord { data: self.copy(&copied), size: record.size } }
-            }
-            _ => from.as_,
-        };
-        LoomValue { kind: from.kind, as_ }
-    }
-
-    unsafe fn edge_gradient(&mut self, from: *const LoomEdgeGradient) -> *const LoomEdgeGradient {
-        unsafe { self.copy_at(from, |a, g| g.stops = a.copy_list(g.stops, g.stop_count)) }
-    }
-
-    unsafe fn style(&mut self, from: *const LoomStyle) -> *const LoomStyle {
-        let change = |a: &mut Arena, s: &mut LoomStyle| unsafe {
-            if !s.matrix.is_null() {
-                s.matrix = a.copy_list(s.matrix, 16);
-            }
-            s.gradient = a.copy_at(s.gradient, |a, g| g.stops = a.copy_list(g.stops, g.stop_count));
-            s.border = a.copy_at(s.border, |a, b| b.gradient = a.edge_gradient(b.gradient));
-            s.shadow = a.copy_at(s.shadow, |_, _| {});
-        };
-        unsafe { self.copy_at(from, change) }
-    }
-
-    unsafe fn content(&mut self, kind: LoomItemKind, from: ffi::views::LoomItemAs) -> LoomItemAs {
-        unsafe {
-            match kind {
-                LOOM_ITEM_TEXT => {
-                    let mut text = LoomText::from(&*from.text);
-                    text.runs = self.copy_list(text.runs, text.run_count);
-                    LoomItemAs { text: self.copy_one(text) }
-                }
-                LOOM_ITEM_IMAGE => LoomItemAs { image: self.copy_at(from.image, |_, _| {}) },
-                LOOM_ITEM_PATH => {
-                    let change = |a: &mut Arena, p: &mut LoomPath| {
-                        p.steps = a.copy_list(p.steps, p.step_count);
-                        p.points = a.copy_list(p.points, p.point_count);
-                    };
-                    LoomItemAs { path: self.copy_at(from.path, change) }
-                }
-                LOOM_ITEM_CONTROL => {
-                    let mut control = LoomControl::from(&*from.control);
-                    control.titles = self.copy_list(control.titles, control.title_count);
-                    LoomItemAs { control: self.copy_one(control) }
-                }
-                LOOM_ITEM_FIELD => LoomItemAs { field: self.copy_one(LoomFieldItem::from(&*from.field)) },
-                LOOM_ITEM_CONTENT => LoomItemAs { content: self.copy_one(LoomContent::from(&*from.content)) },
-                LOOM_ITEM_SCROLL => LoomItemAs { scroll: self.copy_at(from.scroll, |_, _| {}) },
-                _ => LoomItemAs { text: ptr::null() },
-            }
-        }
-    }
-
-    unsafe fn item(&mut self, from: &ffi::views::LoomItem) -> LoomItem {
-        unsafe {
-            let swipe = |a: &mut Arena, s: &mut LoomSwipe| {
-                s.leading = a.copy_list(s.leading, s.leading_count);
-                s.trailing = a.copy_list(s.trailing, s.trailing_count);
-            };
-            let mut animations = list(from.animations, from.animation_count).to_vec();
-            for animation in &mut animations {
-                animation.keys = self.copy_list(animation.keys, animation.key_count);
-            }
-            LoomItem {
-                id: from.id,
-                kind: from.kind,
-                flags: from.flags,
-                frame: from.frame,
-                name: from.name,
-                style: self.style(from.style),
-                sticky: self.copy_at(from.sticky, |_, _| {}),
-                lift: self.copy_at(from.lift, |_, _| {}),
-                swipe: self.copy_at(from.swipe, swipe),
-                animations: self.copy(&animations),
-                animation_count: animations.len(),
-                modifiers: self.copy_at(from.modifiers, |a, v| *v = a.value(v)),
-                as_: self.content(from.kind, from.as_),
+impl Drop for Left {
+    fn drop(&mut self) {
+        self.items.clear();
+        if let Some(app) = &self.app
+            && let Some(forget) = app.forget_text
+        {
+            for &layout in &self.texts {
+                unsafe { forget(app.context, layout) };
             }
         }
     }
 }
 
-unsafe fn list<'a, T>(from: *const T, count: usize) -> &'a [T] {
-    if count == 0 { &[] } else { unsafe { slice::from_raw_parts(from, count) } }
+#[derive(Default)]
+struct UntilOlderGo {
+    left: RefCell<Left>,
+    next: OnceCell<Rc<UntilOlderGo>>,
+}
+
+impl Drop for UntilOlderGo {
+    fn drop(&mut self) {
+        let mut next = self.next.take();
+        while let Some(mut last) = next.and_then(Rc::into_inner) {
+            next = last.next.take();
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Picture {
     places: Vec<LoomPlace>,
-    _items: Box<[LoomItem]>,
-    _arena: Arena,
-    _looks: Vec<Rc<Look>>,
+    after: Rc<UntilOlderGo>,
 }
 
 impl Picture {
-    pub unsafe fn copy(items: &[ffi::views::LoomItem], looks: Vec<Rc<Look>>) -> Picture {
-        let mut arena = Arena::default();
-        let copied: Box<[LoomItem]> = items.iter().map(|i| unsafe { arena.item(i) }).collect();
-        let first = copied.as_ptr();
-        let place = |(at, i): (usize, &ffi::views::LoomItem)| LoomPlace {
-            parent: i.parent,
-            end: i.end,
-            item: first.wrapping_add(at),
-        };
-        let places = items.iter().enumerate().map(place).collect();
-        Picture { places, _items: copied, _arena: arena, _looks: looks }
-    }
-
     pub fn places(&self) -> &[LoomPlace] {
         &self.places
     }
 
+    pub fn followed_by(&self, places: Vec<LoomPlace>, left: Vec<Fixed<PortItem>>) -> Rc<Picture> {
+        let next = Picture { places, after: Rc::default() };
+        self.leave_items(left);
+        _ = self.after.next.set(next.after.clone());
+        Rc::new(next)
+    }
+
+    pub fn leave_items(&self, mut items: Vec<Fixed<PortItem>>) {
+        let mut left = self.after.left.borrow_mut();
+        if left.items.is_empty() { left.items = items } else { left.items.append(&mut items) }
+    }
+
+    pub fn leave_texts(&self, app: &Rc<LoomApp>, mut texts: Vec<u64>) {
+        if !texts.is_empty() {
+            let mut left = self.after.left.borrow_mut();
+            left.texts.append(&mut texts);
+            left.app.get_or_insert_with(|| app.clone());
+        }
+    }
+
     pub fn outermost(&self) -> impl Iterator<Item = LoomId> {
         self.places.iter().filter(|p| p.parent == LOOM_NO_INDEX).map(|p| unsafe { (*p.item).id })
+    }
+
+    pub fn size(&self) -> LoomPoint {
+        self.places.first().map_or(LoomPoint { x: 0.0, y: 0.0 }, |first| {
+            let frame = unsafe { (*first.item).frame };
+            LoomPoint { x: frame.width, y: frame.height }
+        })
     }
 }
 

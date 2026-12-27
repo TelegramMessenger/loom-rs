@@ -7,13 +7,16 @@ use loom_page::look::Theme;
 use loom_page::numbers::Counter;
 use loom_page::view::View;
 
+use crate::drawn::Shared;
 use crate::environment::Level;
 use crate::ffi::{views, *};
 use crate::frame::Picture;
 use crate::page::Page;
 use crate::queue::Slip;
-use crate::view::{Handle, Lists, Offered, Opened, Refusal};
+use crate::view::{self, Lists, Offered, Opened, Refusal};
 use crate::{attempt, free};
+
+pub type Handle = view::Handle<Shared>;
 
 const NO_SIZE: &str = "the port has no size yet";
 const NOT_SHOWN: &str = "the port hasn't been shown yet";
@@ -23,6 +26,7 @@ struct Caller {
     app: Rc<LoomApp>,
     caller: LoomCaller,
     page: RefCell<Rc<str>>,
+    forgotten: RefCell<Vec<u64>>,
 }
 
 unsafe fn caller<'a>(context: *mut c_void) -> &'a Caller {
@@ -45,10 +49,7 @@ unsafe extern "C" fn text_at(at: *mut c_void, text: *const views::LoomText, size
 }
 
 unsafe extern "C" fn forget_text(at: *mut c_void, layout: u64) {
-    let app = unsafe { &caller(at).app };
-    if let Some(forget) = app.forget_text {
-        unsafe { forget(app.context, layout) };
-    }
+    unsafe { caller(at) }.forgotten.borrow_mut().push(layout);
 }
 
 unsafe extern "C" fn measure(at: *mut c_void, what: *const views::LoomMeasure, size: *mut LoomPoint) -> bool {
@@ -146,7 +147,7 @@ unsafe extern "C" fn format(
 }
 
 unsafe extern "C" fn fault(at: *mut c_void, fault: *const views::LoomFault) {
-    let Caller { app, caller, page } = unsafe { caller(at) };
+    let Caller { app, caller, page, .. } = unsafe { caller(at) };
     let Some(tell) = app.fault else { return };
     let fault = unsafe { &*fault };
     let page = page.borrow().clone();
@@ -253,7 +254,8 @@ impl Port {
         counter: &Counter,
         theme: Theme,
     ) -> Result<Port, Refusal> {
-        let caller = Box::new(Caller { app: app.clone(), caller: who, page: RefCell::new(page.name().into()) });
+        let page_name = RefCell::new(page.name().into());
+        let caller = Box::new(Caller { app: app.clone(), caller: who, page: page_name, forgotten: RefCell::default() });
         let make = |logic, document, host, theme| View::counted(counter.clone(), logic, document, host, theme);
         let handle = Handle::over(page, &answers(&caller), offered.clone(), ptr::null_mut(), make, theme)
             .map_err(|(status, error)| (status, page.about(&error)))?;
@@ -398,12 +400,13 @@ impl Port {
     fn see(&mut self, size: LoomPoint, update: views::LoomUpdate, now: f64) -> Option<LoomPortUpdate> {
         let is_new = self.seen.is_none();
         let seen = self.seen.get_or_insert_with(Seen::new);
-        let is_redrawn = update.change_count > 0 || update.removed_count > 0;
+        let picture = self.handle.picture();
+        let is_redrawn = !Rc::ptr_eq(picture, &seen.picture);
         let is_silenced = update.spoken_count == 0 && !self.heard.is_empty();
         let is_respoken = is_silenced || self.handle.speech_changed();
         if is_redrawn {
-            let items = unsafe { items(&update) };
-            seen.picture = Rc::new(unsafe { Picture::copy(items, self.handle.looks()) });
+            seen.picture.leave_texts(&self.caller.app, self.caller.forgotten.take());
+            seen.picture = picture.clone();
         }
         if is_respoken {
             let spoken: &[LoomSpoken] = if update.spoken_count == 0 {
@@ -414,9 +417,7 @@ impl Port {
             self.heard.clear();
             self.heard.extend(spoken.iter().map(|s| LoomSpokenGone { item: s.item, part: s.part }));
         }
-        let natural = unsafe { items(&update) }
-            .first()
-            .map_or(LoomPoint { x: 0.0, y: 0.0 }, |first| LoomPoint { x: first.frame.width, y: first.frame.height });
+        let natural = seen.picture.size();
         let now_seen = Seen {
             state: LOOM_PORT_READY,
             why: loom_page::drawing::empty(),
@@ -427,7 +428,8 @@ impl Port {
             picture: seen.picture.clone(),
             update,
         };
-        let is_changed = is_new || is_redrawn || is_respoken || seen.differs(&now_seen, now);
+        let is_removed = update.removed_count > 0;
+        let is_changed = is_new || is_redrawn || is_removed || is_respoken || seen.differs(&now_seen, now);
         if !is_changed {
             return None;
         }
@@ -523,7 +525,10 @@ impl Port {
 
     pub fn free(mut self) -> Remains {
         let lists = self.handle.take_lists();
-        if !unsafe { free(Box::into_raw(self.handle)) } {
+        let last = self.handle.picture().clone();
+        let is_freed = unsafe { free(Box::into_raw(self.handle)) };
+        last.leave_texts(&self.caller.app, self.caller.forgotten.take());
+        if !is_freed {
             core::mem::forget(self.caller);
         }
         Remains { _lists: lists, _removed: self.removed, _heard: self.heard }
@@ -534,8 +539,4 @@ pub struct Remains {
     _lists: Lists,
     _removed: Vec<LoomId>,
     _heard: Vec<LoomSpokenGone>,
-}
-
-unsafe fn items(update: &views::LoomUpdate) -> &[views::LoomItem] {
-    if update.item_count == 0 { &[] } else { unsafe { core::slice::from_raw_parts(update.items, update.item_count) } }
 }

@@ -20,8 +20,9 @@ use loom_page::pointer::Pointer;
 use loom_page::view::{Act, Event, Logic, To, View};
 use loom_page::{Document, LongList, Record, Value, file};
 
-use crate::drawn::{self, Drawn};
+use crate::drawn::{self, Drawn, Shared, Sheet};
 use crate::ffi::views::*;
+use crate::frame::Picture;
 use crate::page::{Page, Storage};
 use crate::spoken::Said;
 
@@ -370,14 +371,14 @@ impl Host for AppHost {
     }
 }
 
-pub struct Handle {
+pub struct Handle<S = Drawn> {
     view: View,
     app: LoomApp,
     offered: Offered,
     functions: Box<[u32]>,
     event: LoomEvent,
     update: LoomUpdate,
-    drawn: Drawn,
+    drawn: S,
     said: Option<Box<Said>>,
     tooltip: Rc<str>,
     storage: Storage,
@@ -385,7 +386,7 @@ pub struct Handle {
 }
 
 pub struct Lists {
-    _drawn: Drawn,
+    _drawn: (Vec<LoomChange>, Vec<LoomId>),
     _said: Option<Box<Said>>,
     _tooltip: Rc<str>,
 }
@@ -587,7 +588,19 @@ impl Handle {
         let offered = unsafe { offered(app.functions, app.function_count) }?;
         Handle::over(page, app, offered, at, View::drawn, Theme::default())
     }
+}
 
+impl Handle<Shared> {
+    pub fn picture(&self) -> &Rc<Picture> {
+        self.drawn.picture()
+    }
+
+    pub fn take_lists(&mut self) -> Lists {
+        Lists { _drawn: self.drawn.take_lists(), _said: self.said.take(), _tooltip: self.tooltip.clone() }
+    }
+}
+
+impl<S: Sheet> Handle<S> {
     pub fn over(
         page: &Page,
         app: &LoomApp,
@@ -595,7 +608,7 @@ impl Handle {
         at: *mut LoomView,
         make: impl FnOnce(Arc<Logic>, Document, Box<dyn Host>, Theme) -> View,
         theme: Theme,
-    ) -> Result<Handle, Refusal> {
+    ) -> Result<Handle<S>, Refusal> {
         let (document, functions) = open(page, &offered)?;
         let logic = page.logic();
         let app = LoomApp { functions: core::ptr::null(), function_count: 0, ..*app };
@@ -608,7 +621,7 @@ impl Handle {
             functions,
             event: empty_event(),
             update: empty_update(),
-            drawn: Drawn::default(),
+            drawn: S::default(),
             said: None,
             tooltip: drawing::empty(),
             storage: Storage::default(),
@@ -647,10 +660,6 @@ impl Handle {
         self.said.as_ref().is_some_and(|said| said.changed())
     }
 
-    pub fn looks(&self) -> Vec<Rc<Look>> {
-        self.drawn.looks()
-    }
-
     pub fn draws(&self, item: LoomId) -> bool {
         self.view.drawing().is_some_and(|d| d.entries().iter().any(|e| e.id == item))
     }
@@ -670,10 +679,6 @@ impl Handle {
     pub fn take_event(&mut self) -> Option<(LoomEvent, Storage)> {
         let event = self.next_event();
         (!event.is_null()).then(|| (self.event, mem::take(&mut self.storage)))
-    }
-
-    pub fn take_lists(&mut self) -> Lists {
-        Lists { _drawn: mem::take(&mut self.drawn), _said: self.said.take(), _tooltip: self.tooltip.clone() }
     }
 
     pub fn app(&self) -> LoomApp {

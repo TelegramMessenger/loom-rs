@@ -1043,7 +1043,7 @@ VStack(spacing: 4) {\n\
     Rect().frame(width: 10, height: 10).offset(x: far ? 40 : 0).id(\"moves\")\n}\n";
 
 #[test]
-fn a_copied_item_keeps_all_that_it_had() {
+fn an_item_of_an_older_frame_keeps_all_that_it_had() {
     let app = App::default();
     let window = Window::open(&app);
     let port = window.port(RICH, 1);
@@ -1133,5 +1133,141 @@ fn a_tooltip_that_comes_or_goes_wakes_the_app() {
         point(y, time + 0.5);
         assert!(window.woken().is_empty());
     }
+    window.close();
+}
+
+const LIST: &str = "title \"List\"\nstate n = 1\nstate on = false\non grow() { n += 1 }\non swap() { on = !on }\n\
+ZStack {\n    if on { Text(\"first\") }\n    Text(\"n \\(n)\")\n    \
+for i in range(20) { Text(\"row \\(i)\") }\n}\n";
+
+#[test]
+fn an_item_that_stays_the_same_is_shared_when_another_changes_or_comes() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(LIST, 1);
+    let first = window.update(1.0);
+    let pointers = |seen: &Seen| places(seen.port(port)).iter().map(|p| p.item).collect::<Vec<_>>();
+    let before = pointers(&first);
+
+    window.send(port, 2.0, "grow");
+    let second = window.update(2.0);
+    let after = pointers(&second);
+    let differ: Vec<usize> = (0..before.len()).filter(|&k| before[k] != after[k]).collect();
+    let changes = unsafe { core::slice::from_raw_parts(second.changed[0].changes, second.changed[0].change_count) };
+    assert_eq!(differ, changes.iter().map(|c| c.index as usize).collect::<Vec<_>>());
+    assert_eq!(differ.len(), 1);
+    assert_eq!((first.words(port)[0].as_str(), second.words(port)[0].as_str()), ("n 1", "n 2"));
+
+    window.send(port, 3.0, "swap");
+    let third = window.update(3.0);
+    assert_eq!(third.words(port)[..2], ["first", "n 2"]);
+    let all = pointers(&third);
+    assert_eq!(all.len(), after.len() + 1);
+    assert_eq!(all.iter().filter(|p| !after.contains(p)).count(), 1, "only the one that came is new");
+
+    window.send(port, 4.0, "swap");
+    let fourth = window.update(4.0);
+    assert_eq!(pointers(&fourth), after);
+    for seen in [second, first, fourth, third] {
+        seen.free();
+    }
+    window.close();
+}
+
+#[test]
+fn a_text_is_forgotten_when_no_frame_that_the_app_holds_has_it() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (port, other) = (window.port(COUNTS, 1), window.port(COUNTS, 2));
+    let texts = || app.texts.borrow().len();
+    let old = window.update(1.0);
+    assert_eq!(texts(), 2);
+    window.send(port, 2.0, "grow");
+    let new = window.update(2.0);
+    assert_eq!(texts(), 3, "the old frame still has the first");
+    old.free();
+    assert_eq!(texts(), 3, "nothing is called when a frame is given back");
+    window.update(3.0).free();
+    assert_eq!(texts(), 2);
+
+    window.send(port, 4.0, "grow");
+    new.free();
+    window.update(4.0).free();
+    assert_eq!(texts(), 2, "at once when the app holds no frame");
+
+    let held = window.update(5.0);
+    assert_eq!(unsafe { loom_port_free(window.context, port) }, LOOM_OK);
+    assert_eq!(texts(), 2);
+    held.free();
+    window.update(6.0).free();
+    assert_eq!(texts(), 1);
+    assert_eq!(unsafe { loom_port_free(window.context, other) }, LOOM_OK);
+    assert_eq!(texts(), 0, "a port that is in no frame of the app's forgets them as it is freed");
+    window.close();
+}
+
+#[test]
+fn a_frame_that_is_older_than_thousands_of_others_can_be_given_back() {
+    let small = std::thread::Builder::new().stack_size(512 * 1024);
+    small.spawn(give_back_the_oldest_of_thousands).unwrap().join().unwrap();
+}
+
+fn give_back_the_oldest_of_thousands() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(COUNTS, 1);
+    let oldest = window.update(1.0);
+    for k in 0..4_000 {
+        let now = 2.0 + f64::from(k);
+        window.send(port, now, "grow");
+        window.update(now).free();
+    }
+    assert_eq!(app.texts.borrow().len(), 4_001);
+    assert_eq!(oldest.words(port), ["n 1"]);
+    oldest.free();
+    window.update(30_000.0).free();
+    assert_eq!(app.texts.borrow().len(), 1);
+    window.close();
+}
+
+fn read(frame: &LoomFrame) -> String {
+    let mut read = String::new();
+    for port in unsafe { core::slice::from_raw_parts(frame.ports, frame.port_count) } {
+        for place in places(port) {
+            let item = unsafe { &*place.item };
+            read += &format!("{} {} {} {} ", item.id, place.parent, place.end, item.frame.width);
+            if item.kind == LOOM_ITEM_TEXT {
+                read += &string(unsafe { (*(*item.as_.text).runs).text });
+            }
+        }
+    }
+    read
+}
+
+#[test]
+fn a_frame_is_read_and_given_back_on_a_thread_while_the_next_ones_are_made() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(LIST, 1);
+    let (give, take) = std::sync::mpsc::channel::<(usize, String)>();
+    let reader = std::thread::spawn(move || {
+        for (frame, expected) in take {
+            let frame = unsafe { &*(frame as *const LoomFrame) };
+            for _ in 0..5 {
+                assert_eq!(read(frame), expected);
+            }
+            unsafe { loom_frame_free(frame) };
+        }
+    });
+    for k in 0..500 {
+        let now = 1.0 + f64::from(k);
+        window.send(port, now, if k % 3 == 0 { "swap" } else { "grow" });
+        let seen = window.update(now);
+        let expected = read(unsafe { &*seen.frame });
+        give.send((seen.frame as usize, expected)).unwrap();
+    }
+    drop(give);
+    reader.join().unwrap();
+    window.update(1000.0).free();
     window.close();
 }

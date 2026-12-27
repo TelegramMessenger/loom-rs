@@ -643,7 +643,7 @@ typedef struct LoomSpokenGone {
 typedef struct LoomPlace {
     uint32_t parent; // its index; LOOM_NO_INDEX for the first item
     uint32_t end; // the index after the last item inside this one
-    // The same one as in the last frame when nothing in it changed. Not written yet: only when nothing in its port did.
+    // The same one as in the last frame when nothing in it changed.
     const LoomItem* item;
 } LoomPlace;
 
@@ -889,7 +889,6 @@ typedef struct LoomApp {
     // forgotten in a later call than loom_frame_free, also when its port or root is gone by then. A context, a root or a
     // port forgets its texts as it is freed, so this must still answer then. Layouts are unique across every context, so
     // contexts may share one set of texts.
-    // Not written yet: a text is forgotten when no port has it, also while a frame that the app holds does.
     void (*forget_text)(void* context, uint64_t layout);
     // False when the app has no wish. Inside it, the app can also call loom_port_create and every function about another
     // port, of any root, for a control that has a port in it. One that waits for an answer itself gets LOOM_BAD_CALL. What

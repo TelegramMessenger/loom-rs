@@ -42,8 +42,11 @@ impl Root {
         }
     }
 
-    pub fn bury(&mut self, port: Port) {
+    pub fn bury(&mut self, port: Port, frames: &mut Frames) {
         self.remains.push(port.free());
+        self.is_stale = true;
+        self.close(frames);
+        frames.sweep();
     }
 
     pub fn close(&mut self, frames: &mut Frames) {

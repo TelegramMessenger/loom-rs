@@ -1,18 +1,22 @@
-use core::{mem, ptr};
+use core::mem::{self, offset_of};
+use core::ptr;
+use std::cell::Cell;
 use std::rc::Rc;
 
 use loom_page::Value;
 use loom_page::curve::Shape;
 use loom_page::drawing::{
-    Align, CHANGE_ADDED, CHANGE_CONTENT, CHANGE_LIFT, CHANGE_STYLE, Content, ControlKind, Drawing, Entry, Fit,
-    GradientKind, Kind, LineEnd, LineJoin, Look, Style, SwipeAction, Text, Truncation,
+    Align, CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_LIFT, CHANGE_STYLE, Content,
+    ControlKind, Drawing, Entry, Fit, GradientKind, Kind, LineEnd, LineJoin, Look, Style, SwipeAction, Text,
+    Truncation,
 };
 use loom_page::keyframes::Track;
 use loom_page::layout::{Layout, Lift, Rect};
 use loom_page::look::{Edge, Font};
 use loom_page::motion::{Animations, Running, Runs};
 
-use crate::ffi::views::*;
+use crate::ffi::{self, views::*};
+use crate::frame::{Fixed, Picture};
 use crate::page::Storage;
 
 fn string(s: &str) -> LoomString {
@@ -27,20 +31,99 @@ fn font(f: &Font) -> LoomFont {
     LoomFont { family: string(&f.family), size: f.size, weight: f.weight, flags: f.flags }
 }
 
-enum Parts {
+pub trait Form {
+    type Wording: Copy;
+    type Shown;
+    const WORDING: Self::Wording;
+    const NOT_SHOWN: Self::Shown;
+}
+
+pub struct ForView;
+
+impl Form for ForView {
+    type Wording = ();
+    type Shown = ();
+    const WORDING: () = ();
+    const NOT_SHOWN: () = ();
+}
+
+pub struct ForPort;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Wording {
+    text_scale: f64,
+    language: LoomString,
+}
+
+pub struct PortShown {
+    item: ffi::LoomItem,
+    lift: Option<LoomLift>,
+}
+
+impl Form for ForPort {
+    type Wording = Wording;
+    type Shown = PortShown;
+    const WORDING: Wording = Wording { text_scale: 1.0, language: LoomString { data: "".as_ptr().cast(), size: 0 } };
+    const NOT_SHOWN: PortShown = PortShown {
+        item: ffi::LoomItem {
+            id: 0,
+            kind: LOOM_ITEM_GROUP,
+            flags: 0,
+            frame: ZERO,
+            name: LoomString { data: ptr::null(), size: 0 },
+            style: ptr::null(),
+            sticky: ptr::null(),
+            lift: ptr::null(),
+            swipe: ptr::null(),
+            animations: ptr::null(),
+            animation_count: 0,
+            modifiers: ptr::null(),
+            as_: ffi::LoomItemAs { text: ptr::null() },
+        },
+        lift: None,
+    };
+}
+
+#[repr(C)]
+struct Worded<T, F: Form> {
+    plain: T,
+    wording: F::Wording,
+}
+
+impl<T, F: Form> From<T> for Worded<T, F> {
+    fn from(plain: T) -> Worded<T, F> {
+        Worded { plain, wording: F::WORDING }
+    }
+}
+
+macro_rules! same_layout {
+    ($($name:ident)*) => {
+        $(const _: () = {
+            assert!(size_of::<Worded<$name, ForPort>>() == size_of::<ffi::$name>());
+            assert!(offset_of!(Worded<$name, ForPort>, wording) == offset_of!(ffi::$name, text_scale));
+            assert!(offset_of!($name, bounds) == offset_of!(ffi::$name, bounds));
+        };)*
+    };
+}
+
+same_layout!(LoomText LoomControl LoomFieldItem LoomContent);
+
+enum Parts<F: Form> {
     None,
-    Text(LoomText, Vec<LoomRun>),
+    Text(Worded<LoomText, F>, Vec<LoomRun>),
     Image(LoomImage),
     Path(Box<(LoomPath, Vec<LoomPathStep>, Vec<LoomPoint>)>),
-    Control(Box<(LoomControl, Vec<LoomString>)>),
-    Field(Box<LoomFieldItem>),
-    Content(LoomContent),
+    Control(Box<(Worded<LoomControl, F>, Vec<LoomString>)>),
+    Field(Box<Worded<LoomFieldItem, F>>),
+    Content(Worded<LoomContent, F>),
     Scroll(LoomScroll),
 }
 
-struct Stored {
+pub struct Stored<F: Form> {
+    shown: F::Shown,
     id: u64,
-    seen: u64,
+    seen: Cell<u64>,
     width: f64,
     height: f64,
     look: Rc<Look>,
@@ -48,11 +131,13 @@ struct Stored {
     rare: Option<Box<Rare>>,
     sticky: Option<Box<LoomSticky>>,
     swipe: Option<Box<(LoomSwipe, Vec<LoomSwipeAction>)>>,
-    parts: Parts,
+    parts: Parts<F>,
     animations: Vec<LoomAnimation>,
     keys: Vec<LoomKeyFrame>,
     modifiers: Option<Box<(Storage, LoomValue)>>,
 }
+
+pub type PortItem = Stored<ForPort>;
 
 struct Rare {
     gradient: LoomGradient,
@@ -128,7 +213,7 @@ fn style_of(style: &Style, rare: Option<&Rare>, width: f64, height: f64) -> Loom
     }
 }
 
-impl Stored {
+impl<F: Form> Stored<F> {
     fn shadow_color(&self) -> Option<u32> {
         let rare = self.rare.as_ref()?;
         self.style.as_ref().filter(|s| !s.shadow.is_null()).map(|_| rare.shadow.color)
@@ -148,14 +233,14 @@ impl Stored {
 }
 
 #[inline]
-fn animate(stored: &mut Stored, runs: Runs, tracks: &[Track]) {
+fn animate<F: Form>(stored: &mut Stored<F>, runs: Runs, tracks: &[Track]) {
     if !runs.is_empty() || !tracks.is_empty() || !stored.animations.is_empty() {
         write_animations(stored, &runs, tracks);
     }
 }
 
 #[inline(never)]
-fn write_animations(stored: &mut Stored, runs: &Runs, tracks: &[Track]) {
+fn write_animations<F: Form>(stored: &mut Stored<F>, runs: &Runs, tracks: &[Track]) {
     let Stored { animations, keys, .. } = stored;
     animations.clear();
     keys.clear();
@@ -201,7 +286,7 @@ fn write_animations(stored: &mut Stored, runs: &Runs, tracks: &[Track]) {
     }
 }
 
-fn follow(stored: &mut Stored, layout: Option<&Layout>, item: u32) {
+fn follow<F: Form>(stored: &mut Stored<F>, layout: Option<&Layout>, item: u32) {
     let Some(layout) = layout else { return };
     if let Parts::Scroll(s) = &mut stored.parts
         && let Some(e) = layout.extent(item)
@@ -228,19 +313,25 @@ fn same_rect(a: &LoomRect, b: &LoomRect) -> bool {
 
 const ZERO: LoomRect = LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
 
-fn bounds(parts: &mut Parts) -> Option<&mut LoomRect> {
+fn bounds<F: Form>(parts: &mut Parts<F>) -> Option<&mut LoomRect> {
     match parts {
         Parts::Image(i) => Some(&mut i.bounds),
-        Parts::Control(c) => Some(&mut c.0.bounds),
-        Parts::Field(f) => Some(&mut f.bounds),
-        Parts::Content(c) => Some(&mut c.bounds),
+        Parts::Control(c) => Some(&mut c.0.plain.bounds),
+        Parts::Field(f) => Some(&mut f.plain.bounds),
+        Parts::Content(c) => Some(&mut c.plain.bounds),
         _ => None,
     }
 }
 
-fn edges(stored: &mut Stored) -> Option<[f64; 4]> {
-    let (width, height) = (stored.width, stored.height);
-    bounds(&mut stored.parts).map(|b| [b.x, b.y, width - b.x - b.width, height - b.y - b.height])
+fn edges<F: Form>(stored: &Stored<F>) -> Option<[f64; 4]> {
+    let b = match &stored.parts {
+        Parts::Image(i) => &i.bounds,
+        Parts::Control(c) => &c.0.plain.bounds,
+        Parts::Field(f) => &f.plain.bounds,
+        Parts::Content(c) => &c.plain.bounds,
+        _ => return None,
+    };
+    Some([b.x, b.y, stored.width - b.x - b.width, stored.height - b.y - b.height])
 }
 
 pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Vec<LoomRun>) -> LoomText {
@@ -277,28 +368,28 @@ pub(crate) fn text(t: &Text, max_width: f64, within: Option<Rect>, runs: &mut Ve
 }
 
 pub(crate) fn measure(look: &Look, max_width: f64, max_height: f64, ask: impl FnOnce(&LoomMeasure) -> bool) -> bool {
-    let mut parts = parts(look, 0.0, 0.0);
+    let mut parts = parts::<ForView>(look, 0.0, 0.0);
     let (kind, as_) = match &mut parts {
         Parts::Image(i) => (LOOM_ITEM_IMAGE, LoomMeasureAs { image: i }),
         Parts::Control(c) => {
             let (c, titles) = &mut **c;
-            c.titles = titles.as_ptr();
-            (LOOM_ITEM_CONTROL, LoomMeasureAs { control: c })
+            c.plain.titles = titles.as_ptr();
+            (LOOM_ITEM_CONTROL, LoomMeasureAs { control: &c.plain })
         }
-        Parts::Field(f) => (LOOM_ITEM_FIELD, LoomMeasureAs { field: &**f }),
-        Parts::Content(c) => (LOOM_ITEM_CONTENT, LoomMeasureAs { content: c }),
+        Parts::Field(f) => (LOOM_ITEM_FIELD, LoomMeasureAs { field: &f.plain }),
+        Parts::Content(c) => (LOOM_ITEM_CONTENT, LoomMeasureAs { content: &c.plain }),
         _ => return false,
     };
     ask(&LoomMeasure { kind, as_, max_width, max_height })
 }
 
-fn parts(look: &Look, width: f64, height: f64) -> Parts {
+fn parts<F: Form>(look: &Look, width: f64, height: f64) -> Parts<F> {
     match &look.content {
         Content::None => Parts::None,
         Content::Text(t) => {
             let mut runs = Vec::new();
             let text = text(t, f64::INFINITY, None, &mut runs);
-            Parts::Text(text, runs)
+            Parts::Text(text.into(), runs)
         }
         Content::Image { name, fit, tint } => Parts::Image(LoomImage {
             name: string(name),
@@ -365,9 +456,9 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
                 tint: c.tint,
                 bounds: ZERO,
             };
-            Parts::Control(Box::new((control, titles)))
+            Parts::Control(Box::new((control.into(), titles)))
         }
-        Content::Field(f) => Parts::Field(Box::new(LoomFieldItem {
+        Content::Field(f) => Parts::Field(Box::new(Worded::from(LoomFieldItem {
             text: string(&f.text),
             placeholder: string(&f.placeholder),
             look: string(&f.look),
@@ -377,9 +468,9 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
             max_length: f.max_length,
             secret: f.secret,
             bounds: ZERO,
-        })),
+        }))),
         Content::Content { name, tint } => {
-            Parts::Content(LoomContent { name: string(name), tint: *tint, bounds: ZERO })
+            Parts::Content(LoomContent { name: string(name), tint: *tint, bounds: ZERO }.into())
         }
         Content::Scroll(s) => Parts::Scroll(LoomScroll {
             flags: s.flags,
@@ -394,11 +485,12 @@ fn parts(look: &Look, width: f64, height: f64) -> Parts {
     }
 }
 
-fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
+fn store<F: Form>(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored<F>> {
     let look = Rc::clone(look);
     let mut stored = Box::new(Stored {
+        shown: F::NOT_SHOWN,
         id,
-        seen: 0,
+        seen: Cell::new(0),
         width,
         height,
         style: None,
@@ -444,13 +536,13 @@ fn store(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored> {
     }
     let s = &mut *stored;
     match &mut s.parts {
-        Parts::Text(text, runs) => text.runs = runs.as_ptr(),
+        Parts::Text(text, runs) => text.plain.runs = runs.as_ptr(),
         Parts::Path(p) => {
             let (path, steps, points) = &mut **p;
             path.steps = steps.as_ptr();
             path.points = points.as_ptr();
         }
-        Parts::Control(c) => c.0.titles = c.1.as_ptr(),
+        Parts::Control(c) => c.0.plain.titles = c.1.as_ptr(),
         _ => {}
     }
     if let Some(style) = &s.look.style {
@@ -521,33 +613,41 @@ fn sized(look: &Look) -> bool {
         || look.style.as_ref().is_some_and(|s| s.corners_in(1.0, 1.0) != s.corners_in(2.0, 2.0))
 }
 
-fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem {
+fn kind(look: &Look) -> LoomItemKind {
+    match look.kind {
+        Kind::Group => LOOM_ITEM_GROUP,
+        Kind::Text => LOOM_ITEM_TEXT,
+        Kind::Image => LOOM_ITEM_IMAGE,
+        Kind::Path => LOOM_ITEM_PATH,
+        Kind::Control => LOOM_ITEM_CONTROL,
+        Kind::Field => LOOM_ITEM_FIELD,
+        Kind::Content => LOOM_ITEM_CONTENT,
+        Kind::Scroll => LOOM_ITEM_SCROLL,
+    }
+}
+
+fn flags(look: &Look, leaving: bool) -> LoomItemFlags {
+    look.flags | if leaving { LOOM_IS_LEAVING } else { 0 }
+}
+
+fn item(entry: &Entry, stored: &Stored<ForView>, frame: Rect, leaving: bool) -> LoomItem {
     let look = &stored.look;
     let as_ = match &stored.parts {
         Parts::None => LoomItemAs { text: ptr::null() },
-        Parts::Text(t, _) => LoomItemAs { text: t },
+        Parts::Text(t, _) => LoomItemAs { text: &t.plain },
         Parts::Image(i) => LoomItemAs { image: i },
         Parts::Path(p) => LoomItemAs { path: &p.0 },
-        Parts::Control(c) => LoomItemAs { control: &c.0 },
-        Parts::Field(f) => LoomItemAs { field: &**f },
-        Parts::Content(c) => LoomItemAs { content: c },
+        Parts::Control(c) => LoomItemAs { control: &c.0.plain },
+        Parts::Field(f) => LoomItemAs { field: &f.plain },
+        Parts::Content(c) => LoomItemAs { content: &c.plain },
         Parts::Scroll(s) => LoomItemAs { scroll: s },
     };
     LoomItem {
         id: entry.id,
         parent: entry.parent,
         end: entry.end,
-        kind: match look.kind {
-            Kind::Group => LOOM_ITEM_GROUP,
-            Kind::Text => LOOM_ITEM_TEXT,
-            Kind::Image => LOOM_ITEM_IMAGE,
-            Kind::Path => LOOM_ITEM_PATH,
-            Kind::Control => LOOM_ITEM_CONTROL,
-            Kind::Field => LOOM_ITEM_FIELD,
-            Kind::Content => LOOM_ITEM_CONTENT,
-            Kind::Scroll => LOOM_ITEM_SCROLL,
-        },
-        flags: look.flags | if leaving { LOOM_IS_LEAVING } else { 0 },
+        kind: kind(look),
+        flags: flags(look, leaving),
         frame: rect(frame),
         name: string(&look.name),
         style: stored.style.as_deref().map_or(ptr::null(), |s| s),
@@ -561,9 +661,106 @@ fn item(entry: &Entry, stored: &Stored, frame: Rect, leaving: bool) -> LoomItem 
     }
 }
 
+struct Moment<'a> {
+    drawing: &'a Drawing,
+    layout: Option<&'a Layout>,
+    animations: &'a Animations,
+}
+
+impl Moment<'_> {
+    fn frame(&self, item: u32) -> Rect {
+        self.layout.map_or(Rect::default(), |l| l.frame(item))
+    }
+
+    fn lift(&self, item: u32) -> Option<LoomLift> {
+        let lift = self.layout?.lift(item)?;
+        Some(LoomLift { scroll: lift.scroll, at: LoomPoint { x: lift.x, y: lift.y } })
+    }
+
+    fn make<F: Form>(&self, entry: &Entry) -> Box<Stored<F>> {
+        let (f, layout) = (self.frame(entry.item), self.layout);
+        let mut stored = store(entry.id, self.drawing.shared_look(entry), f.width, f.height);
+        animate(&mut stored, self.animations.runs(entry.item), self.animations.tracks(entry.item));
+        follow(&mut stored, layout, entry.item);
+        if let Parts::Text(t, _) = &mut stored.parts {
+            if let Some(l) = layout {
+                t.plain.bounds = rect(l.text_box(entry.item));
+                t.plain.max_width = t.plain.bounds.width;
+            } else {
+                t.plain.max_width = f64::INFINITY;
+            }
+        }
+        if let (Some(l), Some(b)) = (layout, bounds(&mut stored.parts)) {
+            *b = rect(l.content_box(entry.item));
+        }
+        stored
+    }
+
+    fn fades_a_shadow(&self, entry: &Entry) -> bool {
+        self.animations.runs(entry.item).iter().any(Running::fades_a_shadow)
+    }
+
+    fn settle<F: Form>(
+        &self,
+        stored: &mut Stored<F>,
+        entry: &Entry,
+        before: Option<[f64; 4]>,
+        fading: Option<u32>,
+        mut what: u32,
+    ) -> u32 {
+        let (f, layout) = (self.frame(entry.item), self.layout);
+        animate(stored, self.animations.runs(entry.item), self.animations.tracks(entry.item));
+        follow(stored, layout, entry.item);
+        stored.width = f.width;
+        stored.height = f.height;
+        if let Some(color) = fading {
+            stored.keep_fading_shadow(color);
+        }
+        if let Parts::Text(t, _) = &mut stored.parts {
+            let t = &mut t.plain;
+            let within = layout.map_or(LoomRect { x: 0.0, y: 0.0, width: f64::INFINITY, height: 0.0 }, |l| {
+                rect(l.text_box(entry.item))
+            });
+            if t.max_width != within.width || !same_rect(&t.bounds, &within) {
+                t.max_width = within.width;
+                t.bounds = within;
+                if what & CHANGE_ADDED == 0 {
+                    what |= CHANGE_CONTENT;
+                }
+            }
+        }
+        if let (Some(l), Some(b)) = (layout, bounds(&mut stored.parts)) {
+            *b = rect(l.content_box(entry.item));
+            let after = edges(stored);
+            let differs = |(a, b): (&f64, &f64)| (a - b).abs() > 1e-6;
+            if what & CHANGE_ADDED == 0 && before.zip(after).is_some_and(|(a, b)| a.iter().zip(&b).any(differs)) {
+                what |= CHANGE_CONTENT;
+            }
+        }
+        what
+    }
+}
+
+fn change(at: u32, what: u32) -> LoomChange {
+    let what = if what & CHANGE_LIFT != 0 { (what & !CHANGE_LIFT) | CHANGE_STYLE } else { what };
+    LoomChange { index: at, what: if what & CHANGE_ADDED != 0 { CHANGE_ADDED } else { what } }
+}
+
+fn resized<F: Form>(old: &Stored<F>, new: &Stored<F>) -> u32 {
+    let is_path = matches!(new.parts, Parts::Path(..));
+    let corners = |s: &Stored<F>| s.style.as_ref().map(|s| s.corners);
+    (if is_path { CHANGE_CONTENT } else { 0 }) | if corners(new) != corners(old) { CHANGE_STYLE } else { 0 }
+}
+
+pub trait Sheet: Default {
+    fn reload(&mut self);
+    fn update(&mut self, drawing: &Drawing, layout: Option<&Layout>, animations: &Animations);
+    fn fill(&self, update: &mut LoomUpdate);
+}
+
 #[derive(Default)]
 pub struct Drawn {
-    stored: Vec<Option<Box<Stored>>>,
+    stored: Vec<Option<Box<Stored<ForView>>>>,
     items: Vec<LoomItem>,
     lifts: Vec<LoomLift>,
     changes: Vec<LoomChange>,
@@ -572,11 +769,21 @@ pub struct Drawn {
     reloaded: bool,
 }
 
-impl Drawn {
-    pub fn reload(&mut self) {
+impl Sheet for Drawn {
+    fn reload(&mut self) {
         self.reloaded = true;
     }
 
+    fn update(&mut self, drawing: &Drawing, layout: Option<&Layout>, animations: &Animations) {
+        Drawn::update(self, drawing, layout, animations);
+    }
+
+    fn fill(&self, update: &mut LoomUpdate) {
+        Drawn::fill(self, update);
+    }
+}
+
+impl Drawn {
     pub fn update(&mut self, drawing: &Drawing, layout: Option<&Layout>, animations: &Animations) {
         self.changes.clear();
         self.removed.clear();
@@ -584,67 +791,32 @@ impl Drawn {
             self.removed.extend(self.items.iter().filter(|i| i.parent == LOOM_NO_INDEX).map(|i| i.id));
         }
         self.removed.extend_from_slice(drawing.removed());
+        let now = Moment { drawing, layout, animations };
         let entries = drawing.entries();
         let fades = animations.fades();
-        let frame = |item: u32| layout.map_or(Rect::default(), |l| l.frame(item));
         for &(at, mut what) in drawing.changes() {
             let entry = &entries[at as usize];
-            let f = frame(entry.item);
+            let f = now.frame(entry.item);
             let slot = entry.item as usize;
             if self.stored.len() <= slot {
                 self.stored.resize_with(slot + 1, || None);
             }
             let look = drawing.shared_look(entry);
-            let before = self.stored[slot].as_deref_mut().and_then(edges);
-            let fading = if fades { self.fading_shadow(entry, animations.runs(entry.item)) } else { None };
+            let before = self.stored[slot].as_deref().and_then(edges);
+            let fading = if fades { self.fading_shadow(entry, &now) } else { None };
             if what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0 {
                 self.stored[slot] = Some(store(entry.id, look, f.width, f.height));
             } else if let Some(stored) = &mut self.stored[slot]
                 && (stored.width != f.width || stored.height != f.height)
                 && sized(look)
             {
-                let old_corners = stored.style.as_ref().map(|s| s.corners);
-                *stored = store(entry.id, look, f.width, f.height);
-                if matches!(stored.parts, Parts::Path(..)) {
-                    what |= CHANGE_CONTENT;
-                }
-                if stored.style.as_ref().map(|s| s.corners) != old_corners {
-                    what |= CHANGE_STYLE;
-                }
+                let old = mem::replace(stored, store(entry.id, look, f.width, f.height));
+                what |= resized(&old, stored);
             }
             if let Some(stored) = &mut self.stored[slot] {
-                animate(stored, animations.runs(entry.item), animations.tracks(entry.item));
-                follow(stored, layout, entry.item);
-                stored.width = f.width;
-                stored.height = f.height;
-                if let Some(color) = fading {
-                    stored.keep_fading_shadow(color);
-                }
-                if let Parts::Text(t, _) = &mut stored.parts {
-                    let within = layout.map_or(LoomRect { x: 0.0, y: 0.0, width: f64::INFINITY, height: 0.0 }, |l| {
-                        rect(l.text_box(entry.item))
-                    });
-                    if t.max_width != within.width || !same_rect(&t.bounds, &within) {
-                        t.max_width = within.width;
-                        t.bounds = within;
-                        if what & CHANGE_ADDED == 0 {
-                            what |= CHANGE_CONTENT;
-                        }
-                    }
-                }
-                if let (Some(l), Some(b)) = (layout, bounds(&mut stored.parts)) {
-                    *b = rect(l.content_box(entry.item));
-                    let after = edges(stored);
-                    let differs = |(a, b): (&f64, &f64)| (a - b).abs() > 1e-6;
-                    if what & CHANGE_ADDED == 0 && before.zip(after).is_some_and(|(a, b)| a.iter().zip(&b).any(differs))
-                    {
-                        what |= CHANGE_CONTENT;
-                    }
-                }
+                what = now.settle(stored, entry, before, fading, what);
             }
-            let what = if what & CHANGE_LIFT != 0 { (what & !CHANGE_LIFT) | CHANGE_STYLE } else { what };
-            self.changes
-                .push(LoomChange { index: at, what: if what & CHANGE_ADDED != 0 { CHANGE_ADDED } else { what } });
+            self.changes.push(change(at, what));
         }
         if drawing.restructured() {
             self.seen += 1;
@@ -655,30 +827,15 @@ impl Drawn {
                     self.stored.resize_with(at + 1, || None);
                 }
                 let slot = &mut self.stored[at];
-                let f = frame(entry.item);
                 if slot.as_ref().is_none_or(|s| s.id != entry.id) {
-                    let mut stored = store(entry.id, drawing.shared_look(entry), f.width, f.height);
-                    animate(&mut stored, animations.runs(entry.item), animations.tracks(entry.item));
-                    follow(&mut stored, layout, entry.item);
-                    if let Parts::Text(t, _) = &mut stored.parts {
-                        if let Some(l) = layout {
-                            t.bounds = rect(l.text_box(entry.item));
-                            t.max_width = t.bounds.width;
-                        } else {
-                            t.max_width = f64::INFINITY;
-                        }
-                    }
-                    if let (Some(l), Some(b)) = (layout, bounds(&mut stored.parts)) {
-                        *b = rect(l.content_box(entry.item));
-                    }
-                    *slot = Some(stored);
+                    *slot = Some(now.make(entry));
                 }
                 let stored = slot.as_mut().unwrap_or_else(|| unreachable!());
-                stored.seen = self.seen;
-                self.items.push(item(entry, stored, f, drawing.leaving(entry)));
+                stored.seen.set(self.seen);
+                self.items.push(item(entry, stored, now.frame(entry.item), drawing.leaving(entry)));
             }
             for slot in &mut self.stored {
-                if slot.as_ref().is_some_and(|s| s.seen != self.seen) {
+                if slot.as_ref().is_some_and(|s| s.seen.get() != self.seen) {
                     *slot = None;
                 }
             }
@@ -686,7 +843,8 @@ impl Drawn {
             for change in &self.changes {
                 let entry = &entries[change.index as usize];
                 if let Some(stored) = &self.stored[entry.item as usize] {
-                    self.items[change.index as usize] = item(entry, stored, frame(entry.item), drawing.leaving(entry));
+                    self.items[change.index as usize] =
+                        item(entry, stored, now.frame(entry.item), drawing.leaving(entry));
                 }
             }
         }
@@ -694,9 +852,9 @@ impl Drawn {
     }
 
     #[inline(never)]
-    fn fading_shadow(&self, entry: &Entry, runs: Runs) -> Option<u32> {
+    fn fading_shadow(&self, entry: &Entry, now: &Moment) -> Option<u32> {
         let stored = self.stored[entry.item as usize].as_deref().filter(|s| s.id == entry.id)?;
-        if runs.iter().any(Running::fades_a_shadow) { stored.shadow_color() } else { None }
+        if now.fades_a_shadow(entry) { stored.shadow_color() } else { None }
     }
 
     fn lift(&mut self, drawing: &Drawing, lifted: &[(u32, Lift)]) {
@@ -711,10 +869,6 @@ impl Drawn {
         }
     }
 
-    pub fn looks(&self) -> Vec<Rc<Look>> {
-        self.stored.iter().flatten().map(|s| s.look.clone()).collect()
-    }
-
     pub fn fill(&self, update: &mut LoomUpdate) {
         update.items = self.items.as_ptr();
         update.item_count = self.items.len();
@@ -722,5 +876,185 @@ impl Drawn {
         update.change_count = self.changes.len();
         update.removed = self.removed.as_ptr();
         update.removed_count = self.removed.len();
+    }
+}
+
+fn same_lift(a: Option<LoomLift>, b: Option<LoomLift>) -> bool {
+    let plain = |l: LoomLift| (l.scroll, l.at.x, l.at.y);
+    a.map(plain) == b.map(plain)
+}
+
+fn show(mut made: Box<PortItem>, entry: &Entry, now: &Moment) -> Fixed<PortItem> {
+    let s = &mut *made;
+    s.shown.lift = now.lift(entry.item);
+    let as_ = match &s.parts {
+        Parts::None => ffi::LoomItemAs { text: ptr::null() },
+        Parts::Text(t, _) => ffi::LoomItemAs { text: (&raw const *t).cast() },
+        Parts::Image(i) => ffi::LoomItemAs { image: i },
+        Parts::Path(p) => ffi::LoomItemAs { path: &p.0 },
+        Parts::Control(c) => ffi::LoomItemAs { control: (&raw const c.0).cast() },
+        Parts::Field(f) => ffi::LoomItemAs { field: (&raw const **f).cast() },
+        Parts::Content(c) => ffi::LoomItemAs { content: (&raw const *c).cast() },
+        Parts::Scroll(s) => ffi::LoomItemAs { scroll: s },
+    };
+    s.shown.item = ffi::LoomItem {
+        id: entry.id,
+        kind: kind(&s.look),
+        flags: flags(&s.look, now.drawing.leaving(entry)),
+        frame: rect(now.frame(entry.item)),
+        name: string(&s.look.name),
+        style: s.style.as_deref().map_or(ptr::null(), |s| s),
+        sticky: s.sticky.as_deref().map_or(ptr::null(), |s| s),
+        lift: s.shown.lift.as_ref().map_or(ptr::null(), |l| l),
+        swipe: s.swipe.as_ref().map_or(ptr::null(), |s| &s.0),
+        animations: if s.animations.is_empty() { ptr::null() } else { s.animations.as_ptr() },
+        animation_count: s.animations.len(),
+        modifiers: s.modifiers.as_ref().map_or(ptr::null(), |m| &m.1),
+        as_,
+    };
+    made.into()
+}
+
+impl PortItem {
+    fn is_still(&self, entry: &Entry, now: &Moment) -> bool {
+        self.animations.is_empty()
+            && now.animations.runs(entry.item).is_empty()
+            && now.animations.tracks(entry.item).is_empty()
+    }
+
+    fn is_as_drawn(&self, entry: &Entry, now: &Moment) -> bool {
+        let PortShown { item, lift } = &self.shown;
+        item.flags == flags(&self.look, now.drawing.leaving(entry))
+            && same_rect(&item.frame, &rect(now.frame(entry.item)))
+            && same_lift(*lift, now.lift(entry.item))
+    }
+}
+
+#[derive(Default)]
+pub struct Shared {
+    stored: Vec<Option<Fixed<PortItem>>>,
+    left: Vec<Fixed<PortItem>>,
+    picture: Rc<Picture>,
+    changes: Vec<LoomChange>,
+    removed: Vec<u64>,
+    seen: u64,
+    reloaded: bool,
+}
+
+impl Sheet for Shared {
+    fn reload(&mut self) {
+        self.reloaded = true;
+    }
+
+    fn update(&mut self, drawing: &Drawing, layout: Option<&Layout>, animations: &Animations) {
+        self.changes.clear();
+        self.removed.clear();
+        if mem::take(&mut self.reloaded) {
+            self.removed.extend(self.picture.outermost());
+        }
+        self.removed.extend_from_slice(drawing.removed());
+        let is_new = drawing.restructured();
+        if !is_new && drawing.changes().is_empty() {
+            return;
+        }
+        let now = Moment { drawing, layout, animations };
+        let entries = drawing.entries();
+        let mut places = if is_new { Vec::with_capacity(entries.len()) } else { self.picture.places().to_vec() };
+        for &(at, what) in drawing.changes() {
+            let entry = &entries[at as usize];
+            let what = self.renew(entry, what, &now);
+            self.changes.push(change(at, what));
+            if !is_new && let Some(stored) = &self.stored[entry.item as usize] {
+                places[at as usize].item = &stored.shown.item;
+            }
+        }
+        if is_new {
+            self.place(entries, &mut places, &now);
+        }
+        self.picture = self.picture.followed_by(places, mem::take(&mut self.left));
+    }
+
+    fn fill(&self, update: &mut LoomUpdate) {
+        update.changes = self.changes.as_ptr();
+        update.change_count = self.changes.len();
+        update.removed = self.removed.as_ptr();
+        update.removed_count = self.removed.len();
+    }
+}
+
+impl Shared {
+    fn renew(&mut self, entry: &Entry, mut what: u32, now: &Moment) -> u32 {
+        let slot = entry.item as usize;
+        if self.stored.len() <= slot {
+            self.stored.resize_with(slot + 1, || None);
+        }
+        let old = self.stored[slot].as_deref().filter(|s| s.id == entry.id);
+        if what == CHANGE_CHILDREN && old.is_some_and(|old| old.is_still(entry, now) && old.is_as_drawn(entry, now)) {
+            return what;
+        }
+        let f = now.frame(entry.item);
+        let mut made = store(entry.id, now.drawing.shared_look(entry), f.width, f.height);
+        let (mut before, mut fading) = (None, None);
+        if let Some(old) = old {
+            before = edges(old);
+            let is_restyled = what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0;
+            if !is_restyled || now.fades_a_shadow(entry) {
+                fading = old.shadow_color();
+            }
+            if !is_restyled {
+                if (old.width != f.width || old.height != f.height) && sized(&made.look) {
+                    what |= resized(old, &made);
+                }
+                if let (Parts::Text(old, _), Parts::Text(new, _)) = (&old.parts, &mut made.parts) {
+                    new.plain.max_width = old.plain.max_width;
+                    new.plain.bounds = old.plain.bounds;
+                }
+            }
+        }
+        what = now.settle(&mut made, entry, before, fading, what);
+        self.put(slot, show(made, entry, now));
+        what
+    }
+
+    fn put(&mut self, slot: usize, item: Fixed<PortItem>) {
+        self.left.extend(self.stored[slot].replace(item));
+    }
+
+    fn place(&mut self, entries: &[Entry], places: &mut Vec<ffi::LoomPlace>, now: &Moment) {
+        self.seen += 1;
+        for entry in entries {
+            let at = entry.item as usize;
+            if self.stored.len() <= at {
+                self.stored.resize_with(at + 1, || None);
+            }
+            match self.stored[at].as_deref() {
+                Some(s) if s.id != entry.id => self.put(at, show(now.make(entry), entry, now)),
+                None => self.put(at, show(now.make(entry), entry, now)),
+                Some(s) if !s.is_as_drawn(entry, now) => _ = self.renew(entry, CHANGE_FRAME, now),
+                Some(_) => {}
+            }
+            let stored = self.stored[at].as_deref().unwrap_or_else(|| unreachable!());
+            stored.seen.set(self.seen);
+            places.push(ffi::LoomPlace { parent: entry.parent, end: entry.end, item: &stored.shown.item });
+        }
+        for slot in &mut self.stored {
+            self.left.extend(slot.take_if(|s| s.seen.get() != self.seen));
+        }
+    }
+
+    pub fn picture(&self) -> &Rc<Picture> {
+        &self.picture
+    }
+
+    pub fn take_lists(&mut self) -> (Vec<LoomChange>, Vec<u64>) {
+        (mem::take(&mut self.changes), mem::take(&mut self.removed))
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        let mut left = mem::take(&mut self.left);
+        left.extend(self.stored.drain(..).flatten());
+        self.picture.leave_items(left);
     }
 }
