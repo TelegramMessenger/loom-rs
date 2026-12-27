@@ -11,23 +11,26 @@ pub mod ffi;
 mod frame;
 mod input;
 mod page;
+mod panics;
 mod port;
 mod queue;
 mod root;
 mod spoken;
+#[cfg(all(test, feature = "compiler"))]
+mod stops;
 mod view;
 
 use core::ffi::c_void;
-use core::mem::{self, ManuallyDrop};
+use core::mem::ManuallyDrop;
 use core::ptr;
 use std::cell::RefCell;
-use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
 use ffi::views::*;
 use loom_page::curve::Shape;
 use loom_page::look::{Edge, EdgeGradient, Font, NamedFont, Theme};
 use page::Page;
+use panics::{Panic, attempt};
 use view::{Guard, Handle, Shell};
 
 pub use allocator::Allocator;
@@ -55,20 +58,10 @@ fn fail(error: &str) -> LoomStatus {
     report(LOOM_BAD_CALL, error)
 }
 
-fn attempt<T>(body: impl FnOnce() -> T) -> Result<T, String> {
-    panic::catch_unwind(AssertUnwindSafe(body)).map_err(|payload| {
-        let text = payload.downcast_ref::<&str>().copied();
-        let said = text.or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-        let error = format!("the engine failed: {}", said.unwrap_or("a panic"));
-        mem::forget(payload);
-        error
-    })
-}
-
 fn caught<T>(view: *mut LoomView, otherwise: T, body: impl FnOnce() -> T) -> T {
     let error = match attempt(body) {
         Ok(result) => return result,
-        Err(error) => error,
+        Err(panic) => panic.error,
     };
     if !view.is_null() {
         let shell = unsafe { &*view.cast::<Shell>() };
@@ -80,12 +73,10 @@ fn caught<T>(view: *mut LoomView, otherwise: T, body: impl FnOnce() -> T) -> T {
     otherwise
 }
 
-unsafe fn free<T>(object: *mut T) -> bool {
-    let is_freed = attempt(|| unsafe { ptr::drop_in_place(object) }).is_ok();
-    if is_freed {
-        drop(unsafe { Box::from_raw(object.cast::<ManuallyDrop<T>>()) });
-    }
-    is_freed
+unsafe fn free<T>(object: *mut T) -> Result<(), Panic> {
+    attempt(|| unsafe { ptr::drop_in_place(object) })?;
+    drop(unsafe { Box::from_raw(object.cast::<ManuallyDrop<T>>()) });
+    Ok(())
 }
 
 unsafe fn bytes<'a>(text: LoomString) -> Option<&'a [u8]> {
@@ -158,7 +149,7 @@ pub unsafe extern "C" fn loom_page_load(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_page_free(page: *mut LoomPage) {
     if !page.is_null() {
-        unsafe { free(page.cast::<Page>()) };
+        _ = unsafe { free(page.cast::<Page>()) };
     }
 }
 
@@ -230,7 +221,7 @@ pub unsafe extern "C" fn loom_view_create(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_view_free(view: *mut LoomView) {
     if !view.is_null() && unsafe { &*view.cast::<Shell>() }.can_free() {
-        unsafe { free(view.cast::<Shell>()) };
+        _ = unsafe { free(view.cast::<Shell>()) };
     }
 }
 
@@ -1029,6 +1020,8 @@ pub extern "C" fn loom_view_save(_view: *mut LoomView) -> LoomString {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "compiler")]
+    use core::mem;
     use std::rc::Rc;
 
     #[cfg(feature = "compiler")]
@@ -1053,9 +1046,9 @@ mod tests {
     #[test]
     fn freeing_what_panics_keeps_its_memory() {
         let kept = Rc::new(());
-        unsafe { free(Box::into_raw(Box::new(Loud(kept.clone())))) };
+        assert!(unsafe { free(Box::into_raw(Box::new(Loud(kept.clone())))) }.is_err());
         assert_eq!(Rc::strong_count(&kept), 1);
-        unsafe { free(Box::into_raw(Box::new(kept.clone()))) };
+        assert!(unsafe { free(Box::into_raw(Box::new(kept.clone()))) }.is_ok());
         assert_eq!(Rc::strong_count(&kept), 1);
     }
 
@@ -1086,10 +1079,12 @@ mod tests {
             include_str!("frame.rs"),
             include_str!("input.rs"),
             include_str!("page.rs"),
+            include_str!("panics.rs"),
             include_str!("port.rs"),
             include_str!("queue.rs"),
             include_str!("root.rs"),
             include_str!("spoken.rs"),
+            include_str!("stops.rs"),
             include_str!("view.rs"),
         ];
         assert!(others.iter().all(|source| !source.contains("no_mangle")));

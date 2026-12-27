@@ -24,6 +24,7 @@ use crate::drawn::{self, Drawn, Shared, Sheet};
 use crate::ffi::views::*;
 use crate::frame::Picture;
 use crate::page::{Page, Storage};
+use crate::panics::trip;
 use crate::spoken::Said;
 
 const STANDARD: [&str; 11] =
@@ -346,6 +347,7 @@ impl Host for AppHost {
     }
 
     fn measure(&mut self, look: &Look, max_width: f64, max_height: f64) -> Option<(f64, f64)> {
+        trip!("a measure");
         let ask = self.app.measure?;
         let mut size = LoomPoint { x: 0.0, y: 0.0 };
         let context = self.app.context;
@@ -643,6 +645,7 @@ impl<S: Sheet> Handle<S> {
         let logic = page.logic();
         let host = AppHost::new(self.app(), at, functions.clone());
         self.view.reload(logic.clone(), document, Box::new(host));
+        trip!("a reload");
         self.functions =
             if self.view.has_events() { functions.iter().chain(&self.functions).copied().collect() } else { functions };
         self.drawn.reload();
@@ -699,6 +702,7 @@ impl<S: Sheet> Handle<S> {
             self.view.time_of_day(now, utc);
         }
         self.view.update(now);
+        trip!("after the layout");
         if let Some(missing) = missing {
             return Err(missing);
         }
@@ -708,6 +712,7 @@ impl<S: Sheet> Handle<S> {
         if let Some(drawing) = self.view.drawing() {
             self.drawn.update(drawing, self.view.layout(), self.view.animations());
         }
+        trip!("after the items");
         self.drawn.fill(&mut self.update);
         match self.view.spoken() {
             Some(speech) => {

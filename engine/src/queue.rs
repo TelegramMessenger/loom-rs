@@ -3,7 +3,8 @@ use std::collections::VecDeque;
 
 use crate::ffi::*;
 use crate::page::Storage;
-use crate::port::Port;
+use crate::panics::trip;
+use crate::port::Work;
 
 #[repr(C)]
 pub struct Slip {
@@ -23,15 +24,16 @@ impl Queue {
         self.0.pop_front()
     }
 
-    pub fn follow(&mut self, port: &mut Port, had_keyboard: Option<LoomId>) {
-        if let Some(item) = had_keyboard
-            && !self.0.is_empty()
-            && port.focused_in_app() != had_keyboard
-        {
-            self.drop_about(port.number, LOOM_EVENT_FOCUS, item);
+    pub fn follow(&mut self, port: LoomPort, work: Work) {
+        for item in work.undrawn {
+            self.drop_about(port, LOOM_EVENT_SCROLL, item);
         }
-        while let Some(slip) = port.next_event() {
-            self.push(slip);
+        if let Some(item) = work.lost_keyboard {
+            self.drop_about(port, LOOM_EVENT_FOCUS, item);
+        }
+        for slip in work.events {
+            trip!("an event");
+            self.push(Box::new(slip));
         }
     }
 
@@ -69,8 +71,9 @@ impl Queue {
         });
     }
 
-    pub fn drop_undrawn(&mut self, port: &Port) {
-        self.0.retain(|s| s.event.port != port.number || s.event.kind != LOOM_EVENT_SCROLL || port.draws(s.event.item));
+    pub fn scrolled(&self, port: LoomPort) -> Vec<LoomId> {
+        let is_scroll = |e: &LoomEvent| e.port == port && e.kind == LOOM_EVENT_SCROLL;
+        self.0.iter().filter(|s| is_scroll(&s.event)).map(|s| s.event.item).collect()
     }
 
     pub fn drop_moves(&mut self, port: LoomPort) {

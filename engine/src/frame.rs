@@ -191,6 +191,10 @@ impl Frame {
         }))
     }
 
+    pub fn root(&self) -> LoomRoot {
+        self.seen.root
+    }
+
     pub fn hold(&self) {
         self.holds.fetch_add(1, Ordering::Relaxed);
     }
@@ -218,22 +222,16 @@ impl Frames {
         }
     }
 
-    pub fn sweep(&mut self) {
-        self.0.retain(|&f| {
+    pub fn take_unused(&mut self) -> Option<Box<Frame>> {
+        let is_unused = |&f: &*mut Frame| {
             let frame = unsafe { &*f };
-            let is_kept = frame.is_latest.get() || frame.holds.load(Ordering::Acquire) > 0;
-            if !is_kept {
-                drop(unsafe { Box::from_raw(f) });
-            }
-            is_kept
-        });
+            !frame.is_latest.get() && frame.holds.load(Ordering::Acquire) == 0
+        };
+        let at = self.0.iter().position(is_unused)?;
+        Some(unsafe { Box::from_raw(self.0.remove(at)) })
     }
-}
 
-impl Drop for Frames {
-    fn drop(&mut self) {
-        for &frame in &self.0 {
-            drop(unsafe { Box::from_raw(frame) });
-        }
+    pub fn retire_all(&mut self) {
+        self.0.iter().for_each(|&f| unsafe { &*f }.is_latest.set(false));
     }
 }

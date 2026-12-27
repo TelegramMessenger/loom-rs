@@ -855,8 +855,8 @@ typedef struct LoomSource {
     uint32_t line; // from 1; 0 when it isn't known
 } LoomSource;
 
-// Not written yet: a fault in the engine itself isn't told. Only LOOM_FAULT_INDEX and LOOM_FAULT_STEPS are, always with
-// LOOM_STOPS_ACTION and without `used`, though an index outside its list gives nil and stops nothing.
+// Not written yet: LOOM_FAULT_NUMBER, LOOM_FAULT_RECURSION and LOOM_FAULT_APP. LOOM_FAULT_INDEX and LOOM_FAULT_STEPS are told
+// only from actions, without `used`, and an index outside its list gives nil and stops nothing.
 typedef struct LoomFault {
     LoomFaultKind kind;
     LoomFaultStops stops;
@@ -867,7 +867,9 @@ typedef struct LoomFault {
     LoomString component; // empty when it isn't in one
     LoomSource at;
     LoomSource used; // where the component is used
-    LoomSource engine; // where in the engine's own code a LOOM_FAULT_ENGINE began; empty when it isn't known
+    // Where in the engine's own code a LOOM_FAULT_ENGINE began. Empty when it isn't known, as when other code in the
+    // library put a panic hook of its own in place of the engine's and doesn't call that one.
+    LoomSource engine;
     LoomString message; // the same text for every fault of this kind
     // Such as "index 7, 3 items", what loom_answer_failed said, or the text of a panic. It can quote the page's data or
     // what a user wrote, so it isn't for a report that leaves the device.
@@ -892,8 +894,9 @@ typedef struct LoomApp {
     void (*forget_text)(void* context, uint64_t layout);
     // False when the app has no wish. Inside it, the app can also call loom_port_create and every function about another
     // port, of any root, for a control that has a port in it. One that waits for an answer itself gets LOOM_BAD_CALL. What
-    // the app changes there is in the next update of the port's root.
-    // Not written yet: inside it the app can call no more than inside the others.
+    // the app changes there is in the next update of the port's root, for which `wake` asks, or already in the one that
+    // runs, if the port's turn is still to come. A port that is freed there is gone at once, but its sources end and its
+    // texts are forgotten only as the call that asked returns. Events are read after that call, as always.
     bool (*measure)(void* context, const LoomCaller* caller, const LoomMeasure* what, LoomTextSize* size);
 
     // `function` is an index into `functions`. Asked whenever the page needs the value, so it should be quick.
@@ -956,8 +959,8 @@ enum {
     LOOM_OK,
     LOOM_BAD_CALL,  // a mistake in the app, such as the wrong thread
     LOOM_BAD_PAGE,  // a mistake in the page; loom_error says where
-    // A fault in the engine stopped the port or the root, for good; it can only be freed. Not written yet: one in what the
-    // ports of a root share stops the whole context, and only loom_context_free still works.
+    // A fault in the engine stopped the port or the root, for good; it can only be freed. One that belongs to no root
+    // stops every root that the context has, and it can still make new ones.
     LOOM_FAILED,
     LOOM_NOT_READY, // the page needs states that the app hasn't set; loom_error names every one
     LOOM_GONE       // there is no such root or port any more
@@ -1183,6 +1186,7 @@ typedef struct LoomEvent {
 // once, and can be read until loom_event_free, whatever the app calls before that. Read them all after every call that can
 // run a page, and before loom_port_free: events don't call `wake`. The app hears of a handler's calls only once it has
 // finished, so a handler doesn't see what they did: `app.remove(1)` followed by `app.count()` gives the count from before.
+// Events of a port that the app used inside `measure` come before those that the port that asked had in the same call.
 const LoomEvent* loom_context_next_event(LoomContext* context);
 // Also when its port or root is gone.
 void loom_event_free(LoomContext* context, const LoomEvent* event);

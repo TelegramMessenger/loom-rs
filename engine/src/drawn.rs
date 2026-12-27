@@ -18,6 +18,7 @@ use loom_page::motion::{Animations, Running, Runs};
 use crate::ffi::{self, views::*};
 use crate::frame::{Fixed, Picture};
 use crate::page::Storage;
+use crate::panics::trip;
 
 fn string(s: &str) -> LoomString {
     LoomString { data: s.as_ptr().cast(), size: s.len() }
@@ -972,6 +973,7 @@ impl Sheet for Shared {
         for &(at, what) in drawing.changes() {
             let entry = &entries[at as usize];
             let what = self.renew(entry, what, &now);
+            trip!("a changed item");
             self.changes.push(change(at, what));
             if !is_new && let Some(stored) = &self.stored[entry.item as usize] {
                 places[at as usize].item = &stored.shown.item;
@@ -1048,6 +1050,7 @@ impl Shared {
             }
             let stored = self.stored[at].as_deref().unwrap_or_else(|| unreachable!());
             stored.seen.set(self.seen);
+            trip!("a place");
             places.push(ffi::LoomPlace { parent: entry.parent, end: entry.end, item: &stored.shown.item });
         }
         for slot in &mut self.stored {

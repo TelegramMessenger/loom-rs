@@ -4,6 +4,7 @@ use core::ffi::c_void;
 use core::ptr;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use loom_engine::ffi::*;
 use loom_engine::*;
@@ -40,6 +41,8 @@ const LIBRARY: &str = r#"{"name": "app", "functions": [
     {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"}
 ]}"#;
 
+type Measuring = Rc<dyn Fn(LoomPort) -> f64>;
+
 #[derive(Default)]
 struct App {
     woken: RefCell<Vec<LoomRoot>>,
@@ -51,6 +54,7 @@ struct App {
     inside: RefCell<Vec<LoomStatus>>,
     given: Cell<*const LoomEvent>,
     faults: RefCell<Vec<String>>,
+    measuring: RefCell<Option<Measuring>>,
 }
 
 fn text(s: &str) -> LoomString {
@@ -145,6 +149,18 @@ unsafe extern "C" fn measure_text(context: *mut c_void, text: *const LoomText, s
     unsafe { *size = measured };
 }
 
+unsafe extern "C" fn measure(
+    context: *mut c_void,
+    caller: *const LoomCaller,
+    _: *const LoomMeasure,
+    size: *mut LoomTextSize,
+) -> bool {
+    let measuring = unsafe { app(context) }.measuring.borrow().clone();
+    let Some(measuring) = measuring else { return false };
+    unsafe { *size = LoomTextSize { width: 50.0, height: measuring((*caller).port), ..*size } };
+    true
+}
+
 unsafe extern "C" fn forget_text(context: *mut c_void, layout: u64) {
     unsafe { app(context) }.texts.borrow_mut().retain(|&l| l != layout);
 }
@@ -162,7 +178,7 @@ fn callbacks(app: &App, functions: &[LoomString]) -> LoomApp {
         measure_text: Some(measure_text),
         text_at: None,
         forget_text: Some(forget_text),
-        measure: None,
+        measure: Some(measure),
         call: Some(lookup),
         subscribe: Some(subscribe),
         unsubscribe: Some(unsubscribe),
@@ -362,6 +378,10 @@ impl<'a> Window<'a> {
 
     fn woken(&self) -> Vec<LoomRoot> {
         self.app.woken.take()
+    }
+
+    fn measuring(&self, measuring: impl Fn(LoomPort) -> f64 + 'static) {
+        self.app.measuring.replace(Some(Rc::new(measuring)));
     }
 
     fn close(self) {
@@ -1575,5 +1595,178 @@ fn a_scroll_that_was_measured_is_sent_though_the_list_reports_its_place() {
     let event = window.event().unwrap();
     assert_eq!((event.kind, event.item, event.to), (LOOM_EVENT_SCROLL, list, 0.0));
     unsafe { loom_event_free(window.context, event) };
+    window.close();
+}
+
+const HOLDS: &str = "title \"Holds\"\nstate w = 9\non widen() { w += 1 }\n\
+VStack(spacing: 0) { Image(\"box\").id(\"box\"); Rect().fill(\"card\").frame(width: w, height: 10) }\n";
+
+unsafe fn size_of(context: *mut LoomContext, port: LoomPort, now: f64) -> LoomPoint {
+    let mut size = LoomPoint { x: -1.0, y: -1.0 };
+    assert_eq!(unsafe { loom_port_measure(context, port, now, now, &mut size) }, LOOM_OK, "{}", error());
+    size
+}
+
+fn asks_again(window: &Window, port: LoomPort) {
+    unsafe {
+        let item = loom_port_find(window.context, port, text("box"));
+        assert_eq!(loom_port_size_changed(window.context, port, item), LOOM_OK, "{}", error());
+    }
+}
+
+#[test]
+fn a_port_is_made_and_measured_inside_a_measure() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = compiled(GROWS, "");
+    let inner = Rc::new(Cell::new(0));
+    let (context, root, made) = (window.context, window.root, inner.clone());
+    window.measuring(move |outer| unsafe {
+        let mut port = made.get();
+        if port == 0 {
+            assert_eq!(loom_port_create(context, root, page, 7, &mut port), LOOM_OK, "{}", error());
+            assert_eq!(loom_port_resize(context, port, 80.0, f64::INFINITY), LOOM_OK);
+            made.set(port);
+        }
+        let mut update = ptr::null();
+        assert_eq!(loom_port_resize(context, outer, 1.0, 1.0), LOOM_BAD_CALL);
+        assert_eq!(error(), "the port waits for an answer of the app itself");
+        assert_eq!(loom_port_free(context, outer), LOOM_BAD_CALL);
+        assert_eq!(loom_port_find(context, outer, text("box")), 0);
+        assert_eq!(loom_root_update(context, root, 1.0, 1.0, &mut update), LOOM_BAD_CALL);
+        assert_eq!(loom_root_settings(context, root, &SETTINGS), LOOM_BAD_CALL);
+        assert_eq!(loom_root_free(context, root), LOOM_BAD_CALL);
+        assert_eq!(loom_context_locale(context), LOOM_BAD_CALL);
+        assert_eq!(loom_context_free(context), LOOM_BAD_CALL);
+        assert!(loom_context_next_event(context).is_null());
+        size_of(context, port, 1.0).y
+    });
+    let outer = window.port(HOLDS, 1);
+    app.woken.take();
+    let first = window.update(1.0);
+    let inner = inner.get();
+    assert_eq!(first.ports().iter().map(|p| p.port).collect::<Vec<_>>(), [outer]);
+    assert_eq!(first.items(outer)[1].frame.height, 20.0);
+    assert_eq!((window.woken(), first.next), (vec![root], 1.0));
+
+    let second = window.update(1.1);
+    assert_eq!((second.changed(), second.next), (vec![inner], f64::INFINITY));
+    assert_eq!((second.words(inner), second.port(inner).height), (vec!["row 0".into()], 20.0));
+
+    window.send(inner, 1.2, "more");
+    asks_again(&window, outer);
+    assert_eq!(window.measure(outer, 1.2), (200.0, 100.0));
+    let third = window.update(1.2);
+    assert_eq!((third.items(outer)[1].frame.height, third.port(inner).height), (40.0, 40.0));
+    assert_eq!(third.changed(), [outer, inner]);
+    [first, second, third].into_iter().for_each(Seen::free);
+    unsafe { loom_page_free(page) };
+    window.close();
+}
+
+#[test]
+fn what_is_changed_inside_a_measure_shows_in_the_next_update_and_wakes() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let before = window.port(COUNTS, 1);
+    let outer = window.port(HOLDS, 2);
+    let far_root = window.new_root();
+    let page = compiled(COUNTS, "");
+    let far = window.port_in(far_root, page, 3);
+    unsafe { loom_page_free(page) };
+    window.update(1.0).free();
+    window.update_of(far_root, 1.0).free();
+    app.woken.take();
+
+    let context = window.context;
+    window.measuring(move |_| unsafe {
+        for port in [before, far] {
+            assert_eq!(loom_port_send(context, port, 2.0, text("grow"), ptr::null(), 0), LOOM_OK, "{}", error());
+            assert_ne!(loom_port_find(context, port, text("n")), 0);
+            assert!(loom_port_at(context, port, 2.0, LoomPoint { x: 1.0, y: 1.0 }) != 0);
+        }
+        30.0
+    });
+    window.send(outer, 2.0, "widen");
+    asks_again(&window, outer);
+    app.woken.take();
+    let seen = window.update(2.0);
+    assert_eq!((seen.changed(), seen.words(before)), (vec![outer], vec!["n 1".into()]));
+    assert_eq!((window.woken(), seen.next), (vec![window.root, far_root], 2.0));
+    assert_eq!(window.events(), [format!("{before} 1 grown 2"), format!("{far} 3 grown 2")]);
+    seen.free();
+    let seen = window.update(2.1);
+    assert_eq!((seen.changed(), seen.words(before)), (vec![before], vec!["n 2".into()]));
+    seen.free();
+    let seen = window.update_of(far_root, 2.1);
+    assert_eq!(seen.words(far), ["n 2"]);
+    seen.free();
+    window.close();
+}
+
+const LISTENS: &str = "title \"L\"\nimport app\nstate n = 1\nstate feed = 0 from app.feed(\"a\")\n\
+on grow() { n += 1; emit(\"grown\", n) }\nText(\"n \\(n)\")\n";
+
+#[test]
+fn a_port_freed_inside_a_measure_is_gone_at_once_and_its_memory_later() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let [first, second] = [1, 2].map(|tag| window.port(LISTENS, tag));
+    let outer = window.port(HOLDS, 3);
+    let third = window.port(LISTENS, 4);
+    let held = window.update(1.0);
+    assert_eq!(app.subscribed.borrow().len(), 3);
+    for port in [first, second, third] {
+        window.send(port, 1.5, "grow");
+    }
+
+    let (context, state) = (window.context, ptr::from_ref(&app));
+    window.measuring(move |_| unsafe {
+        for port in [first, third] {
+            assert_eq!(loom_port_free(context, port), LOOM_OK, "{}", error());
+            assert_eq!(loom_port_free(context, port), LOOM_GONE);
+            assert_eq!(loom_port_send(context, port, 2.0, text("grow"), ptr::null(), 0), LOOM_GONE);
+        }
+        assert!((*state).ended.borrow().is_empty());
+        30.0
+    });
+    asks_again(&window, outer);
+    app.woken.take();
+    let seen = window.update(2.0);
+    app.measuring.take();
+    assert_eq!(app.ended.borrow().len(), 2);
+    assert_eq!(seen.ports().iter().map(|p| p.port).collect::<Vec<_>>(), [second, outer]);
+    assert_eq!((seen.changed(), window.woken()), (vec![second, outer], vec![window.root]));
+    assert_eq!(seen.changed.iter().map(|c| c.index).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!((held.words(first)[0].as_str(), held.words(third)[0].as_str()), ("n 1", "n 1"));
+    assert_eq!(window.events(), [format!("{second} 2 grown 2")]);
+    [held, seen].into_iter().for_each(Seen::free);
+    let seen = window.update(3.0);
+    assert_eq!((seen.changed(), seen.next), (vec![], f64::INFINITY));
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn ports_measure_each_other_to_any_depth_but_none_that_waits() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let ports: [LoomPort; 9] = core::array::from_fn(|tag| window.port(HOLDS, tag as u64));
+    for port in ports {
+        window.resize(port, 200.0, f64::INFINITY);
+    }
+    let context = window.context;
+    window.measuring(move |port| unsafe {
+        let at = ports.iter().position(|&p| p == port).unwrap();
+        for &waits in &ports[..=at] {
+            let mut size = LoomPoint { x: 0.0, y: 0.0 };
+            assert_eq!(loom_port_measure(context, waits, 1.0, 1.0, &mut size), LOOM_BAD_CALL);
+        }
+        ports.get(at + 1).map_or(5.0, |&next| size_of(context, next, 1.0).y)
+    });
+    assert_eq!(window.measure(ports[0], 1.0), (200.0, 95.0));
+    let seen = window.update(1.0);
+    assert_eq!(ports.map(|port| seen.port(port).height), [95.0, 85.0, 75.0, 65.0, 55.0, 45.0, 35.0, 25.0, 15.0]);
+    seen.free();
     window.close();
 }

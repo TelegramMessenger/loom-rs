@@ -1,5 +1,5 @@
 use core::ptr;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::thread::{self, ThreadId};
 
@@ -11,36 +11,53 @@ use crate::ffi::*;
 use crate::frame::{Frame, Frames};
 use crate::input::{self, Read};
 use crate::page::Page;
-use crate::port::{Handle, Port};
+use crate::panics::{self, Panic, attempt, trip};
+use crate::port::{Handle, Phase, Port, Work};
 use crate::queue::{Given, Queue};
 use crate::root::Root;
 use crate::view::{self, Offered};
-use crate::{OTHER_INTERFACE, attempt, caught, clear, fail, free, report};
+use crate::{OTHER_INTERFACE, caught, clear, fail, free, report};
 
 const NO_CONTEXT: &str = "no context";
 const OTHER_THREAD: &str = "a context belongs to the thread that made it";
 const INSIDE: &str = "the app called the context from inside one of its own callbacks";
+const WAITING: &str = "the port waits for an answer of the app itself";
+const NOT_FINITE: &str = "now or utc isn't a finite number";
+const NO_ENVIRONMENT: &str = "the context has no environment yet";
 
 type Act = Box<dyn FnOnce(&mut Handle)>;
 type Done<T = ()> = Result<T, LoomStatus>;
 
 struct Shell {
     thread: ThreadId,
-    failure: RefCell<Option<Box<str>>>,
+    phase: Rc<Cell<Phase>>,
     given: RefCell<Given>,
-    context: RefCell<Context>,
+    shared: RefCell<Context>,
 }
 
-pub(crate) struct Context {
+struct Context {
     app: Rc<LoomApp>,
     offered: Offered,
     counter: Counter,
     last: u64,
     level: Option<Level>,
     roots: Vec<Root>,
-    ports: Vec<Port>,
+    ports: Vec<Place>,
+    leaving: Vec<Port>,
     queue: Queue,
     frames: Frames,
+}
+
+struct Place {
+    number: LoomPort,
+    root: LoomRoot,
+    port: Option<Box<Port>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum About {
+    Port,
+    Others,
 }
 
 fn gone() -> LoomStatus {
@@ -62,20 +79,32 @@ unsafe fn shell<'a>(context: *mut LoomContext) -> Done<&'a Shell> {
     Ok(shell)
 }
 
-unsafe fn enter<T>(context: *mut LoomContext, body: impl FnOnce(&mut Context) -> Done<T>) -> Done<T> {
+unsafe fn enter<T>(context: *mut LoomContext, about: About, body: impl FnOnce(&Shell) -> Done<T>) -> Done<T> {
     let shell = unsafe { shell(context) }?;
-    if let Some(error) = shell.failure.borrow().as_deref() {
-        return Err(report(LOOM_FAILED, error));
+    let phase = shell.phase.get();
+    if phase == Phase::Working || phase == Phase::Measuring && about != About::Port {
+        return Err(fail(INSIDE));
     }
-    let Ok(mut inside) = shell.context.try_borrow_mut() else { return Err(fail(INSIDE)) };
-    let run = || {
-        inside.frames.sweep();
-        body(&mut inside)
-    };
-    attempt(run).unwrap_or_else(|error| {
-        shell.failure.replace(Some(error.as_str().into()));
-        Err(report(LOOM_FAILED, &error))
-    })
+    let is_outermost = phase == Phase::Idle;
+    shell.phase.set(Phase::Working);
+    let result = panics::inside(|| {
+        let run = || {
+            if is_outermost {
+                shell.sweep();
+            }
+            body(shell)
+        };
+        let result = attempt(run).unwrap_or_else(|panic| Err(shell.stop_all(&panic)));
+        if is_outermost
+            && shell.with(|c| !c.leaving.is_empty())
+            && let Err(panic) = attempt(|| shell.free_leaving())
+        {
+            shell.stop_all(&panic);
+        }
+        result
+    });
+    shell.phase.set(phase);
+    result
 }
 
 fn answered(body: impl FnOnce() -> Done) -> LoomStatus {
@@ -95,16 +124,51 @@ impl Context {
         self.roots.binary_search_by_key(&root, |r| r.number).map_err(|_| gone())
     }
 
-    fn port_at(&self, port: LoomPort) -> Done<usize> {
-        self.ports.binary_search_by_key(&port, |p| p.number).map_err(|_| gone())
-    }
-
-    fn live_at(&self, port: LoomPort) -> Done<usize> {
-        let at = self.port_at(port)?;
-        match self.ports[at].failure() {
+    fn live_root_at(&self, root: LoomRoot) -> Done<usize> {
+        let at = self.root_at(root)?;
+        match &self.roots[at].failure {
             Some(why) => Err(report(LOOM_FAILED, why)),
             None => Ok(at),
         }
+    }
+
+    fn place_at(&self, port: LoomPort) -> Done<usize> {
+        self.ports.binary_search_by_key(&port, |p| p.number).map_err(|_| gone())
+    }
+
+    fn live(&mut self, port: LoomPort) -> Done<&mut Option<Box<Port>>> {
+        let at = self.place_at(port)?;
+        self.live_root_at(self.ports[at].root)?;
+        let place = &mut self.ports[at].port;
+        match place.as_ref().map(|p| p.failure()) {
+            None => Err(fail(WAITING)),
+            Some(Some(why)) => Err(report(LOOM_FAILED, why)),
+            Some(None) => Ok(place),
+        }
+    }
+
+    fn change<T>(&mut self, port: LoomPort, body: impl FnOnce(&mut Port) -> T) -> Done<T> {
+        self.live(port)?.as_mut().map(|port| body(port)).ok_or_else(|| fail(WAITING))
+    }
+
+    fn lend(&mut self, port: LoomPort, problem: Option<&str>) -> Done<Box<Port>> {
+        let place = self.live(port)?;
+        match problem {
+            Some(problem) => Err(fail(problem)),
+            None => place.take().ok_or_else(|| fail(WAITING)),
+        }
+    }
+
+    fn take_back(&mut self, port: Box<Port>) {
+        let at = self.ports.partition_point(|p| p.number < port.number);
+        match self.ports.get_mut(at) {
+            Some(place) if place.number == port.number => place.port = Some(port),
+            _ => self.ports.insert(at, Place { number: port.number, root: port.root, port: Some(port) }),
+        }
+    }
+
+    fn after(&self, last: LoomPort) -> &[Place] {
+        &self.ports[self.ports.partition_point(|p| p.number <= last)..]
     }
 
     fn wake(&mut self, root: LoomRoot, is_stale: bool) {
@@ -114,80 +178,166 @@ impl Context {
         }
     }
 
-    fn settle(&mut self, at: usize, had_keyboard: Option<LoomId>) {
-        let port = &mut self.ports[at];
-        self.queue.follow(port, had_keyboard);
-        let has_failed = port.failure().is_some();
-        if has_failed || port.needs_update() {
-            let root = port.root;
-            self.wake(root, has_failed);
-        }
-    }
-
-    fn run_at<T>(&mut self, at: usize, now: Option<f64>, body: impl FnOnce(&mut Handle) -> Read<T>) -> Done<T> {
-        let port = &mut self.ports[at];
-        let had_keyboard = port.focused_in_app();
-        let ran = port.run(now, body);
-        self.settle(at, had_keyboard);
-        match ran {
-            Ok(done) => done.map_err(fail),
-            Err(error) => Err(report(LOOM_FAILED, &error)),
-        }
-    }
-
-    pub(crate) fn run<T>(
-        &mut self,
-        port: LoomPort,
-        now: Option<f64>,
-        body: impl FnOnce(&mut Handle) -> Read<T>,
-    ) -> Done<T> {
-        let at = self.live_at(port)?;
-        if now.is_some_and(|now| !now.is_finite()) {
-            return Err(fail("now isn't a finite number"));
-        }
-        self.run_at(at, now, body)
-    }
-
-    fn measure(&mut self, port: LoomPort, now: f64, utc: f64) -> Done<LoomPoint> {
-        let at = self.live_at(port)?;
-        if !now.is_finite() || !utc.is_finite() {
-            return Err(fail("now or utc isn't a finite number"));
-        }
-        if self.level.is_none() {
-            return Err(fail("the context has no environment yet"));
-        }
-        let had_keyboard = self.ports[at].focused_in_app();
-        let measured = self.ports[at].measure(now, utc);
-        self.settle(at, had_keyboard);
-        match measured {
-            Ok(Ok(size)) => Ok(size),
-            Ok(Err(why)) => Err(report(LOOM_NOT_READY, &why)),
-            Err(error) => Err(report(LOOM_FAILED, &error)),
-        }
-    }
-
-    fn each(&mut self, which: impl Fn(&Port) -> bool, act: impl Fn(&Context, &Port) -> Act) {
-        for at in 0..self.ports.len() {
-            let port = &self.ports[at];
-            if port.failure().is_none() && which(port) {
-                let act = act(self, port);
-                _ = self.run_at(at, None, |handle| {
-                    act(handle);
-                    Ok(())
-                });
-            }
-        }
-    }
-
-    fn theme(&self, port: &Port) -> Option<Theme> {
-        let root = self.roots.iter().find(|r| r.number == port.root)?;
-        let levels = [self.level.as_ref(), root.level.as_ref(), port.level.as_ref()];
+    fn theme(&self, root: LoomRoot, port: Option<&Level>) -> Option<Theme> {
+        let root = self.roots.iter().find(|r| r.number == root)?;
+        let levels = [self.level.as_ref(), root.level.as_ref(), port];
         Some(environment::theme(levels, &root.settings))
     }
 
-    fn surround(&mut self, which: impl Fn(&Port) -> bool) {
+    fn problem(&self, now: f64, utc: f64) -> Option<&'static str> {
+        if now.is_finite() && utc.is_finite() {
+            self.level.is_none().then_some(NO_ENVIRONMENT)
+        } else {
+            Some(NOT_FINITE)
+        }
+    }
+
+    fn close(&mut self, port: LoomPort) -> Done {
+        let at = self.place_at(port)?;
+        if self.ports[at].port.is_none() {
+            return Err(fail(WAITING));
+        }
+        let Place { root, port: closed, .. } = self.ports.remove(at);
+        self.leaving.extend(closed.map(|port| *port));
+        self.queue.drop_port(port);
+        let at = self.root_at(root)?;
+        self.roots[at].close(&mut self.frames);
+        self.wake(root, true);
+        Ok(())
+    }
+}
+
+impl Shell {
+    fn with<T>(&self, body: impl FnOnce(&mut Context) -> T) -> T {
+        body(&mut self.shared.borrow_mut())
+    }
+
+    fn try_with<T>(&self, body: impl FnOnce(&mut Context) -> Done<T>) -> Done<T> {
+        self.with(body)
+    }
+
+    fn stop(&self, root: LoomRoot, panic: &Panic) -> LoomStatus {
+        let app = self.with(|c| {
+            if let Ok(at) = c.root_at(root) {
+                c.roots[at].failure = Some(panic.error.as_str().into());
+            }
+            c.wake(root, true);
+            c.app.clone()
+        });
+        panic.tell(&app, LoomCaller { root, port: 0, tag: 0 }, "");
+        report(LOOM_FAILED, &panic.error)
+    }
+
+    fn stop_all(&self, panic: &Panic) -> LoomStatus {
+        let live = |c: &mut Context| c.roots.iter().filter(|r| r.failure.is_none()).map(|r| r.number).collect();
+        let roots: Vec<LoomRoot> = self.with(live);
+        for root in roots {
+            self.stop(root, panic);
+        }
+        report(LOOM_FAILED, &panic.error)
+    }
+
+    fn guard<T>(&self, root: LoomRoot, body: impl FnOnce() -> T) -> Done<T> {
+        attempt(body).map_err(|panic| self.stop(root, &panic))
+    }
+
+    fn sweep(&self) {
+        while let Some(frame) = self.with(|c| c.frames.take_unused()) {
+            let root = frame.root();
+            _ = self.guard(root, || {
+                trip!("an old frame");
+                drop(frame);
+            });
+        }
+    }
+
+    fn free_leaving(&self) {
+        while let Some(port) = self.with(|c| c.leaving.pop()) {
+            let root = port.root;
+            let remains = port.free();
+            self.with(|c| {
+                if let Ok(at) = c.root_at(root) {
+                    c.roots[at].keep(remains);
+                }
+            });
+            self.sweep();
+        }
+    }
+
+    fn settle(&self, port: Box<Port>, work: Work) -> Done {
+        let (number, root) = (port.number, port.root);
+        self.guard(root, || {
+            self.with(|c| {
+                let has_failed = port.failure().is_some();
+                let needs_update = port.needs_update();
+                c.take_back(port);
+                trip!("the end of a call");
+                c.queue.follow(number, work);
+                if has_failed || needs_update {
+                    c.wake(root, has_failed);
+                }
+            });
+        })
+    }
+
+    fn give_back(&self, port: Box<Port>) -> Done {
+        if port.failure().is_some() {
+            return self.settle(port, Work::default());
+        }
+        self.with(|c| c.take_back(port));
+        Ok(())
+    }
+
+    fn run<T>(&self, port: LoomPort, now: Option<f64>, body: impl FnOnce(&mut Handle) -> Read<T>) -> Done<T> {
+        let problem = now.filter(|now| !now.is_finite()).map(|_| "now isn't a finite number");
+        let mut port = self.with(|c| c.lend(port, problem))?;
+        let (ran, work) = port.run(now, body);
+        self.settle(port, work)?;
+        ran.map_err(|why| report(LOOM_FAILED, &why))?.map_err(fail)
+    }
+
+    fn ask<T>(&self, port: LoomPort, body: impl FnOnce(&mut Handle) -> T) -> Done<T> {
+        let mut port = self.with(|c| c.lend(port, None))?;
+        let answer = port.attempt(body);
+        self.give_back(port)?;
+        answer.map_err(|why| report(LOOM_FAILED, &why))
+    }
+
+    fn measure(&self, port: LoomPort, now: f64, utc: f64) -> Done<LoomPoint> {
+        let mut port = self.with(|c| {
+            let problem = c.problem(now, utc);
+            c.lend(port, problem)
+        })?;
+        let (measured, work) = port.measure(now, utc);
+        self.settle(port, work)?;
+        match measured {
+            Ok(Ok(size)) => Ok(size),
+            Ok(Err(why)) => Err(report(LOOM_NOT_READY, &why)),
+            Err(why) => Err(report(LOOM_FAILED, &why)),
+        }
+    }
+
+    fn each(&self, which: impl Fn(&Port) -> bool, act: impl Fn(&Context, &Port) -> Act) {
+        let mut last = 0;
+        let next = |c: &mut Context, last| {
+            let live = |r: &Root| r.failure.is_none();
+            let is_next =
+                |p: &&Port| p.failure().is_none() && c.root_at(p.root).is_ok_and(|at| live(&c.roots[at])) && which(p);
+            let port = c.after(last).iter().filter_map(|p| p.port.as_deref()).find(is_next)?;
+            Some((port.number, act(c, port)))
+        };
+        while let Some((port, act)) = self.with(|c| next(c, last)) {
+            last = port;
+            _ = self.run(port, None, |handle| {
+                act(handle);
+                Ok(())
+            });
+        }
+    }
+
+    fn surround(&self, which: impl Fn(&Port) -> bool) {
         self.each(which, |context, port| {
-            let Some(theme) = context.theme(port) else { return Box::new(|_| ()) };
+            let Some(theme) = context.theme(port.root, port.level.as_ref()) else { return Box::new(|_| ()) };
             Box::new(|handle| {
                 handle.set_theme(theme);
                 handle.call_again();
@@ -195,45 +345,69 @@ impl Context {
         });
     }
 
-    fn open(&mut self, root: LoomRoot, page: &Page, tag: u64) -> Done<LoomPort> {
-        let at = self.root_at(root)?;
-        let port = self.number();
-        let settings = &self.roots[at].settings;
-        let theme = environment::theme([self.level.as_ref(), self.roots[at].level.as_ref(), None], settings);
-        let who = LoomCaller { root, port, tag };
-        let opened = attempt(|| Port::open(who, page, &self.app, &self.offered, &self.counter, theme));
-        match opened {
-            Ok(Ok(opened)) => self.ports.push(opened),
-            Ok(Err((status, error))) => return Err(report(status, &error)),
-            Err(error) => return Err(report(LOOM_FAILED, &error)),
-        }
-        self.settle(self.ports.len() - 1, None);
-        self.wake(root, true);
-        Ok(port)
-    }
-
-    fn close(&mut self, at: usize) {
-        let port = self.ports.remove(at);
-        self.queue.drop_port(port.number);
-        if let Ok(root) = self.root_at(port.root) {
-            self.roots[root].bury(port, &mut self.frames);
+    fn first(&self, is_it: impl Fn(&Handle) -> bool) -> Option<LoomPort> {
+        let mut last = 0;
+        loop {
+            last = self.with(|c| c.after(last).first().map(|p| p.number))?;
+            if self.ask(last, |handle| is_it(handle)) == Ok(true) {
+                return Some(last);
+            }
         }
     }
 
-    fn close_root(&mut self, root: LoomRoot) -> Done {
-        let at = self.root_at(root)?;
-        while let Some(port) = self.ports.iter().position(|p| p.root == root) {
-            self.close(port);
-        }
-        let mut root = self.roots.remove(at);
-        root.close(&mut self.frames);
-        self.frames.sweep();
+    fn open(&self, root: LoomRoot, page: &Page, tag: u64) -> Done<LoomPort> {
+        let (number, app, offered, counter, theme) = self.try_with(|c| {
+            c.live_root_at(root)?;
+            let theme = c.theme(root, None).ok_or_else(gone)?;
+            Ok((c.number(), c.app.clone(), c.offered.clone(), c.counter.clone(), theme))
+        })?;
+        let who = LoomCaller { root, port: number, tag };
+        let opened = Port::open(who, page, &app, &offered, &counter, theme, &self.phase);
+        let mut port = opened.map_err(|(status, error)| report(status, &error))?;
+        let (_, work) = port.run(None, |_| ());
+        self.settle(port, work)?;
+        self.with(|c| c.wake(root, true));
+        Ok(number)
+    }
+
+    fn close(&self, port: LoomPort) -> Done {
+        let root = self.with(|c| c.place_at(port).map(|at| c.ports[at].root))?;
+        self.guard(root, || self.with(|c| c.close(port)))?
+    }
+
+    fn close_root(&self, root: LoomRoot) -> Done {
+        let (closed, ports) = self.try_with(|c| {
+            let at = c.root_at(root)?;
+            let ports: Vec<Place> = c.ports.extract_if(.., |p| p.root == root).collect();
+            for port in &ports {
+                c.queue.drop_port(port.number);
+            }
+            c.roots[at].close(&mut c.frames);
+            Ok((c.roots.remove(at), ports))
+        })?;
+        let remains: Vec<_> = ports.into_iter().filter_map(|p| p.port).map(|port| port.free()).collect();
+        self.sweep();
+        drop((closed, remains));
         Ok(())
     }
 
-    fn set_up(&mut self, root: LoomRoot, settings: LoomRootSettings) -> Done {
-        let at = self.root_at(root)?;
-        let old = core::mem::replace(&mut self.roots[at].settings, settings);
+    fn empty(&self) {
+        while let Some(place) = self.with(|c| c.ports.pop()) {
+            place.port.map(|port| port.free());
+        }
+        let roots = self.with(|c| {
+            c.frames.retire_all();
+            core::mem::take(&mut c.roots)
+        });
+        self.sweep();
+        drop(roots);
+    }
+
+    fn set_up(&self, root: LoomRoot, settings: LoomRootSettings) -> Done {
+        let old = self.try_with(|c| {
+            let at = c.live_root_at(root)?;
+            Ok(core::mem::replace(&mut c.roots[at].settings, settings))
+        })?;
         let feel = |s: &LoomRootSettings| {
             let hover = (s.hover_keeps_press, s.hover_includes_parents);
             (s.halves_up, s.hold_time.to_bits(), s.drag_distance.to_bits(), hover, s.screen_reader)
@@ -242,7 +416,7 @@ impl Context {
             self.each(
                 |p| p.root == root,
                 |context, port| {
-                    let theme = context.theme(port);
+                    let theme = context.theme(port.root, port.level.as_ref());
                     Box::new(|handle| _ = theme.map(|theme| handle.set_theme(theme)))
                 },
             );
@@ -255,28 +429,75 @@ impl Context {
                     Box::new(move |handle| _ = size.map(|s| handle.resize(s.x, s.y, settings.scale)))
                 },
             );
-            self.wake(root, true);
+            self.with(|c| c.wake(root, true));
         }
         Ok(())
     }
 
-    fn reload(&mut self, root: LoomRoot, pages: &[(&Page, &Page)]) -> Done {
-        self.root_at(root)?;
-        let mut opened = Vec::new();
-        for (at, port) in self.ports.iter().enumerate().filter(|(_, p)| p.root == root) {
-            if let Some((_, to)) = pages.iter().find(|(from, _)| port.shows(from)) {
-                match port.reopen(to) {
-                    Ok(page) => opened.push((at, *to, page)),
-                    Err((status, error)) => return Err(report(status, &error)),
-                }
-            }
+    fn reload(&self, root: LoomRoot, pages: &[(&Page, &Page)]) -> Done {
+        let shown: Vec<_> = self.try_with(|c| {
+            c.live_root_at(root)?;
+            let ports = c.ports.iter().filter(|p| p.root == root).filter_map(|p| p.port.as_ref());
+            let to = |port: &Port| pages.iter().find(|(from, _)| port.shows(from)).map(|(_, to)| *to);
+            Ok(ports.filter_map(|p| Some((p.number, to(p)?))).collect())
+        })?;
+        let mut opened = Vec::with_capacity(shown.len());
+        for (number, page) in shown {
+            let mut port = self.with(|c| c.lend(number, None))?;
+            let reopened = port.reopen(page);
+            self.give_back(port)?;
+            opened.push((number, page, reopened.map_err(|(status, error)| report(status, &error))?));
         }
-        for (at, page, document) in opened {
-            self.queue.drop_moves(self.ports[at].number);
-            self.ports[at].replace(page, document);
-            self.settle(at, None);
+        for (number, page, document) in opened {
+            let mut port = self.with(|c| {
+                c.queue.drop_moves(number);
+                c.lend(number, None)
+            })?;
+            let work = port.replace(page, document);
+            self.settle(port, work)?;
         }
         Ok(())
+    }
+
+    fn update(&self, root: LoomRoot, now: f64, utc: f64) -> Done<*const LoomUpdate> {
+        let newest = self.try_with(|c| {
+            let at = c.live_root_at(root)?;
+            c.roots[at].rest();
+            if let Some(problem) = c.problem(now, utc) {
+                return Err(fail(problem));
+            }
+            c.roots[at].begin();
+            Ok(c.last)
+        })?;
+        let mut last = 0;
+        while let Some((mut port, scrolled)) = self.try_with(|c| {
+            c.live_root_at(root)?;
+            let next = c.after(last).iter().take_while(|p| p.number <= newest).find(|p| p.root == root);
+            let Some(number) = next.map(|p| p.number) else { return Ok(None) };
+            let scrolled = c.queue.scrolled(number);
+            let at = c.place_at(number)?;
+            let port = c.ports[at].port.take().ok_or_else(|| fail(WAITING))?;
+            Ok(Some((port, scrolled)))
+        })? {
+            last = port.number;
+            let (is_new, work) = port.update(now, utc, scrolled);
+            self.try_with(|c| {
+                let at = c.root_at(root)?;
+                c.roots[at].add(&port, is_new);
+                c.take_back(port);
+                trip!("the end of a port's update");
+                c.queue.follow(last, work);
+                Ok(())
+            })?;
+        }
+        self.with(|c| {
+            let at = c.live_root_at(root)?;
+            let all = c.ports.iter().filter(|p| p.root == root);
+            let has_newer = all.clone().any(|p| p.number > newest);
+            let ports = all.filter(|p| p.number <= newest).filter_map(|p| p.port.as_deref());
+            Ok(c.roots[at].finish(ports, has_newer, &mut c.frames, now))
+        })
+        .inspect(|_| self.sweep())
     }
 }
 
@@ -307,19 +528,11 @@ unsafe fn run<T>(
     now: Option<f64>,
     body: impl FnOnce(&mut Handle) -> Read<T>,
 ) -> Done<T> {
-    unsafe { enter(context, |c| c.run(port, now, body)) }
+    unsafe { enter(context, About::Port, |s| s.run(port, now, body)) }
 }
 
 unsafe fn ask<T>(context: *mut LoomContext, port: LoomPort, body: impl FnOnce(&mut Handle) -> T) -> Done<T> {
-    let ask = |c: &mut Context| {
-        let at = c.live_at(port)?;
-        let had_keyboard = c.ports[at].focused_in_app();
-        c.ports[at].attempt(body).map_err(|error| {
-            c.settle(at, had_keyboard);
-            report(LOOM_FAILED, &error)
-        })
-    };
-    unsafe { enter(context, ask) }
+    unsafe { enter(context, About::Port, |s| s.ask(port, body)) }
 }
 
 #[unsafe(no_mangle)]
@@ -344,9 +557,9 @@ pub unsafe extern "C" fn loom_context_create(
         let offered = offered.map_err(|(status, error)| report(status, &error))?;
         let shell = Box::new(Shell {
             thread: thread::current().id(),
-            failure: RefCell::default(),
+            phase: Rc::new(Cell::new(Phase::Idle)),
             given: RefCell::default(),
-            context: RefCell::new(Context {
+            shared: RefCell::new(Context {
                 app: Rc::new(LoomApp { functions: ptr::null(), function_count: 0, ..app }),
                 offered,
                 counter: Counter::default(),
@@ -354,10 +567,12 @@ pub unsafe extern "C" fn loom_context_create(
                 level: None,
                 roots: Vec::new(),
                 ports: Vec::new(),
+                leaving: Vec::new(),
                 queue: Queue::default(),
                 frames: Frames::default(),
             }),
         });
+        panics::watch();
         unsafe { *context = Box::into_raw(shell).cast() };
         Ok(())
     })
@@ -367,26 +582,23 @@ pub unsafe extern "C" fn loom_context_create(
 pub unsafe extern "C" fn loom_context_free(context: *mut LoomContext) -> LoomStatus {
     answered(|| {
         let shell = unsafe { shell(context) }?;
-        let Ok(mut inside) = shell.context.try_borrow_mut() else { return Err(fail(INSIDE)) };
-        if inside.frames.is_held() {
+        if shell.phase.get() != Phase::Idle {
+            return Err(fail(INSIDE));
+        }
+        if shell.with(|c| c.frames.is_held()) {
             return Err(fail("the app still holds a frame"));
         }
-        while let Some(port) = inside.ports.pop() {
-            port.free();
-        }
-        inside.roots.clear();
-        inside.frames = Frames::default();
-        drop(inside);
-        unsafe { free(context.cast::<Shell>()) };
-        Ok(())
+        shell.phase.set(Phase::Working);
+        panics::inside(|| attempt(|| shell.empty())).map_err(|panic| report(LOOM_FAILED, &panic.error))?;
+        unsafe { free(context.cast::<Shell>()) }.map_err(|panic| report(LOOM_FAILED, &panic.error))
     })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_context_locale(context: *mut LoomContext) -> LoomStatus {
     answered(|| unsafe {
-        enter(context, |c| {
-            c.each(|_| true, |_, _| Box::new(Handle::locale));
+        enter(context, About::Others, |s| {
+            s.each(|_| true, |_, _| Box::new(Handle::locale));
             Ok(())
         })
     })
@@ -404,15 +616,15 @@ pub unsafe extern "C" fn loom_context_environment(
         if !level.has_color("text") {
             return Err(fail("the context's environment has no `text` color"));
         }
-        let set = |c: &mut Context| {
-            let is_first = c.level.replace(level).is_none();
-            c.surround(|_| true);
+        let set = |s: &Shell| {
+            let is_first = s.with(|c| c.level.replace(level).is_none());
+            s.surround(|_| true);
             if is_first {
-                c.roots.iter_mut().for_each(|r| r.wake(&c.app));
+                s.with(|c| c.roots.iter_mut().for_each(|r| r.wake(&c.app)));
             }
             Ok(())
         };
-        unsafe { enter(context, set) }
+        unsafe { enter(context, About::Others, set) }
     })
 }
 
@@ -424,13 +636,16 @@ pub unsafe extern "C" fn loom_root_environment(
 ) -> LoomStatus {
     answered(|| {
         let level = unsafe { self::environment(environment) }?;
-        let set = |c: &mut Context| {
-            let at = c.root_at(root)?;
-            c.roots[at].level = level;
-            c.surround(|p| p.root == root);
+        let set = |s: &Shell| {
+            s.try_with(|c| {
+                let at = c.live_root_at(root)?;
+                c.roots[at].level = level;
+                Ok(())
+            })?;
+            s.surround(|p| p.root == root);
             Ok(())
         };
-        unsafe { enter(context, set) }
+        unsafe { enter(context, About::Others, |s| s.guard(root, || set(s))?) }
     })
 }
 
@@ -442,13 +657,12 @@ pub unsafe extern "C" fn loom_port_environment(
 ) -> LoomStatus {
     answered(|| {
         let level = unsafe { self::environment(environment) }?;
-        let set = |c: &mut Context| {
-            let at = c.live_at(port)?;
-            c.ports[at].level = level;
-            c.surround(|p| p.number == port);
+        let set = |s: &Shell| {
+            s.with(|c| c.change(port, |p| p.level = level))?;
+            s.surround(|p| p.number == port);
             Ok(())
         };
-        unsafe { enter(context, set) }
+        unsafe { enter(context, About::Port, set) }
     })
 }
 
@@ -467,16 +681,16 @@ pub unsafe extern "C" fn loom_root_create(
         let create = |c: &mut Context| {
             let number = c.number();
             c.roots.push(Root::new(number, settings));
-            Ok(number)
+            number
         };
-        unsafe { root.write_unaligned(enter(context, create)?) };
+        unsafe { root.write_unaligned(enter(context, About::Others, |s| Ok(s.with(create)))?) };
         Ok(())
     })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_root_free(context: *mut LoomContext, root: LoomRoot) -> LoomStatus {
-    answered(|| unsafe { enter(context, |c| c.close_root(root)) })
+    answered(|| unsafe { enter(context, About::Others, |s| s.guard(root, || s.close_root(root))?) })
 }
 
 #[unsafe(no_mangle)]
@@ -487,7 +701,7 @@ pub unsafe extern "C" fn loom_root_settings(
 ) -> LoomStatus {
     answered(|| {
         let settings = unsafe { self::settings(settings) }?;
-        unsafe { enter(context, |c| c.set_up(root, settings)) }
+        unsafe { enter(context, About::Others, |s| s.guard(root, || s.set_up(root, settings))?) }
     })
 }
 
@@ -510,7 +724,7 @@ pub unsafe extern "C" fn loom_root_reload(
         let Some(pages) = (0..count).map(read).collect::<Option<Vec<_>>>() else {
             return Err(fail("one of the pages is missing"));
         };
-        unsafe { enter(context, |c| c.reload(root, &pages)) }
+        unsafe { enter(context, About::Others, |s| s.guard(root, || s.reload(root, &pages))?) }
     })
 }
 
@@ -527,18 +741,8 @@ pub unsafe extern "C" fn loom_root_update(
             return Err(fail("no place for the update"));
         }
         unsafe { *update = ptr::null() };
-        let run = |c: &mut Context| {
-            let at = c.root_at(root)?;
-            c.roots[at].rest();
-            if !now.is_finite() || !utc.is_finite() {
-                return Err(fail("now or utc isn't a finite number"));
-            }
-            if c.level.is_none() {
-                return Err(fail("the context has no environment yet"));
-            }
-            Ok(c.roots[at].update(&mut c.ports, &mut c.queue, &mut c.frames, now, utc))
-        };
-        unsafe { *update = enter(context, run)? };
+        let run = |s: &Shell| s.guard(root, || s.update(root, now, utc))?;
+        unsafe { *update = enter(context, About::Others, run)? };
         Ok(())
     })
 }
@@ -579,22 +783,15 @@ pub unsafe extern "C" fn loom_port_create(
             return Err(fail("no page"));
         }
         let page = unsafe { &*page.cast::<Page>() };
-        unsafe { port.write_unaligned(enter(context, |c| c.open(root, page, tag))?) };
+        let open = |s: &Shell| s.guard(root, || s.open(root, page, tag))?;
+        unsafe { port.write_unaligned(enter(context, About::Port, open)?) };
         Ok(())
     })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_port_free(context: *mut LoomContext, port: LoomPort) -> LoomStatus {
-    answered(|| unsafe {
-        enter(context, |c| {
-            let at = c.port_at(port)?;
-            let root = c.ports[at].root;
-            c.close(at);
-            c.wake(root, true);
-            Ok(())
-        })
-    })
+    answered(|| unsafe { enter(context, About::Port, |s| s.close(port)) })
 }
 
 #[unsafe(no_mangle)]
@@ -608,16 +805,21 @@ pub unsafe extern "C" fn loom_port_resize(
         if !(width >= 0.0 && height >= 0.0) {
             return Err(fail("the size is not a size"));
         }
-        let resize = |c: &mut Context| {
-            let at = c.live_at(port)?;
-            let scale = c.roots[c.root_at(c.ports[at].root)?].settings.scale;
-            c.ports[at].set_size(LoomPoint { x: width, y: height });
-            c.run_at(at, None, |handle| {
+        let resize = |s: &Shell| {
+            let scale = s.try_with(|c| {
+                let set = |port: &mut Port| {
+                    port.set_size(LoomPoint { x: width, y: height });
+                    port.root
+                };
+                let root = c.change(port, set)?;
+                Ok(c.roots[c.root_at(root)?].settings.scale)
+            })?;
+            s.run(port, None, |handle| {
                 handle.resize(width, height, scale);
                 Ok(())
             })
         };
-        unsafe { enter(context, resize) }
+        unsafe { enter(context, About::Port, resize) }
     })
 }
 
@@ -633,7 +835,7 @@ pub unsafe extern "C" fn loom_port_measure(
         if size.is_null() {
             return Err(fail("no place for the size"));
         }
-        let measured = unsafe { enter(context, |c| c.measure(port, now, utc)) }?;
+        let measured = unsafe { enter(context, About::Port, |s| s.measure(port, now, utc)) }?;
         unsafe { size.write_unaligned(measured) };
         Ok(())
     })
@@ -641,21 +843,24 @@ pub unsafe extern "C" fn loom_port_measure(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_port_show(context: *mut LoomContext, port: LoomPort, shown: bool) -> LoomStatus {
-    answered(|| unsafe {
-        enter(context, |c| {
-            let at = c.live_at(port)?;
-            if c.ports[at].show(shown) && shown {
-                c.wake(c.ports[at].root, false);
+    answered(|| {
+        let show = |c: &mut Context| {
+            let (root, is_new) = c.change(port, |port| (port.root, port.show(shown)))?;
+            if is_new && shown {
+                c.wake(root, false);
             }
             Ok(())
-        })
+        };
+        unsafe { enter(context, About::Port, |s| s.with(show)) }
     })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_context_next_event(context: *mut LoomContext) -> *const LoomEvent {
     caught(ptr::null_mut(), ptr::null(), || {
-        let Ok(Some(slip)) = (unsafe { enter(context, |c| Ok(c.queue.next())) }) else { return ptr::null() };
+        let Ok(Some(slip)) = (unsafe { enter(context, About::Others, |s| Ok(s.with(|c| c.queue.next()))) }) else {
+            return ptr::null();
+        };
         unsafe { shell(context) }.map_or(ptr::null(), |shell| shell.given.borrow_mut().give(slip))
     })
 }
@@ -680,14 +885,14 @@ pub unsafe extern "C" fn loom_port_set(
     answered(|| {
         let name = done(unsafe { input::text(name, "the name isn't UTF-8") })?;
         let value = done(unsafe { input::value(value) })?;
-        let set = |c: &mut Context| {
-            c.run(port, Some(now), |handle| {
+        let set = |s: &Shell| {
+            s.run(port, Some(now), |handle| {
                 if handle.set(name, value) { Ok(()) } else { Err("the page has no state of that name") }
             })?;
-            c.queue.drop_last_states(port, Some(name));
+            s.with(|c| c.queue.drop_last_states(port, Some(name)));
             Ok(())
         };
-        unsafe { enter(context, set) }
+        unsafe { enter(context, About::Port, set) }
     })
 }
 
@@ -700,15 +905,15 @@ pub unsafe extern "C" fn loom_port_watch(
 ) -> LoomStatus {
     answered(|| {
         let names = done(unsafe { input::names(names, count) })?;
-        let watch = |c: &mut Context| {
-            c.run(port, None, |handle| {
+        let watch = |s: &Shell| {
+            s.run(port, None, |handle| {
                 handle.watch(names);
                 Ok(())
             })?;
-            c.queue.drop_last_states(port, None);
+            s.with(|c| c.queue.drop_last_states(port, None));
             Ok(())
         };
-        unsafe { enter(context, watch) }
+        unsafe { enter(context, About::Port, watch) }
     })
 }
 
@@ -744,14 +949,14 @@ pub unsafe extern "C" fn loom_context_answer(
     answered(|| {
         let value = done(unsafe { input::value(value) })?;
         let now = done(input::time(now))?;
-        let answer = |c: &mut Context| {
-            let Some(at) = c.ports.iter().position(|p| p.waits_for(call)) else { return Ok(()) };
-            c.run_at(at, Some(now), |handle| {
+        let answer = |s: &Shell| {
+            let Some(port) = s.first(|handle| handle.waits_for(call)) else { return Ok(()) };
+            s.run(port, Some(now), |handle| {
                 handle.answer(call, if failed { Err(value) } else { Ok(value) });
                 Ok(())
             })
         };
-        unsafe { enter(context, answer) }
+        unsafe { enter(context, About::Others, answer) }
     })
 }
 
@@ -765,14 +970,14 @@ pub unsafe extern "C" fn loom_context_deliver(
     answered(|| {
         let value = done(unsafe { input::value(value) })?;
         let now = done(input::time(now))?;
-        let deliver = |c: &mut Context| {
-            let Some(at) = c.ports.iter().position(|p| p.hears(subscription)) else { return Ok(()) };
-            c.run_at(at, Some(now), |handle| {
+        let deliver = |s: &Shell| {
+            let Some(port) = s.first(|handle| handle.hears(subscription)) else { return Ok(()) };
+            s.run(port, Some(now), |handle| {
                 handle.deliver(subscription, value);
                 Ok(())
             })
         };
-        unsafe { enter(context, deliver) }
+        unsafe { enter(context, About::Others, deliver) }
     })
 }
 
@@ -1086,7 +1291,7 @@ mod tests {
         let mut woken = 0;
         unsafe {
             let (context, root, _) = opened(&mut woken);
-            let status = answered(|| enter(context, |_| -> Done { panic!("on purpose") }));
+            let status = answered(|| enter(context, About::Others, |_| -> Done { panic!("on purpose") }));
             assert_eq!((status, error()), (LOOM_FAILED, "the engine failed: on purpose".into()));
             let mut update = ptr::null();
             assert_eq!(loom_root_update(context, root, 1.0, 1.0, &mut update), LOOM_FAILED);

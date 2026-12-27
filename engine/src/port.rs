@@ -1,6 +1,7 @@
 use core::ffi::c_void;
 use core::ptr;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
 use loom_page::look::Theme;
@@ -11,22 +12,37 @@ use crate::drawn::Shared;
 use crate::environment::Level;
 use crate::ffi::{views, *};
 use crate::frame::Picture;
+use crate::free;
 use crate::page::Page;
+use crate::panics::{NOTHING, NOWHERE, Panic, attempt, trip, words};
 use crate::queue::Slip;
 use crate::view::{self, Lists, Offered, Opened, Refusal};
-use crate::{attempt, free};
 
 pub type Handle = view::Handle<Shared>;
 
 const NO_SIZE: &str = "the port has no size yet";
 const NOT_SHOWN: &str = "the port hasn't been shown yet";
-const NOTHING: LoomString = LoomString { data: "".as_ptr().cast(), size: 0 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Idle,
+    Working,
+    Measuring,
+}
 
 struct Caller {
     app: Rc<LoomApp>,
     caller: LoomCaller,
+    phase: Rc<Cell<Phase>>,
     page: RefCell<Rc<str>>,
     forgotten: RefCell<Vec<u64>>,
+}
+
+impl Caller {
+    fn tell(&self, panic: &Panic) {
+        let page = self.page.borrow().clone();
+        panic.tell(&self.app, self.caller, &page);
+    }
 }
 
 unsafe fn caller<'a>(context: *mut c_void) -> &'a Caller {
@@ -53,14 +69,17 @@ unsafe extern "C" fn forget_text(at: *mut c_void, layout: u64) {
 }
 
 unsafe extern "C" fn measure(at: *mut c_void, what: *const views::LoomMeasure, size: *mut LoomPoint) -> bool {
-    let Caller { app, caller, .. } = unsafe { caller(at) };
+    let Caller { app, caller, phase, .. } = unsafe { caller(at) };
     let Some(ask) = app.measure else { return false };
     let mut measured =
         LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0, line_end: 0.0 };
     let what = unsafe { &*what };
     let mut asked = |as_| {
         let what = LoomMeasure { kind: what.kind, as_, max_width: what.max_width, max_height: what.max_height };
-        unsafe { ask(app.context, caller, &what, &mut measured) }
+        let before = phase.replace(Phase::Measuring);
+        let has_wish = unsafe { ask(app.context, caller, &what, &mut measured) };
+        phase.set(before);
+        has_wish
     };
     let has_wish = unsafe {
         match what.kind {
@@ -151,7 +170,6 @@ unsafe extern "C" fn fault(at: *mut c_void, fault: *const views::LoomFault) {
     let Some(tell) = app.fault else { return };
     let fault = unsafe { &*fault };
     let page = page.borrow().clone();
-    let nowhere = LoomSource { file: NOTHING, line: 0 };
     let told = LoomFault {
         kind: if fault.kind == views::LOOM_FAULT_STEPS { LOOM_FAULT_STEPS } else { LOOM_FAULT_INDEX },
         stops: LOOM_STOPS_ACTION,
@@ -161,16 +179,12 @@ unsafe extern "C" fn fault(at: *mut c_void, fault: *const views::LoomFault) {
         page: words(&page),
         component: fault.component,
         at: fault.at,
-        used: nowhere,
-        engine: nowhere,
+        used: NOWHERE,
+        engine: NOWHERE,
         message: fault.message,
         details: fault.details,
     };
     unsafe { tell(app.context, &told) };
-}
-
-fn words(text: &str) -> LoomString {
-    LoomString { data: text.as_ptr().cast(), size: text.len() }
 }
 
 fn answers(caller: &Caller) -> views::LoomApp {
@@ -206,7 +220,9 @@ pub struct Port {
     size: Option<LoomPoint>,
     is_shown: bool,
     is_refused: bool,
+    owes_update: bool,
     seen: Option<Seen>,
+    coming: Option<Coming>,
     heard: Vec<LoomSpokenGone>,
     removed: Vec<LoomId>,
 }
@@ -218,6 +234,11 @@ struct Seen {
     size: LoomPoint,
     picture: Rc<Picture>,
     update: views::LoomUpdate,
+}
+
+struct Coming {
+    seen: Seen,
+    is_respoken: bool,
 }
 
 impl Seen {
@@ -245,6 +266,13 @@ impl Seen {
     }
 }
 
+#[derive(Default)]
+pub struct Work {
+    pub events: Vec<Slip>,
+    pub lost_keyboard: Option<LoomId>,
+    pub undrawn: Vec<LoomId>,
+}
+
 impl Port {
     pub fn open(
         who: LoomCaller,
@@ -253,13 +281,29 @@ impl Port {
         offered: &Offered,
         counter: &Counter,
         theme: Theme,
-    ) -> Result<Port, Refusal> {
+        phase: &Rc<Cell<Phase>>,
+    ) -> Result<Box<Port>, Refusal> {
         let page_name = RefCell::new(page.name().into());
-        let caller = Box::new(Caller { app: app.clone(), caller: who, page: page_name, forgotten: RefCell::default() });
+        let caller = Box::new(Caller {
+            app: app.clone(),
+            caller: who,
+            phase: phase.clone(),
+            page: page_name,
+            forgotten: RefCell::default(),
+        });
         let make = |logic, document, host, theme| View::counted(counter.clone(), logic, document, host, theme);
-        let handle = Handle::over(page, &answers(&caller), offered.clone(), ptr::null_mut(), make, theme)
-            .map_err(|(status, error)| (status, page.about(&error)))?;
-        Ok(Port {
+        let handle = attempt(|| {
+            trip!("a new port");
+            Handle::over(page, &answers(&caller), offered.clone(), ptr::null_mut(), make, theme)
+        });
+        let handle = match handle {
+            Ok(opened) => opened.map_err(|(status, error)| (status, page.about(&error)))?,
+            Err(panic) => {
+                caller.tell(&panic);
+                return Err((LOOM_FAILED, panic.error));
+            }
+        };
+        Ok(Box::new(Port {
             number: who.port,
             root: who.root,
             level: None,
@@ -270,28 +314,60 @@ impl Port {
             size: None,
             is_shown: true,
             is_refused: false,
+            owes_update: false,
             seen: None,
+            coming: None,
             heard: Vec::new(),
             removed: Vec::new(),
-        })
+        }))
     }
 
     pub fn attempt<R>(&mut self, body: impl FnOnce(&mut Handle) -> R) -> Result<R, Rc<str>> {
         if let Some(why) = &self.failure {
             return Err(why.clone());
         }
-        attempt(|| body(&mut self.handle)).map_err(|error| self.failure.insert(error.into()).clone())
+        attempt(|| body(&mut self.handle)).map_err(|panic| self.fail(&panic))
     }
 
-    pub fn run<R>(&mut self, now: Option<f64>, body: impl FnOnce(&mut Handle) -> R) -> Result<R, Rc<str>> {
-        let is_shown = self.is_shown;
-        self.attempt(|handle| {
-            if let Some(now) = now
-                && is_shown
-            {
-                handle.advance(now);
+    fn fail(&mut self, panic: &Panic) -> Rc<str> {
+        let why: Rc<str> = panic.error.as_str().into();
+        self.failure = Some(why.clone());
+        self.caller.tell(panic);
+        why
+    }
+
+    fn work<R>(&mut self, body: impl FnOnce(&mut Port) -> R) -> (Result<R, Rc<str>>, Work) {
+        if let Some(why) = &self.failure {
+            return (Err(why.clone()), Work::default());
+        }
+        let mut had_keyboard = None;
+        let worked = attempt(|| {
+            had_keyboard = self.handle.focused_in_app();
+            let result = body(self);
+            trip!("the end of a port's work");
+            let mut work = Work::default();
+            while let Some(slip) = self.next_event() {
+                work.events.push(slip);
             }
-            body(handle)
+            work.lost_keyboard = had_keyboard.filter(|_| self.handle.focused_in_app() != had_keyboard);
+            self.owes_update = self.handle.needs_update() || !self.is_refused && self.handle.tooltip_changed();
+            self.show_new();
+            (result, work)
+        });
+        match worked {
+            Ok((result, work)) => (Ok(result), work),
+            Err(panic) => (Err(self.fail(&panic)), Work { lost_keyboard: had_keyboard, ..Work::default() }),
+        }
+    }
+
+    pub fn run<R>(&mut self, now: Option<f64>, body: impl FnOnce(&mut Handle) -> R) -> (Result<R, Rc<str>>, Work) {
+        self.work(|port| {
+            if let Some(now) = now
+                && port.is_shown
+            {
+                port.handle.advance(now);
+            }
+            body(&mut port.handle)
         })
     }
 
@@ -309,10 +385,7 @@ impl Port {
 
     pub fn needs_update(&self) -> bool {
         let can_update = self.failure.is_none() && self.is_shown && self.size.is_some();
-        let is_due = || {
-            if self.is_refused { self.is_resized() } else { self.handle.tooltip_changed() }
-        };
-        can_update && (self.handle.needs_update() || is_due())
+        can_update && (self.owes_update || self.is_refused && self.is_resized())
     }
 
     fn is_resized(&self) -> bool {
@@ -320,22 +393,6 @@ impl Port {
             let size = taken(self.size, seen.picture.size());
             (size.x, size.y) != (seen.size.x, seen.size.y)
         })
-    }
-
-    pub fn focused_in_app(&self) -> Option<LoomId> {
-        if self.failure.is_some() { None } else { self.handle.focused_in_app() }
-    }
-
-    pub fn draws(&self, item: LoomId) -> bool {
-        self.handle.draws(item)
-    }
-
-    pub fn waits_for(&self, call: u64) -> bool {
-        self.failure.is_none() && self.handle.waits_for(call)
-    }
-
-    pub fn hears(&self, subscription: u64) -> bool {
-        self.failure.is_none() && self.handle.hears(subscription)
     }
 
     pub fn show(&mut self, shown: bool) -> bool {
@@ -346,20 +403,20 @@ impl Port {
         self.failure.is_none() && self.handle.shows(page)
     }
 
-    pub fn reopen(&self, page: &Page) -> Result<Opened, Refusal> {
-        self.handle.open(page).map_err(|(status, error)| (status, page.about(&error)))
+    pub fn reopen(&mut self, page: &Page) -> Result<Opened, Refusal> {
+        match self.attempt(|handle| handle.open(page)) {
+            Ok(opened) => opened.map_err(|(status, error)| (status, page.about(&error))),
+            Err(why) => Err((LOOM_FAILED, why.as_ref().into())),
+        }
     }
 
-    pub fn replace(&mut self, page: &Page, opened: Opened) {
+    pub fn replace(&mut self, page: &Page, opened: Opened) -> Work {
         self.is_refused = false;
         self.caller.page.replace(page.name().into());
-        _ = self.attempt(|handle| handle.replace(page, opened, ptr::null_mut()));
+        self.run(None, |handle| handle.replace(page, opened, ptr::null_mut())).1
     }
 
-    pub fn next_event(&mut self) -> Option<Box<Slip>> {
-        if self.failure.is_some() {
-            return None;
-        }
+    fn next_event(&mut self) -> Option<Slip> {
         let (e, storage) = self.handle.take_event()?;
         let LoomCaller { root, port, tag } = self.caller.caller;
         let event = LoomEvent {
@@ -378,47 +435,53 @@ impl Port {
             curve: e.curve,
             until: e.until,
         };
-        Some(Box::new(Slip { event, storage }))
+        Some(Slip { event, storage })
     }
 
-    pub fn update(&mut self, now: f64, utc: f64) -> Option<LoomPortUpdate> {
+    pub fn update(&mut self, now: f64, utc: f64, scrolled: Vec<LoomId>) -> (bool, Work) {
         self.next = f64::INFINITY;
-        if self.failure.is_some() {
-            return self.bury();
-        }
+        let (updated, work) = self.work(|port| {
+            let is_new = port.renew(now, utc);
+            let is_undrawn = |item: &LoomId| is_new && !port.handle.draws(*item);
+            let undrawn = scrolled.iter().copied().filter(is_undrawn).collect();
+            (is_new, undrawn)
+        });
+        let (is_new, undrawn) = updated.unwrap_or_else(|_| (self.bury(), scrolled));
+        (is_new, Work { undrawn, ..work })
+    }
+
+    fn renew(&mut self, now: f64, utc: f64) -> bool {
         if !self.is_shown {
-            return if self.seen.is_none() { self.wait(NOT_SHOWN) } else { None };
+            return self.seen.is_none() && self.wait(NOT_SHOWN);
         }
         if self.size.is_none() {
             return self.wait(NO_SIZE);
         }
         if self.is_refused && !self.handle.needs_update() {
-            let why = self.seen.as_ref()?.why.clone();
-            return self.wait(&why);
+            let why = self.seen.as_ref().map(|seen| seen.why.clone());
+            return why.is_some_and(|why| self.wait(&why));
         }
-        let made = self.attempt(|handle| handle.update(now, utc).map(|update| unsafe { *update }));
-        let update = match made {
-            Err(_) => return self.bury(),
-            Ok(Err(missing)) => {
+        let update = match self.handle.update(now, utc) {
+            Err(missing) => {
                 self.is_refused = true;
                 return self.wait(&missing);
             }
-            Ok(Ok(update)) => update,
+            Ok(update) => unsafe { *update },
         };
         self.is_refused = false;
         self.next = update.next;
         self.see(update, now)
     }
 
-    pub fn measure(&mut self, now: f64, utc: f64) -> Result<Result<LoomPoint, String>, Rc<str>> {
+    pub fn measure(&mut self, now: f64, utc: f64) -> (Result<Result<LoomPoint, String>, Rc<str>>, Work) {
         let size = self.size;
         if size.is_none() {
-            return Ok(Err(NO_SIZE.into()));
+            return (Ok(Err(NO_SIZE.into())), Work::default());
         }
-        self.attempt(|handle| handle.measure(now, utc).map(|natural| taken(size, natural)))
+        self.run(None, |handle| handle.measure(now, utc).map(|natural| taken(size, natural)))
     }
 
-    fn see(&mut self, update: views::LoomUpdate, now: f64) -> Option<LoomPortUpdate> {
+    fn see(&mut self, update: views::LoomUpdate, now: f64) -> bool {
         let is_new = self.seen.is_none();
         let seen = self.seen.get_or_insert_with(Seen::new);
         let picture = self.handle.picture();
@@ -427,40 +490,42 @@ impl Port {
         let is_respoken = is_silenced || self.handle.speech_changed();
         if is_redrawn {
             seen.picture.leave_texts(&self.caller.app, self.caller.forgotten.take());
-            seen.picture = picture.clone();
         } else {
             picture.leave_undrawn_texts(&self.caller.app, self.caller.forgotten.take());
         }
-        if is_respoken {
-            let spoken: &[LoomSpoken] = if update.spoken_count == 0 {
-                &[]
-            } else {
-                unsafe { core::slice::from_raw_parts(update.spoken, update.spoken_count) }
-            };
-            self.heard.clear();
-            self.heard.extend(spoken.iter().map(|s| LoomSpokenGone { item: s.item, part: s.part }));
-        }
-        let now_seen = Seen {
+        trip!("a new picture");
+        let new = Seen {
             state: LOOM_PORT_READY,
             why: loom_page::drawing::empty(),
             size: taken(self.size, self.handle.natural_size()),
-            picture: seen.picture.clone(),
+            picture: picture.clone(),
             update,
         };
         let is_removed = update.removed_count > 0;
-        let is_changed = is_new || is_redrawn || is_removed || is_respoken || seen.differs(&now_seen, now);
-        if !is_changed {
-            return None;
+        let is_changed = is_new || is_redrawn || is_removed || is_respoken || seen.differs(&new, now);
+        if is_changed {
+            self.coming = Some(Coming { seen: new, is_respoken });
         }
-        *seen = now_seen;
-        Some(self.told())
+        is_changed
     }
 
-    fn wait(&mut self, why: &str) -> Option<LoomPortUpdate> {
+    fn show_new(&mut self) {
+        let Some(Coming { seen, is_respoken }) = self.coming.take() else { return };
+        if is_respoken {
+            let (from, count) = (seen.update.spoken, seen.update.spoken_count);
+            let spoken: &[LoomSpoken] =
+                if count == 0 { &[] } else { unsafe { core::slice::from_raw_parts(from, count) } };
+            self.heard.clear();
+            self.heard.extend(spoken.iter().map(|s| LoomSpokenGone { item: s.item, part: s.part }));
+        }
+        self.seen = Some(seen);
+    }
+
+    fn wait(&mut self, why: &str) -> bool {
         let is_same = !self.is_resized();
         let seen = self.seen.get_or_insert_with(Seen::new);
         if is_same && seen.state == LOOM_PORT_WAITS && *seen.why == *why {
-            return None;
+            return false;
         }
         seen.state = LOOM_PORT_WAITS;
         if *seen.why != *why {
@@ -478,14 +543,15 @@ impl Port {
             spoken_removed_count: 0,
             ..seen.update
         };
-        Some(self.told())
+        true
     }
 
-    fn bury(&mut self) -> Option<LoomPortUpdate> {
-        let why = self.failure.clone()?;
+    fn bury(&mut self) -> bool {
+        let Some(why) = self.failure.clone() else { return false };
+        self.coming = None;
         let seen = self.seen.get_or_insert_with(Seen::new);
         if seen.state == LOOM_PORT_FAILED {
-            return None;
+            return false;
         }
         self.removed = seen.picture.outermost().collect();
         *seen = Seen {
@@ -501,10 +567,10 @@ impl Port {
             },
             ..Seen::new()
         };
-        Some(self.told())
+        true
     }
 
-    fn told(&self) -> LoomPortUpdate {
+    pub fn told(&self) -> LoomPortUpdate {
         let u = self.seen.as_ref().map_or_else(crate::view::empty_update, |s| s.update);
         LoomPortUpdate {
             port: self.number,
@@ -545,15 +611,24 @@ impl Port {
         (frame, seen.picture, seen.why)
     }
 
-    pub fn free(mut self) -> Remains {
-        let lists = self.handle.take_lists();
-        let last = self.handle.picture().clone();
-        let is_freed = unsafe { free(Box::into_raw(self.handle)) };
-        last.leave_texts(&self.caller.app, self.caller.forgotten.take());
-        if !is_freed {
-            core::mem::forget(self.caller);
+    pub fn free(self) -> Remains {
+        let Port { handle, caller, seen, removed, heard, .. } = self;
+        let (mut handle, caller) = (ManuallyDrop::new(handle), ManuallyDrop::new(caller));
+        let mut lists = None;
+        let freed = attempt(|| {
+            trip!("a freed port");
+            lists = Some(handle.take_lists());
+            let last = handle.picture().clone();
+            let is_freed = unsafe { free(Box::into_raw(ManuallyDrop::take(&mut handle))) };
+            last.leave_texts(&caller.app, caller.forgotten.take());
+            drop(seen);
+            is_freed
+        });
+        match freed.flatten() {
+            Ok(()) => drop(ManuallyDrop::into_inner(caller)),
+            Err(panic) => caller.tell(&panic),
         }
-        Remains { _lists: lists, _removed: self.removed, _heard: self.heard }
+        Remains { _lists: lists, _removed: removed, _heard: heard }
     }
 }
 
@@ -566,7 +641,7 @@ fn taken(given: Option<LoomPoint>, natural: LoomPoint) -> LoomPoint {
 }
 
 pub struct Remains {
-    _lists: Lists,
+    _lists: Option<Lists>,
     _removed: Vec<LoomId>,
     _heard: Vec<LoomSpokenGone>,
 }

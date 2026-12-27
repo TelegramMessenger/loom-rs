@@ -1,16 +1,18 @@
 use core::ptr;
+use std::rc::Rc;
 
 use crate::environment::Level;
 use crate::ffi::*;
 use crate::frame::{Frame, Frames};
+use crate::panics::trip;
 use crate::port::{Port, Remains};
-use crate::queue::Queue;
 
 pub struct Root {
     pub number: LoomRoot,
     pub settings: LoomRootSettings,
     pub level: Option<Level>,
     pub is_stale: bool,
+    pub failure: Option<Rc<str>>,
     is_woken: bool,
     frame: *mut Frame,
     ports: Vec<LoomPortUpdate>,
@@ -25,6 +27,7 @@ impl Root {
             settings,
             level: None,
             is_stale: true,
+            failure: None,
             is_woken: false,
             frame: ptr::null_mut(),
             ports: Vec::new(),
@@ -46,41 +49,45 @@ impl Root {
         self.is_woken = false;
     }
 
-    pub fn bury(&mut self, port: Port, frames: &mut Frames) {
-        self.remains.push(port.free());
-        self.is_stale = true;
-        self.close(frames);
-        frames.sweep();
+    pub fn keep(&mut self, remains: Remains) {
+        self.remains.push(remains);
     }
 
     pub fn close(&mut self, frames: &mut Frames) {
+        self.is_stale = true;
         frames.retire(self.frame);
         self.frame = ptr::null_mut();
     }
 
-    pub fn update(
-        &mut self,
-        all: &mut [Port],
-        queue: &mut Queue,
-        frames: &mut Frames,
-        now: f64,
-        utc: f64,
-    ) -> *const LoomUpdate {
+    pub fn begin(&mut self) {
         self.remains.clear();
         self.ports.clear();
         self.update.next = f64::INFINITY;
-        for (index, port) in all.iter_mut().filter(|p| p.root == self.number).enumerate() {
-            let had_keyboard = port.focused_in_app();
-            if let Some(update) = port.update(now, utc) {
-                self.ports.push(LoomPortUpdate { index: index as u32, ..update });
-                queue.drop_undrawn(port);
-            }
-            queue.follow(port, had_keyboard);
-            self.update.next = self.update.next.min(port.next);
+    }
+
+    pub fn add(&mut self, port: &Port, is_new: bool) {
+        if is_new {
+            self.ports.push(port.told());
         }
+        self.update.next = self.update.next.min(port.next);
+    }
+
+    pub fn finish<'a>(
+        &mut self,
+        ports: impl Iterator<Item = &'a Port> + Clone,
+        has_newer: bool,
+        frames: &mut Frames,
+        now: f64,
+    ) -> *const LoomUpdate {
+        let mut numbers = ports.clone().map(|p| p.number).zip(0..).peekable();
+        self.ports.retain_mut(|update| {
+            while numbers.next_if(|&(number, _)| number < update.port).is_some() {}
+            let at = numbers.peek().filter(|&&(number, _)| number == update.port);
+            update.index = at.map_or(LOOM_NO_INDEX, |&(_, index)| index);
+            at.is_some()
+        });
+        trip!("a new frame");
         if self.is_stale || !self.ports.is_empty() {
-            self.is_stale = false;
-            frames.retire(self.frame);
             let seen = LoomFrame {
                 root: self.number,
                 now,
@@ -89,11 +96,16 @@ impl Root {
                 ports: ptr::null(),
                 port_count: 0,
             };
-            self.frame = Frame::new(seen, all.iter().filter(|p| p.root == self.number).map(Port::frame));
-            frames.keep(self.frame);
+            let frame = Frame::new(seen, ports.clone().map(Port::frame));
+            frames.keep(frame);
+            frames.retire(self.frame);
+            self.frame = frame;
         }
-        frames.sweep();
-        self.is_woken = all.iter().any(|p| p.root == self.number && p.needs_update());
+        if self.is_woken {
+            self.update.next = self.update.next.min(now);
+        }
+        self.is_stale = has_newer;
+        self.is_woken = has_newer || ports.clone().any(Port::needs_update);
         unsafe { &*self.frame }.hold();
         self.update.frame = self.frame.cast_const().cast();
         self.update.ports = self.ports.as_ptr();

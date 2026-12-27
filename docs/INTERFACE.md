@@ -4,7 +4,7 @@ How an app and the engine talk to each other. [`loom.h`](../include/loom.h) has 
 
 The engine is a library with a C interface, so that C++ can use it directly, and C# and other languages can too.
 
-**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, calls about other ports inside `measure`, faults, a part of the environment, one set of strings and formats for all ports, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
+**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, most faults of a page, a part of the environment, one set of strings and formats for all ports, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
 
 ## Basic rules
 
@@ -12,7 +12,7 @@ The engine is a library with a C interface, so that C++ can use it directly, and
 2. **The engine asks, but never acts.** While it works, it may ask the app a question, such as how wide a text is. Whatever the page wants done, such as opening a chat, waits in a queue until the app takes it. So the app can close a page at any moment, even from a click on that page.
 3. **A context belongs to one thread**, with everything in it. Contexts on different threads can share a loaded page. Only the functions about pages, `loom_frame_free`, `loom_frame_sample` and `loom_curve_at` work on any thread.
 4. **The app never changes what the engine gives it.** It can keep a frame for as long as it wants, and read the rest until the next update.
-5. **A callback can't call back.** While the engine asks the app something, a call about any root or port fails, except that `measure` can use other ports.
+5. **A callback can't call back.** While the engine asks the app something, a call about any root or port fails, except that `measure` can make ports and use every port that isn't waiting for an answer itself.
 6. **A mismatch is an error.** If the app and the engine were built with different versions of the interface, no context can be created.
 
 ## The parts
@@ -224,7 +224,7 @@ The cursor, the tooltip and `keeps_pointer` of a port hold until the port is in 
 | A page that runs for too long or makes too much | The page goes on without what it asked for, and no limit stops the port. The manual [lists the limits](../manual/reference/language/state.md#limits). |
 | An index outside its list, or a loop that runs out of steps | In an action, the action stops, and what is shown stays. In what a page shows, a row stops, or the page when it isn't in a row, until something that it reads changes. The app hears of it in `fault`: the file, the line and the component. That needs a compiled file that says where such mistakes can be, which the compiler doesn't write. Without it the index gives nil, the page goes on, and the app hears nothing. |
 | The app's own code fails | The same, for a call, a source or rows. |
-| A bug in the engine | That port stops, for good. The app and the other ports go on. A panic in the engine is caught: the app hears of it in `fault`, every later call on that port returns `LOOM_FAILED`, and freeing it still works. A panic in what the ports of a root share stops the root in the same way. Not written yet: `fault` doesn't tell a bug in the engine, and a panic in what ports share stops the whole context, which can then only be freed. |
+| A bug in the engine | That port stops, for good. The app and the other ports go on. A panic in the engine is caught: the app hears of it in `fault`, every later call on that port returns `LOOM_FAILED`, and freeing it still works. A panic in what the ports of a root share stops the root in the same way. `engine` in the fault says where in the engine's code it began. |
 | A callback of the app that throws or unwinds into the engine | The app ends. `loom.h` asks that none do. The C# runtime catches the app's exceptions before they get here, and gives the engine no answer. |
 | A mistake in the app, such as a call from the wrong thread | The call returns an error |
 
