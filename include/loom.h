@@ -509,7 +509,9 @@ typedef struct LoomScene {
 
 typedef uint32_t LoomItemFlags;
 enum {
-    LOOM_IS_LEAVING = 1, // not on the page any more, but its closing animation is
+    // Not on the page any more, but its closing animation is. What is inside it is marked too, and loses animations that have
+    // ended, without a change of its own.
+    LOOM_IS_LEAVING = 1,
     LOOM_IS_DISABLED = 2,
     LOOM_IS_HOVERED = 4,
     LOOM_IS_PRESSED = 8,
@@ -643,7 +645,9 @@ typedef struct LoomSpokenGone {
 typedef struct LoomPlace {
     uint32_t parent; // its index; LOOM_NO_INDEX for the first item
     uint32_t end; // the index after the last item inside this one
-    // The same one as in the last frame when nothing in it changed.
+    // The same one as in the last frame when nothing in it changed. Once a frame is given back, the address of an item in it
+    // says nothing about whether that item changed: the next frame can have it changed at the same address. `changes` in
+    // LoomPortUpdate says it, for all but what is inside an item that leaves, as LOOM_IS_LEAVING says.
     const LoomItem* item;
 } LoomPlace;
 

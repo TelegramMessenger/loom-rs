@@ -547,6 +547,41 @@ fn a_glide_is_the_apps_to_play_and_its_reports_move_the_slot() {
 unsafe extern "C" fn wake_root(_: *mut c_void, _: ffi::LoomRoot) {}
 
 #[test]
+fn a_port_that_moves_every_item_allocates_no_more_for_a_longer_page_when_the_app_holds_no_frame() {
+    let app = ffi::LoomApp { wake: Some(wake_root), ..unsafe { core::mem::zeroed() } };
+    let environment =
+        ffi::LoomEnvironment { colors: COLORS.as_ptr(), color_count: 2, ..unsafe { core::mem::zeroed() } };
+    let settings = ffi::LoomRootSettings { scale: 1.0, ..unsafe { core::mem::zeroed() } };
+    let allocated = |count: usize, holds: bool| unsafe {
+        let page = compiled(&format!(
+            "title \"Wide\"\nVStack {{ for i in range({count}) {{ Rect().frame(height: 10).background(.card) }} }}\n"
+        ));
+        let (mut context, mut root, mut port, mut update) = (ptr::null_mut(), 0, 0, ptr::null());
+        assert_eq!(loom_context_create(LOOM_INTERFACE, &app, &mut context), LOOM_OK);
+        assert_eq!(loom_context_environment(context, &environment), LOOM_OK);
+        assert_eq!(loom_root_create(context, &settings, &mut root), LOOM_OK);
+        assert_eq!(loom_port_create(context, root, page, 0, &mut port), LOOM_OK);
+        let mut held = Vec::new();
+        let mut last = 0;
+        for round in 0..8 {
+            let now = 1.0 + f64::from(round);
+            assert_eq!(loom_port_resize(context, port, 400.0 + 10.0 * f64::from(round % 2), 800.0), LOOM_OK);
+            let before = allocations();
+            assert_eq!(loom_root_update(context, root, now, now, &mut update), LOOM_OK);
+            last = allocations() - before;
+            assert!((*(*update).ports).change_count >= count);
+            if holds { held.push((*update).frame) } else { loom_frame_free((*update).frame) }
+        }
+        held.iter().for_each(|&frame| loom_frame_free(frame));
+        assert_eq!(loom_context_free(context), LOOM_OK);
+        loom_page_free(page);
+        last
+    };
+    assert_eq!(allocated(10, false), allocated(200, false));
+    assert!(allocated(200, true) > allocated(10, true) + 100);
+}
+
+#[test]
 fn an_update_of_a_root_with_nothing_to_do_allocates_nothing() {
     let page = compiled(&rows(100));
     let app = ffi::LoomApp { wake: Some(wake_root), ..unsafe { core::mem::zeroed() } };
@@ -563,10 +598,10 @@ fn an_update_of_a_root_with_nothing_to_do_allocates_nothing() {
             assert_eq!(loom_port_create(context, root, page, 0, &mut port), LOOM_OK);
             assert_eq!(loom_port_resize(context, port, 400.0, 800.0), LOOM_OK);
         }
-        for now in [1.0, 1.0, 1.0, 2.0, 3.0] {
+        for (round, now) in [1.0, 1.0, 1.0, 2.0, 3.0].into_iter().enumerate() {
             let before = allocations();
             assert_eq!(loom_root_update(context, root, now, now, &mut update), LOOM_OK);
-            assert!(now < 2.0 || allocations() == before, "at {now}");
+            assert!(round == 0 || allocations() == before, "at {now}");
             loom_frame_free((*update).frame);
         }
         assert_eq!((*update).port_count, 0);

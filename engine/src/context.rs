@@ -475,17 +475,18 @@ impl Shell {
             Ok(c.last)
         })?;
         let mut last = 0;
-        while let Some((mut port, scrolled)) = self.try_with(|c| {
+        while let Some((mut port, scrolled, is_held)) = self.try_with(|c| {
             c.live_root_at(root)?;
             let next = c.after(last).iter().take_while(|p| p.number <= newest).find(|p| p.root == root);
             let Some(number) = next.map(|p| p.number) else { return Ok(None) };
             let scrolled = c.queue.scrolled(number);
             let at = c.place_at(number)?;
             let port = c.ports[at].port.take().ok_or_else(|| fail(WAITING))?;
-            Ok(Some((port, scrolled)))
+            let is_held = c.frames.hold_items_of(number);
+            Ok(Some((port, scrolled, is_held)))
         })? {
             last = port.number;
-            let (is_new, work) = port.update(now, utc, scrolled);
+            let (is_new, work) = port.update(now, utc, scrolled, is_held);
             self.try_with(|c| {
                 let at = c.root_at(root)?;
                 c.roots[at].add(&port, is_new);

@@ -1282,6 +1282,67 @@ fn an_item_that_only_moves_shares_what_it_is_made_of_and_outlives_its_older_self
 }
 
 #[test]
+fn an_item_changes_where_it_is_only_when_the_app_holds_no_frame_that_has_it() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (port, other) = (window.port(COUNTS, 1), window.port(COUNTS, 2));
+    let elsewhere = window.new_root();
+    let page = compiled(COUNTS, "");
+    let far = window.port_in(elsewhere, page, 3);
+    unsafe { loom_page_free(page) };
+    window.resize(far, 300.0, 400.0);
+    let grown = |now: f64| {
+        [port, other, far].iter().for_each(|&port| window.send(port, now, "grow"));
+        window.update(now)
+    };
+    let texts = |seen: &Seen| {
+        let of = |port| seen.items(port).into_iter().map(ptr::from_ref).nth(1).unwrap();
+        (of(port), of(other), seen.words(port), seen.words(other))
+    };
+
+    let far_frame = window.update_of(elsewhere, 1.0);
+    let far_words = far_frame.words(far);
+    let first = window.update(1.0);
+    let before = texts(&first);
+    first.free();
+    let second = grown(2.0);
+    let after = texts(&second);
+    assert_eq!((before.0, before.1), (after.0, after.1), "a frame of a root without these ports counts for nothing");
+    assert_ne!((&before.2, &before.3), (&after.2, &after.3));
+
+    let third = grown(3.0);
+    let newest = texts(&third);
+    assert!(newest.0 != after.0 && newest.1 != after.1);
+    third.free();
+    let fourth = grown(4.0);
+    assert!(texts(&fourth).0 != newest.0, "an older frame counts too");
+    assert_eq!(texts(&second), after);
+    second.free();
+    fourth.free();
+
+    window.update_of(elsewhere, 4.0).free();
+    assert_eq!(far_frame.words(far), far_words);
+    far_frame.free();
+    window.close();
+}
+
+#[test]
+fn a_frame_is_another_one_whenever_an_item_in_it_changed() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(COUNTS, 1);
+    let first = window.update(1.0);
+    let old = first.frame;
+    first.free();
+    window.send(port, 2.0, "grow");
+    let second = window.update(2.0);
+    assert_ne!(second.frame, old);
+    assert_eq!(second.changed(), [port]);
+    second.free();
+    window.close();
+}
+
+#[test]
 fn an_item_that_stays_the_same_is_shared_when_another_changes_or_comes() {
     let app = App::default();
     let window = Window::open(&app);

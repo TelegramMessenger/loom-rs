@@ -196,14 +196,19 @@ unsafe fn changed<'a>(update: *const LoomUpdate, port: LoomPort) -> &'a LoomPort
     ports.iter().find(|p| p.port == port).unwrap()
 }
 
+unsafe fn outermost(frame: *const LoomFrame, port: LoomPort) -> Vec<LoomId> {
+    unsafe {
+        let port = list((*frame).ports, (*frame).port_count).iter().find(|p| p.port == port).unwrap();
+        let outermost = list(port.places, port.place_count).iter().filter(|p| p.parent == LOOM_NO_INDEX);
+        outermost.map(|p| (*p.item).id).collect()
+    }
+}
+
 unsafe fn shown(update: *const LoomUpdate, port: LoomPort) -> Ids {
     unsafe {
         let changed = changed(update, port);
-        let frame = &*(*update).frame;
-        let port = list(frame.ports, frame.port_count).iter().find(|p| p.port == port).unwrap();
-        let outermost = list(port.places, port.place_count).iter().filter(|p| p.parent == LOOM_NO_INDEX);
         let spoken = list(changed.spoken, changed.spoken_count).iter().map(|s| (s.item, s.part));
-        (outermost.map(|p| (*p.item).id).collect(), spoken.collect())
+        (outermost((*update).frame, port), spoken.collect())
     }
 }
 
@@ -323,8 +328,7 @@ fn a_panic_at_any_place_stops_one_port_or_one_root() {
     assert_eq!(stopped, BTreeMap::from(expected));
 }
 
-#[test]
-fn a_panic_in_the_middle_of_an_update_shows_in_that_update() {
+unsafe fn stopped_in_an_update(reloads: bool, holds: bool) -> BTreeSet<&'static str> {
     let mut places = BTreeSet::new();
     for passes in 0.. {
         unsafe {
@@ -336,9 +340,20 @@ fn a_panic_in_the_middle_of_an_update_shows_in_that_update() {
             assert_eq!(loom_root_update(stage.context, stage.root, 1.0, 1.0, &mut update), LOOM_OK);
             let shown = ports.map(|port| shown(update, port));
             assert!(shown.iter().all(|(items, spoken)| !items.is_empty() && !spoken.is_empty()));
-            loom_frame_free((*update).frame);
-            let swap = LoomPageSwap { from: stage.counts, to: stage.holds };
-            assert_eq!(loom_root_reload(stage.context, stage.root, &swap, 1), LOOM_OK);
+            let first = (*update).frame;
+            let before = states(first);
+            if !holds {
+                loom_frame_free(first);
+            }
+            if reloads {
+                let swap = LoomPageSwap { from: stage.counts, to: stage.holds };
+                assert_eq!(loom_root_reload(stage.context, stage.root, &swap, 1), LOOM_OK);
+            } else {
+                for port in ports {
+                    assert_eq!(loom_port_send(stage.context, port, 2.0, text("grow"), ptr::null(), 0), LOOM_OK);
+                    loom_event_free(stage.context, loom_context_next_event(stage.context));
+                }
+            }
             trips::after(passes);
             let status = loom_root_update(stage.context, stage.root, 2.0, 2.0, &mut update);
             let place = trips::end();
@@ -346,15 +361,23 @@ fn a_panic_in_the_middle_of_an_update_shows_in_that_update() {
             if let Some(t) = told.as_ref().filter(|t| t.stops == LOOM_STOPS_PORT) {
                 assert_eq!(status, LOOM_OK, "{place}");
                 let states = states((*update).frame);
-                for (port, shown) in ports.into_iter().zip(shown) {
+                for (port, shown) in ports.into_iter().zip(shown.clone()) {
                     let (state, count) = states[&port];
                     assert_eq!((state == LOOM_PORT_FAILED, count == 0), (port == t.port, port == t.port), "{place}");
-                    assert_eq!(gone(update, port), shown, "{place}");
+                    let is_gone = reloads || port == t.port;
+                    assert_eq!(gone(update, port), if is_gone { shown } else { Ids::default() }, "{place}");
                 }
                 places.insert(place);
             }
             if status == LOOM_OK {
                 loom_frame_free((*update).frame);
+            }
+            if holds {
+                assert_eq!(states(first), before, "{place}");
+                for (port, (ids, _)) in ports.into_iter().zip(shown) {
+                    assert_eq!(outermost(first, port), ids, "{place}");
+                }
+                loom_frame_free(first);
             }
             stage.end();
             if told.is_none() {
@@ -362,14 +385,15 @@ fn a_panic_in_the_middle_of_an_update_shows_in_that_update() {
             }
         }
     }
-    let expected = [
-        "a changed item",
-        "a measure",
-        "a new picture",
-        "a place",
-        "after the items",
-        "after the layout",
-        "the end of a port's work",
-    ];
-    assert_eq!(places, BTreeSet::from(expected));
+    places
+}
+
+#[test]
+fn a_panic_in_the_middle_of_an_update_shows_in_that_update() {
+    let always = ["a changed item", "a new picture", "after the items", "after the layout", "the end of a port's work"];
+    for holds in [true, false] {
+        assert_eq!(unsafe { stopped_in_an_update(false, holds) }, BTreeSet::from(always));
+        let expected = always.into_iter().chain(["a measure", "a place"]).collect();
+        assert_eq!(unsafe { stopped_in_an_update(true, holds) }, expected);
+    }
 }

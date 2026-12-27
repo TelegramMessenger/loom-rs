@@ -235,7 +235,7 @@ pub struct Port {
     seen: Option<Seen>,
     coming: Option<Coming>,
     heard: Vec<LoomSpokenGone>,
-    removed: Vec<LoomId>,
+    outermost: Vec<LoomId>,
 }
 
 #[derive(Clone)]
@@ -328,7 +328,7 @@ impl Port {
             seen: None,
             coming: None,
             heard: Vec::new(),
-            removed: Vec::new(),
+            outermost: Vec::new(),
         }))
     }
 
@@ -460,8 +460,9 @@ impl Port {
         Some(Slip { event, storage })
     }
 
-    pub fn update(&mut self, now: f64, utc: f64, scrolled: Vec<LoomId>) -> (bool, Work) {
+    pub fn update(&mut self, now: f64, utc: f64, scrolled: Vec<LoomId>, is_held: bool) -> (bool, Work) {
         self.next = f64::INFINITY;
+        self.handle.hold(is_held);
         let (updated, work) = self.work(|port| {
             let is_new = port.renew(now, utc);
             let is_undrawn = |item: &LoomId| is_new && !port.handle.draws(*item);
@@ -540,6 +541,8 @@ impl Port {
             self.heard.clear();
             self.heard.extend(spoken.iter().map(|s| LoomSpokenGone { item: s.item, part: s.part }));
         }
+        self.outermost.clear();
+        self.outermost.extend(seen.picture.outermost());
         self.seen = Some(seen);
     }
 
@@ -575,14 +578,13 @@ impl Port {
         if seen.state == LOOM_PORT_FAILED {
             return false;
         }
-        self.removed = seen.picture.outermost().collect();
         *seen = Seen {
             state: LOOM_PORT_FAILED,
             why,
             size: seen.size,
             update: views::LoomUpdate {
-                removed: self.removed.as_ptr(),
-                removed_count: self.removed.len(),
+                removed: self.outermost.as_ptr(),
+                removed_count: self.outermost.len(),
                 spoken_removed: self.heard.as_ptr(),
                 spoken_removed_count: self.heard.len(),
                 ..crate::view::empty_update()
@@ -634,7 +636,7 @@ impl Port {
     }
 
     pub fn free(self) -> Remains {
-        let Port { handle, caller, seen, removed, heard, .. } = self;
+        let Port { handle, caller, seen, outermost, heard, .. } = self;
         let (mut handle, caller) = (ManuallyDrop::new(handle), ManuallyDrop::new(caller));
         let mut lists = None;
         let freed = attempt(|| {
@@ -650,7 +652,7 @@ impl Port {
             Ok(()) => drop(ManuallyDrop::into_inner(caller)),
             Err(panic) => caller.tell(&panic),
         }
-        Remains { _lists: lists, _removed: removed, _heard: heard }
+        Remains { _lists: lists, _removed: outermost, _heard: heard }
     }
 }
 

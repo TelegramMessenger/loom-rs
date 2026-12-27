@@ -17,6 +17,10 @@ impl<T> From<Box<T>> for Fixed<T> {
 }
 
 impl<T> Fixed<T> {
+    pub fn as_ptr(&self) -> *const T {
+        self.0.as_ptr()
+    }
+
     pub unsafe fn unshared(&mut self) -> &mut T {
         unsafe { self.0.as_mut() }
     }
@@ -118,7 +122,7 @@ impl Pictures {
 
 #[derive(Default)]
 pub struct Picture {
-    places: Vec<LoomPlace>,
+    places: Rc<Vec<LoomPlace>>,
     number: u64,
     all: Rc<Pictures>,
 }
@@ -130,7 +134,7 @@ impl Drop for Picture {
 }
 
 impl Picture {
-    pub fn places(&self) -> &[LoomPlace] {
+    pub fn places(&self) -> &Rc<Vec<LoomPlace>> {
         &self.places
     }
 
@@ -138,7 +142,7 @@ impl Picture {
         self.number + 1
     }
 
-    pub fn followed_by(&self, places: Vec<LoomPlace>, last_text: u64, left: Vec<Fixed<PortItem>>) -> Rc<Picture> {
+    pub fn followed_by(&self, places: Rc<Vec<LoomPlace>>, last_text: u64, left: Vec<Fixed<PortItem>>) -> Rc<Picture> {
         let number = self.next_number();
         self.all.0.borrow_mut().push(Living { picture: number, last_text, left_after: Left::default() });
         self.leave_items(left);
@@ -163,7 +167,9 @@ impl Picture {
     }
 
     pub fn outermost(&self) -> impl Iterator<Item = LoomId> {
-        self.places.iter().filter(|p| p.parent == LOOM_NO_INDEX).map(|p| unsafe { (*p.item).id })
+        let at = |at: usize| self.places.get(at);
+        let outermost = core::iter::successors(at(0), move |last| at(last.end as usize));
+        outermost.map(|p| unsafe { (*p.item).id })
     }
 
     pub fn size(&self) -> LoomPoint {
@@ -179,7 +185,7 @@ pub struct Frame {
     seen: LoomFrame,
     holds: AtomicUsize,
     is_latest: Cell<bool>,
-    _ports: Vec<LoomPortFrame>,
+    ports: Vec<LoomPortFrame>,
     _shown: Vec<(Rc<Picture>, Rc<str>)>,
 }
 
@@ -191,7 +197,7 @@ impl Frame {
             seen,
             holds: AtomicUsize::new(0),
             is_latest: Cell::new(true),
-            _ports: ports,
+            ports,
             _shown: shown,
         }))
     }
@@ -202,6 +208,10 @@ impl Frame {
 
     pub fn hold(&self) {
         self.holds.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn is_held(&self) -> bool {
+        self.holds.load(Ordering::Acquire) > 0
     }
 
     pub fn let_go(&self) {
@@ -218,7 +228,15 @@ impl Frames {
     }
 
     pub fn is_held(&self) -> bool {
-        self.0.iter().any(|&f| unsafe { &*f }.holds.load(Ordering::Acquire) > 0)
+        self.0.iter().any(|&f| unsafe { &*f }.is_held())
+    }
+
+    pub fn hold_items_of(&self, port: LoomPort) -> bool {
+        let has_items = |ports: &[LoomPortFrame]| {
+            let at = ports.binary_search_by_key(&port, |p| p.port);
+            at.is_ok_and(|at| ports[at].place_count > 0)
+        };
+        self.0.iter().map(|&f| unsafe { &*f }).any(|frame| frame.is_held() && has_items(&frame.ports))
     }
 
     pub fn retire(&mut self, frame: *mut Frame) {
@@ -230,7 +248,7 @@ impl Frames {
     pub fn take_unused(&mut self) -> Option<Box<Frame>> {
         let is_unused = |&f: &*mut Frame| {
             let frame = unsafe { &*f };
-            !frame.is_latest.get() && frame.holds.load(Ordering::Acquire) == 0
+            !frame.is_latest.get() && !frame.is_held()
         };
         let at = self.0.iter().position(is_unused)?;
         Some(unsafe { Box::from_raw(self.0.remove(at)) })

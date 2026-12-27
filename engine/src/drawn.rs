@@ -951,9 +951,7 @@ fn same_lift(a: Option<LoomLift>, b: Option<LoomLift>) -> bool {
     a.map(plain) == b.map(plain)
 }
 
-fn show(made: Box<PortItem>, entry: &Entry, now: &Moment, first_picture: u64) -> Fixed<PortItem> {
-    let mut made = Fixed::from(made);
-    let s = unsafe { made.unshared() };
+fn show(s: &mut PortItem, entry: &Entry, now: &Moment, first_picture: u64) {
     s.shown.first_picture = first_picture;
     s.shown.lift = now.lift(entry.item);
     let as_ = match &s.parts {
@@ -981,7 +979,10 @@ fn show(made: Box<PortItem>, entry: &Entry, now: &Moment, first_picture: u64) ->
         modifiers: s.modifiers.as_ref().map_or(ptr::null(), |m| &m.1),
         as_,
     };
-    made
+}
+
+fn shown(item: &Fixed<PortItem>) -> *const ffi::LoomItem {
+    unsafe { &raw const (*item.as_ptr()).shown.item }
 }
 
 impl PortItem {
@@ -1036,6 +1037,7 @@ pub struct Shared {
     removed: Vec<u64>,
     seen: u64,
     reloaded: bool,
+    is_held: bool,
 }
 
 impl Sheet for Shared {
@@ -1056,18 +1058,21 @@ impl Sheet for Shared {
         }
         let now = Moment { drawing, layout, animations };
         let entries = drawing.entries();
-        let mut places = if is_new { Vec::with_capacity(entries.len()) } else { self.picture.places().to_vec() };
+        let mut places = self.picture.places().clone();
         for &(at, what) in drawing.changes() {
             let entry = &entries[at as usize];
             let what = self.renew(entry, what, &now);
             trip!("a changed item");
             self.changes.push(change(at, what));
             if !is_new && let Some(stored) = &self.stored[entry.item as usize] {
-                places[at as usize].item = &stored.shown.item;
+                let item = shown(stored);
+                if places[at as usize].item != item {
+                    Rc::make_mut(&mut places)[at as usize].item = item;
+                }
             }
         }
         if is_new {
-            self.place(entries, &mut places, &now);
+            places = Rc::new(self.place(entries, &now));
         }
         self.picture = self.picture.followed_by(places, self.last_text, mem::take(&mut self.left));
     }
@@ -1094,7 +1099,12 @@ impl Shared {
         let look = now.drawing.shared_look(entry);
         let is_restyled = what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0;
         let mut made = match old {
-            Some(old) if !is_restyled && old.is_made_of(look, f.width, f.height) => old.moved(f.width, f.height),
+            Some(old) if !is_restyled && old.is_made_of(look, f.width, f.height) => {
+                if !self.is_held {
+                    return self.settle(entry, what, now);
+                }
+                old.moved(f.width, f.height)
+            }
             _ => store(entry.id, look, f.width, f.height),
         };
         let (mut before, mut fading) = (None, None);
@@ -1118,15 +1128,36 @@ impl Shared {
         what
     }
 
+    fn settle(&mut self, entry: &Entry, what: u32, now: &Moment) -> u32 {
+        let Some(item) = &mut self.stored[entry.item as usize] else { unreachable!() };
+        let s = unsafe { item.unshared() };
+        let (before, fading, first_picture) = (edges(s), s.shadow_color(), s.first_picture());
+        let what = now.settle(s, entry, before, fading, what);
+        show(s, entry, now, first_picture);
+        what
+    }
+
     fn put(&mut self, slot: usize, made: Box<PortItem>, entry: &Entry, now: &Moment) {
         if let Parts::Text(t, _) = &made.parts {
             self.last_text = self.last_text.max(t.plain.layout);
         }
-        let item = show(made, entry, now, self.picture.next_number());
-        self.left.extend(self.stored[slot].replace(item));
+        match &mut self.stored[slot] {
+            Some(old) if !self.is_held && old.id == entry.id => {
+                let s = unsafe { old.unshared() };
+                let first_picture = s.first_picture();
+                *s = *made;
+                show(s, entry, now, first_picture);
+            }
+            stored => {
+                let mut made = Fixed::from(made);
+                show(unsafe { made.unshared() }, entry, now, self.picture.next_number());
+                self.left.extend(stored.replace(made));
+            }
+        }
     }
 
-    fn place(&mut self, entries: &[Entry], places: &mut Vec<ffi::LoomPlace>, now: &Moment) {
+    fn place(&mut self, entries: &[Entry], now: &Moment) -> Vec<ffi::LoomPlace> {
+        let mut places = Vec::with_capacity(entries.len());
         self.seen += 1;
         for entry in entries {
             let at = entry.item as usize;
@@ -1139,14 +1170,19 @@ impl Shared {
                 Some(s) if !s.is_as_drawn(entry, now) => _ = self.renew(entry, CHANGE_FRAME, now),
                 Some(_) => {}
             }
-            let stored = self.stored[at].as_deref().unwrap_or_else(|| unreachable!());
+            let stored = self.stored[at].as_ref().unwrap_or_else(|| unreachable!());
             stored.seen.set(self.seen);
             trip!("a place");
-            places.push(ffi::LoomPlace { parent: entry.parent, end: entry.end, item: &stored.shown.item });
+            places.push(ffi::LoomPlace { parent: entry.parent, end: entry.end, item: shown(stored) });
         }
         for slot in &mut self.stored {
             self.left.extend(slot.take_if(|s| s.seen.get() != self.seen));
         }
+        places
+    }
+
+    pub fn hold(&mut self, is_held: bool) {
+        self.is_held = is_held;
     }
 
     pub fn picture(&self) -> &Rc<Picture> {

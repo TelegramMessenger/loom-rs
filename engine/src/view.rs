@@ -631,6 +631,10 @@ impl Handle<Shared> {
         self.drawn.picture()
     }
 
+    pub fn hold(&mut self, is_held: bool) {
+        self.drawn.hold(is_held);
+    }
+
     pub fn take_lists(&mut self) -> Lists {
         Lists { _drawn: self.drawn.take_lists(), _said: self.said.take(), _tooltip: self.tooltip.clone() }
     }

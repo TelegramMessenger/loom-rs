@@ -66,6 +66,7 @@ All times in a context are on one clock that only goes forward. Two windows on d
 A frame has all that is needed to draw a window: each port with its size, its focus and its items. It never changes. Any thread can read it while the engine makes the next one, so an app can draw it on a thread of its own. The app gives it back with `loom_frame_free`, once for each update that gave it, on any thread. It can outlive its root, but not the context.
 
 - **What didn't change is shared.** An item is the same `LoomItem` in every frame in which it is the same. Where it is in the list is beside it, in `LoomPlace`, since an item that comes or goes moves all those behind it. A port in which nothing changed shares its whole list.
+- **Once a frame is given back, the address of an item says nothing** about whether it changed: `changes` does, for all but what is inside an item that leaves. While the app holds a frame that has items of a port, that port makes a new `LoomItem` for each that changes. While it holds none, the port changes them where they are, which is cheaper. So an app that needs a frame only to draw it gives it back before the next update.
 - **When nothing changed at all**, the update gives the same frame again, with no changes.
 - **A text that is only in a frame which the app still holds** keeps its `layout`. `forget_text` comes when no port and no such frame has it, in a later call on the context's own thread.
 - **A port that waits or has failed** says so in its `state`, and why in `why`. The others go on.
@@ -113,7 +114,7 @@ An item always has its final value. An animation says how to get there, as key f
 - Appearing, leaving and being pressed have their own properties (`fade`, `grow` and `shift`), so they never get in the way of the page's own animations.
 - A shadow that an animation fades out stays in the item's style, with its color and an opacity of 0, until the animation ends. The item then changes once more, without it.
 - From right to left, a child stays beside the right edge of its container. While the container's width animates, the child gets an animation of its x with the same curve: of its frame, or of `shift` or `offset` if its frame already plays another one.
-- An item that leaves stays on the page, marked `LOOM_IS_LEAVING`, until its animation ends.
+- An item that leaves stays on the page, marked `LOOM_IS_LEAVING`, until its animation ends. What is inside it is marked too, without a change of its own.
 - A row that was dropped is marked `LOOM_IS_LANDING` for the 0.25 s it takes to its place, or back when the drag is cancelled. The app draws it above the items beside it, sticky ones too, as it drew the lifted row; without that, the row slides under the next one at the drop. With reduced motion the row is there at once, and nothing is marked.
 
 ### Scrolling
@@ -247,7 +248,7 @@ The cursor, the tooltip and `keeps_pointer` of a port hold until the port is in 
 | --- | --- | --- |
 | The app reads a finished frame | Reading the engine's live objects, as the prototype does | The engine can change inside without breaking the apps |
 | One root for a window | An engine for each page | One frame loop, one clock, and one renderer for all pages in a window |
-| Items are shared between frames, and their places aren't | A list of items made new for each update | A changed item costs itself and 16 bytes for each item of its port, and not a copy of them all |
+| Items are shared between frames, and their places aren't | A list of items made new for each update | A changed item costs itself and 16 bytes for each item of its port, and not a copy of them all. While the app holds no frame, a changed item costs neither |
 | Roots and ports are numbers | Pointers | They come and go with windows and elements, and a late call finds nothing instead of freed memory |
 | Events wait in a queue | Calling the app at once | A click that closes the page would destroy it while it is running |
 | The app says what time it is | The engine's own clock | Animations match the frame that is shown, and tests always give the same result |

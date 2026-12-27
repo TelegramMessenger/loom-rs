@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::fmt::Write;
 use core::ptr;
+use std::collections::VecDeque;
 use std::path::Path;
 
 use loom_engine::ffi::{views, *};
@@ -224,7 +225,30 @@ fn names(colors: &[(&'static str, LoomColor)]) -> Vec<LoomNamedColor> {
     colors.iter().map(named).collect()
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Holding {
+    Always,
+    Never,
+    Sometimes,
+}
+
+impl Holding {
+    fn most(self, random: &mut Random) -> usize {
+        match self {
+            Holding::Always => 1 + random.below(3) as usize,
+            Holding::Never => 0,
+            Holding::Sometimes => (random.below(6) as usize).saturating_sub(2),
+        }
+    }
+}
+
 unsafe fn compare(name: &str, source: &str, rounds: u64) -> bool {
+    [Holding::Always, Holding::Never, Holding::Sometimes]
+        .iter()
+        .all(|&holding| unsafe { compare_holding(&format!("{name}, holding {holding:?}"), source, rounds, holding) })
+}
+
+unsafe fn compare_holding(name: &str, source: &str, rounds: u64, holding: Holding) -> bool {
     let compile = LoomCompile {
         source: text(source),
         name: text(name),
@@ -270,7 +294,8 @@ unsafe fn compare(name: &str, source: &str, rounds: u64) -> bool {
         let mut random = Random(0x9e37_79b9_7f4a_7c15);
         let (mut now, mut is_down) = (1.0, false);
         let mut at = LoomPoint { x: 0.0, y: 0.0 };
-        let mut held: Option<(*const LoomFrame, String)> = None;
+        let mut keeps = Random(7);
+        let mut held: VecDeque<(*const LoomFrame, String)> = VecDeque::new();
         for round in 0..rounds {
             let (mut update, mut other) = (ptr::null(), ptr::null());
             assert_eq!(loom_view_update(view, now, now, &mut update), LOOM_OK, "{name}: {}", error());
@@ -285,9 +310,14 @@ unsafe fn compare(name: &str, source: &str, rounds: u64) -> bool {
                 let line = found.lines().zip(expected.lines()).find(|(a, b)| a != b);
                 panic!("{name}, round {round}: the port and the view differ: {line:#?}");
             }
-            if let Some((frame, before)) = held.replace(((*other).frame, drawn)) {
-                assert_eq!(of_frame(frame), before, "{name}, round {round}: a frame changed");
-                loom_frame_free(frame);
+            for (frame, before) in &held {
+                assert_eq!(of_frame(*frame), *before, "{name}, round {round}: a frame changed");
+            }
+            held.push_back(((*other).frame, drawn));
+            let most = holding.most(&mut keeps);
+            while held.len() > most {
+                let at = if keeps.below(2) == 0 { 0 } else { held.len() - 1 };
+                held.remove(at).inspect(|(frame, _)| loom_frame_free(*frame));
             }
 
             if random.below(8) == 0 {
@@ -320,9 +350,7 @@ unsafe fn compare(name: &str, source: &str, rounds: u64) -> bool {
             assert_eq!(loom_view_pointer(view, &pointer, &mut result), LOOM_OK, "{}", error());
             assert_eq!(loom_port_pointer(context, port, &pointer, &mut result), LOOM_OK, "{}", error());
         }
-        if let Some((frame, _)) = held {
-            loom_frame_free(frame);
-        }
+        held.iter().for_each(|(frame, _)| loom_frame_free(*frame));
         loom_view_free(view);
         assert_eq!(loom_context_free(context), LOOM_OK, "{}", error());
     }
