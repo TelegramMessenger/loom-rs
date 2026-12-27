@@ -59,7 +59,7 @@ The test also checks that the visual tree the renderer built over many updates i
 | A text has the wrong font | `Texts::FamiliesOf`: which of the names were found, and where |
 | One property doesn't animate, or jumps at the end | `Renderer::Bind` and `BindLooks` |
 | All animations are early, late or uneven together | `Clock::Refine`, `Clock::NextFrame` |
-| Only key frames are off, and springs are right | `Renderer::Progress`, `Clock::Ahead` |
+| Only key frames are off, and springs are right | `WindowRenderer::Progress`, `Clock::Ahead` |
 | Only a control's hover or slide is off | `ControlPicture::Grip`, `ControlPicture::Slide` |
 | A list jumps or goes back | `Scroller::Moved`, `Scroller::Jump` |
 | Empty rows in a fling | A busy UI thread, then `Scroller::Heard` |

@@ -297,7 +297,8 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
         page.Scale({ float(host.scale), float(host.scale), 1.0f });
         root.Children().InsertAtTop(page);
         auto graphics = Graphics::Create(compositor);
-        auto renderer = std::make_unique<Renderer>(compositor, page, host.scale, graphics, MaterialTable{}, FolderImages());
+        auto window = std::make_unique<WindowRenderer>(compositor, host.scale, graphics, FolderImages());
+        auto renderer = std::make_unique<Renderer>(*window, page);
         Commit(compositor);
         Wait(1.0);
         Before before;
@@ -328,7 +329,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
             return;
         }
         auto built = Now();
-        renderer->Freeze(built);
+        window->Freeze(built);
         renderer->Apply(*update);
         auto drawn = Now();
         Commit(compositor);
@@ -404,6 +405,7 @@ bool loom_windows_cost_loom(LoomString source, double width, double height, uint
         pumped = {};
 
         renderer.reset();
+        window.reset();
         graphics.reset();
         loom_view_free(view);
         target = nullptr;

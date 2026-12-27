@@ -138,7 +138,7 @@ namespace loom
         paths.clear();
     }
 
-    void Renderer::Rebind()
+    std::vector<Renderer::Node*> Renderer::UnbindAll()
     {
         std::vector<Node*> playing;
         for (auto& [id, node] : m_nodes)
@@ -149,6 +149,11 @@ namespace loom
                 Unbind(node);
             }
         }
+        return playing;
+    }
+
+    void Renderer::BindAll(std::vector<Node*> const& playing)
+    {
         for (auto* node : playing)
         {
             Write(*node);
@@ -157,7 +162,7 @@ namespace loom
         }
     }
 
-    void Renderer::Freeze(double now)
+    void WindowRenderer::Freeze(double now)
     {
         m_now = now;
         if (m_clock.Hold(now))
@@ -166,7 +171,7 @@ namespace loom
         }
     }
 
-    void Renderer::Keep(double now)
+    void WindowRenderer::Keep(double now)
     {
         m_now = now;
         if (m_clock.Keep(now))
@@ -175,12 +180,12 @@ namespace loom
         }
     }
 
-    ClockState Renderer::ClockNow() const
+    ClockState WindowRenderer::ClockNow() const
     {
         return { m_clock.Origin(), m_clock.Rate(), m_clock.Shift(), m_clock.Anchored() };
     }
 
-    Clock& Renderer::Time()
+    Clock& WindowRenderer::Time()
     {
         return m_clock;
     }
@@ -191,7 +196,7 @@ namespace loom
         return found == m_nodes.end() ? nullptr : found->second.visual;
     }
 
-    void Renderer::Run(double now)
+    void WindowRenderer::Run(double now)
     {
         m_now = now;
         if (m_clock.Run(now))
@@ -200,7 +205,20 @@ namespace loom
         }
     }
 
-    ExpressionAnimation Renderer::Progress(Track const& track)
+    ExpressionAnimation WindowRenderer::Expression(std::string const& text)
+    {
+        auto found = m_progress.find(text);
+        if (found == m_progress.end())
+        {
+            auto expression = m_compositor.CreateExpressionAnimation(winrt::to_hstring(text));
+            expression.SetReferenceParameter(L"c", m_clock.Properties());
+            ++m_created;
+            found = m_progress.emplace(text, expression).first;
+        }
+        return found->second;
+    }
+
+    ExpressionAnimation WindowRenderer::Progress(Track const& track)
     {
         std::string p = "((" + Clock::Ahead() + "-s)*r)";
         std::string text;
@@ -216,15 +234,7 @@ namespace loom
         {
             text = p + "<=0?0:(" + p + ">=n?1:(Mod(Floor(" + p + "),2)==1?1-(" + p + "-Floor(" + p + ")):" + p + "-Floor(" + p + "))*k)";
         }
-        auto found = m_progress.find(text);
-        if (found == m_progress.end())
-        {
-            auto expression = m_compositor.CreateExpressionAnimation(winrt::to_hstring(text));
-            expression.SetReferenceParameter(L"c", m_clock.Properties());
-            ++m_created;
-            found = m_progress.emplace(text, expression).first;
-        }
-        auto expression = found->second;
+        auto expression = Expression(text);
         expression.SetScalarParameter(L"s", float(track.start - m_clock.Origin()));
         expression.SetScalarParameter(L"r", float(1.0 / track.duration));
         expression.SetScalarParameter(L"n", float(std::isinf(track.times) ? 1e9 : track.times));
@@ -232,7 +242,7 @@ namespace loom
         return expression;
     }
 
-    std::string Renderer::Control(CompositionObject const& target, wchar_t const* property, CompositionAnimation const& animation, Track const& track)
+    std::string WindowRenderer::Control(CompositionObject const& target, wchar_t const* property, CompositionAnimation const& animation, Track const& track)
     {
         if (!m_controls)
         {
@@ -264,7 +274,7 @@ namespace loom
         return key;
     }
 
-    void Renderer::Release(std::vector<Bound>& bound, bool stop)
+    void WindowRenderer::Release(std::vector<Bound>& bound, bool stop)
     {
         for (auto const& one : bound)
         {
@@ -285,7 +295,7 @@ namespace loom
         bound.clear();
     }
 
-    int Renderer::SpringSteps(LoomCurve const& curve, double distance, double precision)
+    int WindowRenderer::SpringSteps(LoomCurve const& curve, double distance, double precision)
     {
         if (m_spring_steps > 0)
         {
@@ -310,7 +320,7 @@ namespace loom
         return std::clamp(int(std::ceil(First * std::sqrt(found->second * distance / precision) * 1.25)), 4, 4096);
     }
 
-    void Renderer::Springs(SpringWay way, int steps)
+    void WindowRenderer::Springs(SpringWay way, int steps)
     {
         m_springs = way;
         m_spring_steps = steps;
@@ -365,19 +375,11 @@ namespace loom
             found += with.size();
         }
         std::string text = p + "<=0?(a*v+b):(" + done + "?o:" + at + ")";
-        auto cached = m_progress.find(text);
-        if (cached == m_progress.end())
-        {
-            auto expression = m_compositor.CreateExpressionAnimation(winrt::to_hstring(text));
-            expression.SetReferenceParameter(L"c", m_clock.Properties());
-            ++m_created;
-            cached = m_progress.emplace(text, expression).first;
-        }
-        auto expression = cached->second;
+        auto expression = m_window.Expression(text);
         int c = use.component;
         double decay = ratio < 1 ? ratio * natural : natural;
         double damped = ratio < 1 ? natural * std::sqrt(1 - ratio * ratio) : 0;
-        expression.SetScalarParameter(L"s", float(track.start - m_clock.Origin()));
+        expression.SetScalarParameter(L"s", float(track.start - m_window.m_clock.Origin()));
         expression.SetScalarParameter(L"r", float(1.0 / track.duration));
         expression.SetScalarParameter(L"n", float(std::isinf(track.times) ? 1e9 : track.times));
         expression.SetScalarParameter(L"L", float(curve.values[3]));
@@ -393,7 +395,7 @@ namespace loom
         auto& moving = *node.moving;
         moving.bound.push_back({ target, property });
         char played[160];
-        std::snprintf(played, sizeof played, "%s %ls #%llu.%d %g %g %g spring", NameOf(target).c_str(), property, (unsigned long long)track.id, c, a,
+        std::snprintf(played, sizeof played, "%s %ls #%llu.%d %g %g %g spring", m_window.NameOf(target).c_str(), property, (unsigned long long)track.id, c, a,
             b, own);
         moving.plays.push_back(played);
         return true;
@@ -401,7 +403,7 @@ namespace loom
 
     void Renderer::Drive(Node& node, CompositionObject const& target, wchar_t const* property, Use const& use, double a, double b, double own)
     {
-        if (m_springs == SpringWay::Expression && DriveSpring(node, target, property, use, a, b, own))
+        if (m_window.m_springs == SpringWay::Expression && DriveSpring(node, target, property, use, a, b, own))
         {
             return;
         }
@@ -409,7 +411,7 @@ namespace loom
         auto const& keys = track.keys;
         int c = use.component;
         auto animation = m_compositor.CreateScalarKeyFrameAnimation();
-        ++m_created;
+        ++m_window.m_created;
         animation.Duration(Seconds(Long));
         auto value = [&](double v) { return float(a * v + b); };
         animation.InsertKeyFrame(0, value(keys[0].value[c]));
@@ -428,31 +430,31 @@ namespace loom
                         { float(curve.values[0]), float(curve.values[1]) }, { float(curve.values[2]), float(curve.values[3]) }));
                 break;
             case LOOM_CURVE_HOLD:
-                animation.InsertKeyFrame(float(at1), value(to.value[c]), m_step);
+                animation.InsertKeyFrame(float(at1), value(to.value[c]), m_window.m_step);
                 break;
             case LOOM_CURVE_SPRING:
             {
-                int steps = SpringSteps(curve, std::abs(a * (to.value[c] - from.value[c])), Precision(property));
+                int steps = m_window.SpringSteps(curve, std::abs(a * (to.value[c] - from.value[c])), Precision(property));
                 for (int i = 1; i < steps; ++i)
                 {
                     double u = double(i) / steps;
                     double f = loom_curve_at(&curve, u);
-                    animation.InsertKeyFrame(float(at0 + (at1 - at0) * u), value(from.value[c] + (to.value[c] - from.value[c]) * f), m_linear);
+                    animation.InsertKeyFrame(float(at0 + (at1 - at0) * u), value(from.value[c] + (to.value[c] - from.value[c]) * f), m_window.m_linear);
                 }
-                animation.InsertKeyFrame(float(at1), value(to.value[c]), m_linear);
+                animation.InsertKeyFrame(float(at1), value(to.value[c]), m_window.m_linear);
                 break;
             }
             default:
-                animation.InsertKeyFrame(float(at1), value(to.value[c]), m_linear);
+                animation.InsertKeyFrame(float(at1), value(to.value[c]), m_window.m_linear);
                 break;
             }
         }
-        animation.InsertKeyFrame(1, track.holds ? value(KeyValue(track, EndPoint(track), c)) : float(own), m_linear);
-        auto controller = Control(target, property, animation, track);
+        animation.InsertKeyFrame(1, track.holds ? value(KeyValue(track, EndPoint(track), c)) : float(own), m_window.m_linear);
+        auto controller = m_window.Control(target, property, animation, track);
         auto& moving = *node.moving;
         moving.bound.push_back({ target, property, std::move(controller) });
         char text[160];
-        std::snprintf(text, sizeof text, "%s %ls #%llu.%d %g %g %g", NameOf(target).c_str(), property, (unsigned long long)track.id, c, a, b,
+        std::snprintf(text, sizeof text, "%s %ls #%llu.%d %g %g %g", m_window.NameOf(target).c_str(), property, (unsigned long long)track.id, c, a, b,
             own);
         moving.plays.push_back(text);
     }
@@ -465,7 +467,7 @@ namespace loom
         }
         auto const& keys = track.keys;
         auto animation = m_compositor.CreateColorKeyFrameAnimation();
-        ++m_created;
+        ++m_window.m_created;
         animation.Duration(Seconds(Long));
         animation.InterpolationColorSpace(CompositionColorSpace::Rgb);
         auto color = [](double const* argb) {
@@ -489,7 +491,7 @@ namespace loom
             }
             if (curve.kind == LOOM_CURVE_HOLD)
             {
-                animation.InsertKeyFrame(float(at1), color(to.value), m_step);
+                animation.InsertKeyFrame(float(at1), color(to.value), m_window.m_step);
                 continue;
             }
             if (curve.kind == LOOM_CURVE_SPRING)
@@ -499,7 +501,7 @@ namespace loom
                 {
                     distance = std::max(distance, std::abs(to.value[c] - from.value[c]));
                 }
-                int steps = SpringSteps(curve, distance, 1e-3);
+                int steps = m_window.SpringSteps(curve, distance, 1e-3);
                 for (int i = 1; i < steps; ++i)
                 {
                     double u = double(i) / steps;
@@ -509,10 +511,10 @@ namespace loom
                     {
                         mixed[c] = from.value[c] + (to.value[c] - from.value[c]) * f;
                     }
-                    animation.InsertKeyFrame(float(at0 + (at1 - at0) * u), color(mixed), m_linear);
+                    animation.InsertKeyFrame(float(at0 + (at1 - at0) * u), color(mixed), m_window.m_linear);
                 }
             }
-            animation.InsertKeyFrame(float(at1), color(to.value), m_linear);
+            animation.InsertKeyFrame(float(at1), color(to.value), m_window.m_linear);
         }
         auto rest = ArgbOf(own);
         if (track.holds)
@@ -522,22 +524,22 @@ namespace loom
                 rest[c] = KeyValue(track, EndPoint(track), c);
             }
         }
-        animation.InsertKeyFrame(1, color(rest.data()), m_linear);
-        auto controller = Control(brush, L"Color", animation, track);
+        animation.InsertKeyFrame(1, color(rest.data()), m_window.m_linear);
+        auto controller = m_window.Control(brush, L"Color", animation, track);
         node.moving->bound.push_back({ brush, L"Color", std::move(controller) });
         char text[96];
-        std::snprintf(text, sizeof text, "%s Color #%llu %08x", NameOf(brush).c_str(), (unsigned long long)track.id, own);
+        std::snprintf(text, sizeof text, "%s Color #%llu %08x", m_window.NameOf(brush).c_str(), (unsigned long long)track.id, own);
         node.moving->plays.push_back(text);
     }
 
     void Renderer::Express(Node& node, CompositionObject const& target, wchar_t const* property, std::string const& text)
     {
         auto expression = m_compositor.CreateExpressionAnimation(winrt::to_hstring(text));
-        ++m_created;
+        ++m_window.m_created;
         expression.SetReferenceParameter(L"m", node.moving->channels);
         target.StartAnimation(property, expression);
         node.moving->bound.push_back({ target, property });
-        node.moving->plays.push_back(NameOf(target) + " " + winrt::to_string(property) + " = " + text);
+        node.moving->plays.push_back(m_window.NameOf(target) + " " + winrt::to_string(property) + " = " + text);
     }
 
     void Renderer::Unbind(Node& node)
@@ -547,12 +549,12 @@ namespace loom
             return;
         }
         auto& moving = *node.moving;
-        Release(moving.bound, true);
+        m_window.Release(moving.bound, true);
         bool repaint = moving.sized || moving.fill || moving.line || moving.tint || moving.outer || moving.trim || moving.stroke;
         moving.plays.clear();
         if (moving.channels)
         {
-            Unname(node, moving.channels);
+            m_window.Unname(node.taken, moving.channels);
             moving.channels = nullptr;
         }
         if (moving.hangs)
@@ -736,8 +738,8 @@ namespace loom
             if (!moving.channels)
             {
                 moving.channels = m_compositor.CreatePropertySet();
-                ++m_created;
-                Name(node, moving.channels, "channels");
+                ++m_window.m_created;
+                m_window.Name(node.taken, moving.channels, "channels");
             }
             auto name = winrt::to_hstring(Names[ch]);
             moving.channels.InsertScalar(name, float(statics[ch]));
@@ -983,8 +985,8 @@ namespace loom
                 if (!moving.channels)
                 {
                     moving.channels = m_compositor.CreatePropertySet();
-                    ++m_created;
-                    Name(node, moving.channels, "channels");
+                    ++m_window.m_created;
+                    m_window.Name(node.taken, moving.channels, "channels");
                 }
                 if (widths && wide)
                 {
@@ -1197,20 +1199,20 @@ namespace loom
             }
         };
         auto animation = m_compositor.CreatePathKeyFrameAnimation();
-        ++m_created;
-        ++m_path_animations;
+        ++m_window.m_created;
+        ++m_window.m_path_animations;
         animation.Duration(Seconds(Long));
         animation.InsertKeyFrame(0, path(shape(0)));
         for (int i = 1; i <= steps; ++i)
         {
-            animation.InsertKeyFrame(float(Inner * i / steps), path(shape(double(i) / steps)), m_linear);
+            animation.InsertKeyFrame(float(Inner * i / steps), path(shape(double(i) / steps)), m_window.m_linear);
         }
-        animation.InsertKeyFrame(1, path(lead->holds ? shape(1) : rest), m_linear);
-        auto controller = Control(geometry, L"Path", animation, *lead);
+        animation.InsertKeyFrame(1, path(lead->holds ? shape(1) : rest), m_window.m_linear);
+        auto controller = m_window.Control(geometry, L"Path", animation, *lead);
         auto& moving = *node.moving;
         moving.bound.push_back({ geometry, L"Path", std::move(controller) });
         char text[160];
-        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", NameOf(geometry).c_str(), (unsigned long long)lead->id, edge == Edge::Ring ? "ring" : edge == Edge::Middle ? "middle" : edge == Edge::Inner ? "inner" : around ? "around" : "outer",
+        std::snprintf(text, sizeof text, "%s Path #%llu %s %d keys", m_window.NameOf(geometry).c_str(), (unsigned long long)lead->id, edge == Edge::Ring ? "ring" : edge == Edge::Middle ? "middle" : edge == Edge::Inner ? "inner" : around ? "around" : "outer",
             steps + 1);
         moving.plays.push_back(text);
     }

@@ -90,7 +90,7 @@ namespace loom
             plan.base = 3;
             plan.masked = plan.shadow;
         }
-        bool glyph = plan.holds == Holds::Image && m_glyph_names.contains(look.Image().name);
+        bool glyph = plan.holds == Holds::Image && m_window.m_glyph_names.contains(look.Image().name);
         if (plan.base < 3 && !covers && !plan.masked && !box.clips && plan.holds != Holds::Path && !glyph && (plan.moving & ~SizeBit) == 0)
         {
             plan.box.width = 0;
@@ -115,14 +115,14 @@ namespace loom
         CompositionGeometry outline{ nullptr };
         if (p.base == 1)
         {
-            if (auto brush = p.worn ? TakeMaterial(node, p.Material()) : nullptr)
+            if (auto brush = p.worn ? TakeMaterial(p.Material()) : nullptr)
             {
                 node.sprite.Brush(brush);
                 node.worn = node.sprite;
             }
             else
             {
-                node.sprite.Brush(TakeColor(node, p.color));
+                node.sprite.Brush(m_window.TakeColor(node.taken, p.color));
             }
         }
         else if (p.base == 3)
@@ -141,7 +141,7 @@ namespace loom
                 sprite.Offset({ float(edges.left), float(edges.top), 0 });
                 sprite.Size({ float(-edges.left - edges.right), float(-edges.top - edges.bottom) });
                 ClipContent(node, sprite, box, { -edges.left, -edges.top });
-                if (m_glyph_names.contains(p.Image().name))
+                if (m_window.m_glyph_names.contains(p.Image().name))
                 {
                     node.plan.box.width = node.look.box.width;
                     node.plan.box.height = node.look.box.height;
@@ -156,7 +156,7 @@ namespace loom
         {
             double pad = 0;
             Visual content{ nullptr };
-            if (m_paths == PathWay::Surface)
+            if (m_window.m_paths == PathWay::Surface)
             {
                 content = DrawPath(node, p.Path(), node.frame.width, node.frame.height, pad);
             }
@@ -173,7 +173,7 @@ namespace loom
         if (p.shadow)
         {
             auto shadow = m_compositor.CreateDropShadow();
-            ++m_created;
+            ++m_window.m_created;
             auto const& cast = p.Cast();
             auto color = cast.color;
             shadow.Color(ToColor(color | 0xff000000u));
@@ -189,22 +189,22 @@ namespace loom
             }
             char text[128];
             std::snprintf(text, sizeof text, "shadow %08x %g %g %g,%g", color, cast.opacity, cast.radius, cast.x, cast.y);
-            Name(node, shadow, text + name);
+            m_window.Name(node.taken, shadow, text + name);
             Caster(node).Shadow(shadow);
         }
         if (box.clips)
         {
             auto clip = m_compositor.CreateGeometricClip(OuterGeometry(box));
-            ++m_created;
-            Name(node, clip, "clip " + Describe(box));
+            ++m_window.m_created;
+            m_window.Name(node.taken, clip, "clip " + Describe(box));
             (node.inner ? node.inner : node.visual).Clip(clip);
         }
         if (node.form == 2)
         {
-            auto effect = BlurBrush(p.blur);
+            auto effect = m_window.BlurBrush(p.blur);
             char text[64];
             std::snprintf(text, sizeof text, "blur %g", p.blur);
-            Name(node, effect, text);
+            m_window.Name(node.taken, effect, text);
             node.visual.as<LayerVisual>().Effect(effect);
         }
     }
@@ -226,7 +226,11 @@ namespace loom
             node.decorations.clear();
         }
         node.dust.clear();
-        node.worn = nullptr;
+        if (node.worn)
+        {
+            ReleaseMaterial(node.plan.Material());
+            node.worn = nullptr;
+        }
         node.sprite.Brush(nullptr);
         node.sprite.Shadow(nullptr);
         (node.inner ? node.inner : node.visual).Clip(nullptr);
@@ -234,21 +238,7 @@ namespace loom
         {
             node.visual.as<LayerVisual>().Effect(nullptr);
         }
-        for (auto* identity : node.named)
-        {
-            m_names.erase(identity);
-        }
-        node.named.clear();
-        for (auto const& key : node.keys)
-        {
-            Release(key);
-        }
-        node.keys.clear();
-        for (auto color : node.colors)
-        {
-            ReleaseColor(color);
-        }
-        node.colors.clear();
+        m_window.Release(node.taken);
         if (node.moving)
         {
             node.moving->Forget();
@@ -278,7 +268,7 @@ namespace loom
             return nullptr;
         }
         auto sprite = m_compositor.CreateSpriteVisual();
-        ++m_created;
+        ++m_window.m_created;
         sprite.RelativeSizeAdjustment({ 1, 1 });
         sprite.Brush(brush);
         AddDecoration(node, sprite);
@@ -304,7 +294,7 @@ namespace loom
         if (uniform)
         {
             auto rounded = m_compositor.CreateRoundedRectangleGeometry();
-            ++m_created;
+            ++m_window.m_created;
             rounded.Size(SizeOf(box));
             float radius = float(Clamp(box, 0));
             rounded.CornerRadius({ radius, radius });
@@ -326,7 +316,7 @@ namespace loom
             {
                 float width = float(box.border[0]);
                 auto rounded = m_compositor.CreateRoundedRectangleGeometry();
-                ++m_created;
+                ++m_window.m_created;
                 rounded.Offset({ width, width });
                 rounded.Size({ std::max(0.0f, float(box.width) - 2 * width), std::max(0.0f, float(box.height) - 2 * width) });
                 float radius = std::max(0.0f, float(Clamp(box, 0)) - width);
@@ -344,16 +334,16 @@ namespace loom
             if (!shapes)
             {
                 shapes = m_compositor.CreateShapeVisual();
-                float margin = float(1 / m_scale);
+                float margin = float(1 / m_window.m_scale);
                 shapes.RelativeSizeAdjustment({ 1, 1 });
                 shapes.Offset({ -margin, -margin, 0 });
                 shapes.Size({ 2 * margin, 2 * margin });
-                ++m_created;
+                ++m_window.m_created;
                 AddDecoration(node, shapes);
             }
             auto sprite = m_compositor.CreateSpriteShape(geometry);
-            ++m_created;
-            sprite.Offset({ float(1 / m_scale), float(1 / m_scale) });
+            ++m_window.m_created;
+            sprite.Offset({ float(1 / m_window.m_scale), float(1 / m_window.m_scale) });
             shapes.Shapes().Append(sprite);
             return sprite;
         };
@@ -362,7 +352,7 @@ namespace loom
             if (sprite && (box.Rounded() || (inside && !under_ring)))
             {
                 sprite.Clip(m_compositor.CreateGeometricClip(under_ring ? outer : area()));
-                ++m_created;
+                ++m_window.m_created;
             }
             shapes = nullptr;
             return sprite;
@@ -378,14 +368,14 @@ namespace loom
                 moving->paths.emplace_back(around.as<CompositionPathGeometry>(), Edge::Around);
             }
             auto clip = m_compositor.CreateGeometricClip(around);
-            m_created += 2;
+            m_window.m_created += 2;
             char text[48];
             std::snprintf(text, sizeof text, "clip %g around ", reach);
-            Name(node, clip, text + Describe(box));
+            m_window.Name(node.taken, clip, text + Describe(box));
             caster.Clip(clip);
             AddDecoration(node, caster);
         };
-        auto worn = p.worn ? TakeMaterial(node, p.Material()) : nullptr;
+        auto worn = p.worn ? TakeMaterial(p.Material()) : nullptr;
         if (p.hollow && !worn)
         {
             surround();
@@ -400,9 +390,9 @@ namespace loom
             auto both = shape(inset);
             if (filled)
             {
-                both.FillBrush(moves(LOOM_PROPERTY_BACKGROUND) ? (moving->fill = OwnColor(node, box.background, "fill")) : TakeColor(node, box.background));
+                both.FillBrush(moves(LOOM_PROPERTY_BACKGROUND) ? (moving->fill = OwnColor(node, box.background, "fill")) : m_window.TakeColor(node.taken, box.background));
             }
-            both.StrokeBrush(box.shaded ? TakeShade(node, p) : TakeColor(node, box.line));
+            both.StrokeBrush(box.shaded ? TakeShade(node, p) : m_window.TakeColor(node.taken, box.line));
             both.StrokeThickness(float(width));
             both.StrokeMiterLimit(10);
             if (moving)
@@ -428,7 +418,7 @@ namespace loom
             }
             else
             {
-                shape(area()).FillBrush(TakeColor(node, box.background));
+                shape(area()).FillBrush(m_window.TakeColor(node.taken, box.background));
             }
         }
         if (p.fill == 1)
@@ -458,7 +448,7 @@ namespace loom
             }
             else
             {
-                brush = TakeColor(node, box.line);
+                brush = m_window.TakeColor(node.taken, box.line);
             }
             if (box.Dashed())
             {
@@ -498,7 +488,7 @@ namespace loom
     CompositionRoundedRectangleGeometry Renderer::InsetOf(Box const& box, double width, Moving* moving)
     {
         auto rounded = m_compositor.CreateRoundedRectangleGeometry();
-        ++m_created;
+        ++m_window.m_created;
         rounded.Offset({ float(width / 2), float(width / 2) });
         rounded.Size({ float(std::max(0.0, box.width - width)), float(std::max(0.0, box.height - width)) });
         float inner = float(std::max(0.0, Clamp(box, 0) - width / 2));
@@ -543,7 +533,7 @@ namespace loom
     {
         auto source = m_compositor.CreateShapeVisual();
         auto shape = m_compositor.CreateSpriteShape(outline);
-        shape.FillBrush(TakeColor(node, 0xffffffffu));
+        shape.FillBrush(m_window.TakeColor(node.taken, 0xffffffffu));
         source.Shapes().Append(shape);
         source.Size(SizeOf(box));
         auto surface = m_compositor.CreateVisualSurface();
@@ -555,27 +545,27 @@ namespace loom
             size.SetReferenceParameter(L"v", node.sprite);
             source.StartAnimation(L"Size", size);
             surface.StartAnimation(L"SourceSize", size);
-            ++m_created;
+            ++m_window.m_created;
         }
         auto mask = m_compositor.CreateSurfaceBrush(surface);
-        m_created += 4;
-        Name(node, mask, "shape mask " + Describe(box));
+        m_window.m_created += 4;
+        m_window.Name(node.taken, mask, "shape mask " + Describe(box));
         return mask;
     }
 
     CompositionColorBrush Renderer::OwnColor(Node& node, LoomColor color, char const* role)
     {
         auto brush = m_compositor.CreateColorBrush(ToColor(color));
-        ++m_created;
+        ++m_window.m_created;
         char text[48];
         std::snprintf(text, sizeof text, "own %s %08x", role, color);
-        Name(node, brush, text);
+        m_window.Name(node.taken, brush, text);
         return brush;
     }
 
     CompositionGeometry Renderer::OuterGeometry(Box const& box)
     {
-        ++m_created;
+        ++m_window.m_created;
         if (!box.Rounded())
         {
             auto rectangle = m_compositor.CreateRectangleGeometry();
@@ -590,23 +580,23 @@ namespace loom
             rounded.CornerRadius({ radius, radius });
             return rounded;
         }
-        --m_created;
+        --m_window.m_created;
         return PathGeometry(OuterPath(m_factory, box));
     }
 
     CompositionGeometry Renderer::PathGeometry(winrt::com_ptr<ID2D1PathGeometry> const& path)
     {
-        ++m_created;
+        ++m_window.m_created;
         return m_compositor.CreatePathGeometry(PathOf(path));
     }
 
     CompositionPath Renderer::PathOf(winrt::com_ptr<ID2D1PathGeometry> const& path)
     {
-        ++m_created;
+        ++m_window.m_created;
         return CompositionPath{ winrt::make<GeometrySource>(path) };
     }
 
-    CompositionEffectBrush Renderer::BlurBrush(double blur)
+    CompositionEffectBrush WindowRenderer::BlurBrush(double blur)
     {
         auto found = m_blurs.find(blur);
         if (found == m_blurs.end())
@@ -618,21 +608,21 @@ namespace loom
         return found->second.CreateBrush();
     }
 
-    void Renderer::Name(Node& node, winrt::Windows::Foundation::IInspectable const& object, std::string name)
+    void WindowRenderer::Name(Taken& taken, winrt::Windows::Foundation::IInspectable const& object, std::string name)
     {
         auto identity = Identity(object);
         m_names[identity] = std::move(name);
-        node.named.push_back(identity);
+        taken.named.push_back(identity);
     }
 
-    void Renderer::Unname(Node& node, winrt::Windows::Foundation::IInspectable const& object)
+    void WindowRenderer::Unname(Taken& taken, winrt::Windows::Foundation::IInspectable const& object)
     {
         auto identity = Identity(object);
         m_names.erase(identity);
-        std::erase(node.named, identity);
+        std::erase(taken.named, identity);
     }
 
-    std::string Renderer::NameOf(winrt::Windows::Foundation::IInspectable const& object) const
+    std::string WindowRenderer::NameOf(winrt::Windows::Foundation::IInspectable const& object) const
     {
         if (!object)
         {

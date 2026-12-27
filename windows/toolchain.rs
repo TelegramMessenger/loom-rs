@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-pub const RENDERER: [&str; 22] = [
+pub const RENDERER: [&str; 23] = [
+    "WindowRenderer.cpp",
     "Renderer.cpp",
     "Tree.cpp",
     "Paint.cpp",

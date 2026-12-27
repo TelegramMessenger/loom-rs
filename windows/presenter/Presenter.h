@@ -168,6 +168,7 @@ namespace loom
         std::shared_ptr<Speech> m_speech;
         std::shared_ptr<Devices> m_devices;
         std::unique_ptr<Texts> m_texts;
+        std::unique_ptr<WindowRenderer> m_window;
         std::unique_ptr<Renderer> m_renderer;
         std::unique_ptr<Pointers> m_pointers;
         std::unique_ptr<Keyboard> m_keyboard;

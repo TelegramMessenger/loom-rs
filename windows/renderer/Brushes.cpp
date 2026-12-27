@@ -51,7 +51,7 @@ namespace loom
         }
     }
 
-    CompositionColorBrush Renderer::TakeColor(Node& node, LoomColor color)
+    CompositionColorBrush WindowRenderer::TakeColor(Taken& taken, LoomColor color)
     {
         auto& shared = m_colors[color];
         if (!shared.brush)
@@ -64,11 +64,11 @@ namespace loom
             ++m_created;
         }
         ++shared.users;
-        node.colors.push_back(color);
+        taken.colors.push_back(color);
         return shared.brush.as<CompositionColorBrush>();
     }
 
-    void Renderer::ReleaseColor(LoomColor color)
+    void WindowRenderer::ReleaseColor(LoomColor color)
     {
         auto found = m_colors.find(color);
         if (found != m_colors.end() && --found->second.users == 0)
@@ -78,12 +78,12 @@ namespace loom
         }
     }
 
-    CompositionBrush Renderer::TakeMaterial(Node& node, std::string const& name)
+    CompositionBrush Renderer::TakeMaterial(std::string const& name)
     {
-        auto key = "M" + name;
-        if (auto* shared = Find(node, key))
+        if (auto worn = m_worn.find(name); worn != m_worn.end())
         {
-            return shared->brush;
+            ++worn->second.users;
+            return worn->second.brush;
         }
         auto found = m_materials.find(name);
         if (found == m_materials.end())
@@ -95,31 +95,38 @@ namespace loom
         {
             return nullptr;
         }
-        ++m_created;
-        Keep(node, key, brush, "material " + name + " " + found->second->Shape()).material = found->second;
+        ++m_window.m_created;
+        auto* identity = Identity(brush);
+        m_window.m_names[identity] = "material " + name + " " + found->second->Shape();
+        m_worn[name] = { brush, identity, 1, found->second };
         return brush;
+    }
+
+    void Renderer::ReleaseMaterial(std::string const& name)
+    {
+        auto found = m_worn.find(name);
+        if (found != m_worn.end() && --found->second.users == 0)
+        {
+            m_window.m_names.erase(found->second.identity);
+            m_worn.erase(found);
+        }
     }
 
     void Renderer::Materials(MaterialTable materials)
     {
         m_materials = std::move(materials);
         bool swapped = false;
-        for (auto& [key, shared] : m_shared)
+        for (auto& [name, worn] : m_worn)
         {
-            if (!shared.material)
-            {
-                continue;
-            }
-            auto name = key.substr(1);
             auto found = m_materials.find(name);
-            if (found == m_materials.end() || found->second == shared.material)
+            if (found == m_materials.end() || found->second == worn.material)
             {
                 continue;
             }
             auto const& material = *found->second;
-            if (material.Shape() == shared.material->Shape())
+            if (material.Shape() == worn.material->Shape())
             {
-                material.Recolor(shared.brush);
+                material.Recolor(worn.brush);
             }
             else
             {
@@ -128,14 +135,14 @@ namespace loom
                 {
                     continue;
                 }
-                ++m_created;
-                m_names.erase(shared.identity);
-                shared.brush = brush;
-                shared.identity = Identity(brush);
-                m_names[shared.identity] = "material " + name + " " + material.Shape();
+                ++m_window.m_created;
+                m_window.m_names.erase(worn.identity);
+                worn.brush = brush;
+                worn.identity = Identity(brush);
+                m_window.m_names[worn.identity] = "material " + name + " " + material.Shape();
                 swapped = true;
             }
-            shared.material = found->second;
+            worn.material = found->second;
         }
         for (auto& [id, node] : m_nodes)
         {
@@ -147,7 +154,7 @@ namespace loom
             {
                 if (swapped && node.worn)
                 {
-                    node.worn.Brush(m_shared.at("M" + node.plan.Material()).brush);
+                    node.worn.Brush(m_worn.at(node.plan.Material()).brush);
                 }
                 continue;
             }
@@ -165,7 +172,7 @@ namespace loom
         }
     }
 
-    Renderer::Shared* Renderer::Find(Node& node, std::string const& key)
+    WindowRenderer::Shared* WindowRenderer::Find(Taken& taken, std::string const& key)
     {
         auto found = m_shared.find(key);
         if (found == m_shared.end())
@@ -173,33 +180,33 @@ namespace loom
             return nullptr;
         }
         ++found->second.users;
-        node.keys.push_back(key);
+        taken.keys.push_back(key);
         return &found->second;
     }
 
-    Renderer::Shared& Renderer::Keep(Node& node, std::string const& key, CompositionBrush const& brush, std::string name)
+    WindowRenderer::Shared& WindowRenderer::Keep(Taken& taken, std::string const& key, CompositionBrush const& brush, std::string name)
     {
         auto& shared = m_shared[key];
         shared.brush = brush;
         shared.identity = Identity(brush);
         shared.users = 1;
         m_names[shared.identity] = std::move(name);
-        node.keys.push_back(key);
+        taken.keys.push_back(key);
         return shared;
     }
 
-    void Renderer::KeepSurface(Node& node, std::string const& key, CompositionDrawingSurface const& surface, std::string name)
+    void WindowRenderer::KeepSurface(Taken& taken, std::string const& key, CompositionDrawingSurface const& surface, std::string name)
     {
         auto& shared = m_shared[key];
         shared.surface = surface;
         shared.identity = Identity(surface);
         shared.users = 1;
         m_names[shared.identity] = std::move(name);
-        node.keys.push_back(key);
+        taken.keys.push_back(key);
         ++m_surfaces;
     }
 
-    void Renderer::Release(std::string const& key)
+    void WindowRenderer::Release(std::string const& key)
     {
         auto found = m_shared.find(key);
         if (found != m_shared.end() && --found->second.users == 0)
@@ -213,6 +220,25 @@ namespace loom
         }
     }
 
+    void WindowRenderer::Release(Taken& taken)
+    {
+        for (auto* identity : taken.named)
+        {
+            m_names.erase(identity);
+        }
+        taken.named.clear();
+        for (auto const& key : taken.keys)
+        {
+            Release(key);
+        }
+        taken.keys.clear();
+        for (auto color : taken.colors)
+        {
+            ReleaseColor(color);
+        }
+        taken.colors.clear();
+    }
+
     CompositionBrush Renderer::TakeFill(Node& node, Plan const& plan)
     {
         auto const& gradient = plan.Fill();
@@ -223,29 +249,29 @@ namespace loom
         PutGradient(key, gradient);
         Put(key, width);
         Put(key, height);
-        if (auto* shared = own ? nullptr : Find(node, key))
+        if (auto* shared = own ? nullptr : m_window.Find(node.taken, key))
         {
             return shared->brush;
         }
         auto name = Describe(gradient, width, height);
         if (plan.fill == 2)
         {
-            auto pw = std::lround(width * m_scale);
-            auto ph = std::lround(height * m_scale);
+            auto pw = std::lround(width * m_window.m_scale);
+            auto ph = std::lround(height * m_window.m_scale);
             if (pw <= 0 || ph <= 0)
             {
                 return nullptr;
             }
             std::vector<uint32_t> pixels(size_t(pw) * size_t(ph));
             DrawConic(gradient, uint32_t(pw), uint32_t(ph), pixels.data());
-            auto surface = Upload(uint32_t(pw), uint32_t(ph), pixels.data(), uint32_t(pw) * 4);
+            auto surface = m_window.Upload(uint32_t(pw), uint32_t(ph), pixels.data(), uint32_t(pw) * 4);
             auto brush = m_compositor.CreateSurfaceBrush(surface);
             brush.Stretch(CompositionStretch::Fill);
             brush.BitmapInterpolationMode(CompositionBitmapInterpolationMode::NearestNeighbor);
-            ++m_created;
-            auto& shared = Keep(node, key, brush, "conic " + name);
+            ++m_window.m_created;
+            auto& shared = m_window.Keep(node.taken, key, brush, "conic " + name);
             shared.surface = surface;
-            ++m_surfaces;
+            ++m_window.m_surfaces;
             return brush;
         }
         CompositionGradientBrush brush{ nullptr };
@@ -270,16 +296,16 @@ namespace loom
         for (auto const& stop : gradient.stops)
         {
             stops.Append(m_compositor.CreateColorGradientStop(float(stop.at), ToColor(stop.color)));
-            ++m_created;
+            ++m_window.m_created;
         }
-        ++m_created;
+        ++m_window.m_created;
         if (own)
         {
             node.moving->gradient = brush;
-            Name(node, brush, "own gradient " + name);
+            m_window.Name(node.taken, brush, "own gradient " + name);
             return brush;
         }
-        Keep(node, key, brush, "gradient " + name);
+        m_window.Keep(node.taken, key, brush, "gradient " + name);
         return brush;
     }
 
@@ -303,7 +329,7 @@ namespace loom
             Put(key, stop.at);
             Put(key, stop.color);
         }
-        if (auto* shared = own ? nullptr : Find(node, key))
+        if (auto* shared = own ? nullptr : m_window.Find(node.taken, key))
         {
             return shared->brush;
         }
@@ -315,9 +341,9 @@ namespace loom
         for (auto const& stop : shade.stops)
         {
             stops.Append(m_compositor.CreateColorGradientStop(float(stop.at), ToColor(stop.color)));
-            ++m_created;
+            ++m_window.m_created;
         }
-        ++m_created;
+        ++m_window.m_created;
         char name[160];
         int used = std::snprintf(name, sizeof name, "shade %g,%g to %g,%g", start.x, start.y, end.x, end.y);
         for (auto const& stop : shade.stops)
@@ -330,10 +356,10 @@ namespace loom
         if (own)
         {
             node.moving->shade = brush;
-            Name(node, brush, std::string("own ") + name);
+            m_window.Name(node.taken, brush, std::string("own ") + name);
             return brush;
         }
-        Keep(node, key, brush, name);
+        m_window.Keep(node.taken, key, brush, name);
         return brush;
     }
 
@@ -348,18 +374,18 @@ namespace loom
         std::string glyphKey = ink + image.name;
         CompositionDrawingSurface surface{ nullptr };
         bool glyph = false;
-        if (auto* shared = Find(node, surfaceKey))
+        if (auto* shared = m_window.Find(node.taken, surfaceKey))
         {
             surface = shared->surface;
         }
-        else if (auto* drawn = Find(node, glyphKey))
+        else if (auto* drawn = m_window.Find(node.taken, glyphKey))
         {
             surface = drawn->surface;
             glyph = true;
         }
         else
         {
-            auto bitmap = m_images ? m_images(image.name) : nullptr;
+            auto bitmap = m_window.m_images ? m_window.m_images(image.name) : nullptr;
             if (!bitmap)
             {
                 return nullptr;
@@ -371,8 +397,8 @@ namespace loom
                 {
                     return nullptr;
                 }
-                m_glyph_names.insert(image.name);
-                KeepSurface(node, glyphKey, surface, "glyph " + image.name);
+                m_window.m_glyph_names.insert(image.name);
+                m_window.KeepSurface(node.taken, glyphKey, surface, "glyph " + image.name);
                 glyph = true;
             }
             else
@@ -381,21 +407,21 @@ namespace loom
                 {
                     return nullptr;
                 }
-                surface = Upload(bitmap->width, bitmap->height, bitmap->pixels.data(), bitmap->width * 4);
-                KeepSurface(node, surfaceKey, surface, "image " + image.name);
+                surface = m_window.Upload(bitmap->width, bitmap->height, bitmap->pixels.data(), bitmap->width * 4);
+                m_window.KeepSurface(node.taken, surfaceKey, surface, "image " + image.name);
             }
         }
         LoomColor tint = glyph && image.tint == 0 ? m_glyph_color : image.tint;
         std::string key = "I" + std::to_string(image.fit) + " " + (glyph ? glyphKey : image.name);
         CompositionBrush brush{ nullptr };
-        if (auto* shared = Find(node, key))
+        if (auto* shared = m_window.Find(node.taken, key))
         {
             brush = shared->brush;
         }
         else
         {
             auto source = m_compositor.CreateSurfaceBrush(surface);
-            ++m_created;
+            ++m_window.m_created;
             switch (image.fit)
             {
             case LOOM_FIT_STRETCH:
@@ -413,17 +439,17 @@ namespace loom
             }
             ImageLook untinted = image;
             untinted.tint = 0;
-            Keep(node, key, source, "image " + Describe(untinted));
+            m_window.Keep(node.taken, key, source, "image " + Describe(untinted));
             brush = source;
         }
         if (node.moving && (node.plan.moving & (1u << LOOM_PROPERTY_FOREGROUND)))
         {
             auto masked = m_compositor.CreateMaskBrush();
-            ++m_created;
+            ++m_window.m_created;
             node.moving->tint = OwnColor(node, image.tint, "tint");
             masked.Source(node.moving->tint);
             masked.Mask(brush);
-            Name(node, masked, "moving tint " + key);
+            m_window.Name(node.taken, masked, "moving tint " + key);
             return masked;
         }
         if ((tint >> 24) == 0 && !glyph)
@@ -433,27 +459,27 @@ namespace loom
         char named[16];
         std::snprintf(named, sizeof named, "T%08x ", tint);
         std::string tinted = named + key;
-        if (auto* shared = Find(node, tinted))
+        if (auto* shared = m_window.Find(node.taken, tinted))
         {
             return shared->brush;
         }
         auto masked = m_compositor.CreateMaskBrush();
-        masked.Source(TakeColor(node, tint));
+        masked.Source(m_window.TakeColor(node.taken, tint));
         masked.Mask(brush);
-        ++m_created;
-        Keep(node, tinted, masked, "tinted " + Describe(image));
+        ++m_window.m_created;
+        m_window.Keep(node.taken, tinted, masked, "tinted " + Describe(image));
         return masked;
     }
 
     CompositionDrawingSurface Renderer::DrawGlyph(Bitmap const& glyph, LoomColor color, double shown)
     {
-        if (!m_texts || m_lost || !(glyph.size > 0))
+        if (!m_texts || m_window.m_lost || !(glyph.size > 0))
         {
             return nullptr;
         }
         auto const& text = m_texts->Glyph(glyph.glyph, glyph.family, glyph.size, color);
         double box = text.bounds.width;
-        double side = std::ceil((shown > 0 ? shown : glyph.size) * m_scale);
+        double side = std::ceil((shown > 0 ? shown : glyph.size) * m_window.m_scale);
         double scale = side / box;
         Inked inked;
         if (!Ink(text, { box, box }, scale, scale, { 0, 0, side, side }, true, inked))

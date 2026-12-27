@@ -20,13 +20,13 @@ namespace loom
         }
         pad = stroked ? std::ceil(PathPad(path)) + 1 : 0;
         auto shapes = m_compositor.CreateShapeVisual();
-        ++m_created;
+        ++m_window.m_created;
         shapes.Offset({ float(-pad), float(-pad), 0 });
         shapes.Size({ float(width + 2 * pad), float(height + 2 * pad) });
         auto geometry = PathGeometry(GeometryOf(m_factory, path));
         auto add = [&](CompositionGeometry const& from) {
             auto shape = m_compositor.CreateSpriteShape(from);
-            ++m_created;
+            ++m_window.m_created;
             shape.Offset({ float(pad), float(pad) });
             shapes.Shapes().Append(shape);
             return shape;
@@ -42,7 +42,7 @@ namespace loom
             }
             else
             {
-                filling.FillBrush(TakeColor(node, path.fill));
+                filling.FillBrush(m_window.TakeColor(node.taken, path.fill));
             }
         }
         if (stroked)
@@ -71,7 +71,7 @@ namespace loom
             }
             else
             {
-                line.StrokeBrush(TakeColor(node, path.line));
+                line.StrokeBrush(m_window.TakeColor(node.taken, path.line));
             }
             line.StrokeThickness(float(path.width));
             auto cap = path.end == LOOM_LINE_END_ROUND ? CompositionStrokeCap::Round
@@ -92,7 +92,7 @@ namespace loom
                 line.StrokeDashOffset(float(path.dash_start));
             }
         }
-        Name(node, shapes, "path " + Describe(path));
+        m_window.Name(node.taken, shapes, "path " + Describe(path));
         return shapes;
     }
 
@@ -102,37 +102,37 @@ namespace loom
         {
             return nullptr;
         }
-        auto margin = uint32_t(std::ceil(PathPad(path) * m_scale)) + 1;
-        pad = margin / m_scale;
-        auto pw = uint32_t(std::max(0l, std::lround(width * m_scale))) + 2 * margin;
-        auto ph = uint32_t(std::max(0l, std::lround(height * m_scale))) + 2 * margin;
+        auto margin = uint32_t(std::ceil(PathPad(path) * m_window.m_scale)) + 1;
+        pad = margin / m_window.m_scale;
+        auto pw = uint32_t(std::max(0l, std::lround(width * m_window.m_scale))) + 2 * margin;
+        auto ph = uint32_t(std::max(0l, std::lround(height * m_window.m_scale))) + 2 * margin;
         std::string key = "P" + Describe(path);
         Put(key, pw);
         Put(key, ph);
         CompositionBrush brush{ nullptr };
-        if (auto* found = Find(node, key))
+        if (auto* found = m_window.Find(node.taken, key))
         {
             brush = found->brush;
         }
         else
         {
-            auto surface = DrawSoftware(pw, ph, [&](ID2D1RenderTarget* target, ID2D1SolidColorBrush*) {
-                target->SetTransform(D2D1::Matrix3x2F::Translation(float(pad), float(pad)) * D2D1::Matrix3x2F::Scale(float(m_scale), float(m_scale)));
+            auto surface = m_window.DrawSoftware(pw, ph, [&](ID2D1RenderTarget* target, ID2D1SolidColorBrush*) {
+                target->SetTransform(D2D1::Matrix3x2F::Translation(float(pad), float(pad)) * D2D1::Matrix3x2F::Scale(float(m_window.m_scale), float(m_window.m_scale)));
                 loom::DrawPath(target, m_factory, path);
             });
             auto source = m_compositor.CreateSurfaceBrush(surface);
             source.Stretch(CompositionStretch::Fill);
             source.BitmapInterpolationMode(CompositionBitmapInterpolationMode::NearestNeighbor);
-            ++m_created;
-            auto& shared = Keep(node, key, source, "path " + Describe(path));
+            ++m_window.m_created;
+            auto& shared = m_window.Keep(node.taken, key, source, "path " + Describe(path));
             shared.surface = surface;
-            ++m_surfaces;
+            ++m_window.m_surfaces;
             brush = source;
         }
         auto sprite = m_compositor.CreateSpriteVisual();
-        ++m_created;
+        ++m_window.m_created;
         sprite.Offset({ float(-pad), float(-pad), 0 });
-        sprite.Size({ float(pw / m_scale), float(ph / m_scale) });
+        sprite.Size({ float(pw / m_window.m_scale), float(ph / m_window.m_scale) });
         sprite.Brush(brush);
         return sprite;
     }
@@ -144,9 +144,9 @@ namespace loom
             return;
         }
         auto clip = m_compositor.CreateGeometricClip(OuterGeometry(box));
-        ++m_created;
+        ++m_window.m_created;
         clip.Offset({ float(at.x), float(at.y) });
-        Name(node, clip, "clip " + Describe(box));
+        m_window.Name(node.taken, clip, "clip " + Describe(box));
         visual.Clip(clip);
     }
 
@@ -174,7 +174,7 @@ namespace loom
 
     void Renderer::PaintText(Node& node, TextLook const& look)
     {
-        if (!m_texts || m_lost)
+        if (!m_texts || m_window.m_lost)
         {
             return;
         }
@@ -187,15 +187,15 @@ namespace loom
             return;
         }
         auto id = std::to_string(node.id);
-        KeepSurface(node, "T" + id, inked.surface, "text " + id);
+        m_window.KeepSurface(node.taken, "T" + id, inked.surface, "text " + id);
         auto source = m_compositor.CreateSurfaceBrush(inked.surface);
-        ++m_created;
+        ++m_window.m_created;
         source.Stretch(CompositionStretch::Fill);
         CompositionBrush brush = source;
         if (coverage)
         {
             auto mask = m_compositor.CreateMaskBrush();
-            ++m_created;
+            ++m_window.m_created;
             if (node.moving && (node.plan.moving & (1u << LOOM_PROPERTY_FOREGROUND)))
             {
                 node.moving->tint = OwnColor(node, look.Color(), "tint");
@@ -203,19 +203,19 @@ namespace loom
             }
             else
             {
-                mask.Source(TakeColor(node, look.Color()));
+                mask.Source(m_window.TakeColor(node.taken, look.Color()));
             }
             mask.Mask(source);
             brush = mask;
         }
-        Keep(node, "TB" + id, brush, "text brush " + id);
+        m_window.Keep(node.taken, "TB" + id, brush, "text brush " + id);
         if (auto sprite = AddSprite(node, brush))
         {
             sprite.RelativeSizeAdjustment({ 0, 0 });
             sprite.Size({ float(inked.width), float(inked.height) });
             sprite.Offset({ float(inked.x), float(inked.y), 0 });
         }
-        Sprinkle(node, text, size, m_scale * ScaleOf(node.look.Transform()).x);
+        Sprinkle(node, text, size, m_window.m_scale * ScaleOf(node.look.Transform()).x);
     }
 
     void Renderer::Sprinkle(Node& node, LoomText const& text, LoomPoint size, double scale)
@@ -233,10 +233,10 @@ namespace loom
         m_texts->Spoilers(text, size, lines);
         for (auto const& [at, color] : lines)
         {
-            auto dust = std::make_unique<Dust>(m_compositor, m_graphics->composition, at, scale, color);
+            auto dust = std::make_unique<Dust>(m_compositor, m_window.m_graphics->composition, at, scale, color);
             if (!dust->Draw())
             {
-                Lose();
+                m_window.Lose();
                 return;
             }
             AddDecoration(node, dust->visual);
@@ -282,7 +282,7 @@ namespace loom
         return meets(at, m_seen_width, m_seen_height);
     }
 
-    void Renderer::Lose()
+    void WindowRenderer::Lose()
     {
         m_lost = true;
         m_graphics->Lose();
@@ -291,7 +291,7 @@ namespace loom
     std::shared_ptr<Title const> Renderer::TitleOf(std::string const& name, bool right_to_left)
     {
         auto title = std::make_shared<Title>();
-        if (!m_texts || m_lost)
+        if (!m_texts || m_window.m_lost)
         {
             return title;
         }
@@ -314,8 +314,8 @@ namespace loom
     bool Renderer::Ink(LoomText const& text, LoomPoint size, LoomPoint stretch, bool coverage, Inked& inked)
     {
         auto ink = m_texts->InkOf(text, size);
-        double sx = m_scale * stretch.x;
-        double sy = m_scale * stretch.y;
+        double sx = m_window.m_scale * stretch.x;
+        double sy = m_window.m_scale * stretch.y;
         double x0 = std::floor(ink.left * sx) - 1;
         double y0 = std::floor(ink.top * sy) - 1;
         double x1 = std::ceil(ink.right * sx) + 1;
@@ -335,20 +335,20 @@ namespace loom
         auto ph = uint32_t(pixels.height);
         auto format = coverage ? winrt::GraphicsDirectX::DirectXPixelFormat::A8UIntNormalized
                                : winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
-        auto surface = MakeSurface(m_graphics->composition, pw, ph, format);
+        auto surface = MakeSurface(m_window.m_graphics->composition, pw, ph, format);
         if (!surface)
         {
-            Lose();
+            m_window.Lose();
             return false;
         }
-        ++m_created;
+        ++m_window.m_created;
         auto interop = surface.as<winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop>();
         winrt::com_ptr<ID2D1DeviceContext> context;
         POINT offset{};
         HRESULT began = interop->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), context.put_void(), &offset);
         if (IsLoss(began))
         {
-            Lose();
+            m_window.Lose();
             return false;
         }
         winrt::check_hresult(began);
@@ -357,12 +357,12 @@ namespace loom
         context->Clear(D2D1::ColorF(0, 0.0f));
         context->SetTransform(
             D2D1::Matrix3x2F::Scale(float(sx), float(sy)) * D2D1::Matrix3x2F::Translation(float(offset.x - x0), float(offset.y - y0)));
-        m_texts->Draw(context.get(), text, size, { 0, 0 }, coverage, m_images);
+        m_texts->Draw(context.get(), text, size, { 0, 0 }, coverage, m_window.m_images);
         context->PopAxisAlignedClip();
         HRESULT ended = interop->EndDraw();
         if (IsLoss(ended))
         {
-            Lose();
+            m_window.Lose();
             return false;
         }
         winrt::check_hresult(ended);
@@ -370,7 +370,7 @@ namespace loom
         return true;
     }
 
-    CompositionDrawingSurface Renderer::DrawSoftware(
+    CompositionDrawingSurface WindowRenderer::DrawSoftware(
         uint32_t width, uint32_t height, std::function<void(ID2D1RenderTarget*, ID2D1SolidColorBrush*)> const& draw)
     {
         winrt::com_ptr<IWICBitmap> pixels;
@@ -399,7 +399,7 @@ namespace loom
         return Upload(width, height, data, stride);
     }
 
-    CompositionDrawingSurface Renderer::Upload(uint32_t width, uint32_t height, void const* pixels, uint32_t stride)
+    CompositionDrawingSurface WindowRenderer::Upload(uint32_t width, uint32_t height, void const* pixels, uint32_t stride)
     {
         auto surface = MakeSurface(m_graphics->composition, width, height);
         ++m_created;

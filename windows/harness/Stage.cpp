@@ -72,6 +72,7 @@ namespace loom::harness
         m_keyboard.reset();
         m_pointers.reset();
         m_renderer.reset();
+        m_window.reset();
         m_graphics.reset();
     }
 
@@ -150,7 +151,8 @@ namespace loom::harness
     void Stage::Draw(winrt::UIComposition::Compositor const& compositor, winrt::UIComposition::ContainerVisual const& page)
     {
         m_graphics = Graphics::Create(compositor);
-        m_renderer = std::make_unique<Renderer>(compositor, page, scale, m_graphics, MaterialTable{}, FolderImages());
+        m_window = std::make_unique<WindowRenderer>(compositor, scale, m_graphics, FolderImages());
+        m_renderer = std::make_unique<Renderer>(*m_window, page);
         m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
         winrt::Windows::UI::ViewManagement::UISettings settings;
         BarLook bars;
@@ -160,7 +162,7 @@ namespace loom::harness
         auto controls_look = ControlLook::Light(0xff2080f0);
         controls_look.animates = bars.animates;
         m_renderer->Controls(controls_look);
-        m_renderer->Run(Now());
+        m_window->Run(Now());
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
         m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
         for (auto& control : m_controls)
@@ -177,9 +179,9 @@ namespace loom::harness
     void Stage::Resize(double width, double height, double next)
     {
         scale = next;
-        if (m_renderer)
+        if (m_window)
         {
-            m_renderer->Rescale(scale);
+            m_window->Rescale(scale);
         }
         if (controls && m_controls[0])
         {
@@ -427,7 +429,7 @@ namespace loom::harness
             Report("update");
             return false;
         }
-        m_renderer->Keep(now);
+        m_window->Keep(now);
         m_renderer->Apply(*update);
         m_pointers->Keeps(*update, now);
         Events();

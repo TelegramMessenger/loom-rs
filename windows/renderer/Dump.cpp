@@ -82,28 +82,28 @@ namespace loom
         }
         if (auto clip = visual.Clip())
         {
-            line += " clip=" + NameOf(clip);
+            line += " clip=" + m_window.NameOf(clip);
         }
         if (sprite)
         {
             if (auto brush = sprite.Brush())
             {
-                line += " brush=" + NameOf(brush);
+                line += " brush=" + m_window.NameOf(brush);
             }
             if (auto shadow = sprite.Shadow())
             {
-                line += " shadow=" + NameOf(shadow);
+                line += " shadow=" + m_window.NameOf(shadow);
             }
         }
         if (shape)
         {
-            line += " shapes=" + NameOf(shape);
+            line += " shapes=" + m_window.NameOf(shape);
         }
         if (layer)
         {
             if (auto effect = layer.Effect())
             {
-                line += " effect=" + NameOf(effect);
+                line += " effect=" + m_window.NameOf(effect);
             }
         }
         if (owner != owners.end())

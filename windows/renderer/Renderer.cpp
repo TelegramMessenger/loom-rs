@@ -26,37 +26,17 @@ namespace loom
                                             ScaleOf(Transform()).y == ScaleOf(other.Transform()).y));
     }
 
-    Renderer::Renderer(Compositor const& compositor, ContainerVisual const& root, double scale, std::shared_ptr<Graphics> graphics,
-        MaterialTable materials, Images images) :
-        m_compositor(compositor),
-        m_root(root), m_scale(scale), m_graphics(std::move(graphics)), m_factory(m_graphics->factory.get()),
-        m_materials(std::move(materials)), m_images(std::move(images)), m_clock(compositor)
+    Renderer::Renderer(WindowRenderer& window, ContainerVisual const& root, MaterialTable materials) :
+        m_window(window), m_compositor(window.m_compositor), m_root(root), m_factory(window.m_factory), m_materials(std::move(materials))
     {
-        m_linear = m_compositor.CreateLinearEasingFunction();
-        m_step = m_compositor.CreateStepEasingFunction();
-        try
-        {
-            m_compositor.CreateAnimationController();
-            m_controls = true;
-        }
-        catch (winrt::hresult_error const&)
-        {
-        }
-        m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) {
-            m_lost = false;
-            Repaint();
-            if (m_repainted)
-            {
-                m_repainted();
-            }
-        });
+        m_window.m_pages.push_back(this);
     }
 
     Renderer::~Renderer()
     {
+        std::erase(m_window.m_pages, this);
         try
         {
-            m_graphics->composition.RenderingDeviceReplaced(m_replaced);
             Clear();
         }
         catch (...)
@@ -79,14 +59,9 @@ namespace loom
         return m_visuals + bars;
     }
 
-    size_t Renderer::BrushCount() const
-    {
-        return m_colors.size() + m_shared.size();
-    }
-
     size_t Renderer::MaterialCount() const
     {
-        return std::count_if(m_shared.begin(), m_shared.end(), [](auto const& shared) { return shared.second.material != nullptr; });
+        return m_worn.size();
     }
 
     size_t Renderer::RepaintCount() const
@@ -94,19 +69,14 @@ namespace loom
         return m_repaints;
     }
 
-    void Renderer::Rescale(double scale)
+    void Renderer::Rescaled(std::vector<Node*> const& wiped)
     {
-        if (scale == m_scale)
-        {
-            return;
-        }
-        m_scale = scale;
+        double scale = m_window.m_scale;
         if (m_control_kit)
         {
             m_control_kit->Rescale(scale);
         }
-        m_blurs.clear();
-        Repaint();
+        Redraw(wiped);
         for (auto id : m_scrolls)
         {
             auto& node = m_nodes.at(id);
@@ -116,7 +86,21 @@ namespace loom
         Encircle();
     }
 
+    void Renderer::Replaced(std::vector<Node*> const& wiped)
+    {
+        Redraw(wiped);
+        if (m_repainted)
+        {
+            m_repainted();
+        }
+    }
+
     void Renderer::Repaint()
+    {
+        Redraw(Wipe());
+    }
+
+    std::vector<Renderer::Node*> Renderer::Wipe()
     {
         ++m_repaints;
         if (m_control_kit)
@@ -134,7 +118,22 @@ namespace loom
             Loosen(node);
             Unpaint(node);
         }
-        for (auto* node : painted)
+        return painted;
+    }
+
+    std::vector<std::vector<Renderer::Node*>> Renderer::Wipe(std::vector<Renderer*> const& pages)
+    {
+        std::vector<std::vector<Node*>> wiped;
+        for (auto* page : pages)
+        {
+            wiped.push_back(page->Wipe());
+        }
+        return wiped;
+    }
+
+    void Renderer::Redraw(std::vector<Node*> const& wiped)
+    {
+        for (auto* node : wiped)
         {
             bool moves = node->moving && node->tracks;
             if (moves)
@@ -153,21 +152,6 @@ namespace loom
         }
     }
 
-    size_t Renderer::SurfaceCount() const
-    {
-        return m_surfaces;
-    }
-
-    size_t Renderer::PathAnimationCount() const
-    {
-        return m_path_animations;
-    }
-
-    size_t Renderer::CreatedCount() const
-    {
-        return m_created;
-    }
-
     void Renderer::Clear()
     {
         auto top = m_nodes.find(m_top);
@@ -181,18 +165,26 @@ namespace loom
         }
         m_focused = 0;
         m_top = 0;
+        for (auto& [id, node] : m_nodes)
+        {
+            m_window.Release(node.taken);
+            if (node.moving)
+            {
+                m_window.Release(node.moving->bound, false);
+            }
+        }
+        for (auto const& [name, worn] : m_worn)
+        {
+            m_window.m_names.erase(worn.identity);
+        }
         m_nodes.clear();
+        m_worn.clear();
         m_dusty.clear();
-        m_colors.clear();
-        m_shared.clear();
-        m_names.clear();
-        m_controllers.clear();
         m_scrolls.clear();
         m_stuck.clear();
         m_lifted.clear();
         m_followers.clear();
         m_visuals = m_ring ? 1 : 0;
-        m_surfaces = 0;
     }
 
     Scroller* Renderer::ScrollerOf(LoomId id) const
@@ -327,7 +319,7 @@ namespace loom
             m_control_kit = std::make_unique<ControlKit>(
                 m_compositor, m_factory, [this](auto const& path) { return PathOf(path); },
                 [this](std::string const& title, bool right_to_left) { return TitleOf(title, right_to_left); });
-            m_control_kit->Rescale(m_scale);
+            m_control_kit->Rescale(m_window.m_scale);
         }
         m_control_kit->Set(look);
         for (auto& [id, node] : m_nodes)
@@ -359,7 +351,7 @@ namespace loom
             {
                 m_ring = std::make_unique<Ring>(m_compositor, m_factory, [this](auto const& path) { return PathOf(path); });
                 ++m_visuals;
-                ++m_created;
+                ++m_window.m_created;
             }
             m_ring->Color(*look);
         }
@@ -458,7 +450,7 @@ namespace loom
         {
             m_lines.push_back({ 0, 0, node.frame.width, node.frame.height });
         }
-        double grows = row && !links ? -RowInset : Ring::Around(m_scale);
+        double grows = row && !links ? -RowInset : Ring::Around(m_window.m_scale);
         m_boxes.clear();
         for (auto const& line : m_lines)
         {
@@ -482,12 +474,7 @@ namespace loom
             m_boxes.push_back(box);
         }
         bool sized = !links && node.needs && node.moving && (node.moving->looks & SizeBit);
-        m_ring->Set(m_boxes, m_scale, sized);
-    }
-
-    void Renderer::Paths(PathWay way)
-    {
-        m_paths = way;
+        m_ring->Set(m_boxes, m_window.m_scale, sized);
     }
 
     void Renderer::Apply(LoomUpdate const& update)
@@ -549,7 +536,7 @@ namespace loom
             if (item.kind == LOOM_ITEM_SCROLL)
             {
                 auto const& scroll = *item.as.scroll;
-                node->scroll = { scroll.flags, scroll.min, scroll.max, 0, m_scale, scroll.bar_start, scroll.bar_end,
+                node->scroll = { scroll.flags, scroll.min, scroll.max, 0, m_window.m_scale, scroll.bar_start, scroll.bar_end,
                     (item.flags & LOOM_IS_RIGHT_TO_LEFT) != 0 };
                 if (!node->scroller)
                 {
@@ -557,7 +544,7 @@ namespace loom
                     node->scroller->Bars(m_bars.get());
                     m_scrolls.push_back(item.id);
                     m_visuals += 2;
-                    m_created += 2;
+                    m_window.m_created += 2;
                 }
             }
             if (item.kind == LOOM_ITEM_CONTROL && m_control_kit)
@@ -822,14 +809,14 @@ namespace loom
             auto& node = m_nodes.find(id)->second;
             for (auto const& dust : node.dust)
             {
-                if (m_lost || !Shows(node, dust->at))
+                if (m_window.m_lost || !Shows(node, dust->at))
                 {
                     continue;
                 }
                 shown = true;
                 if (!dust->Draw())
                 {
-                    Lose();
+                    m_window.Lose();
                 }
             }
         }

@@ -304,6 +304,7 @@ struct LoomWindowsSession
     std::shared_ptr<Graphics> graphics;
     winrt::com_ptr<IUnknown> removed;
     bool sparkles = false;
+    std::unique_ptr<WindowRenderer> window;
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<Pointers> pointers;
     std::unique_ptr<Keyboard> keyboard;
@@ -346,6 +347,7 @@ struct LoomWindowsSession
         keyboard.reset();
         pointers.reset();
         renderer.reset();
+        window.reset();
         materials.clear();
         kit.reset();
         graphics.reset();
@@ -440,10 +442,10 @@ namespace
         {
             session->graphics = Graphics::Create(session->compositor, removable);
         }
-        session->renderer =
-            std::make_unique<Renderer>(session->compositor, session->page, scale, session->graphics, MaterialTable{}, FolderImages());
-        session->renderer->Paths(paths);
-        session->renderer->Springs(springs, spring_steps);
+        session->window = std::make_unique<WindowRenderer>(session->compositor, scale, session->graphics, FolderImages());
+        session->renderer = std::make_unique<Renderer>(*session->window, session->page);
+        session->window->Paths(paths);
+        session->window->Springs(springs, spring_steps);
         session->renderer->UseTexts(session->texts.get(), text_way);
         session->renderer->Recovers([session = session.get()] {
             session->sparkles = session->renderer->Watch(session->points_wide, session->points_high, true);
@@ -794,11 +796,11 @@ bool loom_windows_update(LoomWindowsSession* session, double now)
             session->at = now;
             if (session->live)
             {
-                session->renderer->Keep(now);
+                session->window->Keep(now);
             }
             else
             {
-                session->renderer->Freeze(now);
+                session->window->Freeze(now);
             }
             LARGE_INTEGER start, end, frequency;
             QueryPerformanceCounter(&start);
@@ -917,7 +919,7 @@ size_t loom_windows_visual_count(LoomWindowsSession* session)
 
 size_t loom_windows_brush_count(LoomWindowsSession* session)
 {
-    return session->renderer->BrushCount();
+    return session->window->BrushCount() + session->renderer->MaterialCount();
 }
 
 size_t loom_windows_material_count(LoomWindowsSession* session)
@@ -993,7 +995,7 @@ bool loom_windows_rescale(LoomWindowsSession* session, double scale)
             session->height = uint32_t(std::lround(session->points_high * scale));
             session->root.Size({ float(session->width), float(session->height) });
             session->page.Scale({ float(scale), float(scale), 1.0f });
-            session->renderer->Rescale(scale);
+            session->window->Rescale(scale);
             return Check(loom_view_resize(session->view, session->points_wide, session->points_high, scale)) &&
                 loom_windows_update(session, session->now);
         },
@@ -1118,6 +1120,7 @@ bool loom_windows_device_outlives_its_page(LoomWindowsSession* session)
             session->keyboard.reset();
             session->pointers.reset();
             session->renderer.reset();
+            session->window.reset();
             session->materials.clear();
             session->kit.reset();
             session->graphics.reset();
@@ -1172,17 +1175,17 @@ bool loom_windows_reopen(LoomWindowsSession* session)
             session->keyboard.reset();
             session->pointers.reset();
             session->renderer.reset();
-            session->renderer = std::make_unique<Renderer>(
-                session->compositor, session->page, session->scale, session->graphics, session->materials, FolderImages());
-            session->renderer->Paths(paths);
-            session->renderer->Springs(springs, spring_steps);
+            session->window = std::make_unique<WindowRenderer>(session->compositor, session->scale, session->graphics, FolderImages());
+            session->renderer = std::make_unique<Renderer>(*session->window, session->page, session->materials);
+            session->window->Paths(paths);
+            session->window->Springs(springs, spring_steps);
             session->renderer->UseTexts(session->texts.get(), text_way);
             session->renderer->Bars(session->bars);
             if (session->controls)
             {
                 session->renderer->Controls(*session->controls);
             }
-            session->renderer->Freeze(session->at);
+            session->window->Freeze(session->at);
             ApplyWhole(*session->renderer, *session->update);
             for (auto const& [id, at] : scrolled)
             {
@@ -1201,17 +1204,17 @@ size_t loom_windows_repaint_count(LoomWindowsSession* session)
 
 size_t loom_windows_surface_count(LoomWindowsSession* session)
 {
-    return session->renderer->SurfaceCount();
+    return session->window->SurfaceCount();
 }
 
 size_t loom_windows_path_animation_count(LoomWindowsSession* session)
 {
-    return session->renderer->PathAnimationCount();
+    return session->window->PathAnimationCount();
 }
 
 size_t loom_windows_created_count(LoomWindowsSession* session)
 {
-    return session->renderer->CreatedCount();
+    return session->window->CreatedCount();
 }
 
 bool loom_windows_seek(LoomWindowsSession* session, double at)
@@ -1219,7 +1222,7 @@ bool loom_windows_seek(LoomWindowsSession* session, double at)
     return Guard(
         [&] {
             session->at = at;
-            session->renderer->Freeze(at);
+            session->window->Freeze(at);
             Settle(session->compositor);
             return true;
         },
@@ -1830,11 +1833,12 @@ bool loom_windows_check(LoomWindowsSession* session)
     return Guard(
         [&] {
             auto scratch = session->compositor.CreateContainerVisual();
-            Renderer fresh(session->compositor, scratch, session->scale, session->graphics, session->materials, FolderImages());
-            fresh.Paths(paths);
-            fresh.Springs(springs, spring_steps);
+            WindowRenderer window(session->compositor, session->scale, session->graphics, FolderImages());
+            window.Paths(paths);
+            window.Springs(springs, spring_steps);
+            Renderer fresh(window, scratch, session->materials);
             fresh.UseTexts(session->texts.get(), text_way);
-            fresh.Freeze(session->at);
+            window.Freeze(session->at);
             ApplyWhole(fresh, *session->update);
             auto mine = session->renderer->Dump();
             auto theirs = fresh.Dump();
@@ -1995,13 +1999,13 @@ bool loom_windows_play(LoomWindowsSession* session, double seconds, LoomWindowsP
 {
     return Guard(
         [&] {
-            session->renderer->Run(session->at);
+            session->window->Run(session->at);
             auto dwm = DwmSeconds();
             auto own = OwnSeconds();
             play->frames = Watch(session->root, seconds);
             play->dwm_seconds = DwmSeconds() - dwm;
             play->own_seconds = OwnSeconds() - own;
-            session->renderer->Freeze(session->at);
+            session->window->Freeze(session->at);
             return true;
         },
         false);
@@ -2032,11 +2036,11 @@ bool loom_windows_live(LoomWindowsSession* session, double wait)
     return Guard(
         [&] {
             session->live = true;
-            session->renderer->Run(Now());
+            session->window->Run(Now());
             double least = Now() + wait;
             Await("the clock did not anchor", [&] {
-                session->renderer->Keep(Now());
-                return Now() >= least && session->renderer->ClockNow().anchored;
+                session->window->Keep(Now());
+                return Now() >= least && session->window->ClockNow().anchored;
             });
             return true;
         },
@@ -2059,7 +2063,7 @@ size_t loom_windows_probe(LoomWindowsSession* session, uint32_t index, LoomStrin
                 error = "the item has no visual";
                 return 0;
             }
-            auto& clock = session->renderer->Time();
+            auto& clock = session->window->Time();
             size_t count = 0;
             ClockProbe probe(session->compositor, [&](ClockSample const& sample) {
                 if (count < capacity)
@@ -2125,7 +2129,7 @@ size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, do
 {
     return Guard(
         [&]() -> size_t {
-            auto& clock = session->renderer->Time();
+            auto& clock = session->window->Time();
             auto properties = session->compositor.CreatePropertySet();
             properties.InsertScalar(L"mark", 0);
             struct Placed
@@ -2150,7 +2154,7 @@ size_t loom_windows_anchor_marks(LoomWindowsSession* session, uint32_t count, do
                     Pump();
                     Sleep(1);
                 }
-                session->renderer->Keep(Now());
+                session->window->Keep(Now());
                 placed[i].frame = Clock::Frame();
                 properties.InsertScalar(L"mark", float(i + 1));
             }

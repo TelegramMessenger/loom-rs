@@ -407,11 +407,12 @@ namespace loom
         m_scale = ScaleNow();
         m_width = m_height = 0;
         m_materials_due = false;
-        m_renderer = std::make_unique<Renderer>(compositor, m_root, m_scale, m_devices->Shared(), MaterialsNow(), ImagesOf());
+        m_window = std::make_unique<WindowRenderer>(compositor, m_scale, m_devices->Shared(), ImagesOf());
+        m_renderer = std::make_unique<Renderer>(*m_window, m_root, MaterialsNow());
         m_renderer->UseTexts(m_texts.get(), TextWay::Coverage);
         m_renderer->Listen([this] { Plan(); });
         m_renderer->Recovers([this] { Watch(); });
-        m_renderer->Run(Now());
+        m_window->Run(Now());
         m_pointers = std::make_unique<Pointers>(m_view, *m_renderer);
         m_pointers->Choosing([this](LoomId item) { m_opens = item; });
         m_keyboard = std::make_unique<Keyboard>(m_view, *m_renderer);
@@ -466,6 +467,7 @@ namespace loom
         m_keyboard.reset();
         m_pointers.reset();
         m_renderer.reset();
+        m_window.reset();
         m_update = nullptr;
         loom_view_free(std::exchange(m_view, nullptr));
         m_texts.reset();
@@ -728,7 +730,7 @@ namespace loom
         }
         if (scale != m_scale)
         {
-            m_renderer->Rescale(scale);
+            m_window->Rescale(scale);
         }
         m_width = width;
         m_height = height;
@@ -1001,7 +1003,7 @@ namespace loom
         m_stays = std::exchange(m_arrived, false);
         m_update = update;
         m_focused = update->focused != 0;
-        m_renderer->Keep(now);
+        m_window->Keep(now);
         m_renderer->Apply(*update);
         bool kept = m_pointers->Kept();
         m_pointers->Keeps(*update, Now());

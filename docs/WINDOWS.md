@@ -46,7 +46,7 @@ So a busy UI thread stops new rows, new states and the answer to a press. It doe
 4. Calls `Presenter::Update` if the page is dirty, or if the time the engine asked for has come.
 5. Decides whether to stay hooked.
 
-`Presenter::Update` calls `loom_view_update` with the time at which the next frame will be on the screen, then `Renderer::Keep` for the clock, then `Renderer::Apply`. If the app gave new materials, or Windows turned transparency on or off, `Renderer::Materials` comes before all of them.
+`Presenter::Update` calls `loom_view_update` with the time at which the next frame will be on the screen, then `WindowRenderer::Keep` for the clock, then `Renderer::Apply`. If the app gave new materials, or Windows turned transparency on or off, `Renderer::Materials` comes before all of them.
 
 **Events.** The app gets one event at a time. While its callback for an input runs a message loop, as a modal dialog does, the page goes on: its frames run and it takes input. The events of that time wait in the engine, and the app gets them in order once the callback returns. A list that the page scrolls and a combo box that it opens wait with them.
 
@@ -58,16 +58,17 @@ The renderer, in `windows/renderer`. It knows nothing about XAML:
 
 | File | What it owns |
 | --- | --- |
-| [`Renderer`](../windows/renderer/Renderer.cpp) | A `Node` for each item, and what an update changes. |
+| [`WindowRenderer`](../windows/renderer/WindowRenderer.cpp) | What the pages of a window share: the graphics device, the scale, the clock, and the brushes, surfaces and animation controllers with who uses them. |
+| [`Renderer`](../windows/renderer/Renderer.cpp) | A page: a `Node` for each item, and what an update changes. It has its own tree, lists and focus ring, and what comes from its theme: the materials, the scroll bars and the controls. |
 | [`Tree.cpp`](../windows/renderer/Tree.cpp) | The part of `Renderer` that makes, places and removes the visuals. |
 | [`Paint.cpp`](../windows/renderer/Paint.cpp) | The part of `Renderer` that paints boxes, borders and shadows. |
-| [`Brushes.cpp`](../windows/renderer/Brushes.cpp) | The part of `Renderer` that shares brushes and surfaces: colors, materials, gradients and images. |
+| [`Brushes.cpp`](../windows/renderer/Brushes.cpp) | Colors, materials, gradients and images, and the part of `WindowRenderer` that shares their brushes and surfaces. |
 | [`Ink.cpp`](../windows/renderer/Ink.cpp) | The part of `Renderer` that draws texts and paths: a text into a surface, a path as a shape. |
 | [`Graphics.cpp`](../windows/renderer/Graphics.cpp) | `Graphics`, the Direct3D and Direct2D devices. |
 | [`Dump.cpp`](../windows/renderer/Dump.cpp) | `Renderer::Dump`, the visual tree as text. |
 | [`RendererParts.h`](../windows/renderer/RendererParts.h) | The helpers that several of these files share. |
 | [`Play.cpp`](../windows/renderer/Play.cpp) | The part of `Renderer` that turns the engine's animations into the compositor's. |
-| [`Clock`](../windows/renderer/Clock.cpp) | The page's clock on the compositor, and `ClockProbe`, which measures it. |
+| [`Clock`](../windows/renderer/Clock.cpp) | The window's clock on the compositor, and `ClockProbe`, which measures it. |
 | [`Motion`](../windows/renderer/Motion.cpp) | Copies of the engine's animation tracks, and their values at a given time. |
 | [`Style`](../windows/renderer/Style.cpp) | An item as the renderer keeps it (`Look`), and `NeedsVisual`. |
 | [`Box`](../windows/renderer/Box.cpp) | The outlines of boxes and borders. |
@@ -81,6 +82,8 @@ The renderer, in `windows/renderer`. It knows nothing about XAML:
 | [`Dust`](../windows/renderer/Dust.cpp) | The dust over a spoiler. |
 | [`Controls`](../windows/renderer/Controls.cpp) | The drawn controls. |
 | [`UIFlavor.h`](../windows/renderer/UIFlavor.h) | The names that differ between `Windows.UI` and `Microsoft.UI`. With `WINUI3` defined, the same sources build for WinUI 3. Without it they build for Windows' own compositor, which the drawing tests, `loom-window` and `loom-cost` use. |
+
+Each presenter still has a `WindowRenderer` of its own, with one page in it. The surface of a text is kept under the id of its item, so two pages in one window part need items with different ids, as the pages of one engine will have.
 
 The presenter, in `windows/presenter`:
 
@@ -159,7 +162,7 @@ The figures are from 14 December 2026, on Windows 11 x64 at 150%. 1,000 rows of 
 
 A theme color can name a material, such as an acrylic, and the engine gives each item whose background has that name the material with the color (`LoomStyle.material`). The renderer doesn't know what a material is. It takes a `MaterialTable`, from a name to a `Material` that says its shape, makes its brush and recolors one in place, and `Renderer::Materials` gives it a new one. A name with an entry is drawn with that brush in place of the color: on the item's own sprite when the box has no shape, and otherwise on a sprite clipped to the fill area, under the gradient and the border. Under an opaque border whose color doesn't animate, the sprite is clipped to the outer shape instead, and the border covers its edge: two antialiased edges on the same curve left a dark seam there. A shadow of an item whose material is on such a sprite comes from one more sprite right above it, clipped to what is outside the item: on the item's own sprite it would be behind the material, which would blur it and turn darker. A name without an entry draws its color, which is also what any other renderer draws.
 
-There is one brush per name, counted in `m_shared` under `M` and the name. A new entry of the same shape recolors that brush, so nothing is made and nothing is painted again, as long as the color of the name stays: a switch between light and dark changes that too, and paints the items of the name again; an entry of another shape makes one brush and puts it on every sprite that wore the old one; a name that gains or loses its entry paints only its own items again. A background that animates between a color and a material jumps, where XAML's `BrushTransition` would fade: into the material, the brush is there at once, and out of it the animation starts from the name's color. A page or a theme without materials makes nothing more than before.
+There is one brush per name, counted in the page's `m_worn` under the name. A new entry of the same shape recolors that brush, so nothing is made and nothing is painted again, as long as the color of the name stays: a switch between light and dark changes that too, and paints the items of the name again; an entry of another shape makes one brush and puts it on every sprite that wore the old one; a name that gains or loses its entry paints only its own items again. A background that animates between a color and a material jumps, where XAML's `BrushTransition` would fade: into the material, the brush is there at once, and out of it the animation starts from the name's color. A page or a theme without materials makes nothing more than before.
 
 The presenter's table is the acrylic and the blur of [Theme and tooltip](#theme-and-tooltip), in [`Materials.cpp`](../windows/presenter/Materials.cpp): one effect factory per shape and, for the acrylic, one noise surface, for each compositor. After a lost device only the noise is drawn again; the factories stay. While Windows says no to transparency, the table is empty and every item draws its color.
 
@@ -206,7 +209,7 @@ There are two kinds, and they use different clocks:
 | --- | --- | --- |
 | Started by | The engine, in an update | The renderer, for a hover, a press, the bar |
 | Code | `Renderer::Bind` in `Play.cpp` | `Controls.cpp`, `Bar.cpp`, `Scroller::Go` |
-| Timed by | The page's clock | The compositor, from the frame in which it starts |
+| Timed by | The window's clock | The compositor, from the frame in which it starts |
 | If the UI thread is late | Starts in the middle, where it should be | Starts late, and plays in full |
 
 ### From the engine to the compositor
@@ -229,10 +232,10 @@ A moving frame is a difference: the value of the track is added to the item's fi
 
 `Renderer::Drive` makes a `ScalarKeyFrameAnimation` for all curves but a lone spring. Two things in it look odd:
 
-- **Its duration is 1,000 seconds.** The number doesn't matter. The animation's `AnimationController` is paused, and its `Progress` is an expression of the page's clock (`Renderer::Progress`). The track's start, duration, repeats and direction are in that expression.
+- **Its duration is 1,000 seconds.** The number doesn't matter. The animation's `AnimationController` is paused, and its `Progress` is an expression of the window's clock (`WindowRenderer::Progress`). The track's start, duration, repeats and direction are in that expression.
 - **The keys end just before 1, and one more key sits at 1** with the item's own value. Progress 1 means that the track is over, so the item rests on exactly the value the engine gave. A leaving item is the exception: its key at 1 holds where its track ends, so it stays faded out or slid away until the engine's next update removes it. That update comes a frame or more after the compositor reaches 1, and the item would otherwise show again for that frame. The reference does the same.
 
-Animations with the same start, duration, repeats and direction share one controller (`Renderer::Control`). In a list where 20 rows move at once, that is one progress expression and not 20. `CreateAnimationController` needs Windows build 20348. Before it, each animation has its own.
+Animations with the same start, duration, repeats and direction share one controller (`WindowRenderer::Control`). In a list where 20 rows move at once, that is one progress expression and not 20. `CreateAnimationController` needs Windows build 20348. Before it, each animation has its own.
 
 The controller must be paused after its first animation is on it. One that was paused before plays on its own clock.
 
@@ -255,7 +258,7 @@ The engine's times are seconds of `QueryPerformanceCounter`. The compositor has 
 
 With ordinary animations, two items started in two updates would drift apart, and the engine would be wrong about where an item is when it is pressed or interrupted.
 
-So each page has one `Clock`, a property set that all of the page's animations read. `t` is an animation that counts up on the compositor, and is never stopped. `k` and `c` map it to the engine's seconds: `t * k + c`. The engine's start time goes into the expression as it is. If an update is late by two frames, the animation shows in its first frame what it should show at that moment.
+So each window part has one `Clock`, a property set that all animations of its pages read. `t` is an animation that counts up on the compositor, and is never stopped. `k` and `c` map it to the engine's seconds: `t * k + c`. The engine's start time goes into the expression as it is. If an update is late by two frames, the animation shows in its first frame what it should show at that moment.
 
 **Which time the engine gets.** `Clock::NextFrame` reads DirectComposition's frame statistics and returns when the next frame will be on the screen. `Presenter::Update` gives that to the engine, so an animation that starts in this update is at its first value in the first frame that shows it. While nothing moves, the statistics stand still. `NextFrame` then counts on by whole refreshes until it is past the present. The engine also gets the time of day at that moment, from `Clock::Utc`.
 
@@ -268,7 +271,7 @@ So each page has one `Clock`, a property set that all of the page's animations r
 
 **The lead.** The compositor reads a controller's `Progress` one frame late. So `Progress` uses `t * k + c + d`, with `d` one refresh (`Clock::Ahead`). A spring's expression is on the property itself and isn't late, so it uses the plain time (`Clock::Time`).
 
-**When it is corrected.** Only in an update, by `Renderer::Keep`, which calls `Clock::Keep`:
+**When it is corrected.** Only in an update, by `WindowRenderer::Keep`, which calls `Clock::Keep`:
 
 - **Measured again** if it was never measured, or a second after the last time. A page that plays one long animation without updates isn't corrected meanwhile.
 - **Started from 0 again** in the first update after 64 seconds. The compositor's numbers are 32 bit floats, which get coarse as they grow. All animated items are then started again against the new origin (`Renderer::Rebind`).
@@ -277,7 +280,7 @@ Until the first measurement ends, a few frames after the page opens, the clock r
 
 **How good it is.** On a 240 Hz display, every frame of a move matched the engine's own values within 0.0004 point, and the marks were within 0.06 ms of their frame's time. When the compositor drops a frame, key frames show the position of one refresh after the last frame, and are right again in the next one. Springs stay exact. Under load the marks were half a refresh off.
 
-`Renderer::Freeze` stops the clock and sets `t` by hand. That is how the drawing tests look at an animation at an exact moment.
+`WindowRenderer::Freeze` stops the clock and sets `t` by hand. That is how the drawing tests look at an animation at an exact moment.
 
 ### Animations that a path needs
 
@@ -295,7 +298,7 @@ A hover or a press isn't the engine's business, so there is no track for it. The
 - `ControlPicture::Slide` moves a switch or the segments' mark to a new value, in 0.367 s.
 - The spinner has three endless animations, of 2 seconds each.
 
-When the **page** animates a control's value, for example a progress bar in `withAnimation`, that is a track like any other. `Renderer::DriveControl` plays it on the page's clock. `Renderer::Loosen` then calls `ControlPicture::Rest`, so that a slide of the control's own doesn't go on under it.
+When the **page** animates a control's value, for example a progress bar in `withAnimation`, that is a track like any other. `Renderer::DriveControl` plays it on the window's clock. `Renderer::Loosen` then calls `ControlPicture::Rest`, so that a slide of the control's own doesn't go on under it.
 
 ## 6. Scrolling
 
@@ -443,7 +446,7 @@ For XAML, the whole panel is one Tab stop (`TabFocusNavigation` is `Once`). `Pre
 - **With a finite size**, the page takes all of it. `Presenter::Arrange` passes the real size to the engine.
 - **With an infinite size in one direction**, as in a `StackPanel` or a `ScrollViewer`, the page takes the size of its content there. The content's size is known only after an update, so `Presenter::Measure` runs one. If a later update changes the content's size, `Update` calls `InvalidateMeasure`.
 
-A new `RasterizationScale` arrives through `XamlRoot.Changed`, and `Renderer::Rescale` draws the surfaces again.
+A new `RasterizationScale` arrives through `XamlRoot.Changed`, and `WindowRenderer::Rescale` draws the surfaces again.
 
 ### Rendering
 
@@ -496,7 +499,7 @@ A XAML app usually finds the `ScrollViewer` of a page, to move its title with it
 
 ### Devices
 
-Every graphics device takes about 15 MB, so `Devices::For` gives all the pages of a compositor the same one. It stays when the last page closes, until the UI thread ends, so an app that shows no page keeps those 15 MB. Opening a page takes 0.6 ms with it and 44.5 ms with a new one (Windows Sandbox, 16 December 2026). When the device is lost, `Devices::Replace` tries to make another, at most once every half second, and each renderer then draws its surfaces again. A renderer makes no device itself: `Renderer::Lose` only tells `Devices`. A change that comes before the new device is applied in full: what it would have drawn stays empty until then.
+Every graphics device takes about 15 MB, so `Devices::For` gives all the pages of a compositor the same one. It stays when the last page closes, until the UI thread ends, so an app that shows no page keeps those 15 MB. Opening a page takes 0.6 ms with it and 44.5 ms with a new one (Windows Sandbox, 16 December 2026). When the device is lost, `Devices::Replace` tries to make another, at most once every half second, and each renderer then draws its surfaces again. A renderer makes no device itself: `WindowRenderer::Lose` only tells `Devices`. A change that comes before the new device is applied in full: what it would have drawn stays empty until then.
 
 ### Screen readers
 
@@ -553,7 +556,7 @@ The wrappers in `app/Loom` are the example to copy: [`LoomPresenter.cs`](../wind
 | One property doesn't animate, or jumps at the end | `Renderer::Bind` and `BindLooks`. `Dump` lists what plays. |
 | All animations are early, late or uneven together | `Clock::Refine`: look at `k`, `c` and `d`, and at `Clock::NextFrame`. |
 | Everything that moves is uneven on one monitor only | Probably Windows. With a 240 Hz and a 60 Hz monitor, a plain program without Loom was just as uneven on the 60 Hz one: 23% of the pictures stayed for two refreshes with WinUI's compositor, and 57% with the system's (16 December 2026, Windows 11 x64). |
-| Only key frames are off, and springs are right | `Renderer::Progress` and `Clock::Ahead`. |
+| Only key frames are off, and springs are right | `WindowRenderer::Progress` and `Clock::Ahead`. |
 | Only a control's hover or slide is off | `ControlPicture::Grip`, `ControlPicture::Slide`. Not the clock. |
 | A list jumps or goes back | `Scroller::Moved`, `Scroller::Jump`, the request ids. |
 | Empty rows in a fling | A busy UI thread. Then `Scroller::Heard` and step 2 of `Presenter::Frame`. |

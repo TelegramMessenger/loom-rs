@@ -46,7 +46,7 @@ namespace loom
     {
         node.sprite = m_compositor.CreateSpriteVisual();
         ++m_visuals;
-        ++m_created;
+        ++m_window.m_created;
         if (node.form == 2)
         {
             auto layer = m_compositor.CreateLayerVisual();
@@ -55,7 +55,7 @@ namespace loom
             layer.Children().InsertAtTop(node.inner);
             node.visual = layer;
             m_visuals += 2;
-            m_created += 2;
+            m_window.m_created += 2;
         }
         else
         {
@@ -66,7 +66,7 @@ namespace loom
                 node.inner.RelativeSizeAdjustment({ 1, 1 });
                 node.sprite.Children().InsertAtTop(node.inner);
                 ++m_visuals;
-                ++m_created;
+                ++m_window.m_created;
             }
         }
         if (node.scroller)
@@ -92,7 +92,7 @@ namespace loom
                 std::ranges::find(m_lifted, node.id, &Lifted::id)->started = false;
             }
             ++m_visuals;
-            ++m_created;
+            ++m_window.m_created;
         }
         node.painted = false;
         node.hosted = false;
@@ -155,7 +155,7 @@ namespace loom
         }
         if (node.moving)
         {
-            Release(node.moving->bound, false);
+            m_window.Release(node.moving->bound, false);
             node.moving->plays.clear();
             node.moving->channels = nullptr;
             node.moving->sized = false;
