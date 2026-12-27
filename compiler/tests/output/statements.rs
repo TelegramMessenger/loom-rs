@@ -3,7 +3,8 @@ use loom_page::Value;
 use crate::kept::Kept;
 use crate::shown::Shown;
 use crate::steps::scrolled;
-use crate::written::{page, shown, state, whole, why_not, why_not_whole};
+use crate::told::told;
+use crate::written::{document, page, shown, state, whole, why_not, why_not_whole};
 
 #[test]
 fn changes_do_what_they_did() {
@@ -109,11 +110,11 @@ fn what_stands_after_a_call_that_waits_runs_when_it_is_done() {
         let mut page = page(slow, action);
         page.click("Go");
         let early = page.did();
-        assert!(early.starts_with("save[Int(1)]") && early.matches("save").count() == 1, "{early}");
+        assert!(early.starts_with("save[Double(1.0)]") && early.matches("save").count() == 1, "{early}");
         page.wait(1.5);
         let did = page.did();
         let saves: Vec<&str> = did.lines().filter(|line| line.starts_with("save")).collect();
-        assert_eq!(saves, ["save[Int(2)]", "save[Int(3)]", "save[Int(4)]"], "{action}");
+        assert_eq!(saves, ["save[Double(2.0)]", "save[Double(3.0)]", "save[Double(4.0)]"], "{action}");
     }
     let early = "async func still() { save(1) }\nasync func early(a: int) -> int { save(a); return a + 1 }\n\
                  async func short(a: int) = a * 2";
@@ -129,7 +130,7 @@ fn what_stands_after_a_call_that_waits_runs_when_it_is_done() {
         page.click("Go");
         page.wait(0.5);
         let wanted: String = wanted.iter().map(|n| format!("save[Int({n})]\n")).collect();
-        assert_eq!(page.did(), wanted, "{action}");
+        assert_eq!(page.did().replace("Double", "Int").replace(".0)", ")"), wanted, "{action}");
     }
 }
 
@@ -331,4 +332,91 @@ fn a_change_inside_a_value_of_a_dictionary_is_refused() {
     page.click("Go");
     let Value::Record(lists) = state(&page, "lists") else { panic!() };
     assert_eq!(lists.get("y"), Some(&Value::list(vec![Value::Int(3)])));
+}
+
+#[test]
+fn a_number_stays_a_double_inside_an_expression_and_a_list() {
+    let source = "type Rock { x: number }
+        component Main {
+            state rocks = [Rock(x: 8), Rock(x: 0.5)]
+            state all: [number] = [8, 0.5]
+            state sum = 0.5
+            state count = 2
+            Button(\"Go\").onTap { sum = sum * 8 + 4; count = count * 8 }
+        }";
+    let told = told(&document(source));
+    for code in
+        ["Slot(2) Push(Double(8.0)) Binary(Mul) Push(Double(4.0)) Binary(Add)", "Slot(3) Push(Int(8)) Binary(Mul)"]
+    {
+        assert!(told.contains(code), "{code}\n{told}");
+    }
+    let mut page = whole(source);
+    let numbers = [Value::Double(8.0), Value::Double(0.5)];
+    assert_eq!(state(&page, "all"), Value::list(numbers.to_vec()));
+    let rocks = state(&page, "rocks");
+    let xs = rocks.as_list().unwrap().iter().map(|rock| rock.as_record().unwrap().get("x").unwrap().clone());
+    assert_eq!(xs.collect::<Vec<_>>(), numbers);
+    page.click("Go");
+    assert_eq!((state(&page, "sum"), state(&page, "count")), (Value::Double(8.0), Value::Int(16)));
+}
+
+#[test]
+fn a_state_that_a_scroll_view_writes_has_the_engine_s_kind() {
+    let mut page = whole(
+        "component Main {
+            state y = 0.0
+            state all = range(50)
+            VStack {
+                Text(\"Top\").onTap { if y < 9 { after(0) { y = 0 } } }
+                ScrollView(offset: $y) { for n in all { Rectangle().frame(height: 40) } }
+            }
+        }",
+    );
+    assert_eq!(state(&page, "y"), Value::Int(0));
+    page.click("Top");
+    page.wait(0.1);
+    assert_eq!(state(&page, "y"), Value::Int(0));
+}
+
+#[test]
+fn a_number_given_again_starts_no_source_again() {
+    for again in ["n = max(0, n - 1)", "n = clamp(n - 5, 0, 10)", "n = on ? 5 : 0", "n = n * 1", "n = 0"] {
+        let mut page = whole(&format!(
+            "component Main {{
+                state on = false
+                state n: number = 0
+                state t = 0 from time.tick(every: 1, restart: n)
+                VStack {{ Text(\"Go\").onTap {{ {again} }} Text(\"\\(t)\") }}
+            }}"
+        ));
+        (0..5).for_each(|_| page.wait(1.0));
+        page.click("Go");
+        assert_eq!(state(&page, "t"), Value::Int(5), "{again}");
+    }
+}
+
+#[test]
+fn numbers_given_again_keep_their_rows() {
+    for (first, again) in [("[8, 9]", "all[0] = 8"), ("[8]", "all.append(9); all = [8, 9]"), ("[8, 9]", "all = [8, 9]")]
+    {
+        let mut page = whole(&format!(
+            "component Main {{
+                state all: [number] = {first}
+                VStack {{ Text(\"Go\").onTap {{ {again} }} for n in all {{ Rectangle().frame(height: n) }} }}
+            }}"
+        ));
+        let rows = |page: &Shown| page.view.drawing().unwrap().entries().iter().map(|e| e.id).collect::<Vec<_>>();
+        let before = rows(&page);
+        page.click("Go");
+        assert!(before.iter().all(|row| rows(&page).contains(row)), "{again}");
+        assert_eq!(state(&page, "all"), Value::list(vec![Value::Double(8.0), Value::Double(9.0)]), "{again}");
+    }
+}
+
+#[test]
+fn the_app_finds_the_plural_of_a_written_count() {
+    for text in ["l10n(\"Members\", 3)", "l10n(\"Members\", count: 3)"] {
+        let told = told(&document(&format!("component Main {{ Text({text}) }}")));
+        assert!(told.contains("Push(Int(3))"), "{told}");
+    }
 }

@@ -92,6 +92,7 @@ struct Writer<'a> {
     scrolls: Option<NodeKind>,
     scroll_around: Option<ScrollAround<'a>>,
     in_milliseconds: Vec<i32>,
+    the_engine_writes: Vec<i32>,
     rows: Option<Vec<Instr>>,
     keys: Vec<events::KeyTaken<'a>>,
     loads: Vec<events::Loads<'a>>,

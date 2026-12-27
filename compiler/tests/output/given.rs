@@ -93,7 +93,8 @@ fn card(name: &str, action: &str, shown: &str) -> String {
 }
 
 fn saved(page: &mut Shown) -> String {
-    page.did().replace("save[Int(", "").replace(")]", "").split_whitespace().collect::<Vec<_>>().join(" ")
+    let did = page.did().replace("save[Int(", "").replace("save[Double(", "").replace(".0)]", "").replace(")]", "");
+    did.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn part(place: &str, action: &str, shown: &str) -> Shown {

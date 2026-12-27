@@ -386,7 +386,7 @@ impl<'a> Writer<'a> {
         let listed = self.lists.iter().find(is_this).map(|(.., local)| *local);
         let items = match listed {
             Some(local) => PropValue::Expr(self.intern(vec![Instr::Local(local)])),
-            None => self.value(&each.list, scope)?,
+            None => self.looped(&each.list, scope)?,
         };
         let key = match &each.key {
             Some(key) => self.value(key, &inside)?,
@@ -506,6 +506,7 @@ impl<'a> Writer<'a> {
                 if let Some(Written::Binding(target)) = written(view, "offset") {
                     let slot = self.slot_of(target, scope);
                     let slot = slot.ok_or_else(|| later(view.place, "A part of a state as this offset"))?;
+                    self.the_engine_writes.push(slot);
                     props.push(Prop::new(P::ScrollBinding, PropValue::Constant(Value::Int(i64::from(slot)))));
                 }
             }
@@ -527,8 +528,8 @@ impl<'a> Writer<'a> {
 
     fn wrap(&mut self, view: &'a BuiltIn, scope: &Scope<'a>) -> Result<()> {
         let mut gap = |name: &str| match given(&view.given, name) {
-            Some(gap) => self.code(gap, scope),
-            None => Ok(vec![Instr::Push(Value::Int(0))]),
+            Some(gap) => self.value(gap, scope),
+            None => Ok(PropValue::Constant(Value::Int(0))),
         };
         if gap("spacing")? != gap("rowSpacing")? {
             return Err(later(view.place, "A Wrap whose rows stand further apart than its views"));

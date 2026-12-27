@@ -1,13 +1,15 @@
 use std::collections::HashMap;
+use std::mem;
 use std::rc::Rc;
 
 use loom_page::{
-    BinaryOp, Change, Document, Expr as Code, Extra, FirstValue, Handler, Instr, Node, NodeKind, Prop, PropKey,
-    PropValue, Record, Source, StateSlot, Value,
+    ActionOp, BinaryOp, Change, Document, Expr as Code, Extra, FirstValue, Handler, Instr, Node, NodeKind, Prop,
+    PropKey, PropValue, Record, Source, StateSlot, Value,
 };
 
 use super::actions::{Before, reads};
 use super::checked::{self, Called, Component, Expr, ExprKind, FunctionBody, Let, LocalId, Page, Shape, Type};
+use super::expressions::shortened;
 use super::functions::{Found, Kinds};
 use super::measure::{Counts, each_part, uses};
 use super::scope::{Bound, Part, Scope};
@@ -62,6 +64,7 @@ impl<'a> Writer<'a> {
             scrolls: None,
             scroll_around: None,
             in_milliseconds: Vec::new(),
+            the_engine_writes: Vec::new(),
             rows: None,
             keys: Vec::new(),
             loads: Vec::new(),
@@ -105,6 +108,7 @@ impl<'a> Writer<'a> {
         self.key_handlers(root)?;
         self.load_handler()?;
         state.append(&mut self.hidden);
+        self.match_the_engine_s_kinds(&mut state);
         if state.len() > MOST_STATES || self.functions.len() > MOST_APP_FUNCTIONS {
             return Err(too_long(opened.place));
         }
@@ -124,6 +128,35 @@ impl<'a> Writer<'a> {
             meta: Record::from_pairs(animation.into_iter().chain(tab)),
             extra: Some(Box::new(self.extra)),
         })
+    }
+
+    fn match_the_engine_s_kinds(&mut self, state: &mut [StateSlot]) {
+        for &slot in &self.the_engine_writes {
+            let first = &mut state[slot as usize].initial;
+            *first = shortened(first.clone());
+        }
+        let mut actions = mem::take(&mut self.actions);
+        actions.iter_mut().for_each(|action| self.match_kinds_in(&mut action.ops));
+        self.actions = actions;
+    }
+
+    fn match_kinds_in(&mut self, ops: &mut [ActionOp]) {
+        for op in ops {
+            match op {
+                ActionOp::Set { slot, expr } if self.the_engine_writes.contains(slot) => {
+                    if let [Instr::Push(value)] = &self.exprs[*expr as usize].code[..] {
+                        let value = shortened(value.clone());
+                        *expr = self.intern(vec![Instr::Push(value)]);
+                    }
+                }
+                ActionOp::Animate { ops, .. } | ActionOp::Timer { ops, .. } => self.match_kinds_in(ops),
+                ActionOp::IfElse { then, otherwise, .. } => {
+                    self.match_kinds_in(then);
+                    self.match_kinds_in(otherwise);
+                }
+                _ => {}
+            }
+        }
     }
 
     fn is_shallow(&self) -> Result<()> {
@@ -206,6 +239,7 @@ impl<'a> Writer<'a> {
             scope.bind(*local, Bound::State(slot));
             if source.and_then(time_s) == Some("time.frame") {
                 self.in_milliseconds.push(slot);
+                self.the_engine_writes.push(slot);
             }
         }
         scope.is_component_s();

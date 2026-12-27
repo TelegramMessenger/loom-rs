@@ -20,6 +20,13 @@ pub fn plain(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
 }
 
+fn without_its_kind(value: Value) -> Value {
+    match value {
+        Value::Double(n) if n.fract() == 0.0 => Value::Int(n as i64),
+        _ => value,
+    }
+}
+
 #[derive(Default)]
 struct Calls {
     log: String,
@@ -193,7 +200,10 @@ impl Shown {
                     format!("cancel {}", name(function))
                 }
                 Event::Failed { function, error } => format!("failed {} {error:?}", name(function)),
-                Event::Named { name, args } => format!("emit {} {args:?}", plain(&name)),
+                Event::Named { name, args } => {
+                    let args: Vec<Value> = args.into_iter().map(without_its_kind).collect();
+                    format!("emit {} {args:?}", plain(&name))
+                }
                 Event::State { .. } => continue,
                 Event::Scroll { to, .. } => format!("scroll {to}"),
                 Event::Focus { id, args } => {

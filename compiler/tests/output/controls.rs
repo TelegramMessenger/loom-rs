@@ -329,7 +329,7 @@ fn a_control_with_a_label_works_by_key_and_inside_a_card() {
     assert!(is_on(&page));
     assert_eq!(page.did(), "");
     page.click_at(200.0, 5.0);
-    assert_eq!(page.did(), "save[Int(1)]\n");
+    assert_eq!(page.did(), "save[Double(1.0)]\n");
     let mut page = shown("Toggle($on) { Text(\"Dogs\") }");
     page.key("tab", 0);
     page.key("space", 0);
@@ -342,7 +342,7 @@ fn a_label_holds_buttons_and_several_views() {
     let [[dogs, _, wide, _], [cat, ..]] = ["Dogs", "Cat"].map(|text| page.frames_of(text).next().unwrap());
     assert_eq!(cat, dogs + wide + 8.0);
     page.click("Why");
-    assert_eq!(page.did(), "save[Int(1)]\n");
+    assert_eq!(page.did(), "save[Double(1.0)]\n");
     assert!(!is_on(&page));
 }
 

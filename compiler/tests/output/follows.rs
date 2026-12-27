@@ -32,7 +32,7 @@ fn page(action: &str) -> Shown {
 }
 
 fn saved(page: &mut Shown) -> String {
-    let did = page.did().replace("save[Int(", "").replace(")]", "");
+    let did = page.did().replace("save[Int(", "").replace("save[Double(", "").replace(".0)]", "").replace(")]", "");
     did.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

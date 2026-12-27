@@ -1,6 +1,7 @@
 use loom_page::{Builtin, EachOp, Expr as Code, Instr, Value};
 
 use super::checked::{Called, Expr, ExprKind, Function, FunctionBody, FunctionId, LocalId, LocalKind, Type};
+use super::expressions::shortened;
 use super::functions::Found;
 use super::measure::{calls, size, uses};
 use super::page::app_name;
@@ -433,7 +434,13 @@ impl<'a> Writer<'a> {
         } else {
             Builtin::L10n
         };
-        values.iter().flatten().try_for_each(|value| self.emit(value, scope, code))?;
+        for value in values.iter().flatten() {
+            let start = code.len();
+            self.emit(value, scope, code)?;
+            if let [Instr::Push(value)] = &mut code[start..] {
+                *value = shortened(value.clone());
+            }
+        }
         let written = given.iter().flatten().count();
         code.push(Instr::Call(builtin, u8::try_from(written).map_err(|_| too_long(e.place))?));
         Ok(())

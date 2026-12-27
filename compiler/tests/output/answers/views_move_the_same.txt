@@ -31,9 +31,9 @@ Keyframes duration: Int(2), repeat: Int(3), scale: List([Int(1), Int(2)])
 0 0, 400 x 600 Group
 
 == the movement of Rectangle().keyframes(scale: [1, n], duration: 2, reverses: on, restart: n)
-Keyframes [Push(Int(1)), Slot(2), MakeList(2), Push(Int(2)), Slot(0), Slot(2), MakeRecord(["scale", "duration", "autoreverse", "restart"])]
+Keyframes [Push(Int(1)), Slot(2), MakeList(2), Push(Double(2.0)), Slot(0), Slot(2), MakeRecord(["scale", "duration", "autoreverse", "restart"])]
 0 0, 400 x 600 Group
 
 == the movement of Rectangle().keyframes(x: [-n - 9, n - 9], duration: 1, repeat: .forever, restart: "\(n)")
-Keyframes [Slot(2), Unary(Neg), Push(Int(9)), Binary(Sub), Slot(2), Push(Int(9)), Binary(Sub), MakeList(2), Push(Int(1)), Push(Bool(true)), Slot(2), Concat(1), MakeRecord(["x", "duration", "repeat", "restart"])]
+Keyframes [Slot(2), Unary(Neg), Push(Int(9)), Binary(Sub), Slot(2), Push(Int(9)), Binary(Sub), MakeList(2), Push(Double(1.0)), Push(Bool(true)), Slot(2), Concat(1), MakeRecord(["x", "duration", "repeat", "restart"])]
 0 0, 400 x 600 Group

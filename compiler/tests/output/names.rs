@@ -278,7 +278,7 @@ fn a_row_s_item_stays_as_it_was_drawn_and_so_does_a_let_of_it() {
         );
         let mut page = whole(&page);
         page.change(1, Value::Bool(true));
-        assert_eq!(page.did(), "save[Int(6)]\nsave[Int(0)]\nsave[Int(7)]\n", "{shown}");
+        assert_eq!(page.did(), "save[Int(6)]\nsave[Double(0.0)]\nsave[Int(7)]\n", "{shown}");
     }
 }
 

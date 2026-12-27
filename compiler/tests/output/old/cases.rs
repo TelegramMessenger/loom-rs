@@ -210,7 +210,7 @@ pub fn controls_are_the_same_documents(book: &mut Book) {
         ("CheckBox($on, mixed: true)", "CheckBox(isOn: $on, mixed: true)"),
         ("Slider($part, min: 0, max: 10, step: 0.5)", "Slider(value: $part, minValue: 0, maxValue: 10, step: 0.5)"),
         ("Slider($part, max: 6, step: 1, ticks: 2)", "Slider(value: $part, maxValue: 6, step: 1, ticks: 2)"),
-        ("Slider($part, ticks: on ? 0.25 : 0)", "Slider(value: $part, ticks: on ? 0.25 : 0)"),
+        ("Slider($part, ticks: on ? 0.25 : 0)", "Slider(value: $part, ticks: on ? 0.25 : 0.0)"),
         ("Slider($part).onChange { save(part) }", "Slider(value: $part).onChange { app.save(part) }"),
         (
             "TextField($words, placeholder: \"Name\").limit(4).secure()",
@@ -322,7 +322,7 @@ pub fn a_view_takes_its_place(book: &mut Book) {
                 ".margin(top: 1, bottom: 2, leading: 3, trailing: 4)",
                 ".margin(top: 1, bottom: 2, leading: 3, trailing: 4)",
             ),
-            (".padding(on ? 4 : 8)", ".padding(on ? 4 : 8)"),
+            (".padding(on ? 4 : 8)", ".padding(on ? 4.0 : 8.0)"),
             (".margin(n)", ".margin(n)"),
             (".align(.bottomTrailing)", ".textAlign(.trailing)"),
             (".frame(height: 40).align(.top)", ".frame(height: 40).textAlign(.center)"),
@@ -616,11 +616,11 @@ pub fn views_move_the_same(book: &mut Book) {
         ),
         (
             "Rectangle().keyframes(scale: [1, n], duration: 2, reverses: on, restart: n)",
-            "Rect().keyframes(scale: [1, n], duration: 2, autoreverse: on, restart: n)",
+            "Rect().keyframes(scale: [1, n], duration: 2.0, autoreverse: on, restart: n)",
         ),
         (
             "Rectangle().keyframes(x: [-n - 9, n - 9], duration: 1, repeat: .forever, restart: \"\\(n)\")",
-            "Rect().keyframes(x: [-n - 9, n - 9], duration: 1, repeat: true, restart: \"\\(n)\")",
+            "Rect().keyframes(x: [-n - 9, n - 9], duration: 1.0, repeat: true, restart: \"\\(n)\")",
         ),
     ]);
 }

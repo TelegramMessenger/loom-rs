@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use loom_page::{BinaryOp, Builtin, EachOp, Expr as Code, Instr, PropValue, UnaryOp, Value, vm};
+use loom_page::{BinaryOp, Builtin, EachOp, Expr as Code, Instr, PropValue, Record, UnaryOp, Value, vm};
 
 use super::checked::{self, AppName, Expr, ExprKind, Type};
 use super::made::field_s_name;
@@ -21,6 +21,17 @@ const HOLDS: &str = "$payload";
 
 pub(super) fn number(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < EXACT { Value::Int(n as i64) } else { Value::Double(n) }
+}
+
+pub(super) fn shortened(value: Value) -> Value {
+    match value {
+        Value::List(all) => Value::list(all.iter().cloned().map(shortened).collect()),
+        Value::Record(fields) => Value::Record(Record::from_pairs(
+            fields.iter().map(|(name, value)| (name.clone(), shortened(value.clone()))),
+        )),
+        Value::Double(n) => number(n),
+        _ => value,
+    }
 }
 
 pub(super) fn color(rgba: u32) -> Value {
@@ -53,6 +64,14 @@ impl<'a> Writer<'a> {
         Ok(self.settled(code))
     }
 
+    pub(super) fn looped(&mut self, list: &'a Expr, scope: &Scope<'a>) -> Result<PropValue> {
+        let code = self.code(list, scope)?;
+        Ok(match self.folded(&code) {
+            Some(value) => PropValue::Constant(value),
+            None => PropValue::Expr(self.intern(code)),
+        })
+    }
+
     pub(super) fn expression(&mut self, e: &'a Expr, scope: &Scope<'a>) -> Result<i32> {
         let code = self.code(e, scope)?;
         Ok(self.kept(code))
@@ -71,7 +90,7 @@ impl<'a> Writer<'a> {
 
     pub(super) fn settled(&mut self, code: Vec<Instr>) -> PropValue {
         match self.folded(&code) {
-            Some(value) => PropValue::Constant(value),
+            Some(value) => PropValue::Constant(shortened(value)),
             None => PropValue::Expr(self.intern(code)),
         }
     }
@@ -225,7 +244,7 @@ impl<'a> Writer<'a> {
             ExprKind::Nil => Value::Null,
             ExprKind::Bool(is) => Value::Bool(*is),
             ExprKind::Int(n) => Value::Int(*n),
-            ExprKind::Number(n) => number(*n),
+            ExprKind::Number(n) => Value::Double(*n),
             ExprKind::Percent(n) => Value::string(&format!("{}%", number(*n).text())),
             ExprKind::Pixels(points) => return Ok(self.pixels(*points)),
             ExprKind::Color(rgba) => color(*rgba),

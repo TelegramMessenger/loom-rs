@@ -436,7 +436,7 @@ fn a_scroll_view_names_each_state_that_decides_whether_it_asks() {
         assert!(code.contains(&Instr::Slot(slot)), "{name}: {code:?}");
     }
     let mut page = Shown::open(page, &[]);
-    assert_eq!(page.did(), "save[Int(1)]\n");
+    assert_eq!(page.did(), "save[Double(1.0)]\n");
 }
 
 #[test]

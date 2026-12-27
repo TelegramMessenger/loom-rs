@@ -120,6 +120,7 @@ impl<'a> Writer<'a> {
                     _ => None,
                 };
                 let slot = slot.ok_or_else(|| later(set.place, "A frame in a part of a state"))?;
+                self.the_engine_writes.push(slot);
                 props.push(Prop::new(PropKey::GeometryBinding, PropValue::Constant(Value::Int(i64::from(slot)))));
             }
             "animation" => {

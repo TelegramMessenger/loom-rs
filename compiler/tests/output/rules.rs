@@ -21,7 +21,7 @@ fn clicked(source: &str) -> Shown {
 
 #[test]
 fn what_stands_behind_an_if_let_counts_in_an_action() {
-    for (on, expected) in [(true, "save[Int(1)]\n"), (false, "save[Int(0)]\n")] {
+    for (on, expected) in [(true, "save[Int(1)]\n"), (false, "save[Double(0.0)]\n")] {
         let action = "if let b = a && on { save(b) } else { save(0) }";
         let source = format!(
             "component Main {{ state a: int? = 1 state on = {on} Text(\"go\").onTap {{ {action}; on = !on; a = 1 }} }}"
@@ -63,7 +63,7 @@ fn two_debounces_of_a_component_run_apart() {
     page.click("one");
     assert_eq!(page.did(), "");
     page.wait(1.1);
-    assert_eq!(page.did(), "save[Int(2)]\nsave[Int(1)]\n");
+    assert_eq!(page.did(), "save[Double(2.0)]\nsave[Double(1.0)]\n");
 }
 
 #[test]

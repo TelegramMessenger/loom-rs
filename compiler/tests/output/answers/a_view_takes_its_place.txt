@@ -83,8 +83,8 @@ Text 0
 == the document of Text(words).padding(on ? 4 : 8)
 at most 1 nodes, 2 exprs, 6 code, 0 actions, 5 states
 Text 0
-    PaddingH Slot(0) JumpIfFalse(4) Push(Int(4)) Jump(5) Push(Int(8))
-    PaddingV Slot(0) JumpIfFalse(4) Push(Int(4)) Jump(5) Push(Int(8))
+    PaddingH Slot(0) JumpIfFalse(4) Push(Double(4.0)) Jump(5) Push(Double(8.0))
+    PaddingV Slot(0) JumpIfFalse(4) Push(Double(4.0)) Jump(5) Push(Double(8.0))
     Text Slot(1)
 
 == the document of Text(words).margin(n)
