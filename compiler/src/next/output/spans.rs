@@ -1,7 +1,7 @@
 use loom_page::{BinaryOp, EachOp, Instr, Prop, PropKey, Value};
 
 use super::actions::append;
-use super::checked::{BuiltIn, Condition, Expr, Modifier, Type, Value as Written, View};
+use super::checked::{BuiltIn, Condition, Modifier, Type, Value as Written, View};
 use super::expressions::record;
 use super::looks::Fields;
 use super::made::given;
@@ -10,17 +10,6 @@ use super::scope::{Bound, Scope};
 use super::views::Layer;
 use super::{Result, Writer, later};
 
-const MADE: [(&str, &str); 8] = [
-    ("size", "size"),
-    ("italic", "italic"),
-    ("color", "foreground"),
-    ("underline", "underline"),
-    ("strike", "strikethrough"),
-    ("link", "link"),
-    ("spoiler", "spoiler"),
-    ("image", "image"),
-];
-
 fn push(value: impl Into<Value>) -> Vec<Instr> {
     vec![Instr::Push(value.into())]
 }
@@ -28,33 +17,12 @@ fn push(value: impl Into<Value>) -> Vec<Instr> {
 impl<'a> Writer<'a> {
     pub(super) fn spans(&mut self, view: &'a BuiltIn, scope: &Scope<'a>, props: &mut Vec<Prop>) -> Result<()> {
         let code = match (given(&view.given, "spans"), &view.block) {
-            (Some(spans), _) => self.made_spans(spans, scope)?,
+            (Some(spans), _) => self.code(spans, scope)?,
             (None, Some(block)) => self.span_list(&block.views, scope)?,
             (None, None) => vec![Instr::MakeList(0)],
         };
         props.push(Prop::new(PropKey::Spans, self.settled(code)));
         Ok(())
-    }
-
-    fn made_spans(&mut self, spans: &'a Expr, scope: &Scope<'a>) -> Result<Vec<Instr>> {
-        let mut code = self.code(spans, scope)?;
-        let base = scope.count;
-        let field = |name: &str| vec![Instr::Local(base), Instr::Field(name.into())];
-        let mut fields: Fields = vec![("text", field("text"))];
-        for (name, from) in MADE {
-            fields.push((name, field(from)));
-        }
-        let weight = self.one_of(field("bold"), push("bold"), field("weight"))?;
-        fields.push(("weight", weight));
-        for (name, design) in [("mono", "monospaced"), ("rounded", "rounded")] {
-            let mut is = field("design");
-            is.extend([Instr::Push(Value::string(design)), Instr::Binary(BinaryOp::Eq)]);
-            fields.push((name, is));
-        }
-        let span = self.gathered_code(fields);
-        let span = self.intern(span);
-        code.push(Instr::Each(EachOp::Map, span, base as u8));
-        Ok(code)
     }
 
     fn span_list(&mut self, views: &'a [View], scope: &Scope<'a>) -> Result<Vec<Instr>> {
