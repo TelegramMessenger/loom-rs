@@ -128,7 +128,7 @@ impl View {
     }
 
     #[cold]
-    pub(super) fn work_out_the_rest(&mut self) {
+    pub(super) fn work_out_the_rest(&mut self, mut asks_again: bool) {
         loop {
             let View { start, document, logic, slots, machine, work, fresh, .. } = self;
             let (Some(beginning), Some(extra)) = (start, &document.extra) else { return };
@@ -140,9 +140,11 @@ impl View {
             let slot = first.slot as usize;
             let expr = &document.exprs[first.expr as usize];
             let is_fresh = |slot: usize| fresh[slot / 64] & 1 << (slot % 64) != 0;
-            if beginning.stuck && !is_fresh(slot) && !expr.deps().iter().any(|&s| is_fresh(s)) {
+            let is_due = asks_again || is_fresh(slot) || expr.deps().iter().any(|&s| is_fresh(s));
+            if beginning.stuck && !is_due {
                 return;
             }
+            asks_again = false;
             beginning.stuck = false;
             if !beginning.given[slot] {
                 let value = machine.eval(&logic.program, &document.exprs, first.expr as usize, slots, &[], work);

@@ -219,8 +219,12 @@ impl View {
         if !self.clock.started {
             return;
         }
+        let asks_again = mem::take(&mut self.asks_again);
         if self.start.as_ref().is_some_and(|s| s.is_stuck()) {
-            self.work_out_the_rest();
+            self.work_out_the_rest(asks_again);
+        }
+        if asks_again {
+            self.start_failed_sources();
         }
         let logic = self.logic.clone();
         let plans = &logic.sources;
@@ -247,6 +251,21 @@ impl View {
             pass += 1;
         }
         self.fresh.fill(0);
+    }
+
+    #[cold]
+    fn start_failed_sources(&mut self) {
+        for source in 0..self.document.sources.len() {
+            let number = source as u32;
+            if !self.items.has_noted(SOURCES | number) && !self.items.has_noted(REFUSED_SOURCES | number) {
+                continue;
+            }
+            self.unsubscribe(source);
+            self.subscriptions[source].args.clear();
+            if let Some(args) = self.arguments(source) {
+                self.subscribe(source, args, None);
+            }
+        }
     }
 
     fn unsubscribe(&mut self, source: usize) {

@@ -22,11 +22,13 @@ impl View {
     pub(super) fn replace_words(&mut self) {
         self.remeasure = true;
         self.relabel = true;
+        self.asks_again |= self.items.is_failing();
         self.plays = Plays::Nothing;
     }
 
     pub fn call_again(&mut self) {
         self.relabel = true;
+        self.asks_again |= self.items.is_failing();
         self.plays = self.plays.max(Plays::OwnCurves);
     }
 

@@ -116,14 +116,20 @@ impl View {
         let node = &self.document.nodes[self.items.node(at) as usize];
         let (base, takes_keys) = (usize::from(node.locals), node.prop(PropKey::MoveKeys).is_some());
         let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return };
+        let next = if takes_keys {
+            let next = if to > from { to + 1 } else { to };
+            let View { logic, document, slots, machine, work, items, .. } = self;
+            let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+            let Some(next) = items.next_key(&mut cx, at, next, from) else { return items.end_order() };
+            Some(next)
+        } else {
+            None
+        };
         self.locals.clear();
         self.locals.extend(self.items.outer(at).iter().take(base).cloned());
         self.locals.extend([Value::Int(from as i64), Value::Int(to as i64)]);
-        if takes_keys {
-            let next = if to > from { to + 1 } else { to };
-            let View { logic, document, slots, machine, work, items, locals, .. } = self;
-            let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-            locals.extend([items.key(row).clone(), items.key_listed(&mut cx, at, next)]);
+        if let Some(next) = next {
+            self.locals.extend([self.items.key(row).clone(), next]);
         }
         let key = self.awaits.start(self.items.numbers(), self.here(action, at));
         self.moving = Some(key);

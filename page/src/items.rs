@@ -8,7 +8,7 @@ use crate::hash::{self, Map};
 use crate::headings::{Heading, Headings, Views};
 use crate::host::RowPlace;
 use crate::layout::Window;
-use crate::limits::COLLECTION_ITEMS;
+use crate::limits::{COLLECTION_ITEMS, ROWS_READ_FOR_A_KEY};
 use crate::machine::{Machine, Program};
 use crate::numbers::Numbers;
 use crate::vm::{ByNumber, equal, equal_in_other_kinds};
@@ -534,6 +534,7 @@ struct Plan {
     key: u32,
     key_mask: u64,
     key_field: bool,
+    key_can_fail: bool,
     unnumbered: bool,
     sticky: bool,
     named: bool,
@@ -544,6 +545,10 @@ struct Plan {
     heads_with_outer: bool,
     numbers_headings: bool,
     lifted: bool,
+}
+
+fn can_fail(instr: &Instr) -> bool {
+    matches!(instr, Instr::Index | Instr::LocalIndex(..) | Instr::Host(..) | Instr::Apply(..) | Instr::Each(..))
 }
 
 impl Plan {
@@ -627,7 +632,10 @@ impl Plans {
                                 plan.key = *x as u32;
                                 plan.key_field = true;
                             }
-                            _ => plan.key = *x as u32,
+                            code => {
+                                plan.key = *x as u32;
+                                plan.key_can_fail = code.iter().any(can_fail);
+                            }
                         }
                         plan.key_mask = mask(*x);
                         plan.inner_locals = exprs[*x as usize].uses_locals();
@@ -739,11 +747,11 @@ struct Stopped {
 
 struct Shut {
     id: u64,
-    told: Option<Box<Mistake>>,
+    told: Option<(u32, Box<Mistake>)>,
 }
 
 struct Reason {
-    rank: (u8, u32, u32),
+    rank: (u8, u32, u32, u32),
     from: (u32, u32),
     is_told: bool,
 }
@@ -1058,6 +1066,10 @@ impl Items {
         self.is_failing
     }
 
+    pub(crate) fn has_noted(&self, what: u32) -> bool {
+        self.stopped.as_ref().is_some_and(|stopped| stopped.failing.contains_key(&(NO_ITEM, what)))
+    }
+
     pub fn is_shut(&self, item: u32) -> bool {
         self.items[item as usize].shut
     }
@@ -1081,11 +1093,12 @@ impl Items {
     #[cold]
     #[inline(never)]
     fn note_value(&mut self, cx: &mut Cx, at: u32, k: u32) {
-        let mistake = if cx.machine.has_stopped() { cx.machine.take_mistake() } else { None };
         let node = &cx.document.nodes[self.items[at as usize].node as usize];
-        let mut worked_out = node.props.iter().filter(|p| !matches!(p.value, PropValue::Action(_)));
-        let is_key =
-            node.kind == NodeKind::ForEach && worked_out.nth(k as usize).is_some_and(|prop| prop.key == PropKey::Key);
+        let mut worked_out =
+            node.props.iter().filter(|p| matches!(p.value, PropValue::Expr(_) | PropValue::Binding(_)));
+        let prop = worked_out.nth(k as usize);
+        let mistake = if cx.machine.has_stopped() { cx.machine.take_mistake() } else { None };
+        let is_key = node.kind == NodeKind::ForEach && prop.is_some_and(|prop| prop.key == PropKey::Key);
         self.note(at, k, mistake.filter(|_| !is_key));
     }
 
@@ -1125,6 +1138,10 @@ impl Items {
         }
     }
 
+    fn depth(&self, item: u32) -> u32 {
+        std::iter::successors(Some(item), |&i| Some(self.parent(i)).filter(|&i| i != NO_ITEM)).count() as u32
+    }
+
     fn boundary_of(&self, mut item: u32) -> u32 {
         while item != NO_ITEM && item != self.root && !self.items[item as usize].row {
             item = self.items[item as usize].parent;
@@ -1132,8 +1149,6 @@ impl Items {
         if item == NO_ITEM { self.root } else { item }
     }
 
-    #[cold]
-    #[inline(never)]
     fn is_left_out(&self, mut boundary: u32, reasons: &BTreeMap<u32, Reason>) -> bool {
         while boundary != self.root {
             boundary = self.boundary_of(self.items[boundary as usize].parent);
@@ -1144,18 +1159,22 @@ impl Items {
         false
     }
 
+    #[cold]
+    #[inline(never)]
     fn settle_mistakes(&mut self, cx: &mut Cx) {
         let Some(mut stopped) = self.stopped.take() else { return };
         let mut reasons: BTreeMap<u32, Reason> = BTreeMap::new();
         for (&(item, what), mistake) in &stopped.failing {
             let boundary = self.boundary_of(item);
             let rank = match (item, what) {
-                (NO_ITEM, _) => (0, 0, what),
-                (_, ROW) => (0, 0, 0),
-                _ => (1, self.node(item), what),
+                (NO_ITEM, _) => (0, 0, 0, what),
+                (_, ROW) => (0, 0, 0, 0),
+                _ => (1, self.depth(item), self.node(item), what),
             };
             let told = stopped.shut.get(&boundary).filter(|s| s.id == self.id(boundary)).and_then(|s| s.told.as_ref());
-            let is_told = mistake.as_ref().is_none_or(|new| told.is_some_and(|told| new.is_repeat_of(told)));
+            let is_told = mistake.as_ref().is_none_or(|new| {
+                told.is_some_and(|(at, told)| new.is_repeat_of(told) && (*at == what || new.has_place()))
+            });
             let from = (item, what);
             let reason = reasons.entry(boundary).or_insert(Reason { rank, from, is_told });
             reason.is_told |= is_told;
@@ -1178,7 +1197,7 @@ impl Items {
                 if let Some(mistake) = &mistake {
                     cx.machine.host().tell(mistake, Stops::Boundary);
                 }
-                mistake
+                mistake.map(|mistake| (reason.from.1, mistake))
             };
             stopped.shut.insert(item, Shut { id, told });
         }
@@ -2009,6 +2028,21 @@ impl Items {
         }
     }
 
+    fn renew_key(&mut self, cx: &mut Cx, at: u32, row: u32) {
+        if self.items[row as usize].refused {
+            return;
+        }
+        let own = self.scope(row);
+        let (value, index) = (own[own.len() - 2].clone(), self.row_index(row));
+        let key = self.row_key(cx, at, value, index as usize);
+        if let Some(failure) = self.row_failure(cx) {
+            if failure.1.is_none() && self.items[row as usize].key.is_null() {
+                self.items[row as usize].key = key;
+            }
+            self.note_row(row, failure);
+        }
+    }
+
     fn takes_key(&mut self, row: u32, key: &Value) -> bool {
         let is_refused = refusal(key).is_some();
         if is_refused || self.items[row as usize].refused {
@@ -2160,15 +2194,43 @@ impl Items {
         keys
     }
 
-    pub fn key_listed(&mut self, cx: &mut Cx, at: u32, index: u64) -> Value {
-        let row = match self.current_shape(cx, at) {
-            Value::List(rows) => rows.get(index as usize).cloned(),
-            Value::LongList(l) if index < l.len => self.read_listed(cx, l.id, index, 1).pop(),
-            _ => None,
-        };
-        let Some(row) = row else { return Value::Null };
-        self.prefix(cx, at);
-        self.guess_key(cx, at, row, index as usize)
+    pub fn next_key(&mut self, cx: &mut Cx, at: u32, first: u64, moved: u64) -> Option<Value> {
+        let shape = self.current_shape(cx, at);
+        let (mut index, mut why) = (first, None);
+        while index - first < ROWS_READ_FOR_A_KEY {
+            let rows = match &shape {
+                Value::List(rows) => rows.get(index as usize).cloned().into_iter().collect(),
+                Value::LongList(l) if index < l.len => {
+                    let count = if index == first { 1 } else { READ.min(l.len - index) };
+                    self.read_listed(cx, l.id, index, count)
+                }
+                _ => Vec::new(),
+            };
+            if rows.is_empty() {
+                return Some(Value::Null);
+            }
+            self.prefix(cx, at);
+            for row in rows {
+                if let Some(number) = refusal(&row) {
+                    let refusals = self.stopped.iter_mut().flat_map(|stopped| &mut stopped.refusals);
+                    why = refusals.filter(|r| r.0 == number).map(|r| r.1.clone()).next();
+                    index = u64::MAX;
+                    break;
+                }
+                let key = self.row_key(cx, at, row, index as usize);
+                if cx.machine.has_stopped() {
+                    let mistake = cx.machine.take_mistake();
+                    why = why.or(mistake);
+                } else if index != moved {
+                    return Some(key);
+                }
+                index += 1;
+            }
+        }
+        if let Some(why) = why {
+            cx.machine.host().tell(&why, Stops::Action);
+        }
+        None
     }
 
     fn own(&mut self, cx: &mut Cx, at: u32, rows: Rc<Vec<Value>>) {
@@ -3550,6 +3612,7 @@ impl Items {
         if old.id == new.id && old.len == new.len {
             self.prefix(cx, at);
             let n = self.buffer.len();
+            let renews_keys = self.stops() && cx.plans.nodes[self.items[at as usize].node as usize].key_can_fail;
             for k in 0..self.items[at as usize].children.len() {
                 let row = self.items[at as usize].children[k];
                 let scope = self.items[row as usize].scope as usize;
@@ -3563,6 +3626,9 @@ impl Items {
                     own.extend(tail);
                 }
                 walk.push((row, moved));
+                if renews_keys {
+                    self.renew_key(cx, at, row);
+                }
             }
             return;
         }

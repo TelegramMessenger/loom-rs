@@ -63,6 +63,10 @@ impl Mistake {
         Mistake { kind: FaultKind::App, code: None, place: None, details: words.into() }
     }
 
+    pub(crate) fn has_place(&self) -> bool {
+        self.code.is_some() || self.place.is_some()
+    }
+
     pub(crate) fn is_repeat_of(&self, other: &Mistake) -> bool {
         (self.kind, self.code, self.place) == (other.kind, other.code, other.place)
     }
