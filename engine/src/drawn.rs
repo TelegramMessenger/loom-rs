@@ -464,7 +464,7 @@ fn parts<F: Form>(look: &Look, width: f64, height: f64) -> Parts<F> {
         Content::Field(f) => Parts::Field(Box::new(Worded::from(LoomFieldItem {
             text: string(&f.text),
             placeholder: string(&f.placeholder),
-            look: string(&f.look),
+            look: string(f.look()),
             font: font(&f.font),
             color: f.color,
             max_lines: f.max_lines,
@@ -472,7 +472,7 @@ fn parts<F: Form>(look: &Look, width: f64, height: f64) -> Parts<F> {
             secret: f.secret,
             bounds: ZERO,
         }))),
-        Content::Content { name, tint } => {
+        Content::Content { name, tint, .. } => {
             Parts::Content(LoomContent { name: string(name), tint: *tint, bounds: ZERO }.into())
         }
         Content::Scroll(s) => Parts::Scroll(LoomScroll {

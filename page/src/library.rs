@@ -92,6 +92,10 @@ impl Host for Environment {
         self.app.locale();
     }
 
+    fn speak(&mut self, language: &str) {
+        self.app.speak(language);
+    }
+
     fn new_day(&mut self) {
         self.dated = false;
         self.app.new_day();

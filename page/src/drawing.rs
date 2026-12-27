@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::curve::Curve;
 use crate::items::NO_ITEM;
-use crate::look::{EdgeGradient, Font, FontSpec};
+use crate::look::{EdgeGradient, Font, FontSpec, Wording};
 use crate::path::Shape;
 use crate::{NodeKind, PropKey, Value};
 use describe::Props;
@@ -251,12 +251,14 @@ pub struct Text {
     pub max_lines: u32,
     pub line_height: f64,
     pub right_to_left: bool,
+    pub wording: Wording,
 }
 
 impl Text {
     fn same_layout(&self, other: &Text) -> bool {
         self.align == other.align
             && self.right_to_left == other.right_to_left
+            && self.wording == other.wording
             && self.truncation == other.truncation
             && self.max_lines == other.max_lines
             && self.line_height == other.line_height
@@ -305,18 +307,26 @@ pub struct Control {
     pub ticks: f64,
     pub titles: Vec<Rc<str>>,
     pub tint: u32,
+    pub wording: Wording,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     pub text: Rc<str>,
     pub placeholder: Rc<str>,
-    pub look: Rc<str>,
+    pub searches: bool,
     pub font: Font,
     pub color: u32,
     pub max_lines: u32,
     pub max_length: u32,
     pub secret: bool,
+    pub wording: Wording,
+}
+
+impl Field {
+    pub fn look(&self) -> &'static str {
+        if self.searches { "search" } else { "" }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -334,7 +344,7 @@ pub enum Content {
     Path(PathLook),
     Control(Control),
     Field(Field),
-    Content { name: Rc<str>, tint: u32 },
+    Content { name: Rc<str>, tint: u32, wording: Wording },
     Scroll(Scroll),
 }
 
@@ -374,6 +384,30 @@ pub struct Look {
 }
 
 impl Look {
+    fn wording_mut(&mut self) -> Option<&mut Wording> {
+        match &mut self.content {
+            Content::Text(t) => Some(&mut t.wording),
+            Content::Control(c) => Some(&mut c.wording),
+            Content::Field(f) => Some(&mut f.wording),
+            Content::Content { wording, .. } => Some(wording),
+            _ => None,
+        }
+    }
+
+    fn wording(&self) -> Option<&Wording> {
+        match &self.content {
+            Content::Text(t) => Some(&t.wording),
+            Content::Control(c) => Some(&c.wording),
+            Content::Field(f) => Some(&f.wording),
+            Content::Content { wording, .. } => Some(wording),
+            _ => None,
+        }
+    }
+
+    fn uses_assets(&self) -> bool {
+        self.swipe.is_some() || self.wording().is_some() || matches!(self.content, Content::Image { .. })
+    }
+
     pub fn swipes(&self) -> impl Iterator<Item = &SwipeAction> {
         self.swipe.iter().flat_map(|s| s.leading.iter().chain(&s.trailing))
     }

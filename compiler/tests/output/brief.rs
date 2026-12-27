@@ -4,7 +4,7 @@ use loom_page::drawing::{
     RUN_STARTS_LINK, RUN_STRIKETHROUGH, RUN_UNDERLINE, Run, SCROLL_ACROSS, SCROLL_BOUNCES_END, SCROLL_BOUNCES_START,
     SCROLL_HIDES_BAR, SCROLL_PAGES, Scroll, Shadow, Style, Swipe, SwipeAction, TAKES_FOCUS, Text, Truncation,
 };
-use loom_page::look::{EVEN_DIGITS, EdgeGradient, Font, ITALIC, MONOSPACED};
+use loom_page::look::{EVEN_DIGITS, EdgeGradient, Font, ITALIC, MONOSPACED, Wording};
 
 use crate::shown::Shown;
 
@@ -133,9 +133,10 @@ fn text_of(text: &Text) -> Vec<String> {
         max_lines: 0,
         line_height: 0.0,
         right_to_left: false,
+        wording: Wording::default(),
     };
     let mut out = Vec::new();
-    unlike!(out, Text, text, &plain, {align truncation max_lines line_height right_to_left} {} {layout runs});
+    unlike!(out, Text, text, &plain, {align truncation max_lines line_height right_to_left wording} {} {layout runs});
     let _ = layout;
     out.insert(0, runs.iter().map(run_of).collect::<Vec<_>>().join(" + "));
     out
@@ -182,9 +183,10 @@ fn control_of(control: &Control) -> Vec<String> {
         ticks: 0.0,
         titles: Vec::new(),
         tint: NO_COLOR,
+        wording: Wording::default(),
     };
     let mut out = Vec::new();
-    unlike!(out, Control, control, &plain, {look value mixed min max step ticks titles} {tint} {kind});
+    unlike!(out, Control, control, &plain, {look value mixed min max step ticks titles wording} {tint} {kind});
     out.insert(0, format!("{kind:?}"));
     out
 }
@@ -193,15 +195,16 @@ fn field_of(field: &Field) -> Vec<String> {
     let plain = Field {
         text: "".into(),
         placeholder: "".into(),
-        look: "".into(),
+        searches: false,
         font: Font::body(),
         color: NO_COLOR,
         max_lines: 0,
         max_length: 0,
         secret: false,
+        wording: Wording::default(),
     };
     let mut out = Vec::new();
-    unlike!(out, Field, field, &plain, {placeholder look max_lines max_length secret} {color} {text font});
+    unlike!(out, Field, field, &plain, {placeholder searches max_lines max_length secret wording} {color} {text font});
     out.insert(0, format!("{text:?}"));
     out.extend(font_of(font));
     out
@@ -231,7 +234,10 @@ fn content_of(content: &Content) -> Vec<String> {
         Content::Path(path) => path_of(path),
         Content::Control(control) => control_of(control),
         Content::Field(field) => field_of(field),
-        Content::Content { name, tint } => vec![format!("{name:?} tint {}", color_of(*tint))],
+        Content::Content { name, tint, wording } => {
+            assert_eq!(*wording, Wording::default());
+            vec![format!("{name:?} tint {}", color_of(*tint))]
+        }
         Content::Scroll(scroll) => scroll_of(scroll),
     }
 }

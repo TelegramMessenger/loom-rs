@@ -61,6 +61,7 @@ pub trait Host {
     fn string(&mut self, key: &str, args: &[Value]) -> Option<Rc<str>>;
     fn format(&mut self, format: Format, args: &[Value]) -> Option<Value>;
     fn locale(&mut self);
+    fn speak(&mut self, _language: &str) {}
     fn new_day(&mut self) {}
     fn dated(&self) -> bool {
         false

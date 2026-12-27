@@ -15,6 +15,7 @@ impl View {
         if let Some(speech) = &mut self.speech {
             speech.forget_words();
         }
+        self.remeasure = true;
         self.call_again();
     }
 
@@ -23,14 +24,31 @@ impl View {
         self.still = true;
     }
 
-    pub fn set_theme(&mut self, theme: Theme) {
-        if let Some(slot) = self.direction_slot
-            && (theme.right_to_left || matches!(self.slots[slot], Value::Bool(true)))
-        {
+    pub fn surround(&mut self, theme: Theme) {
+        let Some(old) = self.drawing.as_ref().map(|d| &d.1) else { return self.set_theme(theme) };
+        self.reword |= old.wording() != theme.wording();
+        self.renew |= old.assets() != theme.assets();
+        if !old.looks_like(&theme) {
+            return self.set_theme(theme);
+        }
+        self.take_in(&theme);
+        if let Some(drawing) = &mut self.drawing {
+            drawing.1 = theme;
+        }
+    }
+
+    fn take_in(&mut self, theme: &Theme) {
+        for (slot, value) in theme.read_by(&self.document) {
             if self.items.built() {
-                self.set(slot, Value::Bool(theme.right_to_left));
+                self.set(slot, value);
             } else {
-                self.slots[slot] = Value::Bool(theme.right_to_left);
+                self.slots[slot] = value;
+            }
+        }
+        if self.drawing.as_ref().map_or("", |d| d.1.language()) != theme.language() {
+            self.machine.host().speak(theme.language());
+            if let Some(speech) = &mut self.speech {
+                speech.forget_words();
             }
         }
         self.pointing.set_gestures(
@@ -39,6 +57,10 @@ impl View {
             theme.hover_keeps_press,
             theme.hover_includes_parents,
         );
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.take_in(&theme);
         let reduced = theme.less_motion;
         let halves_up = theme.halves_up;
         let was = self.drawing.as_ref().is_some_and(|d| d.1.less_motion);

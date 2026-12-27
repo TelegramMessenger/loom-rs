@@ -101,8 +101,8 @@ impl View {
     fn new_day(&mut self) {
         self.midnight = f64::INFINITY;
         self.machine.host().new_day();
-        self.relabel = true;
-        self.still = true;
+        self.remeasure = true;
+        self.call_again();
     }
 
     pub(super) fn date(&mut self) {

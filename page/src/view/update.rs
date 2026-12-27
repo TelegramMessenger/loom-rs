@@ -47,6 +47,8 @@ impl View {
             || self.drawing.is_some() && (self.focus.owes_update() || self.lists.is_waiting())
             || !self.sized.is_empty()
             || self.retheme
+            || self.reword
+            || self.renew
             || self.relayout
             || self.pointing.needs_restyle()
             || self.pointing.owes_kept()
@@ -308,7 +310,8 @@ impl View {
         let known = row_edits.len();
         items.take_edits(row_edits);
         self.relayout = false;
-        let View { drawing, document, items, machine, retheme, pointing, still, drag, clock, .. } = self;
+        let View { drawing, document, items, machine, retheme, remeasure, reword, renew, .. } = self;
+        let View { pointing, still, drag, clock, .. } = self;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
             layout.edit_rows(&row_edits[known..]);
@@ -318,10 +321,15 @@ impl View {
                 layout.again(&mut Env { document, items, drawing, host: machine.host() });
             } else {
                 let retheme = mem::take(retheme);
+                let everything = mem::take(remeasure) || retheme;
                 if pass == Pass::First {
                     drawing.prepare(document, items, theme, retheme);
                 } else {
                     drawing.again(document, items, theme, retheme);
+                }
+                let has_new_assets = mem::take(renew);
+                if mem::take(reword) || has_new_assets {
+                    drawing.renew(items, theme, has_new_assets);
                 }
                 for t in pointing.reveals() {
                     drawing.reveal(t.item, t.id);
@@ -337,9 +345,9 @@ impl View {
                 drawing.part_texts(items, layout, *still);
                 let mut env = Env { document, items, drawing, host: machine.host() };
                 if pass == Pass::First {
-                    layout.update(&mut env, retheme || relabel);
+                    layout.update(&mut env, everything);
                 } else {
-                    layout.go_on(&mut env, retheme || relabel);
+                    layout.go_on(&mut env, everything);
                 }
             }
         }

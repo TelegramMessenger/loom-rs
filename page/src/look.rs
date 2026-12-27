@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::{ColorRef, PropKey, Value};
+use crate::{ColorRef, Document, PropKey, Value};
+
+pub const ENVIRONMENT_SLOT: &str = "env.";
 
 pub const ITALIC: u32 = 1;
 pub const MONOSPACED: u32 = 2;
@@ -50,6 +52,50 @@ impl EdgeGradient {
     }
 }
 
+#[derive(Debug, PartialEq)]
+struct Worded {
+    text_scale: f64,
+    language: Rc<str>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Wording(Option<Rc<Worded>>);
+
+impl PartialEq for Wording {
+    fn eq(&self, other: &Wording) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a == b,
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Wording {
+    pub fn new(text_scale: f64, language: &str) -> Wording {
+        let is_usual = text_scale == 1.0 && language.is_empty();
+        Wording((!is_usual).then(|| Rc::new(Worded { text_scale, language: language.into() })))
+    }
+
+    pub fn text_scale(&self) -> f64 {
+        self.0.as_ref().map_or(1.0, |w| w.text_scale)
+    }
+
+    pub fn language(&self) -> &str {
+        self.0.as_ref().map_or("", |w| &w.language)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Surroundings {
+    pub wording: Wording,
+    pub high_contrast: bool,
+    pub power_saving: bool,
+    pub active: bool,
+    pub assets: u64,
+    pub values: Vec<(Box<str>, Value)>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Theme {
     pub colors: HashMap<Box<str>, u32>,
@@ -65,6 +111,7 @@ pub struct Theme {
     pub hover_keeps_press: bool,
     pub hover_includes_parents: bool,
     pub halves_up: bool,
+    pub around: Option<Rc<Surroundings>>,
 }
 
 fn argb(rgba: u32) -> u32 {
@@ -88,7 +135,74 @@ fn with_alpha(color: u32, opacity: f64) -> u32 {
     (color & 0x00ff_ffff) | (alpha << 24)
 }
 
+fn kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "none",
+        Value::Bool(_) => "a bool",
+        Value::Int(_) | Value::Double(_) => "a number",
+        Value::String(_) => "a string",
+        Value::List(_) | Value::LongList(_) => "a list",
+        Value::Record(_) => "a record",
+    }
+}
+
 impl Theme {
+    pub fn wording(&self) -> Wording {
+        self.around.as_ref().map(|a| a.wording.clone()).unwrap_or_default()
+    }
+
+    pub fn language(&self) -> &str {
+        self.around.as_ref().map_or("", |a| a.wording.language())
+    }
+
+    pub(crate) fn assets(&self) -> u64 {
+        self.around.as_ref().map_or(0, |a| a.assets)
+    }
+
+    pub(crate) fn looks_like(&self, other: &Theme) -> bool {
+        self.dark == other.dark
+            && self.right_to_left == other.right_to_left
+            && self.less_motion == other.less_motion
+            && self.screen_reader == other.screen_reader
+            && self.halves_up == other.halves_up
+            && self.colors == other.colors
+            && self.gradients == other.gradients
+            && self.materials == other.materials
+            && self.fonts == other.fonts
+    }
+
+    fn value(&self, name: &str) -> Option<Value> {
+        let around = self.around.as_deref();
+        Some(match name {
+            "dark" => Value::Bool(self.dark),
+            "rtl" => Value::Bool(self.right_to_left),
+            "highContrast" => Value::Bool(around?.high_contrast),
+            "powerSaving" => Value::Bool(around?.power_saving),
+            "active" => Value::Bool(around?.active),
+            "textScale" => Value::Double(around?.wording.text_scale()),
+            _ => around?.values.iter().find(|(own, _)| **own == *name)?.1.clone(),
+        })
+    }
+
+    pub(crate) fn read_by(&self, document: &Document) -> Vec<(usize, Value)> {
+        let states = document.state.iter().enumerate();
+        let read = states.filter_map(|(slot, state)| {
+            let name = state.name.strip_prefix(ENVIRONMENT_SLOT)?;
+            Some((slot, self.value(name).unwrap_or_else(|| state.initial.clone())))
+        });
+        read.collect()
+    }
+
+    pub fn misfit(&self, document: &Document) -> Option<String> {
+        self.read_by(document).into_iter().find_map(|(slot, value)| {
+            let state = &document.state[slot];
+            let (wanted, given) = (kind(&state.initial), kind(&value));
+            let name = &state.name[ENVIRONMENT_SLOT.len()..];
+            (!state.initial.is_null() && wanted != given)
+                .then(|| format!("the environment gives {given} for `{name}`, which is {wanted} in the page"))
+        })
+    }
+
     pub fn token(&self, name: &str) -> Option<u32> {
         if let Some(&c) = self.colors.get(name) {
             return Some(c);

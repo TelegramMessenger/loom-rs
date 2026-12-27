@@ -623,6 +623,7 @@ impl Describer<'_> {
             max_lines,
             line_height,
             right_to_left: self.context.right_to_left,
+            wording: self.theme.wording(),
         }
     }
 
@@ -706,6 +707,7 @@ impl Describer<'_> {
             ticks: p.number(PropKey::Ticks).unwrap_or(0.0).max(0.0),
             titles,
             tint: self.color(PropKey::Tint).or_else(|| self.color(PropKey::Foreground)).unwrap_or(0),
+            wording: self.theme.wording(),
         }
     }
 
@@ -720,16 +722,13 @@ impl Describer<'_> {
         Field {
             text,
             placeholder: p.string(PropKey::Placeholder),
-            look: match kind {
-                NodeKind::SearchField => "search",
-                _ => "",
-            }
-            .into(),
+            searches: kind == NodeKind::SearchField,
             font,
             color: self.foreground().unwrap_or_else(|| self.token("text")),
             max_lines: p.number(PropKey::LineLimit).map_or(1, |n| n.clamp(0.0, u32::MAX as f64) as u32),
             max_length: p.number(PropKey::Limit).map_or(0, |n| n.clamp(0.0, u32::MAX as f64) as u32),
             secret: p.truthy(PropKey::Secure),
+            wording: self.theme.wording(),
         }
     }
 
@@ -818,11 +817,14 @@ impl Describer<'_> {
             | NodeKind::Divider => (Kind::Group, Content::None),
             NodeKind::Media => {
                 let tint = self.color(PropKey::Tint).or_else(|| self.foreground()).unwrap_or(0);
-                (Kind::Content, Content::Content { name: p.string(PropKey::Image), tint })
+                (
+                    Kind::Content,
+                    Content::Content { name: p.string(PropKey::Image), tint, wording: self.theme.wording() },
+                )
             }
             other => {
                 let tint = self.color(PropKey::Tint).or_else(|| self.foreground()).unwrap_or(0);
-                (Kind::Content, Content::Content { name: other.name().into(), tint })
+                (Kind::Content, Content::Content { name: other.name().into(), tint, wording: self.theme.wording() })
             }
         };
         let style = self.style(kind, look);

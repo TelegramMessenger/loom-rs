@@ -347,6 +347,33 @@ impl Drawing {
         self.walk = walk;
     }
 
+    pub fn renew(&mut self, items: &Items, theme: &Theme, has_new_assets: bool) {
+        let Drawing { slots, stamp, touched, refreshed, forgotten, described, .. } = self;
+        let wording = theme.wording();
+        for (item, slot) in (0u32..).zip(slots.iter_mut()) {
+            let is_in_page = slot.live && items.has(item) && items.id(item) == slot.id;
+            let Some(shared) = slot.look.as_mut().filter(|_| is_in_page) else { continue };
+            let is_reworded = shared.wording().is_some_and(|own| *own != wording);
+            if !is_reworded && !(has_new_assets && shared.uses_assets()) {
+                continue;
+            }
+            let look = Rc::make_mut(shared);
+            if let Some(own) = look.wording_mut() {
+                own.clone_from(&wording);
+            }
+            if let Content::Text(text) = &mut look.content {
+                forgotten.push(text.layout);
+                text.layout = next_layout();
+            }
+            *described += 1;
+            slot.version += 1;
+            slot.pending |= CHANGE_CONTENT;
+            slot.stamp = *stamp;
+            touched.push(item);
+            refreshed.push(item);
+        }
+    }
+
     fn restyle_in_place(&mut self, document: &Document, items: &Items, theme: &Theme, item: u32) -> bool {
         let touched = items.touched(item);
         let i = item as usize;

@@ -91,6 +91,7 @@ const OSCILLATION: f64 = 0.25;
 
 pub const SCALE_SLOT: &str = "#scale";
 pub const DIRECTION_SLOT: &str = "env.rtl";
+pub use crate::look::ENVIRONMENT_SLOT;
 
 pub const LENGTH_SLOT: &str = "#px:";
 pub const ROW_PASSES: usize = 4;
@@ -161,6 +162,9 @@ pub struct View {
     awaits: Awaits,
     cancelled: Vec<Call>,
     relabel: bool,
+    remeasure: bool,
+    reword: bool,
+    renew: bool,
     drawing: Option<Box<(Drawing, Theme, Layout)>>,
     retheme: bool,
     size: Option<(f64, f64, f64)>,
@@ -180,7 +184,6 @@ pub struct View {
     restated: bool,
     is_laid: bool,
     scale_slot: Option<usize>,
-    direction_slot: Option<usize>,
     length_slots: Vec<(usize, f64)>,
     halves_up: bool,
     animated: f64,
@@ -298,6 +301,9 @@ impl View {
             awaits: Awaits::default(),
             cancelled: Vec::new(),
             relabel: false,
+            remeasure: false,
+            reword: false,
+            renew: false,
             drawing: None,
             retheme: false,
             size: None,
@@ -317,7 +323,6 @@ impl View {
             restated: false,
             is_laid: false,
             scale_slot: document.state.iter().position(|s| &*s.name == SCALE_SLOT),
-            direction_slot: document.state.iter().position(|s| &*s.name == DIRECTION_SLOT),
             length_slots: document
                 .state
                 .iter()
