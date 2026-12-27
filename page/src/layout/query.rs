@@ -1,4 +1,4 @@
-use super::{Extent, FRAMED, INF, Lane, Layout, Lift, Move, NONE, Node, Rect, Sticky};
+use super::{Extent, FRAMED, INF, Lane, Layout, Lift, Move, NONE, Node, OnScreen, Rect, Sticky};
 use crate::NodeKind;
 use crate::items::Items;
 
@@ -9,6 +9,60 @@ impl Layout {
 
     pub fn frame(&self, item: u32) -> Rect {
         self.nodes.get(item as usize).map_or(Rect::default(), |n| n.shown)
+    }
+
+    pub(super) fn on_screen(&self) -> Option<&OnScreen> {
+        self.extra.as_deref()?.on_screen.as_ref()
+    }
+
+    pub(super) fn on_screen_mut(&mut self) -> Option<&mut OnScreen> {
+        self.extra.as_deref_mut()?.on_screen.as_mut()
+    }
+
+    pub fn keep_screen(&mut self) {
+        if self.on_screen().is_none() {
+            let places = self.scrolls.iter().filter_map(|s| Some((s.item, self.position(s.item)?))).collect();
+            self.extra.get_or_insert_default().on_screen = Some(OnScreen { places, ..OnScreen::default() });
+        }
+    }
+
+    pub fn order_screen(&mut self) {
+        if let Some(on_screen) = self.on_screen_mut() {
+            on_screen.frames.sort_by_key(|f| f.0);
+            on_screen.frames.dedup_by_key(|f| f.0);
+        }
+    }
+
+    pub fn forget_screen(&mut self) {
+        if let Some(extra) = &mut self.extra {
+            extra.on_screen = None;
+        }
+    }
+
+    pub fn frame_on_screen(&self, item: u32) -> Rect {
+        let was = self.on_screen().and_then(|on_screen| {
+            let at = on_screen.frames.binary_search_by_key(&item, |f| f.0).ok()?;
+            Some(on_screen.frames[at].1)
+        });
+        was.unwrap_or_else(|| self.frame(item))
+    }
+
+    pub fn position_on_screen(&self, item: u32) -> Option<f64> {
+        let was = self.on_screen().and_then(|on_screen| on_screen.places.iter().find(|p| p.0 == item));
+        was.map_or_else(|| self.position(item), |p| Some(p.1))
+    }
+
+    pub fn scrolled_on_screen(&mut self, id: u64, at: f64) {
+        let Some(item) = self.scroll_item(id) else { return };
+        let Some(on_screen) = self.on_screen_mut() else { return };
+        if let Some(place) = on_screen.places.iter_mut().find(|p| p.0 == item) {
+            place.1 = at;
+        }
+    }
+
+    pub fn sticky_on_screen(&self, item: u32) -> Option<Sticky> {
+        let was = self.on_screen().and_then(|on_screen| on_screen.sticky.iter().find(|s| s.0 == item));
+        was.map_or_else(|| self.sticky(item), |s| s.1)
     }
 
     pub fn from_start(&self, item: u32, parent: u32) -> Rect {
@@ -141,35 +195,35 @@ impl Layout {
     }
 
     pub fn lifts(&self) -> &[(u32, Lift)] {
-        self.lifts.as_deref().map_or(&[], |l| &l.placed)
+        self.extra.as_deref().map_or(&[], |e| &e.lifts)
     }
 
     pub fn lift(&self, item: u32) -> Option<Lift> {
-        self.lifts.as_deref()?.placed.iter().find(|l| l.0 == item).map(|l| l.1)
+        self.extra.as_deref()?.lifts.iter().find(|l| l.0 == item).map(|l| l.1)
     }
 
     pub fn set_lifts(&mut self, lifts: &[(u32, Lift)]) {
-        if self.lifts.is_none() && lifts.is_empty() {
+        if self.extra.is_none() && lifts.is_empty() {
             return;
         }
-        let l = self.lifts.get_or_insert_with(Box::default);
-        if l.placed == lifts {
+        let e = self.extra.get_or_insert_with(Box::default);
+        if e.lifts == lifts {
             return;
         }
-        for &(item, lift) in &l.placed {
+        for &(item, lift) in &e.lifts {
             if !lifts.iter().any(|n| n.0 == item && n.1 == lift) {
-                l.changed.push(item);
+                e.relifted.push(item);
             }
         }
         for &(item, _) in lifts {
-            if !l.placed.iter().any(|n| n.0 == item) {
-                l.changed.push(item);
+            if !e.lifts.iter().any(|n| n.0 == item) {
+                e.relifted.push(item);
             }
         }
-        l.placed.clear();
-        l.placed.extend_from_slice(lifts);
-        l.changed.sort_unstable();
-        l.changed.dedup();
+        e.lifts.clear();
+        e.lifts.extend_from_slice(lifts);
+        e.relifted.sort_unstable();
+        e.relifted.dedup();
     }
 
     pub fn reordered(&mut self, item: u32, from: u64, to: u64) {
@@ -178,7 +232,7 @@ impl Layout {
     }
 
     pub fn relifted(&self) -> &[u32] {
-        self.lifts.as_deref().map_or(&[], |l| &l.changed)
+        self.extra.as_deref().map_or(&[], |e| &e.relifted)
     }
 
     pub fn row_tops(&self, items: &Items, row: u32, out: &mut Vec<u32>) {

@@ -1305,6 +1305,14 @@ impl Items {
         self.scrolled = scrolled;
     }
 
+    pub fn go_on(&mut self, scrolled: bool) {
+        self.scrolled = scrolled;
+    }
+
+    pub fn parting(&self) -> &[u32] {
+        &self.parting
+    }
+
     pub fn build(&mut self, cx: &mut Cx) {
         self.clear_changes();
         self.eager = false;
@@ -2448,6 +2456,10 @@ impl Items {
 
     pub fn order_unshown(&self) -> bool {
         self.order.as_deref().is_some_and(|o| !o.shown || o.ending)
+    }
+
+    pub fn order_slid(&self) -> bool {
+        self.order.as_deref().is_some_and(|o| o.slid.is_some())
     }
 
     pub fn end_order(&mut self) {

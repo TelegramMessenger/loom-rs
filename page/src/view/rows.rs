@@ -210,7 +210,7 @@ impl View {
         self.pages = pages;
     }
 
-    pub(super) fn aim(&mut self) {
+    pub(super) fn aim(&mut self, sends: bool) {
         let View { drawing, document, items, machine, requests, logic, slots, work, .. } = self;
         let Some(drawing) = drawing else { return };
         let (drawing, _, layout) = &mut **drawing;
@@ -317,6 +317,9 @@ impl View {
         let Some(drawing) = drawing else { return };
         let layout = &mut drawing.2;
         layout.take_moves(moves);
+        if !sends {
+            return;
+        }
         for m in moves.drain(..) {
             if let Some(d) = drag.as_deref_mut() {
                 d.sent_to_scroll(m.id);

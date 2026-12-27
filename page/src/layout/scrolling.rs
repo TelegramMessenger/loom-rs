@@ -214,6 +214,13 @@ impl Layout {
         }
     }
 
+    fn stick(&mut self, item: u32, sticky: Option<Sticky>) {
+        let was = mem::replace(&mut self.nodes[item as usize].sticky, sticky.map(Box::new));
+        if let Some(on_screen) = self.on_screen_mut() {
+            on_screen.sticky.push((item, was.map(|s| *s)));
+        }
+    }
+
     pub(super) fn settle_sticky(&mut self) {
         let mut listed = mem::take(&mut self.listed);
         listed.retain(|&i| {
@@ -223,9 +230,8 @@ impl Layout {
                 if n.sticky.is_some() {
                     self.stuck.push(i);
                 }
-                let n = &mut self.nodes[i as usize];
-                n.listed = false;
-                n.sticky = None;
+                self.stick(i, None);
+                self.nodes[i as usize].listed = false;
             }
             keep
         });
@@ -256,7 +262,7 @@ impl Layout {
                 }
             }
             if self.nodes[i as usize].sticky.as_deref() != sticky.as_ref() {
-                self.nodes[i as usize].sticky = sticky.map(Box::new);
+                self.stick(i, sticky);
                 self.stuck.push(i);
             }
         }

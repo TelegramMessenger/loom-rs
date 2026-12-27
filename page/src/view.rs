@@ -101,6 +101,7 @@ struct Published {
     value: Value,
     previous: Value,
     at: f64,
+    is_measured: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,6 +178,7 @@ pub struct View {
     animations: Animations,
     still: bool,
     restated: bool,
+    is_laid: bool,
     scale_slot: Option<usize>,
     direction_slot: Option<usize>,
     length_slots: Vec<(usize, f64)>,
@@ -313,6 +315,7 @@ impl View {
             animations: Animations::default(),
             still: false,
             restated: false,
+            is_laid: false,
             scale_slot: document.state.iter().position(|s| &*s.name == SCALE_SLOT),
             direction_slot: document.state.iter().position(|s| &*s.name == DIRECTION_SLOT),
             length_slots: document

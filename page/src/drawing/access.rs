@@ -65,6 +65,18 @@ impl Drawing {
         self.slots.get(item as usize).and_then(|s| s.look.as_deref())
     }
 
+    pub fn is_hidden(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.hidden)
+    }
+
+    pub fn unshown(&self, ids: &[u64], mut found: impl FnMut(u32)) {
+        for (item, slot) in self.slots.iter().enumerate() {
+            if slot.live && slot.shown != slot.id && ids.binary_search(&slot.id).is_ok() {
+                found(item as u32);
+            }
+        }
+    }
+
     pub fn holds_focus(&self, item: u32) -> bool {
         self.slots.get(item as usize).is_some_and(|s| s.holds_focus)
     }

@@ -2,8 +2,8 @@ use std::mem;
 use std::rc::Rc;
 
 use super::{
-    Animated, CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_STYLE, Changed, Drawing, Entry, Leaving, NOT_SHOWN,
-    Parting, RowStops, Slot, empty, layout_of,
+    Animated, CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_STYLE, Changed, Drawing, Entry, IS_GONE, Leaving,
+    NOT_SHOWN, Parting, RowStops, Slot, empty, layout_of,
 };
 use crate::items::{Items, NO_ITEM};
 use crate::layout::Layout;
@@ -335,7 +335,9 @@ impl Drawing {
     fn splice(&mut self, stamp: u64) {
         let mut dropped = Vec::new();
         for (b, block) in self.leaving.iter().enumerate() {
-            if !self.live(block.parent, stamp) {
+            let (item, id, ..) = block.entries[0];
+            let mut ghosts = self.ghosts.iter().filter(|g| (g.0, g.1) == (item, id));
+            if !self.live(block.parent, stamp) || ghosts.any(|g| !self.live((g.2, g.3), stamp)) {
                 dropped.push(b);
             }
         }
@@ -423,6 +425,17 @@ impl Drawing {
         self.order = out;
     }
 
+    pub fn forget_unseen_texts(&mut self) {
+        let Drawing { swaps, ghosts, slots, forgotten, .. } = self;
+        swaps.retain(|(item, look)| {
+            let is_shown = !ghosts.iter().any(|g| (g.2, g.3) == (*item, slots[*item as usize].id));
+            if !is_shown {
+                forgotten.extend(layout_of(&Some(look.clone())));
+            }
+            is_shown
+        });
+    }
+
     pub fn part_texts(&mut self, items: &mut Items, layout: &mut Layout, still: bool) {
         let mut swaps = mem::take(&mut self.swaps);
         for (item, look) in swaps.drain(..) {
@@ -480,7 +493,20 @@ impl Drawing {
     }
 
     pub fn leaving(&self, entry: &Entry) -> bool {
-        self.slots.get(entry.item as usize).is_some_and(|s| s.leaving && s.id == entry.id)
+        let parts = |s: &Slot| (s.leaving || s.in_row & IS_GONE != 0) && s.id == entry.id;
+        self.slots.get(entry.item as usize).is_some_and(parts)
+    }
+
+    pub fn is_gone(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.in_row & IS_GONE != 0)
+    }
+
+    pub fn mark_gone(&mut self, items: &[u32]) {
+        for &item in items {
+            if let Some(slot) = self.slots.get_mut(item as usize) {
+                slot.in_row |= IS_GONE;
+            }
+        }
     }
 
     pub fn holds(&self, item: u32) -> bool {

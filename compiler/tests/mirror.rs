@@ -7,10 +7,10 @@ use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::Value;
 use loom_page::curve::Curve;
-use loom_page::drawing::{CHANGE_ADDED, CHANGE_ANIMATIONS, Look, Style, Text};
+use loom_page::drawing::{CHANGE_ADDED, CHANGE_ANIMATIONS, Content, Look, Style, Text};
 use loom_page::host::{Format, Host};
 use loom_page::keyframes::Track;
-use loom_page::layout::TextSize;
+use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::{FRAME, OFFSET, Running};
 use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
@@ -614,6 +614,138 @@ fn compared(seed: u64, features: u32) -> Option<String> {
     None
 }
 
+fn picture(view: &mut View, with_ids: bool, now: f64) -> Vec<String> {
+    let mut out = vec![format!("size {:?}", view.natural_size())];
+    let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+    for (at, entry) in drawing.entries().iter().enumerate() {
+        let mut look = drawing.look(entry).clone();
+        if let Content::Text(text) = &mut look.content {
+            text.layout = 0;
+        }
+        let id = if with_ids { entry.id } else { 0 };
+        let place = (at, id, entry.parent, entry.end, drawing.leaving(entry));
+        let frame = layout.frame(entry.item);
+        let frame = Rect { x: frame.x + 0.0, y: frame.y + 0.0, ..frame };
+        let sticky = layout.sticky(entry.item).map(|s| (s.inset, s.limit));
+        let scroll = (layout.position(entry.item), layout.extent(entry.item), sticky);
+        out.push(format!("{place:?} {frame:?} {scroll:?} {look:?}"));
+        if with_ids {
+            let runs = view.animations().runs(entry.item).to_vec();
+            let plays = format!("  plays {runs:?} {:?}", view.animations().tracks(entry.item));
+            out.push(plays.replace(&format!("item: {}, ", entry.item), ""));
+        }
+    }
+    if with_ids {
+        out.push(format!("changes {:?} removed {:?}", drawing.changes(), drawing.removed()));
+        out.push(format!("until {} next {}", view.animations().moving_until().max(now), view.next()));
+        out.extend(std::iter::from_fn(|| view.next_event()).map(|event| format!("{event:?}")));
+    }
+    out
+}
+
+fn first_other(a: &[String], b: &[String]) -> Option<String> {
+    let at = (0..a.len().max(b.len())).find(|&k| a.get(k) != b.get(k))?;
+    Some(format!("measured: {:?}\n    only: {:?}", a.get(at), b.get(at)))
+}
+
+fn change(view: &mut View, what: usize, random: &mut Random, scale: f64, has: [bool; 3]) -> String {
+    let [has_rows, turned, scrolls] = has;
+    match what {
+        0 | 1 => {
+            assert!(view.tap("root"));
+            "tap".into()
+        }
+        2 | 3 if has_rows => {
+            let mut rows = vec![1, 2, 3, 4, 5];
+            rows.retain(|_| !random.one_in(3));
+            if random.one_in(2) {
+                rows.reverse();
+            }
+            let slot = view.slot("rows").unwrap();
+            view.set(slot, Value::list(rows.iter().map(|&row| Value::Int(row)).collect()));
+            format!("rows {rows:?}")
+        }
+        4 | 5 => {
+            let size = ([WIDTH, 240.0, 360.0][random.below(3)], [WIDTH, f64::INFINITY][random.below(2)]);
+            view.resize(size.0, size.1, scale);
+            format!("size {size:?}")
+        }
+        6 if turned => {
+            let right_to_left = random.one_in(2);
+            view.set_theme(theme(right_to_left));
+            format!("right to left {right_to_left}")
+        }
+        7 | 8 if scrolls => {
+            let by = (random.below(20) * 2) as f64;
+            scroll(view, by);
+            format!("scrolled by {by}")
+        }
+        _ => {
+            let name = random.of_these(&["a", "b", "c"]);
+            toggle(view, name);
+            name.into()
+        }
+    }
+}
+
+fn measured(seed: u64, features: u32, often: bool) -> Option<String> {
+    let mut random = Random::of(seed);
+    let curve = CURVES[random.below(CURVES.len())];
+    let matched = 1 + random.below(2);
+    let mut page = Page { random, features, curve, matched };
+    let source = page.written();
+    let has = [page.has("rows") || page.has("lists"), page.has("turned"), page.has("scrolls") || page.has("lists")];
+    let mut random = page.random;
+    let scale = SCALES[random.below(SCALES.len())];
+    let right_to_left = random.one_in(3);
+    let mut views = [opened(&source, scale, right_to_left), opened(&source, scale, right_to_left)];
+    let mut story = String::new();
+    let mut now = 1.0;
+    for _ in 0..8 {
+        let changes = 1 + random.below(3);
+        let mut sizes = Vec::new();
+        for k in 0..changes {
+            let what = random.below(12);
+            let mut same = Random(random.0);
+            let told = change(&mut views[0], what, &mut random, scale, has);
+            change(&mut views[1], what, &mut same, scale, has);
+            story += &format!("\n  {now:.2} {told}");
+            if often || k + 1 == changes {
+                sizes.push(views[0].measure(now + 100.0));
+                story += ", measured";
+            }
+        }
+        if random.one_in(4) {
+            let again = views[0].measure(now);
+            if sizes.last() != Some(&again) {
+                return Some(format!("measured {sizes:?} and then {again:?}\nafter{story}\n{source}"));
+            }
+        }
+        views.iter_mut().for_each(|view| view.update(now));
+        let size = views[0].natural_size();
+        if sizes.last() != Some(&size) {
+            return Some(format!("measured {sizes:?}, but it is {size:?}\nafter{story}\n{source}"));
+        }
+        let [a, b] = &mut views;
+        if !often && let Some(what) = first_other(&picture(a, true, now), &picture(b, true, now)) {
+            return Some(format!("{what}\nafter{story}\nat scale {scale}\n{source}"));
+        }
+        now += [0.0, 0.05, 0.1, 0.35, 0.6, 5.0][random.below(6)];
+    }
+    for later in [50.0, 60.0] {
+        views.iter_mut().for_each(|view| view.update(now + later));
+    }
+    let [a, b] = &mut views;
+    let what = if often && has[2] {
+        let drawing = a.drawing().unwrap();
+        let left = drawing.entries().iter().find(|e| drawing.leaving(e))?;
+        format!("{:?} never leaves", drawing.look(left))
+    } else {
+        first_other(&picture(a, false, now + 60.0), &picture(b, false, now + 60.0))?
+    };
+    Some(format!("at rest, {what}\nafter{story}\nat scale {scale}\n{source}"))
+}
+
 fn toggle(view: &mut View, name: &str) {
     let slot = view.slot(name).unwrap();
     let was = view.slots()[slot] == Value::Bool(true);
@@ -665,4 +797,31 @@ fn a_random_page_moves_as_its_mirror() {
         }
     }
     assert_eq!(wrong, 0, "of {rounds} pages");
+}
+
+fn all_measured(often: bool) {
+    let first = setting("LOOM_MEASURED_SEED", 0);
+    let rounds = setting("LOOM_MEASURED_ROUNDS", 400);
+    let mut wrong = Vec::new();
+    for seed in first..first + rounds {
+        let mut random = Random::of(seed ^ 0xABCD);
+        let features = (0..FEATURES.len()).fold(0, |all, k| all | u32::from(random.one_in(3)) << k);
+        if let Some(what) = measured(seed, features, often) {
+            if wrong.len() < 5 {
+                println!("seed {seed}: {what}");
+            }
+            wrong.push(seed);
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {rounds} pages: {wrong:?}", wrong.len());
+}
+
+#[test]
+fn a_page_that_is_measured_before_an_update_looks_and_moves_as_one_that_only_updates() {
+    all_measured(false);
+}
+
+#[test]
+fn a_page_that_is_measured_between_changes_ends_as_one_that_only_updates_unless_it_scrolls() {
+    all_measured(true);
 }

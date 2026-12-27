@@ -82,6 +82,9 @@ impl View {
         let drawing = &d.0;
         let entry = drawing.entries().iter().find(|e| e.id == id).ok_or("no item has that id")?;
         let item = entry.item;
+        if drawing.is_gone(item) {
+            return Err("no item has that id");
+        }
         let look = drawing.look(entry);
         if look.flags & IS_DISABLED != 0 {
             return Err("the item is disabled");
@@ -353,11 +356,15 @@ impl View {
         opens
     }
 
+    fn is_gone(&self, item: u32) -> bool {
+        self.drawing.as_ref().is_some_and(|d| d.0.is_gone(item))
+    }
+
     pub(super) fn perform_runs(&mut self, runs: &mut Vec<Run>) {
         for run in runs.drain(..) {
             let scope = match run.scope {
                 Some(scope) => scope,
-                None if self.items.has(run.item) => self.items.scope(run.item).to_vec(),
+                None if self.items.has(run.item) && !self.is_gone(run.item) => self.items.scope(run.item).to_vec(),
                 None => continue,
             };
             self.perform(run.action, run.item, &scope, &run.args);
@@ -368,6 +375,12 @@ impl View {
         let glides = self.drag.as_deref().and_then(Drag::gliding) == Some(id);
         let Some(drawing) = &mut self.drawing else { return false };
         let layout = &mut drawing.2;
+        layout.scrolled_on_screen(id, at);
+        if self.moves.iter().any(|m| m.id == id) {
+            self.recheck();
+            self.drag_scrolled(id, at, rest);
+            return true;
+        }
         let Some((item, paged)) = layout.scrolled(id, at, rest, glides) else { return false };
         let selected = layout.selected(item);
         let node = &self.document.nodes[self.items.node(item) as usize];
@@ -401,15 +414,19 @@ impl View {
             }
             None => {}
         }
-        self.publish(Some(item), false);
+        self.publish(Some(item), false, false);
         self.load_more(Some(item));
         self.recheck();
         if self.drawing.as_ref().is_some_and(|d| d.2.short_of_rows(item)) {
             self.relayout = true;
         }
+        self.drag_scrolled(id, at, rest);
+        true
+    }
+
+    fn drag_scrolled(&mut self, id: u64, at: f64, rest: f64) {
         if let Some(d) = self.drag.as_deref_mut() {
             d.scrolled(id, (at - rest).abs() < 0.5);
         }
-        true
     }
 }

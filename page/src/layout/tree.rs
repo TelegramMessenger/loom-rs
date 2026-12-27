@@ -23,8 +23,8 @@ impl Layout {
         }
         self.extended.clear();
         self.stuck.clear();
-        if let Some(l) = self.lifts.as_deref_mut() {
-            l.changed.clear();
+        if let Some(e) = self.extra.as_deref_mut() {
+            e.relifted.clear();
         }
         self.choices = false;
         self.run(env, everything);
@@ -32,6 +32,14 @@ impl Layout {
 
     pub fn again(&mut self, env: &mut Env) {
         self.run(env, false);
+    }
+
+    pub fn go_on(&mut self, env: &mut Env, everything: bool) {
+        self.run(env, everything);
+    }
+
+    pub fn is_laid(&self) -> bool {
+        self.top != NONE
     }
 
     fn run(&mut self, env: &mut Env, everything: bool) {

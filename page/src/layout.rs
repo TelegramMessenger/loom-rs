@@ -58,9 +58,10 @@ pub struct Sticky {
 }
 
 #[derive(Default)]
-struct Lifts {
-    placed: Vec<(u32, Lift)>,
-    changed: Vec<u32>,
+struct Extra {
+    lifts: Vec<(u32, Lift)>,
+    relifted: Vec<u32>,
+    on_screen: Option<OnScreen>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -415,6 +416,13 @@ struct Shifts {
     shifted: Vec<u32>,
 }
 
+#[derive(Default)]
+struct OnScreen {
+    frames: Vec<(u32, Rect)>,
+    places: Vec<(u32, f64)>,
+    sticky: Vec<(u32, Option<Sticky>)>,
+}
+
 pub struct Layout {
     nodes: Vec<Node>,
     kids: Vec<u32>,
@@ -438,7 +446,7 @@ pub struct Layout {
     listed: Vec<u32>,
     extended: Vec<u32>,
     stuck: Vec<u32>,
-    lifts: Option<Box<Lifts>>,
+    extra: Option<Box<Extra>>,
     settling: Option<(u32, u64, Aim, bool)>,
     moves: Vec<Move>,
     bounced: Vec<(u32, i64)>,
@@ -506,7 +514,7 @@ impl Default for Layout {
             listed: Vec::new(),
             extended: Vec::new(),
             stuck: Vec::new(),
-            lifts: None,
+            extra: None,
             settling: None,
             moves: Vec::new(),
             bounced: Vec::new(),

@@ -55,16 +55,21 @@ impl View {
         }
     }
 
+    pub(super) fn start_clock(&mut self, now: f64) {
+        if !self.clock.started {
+            self.clock.start(if now.is_finite() { now } else { 0.0 });
+            self.start_sources();
+            self.write_time(self.clock.now);
+        }
+    }
+
+    pub fn has_started(&self) -> bool {
+        self.clock.started
+    }
+
     pub(super) fn run_to(&mut self, now: f64) {
-        let now = match (self.clock.started, now.is_finite()) {
-            (true, true) => now.max(self.clock.now),
-            (true, false) => self.clock.now,
-            (false, finite) => {
-                self.clock.start(if finite { now } else { 0.0 });
-                self.start_sources();
-                self.clock.now
-            }
-        };
+        self.start_clock(now);
+        let now = if now.is_finite() { now.max(self.clock.now) } else { self.clock.now };
         self.write_time(now);
         self.refresh();
         while let Some((due, periods)) = self.clock.due(now) {

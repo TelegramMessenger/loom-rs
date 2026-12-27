@@ -605,6 +605,7 @@ const FIXES_ROW: u8 = 2;
 const HAS_WORDS: u8 = 4;
 const TAKES_OWN: u8 = 8;
 const IS_STOP: u8 = 16;
+const IS_GONE: u8 = 32;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Changed {

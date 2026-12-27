@@ -216,7 +216,7 @@ impl Finder {
             }
             if let Content::Scroll(s) = &look.content {
                 let across = s.flags & SCROLL_ACROSS != 0;
-                let at = scene.layout.position(entry.item).unwrap_or(0.0);
+                let at = scene.layout.position_on_screen(entry.item).unwrap_or(0.0);
                 scrolled = if across { (at, 0.0) } else { (0.0, at) };
                 self.tracks.push(Track { id: entry.id, across, at, before: 0.0 });
             }
@@ -243,9 +243,9 @@ impl Finder {
 
     fn frame(&self, scene: &Scene, e: u32) -> (f64, f64, f64, f64) {
         let entry = &scene.drawing.entries()[e as usize];
-        let f = scene.motion.frame_at(entry.item, scene.layout.frame(entry.item), scene.now);
+        let f = scene.motion.frame_at(entry.item, scene.layout.frame_on_screen(entry.item), scene.now);
         let (mut fx, mut fy) = (f.x, f.y);
-        if let Some(st) = scene.layout.sticky(entry.item)
+        if let Some(st) = scene.layout.sticky_on_screen(entry.item)
             && let Some(t) = self.tracks.iter().rev().find(|t| t.id == st.scroll)
         {
             let edge = t.at - t.before + st.inset;
@@ -294,7 +294,7 @@ impl Finder {
             let mark = self.tracks.len();
             if let Content::Scroll(s) = &look.content {
                 let across = s.flags & SCROLL_ACROSS != 0;
-                let at = scene.layout.position(entry.item).unwrap_or(0.0);
+                let at = scene.layout.position_on_screen(entry.item).unwrap_or(0.0);
                 if across {
                     cx += at;
                 } else {
@@ -312,7 +312,7 @@ impl Finder {
                 let mut c = e + 1;
                 while c < entry.end {
                     let child = &entries[c as usize];
-                    if scene.layout.sticky(child.item).is_some() == above {
+                    if scene.layout.sticky_on_screen(child.item).is_some() == above {
                         stack.push(Visit::Enter(c, cx, cy));
                     } else {
                         stays = true;
@@ -428,7 +428,10 @@ fn kind(scene: &Scene, item: u32) -> Option<Kind> {
 }
 
 fn live(scene: &Scene, t: Target) -> bool {
-    scene.items.has(t.item) && scene.items.id(t.item) == t.id && scene.drawing.look_of(t.item).is_some()
+    scene.items.has(t.item)
+        && scene.items.id(t.item) == t.id
+        && scene.drawing.look_of(t.item).is_some()
+        && !scene.drawing.is_gone(t.item)
 }
 
 fn is_shown(scene: &Scene, t: Target) -> bool {
@@ -499,7 +502,7 @@ fn point(scene: &Scene, key: PropKey, hit: Hit, p: &Pointer) -> Vec<Value> {
 }
 
 pub(crate) fn logical(scene: &Scene, item: u32, x: f64) -> f64 {
-    if scene.layout.right_to_left(item) { scene.layout.frame(item).width - x } else { x }
+    if scene.layout.right_to_left(item) { scene.layout.frame_on_screen(item).width - x } else { x }
 }
 
 fn forward_of(scene: &Scene, item: u32, dx: f64) -> f64 {
@@ -798,7 +801,7 @@ impl Pointing {
         if reveals.is_some_and(|v| !v.is_null() && !v.is_truthy()) {
             return None;
         }
-        let f = scene.layout.frame(h.item);
+        let f = scene.layout.frame_on_screen(h.item);
         let within = scene.layout.text_box(h.item);
         let run = scene.host.borrow_mut().text_at(text, within, (f.width, f.height), (h.x, h.y))?;
         text.runs.get(run as usize).filter(|r| r.flags & RUN_SPOILER != 0)?;
@@ -811,7 +814,7 @@ impl Pointing {
         if !text.runs.iter().any(|r| r.flags & RUN_LINK != 0) || disabled(scene, h.item) {
             return None;
         }
-        let f = scene.layout.frame(h.item);
+        let f = scene.layout.frame_on_screen(h.item);
         let within = scene.layout.text_box(h.item);
         let run = scene.host.borrow_mut().text_at(text, within, (f.width, f.height), (h.x, h.y))?;
         let r = text.runs.get(run as usize).filter(|r| r.flags & RUN_LINK != 0)?;
@@ -1498,7 +1501,7 @@ impl Pointing {
             if disabled(scene, h.item) {
                 return None;
             }
-            let width = scene.layout.frame(h.item).width;
+            let width = scene.layout.frame_on_screen(h.item).width;
             let near = swipe.edge <= 0.0 || h.x <= swipe.edge || h.x >= width - swipe.edge;
             near.then_some(h.id)
         })

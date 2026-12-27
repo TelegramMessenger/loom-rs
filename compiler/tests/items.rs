@@ -4946,6 +4946,49 @@ fn a_change_before_the_slot_shows_keeps_the_drop() {
 }
 
 #[test]
+fn the_first_update_after_a_measure_shows_where_a_dragged_row_goes() {
+    let shown = |page: &Lifted| {
+        let (drawing, layout) = (page.view.drawing().unwrap(), page.view.layout().unwrap());
+        let word = |e: &Entry| match &drawing.look(e).content {
+            Content::Text(t) => t.runs.iter().map(|r| &*r.text).collect(),
+            _ => String::new(),
+        };
+        drawing.entries().iter().map(|e| (word(e), layout.frame(e.item))).collect::<Vec<_>>()
+    };
+    let [plain, measured] = [false, true].map(|measures| {
+        let mut page = Lifted::open((1..=9).collect());
+        page.press(3);
+        page.change(&[(7, 1, 0)], &[1, 2, 3, 4, 5, 6, 7, 9]);
+        [10.0, 40.0].map(|by| {
+            if measures {
+                page.view.measure(page.now);
+            }
+            page.drag(by);
+            if measures && by == 40.0 {
+                page.view.measure(page.now);
+            }
+            page.view.update(page.now);
+            (built_ids(&page.view, 1), shown(&page))
+        })
+    });
+    assert_eq!(plain[1].0, [1, 2, 4, 3, 5, 6, 7, 9]);
+    assert_eq!(measured, plain);
+}
+
+#[test]
+fn a_dragged_row_moves_on_in_the_first_update_when_the_rows_were_measured() {
+    let mut page = Lifted::open((1..=9).collect());
+    page.lift(6);
+    page.drag(40.0);
+    page.update();
+    assert_eq!(built_ids(&page.view, 1), [1, 2, 3, 4, 5, 7, 6, 8, 9]);
+    page.change(&[(0, 2, 0)], &[3, 4, 5, 6, 7, 8, 9]);
+    page.view.measure(page.now);
+    page.view.update(page.now);
+    assert_eq!(built_ids(&page.view, 1), [3, 4, 5, 7, 8, 9, 6]);
+}
+
+#[test]
 fn a_row_that_changes_under_the_pointer_still_lands() {
     let mut page = Lifted::open((1..=9).collect());
     page.lift(3);

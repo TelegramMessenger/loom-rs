@@ -1,4 +1,4 @@
-use super::View;
+use super::{Published, View};
 use crate::Value;
 use crate::drawing::Drawing;
 use crate::items::Cx;
@@ -113,6 +113,7 @@ impl View {
         {
             self.relayout = true;
             self.still = true;
+            self.published.iter_mut().for_each(Published::settle);
         }
     }
 }

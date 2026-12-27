@@ -223,3 +223,28 @@ fn a_matched_view_takes_the_curve() {
     send(&mut view, &["go"]);
     assert_eq!(curves(&view, "big"), [(FRAME, Curve::response(0.5, 0.3))]);
 }
+
+#[test]
+fn a_change_measured_before_an_animated_one_does_not_join_its_animation() {
+    let page = "on plain() { kind = \"wide\" }\non glide() { withAnimation(1) { on = true } }\n\
+                VStack(alignment: .leading) {\n\
+                Rect().frame(width: kind == \"wide\" ? 200 : 100, height: 40).id(\"plain\")\n\
+                Rect().frame(width: on ? 200 : 100, height: 40).id(\"glides\")\n}";
+    let moved = |names: [&str; 2], measures: bool| {
+        let mut view = open(page);
+        for name in names {
+            assert!(view.send(name, &[]));
+            if measures {
+                view.measure(START + 1.0);
+            }
+        }
+        view.update(START + 1.0);
+        ["plain", "glides"].map(|id| runs(&view, id).iter().map(|r| (r.from[2], r.to[2])).collect::<Vec<_>>())
+    };
+    let moves = vec![(100.0, 200.0)];
+    for names in [["plain", "glide"], ["glide", "plain"]] {
+        assert_eq!(moved(names, false), [moves.clone(), moves.clone()], "{names:?}");
+    }
+    assert_eq!(moved(["plain", "glide"], true), [Vec::new(), moves.clone()]);
+    assert_eq!(moved(["glide", "plain"], true), [moves.clone(), moves]);
+}

@@ -209,7 +209,10 @@ impl Layout {
                 }
                 n.set(self.tick, FRAMED);
             }
-            n.shown = shown;
+            let was = mem::replace(&mut n.shown, shown);
+            if let Some(on_screen) = self.on_screen_mut() {
+                on_screen.frames.push((e, was));
+            }
             self.framed.push(e);
         }
     }

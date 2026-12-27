@@ -5,10 +5,24 @@ use super::state::State;
 use super::{Event, OSCILLATION, Published, ROW_PASSES, View};
 use crate::drawing::{CHANGE_ANIMATIONS, Parting};
 use crate::handlers::NONE;
-use crate::items::{Cx, ENVIRONMENT, slot_bit};
+use crate::items::{Cx, ENVIRONMENT, NO_ITEM, slot_bit};
 use crate::layout::Env;
 use crate::motion::Changes;
 use crate::{PropKey, PropValue, Value};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    First,
+    AfterMeasure,
+    Again,
+}
+
+impl Published {
+    pub(super) fn settle(&mut self) {
+        self.at = f64::NEG_INFINITY;
+        self.is_measured = false;
+    }
+}
 
 impl View {
     pub fn needs_update(&self) -> bool {
@@ -23,6 +37,10 @@ impl View {
     }
 
     pub(super) fn owes_update(&self) -> bool {
+        self.is_laid || self.owes_layout() || self.unsettled()
+    }
+
+    fn owes_layout(&self) -> bool {
         self.restates()
             || !self.requests.is_empty()
             || self.drawing.is_some() && (self.focus.owes_update() || self.lists.is_waiting())
@@ -31,9 +49,9 @@ impl View {
             || self.relayout
             || self.pointing.needs_restyle()
             || self.pointing.owes_kept()
-            || self.unsettled()
             || self.moving.is_some_and(|k| !self.awaits.is_running(k))
             || self.items.order_unshown()
+            || self.items.order_slid()
             || self.drag.as_deref().is_some_and(Drag::owes_update)
     }
 
@@ -54,6 +72,9 @@ impl View {
                     layout.size_changed(e.item);
                 }
             }
+            if self.is_laid {
+                drawing.unshown(&self.sized, |item| layout.size_changed(item));
+            }
         }
         self.sized.clear();
     }
@@ -64,47 +85,107 @@ impl View {
         self.reported = self.next();
     }
 
+    pub fn measure(&mut self, now: f64) -> (f64, f64) {
+        if !self.has_begun() && !self.begin(now) {
+            return (0.0, 0.0);
+        }
+        self.build_waiting_items();
+        self.start_clock(now);
+        self.refresh();
+        let was_ever_laid = self.drawing.as_ref().is_none_or(|d| d.2.is_laid());
+        if self.owes_layout() || !self.is_laid && (self.unsettled() || !was_ever_laid) {
+            self.end_moved_order();
+            let mask = self.changed_mask();
+            if let Some(d) = self.drag.as_deref_mut() {
+                d.state_changed(mask);
+            }
+            self.remember_before();
+            if let Some(drawing) = &mut self.drawing {
+                drawing.2.keep_screen();
+            }
+            self.lay_out(false);
+            self.is_laid = self.drawing.is_some();
+            if let Some(drawing) = &mut self.drawing {
+                drawing.0.mark_gone(self.items.parting());
+                drawing.2.order_screen();
+            }
+        }
+        self.natural_size()
+    }
+
+    pub fn natural_size(&self) -> (f64, f64) {
+        let Some(drawing) = &self.drawing else { return (0.0, 0.0) };
+        let (drawing, _, layout) = &**drawing;
+        let root = self.items.root();
+        if root == NO_ITEM || drawing.is_hidden(root) || !layout.shown(root) {
+            return (0.0, 0.0);
+        }
+        let frame = layout.frame(root);
+        (frame.width, frame.height)
+    }
+
+    fn end_moved_order(&mut self) {
+        if self.moving.is_some_and(|k| !self.awaits.is_running(k)) {
+            self.moving = None;
+            self.items.end_order();
+        }
+    }
+
+    fn remember_before(&mut self) {
+        let restates = self.restates() || self.is_laid && self.restated;
+        let Some(drawing) = &mut self.drawing else { return };
+        let (drawing, _, layout) = &mut **drawing;
+        self.pressing |= self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
+        let hint =
+            self.animation > 0.0 || self.structural > 0.0 && restates || self.pressing || self.items.order().is_some();
+        self.animations.catch_up(drawing, layout, hint);
+        layout.watch_widths(self.animations.follows() || self.structural > 0.0);
+    }
+
+    fn lay_out(&mut self, sends: bool) {
+        self.remeasure();
+        self.published.iter_mut().filter(|p| p.is_measured).for_each(Published::settle);
+        self.recompute(if self.is_laid { Pass::AfterMeasure } else { Pass::First });
+        if self.drawing.is_none() {
+            return;
+        }
+        let mut pass = 0;
+        loop {
+            self.aim(sends);
+            let paged = self.page_back();
+            if pass == 2 || !(self.publish(None, true, !sends) || paged) {
+                break;
+            }
+            pass += 1;
+            self.refresh();
+            self.recompute(Pass::Again);
+        }
+    }
+
     fn run_update(&mut self, now: f64) {
         if !self.has_begun() && !self.begin(now) {
             return;
         }
         self.build_waiting_items();
         self.run_to(now);
-        if self.moving.is_some_and(|k| !self.awaits.is_running(k)) {
-            self.moving = None;
-            self.items.end_order();
-        }
+        self.end_moved_order();
+        let owed_layout = !self.is_laid || self.owes_layout();
         self.follow_drag(false);
-        let restates = self.restates();
-        if let Some(drawing) = &mut self.drawing {
-            let (drawing, _, layout) = &mut **drawing;
-            self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
-            let hint = self.animation > 0.0
-                || self.structural > 0.0 && restates
-                || self.pressing
-                || self.items.order().is_some();
-            self.animations.catch_up(drawing, layout, hint);
-            layout.watch_widths(self.animations.follows() || self.structural > 0.0);
+        self.remember_before();
+        if owed_layout || self.owes_layout() {
+            self.lay_out(true);
         }
-        self.remeasure();
-        self.recompute(false);
+        self.is_laid = false;
+        self.published.iter_mut().for_each(|p| p.is_measured = false);
+        if let Some(drawing) = &mut self.drawing {
+            drawing.2.forget_screen();
+        }
         self.date();
         if self.drawing.is_none() {
             self.items.take_reordered();
             return;
         }
-        let mut pass = 0;
-        loop {
-            self.aim();
-            let paged = self.page_back();
-            if pass == 2 || !(self.publish(None, true) || paged) {
-                break;
-            }
-            pass += 1;
-            self.refresh();
-            self.recompute(true);
-        }
-        self.aim();
+        self.aim(true);
         self.load_more(None);
         self.place_drag();
         let still = mem::take(&mut self.still);
@@ -194,7 +275,8 @@ impl View {
         self.changed.iter().fold(relabeled, |mask, &s| mask | slot_bit(s as usize))
     }
 
-    fn recompute(&mut self, again: bool) {
+    fn recompute(&mut self, pass: Pass) {
+        let again = pass == Pass::Again;
         let relabel = !again && mem::take(&mut self.relabel);
         let mask = self.changed_mask() | if relabel { ENVIRONMENT } else { 0 };
         for &s in &self.changed {
@@ -207,9 +289,15 @@ impl View {
         let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
         self.unspoken |= mask != 0;
         if !again {
-            self.items.start_update(self.drawing.as_ref().is_some_and(|d| d.2.has_scrolled()));
-            self.row_edits.clear();
-            self.restated = mask != 0 || !edits.is_empty();
+            let has_scrolled = self.drawing.as_ref().is_some_and(|d| d.2.has_scrolled());
+            if pass == Pass::First {
+                self.items.start_update(has_scrolled);
+                self.row_edits.clear();
+                self.restated = false;
+            } else {
+                self.items.go_on(has_scrolled);
+            }
+            self.restated |= mask != 0 || !edits.is_empty();
         } else if let Some(d) = self.drag.as_deref_mut() {
             d.state_changed(mask);
         }
@@ -229,7 +317,11 @@ impl View {
                 layout.again(&mut Env { document, items, drawing, host: machine.host() });
             } else {
                 let retheme = mem::take(retheme);
-                drawing.prepare(document, items, theme, retheme);
+                if pass == Pass::First {
+                    drawing.prepare(document, items, theme, retheme);
+                } else {
+                    drawing.again(document, items, theme, retheme);
+                }
                 for t in pointing.reveals() {
                     drawing.reveal(t.item, t.id);
                 }
@@ -238,8 +330,16 @@ impl View {
                 let lit = pointing.lit_all().iter().map(|t| (t.item, t.id));
                 drawing.restyle(document, items, theme, lit, pair(pointing.pressed()), &changed);
                 drawing.raise(document, items, theme, drag.as_deref().and_then(Drag::row), clock.now);
+                if pass == Pass::AfterMeasure {
+                    drawing.forget_unseen_texts();
+                }
                 drawing.part_texts(items, layout, *still);
-                layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
+                let mut env = Env { document, items, drawing, host: machine.host() };
+                if pass == Pass::First {
+                    layout.update(&mut env, retheme || relabel);
+                } else {
+                    layout.go_on(&mut env, retheme || relabel);
+                }
             }
         }
         self.settle_rows();
@@ -264,7 +364,7 @@ impl View {
         }
     }
 
-    pub(super) fn publish(&mut self, scrolled: Option<u32>, guarded: bool) -> bool {
+    pub(super) fn publish(&mut self, scrolled: Option<u32>, guarded: bool, is_measured: bool) -> bool {
         let now = self.clock.now;
         let View { drawing, document, items, slots, dirty, changed, fresh, published, watch, .. } = self;
         let Some(drawing) = drawing else { return false };
@@ -290,7 +390,14 @@ impl View {
                 let at = match published.iter().position(|p| p.item == item && p.id == id) {
                     Some(at) => at,
                     None => {
-                        published.push(Published { item, id, value: Value::Null, previous: Value::Null, at: 0.0 });
+                        published.push(Published {
+                            item,
+                            id,
+                            value: Value::Null,
+                            previous: Value::Null,
+                            at: 0.0,
+                            is_measured,
+                        });
                         published.len() - 1
                     }
                 };
@@ -299,6 +406,7 @@ impl View {
                 if value != p.value && !bounced {
                     p.previous = mem::replace(&mut p.value, value.clone());
                     p.at = now;
+                    p.is_measured = is_measured;
                     wrote |= state.set(geometry_slot as usize, value);
                 }
             }
