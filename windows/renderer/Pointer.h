@@ -114,7 +114,7 @@ namespace loom
         void Change(ControlPicture& control, double next, double time);
         void Tell(LoomValue const& value, double time);
         void Title(LoomPointer const& pointer, LoomId item);
-        void Hover();
+        void Hover(bool mouse);
         void Leave();
         uint32_t Count(LoomPointer const& pointer);
         bool Stop();

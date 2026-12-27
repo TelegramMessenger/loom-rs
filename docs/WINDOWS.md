@@ -294,7 +294,7 @@ When the **page** animates a control's value, for example a progress bar in `wit
 
 `Scroller` is one list. The engine gives it a range, `min` to `max`, and lays the rows out as if the list were scrolled to 0. The content visual's `Offset` follows the trackers by an expression (`Scroller::Follow`), so the compositor scrolls alone. A list that fits has no tracker.
 
-**Why two trackers.** One takes the fingers and the touchpad, the other the mouse wheel. An `InteractionTracker` always goes 32 points for a notch, and a `ScrollViewer` 15% of its height. The second tracker counts only notches, and the expression scales it: the position is `touch + wheel * step` (`Scroller::Step`). The wheel's tracker is made the first time a mouse is over the list (`Scroller::TakeWheel`).
+**Why two trackers.** One takes the fingers and the touchpad, the other the mouse wheel. An `InteractionTracker` always goes 32 points for a notch, and a `ScrollViewer` 15% of its height. The second tracker counts only notches, and the expression scales it: the position is `touch + wheel * step` (`Scroller::Step`). The wheel's tracker is made the first time a mouse is over the list (`Scroller::TakeWheel`), but not for a pen: a new input source under a pen that is down takes the pen away, and a tap of more than about 50 ms was lost.
 
 **Touch.** The area's `VisualInteractionSource` gets the finger only when the presenter hands it over with `TryRedirectForManipulation`. A finger is handed over on the press, after the engine has seen it. The wheel and the touchpad go to the trackers directly, and the page never sees them in the presenter.
 

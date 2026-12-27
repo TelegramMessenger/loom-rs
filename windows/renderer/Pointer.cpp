@@ -102,7 +102,7 @@ namespace loom
         }
     }
 
-    void Pointers::Hover()
+    void Pointers::Hover(bool mouse)
     {
         for (auto const& before : m_before)
         {
@@ -116,7 +116,10 @@ namespace loom
         for (auto const& over : m_over)
         {
             auto* scroller = m_renderer.ScrollerOf(over.list);
-            scroller->TakeWheel();
+            if (mouse)
+            {
+                scroller->TakeWheel();
+            }
             scroller->Hover(over.x, over.y);
         }
     }
@@ -125,7 +128,7 @@ namespace loom
     {
         m_before.clear();
         std::swap(m_over, m_before);
-        Hover();
+        Hover(false);
         m_on_bar = false;
     }
 
@@ -509,7 +512,7 @@ namespace loom
         if (!touch)
         {
             Find(pointer);
-            Hover();
+            Hover(pointer.kind == LOOM_POINTER_MOUSE);
             auto over = m_pressed ? m_over.end() : std::find_if(m_over.begin(), m_over.end(), [&](Over const& over) {
                 return m_renderer.ScrollerOf(over.list)->Over(over.x, over.y);
             });
