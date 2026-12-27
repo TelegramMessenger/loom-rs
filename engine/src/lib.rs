@@ -8,6 +8,7 @@ mod context;
 mod drawn;
 mod environment;
 pub mod ffi;
+mod flights;
 mod frame;
 mod input;
 mod page;

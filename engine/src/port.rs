@@ -5,8 +5,9 @@ use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
 use loom_page::look::Theme;
+use loom_page::motion::Flight;
 use loom_page::numbers::Counter;
-use loom_page::view::View;
+use loom_page::view::{Crossing, View};
 
 use crate::drawn::Shared;
 use crate::environment::Level;
@@ -230,6 +231,8 @@ pub struct Port {
     failure: Option<Rc<str>>,
     size: Option<LoomPoint>,
     is_shown: bool,
+    arrives: bool,
+    has_matched: bool,
     is_refused: bool,
     owes_update: bool,
     seen: Option<Seen>,
@@ -245,11 +248,16 @@ struct Seen {
     size: LoomPoint,
     picture: Rc<Picture>,
     update: views::LoomUpdate,
+    flying_until: f64,
 }
 
 struct Coming {
     seen: Seen,
     is_respoken: bool,
+}
+
+fn is_later(old: f64, new: f64, now: f64) -> bool {
+    old != new && (old >= now || new >= now)
 }
 
 impl Seen {
@@ -260,6 +268,7 @@ impl Seen {
             size: LoomPoint { x: 0.0, y: 0.0 },
             picture: Rc::default(),
             update: crate::view::empty_update(),
+            flying_until: f64::NEG_INFINITY,
         }
     }
 
@@ -273,7 +282,8 @@ impl Seen {
             || (a.cursor, a.keeps_pointer, a.kept_pointer) != (b.cursor, b.keeps_pointer, b.kept_pointer)
             || a.tooltip_item != b.tooltip_item
             || a.tooltip.data != b.tooltip.data
-            || a.moving_until != b.moving_until && (a.moving_until >= at || b.moving_until >= at)
+            || is_later(a.moving_until, b.moving_until, at)
+            || is_later(self.flying_until, now.flying_until, at)
     }
 }
 
@@ -318,11 +328,13 @@ impl Port {
             root: who.root,
             level: None,
             next: f64::INFINITY,
+            has_matched: handle.has_matched(),
             handle: Box::new(handle),
             caller,
             failure: None,
             size: None,
             is_shown: true,
+            arrives: true,
             is_refused: false,
             owes_update: false,
             seen: None,
@@ -418,7 +430,36 @@ impl Port {
     }
 
     pub fn show(&mut self, shown: bool) -> bool {
-        core::mem::replace(&mut self.is_shown, shown) != shown
+        let is_new = core::mem::replace(&mut self.is_shown, shown) != shown;
+        self.arrives |= is_new && shown;
+        is_new
+    }
+
+    pub fn has_matched(&self) -> bool {
+        self.has_matched
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.is_shown
+    }
+
+    pub fn may_cross(&self, now: f64) -> bool {
+        let is_laid_out = self.failure.is_none() && self.is_shown && self.size.is_some();
+        let is_due = self.arrives || self.owes_update || self.next <= now;
+        self.has_matched && is_laid_out && is_due && (!self.is_refused || self.handle.needs_update())
+    }
+
+    pub fn crossing(&mut self, now: f64, utc: f64) -> (Result<Crossing, Rc<str>>, Work) {
+        let arrives = self.arrives;
+        self.run(None, |handle| handle.crossing(now, utc, arrives))
+    }
+
+    pub fn send_off(&mut self, name: Rc<str>) {
+        self.handle.send_off(name);
+    }
+
+    pub fn fly(&mut self, flight: Flight) {
+        self.handle.fly(flight);
     }
 
     pub fn shows(&self, page: &Page) -> bool {
@@ -435,7 +476,12 @@ impl Port {
     pub fn replace(&mut self, page: &Page, opened: Opened) -> Work {
         self.is_refused = false;
         self.caller.page.replace(page.name().into());
-        self.run(None, |handle| handle.replace(page, opened, ptr::null_mut())).1
+        let (replaced, work) = self.run(None, |handle| {
+            handle.replace(page, opened, ptr::null_mut());
+            handle.has_matched()
+        });
+        self.has_matched = replaced == Ok(true);
+        work
     }
 
     fn next_event(&mut self) -> Option<Slip> {
@@ -492,6 +538,7 @@ impl Port {
             Ok(update) => unsafe { *update },
         };
         self.is_refused = false;
+        self.arrives = false;
         self.next = update.next;
         self.see(update, now)
     }
@@ -523,6 +570,7 @@ impl Port {
             size: taken(self.size, self.handle.natural_size()),
             picture: picture.clone(),
             update,
+            flying_until: self.handle.flying_until(),
         };
         let is_removed = update.removed_count > 0;
         let is_changed = is_new || is_redrawn || is_removed || is_respoken || seen.differs(&new, now);
@@ -631,6 +679,7 @@ impl Port {
             focused: seen.update.focused,
             focused_part: seen.update.focused_part,
             moving_until: seen.update.moving_until,
+            flying_until: seen.flying_until,
         };
         (frame, seen.picture, seen.why)
     }

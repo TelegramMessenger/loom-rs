@@ -16,8 +16,9 @@ use loom_page::keys::{Key, Taken};
 use loom_page::layout::{Motion, Rect, TextSize};
 use loom_page::limits::{COLLECTION_ITEMS, LONG_LIST_ROWS, STRING_BYTES, VALUE_DEPTH, VALUE_NODES};
 use loom_page::look::{ENVIRONMENT_SLOT, Theme};
+use loom_page::motion::Flight;
 use loom_page::pointer::Pointer;
-use loom_page::view::{Act, Event, Logic, To, View};
+use loom_page::view::{Act, Crossing, Event, Goer, Logic, To, View};
 use loom_page::{Document, LongList, Record, Value, file};
 
 use crate::drawn::{self, Drawn, ForPort, Shared, Sheet};
@@ -803,6 +804,36 @@ impl<S: Sheet> Handle<S> {
         }
         let (x, y) = self.view.measure(now);
         Ok(LoomPoint { x, y })
+    }
+
+    pub fn has_matched(&self) -> bool {
+        self.view.has_matched()
+    }
+
+    pub fn crossing(&mut self, now: f64, utc: f64, arrives: bool) -> Crossing {
+        if needs(&self.view.missing()).is_some() {
+            return Default::default();
+        }
+        self.view.time_of_day(now, utc);
+        self.view.advance(now);
+        self.view.measure(now);
+        self.view.crossing(arrives)
+    }
+
+    pub fn standing(&mut self) -> Vec<Goer> {
+        self.view.standing()
+    }
+
+    pub fn send_off(&mut self, name: Rc<str>) {
+        self.view.send_off(name);
+    }
+
+    pub fn fly(&mut self, flight: Flight) {
+        self.view.fly(flight);
+    }
+
+    pub fn flying_until(&self) -> f64 {
+        self.view.flying_until()
     }
 
     pub fn natural_size(&self) -> LoomPoint {

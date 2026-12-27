@@ -536,9 +536,16 @@ struct Slot {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Parting {
+pub struct Parting<'a> {
     pub moves: bool,
     pub still: bool,
+    pub sent_off: &'a [Rc<str>],
+}
+
+#[derive(Default)]
+pub struct Crossing {
+    pub comes: Vec<(u32, Rc<str>)>,
+    pub goes: Vec<(u32, Rc<str>)>,
 }
 
 struct Leaving {

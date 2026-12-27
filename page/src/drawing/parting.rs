@@ -2,8 +2,8 @@ use std::mem;
 use std::rc::Rc;
 
 use super::{
-    Animated, CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_STYLE, Changed, Drawing, Entry, IS_GONE, Leaving,
-    NOT_SHOWN, Parting, RowStops, Slot, empty, layout_of,
+    Animated, CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_STYLE, Changed, Crossing, Drawing, Entry, IS_GONE,
+    Leaving, NOT_SHOWN, Parting, RowStops, Slot, empty, layout_of,
 };
 use crate::items::{Items, NO_ITEM};
 use crate::layout::Layout;
@@ -79,6 +79,7 @@ impl Drawing {
                 }
             }
         }
+        self.fresh.extend_from_slice(parting.sent_off);
         let mut gone = mem::take(&mut self.gone);
         gone.clear();
         for (k, e) in old.iter().enumerate() {
@@ -506,6 +507,53 @@ impl Drawing {
 
     pub fn is_gone(&self, item: u32) -> bool {
         self.slots.get(item as usize).is_some_and(|s| s.in_row & IS_GONE != 0)
+    }
+
+    fn matched_name(&self, item: u32) -> Option<&Rc<str>> {
+        let animated = self.slots[item as usize].animated.as_deref()?;
+        (!animated.matched.is_empty()).then_some(&animated.matched)
+    }
+
+    pub fn standing(&self) -> impl Iterator<Item = (u32, &Rc<str>)> {
+        let stands = |(at, e): (u32, &Entry)| {
+            let slot = &self.slots[e.item as usize];
+            (slot.id == e.id && slot.shown == e.id && !slot.leaving)
+                .then(|| self.matched_name(e.item))?
+                .map(|n| (at, n))
+        };
+        (0..).zip(&self.order).filter_map(stands)
+    }
+
+    pub fn crossing(&self, items: &Items, layout: &Layout, arrives: bool) -> Crossing {
+        let mut crossing = Crossing::default();
+        if !arrives && !self.structure && !layout.choices_changed() {
+            return crossing;
+        }
+        let root = items.root();
+        let mut stays = vec![false; self.slots.len()];
+        let mut walk = Vec::from_iter((root != NO_ITEM).then_some(root));
+        while let Some(item) = walk.pop() {
+            let slot = &self.slots[item as usize];
+            if slot.hidden || !layout.shown(item) {
+                continue;
+            }
+            stays[item as usize] = true;
+            let is_new = arrives || slot.shown != slot.id && !items.passed(item);
+            if is_new && slot.look.is_some() {
+                crossing.comes.extend(self.matched_name(item).map(|name| (item, name.clone())));
+            }
+            walk.extend(items.children(item).iter().rev());
+        }
+        if !arrives {
+            let is_gone = |at: u32| !stays[self.order[at as usize].item as usize];
+            let goes = self.standing().filter(|&(at, _)| is_gone(at));
+            crossing.goes.extend(goes.map(|(at, name)| (at, name.clone())));
+            let is_new = |name: &Rc<str>| crossing.comes.iter().any(|c| c.1 == *name);
+            let own: Vec<Rc<str>> = crossing.goes.iter().map(|g| g.1.clone()).filter(is_new).collect();
+            crossing.comes.retain(|c| !own.contains(&c.1));
+            crossing.goes.retain(|g| !own.contains(&g.1));
+        }
+        crossing
     }
 
     pub fn mark_gone(&mut self, items: &[u32]) {

@@ -185,7 +185,7 @@ VStack(spacing: 8) {
 
 ## Views that fly
 
-`.matchedGeometry(name)` makes a view that comes fly from where a view of the same name went, in the same update. The one that goes leaves at once. `.matched(name)` is another name for it.
+`.matchedGeometry(name)` makes a view that comes fly from where a view of the same name went, in the same update. The one that goes leaves at once. `.matched(name)` is another name for it. It also flies from one page to another in the same window, in an app that supports this.
 
 ```loom
 state big = false

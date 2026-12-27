@@ -57,6 +57,8 @@ struct App {
     measuring: RefCell<Option<Measuring>>,
     spoken: RefCell<Vec<String>>,
     worded: RefCell<Vec<(f64, String)>>,
+    corners: RefCell<Vec<(LoomPort, LoomPoint)>>,
+    located: RefCell<Vec<LoomPort>>,
 }
 
 fn text(s: &str) -> LoomString {
@@ -209,6 +211,16 @@ unsafe extern "C" fn forget_text(context: *mut c_void, layout: u64) {
     unsafe { app(context) }.texts.borrow_mut().retain(|&l| l != layout);
 }
 
+unsafe extern "C" fn port_at(context: *mut c_void, _: LoomRoot, port: LoomPort, at: *mut LoomPoint) -> bool {
+    let app = unsafe { app(context) };
+    app.located.borrow_mut().push(port);
+    let corner = app.corners.borrow().iter().find(|c| c.0 == port).map(|c| c.1);
+    corner.is_some_and(|corner| {
+        unsafe { *at = corner };
+        true
+    })
+}
+
 unsafe extern "C" fn fault(context: *mut c_void, fault: *const LoomFault) {
     let f = unsafe { &*fault };
     let (page, file) = (string(f.page), string(f.at.file));
@@ -230,7 +242,7 @@ fn callbacks(app: &App, functions: &[LoomString]) -> LoomApp {
         row_with_key: None,
         string: Some(answer_string),
         format: Some(answer_format),
-        port_at: None,
+        port_at: Some(port_at),
         fault: Some(fault),
         wake: Some(wake),
         functions: functions.as_ptr(),
@@ -2291,4 +2303,512 @@ fn animates_in_an_environment(holds: bool) {
     held.into_iter().for_each(Seen::free);
     unsafe { loom_page_free(page) };
     window.close();
+}
+
+fn matched(on: bool, body: &str) -> String {
+    format!(
+        "title \"Matched\"\nstate on = {on}\non turn() {{ on = !on }}\non glide() {{ withAnimation(1) {{ on = !on }} }}\n\
+         on touch() {{ withAnimation(1) {{ emit(\"open\") }} }}\n{body}\n"
+    )
+}
+
+const TILE: &str = "VStack(alignment: .leading, spacing: 0) {\n    Rect().frame(width: 10, height: 30)\n    \
+    if on { Rect().frame(width: 40, height: 20).matchedGeometry(\"photo\").id(\"photo\") }\n}";
+const VIEWER: &str = "VStack(alignment: .leading, spacing: 0) {\n    Rect().frame(width: 10, height: 5)\n    \
+    if on { Rect().frame(width: 100, height: 80).matchedGeometry(\"photo\").animation(1).id(\"photo\") }\n}";
+
+const TILE_AT: [f64; 4] = [0.0, 55.0, 40.0, 20.0];
+const VIEWER_AT: [f64; 4] = [0.0, 12.0, 100.0, 80.0];
+
+impl Seen {
+    fn named(&self, port: LoomPort, name: &str) -> Vec<&LoomItem> {
+        self.items(port).into_iter().filter(|i| string(i.name) == name).collect()
+    }
+
+    fn flight(&self, port: LoomPort, to: [f64; 4]) -> Option<[f64; 4]> {
+        let [item] = self.named(port, "photo")[..] else { panic!("no single photo") };
+        let animations = if item.animation_count == 0 {
+            &[]
+        } else {
+            unsafe { core::slice::from_raw_parts(item.animations, item.animation_count) }
+        };
+        let frame = animations.iter().find(|a| a.property == LOOM_PROPERTY_FRAME)?;
+        let by = unsafe { (*frame.keys).value };
+        Some(core::array::from_fn(|k| to[k] + by[k]))
+    }
+}
+
+impl Window<'_> {
+    fn surround(&self, parts: LoomEnvironmentParts) {
+        let colors = [color("text", 0xff00_0000), color("card", 0xffee_eeee)];
+        let environment = LoomEnvironment { power_saving: true, ..environment(&colors, parts) };
+        assert_eq!(unsafe { loom_context_environment(self.context, &environment) }, LOOM_OK, "{}", error());
+    }
+
+    fn put(&self, port: LoomPort, x: f64, y: f64) {
+        let mut corners = self.app.corners.borrow_mut();
+        corners.retain(|c| c.0 != port);
+        corners.push((port, LoomPoint { x, y }));
+    }
+
+    fn located(&self) -> Vec<LoomPort> {
+        self.app.located.take()
+    }
+
+    fn free(&self, port: LoomPort) {
+        assert_eq!(unsafe { loom_port_free(self.context, port) }, LOOM_OK, "{}", error());
+    }
+
+    fn show(&self, port: LoomPort, shown: bool) {
+        assert_eq!(unsafe { loom_port_show(self.context, port, shown) }, LOOM_OK, "{}", error());
+    }
+}
+
+#[test]
+fn an_item_flies_from_a_port_that_is_freed_or_hidden_to_a_new_one() {
+    for is_freed in [true, false] {
+        let app = App::default();
+        let window = Window::open(&app);
+        let tiles = window.port(&matched(true, TILE), 1);
+        window.put(tiles, 300.0, 200.0);
+        window.update(1.0).free();
+        assert!(window.located().is_empty(), "nothing goes or comes");
+        if is_freed {
+            window.free(tiles)
+        } else {
+            window.show(tiles, false)
+        }
+        assert_eq!(window.located(), [tiles], "asked inside the call");
+        let viewer = window.port(&matched(true, VIEWER), 2);
+        window.put(viewer, 100.0, 50.0);
+        let seen = window.update(2.0);
+        assert_eq!(window.located(), [viewer]);
+        let from = [200.0, 205.0, 40.0, 20.0];
+        assert_eq!(seen.flight(viewer, VIEWER_AT), Some(from));
+        assert_eq!((seen.port(viewer).moving_until, seen.port(viewer).flying_until), (3.0, 3.0));
+        seen.free();
+        let still = window.update(4.0);
+        assert!(window.located().is_empty());
+        assert!(still.port(viewer).flying_until < 4.0);
+        still.free();
+        window.close();
+    }
+}
+
+#[test]
+fn an_item_flies_between_ports_that_both_stay_in_either_order() {
+    for comes_first in [false, true] {
+        let app = App::default();
+        let window = Window::open(&app);
+        let sources = [matched(true, TILE), matched(false, VIEWER)];
+        let mut ports = [0, 1].map(|k| window.port(&sources[k ^ usize::from(comes_first)], k as u64));
+        if comes_first {
+            ports.reverse();
+        }
+        let [tiles, viewer] = ports;
+        window.put(tiles, 300.0, 200.0);
+        window.put(viewer, 100.0, 50.0);
+        window.update(1.0).free();
+        let photo = unsafe { loom_port_find(window.context, tiles, text("photo")) };
+        window.send(tiles, 2.0, "glide");
+        window.send(viewer, 2.0, "turn");
+        window.woken();
+        let seen = window.update(2.0);
+        assert!(window.woken().is_empty(), "an update never wakes the app");
+        let mut located = window.located();
+        located.sort_unstable();
+        assert_eq!(located, [tiles.min(viewer), tiles.max(viewer)]);
+        let from = [200.0, 205.0, 40.0, 20.0];
+        assert_eq!(seen.flight(viewer, VIEWER_AT), Some(from));
+        assert!(seen.named(tiles, "photo").is_empty(), "it leaves at once");
+        let left = seen.changed.iter().find(|c| c.port == tiles).unwrap();
+        assert_eq!(unsafe { core::slice::from_raw_parts(left.removed, left.removed_count) }, [photo]);
+        assert!(seen.port(tiles).flying_until < 2.0);
+        seen.free();
+
+        window.send(tiles, 2.5, "glide");
+        window.send(viewer, 2.5, "turn");
+        let back = window.update(2.5);
+        let from = back.flight(tiles, TILE_AT).unwrap();
+        assert!(from[0] < 0.0 && from[0] > -200.0 && from[2] > 40.0 && from[2] < 100.0, "from its flight: {from:?}");
+        back.free();
+        window.close();
+    }
+}
+
+#[test]
+fn an_item_flies_back_to_a_port_that_is_shown_again() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let source = matched(true, &VIEWER.replace("width: 100", "width: 60"));
+    let (list, page) = (window.port(&source, 1), window.port(&matched(true, VIEWER), 2));
+    window.put(list, 0.0, 0.0);
+    window.put(page, 100.0, 50.0);
+    window.show(list, false);
+    window.show(page, false);
+    window.show(list, true);
+    window.update(1.0).free();
+    window.show(list, false);
+    window.show(page, true);
+    let there = window.update(2.0);
+    assert_eq!(there.flight(page, VIEWER_AT), Some([-100.0, -38.0, 60.0, 80.0]));
+    there.free();
+    window.free(page);
+    window.show(list, true);
+    window.resize(list, 210.0, 100.0);
+    let back = window.update(2.5);
+    let from = back.flight(list, [0.0, 12.0, 60.0, 80.0]).unwrap();
+    assert!(from[0] > 0.0 && from[0] < 100.0 && from[2] > 60.0 && from[2] < 100.0, "where it is at 2.5: {from:?}");
+    back.free();
+    window.close();
+}
+
+#[test]
+fn a_hidden_port_that_is_shown_before_the_update_flies_nothing() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(&matched(true, VIEWER), 1);
+    window.put(port, 0.0, 0.0);
+    window.update(1.0).free();
+    window.show(port, false);
+    window.show(port, true);
+    window.located();
+    let seen = window.update(2.0);
+    assert!(window.located().is_empty());
+    assert_eq!(seen.flight(port, VIEWER_AT), None);
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn a_place_is_forgotten_in_the_next_update_of_the_root() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let tiles = window.port(&matched(true, TILE), 1);
+    window.put(tiles, 0.0, 0.0);
+    window.update(1.0).free();
+    window.free(tiles);
+    window.update(1.1).free();
+    let viewer = window.port(&matched(true, VIEWER), 2);
+    window.put(viewer, 0.0, 0.0);
+    let seen = window.update(1.2);
+    assert_eq!(seen.flight(viewer, VIEWER_AT), None);
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn without_a_place_an_item_comes_and_goes_as_any_other() {
+    for (knows_tiles, knows_viewer) in [(true, false), (false, true)] {
+        let app = App::default();
+        let window = Window::open(&app);
+        let (tiles, viewer) = (window.port(&matched(true, TILE), 1), window.port(&matched(false, VIEWER), 2));
+        if knows_tiles {
+            window.put(tiles, 0.0, 0.0);
+        }
+        if knows_viewer {
+            window.put(viewer, 0.0, 0.0);
+        }
+        window.update(1.0).free();
+        window.send(tiles, 2.0, "glide");
+        window.send(viewer, 2.0, "turn");
+        let seen = window.update(2.0);
+        assert_eq!(seen.flight(viewer, VIEWER_AT), None);
+        let [leaves] = seen.named(tiles, "photo")[..] else { panic!("it plays its exit") };
+        assert_ne!(leaves.flags & LOOM_IS_LEAVING, 0);
+        seen.free();
+        window.close();
+    }
+}
+
+#[test]
+fn an_item_that_another_port_still_shows_does_not_fly() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (tiles, viewer) = (window.port(&matched(true, TILE), 1), window.port(&matched(false, VIEWER), 2));
+    window.put(tiles, 0.0, 0.0);
+    window.put(viewer, 0.0, 0.0);
+    window.update(1.0).free();
+    window.send(viewer, 2.0, "glide");
+    let seen = window.update(2.0);
+    assert_eq!((seen.flight(viewer, VIEWER_AT), seen.named(tiles, "photo").len()), (None, 1));
+    assert!(window.located().is_empty());
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn a_flight_takes_the_curve_of_the_port_that_the_item_leaves_when_its_own_page_gives_none() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let tiles = window.port(&matched(true, TILE), 1);
+    window.put(tiles, 0.0, 0.0);
+    window.update(1.0).free();
+    for (name, flies) in [("touch", true), ("turn", false)] {
+        window.send(tiles, 2.0, name);
+        window.show(tiles, false);
+        let other = window.port(&matched(true, TILE), 2);
+        window.put(other, 0.0, 10.0);
+        let seen = window.update(2.0);
+        assert_eq!(seen.flight(other, VIEWER_AT).is_some(), flies, "{name}");
+        seen.free();
+        window.free(other);
+        window.show(tiles, true);
+        window.update(9.0).free();
+    }
+    window.events();
+    window.close();
+}
+
+#[test]
+fn an_item_never_flies_to_another_root() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let tiles = window.port(&matched(true, TILE), 1);
+    window.put(tiles, 0.0, 0.0);
+    window.update(1.0).free();
+    window.free(tiles);
+    let page = compiled(&matched(true, VIEWER), "");
+    let root = window.new_root();
+    let far = window.port_in(root, page, 2);
+    unsafe { loom_page_free(page) };
+    window.put(far, 0.0, 0.0);
+    window.located();
+    let seen = window.update_of(root, 2.0);
+    assert_eq!(seen.flight(far, VIEWER_AT), None);
+    assert!(window.located().is_empty());
+    seen.free();
+    window.update(2.0).free();
+    window.close();
+}
+
+#[test]
+fn a_reload_in_the_middle_of_a_flight_ends_it() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let tiles = window.port(&matched(true, TILE), 1);
+    window.put(tiles, 0.0, 0.0);
+    window.update(1.0).free();
+    window.free(tiles);
+    let (from, to) = (compiled(&matched(true, VIEWER), "v"), compiled(&matched(true, TILE), "v"));
+    let viewer = window.port_in(window.root, from, 2);
+    window.put(viewer, 0.0, 40.0);
+    let seen = window.update(2.0);
+    assert!(seen.flight(viewer, VIEWER_AT).is_some());
+    seen.free();
+    let swap = LoomPageSwap { from, to };
+    unsafe {
+        assert_eq!(loom_root_reload(window.context, window.root, &swap, 1), LOOM_OK, "{}", error());
+        loom_page_free(from);
+        loom_page_free(to);
+    }
+    let seen = window.update(2.5);
+    assert_eq!(seen.flight(viewer, VIEWER_AT), None);
+    assert!(seen.port(viewer).flying_until < 2.5);
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn a_root_with_matched_names_and_nothing_to_do_allocates_nothing() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let ports = [1, 2].map(|tag| window.port(&matched(true, TILE), tag));
+    for port in ports {
+        window.put(port, 0.0, 0.0);
+    }
+    for now in 1..5 {
+        window.update(f64::from(now)).free();
+    }
+    let mut update = ptr::null();
+    let before = allocations();
+    assert_eq!(unsafe { loom_root_update(window.context, window.root, 9.0, 9.0, &mut update) }, LOOM_OK);
+    assert_eq!(allocations() - before, 0);
+    unsafe { loom_frame_free((*update).frame) };
+    assert!(window.located().is_empty());
+    window.close();
+}
+
+#[test]
+fn an_item_that_flies_on_inside_its_port_can_still_be_outside_of_it() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = "VStack {\n    if on { Rect().frame(width: 40, height: 20).matchedGeometry(\"photo\").animation(1) }\n    \
+        if !on { Rect().frame(width: 60, height: 20).matchedGeometry(\"photo\").animation(1) }\n}";
+    let tiles = window.port(&matched(true, TILE), 1);
+    window.put(tiles, 500.0, 0.0);
+    window.update(1.0).free();
+    window.free(tiles);
+    let viewer = window.port(&matched(true, page), 2);
+    window.put(viewer, 0.0, 0.0);
+    let there = window.update(2.0);
+    assert_eq!(there.port(viewer).flying_until, 3.0);
+    window.send(viewer, 2.5, "turn");
+    let on = window.update(2.5);
+    assert_eq!(on.port(viewer).flying_until, 3.5);
+    window.send(viewer, 4.0, "turn");
+    let landed = window.update(4.0);
+    assert_eq!(landed.port(viewer).moving_until, 5.0);
+    assert!(landed.port(viewer).flying_until < 4.0, "this one starts inside its port");
+    for seen in [there, on, landed] {
+        seen.free();
+    }
+    window.close();
+}
+
+struct Chance(u64);
+
+impl Chance {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % n
+    }
+}
+
+const NAMES: usize = 3;
+const PLACES: usize = 4;
+
+fn half(chance: &mut Chance, side: usize) -> String {
+    let mut out = String::from("VStack(alignment: .leading, spacing: 3) {\n");
+    for place in [0, 1] {
+        if chance.below(3) == 0 {
+            out += "Rect().frame(width: 7, height: 9)\n";
+        }
+        let wraps = chance.below(3) == 0;
+        if wraps {
+            out += "HStack(spacing: 2) {\nRect().frame(width: 5, height: 4)\n";
+        }
+        for name in 0..NAMES {
+            let (width, height) = (10 + chance.below(60), 5 + chance.below(20));
+            let curve = ["", ".animation(0.6)", ".animation(0.3)"][chance.below(3) as usize];
+            let exit = ["", ".transition(\"fade\")"][chance.below(2) as usize];
+            let at = side * 2 + place + 1;
+            out += &format!(
+                "if p{name} == {at} {{ Rect().frame(width: {width}, height: {height}).matchedGeometry(\"m{name}\"){curve}{exit}.id(\"m{name}\") }}\n"
+            );
+        }
+        if wraps {
+            out += "}.background(.card).padding(4)\n";
+        }
+    }
+    out + "}"
+}
+
+fn moving(body: &str) -> String {
+    let states: String = (0..NAMES).map(|n| format!("state p{n} = 0\n")).collect();
+    let sets: String = (0..NAMES).map(|n| format!("p{n} = q{n}; ")).collect();
+    format!(
+        "title \"Moving\"\n{states}on jump(q0, q1, q2) {{ {sets} }}\n\
+         on glide(q0, q1, q2) {{ withAnimation(0.5) {{ {sets} }} }}\n{body}\n"
+    )
+}
+
+impl Window<'_> {
+    fn corners(&self, port: LoomPort, name: &str, now: f64) -> Option<[LoomPoint; 4]> {
+        let item = unsafe { loom_port_find(self.context, port, text(name)) };
+        let mut corners = [LoomPoint { x: 0.0, y: 0.0 }; 4];
+        let found = item != 0 && unsafe { loom_port_corners(self.context, port, now, item, corners.as_mut_ptr()) };
+        found.then_some(corners)
+    }
+
+    fn scroll(&self, port: LoomPort, now: f64, name: &str, to: f64) {
+        let list = unsafe { loom_port_find(self.context, port, text(name)) };
+        assert_eq!(unsafe { loom_port_scrolled(self.context, port, now, list, to, to) }, LOOM_OK, "{}", error());
+    }
+}
+
+#[test]
+fn two_ports_fly_what_one_page_with_both_flies() {
+    let rounds = std::env::var("LOOM_FLOWN_ROUNDS").ok().and_then(|r| r.parse().ok()).unwrap_or(150);
+    let first = std::env::var("LOOM_FLOWN_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    let mut flown = 0;
+    for seed in first..first + rounds {
+        let mut chance = Chance(seed);
+        for _ in 0..8 {
+            chance.below(2);
+        }
+        let app = App::default();
+        let window = Window::open(&app);
+        let is_turned = chance.below(2) == 0;
+        let parts = [
+            LOOM_ENVIRONMENT_RIGHT_TO_LEFT * LoomEnvironmentParts::from(is_turned),
+            [0, LOOM_ENVIRONMENT_REDUCED_MOTION][chance.below(2) as usize],
+            [0, LOOM_ENVIRONMENT_POWER_SAVING][chance.below(2) as usize],
+        ];
+        window.surround(parts.iter().sum());
+        let lists = [chance.below(3) == 0, chance.below(3) == 0];
+        let halves = [half(&mut chance, 0), half(&mut chance, 1)];
+        let framed = |side: usize| {
+            let end = "Rect().frame(width: 3, height: 400)";
+            let body = if lists[side] {
+                let inside = format!("VStack(alignment: .leading, spacing: 0) {{\n{}\n{end}\n}}", halves[side]);
+                format!("ScrollView {{\n{inside}\n}}.id(\"list{side}\")")
+            } else {
+                halves[side].clone()
+            };
+            format!("VStack(spacing: 0) {{ {body}.frame(width: 200, height: 100) }}")
+        };
+        let both = moving(&format!("HStack(spacing: 0) {{\n{}\n{}\n}}", framed(0), framed(1)));
+        let whole_root = window.new_root();
+        let page = compiled(&both, "");
+        let whole = window.port_in(whole_root, page, 9);
+        unsafe { loom_page_free(page) };
+        window.resize(whole, 400.0, 100.0);
+        let is_swapped = chance.below(2) == 0;
+        let mut ports = [0, 1].map(|k| window.port(&moving(&framed(k ^ usize::from(is_swapped))), k as u64));
+        if is_swapped {
+            ports.reverse();
+        }
+        let corners = if is_turned { [200.0, 0.0] } else { [0.0, 200.0] };
+        window.put(ports[0], corners[0], 0.0);
+        window.put(ports[1], corners[1], 0.0);
+        let mut now = 1.0;
+        window.update_of(whole_root, now).free();
+        window.update(now).free();
+        for step in 0..12 {
+            now += [0.05, 0.2, 0.7][chance.below(3) as usize];
+            for side in [0, 1] {
+                if lists[side] && chance.below(3) == 0 {
+                    let to = chance.below(80) as f64;
+                    for port in [whole, ports[side]] {
+                        window.scroll(port, now, &format!("list{side}"), to);
+                    }
+                }
+            }
+            let places: Vec<LoomValue> = (0..NAMES).map(|_| int(chance.below(PLACES as u64 + 1) as i64)).collect();
+            let action = ["jump", "glide"][chance.below(2) as usize];
+            for port in [whole, ports[0], ports[1]] {
+                let status = unsafe { loom_port_send(window.context, port, now, text(action), places.as_ptr(), NAMES) };
+                assert_eq!(status, LOOM_OK, "{}", error());
+            }
+            window.located();
+            let one = window.update_of(whole_root, now);
+            assert!(window.located().is_empty());
+            let two = window.update(now);
+            flown += usize::from(!window.located().is_empty());
+            let leaving =
+                |seen: &Seen, port| seen.items(port).iter().filter(|i| i.flags & LOOM_IS_LEAVING != 0).count();
+            let about = format!("seed {seed}, step {step}, {action}\n{both}");
+            assert_eq!(leaving(&one, whole), leaving(&two, ports[0]) + leaving(&two, ports[1]), "{about}");
+            for name in ["m0", "m1", "m2"] {
+                for later in [0.0, 0.1, 0.25, 1.0] {
+                    let at = now + later;
+                    let expected = window.corners(whole, name, at);
+                    let found = [0, 1].iter().find_map(|&k| {
+                        let found = window.corners(ports[k], name, at)?;
+                        Some(found.map(|p| LoomPoint { x: p.x + corners[k], ..p }))
+                    });
+                    assert_eq!(expected.is_some(), found.is_some(), "{name} {about}");
+                    for (a, b) in expected.into_iter().flatten().zip(found.into_iter().flatten()) {
+                        let is_near = (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6;
+                        assert!(is_near, "{name} +{later}: ({}, {}) and ({}, {}), {about}", a.x, a.y, b.x, b.y);
+                    }
+                }
+            }
+            one.free();
+            two.free();
+        }
+        window.close();
+    }
+    assert!(flown as u64 > rounds, "{flown} updates with a flight between ports");
 }

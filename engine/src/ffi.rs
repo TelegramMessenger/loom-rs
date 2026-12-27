@@ -6,7 +6,7 @@ use loom_page::curve::Shape;
 
 pub mod views;
 
-pub const LOOM_INTERFACE: u32 = 37;
+pub const LOOM_INTERFACE: u32 = 38;
 
 pub type LoomId = u64;
 
@@ -752,6 +752,7 @@ pub struct LoomPortFrame {
     pub focused: LoomId,
     pub focused_part: u32,
     pub moving_until: f64,
+    pub flying_until: f64,
 }
 
 #[repr(C)]

@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::environment::Level;
 use crate::ffi::*;
+use crate::flights::Left;
 use crate::frame::{Frame, Frames};
 use crate::panics::trip;
 use crate::port::{Port, Remains};
@@ -13,6 +14,7 @@ pub struct Root {
     pub level: Option<Level>,
     pub is_stale: bool,
     pub failure: Option<Rc<str>>,
+    pub left: Option<Vec<Left>>,
     is_woken: bool,
     frame: *mut Frame,
     ports: Vec<LoomPortUpdate>,
@@ -28,6 +30,7 @@ impl Root {
             level: None,
             is_stale: true,
             failure: None,
+            left: None,
             is_woken: false,
             frame: ptr::null_mut(),
             ports: Vec::new(),

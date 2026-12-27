@@ -4,7 +4,7 @@ How an app and the engine talk to each other. [`loom.h`](../include/loom.h) has 
 
 The engine is a library with a C interface, so that C++ can use it directly, and C# and other languages can too.
 
-**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, most faults of a page, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
+**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, and most faults of a page. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
 
 ## Basic rules
 
@@ -117,6 +117,15 @@ An item always has its final value. An animation says how to get there, as key f
 - An item that leaves stays on the page, marked `LOOM_IS_LEAVING`, until its animation ends. What is inside it is marked too, without a change of its own.
 - A row that was dropped is marked `LOOM_IS_LANDING` for the 0.25 s it takes to its place, or back when the drag is cancelled. The app draws it above the items beside it, sticky ones too, as it drew the lifted row; without that, the row slides under the next one at the drop. With reduced motion the row is there at once, and nothing is marked.
 
+### From one port to another
+
+An item with `matchedGeometry` that leaves one port and comes in another of the same root, in the same update, flies between them, as it does inside one page. The engine asks the app where the two ports are, with `port_at`. A window of one port, or whose pages have no such item, is never asked and does nothing for this.
+
+- **A port that is hidden or freed counts as left, and one that is new or shown again as entered.** So opening a page from a list and going back both fly. The engine asks inside `loom_port_show` and `loom_port_free`, while the port's number still means something, and keeps the place until the next update of the root. The other page has to be ready in that update: made, with its size and all states that it needs.
+- **The port that the item comes to draws it**, from the first frame on. During the flight it is outside of that port, so the app must not clip it there, and must draw the port above the one that the item left. `flying_until` in `LoomPortFrame` says until when. What clips inside the page still does.
+- **An app that can't do this says no**, and the item comes and goes as any other. So does one whose curve nobody gives: the item that comes, or a `withAnimation` in one of the two ports.
+- **The places are asked for once.** If the app scrolls or moves a port during a flight, the item moves with the port that it comes to.
+
 ### Scrolling
 
 The app scrolls, and tells the engine where each list is and where it will come to rest. The engine prepares rows ahead, and says how far they reach.
@@ -162,7 +171,7 @@ Pages are compiled while the app is built, into a file that the app loads. Compi
 | What is the value of this, now and later? | The first value, and each new one when it changes |
 | What are rows 200 to 240? | The rows |
 | Where in this list is the row with this key? | Its place, that no row has it, or that the app doesn't know. The app can leave this one out |
-| Where is this port in its window? | Its top left corner, for an item with `matchedGeometry` that goes from one port to another, or that the app can't say. Then the item comes and goes as any other |
+| Where is this port in its window? | Its top left corner, or that the app can't say or can't draw outside of the port. It is asked only for an item that [flies from one port to another](#from-one-port-to-another) |
 
 What depends on the page comes with a `LoomCaller`: the root, the port and its tag.
 

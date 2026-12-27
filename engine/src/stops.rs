@@ -72,6 +72,11 @@ unsafe extern "C" fn fault(context: *mut c_void, fault: *const LoomFault) {
     }
 }
 
+unsafe extern "C" fn port_at(_: *mut c_void, _: LoomRoot, _: LoomPort, at: *mut LoomPoint) -> bool {
+    unsafe { *at = LoomPoint { x: 0.0, y: 0.0 } };
+    true
+}
+
 unsafe extern "C" fn measure(
     context: *mut c_void,
     caller: *const LoomCaller,
@@ -148,6 +153,7 @@ impl Stage {
             let given = LoomApp {
                 context: ptr::from_ref(&*app).cast_mut().cast(),
                 measure: Some(measure),
+                port_at: Some(port_at),
                 fault: Some(fault),
                 wake: Some(wake),
                 ..mem::zeroed()
@@ -396,4 +402,46 @@ fn a_panic_in_the_middle_of_an_update_shows_in_that_update() {
         let expected = always.into_iter().chain(["a measure", "a place"]).collect();
         assert_eq!(unsafe { stopped_in_an_update(true, holds) }, expected);
     }
+}
+
+#[test]
+fn a_panic_while_an_item_goes_to_another_port_stops_one_port_or_the_root() {
+    let source = |on| {
+        format!(
+            "title \"Matched\"\nstate on = {on}\non turn() {{ on = !on }}\nVStack {{ Text(\"a\")\n\
+             if on {{ Rect().frame(width: 9, height: 9).matchedGeometry(\"m\").animation(1) }} }}\n"
+        )
+    };
+    let mut places = BTreeSet::new();
+    for passes in 0.. {
+        unsafe {
+            let stage = Stage::new();
+            let pages = [compiled(&source(true), "goes"), compiled(&source(false), "comes")];
+            let ports = pages.map(|page| stage.open(stage.root, page, 1));
+            loom_frame_free(updated(stage.context, stage.root, 1.0).unwrap());
+            for port in ports {
+                assert_eq!(loom_port_send(stage.context, port, 2.0, text("turn"), ptr::null(), 0), LOOM_OK);
+            }
+            trips::after(passes);
+            let frame = updated(stage.context, stage.root, 2.0);
+            let place = trips::end();
+            let told = stage.app.told.borrow_mut().pop();
+            match (&told, frame) {
+                (Some(t), Some(frame)) => {
+                    let states = states(frame);
+                    let failed = ports.map(|port| states[&port].0 == LOOM_PORT_FAILED);
+                    assert_eq!(failed, ports.map(|port| port == t.port), "{place}");
+                }
+                (told, frame) => assert_eq!(told.is_some(), frame.is_none(), "{place}"),
+            }
+            frame.into_iter().for_each(|frame| loom_frame_free(frame));
+            places.insert(place);
+            pages.into_iter().for_each(|page| loom_page_free(page));
+            stage.end();
+            if told.is_none() {
+                break;
+            }
+        }
+    }
+    assert!(places.contains("the end of a port's crossing"));
 }

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_context_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 37
+#define LOOM_INTERFACE 38
 
 // Never reused while its context lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -673,6 +673,10 @@ typedef struct LoomPortFrame {
     LoomId focused;
     uint32_t focused_part;
     double moving_until; // when its last animation ends; less than now when none runs
+    // When the last item that came here from another port, as `port_at` in LoomApp says, is at its place; less than now when
+    // none is on its way. Until then such an item can be drawn outside of the port, anywhere between the two: what the app
+    // clips around the port cuts it there, and a port drawn later covers it.
+    double flying_until;
 } LoomPortFrame;
 
 // All that is needed to draw a window. It never changes, and any thread can read it, also while the engine makes the next
@@ -933,11 +937,26 @@ typedef struct LoomApp {
     void (*format)(void* context, LoomString language, LoomFormat format, const LoomValue* arguments, size_t count,
                    LoomAnswer* answer);
 
-    // Where the port's top left corner is in its window, in points, for an item with `matchedGeometry` that comes to it
-    // from another port of the root, or leaves it for one. When its element has left the window, the last place that the
-    // app knows. False when the app can't say, or can't draw outside of the port: the item then comes and goes as any
-    // other. The item is drawn by the port that it comes to. It can be asked inside loom_port_show and loom_port_free.
-    // Not written yet: it is never asked, and no item goes from one port to another.
+    // Where the port's top left corner is in its window, in points. When its element has left the window, the last place
+    // that the app knows. False when the app can't say, or can't draw outside of the port.
+    //
+    // It is for items with `matchedGeometry`: one that leaves a port and one of the same name that comes in another port of
+    // the root, in the same update, are one item that flies from the first place to the second, as inside one page. The port
+    // that it comes to draws it from the first frame on, with an animation of its frame that starts at the other place, and
+    // `flying_until` in LoomPortFrame says for how long. The one that leaves is gone at once.
+    // - What a hidden or a freed port showed leaves, and what a port shows that is new or shown again comes. So the engine
+    //   asks inside loom_port_show and loom_port_free too, when the port shows an item with such a name. It keeps that place
+    //   until the next update of the root. The port that the item comes to has to be ready in that update, with its size.
+    // - Otherwise it asks in loom_root_update, about the two ports of a flight that is about to start. A port whose page has
+    //   no such name is never asked about.
+    // - The curve is that of the item that comes, or of a `withAnimation` in its port or in the port that is left. Without
+    //   any, or when `port_at` gives false for one of the two, both come and go as any other item.
+    // - An item whose name leaves and comes in one port flies inside that port. While another port still shows the item that
+    //   the name stands for there, nothing flies from it. What comes or goes with a reload doesn't fly either, and a reload
+    //   ends the flights in its port. When two leave with one name, the one in a port that was hidden or freed flies, or else
+    //   the one in the oldest port, and the other just leaves.
+    // - Places are asked for once, when the flight starts: a port that the app moves during a flight takes the item along.
+    //   Sizes are in points, so in a port that the app draws at another scale the flight starts at another size.
     bool (*port_at)(void* context, LoomRoot root, LoomPort port, LoomPoint* at);
 
     // Called at once, inside the call in which it happened. A boundary that stays stopped tells it once, and again when
@@ -1143,6 +1162,7 @@ LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, d
 LoomStatus loom_port_measure(LoomContext* context, LoomPort port, double now, double utc, LoomPoint* size);
 // Whether the port can be seen; a new one can. A hidden one keeps its states and its last items. Its timers and animations
 // stop, and its sources go on. When it is shown again, the next update runs what was due meanwhile, a repeating timer once.
+// Hiding it can ask `port_at`, and so can loom_port_free.
 LoomStatus loom_port_show(LoomContext* context, LoomPort port, bool shown);
 
 typedef uint32_t LoomEventKind;

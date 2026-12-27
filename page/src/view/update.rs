@@ -220,7 +220,8 @@ impl View {
             let animation = *animated;
             drawing.expire(clock.now);
             let slide = items.take_reordered();
-            let parting = Parting { moves: plays_all && (animation > 0.0 || structural > 0.0), still: !plays_all };
+            let moves = plays_all && (animation > 0.0 || structural > 0.0);
+            let parting = Parting { moves, still: !plays_all, sent_off: animations.sent_off() };
             drawing.finish_parting(items, Some(layout), parting);
             items.recycle(|item| drawing.keeps(item));
             let mut released = Vec::new();

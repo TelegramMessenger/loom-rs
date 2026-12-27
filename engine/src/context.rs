@@ -8,6 +8,7 @@ use loom_page::numbers::Counter;
 
 use crate::environment::{self, Level};
 use crate::ffi::*;
+use crate::flights::{self, Came, Left};
 use crate::frame::{Frame, Frames};
 use crate::input::{self, Read};
 use crate::page::Page;
@@ -186,6 +187,21 @@ impl Context {
         let ports = self.ports.iter().filter_map(|p| p.port.as_deref()).filter(|p| p.failure().is_none() && which(p));
         let mut misfits = ports.filter_map(|p| p.misfit(|| self.theme(p.root, p.level.as_ref())));
         misfits.next().map_or(Ok(()), |why| Err(fail(&why)))
+    }
+
+    fn note_matched(&mut self, port: &Port) {
+        if self.common.app.port_at.is_some()
+            && port.has_matched()
+            && let Ok(at) = self.root_at(port.root)
+        {
+            self.roots[at].left.get_or_insert_default();
+        }
+    }
+
+    fn may_leave(&self, port: LoomPort) -> Option<LoomRoot> {
+        let place = &self.ports[self.place_at(port).ok()?];
+        let has_matched = place.port.as_ref().is_some_and(|p| p.failure().is_none() && p.has_matched());
+        (has_matched && self.roots[self.root_at(place.root).ok()?].left.is_some()).then_some(place.root)
     }
 
     fn problem(&self, now: f64, utc: f64) -> Option<&'static str> {
@@ -370,13 +386,98 @@ impl Shell {
         let opened = Port::open(who, page, common, theme, &self.phase);
         let mut port = opened.map_err(|(status, error)| report(status, &error))?;
         let (_, work) = port.run(None, |_| ());
+        self.with(|c| c.note_matched(&port));
         self.settle(port, work)?;
         self.with(|c| c.wake(root, true));
         Ok(number)
     }
 
+    fn show(&self, port: LoomPort, shown: bool) -> Done {
+        let (root, is_new) = self.try_with(|c| c.change(port, |port| (port.root, port.show(shown))))?;
+        if is_new && !shown {
+            self.leave(port);
+        } else if is_new {
+            self.with(|c| {
+                if let Ok(at) = c.root_at(root) {
+                    c.roots[at].left.iter_mut().for_each(|left| left.retain(|l| l.port != port));
+                }
+                c.wake(root, false);
+            });
+        }
+        Ok(())
+    }
+
+    fn leave(&self, port: LoomPort) {
+        let Some(root) = self.with(|c| c.may_leave(port)) else { return };
+        let Ok(goers) = self.ask(port, Handle::standing) else { return };
+        if goers.is_empty() {
+            return;
+        }
+        let Some(corner) = self.corner_of(root, port) else { return };
+        self.with(|c| {
+            if let Ok(at) = c.root_at(root) {
+                let left = goers.into_iter().map(|goer| Left { port, goer, corner: Some(corner) });
+                c.roots[at].left.get_or_insert_default().extend(left);
+            }
+        });
+    }
+
+    fn corner_of(&self, root: LoomRoot, port: LoomPort) -> Option<LoomPoint> {
+        let app = self.with(|c| c.common.app.clone());
+        let mut at = LoomPoint { x: 0.0, y: 0.0 };
+        let is_known = unsafe { app.port_at?(app.context, root, port, &mut at) };
+        (is_known && at.x.is_finite() && at.y.is_finite()).then_some(at)
+    }
+
+    fn cross(&self, root: LoomRoot, now: f64, utc: f64, newest: LoomPort) {
+        let waiting = self.with(|c| {
+            let at = c.root_at(root).ok()?;
+            let left = core::mem::take(c.roots[at].left.as_mut()?);
+            let of_root = c.ports.iter().filter(|p| p.root == root && p.number <= newest);
+            let due = of_root.filter(|p| p.port.as_ref().is_some_and(|port| port.may_cross(now)));
+            Some((left, due.map(|p| p.number).collect::<Vec<_>>()))
+        });
+        let Some((mut left, due)) = waiting else { return };
+        if due.is_empty() || due.len() == 1 && left.is_empty() {
+            return;
+        }
+        let mut came = Vec::new();
+        for number in due {
+            let Ok(mut port) = self.with(|c| c.lend(number, None)) else { continue };
+            let (crossing, work) = port.crossing(now, utc);
+            self.with(|c| {
+                c.take_back(port);
+                trip!("the end of a port's crossing");
+                c.queue.follow(number, work);
+            });
+            let Ok((comes, goes)) = crossing else { continue };
+            came.extend(comes.into_iter().map(|comer| Came { port: number, comer }));
+            left.extend(goes.into_iter().map(|goer| Left { port: number, goer, corner: None }));
+        }
+        flights::pair(
+            &came,
+            left,
+            now,
+            |port| self.corner_of(root, port),
+            |sent| {
+                self.with(|c| {
+                    if let Some(from) = sent.from {
+                        _ = c.change(from, |port| port.send_off(sent.name));
+                    }
+                    _ = c.change(sent.to, |port| port.fly(sent.flight));
+                })
+            },
+        );
+    }
+
     fn close(&self, port: LoomPort) -> Done {
-        let root = self.with(|c| c.place_at(port).map(|at| c.ports[at].root))?;
+        let (root, is_shown) = self.try_with(|c| {
+            let at = c.place_at(port)?;
+            Ok((c.ports[at].root, c.ports[at].port.as_ref().is_some_and(|p| p.is_shown())))
+        })?;
+        if is_shown {
+            self.guard(root, || self.leave(port))?;
+        }
         self.guard(root, || self.with(|c| c.close(port)))?
     }
 
@@ -459,21 +560,25 @@ impl Shell {
                 c.lend(number, None)
             })?;
             let work = port.replace(page, document);
+            self.with(|c| c.note_matched(&port));
             self.settle(port, work)?;
         }
         Ok(())
     }
 
     fn update(&self, root: LoomRoot, now: f64, utc: f64) -> Done<*const LoomUpdate> {
-        let newest = self.try_with(|c| {
+        let (newest, may_cross) = self.try_with(|c| {
             let at = c.live_root_at(root)?;
             c.roots[at].rest();
             if let Some(problem) = c.problem(now, utc) {
                 return Err(fail(problem));
             }
             c.roots[at].begin();
-            Ok(c.last)
+            Ok((c.last, c.roots[at].left.is_some()))
         })?;
+        if may_cross {
+            self.guard(root, || self.cross(root, now, utc, newest))?;
+        }
         let mut last = 0;
         while let Some((mut port, scrolled, is_held)) = self.try_with(|c| {
             c.live_root_at(root)?;
@@ -876,16 +981,7 @@ pub unsafe extern "C" fn loom_port_measure(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_port_show(context: *mut LoomContext, port: LoomPort, shown: bool) -> LoomStatus {
-    answered(|| {
-        let show = |c: &mut Context| {
-            let (root, is_new) = c.change(port, |port| (port.root, port.show(shown)))?;
-            if is_new && shown {
-                c.wake(root, false);
-            }
-            Ok(())
-        };
-        unsafe { enter(context, About::Port, |s| s.with(show)) }
-    })
+    answered(|| unsafe { enter(context, About::Port, |s| s.show(port, shown)) })
 }
 
 #[unsafe(no_mangle)]
