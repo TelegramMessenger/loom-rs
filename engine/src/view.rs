@@ -381,7 +381,13 @@ pub struct Handle {
     said: Option<Box<Said>>,
     tooltip: Rc<str>,
     storage: Storage,
-    _logic: Arc<Logic>,
+    logic: Arc<Logic>,
+}
+
+pub struct Lists {
+    _drawn: Drawn,
+    _said: Option<Box<Said>>,
+    _tooltip: Rc<str>,
 }
 
 pub unsafe fn measure_text(app: &LoomApp, runs: &mut Vec<LoomRun>, text: &Text, max_width: f64) -> TextSize {
@@ -478,7 +484,7 @@ pub unsafe fn arguments(values: *const LoomValue, count: usize) -> Option<Vec<Va
     (0..count).map(|i| unsafe { value(&values.add(i).read_unaligned(), &mut nodes, 1) }).collect()
 }
 
-fn empty_update() -> LoomUpdate {
+pub fn empty_update() -> LoomUpdate {
     LoomUpdate {
         items: core::ptr::null(),
         item_count: 0,
@@ -531,8 +537,9 @@ fn empty_event() -> LoomEvent {
     }
 }
 
-type Offered = Rc<[Box<str>]>;
+pub type Offered = Rc<[Box<str>]>;
 pub type Refusal = (LoomStatus, String);
+pub type Opened = (Document, Box<[u32]>);
 
 thread_local! {
     static OFFERED: RefCell<Vec<Weak<[Box<str>]>>> = const { RefCell::new(Vec::new()) };
@@ -550,7 +557,19 @@ fn shared(names: &[&str]) -> Offered {
     })
 }
 
-fn open(page: &Page, offered: &[Box<str>]) -> Result<(Document, Box<[u32]>), Refusal> {
+pub unsafe fn offered(names: *const LoomString, count: usize) -> Result<Offered, Refusal> {
+    if count == 0 {
+        return Ok(shared(&[]));
+    }
+    if names.is_null() {
+        return Err((LOOM_BAD_CALL, "no functions".into()));
+    }
+    let names = unsafe { core::slice::from_raw_parts(names, count) };
+    let names = names.iter().map(|n| unsafe { text(*n) }).collect::<Option<Vec<_>>>();
+    Ok(shared(&names.ok_or((LOOM_BAD_CALL, "a function's name isn't UTF-8".to_string()))?))
+}
+
+fn open(page: &Page, offered: &[Box<str>]) -> Result<Opened, Refusal> {
     let document = file::read(page.bytes()).map_err(|e| (LOOM_BAD_PAGE, e.to_string()))?;
     let is_standard = |name: &str| name.split_once('.').is_some_and(|(library, _)| STANDARD.contains(&library));
     let function = |name: &Rc<str>| match offered.iter().position(|o| **o == **name) {
@@ -565,24 +584,23 @@ fn open(page: &Page, offered: &[Box<str>]) -> Result<(Document, Box<[u32]>), Ref
 
 impl Handle {
     pub unsafe fn create(page: &Page, app: &LoomApp, at: *mut LoomView) -> Result<Handle, Refusal> {
-        let offered: Vec<&str> = if app.function_count == 0 {
-            Vec::new()
-        } else if app.functions.is_null() {
-            return Err((LOOM_BAD_CALL, "no functions".into()));
-        } else {
-            let names = unsafe { core::slice::from_raw_parts(app.functions, app.function_count) };
-            names
-                .iter()
-                .map(|n| unsafe { text(*n) })
-                .collect::<Option<_>>()
-                .ok_or((LOOM_BAD_CALL, "a function's name isn't UTF-8".to_string()))?
-        };
-        let offered = shared(&offered);
+        let offered = unsafe { offered(app.functions, app.function_count) }?;
+        Handle::over(page, app, offered, at, View::drawn, Theme::default())
+    }
+
+    pub fn over(
+        page: &Page,
+        app: &LoomApp,
+        offered: Offered,
+        at: *mut LoomView,
+        make: impl FnOnce(Arc<Logic>, Document, Box<dyn Host>, Theme) -> View,
+        theme: Theme,
+    ) -> Result<Handle, Refusal> {
         let (document, functions) = open(page, &offered)?;
         let logic = page.logic();
         let app = LoomApp { functions: core::ptr::null(), function_count: 0, ..*app };
         let host = AppHost::new(app, at, functions.clone());
-        let view = View::drawn(logic.clone(), document, Box::new(host), Theme::default());
+        let view = make(logic.clone(), document, Box::new(host), theme);
         Ok(Handle {
             view,
             app,
@@ -594,12 +612,21 @@ impl Handle {
             said: None,
             tooltip: drawing::empty(),
             storage: Storage::default(),
-            _logic: logic,
+            logic,
         })
     }
 
     pub fn reload(&mut self, page: &Page, at: *mut LoomView) -> Result<(), Refusal> {
-        let (document, functions) = open(page, &self.offered)?;
+        let opened = self.open(page)?;
+        self.replace(page, opened, at);
+        Ok(())
+    }
+
+    pub fn open(&self, page: &Page) -> Result<Opened, Refusal> {
+        open(page, &self.offered)
+    }
+
+    pub fn replace(&mut self, page: &Page, (document, functions): Opened, at: *mut LoomView) {
         let logic = page.logic();
         let host = AppHost::new(self.app(), at, functions.clone());
         self.view.reload(logic.clone(), document, Box::new(host));
@@ -609,8 +636,44 @@ impl Handle {
         if let Some(said) = &mut self.said {
             said.reload();
         }
-        self._logic = logic;
-        Ok(())
+        self.logic = logic;
+    }
+
+    pub fn shows(&self, page: &Page) -> bool {
+        Arc::ptr_eq(&self.logic, page.logic_of())
+    }
+
+    pub fn speech_changed(&self) -> bool {
+        self.said.as_ref().is_some_and(|said| said.changed())
+    }
+
+    pub fn looks(&self) -> Vec<Rc<Look>> {
+        self.drawn.looks()
+    }
+
+    pub fn draws(&self, item: LoomId) -> bool {
+        self.view.drawing().is_some_and(|d| d.entries().iter().any(|e| e.id == item))
+    }
+
+    pub fn focused_in_app(&self) -> Option<LoomId> {
+        self.view.focused_in_app()
+    }
+
+    pub fn waits_for(&self, call: u64) -> bool {
+        self.view.waits_for(call)
+    }
+
+    pub fn hears(&self, subscription: u64) -> bool {
+        self.view.hears(subscription)
+    }
+
+    pub fn take_event(&mut self) -> Option<(LoomEvent, Storage)> {
+        let event = self.next_event();
+        (!event.is_null()).then(|| (self.event, mem::take(&mut self.storage)))
+    }
+
+    pub fn take_lists(&mut self) -> Lists {
+        Lists { _drawn: mem::take(&mut self.drawn), _said: self.said.take(), _tooltip: self.tooltip.clone() }
     }
 
     pub fn app(&self) -> LoomApp {
@@ -657,7 +720,12 @@ impl Handle {
         self.update.cursor = pointing.cursor();
         self.update.keeps_pointer = pointing.kept().is_some();
         self.update.kept_pointer = pointing.kept().unwrap_or(0);
-        self.tooltip = pointing.tooltip().map_or_else(drawing::empty, |t| t.1.clone());
+        match pointing.tooltip() {
+            Some((_, text)) if **text == *self.tooltip => {}
+            Some((_, text)) => self.tooltip = text.clone(),
+            None if self.tooltip.is_empty() => {}
+            None => self.tooltip = drawing::empty(),
+        }
         self.update.tooltip_item = pointing.tooltip().map_or(0, |t| t.0);
         self.update.tooltip = LoomString { data: self.tooltip.as_ptr().cast(), size: self.tooltip.len() };
         Ok(&self.update)

@@ -1,15 +1,28 @@
 use std::rc::Rc;
 
+use loom_page::Value;
 use loom_page::keys::Key;
 use loom_page::view::{Act, To};
 
-use crate::bytes;
 use crate::ffi::*;
+use crate::{bytes, view};
 
 pub type Read<T> = Result<T, &'static str>;
 
+pub fn time(now: f64) -> Read<f64> {
+    if now.is_finite() { Ok(now) } else { Err("now isn't a finite number") }
+}
+
 pub unsafe fn text<'a>(text: LoomString, problem: &'static str) -> Read<&'a str> {
     unsafe { bytes(text) }.and_then(|b| str::from_utf8(b).ok()).ok_or(problem)
+}
+
+pub unsafe fn value(value: *const LoomValue) -> Read<Value> {
+    unsafe { view::from_app(value) }.ok_or("the value is too big, too deep or not UTF-8")
+}
+
+pub unsafe fn arguments(values: *const LoomValue, count: usize) -> Read<Vec<Value>> {
+    unsafe { view::arguments(values, count) }.ok_or("an argument is too big, too deep or not UTF-8")
 }
 
 pub unsafe fn names(names: *const LoomString, count: usize) -> Read<Box<[Rc<str>]>> {

@@ -49,6 +49,7 @@ pub struct Said {
     changes: Vec<LoomSpokenChange>,
     removed: Vec<LoomSpokenGone>,
     reloaded: bool,
+    changed: bool,
 }
 
 fn string(s: &str) -> LoomString {
@@ -60,12 +61,17 @@ impl Said {
         self.reloaded = true;
     }
 
+    pub fn changed(&self) -> bool {
+        self.changed
+    }
+
     pub fn update(&mut self, speech: &Speech) {
         self.changes.clear();
         self.removed.clear();
         if mem::take(&mut self.reloaded) {
             self.removed.extend(self.list.iter().map(|s| LoomSpokenGone { item: s.item, part: s.part }));
         }
+        self.changed = speech.edited() || !self.removed.is_empty();
         if !speech.edited() {
             return;
         }

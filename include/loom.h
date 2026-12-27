@@ -643,13 +643,16 @@ typedef struct LoomSpokenGone {
 typedef struct LoomPlace {
     uint32_t parent; // its index; LOOM_NO_INDEX for the first item
     uint32_t end; // the index after the last item inside this one
-    const LoomItem* item; // the same one as in the last frame when nothing in it changed
+    // The same one as in the last frame when nothing in it changed. Not written yet: only when nothing in its port did.
+    const LoomItem* item;
 } LoomPlace;
 
 typedef uint32_t LoomPortState;
 enum {
     LOOM_PORT_READY,
-    LOOM_PORT_WAITS, // for its size, or for states that the app hasn't set; no items, or after a reload still the old ones
+    // For its size, for states that the app hasn't set, or to be shown for the first time. It has no items, or after a
+    // reload still the old ones.
+    LOOM_PORT_WAITS,
     LOOM_PORT_FAILED // for good: a fault in the engine stopped it, and it has no items
 };
 
@@ -674,7 +677,8 @@ typedef struct LoomFrame {
     LoomRoot root;
     double now;
     double scale;
-    uint64_t assets; // of the environment it was made with: which images and fonts its names stand for
+    // Of the environment it was made with: which images and fonts its names stand for. Not written yet: it is 0.
+    uint64_t assets;
     const LoomPortFrame* ports; // in the order in which they were made; a hidden one is as it was
     size_t port_count;
 } LoomFrame;
@@ -756,6 +760,7 @@ typedef struct LoomTextSize {
     // How far the last line reaches from the side where the item's direction starts, the right when it is right to left:
     // with the ellipsis, and without the spaces at its end. 0 for an empty line, after a line break. INFINITY for a line
     // that something at its end can't follow: one in the middle or at the other side.
+    // Not written yet: it isn't read, and of what `measure` gives only `width` and `height` are.
     double line_end;
 } LoomTextSize;
 
@@ -807,6 +812,7 @@ typedef struct LoomAnswer LoomAnswer;
 void loom_answer(LoomAnswer* answer, const LoomValue* value);
 // In its place, when the app's code failed. For `call`, `subscribe` and `read_rows` it is a LOOM_FAULT_APP with `message`
 // as its `details`; elsewhere it is as no answer.
+// Not written yet: it is always as no answer.
 void loom_answer_failed(LoomAnswer* answer, LoomString message);
 
 typedef uint32_t LoomRowPlace;
@@ -849,6 +855,8 @@ typedef struct LoomSource {
     uint32_t line; // from 1; 0 when it isn't known
 } LoomSource;
 
+// Not written yet: only LOOM_FAULT_INDEX and LOOM_FAULT_STEPS are told, always with LOOM_STOPS_ACTION, though an index
+// outside its list gives nil and stops nothing, and without `used`.
 typedef struct LoomFault {
     LoomFaultKind kind;
     LoomFaultStops stops;
@@ -881,10 +889,12 @@ typedef struct LoomApp {
     // forgotten in a later call than loom_frame_free, also when its port or root is gone by then. A context, a root or a
     // port forgets its texts as it is freed, so this must still answer then. Layouts are unique across every context, so
     // contexts may share one set of texts.
+    // Not written yet: a text is forgotten when no port has it, also while a frame that the app holds does.
     void (*forget_text)(void* context, uint64_t layout);
     // False when the app has no wish. Inside it, the app can also call loom_port_create and every function about another
     // port, of any root, for a control that has a port in it. One that waits for an answer itself gets LOOM_BAD_CALL. What
     // the app changes there is in the next update of the port's root.
+    // Not written yet: inside it the app can call no more than inside the others.
     bool (*measure)(void* context, const LoomCaller* caller, const LoomMeasure* what, LoomTextSize* size);
 
     // `function` is an index into `functions`. Asked whenever the page needs the value, so it should be quick.
@@ -908,6 +918,7 @@ typedef struct LoomApp {
     // context for each language, key and arguments, until loom_context_locale. With no answer, the key is the string, with
     // the arguments put in its %@. For rows that can be moved and a screen reader, the engine asks for four of its own:
     // "Move up", "Move down", "Move earlier" and "Move later".
+    // Not written yet: this and `format` are asked once for each port, and `language` is always empty.
     void (*string)(void* context, LoomString language, LoomString key, const LoomValue* arguments, size_t count,
                    LoomAnswer* answer);
     // In `language`, and in the user's region and time zone. Asked once in a context for each language, format and
@@ -921,6 +932,7 @@ typedef struct LoomApp {
     // from another port of the root, or leaves it for one. When its element has left the window, the last place that the
     // app knows. False when the app can't say, or can't draw outside of the port: the item then comes and goes as any
     // other. The item is drawn by the port that it comes to. It can be asked inside loom_port_show and loom_port_free.
+    // Not written yet: it is never asked, and no item goes from one port to another.
     bool (*port_at)(void* context, LoomRoot root, LoomPort port, LoomPoint* at);
 
     // Called at once, inside the call in which it happened. A boundary that stays stopped tells it once, and again when
@@ -986,7 +998,6 @@ typedef struct LoomNamedFont {
 // first runs that port up to `now`, so what was due in it before happens first, and runs no other.
 //
 // The functions and callbacks in `app` are the same for every window. It is copied.
-// Not written yet: it fails with LOOM_BAD_CALL.
 LoomStatus loom_context_create(uint32_t interface_version, const LoomApp* app, LoomContext** context);
 // Frees its roots, its ports and the events that weren't given back too, and calls `unsubscribe` and `forget_text` for
 // them. LOOM_BAD_CALL, and nothing happens, while the app holds a frame.
@@ -1042,6 +1053,9 @@ typedef struct LoomEnvironment {
 // LOOM_CHANGE_CONTENT.
 //
 // LOOM_BAD_CALL, and nothing changes, when a value is of another kind than an open page uses.
+//
+// Not written yet: `values`, `high_contrast`, `power_saving`, `text_scale`, `language` and `assets` are ignored, and what
+// has an `.animation` jumps to its new value.
 LoomStatus loom_context_environment(LoomContext* context, const LoomEnvironment* environment);
 LoomStatus loom_root_environment(LoomContext* context, LoomRoot root, const LoomEnvironment* environment);
 LoomStatus loom_port_environment(LoomContext* context, LoomPort port, const LoomEnvironment* environment);
@@ -1060,7 +1074,7 @@ typedef struct LoomRootSettings {
     bool hover_keeps_press; // what is pressed stays hovered until the release, wherever the pointer goes
     bool hover_includes_parents; // a hovered item's hoverable parents are hovered too, as in Qt
     bool screen_reader;
-    bool active; // the window is in front
+    bool active; // the window is in front. Not written yet: it is ignored
 } LoomRootSettings;
 
 LoomStatus loom_root_create(LoomContext* context, const LoomRootSettings* settings, LoomRoot* root);
@@ -1089,7 +1103,7 @@ LoomStatus loom_root_reload(LoomContext* context, LoomRoot root, const LoomPageS
 
 // Runs every port of the root up to `now`, lays out what changed and gives a frame: the same one again when nothing did. The
 // app calls it on the window's next frame after `wake`, or at `next`. `utc` is the time of day at `now`, in seconds since
-// 1970 in UTC, which the page reads as the time.
+// 1970 in UTC, which the page reads as the time. LOOM_BAD_CALL while the context has no environment.
 // A page can need states from the app. Until each of them was set once, with any value, its port waits and nothing of the
 // page runs, while the others go on. The first value the app sets after that calls `wake`, to update again. A page can also
 // work out the first values of its states: once, in the first update or loom_port_measure that runs it, from what the app
@@ -1113,6 +1127,7 @@ LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, d
 // How large the port is with its last loom_port_resize, for an app whose layout needs to know before the next update. It
 // lays out this port and no other, with all that the app has set, and runs no timer. What changed is shown, and animates, in
 // the next update. `now` and `utc` are for a page that runs for the first time. LOOM_NOT_READY while the port waits.
+// Not written yet: it fails with LOOM_BAD_CALL.
 LoomStatus loom_port_measure(LoomContext* context, LoomPort port, double now, double utc, LoomPoint* size);
 // Whether the port can be seen; a new one can. A hidden one keeps its states and its last items. Its timers and animations
 // stop, and its sources go on. When it is shown again, the next update runs what was due meanwhile, a repeating timer once.

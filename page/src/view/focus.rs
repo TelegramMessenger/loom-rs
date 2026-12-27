@@ -362,6 +362,10 @@ impl View {
         self.events.push_back(Event::Focus { id, args });
     }
 
+    pub fn focused_in_app(&self) -> Option<u64> {
+        self.focus.at.filter(|_| self.focus.in_app).map(|s| s.id)
+    }
+
     pub fn focus(&mut self, to: To) -> u64 {
         self.lists.stop_waiting();
         let spot = match to {

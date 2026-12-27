@@ -40,6 +40,7 @@ mod tests {
         fn loom_abi_function_count() -> usize;
         fn loom_views_entries(count: *mut usize) -> *const Entry;
         fn loom_views_function_count() -> usize;
+        fn loom_abi_port() -> i32;
         fn loom_abi_places() -> i32;
         fn loom_abi_context() -> i32;
         fn loom_abi_link() -> i32;
@@ -130,6 +131,11 @@ mod tests {
     #[test]
     fn c_makes_a_context() {
         assert_eq!(unsafe { loom_abi_context() }, 0, "the check that failed, by its line in tests/abi/c/port.c");
+    }
+
+    #[test]
+    fn c_runs_a_port() {
+        assert_eq!(unsafe { loom_abi_port() }, 0, "the check that failed, by its line in tests/abi/c/port.c");
     }
 
     #[test]

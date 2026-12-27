@@ -711,6 +711,10 @@ impl Drawn {
         }
     }
 
+    pub fn looks(&self) -> Vec<Rc<Look>> {
+        self.stored.iter().flatten().map(|s| s.look.clone()).collect()
+    }
+
     pub fn fill(&self, update: &mut LoomUpdate) {
         update.items = self.items.as_ptr();
         update.item_count = self.items.len();

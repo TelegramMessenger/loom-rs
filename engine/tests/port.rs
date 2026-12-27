@@ -1,0 +1,1081 @@
+#![cfg(feature = "compiler")]
+
+use core::ffi::c_void;
+use core::ptr;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::{Cell, RefCell};
+
+use loom_engine::ffi::*;
+use loom_engine::*;
+
+struct Counting;
+
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.with(|n| n.set(n.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+fn allocations() -> usize {
+    ALLOCATIONS.with(Cell::get)
+}
+
+const LIBRARY: &str = r#"{"name": "app", "functions": [
+    {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
+    {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"},
+    {"name": "app.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "x"},
+    {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"}
+]}"#;
+
+#[derive(Default)]
+struct App {
+    woken: RefCell<Vec<LoomRoot>>,
+    asked: RefCell<Vec<String>>,
+    subscribed: RefCell<Vec<(LoomPort, u64)>>,
+    ended: RefCell<Vec<u64>>,
+    texts: RefCell<Vec<u64>>,
+    context: Cell<*mut LoomContext>,
+    inside: RefCell<Vec<LoomStatus>>,
+    given: Cell<*const LoomEvent>,
+    faults: RefCell<Vec<String>>,
+}
+
+fn text(s: &str) -> LoomString {
+    LoomString { data: s.as_ptr().cast(), size: s.len() }
+}
+
+fn string(s: LoomString) -> String {
+    if s.size == 0 {
+        return String::new();
+    }
+    String::from_utf8_lossy(unsafe { core::slice::from_raw_parts(s.data.cast(), s.size) }).into_owned()
+}
+
+fn error() -> String {
+    string(loom_error())
+}
+
+fn int(i: i64) -> LoomValue {
+    LoomValue { kind: LOOM_VALUE_INT, as_: LoomValueAs { integer: i } }
+}
+
+unsafe fn app<'a>(context: *mut c_void) -> &'a App {
+    unsafe { &*context.cast::<App>() }
+}
+
+unsafe extern "C" fn wake(context: *mut c_void, root: LoomRoot) {
+    unsafe { app(context) }.woken.borrow_mut().push(root);
+}
+
+unsafe extern "C" fn lookup(
+    context: *mut c_void,
+    caller: *const LoomCaller,
+    _: u32,
+    arguments: *const LoomValue,
+    _: usize,
+    answer: *mut LoomAnswer,
+) {
+    let app = unsafe { app(context) };
+    let caller = unsafe { &*caller };
+    app.asked.borrow_mut().push(format!("{} {} {}", caller.root, caller.port, caller.tag));
+    let inside = app.context.get();
+    if !inside.is_null() {
+        let mut update = ptr::null();
+        let mut inner = app.inside.borrow_mut();
+        unsafe {
+            inner.push(loom_root_update(inside, caller.root, 1.0, 1.0, &mut update));
+            inner.push(loom_port_resize(inside, caller.port, 1.0, 1.0));
+            inner.push(loom_port_free(inside, caller.port));
+            inner.push(loom_context_free(inside));
+            assert!(loom_context_next_event(inside).is_null());
+            loom_event_free(inside, app.given.take());
+        }
+    }
+    unsafe { loom_answer(answer, &int((*arguments).as_.integer * 10)) };
+}
+
+unsafe extern "C" fn subscribe(
+    context: *mut c_void,
+    caller: *const LoomCaller,
+    subscription: u64,
+    _: u32,
+    _: *const LoomValue,
+    _: usize,
+    answer: *mut LoomAnswer,
+) {
+    unsafe {
+        app(context).subscribed.borrow_mut().push(((*caller).port, subscription));
+        loom_answer(answer, &int(0));
+    }
+}
+
+unsafe extern "C" fn unsubscribe(context: *mut c_void, subscription: u64) {
+    unsafe { app(context) }.ended.borrow_mut().push(subscription);
+}
+
+unsafe extern "C" fn measure_text(context: *mut c_void, text: *const LoomText, size: *mut LoomTextSize) {
+    let text = unsafe { &*text };
+    assert_eq!((text.text_scale, text.language.size), (1.0, 0));
+    let mut texts = unsafe { app(context) }.texts.borrow_mut();
+    if !texts.contains(&text.layout) {
+        texts.push(text.layout);
+    }
+    let length = unsafe { (*text.runs).text.size } as f64;
+    let measured = LoomTextSize {
+        width: length * 10.0,
+        height: 20.0,
+        baseline: 15.0,
+        last_baseline: 15.0,
+        lines: 1,
+        line_end: length * 10.0,
+    };
+    unsafe { *size = measured };
+}
+
+unsafe extern "C" fn forget_text(context: *mut c_void, layout: u64) {
+    unsafe { app(context) }.texts.borrow_mut().retain(|&l| l != layout);
+}
+
+unsafe extern "C" fn fault(context: *mut c_void, fault: *const LoomFault) {
+    let f = unsafe { &*fault };
+    let (page, file) = (string(f.page), string(f.at.file));
+    let said = format!("{} {} {page} {} {} {file}:{} {}", f.port, f.tag, f.kind, f.stops, f.at.line, string(f.details));
+    unsafe { app(context) }.faults.borrow_mut().push(said);
+}
+
+fn callbacks(app: &App, functions: &[LoomString]) -> LoomApp {
+    LoomApp {
+        context: ptr::from_ref(app).cast_mut().cast(),
+        measure_text: Some(measure_text),
+        text_at: None,
+        forget_text: Some(forget_text),
+        measure: None,
+        call: Some(lookup),
+        subscribe: Some(subscribe),
+        unsubscribe: Some(unsubscribe),
+        read_rows: None,
+        row_with_key: None,
+        string: None,
+        format: None,
+        port_at: None,
+        fault: Some(fault),
+        wake: Some(wake),
+        functions: functions.as_ptr(),
+        function_count: functions.len(),
+    }
+}
+
+fn compiled(source: &str, name: &str) -> *mut LoomPage {
+    let library = text(LIBRARY);
+    let compile = LoomCompile {
+        source: text(source),
+        name: text(name),
+        prelude: text(""),
+        libraries: &library,
+        library_count: 1,
+        context: ptr::null_mut(),
+        module: None,
+        flags: 0,
+    };
+    let mut page = ptr::null_mut();
+    assert_eq!(unsafe { loom_page_compile(&compile, &mut page) }, LOOM_OK, "{}", error());
+    page
+}
+
+fn color(name: &str, color: LoomColor) -> LoomNamedColor {
+    LoomNamedColor { name: text(name), color, gradient: ptr::null(), material: text("") }
+}
+
+fn environment(colors: &[LoomNamedColor], parts: LoomEnvironmentParts) -> LoomEnvironment {
+    LoomEnvironment {
+        colors: colors.as_ptr(),
+        color_count: colors.len(),
+        fonts: ptr::null(),
+        font_count: 0,
+        values: ptr::null(),
+        value_count: 0,
+        parts,
+        dark: true,
+        high_contrast: false,
+        right_to_left: true,
+        reduced_motion: true,
+        power_saving: false,
+        text_scale: 1.0,
+        language: text(""),
+        assets: 0,
+    }
+}
+
+const SETTINGS: LoomRootSettings = LoomRootSettings {
+    scale: 1.0,
+    halves_up: false,
+    hold_time: 0.0,
+    drag_distance: 0.0,
+    hover_keeps_press: false,
+    hover_includes_parents: false,
+    screen_reader: false,
+    active: true,
+};
+
+struct Window<'a> {
+    app: &'a App,
+    context: *mut LoomContext,
+    root: LoomRoot,
+}
+
+struct Seen {
+    frame: *const LoomFrame,
+    changed: Vec<LoomPortUpdate>,
+    next: f64,
+}
+
+impl Seen {
+    fn ports(&self) -> &[LoomPortFrame] {
+        unsafe {
+            let frame = &*self.frame;
+            if frame.port_count == 0 { &[] } else { core::slice::from_raw_parts(frame.ports, frame.port_count) }
+        }
+    }
+
+    fn port(&self, port: LoomPort) -> &LoomPortFrame {
+        self.ports().iter().find(|p| p.port == port).unwrap()
+    }
+
+    fn items(&self, port: LoomPort) -> Vec<&LoomItem> {
+        places(self.port(port)).iter().map(|p| unsafe { &*p.item }).collect()
+    }
+
+    fn words(&self, port: LoomPort) -> Vec<String> {
+        let texts = self.items(port).into_iter().filter(|i| i.kind == LOOM_ITEM_TEXT);
+        texts.map(|i| string(unsafe { (*(*i.as_.text).runs).text })).collect()
+    }
+
+    fn changed(&self) -> Vec<LoomPort> {
+        self.changed.iter().map(|c| c.port).collect()
+    }
+
+    fn free(self) {
+        unsafe { loom_frame_free(self.frame) };
+    }
+}
+
+fn places(port: &LoomPortFrame) -> &[LoomPlace] {
+    if port.place_count == 0 { &[] } else { unsafe { core::slice::from_raw_parts(port.places, port.place_count) } }
+}
+
+impl<'a> Window<'a> {
+    fn open(app: &'a App) -> Window<'a> {
+        let functions = [text("app.ping"), text("app.feed"), text("app.fetch"), text("app.lookup")];
+        let mut context = ptr::null_mut();
+        let colors = [color("text", 0xff00_0000), color("card", 0xffee_eeee)];
+        unsafe {
+            assert_eq!(loom_context_create(LOOM_INTERFACE, &callbacks(app, &functions), &mut context), LOOM_OK);
+            assert_eq!(loom_context_environment(context, &environment(&colors, 0)), LOOM_OK, "{}", error());
+        }
+        let mut window = Window { app, context, root: 0 };
+        window.root = window.new_root();
+        window
+    }
+
+    fn new_root(&self) -> LoomRoot {
+        let mut root = 0;
+        assert_eq!(unsafe { loom_root_create(self.context, &SETTINGS, &mut root) }, LOOM_OK, "{}", error());
+        root
+    }
+
+    fn port_in(&self, root: LoomRoot, page: *const LoomPage, tag: u64) -> LoomPort {
+        let mut port = 0;
+        unsafe {
+            assert_eq!(loom_port_create(self.context, root, page, tag, &mut port), LOOM_OK, "{}", error());
+            assert_eq!(loom_port_resize(self.context, port, 200.0, 100.0), LOOM_OK, "{}", error());
+        }
+        port
+    }
+
+    fn port(&self, source: &str, tag: u64) -> LoomPort {
+        let page = compiled(source, "");
+        let port = self.port_in(self.root, page, tag);
+        unsafe { loom_page_free(page) };
+        port
+    }
+
+    fn update_of(&self, root: LoomRoot, now: f64) -> Seen {
+        let mut update = ptr::null();
+        let status = unsafe { loom_root_update(self.context, root, now, now, &mut update) };
+        assert_eq!(status, LOOM_OK, "{}", error());
+        let update = unsafe { &*update };
+        let changed = (0..update.port_count).map(|k| unsafe { *update.ports.add(k) }).collect();
+        Seen { frame: update.frame, changed, next: update.next }
+    }
+
+    fn update(&self, now: f64) -> Seen {
+        self.update_of(self.root, now)
+    }
+
+    fn send(&self, port: LoomPort, now: f64, name: &str) {
+        let status = unsafe { loom_port_send(self.context, port, now, text(name), ptr::null(), 0) };
+        assert_eq!(status, LOOM_OK, "{}", error());
+    }
+
+    fn set(&self, port: LoomPort, now: f64, name: &str, value: i64) {
+        let status = unsafe { loom_port_set(self.context, port, now, text(name), &int(value)) };
+        assert_eq!(status, LOOM_OK, "{}", error());
+    }
+
+    fn event(&self) -> Option<&'a LoomEvent> {
+        unsafe { loom_context_next_event(self.context).as_ref() }
+    }
+
+    fn events(&self) -> Vec<String> {
+        let mut events = Vec::new();
+        while let Some(e) = self.event() {
+            let argument = if e.argument_count > 0 { unsafe { (*e.arguments).as_.integer } } else { 0 };
+            events.push(format!("{} {} {} {argument}", e.port, e.tag, string(e.name)));
+            unsafe { loom_event_free(self.context, e) };
+        }
+        events
+    }
+
+    fn woken(&self) -> Vec<LoomRoot> {
+        self.app.woken.take()
+    }
+
+    fn close(self) {
+        assert_eq!(unsafe { loom_context_free(self.context) }, LOOM_OK, "{}", error());
+        assert!(self.app.texts.borrow().is_empty(), "every text is forgotten");
+        let (subscribed, ended) = (self.app.subscribed.borrow(), self.app.ended.borrow());
+        assert_eq!(subscribed.len(), ended.len(), "every subscription ends");
+    }
+}
+
+const COUNTS: &str = "title \"Counts\"\nimport app\nstate n = 1\n\
+on grow() { n += 1; emit(\"grown\", n) }\non look() { app.ping(n) }\n\
+VStack(spacing: 0) {\n    Text(\"n \\(n)\").id(\"n\")\n    Rect().fill(\"card\").frame(width: 30, height: 10).id(\"card\")\n}\n";
+
+#[test]
+fn a_frame_has_every_port_with_its_size_and_its_items() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let first = window.port(COUNTS, 7);
+    let second = window.port(COUNTS, 8);
+    assert_eq!(window.woken(), [window.root], "once for all that happened");
+    unsafe {
+        assert_eq!(loom_port_resize(window.context, second, f64::INFINITY, f64::INFINITY), LOOM_OK);
+        let seen = window.update(1.0);
+        let frame = &*seen.frame;
+        assert_eq!((frame.root, frame.now, frame.scale, frame.port_count), (window.root, 1.0, 1.0, 2));
+        assert_eq!(seen.changed(), [first, second]);
+        assert_eq!([seen.changed[0].index, seen.changed[1].index], [0, 1]);
+        let (a, b) = (seen.port(first), seen.port(second));
+        assert_eq!((a.state, a.width, a.height), (LOOM_PORT_READY, 200.0, 100.0));
+        assert_eq!((b.state, b.width, b.height), (LOOM_PORT_READY, 30.0, 30.0), "what its content takes");
+        assert_eq!(places(a)[0].parent, LOOM_NO_INDEX);
+        assert_eq!(places(a)[0].end as usize, a.place_count);
+        assert_eq!(seen.words(first), ["n 1"]);
+        let (n, other) =
+            (loom_port_find(window.context, first, text("n")), loom_port_find(window.context, second, text("n")));
+        assert!(n != 0 && other != 0 && n != other, "an id is unique in the context");
+        assert!(seen.items(first).iter().any(|i| i.id == n && string(i.name) == "n"));
+        let card = seen.items(first).into_iter().find(|i| string(i.name) == "card").unwrap();
+        assert_eq!((*card.style).background, 0xffee_eeee);
+        seen.free();
+    }
+    window.close();
+}
+
+#[test]
+fn an_update_in_which_nothing_changed_gives_the_same_frame() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (first, second) = (window.port(COUNTS, 1), window.port(COUNTS, 2));
+    let before = window.update(1.0);
+    window.woken();
+    let same = window.update(2.0);
+    assert_eq!(same.frame, before.frame);
+    assert!(same.changed.is_empty());
+    assert_eq!(same.next, f64::INFINITY);
+
+    window.send(second, 3.0, "grow");
+    window.send(second, 3.0, "grow");
+    assert_eq!(window.woken(), [window.root]);
+    let after = window.update(3.0);
+    assert_eq!(after.changed(), [second]);
+    assert_eq!(after.changed[0].index, 1);
+    assert_ne!(after.frame, before.frame);
+    assert_eq!(after.port(first).places, before.port(first).places, "a port that didn't change shares its list");
+    assert_eq!(before.words(second), ["n 1"], "a frame never changes");
+    assert_eq!(after.words(second), ["n 3"]);
+    for seen in [before, same, after] {
+        seen.free();
+    }
+    window.close();
+}
+
+#[test]
+fn a_frame_outlives_its_root_and_is_given_back_on_any_thread() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(COUNTS, 1);
+    let seen = window.update(1.0);
+    unsafe {
+        assert_eq!(loom_root_free(window.context, window.root), LOOM_OK);
+        assert_eq!(seen.words(port), ["n 1"]);
+        assert_eq!(loom_context_free(window.context), LOOM_BAD_CALL);
+        assert_eq!(error(), "the app still holds a frame");
+        let frame = seen.frame as usize;
+        std::thread::spawn(move || loom_frame_free(frame as *const LoomFrame)).join().unwrap();
+    }
+    window.close();
+}
+
+#[test]
+fn what_was_freed_is_gone_for_good() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = compiled(COUNTS, "");
+    let port = window.port_in(window.root, page, 1);
+    let other = window.new_root();
+    unsafe {
+        let context = window.context;
+        let mut update = ptr::null();
+        window.send(port, 0.0, "look");
+        assert_eq!(loom_port_free(context, port), LOOM_OK);
+        assert!(window.event().is_none(), "with the events that the app hasn't read");
+        assert_eq!(loom_port_free(context, port), LOOM_GONE);
+        assert_eq!(loom_port_resize(context, port, 1.0, 1.0), LOOM_GONE);
+        assert_eq!(loom_port_send(context, port, 0.0, text("grow"), ptr::null(), 0), LOOM_GONE);
+        assert_eq!(loom_port_set(context, port, 0.0, text("n"), &int(1)), LOOM_GONE);
+        assert_eq!(loom_port_show(context, port, true), LOOM_GONE);
+        assert_eq!(loom_port_environment(context, port, ptr::null()), LOOM_GONE);
+        assert_eq!(loom_port_find(context, port, text("n")), 0);
+        assert_eq!(loom_port_resize(context, 0, 1.0, 1.0), LOOM_GONE);
+        assert_eq!(loom_port_resize(context, other, 1.0, 1.0), LOOM_GONE, "a root is no port");
+        let inside = window.port_in(other, page, 2);
+        assert!(inside > port, "a number is never used again");
+        assert_eq!(loom_root_free(context, other), LOOM_OK);
+        assert_eq!(loom_port_resize(context, inside, 1.0, 1.0), LOOM_GONE);
+        assert_eq!(loom_root_update(context, other, 0.0, 0.0, &mut update), LOOM_GONE);
+        assert!(update.is_null());
+        let mut late = 9;
+        assert_eq!(loom_port_create(context, other, page, 0, &mut late), LOOM_GONE);
+        assert_eq!(late, 0);
+        assert_eq!(loom_root_settings(context, other, &SETTINGS), LOOM_GONE);
+        assert_eq!(loom_root_reload(context, other, ptr::null(), 0), LOOM_GONE);
+        loom_page_free(page);
+    }
+    let seen = window.update(1.0);
+    assert!(seen.ports().is_empty());
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn what_changed_can_be_read_after_its_port_is_freed() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(COUNTS, 1);
+    let seen = window.update(1.0);
+    let before = unsafe { *seen.changed[0].changes };
+    assert_eq!(unsafe { loom_port_free(window.context, port) }, LOOM_OK);
+    for _ in 0..9 {
+        window.new_root();
+    }
+    let after = unsafe { *seen.changed[0].changes };
+    assert_eq!((before.index, before.what), (after.index, after.what));
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn a_context_belongs_to_its_thread() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(COUNTS, 1);
+    window.send(port, 0.0, "grow");
+    let (context, root) = (window.context as usize, window.root);
+    std::thread::spawn(move || unsafe {
+        let context = context as *mut LoomContext;
+        let mut update = ptr::null();
+        assert_eq!(loom_root_update(context, root, 0.0, 0.0, &mut update), LOOM_BAD_CALL);
+        assert_eq!(error(), "a context belongs to the thread that made it");
+        assert_eq!(loom_context_free(context), LOOM_BAD_CALL);
+        assert!(loom_context_next_event(context).is_null());
+    })
+    .join()
+    .unwrap();
+    assert_eq!(window.events(), [format!("{port} 1 grown 2")]);
+    window.close();
+}
+
+const ASKS: &str =
+    "title \"Asks\"\nimport app\nstate n = 1\non grow() { n += 1; emit(\"grown\", n) }\nText(\"\\(app.lookup(n))\")\n";
+
+#[test]
+fn a_callback_says_for_whom_it_is_and_can_not_call_back() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (first, second) = (window.port(ASKS, 70), window.port(ASKS, 80));
+    let root = window.root;
+    window.update(1.0).free();
+    assert_eq!(app.asked.take(), [format!("{root} {first} 70"), format!("{root} {second} 80")]);
+
+    window.send(first, 2.0, "grow");
+    app.given.set(window.event().unwrap());
+    app.context.set(window.context);
+    let seen = window.update(2.0);
+    app.context.set(ptr::null_mut());
+    assert_eq!(app.inside.take(), [LOOM_BAD_CALL; 4]);
+    assert_eq!(seen.words(first), ["20"]);
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn events_of_all_ports_come_in_the_order_in_which_they_happened() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (a, b) = (window.port(COUNTS, 1), window.port(COUNTS, 2));
+    for port in [b, a, b] {
+        window.send(port, 0.0, "grow");
+    }
+    let first = window.event().unwrap();
+    window.send(a, 0.0, "grow");
+    unsafe { loom_port_free(window.context, b) };
+    assert_eq!((first.port, first.tag, first.root, string(first.name)), (b, 2, window.root, "grown".into()));
+    assert_eq!(unsafe { (*first.arguments).as_.integer }, 2, "an event that the app has read outlives its port");
+    assert_eq!(window.events(), [format!("{a} 1 grown 2"), format!("{a} 1 grown 3")]);
+    unsafe {
+        loom_event_free(window.context, first);
+        loom_event_free(window.context, first);
+        loom_event_free(window.context, ptr::null());
+    }
+    window.close();
+}
+
+const WATCHED: &str = "title \"Watched\"\nstate x = 0\nstate y = 0\n\
+on x() { x += 1 }\non y() { y += 1 }\non tell() { emit(\"told\") }\nText(\"\\(x) \\(y)\")\n";
+
+#[test]
+fn changes_of_a_state_in_a_row_are_one_event() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(WATCHED, 5);
+    let names = [text("x"), text("y")];
+    assert_eq!(unsafe { loom_port_watch(window.context, port, names.as_ptr(), 2) }, LOOM_OK);
+    for name in ["x", "y", "x"] {
+        window.send(port, 0.0, name);
+    }
+    let said = |name: &str| format!("{port} 5 {name}");
+    assert_eq!(window.events(), [said("x 2"), said("y 1")]);
+
+    for name in ["x", "tell", "x", "y"] {
+        window.send(port, 0.0, name);
+    }
+    window.set(port, 0.0, "x", 40);
+    assert_eq!(window.events(), [said("x 3"), said("told 0"), said("y 2")], "the app hears nothing of its own change");
+    window.send(port, 0.0, "x");
+    assert_eq!(window.events(), [said("x 41")]);
+    window.close();
+}
+
+const WAITS: &str = "title \"Waits\"\nimport app\nstate got = 0\nstate feed = 0 from app.feed(\"a\")\n\
+on first() { got = await app.fetch(1) }\nText(\"\\(got) \\(feed)\")\n";
+
+#[test]
+fn an_answer_and_a_source_find_their_port() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (a, b) = (window.port(WAITS, 1), window.port(WAITS, 2));
+    window.update(1.0).free();
+    let subscribed = app.subscribed.borrow().clone();
+    assert_eq!([subscribed[0].0, subscribed[1].0], [a, b]);
+    assert_ne!(subscribed[0].1, subscribed[1].1);
+    window.send(a, 1.0, "first");
+    window.send(b, 1.0, "first");
+    let calls = [window.event().unwrap(), window.event().unwrap()];
+    assert_eq!([calls[0].port, calls[1].port], [a, b]);
+    assert_ne!(calls[0].call, calls[1].call);
+    let context = window.context;
+    unsafe {
+        assert_eq!(loom_context_answer(context, 2.0, calls[1].call, &int(9), false), LOOM_OK);
+        assert_eq!(loom_context_deliver(context, 2.0, subscribed[0].1, &int(4)), LOOM_OK);
+        assert_eq!(loom_context_answer(context, 2.0, calls[1].call, &int(8), false), LOOM_OK, "it is dropped");
+        assert_eq!(loom_context_deliver(context, 2.0, 999, &int(8)), LOOM_OK);
+        assert_eq!(loom_context_deliver(context, 2.0, 0, &int(8)), LOOM_OK);
+        let seen = window.update(2.0);
+        assert_eq!((seen.words(a), seen.words(b)), (vec!["0 4".to_string()], vec!["9 0".to_string()]));
+        seen.free();
+        let late = calls[0].call;
+        assert_eq!(loom_port_free(context, a), LOOM_OK);
+        assert_eq!(*app.ended.borrow(), [subscribed[0].1]);
+        assert_eq!(loom_context_answer(context, 3.0, late, &int(1), false), LOOM_OK);
+        for call in calls {
+            loom_event_free(context, call);
+        }
+    }
+    window.close();
+}
+
+const TICKS: &str = "title \"Ticks\"\nimport app\nstate n = 0\nstate feed = 0 from app.feed(\"a\")\n\
+on begin() { every(1) { n += 1 } }\nText(\"\\(n) \\(feed)\")\n";
+
+#[test]
+fn a_hidden_port_keeps_its_items_and_only_its_sources_go_on() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (hidden, other) = (window.port(TICKS, 1), window.port(TICKS, 2));
+    window.update(0.0).free();
+    window.send(hidden, 0.0, "begin");
+    window.update(0.5).free();
+    window.woken();
+    unsafe {
+        assert_eq!(loom_port_show(window.context, hidden, false), LOOM_OK);
+        assert!(window.woken().is_empty());
+        let source = app.subscribed.borrow()[0].1;
+        assert_eq!(loom_context_deliver(window.context, 3.5, source, &int(6)), LOOM_OK);
+        window.send(other, 4.0, "begin");
+        let seen = window.update(5.0);
+        assert_eq!((seen.words(hidden), seen.words(other)), (vec!["0 0".to_string()], vec!["1 0".to_string()]));
+        assert_eq!(seen.next, 6.0, "of the port that is shown");
+        assert_eq!(seen.changed(), [other]);
+        seen.free();
+        window.woken();
+        assert_eq!(loom_port_show(window.context, hidden, true), LOOM_OK);
+        assert_eq!(loom_port_show(window.context, hidden, true), LOOM_OK);
+        assert_eq!(window.woken(), [window.root]);
+        let seen = window.update(5.0);
+        assert_eq!(seen.words(hidden), ["1 6"], "a repeating timer is due once for all that it missed");
+        seen.free();
+    }
+    window.close();
+}
+
+#[test]
+fn a_port_waits_for_its_size_while_the_others_go_on() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = compiled(COUNTS, "");
+    let ready = window.port_in(window.root, page, 1);
+    let mut waiting = 0;
+    unsafe {
+        assert_eq!(loom_port_create(window.context, window.root, page, 2, &mut waiting), LOOM_OK);
+        loom_page_free(page);
+    }
+    let seen = window.update(1.0);
+    let port = seen.port(waiting);
+    assert_eq!((port.state, port.place_count), (LOOM_PORT_WAITS, 0));
+    assert_eq!(string(port.why), "the port has no size yet");
+    assert_eq!(seen.words(ready), ["n 1"]);
+    window.woken();
+    assert_eq!(unsafe { loom_port_resize(window.context, waiting, 50.0, 50.0) }, LOOM_OK);
+    assert_eq!(window.woken(), [window.root]);
+    let after = window.update(2.0);
+    assert_eq!((after.changed(), after.port(waiting).state), (vec![waiting], LOOM_PORT_READY));
+    assert_eq!(after.words(waiting), ["n 1"]);
+    seen.free();
+    after.free();
+    window.close();
+}
+
+fn changed(source: &str, change: impl FnOnce(&mut loom_page::Document)) -> *mut LoomPage {
+    let libraries = loom_compiler::libraries::Libraries::standard();
+    let options = loom_compiler::Options {
+        prelude: None,
+        libraries: &libraries,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let mut document = loom_compiler::compile(source, &options).unwrap().document;
+    change(&mut document);
+    let bytes = loom_page::file::write(&document);
+    let mut page = ptr::null_mut();
+    let status = unsafe { loom_page_load(bytes.as_ptr().cast(), bytes.len(), text("changed"), &mut page) };
+    assert_eq!(status, LOOM_OK, "{}", error());
+    page
+}
+
+fn needing(source: &str, needed: &str) -> *mut LoomPage {
+    changed(source, |document| {
+        let slot = document.state.iter().position(|s| &*s.name == needed).unwrap() as i32;
+        document.extra = Some(Box::new(loom_page::Extra { needed: [slot].into(), ..Default::default() }));
+    })
+}
+
+#[test]
+fn a_mistake_in_a_page_says_which_port_and_which_page() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = changed("title \"T\"\nstate rows = [1, 2]\nText(\"\\(rows[5])\")\n", |document| {
+        let is_index = |i: &loom_page::Instr| *i == loom_page::Instr::Index;
+        let expr = document.exprs.iter().position(|e| e.code.iter().any(is_index)).unwrap();
+        let at = document.exprs[expr].code.iter().position(is_index).unwrap();
+        let code = loom_page::FaultCode::Index { expr: expr as i32, at: at as u32 };
+        let place = loom_page::FaultPlace { code, component: "Row".into(), file: "a.loom".into(), line: 3 };
+        document.extra = Some(Box::new(loom_page::Extra { places: [place].into(), ..Default::default() }));
+    });
+    let port = window.port_in(window.root, page, 12);
+    unsafe { loom_page_free(page) };
+    window.update(1.0).free();
+    let expected = format!("{port} 12 changed {LOOM_FAULT_INDEX} {LOOM_STOPS_ACTION} a.loom:3 index 5, 2 items");
+    assert_eq!(app.faults.take(), [expected]);
+    window.close();
+}
+
+const MOVES: &str = "title \"Moves\"\nimport scroll\nimport ui\nstate word = \"\"\nstate rows = 20\n\
+on down(y) { scroll.toOffset(\"list\", y, false) }\non empty() { rows = 0 }\non jump() { ui.focus(\"word\") }\n\
+VStack(spacing: 0) {\n    TextField($word, placeholder: \"Word\").id(\"word\").frame(width: 50, height: 20)\n\
+    if rows > 0 { ScrollView {\n        VStack(spacing: 0) { for i in range(rows) { Rect().frame(width: 40, height: 60) } }\n    }.id(\"list\").frame(height: 60) }\n}\n";
+
+#[test]
+fn what_an_unread_event_asked_for_is_dropped_when_it_no_longer_counts() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(MOVES, 1);
+    window.update(1.0).free();
+    let context = window.context;
+    let kinds = || {
+        let mut kinds = Vec::new();
+        while let Some(e) = window.event() {
+            kinds.push((e.kind, e.to));
+            unsafe { loom_event_free(context, e) };
+        }
+        kinds
+    };
+    assert_eq!(kinds(), []);
+    for (now, y) in [(2.0, 100), (3.0, 200)] {
+        assert_eq!(unsafe { loom_port_send(context, port, now, text("down"), &int(y), 1) }, LOOM_OK);
+        window.update(now).free();
+    }
+    assert_eq!(kinds(), [(LOOM_EVENT_SCROLL, 200.0)], "only the last place of a list");
+
+    assert_eq!(unsafe { loom_port_send(context, port, 4.0, text("down"), &int(300), 1) }, LOOM_OK);
+    window.update(4.0).free();
+    window.send(port, 5.0, "empty");
+    window.update(5.0).free();
+    assert_eq!(kinds(), [], "the list is gone");
+
+    window.send(port, 6.0, "jump");
+    window.update(6.0).free();
+    let mut focused = 9;
+    let status = unsafe { loom_port_focus(context, port, 6.0, LOOM_FOCUS_NONE, 0, LOOM_NO_INDEX, &mut focused) };
+    assert_eq!((status, focused), (LOOM_OK, 0));
+    assert!(kinds().iter().all(|k| k.0 != LOOM_EVENT_FOCUS), "the keyboard went elsewhere");
+    window.send(port, 7.0, "jump");
+    window.update(7.0).free();
+    assert_eq!(kinds(), [(LOOM_EVENT_FOCUS, 0.0)]);
+    window.close();
+}
+
+#[test]
+fn an_update_with_nothing_to_do_allocates_nothing() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let rows = "title \"Rows\"\nimport app\nstate feed = 0 from app.feed(\"a\")\n\
+        ScrollView { VStack { for i in range(200) { HStack { Text(\"row \\(i)\"); Rect().frame(width: 9, height: 9) } } } }\n";
+    let waits = needing("title \"T\"\nstate n = 0\nText(\"\\(n)\")\n", "n");
+    let (ports, hidden) = ([window.port(rows, 1), window.port(COUNTS, 2)], window.port(COUNTS, 3));
+    window.port_in(window.root, waits, 4);
+    unsafe {
+        loom_page_free(waits);
+        for now in [1.0, 2.0] {
+            window.update(now).free();
+        }
+        assert_eq!(loom_port_show(window.context, hidden, false), LOOM_OK);
+        window.update(2.5).free();
+        window.woken();
+        let mut update = ptr::null();
+        for port in ports {
+            loom_port_at(window.context, port, 2.5, LoomPoint { x: 900.0, y: 900.0 });
+        }
+        let before = allocations();
+        for now in [3.0, 4.0, 5.0] {
+            assert_eq!(loom_root_update(window.context, window.root, now, now, &mut update), LOOM_OK);
+            assert_eq!((*update).port_count, 0);
+            loom_frame_free((*update).frame);
+            assert!(loom_context_next_event(window.context).is_null());
+            for port in ports {
+                assert_eq!(loom_port_at(window.context, port, now, LoomPoint { x: 900.0, y: 900.0 }), 0);
+            }
+        }
+        assert_eq!(allocations() - before, 0);
+    }
+    window.close();
+}
+
+#[test]
+fn a_port_waits_for_the_states_its_page_needs() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = needing("title \"T\"\nstate n = 0\nText(\"\\(n)\")\n", "n");
+    let port = window.port_in(window.root, page, 1);
+    let seen = window.update(1.0);
+    assert_eq!(seen.port(port).state, LOOM_PORT_WAITS);
+    assert_eq!(string(seen.port(port).why), "the page needs a value for `n`");
+    assert_eq!(seen.next, f64::INFINITY);
+    let same = window.update(2.0);
+    assert_eq!(same.frame, seen.frame);
+    window.woken();
+    window.set(port, 2.0, "n", 6);
+    assert_eq!(window.woken(), [window.root]);
+    let after = window.update(3.0);
+    assert_eq!((after.port(port).state, after.words(port)), (LOOM_PORT_READY, vec!["6".to_string()]));
+    for seen in [seen, same, after] {
+        seen.free();
+    }
+
+    let next = needing("title \"T\"\nstate m = 0\nText(\"new \\(m)\")\n", "m");
+    let swap = LoomPageSwap { from: page, to: next };
+    assert_eq!(unsafe { loom_root_reload(window.context, window.root, &swap, 1) }, LOOM_OK);
+    let old = window.update(4.0);
+    assert_eq!((old.port(port).state, old.words(port)), (LOOM_PORT_WAITS, vec!["6".to_string()]));
+    window.set(port, 4.0, "m", 1);
+    let new = window.update(5.0);
+    assert_eq!((new.port(port).state, new.words(port)), (LOOM_PORT_READY, vec!["new 1".to_string()]));
+    assert_eq!(new.changed[0].removed_count, 1);
+    old.free();
+    new.free();
+    unsafe {
+        loom_page_free(page);
+        loom_page_free(next);
+    }
+    window.close();
+}
+
+#[test]
+fn a_reload_changes_every_port_with_the_page_or_none() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let first = compiled(COUNTS, "counts");
+    let second = compiled(&COUNTS.replace("n \\(n)", "m \\(n)"), "counts");
+    let third = compiled(WATCHED, "watched");
+    let bad = compiled("title \"B\"\nimport app\nText(\"\\(app.lookup(1))\")\n", "bad");
+    let (a, b) = (window.port_in(window.root, first, 1), window.port_in(window.root, third, 2));
+    let elsewhere = window.new_root();
+    let c = window.port_in(elsewhere, first, 3);
+    window.send(a, 1.0, "grow");
+    window.update(1.0).free();
+    window.events();
+    window.woken();
+    unsafe {
+        let swaps = [LoomPageSwap { from: first, to: second }, LoomPageSwap { from: bad, to: first }];
+        assert_eq!(loom_root_reload(window.context, window.root, swaps.as_ptr(), 2), LOOM_OK, "{}", error());
+        assert_eq!(window.woken(), [window.root]);
+        let seen = window.update(2.0);
+        assert_eq!((seen.changed(), seen.words(a)), (vec![a], vec!["m 2".to_string()]));
+        assert_eq!(seen.changed[0].removed_count, 1);
+        assert_eq!(seen.words(b), ["0 0"]);
+        seen.free();
+        let seen = window.update_of(elsewhere, 2.0);
+        assert_eq!(seen.words(c), ["n 1"], "a port of another root keeps the page");
+        seen.free();
+        let missing = LoomPageSwap { from: first, to: ptr::null() };
+        assert_eq!(loom_root_reload(window.context, window.root, &missing, 1), LOOM_BAD_CALL);
+        for page in [first, second, third, bad] {
+            loom_page_free(page);
+        }
+    }
+    window.close();
+}
+
+#[test]
+fn a_page_that_the_app_can_not_run_is_named_and_changes_nothing() {
+    let app = App::default();
+    let few = [text("app.ping")];
+    let (mut context, mut root, mut port) = (ptr::null_mut(), 0, 0);
+    let colors = [color("text", 0xff00_0000)];
+    let (counts, watched, asks) = (compiled(COUNTS, "counts"), compiled(WATCHED, "watched"), compiled(ASKS, "asks"));
+    unsafe {
+        assert_eq!(loom_context_create(LOOM_INTERFACE, &callbacks(&app, &few), &mut context), LOOM_OK);
+        assert_eq!(loom_context_environment(context, &environment(&colors, 0)), LOOM_OK);
+        assert_eq!(loom_root_create(context, &SETTINGS, &mut root), LOOM_OK);
+        assert_eq!(loom_port_create(context, root, asks, 0, &mut port), LOOM_BAD_PAGE);
+        assert_eq!(error(), "asks: the page uses app.lookup, which the app doesn't have");
+        assert_eq!(port, 0);
+        let window = Window { app: &app, context, root };
+        let (a, b) = (window.port_in(root, counts, 1), window.port_in(root, watched, 2));
+        let before = window.update(1.0);
+        let swaps = [LoomPageSwap { from: counts, to: watched }, LoomPageSwap { from: watched, to: asks }];
+        assert_eq!(loom_root_reload(context, root, swaps.as_ptr(), 2), LOOM_BAD_PAGE);
+        assert_eq!(error(), "asks: the page uses app.lookup, which the app doesn't have");
+        let after = window.update(2.0);
+        assert_eq!(after.frame, before.frame);
+        assert_eq!((after.words(a), after.words(b)), (vec!["n 1".to_string()], vec!["0 0".to_string()]));
+        before.free();
+        after.free();
+        for page in [counts, watched, asks] {
+            loom_page_free(page);
+        }
+        window.close();
+    }
+}
+
+fn fill(seen: &Seen, port: LoomPort) -> LoomColor {
+    let card = seen.items(port).into_iter().find(|i| string(i.name) == "card").unwrap();
+    unsafe { (*card.style).background }
+}
+
+#[test]
+fn the_nearest_environment_counts() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let (a, b) = (window.port(COUNTS, 1), window.port(COUNTS, 2));
+    let context = window.context;
+    let fills = |now: f64| {
+        let seen = window.update(now);
+        let fills = [fill(&seen, a), fill(&seen, b)];
+        seen.free();
+        fills
+    };
+    assert_eq!(fills(1.0), [0xffee_eeee; 2]);
+    window.woken();
+    unsafe {
+        let red = [color("card", 0xffff_0000)];
+        assert_eq!(loom_root_environment(context, window.root, &environment(&red, 0)), LOOM_OK);
+        assert_eq!(window.woken(), [window.root]);
+        assert_eq!(fills(2.0), [0xffff_0000; 2]);
+        let blue = [color("card", 0xff00_00ff)];
+        assert_eq!(loom_port_environment(context, b, &environment(&blue, 0)), LOOM_OK);
+        assert_eq!(fills(3.0), [0xffff_0000, 0xff00_00ff]);
+        let all = [color("text", 0xff11_1111), color("card", 0xff22_2222)];
+        assert_eq!(loom_context_environment(context, &environment(&all, 0)), LOOM_OK);
+        assert_eq!(fills(4.0), [0xffff_0000, 0xff00_00ff]);
+        assert_eq!(loom_root_environment(context, window.root, ptr::null()), LOOM_OK);
+        assert_eq!(loom_port_environment(context, b, ptr::null()), LOOM_OK);
+        assert_eq!(fills(5.0), [0xff22_2222; 2]);
+
+        let is_mirrored = |port: LoomPort, now: f64| {
+            let seen = window.update(now);
+            let is_mirrored = seen.items(port).iter().any(|i| i.flags & LOOM_IS_RIGHT_TO_LEFT != 0);
+            seen.free();
+            is_mirrored
+        };
+        assert!(!is_mirrored(a, 6.0), "a flag that isn't in `parts` doesn't count");
+        assert_eq!(loom_port_environment(context, b, &environment(&[], LOOM_ENVIRONMENT_RIGHT_TO_LEFT)), LOOM_OK);
+        assert!(is_mirrored(b, 7.0) && !is_mirrored(a, 7.0));
+
+        assert_eq!(loom_context_environment(context, &environment(&red, 0)), LOOM_BAD_CALL);
+        assert_eq!(error(), "the context's environment has no `text` color");
+        assert_eq!(loom_context_environment(context, ptr::null()), LOOM_BAD_CALL);
+        assert_eq!(fills(8.0), [0xff22_2222; 2]);
+    }
+    window.close();
+}
+
+#[test]
+fn the_settings_of_a_root_reach_its_ports() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(COUNTS, 1);
+    let first = window.update(1.0);
+    assert_eq!(first.changed[0].spoken_count, 0);
+    first.free();
+    window.woken();
+    unsafe {
+        assert_eq!(loom_root_settings(window.context, window.root, &SETTINGS), LOOM_OK);
+        assert!(window.woken().is_empty());
+        let heard = LoomRootSettings { scale: 1.5, screen_reader: true, ..SETTINGS };
+        assert_eq!(loom_root_settings(window.context, window.root, &heard), LOOM_OK);
+        assert_eq!(window.woken(), [window.root]);
+        let seen = window.update(2.0);
+        assert_eq!((*seen.frame).scale, 1.5);
+        assert_eq!(seen.changed(), [port]);
+        assert_eq!(string((*seen.changed[0].spoken).label), "n 1");
+        seen.free();
+        assert_eq!(loom_root_settings(window.context, window.root, &SETTINGS), LOOM_OK);
+        let seen = window.update(3.0);
+        assert_eq!((seen.changed(), seen.changed[0].spoken_count), (vec![port], 0));
+        seen.free();
+        for scale in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let wrong = LoomRootSettings { scale, ..SETTINGS };
+            assert_eq!(loom_root_settings(window.context, window.root, &wrong), LOOM_BAD_CALL);
+        }
+    }
+    window.close();
+}
+
+#[test]
+fn a_root_can_not_update_before_there_is_an_environment() {
+    let app = App::default();
+    let (mut context, mut root, mut update) = (ptr::null_mut(), 0, ptr::null());
+    unsafe {
+        assert_eq!(loom_context_create(LOOM_INTERFACE, &callbacks(&app, &[]), &mut context), LOOM_OK);
+        assert_eq!(loom_root_create(context, &SETTINGS, &mut root), LOOM_OK);
+        assert_eq!(loom_root_update(context, root, 0.0, 0.0, &mut update), LOOM_BAD_CALL);
+        assert_eq!(error(), "the context has no environment yet");
+        assert_eq!(loom_context_free(context), LOOM_OK);
+    }
+}
+
+#[test]
+fn a_context_needs_its_own_version_and_an_app() {
+    let app = App::default();
+    let mut context = ptr::dangling_mut();
+    unsafe {
+        assert_eq!(loom_context_create(LOOM_INTERFACE + 1, &callbacks(&app, &[]), &mut context), LOOM_BAD_CALL);
+        assert!(context.is_null());
+        assert_eq!(error(), "the app and the engine were built with different versions of loom.h");
+        assert_eq!(loom_context_create(LOOM_INTERFACE, ptr::null(), &mut context), LOOM_BAD_CALL);
+        assert_eq!(loom_context_create(LOOM_INTERFACE, &callbacks(&app, &[]), ptr::null_mut()), LOOM_BAD_CALL);
+        assert_eq!(loom_context_free(ptr::null_mut()), LOOM_BAD_CALL);
+    }
+}
+
+const RICH: &str = "title \"Rich\"\nstate far = false\non go() { withAnimation(0.4) { far = !far } }\n\
+VStack(spacing: 4) {\n\
+    Text(\"a\").padding(4).gradient(colors: [\"#ff0000\", \"#0000ff\"]).border(\"card\", 2).shadow(3).id(\"styled\")\n\
+    Path(\"M0 0 L10 0 L10 10 Z\").fill(\"card\").frame(width: 10, height: 10)\n\
+    Image(\"photo\").frame(width: 10, height: 10)\n\
+    Toggle(isOn: $far)\n\
+    Rect().frame(width: 10, height: 10).offset(x: far ? 40 : 0).id(\"moves\")\n}\n";
+
+#[test]
+fn a_copied_item_keeps_all_that_it_had() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(RICH, 1);
+    window.update(1.0).free();
+    window.send(port, 1.0, "go");
+    let seen = window.update(1.0);
+    window.send(port, 1.1, "go");
+    window.update(5.0).free();
+    unsafe {
+        let named = |name: &str| *seen.items(port).into_iter().find(|i| string(i.name) == name).unwrap();
+        let style = &*named("styled").style;
+        assert_eq!((*style.gradient).stop_count, 2);
+        assert_eq!((*(*style.gradient).stops.add(1)).color, 0xff00_00ff);
+        assert_eq!((*style.border).left, 2.0);
+        assert_eq!((*style.shadow).radius, 3.0);
+        let moves = named("moves");
+        assert_eq!(moves.animation_count, 1);
+        let keys = core::slice::from_raw_parts((*moves.animations).keys, (*moves.animations).key_count);
+        assert_eq!((keys[0].value[0], keys[1].value[0]), (0.0, 40.0));
+        assert!(seen.port(port).moving_until > 1.0);
+        let kinds: Vec<LoomItemKind> = seen.items(port).iter().map(|i| i.kind).collect();
+        for kind in [LOOM_ITEM_TEXT, LOOM_ITEM_PATH, LOOM_ITEM_IMAGE, LOOM_ITEM_CONTROL] {
+            assert!(kinds.contains(&kind), "{kinds:?}");
+        }
+        let path = seen.items(port).into_iter().find(|i| i.kind == LOOM_ITEM_PATH).unwrap();
+        let path = &*path.as_.path;
+        let steps = core::slice::from_raw_parts(path.steps, path.step_count);
+        assert_eq!(steps, [LOOM_PATH_MOVE, LOOM_PATH_LINE, LOOM_PATH_LINE, LOOM_PATH_CLOSE]);
+        assert_eq!(((*path.points.add(2)).x, (*path.points.add(2)).y), (10.0, 10.0));
+        let image = seen.items(port).into_iter().find(|i| i.kind == LOOM_ITEM_IMAGE).unwrap();
+        assert_eq!(string((*image.as_.image).name), "photo");
+    }
+    seen.free();
+    window.close();
+}

@@ -1,4 +1,5 @@
 #include <stddef.h>
+#include <string.h>
 #include "loom.h"
 
 #define CHECK(condition) \
@@ -33,6 +34,24 @@ int loom_abi_places(void) {
     return 0;
 }
 
+static LoomString text(const char* s) {
+    LoomString string = {s, strlen(s)};
+    return string;
+}
+
+static void wake(void* context, LoomRoot root) {
+    *(LoomRoot*)context = root;
+}
+
+static void measure_text(void* context, const LoomText* what, LoomTextSize* size) {
+    (void)context;
+    size->width = 10.0 * (double)what->runs[0].text.size;
+    size->height = 20.0;
+    size->baseline = size->last_baseline = 15.0;
+    size->lines = 1;
+    size->line_end = size->width;
+}
+
 int loom_abi_context(void) {
     LoomApp app = {0};
     LoomContext* context = (LoomContext*)&context;
@@ -40,10 +59,52 @@ int loom_abi_context(void) {
     CHECK(context == NULL);
     LoomString other = loom_error();
     CHECK(other.size > 0);
-    CHECK(loom_context_create(LOOM_INTERFACE, &app, &context) == LOOM_BAD_CALL);
-    CHECK(context == NULL && loom_error().size > 0);
+    CHECK(loom_context_create(LOOM_INTERFACE, &app, &context) == LOOM_OK);
+    CHECK(context != NULL);
+    CHECK(loom_context_next_event(context) == NULL);
+    CHECK(loom_context_free(context) == LOOM_OK);
     CHECK(loom_context_next_event(NULL) == NULL);
     CHECK(loom_frame_sample(NULL, 0.0, NULL, 0) == 0);
     loom_frame_free(NULL);
+    return 0;
+}
+
+int loom_abi_port(void) {
+    LoomRoot woken = 0;
+    LoomApp app = {.context = &woken, .wake = wake, .measure_text = measure_text};
+    LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
+    LoomEnvironment environment = {.colors = &color, .color_count = 1};
+    LoomRootSettings settings = {.scale = 1.0, .active = true};
+    LoomCompile compile = {.source = text("title \"T\"\nstate n = 1\non add() { n += 1; emit(\"added\", n) }\nText(\"n \\(n)\")\n")};
+    LoomPage* page = NULL;
+    LoomContext* context = NULL;
+    LoomRoot root = 0;
+    LoomPort port = 0;
+    const LoomUpdate* update = NULL;
+    CHECK(loom_page_compile(&compile, &page) == LOOM_OK);
+    CHECK(loom_context_create(LOOM_INTERFACE, &app, &context) == LOOM_OK);
+    CHECK(loom_context_environment(context, &environment) == LOOM_OK);
+    CHECK(loom_root_create(context, &settings, &root) == LOOM_OK);
+    CHECK(loom_port_create(context, root, page, 5, &port) == LOOM_OK);
+    CHECK(loom_port_resize(context, port, 100.0, 50.0) == LOOM_OK);
+    CHECK(woken == root);
+    CHECK(loom_root_update(context, root, 1.0, 1.0, &update) == LOOM_OK);
+    const LoomFrame* first = update->frame;
+    CHECK(update->port_count == 1 && update->ports[0].port == port);
+    CHECK(first->port_count == 1 && first->ports[0].state == LOOM_PORT_READY);
+    CHECK(deepest(&first->ports[0]) >= 1);
+
+    CHECK(loom_port_send(context, port, 2.0, text("add"), NULL, 0) == LOOM_OK);
+    const LoomEvent* event = loom_context_next_event(context);
+    CHECK(event != NULL && event->port == port && event->tag == 5 && event->root == root);
+    CHECK(event->argument_count == 1 && event->arguments[0].as.integer == 2);
+    loom_event_free(context, event);
+    CHECK(loom_root_update(context, root, 2.0, 2.0, &update) == LOOM_OK);
+    CHECK(update->frame != first);
+    loom_frame_free(update->frame);
+    CHECK(loom_context_free(context) == LOOM_BAD_CALL);
+    loom_frame_free(first);
+    CHECK(loom_context_free(context) == LOOM_OK);
+    loom_page_free(page);
     return 0;
 }

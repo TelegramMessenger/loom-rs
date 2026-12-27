@@ -6,9 +6,14 @@
 mod allocator;
 mod context;
 mod drawn;
+mod environment;
 pub mod ffi;
+mod frame;
 mod input;
 mod page;
+mod port;
+mod queue;
+mod root;
 mod spoken;
 mod view;
 
@@ -142,7 +147,7 @@ pub unsafe extern "C" fn loom_page_load(
             return fail("the name of the page must be UTF-8");
         };
         let data: &[u8] = if size == 0 { &[] } else { unsafe { core::slice::from_raw_parts(data.cast(), size) } };
-        match Page::load(data) {
+        match Page::load(data, name) {
             Ok(loaded) => publish(loaded, page),
             Err(error) if name.is_empty() => report(LOOM_BAD_PAGE, &error),
             Err(error) => report(LOOM_BAD_PAGE, &format!("{name}: {error}")),
@@ -983,7 +988,8 @@ fn compile_page(what: &LoomCompile, page: *mut *mut LoomPage) -> LoomStatus {
             _ => Err(format!("the module {path} must be UTF-8")),
         }
     };
-    match page::compile(sources, &mut module).and_then(|bytes| Page::load(&bytes)) {
+    let name = sources.name.clone();
+    match page::compile(sources, &mut module).and_then(|bytes| Page::load(&bytes, &name)) {
         Ok(compiled) => publish(compiled, page),
         Err(error) => report(LOOM_BAD_PAGE, &error),
     }
@@ -1055,17 +1061,38 @@ mod tests {
 
     #[test]
     fn every_export_catches_panics() {
-        let source = include_str!("lib.rs").replace("\r\n", "\n");
+        let plain = ["loom_error", "loom_view_save", "loom_page_free", "loom_view_free"];
         let mut exports = 0;
-        for (at, _) in source.match_indices("extern \"C\" fn loom_") {
-            let name = &source[at + 14..][..source[at + 14..].find('(').unwrap()];
-            let body = &source[at..][source[at..].find("{\n").unwrap()..];
-            let first = body.lines().nth(1).unwrap().trim();
-            let plain = ["loom_error", "loom_view_save", "loom_page_free", "loom_view_free"].contains(&name);
-            assert!(plain || first.starts_with("caught("), "{name} doesn't catch panics");
-            exports += 1;
+        for source in [include_str!("lib.rs"), include_str!("context.rs")] {
+            let source = source.replace("\r\n", "\n");
+            for (at, _) in source.match_indices("extern \"C\" fn loom_") {
+                let name = &source[at + 14..][..source[at + 14..].find('(').unwrap()];
+                let body = &source[at..][source[at..].find("{\n").unwrap()..];
+                let first = body.lines().nth(1).unwrap().trim();
+                let catches = first.starts_with("caught(") || first.starts_with("answered(");
+                assert!(catches || plain.contains(&name), "{name} doesn't catch panics");
+                exports += 1;
+            }
         }
-        assert!(exports > 30, "{exports}");
+        assert!(exports > 70, "{exports}");
+    }
+
+    #[test]
+    fn exports_are_in_the_files_that_are_checked() {
+        let others = [
+            include_str!("allocator.rs"),
+            include_str!("drawn.rs"),
+            include_str!("environment.rs"),
+            include_str!("frame.rs"),
+            include_str!("input.rs"),
+            include_str!("page.rs"),
+            include_str!("port.rs"),
+            include_str!("queue.rs"),
+            include_str!("root.rs"),
+            include_str!("spoken.rs"),
+            include_str!("view.rs"),
+        ];
+        assert!(others.iter().all(|source| !source.contains("no_mangle")));
     }
 
     #[cfg(feature = "compiler")]

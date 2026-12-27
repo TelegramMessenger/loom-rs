@@ -94,6 +94,10 @@ impl View {
         self.run(action, item);
     }
 
+    pub fn waits_for(&self, call: u64) -> bool {
+        self.awaits.calls.iter().any(|c| c.id == call && !c.sleep)
+    }
+
     pub fn answer(&mut self, call: u64, result: Result<Value, Value>) -> bool {
         if self.awaits.calls.iter().any(|c| c.id == call && c.sleep) {
             return false;

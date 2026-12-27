@@ -55,6 +55,7 @@ impl Storage {
 }
 
 pub struct Page {
+    name: Box<str>,
     bytes: Box<[u8]>,
     logic: Arc<Logic>,
     meta: Vec<(Box<str>, LoomValue)>,
@@ -65,12 +66,20 @@ unsafe impl Send for Page {}
 unsafe impl Sync for Page {}
 
 impl Page {
-    pub fn load(bytes: &[u8]) -> Result<Page, String> {
+    pub fn load(bytes: &[u8], name: &str) -> Result<Page, String> {
         let document = file::read(bytes).map_err(|e| e.to_string())?;
         let mut storage = Storage::default();
         let meta = document.meta.iter().map(|(k, v)| (Box::from(&**k), storage.value(v))).collect();
         let logic = Arc::new(Logic::prepare(&document));
-        Ok(Page { bytes: bytes.into(), logic, meta, _storage: storage })
+        Ok(Page { name: name.into(), bytes: bytes.into(), logic, meta, _storage: storage })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn about(&self, error: &str) -> String {
+        if self.name.is_empty() { error.to_owned() } else { format!("{}: {error}", self.name) }
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -79,6 +88,10 @@ impl Page {
 
     pub fn logic(&self) -> Arc<Logic> {
         self.logic.clone()
+    }
+
+    pub fn logic_of(&self) -> &Arc<Logic> {
+        &self.logic
     }
 
     pub fn meta(&self, name: &[u8]) -> Option<LoomValue> {

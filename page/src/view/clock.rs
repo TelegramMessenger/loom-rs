@@ -8,6 +8,10 @@ use crate::time::{self, Due, Kind, Running, Subscription, handle_text};
 use crate::{TimerKind, Value};
 
 impl View {
+    pub fn hears(&self, subscription: u64) -> bool {
+        subscription != 0 && self.subscriptions.iter().any(|s| s.id == subscription)
+    }
+
     pub fn deliver(&mut self, subscription: u64, value: Value) -> bool {
         let Some(source) = self.subscriptions.iter().position(|s| s.id == subscription && subscription != 0) else {
             return false;
