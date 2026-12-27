@@ -3478,6 +3478,170 @@ ScrollView {
     assert_eq!(view.slots()[calls], Value::Int(2));
 }
 
+fn asks_of(source: &str, steps: &[&str]) -> Vec<usize> {
+    let (mut view, _, _) = long_view_with(source);
+    let mut now = START;
+    let mut asked = 0;
+    let mut told = |view: &mut View| {
+        for _ in 0..3 {
+            now += 1.0;
+            view.update(now);
+            asked += std::iter::from_fn(|| view.next_event()).filter(is_ask).count();
+        }
+        asked
+    };
+    let mut counts = vec![told(&mut view)];
+    for step in steps {
+        let (name, value) = step.split_once(' ').unwrap_or((step, ""));
+        let value = match value {
+            "" => vec![],
+            "on" | "off" => vec![Value::Bool(value == "on")],
+            n => vec![Value::Int(n.parse().unwrap())],
+        };
+        view.send(name, &value);
+        counts.push(told(&mut view));
+    }
+    counts
+}
+
+fn is_ask(event: &Event) -> bool {
+    matches!(event, Event::Named { name, .. } if &**name == "asked")
+}
+
+const ASKS: &str = "title \"Asks\"
+state rows = 3
+state hasMore = true
+state loading = false
+state shown = true
+state unread = 0
+state error = nil
+state tabs = [[id: 1, busy: false]]
+on atOnce(n) { loading = true rows = n loading = false }
+on nothing() { loading = true loading = false }
+on fail() { loading = true error = nil error = \"offline\" loading = false }
+on count() { loading = true unread = unread + 1 loading = false }
+on busy() { loading = true }
+on newTabs(n) { tabs = [[id: 1, busy: true]] rows = n tabs = [[id: 1, busy: false]] }
+on answer(n) { rows = n loading = false }
+on show(on) { shown = on }
+on more(on) { hasMore = on }
+on grow(n) { rows = n }
+on other() { unread = unread + 1 }
+";
+
+const ROWS: &str = "for i in range(rows) key i { Text(\"\\(i)\").frame(height: 50) }";
+
+fn asks(states: &str, more: &str, steps: &[&str]) -> Vec<usize> {
+    asks_in("", states, more, steps)
+}
+
+fn asks_in(handler: &str, states: &str, more: &str, steps: &[&str]) -> Vec<usize> {
+    let source = format!(
+        "{ASKS}{states}
+on loadMore(id) {{ emit(\"asked\") {handler} }}
+VStack {{
+    if error != nil {{ Text(error) }}
+    if !hasMore {{ Text(\"End\") }}
+    if tabs[0].busy {{ Text(\"Loading\") }}
+    if shown {{ ScrollView {{ {ROWS} }}.frame(height: 400).loadMore({more}) }}
+}}
+"
+    );
+    asks_of(&source, steps)
+}
+
+const PLAIN: &str = "threshold: 100, hasMore: hasMore, loading: loading";
+
+#[test]
+fn load_more_asks_again_after_an_answer_that_was_there_at_once() {
+    assert_eq!(asks("", PLAIN, &["atOnce 6", "atOnce 7", "busy", "answer 9"]), [1, 2, 3, 3, 4]);
+    assert_eq!(asks("", PLAIN, &["grow 4", "other"]), [1, 1, 1]);
+    assert_eq!(asks("", PLAIN, &["atOnce 60", "atOnce 6"]), [1, 1, 2]);
+    assert_eq!(asks("", PLAIN, &["more off", "atOnce 6", "more on"]), [1, 1, 1, 2]);
+    assert_eq!(asks("", PLAIN, &["show off", "atOnce 6", "show on"]), [1, 1, 1, 2]);
+    assert_eq!(asks("", PLAIN, &["show off", "show on"]), [1, 1, 1]);
+    assert_eq!(asks("", "threshold: 100, loading: !hasMore || loading", &["atOnce 6", "grow 4"]), [1, 2, 2]);
+    assert_eq!(asks("", "threshold: 100, hasMore: rows < 9, loading: loading", &["atOnce 6", "atOnce 9"]), [1, 2, 2]);
+    assert_eq!(asks("state busy = nil", "threshold: 100, loading: busy || loading", &["atOnce 6"]), [1, 2]);
+}
+
+#[test]
+fn load_more_waits_where_a_state_that_it_reads_changes_and_nothing_answers() {
+    let counted = "threshold: 100, hasMore: page < 1000, loading: loading";
+    assert_eq!(asks_in("page = page + 1", "state page = 0", counted, &["other", "grow 4", "atOnce 5"]), [1, 1, 1, 2]);
+    let moving = "state near = 0\non nearer() { near = near + 1 }";
+    let steps = ["nearer", "nearer", "nearer", "atOnce 6"];
+    assert_eq!(asks(moving, "threshold: 100 + near, loading: loading", &steps), [1, 1, 1, 1, 2]);
+    let rows = "threshold: 100, hasMore: rows < 100, loading: loading";
+    assert_eq!(asks("", rows, &["grow 4", "grow 5", "grow 6", "atOnce 7"]), [1, 1, 1, 1, 2]);
+    let steps = ["more off", "more on", "more off", "more on"];
+    assert_eq!(asks("", PLAIN, &steps), [1; 5]);
+}
+
+#[test]
+fn load_more_ends_when_an_answer_at_once_brings_nothing_new() {
+    assert_eq!(asks("", PLAIN, &["nothing", "nothing", "other", "grow 4", "atOnce 5"]), [1, 1, 1, 1, 1, 2]);
+    assert_eq!(asks("", PLAIN, &["fail", "fail", "fail", "atOnce 6"]), [1, 2, 2, 2, 3]);
+    assert_eq!(asks("", PLAIN, &["count", "count", "atOnce 6"]), [1, 1, 1, 2]);
+    assert_eq!(asks_in("loading = true loading = false", "", PLAIN, &["other", "other"]), [1; 3]);
+    let fails = "loading = true error = nil error = \"offline\" loading = false";
+    assert_eq!(asks_in(fails, "", PLAIN, &["other", "other"]), [2; 3]);
+    let counts = format!("page = page + 1 {fails}");
+    let counted = "threshold: 100, hasMore: page < 1000, loading: loading";
+    assert_eq!(asks_in(&counts, "state page = 0", counted, &["other", "other"]), [2; 3]);
+    let grows = "loading = true if rows < 6 { rows = rows + 1 } loading = false";
+    assert_eq!(asks_in(grows, "", PLAIN, &["other", "other"]), [3, 4, 4]);
+}
+
+#[test]
+fn load_more_ends_where_the_page_clears_a_failure_that_comes_back() {
+    assert_eq!(asks_in("error = nil", "", PLAIN, &["fail", "fail", "fail", "atOnce 6"]), [1, 2, 2, 2, 3]);
+}
+
+#[test]
+fn load_more_follows_a_local_to_the_states_behind_it() {
+    let around = |before: &str, busy: &str, after: &str| {
+        format!(
+            "{ASKS}on loadMore(id) {{ emit(\"asked\") }}
+VStack {{ {before} ScrollView {{ {ROWS} }}.frame(height: 400).loadMore(threshold: 100, loading: {busy}) {after} }}
+"
+        )
+    };
+    for (before, busy, after) in [
+        ("let busy = loading", "busy", ""),
+        ("let busy = loading let still = busy || !hasMore", "still", ""),
+        ("for busy in [loading] key 1 {", "busy", "}"),
+        ("for tab in [[id: 1, busy: loading]] key tab.id {", "tab.busy", "}"),
+    ] {
+        let source = around(before, busy, after);
+        assert_eq!(asks_of(&source, &["atOnce 6", "other", "atOnce 7", "nothing"]), [1, 2, 2, 3, 3], "{before}");
+    }
+}
+
+#[test]
+fn load_more_doesnt_notice_an_answer_at_once_in_a_list() {
+    let states = "state last = [1]\non lists(n) { last = [2] rows = n last = [1] }";
+    assert_eq!(asks("", "threshold: 100, loading: tabs[0].busy", &["newTabs 6", "newTabs 7"]), [1; 3]);
+    assert_eq!(asks(states, "threshold: 100, loading: count(last) > 1", &["lists 6"]), [1; 2]);
+}
+
+#[test]
+fn load_more_notices_only_the_states_that_it_reads() {
+    let many: Vec<String> = (0..200).map(|i| format!("state s{i} = 0\non set{i}() {{ s{i} = s{i} + 1 }}")).collect();
+    let steps: Vec<String> = (0..200).map(|i| format!("set{i}")).collect();
+    let steps: Vec<&str> = steps.iter().map(String::as_str).chain(["atOnce 6"]).collect();
+    let counts = asks(&many.join("\n"), "threshold: 100, loading: loading", &steps);
+    assert_eq!(counts[..201], [1; 201]);
+    assert_eq!(counts[201], 2);
+}
+
+#[test]
+fn load_more_without_loading_or_with_a_token_asks_as_before() {
+    assert_eq!(asks("", "threshold: 100, hasMore: hasMore", &["more off", "grow 4", "more on", "atOnce 6"]), [1; 5]);
+    let more = "threshold: 100, loading: loading, token: unread";
+    assert_eq!(asks("", more, &["atOnce 6", "other"]), [1, 1, 2]);
+}
+
 fn first_loads(views: &str) -> Vec<(String, f64)> {
     let source = format!(
         "title \"Loads\"\nstate asked = []\non loadMore(id) {{ asked = asked + [id] }}\n{}",

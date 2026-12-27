@@ -1,10 +1,12 @@
+use std::collections::BTreeSet;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::mem;
 
+use crate::expr::Expr;
 use crate::hash::{Map, Seeded};
 use crate::items::{Items, NO_ITEM};
 use crate::layout::Layout;
-use crate::{Document, PropKey, Record, Value};
+use crate::{Document, Node, NodeKind, PropKey, PropValue, Record, Value};
 
 const FEW: usize = 32;
 
@@ -29,24 +31,87 @@ pub struct Gates {
     stirred: Vec<u64>,
     room: usize,
     seed: Seeded,
+    updates: u32,
+    states: Box<[State]>,
+    is_shown: Box<[bool]>,
+    shown: u64,
+}
+
+#[derive(Clone)]
+struct State {
+    print: u64,
+    touched: u32,
+}
+
+struct Asked {
+    update: u32,
+    shown: u64,
+    read: Box<[(usize, u64)]>,
 }
 
 struct Gate {
     name: u64,
     view: ItemId,
     flight: Option<Value>,
+    asked: Option<Box<Asked>>,
     saw_loading: bool,
 }
 
 impl Gates {
-    pub fn fire(&mut self, name: &str, view: ItemId, shown: Shown, more: &Record, remaining: f64) -> bool {
+    pub fn note(&mut self, changed: &[u32], slots: &[Value]) {
+        if self.states.is_empty() || changed.is_empty() {
+            return;
+        }
+        self.updates += 1;
+        for &slot in changed {
+            let print = print(slot, &slots[slot as usize], self.updates, self.seed);
+            let state = &mut self.states[slot as usize];
+            state.touched = self.updates;
+            let was = mem::replace(&mut state.print, print);
+            if self.is_shown[slot as usize] {
+                self.shown = self.shown.wrapping_sub(was).wrapping_add(print);
+            }
+        }
+    }
+
+    pub fn fire(
+        &mut self,
+        name: &str,
+        view: ItemId,
+        shown: Shown,
+        more: &Record,
+        remaining: f64,
+        slots: &[Value],
+    ) -> bool {
+        let told_by_states = more.get("loading").is_some() && more.get("token").is_none();
+        if told_by_states && self.states.is_empty() {
+            let state = |(slot, value)| State { print: print(slot as u32, value, 0, self.seed), touched: 0 };
+            self.states = slots.iter().enumerate().map(state).collect();
+            self.is_shown = shown.states(slots.len());
+        }
+        let states = mem::take(&mut self.states);
+        let (update, now) = (self.updates, self.shown);
         let gate = self.of(name, view, shown);
+        if told_by_states && let Some(asked) = &mut gate.asked {
+            match asked.answer(&states, now) {
+                Answer::None => {}
+                Answer::Nothing => asked.update = update,
+                Answer::More => gate.flight = None,
+            }
+        }
         let was_loading = gate.saw_loading;
         let fires = gate.fire(more, remaining);
+        if fires {
+            gate.asked = told_by_states.then(|| {
+                let read = shown.read_by(view.0).into_iter().map(|slot| (slot, states[slot].print));
+                Box::new(Asked { update, shown: now, read: read.collect() })
+            });
+        }
         if fires || (gate.saw_loading && !was_loading) {
             let name = gate.name;
             self.stirred.push(name);
         }
+        self.states = states;
         fires
     }
 
@@ -70,7 +135,7 @@ impl Gates {
         while self.gates.get(&key).is_some_and(|gate| gate.view != view && shown.has(gate.view)) {
             key = self.seed.hash_one(key);
         }
-        let gate = self.gates.entry(key).or_insert(Gate { name, view, flight: None, saw_loading: false });
+        let gate = self.gates.entry(key).or_insert(Gate { name, view, flight: None, asked: None, saw_loading: false });
         gate.view = view;
         gate
     }
@@ -99,7 +164,108 @@ impl Gates {
     }
 }
 
+enum Answer {
+    None,
+    Nothing,
+    More,
+}
+
+impl Asked {
+    fn answer(&self, states: &[State], shown: u64) -> Answer {
+        let is_back = |&(slot, print): &(usize, u64)| states[slot].touched > self.update && states[slot].print == print;
+        match self.read.iter().any(is_back) {
+            false => Answer::None,
+            true if shown == self.shown => Answer::Nothing,
+            true => Answer::More,
+        }
+    }
+}
+
+fn print(slot: u32, value: &Value, update: u32, seed: Seeded) -> u64 {
+    let mut print = seed.build_hasher();
+    slot.hash(&mut print);
+    match value {
+        Value::Null | Value::Bool(false) => 0.hash(&mut print),
+        Value::Bool(true) => 1.hash(&mut print),
+        Value::Int(n) => (2, n).hash(&mut print),
+        Value::Double(n) if *n as i64 as f64 == *n => (2, *n as i64).hash(&mut print),
+        Value::Double(n) => (5, n.to_bits()).hash(&mut print),
+        Value::String(text) => (3, text).hash(&mut print),
+        _ => (4, update).hash(&mut print),
+    }
+    print.finish()
+}
+
+fn deps<'a>(document: &'a Document, value: &PropValue) -> &'a [usize] {
+    match value {
+        PropValue::Expr(x) => document.exprs[*x as usize].deps(),
+        _ => &[],
+    }
+}
+
+struct Read<'a> {
+    document: &'a Document,
+    exprs: Vec<&'a Expr>,
+    slots: BTreeSet<usize>,
+}
+
+impl<'a> Read<'a> {
+    fn add(&mut self, value: Option<&PropValue>) {
+        match value {
+            Some(PropValue::Expr(x)) => {
+                let expr = &self.document.exprs[*x as usize];
+                self.slots.extend(expr.deps());
+                self.exprs.push(expr);
+            }
+            Some(PropValue::Binding(slot)) => {
+                self.slots.insert(*slot as usize);
+            }
+            _ => {}
+        }
+    }
+
+    fn add_local(&mut self, local: usize, value: Option<&'a PropValue>) {
+        if self.exprs.iter().any(|expr| expr.reads(local)) {
+            self.add(value);
+        }
+    }
+}
+
 impl Shown<'_> {
+    fn node(&self, item: u32) -> &Node {
+        &self.document.nodes[self.items.node(item) as usize]
+    }
+
+    fn states(&self, count: usize) -> Box<[bool]> {
+        let mut is_shown = vec![false; count];
+        let props = self.document.nodes.iter().flat_map(|node| &node.props);
+        for prop in props.filter(|prop| prop.key != PropKey::LoadMore) {
+            deps(self.document, &prop.value).iter().for_each(|&slot| is_shown[slot] = true);
+        }
+        is_shown.into()
+    }
+
+    fn read_by(&self, view: u32) -> BTreeSet<usize> {
+        let mut read = Read { document: self.document, exprs: Vec::new(), slots: BTreeSet::new() };
+        read.add(self.node(view).prop(PropKey::LoadMore));
+        let mut at = if read.exprs.iter().any(|expr| expr.uses_locals()) { view } else { NO_ITEM };
+        while at != NO_ITEM {
+            let node = self.node(at);
+            let first = usize::from(node.locals);
+            if node.kind == NodeKind::Bind {
+                let bound = node.props.iter().map(|prop| &prop.value);
+                let bound: Vec<_> = bound.filter(|v| matches!(v, PropValue::Expr(_) | PropValue::Binding(_))).collect();
+                for (local, value) in bound.into_iter().enumerate().rev() {
+                    read.add_local(first + local, Some(value));
+                }
+            } else if node.kind == NodeKind::ForEach {
+                read.add_local(first, node.prop(PropKey::Items));
+            }
+            at = self.items.parent(at);
+        }
+        read.slots
+    }
+
     fn has(&self, (item, id): ItemId) -> bool {
         self.layout.holds(item, id)
     }

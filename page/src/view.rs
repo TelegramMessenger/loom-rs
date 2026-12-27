@@ -1471,7 +1471,7 @@ impl View {
             let Some(drawing) = &self.drawing else { break };
             let shown = Shown { items: &self.items, layout: &drawing.2, document: &self.document };
             let gates = self.gates.get_or_insert_default();
-            if gates.fire(name, view, shown, &more, remaining) {
+            if gates.fire(name, view, shown, &more, remaining, &self.slots) {
                 self.tell(".loadMore", &[Value::string(name)]);
             }
         }
@@ -1491,6 +1491,9 @@ impl View {
         let mask = self.changed_mask() | if relabel { ENVIRONMENT } else { 0 };
         for &s in &self.changed {
             self.dirty[s as usize] = false;
+        }
+        if let Some(gates) = &mut self.gates {
+            gates.note(&self.changed, &self.slots);
         }
         self.changed.clear();
         let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };

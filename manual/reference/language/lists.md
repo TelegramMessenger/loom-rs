@@ -180,16 +180,23 @@ A scroll to a row of a long list aims at an estimate, builds the rows there, and
 | --- | --- | --- |
 | `id` | `"list"` | The name passed to `on loadMore`. |
 | `threshold` | 1500 | How near the end, in points, it runs. |
-| `hasMore` | `true` | `false` stops it. |
+| `hasMore` | `true` | `false` stops it. Set it to false when there is no more, or when loading fails and shouldn't be tried again at once. |
 | `loading` | `false` | `true` while the page is loading. |
 | `token` | none | A value that changes when the list does. |
 | `enabled` | `true` | `false` stops it. |
 
 It runs once, and runs again only after `loading` has gone from true to false, or after `token` has changed. Give it `loading`, or a `token` that changes with every load: `token: count(rows)` alone doesn't notice a refresh that brings as many rows as before.
 
+The rows may also be there at once, so that the page sets `loading` to true and back before it is drawn. With `loading` and without a `token`, that counts too, when both of these are so:
+
+- **A state that `.loadMore` reads** was set, and has the value again that it had when `.loadMore` ran. Only a boolean, a number, a string or `nil` counts, also through a `let`, not a field of a list that is a state: give a `loading: tab.busy` of such a list a `token`.
+- **What the page shows** is no longer the same. So set the rows before `loading` goes back to false, or give a `token`.
+
+After a failure at once it runs again only if the page then shows something else than when it ran, so a second failure with the same message ends it. A page that shows something that changes by itself, such as a clock or the number of tries, asks again after each failure at once: set `hasMore` to false when loading fails.
+
 Each view counts for itself, so two lists without an `id` don't disturb each other; the page still needs an `id` to tell which one asks. It can stand on the last row alone, and runs again for each new last row. When many rows share one `loading`, each of them near the end runs it when `loading` ends, so put `.loadMore` on the list or on its last row.
 
-A view that has gone and comes back runs again if another view with the same `id` ran in the meantime. That counts for a row that scrolls out of a `List` too: give each row an `id` of its own where it must run only once. That keeps about 120 bytes for each row until the page closes.
+A view that has gone and comes back runs again if another view with the same `id` ran in the meantime. That counts for a row that scrolls out of a `List` too: give each row an `id` of its own where it must run only once. That keeps about 135 bytes for each row until the page closes, or about 185 with `loading` and no `token`, and 16 more for each further state that `.loadMore` reads.
 
 ```loom
 type Post { id: int, text: string }
