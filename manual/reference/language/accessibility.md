@@ -42,7 +42,7 @@ Most pages need no accessibility modifiers. The engine works out what to say fro
 | A view with `.onMenu` | It has a menu. |
 | `Image` | Nothing, unless it has a label. In a button or a row, its label is one of the texts. |
 | `Toggle` | A switch. |
-| `CheckBox`, `RadioButton` | A check box, a radio button. |
+| `CheckBox`, `RadioButton` | A check box, a radio button. Radio buttons in the same stack say their place too: "2 of 3". |
 | `Slider` | A slider, with its value, range and step. A slider with no step moves by a twentieth of its range. |
 | `Progress` | A progress bar, with its value and range. |
 | `Spinner` | A progress bar with no value. |
@@ -107,6 +107,8 @@ Button "Delete"
 The order is the order the views are written in the page, each view before what is inside it. In a `ZStack`, later children are read after earlier ones, so an overlay written last is read last. Tab goes through the views that take the keyboard in the same order ([input](input.md)).
 
 A list's rows are in the list's order. Each row says its place among the rows of its section, including rows that aren't built because they are off screen; a row inside another row says no place. [Lists](#lists) says what a section is.
+
+A radio button outside a list says its place among those of its group, disabled ones included. [Input](input.md#focus-and-tab) says what a group is. One alone says none.
 
 ## The modifiers
 

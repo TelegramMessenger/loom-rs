@@ -375,9 +375,9 @@ VStack {
 }"#,
         r#"
         AXCheckBox "Own" value 1 [press]
-        AXRadioButton "One" selected [press]
+        AXRadioButton "One" selected 1 of 2 [press]
         AXCheckBox "Sounds" value 1 [press]
-        AXRadioButton "Banners" [press]
+        AXRadioButton "Banners" 2 of 2 [press]
         "#,
     );
 }

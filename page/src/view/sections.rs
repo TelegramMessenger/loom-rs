@@ -1,4 +1,5 @@
 use super::View;
+use super::radios::Page;
 use super::spoken::Speech;
 use crate::drawing::Drawing;
 use crate::items::{Cx, Items, Plans};
@@ -144,6 +145,9 @@ impl View {
                 speech.places.found.sort_unstable_by_key(|p| p.item);
             }
             speech.place_rows(items, at);
+        }
+        if logic.has_radios {
+            speech.place_radios(&Page { document, items, drawing: &d.0, layout: &d.2 });
         }
         items.settle_headings();
     }

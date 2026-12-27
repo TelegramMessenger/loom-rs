@@ -146,6 +146,8 @@ The same forms as `Toggle`: `CheckBox(isOn: $on)`, `CheckBox($on)`, `CheckBox(va
 
 A radio button is only turned on by the user, never off. A change that would turn it off, and a press on one that is already on, do nothing. A group of radio buttons is the page's: each reads whether it is the one chosen, and its `.onChange` chooses it.
 
+The radio buttons of one stack are one Tab stop, and the arrows move among them without choosing ([input](input.md#focus-and-tab)). Put two groups into two stacks, or they are one.
+
 ```loom
 state sound = 0
 

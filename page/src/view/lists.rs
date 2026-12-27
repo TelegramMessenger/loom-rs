@@ -200,7 +200,8 @@ impl View {
                 value.is_some_and(|v| v.is_truthy())
             };
             let item = self.entry(kid)?.item;
-            if selected(item) || selected(stop.item) {
+            let chosen = |e| self.is_chosen_radio(e);
+            if selected(item) || selected(stop.item) || chosen(kid) || self.position(stop).is_some_and(chosen) {
                 return Some(kid);
             }
             let place = layout.place_in_scroll(item, across);
@@ -216,7 +217,7 @@ impl View {
     fn any_stop(&self, kid: u32) -> Option<Spot> {
         let end = self.entry(kid)?.end;
         let mut out = None;
-        self.walk_rows((kid, end), false, |_, spot| {
+        self.walk_rows((kid, end), false, None, |_, spot| {
             out = Some(spot);
             false
         });
@@ -601,7 +602,9 @@ impl View {
                         self.adjust(at, name);
                         true
                     }
-                    None => self.move_in_list(name, key.repeats).unwrap_or(true),
+                    None => {
+                        self.move_in_group(name, key.repeats) || self.move_in_list(name, key.repeats).unwrap_or(true)
+                    }
                 },
             };
             if !moved {

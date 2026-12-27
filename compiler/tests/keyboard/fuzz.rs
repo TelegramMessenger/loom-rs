@@ -7,7 +7,7 @@ use loom_page::look::Theme;
 use loom_page::pointer::{
     CANCEL, DOWN, FOCUSES, LEAVE, MOVE, PHASE_BEGAN, PHASE_CHANGED, Pointer, RIGHT, TOUCH, UP, WHEEL,
 };
-use loom_page::view::{Act, Spot, To, WHOLE};
+use loom_page::view::{Act, FOCUSABLE, Role, SELECTED, Spoken, Spot, To, WHOLE};
 use loom_page::{NodeKind, PropKey};
 
 use crate::page::Page;
@@ -50,7 +50,7 @@ const BESIDE: [&str; 4] = [
 
 fn section(random: &mut Random, out: &mut String) {
     let n = out.len();
-    let (open, close) = match random.below(13) {
+    let (open, close) = match random.below(16) {
         0 => ("ScrollView { List { for r in rows key r { HStack {".into(), "} } } }.frame(height: 200)"),
         1 => (
             "ScrollView { List { for r in rows key r { if r % 5 == 0 { Text(\"head\").sticky() }\nVStack {".into(),
@@ -82,6 +82,18 @@ fn section(random: &mut Random, out: &mut String) {
         10 => (
             "ScrollView(.horizontal) { List(.horizontal) { for r in rows key r { VStack {".into(),
             "} }.onMove { rows.move(from: from, to: to) } } }.frame(width: 200, height: 100)",
+        ),
+        11 => (
+            "VStack { for r in slice(rows, 0, 9) key r { HStack { RadioButton(value: s1 == r % 3); Text(\"R\") }.onTap { s1 = r % 3 }.disabled(s2 == r % 4) }".into(),
+            "}",
+        ),
+        12 => (
+            "HStack { for r in slice(rows, 0, 9) key r { if r % 7 != s3 { Text(\"R\").onTap { s1 = r % 3 }.accessibility(role: \"radioButton\", value: s1 == r % 3) } }".into(),
+            "}",
+        ),
+        13 => (
+            "VStack { VStack { for r in slice(rows, 0, 9) key r { HStack { RadioButton(value: s1 == r % 3); Text(\"R\") }.onTap { s1 = r % 3 } }.onMove { rows.move(from: from, to: to) } }".into(),
+            "}",
         ),
         _ => ("VStack {".into(), "}"),
     };
@@ -301,7 +313,7 @@ fn press_focuses(page: &mut Page, flags: u32) -> u64 {
     } else if took != 0 {
         assert_eq!(now.map(|s| s.id), Some(took));
         let spot = now.unwrap();
-        assert!(stops.contains(&spot) || is_in_a_list(page, spot), "{spot:?} isn't a stop");
+        assert!(stops.contains(&spot) || is_in_a_list(page, spot) || is_a_radio(page, spot), "{spot:?} isn't a stop");
     } else {
         assert!(now == was || was_the_app_s && now.is_none(), "{was:?} became {now:?}");
     }
@@ -320,10 +332,59 @@ fn is_in_a_list(page: &Page, spot: Spot) -> bool {
     false
 }
 
+fn is_a_radio(page: &Page, spot: Spot) -> bool {
+    let (drawing, items, document) = (page.view.drawing().unwrap(), page.view.items(), page.view.document());
+    let at = drawing.position(spot.item, spot.id).unwrap() as usize;
+    let end = drawing.entries()[at].end as usize;
+    let takes_focus = drawing.look_of(spot.item).unwrap().flags & TAKES_FOCUS != 0;
+    takes_focus
+        && drawing.entries()[at..end].iter().any(|e| {
+            let role = items.value_of(document, e.item, PropKey::AccessibilityRole);
+            document.nodes[items.node(e.item) as usize].kind == NodeKind::RadioButton
+                || role.is_some_and(|r| r.as_str() == Some("radioButton"))
+        })
+}
+
+fn check_groups(page: &Page, stops: &[Spot]) {
+    let (said, drawing) = (page.view.spoken().map_or(&[][..], |s| s.entries()), page.view.drawing().unwrap());
+    let entries = drawing.entries();
+    let radios: Vec<(u32, &Spoken)> = said
+        .iter()
+        .filter(|s| s.role == Role::RadioButton && s.part == WHOLE && s.places > 0)
+        .filter(|s| !is_in_a_list(page, Spot { item: s.item, id: s.id, part: WHOLE }))
+        .map(|s| (drawing.position(s.item, s.id).unwrap(), s))
+        .collect();
+    let mut groups: BTreeMap<u32, Vec<&Spoken>> = BTreeMap::new();
+    for &(e, said) in &radios {
+        let mut at = entries[e as usize].parent;
+        while !radios.iter().any(|r| r.0 != e && (at..entries[at as usize].end).contains(&r.0)) {
+            at = entries[at as usize].parent;
+        }
+        groups.entry(at).or_default().push(said);
+    }
+    for members in groups.values() {
+        let places: Vec<u64> = members.iter().map(|s| s.place).collect();
+        assert_eq!(places, (1..=members[0].places).collect::<Vec<_>>(), "{members:?}");
+        let takers = || members.iter().filter(|s| s.flags & FOCUSABLE != 0);
+        let enters = takers().find(|s| s.flags & SELECTED != 0).or(takers().next()).map(|s| s.id);
+        let is_stop = |s: &&&Spoken| stops.iter().any(|at| at.part == WHOLE && at.id == s.id);
+        let found: Vec<u64> = takers().filter(is_stop).map(|s| s.id).collect();
+        assert_eq!(found.len(), usize::from(enters.is_some()), "one stop in {members:?}");
+        let says_a_text = |s: &&Spoken| {
+            let value = page.view.items().value_of(page.view.document(), s.item, PropKey::AccessibilityValue);
+            value.is_some_and(|v| v.as_str().is_some())
+        };
+        if !members.iter().any(says_a_text) {
+            assert_eq!(found.first().copied(), enters, "Tab enters at the one that is on in {members:?}");
+        }
+    }
+}
+
 fn check(page: &Page) {
     let drawing = page.view.drawing().unwrap();
     assert!(drawing.entries().iter().all(|e| drawing.look_of(e.item).is_some()), "an item has no look");
     let stops = page.view.stops();
+    check_groups(page, &stops);
     let Some(at) = page.view.focused() else {
         assert_eq!(page.keyboard, 0, "a field has the keyboard, and nothing has focus");
         return;
@@ -331,7 +392,7 @@ fn check(page: &Page) {
     let drawing = page.view.drawing().unwrap();
     assert!(drawing.entries().iter().any(|e| e.id == at.id && !drawing.leaving(e)), "{at:?} is gone");
     let off = drawing.look_of(at.item).is_some_and(|l| l.flags & IS_DISABLED != 0);
-    assert!(off || stops.contains(&at), "{at:?} isn't a stop");
+    assert!(off || stops.contains(&at) || is_a_radio(page, at), "{at:?} isn't a stop");
     assert!(page.keyboard == 0 || page.keyboard == at.id, "{} has the keyboard, and {at:?} focus", page.keyboard);
     page.focus();
 }
@@ -386,7 +447,7 @@ fn place_of(page: &Page, spot: Spot) -> String {
     place
 }
 
-fn around(page: &mut Page) {
+fn around(page: &mut Page) -> bool {
     let mut ways = Vec::new();
     let mut walks_rows = false;
     for (name, end, start) in [("tab", Taken::LeavesForward, To::First), ("shift+tab", Taken::LeavesBack, To::Last)] {
@@ -394,7 +455,7 @@ fn around(page: &mut Page) {
         let mut places = BTreeSet::new();
         page.view.focus(To::Nothing);
         page.keyboard = 0;
-        let most = 10_000;
+        let most = 1000;
         if page.view.focus(start) != 0 {
             page.update();
             loop {
@@ -402,8 +463,7 @@ fn around(page: &mut Page) {
                 let place = place_of(page, at);
                 assert!(places.insert(place.clone()), "{name} came back to {at:?} {place}");
                 if seen.len() == most {
-                    println!("TOO LONG");
-                    return;
+                    return false;
                 }
                 is_on_screen(page, at);
                 walks_rows |= keeps_the_arrows(page, at);
@@ -416,11 +476,12 @@ fn around(page: &mut Page) {
         ways.push(seen);
     }
     if walks_rows {
-        return;
+        return true;
     }
     ways[1].reverse();
     assert_eq!(ways[0], ways[1], "Tab and Shift-Tab");
     assert_eq!(ways[0], page.view.stops(), "Tab and the stops");
+    true
 }
 
 fn keeps_the_arrows(page: &Page, spot: Spot) -> bool {
@@ -492,6 +553,7 @@ fn turn(page: &mut Page, screen_reader: bool) {
 fn random_pages_hold_under_any_input() {
     let mut random = Random(setting("LOOM_FUZZED_SEED", 0xD1B5_4A32_D192_ED03));
     let (rounds, mut row_stops) = (setting("LOOM_FUZZED_ROUNDS", 150) as usize, 0);
+    let (mut walks, mut cut) = (0, 0);
     for round in 0..rounds {
         let source = wide_page(&mut random);
         let quiet = (random.below(2) == 0).then(|| Page::open_quiet(&source, SIZE).find_links());
@@ -513,10 +575,13 @@ fn random_pages_hold_under_any_input() {
         if !source.contains("takesTab") && !source.contains("on key") {
             fuzzed.let_go();
             println!("AROUND");
-            around(&mut fuzzed.page);
+            walks += 1;
+            cut += usize::from(!around(&mut fuzzed.page));
         }
         row_stops += fuzzed.row_stops;
     }
+    println!("{cut} of {walks} walks were too long to finish");
+    assert!(cut * 10 <= walks || rounds < 100, "{cut} of {walks} walks were too long to finish");
     assert!(row_stops > rounds || rounds < 100, "{row_stops} rows took the focus themselves");
 }
 

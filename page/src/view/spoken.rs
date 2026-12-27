@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use super::View;
 use super::focus::{WHOLE, links, off_page, tap_around};
+use super::radios::{self, Radio};
 use super::reorder::{AHEAD, BACK, Search, Ways, Words};
 use super::sections::Places;
 use crate::document::{Document, NodeKind, PropKey, PropValue};
@@ -78,6 +79,16 @@ pub struct Spoken {
     kids: u64,
 }
 
+impl Role {
+    pub(super) fn of(name: &str) -> Option<Role> {
+        named(name)?.role()
+    }
+
+    pub(super) fn is_state(self) -> bool {
+        matches!(self, Role::CheckBox | Role::RadioButton | Role::Switch)
+    }
+}
+
 impl Spoken {
     fn new(entry: &Entry, part: u32, parent: u32, role: Role) -> Spoken {
         Spoken {
@@ -139,6 +150,16 @@ enum Named {
     Nothing,
 }
 
+impl Named {
+    fn role(self) -> Option<Role> {
+        match self {
+            Named::Role(role) | Named::WithChildren(role) => Some(role),
+            Named::TextValue => Some(Role::Text),
+            Named::Nothing => None,
+        }
+    }
+}
+
 fn named(role: &str) -> Option<Named> {
     Some(match role {
         "button" | "menuItem" => Named::Role(Role::Button),
@@ -163,10 +184,6 @@ fn named(role: &str) -> Option<Named> {
 
 pub fn is_role(name: &str) -> bool {
     name.is_empty() || named(name).is_some()
-}
-
-fn is_state(role: Role) -> bool {
-    matches!(role, Role::CheckBox | Role::RadioButton | Role::Switch)
 }
 
 #[derive(Default)]
@@ -253,12 +270,14 @@ impl Facts {
         self.taps || self.holds || self.presses
     }
 
+    pub(super) fn are_of_an_empty_text(&self, look: &Look) -> bool {
+        let Content::Text(text) = &look.content else { return false };
+        let has_actions = self.actions().next().is_some() || look.swipes().next().is_some();
+        self.label.is_none() && self.value.is_none() && !self.acts() && !has_actions && words(text).is_empty()
+    }
+
     fn role(&self) -> Option<Role> {
-        match self.named? {
-            Named::Role(role) | Named::WithChildren(role) => Some(role),
-            Named::TextValue => Some(Role::Text),
-            Named::Nothing => None,
-        }
+        self.named?.role()
     }
 }
 
@@ -310,6 +329,7 @@ pub struct Speech {
     made: Vec<(u32, u32)>,
     top: u64,
     pub(super) places: Places,
+    radios: Vec<Radio>,
     edited: bool,
     ways: Vec<Ways>,
     words: Words,
@@ -607,7 +627,7 @@ impl Speech {
         let moves = self.ways_of(entry.item, entry.id) & (BACK | AHEAD) != 0;
         let row_stop = drawing.is_row_stop(entry.item);
         let has_actions = moves || row_stop || facts.actions().next().is_some() || look.swipes().next().is_some();
-        let says_state = facts.role().is_some_and(is_state);
+        let says_state = facts.role().is_some_and(Role::is_state);
         let gives_state = !facts.acts()
             && tapped != NO_INDEX
             && (says_state || matches!(&look.content, Content::Control(c) if c.kind.flips()));
@@ -713,8 +733,8 @@ impl Speech {
                 Content::Control(c) => (c.value != 0.0, c.mixed),
                 _ => (facts.value.as_ref().map_or(facts.selected == Some(true), Value::is_truthy), false),
             };
-            let shown = Some(default).filter(|&r| is_state(r)).unwrap_or(Role::Switch);
-            (facts.role().filter(|&r| is_state(r)).unwrap_or(shown), own, mixed)
+            let shown = Some(default).filter(|r| r.is_state()).unwrap_or(Role::Switch);
+            (facts.role().filter(|r| r.is_state()).unwrap_or(shown), own, mixed)
         });
         let mut spoken = around_spoken;
         if is_spoken {
@@ -724,13 +744,7 @@ impl Speech {
                 }
                 _ => None,
             };
-            if let Content::Text(text) = &look.content
-                && facts.label.is_none()
-                && facts.value.is_none()
-                && !facts.acts()
-                && !has_actions
-                && words(text).is_empty()
-            {
+            if !moves && !row_stop && facts.are_of_an_empty_text(look) {
                 self.spans[item] = Span { id: entry.id, from, length: 0, inherited, ..Span::default() };
                 return entry.end;
             }
@@ -1037,7 +1051,7 @@ impl Speech {
         {
             said.role = role;
         }
-        let state_role = if is_state(said.role) { Some(said.role) } else { state.map(|s| s.0) };
+        let state_role = if said.role.is_state() { Some(said.role) } else { state.map(|s| s.0) };
         let joined = || {
             let mut left = extras.iter().filter(|p| !is_chevron(p) && !is_icon(p));
             match (left.next(), left.next()) {
@@ -1150,6 +1164,27 @@ impl Speech {
             }
             k = said.end as usize;
         }
+    }
+
+    pub(super) fn place_radios(&mut self, page: &radios::Page) {
+        let mut found = mem::take(&mut self.radios);
+        found.clear();
+        let entry = |said: &Spoken| {
+            let is_one = said.role == Role::RadioButton && said.part == WHOLE && page.can_be_one(said.item);
+            let e = page.drawing.position(said.item, said.id).filter(|_| is_one)?;
+            (!page.is_in_a_list(e)).then_some(e)
+        };
+        found.extend(self.list.iter().filter_map(entry).map(|e| Radio::at(e, false)));
+        radios::group(page.drawing.entries(), &mut found);
+        let mut left = found.iter();
+        for said in self.list.iter_mut().filter(|said| entry(said).is_some()) {
+            let Some(radio) = left.next() else { break };
+            if (said.place, said.places) != (radio.place, radio.places) {
+                (said.place, said.places) = (radio.place, radio.places);
+                self.edited = true;
+            }
+        }
+        self.radios = found;
     }
 }
 

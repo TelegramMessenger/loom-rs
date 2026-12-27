@@ -65,6 +65,7 @@ pub(super) struct Focus {
     heard: Option<(u32, u32, Vec<Value>)>,
     pub(super) wanted: Option<Wanted>,
     moved: bool,
+    radio_group: Option<(u32, u64)>,
 }
 
 impl Focus {
@@ -77,7 +78,7 @@ impl Focus {
     }
 }
 
-type Place = (u32, u32);
+pub(super) type Place = (u32, u32);
 
 pub(super) fn slider_step(c: &Control) -> f64 {
     if c.step > 0.0 { c.step } else { (c.max - c.min).abs() / SLIDER_STEPS }
@@ -138,8 +139,13 @@ impl View {
         if look.flags & IS_DISABLED != 0 { None } else { self.prop_action(item, key) }
     }
 
-    fn is_own_stop(&self, entry: &Entry) -> bool {
+    pub(super) fn is_own_stop(&self, entry: &Entry) -> bool {
         self.is_stop(entry, WHOLE)
+    }
+
+    fn stop_at(&self, spot: Spot) -> bool {
+        let entries = self.drawing.as_ref().map_or(&[][..], |d| d.0.entries());
+        self.position(spot).is_some_and(|e| self.is_own_stop(&entries[e as usize]))
     }
 
     fn is_stop(&self, entry: &Entry, part: u32) -> bool {
@@ -160,16 +166,27 @@ impl View {
     }
 
     pub(super) fn walk(&self, range: (u32, u32), found: impl FnMut(Place, Spot) -> bool) {
-        self.walk_rows(range, true, found);
+        self.walk_rows(range, true, None, found);
     }
 
-    pub(super) fn walk_rows(&self, range: (u32, u32), only_current: bool, mut found: impl FnMut(Place, Spot) -> bool) {
+    pub(super) fn walk_rows(
+        &self,
+        range: (u32, u32),
+        only_current: bool,
+        left: Option<u32>,
+        mut found: impl FnMut(Place, Spot) -> bool,
+    ) {
         let Some(d) = &self.drawing else { return };
         let (drawing, _, layout) = &**d;
         let entries = drawing.entries();
         let end = range.1.min(entries.len() as u32);
         let mut e = range.0;
         let mut lists: Vec<(u32, u32)> = Vec::new();
+        let mut passed: Option<Vec<u32>> = None;
+        let mut is_passed = |e| {
+            let known = || self.passed(range, left);
+            self.is_radio(e) && passed.get_or_insert_with(known).binary_search(&e).is_ok()
+        };
         loop {
             while let Some((_, after)) = lists.pop_if(|l| e >= l.0) {
                 e = after;
@@ -185,7 +202,7 @@ impl View {
             let look = drawing.look(entry);
             if look.flags & TAKES_FOCUS != 0 {
                 let spot = |part| Spot { item: entry.item, id: entry.id, part };
-                if self.is_own_stop(entry) && !found((e, order(WHOLE)), spot(WHOLE)) {
+                if self.is_own_stop(entry) && !is_passed(e) && !found((e, order(WHOLE)), spot(WHOLE)) {
                     return;
                 }
                 if let Content::Text(text) = &look.content {
@@ -217,8 +234,12 @@ impl View {
     }
 
     fn next_stop(&self, from: Option<Place>, forward: bool) -> Option<Spot> {
+        self.next_stop_beyond(None, from, forward)
+    }
+
+    fn next_stop_beyond(&self, group: Option<u32>, from: Option<Place>, forward: bool) -> Option<Spot> {
         let mut out = None;
-        self.walk((0, u32::MAX), |place, spot| {
+        self.walk_rows((0, u32::MAX), true, group, |place, spot| {
             if forward {
                 if from.is_none_or(|f| place > f) {
                     out = Some(spot);
@@ -320,6 +341,7 @@ impl View {
         self.focus.moved = true;
         self.remember_rows(to);
         self.focus.in_app = to.is_some_and(|t| self.is_the_app_s(t));
+        self.focus.radio_group = to.and_then(|s| self.radio_group(s));
         if old.map(|s| s.id) == to.map(|s| s.id) {
             return;
         }
@@ -537,7 +559,9 @@ impl View {
             entries.iter().find(|e| e.id == field).map(|e| Spot { item: e.item, id: e.id, part: WHOLE })
         };
         let from = spot.and_then(|s| Some((self.position(s)?, order(s.part))));
-        let next = self.next_stop(from, forward);
+        let is_in = |s: &Spot| self.focus.at == Some(*s) || self.stop_at(*s);
+        let group = spot.filter(is_in).and_then(|s| self.group_around(s));
+        let next = self.next_stop_beyond(group, from, forward);
         spot.and_then(|s| self.next_row(s, next, forward)).or(next.map(Step::To)).unwrap_or(Step::Stay)
     }
 
@@ -567,6 +591,9 @@ impl View {
                     return self.lists.wait(key);
                 }
                 self.adjust(at, name);
+                return true;
+            }
+            if self.move_in_group(name, key.repeats) {
                 return true;
             }
             return match self.move_in_list(name, key.repeats) {
@@ -848,7 +875,8 @@ impl View {
             self.lists.stop_waiting();
             let from = self.place_after_update(at);
             let next = from
-                .and_then(|place| self.neighbour(place))
+                .and_then(|place| self.radio_beside(self.focus.radio_group?, place))
+                .or_else(|| from.and_then(|place| self.neighbour(place)))
                 .or_else(|| self.next_stop(from, true))
                 .or_else(|| self.next_stop(from, false));
             let clicked = self.focus.clicked;
@@ -859,6 +887,8 @@ impl View {
             if had_keyboard || self.focus.in_app {
                 self.send_keyboard(next.map_or(0, |s| s.id), Vec::new());
             }
+        } else if self.logic.has_radios && self.drawing.as_ref().is_some_and(|d| d.0.restructured()) {
+            self.focus.radio_group = self.focus.at.and_then(|s| self.radio_group(s));
         }
         match self.focus.wanted.take() {
             Some(Wanted::Kept { name, part, had_keyboard, by_press }) => {

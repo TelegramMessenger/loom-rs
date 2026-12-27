@@ -6,6 +6,7 @@ mod keys;
 mod lists;
 mod page;
 mod pressed;
+mod radios;
 mod reorder;
 mod scenarios;
 mod sections;

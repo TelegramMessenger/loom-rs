@@ -31,6 +31,7 @@ use drag::Drag;
 use focus::{Focus, Wanted};
 use gates::{Gates, Shown};
 use lists::Lists;
+use radios::has_radios;
 use reorder::has_one_view;
 use start::Beginning;
 use watch::Watch;
@@ -40,6 +41,7 @@ mod drag;
 mod focus;
 mod gates;
 mod lists;
+mod radios;
 mod reload;
 mod reorder;
 mod sections;
@@ -63,6 +65,7 @@ pub struct Logic {
     moves_rows: bool,
     has_split_rows: bool,
     has_handles: bool,
+    has_radios: bool,
 }
 
 impl Logic {
@@ -78,6 +81,7 @@ impl Logic {
             moves_rows: document.nodes.iter().any(moves_rows),
             has_split_rows: document.nodes.iter().any(|n| moves_rows(n) && !has_one_view(document, n)),
             has_handles: document.nodes.iter().any(|n| n.prop(PropKey::MoveHandle).is_some()),
+            has_radios: has_radios(document),
         }
     }
 }

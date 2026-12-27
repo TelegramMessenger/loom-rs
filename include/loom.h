@@ -598,7 +598,7 @@ typedef struct LoomSpoken {
     double step; // of a slider, by one key
     // Which row of its section this is, from 1, and of how many, though only those that are built are here. A heading
     // starts a section and isn't counted, but a list whose headings are among rows the app holds is counted whole.
-    // 0 for none, and for rows inside another row.
+    // 0 for none, and for rows inside another row. A radio button outside a list has its place among those of its group.
     uint64_t place, places;
     const LoomString* actions; // others it has, by name
     size_t action_count;
@@ -639,8 +639,8 @@ typedef struct LoomUpdate {
     // In reading order. Empty unless a screen reader is on.
     const LoomSpoken* spoken;
     size_t spoken_count;
-    // Since the last update, in the order of `spoken`, each once. A row of which only `place` or `places` changed isn't
-    // here: a new first row moves them all.
+    // Since the last update, in the order of `spoken`, each once. A row or a radio button of which only `place` or
+    // `places` changed isn't here: a new first row moves them all.
     const LoomSpokenChange* spoken_changes;
     size_t spoken_change_count;
     // Every one that is gone, those inside others too. What was inside one and isn't here is now inside another.

@@ -236,9 +236,9 @@ TextField("Search", text: $query).id("search")
 
 What happens to a key, in order:
 
-1. The view that has the keyboard uses it: Space and Return press it, the arrows, `home` and `end` move a slider or segments, the arrows move in a list, and with Alt+Shift they move a row that can be moved.
+1. The view that has the keyboard uses it: Space and Return press it, the arrows, `home` and `end` move a slider or segments, the arrows move in a list and among radio buttons, and with Alt+Shift they move a row that can be moved.
 2. `on key` gets it.
-3. Tab moves the focus, Escape clears it if it came by the keyboard, and `pageUp`, `pageDown`, `space`, `home` and `end` scroll. Shift with Space scrolls up. A page is the height that shows between the insets, less 24 points. `up` and `down` alone scroll by 0.15 of that height, as XAML does, and glide on while the key is held. They scroll the `ScrollView` around the view with the focus, or the one around that if it is at its end; without a focus, or with nothing around it that can scroll at all, the first on the page, as `pageDown` does. They don't scroll while a slider, segments, a combo box or a view in a `List` has the focus.
+3. Tab moves the focus, Escape clears it if it came by the keyboard, and `pageUp`, `pageDown`, `space`, `home` and `end` scroll. Shift with Space scrolls up. A page is the height that shows between the insets, less 24 points. `up` and `down` alone scroll by 0.15 of that height, as XAML does, and glide on while the key is held. They scroll the `ScrollView` around the view with the focus, or the one around that if it is at its end; without a focus, or with nothing around it that can scroll at all, the first on the page, as `pageDown` does. They don't scroll while a slider, segments, a combo box, a radio button of a group or a view in a `List` has the focus.
 4. Anything left goes back to the app.
 
 ## Focus and Tab
@@ -258,7 +258,15 @@ A view that is disabled, inside a view with `accessibilityRole("none")`, or on a
 
 Tab goes through the stops in page order, alone or with Shift. It starts from the last view clicked. At the last stop it leaves the page, and the app moves on to its own next control.
 
-A `List` is one stop. The arrows move among its rows, along the list's direction, and in a grid sideways too. `pageUp` and `pageDown` move a screen, `home` and `end` to the first and last row. Rows that aren't built yet are built when the focus reaches them. Tab goes on to the next row from a control that uses the list's arrows itself: a slider, a combo box in a vertical list or a grid, and segments in a horizontal list or a grid. Rows that take no focus are passed: Tab looks about 40 rows ahead, and leaves the list when none of those takes it.
+A `List` is one stop. The arrows move among its rows, along the list's direction, and in a grid sideways too. `pageUp` and `pageDown` move a screen, `home` and `end` to the first and last row. Rows that aren't built yet are built when the focus reaches them. Tab goes on to the next row from a control that uses the list's arrows itself: a slider, a combo box in a vertical list or a grid, and segments in a horizontal list or a grid. Rows that take no focus are passed: Tab looks about 40 rows ahead, and leaves the list when none of those takes it. The first time, the focus enters at the row that is chosen, if it is built: a radio button that is on, or a row with `.accessibility(selected: true)`. Later it enters at the row it had last.
+
+Radio buttons in the same stack are one stop too. Tab enters at the one that is on, or at the first if none is, and goes on past the group from any of them. The arrows move from one to the next and stop at the first and the last. They choose nothing: Space or Return does.
+
+- **A group** is the nearest view around a radio button with another one in it, whether they are in rows, in a `for` or under an `if`. Two sections with two or more each are two groups.
+- **A radio button** is here a `RadioButton`, a view with `onTap` around a `RadioButton`, such as a row, or a view with the role `radioButton`.
+- **In a `List`** they are the list's rows, with the list's keys. A radio button with no other beside it leaves the arrows to the page.
+- **Disabled ones** are passed. Other views between them, such as a field, stay stops of their own.
+- Down and Right go on, Up and Left go back. On a page from right to left, Left goes on and Right goes back.
 
 The view that has the keyboard reacts to keys:
 
@@ -267,11 +275,12 @@ The view that has the keyboard reacts to keys:
 | Space, Return | Turns a switch, check box or radio button; runs `onTap` at the middle of the view; or else `onLongPress`. On a row that is a stop only because it can be moved, runs the `onTap` around it, as a click does ([lists](lists.md)). Once per press, not on repeats. |
 | Left, Right | Moves a slider by its step, or by a twentieth of its range; moves segments. |
 | Up, Down | Raises or lowers a slider by the same step, whatever the direction of the page. |
+| The arrows, on a radio button | Move the focus to the one after or before it in its group. |
 | Home, End | Moves a slider to its `min` or `max`; moves segments to the first or last. |
 | The menu key, Shift-F10 | Runs the nearest `onMenu`. |
 | Alt+Shift with an arrow key | Moves the row around the view by one place, in a loop with `.onMove` ([lists](lists.md)). |
 
-When the view that has the keyboard goes away, the focus moves to the next stop.
+When the view that has the keyboard goes away, the focus moves to the next stop, and from a radio button to another one of its group if there is one.
 
 `onFocus` runs when the view gets or loses the keyboard.
 
