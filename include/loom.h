@@ -855,8 +855,8 @@ typedef struct LoomSource {
     uint32_t line; // from 1; 0 when it isn't known
 } LoomSource;
 
-// Not written yet: only LOOM_FAULT_INDEX and LOOM_FAULT_STEPS are told, always with LOOM_STOPS_ACTION, though an index
-// outside its list gives nil and stops nothing, and without `used`.
+// Not written yet: a fault in the engine itself isn't told. Only LOOM_FAULT_INDEX and LOOM_FAULT_STEPS are, always with
+// LOOM_STOPS_ACTION and without `used`, though an index outside its list gives nil and stops nothing.
 typedef struct LoomFault {
     LoomFaultKind kind;
     LoomFaultStops stops;
@@ -957,7 +957,9 @@ enum {
     LOOM_OK,
     LOOM_BAD_CALL,  // a mistake in the app, such as the wrong thread
     LOOM_BAD_PAGE,  // a mistake in the page; loom_error says where
-    LOOM_FAILED,    // a fault in the engine stopped the port or the root, for good; it can only be freed
+    // A fault in the engine stopped the port or the root, for good; it can only be freed. Not written yet: one in what the
+    // ports of a root share stops the whole context, and only loom_context_free still works.
+    LOOM_FAILED,
     LOOM_NOT_READY, // the page needs states that the app hasn't set; loom_error names every one
     LOOM_GONE       // there is no such root or port any more
 };
