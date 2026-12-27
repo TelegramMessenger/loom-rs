@@ -422,7 +422,7 @@ namespace loom
             return status;
         }
         *view = m_view;
-        m_drawn = m_takes = m_focused = m_touched = false;
+        m_drawn = m_takes = m_focused = m_touched = m_arrived = m_stays = false;
         m_keys.IsTabStop(true);
         m_keyboard->Shows(m_rings);
         m_keyboard->Have(IsHeld(), Now());
@@ -466,6 +466,7 @@ namespace loom
         m_keyboard.reset();
         m_pointers.reset();
         m_renderer.reset();
+        m_update = nullptr;
         loom_view_free(std::exchange(m_view, nullptr));
         m_texts.reset();
         m_devices.reset();
@@ -856,6 +857,7 @@ namespace loom
                 return;
             }
         }
+        moved |= Arrive();
         double until = std::min({ m_next, m_pointers->Next(), m_tip_due });
         if (m_dirty || moved || until <= now + Soon)
         {
@@ -980,6 +982,7 @@ namespace loom
         LoomUpdate const* update = nullptr;
         double now = Clock::NextFrame();
         m_speech->Forget();
+        m_update = nullptr;
         if (auto status = loom_view_update(m_view, now, Clock::Utc(now), &update); status != LOOM_OK)
         {
             m_failed = status != LOOM_NOT_READY;
@@ -994,6 +997,8 @@ namespace loom
         }
         m_told.clear();
         m_drawn = true;
+        m_stays = std::exchange(m_arrived, false);
+        m_update = update;
         m_focused = update->focused != 0;
         m_renderer->Keep(now);
         m_renderer->Apply(*update);
@@ -1103,7 +1108,13 @@ namespace loom
         {
             if (event->kind == LOOM_EVENT_SCROLL)
             {
-                if (auto* scroller = m_renderer->ScrollerOf(event->item))
+                auto* scroller = m_renderer->ScrollerOf(event->item);
+                if (scroller && Stays(event->item))
+                {
+                    m_dirty = true;
+                    Ran(loom_view_scrolled(m_view, Now(), event->item, scroller->At(), scroller->Rest()));
+                }
+                else if (scroller)
                 {
                     scroller->Go(event->to, event->duration, event->curve);
                 }
@@ -1327,6 +1338,7 @@ namespace loom
             if (down)
             {
                 m_touched |= press.key == VK_TAB;
+                m_arrived = false;
                 m_keyboard->Shows(true);
             }
         }
@@ -1416,15 +1428,19 @@ namespace loom
     void Presenter::Arriving(GettingFocusEventArgs const& args)
     {
         m_enters = LOOM_FOCUS_NONE;
-        if (m_keyboard && (args.OldFocusedElement() || !IsHeld()))
+        m_arrives = false;
+        bool programmatic = args.FocusState() == FocusState::Programmatic;
+        bool keyed = args.FocusState() == FocusState::Keyboard;
+        bool comes = args.OldFocusedElement() || !IsHeld();
+        if (m_keyboard && comes)
         {
             auto device = args.InputDevice();
             bool last = device == FocusInputDeviceKind::Keyboard || device == FocusInputDeviceKind::GameController;
-            m_keyboard->Shows(args.FocusState() == FocusState::Programmatic ? last : args.FocusState() == FocusState::Keyboard);
+            m_keyboard->Shows(programmatic ? last : keyed);
         }
         auto direction = args.Direction();
         bool back = direction == FocusNavigationDirection::Previous;
-        if (args.FocusState() != FocusState::Keyboard || (!back && direction != FocusNavigationDirection::Next))
+        if (keyed && !back && direction != FocusNavigationDirection::Next)
         {
             return;
         }
@@ -1435,6 +1451,11 @@ namespace loom
             {
                 return;
             }
+        }
+        if (!keyed)
+        {
+            m_arrives = comes && !m_taking && args.NewFocusedElement() == m_keys;
+            return;
         }
         m_enters = back ? LOOM_FOCUS_LAST : LOOM_FOCUS_FIRST;
         if (args.NewFocusedElement() != m_keys && m_keys.IsTabStop())
@@ -1461,6 +1482,7 @@ namespace loom
         }
         bool entered = has && enters != LOOM_FOCUS_NONE && m_keyboard->Enter(enters, Now());
         m_touched |= entered;
+        entered |= has && Arrive();
         if (!entered)
         {
             m_keyboard->Have(has, Now());
@@ -1471,6 +1493,70 @@ namespace loom
             m_keys.IsTabStop(false);
         }
         Plan();
+    }
+
+    bool Presenter::Arrive()
+    {
+        if (!m_arrives || !m_drawn || (m_list && !std::isnan(m_restore)))
+        {
+            return false;
+        }
+        m_arrives = false;
+        if (m_focused || m_touched || !IsHeld())
+        {
+            return false;
+        }
+        auto* scroller = m_list ? m_renderer->ScrollerOf(m_list) : nullptr;
+        double at = scroller ? scroller->At() - m_list_start : 0;
+        if (at < 0.5)
+        {
+            m_touched = m_keyboard->Enter(LOOM_FOCUS_FIRST, Now());
+        }
+        else if (auto item = FirstInView())
+        {
+            m_touched = m_keyboard->Enter(LOOM_FOCUS_ITEM, Now(), item);
+        }
+        m_arrived = m_touched;
+        m_dirty |= m_touched;
+        return m_touched;
+    }
+
+    bool Presenter::Stays(LoomId list) const
+    {
+        std::vector<LoomId> lists;
+        if (m_stays && m_update)
+        {
+            m_renderer->ListsOver(m_update->focused, lists);
+        }
+        return std::find(lists.begin(), lists.end(), list) != lists.end();
+    }
+
+    LoomId Presenter::FirstInView() const
+    {
+        LoomId covered = 0;
+        for (size_t i = 0; m_update && i < m_update->item_count; ++i)
+        {
+            auto const& item = m_update->items[i];
+            LoomPoint corners[4]{};
+            if (!(item.flags & LOOM_TAKES_FOCUS) || (item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED)) ||
+                !loom_view_corners(m_view, Now(), item.id, corners))
+            {
+                continue;
+            }
+            auto [left, right] = std::minmax({ corners[0].x, corners[1].x, corners[2].x, corners[3].x });
+            auto [top, bottom] = std::minmax({ corners[0].y, corners[1].y, corners[2].y, corners[3].y });
+            if (left < -0.5 || top < -0.5 || right > m_width + 0.5 || bottom > m_height + 0.5)
+            {
+                continue;
+            }
+            auto over = loom_view_at(m_view, Now(), { (left + right) / 2, std::min(top + 1, bottom) });
+            if (std::any_of(m_update->items + i, m_update->items + item.end, [&](auto const& inside) { return inside.id == over; }))
+            {
+                return item.id;
+            }
+            covered = covered ? covered : item.id;
+        }
+        return covered;
     }
 
     bool Presenter::DrawFirst()
@@ -1579,6 +1665,7 @@ namespace loom
     {
         m_enters = LOOM_FOCUS_NONE;
         m_keys.IsTabStop(true);
+        Busy taking(m_taking);
         m_keys.Focus(FocusState::Programmatic);
     }
 

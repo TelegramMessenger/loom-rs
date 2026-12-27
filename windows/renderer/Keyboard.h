@@ -33,7 +33,7 @@ namespace loom
         Keyboard(LoomView* view, Renderer& renderer, RingLook const& look = {});
 
         void Look(RingLook const& look);
-        bool Enter(LoomFocus from, double now);
+        bool Enter(LoomFocus from, double now, LoomId item = 0);
         void Have(bool has, double now);
         void Shows(bool shows);
         LoomKeyResult Press(KeyPress const& press, HKL layout);

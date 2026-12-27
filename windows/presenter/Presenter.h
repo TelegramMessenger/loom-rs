@@ -114,6 +114,9 @@ namespace loom
         void Typing(winrt::UIXamlInput::KeyRoutedEventArgs const& args, bool down);
         void Arriving(winrt::UIXamlInput::GettingFocusEventArgs const& args);
         void Hold(bool has);
+        bool Arrive();
+        bool Stays(LoomId list) const;
+        LoomId FirstInView() const;
         bool DrawFirst();
         bool IsHeld() const;
         bool IsUnderPopup() const;
@@ -159,6 +162,7 @@ namespace loom
         bool m_effects = false;
         bool m_materials_due = false;
         LoomView* m_view = nullptr;
+        LoomUpdate const* m_update = nullptr;
         uint64_t m_opened = 0;
 
         std::shared_ptr<Speech> m_speech;
@@ -203,6 +207,10 @@ namespace loom
         LoomPoint m_natural{};
         uint32_t m_held = 0;
         LoomFocus m_enters = LOOM_FOCUS_NONE;
+        bool m_arrives = false;
+        bool m_arrived = false;
+        bool m_stays = false;
+        bool m_taking = false;
         LoomId m_opens = 0;
         LoomCursor m_cursor = LOOM_CURSOR_ARROW;
 

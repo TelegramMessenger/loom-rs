@@ -1,0 +1,13 @@
+title "Returned"
+state isHeld = false
+on held(is) { isHeld = is == "yes" }
+ZStack(alignment: .top) {
+    ScrollView {
+        List {
+            for i in range(60) key i {
+                Text("Row \(i + 1)").frame(width: 200, height: 40, alignment: .leading).background("#cfd8dc").onTap { emit("row", i + 1) }
+            }
+        }
+    }
+    if isHeld { Text("Over").frame(width: 200, height: 60).background("#90a4ae") }
+}.frame(width: 372)

@@ -211,10 +211,10 @@ namespace loom
         m_renderer.Focused(m_shows ? std::optional<RingLook>(m_look) : std::nullopt);
     }
 
-    bool Keyboard::Enter(LoomFocus from, double now)
+    bool Keyboard::Enter(LoomFocus from, double now, LoomId item)
     {
         LoomId focused = 0;
-        if (loom_view_focus(m_view, now, from, 0, LOOM_NO_INDEX, &focused) != LOOM_OK || focused == 0)
+        if (loom_view_focus(m_view, now, from, item, LOOM_NO_INDEX, &focused) != LOOM_OK || focused == 0)
         {
             return false;
         }

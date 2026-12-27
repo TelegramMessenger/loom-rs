@@ -443,7 +443,7 @@ A new `RasterizationScale` arrives through `XamlRoot.Changed`, and `Renderer::Re
 
 ### Focus
 
-- **When a page opens.** `m_keys` is a tab stop from `Open` on, so an app that moves the focus once, when its new page is loaded, finds it there. No item has the focus until Tab, a click or the page's `ui.focus`. If the focus comes before the first update, `Presenter::DrawFirst` runs that update at once, so that a Tab pressed right after finds the first item. Shift+Tab goes out before the page, as long as nothing in it has had the focus or been clicked: the engine would go to the last item. XAML raises `GotFocus` later than it moves the focus, so `Presenter::Pressed` asks `m_keys` itself (`IsHeld`). A page opened in place of one that had the focus has it too.
+- **When a page opens.** `m_keys` is a tab stop from `Open` on, so an app that moves the focus once, when its new page is loaded, finds it there. The page's first item then takes the focus (`Presenter::Arrive`), as the first control of a XAML page does, unless the page has asked for another with `ui.focus`, or something in it has had the focus or been clicked before. The page doesn't scroll to it: XAML scrolls only to what the keyboard gives the focus. The engine asks for that scroll when the item isn't in view, so `Presenter::Events` drops it (`Stays`) and reports where the list is. A scroll that the page has already begun goes on. An app may hide its old page before that, and then XAML itself moves the focus to the next one, after a click with `Pointer`. The first item takes it then too. If the focus comes before the first update, `Presenter::DrawFirst` runs that update at once, and while the page has no size yet, the entry waits for its first frame. A page that comes back scrolled, by `loom_presenter_scroll_to`, stays where it is: the first item that is whole in view and that nothing covers takes the focus. A focus that the presenter gives itself, such as after a drop-down list, changes no item (`m_taking`). Shift+Tab goes out before the page, as long as nothing in it has had the focus or been clicked: the engine would go to the last item. XAML raises `GotFocus` later than it moves the focus, so `Presenter::Pressed` asks `m_keys` itself (`IsHeld`). A page opened in place of one that had the focus has it too.
 - **In by Tab.** `Presenter::Arriving` sees in `GettingFocus` that the focus comes from outside, and from which side. The engine then gives the focus to the first or the last item.
 - **Inside.** XAML sees one tab stop, `m_keys`. The engine moves the focus between the items.
 - **Out.** When Tab leaves the last item, the key is left unhandled, and XAML moves on.
@@ -639,7 +639,7 @@ The first draws every page in `tests/drawing` on the compositor and with Direct2
 
 **Works differently from a XAML page:**
 
-- **No item has the focus when a page opens.** The page itself can have it, and the first Tab goes to the first item. In Unigram's XAML pages, the first item has it already.
+- **A page that comes back scrolled keeps its place when it gets the focus.** The first item in view takes it, not the page's first.
 
 **Traps in the code:**
 
