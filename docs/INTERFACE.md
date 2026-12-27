@@ -4,7 +4,7 @@ How an app and the engine talk to each other. [`loom.h`](../include/loom.h) has 
 
 The engine is a library with a C interface, so that C++ can use it directly, and C# and other languages can too.
 
-**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_port_measure` and `loom_frame_sample`, calls about other ports inside `measure`, faults, a part of the environment, one set of strings and formats for all ports, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
+**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, calls about other ports inside `measure`, faults, a part of the environment, one set of strings and formats for all ports, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
 
 ## Basic rules
 

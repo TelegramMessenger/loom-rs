@@ -736,6 +736,22 @@ impl<S: Sheet> Handle<S> {
         Ok(&self.update)
     }
 
+    pub fn measure(&mut self, now: f64, utc: f64) -> Result<LoomPoint, String> {
+        if let Some(missing) = needs(&self.view.missing()) {
+            return Err(missing);
+        }
+        if !self.view.has_started() {
+            self.view.time_of_day(now, utc);
+        }
+        let (x, y) = self.view.measure(now);
+        Ok(LoomPoint { x, y })
+    }
+
+    pub fn natural_size(&self) -> LoomPoint {
+        let (x, y) = self.view.natural_size();
+        LoomPoint { x, y }
+    }
+
     pub fn pointer(&mut self, p: &LoomPointer) -> LoomPointerResult {
         let p = Pointer {
             action: p.action,

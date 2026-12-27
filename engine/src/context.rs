@@ -15,7 +15,7 @@ use crate::port::{Handle, Port};
 use crate::queue::{Given, Queue};
 use crate::root::Root;
 use crate::view::{self, Offered};
-use crate::{NOT_YET, OTHER_INTERFACE, attempt, caught, clear, fail, free, report};
+use crate::{OTHER_INTERFACE, attempt, caught, clear, fail, free, report};
 
 const NO_CONTEXT: &str = "no context";
 const OTHER_THREAD: &str = "a context belongs to the thread that made it";
@@ -146,6 +146,24 @@ impl Context {
             return Err(fail("now isn't a finite number"));
         }
         self.run_at(at, now, body)
+    }
+
+    fn measure(&mut self, port: LoomPort, now: f64, utc: f64) -> Done<LoomPoint> {
+        let at = self.live_at(port)?;
+        if !now.is_finite() || !utc.is_finite() {
+            return Err(fail("now or utc isn't a finite number"));
+        }
+        if self.level.is_none() {
+            return Err(fail("the context has no environment yet"));
+        }
+        let had_keyboard = self.ports[at].focused_in_app();
+        let measured = self.ports[at].measure(now, utc);
+        self.settle(at, had_keyboard);
+        match measured {
+            Ok(Ok(size)) => Ok(size),
+            Ok(Err(why)) => Err(report(LOOM_NOT_READY, &why)),
+            Err(error) => Err(report(LOOM_FAILED, &error)),
+        }
     }
 
     fn each(&mut self, which: impl Fn(&Port) -> bool, act: impl Fn(&Context, &Port) -> Act) {
@@ -605,13 +623,20 @@ pub unsafe extern "C" fn loom_port_resize(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_port_measure(
-    _: *mut LoomContext,
-    _: LoomPort,
-    _: f64,
-    _: f64,
-    _: *mut LoomPoint,
+    context: *mut LoomContext,
+    port: LoomPort,
+    now: f64,
+    utc: f64,
+    size: *mut LoomPoint,
 ) -> LoomStatus {
-    answered(|| Err(fail(NOT_YET)))
+    answered(|| {
+        if size.is_null() {
+            return Err(fail("no place for the size"));
+        }
+        let measured = unsafe { enter(context, |c| c.measure(port, now, utc)) }?;
+        unsafe { size.write_unaligned(measured) };
+        Ok(())
+    })
 }
 
 #[unsafe(no_mangle)]

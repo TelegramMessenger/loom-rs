@@ -317,7 +317,7 @@ impl Port {
 
     fn is_resized(&self) -> bool {
         self.seen.as_ref().is_some_and(|seen| {
-            let size = taken(self.size, &seen.picture);
+            let size = taken(self.size, seen.picture.size());
             (size.x, size.y) != (seen.size.x, seen.size.y)
         })
     }
@@ -410,6 +410,14 @@ impl Port {
         self.see(update, now)
     }
 
+    pub fn measure(&mut self, now: f64, utc: f64) -> Result<Result<LoomPoint, String>, Rc<str>> {
+        let size = self.size;
+        if size.is_none() {
+            return Ok(Err(NO_SIZE.into()));
+        }
+        self.attempt(|handle| handle.measure(now, utc).map(|natural| taken(size, natural)))
+    }
+
     fn see(&mut self, update: views::LoomUpdate, now: f64) -> Option<LoomPortUpdate> {
         let is_new = self.seen.is_none();
         let seen = self.seen.get_or_insert_with(Seen::new);
@@ -435,7 +443,7 @@ impl Port {
         let now_seen = Seen {
             state: LOOM_PORT_READY,
             why: loom_page::drawing::empty(),
-            size: taken(self.size, &seen.picture),
+            size: taken(self.size, self.handle.natural_size()),
             picture: seen.picture.clone(),
             update,
         };
@@ -458,7 +466,7 @@ impl Port {
         if *seen.why != *why {
             seen.why = why.into();
         }
-        seen.size = taken(self.size, &seen.picture);
+        seen.size = taken(self.size, seen.picture.size());
         seen.update = views::LoomUpdate {
             changes: ptr::null(),
             change_count: 0,
@@ -549,8 +557,7 @@ impl Port {
     }
 }
 
-fn taken(given: Option<LoomPoint>, picture: &Picture) -> LoomPoint {
-    let natural = picture.size();
+fn taken(given: Option<LoomPoint>, natural: LoomPoint) -> LoomPoint {
     let given = given.unwrap_or(LoomPoint { x: 0.0, y: 0.0 });
     LoomPoint {
         x: if given.x.is_finite() { given.x } else { natural.x },

@@ -325,6 +325,17 @@ impl<'a> Window<'a> {
         self.update_of(self.root, now)
     }
 
+    fn measure(&self, port: LoomPort, now: f64) -> (f64, f64) {
+        let mut size = LoomPoint { x: -1.0, y: -1.0 };
+        let status = unsafe { loom_port_measure(self.context, port, now, now, &mut size) };
+        assert_eq!(status, LOOM_OK, "{}", error());
+        (size.x, size.y)
+    }
+
+    fn resize(&self, port: LoomPort, width: f64, height: f64) {
+        assert_eq!(unsafe { loom_port_resize(self.context, port, width, height) }, LOOM_OK, "{}", error());
+    }
+
     fn send(&self, port: LoomPort, now: f64, name: &str) {
         let status = unsafe { loom_port_send(self.context, port, now, text(name), ptr::null(), 0) };
         assert_eq!(status, LOOM_OK, "{}", error());
@@ -1328,5 +1339,241 @@ fn a_frame_is_read_and_given_back_on_a_thread_while_the_next_ones_are_made() {
     drop(give);
     reader.join().unwrap();
     window.update(1000.0).free();
+    window.close();
+}
+
+const GROWS: &str = r#"
+    state n = 1
+    on more() { n += 1 }
+    on fewer() { n -= 1 }
+    VStack(spacing: 0) { for i in range(n) { Text("row \(i)").onTap { emit("tapped", i) } } }
+"#;
+
+#[test]
+fn a_measure_says_what_the_next_frame_has_and_gives_none_itself() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(GROWS, 0);
+    window.resize(port, 200.0, f64::INFINITY);
+    assert_eq!(window.measure(port, 1.0), (200.0, 20.0));
+    let first = window.update(1.0);
+    assert_eq!((first.port(port).width, first.port(port).height), (200.0, 20.0));
+    app.woken.take();
+    window.send(port, 1.1, "more");
+    assert_eq!(window.measure(port, 1.1), (200.0, 40.0));
+    window.send(port, 1.2, "more");
+    assert_eq!(window.measure(port, 1.2), (200.0, 60.0));
+    assert_eq!(window.measure(port, 1.2), (200.0, 60.0));
+    assert_eq!(window.woken(), [window.root]);
+    assert_eq!(first.port(port).height, 20.0);
+    let second = window.update(1.3);
+    assert_eq!(second.port(port).height, 60.0);
+    assert_eq!(second.words(port), ["row 0", "row 1", "row 2"]);
+    assert_eq!(second.changed(), [port]);
+    let third = window.update(1.4);
+    assert_eq!(third.frame, second.frame);
+    [first, second, third].into_iter().for_each(Seen::free);
+    window.close();
+}
+
+#[test]
+fn a_measure_lays_out_no_other_port_and_runs_no_timer() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let ticks = r#"
+        state n = 0
+        on start() { after(1) { n = 1 } }
+        VStack(spacing: 0) {
+            Text("ticks \(n)")
+            if n > 0 { Text("late") }
+        }
+    "#;
+    let port = window.port(ticks, 0);
+    let other = window.port(GROWS, 0);
+    window.resize(port, 200.0, f64::INFINITY);
+    window.resize(other, 200.0, f64::INFINITY);
+    window.update(1.0).free();
+    window.send(port, 1.0, "start");
+    window.send(other, 1.1, "more");
+    app.texts.take();
+    window.resize(port, 150.0, f64::INFINITY);
+    assert_eq!(window.measure(port, 9.0), (150.0, 20.0));
+    assert!(app.texts.borrow().len() <= 1);
+    let seen = window.update(1.2);
+    assert_eq!((seen.port(port).height, seen.port(other).height), (20.0, 40.0));
+    seen.free();
+    let seen = window.update(2.1);
+    assert_eq!(seen.port(port).height, 40.0);
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn a_row_that_a_measure_removed_takes_no_click() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let source = r#"
+        state rows = [1, 2, 3]
+        on swap() { rows = [4, 5, 6] }
+        VStack(spacing: 0) { for row in rows key row { Text("row \(row)").onTap { emit("tapped", row) } } }
+    "#;
+    let port = window.port(source, 0);
+    window.resize(port, 200.0, f64::INFINITY);
+    window.update(1.0).free();
+    let click = |now: f64| {
+        for action in [LOOM_POINTER_DOWN, LOOM_POINTER_UP] {
+            let mut pointer: LoomPointer = unsafe { core::mem::zeroed() };
+            (pointer.action, pointer.clicks, pointer.time) = (action, 1, now);
+            pointer.position = LoomPoint { x: 100.0, y: 30.0 };
+            let mut result = unsafe { core::mem::zeroed() };
+            let status = unsafe { loom_port_pointer(window.context, port, &pointer, &mut result) };
+            assert_eq!(status, LOOM_OK, "{}", error());
+        }
+    };
+    click(1.1);
+    assert_eq!(window.events().len(), 1);
+    window.send(port, 1.2, "swap");
+    assert_eq!(window.measure(port, 1.2), (200.0, 60.0));
+    click(1.3);
+    assert!(window.events().is_empty());
+    window.update(1.4).free();
+    click(1.5);
+    assert_eq!(window.events().len(), 1);
+    window.close();
+}
+
+#[test]
+fn a_port_that_waits_or_is_gone_has_no_size() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = needing("state n = 0\nText(\"n \\(n)\")", "n");
+    let mut port = 0;
+    let mut size = LoomPoint { x: -1.0, y: -1.0 };
+    let measure = |port, size: &mut LoomPoint| unsafe { loom_port_measure(window.context, port, 1.0, 1.0, size) };
+    unsafe { assert_eq!(loom_port_create(window.context, window.root, page, 0, &mut port), LOOM_OK) };
+    window.resize(port, f64::INFINITY, f64::INFINITY);
+    assert_eq!(measure(port, &mut size), LOOM_NOT_READY);
+    assert_eq!(error(), "the page needs a value for `n`");
+    let seen = window.update(1.0);
+    assert_eq!(seen.port(port).state, LOOM_PORT_WAITS);
+    seen.free();
+    window.set(port, 1.1, "n", 7);
+    assert_eq!(window.measure(port, 1.1), (30.0, 20.0));
+    unsafe { assert_eq!(loom_port_create(window.context, window.root, page, 0, &mut port), LOOM_OK) };
+    assert_eq!((measure(port, &mut size), error().as_str()), (LOOM_NOT_READY, "the port has no size yet"));
+    unsafe { assert_eq!(loom_port_free(window.context, port), LOOM_OK) };
+    assert_eq!(measure(port, &mut size), LOOM_GONE);
+    assert_eq!((size.x, size.y), (-1.0, -1.0));
+    unsafe { loom_page_free(page) };
+    window.close();
+}
+
+#[test]
+fn a_text_that_only_a_measure_had_is_forgotten_with_the_next_frame() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(COUNTS, 1);
+    window.resize(port, 200.0, f64::INFINITY);
+    let texts = || app.texts.borrow().len();
+    let held = window.update(1.0);
+    let drawn = texts();
+    for k in 0..9 {
+        window.send(port, 2.0 + f64::from(k), "grow");
+        window.measure(port, 2.0 + f64::from(k));
+    }
+    assert_eq!(held.words(port), ["n 1"]);
+    let next = window.update(11.0);
+    assert_eq!(next.words(port), ["n 10"]);
+    assert_eq!(texts(), drawn + 1, "the frame that the app holds has the first");
+    held.free();
+    next.free();
+    window.update(12.0).free();
+    assert_eq!(texts(), drawn);
+    window.close();
+}
+
+fn pointer(window: &Window, port: LoomPort, action: LoomPointerAction, x: f64, y: f64, now: f64) {
+    let mut pointer: LoomPointer = unsafe { core::mem::zeroed() };
+    (pointer.action, pointer.clicks, pointer.time) = (action, 1, now);
+    pointer.position = LoomPoint { x, y };
+    let mut result = unsafe { core::mem::zeroed() };
+    let status = unsafe { loom_port_pointer(window.context, port, &pointer, &mut result) };
+    assert_eq!(status, LOOM_OK, "{}", error());
+}
+
+#[test]
+fn a_click_between_a_measure_and_its_frame_hits_what_is_on_screen() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = "state rows = [1, 2, 3]\nstate hovered = 0\non add() { rows = [9, 1, 2, 3] }\nVStack(spacing: 0) { \
+                for row in rows key row { Text(\"row \\(row)\").onTap { emit(\"tapped\", row) }\
+                .onHover { emit(\"hovered\", row) } } }";
+    let port = window.port(page, 0);
+    window.resize(port, 200.0, f64::INFINITY);
+    window.update(1.0).free();
+    pointer(&window, port, LOOM_POINTER_MOVE, 100.0, 29.0, 1.0);
+    window.events();
+    window.send(port, 1.1, "add");
+    assert_eq!(window.measure(port, 1.1), (200.0, 80.0));
+    pointer(&window, port, LOOM_POINTER_MOVE, 100.0, 30.0, 1.2);
+    assert!(window.events().is_empty());
+    pointer(&window, port, LOOM_POINTER_DOWN, 100.0, 30.0, 1.2);
+    pointer(&window, port, LOOM_POINTER_UP, 100.0, 30.0, 1.2);
+    let second = unsafe { loom_port_at(window.context, port, 1.2, LoomPoint { x: 100.0, y: 30.0 }) };
+    assert_eq!(window.events(), [format!("{port} 0 tapped 2")]);
+    window.update(1.3).free();
+    let moved = unsafe { loom_port_at(window.context, port, 1.3, LoomPoint { x: 100.0, y: 50.0 }) };
+    assert_eq!(second, moved);
+    assert_eq!(window.events(), [format!("{port} 0 hovered 2"), format!("{port} 0 hovered 1")]);
+    window.close();
+}
+
+#[test]
+fn a_port_measured_at_two_widths_has_the_size_of_the_last() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = "state s = nil\nstate tall = false\non tall() { tall = true }\non low() { tall = false }\n\
+                VStack(spacing: 0) { Rect().frame(height: tall ? 30 : 20).geometry($s)\n\
+                if s != nil && (s.width > 250 || s.height > 25) { Text(\"large\") } else { Text(\"small\")\nText(\"small\") } }";
+    let port = window.port(page, 0);
+    window.resize(port, 200.0, f64::INFINITY);
+    window.update(1.0).free();
+    for _ in 0..3 {
+        window.resize(port, 300.0, f64::INFINITY);
+        assert_eq!(window.measure(port, 2.0), (300.0, 40.0));
+        window.resize(port, 200.0, f64::INFINITY);
+        assert_eq!(window.measure(port, 2.0), (200.0, 60.0));
+        let seen = window.update(2.0);
+        assert_eq!(seen.words(port), ["small", "small"]);
+        seen.free();
+        window.send(port, 2.0, "tall");
+        assert_eq!(window.measure(port, 2.0), (200.0, 50.0));
+        window.send(port, 2.0, "low");
+        assert_eq!(window.measure(port, 2.0), (200.0, 60.0));
+    }
+    window.close();
+}
+
+#[test]
+fn a_scroll_that_was_measured_is_sent_though_the_list_reports_its_place() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = "import scroll\non top() { scroll.toOffset(\"s\", 0.0, false) }\nVStack(spacing: 0) { ScrollView { \
+                VStack(spacing: 0) { for i in range(40) key i { Text(\"row \\(i)\") } } }.id(\"s\").frame(height: 60) }";
+    let port = window.port(page, 0);
+    window.update(1.0).free();
+    let list = unsafe { loom_port_find(window.context, port, text("s")) };
+    let scrolled = |now, at, rest| unsafe {
+        assert_eq!(loom_port_scrolled(window.context, port, now, list, at, rest), LOOM_OK);
+    };
+    scrolled(1.1, 200.0, 300.0);
+    window.update(1.1).free();
+    window.send(port, 1.2, "top");
+    window.measure(port, 1.2);
+    scrolled(1.21, 220.0, 300.0);
+    window.update(1.22).free();
+    let event = window.event().unwrap();
+    assert_eq!((event.kind, event.item, event.to), (LOOM_EVENT_SCROLL, list, 0.0));
+    unsafe { loom_event_free(window.context, event) };
     window.close();
 }
