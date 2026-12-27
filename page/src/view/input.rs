@@ -82,7 +82,7 @@ impl View {
         let drawing = &d.0;
         let entry = drawing.entries().iter().find(|e| e.id == id).ok_or("no item has that id")?;
         let item = entry.item;
-        if drawing.is_gone(item) {
+        if drawing.leaving(entry) {
             return Err("no item has that id");
         }
         let look = drawing.look(entry);

@@ -5334,3 +5334,30 @@ fn a_view_that_drags_opens_its_menu_and_then_drags_no_more() {
     page.wait(0.4);
     assert_eq!((page.int("menus"), page.int("drags")), (1, 3), "a drag that began within the slop");
 }
+
+#[test]
+fn a_control_that_leaves_takes_no_change() {
+    let mut page = Page::open(
+        r#"component Page {
+    state rows = [1, 2]
+    state on = false
+    state heard = 0
+
+    VStack {
+        Text("Swap").id("swap").onTap { withAnimation(.linear(1)) { rows = [2, 3] } }
+        for row in rows {
+            CheckBox($on).id("box \(row)").onChange { heard += row }.transition(.fade)
+        }
+    }
+}"#,
+    );
+    let boxes = ["box 1", "box 2"].map(|name| page.entry(name).1);
+    let swap = page.center("swap");
+    page.click(swap);
+    let drawing = page.view.drawing().unwrap();
+    assert!(drawing.entries().iter().any(|e| e.id == boxes[0] && drawing.leaving(e)));
+    assert_eq!(page.view.changed(boxes[0], Value::Bool(true), true), Err("no item has that id"));
+    assert_eq!((page.get("on"), page.int("heard")), (Value::Bool(false), 0));
+    assert_eq!(page.view.changed(boxes[1], Value::Bool(true), true), Ok(()));
+    assert_eq!((page.get("on"), page.int("heard")), (Value::Bool(true), 2));
+}
