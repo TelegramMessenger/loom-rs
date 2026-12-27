@@ -199,6 +199,8 @@ impl Random {
 const MOVED: &str = r##"title "Moved"
 state people = map(range(12), i => [id: i, name: "Person \(i)"])
 state odd = false
+state chosen = 0
+state name = "Anna"
 ScrollView {
     VStack(spacing: 0) {
         for p in people key p.id {
@@ -208,6 +210,11 @@ ScrollView {
         Rect().cornerRadius(9).background("red").frame(width: odd ? 14 : 80, height: 20)
         if odd { Toggle(isOn: $odd).padding(4).transition(.opacity) }
         Image("photo").padding(odd ? 8 : 2).frame(width: 60, height: 40)
+        Path("M0 0 L10 0 L10 10 Z").fill("red").frame(height: 20)
+        Rect().cornerRadius(300).background("red").frame(height: 400)
+        Segments(titles: ["one", "two"], binding: $chosen)
+        TextField("name", text: $name)
+        Text("styled, and long enough for lines").padding(4).gradient(colors: ["#ff0000", "#0000ff"]).border("red", 2).shadow(3)
     }
 }
 "##;
@@ -283,6 +290,11 @@ unsafe fn compare(name: &str, source: &str, rounds: u64) -> bool {
                 loom_frame_free(frame);
             }
 
+            if random.below(8) == 0 {
+                let width = 200.0 + random.below(200) as f64;
+                assert_eq!(loom_view_resize(view, width, 400.0, 1.0), LOOM_OK);
+                assert_eq!(loom_port_resize(context, port, width, 400.0), LOOM_OK);
+            }
             now += [0.0, 0.016, 0.1, 0.5][random.below(4) as usize];
             let action = match (is_down, random.below(3)) {
                 (false, _) => LOOM_POINTER_DOWN,

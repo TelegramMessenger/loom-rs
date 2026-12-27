@@ -1245,6 +1245,43 @@ ZStack {\n    if on { Text(\"first\") }\n    Text(\"n \\(n)\")\n    \
 for i in range(20) { Text(\"row \\(i)\") }\n}\n";
 
 #[test]
+fn an_item_that_only_moves_shares_what_it_is_made_of_and_outlives_its_older_self() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let above = "VStack(spacing: 4) {\n    Rect().frame(width: 10, height: far ? 30 : 10)\n";
+    let port = window.port(
+        &RICH.replace("withAnimation(0.4) { far = !far }", "far = !far").replace("VStack(spacing: 4) {\n", above),
+        1,
+    );
+    let first = window.update(1.0);
+    window.send(port, 2.0, "go");
+    let second = window.update(2.0);
+    let made_of = |seen: &Seen| unsafe {
+        let items = seen.items(port);
+        let of = |kind: LoomItemKind| **items.iter().find(|i| i.kind == kind).unwrap();
+        let styled = **items.iter().find(|i| string(i.name) == "styled").unwrap();
+        let runs = (*of(LOOM_ITEM_TEXT).as_.text).runs;
+        (styled.style, (*styled.style).gradient, runs, (*of(LOOM_ITEM_PATH).as_.path).steps, styled.frame.y)
+    };
+    let (before, after) = (made_of(&first), made_of(&second));
+    assert_eq!((before.0, before.1, before.2, before.3), (after.0, after.1, after.2, after.3));
+    assert_eq!(after.4 - before.4, 20.0);
+    first.free();
+    window.send(port, 3.0, "go");
+    window.update(3.0).free();
+    window.send(port, 4.0, "go");
+    window.update(4.0).free();
+    unsafe {
+        assert_eq!((*(*(*after.0).gradient).stops.add(1)).color, 0xff00_00ff);
+        assert_eq!((*(*after.0).shadow).radius, 3.0);
+        assert_eq!(*after.3, LOOM_PATH_MOVE);
+    }
+    assert_eq!(second.words(port), ["a"]);
+    second.free();
+    window.close();
+}
+
+#[test]
 fn an_item_that_stays_the_same_is_shared_when_another_changes_or_comes() {
     let app = App::default();
     let window = Window::open(&app);

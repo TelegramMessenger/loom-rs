@@ -1,4 +1,5 @@
 use core::mem::{self, offset_of};
+use core::ops::Deref;
 use core::ptr;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -7,7 +8,7 @@ use loom_page::Value;
 use loom_page::curve::Shape;
 use loom_page::drawing::{
     Align, CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_LIFT, CHANGE_STYLE, Content,
-    ControlKind, Drawing, Entry, Fit, GradientKind, Kind, LineEnd, LineJoin, Look, Style, SwipeAction, Text,
+    ControlKind, Drawing, Entry, Fit, GradientKind, Kind, LineEnd, LineJoin, Look, Run, Style, SwipeAction, Text,
     Truncation,
 };
 use loom_page::keyframes::Track;
@@ -31,8 +32,12 @@ fn font(f: &Font) -> LoomFont {
 pub trait Form {
     type Wording: Copy;
     type Shown;
+    type Kept<T>: Deref<Target = T> + From<T>;
+    type List<T>: Deref<Target = [T]> + FromIterator<T>;
     const NOT_SHOWN: Self::Shown;
+
     fn wording(from: &look::Wording) -> Self::Wording;
+    fn unshared<T>(kept: &mut Self::Kept<T>) -> &mut T;
 }
 
 pub struct ForView;
@@ -40,10 +45,18 @@ pub struct ForView;
 impl Form for ForView {
     type Wording = ();
     type Shown = ();
+    type Kept<T> = Box<T>;
+    type List<T> = Vec<T>;
     const NOT_SHOWN: () = ();
+
     fn wording(_: &look::Wording) {}
+
+    fn unshared<T>(kept: &mut Box<T>) -> &mut T {
+        kept
+    }
 }
 
+#[derive(Clone, Copy)]
 pub struct ForPort;
 
 #[repr(C)]
@@ -62,6 +75,8 @@ pub struct PortShown {
 impl Form for ForPort {
     type Wording = Wording;
     type Shown = PortShown;
+    type Kept<T> = Rc<T>;
+    type List<T> = Rc<[T]>;
     const NOT_SHOWN: PortShown = PortShown {
         item: ffi::LoomItem {
             id: 0,
@@ -85,9 +100,14 @@ impl Form for ForPort {
     fn wording(from: &look::Wording) -> Wording {
         Wording { text_scale: from.text_scale(), language: string(from.language()) }
     }
+
+    fn unshared<T>(kept: &mut Rc<T>) -> &mut T {
+        Rc::get_mut(kept).unwrap_or_else(|| unreachable!())
+    }
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Worded<T, F: Form> {
     plain: T,
     wording: F::Wording,
@@ -115,15 +135,36 @@ macro_rules! same_layout {
 
 same_layout!(LoomText LoomControl LoomFieldItem LoomContent);
 
+type PathParts = (LoomPath, Vec<LoomPathStep>, Vec<LoomPoint>);
+
 enum Parts<F: Form> {
     None,
-    Text(Worded<LoomText, F>, Vec<LoomRun>),
+    Text(Worded<LoomText, F>, F::List<LoomRun>),
     Image(LoomImage),
-    Path(Box<(LoomPath, Vec<LoomPathStep>, Vec<LoomPoint>)>),
-    Control(Box<(Worded<LoomControl, F>, Vec<LoomString>)>),
+    Path(F::Kept<PathParts>),
+    Control(Box<(Worded<LoomControl, F>, F::List<LoomString>)>),
     Field(Box<Worded<LoomFieldItem, F>>),
     Content(Worded<LoomContent, F>),
     Scroll(LoomScroll),
+}
+
+impl Parts<ForPort> {
+    fn unplaced(&self) -> Parts<ForPort> {
+        let mut parts = match self {
+            Parts::None => Parts::None,
+            Parts::Text(text, runs) => Parts::Text(*text, runs.clone()),
+            Parts::Image(image) => Parts::Image(*image),
+            Parts::Path(path) => Parts::Path(path.clone()),
+            Parts::Control(control) => Parts::Control(control.clone()),
+            Parts::Field(field) => Parts::Field(field.clone()),
+            Parts::Content(content) => Parts::Content(*content),
+            Parts::Scroll(s) => Parts::Scroll(LoomScroll { min: 0.0, max: 0.0, ready_from: 0.0, ready_to: 0.0, ..*s }),
+        };
+        if let Some(bounds) = bounds(&mut parts) {
+            *bounds = ZERO;
+        }
+        parts
+    }
 }
 
 pub struct Stored<F: Form> {
@@ -133,14 +174,14 @@ pub struct Stored<F: Form> {
     width: f64,
     height: f64,
     look: Rc<Look>,
-    style: Option<Box<LoomStyle>>,
-    rare: Option<Box<Rare>>,
+    style: Option<F::Kept<LoomStyle>>,
+    rare: Option<F::Kept<Rare>>,
     sticky: Option<Box<LoomSticky>>,
-    swipe: Option<Box<(LoomSwipe, Vec<LoomSwipeAction>)>>,
+    swipe: Option<F::Kept<(LoomSwipe, Vec<LoomSwipeAction>)>>,
     parts: Parts<F>,
     animations: Vec<LoomAnimation>,
     keys: Vec<LoomKeyFrame>,
-    modifiers: Option<Box<(Storage, LoomValue)>>,
+    modifiers: Option<F::Kept<(Storage, LoomValue)>>,
 }
 
 pub type PortItem = Stored<ForPort>;
@@ -230,11 +271,11 @@ impl<F: Form> Stored<F> {
         if self.shadow_color().is_some() {
             return;
         }
-        let rare = self.rare.get_or_insert_default();
+        let rare = F::unshared(self.rare.get_or_insert_with(|| Rare::default().into()));
         rare.shadow = LoomShadow { color, opacity: 0.0, radius: 0.0, x: 0.0, y: 0.0 };
         let (width, height) = (self.width, self.height);
-        let plain = || Box::new(LoomStyle { material: string(""), ..style_of(&Style::default(), None, width, height) });
-        self.style.get_or_insert_with(plain).shadow = &raw const rare.shadow;
+        let plain = || LoomStyle { material: string(""), ..style_of(&Style::default(), None, width, height) }.into();
+        F::unshared(self.style.get_or_insert_with(plain)).shadow = &raw const rare.shadow;
     }
 }
 
@@ -340,6 +381,17 @@ fn edges<F: Form>(stored: &Stored<F>) -> Option<[f64; 4]> {
     Some([b.x, b.y, stored.width - b.x - b.width, stored.height - b.y - b.height])
 }
 
+fn run(r: &Run) -> LoomRun {
+    LoomRun {
+        text: string(&r.text),
+        image: string(&r.image),
+        image_size: point(r.image_size),
+        font: font(&r.font),
+        color: r.color,
+        flags: r.flags,
+    }
+}
+
 pub(crate) fn text<F: Form>(
     t: &Text,
     max_width: f64,
@@ -347,14 +399,11 @@ pub(crate) fn text<F: Form>(
     runs: &mut Vec<LoomRun>,
 ) -> Worded<LoomText, F> {
     runs.clear();
-    runs.extend(t.runs.iter().map(|r| LoomRun {
-        text: string(&r.text),
-        image: string(&r.image),
-        image_size: point(r.image_size),
-        font: font(&r.font),
-        color: r.color,
-        flags: r.flags,
-    }));
+    runs.extend(t.runs.iter().map(run));
+    text_of(t, max_width, within, runs)
+}
+
+fn text_of<F: Form>(t: &Text, max_width: f64, within: Option<Rect>, runs: &[LoomRun]) -> Worded<LoomText, F> {
     let text = LoomText {
         layout: t.layout,
         max_width,
@@ -399,9 +448,8 @@ fn parts<F: Form>(look: &Look, width: f64, height: f64) -> Parts<F> {
     match &look.content {
         Content::None => Parts::None,
         Content::Text(t) => {
-            let mut runs = Vec::new();
-            let text = text(t, f64::INFINITY, None, &mut runs);
-            Parts::Text(text, runs)
+            let runs: F::List<LoomRun> = t.runs.iter().map(run).collect();
+            Parts::Text(text_of(t, f64::INFINITY, None, &runs), runs)
         }
         Content::Image { name, fit, tint } => Parts::Image(LoomImage {
             name: string(name),
@@ -441,10 +489,10 @@ fn parts<F: Form>(look: &Look, width: f64, height: f64) -> Parts<F> {
                 gap: p.gap,
                 dash_start: p.dash_start,
             };
-            Parts::Path(Box::new((path, p.shape.steps.clone(), points)))
+            Parts::Path((path, p.shape.steps.clone(), points).into())
         }
         Content::Control(c) => {
-            let titles: Vec<LoomString> = c.titles.iter().map(|t| string(t)).collect();
+            let titles: F::List<LoomString> = c.titles.iter().map(|t| string(t)).collect();
             let control = LoomControl {
                 kind: match c.kind {
                     ControlKind::Switch => LOOM_CONTROL_SWITCH,
@@ -500,6 +548,10 @@ fn parts<F: Form>(look: &Look, width: f64, height: f64) -> Parts<F> {
     }
 }
 
+fn first<T>(list: &impl Deref<Target = [T]>) -> *const T {
+    list.as_ptr()
+}
+
 fn store<F: Form>(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stored<F>> {
     let look = Rc::clone(look);
     let mut stored = Box::new(Stored {
@@ -521,7 +573,7 @@ fn store<F: Form>(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stor
     if let Some(app) = &stored.look.app {
         let mut storage = Storage::default();
         let value = storage.value(&Value::List(app.clone()));
-        stored.modifiers = Some(Box::new((storage, value)));
+        stored.modifiers = Some((storage, value).into());
     }
     if let Some(w) = &stored.look.swipe {
         let action = |a: &SwipeAction| LoomSwipeAction {
@@ -547,24 +599,24 @@ fn store<F: Form>(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stor
             surface_radius: w.surface_radius,
             surface_inset: w.surface_inset,
         };
-        stored.swipe = Some(Box::new((swipe, actions)));
+        stored.swipe = Some((swipe, actions).into());
     }
     let s = &mut *stored;
     match &mut s.parts {
-        Parts::Text(text, runs) => text.plain.runs = runs.as_ptr(),
+        Parts::Text(text, runs) => text.plain.runs = first(runs),
         Parts::Path(p) => {
-            let (path, steps, points) = &mut **p;
+            let (path, steps, points) = F::unshared::<PathParts>(p);
             path.steps = steps.as_ptr();
             path.points = points.as_ptr();
         }
-        Parts::Control(c) => c.0.plain.titles = c.1.as_ptr(),
+        Parts::Control(c) => c.0.plain.titles = first(&c.1),
         _ => {}
     }
     if let Some(style) = &s.look.style {
         if style.gradient.is_some() || style.border.is_some() || style.shadow.is_some() || style.matrix.is_some() {
-            s.rare = Some(Box::default());
+            s.rare = Some(Rare::default().into());
         }
-        let rare = s.rare.as_deref_mut();
+        let rare = s.rare.as_mut().map(F::unshared::<Rare>);
         let rare = rare.map(|r| {
             if let Some(g) = &style.gradient {
                 r.stops = g.stops.iter().map(|&(at, color)| LoomStop { at, color }).collect();
@@ -618,7 +670,7 @@ fn store<F: Form>(id: u64, look: &Rc<Look>, width: f64, height: f64) -> Box<Stor
             }
             &*r
         });
-        s.style = Some(Box::new(style_of(style, rare, width, height)));
+        s.style = Some(style_of(style, rare, width, height).into());
     }
     stored
 }
@@ -937,6 +989,29 @@ impl PortItem {
         self.shown.first_picture
     }
 
+    fn is_made_of(&self, look: &Rc<Look>, width: f64, height: f64) -> bool {
+        Rc::ptr_eq(&self.look, look) && (self.width == width && self.height == height || !sized(look))
+    }
+
+    fn moved(&self, width: f64, height: f64) -> Box<PortItem> {
+        Box::new(Stored {
+            shown: ForPort::NOT_SHOWN,
+            id: self.id,
+            seen: Cell::new(0),
+            width,
+            height,
+            look: Rc::clone(&self.look),
+            style: self.style.clone(),
+            rare: self.rare.clone(),
+            sticky: None,
+            swipe: self.swipe.clone(),
+            parts: self.parts.unplaced(),
+            animations: Vec::new(),
+            keys: Vec::new(),
+            modifiers: self.modifiers.clone(),
+        })
+    }
+
     fn is_still(&self, entry: &Entry, now: &Moment) -> bool {
         self.animations.is_empty()
             && now.animations.runs(entry.item).is_empty()
@@ -1016,11 +1091,15 @@ impl Shared {
             return what;
         }
         let f = now.frame(entry.item);
-        let mut made = store(entry.id, now.drawing.shared_look(entry), f.width, f.height);
+        let look = now.drawing.shared_look(entry);
+        let is_restyled = what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0;
+        let mut made = match old {
+            Some(old) if !is_restyled && old.is_made_of(look, f.width, f.height) => old.moved(f.width, f.height),
+            _ => store(entry.id, look, f.width, f.height),
+        };
         let (mut before, mut fading) = (None, None);
         if let Some(old) = old {
             before = edges(old);
-            let is_restyled = what & (CHANGE_ADDED | CHANGE_STYLE | CHANGE_CONTENT) != 0;
             if !is_restyled || now.fades_a_shadow(entry) {
                 fading = old.shadow_color();
             }
