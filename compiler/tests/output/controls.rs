@@ -47,6 +47,23 @@ fn a_chooser_shows_its_titles() {
 }
 
 #[test]
+fn a_chooser_stores_an_option_that_only_looks_like_its_place() {
+    for (first, options, wanted) in [
+        ("1.0", ["0.5", "1", "2"], [Value::Double(0.5), Value::Double(1.0), Value::Double(2.0)]),
+        ("\"\"", ["\"0\"", "\"1\"", "\"2\""], ["0", "1", "2"].map(Value::string)),
+    ] {
+        for control in ["Segments", "ComboBox"] {
+            let options: String = options.iter().map(|value| format!("Option({value}) {{ Text(\"a\") }} ")).collect();
+            let mut page = whole(&format!("component Main {{ state now = {first} {control}($now) {{ {options} }} }}"));
+            for (n, value) in wanted.iter().enumerate() {
+                page.change(0, Value::Int(n as i64));
+                assert_eq!(&state(&page, "now"), value, "{control} {n}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_chooser_gives_the_value_of_its_option() {
     let options = "Option(3) { Text(\"a\") } for one in all { Option(one * 10) { Text(\"\\(one)\") } } if on { Option(9) { Text(\"z\") } }";
     let mut page = shown(&format!("Segments($n) {{ {options} }}.onChange {{ now => save(now) }}"));

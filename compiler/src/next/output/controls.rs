@@ -1,4 +1,4 @@
-use loom_page::{BinaryOp, Builtin, EachOp, Instr, Node, NodeKind, Prop, PropKey, PropValue, Value};
+use loom_page::{BinaryOp, Builtin, EachOp, Instr, Node, NodeKind, Prop, PropKey, PropValue, Value, vm};
 
 use super::actions::append;
 use super::checked::{self, BuiltIn, Condition, Expr, ExprKind, Type, Value as Written, View};
@@ -139,8 +139,8 @@ impl<'a> Writer<'a> {
         let Options { values, titles } = self.options(views, scope)?;
         props.push(Prop::new(PropKey::Steps, self.settled(titles)));
         let is_by_number = self.folded(&values).is_some_and(|values| {
-            let numbers = values.as_list().map(|values| values.iter().map(Value::as_int));
-            numbers.is_some_and(|numbers| numbers.enumerate().all(|(n, value)| value == Some(n as i64)))
+            let same = |(n, value)| vm::equal(value, &Value::Int(n));
+            values.as_list().is_some_and(|values| (0..).zip(values.iter()).all(same))
         });
         if is_by_number {
             if let Written::Binding(target) = choice
