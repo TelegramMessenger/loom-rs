@@ -1679,7 +1679,17 @@ namespace loom
         m_over = Canvas();
         m_over.BringIntoViewRequested([this](auto const&, BringIntoViewRequestedEventArgs const& args) {
             args.Handled(true);
-            if (m_view && m_editing)
+            if (!m_view || !m_editing)
+            {
+                return;
+            }
+            std::vector<LoomId> lists;
+            m_renderer->ListsOver(m_editing, lists);
+            bool swiped = std::any_of(lists.begin(), lists.end(), [&](LoomId list) {
+                auto const* scroller = m_renderer->ScrollerOf(list);
+                return scroller && scroller->Swiped();
+            });
+            if (!swiped)
             {
                 loom_view_focus(m_view, Now(), LOOM_FOCUS_ITEM, m_editing, LOOM_NO_INDEX, nullptr);
                 Plan();

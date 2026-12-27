@@ -1,0 +1,22 @@
+title "Swiping"
+state short = "seven words are in this little field"
+state long = "a long line of words that goes on far past the end of this field, and further, to its very end"
+state full = "one\ntwo\nthree\nfour\nfive\nsix"
+state few = "one"
+state secret = "secret"
+state query = "words"
+ScrollView {
+    List(spacing: 0) {
+        for n in range(60) key n {
+            VStack(alignment: .leading) {
+                if n == 2 { TextField("short", text: $short).padding(h: 8, v: 6).background("#ffffff").frame(width: 300) }
+                else if n == 3 { TextField("long", text: $long).padding(h: 8, v: 6).background("#ffffff").frame(width: 200) }
+                else if n == 4 { TextField("secret", text: $secret).secure(true).padding(h: 8, v: 6).background("#ffffff").frame(width: 200) }
+                else if n == 5 { SearchField("search", text: $query).frame(width: 200) }
+                else if n == 6 { TextField("few", text: $few).lineLimit(3).padding(h: 8, v: 6).background("#ffffff").frame(width: 200) }
+                else if n == 7 { TextField("full", text: $full).lineLimit(2).padding(h: 8, v: 6).background("#ffffff").frame(width: 200) }
+                else { Text("Row \(n)") }
+            }.padding(h: 12).frame(width: 340, height: 60, alignment: .leading).background(n % 2 == 0 ? "#c5e1f5" : "#f5f5f5").onTap { emit("row", n) }
+        }
+    }
+}.frame(width: 340, height: 600)

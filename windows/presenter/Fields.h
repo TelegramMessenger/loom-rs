@@ -78,6 +78,7 @@ namespace loom
             Guest guest;
             winrt::UIControls::Control box{ nullptr };
             winrt::UIControls::FontIcon icon{ nullptr };
+            winrt::UIControls::ScrollViewer viewer{ nullptr };
             std::string text;
             std::string placeholder;
             std::string family;
@@ -102,6 +103,8 @@ namespace loom
         void Composed(Field& field);
         void Got(Field& field);
         void Lost(Field& field);
+        void Loaded(Field& field);
+        void Lend(Field& field);
         void Drop(Field& field);
         void Dress(winrt::UIControls::Control const& box, LoomFont const& font) const;
 

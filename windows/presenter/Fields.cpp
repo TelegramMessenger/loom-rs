@@ -50,6 +50,21 @@ namespace loom
                 { uint8_t(std::lround((color >> 24) * part)), uint8_t(color >> 16), uint8_t(color >> 8), uint8_t(color) });
         }
 
+        ScrollViewer ViewerIn(DependencyObject const& element)
+        {
+            using winrt::UIMedia::VisualTreeHelper;
+            for (int32_t i = 0; i < VisualTreeHelper::GetChildrenCount(element); ++i)
+            {
+                auto child = VisualTreeHelper::GetChild(element, i);
+                auto viewer = child.try_as<ScrollViewer>();
+                if (viewer || (viewer = ViewerIn(child)))
+                {
+                    return viewer;
+                }
+            }
+            return nullptr;
+        }
+
         std::string Sent(std::wstring text)
         {
             std::wstring sent;
@@ -208,6 +223,7 @@ namespace loom
         box.MinHeight(0);
         box.GotFocus(calls(&Fields::Got));
         box.LostFocus(calls(&Fields::Lost));
+        box.Loaded(calls(&Fields::Loaded));
         Paint(*field);
         if (form.search)
         {
@@ -232,13 +248,52 @@ namespace loom
         return field;
     }
 
+    void Fields::Loaded(Field& field)
+    {
+        if (!field.viewer)
+        {
+            field.viewer = ViewerIn(field.box);
+            if (!field.viewer)
+            {
+                return;
+            }
+            std::weak_ptr<Field> const weak = m_fields.at(field.id);
+            auto changed = [this, weak](auto const&, auto const&) {
+                if (auto here = weak.lock(); here && here->id)
+                {
+                    Lend(*here);
+                }
+            };
+            field.viewer.RegisterPropertyChangedCallback(ScrollViewer::ScrollableWidthProperty(), changed);
+            field.viewer.RegisterPropertyChangedCallback(ScrollViewer::ScrollableHeightProperty(), changed);
+        }
+        Lend(field);
+    }
+
+    void Fields::Lend(Field& field)
+    {
+        if (!field.viewer)
+        {
+            return;
+        }
+        bool pans = field.form.several ? field.viewer.ScrollableHeight() > 0
+                                       : field.box.FocusState() != FocusState::Unfocused && field.viewer.ScrollableWidth() > 0;
+        bool takes = pans || !m_overlay.InList(field.guest);
+        if (takes != field.viewer.IsHitTestVisible())
+        {
+            field.viewer.IsHitTestVisible(takes);
+        }
+    }
+
     void Fields::Got(Field& field)
     {
+        Lend(field);
         m_calls.focused(field.id, true);
     }
 
     void Fields::Lost(Field& field)
     {
+        Lend(field);
         auto menu = field.box.ContextFlyout();
         if (!menu || !menu.IsOpen())
         {
@@ -311,7 +366,12 @@ namespace loom
             }
             field->stamp = m_stamp;
             Sync(*field, item);
+            auto parent = field->guest.parent;
             m_overlay.Place(field->guest, update, index);
+            if (parent != field->guest.parent)
+            {
+                Lend(*field);
+            }
         }
         for (auto it = m_fields.begin(); it != m_fields.end();)
         {

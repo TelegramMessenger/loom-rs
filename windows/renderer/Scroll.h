@@ -71,6 +71,7 @@ namespace loom
         void Release();
         bool Stop();
         bool Moving() const;
+        bool Swiped() const;
         bool Rushes() const;
         bool Heard(double& at, double& rest);
         double At() const;

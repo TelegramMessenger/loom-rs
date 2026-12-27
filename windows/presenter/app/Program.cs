@@ -79,6 +79,10 @@ namespace Loom
             {
                 new Check(_window).Start(check => check.Entering());
             }
+            else if (check == "--swipes")
+            {
+                new Check(_window).Start(check => check.Swiping());
+            }
             else if (check == "--turned")
             {
                 new Check(_window).Start(check => check.Turned());

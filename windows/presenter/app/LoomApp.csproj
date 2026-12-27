@@ -63,6 +63,7 @@
     <None Include="Pages\rest.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\returned.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\still.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\swiping.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\touch.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\touched.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\turned.loom" CopyToOutputDirectory="PreserveNewest" />

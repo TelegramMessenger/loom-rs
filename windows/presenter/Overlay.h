@@ -61,6 +61,11 @@ namespace loom
         void End();
         void Settle();
 
+        bool InList(Guest const& guest) const
+        {
+            return guest.parent && guest.parent != m_root;
+        }
+
     private:
         struct Spot
         {

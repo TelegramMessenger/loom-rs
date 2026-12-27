@@ -508,6 +508,11 @@ namespace loom
         return m_touch.moving || m_touch.held || m_wheel.moving;
     }
 
+    bool Scroller::Swiped() const
+    {
+        return m_touch.held || (m_touch.moving && !m_touch.glides);
+    }
+
     bool Scroller::Rushes() const
     {
         return (m_touch.moving || m_wheel.moving) && std::abs(Rest() - At()) >= Nearly;
