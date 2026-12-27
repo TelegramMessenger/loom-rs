@@ -59,6 +59,7 @@ struct App {
     worded: RefCell<Vec<(f64, String)>>,
     corners: RefCell<Vec<(LoomPort, LoomPoint)>>,
     located: RefCell<Vec<LoomPort>>,
+    fails: Cell<bool>,
 }
 
 fn text(s: &str) -> LoomString {
@@ -113,6 +114,9 @@ unsafe extern "C" fn lookup(
         }
     }
     unsafe { loom_answer(answer, &int((*arguments).as_.integer * 10)) };
+    if app.fails.get() {
+        unsafe { loom_answer_failed(answer, text("no database")) };
+    }
 }
 
 unsafe extern "C" fn subscribe(
@@ -127,6 +131,9 @@ unsafe extern "C" fn subscribe(
     unsafe {
         app(context).subscribed.borrow_mut().push(((*caller).port, subscription));
         loom_answer(answer, &int(0));
+        if app(context).fails.get() {
+            loom_answer_failed(answer, text("no feed"));
+        }
     }
 }
 
@@ -820,6 +827,55 @@ fn a_mistake_in_a_page_says_which_port_and_which_page() {
     window.update(1.0).free();
     let expected = format!("{port} 12 changed {LOOM_FAULT_INDEX} {LOOM_STOPS_BOUNDARY} a.loom:3 index 5, 2 items");
     assert_eq!(app.faults.take(), [expected]);
+    window.close();
+}
+
+#[test]
+fn an_answer_that_failed_stops_what_asked_and_tells_the_app() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let source = "title \"F\"\nimport app\nstate n = 1\nstate m = 0\non ask() { n += 1; m = app.lookup(n); n += 10 }\n\
+        VStack { for i in range(2) { Text(\"r\\(i) \\(app.lookup(i))\") }\n Text(\"n\\(n) m\\(m)\") }\n";
+    app.fails.set(true);
+    let port = window.port(source, 4);
+    let other = window.port(COUNTS, 5);
+    let seen = window.update(1.0);
+    assert_eq!(seen.words(port), ["n1 m0"]);
+    assert_eq!((seen.port(port).state, seen.words(other).len()), (LOOM_PORT_READY, 1));
+    seen.free();
+    let told = |stops| format!("{port} 4  {LOOM_FAULT_APP} {stops} :0 no database");
+    assert_eq!(app.faults.take(), [told(LOOM_STOPS_BOUNDARY), told(LOOM_STOPS_BOUNDARY)]);
+    window.send(port, 2.0, "ask");
+    window.send(port, 2.0, "ask");
+    let seen = window.update(2.0);
+    assert_eq!(seen.words(port), ["n3 m0"]);
+    seen.free();
+    assert_eq!(app.faults.take(), [told(LOOM_STOPS_ACTION)]);
+    app.fails.set(false);
+    window.send(port, 3.0, "ask");
+    let seen = window.update(3.0);
+    assert_eq!(seen.words(port), ["n14 m40"]);
+    seen.free();
+    assert!(app.faults.take().is_empty());
+    window.close();
+}
+
+#[test]
+fn a_source_that_failed_shows_an_empty_page_until_it_gives_a_value() {
+    let app = App::default();
+    let window = Window::open(&app);
+    app.fails.set(true);
+    let port = window.port("title \"F\"\nimport app\nstate n = 0 from app.feed(\"a\")\nText(\"n \\(n)\")\n", 4);
+    let seen = window.update(1.0);
+    let shown = seen.port(port);
+    assert_eq!((shown.state, seen.words(port).len()), (LOOM_PORT_READY, 0));
+    seen.free();
+    assert_eq!(app.faults.take(), [format!("{port} 4  {LOOM_FAULT_APP} {LOOM_STOPS_BOUNDARY} :0 no feed")]);
+    let subscription = app.subscribed.borrow()[0].1;
+    unsafe { assert_eq!(loom_context_deliver(window.context, 2.0, subscription, &int(3)), LOOM_OK, "{}", error()) };
+    let seen = window.update(2.0);
+    assert_eq!(seen.words(port), ["n 3"]);
+    seen.free();
     window.close();
 }
 

@@ -17,7 +17,7 @@ use crate::port::{Common, Handle, Phase, Port, Work};
 use crate::queue::{Given, Queue};
 use crate::root::Root;
 use crate::view;
-use crate::{OTHER_INTERFACE, caught, clear, fail, free, report};
+use crate::{OTHER_INTERFACE, bytes, caught, clear, fail, free, report};
 
 const NO_CONTEXT: &str = "no context";
 const OTHER_THREAD: &str = "a context belongs to the thread that made it";
@@ -925,8 +925,14 @@ pub unsafe extern "C" fn loom_frame_sample(_: *const LoomFrame, _: f64, _: *mut 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn loom_answer_failed(_: *mut LoomAnswer, _: LoomString) {
-    caught(ptr::null_mut(), (), || ())
+pub unsafe extern "C" fn loom_answer_failed(answer: *mut LoomAnswer, message: LoomString) {
+    caught(ptr::null_mut(), (), || {
+        if answer.is_null() {
+            return;
+        }
+        let words = unsafe { bytes(message) }.map_or_else(Default::default, String::from_utf8_lossy);
+        unsafe { *answer.cast::<view::Answer>() = view::Answer { value: None, failure: Some(words.into()) } };
+    })
 }
 
 #[unsafe(no_mangle)]

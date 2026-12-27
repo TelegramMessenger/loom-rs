@@ -4,7 +4,7 @@ How an app and the engine talk to each other. [`loom.h`](../include/loom.h) has 
 
 The engine is a library with a C interface, so that C++ can use it directly, and C# and other languages can too.
 
-**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, and most faults of a page. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
+**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, and some faults of a page. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
 
 ## Basic rules
 
@@ -175,7 +175,7 @@ Pages are compiled while the app is built, into a file that the app loads. Compi
 
 What depends on the page comes with a `LoomCaller`: the root, the port and its tag.
 
-When the app's own code fails while it answers a call, a source or rows, it says so with `loom_answer_failed`.
+When the app's own code fails while it answers a call, a source or rows, it says so with `loom_answer_failed`. That [stops what asked](#when-something-goes-wrong), and the app hears of it in `fault`, with the words it gave as `details`. A failed answer to anything else counts as no answer.
 
 **`line_end` in a text's size** is how far its last line reaches, from the side where the item's direction starts. Something can stand after it on the same line when both fit in the width. A line that is centred or stands at the other side has `INFINITY`.
 
@@ -232,13 +232,13 @@ The cursor, the tooltip and `keeps_pointer` of a port hold until the port is in 
 | A page that asks for something the app doesn't have | It doesn't load. The app's checks catch this first. |
 | A page that needs states the app hasn't set | Its port waits, and `why` in its `LoomPortFrame` names every one of them. The other ports go on, and it does once the app has set them all. |
 | A page that runs for too long or makes too much | The page goes on without what it asked for, and no limit stops the port. The manual [lists the limits](../manual/reference/language/state.md#limits). |
-| An index outside its list, or a loop that runs out of steps | In an action, the action stops, and what is shown stays. In what a page shows, a row stops, or the page when it isn't in a row, until something that it reads changes. The app hears of it in `fault`: the file, the line and the component. That needs a compiled file that says where such mistakes can be, which the compiler doesn't write. Without it the index gives nil, the page goes on, and the app hears nothing. |
-| The app's own code fails | The same, for a call, a source or rows. |
+| An index outside its list, a function that calls too deep, or a loop in an action that runs out of steps | In an action, the action stops. What it changed before stays changed, and what is shown stays. In what a page shows, a row is left out, or the page shows nothing when it isn't in a row, until something that it reads changes. The states stay. The app hears of it in `fault`: the file, the line and the component. That needs a compiled file that says where such mistakes can be, which the compiler doesn't write. Without it the index and the function give nil, the page goes on, and the app hears nothing. |
+| The app's own code fails | The same for a call, with or without such a file. Rows that can't be read are left out until they are read again, such as after `loom_port_rows_changed`. The page of a source that can't be answered shows nothing until the source gives a value or its arguments change. |
 | A bug in the engine | That port stops, for good. The app and the other ports go on. A panic in the engine is caught: the app hears of it in `fault`, every later call on that port returns `LOOM_FAILED`, and freeing it still works. A panic in what the ports of a root share stops the root in the same way. `engine` in the fault says where in the engine's code it began. |
 | A callback of the app that throws or unwinds into the engine | The app ends. `loom.h` asks that none do. The C# runtime catches the app's exceptions before they get here, and gives the engine no answer. |
 | A mistake in the app, such as a call from the wrong thread | The call returns an error |
 
-`fault` is called at once, inside the call in which it happened, and `loom_root_update` still gives a frame with everything else. A row that fails tells it once, and again when it starts again and fails again. An action tells each kind of fault once for each line and port, and again after a reload. Everything in a `LoomFault` but `details` can go into a report that leaves the device: `details` can quote what a user wrote, and so can `loom_error()` and `why`.
+`fault` is called at once, inside the call in which it happened, and `loom_root_update` still gives a frame with everything else. A row or a page that fails tells it once, and again when it starts again and fails again, or fails at another place. Rows that one read couldn't give tell it once together. An action tells each kind of fault once for each line and port, and again after a reload. Everything in a `LoomFault` but `details` can go into a report that leaves the device: `details` can quote what a user wrote, and so can `loom_error()` and `why`.
 
 ## Views
 

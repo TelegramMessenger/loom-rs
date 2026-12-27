@@ -138,3 +138,64 @@ int loom_abi_port(void) {
     loom_page_free(page);
     return 0;
 }
+
+typedef struct Failing {
+    int calls;
+    int faults;
+    bool is_right;
+} Failing;
+
+static void failed_call(void* context, const LoomCaller* caller, uint32_t function, const LoomValue* arguments, size_t count,
+                        LoomAnswer* answer) {
+    (void)caller;
+    (void)function;
+    (void)arguments;
+    (void)count;
+    ((Failing*)context)->calls++;
+    loom_answer_failed(answer, text("offline"));
+}
+
+static void hear_fault(void* context, const LoomFault* told) {
+    Failing* failing = context;
+    failing->faults++;
+    failing->is_right = told->kind == LOOM_FAULT_APP && told->stops == LOOM_STOPS_BOUNDARY && told->tag == 6 &&
+                        told->details.size == 7 && memcmp(told->details.data, "offline", 7) == 0;
+}
+
+int loom_abi_failed(void) {
+    Failing failing = {0};
+    LoomString function = text("app.look");
+    LoomString library = text("{\"name\": \"app\", \"functions\": [{\"name\": \"app.look\", \"parameters\": [\"n\"], "
+                              "\"optional\": 0, \"kind\": \"pure\", \"access\": \"app\", \"summary\": \"x\"}]}");
+    LoomApp app = {.context = &failing,
+                   .call = failed_call,
+                   .measure_text = measure_text,
+                   .fault = hear_fault,
+                   .functions = &function,
+                   .function_count = 1};
+    LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
+    LoomEnvironment environment = {.colors = &color, .color_count = 1};
+    LoomRootSettings settings = {.scale = 1.0, .active = true};
+    LoomCompile compile = {.source = text("title \"T\"\nimport app\nText(\"n \\(app.look(1))\")\n"),
+                           .libraries = &library,
+                           .library_count = 1};
+    LoomPage* page = NULL;
+    LoomContext* context = NULL;
+    LoomRoot root = 0;
+    LoomPort port = 0;
+    const LoomUpdate* update = NULL;
+    CHECK(loom_page_compile(&compile, &page) == LOOM_OK);
+    CHECK(loom_context_create(LOOM_INTERFACE, &app, &context) == LOOM_OK);
+    CHECK(loom_context_environment(context, &environment) == LOOM_OK);
+    CHECK(loom_root_create(context, &settings, &root) == LOOM_OK);
+    CHECK(loom_port_create(context, root, page, 6, &port) == LOOM_OK);
+    CHECK(loom_port_resize(context, port, 100.0, 50.0) == LOOM_OK);
+    CHECK(loom_root_update(context, root, 1.0, 1.0, &update) == LOOM_OK);
+    CHECK(update->frame->ports[0].state == LOOM_PORT_READY && words(&update->frame->ports[0]) == NULL);
+    CHECK(failing.calls == 1 && failing.faults == 1 && failing.is_right);
+    loom_frame_free(update->frame);
+    loom_answer_failed(NULL, text("nothing"));
+    CHECK(loom_context_free(context) == LOOM_OK);
+    loom_page_free(page);
+    return 0;
+}

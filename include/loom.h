@@ -819,8 +819,8 @@ typedef struct LoomAnswer LoomAnswer;
 // Copies the value. Nothing answered is none.
 void loom_answer(LoomAnswer* answer, const LoomValue* value);
 // In its place, when the app's code failed. For `call`, `subscribe` and `read_rows` it is a LOOM_FAULT_APP with `message`
-// as its `details`; elsewhere it is as no answer.
-// Not written yet: it is always as no answer.
+// as its `details`, and it stops what asked, also in a page whose file doesn't say where its mistakes can be; elsewhere
+// it is as no answer. Of the two, the last one called counts.
 void loom_answer_failed(LoomAnswer* answer, LoomString message);
 
 typedef uint32_t LoomRowPlace;
@@ -838,7 +838,7 @@ typedef struct LoomCaller {
 } LoomCaller;
 
 // A mistake that stopped a part of a page. In a page whose file doesn't say where its mistakes can be, an index outside its
-// list gives nil and a loop with too many steps ends, and the app isn't told.
+// list gives nil, so does a function that calls too deep, a loop with too many steps ends, and the app isn't told.
 typedef uint32_t LoomFaultKind;
 enum {
     LOOM_FAULT_INDEX,     // an index outside its list
@@ -863,8 +863,7 @@ typedef struct LoomSource {
     uint32_t line; // from 1; 0 when it isn't known
 } LoomSource;
 
-// Not written yet: LOOM_FAULT_NUMBER, LOOM_FAULT_RECURSION and LOOM_FAULT_APP. LOOM_FAULT_INDEX and LOOM_FAULT_STEPS are told
-// only from actions, without `used`, and an index outside its list gives nil and stops nothing.
+// Not written yet: LOOM_FAULT_NUMBER, LOOM_FAULT_STEPS outside an action, and `used`.
 typedef struct LoomFault {
     LoomFaultKind kind;
     LoomFaultStops stops;
@@ -961,8 +960,8 @@ typedef struct LoomApp {
     bool (*port_at)(void* context, LoomRoot root, LoomPort port, LoomPoint* at);
 
     // Called at once, inside the call in which it happened. A boundary that stays stopped tells it once, and again when
-    // it starts again and fails again. In the actions of a port, each kind of fault is told once for each line, and again
-    // after a reload.
+    // it starts again and fails again, or when it is stopped by a mistake at another place. In the actions of a port, each
+    // kind of fault is told once for each line, and again after a reload.
     void (*fault)(void* context, const LoomFault* fault);
 
     // The root needs an update on its next frame.

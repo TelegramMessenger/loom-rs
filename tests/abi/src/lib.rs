@@ -43,6 +43,7 @@ mod tests {
         fn loom_abi_port() -> i32;
         fn loom_abi_places() -> i32;
         fn loom_abi_context() -> i32;
+        fn loom_abi_failed() -> i32;
         fn loom_abi_link() -> i32;
         fn loom_abi_view() -> i32;
         fn loom_abi_fault(file: *const u8, size: usize) -> i32;
@@ -146,6 +147,11 @@ mod tests {
     #[test]
     fn c_runs_a_view() {
         assert_eq!(unsafe { loom_abi_view() }, 0, "the check that failed, by its line in tests/abi/c/view.c");
+    }
+
+    #[test]
+    fn c_says_that_its_own_code_failed() {
+        assert_eq!(unsafe { loom_abi_failed() }, 0, "the check that failed, by its line in tests/abi/c/port.c");
     }
 
     #[test]
