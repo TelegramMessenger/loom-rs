@@ -221,7 +221,7 @@ impl View {
         let View { logic, document, slots, machine, work, items, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
         items.set_order(&mut cx, Order { at: list, id: items.id(list), from, to }, row, mark);
-        self.run_move(list, action, from, to);
+        self.run_move((list, action, row), from, to);
         Ok(())
     }
 

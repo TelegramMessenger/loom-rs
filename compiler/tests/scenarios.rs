@@ -16,9 +16,10 @@ use loom_page::keyframes::Track;
 use loom_page::layout::{Motion, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::{self, Running};
+use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
 use loom_page::transition;
 use loom_page::view::{Event, Logic, To, View, WHOLE};
-use loom_page::{Document, LongList, NodeKind, Prop, PropKey, PropValue, Record, Value, file, json};
+use loom_page::{Document, LongList, Node, NodeKind, Prop, PropKey, PropValue, Record, Value, file, json};
 
 const RUN: [&str; 16] = [
     "actions",
@@ -2961,6 +2962,141 @@ fn a_long_list_row_moved_by_the_app_from_an_emit_never_goes_back() {
     assert_eq!(text_id(&view, "row 2"), two);
     assert_eq!(*reads.borrow(), [(9, 0, 1)], "only the row in the slot is read again, once");
     assert!(!view.needs_update());
+}
+
+const MOVES_TOLD: &str = r#"title "Moves told"
+state chats = 0
+ScrollView {
+    List {
+        for c in chats key c.id { Text("row \(c.n)").frame(height: 50).id("r\(c.n)") }.onMove {
+            let first = "own"
+            let second = "names"
+            emit("moved", from, to, first, second)
+        }
+    }
+}
+"#;
+
+fn asking_for_keys(source: &str) -> (View, Reads, Data) {
+    let (view, reads, data) = long_view_with(source);
+    let mut document = view.document().clone();
+    let is_loop = |n: &&mut Node| n.prop(PropKey::OnMove).is_some();
+    let looped = document.nodes.iter_mut().find(is_loop).unwrap();
+    looped.props.push(Prop::new(PropKey::MoveKeys, PropValue::Constant(Value::Bool(true))));
+    let host = Recorder {
+        calls: Rc::default(),
+        names: Vec::new(),
+        returns: HashMap::new(),
+        rows: Rc::clone(&reads),
+        data: Rc::clone(&data),
+        finds: Box::new(|_, _, _| RowPlace::Unknown),
+    };
+    let mut asking = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
+    asking.resize(400.0, 600.0, 1.0);
+    asking.set_theme(theme());
+    (asking, reads, data)
+}
+
+fn with_rows(view: &mut View, data: &Data, len: u64) {
+    data.borrow_mut().insert(9, (0..len as i64).collect());
+    let chats = view.slot("chats").unwrap();
+    view.set(chats, long(9, len));
+    view.update(START);
+}
+
+fn told(view: &mut View) -> Vec<String> {
+    let mut told = Vec::new();
+    while let Some(event) = view.next_event() {
+        if let Event::Named { name, args } = event
+            && &*name == "moved"
+        {
+            told.push(args.iter().map(value).collect::<Vec<_>>().join(" "));
+        }
+    }
+    told
+}
+
+#[test]
+fn a_page_that_asks_for_them_gets_the_keys_of_a_moved_row_and_of_the_next() {
+    let cases = [
+        ("r2", 0, "2 0 9000002 9000000"),
+        ("r0", 2, "0 2 9000000 9000003"),
+        ("r3", 4, "3 4 9000003 9000005"),
+        ("r3", 500, "3 500 9000003 9000501"),
+        ("r3", 999, "3 999 9000003 null"),
+    ];
+    for (row, to, wanted) in cases {
+        let (mut view, reads, data) = asking_for_keys(MOVES_TOLD);
+        with_rows(&mut view, &data, 1000);
+        reads.borrow_mut().clear();
+        view.move_row(row, to).unwrap();
+        assert_eq!(told(&mut view), [wanted], "{row} to {to}");
+        let read: u64 = reads.borrow().iter().map(|r| r.2).sum();
+        assert_eq!(read, u64::from(to != 999), "{row} to {to}");
+    }
+}
+
+#[test]
+fn an_action_of_a_page_that_asks_for_no_keys_has_its_own_names_there() {
+    let (mut view, reads, data) = long_view_with(MOVES_TOLD);
+    with_rows(&mut view, &data, 1000);
+    reads.borrow_mut().clear();
+    view.move_row("r2", 0).unwrap();
+    assert_eq!(told(&mut view), ["2 0 \"own\" \"names\""]);
+    assert!(reads.borrow().is_empty());
+}
+
+type DuringDrag = (&'static str, &'static [i64], [(u64, u64, u64); 1], [&'static str; 2]);
+
+#[test]
+fn a_moved_row_s_keys_count_in_the_list_the_app_has_when_it_drops() {
+    let changes: [DuringDrag; 4] = [
+        ("one comes in before", &[7000, 0, 1, 2, 3, 4, 5], [(0, 0, 1)], ["3 1 9000002 9000000", "3 0 9000002 9007000"]),
+        ("one comes in at the slot", &[0, 7000, 1, 2, 3, 4, 5], [(1, 0, 1)], ["3 0 9000002 9000000"; 2]),
+        ("the first one goes", &[1, 2, 3, 4, 5], [(0, 1, 0)], ["1 0 9000002 9000001"; 2]),
+        ("one comes in behind", &[0, 1, 2, 7000, 3, 4, 5], [(3, 0, 1)], ["2 0 9000002 9000000"; 2]),
+    ];
+    for (name, rows, change, both) in changes {
+        for (updated, wanted) in [false, true].into_iter().zip(both) {
+            let (mut view, _, data) = asking_for_keys(MOVES_TOLD);
+            with_rows(&mut view, &data, 6);
+            let send = |view: &mut View, action, y, time| {
+                let at =
+                    Pointer { action, kind: MOUSE, button: LEFT, clicks: 1, x: 40.0, y, time, ..Pointer::default() };
+                view.pointer(&at);
+            };
+            send(&mut view, DOWN, 125.0, START + 0.1);
+            for step in 1..=12 {
+                send(&mut view, MOVE, 125.0 - 10.0 * f64::from(step), START + 0.1);
+                view.update(START + 0.1);
+            }
+            assert!(view.items().dragged().is_some(), "{name}");
+            data.borrow_mut().insert(9, rows.to_vec());
+            view.rows_changed(9, &change).unwrap();
+            if updated {
+                view.update(START + 0.2);
+            }
+            send(&mut view, UP, 5.0, START + 0.3);
+            assert_eq!(told(&mut view), [wanted], "{name}, updated {updated}");
+        }
+    }
+}
+
+#[test]
+fn a_list_in_state_gives_the_keys_of_a_moved_row_too() {
+    let source = MOVES_TOLD.replace("key c.id", "key \"k\\(c.id)\"");
+    for list in ["List", "VStack"] {
+        let (mut view, _, _) = asking_for_keys(&source.replace("List", list));
+        give(&mut view, "chats", r#"[{"id": 4, "n": 0}, {"id": 5, "n": 1}, {"id": 6, "n": 2}]"#);
+        view.update(START);
+        for (row, to, wanted) in [("r0", 1, r#"0 1 "k4" "k6""#), ("r1", 0, r#"1 0 "k5" "k4""#)] {
+            view.move_row(row, to).unwrap();
+            assert_eq!(told(&mut view), [wanted], "{list}, {row} to {to}");
+            for later in 1..4 {
+                view.update(START + f64::from(later));
+            }
+        }
+    }
 }
 
 #[test]

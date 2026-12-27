@@ -791,12 +791,19 @@ impl View {
         Ok((from, pending.map_or(0, |e| e.changes.len())))
     }
 
-    fn run_move(&mut self, at: u32, action: u32, from: u64, to: u64) {
-        let base = usize::from(self.document.nodes[self.items.node(at) as usize].locals);
+    fn run_move(&mut self, (at, action, row): (u32, u32, u32), from: u64, to: u64) {
+        let node = &self.document.nodes[self.items.node(at) as usize];
+        let (base, takes_keys) = (usize::from(node.locals), node.prop(PropKey::MoveKeys).is_some());
         let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return };
         self.locals.clear();
         self.locals.extend(self.items.outer(at).iter().take(base).cloned());
         self.locals.extend([Value::Int(from as i64), Value::Int(to as i64)]);
+        if takes_keys {
+            let next = if to > from { to + 1 } else { to };
+            let View { logic, document, slots, machine, work, items, locals, .. } = self;
+            let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+            locals.extend([items.key(row).clone(), items.key_listed(&mut cx, at, next)]);
+        }
         let key = self.awaits.start(self.here(action, at));
         self.moving = Some(key);
         self.run_at(start, Some(key));

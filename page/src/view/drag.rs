@@ -523,7 +523,7 @@ impl View {
         items.end_drag(&mut cx);
         let moved = dropped.filter(|(from, to)| from != to).zip(action);
         match moved {
-            Some(((from, to), action)) => self.run_move(at, action, from, to),
+            Some(((from, to), action)) => self.run_move((at, action, row), from, to),
             None => self.items.end_order(),
         }
         moved.is_some()

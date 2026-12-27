@@ -120,7 +120,7 @@ prop_keys! {
     HoverBorder = "hoverBorder", PressBorder = "pressBorder", Italic = "italic",
     RevealsSpoilers = "revealsSpoilers", LayoutDirection = "layoutDirection",
     FlipsForRightToLeft = "flipsForRightToLeft", Ticks = "ticks", MoveHandle = "moveHandle",
-    Alone = "alone",
+    Alone = "alone", MoveKeys = "moveKeys",
 }
 
 impl NodeKind {
@@ -228,7 +228,10 @@ impl PropKey {
         PropKey::ALL.iter().copied().find(|k| {
             k.name() == name
                 && !k.is_slot_target()
-                && !matches!(k, PropKey::MenuPoint | PropKey::TapPoint | PropKey::AppModifier | PropKey::Alone)
+                && !matches!(
+                    k,
+                    PropKey::MenuPoint | PropKey::TapPoint | PropKey::AppModifier | PropKey::Alone | PropKey::MoveKeys
+                )
         })
     }
 
@@ -238,7 +241,7 @@ impl PropKey {
 
     pub fn is_internal(self) -> bool {
         use PropKey::*;
-        matches!(self, Binding | Condition | Items | Key | MenuPoint | TapPoint | AppModifier | Alone)
+        matches!(self, Binding | Condition | Items | Key | MenuPoint | TapPoint | AppModifier | Alone | MoveKeys)
             || self.is_slot_target()
     }
 
@@ -336,6 +339,7 @@ impl PropKey {
                 | MatchedGeometry
                 | OnDrag
                 | OnMove
+                | MoveKeys
                 | Tint
                 | Transition
                 | Strikethrough

@@ -1863,6 +1863,17 @@ impl Items {
         keys
     }
 
+    pub fn key_listed(&mut self, cx: &mut Cx, at: u32, index: u64) -> Value {
+        let row = match self.current_shape(cx, at) {
+            Value::List(rows) => rows.get(index as usize).cloned(),
+            Value::LongList(l) if index < l.len => self.read_listed(cx, l.id, index, 1).pop(),
+            _ => None,
+        };
+        let Some(row) = row else { return Value::Null };
+        self.prefix(cx, at);
+        self.row_key(cx, at, row, index as usize)
+    }
+
     fn own(&mut self, cx: &mut Cx, at: u32, rows: Rc<Vec<Value>>) {
         let id = OWNED | self.items[at as usize].id;
         let keys = self.keys(cx, at, &rows);
