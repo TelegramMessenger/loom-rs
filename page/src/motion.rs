@@ -211,6 +211,12 @@ fn start_of(layout: &Layout, entry: &Entry, frame: Rect) -> f64 {
     if layout.right_to_left(entry.item) { frame.x + frame.width } else { frame.x }
 }
 
+fn scrolled(c: &Changes, entry: &Entry) -> (f64, f64) {
+    let Content::Scroll(s) = &c.drawing.look(entry).content else { return (0.0, 0.0) };
+    let at = c.layout.position(entry.item).unwrap_or(0.0);
+    if s.flags & SCROLL_ACROSS != 0 { (at, 0.0) } else { (0.0, at) }
+}
+
 fn runs_of(runs: &[Running], item: u32) -> &[Running] {
     let first = runs.partition_point(|r| r.item < item);
     let last = first + runs[first..].partition_point(|r| r.item == item);
@@ -522,11 +528,7 @@ impl Animations {
         }
         let up = self.place(entries, entry.parent, c, sent);
         let parent = &entries[entry.parent as usize];
-        let (mut sx, mut sy) = (0.0, 0.0);
-        if let Content::Scroll(s) = &c.drawing.look(parent).content {
-            let at = c.layout.position(parent.item).unwrap_or(0.0);
-            if s.flags & SCROLL_ACROSS != 0 { sx = at } else { sy = at }
-        }
+        let (sx, sy) = scrolled(c, parent);
         Rect { x: start_of(c.layout, parent, up) + frame.x - sx, y: up.y + frame.y - sy, ..frame }
     }
 
@@ -649,7 +651,9 @@ impl Animations {
                 (0.0, 0.0)
             } else {
                 let around = self.place(entries, entry.parent, c, false);
-                (start_of(c.layout, &entries[entry.parent as usize], around), around.y)
+                let parent = &entries[entry.parent as usize];
+                let (sx, sy) = scrolled(c, parent);
+                (start_of(c.layout, parent, around) - sx, around.y - sy)
             };
             let from = [old.x - x, old.y - y, old.width, old.height];
             let to = [frame.x, frame.y, frame.width, frame.height];

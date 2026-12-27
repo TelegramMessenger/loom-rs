@@ -248,3 +248,23 @@ fn a_change_measured_before_an_animated_one_does_not_join_its_animation() {
     assert_eq!(moved(["plain", "glide"], true), [Vec::new(), moves.clone()]);
     assert_eq!(moved(["glide", "plain"], true), [moves.clone(), moves]);
 }
+
+#[test]
+fn a_matched_view_that_comes_in_a_scrolled_list_starts_where_the_old_one_was() {
+    let mut view = open(
+        "on go() { withAnimation(1) { on = true } }\n\
+         VStack(alignment: .leading, spacing: 0) {\n\
+         if !on { Rect().frame(width: 40, height: 40).matchedGeometry(\"m\").id(\"small\") } else { Rect().frame(width: 40, height: 40) }\n\
+         ScrollView { VStack(alignment: .leading, spacing: 0) {\n\
+         Rect().frame(width: 10, height: 150)\n\
+         if on { Rect().frame(width: 80, height: 80).matchedGeometry(\"m\").id(\"big\") }\n\
+         Rect().frame(width: 10, height: 900) } }.frame(width: 300, height: 200).id(\"list\") }",
+    );
+    let list =
+        view.drawing().unwrap().entries().iter().find(|e| &*view.drawing().unwrap().look(e).name == "list").unwrap().id;
+    assert!(view.scrolled(list, 100.0, 100.0));
+    view.update(START + 0.5);
+    send(&mut view, &["go"]);
+    let [run] = runs(&view, "big")[..] else { panic!() };
+    assert_eq!((run.from, run.to), ([0.0, 60.0, 40.0, 40.0], [0.0, 150.0, 80.0, 80.0]));
+}
