@@ -7,7 +7,7 @@ use crate::drawing::{CHANGE_ANIMATIONS, Parting};
 use crate::handlers::NONE;
 use crate::items::{Cx, ENVIRONMENT, NO_ITEM, slot_bit};
 use crate::layout::Env;
-use crate::motion::Changes;
+use crate::motion::{Changes, Plays};
 use crate::vm::equal_in_other_kinds;
 use crate::{PropKey, PropValue, Value};
 
@@ -191,7 +191,8 @@ impl View {
         self.aim(true);
         self.load_more(None);
         self.place_drag();
-        let still = mem::take(&mut self.still);
+        let plays = mem::take(&mut self.plays);
+        let plays_all = plays == Plays::Everything;
         self.animated = mem::take(&mut self.animation);
         let curve = self.curve.take();
         let pressing = mem::take(&mut self.pressing);
@@ -218,7 +219,7 @@ impl View {
             let animation = *animated;
             drawing.expire(clock.now);
             let slide = items.take_reordered();
-            let parting = Parting { moves: !still && (animation > 0.0 || structural > 0.0), still };
+            let parting = Parting { moves: plays_all && (animation > 0.0 || structural > 0.0), still: !plays_all };
             drawing.finish_parting(items, Some(layout), parting);
             items.recycle(|item| drawing.keeps(item));
             let mut released = Vec::new();
@@ -243,9 +244,9 @@ impl View {
                 animation,
                 curve: curve.as_deref(),
                 structural,
-                still,
+                plays,
                 pressing,
-                appear: *restated && !still,
+                appear: *restated && plays_all,
                 scrolls,
                 slide,
                 lifted: drag.as_deref().map_or(&[], Drag::tops),
@@ -311,13 +312,14 @@ impl View {
         items.take_edits(row_edits);
         self.relayout = false;
         let View { drawing, document, items, machine, retheme, remeasure, reword, renew, .. } = self;
-        let View { pointing, still, drag, clock, .. } = self;
+        let View { pointing, plays, drag, clock, .. } = self;
+        let is_still = *plays != Plays::Everything;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
             layout.edit_rows(&row_edits[known..]);
             if again {
                 drawing.again(document, items, theme, false);
-                drawing.part_texts(items, layout, *still);
+                drawing.part_texts(items, layout, is_still);
                 layout.again(&mut Env { document, items, drawing, host: machine.host() });
             } else {
                 let retheme = mem::take(retheme);
@@ -342,7 +344,7 @@ impl View {
                 if pass == Pass::AfterMeasure {
                     drawing.forget_unseen_texts();
                 }
-                drawing.part_texts(items, layout, *still);
+                drawing.part_texts(items, layout, is_still);
                 let mut env = Env { document, items, drawing, host: machine.host() };
                 if pass == Pass::First {
                     layout.update(&mut env, everything);
@@ -356,7 +358,7 @@ impl View {
 
     pub(super) fn settle_rows(&mut self) {
         for _ in 0..ROW_PASSES {
-            let View { logic, document, slots, machine, work, items, drawing, windows, row_edits, still, .. } = self;
+            let View { logic, document, slots, machine, work, items, drawing, windows, row_edits, plays, .. } = self;
             let Some(drawing) = drawing else { return };
             let (drawing, theme, layout) = &mut **drawing;
             if !layout.unsettled() {
@@ -368,7 +370,7 @@ impl View {
                 items.window(&mut cx, &w, row_edits);
             }
             drawing.again(document, items, theme, false);
-            drawing.part_texts(items, layout, *still);
+            drawing.part_texts(items, layout, *plays != Plays::Everything);
             layout.again(&mut Env { document, items, drawing, host: machine.host() });
         }
     }

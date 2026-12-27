@@ -10,6 +10,8 @@ use loom_page::drawing::{CHANGE_CONTENT, Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Surroundings, Theme, Wording};
+use loom_page::motion::{BACKGROUND, FRAME, OPACITY, Running};
+use loom_page::transition::FADE;
 use loom_page::view::{Logic, View};
 use loom_page::{Document, PropKey, Value};
 
@@ -396,4 +398,230 @@ fn a_value_of_another_kind_is_named_with_both_kinds() {
     );
     assert!(given(Value::Null).unwrap().contains("none"));
     assert_eq!(around(|a| a.values = vec![("unread".into(), Value::Null)]).misfit(&document), None);
+}
+
+const MOVING: &str = r#"state env_radius = 12
+state wide = false
+state shown = false
+state word = "one"
+on widen() { withAnimation(1) { wide = !wide } }
+on show() { withAnimation(1) { shown = !shown } }
+on say() { word = "two" }
+VStack(spacing: 0) {
+    Rect().frame(width: 300, height: 1)
+    Rect().background(.card).frame(width: 10, height: 5).animation(duration: 1, curve: "linear").id("own")
+    Rect().background(.card).frame(width: env_radius, height: 5).colorAnimation(duration: 1, curve: "linear").id("colored")
+    Rect().background(.card).frame(width: env_radius, height: 5).id("plain")
+    Text("four").animation(duration: 1, curve: "linear").id("text")
+    Text("four").id("jumps")
+    Rect().background(.card).frame(width: wide ? 100 : 50, height: 5).id("widened")
+    Rect().frame(width: 5, height: 5)
+        .keyframes(background: [.card, .text], opacity: [1, 0], duration: 2, repeat: true).id("pulse")
+    if shown { Rect().background(.card).frame(width: 5, height: 5).id("shown") }
+    if env_radius > 20 {
+        Rect().frame(width: 5, height: 5).transition(.fade).animation(duration: 1, curve: "linear").id("comes")
+        Rect().frame(width: 7, height: 5).animation(duration: 1, curve: "linear").matchedGeometry("flies").id("flies")
+    } else {
+        Rect().frame(width: 5, height: 5).transition(.fade).id("goes")
+        Rect().frame(width: 9, height: 5).animation(duration: 1, curve: "linear").matchedGeometry("flies")
+    }
+    Text(env_radius > 20 ? "large" : word).contentTransition("fade").id("swapped")
+    Spacer()
+}
+"#;
+
+const LIGHT: u32 = 0xffff_ffff;
+const DARK: u32 = 0xff33_3333;
+
+fn carded(card: u32, radius: i64) -> Theme {
+    let mut theme = around(|a| {
+        a.wording = Wording::new(if radius > 20 { 2.0 } else { 1.0 }, "");
+        a.values = vec![("radius".into(), Value::Int(radius))];
+    });
+    theme.colors.insert("card".into(), card);
+    theme
+}
+
+fn surrounded(view: &mut View, theme: Theme) {
+    view.surround(theme);
+    view.call_again();
+}
+
+fn item(view: &View, id: &str) -> Option<u32> {
+    let entries = view.drawing().unwrap().entries().iter();
+    let name = |item: u32| view.items().value_of(view.document(), item, PropKey::Id).map(|v| v.text().to_string());
+    entries.map(|e| e.item).find(|&item| view.items().has(item) && name(item).as_deref() == Some(id))
+}
+
+fn runs(view: &View, id: &str) -> Vec<Running> {
+    view.animations().runs(item(view, id).unwrap_or_else(|| panic!("no {id}"))).to_vec()
+}
+
+fn played(view: &View, id: &str) -> Vec<u32> {
+    runs(view, id).iter().map(|r| r.property).collect()
+}
+
+fn grey(color: u32) -> f64 {
+    f64::from(color & 255) / 255.0
+}
+
+#[test]
+fn what_has_an_animation_moves_to_the_new_environment_and_the_rest_jumps() {
+    let (mut view, _) = view(&page(MOVING), carded(LIGHT, 12));
+    surrounded(&mut view, carded(DARK, 30));
+    view.update(NOW + 1.0);
+    let own = runs(&view, "own");
+    assert_eq!(own.iter().map(|r| r.property).collect::<Vec<_>>(), [BACKGROUND]);
+    assert_eq!((own[0].from[1], own[0].to[1]), (grey(LIGHT), grey(DARK)));
+    assert_eq!((own[0].start, own[0].end()), (NOW + 1.0, NOW + 2.0));
+    assert_eq!(played(&view, "colored"), [BACKGROUND], "its width has no animation");
+    assert_eq!(played(&view, "text"), [FRAME]);
+    for still in ["plain", "jumps", "widened"] {
+        assert!(runs(&view, still).is_empty(), "{still}");
+    }
+    assert_eq!(view.animations().moving_until(), f64::INFINITY, "the pulse goes on");
+}
+
+#[test]
+fn nothing_comes_or_goes_with_an_animation_when_the_environment_changes() {
+    for structural in ["", "meta structuralAnimation = 0.5\n"] {
+        for (first, second) in [(12, 30), (30, 12)] {
+            let (mut view, _) = view(&page(&format!("{structural}{MOVING}")), carded(LIGHT, first));
+            surrounded(&mut view, carded(LIGHT, second));
+            view.send("widen", &[]);
+            view.send("show", &[]);
+            view.update(NOW + 1.0);
+            assert!(!view.drawing().unwrap().has_leaving());
+            assert!(view.animations().leaving().is_empty());
+            let news: &[&str] = if second == 30 { &["comes", "flies", "swapped"] } else { &["goes", "swapped"] };
+            for new in news.iter().chain(&["shown", "widened"]) {
+                assert!(runs(&view, new).is_empty(), "{new}");
+            }
+            surrounded(&mut view, carded(DARK, second));
+            view.update(NOW + 2.0);
+            assert!(news.iter().all(|new| !played(&view, new).contains(&FADE)), "nor in the next one");
+            view.send("show", &[]);
+            view.update(NOW + 3.0);
+            assert!(view.drawing().unwrap().has_leaving(), "an ordinary update plays all again");
+        }
+    }
+}
+
+#[test]
+fn a_text_that_was_measured_before_the_environment_changed_does_not_play() {
+    let (mut view, _) = view(&page(MOVING), carded(LIGHT, 12));
+    view.send("say", &[]);
+    view.measure(NOW + 1.0);
+    surrounded(&mut view, carded(DARK, 12));
+    view.update(NOW + 1.0);
+    assert!(!view.drawing().unwrap().has_leaving() && runs(&view, "swapped").is_empty());
+    let before = shown(&view);
+    view.update(NOW + 9.0);
+    assert_eq!(shown(&view), before);
+}
+
+#[test]
+fn what_was_moving_coming_or_going_goes_on_to_the_new_values() {
+    let (mut view, _) = view(&page(MOVING), carded(LIGHT, 12));
+    view.send("widen", &[]);
+    view.send("show", &[]);
+    view.update(NOW + 1.0);
+    let (widened, coming) = (runs(&view, "widened"), runs(&view, "shown"));
+    assert_eq!(widened.len(), 1);
+    assert!(coming.iter().any(|r| r.property == FADE));
+    surrounded(&mut view, carded(DARK, 12));
+    view.update(NOW + 1.5);
+    assert_eq!((runs(&view, "widened"), runs(&view, "shown")), (widened, coming));
+
+    view.update(NOW + 3.0);
+    view.send("show", &[]);
+    view.update(NOW + 3.0);
+    let until = view.animations().leaving()[0].1;
+    assert_eq!(until, NOW + 4.0);
+    surrounded(&mut view, carded(LIGHT, 12));
+    view.update(NOW + 3.5);
+    assert!(view.drawing().unwrap().has_leaving());
+    assert_eq!(view.next(), until);
+    view.update(until);
+    assert!(!view.drawing().unwrap().has_leaving());
+
+    surrounded(&mut view, carded(DARK, 12));
+    view.update(NOW + 5.0);
+    surrounded(&mut view, carded(LIGHT, 12));
+    view.update(NOW + 5.5);
+    let back = runs(&view, "own")[0];
+    let middle = f64::midpoint(grey(LIGHT), grey(DARK));
+    assert!((back.from[1] - middle).abs() < 1e-9 && back.to[1] == grey(LIGHT), "{back:?}");
+    assert_eq!((back.start, back.end()), (NOW + 5.5, NOW + 6.5));
+}
+
+const RETURNING: &str = r#"state env_radius = 12
+state away = false
+on leave() { away = true }
+VStack {
+    Rect().frame(width: 5, height: 5).hidden(away && env_radius <= 20).transition(.fade).animation(duration: 1, curve: "linear").id("back")
+}
+"#;
+
+#[test]
+fn what_the_environment_brings_back_turns_around_where_it_is() {
+    let (mut view, _) = view(&page(RETURNING), carded(LIGHT, 12));
+    view.send("leave", &[]);
+    view.update(NOW + 1.0);
+    surrounded(&mut view, carded(LIGHT, 30));
+    view.update(NOW + 1.25);
+    let back = runs(&view, "back").into_iter().find(|r| r.property == FADE).unwrap();
+    assert!((back.from[0] - 0.75).abs() < 1e-9 && back.to[0] == 1.0, "{back:?}");
+    assert!(!view.drawing().unwrap().has_leaving());
+}
+
+#[test]
+fn key_frames_that_play_take_the_new_colors_and_keep_their_time() {
+    let (mut view, _) = view(&page(MOVING), carded(LIGHT, 12));
+    let tracks = |view: &View| view.animations().tracks(item(view, "pulse").unwrap()).to_vec();
+    let before = tracks(&view);
+    assert_eq!(before.iter().map(|t| t.property).collect::<Vec<_>>(), [OPACITY, BACKGROUND]);
+    surrounded(&mut view, carded(DARK, 12));
+    view.update(NOW + 0.5);
+    let after = tracks(&view);
+    assert_eq!(after[0], before[0]);
+    assert_eq!((after[1].start, after[1].duration), (before[1].start, before[1].duration));
+    assert_ne!(after[1].id, before[1].id);
+    assert_eq!((before[1].keys[0].value[1], after[1].keys[0].value[1]), (grey(LIGHT), grey(DARK)));
+    surrounded(&mut view, around(|a| a.assets = 9));
+    let mut same = carded(DARK, 12);
+    same.colors.insert("other".into(), LIGHT);
+    surrounded(&mut view, same);
+    view.update(NOW + 0.6);
+    assert_eq!(tracks(&view), after);
+}
+
+#[test]
+fn a_theme_of_a_view_a_new_size_and_a_reload_play_nothing() {
+    let document = page(MOVING);
+    let is_still =
+        |view: &View| view.drawing().unwrap().entries().iter().all(|e| view.animations().runs(e.item).is_empty());
+    let (mut view, _) = view(&document, carded(LIGHT, 12));
+    view.set_theme(carded(DARK, 30));
+    view.update(NOW + 1.0);
+    assert!(is_still(&view), "set_theme");
+    surrounded(&mut view, carded(LIGHT, 12));
+    view.resize(300.0, 800.0, 1.0);
+    view.update(NOW + 2.0);
+    assert!(is_still(&view), "resize");
+    view.locale();
+    surrounded(&mut view, carded(DARK, 30));
+    view.update(NOW + 3.0);
+    assert!(is_still(&view), "locale");
+    for before in [true, false] {
+        if before {
+            surrounded(&mut view, carded(LIGHT, 12));
+        }
+        view.reload(Arc::new(Logic::prepare(&document)), document.clone(), Box::new(App(Rc::default())));
+        if !before {
+            surrounded(&mut view, carded(DARK, 30));
+        }
+        view.update(NOW + 4.0);
+        assert!(is_still(&view), "reload");
+    }
 }

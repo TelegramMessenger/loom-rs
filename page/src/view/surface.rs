@@ -4,6 +4,7 @@ use crate::drawing::Drawing;
 use crate::items::Cx;
 use crate::layout::Layout;
 use crate::look::Theme;
+use crate::motion::Plays;
 
 impl View {
     pub fn size_changed(&mut self, id: u64) {
@@ -15,13 +16,18 @@ impl View {
         if let Some(speech) = &mut self.speech {
             speech.forget_words();
         }
+        self.replace_words();
+    }
+
+    pub(super) fn replace_words(&mut self) {
         self.remeasure = true;
-        self.call_again();
+        self.relabel = true;
+        self.plays = Plays::Nothing;
     }
 
     pub fn call_again(&mut self) {
         self.relabel = true;
-        self.still = true;
+        self.plays = self.plays.max(Plays::OwnCurves);
     }
 
     pub fn surround(&mut self, theme: Theme) {
@@ -29,7 +35,8 @@ impl View {
         self.reword |= old.wording() != theme.wording();
         self.renew |= old.assets() != theme.assets();
         if !old.looks_like(&theme) {
-            return self.set_theme(theme);
+            self.plays = self.plays.max(Plays::OwnCurves);
+            return self.wear(theme);
         }
         self.take_in(&theme);
         if let Some(drawing) = &mut self.drawing {
@@ -60,6 +67,13 @@ impl View {
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
+        if self.drawing.is_some() {
+            self.plays = Plays::Nothing;
+        }
+        self.wear(theme);
+    }
+
+    fn wear(&mut self, theme: Theme) {
         self.take_in(&theme);
         let reduced = theme.less_motion;
         let halves_up = theme.halves_up;
@@ -68,7 +82,6 @@ impl View {
             Some(drawing) => {
                 drawing.1 = theme;
                 self.retheme = true;
-                self.still = true;
             }
             None => {
                 let mut layout = Layout::new();
@@ -126,7 +139,7 @@ impl View {
             self.retheme |= drawing.0.rescale(scale);
             if drawing.2.round_halves(halves_up) {
                 self.relayout = true;
-                self.still = true;
+                self.plays = Plays::Nothing;
                 self.retheme = true;
             }
         }
@@ -134,7 +147,7 @@ impl View {
             && drawing.2.resize(width, height, scale)
         {
             self.relayout = true;
-            self.still = true;
+            self.plays = Plays::Nothing;
             self.published.iter_mut().for_each(Published::settle);
         }
     }

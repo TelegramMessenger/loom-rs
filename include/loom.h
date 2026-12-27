@@ -1055,13 +1055,14 @@ typedef struct LoomEnvironment {
 // first update and has a `text` color, which text without a color of its own takes. NULL takes a root's or a port's away.
 //
 // Each root shows all that changed in its next update, at once. What has an `.animation` in the page moves to its new
-// value, and nothing plays its entrance or exit. The page's calls to the app's functions are made again. States, timers,
-// focus and calls that wait stay. With other `assets`, every item with an image or a text is in `changes`, with
-// LOOM_CHANGE_CONTENT.
+// value, and the rest has it at once, also what a `withAnimation` changes in that update. Nothing plays its entrance or
+// exit in it, and what was already moving, coming or going goes on. When the port has another size or page in the same
+// update, nothing moves.
+//
+// The page's calls to the app's functions are made again. States, timers, focus and calls that wait stay. With other
+// `assets`, every item with an image or a text is in `changes`, with LOOM_CHANGE_CONTENT.
 //
 // LOOM_BAD_CALL, and nothing changes, when a value is of another kind than an open page uses.
-//
-// Not written yet: what has an `.animation` jumps to its new value.
 LoomStatus loom_context_environment(LoomContext* context, const LoomEnvironment* environment);
 LoomStatus loom_root_environment(LoomContext* context, LoomRoot root, const LoomEnvironment* environment);
 LoomStatus loom_port_environment(LoomContext* context, LoomPort port, const LoomEnvironment* environment);

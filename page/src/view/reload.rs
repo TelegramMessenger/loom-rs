@@ -9,6 +9,7 @@ use super::{Event, LENGTH_SLOT, Logic, Place, SCALE_SLOT, View};
 use crate::host::Host;
 use crate::items::Items;
 use crate::layout::Aim;
+use crate::motion::Plays;
 use crate::time::is_handle;
 use crate::{Document, PropKey, Value};
 
@@ -44,7 +45,7 @@ impl View {
         if let Some((width, height, scale)) = self.size {
             view.resize(width, height, scale);
         }
-        view.still = true;
+        view.plays = Plays::Nothing;
         view.pointing.keep_as(&self.pointing);
         view.requests = self.resting();
         view.focus.wanted = self.keep_focus();

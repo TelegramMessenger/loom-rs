@@ -3,7 +3,7 @@ use crate::drawing::{
     CHANGE_ADDED, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style,
 };
 use crate::items::{Items, NO_ITEM};
-use crate::keyframes::{self, ALL, Track};
+use crate::keyframes::{self, ALL, FOREGROUND, Track};
 use crate::layout::{Layout, Rect};
 use crate::look::Theme;
 use crate::transition::{self, FADE, GROW, Moves, Owner, SHIFT};
@@ -111,6 +111,14 @@ const RELEASE: f64 = 0.25;
 const LIFT: f64 = 0.15;
 const CATCH_UP: f64 = 0.2;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Plays {
+    #[default]
+    Everything,
+    OwnCurves,
+    Nothing,
+}
+
 pub struct Changes<'a> {
     pub document: &'a Document,
     pub items: &'a Items,
@@ -121,7 +129,7 @@ pub struct Changes<'a> {
     pub animation: f64,
     pub curve: Option<&'a Curve>,
     pub structural: f64,
-    pub still: bool,
+    pub plays: Plays,
     pub pressing: bool,
     pub appear: bool,
     pub scrolls: bool,
@@ -689,7 +697,8 @@ impl Animations {
         self.changed.clear();
         self.leaving.clear();
         self.matched.clear();
-        let (level, everything) = if c.still {
+        let plays_all = c.plays == Plays::Everything;
+        let (level, everything) = if !plays_all {
             (None, false)
         } else if c.animation > 0.0 {
             (Some(c.curve.copied().unwrap_or(Curve::timed(EASE_OUT, c.animation))), true)
@@ -698,7 +707,7 @@ impl Animations {
         } else {
             (None, false)
         };
-        let slide = (c.slide != NO_ITEM && !c.still && !c.theme.less_motion).then(|| Curve::timed(DEFAULT, SLIDE));
+        let slide = (c.slide != NO_ITEM && plays_all && !c.theme.less_motion).then(|| Curve::timed(DEFAULT, SLIDE));
         let level = if slide.is_some() && !everything { None } else { level };
         self.animation = level.or(slide).map_or(0.0, |l| l.duration);
         self.held = c.scrolls;
@@ -760,8 +769,8 @@ impl Animations {
         let idle =
             level.is_none() && slide.is_none() && !c.drawing.moving() && self.runs.is_empty() && self.tracks.is_empty();
         let (outside, all) = (level, everything);
-        let moves = !c.still && !c.theme.less_motion;
-        let lift = (!c.still).then(|| Curve::timed(EASE_OUT, LIFT));
+        let moves = plays_all && !c.theme.less_motion;
+        let lift = plays_all.then(|| Curve::timed(EASE_OUT, LIFT));
         let land = moves.then(|| Curve::timed(DEFAULT, SLIDE));
         for &(position, what) in c.drawing.changes() {
             let entry = &entries[position as usize];
@@ -860,7 +869,7 @@ impl Animations {
             let Some(old) = self.sent[item as usize].take() else { continue };
             let rehosted = old.parent != parent;
             let (own, recolor) = match animated {
-                Some(a) if !c.still && !rehosted => (a.curve, a.colors),
+                Some(a) if c.plays != Plays::Nothing && !rehosted => (a.curve, a.colors),
                 _ => (None, None),
             };
             let mut touched = false;
@@ -882,12 +891,13 @@ impl Animations {
                 let pressed = matches!(property, FADE | GROW | SHIFT);
                 let mut curve = if rehosted {
                     None
-                } else if landed.is_some() && !pressed {
-                    level
-                } else if lifted && !pressed {
-                    lift
                 } else if pressed {
-                    (!c.still).then(|| transition::press(property, to[0] < read(&old.values, offset, len)[0]))
+                    let is_down = to[0] < read(&old.values, offset, len)[0];
+                    (c.plays != Plays::Nothing).then(|| transition::press(property, is_down))
+                } else if landed.is_some() && c.plays != Plays::OwnCurves {
+                    level
+                } else if lifted && c.plays != Plays::OwnCurves {
+                    lift
                 } else if len == COLOR && recolor.is_some() {
                     recolor
                 } else if own.is_some() {
@@ -983,7 +993,7 @@ impl Animations {
                 }
                 r.dead = true;
                 touched = true;
-                if !c.still {
+                if c.plays != Plays::Nothing {
                     self.made += 1;
                     let start = now + r.curve.delay;
                     let turned = Running { id: self.made, from: r.value(now), to: home, start, dead: false, ..*r };
@@ -1008,7 +1018,7 @@ impl Animations {
                 owner.map_or("", |a| &*a.transition),
                 &Owner {
                     curve: owner.and_then(|a| a.curve),
-                    given: c.curve.filter(|_| !c.still).copied(),
+                    given: c.curve.filter(|_| plays_all).copied(),
                     level: self.animation,
                     size: (frame.width, frame.height),
                     right: c.layout.reach(item),
@@ -1059,6 +1069,9 @@ impl Animations {
             self.play(text, text_id, &into, &new, now, true);
             self.changed.extend([at, to]);
         }
+        if c.plays == Plays::OwnCurves {
+            self.recolor_tracks(c);
+        }
         self.started = true;
         let tracks = &self.tracks;
         let free = |r: &mut Running| {
@@ -1100,6 +1113,23 @@ impl Animations {
         self.until = ends.fold(f64::NEG_INFINITY, f64::max);
         if self.edges.is_some() || c.layout.turns() && !self.runs.is_empty() {
             self.follow_edges(c);
+        }
+    }
+
+    #[inline(never)]
+    fn recolor_tracks(&mut self, c: &Changes) {
+        for track in self.tracks.iter_mut().filter(|t| matches!(t.property, BACKGROUND | FOREGROUND)) {
+            let Some(position) = c.drawing.position(track.item, track.owner) else { continue };
+            let record = c.drawing.animated(track.item).and_then(|a| a.keyframes.as_ref());
+            let Some(Value::Record(record)) = record else { continue };
+            let planned = keyframes::plan(record, c.theme, None, Rect::default(), false);
+            let line = planned.and_then(|(_, lines)| lines.into_iter().find(|l| l.property == track.property));
+            if let Some(line) = line.filter(|l| l.keys != track.keys) {
+                self.made += 1;
+                track.id = self.made;
+                track.keys = line.keys;
+                self.changed.push(position);
+            }
         }
     }
 

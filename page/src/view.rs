@@ -15,7 +15,7 @@ use crate::library::Environment;
 use crate::limits::APP_EXPRESSION_STEPS;
 use crate::look::Theme;
 use crate::machine::{Machine, Program};
-use crate::motion::Animations;
+use crate::motion::{Animations, Plays};
 use crate::numbers::{Counter, Numbers};
 use crate::pointer::{Pointing, Run};
 use crate::time::{self, Clock, SourcePlans, Subscription};
@@ -179,7 +179,7 @@ pub struct View {
     published: Vec<Published>,
     pointing: Pointing,
     animations: Animations,
-    still: bool,
+    plays: Plays,
     restated: bool,
     is_laid: bool,
     scale_slot: Option<usize>,
@@ -318,7 +318,7 @@ impl View {
             published: Vec::new(),
             pointing: Pointing::over(logic.moves_rows, logic.has_handles),
             animations: Animations::default(),
-            still: false,
+            plays: Plays::Everything,
             restated: false,
             is_laid: false,
             scale_slot: document.state.iter().position(|s| &*s.name == SCALE_SLOT),

@@ -2227,3 +2227,60 @@ fn a_page_that_reads_a_value_as_another_kind_does_not_open() {
     }
     window.close();
 }
+
+const ANIMATED: &str = "title \"A\"\nstate on = false\non turn() { on = true }\nVStack(spacing: 0) {\n    \
+Rect().background(.card).frame(width: 10, height: 5).animation(duration: 1, curve: \"linear\").id(\"own\")\n    \
+Rect().background(.card).frame(width: 10, height: 5).id(\"plain\")\n    \
+if on { Rect().frame(width: 5, height: 5).transition(.fade).id(\"new\") }\n    Spacer()\n}\n";
+
+fn animated(seen: &Seen, port: LoomPort) -> Vec<(String, LoomProperty)> {
+    let items = seen.items(port).into_iter().filter(|i| i.animation_count > 0);
+    items.map(|i| (string(i.name), unsafe { (*i.animations).property })).collect()
+}
+
+#[test]
+fn only_what_has_an_animation_moves_when_the_environment_changes() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = compiled(ANIMATED, "animated");
+    let port = window.port_in(window.root, page, 1);
+    window.update(1.0).free();
+    let set = |card: LoomColor| {
+        let colors = [color("card", card)];
+        assert_eq!(unsafe { loom_root_environment(window.context, window.root, &environment(&colors, 0)) }, LOOM_OK);
+    };
+    let own = || vec![("own".to_owned(), LOOM_PROPERTY_BACKGROUND)];
+
+    set(0xff00_0000);
+    window.send(port, 2.0, "turn");
+    let seen = window.update(2.0);
+    assert_eq!(animated(&seen, port), own());
+    assert!(seen.items(port).iter().any(|i| string(i.name) == "new"));
+    assert_eq!(seen.port(port).moving_until, 3.0);
+    seen.free();
+    window.update(4.0).free();
+
+    set(0xff11_1111);
+    window.resize(port, 180.0, 100.0);
+    let seen = window.update(5.0);
+    assert_eq!(animated(&seen, port), []);
+    seen.free();
+
+    set(0xff22_2222);
+    unsafe {
+        let swap = LoomPageSwap { from: page, to: page };
+        assert_eq!(loom_root_reload(window.context, window.root, &swap, 1), LOOM_OK, "{}", error());
+    }
+    set(0xff33_3333);
+    let seen = window.update(6.0);
+    assert_eq!(animated(&seen, port), []);
+    seen.free();
+
+    set(0xff44_4444);
+    window.measure(port, 7.0);
+    let seen = window.update(7.0);
+    assert_eq!(animated(&seen, port), own());
+    seen.free();
+    unsafe { loom_page_free(page) };
+    window.close();
+}

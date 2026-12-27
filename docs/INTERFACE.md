@@ -4,7 +4,7 @@ How an app and the engine talk to each other. [`loom.h`](../include/loom.h) has 
 
 The engine is a library with a C interface, so that C++ can use it directly, and C# and other languages can too.
 
-**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, most faults of a page, an `.animation` when the environment changes, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
+**Not all of it is written yet.** Contexts, roots, ports and frames work. Where `loom.h` says "Not written yet", the engine does less than this page says: `loom_frame_sample`, most faults of a page, and `matchedGeometry` from one port to another. An app can also give each page a view of its own, with the `loom_view_` functions of [`views/loom.h`](../include/views/loom.h). An app includes one of the two files. What only the views do differently is under [Views](#views).
 
 ## Basic rules
 
@@ -190,7 +190,7 @@ The environment is what a page looks like and how it reads: colors and fonts by 
 
 The context's environment must have the color `text`, which text without a color of its own takes. The engine replaces the names, so the app gets plain colors back.
 
-When the app sets another environment, each root shows all of it in its next update, at once. What has an `.animation` in the page moves to its new value. Nothing plays its entrance, and states, timers, focus and waiting calls stay. The page asks the app's functions again.
+When the app sets another environment, each root shows all of it in its next update, at once. What has an `.animation` in the page moves to its new value, and the rest has it at once. Nothing plays its entrance or its exit, and what was already moving goes on. Key frames that play take the new colors. States, timers, focus and waiting calls stay. The page asks the app's functions again.
 
 - **Another set of images, or of fonts with the same names,** is another number in `assets`. Every item with an image or a text is then in the changes.
 - **The size of the user's text** comes with each text, control, field and content, in `text_scale`. The app applies it, since a system may enlarge small text more than large.

@@ -24,6 +24,13 @@ fn mix(hash: u64, id: u64) -> u64 {
 }
 
 impl Drawing {
+    pub(super) fn drop_ghosts(&mut self) {
+        for (ghost, id, ..) in mem::take(&mut self.ghosts) {
+            self.leaving.retain(|b| b.entries[0].1 != id);
+            self.part_with(ghost, id);
+        }
+    }
+
     pub(super) fn rebuild(&mut self, items: &Items, layout: Option<&Layout>, parting: Parting) {
         self.restructured = true;
         let old = mem::replace(&mut self.order, mem::take(&mut self.before));

@@ -81,6 +81,9 @@ impl Drawing {
     }
 
     pub fn finish_parting(&mut self, items: &Items, layout: Option<&Layout>, parting: Parting) {
+        if parting.still {
+            self.drop_ghosts();
+        }
         let expired = mem::take(&mut self.expired);
         if self.structure || expired || layout.is_some_and(Layout::choices_changed) {
             self.rebuild(items, layout, parting);
