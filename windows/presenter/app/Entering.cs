@@ -193,9 +193,12 @@ namespace Loom
                     _heard.Clear();
                     Arrive(page, true, asks);
                     Thread.Sleep(600);
-                    var focused = _uia.GetFocusedElement();
-                    var now = focused?.GetCurrentPropertyValue(Ids.Name) as string;
-                    Right($"the focus of a page that asks for {asks ?? "nothing"} is named", now == name, $"\"{now}\", a {focused?.GetCurrentPropertyValue(Ids.ClassName)}");
+                    var (now, type) = AskAgain(() =>
+                    {
+                        var focused = _uia.GetFocusedElement();
+                        return (focused?.GetCurrentPropertyValue(Ids.Name) as string, focused?.GetCurrentPropertyValue(Ids.ClassName));
+                    });
+                    Right($"the focus of a page that asks for {asks ?? "nothing"} is named", now == name, $"\"{now}\", a {type}");
                     lock (_heard)
                     {
                         Right("a focus event says so", _heard.Names.LastOrDefault() == name, string.Join(", ", _heard.Names.Select(x => $"\"{x}\"")));

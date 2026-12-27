@@ -248,9 +248,27 @@ namespace Loom
             return described;
         });
 
-        private void FindPage()
+        private T AskAgain<T>(Func<T> ask)
         {
-            _page = null;
+            for (int tries = 1; ; tries++)
+            {
+                try
+                {
+                    return ask();
+                }
+                catch (COMException e) when (e.HResult == Gone && tries < 5)
+                {
+                    Log($"  an element is gone, asked {tries} times");
+                    Thread.Sleep(200);
+                }
+            }
+        }
+
+        private void FindPage() => _page = AskAgain(PageUnderTheWindow);
+
+        private IUIAutomationElement PageUnderTheWindow()
+        {
+            IUIAutomationElement page = null;
             var root = _uia.ElementFromHandle(_windowHandle);
             var stack = new Stack<IUIAutomationElement>();
             stack.Push(root);
@@ -260,7 +278,7 @@ namespace Loom
                 var type = element.GetCurrentPropertyValue(Ids.ClassName) as string;
                 if (type == "LoomPage")
                 {
-                    _page = element;
+                    page = element;
                     continue;
                 }
 
@@ -274,7 +292,11 @@ namespace Loom
                     stack.Push(kid);
                 }
             }
+
+            return page;
         }
+
+        private string NameOfFocus() => AskAgain(() => _uia.GetFocusedElement()?.GetCurrentPropertyValue(Ids.Name) as string);
 
         private List<IUIAutomationElement> Kids(IUIAutomationElement of)
         {
@@ -569,8 +591,11 @@ namespace Loom
                 return element.GetCurrentPropertyValue(Ids.HasKeyboardFocus) is true;
             }
 
-            var focused = _uia.GetFocusedElement();
-            return focused != null && _uia.CompareElements(focused, element) != 0;
+            return AskAgain(() =>
+            {
+                var focused = _uia.GetFocusedElement();
+                return focused != null && _uia.CompareElements(focused, element) != 0;
+            });
         }
 
         private bool Told(IUIAutomationElement element)
@@ -616,7 +641,7 @@ namespace Loom
             described = Walk("focus", true);
             var element = ElementOfFocus(described);
             Right("Tab brings the engine's focus", described.Focused != 0 && element != null, $"focused {described.Focused}");
-            Right("UI Automation's focus is the engine's", IsFocus(element), (_uia.GetFocusedElement()?.GetCurrentPropertyValue(Ids.Name) as string) ?? "nothing");
+            Right("UI Automation's focus is the engine's", IsFocus(element), NameOfFocus() ?? "nothing");
             Right("the entry says it has focus", element != null && element.GetCurrentPropertyValue(Ids.HasKeyboardFocus) is true, "it doesn't");
             Right("a focus event comes for it", Told(element), "none did");
             Right("XAML's focus stays on the keys", Focused() is UserControl, Focused()?.ToString());
