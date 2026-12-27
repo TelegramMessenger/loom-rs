@@ -53,7 +53,7 @@ The test also checks that the visual tree the renderer built over many updates i
 | --- | --- |
 | An item is missing or in the wrong place | `Renderer::Dump`, then `NeedsVisual`, `HostOf`, `BaseX` |
 | Items are in the wrong order | `Renderer::Place` |
-| A box, border or shadow looks wrong | `PlanOf`, `Paint` and `DecorateBox` in `Renderer.cpp` |
+| A box, border or shadow looks wrong | `PlanOf`, `Paint` and `DecorateBox` in `Paint.cpp` |
 | A text is blurred, cut or has the wrong color | `Renderer::PaintText` and `Ink`, then `Texts::InkOf`, `Texts::Draw` |
 | A text has the wrong size | `Texts::Make`, `Texts::SizeOf`; with larger text in Windows' settings, `TextPoints` |
 | A text has the wrong font | `Texts::FamiliesOf`: which of the names were found, and where |

@@ -58,7 +58,14 @@ The renderer, in `windows/renderer`. It knows nothing about XAML:
 
 | File | What it owns |
 | --- | --- |
-| [`Renderer`](../windows/renderer/Renderer.cpp) | A `Node` for each item, the visual tree, painting, the shared brushes and surfaces. Also `Graphics`, the Direct3D and Direct2D devices. |
+| [`Renderer`](../windows/renderer/Renderer.cpp) | A `Node` for each item, and what an update changes. |
+| [`Tree.cpp`](../windows/renderer/Tree.cpp) | The part of `Renderer` that makes, places and removes the visuals. |
+| [`Paint.cpp`](../windows/renderer/Paint.cpp) | The part of `Renderer` that paints boxes, borders and shadows. |
+| [`Brushes.cpp`](../windows/renderer/Brushes.cpp) | The part of `Renderer` that shares brushes and surfaces: colors, materials, gradients and images. |
+| [`Ink.cpp`](../windows/renderer/Ink.cpp) | The part of `Renderer` that draws texts and paths: a text into a surface, a path as a shape. |
+| [`Graphics.cpp`](../windows/renderer/Graphics.cpp) | `Graphics`, the Direct3D and Direct2D devices. |
+| [`Dump.cpp`](../windows/renderer/Dump.cpp) | `Renderer::Dump`, the visual tree as text. |
+| [`RendererParts.h`](../windows/renderer/RendererParts.h) | The helpers that several of these files share. |
 | [`Play.cpp`](../windows/renderer/Play.cpp) | The part of `Renderer` that turns the engine's animations into the compositor's. |
 | [`Clock`](../windows/renderer/Clock.cpp) | The page's clock on the compositor, and `ClockProbe`, which measures it. |
 | [`Motion`](../windows/renderer/Motion.cpp) | Copies of the engine's animation tracks, and their values at a given time. |
@@ -539,7 +546,7 @@ The wrappers in `app/Loom` are the example to copy: [`LoomPresenter.cs`](../wind
 | --- | --- |
 | An item is missing or in the wrong place | `Renderer::Dump` first. Then `NeedsVisual`, `HostOf`, `BaseX`. |
 | Items are in the wrong order | `Renderer::Place`. |
-| A box, border or shadow looks wrong | `PlanOf`, `Paint` and `DecorateBox` in `Renderer.cpp`. |
+| A box, border or shadow looks wrong | `PlanOf`, `Paint` and `DecorateBox` in `Paint.cpp`. |
 | A text is blurred, cut or has the wrong color | `Renderer::PaintText` and `Ink`, then `Texts::InkOf`, `Texts::Draw`. |
 | A text has the wrong size | `Texts::Make`, `Texts::SizeOf`. With larger text in Windows, `TextPoints`. |
 | A text has the wrong font | `Texts::FamiliesOf`: which of the names were found, and where. |
