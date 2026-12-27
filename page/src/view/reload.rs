@@ -2,8 +2,10 @@ use std::collections::VecDeque;
 use std::mem;
 use std::sync::Arc;
 
+use super::actions::cancel_calls;
 use super::drag::Drag;
-use super::{Event, LENGTH_SLOT, Logic, Place, SCALE_SLOT, View, cancel_calls, same};
+use super::state::same;
+use super::{Event, LENGTH_SLOT, Logic, Place, SCALE_SLOT, View};
 use crate::host::Host;
 use crate::items::Items;
 use crate::layout::Aim;

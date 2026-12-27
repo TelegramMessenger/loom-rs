@@ -1,0 +1,324 @@
+use std::mem;
+
+use super::drag::Drag;
+use super::state::State;
+use super::{Event, OSCILLATION, Published, ROW_PASSES, View};
+use crate::drawing::{CHANGE_ANIMATIONS, Parting};
+use crate::handlers::NONE;
+use crate::items::{Cx, ENVIRONMENT, slot_bit};
+use crate::layout::Env;
+use crate::motion::Changes;
+use crate::{PropKey, PropValue, Value};
+
+impl View {
+    pub fn needs_update(&self) -> bool {
+        if self.is_refused() {
+            return false;
+        }
+        self.owes_beginning() || self.owes_update() || self.next() < self.reported
+    }
+
+    pub(super) fn restates(&self) -> bool {
+        self.relabel || !self.changed.is_empty() || !self.edits.is_empty()
+    }
+
+    pub(super) fn owes_update(&self) -> bool {
+        self.restates()
+            || !self.requests.is_empty()
+            || self.drawing.is_some() && (self.focus.owes_update() || self.lists.is_waiting())
+            || !self.sized.is_empty()
+            || self.retheme
+            || self.relayout
+            || self.pointing.needs_restyle()
+            || self.pointing.owes_kept()
+            || self.unsettled()
+            || self.moving.is_some_and(|k| !self.awaits.is_running(k))
+            || self.items.order_unshown()
+            || self.drag.as_deref().is_some_and(Drag::owes_update)
+    }
+
+    fn unsettled(&self) -> bool {
+        self.drawing.as_ref().is_some_and(|d| d.2.unsettled())
+    }
+
+    fn remeasure(&mut self) {
+        if self.sized.is_empty() {
+            return;
+        }
+        if let Some(d) = &mut self.drawing {
+            let (drawing, _, layout) = &mut **d;
+            self.sized.sort_unstable();
+            self.sized.dedup();
+            for e in drawing.entries() {
+                if self.sized.binary_search(&e.id).is_ok() {
+                    layout.size_changed(e.item);
+                }
+            }
+        }
+        self.sized.clear();
+    }
+
+    pub fn update(&mut self, now: f64) {
+        self.run_update(now);
+        self.pointing.tell_kept();
+        self.reported = self.next();
+    }
+
+    fn run_update(&mut self, now: f64) {
+        if !self.has_begun() && !self.begin(now) {
+            return;
+        }
+        self.build_waiting_items();
+        self.run_to(now);
+        if self.moving.is_some_and(|k| !self.awaits.is_running(k)) {
+            self.moving = None;
+            self.items.end_order();
+        }
+        self.follow_drag(false);
+        let restates = self.restates();
+        if let Some(drawing) = &mut self.drawing {
+            let (drawing, _, layout) = &mut **drawing;
+            self.pressing = self.pointing.pressed().map(|t| (t.item, t.id)) != drawing.pressed();
+            let hint = self.animation > 0.0
+                || self.structural > 0.0 && restates
+                || self.pressing
+                || self.items.order().is_some();
+            self.animations.catch_up(drawing, layout, hint);
+            layout.watch_widths(self.animations.follows() || self.structural > 0.0);
+        }
+        self.remeasure();
+        self.recompute(false);
+        self.date();
+        if self.drawing.is_none() {
+            self.items.take_reordered();
+            return;
+        }
+        let mut pass = 0;
+        loop {
+            self.aim();
+            let paged = self.page_back();
+            if pass == 2 || !(self.publish(None, true) || paged) {
+                break;
+            }
+            pass += 1;
+            self.refresh();
+            self.recompute(true);
+        }
+        self.aim();
+        self.load_more(None);
+        self.place_drag();
+        let still = mem::take(&mut self.still);
+        self.animated = mem::take(&mut self.animation);
+        let curve = self.curve.take();
+        let pressing = mem::take(&mut self.pressing);
+        let caught = self.drag.as_deref_mut().map_or(0.0, Drag::take_caught);
+        let View {
+            drawing,
+            items,
+            document,
+            animations,
+            clock,
+            animated,
+            restated,
+            structural,
+            events,
+            drag,
+            row_edits,
+            ..
+        } = self;
+        if let Some(drawing) = drawing {
+            let (drawing, theme, layout) = &mut **drawing;
+            let scrolled = layout.has_scrolled();
+            let scrolls = *restated && *structural > 0.0 && scrolled;
+            let structural = if *restated && !(scrolled && drawing.only_scrolled()) { *structural } else { 0.0 };
+            let animation = *animated;
+            drawing.expire(clock.now);
+            let slide = items.take_reordered();
+            let parting = Parting { moves: !still && (animation > 0.0 || structural > 0.0), still };
+            drawing.finish_parting(items, Some(layout), parting);
+            items.recycle(|item| drawing.keeps(item));
+            let mut released = Vec::new();
+            drawing.take_released(&mut released);
+            for item in released.drain(..) {
+                items.release(item);
+            }
+            if drawing.restructured() && !events.is_empty() {
+                let is_drawn = |id| drawing.entries().iter().any(|e| e.id == id);
+                events.retain(|e| !matches!(e, Event::Scroll { id, .. } if !is_drawn(*id)));
+            }
+            if animations.fades() {
+                animations.flag_faded(drawing, clock.now);
+            }
+            animations.update(&Changes {
+                document,
+                items,
+                drawing,
+                layout,
+                theme,
+                now: clock.now,
+                animation,
+                curve: curve.as_deref(),
+                structural,
+                still,
+                pressing,
+                appear: *restated && !still,
+                scrolls,
+                slide,
+                lifted: drag.as_deref().map_or(&[], Drag::tops),
+                caught,
+                landing: drag.as_deref().map_or(&[], Drag::landing),
+            });
+            layout.end_scrolls();
+            row_edits.clear();
+            if let Some(d) = drag.as_deref_mut() {
+                d.landed();
+            }
+            drawing.flag_all(animations.changed(), CHANGE_ANIMATIONS);
+            for &(item, until) in animations.leaving() {
+                drawing.leave_until(item, until);
+            }
+        }
+        if let Some(drawing) = &mut self.drawing {
+            for layout in drawing.0.forgotten() {
+                self.machine.host().forget_text(layout);
+            }
+        }
+        self.settle_row_stops();
+        self.settle_focus();
+        self.speak();
+        self.recheck();
+    }
+
+    pub(super) fn changed_mask(&self) -> u64 {
+        let relabeled = if self.relabel { ENVIRONMENT } else { 0 };
+        self.changed.iter().fold(relabeled, |mask, &s| mask | slot_bit(s as usize))
+    }
+
+    fn recompute(&mut self, again: bool) {
+        let relabel = !again && mem::take(&mut self.relabel);
+        let mask = self.changed_mask() | if relabel { ENVIRONMENT } else { 0 };
+        for &s in &self.changed {
+            self.dirty[s as usize] = false;
+        }
+        if let Some(gates) = &mut self.gates {
+            gates.note(&self.changed, &self.slots);
+        }
+        self.changed.clear();
+        let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
+        self.unspoken |= mask != 0;
+        if !again {
+            self.items.start_update(self.drawing.as_ref().is_some_and(|d| d.2.has_scrolled()));
+            self.row_edits.clear();
+            self.restated = mask != 0 || !edits.is_empty();
+        } else if let Some(d) = self.drag.as_deref_mut() {
+            d.state_changed(mask);
+        }
+        let View { logic, document, slots, machine, work, items, row_edits, .. } = self;
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        items.update(&mut cx, mask, edits);
+        let known = row_edits.len();
+        items.take_edits(row_edits);
+        self.relayout = false;
+        let View { drawing, document, items, machine, retheme, pointing, still, drag, clock, .. } = self;
+        if let Some(drawing) = drawing {
+            let (drawing, theme, layout) = &mut **drawing;
+            layout.edit_rows(&row_edits[known..]);
+            if again {
+                drawing.again(document, items, theme, false);
+                drawing.part_texts(items, layout, *still);
+                layout.again(&mut Env { document, items, drawing, host: machine.host() });
+            } else {
+                let retheme = mem::take(retheme);
+                drawing.prepare(document, items, theme, retheme);
+                for t in pointing.reveals() {
+                    drawing.reveal(t.item, t.id);
+                }
+                let changed: Vec<(u32, u64)> = pointing.restyled().iter().map(|t| (t.item, t.id)).collect();
+                let pair = |t: Option<crate::pointer::Target>| t.map(|t| (t.item, t.id));
+                let lit = pointing.lit_all().iter().map(|t| (t.item, t.id));
+                drawing.restyle(document, items, theme, lit, pair(pointing.pressed()), &changed);
+                drawing.raise(document, items, theme, drag.as_deref().and_then(Drag::row), clock.now);
+                drawing.part_texts(items, layout, *still);
+                layout.update(&mut Env { document, items, drawing, host: machine.host() }, retheme || relabel);
+            }
+        }
+        self.settle_rows();
+    }
+
+    pub(super) fn settle_rows(&mut self) {
+        for _ in 0..ROW_PASSES {
+            let View { logic, document, slots, machine, work, items, drawing, windows, row_edits, still, .. } = self;
+            let Some(drawing) = drawing else { return };
+            let (drawing, theme, layout) = &mut **drawing;
+            if !layout.unsettled() {
+                return;
+            }
+            layout.take_windows(windows);
+            let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+            for w in windows.drain(..) {
+                items.window(&mut cx, &w, row_edits);
+            }
+            drawing.again(document, items, theme, false);
+            drawing.part_texts(items, layout, *still);
+            layout.again(&mut Env { document, items, drawing, host: machine.host() });
+        }
+    }
+
+    pub(super) fn publish(&mut self, scrolled: Option<u32>, guarded: bool) -> bool {
+        let now = self.clock.now;
+        let View { drawing, document, items, slots, dirty, changed, fresh, published, watch, .. } = self;
+        let Some(drawing) = drawing else { return false };
+        let layout = &drawing.2;
+        if layout.listed().is_empty() {
+            return false;
+        }
+        let mut state = State { slots, dirty, changed, fresh, watch };
+        let mut wrote_any = false;
+        let mut runs = Vec::new();
+        for &item in layout.listed() {
+            if scrolled.is_some_and(|s| s != item) || !layout.is_shown(item) {
+                continue;
+            }
+            let (scroll_slot, geometry_slot) = layout.slots(item);
+            let mut wrote = false;
+            if scroll_slot != NONE {
+                wrote |= state.set(scroll_slot as usize, layout.offset_value(item));
+            }
+            if geometry_slot != NONE {
+                let value = layout.geometry(item);
+                let id = items.id(item);
+                let at = match published.iter().position(|p| p.item == item && p.id == id) {
+                    Some(at) => at,
+                    None => {
+                        published.push(Published { item, id, value: Value::Null, previous: Value::Null, at: 0.0 });
+                        published.len() - 1
+                    }
+                };
+                let p = &mut published[at];
+                let bounced = guarded && value == p.previous && now - p.at < OSCILLATION;
+                if value != p.value && !bounced {
+                    p.previous = mem::replace(&mut p.value, value.clone());
+                    p.at = now;
+                    wrote |= state.set(geometry_slot as usize, value);
+                }
+            }
+            if !wrote {
+                continue;
+            }
+            wrote_any = true;
+            let node = &document.nodes[items.node(item) as usize];
+            if let Some(PropValue::Action(action)) = node.prop(PropKey::OnChange) {
+                let value = if node.kind.is_scroll() { layout.offset_value(item) } else { layout.geometry(item) };
+                runs.push((*action as u32, item, value));
+            }
+        }
+        if published.len() > 2 * layout.listed().len() + 8 {
+            published.retain(|p| layout.is_shown(p.item) && items.id(p.item) == p.id);
+        }
+        for (action, item, value) in runs {
+            let scope = self.items.scope(item).to_vec();
+            self.perform(action, item, &scope, &[value]);
+        }
+        wrote_any
+    }
+}
