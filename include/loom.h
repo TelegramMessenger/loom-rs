@@ -1129,6 +1129,9 @@ LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, d
 // lays out this port and no other, with all that the app has set, and runs no timer. What changed is shown, and animates, in
 // the next update. A change without an animation that was measured doesn't join the animation of one that comes after it.
 // The pointer meets what is on the screen until that update, but an item that the measure removed takes no input any more.
+// Keys and a drop between the two go by the measured rows. `onChange` of a `.geometry` or a scroll offset, and `onPage`,
+// run in a measure: an app that tries several sizes gets the events of each, and they may come before the frame. The order
+// that avoids this is input first, then one measure, then the update.
 // `now` and `utc` are for a page that runs for the first time. LOOM_NOT_READY while the port waits for its size or for
 // states. LOOM_BAD_CALL while the context has no environment.
 LoomStatus loom_port_measure(LoomContext* context, LoomPort port, double now, double utc, LoomPoint* size);
