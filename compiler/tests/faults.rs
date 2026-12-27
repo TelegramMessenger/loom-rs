@@ -5,7 +5,7 @@ use std::sync::Arc;
 use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::drawing::{Look, Text};
-use loom_page::faults::{Failure, Fault, FaultKind};
+use loom_page::faults::{Failure, Fault, FaultKind, Stops};
 use loom_page::host::{Format, Host, NoHost};
 use loom_page::layout::TextSize;
 use loom_page::machine::{Machine, Program};
@@ -50,7 +50,8 @@ impl Host for App {
     }
 
     fn fault(&mut self, fault: &Fault) {
-        let Fault { kind, component, file, line, details } = fault;
+        let Fault { kind, stops, component, file, line, details } = fault;
+        assert_eq!(*stops, Stops::Action);
         let kind = if *kind == FaultKind::Index { "index" } else { "steps" };
         self.0.borrow_mut().push(format!("{kind} {component} {file}:{line} {details}"));
     }
@@ -59,8 +60,9 @@ impl Host for App {
         Some((expr * 1000 + at) as u32)
     }
 
-    fn failed(&mut self, place: u32, failure: Failure) {
+    fn failed(&mut self, place: u32, failure: Failure) -> bool {
         self.0.borrow_mut().push(format!("{place} {failure:?}"));
+        false
     }
 }
 

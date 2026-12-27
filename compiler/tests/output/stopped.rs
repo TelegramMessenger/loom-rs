@@ -1,0 +1,476 @@
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use loom_page::drawing::{Content, Look, Text};
+use loom_page::faults::Fault;
+use loom_page::host::{Format, Host, NoHost};
+use loom_page::layout::TextSize;
+use loom_page::look::Theme;
+use loom_page::numbers::Counter;
+use loom_page::view::{Logic, View};
+use loom_page::{ActionOp, Document, Extra, FaultCode, FaultPlace, Instr, LongList, Value, file};
+
+use crate::shown::Shown;
+use crate::written::{document, state};
+
+#[derive(Clone, Default)]
+struct App {
+    told: Rc<RefCell<Vec<String>>>,
+    fails: Rc<Cell<bool>>,
+    asked: Rc<Cell<u32>>,
+    refused: Rc<Cell<bool>>,
+    read: Rc<RefCell<Vec<(u64, u64)>>>,
+}
+
+impl App {
+    fn answered(&self) -> bool {
+        self.asked.set(self.asked.get() + 1);
+        self.refused.set(self.fails.get());
+        !self.fails.get()
+    }
+
+    fn told(&self) -> Vec<String> {
+        self.told.take()
+    }
+}
+
+impl Host for App {
+    fn subscribe(&mut self, _: u64, _: u32, args: &[Value]) -> Option<Value> {
+        self.answered().then(|| Value::list(vec![args.first().cloned().unwrap_or(Value::Int(7))]))
+    }
+
+    fn unsubscribe(&mut self, _: u64) {}
+
+    fn call(&mut self, _: u32, args: &[Value]) -> Value {
+        if self.answered() { args.first().cloned().unwrap_or_default() } else { Value::Null }
+    }
+
+    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
+        None
+    }
+
+    fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn locale(&mut self) {}
+
+    fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
+        self.read.borrow_mut().push((first, count));
+        if self.answered() { (first..first + count).map(|i| Value::Int(i as i64)).collect() } else { Vec::new() }
+    }
+
+    fn measure_text(&mut self, text: &Text, width: f64) -> TextSize {
+        NoHost.measure_text(text, width)
+    }
+
+    fn measure(&mut self, _: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
+        None
+    }
+
+    fn fault(&mut self, fault: &Fault) {
+        let Fault { kind, stops, line, details, .. } = fault;
+        self.told.borrow_mut().push(format!("{kind:?} stops {stops:?} {line} {details}"));
+    }
+
+    fn refused(&mut self) -> Option<Rc<str>> {
+        self.refused.take().then(|| "no database".into())
+    }
+}
+
+fn writes(ops: &[ActionOp], action: i32, op: &mut u32, out: &mut Vec<FaultCode>) {
+    for each in ops {
+        if matches!(each, ActionOp::SetIndex { .. }) {
+            out.push(FaultCode::Write { action, op: *op });
+        }
+        *op += 1;
+        match each {
+            ActionOp::Animate { ops, .. } | ActionOp::Timer { ops, .. } => writes(ops, action, op, out),
+            ActionOp::IfElse { then, otherwise, .. } => {
+                writes(then, action, op, out);
+                writes(otherwise, action, op, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn placed(source: &str) -> Document {
+    let mut document = document(source);
+    let mut codes = Vec::new();
+    for (expr, e) in document.exprs.iter().enumerate() {
+        for (at, i) in e.code.iter().enumerate() {
+            if matches!(i, Instr::Index | Instr::LocalIndex(..) | Instr::Host(..) | Instr::Apply(..)) {
+                codes.push(FaultCode::Index { expr: expr as i32, at: at as u32 });
+            }
+        }
+    }
+    for (i, action) in document.actions.iter().enumerate() {
+        writes(&action.ops, i as i32, &mut 0, &mut codes);
+    }
+    let place = |(i, code)| FaultPlace { code, component: "Main".into(), file: "a.loom".into(), line: i as u32 + 1 };
+    let places = codes.into_iter().enumerate().map(place).collect();
+    let extra = document.extra.take().map_or_else(Extra::default, |extra| *extra);
+    document.extra = Some(Box::new(Extra { places, ..extra }));
+    file::read(&file::write(&document)).unwrap()
+}
+
+fn port(document: Document, app: &App, given: &[(&str, Value)]) -> Shown {
+    let logic = Arc::new(Logic::prepare(&document));
+    let mut view = View::counted(Counter::default(), logic, document, Box::new(app.clone()), Theme::default());
+    for (name, value) in given {
+        let slot = view.slot(name).unwrap();
+        view.give(slot, value.clone());
+    }
+    Shown::over(view, Rc::default())
+}
+
+fn opened(source: &str) -> (Shown, App) {
+    let app = App::default();
+    (port(placed(source), &app, &[]), app)
+}
+
+fn texts(page: &Shown) -> Vec<String> {
+    let drawing = page.view.drawing().unwrap();
+    let text = |content: &Content| match content {
+        Content::Text(text) => Some(text.runs.iter().map(|run| &*run.text).collect()),
+        _ => None,
+    };
+    drawing.entries().iter().filter_map(|entry| text(&drawing.look(entry).content)).collect()
+}
+
+fn list(values: impl IntoIterator<Item = i64>) -> Value {
+    Value::list(values.into_iter().map(Value::Int).collect())
+}
+
+fn long(len: u64, version: u64) -> Value {
+    Value::LongList(Rc::new(LongList { id: 1, len, version }))
+}
+
+#[test]
+fn a_mistake_ends_its_action_and_keeps_what_it_changed_before() {
+    for mistake in ["m = all[n + 7]", "all[n + 7] = 1", "save(all[n + 7])", "if all[n + 7] == 1 { m = 1 }"] {
+        let source = format!(
+            "component Main {{ state all = [1, 2] state n = 0 state m = 0
+                Text(\"go\").onTap {{ n += 1; {mistake}; n += 10 }} Text(\"\\(n)\") }}"
+        );
+        let (mut page, app) = opened(&source);
+        page.click("go");
+        assert_eq!(texts(&page), ["go", "1"], "{mistake}");
+        assert_eq!((page.did().as_str(), state(&page, "all")), ("", list([1, 2])), "{mistake}");
+        let told = app.told();
+        assert!(told.len() == 1 && told[0].starts_with("Index stops Action"), "{told:?}");
+        assert!(told[0].ends_with("index 8, 2 items"), "{told:?}");
+        page.click("go");
+        assert_eq!((texts(&page), app.told()), (vec!["go".to_owned(), "2".to_owned()], vec![]), "{mistake}");
+    }
+}
+
+#[test]
+fn a_mistake_after_a_wait_in_a_timer_or_in_a_change_ends_only_that_action() {
+    for (action, wait) in
+        [("await sleep(1); n += 1; m = all[7]; n += 10", 2.0), ("after(1) { n += 1; m = all[7]; n += 10 }", 2.0)]
+    {
+        let source = format!(
+            "component Main {{ state all = [1] state n = 0 state m = 0
+                Text(\"go\").onTap {{ {action} }} Text(\"\\(n)\") }}"
+        );
+        let (mut page, app) = opened(&source);
+        page.click("go");
+        page.wait(wait);
+        assert_eq!((texts(&page), app.told().len()), (vec!["go".to_owned(), "1".to_owned()], 1), "{action}");
+        assert!(!page.view.needs_update());
+        page.click("go");
+        page.wait(wait);
+        assert_eq!((state(&page, "n"), app.told().len()), (Value::Int(2), 0), "{action}");
+    }
+    let source = "component Main { state all: [int] = [] from rows() state n = 0 state m = 0
+        on change(of: all) { n += 1; m = all[7]; n += 10 } Text(\"\\(n)\") }";
+    let (page, app) = opened(source);
+    assert_eq!((state(&page, "n"), app.told().len()), (Value::Int(1), 1));
+}
+
+#[test]
+fn a_mistake_in_a_row_leaves_out_that_row_until_what_it_reads_changes() {
+    for outside in ["VStack", "List"] {
+        let source = format!(
+            "component Main {{ state names = [10, 11, 12] state rows = [0, 1, 7, 2] state n = 0
+                {outside} {{ for r in rows key r {{ HStack {{ Text(\"r\\(r)\") Text(\"\\(names[r])\") }}.frame(height: 20) }} }}
+                Text(\"n\\(n)\") }}"
+        );
+        let (mut page, app) = opened(&source);
+        assert_eq!(texts(&page), ["r0", "10", "r1", "11", "r2", "12", "n0"], "{outside}");
+        assert_eq!(app.told(), ["Index stops Boundary 1 index 7, 3 items"]);
+        let apart = |page: &Shown| page.place_of("r2").1 - page.place_of("r1").1;
+        let before = apart(&page);
+        page.set("n", Value::Int(1));
+        page.set("names", list(10..14));
+        assert_eq!(texts(&page), ["r0", "10", "r1", "11", "r2", "12", "n1"]);
+        assert_eq!(app.told(), [""; 0], "it still fails there");
+        page.set("names", list(10..18));
+        assert_eq!(texts(&page), ["r0", "10", "r1", "11", "r7", "17", "r2", "12", "n1"]);
+        assert!(apart(&page) > before);
+        page.set("names", list(10..13));
+        assert_eq!(texts(&page), ["r0", "10", "r1", "11", "r2", "12", "n1"]);
+        assert_eq!(app.told(), ["Index stops Boundary 1 index 7, 3 items"], "it started and failed again");
+        page.set("rows", list([0, 9, 1, 8]));
+        assert_eq!(texts(&page), ["r0", "10", "r1", "11", "n1"]);
+        assert_eq!(app.told().len(), 2, "each row tells its own");
+        page.set("rows", list([0, 1]));
+        assert_eq!((texts(&page).len(), app.told().len()), (5, 0));
+    }
+}
+
+#[test]
+fn a_mistake_in_a_key_leaves_out_its_row() {
+    for outside in ["VStack", "List"] {
+        let source = format!(
+            "component Main {{ state ids = [5, 6, 7] state rows = [0, 9, 2]
+                {outside} {{ for r in rows key ids[r] {{ Text(\"r\\(r)\") }} }} }}"
+        );
+        let (mut page, app) = opened(&source);
+        assert_eq!(
+            (texts(&page), app.told()),
+            (vec!["r0".to_owned(), "r2".to_owned()], vec!["Index stops Boundary 1 index 9, 3 items".to_owned()]),
+            "{outside}"
+        );
+        page.set("rows", list([2, 1, 9, 0]));
+        assert_eq!(texts(&page), ["r2", "r1", "r0"], "{outside}");
+        page.set("rows", list([2, 1, 0]));
+        assert_eq!(texts(&page), ["r2", "r1", "r0"], "{outside}");
+    }
+}
+
+#[test]
+fn a_mistake_outside_a_row_stops_the_page_and_keeps_its_states() {
+    let source = "component Main { state all = [1, 2] state i = 0 state n = 0
+        VStack { Text(\"add\").onTap { n += 1 } Text(\"\\(all[i])\") Text(\"n\\(n)\") for r in all { Text(\"\\(r)\") } } }";
+    let (mut page, app) = opened(source);
+    page.click("add");
+    let before = texts(&page);
+    page.set("i", Value::Int(5));
+    assert_eq!((texts(&page).len(), page.view.natural_size()), (0, (0.0, 0.0)));
+    assert_eq!(app.told(), ["Index stops Boundary 1 index 5, 2 items"]);
+    page.set("n", Value::Int(2));
+    page.set("n", Value::Int(1));
+    page.set("i", Value::Int(6));
+    assert_eq!((texts(&page).len(), app.told().len()), (0, 0));
+    assert!(!page.view.needs_update());
+    page.set("i", Value::Int(0));
+    assert_eq!(texts(&page), before);
+    page.click("add");
+    assert_eq!(state(&page, "n"), Value::Int(2));
+}
+
+#[test]
+fn a_page_that_opens_with_a_mistake_starts_when_it_can() {
+    let source = "component Main { state all: [int] = [] Text(\"\\(all[0])\") }";
+    let (mut page, app) = opened(source);
+    assert_eq!((texts(&page).len(), app.told().len()), (0, 1));
+    page.set("all", list([4]));
+    assert_eq!(texts(&page), ["4"]);
+}
+
+#[test]
+fn a_first_value_with_a_mistake_stops_the_page_until_it_can_be_worked_out() {
+    let source = "component Main(all: [int] = []) { state first = once(all[1]) state next = once(first + 1)
+        Text(\"\\(first) \\(next)\") }";
+    let (mut page, app) = opened(source);
+    assert_eq!((texts(&page).len(), app.told().len()), (0, 1));
+    page.set("all", list([4]));
+    assert_eq!((texts(&page).len(), app.told().len()), (0, 0));
+    page.set("all", list([4, 5]));
+    assert_eq!((texts(&page), app.told().len()), (vec!["5 6".to_owned()], 0));
+    page.set("all", list([]));
+    assert_eq!(texts(&page), ["5 6"]);
+}
+
+const PLACE: &str = "extern source place(of: int) -> [int]
+    component Main { state all = [1, 2] state i = 0 state at: [int] = [] from place(all[i])
+        Text(\"\\(at.count()) \\(at.first() ?? 0)\") }";
+
+#[test]
+fn a_source_whose_argument_fails_stops_the_page() {
+    let (mut page, app) = opened(PLACE);
+    assert_eq!(texts(&page), ["1 1"]);
+    page.set("i", Value::Int(2));
+    assert_eq!((texts(&page).len(), app.told().len(), app.asked.get()), (0, 1, 1));
+    page.set("i", Value::Int(1));
+    assert_eq!((texts(&page), app.told().len(), app.asked.get()), (vec!["1 2".to_owned()], 0, 2));
+}
+
+#[test]
+fn the_app_s_failure_stops_what_asked() {
+    let source = "extern func look(at: int) -> int
+        component Main { state rows = [1, 2] state n = 0 state m = 0
+            Text(\"go\").onTap { n += 1; m = look(4); n += 10 }
+            for r in rows key r { Text(\"r\\(look(r))\") } }";
+    let app = App::default();
+    app.fails.set(true);
+    let mut page = port(document(source), &app, &[]);
+    assert_eq!(texts(&page), ["go"]);
+    assert_eq!(app.told(), ["App stops Boundary 0 no database"; 2], "without places too");
+    page.click("go");
+    page.click("go");
+    assert_eq!((state(&page, "n"), app.told()), (Value::Int(2), vec!["App stops Action 0 no database".to_owned()]));
+    app.fails.set(false);
+    page.click("go");
+    assert_eq!((state(&page, "n"), state(&page, "m")), (Value::Int(13), Value::Int(4)));
+    page.set("n", Value::Int(1));
+    assert_eq!(texts(&page), ["go"], "no row reads what changed");
+    page.set("rows", list([3, 1]));
+    assert_eq!(texts(&page), ["go", "r3", "r1"]);
+
+    app.fails.set(true);
+    port(placed(source), &app, &[]);
+    assert!(app.told().iter().all(|t| !t.contains(" 0 ")), "the place that asked is known");
+}
+
+#[test]
+fn a_source_that_the_app_can_t_answer_stops_the_page_until_a_value_comes() {
+    let app = App::default();
+    app.fails.set(true);
+    let mut page = port(document(PLACE), &app, &[]);
+    assert_eq!((texts(&page).len(), app.told()), (0, vec!["App stops Boundary 0 no database".to_owned()]));
+    page.set("all", list([1, 3]));
+    assert_eq!((texts(&page).len(), app.asked.get(), app.told().len()), (0, 1, 0));
+    page.deliver(list([8, 9]));
+    assert_eq!(texts(&page), ["2 8"]);
+}
+
+#[test]
+fn rows_that_the_app_can_t_read_are_left_out() {
+    for outside in ["VStack", "List"] {
+        let source = format!(
+            "component Main(all: [int] = []) {{ VStack {{ Text(\"top\")
+                {outside} {{ for r in all key r {{ Text(\"r\\(r)\").frame(height: 40) }} }} }} }}"
+        );
+        let app = App::default();
+        app.fails.set(true);
+        let mut page = port(document(&source), &app, &[("all", long(4, 1))]);
+        assert_eq!(texts(&page), ["top"], "{outside}");
+        assert_eq!(app.told().len(), app.read.take().len(), "one for each read");
+        page.wait(1.0);
+        assert_eq!(app.told().len(), 0);
+        app.fails.set(false);
+        if outside == "List" {
+            page.view.rows_changed(1, &[(1, 2, 2)]).unwrap();
+            page.update();
+            assert_eq!(texts(&page), ["top", "r1", "r2"], "{outside}");
+        }
+        page.set("all", Value::LongList(Rc::new(LongList { id: 2, len: 4, version: 1 })));
+        assert_eq!((texts(&page).len(), app.told().len()), (5, 0), "{outside}");
+    }
+}
+
+#[test]
+fn a_long_list_that_can_t_be_read_isn_t_read_to_its_end() {
+    let source =
+        "component Main(all: [int] = []) { List { for r in all key r { Text(\"r\\(r)\").frame(height: 40) } } }";
+    let app = App::default();
+    app.fails.set(true);
+    let mut page = port(document(source), &app, &[("all", long(1_000_000, 1))]);
+    for _ in 0..20 {
+        page.wait(0.02);
+    }
+    let read: u64 = app.read.take().iter().map(|r| r.1).sum();
+    assert!(read < 1000 && app.told().len() < 20, "{read} rows");
+}
+
+#[test]
+fn a_call_too_deep_stops_where_the_file_has_a_place() {
+    let source = "func deep(n: int) -> int = n == 0 ? 0 : 1 + deep(n - 1)
+        component Main { state n = 3 Text(\"\\(deep(n))\") }";
+    let (mut page, app) = opened(source);
+    assert_eq!(texts(&page), ["3"]);
+    page.set("n", Value::Int(100_000));
+    let told = app.told();
+    assert!(texts(&page).is_empty() && told.len() == 1 && told[0].starts_with("Recursion stops Boundary"), "{told:?}");
+    page.set("n", Value::Int(4));
+    assert_eq!(texts(&page), ["4"]);
+}
+
+#[test]
+fn a_page_without_places_goes_on_in_a_port_too() {
+    let source = "component Main { state all = [1] state n = 0 state m = 0
+        Text(\"go\").onTap { m = all[4]; all[4] = 2; n += 1 } Text(\"\\(all[3])\") }";
+    let app = App::default();
+    let mut page = port(document(source), &app, &[]);
+    page.click("go");
+    assert_eq!((texts(&page).len(), state(&page, "n"), app.told().len()), (2, Value::Int(1), 0));
+}
+
+#[test]
+fn and_and_or_ask_no_more_than_they_need() {
+    let source = "component Main { state all = [1] state i = 5
+        Text(\"\\(i < all.count() && all[i] == 1) \\(i >= all.count() || all[i] == 1)\") }";
+    let app = App::default();
+    let mut page = port(
+        placed(&source.replace("all[i] == 1", "look(all, i)").replace(
+            "component Main",
+            "func look(all: [int], i: int) -> bool = all[i] == 1
+        component Main",
+        )),
+        &app,
+        &[],
+    );
+    assert_eq!((texts(&page), app.told().len()), (vec!["false true".to_owned()], 0));
+    page.set("i", Value::Int(0));
+    assert_eq!(texts(&page), ["true true"]);
+}
+
+#[test]
+fn a_row_that_is_left_out_is_placed_as_one_that_shows_nothing() {
+    for outside in ["VStack", "List"] {
+        let apart = |body: &str| {
+            let source = format!(
+                "component Main {{ state names = [10, 11] state rows = [0, 1]
+                    {outside}(spacing: 10) {{ for r in rows key r {{ {body} }} }} }}"
+            );
+            let (mut page, _) = opened(&source);
+            page.set("rows", list([0, 5, 6, 1]));
+            assert_eq!(texts(&page), ["10", "11"], "{body}");
+            let first = page.place_of("11").1 - page.place_of("10").1;
+            page.set("rows", list([0, 5, 6, 7, 1]));
+            [first, page.place_of("11").1 - page.place_of("10").1]
+        };
+        let left_out = apart("Text(\"\\(names[r])\").frame(height: 20)");
+        assert_eq!(left_out, apart("if r < 2 { Text(\"\\(names[r])\").frame(height: 20) }"), "{outside}");
+        if outside == "VStack" {
+            assert_eq!(left_out, [30.0, 30.0]);
+        }
+    }
+}
+
+#[test]
+fn many_rows_that_fail_take_no_longer_each() {
+    let source = "component Main { state names = [1] state n = 0
+        VStack { for r in range(n) { Text(\"\\(names[r + 1])\") } } }";
+    let (mut page, app) = opened(source);
+    let mut once = |rows: i64| {
+        page.set("n", Value::Int(0));
+        let start = std::time::Instant::now();
+        page.set("n", Value::Int(rows));
+        let took = start.elapsed();
+        assert_eq!((texts(&page).len(), app.told().len()), (0, rows as usize));
+        took
+    };
+    let mut took = |rows: i64| (0..3).map(|_| once(rows)).min().unwrap();
+    let (few, many) = (took(1_000), took(10_000));
+    assert!(many < few * 60, "{few:?} {many:?}");
+}
+
+#[test]
+fn a_page_that_is_reloaded_still_stops_and_tells_again() {
+    let source = "component Main { state all = [1, 2] state i = 5 state m = 0
+        Text(\"go\").onTap { m = all[7] } for r in all key r { Text(\"\\(all[r])\") } }";
+    let (mut page, app) = opened(source);
+    page.click("go");
+    assert_eq!((texts(&page), app.told().len()), (vec!["go".to_owned(), "2".to_owned()], 2));
+    let document = placed(source);
+    page.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(app.clone()));
+    page.update();
+    page.click("go");
+    assert_eq!((texts(&page), app.told().len()), (vec!["go".to_owned(), "2".to_owned()], 2));
+}

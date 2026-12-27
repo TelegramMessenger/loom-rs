@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::mem;
 use std::rc::Rc;
 
 use crate::document::Node;
+use crate::faults::{Mistake, Stops};
 use crate::hash::{self, Map};
 use crate::headings::{Heading, Headings, Views};
 use crate::host::RowPlace;
@@ -174,7 +176,7 @@ fn has_section(document: &Document, list: &[i32]) -> bool {
 fn truthy(cx: &mut Cx, value: Option<&PropValue>, locals: &[Value]) -> bool {
     match value {
         Some(PropValue::Constant(v)) => v.is_truthy(),
-        Some(PropValue::Expr(x)) => cx.eval(*x as u32, locals).is_truthy(),
+        Some(PropValue::Expr(x)) => cx.guess_expr(*x as u32, locals).is_truthy(),
         Some(PropValue::Binding(s)) => cx.slots.get(*s as usize).is_some_and(Value::is_truthy),
         _ => false,
     }
@@ -242,7 +244,7 @@ fn find_views(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, views: &mut Vi
 fn heads(cx: &mut Cx, key: PropKey, value: &PropValue, locals: &[Value]) -> bool {
     match value {
         PropValue::Constant(v) => makes_heading(key, v),
-        PropValue::Expr(x) => makes_heading(key, &cx.eval(*x as u32, locals)),
+        PropValue::Expr(x) => makes_heading(key, &cx.guess_expr(*x as u32, locals)),
         PropValue::Binding(s) => cx.slots.get(*s as usize).is_some_and(|v| makes_heading(key, v)),
         PropValue::Action(_) => false,
     }
@@ -284,7 +286,7 @@ fn row_has(cx: &mut Cx, list: &[i32], locals: &mut Vec<Value>, key: PropKey, id:
                     let found = match (id, node.prop(key)) {
                         (None, prop) => truthy(cx, prop, locals),
                         (Some(id), Some(PropValue::Constant(v))) => v.as_str() == Some(id),
-                        (Some(id), Some(PropValue::Expr(x))) => cx.eval(*x as u32, locals).as_str() == Some(id),
+                        (Some(id), Some(PropValue::Expr(x))) => cx.guess_expr(*x as u32, locals).as_str() == Some(id),
                         (Some(id), Some(PropValue::Binding(s))) => {
                             cx.slots.get(*s as usize).and_then(Value::as_str) == Some(id)
                         }
@@ -720,6 +722,33 @@ impl Plans {
     }
 }
 
+pub(crate) const FIRST_VALUE: u32 = 1 << 29;
+pub(crate) const REFUSED_SOURCES: u32 = 1 << 30;
+pub(crate) const SOURCES: u32 = 1 << 31;
+const ROW: u32 = u32::MAX;
+const REFUSED: u64 = u64::MAX;
+const REFUSALS: usize = 16;
+
+#[derive(Default)]
+struct Stopped {
+    failing: BTreeMap<(u32, u32), Failing>,
+    shut: BTreeMap<u32, u64>,
+    refusals: Vec<(u64, Box<Mistake>)>,
+    refused: u64,
+}
+
+struct Failing {
+    mistake: Option<Box<Mistake>>,
+    is_told: bool,
+}
+
+fn refusal(value: &Value) -> Option<u64> {
+    match value {
+        Value::LongList(l) if l.id == REFUSED => Some(l.version),
+        _ => None,
+    }
+}
+
 struct Item {
     id: u64,
     node: u32,
@@ -731,6 +760,7 @@ struct Item {
     lazy: bool,
     sticks: bool,
     passed: bool,
+    shut: bool,
     flags: u8,
     touched: u64,
     key: Value,
@@ -763,8 +793,26 @@ impl Cx<'_> {
         let plans = self.plans;
         let plan = &plans.nodes[node as usize];
         for k in 0..plan.count {
-            let value = self.prop(plans.props[(plan.first + k) as usize], locals);
+            let value = self.guess(plans.props[(plan.first + k) as usize], locals);
             locals.push(value);
+        }
+    }
+
+    fn guess(&mut self, p: Prop, locals: &[Value]) -> Value {
+        let value = self.prop(p, locals);
+        self.forget_mistake();
+        value
+    }
+
+    fn guess_expr(&mut self, expr: u32, locals: &[Value]) -> Value {
+        let value = self.eval(expr, locals);
+        self.forget_mistake();
+        value
+    }
+
+    fn forget_mistake(&mut self) {
+        if self.machine.has_stopped() {
+            self.machine.take_mistake();
         }
     }
 }
@@ -865,6 +913,8 @@ pub struct Items {
     ahead: Option<(u32, Vec<Value>)>,
     lifts: bool,
     headings: Vec<Headings>,
+    stopped: Option<Box<Stopped>>,
+    is_failing: bool,
 }
 
 struct Owned {
@@ -928,28 +978,6 @@ fn splices(kept: &[usize], to: &[u32], old: u64, new: u64) -> Vec<(u64, u64, u64
     changes
 }
 
-fn items_of(cx: &mut Cx, value: Value) -> Vec<Value> {
-    match value {
-        Value::List(l) => Vec::clone(&l),
-        Value::LongList(l) => {
-            let len = l.len.min(COLLECTION_ITEMS as u64);
-            let mut rows = Vec::with_capacity(len as usize);
-            while (rows.len() as u64) < len {
-                let first = rows.len() as u64;
-                let count = READ.min(len - first);
-                let mut read = cx.machine.host().read_rows(l.id, first, count);
-                read.resize(count as usize, Value::Null);
-                rows.append(&mut read);
-            }
-            rows
-        }
-        v => match v.as_int() {
-            Some(n) if n > 0 => (0..n.min(COLLECTION_ITEMS as i64)).map(Value::Int).collect(),
-            _ => Vec::new(),
-        },
-    }
-}
-
 impl Items {
     pub fn new() -> Items {
         Items::numbered(Numbers::default())
@@ -992,7 +1020,137 @@ impl Items {
             ahead: None,
             lifts: false,
             headings: Vec::new(),
+            stopped: None,
+            is_failing: false,
         }
+    }
+
+    pub(crate) fn stop_at_mistakes(&mut self) {
+        self.stopped = Some(Box::default());
+    }
+
+    pub(crate) fn stops(&self) -> bool {
+        self.stopped.is_some()
+    }
+
+    pub(crate) fn is_failing(&self) -> bool {
+        self.is_failing
+    }
+
+    pub fn is_shut(&self, item: u32) -> bool {
+        self.items[item as usize].shut
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn note(&mut self, item: u32, what: u32, mistake: Option<Box<Mistake>>) {
+        self.set_failing(item, what, mistake.map(|mistake| (Some(mistake), false)));
+    }
+
+    fn set_failing(&mut self, item: u32, what: u32, failed: Option<(Option<Box<Mistake>>, bool)>) {
+        let Some(stopped) = &mut self.stopped else { return };
+        let Some((mistake, is_told)) = failed else {
+            stopped.failing.remove(&(item, what));
+            return;
+        };
+        self.is_failing = true;
+        let is_repeat = stopped.failing.get(&(item, what)).is_some_and(|old| match (&old.mistake, &mistake) {
+            (Some(old), Some(new)) => new.is_repeat_of(old),
+            (old, new) => old.is_none() && new.is_none(),
+        });
+        if !is_repeat {
+            stopped.failing.insert((item, what), Failing { mistake, is_told });
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn note_value(&mut self, cx: &mut Cx, at: u32, k: u32) {
+        let mistake = if cx.machine.has_stopped() { cx.machine.take_mistake() } else { None };
+        let node = &cx.document.nodes[self.items[at as usize].node as usize];
+        let mut worked_out = node.props.iter().filter(|p| !matches!(p.value, PropValue::Action(_)));
+        let is_key =
+            node.kind == NodeKind::ForEach && worked_out.nth(k as usize).is_some_and(|prop| prop.key == PropKey::Key);
+        self.note(at, k, mistake.filter(|_| !is_key));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn note_row(&mut self, row: u32, (refused, mistake): (Option<u64>, Option<Box<Mistake>>)) {
+        let Some(stopped) = &mut self.stopped else { return };
+        let failed = match refused {
+            Some(number) => {
+                let first = stopped.refusals.iter().position(|r| r.0 == number);
+                let mistake = first.map(|at| stopped.refusals.swap_remove(at).1);
+                let is_told = mistake.is_none();
+                Some((mistake, is_told))
+            }
+            None => mistake.map(|mistake| (Some(mistake), false)),
+        };
+        self.set_failing(row, ROW, failed);
+    }
+
+    fn row_failure(&mut self, cx: &mut Cx) -> Option<(Option<u64>, Option<Box<Mistake>>)> {
+        self.stopped.as_ref()?;
+        let refused = self.buffer.len().checked_sub(2).and_then(|n| refusal(&self.buffer[n]));
+        let has_stopped = cx.machine.has_stopped();
+        if refused.is_none() && !has_stopped && !self.is_failing {
+            return None;
+        }
+        Some((refused, if has_stopped { cx.machine.take_mistake() } else { None }))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn forget_failing(&mut self, item: u32) {
+        self.items[item as usize].shut = false;
+        if let Some(stopped) = &mut self.stopped {
+            while let Some((&what, _)) = stopped.failing.range((item, 0)..=(item, u32::MAX)).next() {
+                stopped.failing.remove(&what);
+            }
+            stopped.shut.remove(&item);
+        }
+    }
+
+    fn boundary_of(&self, mut item: u32) -> u32 {
+        while item != NO_ITEM && item != self.root && !self.items[item as usize].row {
+            item = self.items[item as usize].parent;
+        }
+        if item == NO_ITEM { self.root } else { item }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn settle_mistakes(&mut self, cx: &mut Cx) {
+        let Some(mut stopped) = self.stopped.take() else { return };
+        let mut boundaries: BTreeMap<u32, bool> = BTreeMap::new();
+        for (&(item, _), failing) in &stopped.failing {
+            *boundaries.entry(self.boundary_of(item)).or_default() |= failing.is_told;
+        }
+        for (&(item, _), failing) in &mut stopped.failing {
+            let Some(is_told) = boundaries.get_mut(&self.boundary_of(item)).filter(|is_told| !**is_told) else {
+                continue;
+            };
+            if let Some(mistake) = &failing.mistake {
+                cx.machine.host().tell(mistake, Stops::Boundary);
+            }
+            (*is_told, failing.is_told) = (true, true);
+        }
+        let shut = mem::take(&mut stopped.shut);
+        stopped.shut = boundaries.keys().map(|&item| (item, self.id(item))).collect();
+        for (item, id) in shut {
+            if self.id(item) == id && !stopped.shut.contains_key(&item) {
+                self.items[item as usize].shut = false;
+                self.flag(item, CHILDREN);
+            }
+        }
+        for &item in stopped.shut.keys() {
+            if !mem::replace(&mut self.items[item as usize].shut, true) {
+                self.flag(item, CHILDREN);
+            }
+        }
+        self.is_failing = !stopped.failing.is_empty();
+        self.stopped = Some(stopped);
     }
 
     pub(crate) fn numbers(&self) -> &Numbers {
@@ -1036,6 +1194,7 @@ impl Items {
                 lazy: false,
                 sticks: false,
                 passed: false,
+                shut: false,
                 flags: 0,
                 touched: 0,
                 key: Value::Null,
@@ -1053,6 +1212,7 @@ impl Items {
         it.owns = false;
         it.lazy = false;
         it.passed = false;
+        it.shut = false;
         it.flags = 0;
         it.touched = 0;
         it.key = Value::Null;
@@ -1322,6 +1482,9 @@ impl Items {
         self.root = self.create(cx.document.root as u32, 0, NO_ITEM, false);
         self.fill.push(self.root);
         self.finish(cx);
+        if self.is_failing {
+            self.settle_mistakes(cx);
+        }
     }
 
     pub fn update(&mut self, cx: &mut Cx, changed: u64, edits: Vec<RowEdit>) {
@@ -1390,7 +1553,7 @@ impl Items {
                     if p.mask & changed == 0 && !(redo && p.locals) {
                         continue;
                     }
-                    let v = self.value(cx, p, scope, base + k as usize);
+                    let v = self.value(cx, p, (at, k), scope, base + k as usize);
                     if !same(&self.items[i].values[k as usize], &v) {
                         self.scopes[scope as usize][base + k as usize] = v.clone();
                         self.items[i].values[k as usize] = v;
@@ -1407,7 +1570,7 @@ impl Items {
                     if p.mask & changed == 0 && !(outer && p.locals) {
                         continue;
                     }
-                    let v = self.value(cx, p, scope, len);
+                    let v = self.value(cx, p, (at, k), scope, len);
                     if !same(&self.items[i].values[k as usize], &v) {
                         self.items[i].values[k as usize] = v;
                         self.items[i].touched |= 1 << k.min(63);
@@ -1446,6 +1609,9 @@ impl Items {
             }
             let Items { items, walk, .. } = self;
             walk.extend(items[i].children.iter().rev().map(|&c| (c, inner)));
+        }
+        if self.is_failing {
+            self.settle_mistakes(cx);
         }
     }
 
@@ -1518,6 +1684,7 @@ impl Items {
                     lazy: false,
                     sticks: false,
                     passed: false,
+                    shut: false,
                     flags: 0,
                     touched: 0,
                     key: Value::Null,
@@ -1541,6 +1708,7 @@ impl Items {
         it.row = row;
         it.owns = false;
         it.lazy = false;
+        it.shut = false;
         it.flags = ADDED;
         it.touched = 0;
         it.key = Value::Null;
@@ -1563,6 +1731,9 @@ impl Items {
                 self.passed.push(i);
             }
             self.order.take_if(|o| o.order.at == i || o.dragging && o.row == i);
+            if self.is_failing {
+                self.forget_failing(i);
+            }
             let it = &mut self.items[i as usize];
             self.removed.push(it.id);
             it.flags = 0;
@@ -1611,7 +1782,7 @@ impl Items {
                 self.items[i].owns = true;
                 for k in 0..plan.count {
                     let p = cx.plans.props[(plan.first + k) as usize];
-                    let v = self.value(cx, p, scope, base + k as usize);
+                    let v = self.value(cx, p, (at, k), scope, base + k as usize);
                     self.scopes[scope as usize].push(v.clone());
                     self.items[i].values.push(v);
                 }
@@ -1620,7 +1791,7 @@ impl Items {
                 let len = self.scopes[scope as usize].len();
                 for k in 0..plan.count {
                     let p = cx.plans.props[(plan.first + k) as usize];
-                    let v = self.value(cx, p, scope, len);
+                    let v = self.value(cx, p, (at, k), scope, len);
                     self.items[i].values.push(v);
                 }
             }
@@ -1652,7 +1823,7 @@ impl Items {
                     }
                     self.eager |=
                         !self.deferring && matches!(shape, Value::List(_)) && self.can_be_lazy(cx, at, &shape);
-                    let list = items_of(cx, shape);
+                    let list = self.items_of(cx, shape);
                     self.prefix(cx, at);
                     for (index, item) in list.into_iter().enumerate() {
                         let key = self.row_key(cx, at, item, index);
@@ -1758,11 +1929,17 @@ impl Items {
         }
         let rows = match shape {
             Value::List(rows) => rows,
-            shape => Rc::new(items_of(cx, shape)),
+            shape => Rc::new(self.items_of(cx, shape)),
         };
         let key = self.items[row as usize].key.clone();
         self.prefix(cx, at);
-        (0..rows.len()).find(|&j| equal(&self.row_key(cx, at, rows[j].clone(), j), &key)).map(|j| j as u64)
+        (0..rows.len()).find(|&j| equal(&self.guess_key(cx, at, rows[j].clone(), j), &key)).map(|j| j as u64)
+    }
+
+    fn guess_key(&mut self, cx: &mut Cx, at: u32, item: Value, index: usize) -> Value {
+        let key = self.row_key(cx, at, item, index);
+        cx.forget_mistake();
+        key
     }
 
     fn row_key(&mut self, cx: &mut Cx, at: u32, item: Value, index: usize) -> Value {
@@ -1770,6 +1947,9 @@ impl Items {
         let n = self.buffer.len();
         self.buffer[n - 1] = Value::Int(index as i64);
         self.buffer[n - 2] = item;
+        if self.stopped.is_some() && refusal(&self.buffer[n - 2]).is_some() {
+            return Value::Null;
+        }
         match cx.plans.nodes[node].key {
             KEY_ITEM => self.buffer[n - 2].clone(),
             KEY_FIXED => match cx.document.nodes[node].prop(PropKey::Key) {
@@ -1802,7 +1982,8 @@ impl Items {
         is_equal
     }
 
-    fn add_row(&mut self, cx: &Cx, at: u32, key: Value) -> u32 {
+    fn add_row(&mut self, cx: &mut Cx, at: u32, key: Value) -> u32 {
+        let failure = self.row_failure(cx);
         self.prepared += 1;
         let node = self.items[at as usize].node;
         let scope = self.new_scope();
@@ -1816,6 +1997,9 @@ impl Items {
             let child = self.create(c as u32, scope, row, false);
             self.items[row as usize].children.push(child);
             self.fill.push(child);
+        }
+        if let Some(failure) = failure {
+            self.note_row(row, failure);
         }
         row
     }
@@ -1851,7 +2035,7 @@ impl Items {
         None
     }
 
-    fn read(&self, cx: &mut Cx, list: u64, first: u64, count: u64) -> Vec<Value> {
+    fn read(&mut self, cx: &mut Cx, list: u64, first: u64, count: u64) -> Vec<Value> {
         if let Some(order) = self.order.as_deref().filter(|o| o.lazy && o.shown).map(|o| o.order)
             && self.lazy(order.at).is_some_and(|l| l.id == list)
         {
@@ -1873,9 +2057,46 @@ impl Items {
         self.read_listed(cx, list, first, count)
     }
 
-    fn read_listed(&self, cx: &mut Cx, list: u64, first: u64, count: u64) -> Vec<Value> {
+    fn read_app(&mut self, cx: &mut Cx, list: u64, first: u64, count: u64) -> Vec<Value> {
+        let rows = cx.machine.host().read_rows(list, first, count);
+        let Some(stopped) = &mut self.stopped else { return rows };
+        if cx.machine.host().refused().is_none() {
+            return rows;
+        }
+        stopped.refused += 1;
+        if stopped.refusals.len() == REFUSALS {
+            stopped.refusals.remove(0);
+        }
+        stopped.refusals.extend(cx.machine.take_mistake().map(|mistake| (stopped.refused, mistake)));
+        let row = Value::LongList(Rc::new(LongList { id: REFUSED, len: 0, version: stopped.refused }));
+        vec![row; count as usize]
+    }
+
+    fn items_of(&mut self, cx: &mut Cx, value: Value) -> Vec<Value> {
+        match value {
+            Value::List(l) => Vec::clone(&l),
+            Value::LongList(l) => {
+                let len = l.len.min(COLLECTION_ITEMS as u64);
+                let mut rows = Vec::with_capacity(len as usize);
+                while (rows.len() as u64) < len {
+                    let first = rows.len() as u64;
+                    let count = READ.min(len - first);
+                    let mut read = self.read_app(cx, l.id, first, count);
+                    read.resize(count as usize, Value::Null);
+                    rows.append(&mut read);
+                }
+                rows
+            }
+            v => match v.as_int() {
+                Some(n) if n > 0 => (0..n.min(COLLECTION_ITEMS as i64)).map(Value::Int).collect(),
+                _ => Vec::new(),
+            },
+        }
+    }
+
+    fn read_listed(&mut self, cx: &mut Cx, list: u64, first: u64, count: u64) -> Vec<Value> {
         if list & OWNED == 0 {
-            return cx.machine.host().read_rows(list, first, count);
+            return self.read_app(cx, list, first, count);
         }
         let Some(o) = self.owned.iter().find(|o| o.id == list) else { return Vec::new() };
         let len = o.rows.len() as u64;
@@ -1887,7 +2108,7 @@ impl Items {
         self.prefix(cx, at);
         let mut keys = Vec::with_capacity(rows.len());
         for (j, row) in rows.iter().enumerate() {
-            keys.push(self.row_key(cx, at, row.clone(), j));
+            keys.push(self.guess_key(cx, at, row.clone(), j));
         }
         keys
     }
@@ -1900,7 +2121,7 @@ impl Items {
         };
         let Some(row) = row else { return Value::Null };
         self.prefix(cx, at);
-        self.row_key(cx, at, row, index as usize)
+        self.guess_key(cx, at, row, index as usize)
     }
 
     fn own(&mut self, cx: &mut Cx, at: u32, rows: Rc<Vec<Value>>) {
@@ -2109,7 +2330,7 @@ impl Items {
     fn listed_with_key(&mut self, cx: &mut Cx, at: u32, list: u64, from: u64, count: u64, key: &Value) -> Option<u64> {
         let rows = self.read_listed(cx, list, from, count);
         let mut listed = (from..).zip(rows).take(count as usize);
-        listed.find_map(|(i, row)| equal(&self.row_key(cx, at, row, i as usize), key).then_some(i))
+        listed.find_map(|(i, row)| equal(&self.guess_key(cx, at, row, i as usize), key).then_some(i))
     }
 
     pub fn loops_in(&self, inside: u32) -> Vec<u32> {
@@ -2462,7 +2683,7 @@ impl Items {
             let read = self.read_listed(cx, edit.list, a, b - a);
             let mut keys = read.into_iter().enumerate();
             if let Some((k, _)) =
-                keys.find(|(k, value)| equal(&self.row_key(cx, at, value.clone(), a as usize + k), &key))
+                keys.find(|(k, value)| equal(&self.guess_key(cx, at, value.clone(), a as usize + k), &key))
             {
                 return Some(a + k as u64);
             }
@@ -2755,7 +2976,7 @@ impl Items {
             return false;
         }
         self.prefix(cx, order.at);
-        let key = self.row_key(cx, order.at, there, order.to as usize);
+        let key = self.guess_key(cx, order.at, there, order.to as usize);
         equal(&self.items[row as usize].key, &key)
     }
 
@@ -2801,7 +3022,8 @@ impl Items {
         if same(&o.list, shape) {
             return;
         }
-        let (old_rows, rows) = (items_of(cx, o.list.clone()), items_of(cx, shape.clone()));
+        let old = o.list.clone();
+        let (old_rows, rows) = (self.items_of(cx, old), self.items_of(cx, shape.clone()));
         let old_keys = self.keys(cx, at, &old_rows);
         let keys = self.keys(cx, at, &rows);
         match self.follow_keys(cx, at, &old_keys, &keys, shape) {
@@ -2960,8 +3182,12 @@ impl Items {
                 for (k, value) in read.into_iter().enumerate() {
                     let index = a + k as u64;
                     let key = self.row_key(cx, at, value, index as usize);
+                    let failure = self.row_failure(cx);
                     let Some(p) = limbo.iter().position(|&r| self.takes_key(r, &key)) else { continue };
                     let row = limbo.swap_remove(p);
+                    if let Some(failure) = failure {
+                        self.note_row(row, failure);
+                    }
                     let scope = self.items[row as usize].scope as usize;
                     self.scopes[scope].clone_from(&self.buffer);
                     placed.push((index, row));
@@ -3174,6 +3400,9 @@ impl Items {
         self.fill[start..].reverse();
         self.finish(cx);
         self.passing = false;
+        if self.is_failing {
+            self.settle_mistakes(cx);
+        }
     }
 
     fn reconcile(&mut self, cx: &mut Cx, at: u32) {
@@ -3205,7 +3434,7 @@ impl Items {
             return;
         }
         self.eager |= !self.deferring && matches!(shape, Value::List(_)) && self.can_be_lazy(cx, at, &shape);
-        let list = items_of(cx, shape);
+        let list = self.items_of(cx, shape);
         self.reconcile_with(cx, at, list, 0);
     }
 
@@ -3235,7 +3464,7 @@ impl Items {
             self.items[at as usize].key = Value::Null;
             self.flag(at, CHILDREN);
             if !lazy {
-                let list = items_of(cx, shape);
+                let list = self.items_of(cx, shape);
                 self.reconcile_with(cx, at, list, 0);
                 return;
             }
@@ -3304,7 +3533,11 @@ impl Items {
             let value = self.read(cx, list.id, index, 1).pop().unwrap_or_default();
             self.prefix(cx, at);
             let key = self.row_key(cx, at, value, index as usize);
+            let failure = self.row_failure(cx);
             if self.takes_key(row, &key) {
+                if let Some(failure) = failure {
+                    self.note_row(row, failure);
+                }
                 let scope = self.items[row as usize].scope as usize;
                 self.scopes[scope].clone_from(&self.buffer);
                 let place = self.items[at as usize].children.partition_point(|&r| self.row_index(r) < index);
@@ -3354,6 +3587,9 @@ impl Items {
             }
             match found {
                 Some(row) => {
+                    if let Some(failure) = self.row_failure(cx) {
+                        self.note_row(row, failure);
+                    }
                     if current.get(index) != Some(&row) {
                         structural = true;
                     }
@@ -3397,9 +3633,13 @@ impl Items {
         walk.extend(matched.drain(..).rev());
     }
 
-    fn value(&mut self, cx: &mut Cx, p: Prop, scope: u32, len: usize) -> Value {
+    fn value(&mut self, cx: &mut Cx, p: Prop, (at, k): (u32, u32), scope: u32, len: usize) -> Value {
         let locals = &self.scopes[scope as usize];
-        cx.prop(p, &locals[..len.min(locals.len())])
+        let value = cx.prop(p, &locals[..len.min(locals.len())]);
+        if cx.machine.has_stopped() || self.is_failing {
+            self.note_value(cx, at, k);
+        }
+        value
     }
 
     fn current_shape(&self, cx: &mut Cx, at: u32) -> Value {
@@ -3407,7 +3647,7 @@ impl Items {
         if plan.shape == NONE {
             return self.shape(cx, at);
         }
-        cx.prop(cx.plans.props[(plan.first + plan.shape) as usize], self.outer(at))
+        cx.guess(cx.plans.props[(plan.first + plan.shape) as usize], self.outer(at))
     }
 
     fn refresh_shape(&mut self, cx: &mut Cx, at: u32) {

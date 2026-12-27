@@ -1,8 +1,9 @@
 use std::mem;
 
 use super::View;
+use crate::faults::Mistake;
 use crate::handlers::Target;
-use crate::items::NO_ITEM;
+use crate::items::{NO_ITEM, REFUSED_SOURCES, SOURCES};
 use crate::library;
 use crate::time::{self, Due, Kind, Running, Subscription, handle_text};
 use crate::{TimerKind, Value, vm};
@@ -16,6 +17,7 @@ impl View {
         let Some(source) = self.subscriptions.iter().position(|s| s.id == subscription && subscription != 0) else {
             return false;
         };
+        self.forgive(REFUSED_SOURCES | source as u32);
         self.deliver_to(source, value);
         true
     }
@@ -142,21 +144,42 @@ impl View {
     pub(super) fn start_sources(&mut self) {
         self.subscriptions = self.document.sources.iter().map(|_| Subscription::default()).collect();
         for source in 0..self.document.sources.len() {
-            let args = self.arguments(source);
-            self.subscribe(source, args, None);
+            if let Some(args) = self.arguments(source) {
+                self.subscribe(source, args, None);
+            }
         }
     }
 
-    fn arguments(&mut self, source: usize) -> Vec<Value> {
+    fn arguments(&mut self, source: usize) -> Option<Vec<Value>> {
         let View { logic, document, slots, machine, work, .. } = self;
-        document.sources[source]
-            .args
-            .iter()
-            .map(|&a| machine.eval(&logic.program, &document.exprs, a as usize, slots, &[], work))
-            .collect()
+        let mut args = Vec::with_capacity(document.sources[source].args.len());
+        for &arg in &document.sources[source].args {
+            args.push(machine.eval(&logic.program, &document.exprs, arg as usize, slots, &[], work));
+            if machine.has_stopped() {
+                let mistake = machine.take_mistake();
+                self.note_page(SOURCES | source as u32, mistake);
+                self.forgive(REFUSED_SOURCES | source as u32);
+                return None;
+            }
+        }
+        self.forgive(SOURCES | source as u32);
+        Some(args)
+    }
+
+    pub(super) fn forgive(&mut self, what: u32) {
+        if self.items.is_failing() {
+            self.note_page(what, None);
+        }
+    }
+
+    #[cold]
+    pub(super) fn note_page(&mut self, what: u32, mistake: Option<Box<Mistake>>) {
+        self.items.note(NO_ITEM, what, mistake);
+        self.relayout = true;
     }
 
     fn subscribe(&mut self, source: usize, args: Vec<Value>, previous: Option<Vec<Value>>) {
+        self.forgive(REFUSED_SOURCES | source as u32);
         let slot = self.document.sources[source].slot as usize;
         let kind = self.logic.sources.sources[source].kind;
         let start = self.clock.subscribe(kind, &args, previous.as_deref(), &self.slots[slot]);
@@ -174,7 +197,11 @@ impl View {
             self.subscriptions[source].id = id;
             let function = self.document.sources[source].function as u32;
             let args = self.subscriptions[source].args.clone();
-            if let Some(value) = self.machine.host().subscribe(id, function, &args) {
+            let value = self.machine.host().subscribe(id, function, &args);
+            if self.items.stops() && self.machine.host().refused().is_some() {
+                let mistake = self.machine.take_mistake();
+                self.note_page(REFUSED_SOURCES | source as u32, mistake);
+            } else if let Some(value) = value {
                 self.deliver_to(source, value);
             }
         }
@@ -192,6 +219,9 @@ impl View {
         if !self.clock.started {
             return;
         }
+        if self.start.as_ref().is_some_and(|s| s.is_stuck()) {
+            self.work_out_the_rest();
+        }
         let logic = self.logic.clone();
         let plans = &logic.sources;
         self.before.fill(0);
@@ -202,13 +232,17 @@ impl View {
                 if !time::meets(&plans.sources[source].deps, &self.before) {
                     continue;
                 }
-                let args = self.arguments(source);
+                let Some(args) = self.arguments(source) else {
+                    self.unsubscribe(source);
+                    self.subscriptions[source].args.clear();
+                    continue;
+                };
                 if vm::all_equal(&args, &self.subscriptions[source].args) {
                     continue;
                 }
                 self.unsubscribe(source);
                 let previous = mem::take(&mut self.subscriptions[source].args);
-                self.subscribe(source, args, Some(previous));
+                self.subscribe(source, args, Some(previous).filter(|p| !p.is_empty()));
             }
             pass += 1;
         }

@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crate::Value;
 use crate::drawing::{Look, Text};
-use crate::faults::{Failure, Fault};
+use crate::faults::{Failure, Fault, Mistake, Stops};
 use crate::layout::{Rect, TextSize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +92,25 @@ pub trait Host {
         None
     }
 
-    fn failed(&mut self, _place: u32, _failure: Failure) {}
+    fn failed(&mut self, _place: u32, _failure: Failure) -> bool {
+        false
+    }
+
+    fn refused(&mut self) -> Option<Rc<str>> {
+        None
+    }
+
+    fn ask(&mut self, function: u32, args: &[Value]) -> Option<Value> {
+        Some(self.call(function, args))
+    }
+
+    fn blame(&mut self, _expr: usize, _at: usize) {}
+
+    fn mistake(&mut self) -> Option<Box<Mistake>> {
+        None
+    }
+
+    fn tell(&mut self, _mistake: &Mistake, _stops: Stops) {}
 }
 
 pub struct NoHost;

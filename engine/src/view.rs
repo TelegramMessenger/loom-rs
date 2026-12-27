@@ -10,7 +10,7 @@ use std::thread::{self, ThreadId};
 
 use loom_page::curve::Curve;
 use loom_page::drawing::{self, Look, Text};
-use loom_page::faults::{Fault, FaultKind};
+use loom_page::faults::{Fault, FaultKind, Stops};
 use loom_page::host::{DateStyle, Format, Host, RowPlace};
 use loom_page::keys::{Key, Taken};
 use loom_page::layout::{Motion, Rect, TextSize};
@@ -120,9 +120,15 @@ impl Drop for Guard<'_> {
     }
 }
 
+#[derive(Default)]
 pub struct Answer {
     pub value: Option<Value>,
+    pub failure: Option<Rc<str>>,
 }
+
+pub const RECURSION: views::LoomFaultKind = 16;
+pub const APP: views::LoomFaultKind = 17;
+pub const STOPS_BOUNDARY: views::LoomFaultKind = 1 << 8;
 
 fn needs(names: &[&str]) -> Option<String> {
     let (last, others) = names.split_last()?;
@@ -151,6 +157,7 @@ struct AppHost {
     language: Box<str>,
     key: String,
     runs: Vec<LoomRun>,
+    refused: Option<Rc<str>>,
 }
 
 fn write_key(out: &mut String, v: &Value) {
@@ -193,6 +200,7 @@ impl AppHost {
             language: "".into(),
             key: String::new(),
             runs: Vec::new(),
+            refused: None,
         }
     }
 
@@ -231,7 +239,9 @@ impl Host for AppHost {
             kind: match fault.kind {
                 FaultKind::Index => LOOM_FAULT_INDEX,
                 FaultKind::Steps => LOOM_FAULT_STEPS,
-            },
+                FaultKind::Recursion => RECURSION,
+                FaultKind::App => APP,
+            } | if fault.stops == Stops::Boundary { STOPS_BOUNDARY } else { 0 },
             view: self.view,
             component: text(fault.component),
             at: LoomSource { file: text(fault.file), line: fault.line },
@@ -245,11 +255,16 @@ impl Host for AppHost {
         let to = self.function(function)?;
         let subscribe = self.app.subscribe?;
         let values = self.arguments(args);
-        let mut answer = Answer { value: None };
+        let mut answer = Answer::default();
         let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
         unsafe { subscribe(self.app.context, subscription, to, values.as_ptr(), values.len(), out) };
         self.storage.clear();
+        self.refused = answer.failure;
         answer.value
+    }
+
+    fn refused(&mut self) -> Option<Rc<str>> {
+        self.refused.take()
     }
 
     fn unsubscribe(&mut self, subscription: u64) {
@@ -261,18 +276,20 @@ impl Host for AppHost {
     fn call(&mut self, function: u32, args: &[Value]) -> Value {
         let (Some(to), Some(call)) = (self.function(function), self.app.call) else { return Value::Null };
         let values = self.arguments(args);
-        let mut answer = Answer { value: None };
+        let mut answer = Answer::default();
         let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
         unsafe { call(self.app.context, to, values.as_ptr(), values.len(), out) };
         self.storage.clear();
+        self.refused = answer.failure;
         answer.value.unwrap_or_default()
     }
 
     fn read_rows(&mut self, list: u64, first: u64, count: u64) -> Vec<Value> {
         let Some(read) = self.app.read_rows else { return Vec::new() };
-        let mut answer = Answer { value: None };
+        let mut answer = Answer::default();
         let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
         unsafe { read(self.app.context, list, first, count, out) };
+        self.refused = answer.failure;
         match answer.value {
             Some(Value::List(rows)) => Rc::unwrap_or_clone(rows),
             _ => Vec::new(),
@@ -306,7 +323,7 @@ impl Host for AppHost {
         }
         let values = self.arguments(args);
         let name = self.storage.string(key);
-        let mut answer = Answer { value: None };
+        let mut answer = Answer::default();
         let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
         unsafe { ask(self.app.context, name, values.as_ptr(), values.len(), out) };
         self.storage.clear();
@@ -348,7 +365,7 @@ impl Host for AppHost {
             return found;
         }
         let values = self.arguments(args);
-        let mut answer = Answer { value: None };
+        let mut answer = Answer::default();
         let out = ptr::from_mut(&mut answer).cast::<LoomAnswer>();
         unsafe { ask(self.app.context, kind, values.as_ptr(), values.len(), out) };
         self.storage.clear();

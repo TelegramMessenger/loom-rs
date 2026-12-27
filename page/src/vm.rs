@@ -146,6 +146,20 @@ pub fn eval_allowing(
     allowance: i64,
     host: &mut dyn Host,
 ) -> Value {
+    eval_stopping(expr, slots, locals, program, work, stack, allowance, host).unwrap_or_default()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eval_stopping(
+    expr: &Expr,
+    slots: &[Value],
+    locals: &[Value],
+    program: &[Expr],
+    work: &mut i64,
+    stack: &mut Vec<Value>,
+    allowance: i64,
+    host: &mut dyn Host,
+) -> Option<Value> {
     let start = STEP_LIMIT - allowance.max(STEP_LIMIT);
     let mut steps = start;
     stack.clear();
@@ -231,6 +245,7 @@ enum Waiting<'a> {
 }
 
 enum Exit<'a> {
+    Stop,
     Return(Value),
     Apply { callee: &'a Expr, base: usize, n: usize, inner: usize },
     Each { op: EachOp, source: Value, initial: Value, body: &'a Expr, base: usize },
@@ -274,13 +289,14 @@ fn execute<'a>(
     steps: &mut i64,
     stack: &mut Vec<Value>,
     host: &mut dyn Host,
-) -> Value {
+) -> Option<Value> {
     let mut callers: Vec<Activation<'a>> = Vec::new();
     let mut started = start(expr, slots, locals, 0, steps, stack);
     loop {
         let mut value = match started {
             Started::Value(v) => v,
             Started::Running(mut act) => match advance(&mut act, slots, program, steps, stack, host) {
+                Exit::Stop => return None,
                 Exit::Return(v) => {
                     stack.truncate(act.entry);
                     v
@@ -315,7 +331,7 @@ fn execute<'a>(
             },
         };
         loop {
-            let Some(mut act) = callers.pop() else { return value };
+            let Some(mut act) = callers.pop() else { return Some(value) };
             *steps += 1 + cost(&value);
             if *steps > STEP_LIMIT {
                 stack.truncate(act.entry);
@@ -405,7 +421,11 @@ fn advance<'a>(
                         if let Value::String(s) = &base {
                             *steps += (s.len() >> 5) as i64;
                         }
-                        indexed(&base, &Value::Int(*k as i64), act.expr, pc as usize, program, host)
+                        let i = Value::Int(*k as i64);
+                        let Some(v) = indexed(&base, &i, act.expr, pc as usize, program, host) else {
+                            return Exit::Stop;
+                        };
+                        v
                     }
                     None => Value::Null,
                 };
@@ -427,7 +447,8 @@ fn advance<'a>(
                 if let Value::String(s) = &base {
                     *steps += (s.len() >> 5) as i64;
                 }
-                stack.push(indexed(&base, &i, act.expr, pc as usize, program, host));
+                let Some(v) = indexed(&base, &i, act.expr, pc as usize, program, host) else { return Exit::Stop };
+                stack.push(v);
             }
             Instr::Unary(op) => {
                 let v = pop(stack, bottom);
@@ -473,7 +494,17 @@ fn advance<'a>(
             Instr::Host(f, argc) => {
                 let n = (*argc as usize).min(stack.len() - bottom);
                 let at = stack.len() - n;
-                let r = if *f < 0 { Value::Null } else { admitted(host.call(*f as u32, &stack[at..])) };
+                let r = if *f < 0 {
+                    Value::Null
+                } else {
+                    let Some(answer) = host.ask(*f as u32, &stack[at..]) else {
+                        if let Some(expr) = position(act.expr, program) {
+                            host.blame(expr, pc as usize);
+                        }
+                        return Exit::Stop;
+                    };
+                    admitted(answer)
+                };
                 stack.truncate(at);
                 stack.push(r);
             }
@@ -485,6 +516,12 @@ fn advance<'a>(
                 } else {
                     depth % TAIL_DEPTH_UNIT < CALL_DEPTH_LIMIT
                 };
+                if !allowed
+                    && let Some(expr) = position(act.expr, program)
+                    && too_deep(expr, pc as usize, tail, host)
+                {
+                    return Exit::Stop;
+                }
                 if !allowed || *f < 0 || *f as usize >= program.len() {
                     stack.truncate(stack.len() - n);
                     stack.push(Value::Null);
@@ -828,14 +865,21 @@ pub fn field(base: &Value, name: &str) -> Value {
     }
 }
 
-fn indexed(base: &Value, i: &Value, expr: &Expr, at: usize, program: &[Expr], host: &mut dyn Host) -> Value {
+fn indexed(base: &Value, i: &Value, expr: &Expr, at: usize, program: &[Expr], host: &mut dyn Host) -> Option<Value> {
     if let Some(items) = outside(base, i)
         && let Some(expr) = position(expr, program)
         && let Some(place) = host.fault_place(expr, at)
+        && host.failed(place, Failure::Outside { index: i, items })
     {
-        host.failed(place, Failure::Outside { index: i, items });
+        return None;
     }
-    subscript(base, i)
+    Some(subscript(base, i))
+}
+
+#[cold]
+pub(crate) fn too_deep(expr: usize, at: usize, tail: bool, host: &mut dyn Host) -> bool {
+    let limit = if tail { TAIL_DEPTH_LIMIT } else { CALL_DEPTH_LIMIT };
+    host.fault_place(expr, at).is_some_and(|place| host.failed(place, Failure::TooDeep { limit }))
 }
 
 fn position(expr: &Expr, program: &[Expr]) -> Option<usize> {

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
 
-use crate::faults::Failure;
+use crate::faults::{Failure, Mistake};
 use crate::host::{Host, NoHost};
 use crate::vm::{self, CALL_DEPTH_LIMIT, STACK_LIMIT, STEP_LIMIT, STRING_LIMIT, TAIL_DEPTH_LIMIT, TAIL_DEPTH_UNIT};
 use crate::{BinaryOp, Builtin, EachOp, Expr, Instr, Record, Shape, UnaryOp, Value, builtins, limits};
@@ -1332,6 +1332,7 @@ enum Step {
 enum Exit {
     Return,
     Call,
+    Stop,
 }
 
 struct Context<'a> {
@@ -1376,6 +1377,7 @@ pub struct Machine {
     stack: Vec<Value>,
     allowance: i64,
     host: Box<dyn Host>,
+    has_stopped: bool,
 }
 
 fn ensure(regs: &mut Vec<Value>, size: usize, high: &mut usize) {
@@ -1407,16 +1409,17 @@ fn field_slow(cx: &Context, base: &Value, site: u32, cache: &mut (u32, u32), ste
 }
 
 #[inline(never)]
-fn index_slow(b: &Value, i: &Value, steps: &mut i64, code: &Code, pc: usize, host: &mut dyn Host) -> Value {
+fn index_slow(b: &Value, i: &Value, steps: &mut i64, code: &Code, pc: usize, host: &mut dyn Host) -> Option<Value> {
     if let Value::String(s) = b {
         *steps += (s.len() >> 5) as i64;
     }
     if let Some(items) = vm::outside(b, i)
         && let Some(place) = host.fault_place(code.expr as usize, code.origin[pc] as usize)
+        && host.failed(place, Failure::Outside { index: i, items })
     {
-        host.failed(place, Failure::Outside { index: i, items });
+        return None;
     }
-    vm::subscript(b, i)
+    Some(vm::subscript(b, i))
 }
 
 #[inline(never)]
@@ -1511,6 +1514,10 @@ fn exec(
             *total = steps;
             *at_limit = limit;
             return Exit::Call;
+        }};
+        (Exit::Stop) => {{
+            *total = steps;
+            return Exit::Stop;
         }};
     }
     macro_rules! give {
@@ -1644,14 +1651,16 @@ fn exec(
                 let v = {
                     let b = cx.get(base, regs);
                     let i = cx.get(index, regs);
-                    match (b, i) {
-                        (Value::List(items), Value::Int(k)) => {
-                            match usize::try_from(*k).ok().and_then(|k| items.get(k)) {
-                                Some(item) => item.clone(),
-                                None => index_slow(b, i, &mut steps, code, pc, host),
-                            }
-                        }
-                        _ => index_slow(b, i, &mut steps, code, pc, host),
+                    let item = match (b, i) {
+                        (Value::List(items), Value::Int(k)) => usize::try_from(*k).ok().and_then(|k| items.get(k)),
+                        _ => None,
+                    };
+                    match item {
+                        Some(item) => item.clone(),
+                        None => match index_slow(b, i, &mut steps, code, pc, host) {
+                            Some(v) => v,
+                            None => leave!(Exit::Stop),
+                        },
                     }
                 };
                 put(&mut regs[dst as usize], v);
@@ -1768,8 +1777,11 @@ fn exec(
             }
             Op::Host { function, first, count } => {
                 let first = first as usize;
-                let v = vm::admitted(host.call(function, &regs[first..first + count as usize]));
-                put(&mut regs[first], v);
+                let Some(v) = host.ask(function, &regs[first..first + count as usize]) else {
+                    host.blame(code.expr as usize, code.origin[pc] as usize);
+                    leave!(Exit::Stop);
+                };
+                put(&mut regs[first], vm::admitted(v));
             }
             Op::Lifted { node, first, count } => {
                 let first = first as usize;
@@ -1840,6 +1852,7 @@ impl Machine {
             stack: Vec::new(),
             allowance: STEP_LIMIT,
             host: Box::new(NoHost),
+            has_stopped: false,
         }
     }
 
@@ -1849,6 +1862,22 @@ impl Machine {
 
     pub(crate) fn host(&mut self) -> &mut dyn Host {
         &mut *self.host
+    }
+
+    #[inline]
+    pub(crate) fn has_stopped(&self) -> bool {
+        self.has_stopped
+    }
+
+    pub(crate) fn fail(&mut self, place: u32, failure: Failure) -> bool {
+        self.has_stopped |= self.host.failed(place, failure);
+        self.has_stopped
+    }
+
+    #[cold]
+    pub(crate) fn take_mistake(&mut self) -> Option<Box<Mistake>> {
+        self.has_stopped = false;
+        self.host.mistake()
     }
 
     pub fn allow(&mut self, steps: i64) {
@@ -1871,16 +1900,13 @@ impl Machine {
                 *work += steps - start;
                 value
             }
-            _ => vm::eval_allowing(
-                &exprs[index],
-                slots,
-                locals,
-                exprs,
-                work,
-                &mut self.stack,
-                self.allowance,
-                &mut *self.host,
-            ),
+            _ => {
+                let Machine { stack, allowance, host, .. } = self;
+                let value =
+                    vm::eval_stopping(&exprs[index], slots, locals, exprs, work, stack, *allowance, &mut **host);
+                self.has_stopped |= value.is_none();
+                value.unwrap_or_default()
+            }
         }
     }
 
@@ -1894,10 +1920,11 @@ impl Machine {
         let cx = Context { program, constants, slots, locals };
         let (mut pc, mut steps, mut limit, mut out) = (0, start, i64::MAX, Value::Null);
         match exec(&cx, code, &mut pc, regs, &mut steps, &mut limit, caches, 0, None, &mut out, &mut **host) {
-            Exit::Return => {
+            exit @ (Exit::Return | Exit::Stop) => {
                 for r in &mut regs[..size] {
                     *r = Value::Null;
                 }
+                self.has_stopped |= matches!(exit, Exit::Stop);
                 (out, steps)
             }
             Exit::Call => self.drive(program, entry, slots, locals, (pc, steps, limit)),
@@ -1913,7 +1940,7 @@ impl Machine {
         locals: &[Value],
         (mut pc, mut steps, mut limit): (usize, i64, i64),
     ) -> (Value, i64) {
-        let Machine { registers: regs, constants, caches, callers, spare, nothing, host, .. } = self;
+        let Machine { registers: regs, constants, caches, callers, spare, nothing, host, has_stopped, .. } = self;
         let cx = Context { program, constants, slots, locals };
         let mut id = entry;
         let mut code = program.code(id);
@@ -1935,7 +1962,7 @@ impl Machine {
                     };
                 }
                 let each = callers.last_mut().and_then(|c| c.each.as_deref_mut());
-                if let Exit::Return = exec(
+                let exit = exec(
                     &cx,
                     code,
                     &mut pc,
@@ -1947,8 +1974,14 @@ impl Machine {
                     each,
                     &mut out,
                     &mut **host,
-                ) {
-                    break 'exec mem::take(&mut out);
+                );
+                match exit {
+                    Exit::Return => break 'exec mem::take(&mut out),
+                    Exit::Stop => {
+                        *has_stopped = true;
+                        break 'run Value::Null;
+                    }
+                    Exit::Call => {}
                 }
                 match code.ops[pc] {
                     Op::Apply { first, site } => {
@@ -1960,6 +1993,10 @@ impl Machine {
                         } else {
                             depth % TAIL_DEPTH_UNIT < CALL_DEPTH_LIMIT
                         };
+                        if !allowed && vm::too_deep(code.expr as usize, at as usize, call.tail, &mut **host) {
+                            *has_stopped = true;
+                            break 'run Value::Null;
+                        }
                         if !allowed || call.callee == NONE {
                             put(&mut regs[dst], Value::Null);
                             check!(at);

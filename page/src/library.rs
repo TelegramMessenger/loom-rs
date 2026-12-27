@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use crate::drawing::{Look, Text};
-use crate::faults::{Failure, Faults};
+use crate::faults::{Failure, Faults, Mistake, Stops};
 use crate::host::{DateStyle, DurationStyle, Format, Host, RowPlace};
 use crate::layout::{Rect, TextSize};
 use crate::unicode;
@@ -52,9 +52,14 @@ pub(crate) struct Environment {
 }
 
 impl Environment {
-    pub(crate) fn new(document: &Document, app: Box<dyn Host>) -> Environment {
+    pub(crate) fn new(document: &Document, app: Box<dyn Host>, stops: bool) -> Environment {
         let standard = document.functions.iter().map(|f| Standard::named(f)).collect();
-        let faults = document.extra.as_ref().and_then(|e| Faults::of(&e.places));
+        let places = document.extra.as_ref().map(|e| &e.places);
+        let faults = if stops {
+            Some(Faults::stopping(places.cloned().unwrap_or_default()))
+        } else {
+            places.and_then(Faults::of)
+        };
         Environment { app, standard, dated: false, lifted: None, faults }
     }
 }
@@ -145,9 +150,40 @@ impl Host for Environment {
         self.faults.as_mut()?.place(expr, at)
     }
 
-    fn failed(&mut self, place: u32, failure: Failure) {
+    fn failed(&mut self, place: u32, failure: Failure) -> bool {
+        let Some(faults) = &mut self.faults else { return false };
+        if faults.stop(|| Mistake::of(place, failure)) {
+            return true;
+        }
+        faults.tell(place, failure, &mut *self.app);
+        false
+    }
+
+    fn refused(&mut self) -> Option<Rc<str>> {
+        let faults = self.faults.as_mut().filter(|f| f.stops())?;
+        let words = self.app.refused()?;
+        faults.stop(|| Mistake::of_the_app(&words));
+        Some(words)
+    }
+
+    fn ask(&mut self, function: u32, args: &[Value]) -> Option<Value> {
+        let value = self.call(function, args);
+        if self.refused().is_some() { None } else { Some(value) }
+    }
+
+    fn blame(&mut self, expr: usize, at: usize) {
         if let Some(faults) = &mut self.faults {
-            faults.tell(place, failure, &mut *self.app);
+            faults.blame(expr, at);
+        }
+    }
+
+    fn mistake(&mut self) -> Option<Box<Mistake>> {
+        self.faults.as_mut()?.take()
+    }
+
+    fn tell(&mut self, mistake: &Mistake, stops: Stops) {
+        if let Some(faults) = &mut self.faults {
+            faults.tell_stopped(mistake, stops, &mut *self.app);
         }
     }
 }

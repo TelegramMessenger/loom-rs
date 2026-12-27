@@ -34,6 +34,7 @@ mod shown;
 mod spans;
 mod statements;
 mod steps;
+mod stopped;
 #[path = "../next/checked/tasks.rs"]
 mod tasks;
 mod told;

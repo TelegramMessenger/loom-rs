@@ -260,15 +260,16 @@ impl View {
     }
 
     pub fn drawn(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
-        View::open_drawn(Numbers::default(), logic, document, host, theme)
+        View::open_drawn(Items::new(), logic, document, host, theme)
     }
 
     pub fn counted(counter: Counter, logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
-        View::open_drawn(Numbers::Shared(counter), logic, document, host, theme)
+        let mut items = Items::numbered(Numbers::Shared(counter));
+        items.stop_at_mistakes();
+        View::open_drawn(items, logic, document, host, theme)
     }
 
-    fn open_drawn(numbers: Numbers, logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
-        let mut items = Items::numbered(numbers);
+    fn open_drawn(mut items: Items, logic: Arc<Logic>, document: Document, host: Box<dyn Host>, theme: Theme) -> View {
         items.defer();
         let slots = first_values(&document);
         let mut view = View::open(logic, document, host, items, slots);
@@ -279,7 +280,7 @@ impl View {
     fn open(logic: Arc<Logic>, document: Document, host: Box<dyn Host>, items: Items, slots: Vec<Value>) -> View {
         let mut machine = Machine::new(&logic.program);
         machine.allow(APP_EXPRESSION_STEPS);
-        machine.set_host(Box::new(Environment::new(&document, host)));
+        machine.set_host(Box::new(Environment::new(&document, host, items.stops())));
         let names = logic.handlers.names.iter().map(|n| Rc::from(&**n)).collect();
         let mut view = View {
             dirty: vec![false; slots.len()],

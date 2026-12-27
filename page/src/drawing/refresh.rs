@@ -156,7 +156,7 @@ impl Drawing {
             };
             let fresh = !self.slots[i as usize].live || self.slots[i as usize].id != items.id(i);
             let (context, look, (hidden, holds_focus, in_row), animated) = if items.is_row(i) {
-                (inherited, None, (false, false, 0), None)
+                (inherited, None, (items.is_shut(i), false, 0), None)
             } else {
                 self.described += 1;
                 let props = Props::of(document, items, i);
@@ -209,7 +209,7 @@ impl Drawing {
                         }
                     }
                 };
-                let hidden = props.truthy(PropKey::Hidden);
+                let hidden = props.truthy(PropKey::Hidden) || items.is_shut(i);
                 let mut holds_focus = false;
                 let mut in_row = 0;
                 if self.row_stops.is_some() {

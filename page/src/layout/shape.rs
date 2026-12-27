@@ -504,6 +504,7 @@ pub(super) fn template_of(items: &Items, item: u32) -> u32 {
 pub(super) fn shape_of(document: &Document, items: &Items, item: u32) -> Shape {
     let mut shape = Shape::default();
     if items.is_row(item) {
+        shape.hidden = items.is_shut(item);
         return shape;
     }
     let own = items.values(item);

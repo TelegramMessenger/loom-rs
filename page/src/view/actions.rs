@@ -10,7 +10,7 @@ use crate::awaits::{
     Awaits, Call, DEFAULT_TIMEOUT, Key, MAX_CALLS, MAX_SLEEP_MS, MAX_TIMEOUT, Place as Here, Waiting, set_local,
 };
 use crate::curve::Curve;
-use crate::faults::Failure;
+use crate::faults::{Failure, Stops};
 use crate::handlers::{Group, Ins, NONE, Target};
 use crate::items::NO_ITEM;
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH};
@@ -211,11 +211,6 @@ impl View {
         let mut looped = NONE;
         frames.clear();
         marks.clear();
-        macro_rules! eval {
-            ($e:expr) => {
-                machine.eval(program, exprs, $e as usize, state.slots, &locals[base..], work)
-            };
-        }
         macro_rules! step {
             () => {
                 steps += 1;
@@ -237,8 +232,9 @@ impl View {
             ($place:expr, $slot:expr, $index:expr) => {
                 if $place != NONE
                     && let Some(items) = vm::outside(&state.slots[$slot as usize], $index)
+                    && machine.fail($place, Failure::Outside { index: $index, items })
                 {
-                    machine.host().failed($place, Failure::Outside { index: $index, items });
+                    break;
                 }
             };
         }
@@ -255,7 +251,16 @@ impl View {
                 mark = frame.marks as usize;
             };
         }
-        loop {
+        'run: loop {
+            macro_rules! eval {
+                ($e:expr) => {{
+                    let value = machine.eval(program, exprs, $e as usize, state.slots, &locals[base..], work);
+                    if machine.has_stopped() {
+                        break 'run;
+                    }
+                    value
+                }};
+            }
             let ins = handlers.code[pc as usize];
             pc += 1;
             match ins {
@@ -576,7 +581,12 @@ impl View {
             }
         }
         if steps > ACTION_STEPS && looped != NONE {
-            machine.host().failed(looped, Failure::OutOfSteps { limit: ACTION_STEPS });
+            machine.fail(looped, Failure::OutOfSteps { limit: ACTION_STEPS });
+        }
+        if machine.has_stopped()
+            && let Some(mistake) = machine.take_mistake()
+        {
+            machine.host().tell(&mistake, Stops::Action);
         }
         awaits.release(key);
         for frame in frames.iter() {

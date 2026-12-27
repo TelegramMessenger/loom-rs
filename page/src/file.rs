@@ -1038,10 +1038,12 @@ impl<'a> Reader<'a> {
             let code = match self.u8()? {
                 0 => {
                     let (expr, at) = (self.index(exprs.len())?, self.uint(u32::MAX as usize)?);
-                    let is_index =
-                        matches!(exprs[expr as usize].code.get(at), Some(Instr::Index | Instr::LocalIndex(..)));
-                    if !is_index {
-                        return self.fail("a place with no index");
+                    let can_fail = matches!(
+                        exprs[expr as usize].code.get(at),
+                        Some(Instr::Index | Instr::LocalIndex(..) | Instr::Host(..) | Instr::Apply(..))
+                    );
+                    if !can_fail {
+                        return self.fail("a place with no index or call");
                     }
                     FaultCode::Index { expr, at: at as u32 }
                 }

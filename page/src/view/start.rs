@@ -2,6 +2,7 @@ use std::mem;
 use std::rc::Rc;
 
 use super::View;
+use crate::items::FIRST_VALUE;
 use crate::{Document, Extra, Value};
 
 pub(super) struct Beginning {
@@ -11,6 +12,7 @@ pub(super) struct Beginning {
     begun: bool,
     refused: bool,
     stirred: bool,
+    stuck: bool,
 }
 
 impl Beginning {
@@ -24,6 +26,7 @@ impl Beginning {
             begun: false,
             refused: false,
             stirred: false,
+            stuck: false,
         }))
     }
 
@@ -31,6 +34,10 @@ impl Beginning {
         self.given[slot] = true;
         self.refused = false;
         self.stirred = true;
+    }
+
+    pub fn is_stuck(&self) -> bool {
+        self.stuck
     }
 
     pub fn has(&self, slot: usize) -> bool {
@@ -103,6 +110,12 @@ impl View {
             let slot = first.slot as usize;
             if !beginning.given[slot] {
                 let value = machine.eval(&logic.program, &document.exprs, first.expr as usize, slots, &[], work);
+                if machine.has_stopped() {
+                    beginning.stuck = true;
+                    let mistake = machine.take_mistake();
+                    self.note_page(FIRST_VALUE, mistake);
+                    return;
+                }
                 if !value.is_null() {
                     slots[slot] = value;
                 }
@@ -111,6 +124,42 @@ impl View {
                 }
             }
             beginning.first.push(slots[slot].clone());
+        }
+    }
+
+    #[cold]
+    pub(super) fn work_out_the_rest(&mut self) {
+        loop {
+            let View { start, document, logic, slots, machine, work, fresh, .. } = self;
+            let (Some(beginning), Some(extra)) = (start, &document.extra) else { return };
+            let Some(first) = extra.first.get(beginning.first.len()) else {
+                beginning.stuck = false;
+                self.forgive(FIRST_VALUE);
+                return;
+            };
+            let slot = first.slot as usize;
+            let expr = &document.exprs[first.expr as usize];
+            let is_fresh = |slot: usize| fresh[slot / 64] & 1 << (slot % 64) != 0;
+            if beginning.stuck && !is_fresh(slot) && !expr.deps().iter().any(|&s| is_fresh(s)) {
+                return;
+            }
+            beginning.stuck = false;
+            if !beginning.given[slot] {
+                let value = machine.eval(&logic.program, &document.exprs, first.expr as usize, slots, &[], work);
+                if machine.has_stopped() {
+                    beginning.stuck = true;
+                    let mistake = machine.take_mistake();
+                    self.note_page(FIRST_VALUE, mistake);
+                    return;
+                }
+                if !value.is_null() {
+                    self.set(slot, value);
+                }
+            }
+            let value = self.slots[slot].clone();
+            if let Some(beginning) = &mut self.start {
+                beginning.first.push(value);
+            }
         }
     }
 

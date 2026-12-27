@@ -818,7 +818,7 @@ fn a_mistake_in_a_page_says_which_port_and_which_page() {
     let port = window.port_in(window.root, page, 12);
     unsafe { loom_page_free(page) };
     window.update(1.0).free();
-    let expected = format!("{port} 12 changed {LOOM_FAULT_INDEX} {LOOM_STOPS_ACTION} a.loom:3 index 5, 2 items");
+    let expected = format!("{port} 12 changed {LOOM_FAULT_INDEX} {LOOM_STOPS_BOUNDARY} a.loom:3 index 5, 2 items");
     assert_eq!(app.faults.take(), [expected]);
     window.close();
 }

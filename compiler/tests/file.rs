@@ -421,8 +421,8 @@ fn a_place_has_an_index_a_write_or_an_action() {
     let (mut document, expr) = with_an_index();
     let (exprs, actions) = (document.exprs.len() as i32, document.actions.len() as i32);
     for (code, why) in [
-        (FaultCode::Index { expr, at: 1 }, "a place with no index"),
-        (FaultCode::Index { expr, at: 3 }, "a place with no index"),
+        (FaultCode::Index { expr, at: 1 }, "a place with no index or call"),
+        (FaultCode::Index { expr, at: 3 }, "a place with no index or call"),
         (FaultCode::Index { expr: exprs, at: 0 }, "is out of range"),
         (FaultCode::Write { action: 0, op: 0 }, "a place with no write"),
         (FaultCode::Write { action: 0, op: 2 }, "a place with no write"),

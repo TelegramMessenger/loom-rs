@@ -31,6 +31,9 @@ impl View {
         if self.drawing.is_some() {
             items.defer();
         }
+        if self.items.stops() {
+            items.stop_at_mistakes();
+        }
         let mut view = View::open(logic, document, host, items, slots);
         view.clock.number_after(&self.clock);
         view.watch_as(self.watch.take());

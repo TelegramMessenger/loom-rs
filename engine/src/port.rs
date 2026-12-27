@@ -183,8 +183,13 @@ unsafe extern "C" fn fault(at: *mut c_void, fault: *const views::LoomFault) {
     let fault = unsafe { &*fault };
     let page = page.borrow().clone();
     let told = LoomFault {
-        kind: if fault.kind == views::LOOM_FAULT_STEPS { LOOM_FAULT_STEPS } else { LOOM_FAULT_INDEX },
-        stops: LOOM_STOPS_ACTION,
+        kind: match fault.kind & !view::STOPS_BOUNDARY {
+            views::LOOM_FAULT_STEPS => LOOM_FAULT_STEPS,
+            view::RECURSION => LOOM_FAULT_RECURSION,
+            view::APP => LOOM_FAULT_APP,
+            _ => LOOM_FAULT_INDEX,
+        },
+        stops: if fault.kind & view::STOPS_BOUNDARY != 0 { LOOM_STOPS_BOUNDARY } else { LOOM_STOPS_ACTION },
         root: caller.root,
         port: caller.port,
         tag: caller.tag,

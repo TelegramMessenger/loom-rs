@@ -98,6 +98,10 @@ impl Shown {
             theme.colors.insert(name.into(), 0xff00_0000 + 0x10101 * (n as u32 + 1));
         }
         view.set_theme(theme);
+        Shown::over(view, calls)
+    }
+
+    pub fn over(mut view: View, calls: Rc<Cell<u32>>) -> Shown {
         view.resize(400.0, 600.0, 1.0);
         let mut page = Shown { view, now: 10.0, log: String::new(), awaited: Vec::new(), calls, allocations: 0 };
         page.update();
