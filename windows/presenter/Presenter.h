@@ -26,31 +26,6 @@
 
 namespace loom
 {
-    struct Surroundings
-    {
-        LoomEnvironment environment{};
-
-        bool Has(LoomEnvironmentParts part) const
-        {
-            return environment.parts & part;
-        }
-    };
-
-    struct OwnedSurroundings
-    {
-        std::deque<std::string> strings;
-        std::vector<LoomNamedColor> colors;
-        std::deque<LoomEdgeGradient> gradients;
-        std::deque<std::vector<LoomStop>> stops;
-        std::vector<LoomNamedFont> fonts;
-        Surroundings now;
-
-        void Set(LoomEnvironment const& environment);
-
-    private:
-        LoomString Own(LoomString text);
-    };
-
     struct OwnedMaterial
     {
         std::string name;
@@ -245,6 +220,7 @@ namespace loom
         LoomEnvironment m_given{};
         bool m_themed = false;
         bool m_rethemed = false;
+        bool m_differs = false;
         std::vector<OwnedMaterial> m_materials;
         EffectsPolicy m_policy;
         bool m_effects = false;

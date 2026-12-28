@@ -54,6 +54,8 @@ namespace Loom.Views
 
         public Action Measuring { get; set; }
 
+        public Action Changing { get; set; }
+
         public void Try(string what)
         {
             if (Faults.Contains(what))

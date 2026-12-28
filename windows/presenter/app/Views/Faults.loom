@@ -1,6 +1,7 @@
 title "Faults"
 import faults
 import format
+import motion
 
 type Row { id: int, title: string }
 
@@ -15,6 +16,7 @@ state content = "box"
 state picture = "first"
 state waited = ""
 state caught = "nothing"
+state still = false from motion.reduced()
 
 on strike(how) { struck = how; emit("hit", struck) }
 on delay() { emit("later") }
@@ -27,8 +29,10 @@ on follow(of) { followed = of }
 on count(to) { amount = to }
 on place(name) { content = name }
 on draw(name) { picture = name }
+on change(name) { if name == "still" { waited = "\(faults.value(100) ?? "none")" } }
 
 VStack(spacing: 4, alignment: .leading) {
+    HStack {}.frame(width: 300, height: 20).background("mark")
     Text("kept \(kept)")
     Text("value \(faults.value(asked) ?? "none")")
     Text("live \(live)")

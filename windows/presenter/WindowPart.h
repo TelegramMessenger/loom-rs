@@ -2,6 +2,7 @@
 
 #include "ContextPart.h"
 #include "Devices.h"
+#include "Surroundings.h"
 #include "WindowRenderer.h"
 
 #include <cmath>
@@ -24,6 +25,9 @@ namespace loom
         LoomStatus Root();
         LoomStatus Begin(winrt::UIComposition::Compositor const& compositor, double scale);
         void End();
+        LoomStatus Surround(LoomEnvironment const& environment);
+        bool Has(LoomEnvironment const& environment) const;
+        bool IsOnlyFor(Presenter const* page) const;
         void Add(Presenter& page);
         void Remove(Presenter& page);
 
@@ -90,6 +94,7 @@ namespace loom
         std::shared_ptr<ContextPart> m_context;
         LoomRoot m_root = 0;
         LoomRootSettings m_settings;
+        std::unique_ptr<OwnedSurroundings> m_surroundings;
         bool m_speaks;
         static constexpr int MostLaid = 8;
 

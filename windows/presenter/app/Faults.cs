@@ -22,6 +22,7 @@ namespace Loom
         private int _ended;
         private int _cancelled;
         private Action _also;
+        private int _valued;
 
         public void Faults()
         {
@@ -37,7 +38,7 @@ namespace Loom
 
             Ui(() => OpenFaults("row 3", "value 1", "live 1", "text", "number", "glyph first", "make box", "measure"));
             Page("a page opens around what throws", ["value none", "live 0", "amount none", "InAppSounds", "row 1", "row 2", "row 4", "row 5", "row 6"], ["row 3"],
-                "glyph first", "live 1", "make box", "measure", "number", "row 3", "text", "value 1", "value 1");
+                "glyph first", "live 1", "make box", "measure", "number", "row 3", "text", "value 1");
 
             Ui(() => { _faults.Faults.Clear(); _faults.Reads.Clear(); _faulty.RowsRowChanged(2); _faulty.LocaleChanged(); _faulty.Ask(2); _faulty.Follow(2); _faulty.Place("other"); _faulty.Draw("second"); });
             Page("and shows all of it once nothing throws", ["value 2", "live 2", "amount 1.5", Strings.Get("InAppSounds", null), "row 1", "row 2", "row 3", "row 4", "row 5", "row 6"], []);
@@ -181,6 +182,15 @@ namespace Loom
             Right("a content that throws as its page closes", Ui(() => _caught.Count > 0 && _caught.All(x => x == "drop")), string.Join(", ", _caught));
 
             Pushes();
+            if (Environment.UserName == "WDAGUtilityAccount")
+            {
+                Rethemes();
+            }
+            else
+            {
+                Log("skipped: animations are turned on and off only in Windows Sandbox");
+            }
+
             Mistakes();
 
             var isNative = !RuntimeFeature.IsDynamicCodeSupported;
@@ -203,9 +213,15 @@ namespace Loom
                 beside.Theme(false, Look.Colors(false), Look.Fonts);
                 Grid.SetColumn(beside.Element, 2);
                 _window.Root.Children.Add(beside.Element);
-                beside.Open(new FaultsLoom(new FaultsViewModel()));
             });
             Thread.Sleep(300);
+            var asked = Ui(() => _valued);
+            Ui(() => beside.Open(new FaultsLoom(new FaultsViewModel())));
+            Thread.Sleep(300);
+            Right("a second page that looks like the first asks its functions once", Ui(() => _valued) == asked + 1, $"{Ui(() => _valued) - asked} times");
+            Ui(() => beside.Theme(true, Look.Colors(true), Look.Fonts));
+            Thread.Sleep(300);
+            Right("another theme asks the functions of its page only", Ui(() => _valued) == asked + 2, $"{Ui(() => _valued) - asked - 1} times");
             Ui(() => ((FaultsLoom)beside.View).Follow(2));
             Thread.Sleep(300);
 
@@ -222,6 +238,37 @@ namespace Loom
             Right("and two from inside a call arrive in order", Comes(() => Shows().Contains("live 72")) && Ui(() => _also == null), Shows());
 
             Ui(() => { beside.Close(); _window.Root.Children.Remove(beside.Element); _window.Presenter.Close(); });
+        }
+
+        private void Rethemes()
+        {
+            void Theme(uint mark, int more) => _window.Presenter.Theme(false,
+                [.. Look.Colors(false), ("mark", mark), .. Enumerable.Range(0, more).Select(i => (LoomThemeColor)($"a color with a long name {i}", 0xff000000u))], Look.Fonts);
+
+            var seen = "";
+            bool Shows(uint mark) => Comes(() =>
+            {
+                var middle = Ui(() => _window.Presenter.Element.TransformToVisual(_window.Root).TransformPoint(new(_window.Presenter.Element.ActualWidth / 2, 0)).X) - _left;
+                var colors = Pixels(middle, 0, middle, 800).Distinct().ToList();
+                seen = string.Join(", ", colors.Take(8).Select(x => x.Name));
+                return colors.Any(x => (uint)x.ToArgb() == mark);
+            });
+
+            var animated = Ui(() => new Windows.UI.ViewManagement.UISettings().AnimationsEnabled);
+            Ui(() => { OpenFaults(); Theme(0xffff0000, 0); });
+            Right("a page shows its theme", Shows(0xffff0000), seen);
+            Shot("theme");
+
+            foreach (var (what, mark, more) in new[] { ("longer", 0xff0000ffu, 500), ("shorter", 0xff00ff00u, 0), ("different", 0xffff00ffu, 0) })
+            {
+                animated = !animated;
+                Animations(animated);
+                Ui(() => { _faults.Changing = () => Theme(mark, more); Theme(0xffffff00, 0); });
+                Right($"a {what} theme that the app gives while the page takes another stays", Shows(mark) && Ui(() => _faults.Changing == null), $"{seen}, {(Ui(() => _faults.Changing == null) ? "given" : "never given")}");
+            }
+
+            Animations(!animated);
+            Ui(() => { _window.Presenter.Close(); _caught.Clear(); });
         }
 
         private void Mistakes()
@@ -392,7 +439,19 @@ namespace Loom
             LoomView.Localize = (key, count) => { model.Try("text"); return Strings.Get(key, count); };
             LoomView.Glyph = name => { model.Try($"glyph {name}"); return new LoomGlyph("\uE001", null, 24); };
             LoomView.Formatter = new FaultyFormatter(model);
-            libraries.Implement("faults.value", arguments => { model.Try($"value {arguments[0].ToInt64()}"); return arguments[0]; });
+            libraries.Implement("faults.value", arguments =>
+            {
+                _valued++;
+                if (arguments[0].ToInt64() == 100)
+                {
+                    var changing = model.Changing;
+                    model.Changing = null;
+                    changing?.Invoke();
+                }
+
+                model.Try($"value {arguments[0].ToInt64()}");
+                return arguments[0];
+            });
             libraries.ImplementAction("faults.run", (arguments, call) => model.Try(arguments[0].ToText()));
             libraries.ImplementAsync("faults.wait", (arguments, call) => call.OnCancel(() => { _cancelled++; model.Try("cancel"); }));
             libraries.ImplementAsync("faults.fetch", (arguments, call) =>

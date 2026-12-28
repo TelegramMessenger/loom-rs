@@ -126,6 +126,7 @@ namespace loom
         Walk([](Presenter& page) { page.Starts(); });
         loom_frame_free(std::exchange(m_frame, nullptr));
         loom_root_free(m_context->Handle(), std::exchange(m_root, 0));
+        m_surroundings.reset();
     }
 
     void WindowPart::End()
@@ -141,6 +142,32 @@ namespace loom
         m_devices.reset();
         m_next = INFINITY;
         m_dirty = false;
+    }
+
+    LoomStatus WindowPart::Surround(LoomEnvironment const& environment)
+    {
+        if (Has(environment))
+        {
+            return LOOM_OK;
+        }
+        auto given = std::make_unique<OwnedSurroundings>();
+        given->Set(environment);
+        auto status = loom_root_environment(m_context->Handle(), m_root, &given->now.environment);
+        if (status == LOOM_OK)
+        {
+            m_surroundings = std::move(given);
+        }
+        return status;
+    }
+
+    bool WindowPart::Has(LoomEnvironment const& environment) const
+    {
+        return m_surroundings && m_surroundings->Is(environment);
+    }
+
+    bool WindowPart::IsOnlyFor(Presenter const* page) const
+    {
+        return std::none_of(m_pages.begin(), m_pages.end(), [page](Presenter const* other) { return other && other != page; });
     }
 
     void WindowPart::Add(Presenter& page)

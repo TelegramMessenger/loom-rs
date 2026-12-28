@@ -71,43 +71,6 @@ namespace loom
         }
     }
 
-    LoomString OwnedSurroundings::Own(LoomString text)
-    {
-        auto const& kept = strings.emplace_back(text.data, text.size);
-        return { kept.data(), kept.size() };
-    }
-
-    void OwnedSurroundings::Set(LoomEnvironment const& from)
-    {
-        strings.clear();
-        gradients.clear();
-        stops.clear();
-        colors.assign(from.colors, from.colors + from.color_count);
-        fonts.assign(from.fonts, from.fonts + from.font_count);
-        for (auto& color : colors)
-        {
-            color.name = Own(color.name);
-            color.material = color.material.size ? Own(color.material) : LoomString{};
-            if (color.gradient)
-            {
-                auto& gradient = gradients.emplace_back(*color.gradient);
-                gradient.stops = stops.emplace_back(gradient.stops, gradient.stops + gradient.stop_count).data();
-                color.gradient = &gradient;
-            }
-        }
-        for (auto& font : fonts)
-        {
-            font.name = Own(font.name);
-            font.font.family = Own(font.font.family);
-        }
-        now = { from };
-        now.environment.colors = colors.data();
-        now.environment.fonts = fonts.data();
-        now.environment.values = nullptr;
-        now.environment.value_count = 0;
-        now.environment.language = Own(from.language);
-    }
-
     Presenter::Presenter(Panel const& host, std::shared_ptr<WindowPart> window) :
         m_window{ std::move(window) }, m_host(winrt::get_abi(host)), m_speech(std::make_shared<Speech>(*this))
     {
@@ -237,6 +200,15 @@ namespace loom
         }
         m_owner = owner;
         Context().Opening();
+        if (Window().IsOnlyFor(nullptr) && !Context().Refuses())
+        {
+            if (auto status = Window().Surround(SurroundingsNow().environment); status != LOOM_OK)
+            {
+                m_owner = {};
+                Window().End();
+                return status;
+            }
+        }
         LoomPort port = 0;
         if (auto status = loom_port_create(Context().Handle(), Window().Id(), page, tag, &port); status != LOOM_OK)
         {
@@ -252,6 +224,7 @@ namespace loom
         m_told.clear();
         m_shows = true;
         m_rethemed = true;
+        m_differs = false;
         m_speech->Open(Window().Speaks());
 
         m_root = compositor.CreateContainerVisual();
@@ -504,9 +477,18 @@ namespace loom
         if (m_rethemed || now.dark != m_given.dark || now.right_to_left != m_given.right_to_left || now.reduced_motion != m_given.reduced_motion ||
             now.text_scale != m_given.text_scale)
         {
-            status = m_engine.Environment(now);
-            m_rethemed = status != LOOM_OK;
+            m_rethemed = false;
             m_given = now;
+            if (!m_differs && Window().IsOnlyFor(this) && !Context().Refuses())
+            {
+                status = Window().Surround(now);
+            }
+            else if (m_differs || !Window().Has(now))
+            {
+                status = m_engine.Environment(now);
+                m_differs |= status == LOOM_OK;
+            }
+            m_rethemed |= status != LOOM_OK;
         }
         Wake();
         return status;
