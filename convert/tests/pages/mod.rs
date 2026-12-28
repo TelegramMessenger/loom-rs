@@ -1,3 +1,4 @@
+use loom_compiler::next::is_converted;
 use std::path::{Path, PathBuf};
 
 const FOLDERS: [&str; 5] = ["tests", "manual/examples", "compiler/modules", "windows/harness", "windows/presenter"];
@@ -15,7 +16,7 @@ pub fn old() -> Vec<(String, String)> {
     let pages = found.into_iter().filter_map(|path| {
         let name = path.strip_prefix(top()).unwrap().to_string_lossy().replace('\\', "/");
         let text = std::fs::read_to_string(&path).ok()?;
-        (!name.starts_with("tests/language/")).then_some((name, text))
+        (!name.starts_with("tests/language/") && !is_converted(&text)).then_some((name, text))
     });
     pages.collect()
 }
