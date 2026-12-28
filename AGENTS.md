@@ -7,18 +7,18 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 | Path | What it is |
 | --- | --- |
 | `page/` | `loom-page`: values, the machine, items, layout, drawing, motion, the view. Everything the apps ship. |
-| `compiler/` | `loom-compiler`: parser and compiler, translated from Swift Loom. Most of the tests live in `compiler/tests`. |
+| `compiler/` | `loom-compiler`: parser and compiler. Most of the tests live in `compiler/tests`. |
 | `engine/` | `loom-engine`: the C functions of [`include/loom.h`](include/loom.h) and [`include/views/loom.h`](include/views/loom.h), over `loom-page`. |
 | `command/` | `loom-compile`, which compiles pages while an app builds. |
 | `convert/` | `loom-convert`, which writes pages of the old language in the new one, and says what a person has to do. |
-| `bench/` | The benchmarks, `loom-bench` and `loom-runtime-bench`, and Swift Loom's side of them in `bench/swift`. |
+| `bench/` | The benchmarks, `loom-bench` and `loom-runtime-bench`, and scripts that run them. `bench/swift` is a Swift package that no check uses. |
 | `windows/` | `loom-windows`: the compositor renderer, a Direct2D reference renderer, and `loom-window`, the test app that opens a page in a window. C++, built by its `build.rs`. Empty on other systems. |
 | `windows/generator/` | The C# source generator that writes a page's half of its class from its contract and view model, and `Loom.targets`, the build step that runs `loom-compile`. Its tests are in `tests/generator`. |
 | `editor/` | Loom in Visual Studio and VS Code ([how](docs/EDITOR.md)): the colors, a VS Code extension, and `loom-server`, which checks and completes pages. Besides the Rust tests there is `node tests/editor/grammar.js`. |
 | `windows/presenter/` | `loom-presenter`: the XAML element that shows a page inside a WinUI page, with its C calls, and a C# test app in `app`. `LoomApp.exe --check`, `--controls` and `--access` check it in a window of their own, so run them in Windows Sandbox. |
 | `windows/sandbox/` | `run.ps1`, which runs the test app's checks in Windows Sandbox ([how](docs/WINDOWS.md)), and the scripts that it starts there. |
-| `tests/` | Pages, scenarios and Swift's answers: `compiler`, `interpreter`, `runtime`, `layout`, `motion`, `drawing`, `benchmarks`, `fonts`, a small font for the tests, and `abi`, which checks `loom.h` from C. |
-| `tools/` | The oracles that rebuild Swift Loom's parser and compiler and rewrite their expected output. |
+| `tests/` | Pages, scenarios and their [answers](#answers): `compiler`, `interpreter`, `runtime`, `layout`, `motion`, `drawing`, `benchmarks`, `fonts`, a small font for the tests, and `abi`, which checks `loom.h` from C. |
+| `tools/` | Two Swift programs that wrote `tests/compiler/parsed` and `tests/compiler/compiled`. No check uses them. |
 | `docs/` | The roadmap, the interface, the feature list, the builds, the editor, and a guide to the Windows code. |
 | `manual/` | The manual for people and agents who write pages. Its test checks every sample and link. |
 
@@ -32,13 +32,12 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 - **Keep each file's line endings.** The sources are LF; some docs are CRLF.
 - **CI runs the checks** on every push and pull request, on Windows, macOS and Linux. Run them yourself first.
 
-## Swift Loom is the reference, not the spec
+## Answers
 
-Swift Loom at commit `6ee56622` is what the engine is translated from and tested against: its answers are in each `tests/*/answers` folder. It has bugs, and the engine fixes them rather than copying them. When the engine and Swift disagree:
+The scenarios in `tests/` are checked against files. `answers` has a result for each of them, and `differences`, where a suite has that folder, the lines in which the engine's result is another one.
 
-1. Find out which one is wrong before changing anything.
-2. If Swift is, keep the engine's behaviour.
-3. A known difference in a scenario's output goes in that suite's `differences` folder. `LOOM_LAYOUT_WRITE=1` and `LOOM_MOTION_WRITE=1` rewrite them from the current run; read the diff before committing it.
+- **A test that no longer matches them means that the engine behaves differently.** Find out why before you change a file there.
+- `LOOM_LAYOUT_WRITE=1` and `LOOM_MOTION_WRITE=1` rewrite the `differences` of `tests/layout` and `tests/motion` from the current run. Read the diff before committing it.
 
 [`docs/FEATURES.md`](docs/FEATURES.md) lists every view, modifier and function with its status. `compiler/build.rs` parses it, so each modifier appears in one row only.
 
@@ -95,17 +94,15 @@ The fuzz tests (`items`, `mutated`, `file`) run more rounds with a larger `LOOM_
 
 ## Measuring
 
-Measure on a quiet machine, Swift Loom and the engine in turn, and take the median of several runs of 5 rounds each. A laptop's timings vary too much to compare small changes.
+Measure on a quiet machine, the change and the commit before it in turn, and take the median of several runs of 5 rounds each. A laptop's timings vary too much to compare small changes.
 
 - `loom-runtime-bench --rounds 5 . tests/benchmarks/<name>.scenario` runs one benchmark and prints its name, the time in nanoseconds for all the measured runs, and the hash of its final state, which must match the scenario's `check` line. `--still` runs it with animations off, to see what animating costs. `--written` also writes each update as the app reads it, and `--right-to-left` turns the page around.
-- `bench/run.sh` compares the interpreter with Swift's and CPython's; it needs `LOOM_SWIFT`, a checkout of Swift Loom.
-- `bench/runtime.sh` compares whole pages with Swift's, with the CPU time and peak memory of each, on macOS; it needs `LOOM_SWIFT` too. `NAMES` picks benchmarks.
-- `bench/profile.sh <benchmark> [seconds] [engine|swift]` samples one benchmark on macOS and prints where the time goes, by function and with what each calls.
+- `bench/profile.sh <benchmark> [seconds]` samples one benchmark on macOS and prints where the time goes, by function and with what each calls.
 - `bench/tests/memory.rs` and `engine/tests/memory.rs` count what a view holds, and check that a view freed leaves nothing behind. Run them with `--nocapture` to see the numbers.
-- `bench/swift/answers.sh` and `tools/*/refresh.sh` regenerate Swift's answers. They need macOS and Swift.
+- `bench/run.sh`, `bench/runtime.sh` and `bench/swift/answers.sh` need `LOOM_SWIFT`, a checkout of Swift Loom. No check and no measurement of a change uses them.
 
 Compare a change against the commit before it, built the same way.
 
 ## Writing docs
 
-The manual is for people and agents who write pages, and `docs/` for those who work on the engine. Write plain, short sentences that say what happens, with numbers. Say what Swift does where the engine differs. A doc's figures carry the date and machine they were measured on.
+The manual is for people and agents who write pages, and `docs/` for those who work on the engine. Write plain, short sentences that say what happens, with numbers. A doc's figures carry the date and machine they were measured on.
