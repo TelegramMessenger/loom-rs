@@ -170,6 +170,11 @@ extern "C"
         });
     }
 
+    LoomStatus loom_presenter_surroundings(LoomPresenterContext* context, LoomPresenterSurroundings const* surroundings)
+    {
+        return Guarded([&] { return Of(context).Surround(*surroundings); });
+    }
+
     bool loom_presenter_ready(LoomPresenterContext* context, LoomPort port)
     {
         bool ready = false;

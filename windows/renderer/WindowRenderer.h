@@ -102,6 +102,7 @@ namespace loom
         WindowRenderer& operator=(WindowRenderer const&) = delete;
 
         void Rescale(double scale);
+        void Repaint();
         void Paths(PathWay way);
         void Springs(SpringWay way, int steps);
         void Freeze(double now);

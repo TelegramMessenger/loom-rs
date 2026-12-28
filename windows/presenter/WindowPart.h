@@ -81,6 +81,7 @@ namespace loom
         bool Speak(Presenter const& asks);
         bool Rescale(double scale);
         void Enlarged();
+        void Renewed();
 
         void Dirty()
         {
@@ -130,6 +131,7 @@ namespace loom
         bool m_renders = false;
         bool m_updates = false;
         bool m_dirty = false;
+        bool m_repaints = false;
         double m_next = INFINITY;
     };
 }

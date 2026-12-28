@@ -33,6 +33,8 @@ namespace Loom.Generator.Tests
                 {
                     public static DispatcherQueue? GetForCurrentThread() => null;
 
+                    public bool HasThreadAccess => true;
+
                     public bool TryEnqueue(DispatcherQueueHandler callback) => false;
                 }
             }

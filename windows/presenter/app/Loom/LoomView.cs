@@ -58,6 +58,8 @@ namespace Loom
 
         public static LoomFormatter? Formatter { get; set; } = new LoomFormatter();
 
+        public static void AssetsChanged() => LoomContext.Surround(() => LoomContext.Assets++);
+
         public bool IsOpen => _view.IsOpen;
 
         protected LoomArena Arena => _arena;

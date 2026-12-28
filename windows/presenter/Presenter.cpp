@@ -524,6 +524,15 @@ namespace loom
         Surround();
     }
 
+    void Presenter::Renewed()
+    {
+        if (m_fields)
+        {
+            m_fields->Renew();
+        }
+        Host().InvalidateMeasure();
+    }
+
     void Presenter::Show()
     {
         if (m_shows == m_loaded)

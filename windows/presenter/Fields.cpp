@@ -158,6 +158,20 @@ namespace loom
         m_lines.clear();
     }
 
+    void Fields::Renew()
+    {
+        m_lines.clear();
+        for (auto& [id, field] : m_fields)
+        {
+            if (field->made)
+            {
+                auto font = field->font;
+                font.family = { field->family.data(), field->family.size() };
+                Dress(field->box, font);
+            }
+        }
+    }
+
     void Fields::Dress(Control const& box, LoomFont const& font) const
     {
         box.FontFamily(winrt::UIMedia::FontFamily(m_texts.XamlFamilyOf(font)));

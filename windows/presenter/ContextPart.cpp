@@ -88,10 +88,7 @@ namespace loom
             return status;
         }
         m_context = context;
-        LoomEnvironment plain{};
-        plain.colors = Plain;
-        plain.color_count = std::size(Plain);
-        auto status = loom_context_environment(m_context, &plain);
+        auto status = Surround();
         for (size_t i = 0; status == LOOM_OK && i < m_windows.size(); ++i)
         {
             status = m_windows[i]->Root();
@@ -430,6 +427,42 @@ namespace loom
                 page->Take(*held.event);
             }
         }
+    }
+
+    LoomStatus ContextPart::Surround(LoomPresenterSurroundings const& surroundings)
+    {
+        if (surroundings.assets == m_assets_now)
+        {
+            return LOOM_OK;
+        }
+        m_assets_now = surroundings.assets;
+        return m_context ? Surround() : LoomStatus(LOOM_OK);
+    }
+
+    LoomStatus ContextPart::Surround()
+    {
+        if (IsBusy())
+        {
+            Later(0, [this] { Surround(); });
+            return LOOM_OK;
+        }
+        bool renews = m_assets_now != m_assets_shown;
+        m_assets_shown = m_assets_now;
+        if (renews)
+        {
+            m_glyphs.clear();
+            m_fonts = Fonts::System();
+            m_texts->Renew(m_fonts);
+            for (size_t i = 0; i < m_windows.size(); ++i)
+            {
+                m_windows[i]->Renewed();
+            }
+        }
+        LoomEnvironment now{};
+        now.colors = Plain;
+        now.color_count = std::size(Plain);
+        now.assets = m_assets_shown;
+        return loom_context_environment(m_context, &now);
     }
 
     void ContextPart::Enlarge()

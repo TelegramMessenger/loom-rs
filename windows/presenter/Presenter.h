@@ -110,6 +110,7 @@ namespace loom
         void Retheme();
         bool HasMaterials() const;
         void Enlarged();
+        void Renewed();
         MaterialTable MaterialsNow();
         void DrawMaterials();
         void WatchEffects();

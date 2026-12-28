@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Microsoft.UI.Dispatching;
 
 namespace Loom
 {
@@ -63,13 +64,18 @@ namespace Loom
 
     internal sealed unsafe partial class LoomContext(LoomLibraries libraries)
     {
+        private static readonly List<LoomContext> _all = new();
+
         [ThreadStatic]
         private static LoomContext? _shared;
 
         private readonly Dictionary<ulong, LoomView> _followed = new();
         private readonly Stack<LoomView> _measuring = new();
+        private DispatcherQueue? _dispatcher;
         private GCHandle _handle;
         private nint _native;
+
+        public static ulong Assets { get; set; }
 
         public static LoomContext Shared => _shared ??= new LoomContext(LoomLibraries.Shared);
 
@@ -100,7 +106,56 @@ namespace Loom
             }
 
             _native = context;
+            if (isFirst)
+            {
+                _dispatcher = DispatcherQueue.GetForCurrentThread();
+                lock (_all)
+                {
+                    _all.Add(this);
+                }
+
+                Surround();
+            }
+
             return window;
+        }
+
+        public static void Surround(Action change)
+        {
+            LoomContext[] all;
+            lock (_all)
+            {
+                change();
+                all = _all.ToArray();
+            }
+
+            foreach (var context in all)
+            {
+                if (context._dispatcher?.HasThreadAccess != false)
+                {
+                    context.Surround();
+                }
+                else
+                {
+                    context._dispatcher.TryEnqueue(context.Surround);
+                }
+            }
+        }
+
+        private void Surround()
+        {
+            if (_native == 0)
+            {
+                return;
+            }
+
+            var surroundings = new LoomPresenterSurroundings();
+            lock (_all)
+            {
+                surroundings.Assets = Assets;
+            }
+
+            LoomNative.loom_presenter_surroundings(_native, &surroundings);
         }
 
         public void Begin()
@@ -152,6 +207,11 @@ namespace Loom
 
         private void End()
         {
+            lock (_all)
+            {
+                _all.Remove(this);
+            }
+
             _native = Engine = 0;
             _handle.Free();
             Texts.Dispose();

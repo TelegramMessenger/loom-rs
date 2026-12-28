@@ -38,6 +38,50 @@ namespace Loom
             });
 
             Themes();
+            Renewals();
+        }
+
+        private int[] Piece(double top, double height) => Pixels(0, top, 145, top + height).Select(x => x.ToArgb()).ToArray();
+
+        private bool Changes(double top, double height, int[] from) => Comes(() => !Piece(top, height).SequenceEqual(from));
+
+        private bool Becomes(double top, double height, int[] to) => Comes(() => Piece(top, height).SequenceEqual(to));
+
+        private LoomPresenter Lettered()
+        {
+            var presenter = Beside(new LoomWindow(_given));
+            presenter.Theme(false, Marks(InRed, InBlue), Look.Fonts);
+            presenter.Open(new AroundLoom());
+            return presenter;
+        }
+
+        private void Renewals()
+        {
+            LoomPresenter page = null;
+            var (glyph, localize) = (LoomView.Glyph, LoomView.Localize);
+            LoomView.Localize = (key, count) => key;
+            LoomView.Glyph = name => new LoomGlyph("\uE001", null, 24);
+            Ui(() => page = Lettered());
+            Thread.Sleep(500);
+            Shot("around-first");
+            var (picture, letter) = (Piece(80, 30), Piece(110, 30));
+
+            LoomView.Glyph = name => new LoomGlyph("\uE8F1", "Segoe Fluent Icons", 24);
+            Thread.Sleep(300);
+            Right("another picture waits for the app's word", Piece(80, 30).SequenceEqual(picture), "it's there already");
+            var asked = Asked(() => { LoomView.AssetsChanged(); LoomView.AssetsChanged(); });
+            Right("and an open page has it then", Changes(80, 30, picture), "it hasn't");
+            Right("texts keep their font", Becomes(110, 30, letter), "they don't");
+            Log($"the functions were asked {asked} times");
+
+            Ui(() => { LoomPages.UseFonts(); LoomView.AssetsChanged(); });
+            Right("an open page draws its texts with the fonts that the app gives now", Changes(110, 30, letter), "it doesn't");
+            Ui(() => { LoomPages.UseFonts("Views/icons.ttf"); LoomView.Glyph = name => new LoomGlyph("\uE001", null, 24); LoomView.AssetsChanged(); });
+            Right("and with the first ones again", Becomes(110, 30, letter), "it doesn't");
+            Right("and so are the pictures", Becomes(80, 30, picture), "they aren't");
+
+            Ui(() => { page.Close(); _row.Children.Clear(); });
+            (LoomView.Glyph, LoomView.Localize) = (glyph, localize);
         }
 
         private static LoomThemeColor[] Marks(uint mark, uint other) => [.. Look.Colors(false), ("mark", mark), ("other", other)];

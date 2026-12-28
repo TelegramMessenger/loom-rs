@@ -43,6 +43,10 @@ typedef struct LoomPresenterAssets {
     bool (*glyph)(void* context, LoomString name, LoomGlyph* glyph);
 } LoomPresenterAssets;
 
+typedef struct LoomPresenterSurroundings {
+    uint64_t assets;
+} LoomPresenterSurroundings;
+
 typedef struct LoomPresenterOwner {
     void* context;
     void (*ended)(void* context);
@@ -63,6 +67,7 @@ LoomStatus loom_presenter_window_create(LoomPresenterContext* with, const LoomPr
 void loom_presenter_window_free(LoomPresenterWindow* window);
 LoomStatus loom_presenter_window_theme(LoomPresenterWindow* window, const LoomEnvironment* environment, const LoomPresenterMaterial* materials, size_t count);
 LoomStatus loom_presenter_begin(LoomPresenterContext* context, const LoomApp* app, const LoomPresenterAssets* assets, LoomContext** engine);
+LoomStatus loom_presenter_surroundings(LoomPresenterContext* context, const LoomPresenterSurroundings* surroundings);
 bool loom_presenter_ready(LoomPresenterContext* context, LoomPort port);
 LoomPresenterState loom_presenter_state(LoomPresenterContext* context, LoomPort port);
 void loom_presenter_later(LoomPresenterContext* context, LoomPort port, void (*run)(void* state), void* state);

@@ -133,6 +133,10 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_surroundings(nint context, LoomPresenterSurroundings* surroundings);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial byte loom_presenter_ready(nint context, ulong port);
 
         [LibraryImport(Library)]

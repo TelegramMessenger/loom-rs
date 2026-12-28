@@ -616,6 +616,15 @@ namespace loom
         }
     }
 
+    void Texts::Renew(Fonts fonts)
+    {
+        m_fonts = std::move(fonts);
+        m_families.clear();
+        m_faces.clear();
+        m_formats.clear();
+        m_kept.clear();
+    }
+
     bool Texts::Enlarge(double text_scale)
     {
         if (m_text_scale == text_scale)

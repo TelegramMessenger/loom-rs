@@ -22,12 +22,18 @@ namespace loom
         }
         m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) {
             m_lost = false;
-            auto wiped = Renderer::Wipe(m_pages);
-            for (size_t i = 0; i < m_pages.size(); ++i)
-            {
-                m_pages[i]->Replaced(wiped[i]);
-            }
+            Repaint();
         });
+    }
+
+    void WindowRenderer::Repaint()
+    {
+        auto wiped = Renderer::Wipe(m_pages);
+        m_glyph_names.clear();
+        for (size_t i = 0; i < m_pages.size(); ++i)
+        {
+            m_pages[i]->Replaced(wiped[i]);
+        }
     }
 
     WindowRenderer::~WindowRenderer()

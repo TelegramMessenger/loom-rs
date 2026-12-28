@@ -342,6 +342,13 @@ namespace loom
         Walk([](Presenter& page) { page.Enlarged(); });
     }
 
+    void WindowPart::Renewed()
+    {
+        m_repaints = m_renderer != nullptr;
+        Walk([](Presenter& page) { page.Renewed(); });
+        Wake();
+    }
+
     void WindowPart::Wake()
     {
         m_dirty = true;
@@ -518,6 +525,10 @@ namespace loom
             }
         }
         Walk([](Presenter& page) { page.Applies(); });
+        if (std::exchange(m_repaints, false))
+        {
+            m_renderer->Repaint();
+        }
         return true;
     }
 

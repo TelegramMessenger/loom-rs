@@ -426,6 +426,12 @@ namespace Loom
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct LoomPresenterSurroundings
+    {
+        public ulong Assets;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public unsafe struct LoomPresenterOwner
     {
         public void* Context;

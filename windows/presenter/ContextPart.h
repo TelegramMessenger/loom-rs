@@ -27,6 +27,7 @@ namespace loom
         ContextPart(ContextPart const&) = delete;
         ContextPart& operator=(ContextPart const&) = delete;
 
+        LoomStatus Surround(LoomPresenterSurroundings const& surroundings);
         LoomStatus Begin(LoomApp const& app, LoomPresenterAssets const& assets);
 
         LoomContext* Handle() const
@@ -121,6 +122,7 @@ namespace loom
         LoomApp Wrapped();
         bool Measure(LoomCaller const& caller, LoomMeasure const& what, LoomTextSize& size);
         void Enlarge();
+        LoomStatus Surround();
         void Arrange();
 
         LoomPresenterOwner m_owner;
@@ -129,6 +131,8 @@ namespace loom
         LoomPresenterAssets m_assets{};
         Fonts m_fonts;
         std::unique_ptr<Texts> m_texts;
+        uint64_t m_assets_now = 0;
+        uint64_t m_assets_shown = 0;
         std::unordered_map<std::string, std::shared_ptr<Bitmap const>> m_glyphs;
         winrt::Windows::UI::ViewManagement::UISettings m_settings;
         winrt::Windows::UI::ViewManagement::UISettings::TextScaleFactorChanged_revoker m_text_changes;
