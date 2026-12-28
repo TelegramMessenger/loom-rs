@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use loom_compiler::dump::value as print;
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile};
+use loom_compiler::{Options, Prelude, compile, next};
 use loom_page::drawing::{
     CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Kind, Look,
     TAKES_FOCUS, Text,
@@ -801,15 +801,19 @@ fn give_row_stops(drawing: &mut Drawing, layout: &Layout, items: &Items, documen
 
 fn pages_of_stops() -> Vec<(PathBuf, Document)> {
     let rows = r#"for r in rows key r {
-    if r == a { Rect().frame(width: 20, height: 4) }
-    if r != b { Text("row").moveDisabled(r == c) }
-    if c == 1 { Text("tap").onTap {} }
-}.onMove {}"#;
-    let nested = format!("VStack {{ for q in rows key q {{ VStack {{ {rows} }}.moveDisabled(q == a) }}.onMove {{}} }}");
-    let views = ["VStack", "HStack", "List"].map(|name| format!("{name} {{ {rows} }}"));
+    if r == a { Rectangle().frame(width: 20, height: 4) }
+    if r != b { Text("row").movable(r != c) }
+    if c == 1 { Text("tap").onTap { } }
+}.onMove { }"#;
+    let nested = format!(
+        "VStack(spacing: 8, alignment: .center) {{ for q in rows key q {{ VStack(spacing: 8, alignment: .center) {{ \
+         {rows} }}.movable(q != a) }}.onMove {{ }} }}"
+    );
+    let views = ["VStack(spacing: 8, alignment: .center)", "HStack(spacing: 8)", "List"]
+        .map(|name| format!("{name} {{ {rows} }}"));
     let page = |view: &String| {
-        let state = "state rows = [1, 2, 3, 4, 5, 6]\nstate a = 1\nstate b = 2\nstate c = 3";
-        compiled(&format!("{state}\nScrollView {{ {view} }}"))
+        let states = "rows: [int] = [1, 2, 3, 4, 5, 6], a: int = 1, b: int = 2, c: int = 3";
+        compiled(&format!("component Page({states}) {{ ScrollView {{ {view} }} }}"))
     };
     views.iter().chain([&nested]).map(|view| (view.into(), page(view))).collect()
 }
@@ -972,56 +976,62 @@ fn right_to_left_pages_mirror_left_to_right_ones() {
     assert!(compared > 10_000, "only {compared} items compared");
 }
 
+const CHAT: &str = "type Chat { id: int, head: bool, text: string }\n";
+
 const LONG_PAGES: [&str; 4] = [
-    r#"import scroll
-title "Chats"
-state chats = []
-state gap = 0
-on jump(n) { scroll.to("list", n, "top") }
-ScrollView {
-    List(spacing: gap) {
-        for c in chats key c.id {
-            if c.head { Text("head \(c.id)").frame(height: 24).sticky(true) } else { Text("row \(c.id) \(c.text)") }
-        }
-    }.id("list")
-}
-"#,
-    r#"import scroll
-title "Grid"
-state chats = []
-state gap = 0
-on jump(n) { scroll.to("list", n, "center") }
-ScrollView {
-    LazyGrid(columns: 3, spacing: gap) {
-        for c in chats key c.id { Text("\(c.id)").frame(height: 40 + c.id % 3 * 10) }
-    }.id("list")
-}
-"#,
-    r#"import scroll
-title "Chat"
-state chats = []
-state gap = 2
-on jump(n) { scroll.to("list", n) }
-ScrollView(anchor: .bottom) {
-    List(spacing: gap) {
-        for c in chats key c.id { Text("\(c.text) \(c.id)") }
-    }.id("list")
-}
-"#,
-    r#"import scroll
-title "Mixed"
-state chats = []
-state gap = 4
-on jump(n) { scroll.to("list", n, "bottom") }
-ScrollView {
-    VStack(spacing: 0) {
-        Text("above the list").frame(height: 120)
+    r#"type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], gap: int = 0) {
+    public func jump(n: int) { scroll.to("list", row: n, .start) }
+
+    ScrollView {
         List(spacing: gap) {
             for c in chats key c.id {
-                if c.head { Text("head \(c.id)").frame(height: 30).sticky(true) } else { Text("row \(c.text)").frame(height: 20 + c.id % 5 * 9) }
+                if c.head { Text("head \(c.id)").frame(height: 24).sticky() } else { Text("row \(c.id) \(c.text)") }
             }
         }.id("list")
-        Text("below the list").frame(height: 300)
+    }
+}
+"#,
+    r#"type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], gap: int = 0) {
+    public func jump(n: int) { scroll.to("list", row: n, .center) }
+
+    ScrollView {
+        List(spacing: gap, columns: 3) {
+            for c in chats key c.id { Text("\(c.id)").frame(height: 40 + c.id % 3 * 10) }
+        }.id("list")
+    }
+}
+"#,
+    r#"type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], gap: int = 2) {
+    public func jump(n: int) { scroll.to("list") }
+
+    ScrollView(anchor: .end) {
+        List(spacing: gap) {
+            for c in chats key c.id { Text("\(c.text) \(c.id)") }
+        }.id("list")
+    }
+}
+"#,
+    r#"type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], gap: int = 4) {
+    public func jump(n: int) { scroll.to("list", row: n, .end) }
+
+    ScrollView {
+        VStack(alignment: .center) {
+            Text("above the list").frame(height: 120)
+            List(spacing: gap) {
+                for c in chats key c.id {
+                    if c.head { Text("head \(c.id)").frame(height: 30).sticky() } else { Text("row \(c.text)").frame(height: 20 + c.id % 5 * 9) }
+                }
+            }.id("list")
+            Text("below the list").frame(height: 300)
+        }
     }
 }
 "#,
@@ -1475,7 +1485,6 @@ impl Place {
 fn long_lists_follow_the_app() {
     let rounds: usize =
         std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(4, |n: usize| (n / 1000).max(4));
-    let libraries = Libraries::standard();
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
     let mut touch = Random(0x2545_F491_4F6C_DD1D);
     let mut pull = Random(0x5851_F42D_4C95_7F2D);
@@ -1484,19 +1493,11 @@ fn long_lists_follow_the_app() {
     let mut touched = 0;
     for round in 0..rounds {
         for (p, source) in LONG_PAGES.iter().enumerate() {
-            let options = Options {
-                prelude: None,
-                libraries: &libraries,
-                resolver: None,
-                source_id: None,
-                lints: false,
-                pixels: false,
-            };
-            let document = compile(source, &options).unwrap().document;
+            let document = compiled(source);
             let data: Shared = Rc::default();
             let revised: Revised = Rc::default();
             let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
-            let exact = !source.contains(".sticky(");
+            let exact = !source.contains(".sticky()");
             let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
             view.set_theme(theme(false));
             let mut size = (400.0, 700.0, 1.0);
@@ -1737,25 +1738,28 @@ fn long_lists_follow_the_app() {
 }
 
 const ANSWERED: &str = r#"
-meta structuralAnimation = 0.167
-state rows = 5
-state more = true
-on answer() { rows = 50; more = false }
-ScrollView {
-    VStack(spacing: 0) {
-        Rect().frame(height: 400).fillWidth()
-        List(spacing: 4) { for i in range(rows) key i { Rect().frame(height: 48).fillWidth() } }
-        if more { Button("Show more") { more = more }.frame(height: 40) }
-        Rect().frame(height: 300).fillWidth()
-    }
+component Page {
+    state rows = 5
+    state more = true
+    public func answer() { rows = 50; more = false }
+
+    ScrollView {
+        VStack(alignment: .center) {
+            Rectangle().frame(height: 400).fillWidth()
+            List(spacing: 4) { for i in range(rows) { Rectangle().frame(height: 48).fillWidth() } }
+            if more { Button("Show more").onTap { more = more }.frame(height: 40) }
+            Rectangle().frame(height: 300).fillWidth()
+        }
+    }.contentAnimation(.easeOut(0.167))
 }
 "#;
 
 #[test]
 fn a_page_at_its_end_stays_inside_when_rows_come_above_and_go_below() {
     let source = r#"
-state rows = []
-ScrollView { List { for r in rows key r { Text("\(r)").frame(height: 50) } } }
+component Page(rows: [int] = []) {
+    ScrollView { List { for r in rows key r { Text("\(r)").frame(height: 50) } } }
+}
 "#;
     let mut view = View::new(Arc::new(Logic::prepare(&compiled(source))), compiled(source));
     view.set_theme(theme(false));
@@ -1818,35 +1822,38 @@ fn a_page_past_its_end_stays_where_it_is_when_the_end_moves_away() {
 const PLACED: [(&str, bool); 5] = [
     (
         r#"ScrollView {
-    VStack(spacing: 0) {
-        Rect().frame(height: 90)
-        List(spacing: gap) { for r in rows key r { Rect().frame(height: 20 + r % 5 * 13) } }
-        if more { Rect().frame(height: 170) }
+    VStack(alignment: .center) {
+        Rectangle().frame(height: 90)
+        List(spacing: gap) { for r in rows key r { Rectangle().frame(height: 20 + r % 5 * 13) } }
+        if more { Rectangle().frame(height: 170) }
     }
 }"#,
         false,
     ),
     (
         r#"ScrollView {
-    VStack(spacing: gap) { for r in rows key r { Rect().frame(height: 20 + r % 5 * 13) }; if more { Spacer().frame(height: 80) } }
+    VStack(spacing: gap, alignment: .center) {
+        for r in rows key r { Rectangle().frame(height: 20 + r % 5 * 13) }
+        if more { Spacer().frame(height: 80) }
+    }
 }"#,
         false,
     ),
     (
-        r#"ScrollView(anchor: .bottom) {
-    List(spacing: gap) { for r in rows key r { Rect().frame(height: 20 + r % 5 * 13) } }
+        r#"ScrollView(anchor: .end) {
+    List(spacing: gap) { for r in rows key r { Rectangle().frame(height: 20 + r % 5 * 13) } }
 }"#,
         false,
     ),
     (
         r#"ScrollView(.horizontal) {
-    List(.horizontal, spacing: gap) { for r in rows key r { Rect().frame(width: 20 + r % 5 * 13, height: 40) } }
+    List(.horizontal, spacing: gap) { for r in rows key r { Rectangle().frame(width: 20 + r % 5 * 13, height: 40) } }
 }"#,
         false,
     ),
     (
         r#"ScrollView(.horizontal) {
-    List(.horizontal, spacing: gap) { for r in rows key r { Rect().frame(width: 20 + r % 5 * 13, height: 40) } }
+    List(.horizontal, spacing: gap) { for r in rows key r { Rectangle().frame(width: 20 + r % 5 * 13, height: 40) } }
 }"#,
         true,
     ),
@@ -1860,7 +1867,9 @@ fn the_page_stays_where_the_app_has_it() {
     for round in seed..seed + rounds {
         for (p, &(source, turned)) in PLACED.iter().enumerate() {
             let mut random = Random((round * 5 + p as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-            let document = compiled(&format!("state rows = []\nstate gap = 0\nstate more = false\n{source}"));
+            let document = compiled(&format!(
+                "component Page(rows: [int] = [], gap: int = 0, more: bool = false) {{\n{source}\n}}"
+            ));
             let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
             view.set_theme(Theme { right_to_left: turned, ..theme(false) });
             view.resize(400.0, 300.0, 1.0);
@@ -1948,29 +1957,31 @@ fn the_page_stays_where_the_app_has_it() {
 const FADING_LISTS: [&str; 4] = [
     r#"List(spacing: 4) {
             for c in chats key c.id {
-                if c.head { Text("head \(c.id)").frame(height: 24).sticky(true) } else { Text("row \(c.text)").frame(height: 20 + c.id % 5 * 9) }
+                if c.head { Text("head \(c.id)").frame(height: 24).sticky() } else { Text("row \(c.text)").frame(height: 20 + c.id % 5 * 9) }
             }
         }"#,
-    r#"LazyGrid(columns: 3, spacing: 4) {
+    r#"List(spacing: 4, columns: 3) {
             for c in chats key c.id { Text("\(c.text)").frame(height: 40 + c.id % 3 * 10) }
         }"#,
     r#"List {
             for c in chats key c.id {
-                VStack { Text("row \(c.id)"); if c.id % 3 == 0 { Text(c.text) } }.frame(height: 50 + c.id % 4 * 7).transition(.slideLeading)
+                VStack(spacing: 8, alignment: .center) { Text("row \(c.id)"); if c.id % 3 == 0 { Text(c.text) } }.justify(.center)
+                    .frame(height: 50 + c.id % 4 * 7).transition(.slide(.leading) + .fade, out: .fade, .easeOut(0.2))
             }
         }"#,
     r#"List {
             for c in chats key c.id {
-                ScrollView(axis: "horizontal") { LazyHStack { for n in range(40) key n { Text("\(n)").frame(width: 30 + n % 3 * 9, height: 30) } } }
+                ScrollView(.horizontal) { List(.horizontal) { for n in range(40) { Text("\(n)").frame(width: 30 + n % 3 * 9, height: 30) } } }
             }
         }"#,
 ];
 
 fn fading_page(offset: &str, above: &str, list: &str) -> String {
     format!(
-        "\ntitle \"Rows\"\nmeta structuralAnimation = 0.2\nstate chats = []\nstate scrolled = 0.0\nstate other = 0\n\
-         ScrollView{offset} {{\n    VStack(spacing: 0) {{\n        {above}\n        Text(\"above \\(other)\").frame(height: \
-         100)\n        {list}\n        Text(\"below\").frame(height: 60)\n    }}\n}}\n"
+        "\n{CHAT}component Page(chats: [Chat] = [], other: int = 0) {{\n    state scrolled = 0.0\n    \
+         ScrollView{offset} {{\n        VStack(alignment: .center) {{\n            {above}\n            \
+         Text(\"above \\(other)\").frame(height: 100)\n            {list}\n            \
+         Text(\"below\").frame(height: 60)\n        }}\n    }}.contentAnimation(.easeOut(0.2))\n}}\n"
     )
 }
 
@@ -2214,13 +2225,15 @@ impl Fading {
 #[test]
 fn a_view_that_the_offset_shows_still_comes_with_an_animation() {
     let source = r#"
-title "Rows"
-meta structuralAnimation = 0.2
-state chats = []
-state scrolled = 0.0
-VStack(spacing: 0) {
-    if scrolled > 500 { Text("top").frame(height: 30) }
-    ScrollView(offset: $scrolled) { List { for c in chats key c.id { Text(c.text).frame(height: 50) } } }.frame(height: 600)
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = []) {
+    state scrolled = 0.0
+
+    VStack(alignment: .center) {
+        if scrolled > 500 { Text("top").frame(height: 30) }
+        ScrollView(offset: $scrolled) { List { for c in chats key c.id { Text(c.text).frame(height: 50) } } }.frame(height: 600)
+    }.justify(.center).contentAnimation(.easeOut(0.2))
 }
 "#;
     let mut fading = Fading::open(source, false, 2000);
@@ -2238,20 +2251,20 @@ VStack(spacing: 0) {
 }
 
 const ROWS_COME_UP: &str = r#"
-title "Rows"
-meta structuralAnimation = 0.2
-state chats = []
-state scrolled = 0.0
-state open = true
-state height = 100
-VStack(spacing: 0) {
-    ScrollView(offset: $scrolled) {
-        VStack(spacing: 0) {
-            if open { Rect().frame(height: 900) }
-            List { for c in chats key c.id { Text(c.text).frame(height: 50) } }
-        }
-    }.frame(height: 500)
-    ScrollView { List { for n in range(200) key n { Text("other \(n)").frame(height: 50) } } }.frame(height: height)
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], open: bool = true, height: number = 100) {
+    state scrolled = 0.0
+
+    VStack(alignment: .center) {
+        ScrollView(offset: $scrolled) {
+            VStack(alignment: .center) {
+                if open { Rectangle().frame(height: 900) }
+                List { for c in chats key c.id { Text(c.text).frame(height: 50) } }
+            }
+        }.frame(height: 500)
+        ScrollView { List { for n in range(200) { Text("other \(n)").frame(height: 50) } } }.frame(height: height)
+    }.justify(.center).contentAnimation(.easeOut(0.2))
 }
 "#;
 
@@ -2316,18 +2329,20 @@ fn rows_that_come_up_because_others_went_come_with_an_animation() {
 }
 
 const HEADED_ROWS: &str = r#"
-title "Rows"
-meta structuralAnimation = 0.2
-state chats = []
-state scrolled = 0.0
-VStack(spacing: 0) {
-    ScrollView(offset: $scrolled) {
-        List {
-            for c in chats key c.id {
-                if c.head { Text("head").frame(height: 50).sticky(true) } else { Text(c.text).frame(height: 50) }
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = []) {
+    state scrolled = 0.0
+
+    VStack(alignment: .center) {
+        ScrollView(offset: $scrolled) {
+            List {
+                for c in chats key c.id {
+                    if c.head { Text("head").frame(height: 50).sticky() } else { Text(c.text).frame(height: 50) }
+                }
             }
-        }
-    }.frame(height: 200)
+        }.frame(height: 200)
+    }.justify(.center).contentAnimation(.easeOut(0.2))
 }
 "#;
 
@@ -2465,18 +2480,19 @@ fn rows_that_come_up_without_a_scroll_come_with_an_animation() {
 #[test]
 fn a_replaced_row_comes_with_an_animation_after_the_list_changed_twice() {
     let source = r#"
-title "Rows"
-meta structuralAnimation = 0.2
-state chats = []
-state scrolled = 0.0
-state open = false
-state size = ["width": 0, "height": 0]
-VStack(spacing: 0) {
-    let shown = size.height > 40 ? [["id": 9000, "text": "first"]] + chats : chats
-    Text("head").frame(height: open ? 60 : 20).geometry($size)
-    ScrollView(offset: $scrolled) {
-        List { for c in shown key c.id { Text(c.text).frame(height: 50) } }
-    }.frame(height: size.height > 40 ? 600 : 200)
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], open: bool = false) {
+    state scrolled = 0.0
+    state size = Frame(width: 0, height: 0)
+
+    VStack(alignment: .center) {
+        let shown = size.height > 40 ? [Chat(id: 9000, head: false, text: "first")] + chats : chats
+        Text("head").frame(height: open ? 60 : 20).geometry($size)
+        ScrollView(offset: $scrolled) {
+            List { for c in shown key c.id { Text(c.text).frame(height: 50) } }
+        }.frame(height: shown.count() > chats.count() ? 600 : 200)
+    }.justify(.center).contentAnimation(.easeOut(0.2))
 }
 "#;
     let mut fading = Fading::open(source, true, 200);
@@ -2541,17 +2557,17 @@ fn moves(fading: &Fading, text: &str) -> Vec<([f64; 4], [f64; 4])> {
 
 #[test]
 fn a_text_that_changes_with_a_transition_moves_what_is_beside_it() {
-    for transition in ["\"push\"", ".fade"] {
+    for transition in [".push", ".fade"] {
         let source = format!(
             r#"
-title "Rows"
-meta structuralAnimation = 0.2
-state chats = []
-state scrolled = 0.0
-state n = 9
-VStack(alignment: .leading, spacing: 0) {{
-    HStack(spacing: 0) {{ Text("\(n)").contentTransition({transition}); Text("beside") }}
-    ScrollView(offset: $scrolled) {{ List {{ for c in chats key c.id {{ Text(c.text).frame(height: 50) }} }} }}.frame(height: 600)
+{CHAT}
+component Page(chats: [Chat] = [], n: int = 9) {{
+    state scrolled = 0.0
+
+    VStack {{
+        HStack {{ Text("\(n)").textTransition({transition}); Text("beside") }}
+        ScrollView(offset: $scrolled) {{ List {{ for c in chats key c.id {{ Text(c.text).frame(height: 50) }} }} }}.frame(height: 600)
+    }}.justify(.center).contentAnimation(.easeOut(0.2))
 }}
 "#
         );
@@ -2573,16 +2589,17 @@ VStack(alignment: .leading, spacing: 0) {{
 #[test]
 fn a_change_right_after_a_scroll_moves_views_from_where_they_are() {
     let source = r#"
-title "Rows"
-meta structuralAnimation = 0.2
-state chats = []
-state scrolled = 0.0
-state more = false
-VStack(alignment: .leading, spacing: 0) {
-    Text("title").frame(height: 100 - scrolled / 4)
-    if more { Text("more").frame(height: 30) }
-    Text("under").frame(height: 20)
-    ScrollView(offset: $scrolled) { List { for c in chats key c.id { Text(c.text).frame(height: 50) } } }
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], more: bool = false) {
+    state scrolled = 0.0
+
+    VStack {
+        Text("title").frame(height: 100 - scrolled / 4)
+        if more { Text("more").frame(height: 30) }
+        Text("under").frame(height: 20)
+        ScrollView(offset: $scrolled) { List { for c in chats key c.id { Text(c.text).frame(height: 50) } } }
+    }.justify(.center).contentAnimation(.easeOut(0.2))
 }
 "#;
     for wait in [0.016, 0.1, 1.0] {
@@ -2608,15 +2625,17 @@ fn rows_loaded_during_a_scroll_come_with_an_animation_only_when_they_are_added()
     for (threshold, comes) in [(300, true), (2500, false)] {
         let source = format!(
             r#"
-title "Rows"
-meta structuralAnimation = 0.2
-state chats = []
-state scrolled = 0.0
-state loading = false
-on loadMore(id) {{ loading = true }}
-ScrollView(offset: $scrolled) {{
-    List {{ for c in chats key c.id {{ Text(c.text).frame(height: 50) }} }}
-}}.loadMore(id: "feed", threshold: {threshold}, loading: loading)
+{CHAT}
+component Page(chats: [Chat] = []) {{
+    state loading = false
+    state scrolled = 0.0
+
+    ScrollView(offset: $scrolled) {{
+        List {{ for c in chats key c.id {{ Text(c.text).frame(height: 50) }} }}
+    }}
+    .onLoadMore(within: {threshold}, when: !loading) {{ loading = true }}
+    .contentAnimation(.easeOut(0.2))
+}}
 "#
         );
         let mut fading = Fading::open(&source, false, 60);
@@ -2748,39 +2767,80 @@ fn rows_go_at_once_only_when_the_scroll_alone_takes_them_out_of_view() {
     assert!(scrolled_too * 10 <= faded, "the scroll alone takes {scrolled_too} of the {faded} that fade out");
 }
 
-const DRAGGED_PAGES: [&str; 3] = [
-    r#"import api
-title "Chats"
-state chats = []
-state gap = 0
-ScrollView {
-    List(spacing: gap) {
-        for c in chats key c.id {
-            if c.head {
-                Text("head \(c.id)").frame(height: 24).sticky(true).id("r\(c.id)")
-            } else {
-                Text("row \(c.id) \(c.text)").moveDisabled(c.id % 17 == 0).id("r\(c.id)")
+const DRAGGED_PAGES: [&str; 4] = [
+    r#"extern library api {
+    async func confirm(title: string, text: string) -> bool
+}
+
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], gap: int = 0) {
+    event moved(key: int, before: int?)
+
+    ScrollView {
+        List(spacing: gap) {
+            for c in chats key c.id {
+                if c.head {
+                    Text("head \(c.id)").frame(height: 24).sticky().id("r\(c.id)")
+                } else {
+                    Text("row \(c.id) \(c.text)").movable(c.id % 17 != 0).id("r\(c.id)")
+                }
+            }.onMove { e =>
+                emit moved(e.key, e.before)
+                let done = await api.confirm("", "")
             }
-        }.onMove {
-            emit("moved", from, to)
-            let done = await api.confirm("", "")
-        }
-    }.id("list")
+        }.id("list")
+    }
 }
 "#,
-    r#"import api
-title "Chat"
-state chats = []
-state gap = 2
-ScrollView(anchor: .bottom) {
-    List(spacing: gap) {
-        for c in chats key c.id {
-            Text("\(c.text) \(c.id)").moveDisabled(c.head).id("r\(c.id)")
-        }.onMove {
-            emit("moved", from, to)
-            let done = await api.confirm("", "")
+    r#"extern library api {
+    async func confirm(title: string, text: string) -> bool
+}
+
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], gap: int = 2) {
+    event moved(key: int, before: int?)
+
+    ScrollView(anchor: .end) {
+        List(spacing: gap) {
+            for c in chats key c.id {
+                Text("\(c.text) \(c.id)").movable(!c.head).id("r\(c.id)")
+            }.onMove { e =>
+                emit moved(e.key, e.before)
+                let done = await api.confirm("", "")
+            }
+        }.id("list")
+    }
+}
+"#,
+    r#"extern library api {
+    async func confirm(title: string, text: string) -> bool
+}
+
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], gap: int = 4) {
+    event moved(key: int, before: int?)
+
+    ScrollView {
+        VStack(alignment: .center) {
+            Text("above the list").frame(height: 120)
+            List(spacing: gap) {
+                for c in chats key c.id {
+                    if c.head {
+                        Text("head \(c.id)").frame(height: 30).sticky()
+                    } else {
+                        Text("row \(c.text)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)")
+                    }
+                }.onMove { e =>
+                    emit moved(e.key, e.before)
+                    let done = await api.confirm("", "")
+                }
+            }.id("list")
+            Text("below the list").frame(height: 300)
         }
-    }.id("list")
+    }
 }
 "#,
     r#"import api
@@ -2812,6 +2872,17 @@ struct Dragged {
     id: i64,
     call: Option<u64>,
     answered: bool,
+}
+
+fn places(rows: &[i64], moved: &[Value]) -> Option<(u64, u64)> {
+    let place = |key: &Value| rows.iter().position(|&id| *key == Value::Int(id));
+    let from = place(&moved[0])?;
+    let next = if moved[1] == Value::Null { rows.len() } else { place(&moved[1])? };
+    Some((from as u64, if next > from { next - 1 } else { next } as u64))
+}
+
+fn old_places(moved: &[Value]) -> Option<(u64, u64)> {
+    Some((moved[0].as_int()? as u64, moved[1].as_int()? as u64))
 }
 
 fn fixed(p: usize, id: i64, revision: i64) -> bool {
@@ -2880,23 +2951,13 @@ fn check_dragged(view: &View, data: &[i64], p: usize, revised: &HashMap<i64, i64
 fn rows_dragged_in_lists_follow_the_app() {
     let rounds: usize =
         std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(4, |n: usize| (n / 1000).max(4));
-    let mut libraries = Libraries::standard();
-    let api = fs::read_to_string(root().join("runtime/libraries/api.json")).unwrap();
-    libraries.declare(Library::from_json(&api).unwrap());
     let mut random = Random(0xD1B5_4A32_D192_ED03);
     let (mut checked, mut dropped, mut taken, mut followed, mut kept, mut stayed) = (0, 0, 0, 0, 0, 0);
     let mut waited = 0;
     for round in 0..rounds {
         for (p, source) in DRAGGED_PAGES.iter().enumerate() {
-            let options = Options {
-                prelude: None,
-                libraries: &libraries,
-                resolver: None,
-                source_id: None,
-                lints: false,
-                pixels: false,
-            };
-            let document = compile(source, &options).unwrap().document;
+            let is_old = p == 3;
+            let document = if is_old { old_compiled(source) } else { compiled(source) };
             let data: Shared = Rc::default();
             let revised: Revised = Rc::default();
             let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
@@ -3003,7 +3064,7 @@ fn rows_dragged_in_lists_follow_the_app() {
                         let wanted = if to >= len as u64 {
                             Err("the index is outside the list")
                         } else if fixed(p, id, revision(id)) {
-                            Err(if p == 2 && rows[shown as usize] % 23 == 0 {
+                            Err(if p >= 2 && rows[shown as usize] % 23 == 0 {
                                 "no item has that id"
                             } else {
                                 "its row can't move"
@@ -3014,7 +3075,7 @@ fn rows_dragged_in_lists_follow_the_app() {
                             Ok(())
                         };
                         log.push(format!("drag {id} from {shown} to {to}: {answer:?}"));
-                        if p == 2 && fixed(p, id, revision(id)) {
+                        if p >= 2 && fixed(p, id, revision(id)) {
                             assert!(answer.is_err(), "{}", log.join("\n"));
                         } else {
                             assert_eq!(answer, wanted, "{}", log.join("\n"));
@@ -3030,7 +3091,8 @@ fn rows_dragged_in_lists_follow_the_app() {
                                 }
                             }
                             let said = said.unwrap_or_default();
-                            assert_eq!(said, [Value::Int(shown as i64), Value::Int(to as i64)], "{}", log.join("\n"));
+                            let said = if is_old { old_places(&said) } else { places(&rows, &said) };
+                            assert_eq!(said, Some((shown, to)), "{}", log.join("\n"));
                             dragged = Some(Dragged { id, call, answered: false });
                             dropped += 1;
                         }
@@ -3240,6 +3302,7 @@ struct Pointed {
     name: &'static str,
     page: &'static str,
     source: Source,
+    is_old: bool,
     sticky: bool,
     empty: i64,
     above: bool,
@@ -3247,22 +3310,23 @@ struct Pointed {
     room: Option<(f64, f64)>,
 }
 
-const POINTED: [Pointed; 13] = [
+const POINTED: [Pointed; 14] = [
     Pointed {
         name: "a list of the app",
         page: r#"
     ScrollView {
         List(spacing: gap) {
             for c in chats key c.id {
-                Text("\(lifted ? "up" : "row") \(c.text)").moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
-            }.onMove {
-                emit("moved", from, to)
+                Text("row \(c.text)").movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
+            }.onMove { e =>
+                emit moved(e.key, e.before, e.key)
                 let done = await api.confirm("", "")
             }
         }
     }
 "#,
         source: Source::App,
+        is_old: false,
         sticky: false,
         empty: 0,
         above: false,
@@ -3272,21 +3336,22 @@ const POINTED: [Pointed; 13] = [
     Pointed {
         name: "a list of the app with others below",
         page: r#"
-    let closed = locked
+    let closed = locked > 0 ? locked : -1
     ScrollView {
         List(spacing: gap) {
             for c in tab == 0 ? chats : others key c.id {
-                Text(lifted ? "up" : "row").frame(height: 20 + c.id % 4 * 9)
-                    .moveDisabled(heads && c.head || c.id % every == 0 || c.id == closed)
-            }.onMove {
-                emit("moved", from, to)
+                Text("row").frame(height: 20 + c.id % 4 * 9)
+                    .movable(!(heads && c.head || c.id % every == 0 || closed > 0 && c.id == closed))
+            }.onMove { e =>
+                emit moved(e.key, e.before, e.key)
                 let done = await api.confirm("", "")
             }
-            for o in range(400) key o { Text("other").frame(height: 30) }
+            for o in range(400) { Text("other").frame(height: 30) }
         }
     }
 "#,
         source: Source::App,
+        is_old: false,
         sticky: false,
         empty: 0,
         above: false,
@@ -3297,18 +3362,19 @@ const POINTED: [Pointed; 13] = [
         name: "a list of the app with rows that draw nothing",
         page: r#"
     ScrollView {
-        List(spacing: 0) {
-            for o in range(100) key o { Text("other").frame(height: 30) }
+        List {
+            for o in range(100) { Text("other").frame(height: 30) }
             for c in tab == 0 ? chats : others key c.id {
                 if c.id % 3 != 0 {
-                    Text(lifted ? "up" : "row").frame(height: 24 + gap)
-                        .moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
+                    Text("row").frame(height: 24 + gap)
+                        .movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
                 }
-            }.onMove { emit("moved", from, to) }
+            }.onMove { e => emit moved(e.key, e.before, e.key) }
         }
     }
 "#,
         source: Source::App,
+        is_old: false,
         sticky: false,
         empty: 3,
         above: true,
@@ -3319,23 +3385,25 @@ const POINTED: [Pointed; 13] = [
         name: "a list behind lets",
         page: r#"
     let shown = tab == 0 ? chats : others
-    let closed = locked
+    let closed = locked > 0 ? locked : -1
     ScrollView {
         List(spacing: gap) {
             for c in shown key c.id {
-                let still = c.id == closed
+                let still = closed > 0 && c.id == closed
                 if c.id % 5 != 0 {
-                    Text("\(lifted ? "up" : "row") \(c.text)")
-                        .moveDisabled(heads && c.head || c.id % every == 0 || still)
+                    Text("row \(c.text)")
+                        .movable(!(heads && c.head || c.id % every == 0 || still))
+                        .opacity(still ? 0.5 : 1)
                 }
-            }.onMove {
-                emit("moved", from, to, shown[from].id)
+            }.onMove { e =>
+                emit moved(e.key, e.before, shown[shown.findIndex(row => row.id == e.key)].id)
                 let done = await api.confirm("", "")
             }
         }
-    }
+    }.opacity(shown.isEmpty() ? 0.5 : 1)
 "#,
         source: Source::State,
+        is_old: false,
         sticky: false,
         empty: 5,
         above: false,
@@ -3346,25 +3414,26 @@ const POINTED: [Pointed; 13] = [
         name: "a stack in a loop",
         page: r#"
     ScrollView {
-        VStack(spacing: 0) {
-            for g in tab == 0 ? [[id: 1, rows: chats]] : [[id: 2, rows: []], [id: 1, rows: others]] key g.id {
-                let closed = locked
+        VStack(alignment: .center) {
+            for g in tab == 0 ? [Part(id: 1, rows: chats)] : [Part(id: 2, rows: []), Part(id: 1, rows: others)] key g.id {
+                let closed = locked > 0 ? locked : -1
                 Text("above").frame(height: 40)
                 for c in g.rows key c.id {
                     if c.id % 4 != 0 {
-                        Text(lifted ? "up" : "row").frame(height: 20 + c.id % 3 * 9 + gap)
-                            .moveDisabled(heads && c.head || c.id % every == 0 || c.id == closed)
+                        Text("row").frame(height: 20 + c.id % 3 * 9 + gap)
+                            .movable(!(heads && c.head || c.id % every == 0 || closed > 0 && c.id == closed))
                     }
-                }.onMove {
-                    emit("moved", from, to, g.rows[from].id)
+                }.onMove { e =>
+                    emit moved(e.key, e.before, g.rows[g.rows.findIndex(row => row.id == e.key)].id)
                     let done = await api.confirm("", "")
                 }
             }
-            for o in range(40) key o { Text("other").frame(height: 30) }
+            for o in range(40) { Text("other").frame(height: 30) }
         }
     }
 "#,
         source: Source::State,
+        is_old: false,
         sticky: false,
         empty: 4,
         above: true,
@@ -3375,22 +3444,23 @@ const POINTED: [Pointed; 13] = [
         name: "a list of the app under a header",
         page: r#"
     ScrollView {
-        VStack(spacing: 0) {
+        VStack(alignment: .center) {
             Text("above").frame(height: 120)
             List(spacing: gap) {
                 for c in chats key c.id {
                     if heads && c.head {
-                        Text("head").frame(height: 30).sticky(true)
+                        Text("head").frame(height: 30).sticky()
                     } else {
-                        Text(lifted ? "up" : "row").frame(height: 20 + c.id % 5 * 9).moveDisabled(c.id % every == 0 || c.id == locked)
+                        Text("row").frame(height: 20 + c.id % 5 * 9).movable(!(c.id % every == 0 || c.id == locked))
                     }
-                }.onMove { emit("moved", from, to) }
+                }.onMove { e => emit moved(e.key, e.before, e.key) }
             }
             Text("below").frame(height: 300)
         }
     }
 "#,
         source: Source::App,
+        is_old: false,
         sticky: true,
         empty: 0,
         above: false,
@@ -3400,18 +3470,19 @@ const POINTED: [Pointed; 13] = [
     Pointed {
         name: "a list in state",
         page: r#"
-    ScrollView(anchor: .bottom) {
+    ScrollView(anchor: .end) {
         List(spacing: gap) {
             for c in chats key c.id {
-                Text("\(lifted ? "up" : "row") \(c.text)").moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
-            }.onMove {
-                emit("moved", from, to)
+                Text("row \(c.text)").movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
+            }.onMove { e =>
+                emit moved(e.key, e.before, e.key)
                 let done = await api.confirm("", "")
             }
         }
     }
 "#,
         source: Source::State,
+        is_old: false,
         sticky: false,
         empty: 0,
         above: false,
@@ -3420,6 +3491,33 @@ const POINTED: [Pointed; 13] = [
     },
     Pointed {
         name: "a list the page moves",
+        page: r#"
+    ScrollView {
+        List(spacing: gap) {
+            for c in chats key c.id {
+                Text("row").frame(height: 20 + c.id % 4 * 12)
+                    .movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
+                    .onLongPress { emit held() }
+            }.onMove { e =>
+                emit moved(e.key, e.before, e.key)
+                chats.move(
+                    from: chats.findIndex(row => row.id == e.key),
+                    before: e.before == nil ? chats.count() : chats.findIndex(row => row.id == e.before)
+                )
+            }
+        }
+    }
+"#,
+        source: Source::Handler,
+        is_old: false,
+        sticky: false,
+        empty: 0,
+        above: false,
+        below: false,
+        room: Some((0.0, 0.0)),
+    },
+    Pointed {
+        name: "a list that an old page moves",
         page: r#"
     ScrollView {
         List(spacing: gap) {
@@ -3435,6 +3533,7 @@ const POINTED: [Pointed; 13] = [
     }
 "#,
         source: Source::Handler,
+        is_old: true,
         sticky: false,
         empty: 0,
         above: false,
@@ -3445,13 +3544,13 @@ const POINTED: [Pointed; 13] = [
         name: "a stack in a scroll view",
         page: r#"
     ScrollView {
-        VStack(spacing: 0) {
+        VStack(alignment: .center) {
             Text("above").frame(height: 40)
-            VStack(spacing: gap) {
+            VStack(spacing: gap, alignment: .center) {
                 for c in chats key c.id {
-                    Text("\(lifted ? "up" : "row") \(c.text)").moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
-                }.onMove {
-                    emit("moved", from, to)
+                    Text("row \(c.text)").movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
+                }.onMove { e =>
+                    emit moved(e.key, e.before, e.key)
                     let done = await api.confirm("", "")
                 }
             }
@@ -3460,6 +3559,7 @@ const POINTED: [Pointed; 13] = [
     }
 "#,
         source: Source::State,
+        is_old: false,
         sticky: false,
         empty: 0,
         above: false,
@@ -3472,14 +3572,15 @@ const POINTED: [Pointed; 13] = [
     ScrollView {
         for c in chats key c.id {
             let still = heads && c.head || c.id % every == 0 || c.id == locked
-            Text(lifted ? "up" : "row").frame(height: 16 + c.id % 3 * 14 + gap).moveDisabled(still)
-        }.onMove {
-            emit("moved", from, to)
+            Text("row").frame(height: 16 + c.id % 3 * 14 + gap).movable(!still).opacity(still ? 0.5 : 1)
+        }.onMove { e =>
+            emit moved(e.key, e.before, e.key)
             let done = await api.confirm("", "")
         }
     }
 "#,
         source: Source::State,
+        is_old: false,
         sticky: false,
         empty: 0,
         above: false,
@@ -3489,17 +3590,21 @@ const POINTED: [Pointed; 13] = [
     Pointed {
         name: "a stack that doesn't scroll",
         page: r#"
-    VStack(spacing: gap) {
+    VStack(spacing: gap, alignment: .center) {
         for c in chats key c.id {
-            Text(lifted ? "up" : "row").frame(height: 10 + c.id % 3 * 8)
-                .moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
-        }.onMove {
-            emit("moved", from, to)
-            chats.move(from: from, to: to)
+            Text("row").frame(height: 10 + c.id % 3 * 8)
+                .movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
+        }.onMove { e =>
+            emit moved(e.key, e.before, e.key)
+            chats.move(
+                    from: chats.findIndex(row => row.id == e.key),
+                    before: e.before == nil ? chats.count() : chats.findIndex(row => row.id == e.before)
+                )
         }
     }
 "#,
         source: Source::Handler,
+        is_old: false,
         sticky: false,
         empty: 0,
         above: false,
@@ -3510,19 +3615,20 @@ const POINTED: [Pointed; 13] = [
         name: "low and tall rows of the app",
         page: r#"
     ScrollView {
-        VStack(spacing: 0) {
+        VStack(alignment: .center) {
             Text("above").frame(height: 130)
             List(spacing: gap) {
                 for c in chats key c.id {
-                    Text(lifted ? "up" : "row").frame(height: [24, 40, 40, 100, 180, 300, 33][c.id % 7])
-                        .moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
-                }.onMove { emit("moved", from, to) }
+                    Text("row").frame(height: [24, 40, 40, 100, 180, 300, 33][c.id % 7])
+                        .movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
+                }.onMove { e => emit moved(e.key, e.before, e.key) }
             }
             Text("below").frame(height: 170)
         }
     }
 "#,
         source: Source::App,
+        is_old: false,
         sticky: false,
         empty: 0,
         above: false,
@@ -3533,19 +3639,20 @@ const POINTED: [Pointed; 13] = [
         name: "a stack of low and tall rows",
         page: r#"
     ScrollView {
-        VStack(spacing: 0) {
+        VStack(alignment: .center) {
             Text("above").frame(height: 130)
-            VStack(spacing: gap) {
+            VStack(spacing: gap, alignment: .center) {
                 for c in chats key c.id {
-                    Text(lifted ? "up" : "row").frame(height: [24, 40, 40, 100, 180, 300, 33][c.id % 7])
-                        .moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
-                }.onMove { emit("moved", from, to) }
+                    Text("row").frame(height: [24, 40, 40, 100, 180, 300, 33][c.id % 7])
+                        .movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
+                }.onMove { e => emit moved(e.key, e.before, e.key) }
             }
             Text("below").frame(height: 170)
         }
     }
 "#,
         source: Source::State,
+        is_old: false,
         sticky: false,
         empty: 0,
         above: false,
@@ -3553,6 +3660,30 @@ const POINTED: [Pointed; 13] = [
         room: Some((130.0, 170.0)),
     },
 ];
+
+fn framed(page: &Pointed, has_menu: bool) -> Document {
+    let (given, own) = match page.source {
+        Source::Handler => ("", "    state chats: [Chat] = []\n"),
+        _ => ("chats: [Chat] = [], others: [Chat] = [], ", ""),
+    };
+    compiled(&format!(
+        "extern library api {{ async func confirm(title: string, text: string) -> bool }}\n{CHAT}\
+         type Part {{ id: int, rows: [Chat] }}\ncomponent Page({given}tab: int = 0, gap: int = 0, every: int = 17, \
+         heads: bool = true, locked: int = 0, off: bool = false, shown: bool = true) {{\n{own}    \
+         event moved(key: int, before: int?, row: int)\n    event held()\n    event menu()\n    \
+         ZStack {{\n    if shown {{{}    }}\n}}{}.disabled(off)\n}}\n",
+        page.page,
+        if has_menu { ".onMenu { emit menu() }" } else { "" }
+    ))
+}
+
+fn old_framed(page: &str, has_menu: bool) -> Document {
+    old_compiled(&format!(
+        "state chats = []\nstate tab = 0\nstate gap = 0\nstate every = 17\nstate heads = true\nstate locked = 0\n\
+         state off = false\nstate shown = true\nZStack {{\n    if shown {{{page}    }}\n}}{}.disabled(off)\n",
+        if has_menu { ".onMenu { emit(\"menu\") }" } else { "" }
+    ))
+}
 
 const HAND: (f64, f64) = (400.0, 600.0);
 
@@ -3670,20 +3801,11 @@ struct Reordering<'a> {
 }
 
 impl Reordering<'_> {
-    fn open<'a>(page: &'a Pointed, libraries: &Libraries, seed: u64) -> Reordering<'a> {
+    fn open<'a>(page: &'a Pointed, seed: u64) -> Reordering<'a> {
         let mut random = Random(seed);
         let mut hands = Random(!seed | 1);
         let has_menu = hands.below(2) == 0;
-        let source = format!(
-            "import api\ntitle \"Rows\"\nstate chats = []\nstate others = []\nstate tab = 0\nstate gap = 0\n\
-             state every = 17\nstate heads = true\nstate locked = 0\nstate off = false\nstate shown = true\n\
-             ZStack {{\n    if shown {{{}    }}\n}}{}.disabled(off)\n",
-            page.page,
-            if has_menu { ".onMenu { emit(\"menu\") }" } else { "" }
-        );
-        let options =
-            Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
-        let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e:?}\n{source}")).document;
+        let document = if page.is_old { old_framed(page.page, has_menu) } else { framed(page, has_menu) };
         let data: Shared = Rc::default();
         let revised: Revised = Rc::default();
         let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
@@ -4001,7 +4123,8 @@ impl Reordering<'_> {
                     {
                         return Err(format!("onMove ran for {id}, not for {dropped}"));
                     }
-                    self.said.push((args[0].as_int().unwrap() as u64, args[1].as_int().unwrap() as u64));
+                    let said = if self.page.is_old { old_places(&args) } else { places(&self.rows(), &args) };
+                    self.said.push(said.ok_or_else(|| format!("onMove ran with {args:?}, not two rows of the list"))?);
                 }
                 Event::Named { name, .. } if &*name == "held" => self.held_long = true,
                 Event::Named { name, .. } if &*name == "menu" => self.menus += 1,
@@ -4165,8 +4288,11 @@ impl Reordering<'_> {
     }
 
     fn is_up(&self, row: u32) -> bool {
-        let drawing = self.view.drawing().unwrap();
         let items = self.view.items();
+        if !self.page.is_old {
+            return items.dragged().is_some_and(|(_, up)| up == row);
+        }
+        let drawing = self.view.drawing().unwrap();
         let mut stack = vec![row];
         while let Some(at) = stack.pop() {
             stack.extend(items.children(at));
@@ -4785,14 +4911,11 @@ fn rows_dragged_with_the_pointer_follow_the_app() {
     let iterations = number("LOOM_FUZZ_ITERATIONS").map_or(3, |n| (n / 400).max(3));
     let rounds = number("LOOM_POINTED_ROUNDS").unwrap_or(iterations);
     let first = number("LOOM_POINTED_SEED").unwrap_or(1);
-    let mut libraries = Libraries::standard();
-    let api = fs::read_to_string(root().join("runtime/libraries/api.json")).unwrap();
-    libraries.declare(Library::from_json(&api).unwrap());
     let mut all = Tally::default();
     let mut failed = Vec::new();
     for seed in first..first + rounds {
         for page in &POINTED {
-            let mut r = Reordering::open(page, &libraries, seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+            let mut r = Reordering::open(page, seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
             for step in 0..120 {
                 if let Err(failure) = r.step() {
                     failed.push(format!("seed {seed}, {}, step {step}: {failure}\n{}", page.name, r.log.join("\n")));
@@ -4823,7 +4946,23 @@ fn rows_dragged_with_the_pointer_follow_the_app() {
     assert!(kept >= rounds && menus >= rounds / 4);
 }
 
-const LIFTED: &str = r#"title "Rows"
+const LIFTED: &str = r#"
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = []) {
+    event moved(key: int, before: int?)
+
+    ScrollView {
+        List {
+            for c in chats key c.id {
+                Text("row").frame(width: 200, height: 40).movable(!c.head)
+            }.onMove { e => emit moved(e.key, e.before) }
+        }
+    }
+}
+"#;
+
+const OLD_LIFTED: &str = r#"title "Rows"
 state chats = []
 ScrollView {
     List(spacing: 0) {
@@ -4848,7 +4987,10 @@ impl Lifted {
     }
 
     fn with(source: &str, rows: Vec<i64>) -> Lifted {
-        let document = compiled(source);
+        Lifted::showing(compiled(source), rows)
+    }
+
+    fn showing(document: Document, rows: Vec<i64>) -> Lifted {
         let (data, revised) = (Shared::default(), Revised::default());
         let host = LongHost { data: Rc::clone(&data), revised: Rc::clone(&revised) };
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
@@ -4908,22 +5050,42 @@ impl Lifted {
         self.view.set(self.view.slot(name).unwrap(), value);
     }
 
-    fn drop(&mut self) -> Vec<(i64, i64)> {
+    fn drop(&mut self) -> Vec<(u64, u64)> {
         self.pointer(UP);
         self.moved()
     }
 
-    fn moved(&mut self) -> Vec<(i64, i64)> {
-        let mut moved = Vec::new();
+    fn moved(&mut self) -> Vec<(u64, u64)> {
+        let said = self.said();
+        let rows = &self.data.borrow()[&1];
+        said.iter().map(|args| places(rows, args).unwrap_or_else(|| panic!("{args:?} are not two rows"))).collect()
+    }
+
+    fn said(&mut self) -> Vec<Vec<Value>> {
+        let mut said = Vec::new();
         while let Some(event) = self.view.next_event() {
             if let Event::Named { name, args } = event
                 && &*name == "moved"
             {
-                moved.push((args[0].as_int().unwrap(), args[1].as_int().unwrap()));
+                said.push(args);
             }
         }
-        moved
+        said
     }
+}
+
+#[test]
+fn an_old_page_says_which_row_is_up_and_the_two_places_of_a_move() {
+    let mut page = Lifted::showing(old_compiled(OLD_LIFTED), (1..=9).collect());
+    let up = |page: &Lifted| shown_texts(&page.view).iter().position(|text| text == "up");
+    assert_eq!(up(&page), None);
+    page.lift(3);
+    assert_eq!(up(&page), Some(2));
+    page.drag(80.0);
+    page.pointer(UP);
+    assert_eq!(page.said(), [[Value::Int(2), Value::Int(4)]]);
+    page.update();
+    assert_eq!(up(&page), None);
 }
 
 #[test]
@@ -4945,14 +5107,18 @@ fn a_slot_reached_at_the_release_shows_when_the_app_answers_at_once() {
 
 #[test]
 fn a_held_row_far_away_stays_when_rows_change_before_the_list_has_settled() {
-    const UNEVEN: &str = r#"title "Rows"
-state chats = []
-state gap = 0
-ScrollView {
-    List(spacing: 0) {
-        for c in chats key c.id {
-            if c.id % 3 != 0 { Text(lifted ? "up" : "row").frame(width: 200, height: 24 + gap) }
-        }.onMove { emit("moved", from, to) }
+    const UNEVEN: &str = r#"
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], gap: int = 0) {
+    event moved(key: int, before: int?)
+
+    ScrollView {
+        List {
+            for c in chats key c.id {
+                if c.id % 3 != 0 { Text("row").frame(width: 200, height: 24 + gap) }
+            }.onMove { e => emit moved(e.key, e.before) }
+        }
     }
 }
 "#;
@@ -5024,18 +5190,22 @@ fn a_row_that_changes_as_the_app_moves_it_shows_its_new_content() {
 
 #[test]
 fn a_change_of_another_list_at_the_release_lets_no_row_pass_a_fixed_one() {
-    const TWO: &str = r#"title "Rows"
-state chats = []
-state others = []
-ScrollView {
-    VStack(spacing: 0) {
-        List(spacing: 0) {
-            for c in chats key c.id {
-                Text(lifted ? "up" : "row").frame(width: 200, height: 40).moveDisabled(c.id == 301)
-            }.onMove { emit("moved", from, to) }
-        }
-        List(spacing: 0) {
-            for o in others key o.id { Text("other").frame(width: 200, height: 40) }
+    const TWO: &str = r#"
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = [], others: [Chat] = []) {
+    event moved(key: int, before: int?)
+
+    ScrollView {
+        VStack(alignment: .center) {
+            List {
+                for c in chats key c.id {
+                    Text("row").frame(width: 200, height: 40).movable(c.id != 301)
+                }.onMove { e => emit moved(e.key, e.before) }
+            }
+            List {
+                for o in others key o.id { Text("other").frame(width: 200, height: 40) }
+            }
         }
     }
 }
@@ -5189,11 +5359,8 @@ fn a_row_held_while_its_list_jumps_lands_where_it_is_shown() {
 
 #[test]
 fn a_row_fixed_by_state_in_a_long_list_pushes_the_slot_back() {
-    let source = LIFTED.replacen("state chats = []", "state chats = []\nstate locked = 0", 1).replacen(
-        "moveDisabled(c.head)",
-        "moveDisabled(c.id == locked)",
-        1,
-    );
+    let source =
+        LIFTED.replacen("[Chat] = []", "[Chat] = [], locked: int = 0", 1).replacen("!c.head", "c.id != locked", 1);
     for updated in [false, true] {
         for (locked, to) in [(0, 502), (301, 299), (3, 2)] {
             let mut page = Lifted::with(&source, (1..=1000).collect());
@@ -5207,7 +5374,7 @@ fn a_row_fixed_by_state_in_a_long_list_pushes_the_slot_back() {
                 page.update();
                 assert_eq!(page.view.items().order().unwrap().to, to, "{locked} fixed");
             }
-            let ran = if to == 2 { vec![] } else { vec![(2, to as i64)] };
+            let ran = if to == 2 { vec![] } else { vec![(2, to)] };
             assert_eq!(page.drop(), ran, "{locked} fixed, updated {updated}");
         }
     }
@@ -5253,9 +5420,9 @@ fn thousands_of_changes_in_one_update_leave_the_rows_of_the_app() {
 #[test]
 fn a_row_fixed_by_the_size_of_the_page_pushes_the_slot_back_by_the_next_update() {
     let source = LIFTED
-        .replacen("state chats = []", "state chats = []\nstate size = [width: 0, height: 0]", 1)
-        .replacen("}\n}\n", "}.geometry($size)\n}\n", 1)
-        .replacen("moveDisabled(c.head)", "moveDisabled(c.id == 5 && size.width < 150)", 1);
+        .replacen("    ScrollView {", "    state size = Frame(width: 0, height: 0)\n    ScrollView {", 1)
+        .replacen("\n        }\n", "\n        }.geometry($size)\n", 1)
+        .replacen("!c.head", "!(c.id == 5 && size.width < 150)", 1);
     let mut page = Lifted::with(&source, (1..=9).collect());
     page.lift(3);
     page.drag(150.0);
@@ -5273,9 +5440,9 @@ fn a_row_fixed_by_the_size_of_the_page_pushes_the_slot_back_by_the_next_update()
 #[test]
 fn a_long_list_swapped_for_another_moves_no_row() {
     let source = LIFTED
-        .replacen("state chats = []", "state chats = []\nstate others = []\nstate tab = 0", 1)
+        .replacen("[Chat] = []", "[Chat] = [], others: [Chat] = [], tab: int = 0", 1)
         .replacen("in chats key", "in tab == 0 ? chats : others key", 1)
-        .replacen(".moveDisabled(c.head)", ".id(\"row-\\(c.id)\")", 1);
+        .replacen(".movable(!c.head)", ".id(\"row-\\(c.id)\")", 1);
     for others in [vec![101, 102, 103, 104], (1..=9).collect(), (1..=10).collect()] {
         let open = || {
             let page = &mut Lifted::with(&source, (1..=9).collect());
@@ -5296,8 +5463,7 @@ fn a_long_list_swapped_for_another_moves_no_row() {
             page.drag(200.0);
             swap(&mut page);
             if updated {
-                let texts = shown_texts(&page.view);
-                assert!(!texts.iter().any(|t| t.starts_with("up")), "{texts:?} after the swap for {others:?}");
+                assert_eq!(page.lifted(), None, "after the swap for {others:?}");
             }
             assert_eq!(page.drop(), [], "at the drop, {others:?}, updated {updated}");
         }
@@ -5333,14 +5499,19 @@ fn shown_texts(view: &View) -> Vec<String> {
 
 #[test]
 fn rows_that_read_their_number_follow_it_and_the_others_are_left() {
-    let source = "title \"Rows\"\nstate rows = [1, 2, 3]\non add() { rows = [0] + rows }\nHStack {\n    \
-                  List { for m, i in rows key m { Text(\"\\(i):\\(m)\") } }\n    \
-                  List { for m, i in rows key m { VStack { let n = i * 10\n Text(\"\\(n):\\(m)\") } } }\n    \
-                  List { for m in rows key m { Text(\"\\(m)\") } }\n}\n";
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(source, &options).unwrap_or_else(|e| panic!("{e}")).document;
+    let source = r#"
+component Page {
+    state rows = [1, 2, 3]
+    public func add() { rows = [0] + rows }
+
+    HStack(spacing: 8) {
+        List { for m, i in rows key m { Text("\(i):\(m)") } }
+        List { for m, i in rows key m { VStack(spacing: 8, alignment: .center) { let n = i * 10; Text("\(n):\(m)") } } }
+        List { for m in rows key m { Text("\(m)") } }
+    }.justify(.center)
+}
+"#;
+    let document = compiled(source);
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.set_theme(theme(false));
     view.resize(600.0, 800.0, 1.0);
@@ -5449,10 +5620,17 @@ fn a_reloaded_page_is_one_opened_with_its_values() {
 }
 
 fn compiled(source: &str) -> Document {
-    let libraries = Libraries::standard();
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
+
+fn old_compiled(source: &str) -> Document {
+    let mut libraries = Libraries::standard();
+    let api = fs::read_to_string(root().join("runtime/libraries/api.json")).unwrap();
+    libraries.declare(Library::from_json(&api).unwrap());
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).unwrap().document
+    compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
 fn visible(view: &View, height: f64) -> Vec<(i64, f64)> {
@@ -5472,7 +5650,11 @@ fn a_reloaded_list_shows_the_same_rows() {
         std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(4, |n: usize| (n / 500).max(4));
     for round in 0..rounds {
         for (page, source) in LONG_PAGES.iter().enumerate() {
-            let source = if round % 4 < 2 { source.to_string() } else { source.replace(".id(\"list\")", "") };
+            let unnamed = || {
+                let kept: Vec<&str> = source.lines().filter(|line| !line.contains("scroll.to(")).collect();
+                kept.join("\n").replace(".id(\"list\")", "")
+            };
+            let source = if round % 4 < 2 { source.to_string() } else { unnamed() };
             let document = compiled(&source);
             let logic = Arc::new(Logic::prepare(&document));
             let data: Shared = Rc::default();
@@ -5520,14 +5702,53 @@ fn a_reloaded_list_shows_the_same_rows() {
     }
 }
 
-const HEADED_PAGE: &str = r#"import scroll
-title "Headed"
+const HEADED_PAGE: &str = r#"
+type Chat { id: int, head: bool, text: string }
+
+component Named(c: Chat) {
+    let name = "row \(c.id)"
+    Text(name).frame(height: 20 + c.id % 5 * 9).tooltip(name)
+}
+
+component Page(chats: [Chat] = []) {
+    public func jump(id: string) { scroll.to(id, .start) }
+
+    ScrollView {
+        List {
+            for c in chats key c.id {
+                ROW
+            }
+        }
+    }
+}
+"#;
+
+const PLAIN_ROW: &str = r#"if c.head { Text("head \(c.id)").frame(height: 24).id("r\(c.id)").sticky() }
+                else if c.id % 31 == 0 { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)").sticky() }
+                else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)") }"#;
+
+const ROWS_BEHIND_A_LET: [&str; 3] = [
+    r#"let head = c.head
+                let name = "r\(c.id)"
+                if head { Text(name).frame(height: 24).id(name).sticky() }
+                else if c.id % 31 == 0 { Text(name).frame(height: 20 + c.id % 5 * 9).id(name).sticky() }
+                else { Text(name).frame(height: 20 + c.id % 5 * 9).id(name) }"#,
+    r#"if c.head { let head = c.id; let name = "r\(head)"; Text(name).frame(height: 24).id(name).sticky() }
+                else {
+                    let left = c.id % 31
+                    let name = "r\(c.id)"
+                    if left == 0 { Text(name).frame(height: 20 + c.id % 5 * 9).id(name).sticky() }
+                    else { Text(name).frame(height: 20 + c.id % 5 * 9).id(name) }
+                }"#,
+    r#"let name = "r\(c.id)"
+                if c.head { let head = c.id; Text("\(name) \(head)").frame(height: 24).id(name).sticky() }
+                else if c.id % 31 == 0 { Named(c: c).accessibility(label: name).id(name).sticky() }
+                else { Named(c: c).accessibility(label: name).id(name) }"#,
+];
+
+const OLD_HEADED_PAGE: &str = r#"import scroll
 state chats = []
 on jump(id) { scroll.to(id, "top") }
-component Named(c) {
-    let name = "row \(c.id)"
-    Text(name).frame(height: 20 + c.id % 5 * 9)
-}
 ScrollView {
     List(spacing: 0) {
         for c in chats key c.id {
@@ -5537,19 +5758,14 @@ ScrollView {
 }
 "#;
 
-const PLAIN_ROW: &str = r#"if c.head { Text("head \(c.id)").frame(height: 24).id("r\(c.id)").sticky(c.head) }
-            else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)").sticky(c.id % 31 == 0) }"#;
-
-const ROWS_BEHIND_A_LET: [&str; 3] = [
+const OLD_ROWS: [&str; 2] = [
+    r#"if c.head { Text("head \(c.id)").frame(height: 24).id("r\(c.id)").sticky(c.head) }
+            else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)").sticky(c.id % 31 == 0) }"#,
     r#"let head = c.head
+            let left = c.id % 31
             let name = "r\(c.id)"
             if head { Text("head \(c.id)").frame(height: 24).id(name).sticky(head) }
-            else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id(name).sticky(c.id % 31 == 0) }"#,
-    r#"if c.head { let head = c.head; let name = "r\(c.id)"; Text("head \(c.id)").frame(height: 24).id(name).sticky(head) }
-            else { let left = c.id % 31; let name = "r\(c.id)"; Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id(name).sticky(left == 0) }"#,
-    r#"let name = "r\(c.id)"
-            if c.head { let head = c.head; Text("head \(c.id)").frame(height: 24).id(name).sticky(head) }
-            else { Named(c).id(name).sticky(c.id % 31 == 0) }"#,
+            else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id(name).sticky(left == 0) }"#,
 ];
 
 #[test]
@@ -5559,13 +5775,18 @@ fn a_list_with_lets_shows_what_it_shows_without() {
     let mut random = Random(0xBB67_AE85_84CA_A73B);
     let (mut headers, mut jumps) = (0, 0);
     for round in 0..rounds {
-        let behind = ROWS_BEHIND_A_LET[round % ROWS_BEHIND_A_LET.len()];
+        let is_old = round % 4 == 3;
+        let [plain, behind] = if is_old { OLD_ROWS } else { [PLAIN_ROW, ROWS_BEHIND_A_LET[round % 4]] };
         let len = [1, 40, 1500, 20_000][random.below(4)];
         let data: Shared = Rc::default();
         data.borrow_mut().insert(1, (0..len).collect());
         let owned = random.below(2) == 0;
-        let mut views = [PLAIN_ROW, behind].map(|row| {
-            let document = compiled(&HEADED_PAGE.replace("ROW", row));
+        let mut views = [plain, behind].map(|row| {
+            let document = if is_old {
+                old_compiled(&OLD_HEADED_PAGE.replace("ROW", row))
+            } else {
+                compiled(&HEADED_PAGE.replace("ROW", row))
+            };
             let host = LongHost { data: Rc::clone(&data), revised: Rc::default() };
             let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(host));
             view.set_theme(theme(false));
@@ -5629,21 +5850,24 @@ fn a_list_with_lets_shows_what_it_shows_without() {
     assert!(jumps > rounds, "only {jumps} jumps");
 }
 
-const KEPT_PAGE: &str = r#"import ui
-title "Kept"
-state chats = []
-state word = ""
-state opened = []
-on jump() { ui.focus("word") }
-VStack {
-    HStack { Text("new") }.hidden(true)
-    ScrollView(.horizontal) { HStack { for i in range(40) { Text("tab \(i)").frame(width: 50, height: 20) } } }.frame(height: 20)
-    TextField("Search", text: $word).id("word")
-    ScrollView {
-        List {
-            for c in chats key c.id { Text("row \(c.id)").frame(height: 30).id("row \(c.id)").onTap { opened.append(c.id) } }
-        }
-    }.frame(height: 500)
+const KEPT_PAGE: &str = r#"
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = []) {
+    state word = ""
+    state opened: [int] = []
+    public func jump() { ui.focus("word") }
+
+    VStack(spacing: 8, alignment: .center) {
+        HStack(spacing: 8) { Text("new") }.hidden()
+        ScrollView(.horizontal) { HStack(spacing: 8) { for i in range(40) { Text("tab \(i)").frame(width: 50, height: 20) } } }.frame(height: 20)
+        TextField($word, placeholder: "Search").id("word")
+        ScrollView {
+            List {
+                for c in chats key c.id { Text("row \(c.id)").frame(height: 30).id("row \(c.id)").onTap { opened.append(c.id) } }
+            }
+        }.frame(height: 500)
+    }.justify(.center)
 }
 "#;
 
@@ -5653,7 +5877,7 @@ fn a_reloaded_page_keeps_its_focus_and_strips() {
     data.borrow_mut().insert(1, (0..1000).collect());
     let host = || Box::new(LongHost { data: Rc::clone(&data), revised: Rc::default() });
     let document = compiled(KEPT_PAGE);
-    let edited = compiled(&KEPT_PAGE.replace(".hidden(true)", "").replace("height: 30", "height: 36"));
+    let edited = compiled(&KEPT_PAGE.replace(".hidden()", "").replace("height: 30", "height: 36"));
     let logic = [&document, &edited].map(|d| Arc::new(Logic::prepare(d)));
     let mut view = View::drawn(logic[0].clone(), document, host(), theme(false));
     view.resize(400.0, 700.0, 1.0);
@@ -5720,19 +5944,29 @@ fn a_reloaded_page_keeps_its_focus_and_strips() {
 
 #[test]
 fn a_stack_shares_its_space_again_when_an_alternative_starts_to_stretch() {
-    let fixed = "Rect().frame(width: 30, height: 10)";
-    for (alternatives, grows) in [
-        (format!("{fixed}.grow(stretches ? 1 : 0)"), true),
-        (format!("{fixed}.frame(maxHeight: stretches ? .infinity : nil)"), true),
-        (format!("{fixed}\nRect().grow(1).hidden(!stretches)"), false),
-        (format!("{fixed}\nif stretches {{ Rect().grow(1) }}"), false),
-        (format!("{fixed}\nSpacer().frame(height: stretches ? nil : 5)"), false),
-        (format!("{fixed}\nViewThatFits {{ Rect().grow(stretches ? 1 : 0) }}"), false),
+    let (fixed, old_fixed) =
+        ["Rectangle()", "Rect()"].map(|shape| format!("{shape}.frame(width: 30, height: 10)")).into();
+    let page = |alternatives: &str| {
+        compiled(&format!(
+            "extern color accent\n\ncomponent Page(stretches: bool = false) {{\nVStack(alignment: .center) {{\n\
+             ViewThatFits {{\n{alternatives}\n}}\nRectangle().grow(1).foreground(.accent)\n}}.justify(.center)\n}}"
+        ))
+    };
+    let old_page = |alternatives: &str| {
+        old_compiled(&format!(
+            "state stretches = false\nVStack(spacing: 0) {{\nViewThatFits {{\n{alternatives}\n}}\n\
+             Rect().grow(1).color(.accent)\n}}"
+        ))
+    };
+    for (alternatives, grows, page) in [
+        (format!("{fixed}.grow(stretches ? 1 : 0)"), true, &page as &dyn Fn(&str) -> Document),
+        (format!("{fixed}\nRectangle().grow(1).hidden(!stretches)"), false, &page),
+        (format!("{fixed}\nif stretches {{ Rectangle().grow(1) }}"), false, &page),
+        (format!("{fixed}\nViewThatFits {{ Rectangle().grow(stretches ? 1 : 0) }}"), false, &page),
+        (format!("{old_fixed}.frame(maxHeight: stretches ? .infinity : nil)"), true, &old_page),
+        (format!("{old_fixed}\nSpacer().frame(height: stretches ? nil : 5)"), false, &old_page),
     ] {
-        let source = format!(
-            "state stretches = false\nVStack(spacing: 0) {{\nViewThatFits {{\n{alternatives}\n}}\nRect().grow(1).color(.accent)\n}}"
-        );
-        let document = compiled(&source);
+        let document = page(&alternatives);
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
         view.set_theme(theme(false));
         view.resize(200.0, 100.0, 1.0);
@@ -5807,10 +6041,13 @@ fn rows_held_reach_back_to_the_sticky_header() {
 #[test]
 fn rows_held_of_a_list_built_whole_are_all_of_it() {
     let document = compiled(
-        r#"title "Whole"
-state chats = []
-VStack {
-    for c in chats key c.id { Text("row \(c.text)") }
+        r#"
+type Chat { id: int, head: bool, text: string }
+
+component Page(chats: [Chat] = []) {
+    VStack(spacing: 8, alignment: .center) {
+        for c in chats key c.id { Text("row \(c.text)") }
+    }.justify(.center)
 }
 "#,
     );
