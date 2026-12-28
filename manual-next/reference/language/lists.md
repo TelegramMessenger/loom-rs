@@ -163,7 +163,7 @@ component Notes(days: [Day]) {
 
 Runs when the end of a list comes near: `within:` says how near, in points. `when:` turns it off, for a list that has no more. `.start` [doesn't work](../../instead.md#lists).
 
-- **On a `List`,** it runs again only when the number of rows has changed. The list's own end counts, also in a `ScrollView` with more below the list. The rows come from a `for` that stands in the list itself, or in an `if` there. A `for` in another `for`, as for days with their notes, [doesn't work](../../instead.md#lists).
+- **On a `List`,** it runs again when the number of rows has changed, or when `when:` was `false` and is `true` again. A `false` that is over before the page is drawn doesn't count. The list's own end counts, also in a `ScrollView` with more below the list. The rows come from a `for` that stands in the list itself, or in an `if` there. A `for` in another `for`, as for days with their notes, [doesn't work](../../instead.md#lists).
 - **On a `ScrollView`,** `when:` can't be left out. It says that there is more and that nothing is on its way, as in `when: hasMore && !isLoading`. The block runs again when that was `false` and is `true` again. So the app sets `isLoading` to `true` when it's asked, and to `false` after the answer, also after one without rows.
 
 <!--
